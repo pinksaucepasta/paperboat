@@ -864,7 +864,7 @@ func (s *Service) handlePurge(writer http.ResponseWriter, request *http.Request)
 		writeOperationError(requestContext(request), writer, err, "inspector_authorization")
 		return
 	}
-	// The replay target stays registered: it follows the running tunnel or preview, not its captures.
+	// The replay target stays registered: it follows the running tunnel, not its captures.
 	if err := s.store.Forget(credential.ResourceID); err != nil {
 		writeOperationError(requestContext(request), writer, err, "diagnostic")
 		return

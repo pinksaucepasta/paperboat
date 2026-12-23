@@ -31,15 +31,15 @@ type runtimeHostEdge struct {
 
 func newRuntimeHostEdge(t *testing.T) *runtimeHostEdge {
 	t.Helper()
-	identity := testEdgePreviewIdentity(1, 1)
-	server, client := testEdgePreviewCarrierPair(t, identity)
+	identity := testEdgeLeaseIdentity(1, 1)
+	server, client := testEdgeLeaseCarrierPair(t, identity)
 	t.Cleanup(func() { server.Close(); client.Close() })
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = registry.Close() })
-	value := DataCarrierPreviewRoute{RouteID: "runtime_browser", Hostname: "machine.runtime.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: identity, Server: server, ExpiresAt: time.Now().Add(time.Minute)}
+	value := DataCarrierLeaseRoute{RouteID: "runtime_browser", Hostname: "machine.runtime.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: identity, Server: server, ExpiresAt: time.Now().Add(time.Minute)}
 	if err := registry.Attach(value); err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func newRuntimeHostEdge(t *testing.T) *runtimeHostEdge {
 	}
 	policy, err := New(Config{
 		TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewPreviewCarrierRouteMatcher(registry),
+		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewLeaseCarrierRouteMatcher(registry),
 		RuntimeCarrierTransport: browserTerminalTestRoundTripper{target: machineURL}, BrowserTerminalHub: hub,
 		BrowserTerminal: browserTerminalAdmissionFunc(func(_ context.Context, _, _, host string) (control.BrowserTerminalAdmission, error) {
 			e.admissions.Add(1)

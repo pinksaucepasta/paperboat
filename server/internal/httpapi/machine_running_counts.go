@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -98,7 +98,7 @@ type runningTerminals interface {
 	TerminalSessionInventory(context.Context, string, usermachines.InventoryOptions) ([]usermachines.SharedTerminalSession, int, error)
 }
 
-func machineRunningCounts(machines runningTerminals, previews PreviewLeaseAPI, tunnels tunnelv1.API) http.HandlerFunc {
+func machineRunningCounts(machines runningTerminals, leases TunnelLeaseAPI, tunnels tunnelv1.API) http.HandlerFunc {
 	cache := &runningCountsCache{}
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
@@ -114,7 +114,7 @@ func machineRunningCounts(machines runningTerminals, previews PreviewLeaseAPI, t
 		}
 		ctx := personalWorkspaceContext(r.Context())
 		scope, _ := workspace.FromContext(ctx)
-		request, _ := previewTunnelRequestContext(w, r)
+		request, _ := tunnelAPIRequestContext(w, r)
 		key := p.User.ID + "\x00" + scope.ID
 		if p.Client != nil {
 			key += "\x00" + p.Client.SessionID // a token's scopes decide what its lists show
@@ -124,12 +124,12 @@ func machineRunningCounts(machines runningTerminals, previews PreviewLeaseAPI, t
 		counts, err := cache.get(r.Context(), key, time.Now(), func() (runningCounts, error) {
 			computeCtx, cancel := context.WithTimeout(shared, 30*time.Second)
 			defer cancel()
-			return countRunning(computeCtx, machines, previews, tunnels, p.User.ID, request)
+			return countRunning(computeCtx, machines, leases, tunnels, p.User.ID, request)
 		})
 		switch {
 		case expectedHTTPErrorOnly(err, context.Canceled):
 			return
-		case expectedHTTPErrorOnly(err, previewtunnelapi.ErrForbidden):
+		case expectedHTTPErrorOnly(err, tunnelapi.ErrForbidden):
 			writeError(w, r, http.StatusForbidden, "forbidden", "These running counts need read access to tunnels.")
 		case err != nil:
 			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to count what the machines run.", err)
@@ -140,7 +140,7 @@ func machineRunningCounts(machines runningTerminals, previews PreviewLeaseAPI, t
 }
 
 // countRunning walks the three collections through their own list paths and groups them by machine.
-func countRunning(ctx context.Context, machines runningTerminals, previews PreviewLeaseAPI, tunnels tunnelv1.API, account string, request previewtunnelapi.RequestContext) (runningCounts, error) {
+func countRunning(ctx context.Context, machines runningTerminals, leases TunnelLeaseAPI, tunnels tunnelv1.API, account string, request tunnelapi.RequestContext) (runningCounts, error) {
 	byMachine := map[string]*machineRunning{}
 	add := func(machine string, field func(*machineRunning) *int) {
 		if machine == "" {
@@ -175,7 +175,7 @@ func countRunning(ctx context.Context, machines runningTerminals, previews Previ
 	if tunnels != nil {
 		cursor, rows := "", 0
 		for {
-			page, err := tunnels.ListTunnels(active, request, cursor, previewtunnelapi.MaximumPageLimit)
+			page, err := tunnels.ListTunnels(active, request, cursor, tunnelapi.MaximumPageLimit)
 			if err != nil {
 				return runningCounts{}, err
 			}
@@ -193,15 +193,15 @@ func countRunning(ctx context.Context, machines runningTerminals, previews Previ
 			cursor = page.NextCursor
 		}
 	}
-	if previews != nil {
+	if leases != nil {
 		cursor, rows := "", 0
 		for {
-			page, err := previews.List(active, request, cursor, previewtunnelapi.MaximumPageLimit)
+			page, err := leases.List(active, request, cursor, tunnelapi.MaximumPageLimit)
 			if err != nil {
 				return runningCounts{}, err
 			}
-			for _, preview := range page.Items {
-				add(preview.OwnerMachineID, func(m *machineRunning) *int { return &m.Tunnels })
+			for _, leased := range page.Items {
+				add(leased.OwnerMachineID, func(m *machineRunning) *int { return &m.Tunnels })
 			}
 			rows += len(page.Items)
 			if page.NextCursor == "" {

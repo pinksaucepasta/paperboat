@@ -13,9 +13,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/edgehttp"
 )
 
-func endpointRegistry(t *testing.T, epoch string) *edgehttp.DataCarrierPreviewRegistry {
+func endpointRegistry(t *testing.T, epoch string) *edgehttp.DataCarrierLeaseRegistry {
 	t.Helper()
-	r, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: epoch})
+	r, err := edgehttp.NewDataCarrierLeaseRegistry(edgehttp.DataCarrierLeaseRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: epoch})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,18 +23,18 @@ func endpointRegistry(t *testing.T, epoch string) *edgehttp.DataCarrierPreviewRe
 	return r
 }
 
-// endpointAdmission is a preview endpoint route on the same runtime carrier as runtime.
+// endpointAdmission is a tunnel endpoint route on the same runtime carrier as runtime.
 func endpointAdmission(runtime runtimewire.Admission, access string) runtimewire.Admission {
 	a := runtime
 	a.Binding.RouteID, a.Binding.RouteGeneration, a.RouteRevision = "route_endpoint", 1, 1
-	a.AttachmentGeneration, a.Hostname, a.EndpointID, a.AccessMode = 7, "bright-otter.tunnels.example.test", "preview_endpoint", access
+	a.AttachmentGeneration, a.Hostname, a.EndpointID, a.AccessMode = 7, "bright-otter.tunnels.example.test", "tunnel_endpoint", access
 	a.RouteKind = runtimewire.TunnelRouteKind
 	return a
 }
 
-// PLAN 3a: an endpoint route rides on the agent's runtime carrier. It is served from the preview
-// registry (so preview hostnames, readiness and inspection keep working), reported ready like the
-// runtime route, never touched by the preview carrier worker, and removed when the server
+// PLAN 3a: an endpoint route rides on the agent's runtime carrier. It is served from the temporary tunnel
+// registry (so tunnel hostnames, readiness and inspection keep working), reported ready like the
+// runtime route, never touched by the tunnel carrier worker, and removed when the server
 // withdraws it while the runtime route stays.
 func TestEndpointRouteRidesOnTheAgentRuntimeCarrier(t *testing.T) {
 	runtimeRoute := runtimeAdmission(t)
@@ -44,7 +44,7 @@ func TestEndpointRouteRidesOnTheAgentRuntimeCarrier(t *testing.T) {
 	if err != nil {
 		t.Fatalf("endpoint admission rejected: %v", err)
 	}
-	if !ea.EndpointRoute() || ea.TunnelID != "preview_endpoint" || ea.AccessMode != "team" {
+	if !ea.EndpointRoute() || ea.TunnelID != "tunnel_endpoint" || ea.AccessMode != "team" {
 		t.Fatalf("endpoint admission = %+v", ea)
 	}
 	for _, bad := range []func(*runtimewire.Admission){
@@ -63,7 +63,7 @@ func TestEndpointRouteRidesOnTheAgentRuntimeCarrier(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	routes, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
+	routes, err := edgehttp.NewDataCarrierLeaseRegistry(edgehttp.DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,14 +89,14 @@ func TestEndpointRouteRidesOnTheAgentRuntimeCarrier(t *testing.T) {
 	}
 	waitRuntime(t, func() bool { r := readyRoutes(); return r["route_endpoint"] && r[runtimeRoute.Binding.RouteID] })
 	route, ok := endpoints.Lookup("bright-otter.tunnels.example.test")
-	if !ok || route.Kind != runtimewire.TunnelRouteKind || route.Server != server || route.TunnelID != "preview_endpoint" || route.AccessMode != "team" {
-		t.Fatalf("endpoint route not served from the preview registry: %+v %v", route, ok)
+	if !ok || route.Kind != runtimewire.TunnelRouteKind || route.Server != server || route.TunnelID != "tunnel_endpoint" || route.AccessMode != "team" {
+		t.Fatalf("endpoint route not served from the tunnel registry: %+v %v", route, ok)
 	}
 	if routes.Len() != 1 {
 		t.Fatalf("runtime registry holds %d routes, want only the runtime route", routes.Len())
 	}
 	// A restricted (team) endpoint route's browser stream is authorized by the runtime admission with
-	// the private-access decision the preview transport builds from the registry route (F7-03).
+	// the private-access decision the tunnel transport builds from the registry route (F7-03).
 	open := datacarrier.StreamOpen{AccountID: route.Identity.AccountID, TunnelID: route.Identity.TunnelID, ConnectorID: route.Identity.ConnectorID,
 		SessionID: route.Identity.SessionID, ProcessGeneration: route.Identity.ProcessGeneration, Generation: route.Identity.Generation, RouteID: route.RouteID}
 	decisionCtx := datacarrier.WithPrivateAccessDecision(ctx, datacarrier.PrivateAccessDecision{
@@ -108,7 +108,7 @@ func TestEndpointRouteRidesOnTheAgentRuntimeCarrier(t *testing.T) {
 		t.Fatalf("restricted endpoint browser stream refused by the runtime admission: %v (route %+v)", err, route)
 	}
 
-	// The owner changes who can open the running preview: only the access mode of its admission differs. The route is
+	// The owner changes who can open the running temporary tunnel: only the access mode of its admission differs. The route is
 	// detached, which ends what the old mode let in, and attached anew.
 	source.mu.Lock()
 	source.admissions = []runtimewire.Admission{runtimeRoute, endpointAdmission(runtimeRoute, "public")}
@@ -119,7 +119,7 @@ func TestEndpointRouteRidesOnTheAgentRuntimeCarrier(t *testing.T) {
 	source.mu.Unlock()
 	waitRuntime(t, func() bool { r, ok := endpoints.Lookup(route.Hostname); return ok && r.AccessMode == "private" })
 
-	// The server withdraws the endpoint (preview stopped): the route leaves, the runtime route stays.
+	// The server withdraws the endpoint (temporary tunnel stopped): the route leaves, the runtime route stays.
 	source.mu.Lock()
 	source.admissions = []runtimewire.Admission{runtimeRoute}
 	source.mu.Unlock()
@@ -129,7 +129,7 @@ func TestEndpointRouteRidesOnTheAgentRuntimeCarrier(t *testing.T) {
 	}
 }
 
-// A new preview's route is admitted by the small endpoint-only pull within a second, without
+// A new temporary tunnel's route is admitted by the small endpoint-only pull within a second, without
 // waiting for the next full runtime pull; a failed fast pull keeps the routes already admitted.
 func TestEndpointRouteIsAdmittedByTheFastPullBetweenFullPulls(t *testing.T) {
 	runtimeRoute := runtimeAdmission(t)
@@ -140,7 +140,7 @@ func TestEndpointRouteIsAdmittedByTheFastPullBetweenFullPulls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	routes, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
+	routes, err := edgehttp.NewDataCarrierLeaseRegistry(edgehttp.DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestEndpointRouteIsAdmittedByTheFastPullBetweenFullPulls(t *testing.T) {
 }
 
 // A replacement edge process takes over only once it has applied its first runtime AND endpoint admissions
-// (previews ride the endpoint pull); a request in that window is still served by the serving process.
+// (temporary tunnels ride the endpoint pull); a request in that window is still served by the serving process.
 func TestRuntimeCarrierWorkerIsWarmOnlyAfterTheFirstEndpointPull(t *testing.T) {
 	runtimeRoute := runtimeAdmission(t)
 	epoch := runtimeRoute.Binding.EdgeProcessEpoch
@@ -191,7 +191,7 @@ func TestRuntimeCarrierWorkerIsWarmOnlyAfterTheFirstEndpointPull(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	routes, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
+	routes, err := edgehttp.NewDataCarrierLeaseRegistry(edgehttp.DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
 	if err != nil {
 		t.Fatal(err)
 	}

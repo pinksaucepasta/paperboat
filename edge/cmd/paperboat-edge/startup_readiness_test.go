@@ -29,7 +29,7 @@ import (
 // certificate distribution paths refuse a process that has not registered
 // (server/internal/tunnelcert/distribution_identity_sql.go), and the runtime, private access and
 // browser access paths refuse one the server has not recorded as ready
-// (server/internal/previewattachment/identity.go verifyPreviewEdgeNodeSQL).
+// (server/internal/carrierauth/identity.go verifyLeaseEdgeNodeSQL).
 type readinessControl struct {
 	t         *testing.T
 	revoked   string
@@ -250,7 +250,7 @@ func startReadinessEdge(t *testing.T) config.Config {
 		"public_https_listen_address":  freePublicHTTPSPort(t),
 		"private_https_listen_address": freePort(t, "tcp"),
 		"public_http_listen_address":   freePort(t, "tcp"),
-		"preview_base_domain":          "tunnels.example.test",
+		"tunnel_base_domain":           "tunnels.example.test",
 		"tunnel_base_domain":           "tunnels.example.test",
 		"runtime_base_domain":          "runtime.example.test",
 		"control_interval":             time.Second,

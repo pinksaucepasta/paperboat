@@ -80,7 +80,7 @@ func TestSecretBearingPayloadsAreRejected(t *testing.T) {
 		}
 	}
 	// An mTLS client identity belongs to an https origin: the route is https with system verification.
-	safe := strings.Replace(string(testConfigPayload(1, "preview.example.test")), `"mtls_credential_reference":null`, `"mtls_credential_reference":"keychain://paperboat/connectors/connector_1"`, 1)
+	safe := strings.Replace(string(testConfigPayload(1, "tunnel.example.test")), `"mtls_credential_reference":null`, `"mtls_credential_reference":"keychain://paperboat/connectors/connector_1"`, 1)
 	safe = strings.Replace(strings.Replace(safe, `"origin_scheme":"http"`, `"origin_scheme":"https"`, 1), `"tls_verification":"not_applicable"`, `"tls_verification":"system"`, 1)
 	if _, err := ParseConfigSnapshot([]byte(safe), "tunnel_1", 1); err != nil {
 		t.Fatalf("safe reference rejected: %v", err)
@@ -111,7 +111,7 @@ func TestValidIdentifierTextMatchesTheRegexp(t *testing.T) {
 
 func TestPublicStreamSnapshotAccessBoundary(t *testing.T) {
 	for _, protocol := range []string{"tcp", "tls"} {
-		payload := strings.NewReplacer(`"protocol":"http"`, `"protocol":"`+protocol+`"`, `"match_type":"exact"`, `"match_type":"managed_exact"`, `"origin_scheme":"http"`, `"origin_scheme":"tcp"`, `"preserve_host":true`, `"preserve_host":false`).Replace(string(testConfigPayload(1, "preview.example.test")))
+		payload := strings.NewReplacer(`"protocol":"http"`, `"protocol":"`+protocol+`"`, `"match_type":"exact"`, `"match_type":"managed_exact"`, `"origin_scheme":"http"`, `"origin_scheme":"tcp"`, `"preserve_host":true`, `"preserve_host":false`).Replace(string(testConfigPayload(1, "tunnel.example.test")))
 		if _, err := ParseConfigSnapshot([]byte(payload), "tunnel_1", 1); err != nil {
 			t.Fatalf("%s public snapshot: %v", protocol, err)
 		}

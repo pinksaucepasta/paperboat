@@ -23,7 +23,7 @@ func TestCarrierStaysOpenWhenItsAdmissionLeavesThePullAndServesAgainWhenItReturn
 	if err != nil {
 		t.Fatal(err)
 	}
-	routes, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: a.Binding.EdgeProcessEpoch})
+	routes, err := edgehttp.NewDataCarrierLeaseRegistry(edgehttp.DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: a.Binding.EdgeProcessEpoch})
 	if err != nil {
 		t.Fatal(err)
 	}

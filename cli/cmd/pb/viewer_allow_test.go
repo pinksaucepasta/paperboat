@@ -15,7 +15,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/spf13/cobra"
 )
 
@@ -247,7 +247,7 @@ func allowPreviewRun(t *testing.T, refuse bool) (requests []string, stderr, stdo
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
 	deps.isTerminal = func(*cobra.Command) bool { return false }
 	carrier := &cliPreviewCarrier{ready: make(chan struct{})}
-	deps.carrier = func(context.Context, preview.LeaseTarget, string, string) (preview.Carrier, error) {
+	deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
 		return carrier, nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())

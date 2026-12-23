@@ -455,12 +455,12 @@ func ValidAccountTopic(name string) bool { return slices.Contains(accountTopics,
 // WaitAccount is Wait for the account itself: it answers with the account topics whose generation differs from the
 // one in known (the keys of known), as soon as there is one, an empty map after maxWait or while draining, and ctx's
 // error if the request is abandoned. A topic's generation is the account's own row (audience-wide changes) plus the
-// rows of the machines the account owns (previews, tunnels, files, access), so one wait covers everything the account
+// rows of the machines the account owns (temporary tunnels, tunnels, files, access), so one wait covers everything the account
 // lists. It differs from known rather than exceeds it because deleting a machine removes its rows.
 // Only the account's personal machines count (owner_team_id IS NULL, not revoked or deleted): a team machine keeps the
 // enroller's user_id, so counting it would keep waking a member who has since left the team.
 // shortcut: machines of a team (including ones the account enrolled) and of other owners move only the account topics:
-// their previews, tunnels, files and access (migration 470 publishes per machine) do not wake this wait, so the app also
+// their temporary tunnels, tunnels, files and access (migration 470 publishes per machine) do not wake this wait, so the app also
 // refreshes when it returns to the foreground; an account with more than maxMachinesPer personal machines is woken for
 // the extra ones only by the recheck. Upgrade when the app must follow a team machine at once (that needs a membership
 // check on the audience).

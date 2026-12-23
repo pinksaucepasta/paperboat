@@ -12,18 +12,18 @@ import (
 
 var movedDeltas = []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityEndpointDeltas}
 
-// registerPreview registers a public preview of the fixture's machine and returns its id.
-func (f *regionFixture) registerPreview(t *testing.T, name string) string {
+// registerLease registers a public temporary tunnel of the fixture's machine and returns its id.
+func (f *regionFixture) registerLease(t *testing.T, name string) string {
 	t.Helper()
 	lease := f.prefix + "_" + name
-	host := strings.ReplaceAll(lease, "_", "-") + ".preview.example.test"
+	host := strings.ReplaceAll(lease, "_", "-") + ".tunnel.example.test"
 	f.lease(t, testutil.LeasedTunnel{ID: lease, Host: host})
 	return lease
 }
 
-// newMovedFixture serves a preview on both regions' edges, then moves the workspace's second region away from the backup
-// node. It returns the preview and the backup edge's cursors from before the move.
-func newMovedFixture(t *testing.T) (f *regionFixture, preview, runtimeCursor, endpointCursor string) {
+// newMovedFixture serves a temporary tunnel on both regions' edges, then moves the workspace's second region away from the backup
+// node. It returns the tunnel and the backup edge's cursors from before the move.
+func newMovedFixture(t *testing.T) (f *regionFixture, leased, runtimeCursor, endpointCursor string) {
 	t.Helper()
 	f = newRegionFixture(t)
 	f.request.Capabilities = []string{runtimewire.CapabilityEndpoints}
@@ -31,7 +31,7 @@ func newMovedFixture(t *testing.T) (f *regionFixture, preview, runtimeCursor, en
 	for _, node := range []string{f.node, f.backupNode, next} {
 		f.exec(t, `UPDATE control_tunnel_nodes SET endpoints_epoch=process_epoch WHERE id=$1`, node)
 	}
-	preview = f.registerPreview(t, "open")
+	leased = f.registerLease(t, "open")
 	f.attach(t)
 	f.exec(t, `UPDATE runtime_carrier_attachments SET ready=true,ever_ready=true WHERE route_id=$1`, f.route)
 	runtimePull, err := f.service.PullSince(f.ctx, f.backupEdge, movedDeltas, "")
@@ -42,12 +42,12 @@ func newMovedFixture(t *testing.T) (f *regionFixture, preview, runtimeCursor, en
 	if err != nil || len(flatten(endpointPull)) != 1 {
 		t.Fatalf("endpoints before the move = %+v, %v", endpointPull, err)
 	}
-	f.exec(t, `UPDATE endpoint_edge_assignments SET changed_at=now()-interval '1 minute' WHERE endpoint_id='lease_'||$1`, preview)
+	f.exec(t, `UPDATE endpoint_edge_assignments SET changed_at=now()-interval '1 minute' WHERE endpoint_id='lease_'||$1`, leased)
 	f.exec(t, `UPDATE workspace_edge_sets SET regions=ARRAY[$2,$3]::text[] WHERE scope_id=$1`, f.account, f.ra, "rc_"+f.prefix)
 	if nodes, _ := f.attach(t); !slices.Equal(sorted(nodes), sorted([]string{f.node, next})) {
 		t.Fatalf("carriers after the move = %v, want %s and %s", nodes, f.node, next)
 	}
-	return f, preview, runtimePull.Cursor, endpointPull.Cursor
+	return f, leased, runtimePull.Cursor, endpointPull.Cursor
 }
 
 // pulls answers the backup edge's two pulls.
@@ -68,12 +68,12 @@ func (f *regionFixture) pulls(t *testing.T, runtimeCursor, endpointCursor string
 // most DrainLimit: the edge lets what is open there finish (12-23: every open stream was cut at the move). No new route
 // goes there, nothing counts that edge as serving, and moving back ends the drain on the same carrier session.
 func TestMovedMachineKeepsItsOldCarrierDrainingOnPostgres(t *testing.T) {
-	f, preview, runtimeCursor, endpointCursor := newMovedFixture(t)
+	f, leased, runtimeCursor, endpointCursor := newMovedFixture(t)
 	carriers, routes := f.pulls(t, runtimeCursor, endpointCursor)
 	if len(*carriers.Admissions) != 1 || !(*carriers.Admissions)[0].Draining || len(carriers.RemovedRouteIDs) != 0 {
 		t.Fatalf("the old edge's carrier after the move = %+v", carriers)
 	}
-	if got := flatten(routes); len(got) != 1 || got[0].EndpointID != preview || !got[0].Draining || len(routes.RemovedRouteIDs) != 0 {
+	if got := flatten(routes); len(got) != 1 || got[0].EndpointID != leased || !got[0].Draining || len(routes.RemovedRouteIDs) != 0 {
 		t.Fatalf("the old edge's routes after the move = %+v", routes)
 	}
 	session := (*carriers.Admissions)[0].Binding.SessionID
@@ -92,8 +92,8 @@ func TestMovedMachineKeepsItsOldCarrierDrainingOnPostgres(t *testing.T) {
 		}
 		return there
 	}
-	if later := f.registerPreview(t, "later"); assigned(later) || !assigned(preview) {
-		t.Fatalf("on the old edge: new preview %v, open preview %v; want only the open one", assigned(later), assigned(preview))
+	if later := f.registerLease(t, "later"); assigned(later) || !assigned(leased) {
+		t.Fatalf("on the old edge: new temporary tunnel %v, open temporary tunnel %v; want only the open one", assigned(later), assigned(leased))
 	}
 	// A second attach neither ends nor extends the drain.
 	f.attach(t)
@@ -120,27 +120,27 @@ func TestDrainingCarrierEndsAtOnceOnPostgres(t *testing.T) {
 		"carrier lost":      `UPDATE runtime_carrier_attachments SET ready=false WHERE machine_id=$1 AND drain_until IS NOT NULL`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			f, preview, runtimeCursor, endpointCursor := newMovedFixture(t)
+			f, leased, runtimeCursor, endpointCursor := newMovedFixture(t)
 			carriers, routes := f.pulls(t, runtimeCursor, endpointCursor)
 			if len(*carriers.Admissions) != 1 || len(flatten(routes)) != 1 {
 				t.Fatalf("while draining = %+v and %+v", carriers, routes)
 			}
-			f.exec(t, `UPDATE endpoint_edge_assignments SET changed_at=now()-interval '1 minute' WHERE endpoint_id='lease_'||$1`, preview)
+			f.exec(t, `UPDATE endpoint_edge_assignments SET changed_at=now()-interval '1 minute' WHERE endpoint_id='lease_'||$1`, leased)
 			f.exec(t, query, f.machine)
 			ended, routes := f.pulls(t, carriers.Cursor, routes.Cursor)
-			if !slices.Equal(ended.RemovedRouteIDs, []string{f.route}) || len(*ended.Admissions) != 0 || !slices.Equal(routes.RemovedRouteIDs, []string{preview}) {
+			if !slices.Equal(ended.RemovedRouteIDs, []string{f.route}) || len(*ended.Admissions) != 0 || !slices.Equal(routes.RemovedRouteIDs, []string{leased}) {
 				t.Fatalf("after %s = %+v and %+v, want the carrier and its routes withdrawn", name, ended, routes)
 			}
 		})
 	}
-	t.Run("preview stopped", func(t *testing.T) {
-		f, preview, _, _ := newMovedFixture(t)
+	t.Run("temporary tunnel stopped", func(t *testing.T) {
+		f, leased, _, _ := newMovedFixture(t)
 		routes, err := f.service.PullEndpoints(f.ctx, f.backupEdge, movedDeltas, "", "", 0)
 		if err != nil || len(flatten(routes)) != 1 {
 			t.Fatalf("while draining = %+v, %v", routes, err)
 		}
-		f.endLease(t, preview)
-		if routes, err = f.service.PullEndpoints(f.ctx, f.backupEdge, movedDeltas, routes.Cursor, "", 0); err != nil || !slices.Equal(routes.RemovedRouteIDs, []string{preview}) {
+		f.endLease(t, leased)
+		if routes, err = f.service.PullEndpoints(f.ctx, f.backupEdge, movedDeltas, routes.Cursor, "", 0); err != nil || !slices.Equal(routes.RemovedRouteIDs, []string{leased}) {
 			t.Fatalf("after the stop = %+v, %v", routes, err)
 		}
 	})

@@ -11,7 +11,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
@@ -20,7 +20,7 @@ import (
 // two services' own list paths, so it is authorized exactly as each alone; this only merges their pages. Both page newest first by (created_at, id), so one position continues both.
 
 // publicationGroup is one stretch of the list: the state each collection is asked for, "" leaving that collection out.
-type publicationGroup struct{ tunnels, previews string }
+type publicationGroup struct{ tunnels, leases string }
 
 var (
 	livePublications   = publicationGroup{"live", "active"}
@@ -49,7 +49,7 @@ type publicationCounts struct {
 }
 
 type publicationPage struct {
-	Items      []any             `json:"items"` // tunnelv1.TunnelView or previewv1.Preview, told apart by kind
+	Items      []any             `json:"items"` // tunnelv1.TunnelView or tunnellease.Lease, told apart by kind
 	NextCursor string            `json:"next_cursor,omitempty"`
 	Total      int               `json:"total"`
 	Counts     publicationCounts `json:"counts"`
@@ -58,9 +58,9 @@ type publicationPage struct {
 // publicationCursor is where the next page starts: a group, and in it each collection's own cursor (signed for the
 // account, workspace and filters); without them the group starts from its newest.
 type publicationCursor struct {
-	Group    int    `json:"g"`
-	Tunnels  string `json:"t,omitempty"`
-	Previews string `json:"p,omitempty"`
+	Group   int    `json:"g"`
+	Tunnels string `json:"t,omitempty"`
+	Leases  string `json:"p,omitempty"`
 }
 
 type publicationRow struct {
@@ -69,15 +69,15 @@ type publicationRow struct {
 	view      any
 }
 
-// previewListError keeps which collection refused, for its own wording.
-type previewListError struct{ error }
+// leaseListError keeps which collection refused, for its own wording.
+type leaseListError struct{ error }
 
 // publicationReader reads both collections for one request.
 type publicationReader struct {
-	tunnels  tunnelv1.API
-	previews PreviewLeaseAPI
-	request  previewtunnelapi.RequestContext
-	filters  workspace.InventoryFilters
+	tunnels tunnelv1.API
+	leases  TunnelLeaseAPI
+	request tunnelapi.RequestContext
+	filters workspace.InventoryFilters
 }
 
 func (p publicationReader) in(ctx context.Context, state string) context.Context {
@@ -98,13 +98,13 @@ func (p publicationReader) read(ctx context.Context, group publicationGroup, fro
 		}
 		more, total = page.NextCursor != "", page.Total
 	}
-	if group.previews != "" && p.previews != nil {
-		page, err := p.previews.List(p.in(ctx, group.previews), p.request, from.Previews, limit)
+	if group.leases != "" && p.leases != nil {
+		page, err := p.leases.List(p.in(ctx, group.leases), p.request, from.Leases, limit)
 		if err != nil {
-			return nil, false, 0, previewListError{err}
+			return nil, false, 0, leaseListError{err}
 		}
-		for _, preview := range page.Items {
-			rows = append(rows, publicationRow{preview.CreatedAt, preview.ID, preview})
+		for _, leased := range page.Items {
+			rows = append(rows, publicationRow{leased.CreatedAt, leased.ID, leased})
 		}
 		more, total = more || page.NextCursor != "", total+page.Total
 	}
@@ -125,9 +125,9 @@ func (p publicationReader) after(ctx context.Context, at int, group publicationG
 			return next, err
 		}
 	}
-	if group.previews != "" && p.previews != nil {
-		if next.Previews, err = p.previews.CursorAfter(p.in(ctx, group.previews), p.request, last.createdAt, last.id); err != nil {
-			return next, previewListError{err}
+	if group.leases != "" && p.leases != nil {
+		if next.Leases, err = p.leases.CursorAfter(p.in(ctx, group.leases), p.request, last.createdAt, last.id); err != nil {
+			return next, leaseListError{err}
 		}
 	}
 	return next, nil
@@ -201,14 +201,14 @@ func decodePublicationCursor(raw string, groups int) (publicationCursor, error) 
 	}
 	data, err := base64.RawURLEncoding.DecodeString(raw)
 	if err != nil || json.Unmarshal(data, &from) != nil || from.Group < 0 || from.Group >= groups {
-		return from, previewtunnelapi.ErrInvalidCursor
+		return from, tunnelapi.ErrInvalidCursor
 	}
 	return from, nil
 }
 
-func publicationList(tunnels tunnelv1.API, previews PreviewLeaseAPI) http.HandlerFunc {
+func publicationList(tunnels tunnelv1.API, leases TunnelLeaseAPI) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		request, ok := previewTunnelRequestContext(w, r)
+		request, ok := tunnelAPIRequestContext(w, r)
 		if !ok {
 			return
 		}
@@ -220,18 +220,18 @@ func publicationList(tunnels tunnelv1.API, previews PreviewLeaseAPI) http.Handle
 		if !valid {
 			return
 		}
-		limit, err := previewtunnelapi.PageLimit(r.URL.Query().Get("limit"))
+		limit, err := tunnelapi.PageLimit(r.URL.Query().Get("limit"))
 		if err != nil {
 			writeTunnelError(w, r, fmt.Errorf("%w: %v", tunnelv1.ErrInvalidInput, err))
 			return
 		}
-		reader := publicationReader{tunnels: tunnels, previews: previews, request: request,
+		reader := publicationReader{tunnels: tunnels, leases: leases, request: request,
 			filters: workspace.InventoryFilters{Q: filters.Q, Owner: filters.Owner, MachineID: machineID}}
 		page, err := reader.page(personalWorkspaceContext(r.Context()), filters.State, r.URL.Query().Get("cursor"), limit)
-		var preview previewListError
+		var leased leaseListError
 		switch {
-		case errors.As(err, &preview):
-			writePreviewLeaseError(w, r, preview.error)
+		case errors.As(err, &leased):
+			writeTunnelLeaseError(w, r, leased.error)
 		case err != nil:
 			writeTunnelError(w, r, err)
 		default:

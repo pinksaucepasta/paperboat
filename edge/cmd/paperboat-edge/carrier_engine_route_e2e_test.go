@@ -113,7 +113,7 @@ func engineRouteThroughRealEdge(t *testing.T, routesFirst bool) {
 	}}, now); err != nil {
 		t.Fatalf("runtime admission: %v", err)
 	}
-	runtimeRoutes, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
+	runtimeRoutes, err := edgehttp.NewDataCarrierLeaseRegistry(edgehttp.DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
 	if err != nil {
 		t.Fatal(err)
 	}

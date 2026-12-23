@@ -94,7 +94,7 @@ func TestTerminalDetailRowsSayWhatTheMachineSaid(t *testing.T) {
 // An answer the app cannot use is the server's fault, not the connection's: it must not tell the person to check Wi-Fi.
 func TestAPIFailureCallsAnInvalidAnswerServer(t *testing.T) {
 	var u *userError
-	for _, err := range []error{&api.ResponseDecodeError{}, fmt.Errorf("page: %w", api.ErrPreviewLeaseInvalid), api.ErrUnsafeTunnelResponse} {
+	for _, err := range []error{&api.ResponseDecodeError{}, fmt.Errorf("page: %w", api.ErrTunnelLeaseInvalid), api.ErrUnsafeTunnelResponse} {
 		if !asUserError(apiFailure("Paperboat could not list your tunnels", err), &u) || u.code != "server" {
 			t.Errorf("%v = %v, want server", err, u)
 		}

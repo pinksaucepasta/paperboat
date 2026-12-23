@@ -229,7 +229,7 @@ func TestWriteStatusIncludesOperationalFieldsAndSafeHealth(t *testing.T) {
 	snapshot := localapi.Snapshot{
 		Schema: localapi.SnapshotSchemaV1, Generation: 3, ObservedAt: now, DaemonState: "degraded", DaemonVersion: "dev",
 		Health:   []localapi.HealthItem{{Code: "control_plane_unavailable", Severity: "error", Title: "Control plane is unavailable", Recovery: "Check network access", ETag: "control_plane_unavailable"}},
-		Machines: []localapi.MachineStatus{{ID: "machine_1", Alias: "Studio Mac", Eligible: true, RuntimeState: "ready", Generation: 4, LastObservedAt: &now, ActiveConsumers: 2, SelectedPath: "relay", RelayRegion: "bom", TransferReadiness: "ready", PreviewReadiness: "degraded", SSHReadiness: "unavailable"}},
+		Machines: []localapi.MachineStatus{{ID: "machine_1", Alias: "Studio Mac", Eligible: true, RuntimeState: "ready", Generation: 4, LastObservedAt: &now, ActiveConsumers: 2, SelectedPath: "relay", RelayRegion: "bom", TransferReadiness: "ready", LeaseReadiness: "degraded", SSHReadiness: "unavailable"}},
 	}
 	var output bytes.Buffer
 	writeStatus(&output, snapshot, false)
@@ -347,7 +347,7 @@ func TestWaitCommandUsesLocalWatchAndStableExitResults(t *testing.T) {
 	now := time.Date(2026, 8, 4, 13, 0, 0, 0, time.UTC)
 	snapshot := localapi.Snapshot{
 		Schema: localapi.SnapshotSchemaV1, Generation: 1, ObservedAt: now, DaemonState: "ready", DaemonVersion: "dev",
-		Machines: []localapi.MachineStatus{{ID: "machine_1", Alias: "Studio Mac", Eligible: true, RuntimeState: "ready", Generation: 4, SelectedPath: "none", TransferReadiness: "ready", PreviewReadiness: "ready", SSHReadiness: "unavailable", NATMappingIPv4: "unknown", NATMappingIPv6: "unknown", CaptivePortal: "unknown", PMTU: "unknown", RouterProtocol: "unknown", RouterMapping: "unknown", MappingLifetime: "unknown", UpdateHealth: "unknown"}},
+		Machines: []localapi.MachineStatus{{ID: "machine_1", Alias: "Studio Mac", Eligible: true, RuntimeState: "ready", Generation: 4, SelectedPath: "none", TransferReadiness: "ready", LeaseReadiness: "ready", SSHReadiness: "unavailable", NATMappingIPv4: "unknown", NATMappingIPv6: "unknown", CaptivePortal: "unknown", PMTU: "unknown", RouterProtocol: "unknown", RouterMapping: "unknown", MappingLifetime: "unknown", UpdateHealth: "unknown"}},
 	}
 	store, err := localapi.NewSnapshotStore(&snapshot)
 	if err != nil {

@@ -64,7 +64,7 @@ func TestHoldSetBoundsOverallPerNameAndKeepsAReserve(t *testing.T) {
 }
 
 // A name that cannot be ours (not under our domains, not in the snapshot) is answered at once, never held for the
-// grace: random names right after a deploy must not occupy the holds a real preview needs.
+// grace: random names right after a deploy must not occupy the holds a real temporary tunnel needs.
 func TestSharedTLSNameThatCannotBeOursIsNotHeld(t *testing.T) {
 	match, _ := browserTestMatch()
 	clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
@@ -166,7 +166,7 @@ func TestHTTPRouteHoldIsBounded(t *testing.T) {
 	}
 }
 
-// A name has no connection limit: 1,100 visitors from many addresses hold connections to one preview at once. One
+// A name has no connection limit: 1,100 visitors from many addresses hold connections to one temporary tunnel at once. One
 // address is still bounded by its handshake rate.
 func TestSharedTLSNameHasNoConnectionLimit(t *testing.T) {
 	match, _ := browserTestMatch()
@@ -204,7 +204,7 @@ func TestSharedTLSNameHasNoConnectionLimit(t *testing.T) {
 }
 
 // A name whose carrier is attached here waits for the server's slow first answer outside a takeover too; before, a
-// far edge (12-03 us-west-1, authority=timeout after 2 s) answered the first visitor of a live preview with a 404.
+// far edge (12-03 us-west-1, authority=timeout after 2 s) answered the first visitor of a live temporary tunnel with a 404.
 // A second visitor arriving during that slow answer shares its fetch and waits too: before, it was told "denied" when
 // the first visitor's 2 s bound ran out and got the 404 page (anvit 2026-12-14 07:40Z).
 func TestSharedTLSAttachedCarrierWaitsForSlowAuthority(t *testing.T) {
@@ -219,7 +219,7 @@ func TestSharedTLSAttachedCarrierWaitsForSlowAuthority(t *testing.T) {
 	defer registry.Close()
 	var calls atomic.Int32
 	controlServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if calls.Add(1) > 1 { // the warm-up answers at once, the new preview's forced refresh outlasts the 2 s bound
+		if calls.Add(1) > 1 { // the warm-up answers at once, the new temporary tunnel's forced refresh outlasts the 2 s bound
 			select {
 			case <-time.After(3 * time.Second):
 			case <-r.Context().Done():
@@ -237,9 +237,9 @@ func TestSharedTLSAttachedCarrierWaitsForSlowAuthority(t *testing.T) {
 	if _, err := authority.Snapshot(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	open := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: d.Binding.AccountID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration, RouteID: d.Binding.RouteID, RequestID: "preview-authority", Kind: "http"}
+	open := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: d.Binding.AccountID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration, RouteID: d.Binding.RouteID, RequestID: "tunnel-authority", Kind: "http"}
 	slow := func(ctx context.Context, host string) error {
-		_, err := authority.ResolvePreview(ctx, "publication_slow", host, 1, open)
+		_, err := authority.ResolveLease(ctx, "publication_slow", host, 1, open)
 		return err
 	}
 	var admitted atomic.Bool
@@ -273,7 +273,7 @@ func TestSharedTLSAttachedCarrierWaitsForSlowAuthority(t *testing.T) {
 	}
 }
 
-// A new preview's first visitor arrives when its carrier is attached here but the server's snapshot does not list its
+// A new temporary tunnel's first visitor arrives when its carrier is attached here but the server's snapshot does not list its
 // decision yet (the server lists it only after this edge reported the carrier): the fast answer without it is not a
 // denial, dispatch waits for the decision. Before, authority=denied was final and both visitors got the 404 page, the
 // second one from the remembered miss (anvit 2026-12-15 04:00Z).
@@ -309,12 +309,12 @@ func TestSharedTLSAttachedCarrierWaitsForUnpublishedDecision(t *testing.T) {
 	if _, err := authority.Snapshot(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	open := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: d.Binding.AccountID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration, RouteID: d.Binding.RouteID, RequestID: "preview-authority", Kind: "http"}
+	open := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: d.Binding.AccountID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration, RouteID: d.Binding.RouteID, RequestID: "tunnel-authority", Kind: "http"}
 	resolve := func(ctx context.Context, host string) error {
-		_, err := authority.ResolvePreview(ctx, d.Binding.PublicationID, host, d.Binding.RouteGeneration, open)
+		_, err := authority.ResolveLease(ctx, d.Binding.PublicationID, host, d.Binding.RouteGeneration, open)
 		return err
 	}
-	// The carrier is attached (the route matcher names the name); public previews are never admitted by it alone.
+	// The carrier is attached (the route matcher names the name); public temporary tunnels are never admitted by it alone.
 	shared := newSharedTLSListener(raw, authority, registry, func(string) bool { return true }, "", func(string) bool { return false }, resolve, nil)
 	shared.ServeUnknownNamesWithPage(serverTLS)
 	shared.routeGrace = func() time.Duration { return 0 }
@@ -364,7 +364,7 @@ func TestSharedTLSAdmitTakesAttachedCarrierAfterAuthorityTimeout(t *testing.T) {
 	if err := shared.Admit(match.Host); err != nil {
 		t.Fatalf("Admit after an authority timeout with the carrier here: %v, want taken", err)
 	}
-	pending := func(context.Context, string) error { return control.ErrPreviewPending }
+	pending := func(context.Context, string) error { return control.ErrLeasePending }
 	waiting := newSharedTLSListener(raw, &takedownAuthority{}, registry, func(string) bool { return true }, "", func(string) bool { return false }, pending, nil)
 	defer waiting.Close()
 	if err := waiting.Admit(match.Host); err != nil {

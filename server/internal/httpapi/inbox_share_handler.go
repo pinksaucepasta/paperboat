@@ -8,40 +8,40 @@ import (
 	"slices"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
 )
 
 // userMachineInboxShare shares one Inbox file as a temporary tunnel: the machine serves the file itself at the
 // tunnel's address (target scheme "file", address the Inbox file id), so the server never carries its
 // bytes. It needs both the Inbox authority (404 otherwise, as the listing) and the tunnel authority
 // of POST /v1/tunnels, and answers like it. The file must be at most maxBytes: the machine answers its size, not its name.
-func userMachineInboxShare(machines inboxAuthority, inbox InboxAPI, previews PreviewLeaseAPI, maxBytes int64) http.HandlerFunc {
+func userMachineInboxShare(machines inboxAuthority, inbox InboxAPI, leases TunnelLeaseAPI, maxBytes int64) http.HandlerFunc {
 	type request struct {
 		AccessMode string     `json:"access_mode"`
 		ExpiresAt  *time.Time `json:"expires_at"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
-		raw, _, err := readPreviewLeaseJSON(r, true)
+		raw, _, err := readTunnelLeaseJSON(r, true)
 		if err != nil {
-			writePreviewLeaseError(w, r, err)
+			writeTunnelLeaseError(w, r, err)
 			return
 		}
-		key, err := previewtunnelapi.ParseIdempotencyKey(r.Header)
+		key, err := tunnelapi.ParseIdempotencyKey(r.Header)
 		if err != nil {
-			writePreviewLeaseError(w, r, err)
+			writeTunnelLeaseError(w, r, err)
 			return
 		}
 		var body request
-		if err := decodePreviewLeaseBody(raw, &body); err != nil {
-			writePreviewLeaseError(w, r, err)
+		if err := decodeTunnelLeaseBody(raw, &body); err != nil {
+			writeTunnelLeaseError(w, r, err)
 			return
 		}
 		if body.ExpiresAt == nil {
-			writePreviewLeaseError(w, r, fmt.Errorf("%w: expires_at is required", previewv1.ErrInvalidInput))
+			writeTunnelLeaseError(w, r, fmt.Errorf("%w: expires_at is required", tunnellease.ErrInvalidInput))
 			return
 		}
-		requestContext, ok := previewTunnelRequestContext(w, r)
+		requestContext, ok := tunnelAPIRequestContext(w, r)
 		if !ok || !authorizeInbox(w, r, machines, requestContext.Actor.AccountID, true) {
 			return
 		}
@@ -62,15 +62,15 @@ func userMachineInboxShare(machines inboxAuthority, inbox InboxAPI, previews Pre
 		// The owner session is derived from the Idempotency-Key, so a retry with the same key replays the
 		// same create instead of conflicting with it.
 		session := sha256.Sum256([]byte(key))
-		result, err := previews.Create(r.Context(), requestContext, previewv1.CreateRequest{
+		result, err := leases.Create(r.Context(), requestContext, tunnellease.CreateRequest{
 			OwnerMachineID: r.PathValue("machine_id"), OwnerSessionID: "console_" + hex.EncodeToString(session[:16]), OwnerSessionKind: "foreground",
-			Target: previewv1.Target{Scheme: "file", Address: r.PathValue("file_id")}, AccessMode: body.AccessMode, ExpiresAt: body.ExpiresAt,
+			Target: tunnellease.Target{Scheme: "file", Address: r.PathValue("file_id")}, AccessMode: body.AccessMode, ExpiresAt: body.ExpiresAt,
 			Domains: []string{}, IdempotencyKey: key,
 		})
 		if err != nil {
-			writePreviewLeaseError(w, r, err)
+			writeTunnelLeaseError(w, r, err)
 			return
 		}
-		writePreviewCreateResult(w, result)
+		writeLeaseCreateResult(w, result)
 	}
 }

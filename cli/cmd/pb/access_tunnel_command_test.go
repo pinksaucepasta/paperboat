@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile/atomicfiletest"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/spf13/cobra"
 )
 
@@ -378,8 +378,8 @@ func TestLocalAccessTunnelClientHeartbeatMapsOKAndGone(t *testing.T) {
 }
 
 func TestAccessTunnelHeartbeatIntervalLeavesTwoMissedBeatsBeforeTheTTL(t *testing.T) {
-	if 3*preview.PrivateTCPAccessHeartbeatInterval > preview.PrivateTCPAccessHeartbeatTTL {
-		t.Fatalf("interval %v and TTL %v: a live command could be reaped after one missed beat", preview.PrivateTCPAccessHeartbeatInterval, preview.PrivateTCPAccessHeartbeatTTL)
+	if 3*tunnellease.PrivateTCPAccessHeartbeatInterval > tunnellease.PrivateTCPAccessHeartbeatTTL {
+		t.Fatalf("interval %v and TTL %v: a live command could be reaped after one missed beat", tunnellease.PrivateTCPAccessHeartbeatInterval, tunnellease.PrivateTCPAccessHeartbeatTTL)
 	}
 }
 

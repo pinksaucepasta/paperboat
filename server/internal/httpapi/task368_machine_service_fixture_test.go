@@ -23,23 +23,23 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/browseringress"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/lazyaccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/leasedispatch"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/metering"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/nativeprivateaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/peeridentity"
 	"github.com/pinksaucepasta/paperboat/server/internal/peersessions"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewdispatch"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/testauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
@@ -94,7 +94,7 @@ func TestTask368ServeMachineServices(t *testing.T) {
 	clear(key)
 	cfg := config.Default()
 	cfg.HTTP.PublicBaseURL = base
-	cfg.Tunnel.BaseDomain = "preview.example.test"
+	cfg.Tunnel.BaseDomain = "tunnel.example.test"
 	writer := audit.NewWriter(database)
 	signer, err := mint.NewEphemeral(time.Minute)
 	if err != nil {
@@ -142,15 +142,15 @@ func TestTask368ServeMachineServices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	previewStore, err := previewtunnelstore.New(database)
+	leaseStore, err := tunnelstore.New(database)
 	if err != nil {
 		t.Fatal(err)
 	}
-	previews, err := previewv1.NewService(previewStore, previewv1.Config{EndpointDomain: cfg.Tunnel.BaseDomain, CursorKey: []byte(secret)[:32], AttachmentReadiness: endpoints.PreviewReadiness{DB: database}})
+	leases, err := tunnellease.NewService(leaseStore, tunnellease.Config{EndpointDomain: cfg.Tunnel.BaseDomain, CursorKey: []byte(secret)[:32], AttachmentReadiness: endpoints.LeaseReadiness{DB: database}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	previewAPI, err := previewtunnelapi.NewService(previewStore, []byte(secret)[:32])
+	leaseAPI, err := tunnelapi.NewService(leaseStore, []byte(secret)[:32])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,12 +162,12 @@ func TestTask368ServeMachineServices(t *testing.T) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
 	defer transport.CloseIdleConnections()
-	dispatcher, err := previewdispatch.New(previewdispatch.Config{Resolver: previewdispatch.DBMachineRouteResolver{DB: database}, Signer: signer, Issuer: base, Client: &http.Client{Transport: transport}, Timeout: 10 * time.Second})
+	dispatcher, err := leasedispatch.New(leasedispatch.Config{Resolver: leasedispatch.DBMachineRouteResolver{DB: database}, Signer: signer, Issuer: base, Client: &http.Client{Transport: transport}, Timeout: 10 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
-	previews.ConfigureDispatcher(task368ObservedDispatch{t: t, next: dispatcher})
-	lazy := &lazyaccess.Activator{DB: database, Leases: previews}
+	leases.ConfigureDispatcher(task368ObservedDispatch{t: t, next: dispatcher})
+	lazy := &lazyaccess.Activator{DB: database, Leases: leases}
 	policies, err := lazyaccess.NewService(database, cfg.Tunnel.BaseDomain)
 	if err != nil {
 		t.Fatal(err)
@@ -177,17 +177,17 @@ func TestTask368ServeMachineServices(t *testing.T) {
 		t.Fatal(err)
 	}
 	browser.MachineServiceDomain = cfg.Tunnel.BaseDomain
-	machineVerifier, err := NewPreviewAttachmentMachineProofVerifier(enrollment)
+	machineVerifier, err := NewLeaseAttachmentMachineProofVerifier(enrollment)
 	if err != nil {
 		t.Fatal(err)
 	}
-	edgeVerifier, err := previewattachment.NewDBPreviewEdgeRequestVerifier(database, secret)
+	edgeVerifier, err := carrierauth.NewDBLeaseEdgeRequestVerifier(database, secret)
 	if err != nil {
 		t.Fatal(err)
 	}
 	browserHandlers := &BrowserAccessHandlers{Lazy: lazy, Access: browser, Ingress: &browseringress.Service{DB: database, Access: browser, Quota: billingService}, Edge: edgeVerifier, Machine: machineVerifier}
 	machineServices := machineservices.New(database, "local.example.test")
-	router := authTestOriginHandler{next: NewRouter(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: accounts, DeviceAuth: cliAuth, WorkspaceBilling: billingService, Machines: machines, MintKeys: signer, MachineServices: machineServices, NativePrivateAccess: &nativeprivateaccess.Service{Resolver: nativeResolver, Signer: signer, Issuer: base}, Enrollment: enrollment, RuntimeIdentity: enrollment, PeerIdentity: identities, PeerNetwork: network, LazyActivation: lazy, LazyPolicies: policies, PreviewLeases: previews, PreviewTunnelAPI: previewAPI, BrowserAccess: browserHandlers, MeteringRepo: metering.NewRuntimeRepository(database, cfg.UserMachines.OfflineAfter/2, cfg.ConfigSync.StaleHeartbeatAfter)})}
+	router := authTestOriginHandler{next: NewRouter(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: accounts, DeviceAuth: cliAuth, WorkspaceBilling: billingService, Machines: machines, MintKeys: signer, MachineServices: machineServices, NativePrivateAccess: &nativeprivateaccess.Service{Resolver: nativeResolver, Signer: signer, Issuer: base}, Enrollment: enrollment, RuntimeIdentity: enrollment, PeerIdentity: identities, PeerNetwork: network, LazyActivation: lazy, LazyPolicies: policies, TunnelLeases: leases, TunnelAPI: leaseAPI, BrowserAccess: browserHandlers, MeteringRepo: metering.NewRuntimeRepository(database, cfg.UserMachines.OfflineAfter/2, cfg.ConfigSync.StaleHeartbeatAfter)})}
 	type actor struct {
 		Name      string         `json:"name"`
 		AccountID string         `json:"account_id"`

@@ -267,7 +267,7 @@ func invalidCredentials(w http.ResponseWriter, r *http.Request) bool {
 // unknownName answers a request for a name that no route serves and that never reached the HTTP handler (the shared TLS
 // listener's unknown-name page). It gives what Policy gives such a name: a signed-out page load starts sign-in, a
 // signed-in one gets notFoundPage, anything else the plain 404, and the sign-in callback still runs. Keep it in step
-// with the unknown-host branch of Policy.ServeHTTP, except lazy preview activation: a name only reaches the HTTP
+// with the unknown-host branch of Policy.ServeHTTP, except lazy temporary tunnel activation: a name only reaches the HTTP
 // handler (and so Activate) once the listener admits it, and a name admitted nowhere never could activate.
 // host (the TLS server name) replaces the Host header, so begin and the callback act on the name that was reached.
 func (b *BrowserAccess) unknownName(w http.ResponseWriter, r *http.Request, host string) {
@@ -618,7 +618,7 @@ func hasBrowserDecision(ctx context.Context, m route.RouteMatch) bool {
 }
 
 // crossSiteSubresource rejects cookie-authorized requests that another site, or
-// another preview/tunnel host sharing this registrable domain, started without a
+// another tunnel host sharing this registrable domain, started without a
 // top-level navigation. Without a public-suffix listing those hosts are
 // same-site, so SameSite=Lax alone does not separate them. A request without
 // Sec-Fetch-Site (old browsers, scripts) is not proven same-site: it passes only

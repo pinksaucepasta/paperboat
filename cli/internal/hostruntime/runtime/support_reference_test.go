@@ -18,7 +18,7 @@ func TestAdoptSupportReference(t *testing.T) {
 	} {
 		var got string
 		handler := adoptSupportReference(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = supportref.FromContext(r.Context()) }))
-		request := httptest.NewRequest(http.MethodPost, "/v1/preview-launches", nil)
+		request := httptest.NewRequest(http.MethodPost, "/v1/tunnel-launches", nil)
 		if c.header != "" {
 			request.Header.Set(supportref.Header, c.header)
 		}

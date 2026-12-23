@@ -20,7 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/spf13/cobra"
@@ -30,12 +30,12 @@ func TestPreviewConsoleTransferPreservesURLAndCleansCanceledHandoff(t *testing.T
 	for _, mode := range []string{"success", "cancel", "retry", "uncertain"} {
 		t.Run(mode, func(t *testing.T) {
 			cancelAfterTransfer := mode == "cancel" || mode == "uncertain"
-			registry, err := preview.NewRuntimeOwnerSessionRegistry(preview.RuntimeOwnerSessionRegistryConfig{MachineID: "machine_cli", RuntimeDone: make(chan struct{})})
+			registry, err := tunnellease.NewRuntimeOwnerSessionRegistry(tunnellease.RuntimeOwnerSessionRegistryConfig{MachineID: "machine_cli", RuntimeDone: make(chan struct{})})
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer registry.Close()
-			manager, err := preview.NewOwnerSessionLeaseManager(preview.OwnerSessionLeaseManagerConfig{MachineID: "machine_cli", ControlToken: "control_secret", Registry: registry})
+			manager, err := tunnellease.NewOwnerSessionLeaseManager(tunnellease.OwnerSessionLeaseManagerConfig{MachineID: "machine_cli", ControlToken: "control_secret", Registry: registry})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -58,7 +58,7 @@ func TestPreviewConsoleTransferPreservesURLAndCleansCanceledHandoff(t *testing.T
 			})}
 			ownerServer := httptest.NewServer(ownerHandler)
 			defer ownerServer.Close()
-			ownerClient, err := preview.NewLocalOwnerSessionClient(ownerServer.URL, "control_secret", ownerServer.Client())
+			ownerClient, err := tunnellease.NewLocalOwnerSessionClient(ownerServer.URL, "control_secret", ownerServer.Client())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -72,7 +72,7 @@ func TestPreviewConsoleTransferPreservesURLAndCleansCanceledHandoff(t *testing.T
 					return nil, "", 500
 				}
 				owner := requestLease(body)["owner_session_id"].(string)
-				ownerDone, err = registry.OwnerSessionDoneForTarget("account_cli", "machine_cli", owner, preview.OwnerSessionLocalLease, preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"})
+				ownerDone, err = registry.OwnerSessionDoneForTarget("account_cli", "machine_cli", owner, tunnellease.OwnerSessionLocalLease, tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"})
 				if err != nil {
 					t.Error(err)
 				}
@@ -84,12 +84,12 @@ func TestPreviewConsoleTransferPreservesURLAndCleansCanceledHandoff(t *testing.T
 			deps := defaultPreviewDependencies()
 			deps.client = func(*cobra.Command) (*api.Client, error) { return client, nil }
 			deps.machineID = func() (string, error) { return "machine_cli", nil }
-			deps.carrier = func(context.Context, preview.LeaseTarget, string, string) (preview.Carrier, error) {
+			deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
 				return carrier, nil
 			}
-			deps.owner = func() (*preview.LocalOwnerSessionClient, error) { return ownerClient, nil }
+			deps.owner = func() (*tunnellease.LocalOwnerSessionClient, error) { return ownerClient, nil }
 			deps.isTerminal = func(*cobra.Command) bool { return true }
-			deps.console = func(command *cobra.Command, lease preview.Lease, target preview.LeaseTarget, visibility string, domains []string, client *api.Client, ended <-chan error, transfer func(context.Context, time.Duration) (time.Time, error)) (previewConsoleResult, error) {
+			deps.console = func(command *cobra.Command, lease tunnellease.Lease, target tunnellease.LeaseTarget, visibility string, domains []string, client *api.Client, ended <-chan error, transfer func(context.Context, time.Duration) (time.Time, error)) (previewConsoleResult, error) {
 				if lease.State != "ready" || lease.Endpoint == "" {
 					t.Fatal("console started before readiness")
 				}
@@ -164,7 +164,7 @@ func TestPreviewConsoleTransferPreservesURLAndCleansCanceledHandoff(t *testing.T
 }
 
 func TestPreviewConsoleControlsAndErrors(t *testing.T) {
-	model := previewConsoleModel{ctx: context.Background(), lease: preview.Lease{Endpoint: "https://preview.example", State: "ready"}, target: preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, visibility: "private", input: textinput.New(), perform: func(action, value string) tea.Cmd {
+	model := previewConsoleModel{ctx: context.Background(), lease: tunnellease.Lease{Endpoint: "https://preview.example", State: "ready"}, target: tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, visibility: "private", input: textinput.New(), perform: func(action, value string) tea.Cmd {
 		return func() tea.Msg { return previewConsoleResult{action: action} }
 	}}
 	next, _ := model.Update(tea.KeyPressMsg{Text: string('b')})
@@ -210,7 +210,7 @@ func TestPreviewConsolePollFailureObservationRecoversAndAvoidsOwnedHTTPDuplicate
 	var faults []errorreport.Fault
 	restore := errorreport.InstallFaultObserver(func(_ context.Context, fault errorreport.Fault) { faults = append(faults, fault) })
 	defer restore()
-	model := previewConsoleModel{ctx: ctx, lease: preview.Lease{Endpoint: "https://preview.example", State: "ready"}, input: textinput.New()}
+	model := previewConsoleModel{ctx: ctx, lease: tunnellease.Lease{Endpoint: "https://preview.example", State: "ready"}, input: textinput.New()}
 	privateCause := errors.New("poll body included private-credential=do-not-display")
 
 	apply := func(input tea.Msg) previewConsoleModel {
@@ -230,7 +230,7 @@ func TestPreviewConsolePollFailureObservationRecoversAndAvoidsOwnedHTTPDuplicate
 	if len(faults) != 1 {
 		t.Fatalf("unchanged poll failure produced duplicate observations: %d", len(faults))
 	}
-	apply(previewConsoleStatus{lease: api.PreviewLease{State: "ready"}})
+	apply(previewConsoleStatus{lease: api.TunnelLease{State: "ready"}})
 	if model.pollError != "" || model.lastPollFault != nil || model.pollObserved {
 		t.Fatal("healthy poll did not clear the failure episode")
 	}
@@ -256,7 +256,7 @@ func TestPreviewConsolePollFailureObservationRecoversAndAvoidsOwnedHTTPDuplicate
 	defer server.Close()
 	client := api.New(server.URL, config.Credential{}, server.Client())
 	prior := len(faults)
-	_, requestErr := client.GetPreviewLease(ctx, "prv_preview")
+	_, requestErr := client.GetTunnelLease(ctx, "prv_preview")
 	if requestErr == nil || !errorreport.HTTPAttemptObserved(requestErr) {
 		t.Fatalf("fixture did not produce an already observed HTTP attempt: %v", requestErr)
 	}
@@ -273,10 +273,10 @@ func TestPreviewConsolePollFailureObservationRecoversAndAvoidsOwnedHTTPDuplicate
 }
 
 func TestPreviewConsoleResizesSanitizesAndPreservesActionErrors(t *testing.T) {
-	model := previewConsoleModel{lease: preview.Lease{Endpoint: "https://preview.example/\x1b]52;c;payload\x07", State: "ready"}, target: preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, visibility: "private", input: textinput.New(), status: "Try the connector again"}
+	model := previewConsoleModel{lease: tunnellease.Lease{Endpoint: "https://preview.example/\x1b]52;c;payload\x07", State: "ready"}, target: tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, visibility: "private", input: textinput.New(), status: "Try the connector again"}
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 28, Height: 12})
 	model = next.(previewConsoleModel)
-	next, _ = model.Update(previewConsoleStatus{lease: api.PreviewLease{State: "ready", Domains: []api.TunnelDomain{{Hostname: "app.example.com", State: "waiting_dns", Certificate: tunnelv1.DomainCertificate{State: "pending"}}}}})
+	next, _ = model.Update(previewConsoleStatus{lease: api.TunnelLease{State: "ready", Domains: []api.TunnelDomain{{Hostname: "app.example.com", State: "waiting_dns", Certificate: tunnelv1.DomainCertificate{State: "pending"}}}}})
 	model = next.(previewConsoleModel)
 	if model.status != "Try the connector again" || !strings.Contains(model.content(), "waiting_dns") {
 		t.Fatal("poll lost domain status or action error")
@@ -311,7 +311,7 @@ func TestPreviewConsolePreferencesPanelsKeysAndSafetyControls(t *testing.T) {
 	doc := preferences.Default()
 	doc.TUI.Keys = map[string]string{"tunnel_open": "x", "tunnel_background": "y", "tunnel_permanent": "z", "tunnel_stop": "w"}
 	doc.TUI.TunnelPanels = []string{"expiry", "target"}
-	model := previewConsoleModel{ctx: preferences.WithContext(context.Background(), doc), lease: preview.Lease{Endpoint: "https://preview.example", State: "ready"}, target: preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, visibility: "private", domains: []string{"app.example.com"}, input: textinput.New(), status: "Action needs retry", perform: func(action, value string) tea.Cmd {
+	model := previewConsoleModel{ctx: preferences.WithContext(context.Background(), doc), lease: tunnellease.Lease{Endpoint: "https://preview.example", State: "ready"}, target: tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, visibility: "private", domains: []string{"app.example.com"}, input: textinput.New(), status: "Action needs retry", perform: func(action, value string) tea.Cmd {
 		return func() tea.Msg { return previewConsoleResult{action: action} }
 	}}
 	content := model.content()
@@ -362,7 +362,7 @@ func TestPreviewConsoleThemeAndAccentAreContextLocal(t *testing.T) {
 	doc := preferences.Default()
 	doc.TUI.Theme = "dark"
 	doc.TUI.Accent = "#123456"
-	model := previewConsoleModel{ctx: preferences.WithContext(context.Background(), doc), lease: preview.Lease{Endpoint: "https://preview.example", State: "ready"}, width: 80, height: 24, input: textinput.New()}
+	model := previewConsoleModel{ctx: preferences.WithContext(context.Background(), doc), lease: tunnellease.Lease{Endpoint: "https://preview.example", State: "ready"}, width: 80, height: 24, input: textinput.New()}
 	colored := model.View().Content
 	if !strings.Contains(colored, "38;2;18;52;86") {
 		t.Fatalf("context accent not applied: %q", colored)
@@ -381,7 +381,7 @@ func TestPreviewConsoleThemeAndAccentAreContextLocal(t *testing.T) {
 // Mouse moves, scrolling and poll ticks arrive constantly; none of them may re-wrap the
 // body, and View must draw the viewport as it is instead of laying it out again.
 func TestPreviewConsoleLaysOutOnlyWhenContentChanges(t *testing.T) {
-	model := previewConsoleModel{ctx: context.Background(), lease: preview.Lease{Endpoint: "https://preview.example", State: "ready"}, target: preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, visibility: "private", input: textinput.New()}
+	model := previewConsoleModel{ctx: context.Background(), lease: tunnellease.Lease{Endpoint: "https://preview.example", State: "ready"}, target: tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, visibility: "private", input: textinput.New()}
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 60, Height: 20})
 	model = next.(previewConsoleModel)
 	if !strings.Contains(model.view.View(), "127.0.0.1:3000") {
@@ -397,7 +397,7 @@ func TestPreviewConsoleLaysOutOnlyWhenContentChanges(t *testing.T) {
 			t.Fatalf("%T re-laid-out the unchanged body", msg)
 		}
 	}
-	next, _ = model.Update(previewConsoleStatus{lease: api.PreviewLease{State: "ready"}})
+	next, _ = model.Update(previewConsoleStatus{lease: api.TunnelLease{State: "ready"}})
 	if strings.Contains(next.(previewConsoleModel).view.View(), "SENTINEL") {
 		t.Fatal("a status poll left stale content")
 	}

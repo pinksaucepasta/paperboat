@@ -16,7 +16,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"github.com/spf13/cobra"
 )
@@ -70,7 +70,7 @@ func TestPreviewCommandDomainsUsesCanonicalRequestAndSafeProjection(t *testing.T
 	deps.client = func(*cobra.Command) (*api.Client, error) { return client, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
 	carrier := &cliPreviewCarrier{ready: make(chan struct{})}
-	deps.carrier = func(context.Context, preview.LeaseTarget, string, string) (preview.Carrier, error) {
+	deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
 		return carrier, nil
 	}
 
@@ -105,7 +105,7 @@ func TestPreviewCommandDomainsUsesCanonicalRequestAndSafeProjection(t *testing.T
 		}
 	}
 
-	var lease api.PreviewLease
+	var lease api.TunnelLease
 	if err := json.NewDecoder(bytes.NewReader(output.Bytes())).Decode(&lease); err != nil {
 		t.Fatalf("JSON output = %q: %v", output.String(), err)
 	}
@@ -310,7 +310,7 @@ func TestPreviewDomainJSONOutputFailureStopsSession(t *testing.T) {
 	deps := defaultPreviewDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) { return client, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
-	deps.carrier = func(context.Context, preview.LeaseTarget, string, string) (preview.Carrier, error) {
+	deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
 		return &cliPreviewCarrier{ready: make(chan struct{})}, nil
 	}
 	sentinel := errors.New("domain output failed")

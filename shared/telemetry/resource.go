@@ -31,7 +31,7 @@ const DimensionControl health.Dimension = "control"
 var (
 	resourceIDPattern     = lazyre.New(`^[A-Za-z0-9._:-]{3,128}$`)
 	healthResourceKindSet = map[string]struct{}{
-		"preview_lease": {}, "tunnel": {}, "route": {}, "domain_binding": {}, "connector": {},
+		"tunnel_lease": {}, "tunnel": {}, "route": {}, "domain_binding": {}, "connector": {},
 	}
 	actorTypeSet              = map[string]struct{}{"user": {}, "host": {}, "system": {}, "edge": {}}
 	metadataKeyPattern        = lazyre.New(`(?i)(token|secret|private[_-]?key|authorization|password|cookie)`)
@@ -285,7 +285,7 @@ func ValidOpaqueID(value string) bool {
 
 func hasKnownOpaqueNamespace(value string) bool {
 	for _, prefix := range []string{
-		"account_", "actor_", "assignment_", "certificate_", "connector_", "cor_", "corr_", "correlation_", "cur_", "machine_", "domain_", "edge_", "err_", "event_", "evt_", "gen_", "host_", "log_", "machine_", "op_", "operation_", "preview_", "prv_", "req_", "request_", "resource_", "route_", "session_", "tunnel_", "tun_",
+		"account_", "actor_", "assignment_", "certificate_", "connector_", "cor_", "corr_", "correlation_", "cur_", "machine_", "domain_", "edge_", "err_", "event_", "evt_", "gen_", "host_", "log_", "machine_", "op_", "operation_", "prv_", "req_", "request_", "resource_", "route_", "session_", "tunnel_", "tun_",
 	} {
 		if strings.HasPrefix(strings.ToLower(value), prefix) {
 			return true

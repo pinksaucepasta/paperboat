@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 	"golang.org/x/net/idna"
 )
@@ -61,11 +61,11 @@ func NewResourceService(repository ResourceRepository, config ResourceConfig) (*
 	return &ResourceService{repository: repository, cursors: cursors, now: now, newID: newID, publicTCPPortMin: config.PublicTCPPortMin, publicTCPPortMax: config.PublicTCPPortMax}, nil
 }
 
-func (s *ResourceService) authorize(request previewtunnelapi.RequestContext, action string, requireHost bool) error {
-	return previewtunnelapi.Authorize(request.Actor, previewtunnelapi.AccessRequest{AccountID: request.Actor.AccountID, Resource: "tunnels", Action: action, RequireHost: requireHost})
+func (s *ResourceService) authorize(request tunnelapi.RequestContext, action string, requireHost bool) error {
+	return tunnelapi.Authorize(request.Actor, tunnelapi.AccessRequest{AccountID: request.Actor.AccountID, Resource: "tunnels", Action: action, RequireHost: requireHost})
 }
 
-func (s *ResourceService) ListRoutes(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, rawCursor string, limit int) (RoutePage, error) {
+func (s *ResourceService) ListRoutes(ctx context.Context, request tunnelapi.RequestContext, tunnelID, rawCursor string, limit int) (RoutePage, error) {
 	if err := s.authorize(request, "read", false); err != nil {
 		return RoutePage{}, err
 	}
@@ -106,7 +106,7 @@ func (s *ResourceService) ListRoutes(ctx context.Context, request previewtunnela
 	return page, nil
 }
 
-func (s *ResourceService) GetRoute(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, routeID string) (RouteView, error) {
+func (s *ResourceService) GetRoute(ctx context.Context, request tunnelapi.RequestContext, tunnelID, routeID string) (RouteView, error) {
 	if err := s.authorize(request, "read", false); err != nil {
 		return RouteView{}, err
 	}
@@ -121,7 +121,7 @@ func (s *ResourceService) GetRoute(ctx context.Context, request previewtunnelapi
 	return s.routeView(ctx, row)
 }
 
-func (s *ResourceService) CreateRoute(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID string, input RouteCreateRequest) (RouteMutationResult, error) {
+func (s *ResourceService) CreateRoute(ctx context.Context, request tunnelapi.RequestContext, tunnelID string, input RouteCreateRequest) (RouteMutationResult, error) {
 	if err := s.authorize(request, "write", false); err != nil {
 		return RouteMutationResult{}, err
 	}
@@ -173,10 +173,10 @@ func (s *ResourceService) CreateRoute(ctx context.Context, request previewtunnel
 	if err != nil {
 		return RouteMutationResult{}, err
 	}
-	return RouteMutationResult{Route: view, Operation: previewtunnelapi.OperationView(result.Operation, request.RequestID), Replayed: result.Replayed, Changed: result.Changed}, nil
+	return RouteMutationResult{Route: view, Operation: tunnelapi.OperationView(result.Operation, request.RequestID), Replayed: result.Replayed, Changed: result.Changed}, nil
 }
 
-func (s *ResourceService) PatchRoute(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, routeID string, input RoutePatchRequest) (RouteMutationResult, error) {
+func (s *ResourceService) PatchRoute(ctx context.Context, request tunnelapi.RequestContext, tunnelID, routeID string, input RoutePatchRequest) (RouteMutationResult, error) {
 	if err := s.authorize(request, "write", false); err != nil {
 		return RouteMutationResult{}, err
 	}
@@ -215,10 +215,10 @@ func (s *ResourceService) PatchRoute(ctx context.Context, request previewtunnela
 	if err != nil {
 		return RouteMutationResult{}, err
 	}
-	return RouteMutationResult{Route: view, Operation: previewtunnelapi.OperationView(result.Operation, request.RequestID), Replayed: result.Replayed, Changed: result.Changed}, nil
+	return RouteMutationResult{Route: view, Operation: tunnelapi.OperationView(result.Operation, request.RequestID), Replayed: result.Replayed, Changed: result.Changed}, nil
 }
 
-func (s *ResourceService) DeleteRoute(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, routeID string, input ResourceMutationInput) (RouteMutationResult, error) {
+func (s *ResourceService) DeleteRoute(ctx context.Context, request tunnelapi.RequestContext, tunnelID, routeID string, input ResourceMutationInput) (RouteMutationResult, error) {
 	if err := s.authorize(request, "write", false); err != nil {
 		return RouteMutationResult{}, err
 	}
@@ -245,10 +245,10 @@ func (s *ResourceService) DeleteRoute(ctx context.Context, request previewtunnel
 	if err != nil {
 		return RouteMutationResult{}, err
 	}
-	return RouteMutationResult{Route: view, Operation: previewtunnelapi.OperationView(result.Operation, request.RequestID), Replayed: result.Replayed, Changed: result.Changed}, nil
+	return RouteMutationResult{Route: view, Operation: tunnelapi.OperationView(result.Operation, request.RequestID), Replayed: result.Replayed, Changed: result.Changed}, nil
 }
 
-func (s *ResourceService) ListDomains(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, rawCursor string, limit int) (DomainPage, error) {
+func (s *ResourceService) ListDomains(ctx context.Context, request tunnelapi.RequestContext, tunnelID, rawCursor string, limit int) (DomainPage, error) {
 	if err := s.authorize(request, "read", false); err != nil {
 		return DomainPage{}, err
 	}
@@ -289,7 +289,7 @@ func (s *ResourceService) ListDomains(ctx context.Context, request previewtunnel
 	return page, nil
 }
 
-func (s *ResourceService) GetDomain(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, domainID string) (DomainView, error) {
+func (s *ResourceService) GetDomain(ctx context.Context, request tunnelapi.RequestContext, tunnelID, domainID string) (DomainView, error) {
 	if err := s.authorize(request, "read", false); err != nil {
 		return DomainView{}, err
 	}
@@ -308,7 +308,7 @@ func (s *ResourceService) GetDomain(ctx context.Context, request previewtunnelap
 	return DomainViewFromRow(row, verified[row.WorkspaceDomainID.String]), nil
 }
 
-func (s *ResourceService) CreateDomain(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID string, input DomainCreateRequest) (DomainMutationResult, error) {
+func (s *ResourceService) CreateDomain(ctx context.Context, request tunnelapi.RequestContext, tunnelID string, input DomainCreateRequest) (DomainMutationResult, error) {
 	if err := s.authorize(request, "write", false); err != nil {
 		return DomainMutationResult{}, err
 	}
@@ -373,10 +373,10 @@ func (s *ResourceService) CreateDomain(ctx context.Context, request previewtunne
 	if err != nil {
 		return DomainMutationResult{}, err
 	}
-	return DomainMutationResult{Domain: DomainViewFromRow(result.Domain, verified[result.Domain.WorkspaceDomainID.String]), Operation: previewtunnelapi.OperationView(result.Operation, request.RequestID), Replayed: result.Replayed, Changed: result.Changed}, nil
+	return DomainMutationResult{Domain: DomainViewFromRow(result.Domain, verified[result.Domain.WorkspaceDomainID.String]), Operation: tunnelapi.OperationView(result.Operation, request.RequestID), Replayed: result.Replayed, Changed: result.Changed}, nil
 }
 
-func (s *ResourceService) DeleteDomain(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, domainID string, input ResourceMutationInput) (DomainMutationResult, error) {
+func (s *ResourceService) DeleteDomain(ctx context.Context, request tunnelapi.RequestContext, tunnelID, domainID string, input ResourceMutationInput) (DomainMutationResult, error) {
 	if err := s.authorize(request, "write", false); err != nil {
 		return DomainMutationResult{}, err
 	}
@@ -402,7 +402,7 @@ func (s *ResourceService) DeleteDomain(ctx context.Context, request previewtunne
 	if err != nil {
 		return DomainMutationResult{}, err
 	}
-	return DomainMutationResult{Domain: DomainViewFromRow(result.Domain, true), Operation: previewtunnelapi.OperationView(result.Operation, request.RequestID), Replayed: result.Replayed, Changed: result.Changed}, nil
+	return DomainMutationResult{Domain: DomainViewFromRow(result.Domain, true), Operation: tunnelapi.OperationView(result.Operation, request.RequestID), Replayed: result.Replayed, Changed: result.Changed}, nil
 }
 
 func validateDNSProvider(value string) (string, error) {
@@ -440,7 +440,7 @@ func normalizeDomainCertificateStrategy(value, matchType, protocol string) (stri
 	}
 }
 
-func (s *ResourceService) ListTunnelLogs(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, rawCursor string, limit int) (LogPage, error) {
+func (s *ResourceService) ListTunnelLogs(ctx context.Context, request tunnelapi.RequestContext, tunnelID, rawCursor string, limit int) (LogPage, error) {
 	if err := s.authorize(request, "read", false); err != nil {
 		return LogPage{}, err
 	}
@@ -483,8 +483,8 @@ func (s *ResourceService) ListTunnelLogs(ctx context.Context, request previewtun
 }
 
 func validateResourceListLimit(limit int) error {
-	if limit < 1 || limit > previewtunnelapi.MaximumPageLimit {
-		return fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidInput, previewtunnelapi.MaximumPageLimit)
+	if limit < 1 || limit > tunnelapi.MaximumPageLimit {
+		return fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidInput, tunnelapi.MaximumPageLimit)
 	}
 	return nil
 }
@@ -531,7 +531,7 @@ func routeView(row dbsqlc.TunnelRoute) RouteView {
 	view := RouteView{Schema: Schema, Kind: "route", ID: row.ID, TunnelID: row.TunnelID, Name: row.Name, Protocol: wireProtocol(row.Protocol), HostMatch: hostMatch,
 		PathPrefix: nullStringPointer(row.PathPrefix), Origin: origin, Priority: row.Priority, ConnectTimeoutMS: row.ConnectTimeoutMs, IdleTimeoutMS: row.IdleTimeoutMs,
 		MaxConcurrentStreams: row.MaxConcurrentStreams, DesiredState: row.DesiredState, Generation: row.Generation,
-		ETag: previewtunnelapi.ETag("route", row.ID, row.Generation), PublicTCPListenerID: nullStringValue(row.PublicTcpListenerID), PublicTCPPort: row.PublicTcpPort.Int32,
+		ETag: tunnelapi.ETag("route", row.ID, row.Generation), PublicTCPListenerID: nullStringValue(row.PublicTcpListenerID), PublicTCPPort: row.PublicTcpPort.Int32,
 		RewriteRules: routeRewriteRules(row.RewriteRules)}
 	if row.Protocol == "udp" {
 		view.PublicTCPPort, view.PublicUDPPort, view.ProxyProtocol = 0, row.PublicTcpPort.Int32, row.ProxyProtocol
@@ -582,7 +582,7 @@ func DomainViewFromRow(row dbsqlc.TunnelDomain, verified bool) DomainView {
 		labels = &value
 	}
 	return DomainView{Schema: Schema, Kind: "domain_binding", ID: row.ID, AccountID: row.AccountID, TunnelID: row.TunnelID, RouteID: row.RouteID, Hostname: row.Hostname, MatchType: row.MatchType,
-		WildcardLabels: labels, CertificateStrategy: row.CertificateStrategy, State: wireDomainLifecycleState(row, verified), DNS: dns, Certificate: certificate, Generation: row.Generation, ETag: previewtunnelapi.ETag("domain_binding", row.ID, row.Generation)}
+		WildcardLabels: labels, CertificateStrategy: row.CertificateStrategy, State: wireDomainLifecycleState(row, verified), DNS: dns, Certificate: certificate, Generation: row.Generation, ETag: tunnelapi.ETag("domain_binding", row.ID, row.Generation)}
 }
 
 func wireDomainLifecycleState(row dbsqlc.TunnelDomain, verified bool) string {
@@ -622,7 +622,7 @@ func logView(entry dbsqlc.ListTunnelLogsV1Row) (LogEntry, error) {
 	if err := decoder.Decode(&metadata); err != nil {
 		return LogEntry{}, fmt.Errorf("decode log metadata: %w", err)
 	}
-	safe, err := previewtunnelapi.SafeMetadata(metadata)
+	safe, err := tunnelapi.SafeMetadata(metadata)
 	if err != nil {
 		return LogEntry{}, err
 	}
@@ -633,11 +633,11 @@ func logView(entry dbsqlc.ListTunnelLogsV1Row) (LogEntry, error) {
 func validateLogText(value string, maxLength int) error {
 	value = strings.TrimSpace(value)
 	if value == "" || len(value) > maxLength || strings.ContainsAny(value, "\r\n\x00") {
-		return previewtunnelapi.ErrUnsafeMetadata
+		return tunnelapi.ErrUnsafeMetadata
 	}
 	upper := strings.ToUpper(value)
 	if strings.Contains(upper, "BEGIN PRIVATE KEY") || strings.Contains(upper, "BEARER ") || strings.Contains(upper, "PASSWORD=") || strings.Contains(upper, "TOKEN=") || strings.Contains(upper, "AUTHORIZATION=") || strings.Contains(upper, "AUTHORIZATION:") {
-		return previewtunnelapi.ErrUnsafeMetadata
+		return tunnelapi.ErrUnsafeMetadata
 	}
 	for _, token := range strings.Fields(value) {
 		candidate := strings.Trim(token, "\"'()[]{}<>,.;")
@@ -649,12 +649,12 @@ func validateLogText(value string, maxLength int) error {
 			continue
 		}
 		if parsed.User != nil {
-			return previewtunnelapi.ErrUnsafeMetadata
+			return tunnelapi.ErrUnsafeMetadata
 		}
 		for key := range parsed.Query() {
 			normalized := strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.ToLower(key))
 			if strings.Contains(normalized, "token") || strings.Contains(normalized, "secret") || normalized == "password" || normalized == "authorization" {
-				return previewtunnelapi.ErrUnsafeMetadata
+				return tunnelapi.ErrUnsafeMetadata
 			}
 		}
 	}
@@ -667,7 +667,7 @@ func validateLogCorrelation(value string) error {
 	}
 	for _, character := range value {
 		if !(character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z' || character >= '0' && character <= '9' || strings.ContainsRune("._:-", character)) {
-			return previewtunnelapi.ErrUnsafeMetadata
+			return tunnelapi.ErrUnsafeMetadata
 		}
 	}
 	return nil
@@ -1194,12 +1194,12 @@ func (c *resourceCursorCodec) sign(payload []byte) []byte {
 func (c *resourceCursorCodec) encode(payload any) (string, error) {
 	raw, err := json.Marshal(payload)
 	if err != nil || len(raw) > 512 {
-		return "", previewtunnelapi.ErrInvalidCursor
+		return "", tunnelapi.ErrInvalidCursor
 	}
 	signature := c.sign(raw)
 	token := base64.RawURLEncoding.EncodeToString(raw) + "." + base64.RawURLEncoding.EncodeToString(signature)
 	if len(token) > 2048 {
-		return "", previewtunnelapi.ErrInvalidCursor
+		return "", tunnelapi.ErrInvalidCursor
 	}
 	return token, nil
 }
@@ -1208,31 +1208,31 @@ func (c *resourceCursorCodec) decode(raw string, target any) error {
 		return nil
 	}
 	if len(raw) > 2048 {
-		return previewtunnelapi.ErrInvalidCursor
+		return tunnelapi.ErrInvalidCursor
 	}
 	parts := strings.Split(raw, ".")
 	if len(parts) != 2 {
-		return previewtunnelapi.ErrInvalidCursor
+		return tunnelapi.ErrInvalidCursor
 	}
 	enc := base64.RawURLEncoding.Strict()
 	payload, err := enc.DecodeString(parts[0])
 	if err != nil || len(payload) == 0 || len(payload) > 512 {
-		return previewtunnelapi.ErrInvalidCursor
+		return tunnelapi.ErrInvalidCursor
 	}
 	signature, err := enc.DecodeString(parts[1])
 	if err != nil || len(signature) != sha256.Size || !hmac.Equal(signature, c.sign(payload)) {
-		return previewtunnelapi.ErrInvalidCursor
+		return tunnelapi.ErrInvalidCursor
 	}
 	decoder := json.NewDecoder(bytes.NewReader(payload))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
-		return previewtunnelapi.ErrInvalidCursor
+		return tunnelapi.ErrInvalidCursor
 	}
 	return nil
 }
 func (c *resourceCursorCodec) EncodeList(kind, accountID, tunnelID string, position ListPosition) (string, error) {
 	if kind == "" || accountID == "" || tunnelID == "" || position.ID == "" || position.CreatedAt.IsZero() {
-		return "", previewtunnelapi.ErrInvalidCursor
+		return "", tunnelapi.ErrInvalidCursor
 	}
 	return c.encode(resourceCursorPayload{Version: 1, Kind: kind, AccountID: accountID, TunnelID: tunnelID, CreatedAt: position.CreatedAt.UTC(), ID: position.ID})
 }
@@ -1242,7 +1242,7 @@ func (c *resourceCursorCodec) DecodeList(raw, kind, accountID, tunnelID string) 
 	}
 	var value resourceCursorPayload
 	if err := c.decode(raw, &value); err != nil || value.Version != 1 || value.Kind != kind || value.AccountID != accountID || value.TunnelID != tunnelID || value.ID == "" || value.CreatedAt.IsZero() {
-		return nil, previewtunnelapi.ErrInvalidCursor
+		return nil, tunnelapi.ErrInvalidCursor
 	}
 	return &ListPosition{ID: value.ID, CreatedAt: value.CreatedAt.UTC()}, nil
 }
@@ -1251,7 +1251,7 @@ func (s *ResourceService) decodeListCursor(raw, accountID, tunnelID, kind string
 }
 func (c *resourceCursorCodec) EncodeLog(kind, accountID, scopeID string, sequence int64) (string, error) {
 	if kind == "" || accountID == "" || scopeID == "" || sequence < 0 {
-		return "", previewtunnelapi.ErrInvalidCursor
+		return "", tunnelapi.ErrInvalidCursor
 	}
 	return c.encode(logCursorPayload{Version: 1, Kind: kind, AccountID: accountID, ScopeID: scopeID, Sequence: sequence})
 }
@@ -1261,7 +1261,7 @@ func (c *resourceCursorCodec) DecodeLog(raw, kind, accountID, scopeID string) (i
 	}
 	var value logCursorPayload
 	if err := c.decode(raw, &value); err != nil || value.Version != 1 || value.Kind != kind || value.AccountID != accountID || value.ScopeID != scopeID || value.Sequence < 0 {
-		return 0, previewtunnelapi.ErrInvalidCursor
+		return 0, tunnelapi.ErrInvalidCursor
 	}
 	return value.Sequence, nil
 }

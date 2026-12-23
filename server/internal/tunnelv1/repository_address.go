@@ -32,7 +32,7 @@ type AddressCheck struct {
 const portsOnlySQL = `(SELECT bool_and(r.protocol IN ('tcp','udp')) IS TRUE FROM paperboat.tunnel_routes r WHERE r.tunnel_id=t.id AND r.deleted_at IS NULL)`
 
 // CheckAddress reads the stored (unmasked) endpoint. A tunnel's hostname is reserved in managed_hostnames for its
-// whole life (and after deletion), so this covers tunnels, previews and machine hostnames alike; a name another
+// whole life (and after deletion), so this covers tunnels, temporary tunnels and machine hostnames alike; a name another
 // tunnel is moving to or just left (tunnel_address_holds) is not free either, nor is a region's name: DNS has names under it.
 func (r *SQLRepository) CheckAddress(ctx context.Context, accountID, tunnelID, label string) (AddressCheck, error) {
 	var check AddressCheck
@@ -334,7 +334,7 @@ WHERE h.hostname=$1 AND h.kind='incoming' FOR UPDATE OF h SKIP LOCKED`, newHost)
 		return translate(err)
 	}
 	queries := tx.Queries()
-	tunnel, err := queries.GetPreviewTunnel(ctx, dbsqlc.GetPreviewTunnelParams{ID: tunnelID, AccountID: accountID})
+	tunnel, err := queries.GetTunnel(ctx, dbsqlc.GetTunnelParams{ID: tunnelID, AccountID: accountID})
 	if err != nil {
 		return translate(err)
 	}

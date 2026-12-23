@@ -114,7 +114,7 @@ func TestPlatformStoredCertificateRejectsPEMMaterial(t *testing.T) {
 func TestPlatformDNSChallengeTargetWritesAuthorizationNameDirectly(t *testing.T) {
 	domain := Domain{
 		ID: PlatformPublicTargetID, AccountID: PlatformAccountID,
-		TargetKind: TargetPlatformWildcard, Hostname: "*.Preview.Example.test",
+		TargetKind: TargetPlatformWildcard, Hostname: "*.Lease.Example.test",
 	}
 	if _, err := PlatformDNSChallengeTargetForDomain(domain); !errors.Is(err, ErrDNSChallengeUnavailable) {
 		// Hostname canonicalization is an explicit storage contract. Keep this

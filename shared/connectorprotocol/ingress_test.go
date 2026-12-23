@@ -196,10 +196,10 @@ func TestIngressVersionIgnoresPerAnswerValuesAndOrder(t *testing.T) {
 	if IngressVersion([]IngressDecision{a, b}, nil, nil, nil, nil, nil, nil, "") == version {
 		t.Fatal("version ignores a changed decision")
 	}
-	if IngressVersion(one, nil, nil, nil, []IngressOffline{{Hostname: "asleep.preview.test"}}, nil, nil, "") == IngressVersion(one, nil, nil, nil, nil, nil, nil, "") {
-		t.Fatal("version ignores an owner-offline preview, so an edge would keep a stale list")
+	if IngressVersion(one, nil, nil, nil, []IngressOffline{{Hostname: "asleep.tunnel.test"}}, nil, nil, "") == IngressVersion(one, nil, nil, nil, nil, nil, nil, "") {
+		t.Fatal("version ignores an owner-offline temporary tunnel, so an edge would keep a stale list")
 	}
-	if IngressVersion(one, nil, nil, nil, nil, []IngressUnavailable{{Hostname: "withheld.preview.test"}}, nil, "") == IngressVersion(one, nil, nil, nil, nil, nil, nil, "") {
+	if IngressVersion(one, nil, nil, nil, nil, []IngressUnavailable{{Hostname: "withheld.tunnel.test"}}, nil, "") == IngressVersion(one, nil, nil, nil, nil, nil, nil, "") {
 		t.Fatal("version ignores a route withheld for the server's failure, so its visitors would keep getting 404")
 	}
 }

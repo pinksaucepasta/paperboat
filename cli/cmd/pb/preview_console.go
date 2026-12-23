@@ -18,7 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/clip"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -37,7 +37,7 @@ type previewConsoleResult struct {
 	err            error
 }
 type previewConsoleStatus struct {
-	lease api.PreviewLease
+	lease api.TunnelLease
 	err   error
 }
 type previewConsoleEnded struct{ err error }
@@ -48,8 +48,8 @@ type previewConsoleFailureClass struct {
 }
 type previewConsoleModel struct {
 	ctx           context.Context
-	lease         preview.Lease
-	target        preview.LeaseTarget
+	lease         tunnellease.Lease
+	target        tunnellease.LeaseTarget
 	visibility    string
 	domains       []string
 	status        string
@@ -427,7 +427,7 @@ func previewConsoleText(value string) string {
 	}, ansi.Strip(value))
 }
 
-func runPreviewConsole(command *cobra.Command, lease preview.Lease, target preview.LeaseTarget, visibility string, domains []string, client *api.Client, ended <-chan error, background func(context.Context, time.Duration) (time.Time, error)) (previewConsoleResult, error) {
+func runPreviewConsole(command *cobra.Command, lease tunnellease.Lease, target tunnellease.LeaseTarget, visibility string, domains []string, client *api.Client, ended <-chan error, background func(context.Context, time.Duration) (time.Time, error)) (previewConsoleResult, error) {
 	ctx, cancel := context.WithCancel(command.Context())
 	var workers sync.WaitGroup
 	var lastAction previewConsoleResult
@@ -481,7 +481,7 @@ func runPreviewConsole(command *cobra.Command, lease preview.Lease, target previ
 	poll := func() tea.Msg {
 		pollCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 		defer stop()
-		value, err := client.GetPreviewLease(pollCtx, lease.ID)
+		value, err := client.GetTunnelLease(pollCtx, lease.ID)
 		return previewConsoleStatus{value, err}
 	}
 	input := textinput.New()

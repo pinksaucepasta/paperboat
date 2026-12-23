@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 )
 
 // covR2SetupSeedPreviewRegistration plants a registration for machineID at serverURL.
@@ -35,7 +35,7 @@ func covR2SetupSeedPreviewRegistration(t *testing.T, stateRoot, machineID, serve
 	}
 }
 
-func covR2SetupAssertPreviewNotConfigured(t *testing.T, carrier preview.Carrier, err error) {
+func covR2SetupAssertPreviewNotConfigured(t *testing.T, carrier tunnellease.Carrier, err error) {
 	t.Helper()
 	if carrier != nil {
 		t.Fatalf("carrier=%#v, want nil", carrier)
@@ -50,7 +50,7 @@ func covR2SetupAssertPreviewNotConfigured(t *testing.T, carrier preview.Carrier,
 
 func TestCovR2SetupProductionPreviewCarrierRefusesUnconfiguredMachine(t *testing.T) {
 	const machineID = "machine_1"
-	target := preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}
+	target := tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}
 
 	t.Run("nil context", func(t *testing.T) {
 		root := t.TempDir()
@@ -96,18 +96,18 @@ func TestCovR2SetupProductionPreviewCarrierBuildsForMatchingRegistration(t *test
 	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", root)
 	covR2SetupSeedPreviewRegistration(t, root, machineID, "https://api.example.test")
 
-	carrier, err := newProductionPreviewCarrier(context.Background(), preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, machineID, "owner_session_01")
+	carrier, err := newProductionPreviewCarrier(context.Background(), tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, machineID, "owner_session_01")
 	if err != nil {
 		t.Fatalf("err=%v, want nil", err)
 	}
-	observer, ok := carrier.(*preview.LeaseObserverCarrier)
+	observer, ok := carrier.(*tunnellease.LeaseObserverCarrier)
 	if !ok {
 		t.Fatalf("carrier type=%T, want *preview.LeaseObserverCarrier", carrier)
 	}
 	if !observer.NeedsOwnerSessionLease() {
 		t.Fatal("production carrier does not mark NeedsOwnerSessionLease")
 	}
-	if got := observer.LeaseLifecycleOwnership(); got != preview.LeaseLifecycleObserved {
+	if got := observer.LeaseLifecycleOwnership(); got != tunnellease.LeaseLifecycleObserved {
 		t.Fatalf("LeaseLifecycleOwnership=%v, want LeaseLifecycleObserved", got)
 	}
 	auth, err := observer.MachineAuthSource()

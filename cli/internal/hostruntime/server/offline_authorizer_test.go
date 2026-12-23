@@ -55,7 +55,7 @@ func TestOfflineStreamsAuthorizeOnlyTheirOwnSession(t *testing.T) {
 	if got, err := online.Authorize(ctx, protocol.Frame{Capability: "exec.v1", OperationID: "offline-op-1"}); err != nil || got.Offline {
 		t.Fatalf("online standing-rule exec authorization = %+v, %v", got, err)
 	}
-	for _, frame := range []protocol.Frame{{Capability: "exec.v1", OperationID: "other-op"}, {Capability: "terminal.v1"}, {Capability: "file-transfer.v1"}, {Capability: "preview.launch.v1"}} {
+	for _, frame := range []protocol.Frame{{Capability: "exec.v1", OperationID: "other-op"}, {Capability: "terminal.v1"}, {Capability: "file-transfer.v1"}, {Capability: "tunnel.launch.v1"}} {
 		if _, err := execAuth.Authorize(ctx, frame); err == nil {
 			t.Fatalf("an offline exec stream authorized %+v", frame)
 		}

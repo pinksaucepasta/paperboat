@@ -46,17 +46,17 @@ type task32OwnerAccess struct {
 }
 type task32OwnerDescriptor struct {
 	BaseURL                                                                                     string `json:"base_url"`
-	PreviewID                                                                                   string `json:"preview_id"`
+	TunnelID                                                                                    string `json:"tunnel_id"`
 	TunnelID                                                                                    string `json:"tunnel_id"`
 	RouteID                                                                                     string `json:"route_id"`
 	MachineID, EnvironmentID, MachineToken, MachinePrivateKey, TLSCertificatePEM, OriginAddress string
 	MachineGeneration                                                                           int64
-	PreviewCarrier, TunnelCarrier                                                               task32OwnerCarrier
-	PreviewAccess, TunnelAccess                                                                 task32OwnerAccess
+	LeaseCarrier, TunnelCarrier                                                                 task32OwnerCarrier
+	LeaseAccess, TunnelAccess                                                                   task32OwnerAccess
 }
 type task32OwnerEdgeReady struct {
-	PreviewCarrierAddress string `json:"preview_carrier_address"`
-	TunnelCarrierAddress  string `json:"tunnel_carrier_address"`
+	LeaseCarrierAddress  string `json:"tunnel_carrier_address"`
+	TunnelCarrierAddress string `json:"tunnel_carrier_address"`
 }
 type task32OwnerReady struct {
 	OriginAddress string `json:"origin_address"`
@@ -160,7 +160,7 @@ func TestTask32LinkedOwnerFixture(t *testing.T) {
 		}
 	}
 	reseed := func() {
-		seed(d.PreviewID, d.PreviewID, d.PreviewAccess)
+		seed(d.TunnelID, d.TunnelID, d.LeaseAccess)
 		seed(d.RouteID, d.RouteID, d.TunnelAccess)
 	}
 	reseed()
@@ -199,7 +199,7 @@ func TestTask32LinkedOwnerFixture(t *testing.T) {
 			}
 		}()
 	}
-	serveCarrier(edge.PreviewCarrierAddress, d.PreviewCarrier)
+	serveCarrier(edge.LeaseCarrierAddress, d.LeaseCarrier)
 	serveCarrier(edge.TunnelCarrierAddress, d.TunnelCarrier)
 	task32WritePrivateJSON(t, readyPath, task32OwnerReady{OriginAddress: originListener.Addr().String(), EvidencePath: evidencePath, ReseedPath: reseedPath})
 	defer os.Remove(readyPath)

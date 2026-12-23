@@ -57,7 +57,7 @@ func TestEndpointCarrierGroupingRoundTrips(t *testing.T) {
 		a := base
 		a.Binding.SessionID = session
 		a.Binding.RouteID, a.Binding.RouteGeneration, a.RouteRevision, a.AttachmentGeneration = fmt.Sprintf("route_%d", i), uint64(i+1), uint64(i+1), 7
-		a.Hostname, a.EndpointID, a.AccessMode, a.RouteKind = fmt.Sprintf("h%d.example.test", i), fmt.Sprintf("preview_%d", i), "public", TunnelRouteKind
+		a.Hostname, a.EndpointID, a.AccessMode, a.RouteKind = fmt.Sprintf("h%d.example.test", i), fmt.Sprintf("tunnel_%d", i), "public", TunnelRouteKind
 		if i == 1 {
 			a.AccessMode = "team"
 		}

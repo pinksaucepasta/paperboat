@@ -17,7 +17,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
@@ -75,7 +75,7 @@ func nextEdge(t *testing.T, h *runtimeCarrierHarness, within time.Duration) edge
 }
 
 // hubFor waits for the live carrier hub to edgeID.
-func hubFor(t *testing.T, service *Service, edgeID string) *preview.DataCarrierPreviewHub {
+func hubFor(t *testing.T, service *Service, edgeID string) *tunnellease.DataCarrierLeaseHub {
 	t.Helper()
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		hubs, _ := service.Hubs()
@@ -90,7 +90,7 @@ func hubFor(t *testing.T, service *Service, edgeID string) *preview.DataCarrierP
 }
 
 // served: a request the edge opens on route reaches the host.
-func served(t *testing.T, edge *connector.DataCarrier, registration *preview.DataCarrierPreviewRegistration, id string) {
+func served(t *testing.T, edge *connector.DataCarrier, registration *tunnellease.DataCarrierLeaseRegistration, id string) {
 	t.Helper()
 	edgeOpen(t, edge, edgeRequest("route-held", id, "http"))
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
@@ -112,7 +112,7 @@ func exchange(t *testing.T, from io.Writer, to io.Reader, text string) {
 }
 
 // Edge deploy (make-before-break): the edge process says it is draining while the host holds an open
-// stream on its carrier (a terminal or preview). The host dials the replacement carrier to the same
+// stream on its carrier (a terminal or temporary tunnel). The host dials the replacement carrier to the same
 // edge at once and stays attached on the same hub: the held stream keeps working, every request
 // the edge opens before and after the switch (on either carrier) arrives, the old process closing its carrier takes
 // nothing offline, and host-opened streams use the replacement.
@@ -240,7 +240,7 @@ func TestEdgeGoawayInAThreeNodeAnswerKeepsTheOtherCarriersServing(t *testing.T) 
 		dial := nextEdge(t, h, 5*time.Second)
 		edges[dial.edgeID] = dial.edge
 	}
-	routes := map[string]*preview.DataCarrierPreviewRegistration{}
+	routes := map[string]*tunnellease.DataCarrierLeaseRegistration{}
 	for id := range edges {
 		route, err := hubFor(t, h.service, id).Register("route-held")
 		if err != nil {

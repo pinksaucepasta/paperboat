@@ -34,7 +34,7 @@ func TestMintGrantIssuerRoundTripsEveryAuthorizationFence(t *testing.T) {
 	request := Request{
 		AccountID: "account_1", ResourceKind: ResourceTunnel, ResourceID: "tunnel_1", RouteID: "tunnel_1",
 		Audience: "paperboat-tunnel-http", MachineID: "machine_1", SessionID: "installation_7", InstallationGeneration: 7,
-		ExpiresAt: now.Add(time.Minute), Nonce: "nonce_private_access_1", OperationID: "operation_preview_1",
+		ExpiresAt: now.Add(time.Minute), Nonce: "nonce_private_access_1", OperationID: "operation_tunnel_1",
 		CarrierSessionID: "carrier_session_1", RouteGeneration: 2, SessionGeneration: 3, ProcessGeneration: 4,
 		ConfigGeneration: 5, AssignmentGeneration: 6, EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_001",
 		Protocol: ProtocolHTTP, Method: "CONNECT", Host: "private.example.test", Path: "/",
@@ -53,7 +53,7 @@ func TestMintGrantIssuerRoundTripsEveryAuthorizationFence(t *testing.T) {
 	}
 }
 
-func TestPreviewAttachmentIssuesWireValidGrant(t *testing.T) {
+func TestLeaseAttachmentIssuesWireValidGrant(t *testing.T) {
 	now := testClock()
 	id := func(noun string) string { return noun + "_11111111-1111-4111-8111-111111111111" }
 	r := testRequest(now)
@@ -71,7 +71,7 @@ func TestPreviewAttachmentIssuesWireValidGrant(t *testing.T) {
 	for i := range seed {
 		seed[i] = byte(i + 1)
 	}
-	provider, err := mint.New([]mint.Key{{ID: "preview-grant", PrivateKey: ed25519.NewKeyFromSeed(seed)}}, "preview-grant", time.Minute)
+	provider, err := mint.New([]mint.Key{{ID: "tunnel-grant", PrivateKey: ed25519.NewKeyFromSeed(seed)}}, "tunnel-grant", time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,13 +138,13 @@ func TestPreviewAttachmentIssuesWireValidGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err = wire.Validate(now); err != nil {
-		t.Fatalf("signed preview wire: %v", err)
+		t.Fatalf("signed temporary tunnel wire: %v", err)
 	}
 	if signed != r {
-		t.Fatal("signed grant changed exact preview binding")
+		t.Fatal("signed grant changed exact temporary tunnel binding")
 	}
 	_, err = service.Authorize(context.Background(), AuthorizeInput{Edge: edge, Request: signed, Grant: token})
 	if err != nil {
-		t.Fatalf("authorize actual preview attachment grant: %v", err)
+		t.Fatalf("authorize actual tunnel attachment grant: %v", err)
 	}
 }

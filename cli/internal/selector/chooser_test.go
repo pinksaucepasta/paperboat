@@ -186,7 +186,7 @@ func TestLongTextIsReadableInFullBelowTheList(t *testing.T) {
 }
 
 func TestLongTitleWrapsInsteadOfCutting(t *testing.T) {
-	link := "https://quiet-river-7." + strings.Repeat("a", 40) + ".preview.example.test"
+	link := "https://quiet-river-7." + strings.Repeat("a", 40) + ".tunnel.example.test"
 	model := newChooser(Options{Title: link, Items: []Item{{ID: "a", Title: "Copy link"}}})
 	model.resize(40, 24)
 	if joined := strings.ReplaceAll(strings.Join(plainLines(model), ""), " ", ""); !strings.Contains(joined, link) {

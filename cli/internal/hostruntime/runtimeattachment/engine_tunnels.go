@@ -23,7 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
 )
 
@@ -68,13 +68,13 @@ func (s *Service) FetchEngineTunnels(ctx context.Context) (out []runtimewire.Eng
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, connectorprotocol.MaximumSnapshotBytes+1))
 	if err != nil || len(raw) > connectorprotocol.MaximumSnapshotBytes {
-		return nil, controlFailure(errors.Join(preview.ErrMachineAttachmentSessionInvalid, err))
+		return nil, controlFailure(errors.Join(tunnellease.ErrMachineAttachmentSessionInvalid, err))
 	}
 	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return nil, controlFailure(errors.Join(preview.ErrMachineAttachmentSessionInvalid, err))
+		return nil, controlFailure(errors.Join(tunnellease.ErrMachineAttachmentSessionInvalid, err))
 	}
 	if envelope.Data.Tunnels == nil {
-		return nil, controlFailure(preview.ErrMachineAttachmentSessionInvalid)
+		return nil, controlFailure(tunnellease.ErrMachineAttachmentSessionInvalid)
 	}
 	return envelope.Data.Tunnels, nil
 }
@@ -152,14 +152,14 @@ type engineOrigins struct {
 }
 
 type engineRouteKey struct {
-	hub   *preview.DataCarrierPreviewHub
+	hub   *tunnellease.DataCarrierLeaseHub
 	route string
 }
 
 type engineRoute struct {
 	tunnel       string
 	config       engineRouteConfig
-	registration *preview.DataCarrierPreviewRegistration
+	registration *tunnellease.DataCarrierLeaseRegistration
 	streams      *tunnelmanager.RunningOriginStreams
 }
 
@@ -296,7 +296,7 @@ func (e *EngineTunnels) run(ctx context.Context) {
 
 // pass fetches the tunnel set when due and serves every route. A pass without a failure, over a set that decoded
 // whole, ends a failure streak.
-func (e *EngineTunnels) pass(ctx context.Context, fetch *engineFetch, served bool, hubs []*preview.DataCarrierPreviewHub) {
+func (e *EngineTunnels) pass(ctx context.Context, fetch *engineFetch, served bool, hubs []*tunnellease.DataCarrierLeaseHub) {
 	e.labelFailures()
 	e.passFailed.Store(false)
 	if fetch.due(served) && e.refresh(ctx, served) {
@@ -403,7 +403,7 @@ func decodeEngineTunnel(item runtimewire.EngineTunnel) (engineTunnel, error) {
 
 // reconcile serves every active route of every engine tunnel on every live hub, and stops what is
 // no longer wanted. A route whose own configuration changed is restarted.
-func (e *EngineTunnels) reconcile(ctx context.Context, hubs []*preview.DataCarrierPreviewHub) {
+func (e *EngineTunnels) reconcile(ctx context.Context, hubs []*tunnellease.DataCarrierLeaseHub) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	wanted := map[engineRouteKey]struct{}{}
@@ -454,7 +454,7 @@ func (e *EngineTunnels) ProbeOrigin(ctx context.Context, route hoststate.TunnelC
 	return e.Prober.ProbeOrigin(ctx, route)
 }
 
-func (e *EngineTunnels) serve(ctx context.Context, hub *preview.DataCarrierPreviewHub, tunnelID string, tunnel engineTunnel, route hoststate.TunnelConfigRoute) (*engineRoute, error) {
+func (e *EngineTunnels) serve(ctx context.Context, hub *tunnellease.DataCarrierLeaseHub, tunnelID string, tunnel engineTunnel, route hoststate.TunnelConfigRoute) (*engineRoute, error) {
 	if e.routes == nil {
 		e.routes = map[engineRouteKey]*engineRoute{}
 	}

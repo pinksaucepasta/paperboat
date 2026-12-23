@@ -132,7 +132,7 @@ func (t *OriginHTTPTransport) transportFor(ctx context.Context, route hoststate.
 		MaxResponseHeaderBytes: maximumOriginResponseHeaderBytes,
 	}
 	if route.OriginScheme == "unix" || route.OriginScheme == "file" {
-		// A "file" origin is served in process; only the preview carrier's dialer can reach it.
+		// A "file" origin is served in process; only the tunnel carrier's dialer can reach it.
 		if route.OriginScheme == "file" && t.Dialer == nil {
 			return nil, ErrInvalidConfig
 		}

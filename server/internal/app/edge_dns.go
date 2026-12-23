@@ -122,12 +122,12 @@ func newRegionalDNSWorker(database *db.DB, cfg config.Config) (func(context.Cont
 }
 
 // edgeDNSWorker withdraws the per-hostname DNS records edges used to get, then idles on an empty list: managed
-// tunnel, preview and runtime names are covered by DNS-only wildcards on every managed edge (the apex and runtime
+// tunnel, tunnel and runtime names are covered by DNS-only wildcards on every managed edge (the apex and runtime
 // wildcards), and a custom domain's CNAME points at the resource's own managed name, so nothing is
 // published any more. Each publication row that still holds records, or is not verified, has its provider records
 // deleted by exact provider id and ends up verified with none.
 // The same leader loop also points each server-node region's name at its serving nodes and, when configured, the
-// preview and runtime wildcard names at every ready managed edge, every 10 s.
+// tunnel and runtime wildcard names at every ready managed edge, every 10 s.
 func edgeDNSWorker(database *db.DB, public, runtime *tunnelcert.AddressReconciler, regional *servernodes.RegionalDNS, wildcards *edgeWildcards, names *selfhost.NodeNames) func(context.Context) error {
 	return func(ctx context.Context) error {
 		ticker := time.NewTicker(time.Second)

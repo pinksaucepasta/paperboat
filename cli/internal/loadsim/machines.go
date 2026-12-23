@@ -29,7 +29,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inspector"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
@@ -174,14 +174,14 @@ func machines(args []string) error {
 	flags.StringVar(&f.dir, "dir", "", "loadctl directory (credential, control.crt)")
 	flags.StringVar(&f.controlURL, "control", "https://127.0.0.1:8443", "loadctl URL")
 	flags.StringVar(&f.stateRoot, "state-root", "/tmp/loadsim-machines", "machine identity directories")
-	flags.StringVar(&f.domain, "domain", "preview.example.test", "endpoint route base domain")
+	flags.StringVar(&f.domain, "domain", "tunnel.example.test", "endpoint route base domain")
 	flags.StringVar(&f.runtimeDomain, "runtime-domain", "runtime.example.test", "runtime route base domain")
 	flags.StringVar(&f.origin, "origin", "127.0.0.1:3000", "address of the shared origin every route forwards to")
 	flags.StringVar(&f.transport, "transport", "h2", "carrier transport the machines get: h2 or auto (QUIC first, as production)")
 	flags.StringVar(&f.runID, "run", "a", "id prefix, so two runs never reuse a machine or route name")
 	flags.IntVar(&f.count, "machines", 100, "machines to connect")
 	flags.IntVar(&f.start, "start", 0, "first machine index (shard a run over several processes)")
-	flags.IntVar(&f.routes, "routes", 1, "endpoint routes (previews or tunnels) per machine")
+	flags.IntVar(&f.routes, "routes", 1, "endpoint routes (tunnels) per machine")
 	flags.IntVar(&f.accountSize, "account-size", 100, "machines per account")
 	flags.IntVar(&f.batch, "batch", 100, "machines admitted per control request")
 	flags.IntVar(&f.concurrency, "concurrency", 64, "carriers dialed at once")
@@ -256,8 +256,8 @@ type machine struct {
 	public   string
 	runtime  runtimewire.Admission
 	routes   []runtimewire.Admission
-	source   *preview.MachineAttachmentSessionSource
-	admitted preview.RuntimeCarrierAdmission
+	source   *tunnellease.MachineAttachmentSessionSource
+	admitted tunnellease.RuntimeCarrierAdmission
 }
 
 func (r *runner) build(index int) (*machine, error) {
@@ -297,7 +297,7 @@ func (r *runner) build(index int) (*machine, error) {
 	}
 	carrier := connector.DefaultDataCarrierPoolConfig()
 	carrier.MaximumCarriers = 1
-	m.source, err = preview.NewMachineAttachmentSessionSource(preview.MachineAttachmentSessionSourceConfig{StateRoot: root, Carrier: carrier})
+	m.source, err = tunnellease.NewMachineAttachmentSessionSource(tunnellease.MachineAttachmentSessionSourceConfig{StateRoot: root, Carrier: carrier})
 	if err != nil {
 		return nil, err
 	}
@@ -305,7 +305,7 @@ func (r *runner) build(index int) (*machine, error) {
 	if f.transport == "h2" {
 		machineEndpoints = endpoints[:1]
 	}
-	m.admitted = preview.RuntimeCarrierAdmission{AccountID: binding.AccountID, MachineID: hostID, MachineIdentityPublicKey: public, MachineIdentityThumbprint: thumb,
+	m.admitted = tunnellease.RuntimeCarrierAdmission{AccountID: binding.AccountID, MachineID: hostID, MachineIdentityPublicKey: public, MachineIdentityThumbprint: thumb,
 		TunnelID: binding.TunnelID, ConnectorID: binding.ConnectorID, SessionID: binding.SessionID, ProcessGeneration: 1, ConfigGeneration: 1,
 		EdgeNodeID: r.edge.NodeID, EdgeProcessEpoch: r.edge.ProcessEpoch, EdgeCarrierServerSPKISHA256: r.edge.SPKI, EdgeCarrierServerCertificateChainPEM: r.edge.Chain,
 		EdgeEndpoints: machineEndpoints, ExpiresAt: expires}
@@ -412,7 +412,7 @@ func (r *runner) attach(ctx context.Context, m *machine) error {
 	if err != nil {
 		return err
 	}
-	hub, err := preview.NewDataCarrierPreviewHub(r.ctx, preview.DataCarrierPreviewHubConfig{Active: session.Active, Identity: session.Identity,
+	hub, err := tunnellease.NewDataCarrierLeaseHub(r.ctx, tunnellease.DataCarrierLeaseHubConfig{Active: session.Active, Identity: session.Identity,
 		EdgeNodeID: r.edge.NodeID, EdgeProcessEpoch: r.edge.ProcessEpoch})
 	if err != nil {
 		_ = session.Release(context.Background())

@@ -16,7 +16,7 @@ import (
 // up to the carrier's stream window while the client lags, and must neither cut nor stall it.
 func TestDurableTunnelCarriesALargeDownloadToASlowClient(t *testing.T) {
 	identity := replicaIdentity("host_pinned", "connector_pinned", "session_pinned", 3)
-	carrier, connector := testEdgePreviewCarrierPair(t, identity)
+	carrier, connector := testEdgeLeaseCarrierPair(t, identity)
 	rule := replicaRule()
 	rule.Generation = 1
 	rule.Target = rule.RouteID

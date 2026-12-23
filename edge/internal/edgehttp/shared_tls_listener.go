@@ -28,7 +28,7 @@ type SharedTLSListener struct {
 	routes                 *DataCarrierRouteRegistry
 	httpsHostname          func(string) bool
 	admittedHTTPSHostname  func(string) bool
-	previewHTTPSAuthority  func(context.Context, string) error
+	leaseHTTPSAuthority    func(context.Context, string) error
 	infrastructureHostname string
 	carrierTunnelHostname  string // set before Accept runs (WrapTLSListener)
 	ctx                    context.Context
@@ -50,7 +50,7 @@ type SharedTLSListener struct {
 	acceptErr   error
 	onFailure   func(context.Context, string, error)
 	closeErr    error
-	// unknown completes TLS for a name with no live decision (a stopped or unknown preview) and answers
+	// unknown completes TLS for a name with no live decision (a stopped or unknown temporary tunnel) and answers
 	// only the branded "does not exist" page; it never reaches the HTTPS handler or an origin.
 	unknown *tls.Config
 	// browser, when set, makes the unknown-name page the same one the HTTP handler answers (see serveNotFoundPage).
@@ -58,7 +58,7 @@ type SharedTLSListener struct {
 	// routeGrace and held: right after a handover takeover a name whose host has not re-attached its carrier
 	// yet is held until it is admitted or the grace ends, instead of answering the not-found page at once (the test host
 	// 2026-11-09: 404s up to 6 s after every edge swap). Only a name that can be ours is held (holdableName: under
-	// our preview, tunnel or runtime domain; or one the authority snapshot names), and held bounds how many.
+	// our temporary tunnel, tunnel or runtime domain; or one the authority snapshot names), and held bounds how many.
 	routeGrace   func() time.Duration
 	holdableName func(string) bool
 	moved        func(string) bool // PublicTCPListenerConfig.Moved
@@ -72,7 +72,7 @@ type SharedTLSListener struct {
 }
 
 // holdSet bounds the connections held during a takeover grace: overall, per name, and with a reserve of slots only
-// names the authority snapshot knows may use, so random names under our domains cannot starve a real preview.
+// names the authority snapshot knows may use, so random names under our domains cannot starve a real temporary tunnel.
 type holdSet struct {
 	mu                       sync.Mutex
 	total, max, perName, rsv int
@@ -131,9 +131,9 @@ func (l *SharedTLSListener) ServeUnknownNamesWithPage(config *tls.Config) {
 	l.unknown = config
 }
 
-func newSharedTLSListener(listener net.Listener, authority PublicTCPAuthority, routes *DataCarrierRouteRegistry, httpsHostname func(string) bool, infrastructureHostname string, admittedHTTPSHostname func(string) bool, previewHTTPSAuthority func(context.Context, string) error, observe func(context.Context, string, error)) *SharedTLSListener {
+func newSharedTLSListener(listener net.Listener, authority PublicTCPAuthority, routes *DataCarrierRouteRegistry, httpsHostname func(string) bool, infrastructureHostname string, admittedHTTPSHostname func(string) bool, leaseHTTPSAuthority func(context.Context, string) error, observe func(context.Context, string, error)) *SharedTLSListener {
 	ctx, cancel := context.WithCancel(context.Background())
-	l := &SharedTLSListener{Listener: listener, authority: authority, routes: routes, httpsHostname: httpsHostname, admittedHTTPSHostname: admittedHTTPSHostname, previewHTTPSAuthority: previewHTTPSAuthority, infrastructureHostname: infrastructureHostname, ctx: ctx, cancel: cancel, ready: make(chan net.Conn), held: newHoldSet(takeoverHoldMax, takeoverHoldPerName, takeoverHoldReserve), http3Held: newHoldSet(http3HoldMax, takeoverHoldPerName, 0), forward: routes.ForwardPublicTCP, done: make(chan struct{}), onFailure: observe,
+	l := &SharedTLSListener{Listener: listener, authority: authority, routes: routes, httpsHostname: httpsHostname, admittedHTTPSHostname: admittedHTTPSHostname, leaseHTTPSAuthority: leaseHTTPSAuthority, infrastructureHostname: infrastructureHostname, ctx: ctx, cancel: cancel, ready: make(chan net.Conn), held: newHoldSet(takeoverHoldMax, takeoverHoldPerName, takeoverHoldReserve), http3Held: newHoldSet(http3HoldMax, takeoverHoldPerName, 0), forward: routes.ForwardPublicTCP, done: make(chan struct{}), onFailure: observe,
 		handshakes: addrlimit.New(addressHandshakeRate, addrlimit.Rate{}, 0),
 		closedLog:  rate.NewLimiter(1, 10)}
 	l.hello, l.cancelHello = context.WithCancel(ctx)
@@ -277,11 +277,11 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 }
 
 // awaitAdmission waits, within the takeover grace, for host to be authorized for HTTPS: admitted by its attached
-// carrier, or a public preview whose attachment the server confirms with a current ingress decision (the same two
+// carrier, or a public temporary tunnel whose attachment the server confirms with a current ingress decision (the same two
 // ways dispatch authorizes a name; the first only covers restricted routes). A name whose carrier is attached here
 // and whose server lookup timed out or whose decision is not published yet (carrierHere) waits up to
 // carrierAuthorityWait outside a takeover too: the lookup can outlast the 2 s dispatch bound on a far edge (12-03
-// us-west-1, authority=timeout), and the server lists a new preview only after this edge reported its carrier (anvit
+// us-west-1, authority=timeout), and the server lists a new temporary tunnel only after this edge reported its carrier (anvit
 // 2026-12-15 04:00Z, authority=denied). Any other answer (denied without a carrier, withheld, unavailable) is final.
 func (l *SharedTLSListener) awaitAdmission(conn net.Conn, host string, known, carrierHere bool) bool {
 	grace := time.Duration(0)
@@ -312,11 +312,11 @@ func (l *SharedTLSListener) awaitAdmission(conn net.Conn, host string, known, ca
 		}
 	}()
 	for !(l.admittedHTTPSHostname != nil && l.admittedHTTPSHostname(host)) {
-		err := l.previewDecision(ctx, host)
+		err := l.leaseDecision(ctx, host)
 		if err == nil {
 			break
 		}
-		if carrierHere && !errors.Is(err, control.ErrPreviewPending) && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
+		if carrierHere && !errors.Is(err, control.ErrLeasePending) && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
 			// A final answer ends the wait: a takedown or an asleep owner is served its page over TLS, as dispatch
 			// does; a denial or a withdrawn carrier is refused now, not at the bound.
 			return l.withheldOrOffline(host)
@@ -361,13 +361,13 @@ func hostInDecisions(decisions []connectorprotocol.IngressDecision, host string)
 	return false
 }
 
-// previewDecision is nil when the public preview's exact authority refreshes and the current snapshot holds its valid
-// http decision; otherwise why not (ErrPreviewPending while the snapshot lacks it).
-func (l *SharedTLSListener) previewDecision(ctx context.Context, host string) error {
-	if l.previewHTTPSAuthority == nil {
+// leaseDecision is nil when the public temporary tunnel's exact authority refreshes and the current snapshot holds its valid
+// http decision; otherwise why not (ErrLeasePending while the snapshot lacks it).
+func (l *SharedTLSListener) leaseDecision(ctx context.Context, host string) error {
+	if l.leaseHTTPSAuthority == nil {
 		return connectorprotocol.ErrIngressDenied
 	}
-	if err := l.previewHTTPSAuthority(ctx, host); err != nil {
+	if err := l.leaseHTTPSAuthority(ctx, host); err != nil {
 		return err
 	}
 	decisions, err := l.authority.SnapshotForHost(ctx, host)
@@ -379,7 +379,7 @@ func (l *SharedTLSListener) previewDecision(ctx context.Context, host string) er
 			return decision.Validate(time.Now().UTC())
 		}
 	}
-	return control.ErrPreviewPending
+	return control.ErrLeasePending
 }
 
 // withheldOrOffline: host gets TLS for its takedown or "machine offline" page (resolveHost's rule).
@@ -417,7 +417,7 @@ const dispatchDrainWait = 5 * time.Second
 
 // finishDispatches lets the connections already accepted reach the HTTP server (still accepting while a drain
 // closes this listener first) before the context that bounds them is cancelled. Cancelled at once, a connection
-// accepted just before an edge handover's release was closed unanswered (2026-11-12 22:28Z: a preview 000).
+// accepted just before an edge handover's release was closed unanswered (2026-11-12 22:28Z: a temporary tunnel 000).
 func (l *SharedTLSListener) finishDispatches() {
 	done := make(chan struct{})
 	go func() { l.dispatching.Wait(); close(done) }()

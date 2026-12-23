@@ -26,6 +26,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/billing"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -36,7 +37,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/peeridentity"
 	"github.com/pinksaucepasta/paperboat/server/internal/peersessions"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/testauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
@@ -139,11 +139,11 @@ func TestTask39ServeAuthenticatedEnrollment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	machineVerifier, err := NewPreviewAttachmentMachineProofVerifier(enrollment)
+	machineVerifier, err := NewLeaseAttachmentMachineProofVerifier(enrollment)
 	if err != nil {
 		t.Fatal(err)
 	}
-	edgeVerifier, err := previewattachment.NewDBPreviewEdgeRequestVerifier(database, secret)
+	edgeVerifier, err := carrierauth.NewDBLeaseEdgeRequestVerifier(database, secret)
 	if err != nil {
 		t.Fatal(err)
 	}

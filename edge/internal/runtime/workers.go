@@ -443,7 +443,7 @@ type RouteWorker struct {
 	// failures are not reported.
 	Quiet func() bool
 	// Registry owns the canonical durable HTTP generation. Legacy helper and
-	// retained preview assignments use LegacyRegistry so a successful empty
+	// retained temporary tunnel assignments use LegacyRegistry so a successful empty
 	// canonical snapshot cannot erase their independent ownership.
 	Registry                   *route.Registry
 	LegacyRegistry             *route.Registry
@@ -711,7 +711,7 @@ func (w *RouteWorker) recordReconcile(ctx context.Context, err error) {
 	if err != nil && !errors.Is(err, control.ErrCredentialRefused) { // the node worker logs that, on its backoff
 		slog.Warn("route_reconcile_failed", "error", err.Error())
 	}
-	// Routes and previews served here go stale or missing while this fails: one exception per streak, not per pass. A
+	// Routes and temporary tunnels served here go stale or missing while this fails: one exception per streak, not per pass. A
 	// sole control request failure is the control client's streak (ControlFailure), observed here only.
 	if err == nil {
 		w.Reporter.RecoverStreak("", "route_reconcile")

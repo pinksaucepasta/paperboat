@@ -14,7 +14,7 @@ const (
 	ViewerAudienceEmailDomain    = "email_domain"
 )
 
-// ViewerPolicy is who may open one preview or tunnel route in a browser.
+// ViewerPolicy is who may open one tunnel route in a browser.
 type ViewerPolicy struct {
 	Audience      string   `json:"audience,omitempty"`
 	AllowedEmails []string `json:"allowed_emails,omitempty"`

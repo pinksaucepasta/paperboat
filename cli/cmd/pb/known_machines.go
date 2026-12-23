@@ -46,7 +46,7 @@ func knownMachine(status localapi.MachineStatus) api.UserMachine {
 	machine.Availability.DesiredMode = status.AvailabilityMode
 	machine.Capabilities.TerminalHost = knownCapability(status.TerminalReadiness)
 	machine.Capabilities.FileReceive = knownCapability(status.TransferReadiness)
-	machine.Capabilities.TunnelHost = knownCapability(status.PreviewReadiness)
+	machine.Capabilities.TunnelHost = knownCapability(status.LeaseReadiness)
 	machine.Capabilities.EnvironmentInjection.Configured = status.EnvironmentInjection
 	return machine
 }

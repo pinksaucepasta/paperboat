@@ -32,11 +32,11 @@ type PublicTCPAuthority interface {
 }
 
 type PublicTCPListenerConfig struct {
-	OnFailure             func(context.Context, string, error)
-	PreviewHTTPSAuthority func(context.Context, string) error
+	OnFailure           func(context.Context, string, error)
+	LeaseHTTPSAuthority func(context.Context, string) error
 	// RouteGrace is how long a TLS name that is not admitted yet waits to be (after a handover takeover); nil or 0 waits not.
 	RouteGrace func() time.Duration
-	// HoldableName says whether a name can be ours (under the edge's preview, tunnel or runtime domain); only such
+	// HoldableName says whether a name can be ours (under the edge's temporary tunnel, tunnel or runtime domain); only such
 	// names, and names the authority snapshot knows, wait for the grace. Nil holds none.
 	HoldableName func(string) bool
 	// Moved says whether a name's carrier here only finishes what it serves, its machine having moved to other edges.
@@ -616,7 +616,7 @@ func (p *PublicTCPListeners) WrapTLSListener(listener net.Listener, httpsHostnam
 	if listener == nil || httpsHostname == nil || p.cfg.InfrastructureHostname != "" && !validSNIHostname(p.cfg.InfrastructureHostname) && net.ParseIP(p.cfg.InfrastructureHostname) == nil {
 		return nil, errors.New("shared TLS listener configuration is invalid")
 	}
-	shared := newSharedTLSListener(listener, p.cfg.Authority, p.cfg.Routes, httpsHostname, p.cfg.InfrastructureHostname, admittedHTTPSHostname, p.cfg.PreviewHTTPSAuthority, func(_ context.Context, phase string, cause error) {
+	shared := newSharedTLSListener(listener, p.cfg.Authority, p.cfg.Routes, httpsHostname, p.cfg.InfrastructureHostname, admittedHTTPSHostname, p.cfg.LeaseHTTPSAuthority, func(_ context.Context, phase string, cause error) {
 		p.mu.Lock()
 		ctx := p.ctx
 		p.mu.Unlock()

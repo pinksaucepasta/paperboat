@@ -193,7 +193,7 @@ type GetCoveringWorkspaceDomainParams struct {
 	AccountID string
 }
 
-// The workspace domain a tunnel or preview hostname lives under: the hostname itself, or its parent
+// The workspace domain a tunnel hostname lives under: the hostname itself, or its parent
 // (one label below the domain, which the domain's wildcard certificate covers). The longest match wins.
 func (q *Queries) GetCoveringWorkspaceDomain(ctx context.Context, arg GetCoveringWorkspaceDomainParams) (WorkspaceDomain, error) {
 	row := q.db.QueryRow(ctx, getCoveringWorkspaceDomain,

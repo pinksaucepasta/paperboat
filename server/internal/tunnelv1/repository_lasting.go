@@ -113,7 +113,7 @@ func makeLastingTx(ctx context.Context, tx *db.Tx, input LastingRecord, now time
 		if operation.ResourceID.String != input.TunnelID {
 			return MutationRecord{}, ErrIdempotencyConflict
 		}
-		tunnel, err := queries.GetPreviewTunnel(ctx, dbsqlc.GetPreviewTunnelParams{ID: input.TunnelID, AccountID: input.Account})
+		tunnel, err := queries.GetTunnel(ctx, dbsqlc.GetTunnelParams{ID: input.TunnelID, AccountID: input.Account})
 		return MutationRecord{Tunnel: tunnel, Operation: operation, Replayed: true, Changed: true}, translate(err)
 	}
 	current, err := scanTemporary(tx.QueryRow(ctx, temporaryTunnelSQL+`FOR UPDATE OF l`, input.Account, input.TunnelID))

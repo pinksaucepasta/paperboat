@@ -382,7 +382,7 @@ func holdToCredential(w http.ResponseWriter, r *http.Request, account string, re
 			return false
 		}
 	}
-	return hide("resource_id", r.PathValue("resource_kind")) // a viewer policy's preview or tunnel
+	return hide("resource_id", r.PathValue("resource_kind")) // a viewer policy's tunnel
 }
 
 // missingID is an id of the same form that nothing has: random digits and letters after the prefix.

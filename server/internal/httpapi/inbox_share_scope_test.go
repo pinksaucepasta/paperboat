@@ -20,8 +20,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
@@ -81,7 +81,7 @@ func TestInboxShareScopeIsAcceptedOnlyOnTheShareRoute(t *testing.T) {
 	}
 	router := NewRouter(Options{
 		Config: config.Default(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: &auth.Service{}, DeviceAuth: &auth.DeviceService{},
-		PreviewLeases: struct{ PreviewLeaseAPI }{}, Tunnels: struct{ tunnelv1.API }{}, PreviewTunnelAPI: struct{ PreviewTunnelAPI }{}, LazyPolicies: struct{ LazyPolicyAPI }{},
+		TunnelLeases: struct{ TunnelLeaseAPI }{}, Tunnels: struct{ tunnelv1.API }{}, TunnelAPI: struct{ TunnelAPI }{}, LazyPolicies: struct{ LazyPolicyAPI }{},
 		IPRules: &accessrules.Store{}, Machines: &usermachines.Service{}, Inbox: &fakeInboxAPI{},
 	})
 	param := regexp.MustCompile(`\{[^}]+\}`)
@@ -137,56 +137,56 @@ func TestInboxShareScopeIsAcceptedOnlyOnTheShareRoute(t *testing.T) {
 	}
 }
 
-// actorRecorder is the tunnel service's own check (previewv1 Service.authorize) in front of the fake.
+// actorRecorder is the tunnel service's own check (tunnellease Service.authorize) in front of the fake.
 type actorRecorder struct {
-	*fakePreviewLeaseAPI
-	actor   previewtunnelapi.Actor
+	*fakeTunnelLeaseAPI
+	actor   tunnelapi.Actor
 	creates int
 }
 
-func (r *actorRecorder) Create(ctx context.Context, request previewtunnelapi.RequestContext, create previewv1.CreateRequest) (previewv1.CreateResult, error) {
+func (r *actorRecorder) Create(ctx context.Context, request tunnelapi.RequestContext, create tunnellease.CreateRequest) (tunnellease.CreateResult, error) {
 	r.actor, r.creates = request.Actor, r.creates+1
-	if err := previewtunnelapi.Authorize(request.Actor, previewtunnelapi.AccessRequest{AccountID: request.Actor.AccountID, Resource: "tunnels", Action: "write"}); err != nil {
-		return previewv1.CreateResult{}, err
+	if err := tunnelapi.Authorize(request.Actor, tunnelapi.AccessRequest{AccountID: request.Actor.AccountID, Resource: "tunnels", Action: "write"}); err != nil {
+		return tunnellease.CreateResult{}, err
 	}
-	return r.fakePreviewLeaseAPI.Create(ctx, request, create)
+	return r.fakeTunnelLeaseAPI.Create(ctx, request, create)
 }
 
 func shareAs(t *testing.T, client *auth.ClientPrincipal, machines inboxAuthority) (*httptest.ResponseRecorder, *actorRecorder) {
 	t.Helper()
 	inbox := &fakeInboxAPI{size: 10}
-	previews := &actorRecorder{fakePreviewLeaseAPI: &fakePreviewLeaseAPI{create: previewv1.CreateResult{
-		Preview: previewv1.Preview{ID: "tunnel_1"}, ETag: `"e"`, Operation: previewtunnelapi.Operation{ID: "operation_1", State: "succeeded"},
+	leases := &actorRecorder{fakeTunnelLeaseAPI: &fakeTunnelLeaseAPI{create: tunnellease.CreateResult{
+		Tunnel: tunnellease.Tunnel{ID: "tunnel_1"}, ETag: `"e"`, Operation: tunnelapi.Operation{ID: "operation_1", State: "succeeded"},
 	}}}
 	request := shareHTTP(t, validInboxFile, shareBody(8), "key-1")
 	request = request.WithContext(context.WithValue(request.Context(), authContextKey{}, principal{User: auth.User{ID: "user_1", Role: auth.Role("user")}, Client: client}))
 	recorder := httptest.NewRecorder()
-	userMachineInboxShare(machines, inbox, previews, 1<<20).ServeHTTP(recorder, request)
-	return recorder, previews
+	userMachineInboxShare(machines, inbox, leases, 1<<20).ServeHTTP(recorder, request)
+	return recorder, leases
 }
 
 // An app token shares an Inbox file it may share with exactly the console's checks; the tunnel service sees
 // tunnels:write only for this create. Console and CLI principals keep the scopes they had.
 func TestInboxShareLetsAnAppCreateOnlyThatFilesTunnel(t *testing.T) {
-	recorder, previews := shareAs(t, &auth.ClientPrincipal{SessionID: "app_1", Scopes: testAppScopes}, fakeInboxAuthority{})
-	if recorder.Code != http.StatusOK || previews.createRequest.Target != (previewv1.Target{Scheme: "file", Address: validInboxFile}) || !slices.Contains(previews.actor.Scopes, "tunnels:write") {
-		t.Fatalf("app share = %d %s, actor %+v", recorder.Code, recorder.Body, previews.actor)
+	recorder, leases := shareAs(t, &auth.ClientPrincipal{SessionID: "app_1", Scopes: testAppScopes}, fakeInboxAuthority{})
+	if recorder.Code != http.StatusOK || leases.createRequest.Target != (tunnellease.Target{Scheme: "file", Address: validInboxFile}) || !slices.Contains(leases.actor.Scopes, "tunnels:write") {
+		t.Fatalf("app share = %d %s, actor %+v", recorder.Code, recorder.Body, leases.actor)
 	}
-	recorder, previews = shareAs(t, &auth.ClientPrincipal{SessionID: "app_1", Scopes: testAppScopes}, fakeInboxAuthority{err: usermachines.ErrNotFound})
-	if recorder.Code != http.StatusNotFound || !strings.Contains(recorder.Body.String(), "user_machine_not_found") || previews.creates != 0 {
-		t.Fatalf("app share on a machine the user may not share from = %d %s, %d creates", recorder.Code, recorder.Body, previews.creates)
+	recorder, leases = shareAs(t, &auth.ClientPrincipal{SessionID: "app_1", Scopes: testAppScopes}, fakeInboxAuthority{err: usermachines.ErrNotFound})
+	if recorder.Code != http.StatusNotFound || !strings.Contains(recorder.Body.String(), "user_machine_not_found") || leases.creates != 0 {
+		t.Fatalf("app share on a machine the user may not share from = %d %s, %d creates", recorder.Code, recorder.Body, leases.creates)
 	}
 	cli := []string{"account:read", "machines:read", "tunnels:read", "tunnels:write"}
-	recorder, previews = shareAs(t, &auth.ClientPrincipal{SessionID: "cli_1", Scopes: slices.Clone(cli)}, fakeInboxAuthority{})
-	if recorder.Code != http.StatusOK || !slices.Equal(previews.actor.Scopes, cli) {
-		t.Fatalf("CLI share = %d, actor scopes %v, want %v", recorder.Code, previews.actor.Scopes, cli)
+	recorder, leases = shareAs(t, &auth.ClientPrincipal{SessionID: "cli_1", Scopes: slices.Clone(cli)}, fakeInboxAuthority{})
+	if recorder.Code != http.StatusOK || !slices.Equal(leases.actor.Scopes, cli) {
+		t.Fatalf("CLI share = %d, actor scopes %v, want %v", recorder.Code, leases.actor.Scopes, cli)
 	}
-	recorder, previews = shareAs(t, nil, fakeInboxAuthority{})
-	if recorder.Code != http.StatusOK || len(previews.actor.Scopes) != 0 {
-		t.Fatalf("console share = %d, actor scopes %v, want none", recorder.Code, previews.actor.Scopes)
+	recorder, leases = shareAs(t, nil, fakeInboxAuthority{})
+	if recorder.Code != http.StatusOK || len(leases.actor.Scopes) != 0 {
+		t.Fatalf("console share = %d, actor scopes %v, want none", recorder.Code, leases.actor.Scopes)
 	}
-	recorder, previews = shareAs(t, &auth.ClientPrincipal{SessionID: "app_1", Scopes: []string{"tunnels:read"}}, fakeInboxAuthority{})
-	if recorder.Code != http.StatusForbidden || previews.creates != 1 {
+	recorder, leases = shareAs(t, &auth.ClientPrincipal{SessionID: "app_1", Scopes: []string{"tunnels:read"}}, fakeInboxAuthority{})
+	if recorder.Code != http.StatusForbidden || leases.creates != 1 {
 		t.Fatalf("a client with neither scope reached the create = %d %s", recorder.Code, recorder.Body)
 	}
 }

@@ -99,7 +99,7 @@ func TestLazyActivationRequiresCredentialAndCanonicalHostname(t *testing.T) {
 		credential bool
 	}{
 		{"anonymous", "p3000-abcdefghijklmnop.tunnels.example.test", false},
-		{"ordinary preview", "ordinary.tunnels.example.test", true},
+		{"ordinary temporary tunnel", "ordinary.tunnels.example.test", true},
 		{"noncanonical host", "P3000-abcdefghijklmnop.tunnels.example.test", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -192,7 +192,7 @@ var (
 )
 
 // A session control does not admit at a name the edge does not serve answers exactly like a name that does not exist
-// (reference and time aside), lazy preview or any other host: only control's 403 at sign-in says "no access".
+// (reference and time aside), lazy temporary tunnel or any other host: only control's 403 at sign-in says "no access".
 func TestSignedInUnknownHostLooksLikeDeniedPrivateApp(t *testing.T) {
 	const denied = "secret.custom.example.test"
 	const lazy = "p3000-abcdefghijklmnop.tunnels.example.test"
@@ -316,7 +316,7 @@ func TestSignedOutUnknownHostNavigationIs404(t *testing.T) {
 	}
 }
 
-// A name the edge does not serve, a lazy preview control will not activate for the session or any other host: a
+// A name the edge does not serve, a lazy temporary tunnel control will not activate for the session or any other host: a
 // signed-out page load starts sign-in, and a signed-in one shows control's answer (Lookup), so a name that exists never
 // reads "not found" (user rule 2026-12-15). A machine token is no browser and keeps the plain 404.
 func TestUnservedNameAsksControlAndNeverSaysNotFoundForANameThatExists(t *testing.T) {

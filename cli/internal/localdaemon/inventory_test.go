@@ -91,13 +91,13 @@ func TestInventoryPublishesSortedAuthoritativeMachines(t *testing.T) {
 		t.Fatalf("snapshot=%#v", snapshot)
 	}
 	ready, revoked, stopped := snapshot.Machines[0], snapshot.Machines[1], snapshot.Machines[2]
-	if ready.ID != "machine_1" || ready.RuntimeState != "ready" || !ready.Eligible || ready.Generation != 7 || ready.TransferReadiness != "ready" || ready.PreviewReadiness != "ready" || ready.SSHReadiness != "ready" || ready.LastObservedAt == nil || !ready.LastObservedAt.Equal(observed) {
+	if ready.ID != "machine_1" || ready.RuntimeState != "ready" || !ready.Eligible || ready.Generation != 7 || ready.TransferReadiness != "ready" || ready.LeaseReadiness != "ready" || ready.SSHReadiness != "ready" || ready.LastObservedAt == nil || !ready.LastObservedAt.Equal(observed) {
 		t.Fatalf("ready=%#v", ready)
 	}
 	if revoked.ID != "machine_3" || revoked.RuntimeState != "failed" || revoked.Eligible || len(revoked.Health) != 1 || revoked.Health[0].Code != "machine_unavailable" {
 		t.Fatalf("revoked=%#v", revoked)
 	}
-	if stopped.ID != "machine_2" || stopped.RuntimeState != "stopped" || stopped.Eligible || stopped.Generation != 0 || stopped.TransferReadiness != "degraded" || stopped.PreviewReadiness != "unavailable" {
+	if stopped.ID != "machine_2" || stopped.RuntimeState != "stopped" || stopped.Eligible || stopped.Generation != 0 || stopped.TransferReadiness != "degraded" || stopped.LeaseReadiness != "unavailable" {
 		t.Fatalf("stopped=%#v", stopped)
 	}
 }
@@ -1401,7 +1401,7 @@ func TestInventoryCoalescesTopicAndLocalWakes(t *testing.T) {
 	}
 }
 
-func TestInventoryChangesReadNoPreviewsOrTerminals(t *testing.T) {
+func TestInventoryChangesReadNoLeasesOrTerminals(t *testing.T) {
 	first := api.UserMachine{ID: "machine_1", Alias: "studio", InstallationGeneration: 1}
 	second := api.UserMachine{ID: "machine_2", Alias: "build", InstallationGeneration: 1}
 	renamed := first
@@ -1453,7 +1453,7 @@ func TestInventoryChangesReadNoPreviewsOrTerminals(t *testing.T) {
 			t.Fatal("inventory event did not refresh")
 		}
 		if got := source.completions.Load(); got != 1 {
-			t.Fatalf("change %d: an inventory change read previews and terminals (%d reads, want the start's)", n, got)
+			t.Fatalf("change %d: an inventory change read temporary tunnels and terminals (%d reads, want the start's)", n, got)
 		}
 		if got, want := configuration.Load(), int32(n+2); got != want || reconciles.Load() != want {
 			t.Fatalf("change %d: configurations=%d reconciles=%d, want %d", n, got, reconciles.Load(), want)
@@ -1471,7 +1471,7 @@ func TestInventoryChangesReadNoPreviewsOrTerminals(t *testing.T) {
 	}
 	time.Sleep(200 * time.Millisecond)
 	if got := source.completions.Load(); got != 2 {
-		t.Fatalf("completing names read previews and terminals %d times, want 1 after the start's", got-1)
+		t.Fatalf("completing names read temporary tunnels and terminals %d times, want 1 after the start's", got-1)
 	}
 }
 

@@ -80,7 +80,7 @@ func TestHelpDoesNotExposeStandaloneRuntimeCommands(t *testing.T) {
 	if code := Execute(context.Background(), []string{"help"}, strings.NewReader(""), &stdout, &stderr); code != 0 {
 		t.Fatalf("code=%d stderr=%q", code, stderr.String())
 	}
-	if strings.Contains(stdout.String(), "bootstrap") || strings.Contains(stdout.String(), "preview create") || !strings.Contains(stdout.String(), "pb daemon __host") {
+	if strings.Contains(stdout.String(), "bootstrap") || strings.Contains(stdout.String(), "tunnel create") || !strings.Contains(stdout.String(), "pb daemon __host") {
 		t.Fatalf("help=%q", stdout.String())
 	}
 }

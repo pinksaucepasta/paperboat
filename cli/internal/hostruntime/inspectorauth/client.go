@@ -27,7 +27,7 @@ var (
 )
 
 // MachineSource issues the host's renewable machine identity material,
-// mirroring the preview dispatch and config-sync callers.
+// mirroring the tunnel dispatch and config-sync callers.
 type MachineSource interface {
 	Token(context.Context) (string, error)
 	Proof(_ context.Context, operationID, method, path string, body []byte) ([]byte, error)

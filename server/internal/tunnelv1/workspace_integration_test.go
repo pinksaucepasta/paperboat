@@ -9,10 +9,10 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -32,10 +32,10 @@ func TestPublisherWorkspaceOwnershipOnPostgres(t *testing.T) {
 		}
 	}
 	ids := []string{"workspace-pa-" + f.suffix, "workspace-pb-" + f.suffix, "workspace-personal-" + f.suffix}
-	previewID := "workspace-preview-" + f.suffix
+	tunnelID := "workspace-tunnel-" + f.suffix
 	t.Cleanup(func() {
-		exec(`DELETE FROM paperboat.tunnels WHERE id=ANY($1::text[])`, append(ids, previewID))
-		exec(`DELETE FROM paperboat.managed_hostnames WHERE resource_id=ANY($1::text[])`, append(ids, previewID))
+		exec(`DELETE FROM paperboat.tunnels WHERE id=ANY($1::text[])`, append(ids, tunnelID))
+		exec(`DELETE FROM paperboat.managed_hostnames WHERE resource_id=ANY($1::text[])`, append(ids, tunnelID))
 		exec(`DELETE FROM paperboat.billing_workspaces WHERE team_id=ANY($1::text[])`, []string{teamA, teamB})
 		exec(`DELETE FROM paperboat.teams WHERE team_id=ANY($1::text[])`, []string{teamA, teamB})
 	})
@@ -103,7 +103,7 @@ func TestPublisherWorkspaceOwnershipOnPostgres(t *testing.T) {
 	}
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, teamA, host, owner)
 	teamstest.SetMachineAccess(t, f.database, teamA, host, member, "tunnel_manage")
-	request := previewtunnelapi.RequestContext{Actor: previewtunnelapi.Actor{AccountID: member, ActorID: member, Role: "user"}}
+	request := tunnelapi.RequestContext{Actor: tunnelapi.Actor{AccountID: member, ActorID: member, Role: "user"}}
 	scoped, mapped, _, err := scopeTunnelManagement(ctxA, f.repository, request, ids[0])
 	if err != nil || mapped.Actor.AccountID != owner || mapped.Actor.ActorID != member {
 		t.Fatalf("selected management %+v %v", mapped, err)
@@ -116,13 +116,13 @@ func TestPublisherWorkspaceOwnershipOnPostgres(t *testing.T) {
 		t.Fatalf("revoked resolved management: %v", err)
 	}
 
-	store, err := previewtunnelstore.New(f.database)
+	store, err := tunnelstore.New(f.database)
 	if err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	hash := sha256.Sum256([]byte(previewID))
-	previewInput := previewtunnelstore.CreatePreviewLeaseV1Input{OperationID: "op-" + previewID, LeaseID: previewID, AuditEventID: "audit-" + previewID, AccountID: owner, ActorID: owner, ActorType: "host", OwnerMachineID: host, OwnerSessionID: "session-" + previewID, OwnerSessionKind: "foreground", TargetScheme: "http", TargetAddress: "127.0.0.1:3000", AccessMode: "private", Endpoint: "https://" + testutil.EndpointLabel(previewID) + ".preview.example.test", LeaseDeadline: now.Add(time.Minute), RequestHash: hash[:], IdempotencyKey: previewID, CorrelationID: previewID, RequestID: previewID, SourceMachineID: host, Now: now}
+	hash := sha256.Sum256([]byte(tunnelID))
+	leaseInput := tunnelstore.CreateTunnelLeaseV1Input{OperationID: "op-" + tunnelID, LeaseID: tunnelID, AuditEventID: "audit-" + tunnelID, AccountID: owner, ActorID: owner, ActorType: "host", OwnerMachineID: host, OwnerSessionID: "session-" + tunnelID, OwnerSessionKind: "foreground", TargetScheme: "http", TargetAddress: "127.0.0.1:3000", AccessMode: "private", Endpoint: "https://" + testutil.EndpointLabel(tunnelID) + ".tunnel.example.test", LeaseDeadline: now.Add(time.Minute), RequestHash: hash[:], IdempotencyKey: tunnelID, CorrelationID: tunnelID, RequestID: tunnelID, SourceMachineID: host, Now: now}
 
 	// Unpaid admission must fail before operation, hostname, grants or resource
 	// writes. Restore paid entitlement and reuse the exact request to prove no
@@ -155,11 +155,11 @@ func TestPublisherWorkspaceOwnershipOnPostgres(t *testing.T) {
 	unpaidTunnel.IdempotencyKey = "unpaid-" + initial.IdempotencyKey
 	unpaidTunnel.StableEndpointID = testutil.EndpointID(unpaidTunnel.TunnelID)
 	unpaidTunnel.StableEndpoint = "https://" + testutil.EndpointLabel(unpaidTunnel.TunnelID) + ".tunnels.example.test"
-	if _, err := f.repository.Create(ctxA, unpaidTunnel); !errors.Is(err, previewtunnelstore.ErrTeamSubscriptionRequired) {
+	if _, err := f.repository.Create(ctxA, unpaidTunnel); !errors.Is(err, tunnelstore.ErrTeamSubscriptionRequired) {
 		t.Fatalf("unpaid tunnel create: %v", err)
 	}
-	if _, err := store.CreatePreviewLeaseV1(ctxA, previewInput); !errors.Is(err, previewtunnelstore.ErrTeamSubscriptionRequired) {
-		t.Fatalf("unpaid preview create: %v", err)
+	if _, err := store.CreateTunnelLeaseV1(ctxA, leaseInput); !errors.Is(err, tunnelstore.ErrTeamSubscriptionRequired) {
+		t.Fatalf("unpaid tunnel create: %v", err)
 	}
 	if after := snapshotCounts(); before != after {
 		t.Fatalf("denied publication persisted state: before=%s after=%s", before, after)
@@ -169,22 +169,22 @@ func TestPublisherWorkspaceOwnershipOnPostgres(t *testing.T) {
 		t.Fatalf("paid tunnel recovery: %v", err)
 	}
 	ids = append(ids, unpaidTunnel.TunnelID)
-	lease, err := store.CreatePreviewLeaseV1(ctxA, previewInput)
+	lease, err := store.CreateTunnelLeaseV1(ctxA, leaseInput)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if lease.Lease.OwnerTeamID.String != teamA {
-		t.Fatal("preview workspace was not persisted")
+		t.Fatal("temporary tunnel workspace was not persisted")
 	}
-	if _, err := store.GetPreviewLeaseV1(ctxB, owner, previewID); !errors.Is(err, previewtunnelstore.ErrNotFound) {
-		t.Fatalf("cross-workspace preview get: %v", err)
+	if _, err := store.GetTunnelLeaseV1(ctxB, owner, tunnelID); !errors.Is(err, tunnelstore.ErrNotFound) {
+		t.Fatalf("cross-workspace temporary tunnel get: %v", err)
 	}
 	exec(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, teamA, owner)
 	if _, err := f.repository.Create(ctxA, initial); !errors.Is(err, workspace.ErrForbidden) {
 		t.Fatalf("revoked creator replay: %v", err)
 	}
-	if _, err := store.StopPreviewLeaseV1(ctxA, previewtunnelstore.StopPreviewLeaseV1Input{ManagementAccountID: owner, OperationID: "stop-" + previewID, AuditEventID: "stop-audit-" + previewID, AccountID: owner, ActorID: owner, ActorType: "user", PreviewID: previewID, OwnerMachineID: host, OwnerSessionID: lease.Lease.OwnerSessionID, ExpectedGeneration: lease.Lease.Generation, RequestHash: hash[:], IdempotencyKey: "stop-" + previewID, CorrelationID: previewID, RequestID: previewID, Now: now}); !errors.Is(err, previewtunnelstore.ErrNotFound) {
-		t.Fatalf("revoked preview stop: %v", err)
+	if _, err := store.StopTunnelLeaseV1(ctxA, tunnelstore.StopTunnelLeaseV1Input{ManagementAccountID: owner, OperationID: "stop-" + tunnelID, AuditEventID: "stop-audit-" + tunnelID, AccountID: owner, ActorID: owner, ActorType: "user", TunnelID: tunnelID, OwnerMachineID: host, OwnerSessionID: lease.Lease.OwnerSessionID, ExpectedGeneration: lease.Lease.Generation, RequestHash: hash[:], IdempotencyKey: "stop-" + tunnelID, CorrelationID: tunnelID, RequestID: tunnelID, Now: now}); !errors.Is(err, tunnelstore.ErrNotFound) {
+		t.Fatalf("revoked temporary tunnel stop: %v", err)
 	}
 }
 

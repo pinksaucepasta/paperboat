@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 )
 
-type originCheckerFunc func(context.Context, preview.LeaseTarget) error
+type originCheckerFunc func(context.Context, tunnellease.LeaseTarget) error
 
-func (f originCheckerFunc) CheckOrigin(ctx context.Context, target preview.LeaseTarget) error {
+func (f originCheckerFunc) CheckOrigin(ctx context.Context, target tunnellease.LeaseTarget) error {
 	return f(ctx, target)
 }
 
@@ -23,8 +23,8 @@ func TestPreviewOriginDownNamesAddressAndReason(t *testing.T) {
 	}
 	address := listener.Addr().String()
 	_ = listener.Close() // nothing listens now: the dial is refused
-	target := preview.LeaseTarget{Scheme: "http", Address: address}
-	dial := originCheckerFunc(func(ctx context.Context, target preview.LeaseTarget) error {
+	target := tunnellease.LeaseTarget{Scheme: "http", Address: address}
+	dial := originCheckerFunc(func(ctx context.Context, target tunnellease.LeaseTarget) error {
 		connection, err := (&net.Dialer{}).DialContext(ctx, "tcp", target.Address)
 		if err == nil {
 			_ = connection.Close()
@@ -39,7 +39,7 @@ func TestPreviewOriginDownNamesAddressAndReason(t *testing.T) {
 		t.Fatalf("message = %q", got)
 	}
 	out.Reset()
-	if err := writePreviewOriginDown(context.Background(), &out, originCheckerFunc(func(context.Context, preview.LeaseTarget) error { return nil }), target); err != nil || out.Len() != 0 {
+	if err := writePreviewOriginDown(context.Background(), &out, originCheckerFunc(func(context.Context, tunnellease.LeaseTarget) error { return nil }), target); err != nil || out.Len() != 0 {
 		t.Fatalf("an app that answers again must print nothing: %q %v", out.String(), err)
 	}
 }

@@ -373,7 +373,7 @@ type MachineStatus struct {
 	StandbyPath        string              `json:"standby_path,omitempty"`
 	RelayRegion        string              `json:"relay_region,omitempty"`
 	TransferReadiness  string              `json:"transfer_readiness"`
-	PreviewReadiness   string              `json:"preview_readiness"`
+	LeaseReadiness     string              `json:"tunnel_readiness"`
 	SSHReadiness       string              `json:"ssh_readiness"`
 	// SSHUser and SSHPort are the machine's managed SSH target (its setup user and sshd port) when listed.
 	SSHUser string `json:"ssh_user,omitempty"`
@@ -601,7 +601,7 @@ func (s Snapshot) Validate() error {
 // daemon-owned envelope. Consumers of derived contracts can validate the
 // machine without manufacturing an authenticated Snapshot.
 func (m MachineStatus) Validate() error {
-	if !safeValue(m.ID) || !safeText(m.Alias) || !oneOf(m.RuntimeState, "starting", "ready", "degraded", "offline", "stopped", "failed") || !transportSummary(m.SelectedPath, m.ActiveConsumers, m.TransportConsumers, m.StandbyPath, m.RelayRegion) || !readiness(m.TransferReadiness) || !readiness(m.PreviewReadiness) || !readiness(m.SSHReadiness) || !natMapping(m.NATMappingIPv4) || !natMapping(m.NATMappingIPv6) || !captivePortal(m.CaptivePortal) || !pmtu(m.PMTU) || !routerProtocol(m.RouterProtocol) || !routerMapping(m.RouterMapping) || !mappingLifetime(m.MappingLifetime) || !oneOf(m.UpdateHealth, "unknown", "healthy", "recovery_required") {
+	if !safeValue(m.ID) || !safeText(m.Alias) || !oneOf(m.RuntimeState, "starting", "ready", "degraded", "offline", "stopped", "failed") || !transportSummary(m.SelectedPath, m.ActiveConsumers, m.TransportConsumers, m.StandbyPath, m.RelayRegion) || !readiness(m.TransferReadiness) || !readiness(m.LeaseReadiness) || !readiness(m.SSHReadiness) || !natMapping(m.NATMappingIPv4) || !natMapping(m.NATMappingIPv6) || !captivePortal(m.CaptivePortal) || !pmtu(m.PMTU) || !routerProtocol(m.RouterProtocol) || !routerMapping(m.RouterMapping) || !mappingLifetime(m.MappingLifetime) || !oneOf(m.UpdateHealth, "unknown", "healthy", "recovery_required") {
 		return ErrInvalidResponse
 	}
 	for _, item := range m.Health {

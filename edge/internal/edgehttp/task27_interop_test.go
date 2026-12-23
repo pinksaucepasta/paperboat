@@ -70,7 +70,7 @@ type task27Dispatch struct {
 	Lazy               *task27LazyBinding `json:"lazy,omitempty"`
 	Schema             string             `json:"schema"`
 	Kind               string             `json:"kind"`
-	PreviewID          string             `json:"preview_id"`
+	TunnelID           string             `json:"tunnel_id"`
 	OperationID        string             `json:"operation_id"`
 	AccountID          string             `json:"account_id"`
 	ActorID            string             `json:"actor_id"`
@@ -100,7 +100,7 @@ func (d *task27Dispatch) setHash() error {
 		Lazy               *task27LazyBinding `json:"lazy,omitempty"`
 		Schema             string             `json:"schema"`
 		Kind               string             `json:"kind"`
-		PreviewID          string             `json:"preview_id"`
+		TunnelID           string             `json:"tunnel_id"`
 		OperationID        string             `json:"operation_id"`
 		AccountID          string             `json:"account_id"`
 		ActorID            string             `json:"actor_id"`
@@ -122,7 +122,7 @@ func (d *task27Dispatch) setHash() error {
 		IdempotencyKey     string             `json:"idempotency_key"`
 		RequestID          string             `json:"request_id"`
 		CorrelationID      string             `json:"correlation_id"`
-	}{d.Lazy, d.Schema, d.Kind, d.PreviewID, d.OperationID, d.AccountID, d.ActorID, d.OwnerMachineID, d.OwnerSessionID, d.Target, d.AccessMode, d.Endpoint, d.LeaseDeadline.UTC(), d.UserDeadline, d.LeaseETag, d.State, d.AllocationState, d.EdgeState, d.OriginState, d.CreatedAt.UTC(), d.LastRenewedAt.UTC(), d.ExpectedGeneration, d.IdempotencyKey, d.RequestID, d.CorrelationID}
+	}{d.Lazy, d.Schema, d.Kind, d.TunnelID, d.OperationID, d.AccountID, d.ActorID, d.OwnerMachineID, d.OwnerSessionID, d.Target, d.AccessMode, d.Endpoint, d.LeaseDeadline.UTC(), d.UserDeadline, d.LeaseETag, d.State, d.AllocationState, d.EdgeState, d.OriginState, d.CreatedAt.UTC(), d.LastRenewedAt.UTC(), d.ExpectedGeneration, d.IdempotencyKey, d.RequestID, d.CorrelationID}
 	raw, err := json.Marshal(canonical)
 	if err != nil {
 		return err
@@ -172,7 +172,7 @@ func (a *task27Authority) Activate(ctx context.Context, r control.BrowserAuthori
 func TestTask27CrossRepositoryLazyActivation(t *testing.T) {
 	binary := os.Getenv("PAPERBOAT_TASK27_DAEMON_TEST_BINARY")
 	if binary == "" {
-		t.Skip("requires the precompiled Task27 preview test binary")
+		t.Skip("requires the precompiled Task27 tunnel test binary")
 	}
 	_, serverTLS, ca, clientCert, clientKey := task24Certificates(t)
 	identity := replicaIdentity("host_task27", "connector_task27", "session_task27", 1)
@@ -283,16 +283,16 @@ func TestTask27CrossRepositoryLazyActivation(t *testing.T) {
 	ready := waitReady()
 	host := "p3000-abcdefghijklmnop.tunnels.example.test"
 	now := time.Now().UTC()
-	decision = connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_task27", AccountID: identity.AccountID, TunnelID: identity.TunnelID, Lifecycle: "ephemeral", ResourceGeneration: 1, RouteID: "preview_task27", RouteGeneration: 1, TargetID: "preview_task27", TargetGeneration: 1, HostID: identity.HostID, InstallationGeneration: 7, Audience: "private", ConnectionMethod: "edge", Protocol: "http", Hostname: host, PathPrefix: "/", OriginScheme: "http", OriginAddress: ready.OriginAddress, TLSVerification: "not_applicable", PublicationID: "preview_task27", PublicationGeneration: 1}, DecisionID: "decision_task27", PolicyGeneration: 2, EdgeNodeID: "edge_task27", EdgeProcessEpoch: "epoch_task27_12345678", ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, AssignmentGeneration: 1, PrincipalID: "viewer_task27", GrantID: "grant_task27", GrantGeneration: 1, Action: "view", IssuedAt: now, ExpiresAt: now.Add(10 * time.Second)}
+	decision = connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_task27", AccountID: identity.AccountID, TunnelID: identity.TunnelID, Lifecycle: "ephemeral", ResourceGeneration: 1, RouteID: "tunnel_task27", RouteGeneration: 1, TargetID: "tunnel_task27", TargetGeneration: 1, HostID: identity.HostID, InstallationGeneration: 7, Audience: "private", ConnectionMethod: "edge", Protocol: "http", Hostname: host, PathPrefix: "/", OriginScheme: "http", OriginAddress: ready.OriginAddress, TLSVerification: "not_applicable", PublicationID: "tunnel_task27", PublicationGeneration: 1}, DecisionID: "decision_task27", PolicyGeneration: 2, EdgeNodeID: "edge_task27", EdgeProcessEpoch: "epoch_task27_12345678", ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, AssignmentGeneration: 1, PrincipalID: "viewer_task27", GrantID: "grant_task27", GrantGeneration: 1, Action: "view", IssuedAt: now, ExpiresAt: now.Add(10 * time.Second)}
 	if err := decision.Validate(decision.IssuedAt); err != nil {
 		t.Fatalf("fixture decision invalid: %v", err)
 	}
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "epoch_task27_12345678"})
+	registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "epoch_task27_12345678"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	transport, err := NewDataCarrierPreviewTransport(DataCarrierPreviewTransportConfig{Registry: registry, StreamOpenTimeout: 3 * time.Second})
+	transport, err := NewDataCarrierLeaseTransport(DataCarrierLeaseTransportConfig{Registry: registry, StreamOpenTimeout: 3 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,7 +301,7 @@ func TestTask27CrossRepositoryLazyActivation(t *testing.T) {
 	authority.activate = func(activationCtx context.Context) error {
 		dispatches.Add(1)
 		created := time.Now().UTC()
-		request := task27Dispatch{Lazy: &task27LazyBinding{PolicyID: "policy_task27", PolicyGeneration: 2, InstallationGeneration: ready.InstallationGeneration, BootID: ready.BootID}, Schema: "paperboat.tunnel/v1", Kind: "preview_dispatch", PreviewID: "preview_task27", OperationID: "operation_task27", AccountID: identity.AccountID, ActorID: "actor_task27", OwnerMachineID: identity.HostID, OwnerSessionID: "lazy_" + ready.BootID, Target: task27Target{Scheme: "http", Address: ready.OriginAddress}, AccessMode: "private", Endpoint: "https://" + host, LeaseDeadline: created.Add(time.Hour), LeaseETag: fmt.Sprintf(`"ptv1:preview_lease:%s:1"`, base64.RawURLEncoding.EncodeToString([]byte("preview_task27"))), State: "allocating", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown", CreatedAt: created, LastRenewedAt: created, ExpectedGeneration: 1, IdempotencyKey: "task27_dispatch_key", RequestID: "request_task27", CorrelationID: "correlation_task27"}
+		request := task27Dispatch{Lazy: &task27LazyBinding{PolicyID: "policy_task27", PolicyGeneration: 2, InstallationGeneration: ready.InstallationGeneration, BootID: ready.BootID}, Schema: "paperboat.tunnel/v1", Kind: "tunnel_dispatch", TunnelID: "tunnel_task27", OperationID: "operation_task27", AccountID: identity.AccountID, ActorID: "actor_task27", OwnerMachineID: identity.HostID, OwnerSessionID: "lazy_" + ready.BootID, Target: task27Target{Scheme: "http", Address: ready.OriginAddress}, AccessMode: "private", Endpoint: "https://" + host, LeaseDeadline: created.Add(time.Hour), LeaseETag: fmt.Sprintf(`"ptv1:tunnel_lease:%s:1"`, base64.RawURLEncoding.EncodeToString([]byte("tunnel_task27"))), State: "allocating", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown", CreatedAt: created, LastRenewedAt: created, ExpectedGeneration: 1, IdempotencyKey: "task27_dispatch_key", RequestID: "request_task27", CorrelationID: "correlation_task27"}
 		if err := request.setHash(); err != nil {
 			return err
 		}
@@ -333,9 +333,9 @@ func TestTask27CrossRepositoryLazyActivation(t *testing.T) {
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
-		return registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_task27", Hostname: host, Kind: runtimewire.TunnelRouteKind, Revision: 1, Server: server, TunnelID: "preview_task27", AccessMode: "private", EdgeNodeID: "edge_task27", EdgeProcessEpoch: "epoch_task27_12345678", ExpiresAt: time.Now().Add(time.Hour)})
+		return registry.Attach(DataCarrierLeaseRoute{RouteID: "tunnel_task27", Hostname: host, Kind: runtimewire.TunnelRouteKind, Revision: 1, Server: server, TunnelID: "tunnel_task27", AccessMode: "private", EdgeNodeID: "edge_task27", EdgeProcessEpoch: "epoch_task27_12345678", ExpiresAt: time.Now().Add(time.Hour)})
 	}
-	gateway, err := NewGatewayWithTransports(Config{BrowserAccess: &BrowserAccess{Authority: authority, LazyAuthority: authority}, TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewCompositeRouteMatcher(NewPreviewCarrierRouteMatcher(registry)), RequestID: func() string { return "request_task27" }}, "127.0.0.1:1", transport, nil)
+	gateway, err := NewGatewayWithTransports(Config{BrowserAccess: &BrowserAccess{Authority: authority, LazyAuthority: authority}, TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewCompositeRouteMatcher(NewLeaseCarrierRouteMatcher(registry)), RequestID: func() string { return "request_task27" }}, "127.0.0.1:1", transport, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

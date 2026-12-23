@@ -14,9 +14,9 @@ func TestPlanLimitRefusalsNameTheLimitAndTheWayOut(t *testing.T) {
 	if !strings.Contains(machines, "allows 100 machines") || !strings.Contains(machines, "pb machine revoke") || !strings.HasSuffix(machines, ": https://console.example.test/billing") {
 		t.Fatalf("machines: %q", machines)
 	}
-	previews := apiErrorMessageFor("tunnel_limit_reached", http.StatusConflict, details)
-	if !strings.Contains(previews, "allows 100 running tunnels") || !strings.Contains(previews, "Stop one") || !strings.HasSuffix(previews, "https://console.example.test/billing") {
-		t.Fatalf("previews: %q", previews)
+	leases := apiErrorMessageFor("tunnel_limit_reached", http.StatusConflict, details)
+	if !strings.Contains(leases, "allows 100 running tunnels") || !strings.Contains(leases, "Stop one") || !strings.HasSuffix(leases, "https://console.example.test/billing") {
+		t.Fatalf("temporary tunnels: %q", leases)
 	}
 	if bare := apiErrorMessageFor("machine_limit_reached", http.StatusConflict, nil); bare != publicAPIMessages["machine_limit_reached"] {
 		t.Fatalf("without details: %q", bare)

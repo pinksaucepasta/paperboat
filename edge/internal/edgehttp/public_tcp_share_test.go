@@ -254,7 +254,7 @@ func TestPublicTCPCurrentDecisionPrefersAttachedCarrier(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := test.attached
-			carrier, _ := testEdgePreviewCarrierPair(t, datacarrier.Identity{AccountID: d.Binding.AccountID, HostID: d.Binding.HostID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration})
+			carrier, _ := testEdgeLeaseCarrierPair(t, datacarrier.Identity{AccountID: d.Binding.AccountID, HostID: d.Binding.HostID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration})
 			routes, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 			if err != nil {
 				t.Fatal(err)

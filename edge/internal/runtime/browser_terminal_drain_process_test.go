@@ -50,7 +50,7 @@ func TestBrowserTerminalDrainAcrossUpdates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	routes, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
+	routes, err := edgehttp.NewDataCarrierLeaseRegistry(edgehttp.DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,14 +84,14 @@ func TestBrowserTerminalDrainAcrossUpdates(t *testing.T) {
 		}
 	}()
 
-	transport, err := edgehttp.NewDataCarrierPreviewTransport(edgehttp.DataCarrierPreviewTransportConfig{Registry: routes, StreamOpenTimeout: 5 * time.Second})
+	transport, err := edgehttp.NewDataCarrierLeaseTransport(edgehttp.DataCarrierLeaseTransportConfig{Registry: routes, StreamOpenTimeout: 5 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
 	tickets := &drainTickets{path: filepath.Join(dir, "tickets.json")}
 	policy, err := edgehttp.New(edgehttp.Config{
 		TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 8192, MaxBodyBytes: 8192, Routes: edgehttp.NewPreviewCarrierRouteMatcher(routes),
+		MaxHeaderBytes: 8192, MaxBodyBytes: 8192, Routes: edgehttp.NewLeaseCarrierRouteMatcher(routes),
 		RuntimeCarrierTransport: transport, BrowserTerminalHub: hub, BrowserTerminal: tickets,
 		OnFailure: func(_ context.Context, err error) { t.Logf("edge reported: %v", err) },
 	}, http.NotFoundHandler())

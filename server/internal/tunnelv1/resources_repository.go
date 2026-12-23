@@ -19,16 +19,16 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/publicationdns"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 )
 
 func (r *SQLRepository) ListResourceRoutes(ctx context.Context, accountID, tunnelID string, after *ListPosition, limit int) ([]dbsqlc.TunnelRoute, error) {
-	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || limit < 1 || limit > previewtunnelapi.MaximumPageLimit+1 {
+	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || limit < 1 || limit > tunnelapi.MaximumPageLimit+1 {
 		return nil, ErrInvalidInput
 	}
 	createdAt, id := resourceAfter(after)
@@ -726,7 +726,7 @@ func createConfigGeneration(ctx context.Context, q *dbsqlc.Queries, tunnel dbsql
 	}
 	hash := sha256.Sum256(snapshot)
 	previous := sql.NullInt64{Int64: tunnel.Generation - 1, Valid: tunnel.Generation > 1}
-	_, err = q.CreatePreviewTunnelConfigGeneration(ctx, dbsqlc.CreatePreviewTunnelConfigGenerationParams{
+	_, err = q.CreateTunnelConfigGeneration(ctx, dbsqlc.CreateTunnelConfigGenerationParams{
 		TunnelID: tunnel.ID, Generation: tunnel.Generation, PreviousGeneration: previous, ContentHash: hash[:], Snapshot: snapshot,
 		ActivationState: "pending", CreatedByActorID: actorID, Now: now, RetainedUntil: now.Add(configGenerationRetention),
 	})
@@ -768,7 +768,7 @@ func beginResourceOperation(ctx context.Context, q *dbsqlc.Queries, input resour
 	// remain exact resource fences. Account lookup, kind, type and request hash
 	// still bind replay, and callers load the result under its original parent.
 	generatedResource := input.OperationType == "route.create" && input.ResourceKind == "route" || input.OperationType == "domain.create" && input.ResourceKind == "domain_binding" || (input.OperationType == "connector.enrollment.issue" || input.OperationType == "connector.enrollment.exchange") && input.ResourceKind == "connector"
-	op, replayed, err := previewtunnelstore.BeginOperation(ctx, q, dbsqlc.CreatePreviewTunnelOperationParams{
+	op, replayed, err := tunnelstore.BeginOperation(ctx, q, dbsqlc.CreateTunnelOperationParams{
 		ID: input.ID, AccountID: input.AccountID, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash[:],
 		OperationType: input.OperationType, ResourceKind: input.ResourceKind, ResourceID: nullableString(input.ResourceID),
 		Phase: "persisting", State: "running", Progress: 20, Outcome: "unchanged", CorrelationID: input.CorrelationID,
@@ -777,14 +777,14 @@ func beginResourceOperation(ctx context.Context, q *dbsqlc.Queries, input resour
 }
 
 func completeResourceOperation(ctx context.Context, q *dbsqlc.Queries, operationID, resourceID, phase, outcome string, now time.Time) (dbsqlc.Operation, error) {
-	op, err := q.CompletePreviewTunnelOperation(ctx, dbsqlc.CompletePreviewTunnelOperationParams{ResourceID: nullableString(resourceID), Phase: phase,
+	op, err := q.CompleteTunnelOperation(ctx, dbsqlc.CompleteTunnelOperationParams{ResourceID: nullableString(resourceID), Phase: phase,
 		State: "succeeded", Progress: 100, Outcome: outcome, ResultReference: nullableString(resourceID), UpdatedAt: now.UTC(),
 		CompletedAt: sql.NullTime{Time: now.UTC(), Valid: true}, ID: operationID})
 	return op, translate(err)
 }
 
 func advanceResourceOperation(ctx context.Context, q *dbsqlc.Queries, operationID, resourceID, phase string, progress int16, now time.Time) (dbsqlc.Operation, error) {
-	op, err := q.CompletePreviewTunnelOperation(ctx, dbsqlc.CompletePreviewTunnelOperationParams{ResourceID: nullableString(resourceID), Phase: phase,
+	op, err := q.CompleteTunnelOperation(ctx, dbsqlc.CompleteTunnelOperationParams{ResourceID: nullableString(resourceID), Phase: phase,
 		State: "running", Progress: progress, Outcome: "changed", ResultReference: sql.NullString{}, UpdatedAt: now.UTC(), CompletedAt: sql.NullTime{}, ID: operationID})
 	return op, translate(err)
 }
@@ -829,7 +829,7 @@ func recordResourceChange(ctx context.Context, q *dbsqlc.Queries, input resource
 }
 
 func insertResourceAudit(ctx context.Context, q *dbsqlc.Queries, id, accountID, actorID, actorType, eventType, changeType, outcome, resourceType, resourceID, idempotencyKey, requestID, correlationID, sourceMachineID string, createdAt time.Time, metadata map[string]any) error {
-	safe, err := previewtunnelapi.SafeMetadata(metadata)
+	safe, err := tunnelapi.SafeMetadata(metadata)
 	if err != nil {
 		return err
 	}
@@ -837,7 +837,7 @@ func insertResourceAudit(ctx context.Context, q *dbsqlc.Queries, id, accountID, 
 	if err != nil {
 		return fmt.Errorf("encode resource audit metadata: %w", err)
 	}
-	_, err = q.InsertPreviewTunnelAuditEvent(ctx, dbsqlc.InsertPreviewTunnelAuditEventParams{
+	_, err = q.InsertTunnelAuditEvent(ctx, dbsqlc.InsertTunnelAuditEventParams{
 		ID: id, AccountID: nullableString(accountID), ActorID: nullableString(actorID), ActorUserID: actorUserID(actorType, actorID), ActorType: actorType,
 		EventType: eventType, ChangeType: changeType, Outcome: outcome, ResourceType: resourceType, ResourceID: resourceID,
 		IdempotencyKey: nullableString(idempotencyKey), RequestID: nullableString(requestID), CorrelationID: nullableString(correlationID), SourceMachineID: nullableString(sourceMachineID), Metadata: encoded, CreatedAt: createdAt.UTC(),
@@ -852,7 +852,7 @@ func insertResourceLog(ctx context.Context, q *dbsqlc.Queries, input resourceAud
 	if err := validateLogCorrelation(input.CorrelationID); err != nil {
 		return err
 	}
-	safe, err := previewtunnelapi.SafeMetadata(input.Metadata)
+	safe, err := tunnelapi.SafeMetadata(input.Metadata)
 	if err != nil {
 		return err
 	}
@@ -885,7 +885,7 @@ func validateRouteRecord(input RouteRecord, requireGeneration bool) error {
 }
 
 func (r *SQLRepository) ListResourceDomains(ctx context.Context, accountID, tunnelID string, after *ListPosition, limit int) ([]dbsqlc.TunnelDomain, error) {
-	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || limit < 1 || limit > previewtunnelapi.MaximumPageLimit+1 {
+	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || limit < 1 || limit > tunnelapi.MaximumPageLimit+1 {
 		return nil, ErrInvalidInput
 	}
 	createdAt, id := resourceAfter(after)
@@ -1144,7 +1144,7 @@ func validateDomainRecord(input DomainRecord, requireGeneration bool) error {
 }
 
 func (r *SQLRepository) ListResourceTunnelLogs(ctx context.Context, accountID, tunnelID string, after int64, limit int) ([]dbsqlc.ListTunnelLogsV1Row, error) {
-	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || after < 0 || limit < 1 || limit > previewtunnelapi.MaximumPageLimit+1 {
+	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" || after < 0 || limit < 1 || limit > tunnelapi.MaximumPageLimit+1 {
 		return nil, ErrInvalidInput
 	}
 	rows, err := r.db.Queries().ListTunnelLogsV1(ctx, dbsqlc.ListTunnelLogsV1Params{AccountID: accountID, TunnelID: nullableString(tunnelID), AfterSequence: sql.NullInt64{Int64: after, Valid: true}, RowLimit: int32(limit)})

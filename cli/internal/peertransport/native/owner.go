@@ -334,7 +334,7 @@ func (o *Owner) dialOnce(ctx context.Context, descriptor mesh.Addr, peerID strin
 		return nil, o.failedPeerDial(ctx, peerID, client, err)
 	}
 	tlsConfig := boundTLS(o.tls, peer, false)
-	if class == peerquic.ClassPreview {
+	if class == peerquic.ClassLease {
 		tlsConfig.NextProtos = []string{PrivateHTTP3ALPN}
 	}
 	pathBefore, _ := o.authority.PeerPath(peerID)

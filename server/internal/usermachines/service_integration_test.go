@@ -2986,7 +2986,7 @@ func TestConnectIssuesEnvironmentBoundDescriptor(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.runtime_carrier_attachments
-(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,ready,observed_at,active)
+(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,lease_session_id,admission,expires_at,ready,observed_at,active)
 VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now(),true)`, "route_"+suffix, userMachineID, userID, "process_"+suffix, edgeNodeID, "epoch_"+suffix, publicIdentityKey, "session_"+uuid.NewString(), "session_"+uuid.NewString()); err != nil {
 		t.Fatal(err)
 	}
@@ -3080,7 +3080,7 @@ func TestCreateAndConnectTerminalSessionCompositionIsIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.runtime_carrier_attachments
-(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,ready,observed_at,active)
+(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,lease_session_id,admission,expires_at,ready,observed_at,active)
 VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now(),true)`, "route_mc_"+suffix, userMachineID, userID, "process_mc_"+suffix, edgeNodeID, "epoch_mc_"+suffix, publicIdentityKey, "session_"+uuid.NewString(), "session_"+uuid.NewString()); err != nil {
 		t.Fatal(err)
 	}
@@ -3182,7 +3182,7 @@ func TestExecDescriptorPersistsExactRevocableCredential(t *testing.T) {
 		{`INSERT INTO paperboat.control_connector_generations (environment_id,machine_id,generation,edge_pool,edge_node_id,state) VALUES ($1,$2,1,'development',$3,'admitted')`, []any{environmentID, machineID, edgeNodeID}},
 		{`INSERT INTO paperboat.control_routes (id,environment_id,kind,public_host,target_host,target_port,desired_revision,applied_revision,applied_node_id,applied_generation) VALUES ($1,$2,'runtime_https_wss',$3,'127.0.0.1',8080,1,1,$4,1)`, []any{"route_exec_" + suffix, environmentID, "exec-" + suffix + ".example.test", edgeNodeID}},
 		{`INSERT INTO paperboat.runtime_carrier_attachments
-(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,ready,observed_at,active)
+(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,lease_session_id,admission,expires_at,ready,observed_at,active)
 VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now(),true)`, []any{"route_exec_" + suffix, machineID, userID, "process_exec_" + suffix, edgeNodeID, "epoch_exec_" + suffix, publicIdentityKey, "session_" + uuid.NewString(), "session_" + uuid.NewString()}},
 	}
 	for _, statement := range statements {
@@ -3328,7 +3328,7 @@ func TestTransferDefaultsAndBrokerPreserveMachineOwnershipAndRouteHost(t *testin
 			t.Fatal(err)
 		}
 		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.runtime_carrier_attachments
-(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,ready,observed_at,active)
+(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,lease_session_id,admission,expires_at,ready,observed_at,active)
 VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now(),true)`, "route_"+machine.id, machine.id, machine.ownerID, "process_"+machine.id, edgeID, "epoch_"+machine.id, identityKey, "session_"+uuid.NewString(), "session_"+uuid.NewString()); err != nil {
 			t.Fatal(err)
 		}
@@ -3446,7 +3446,7 @@ func TestDisconnectRevokesMintedHelperSessionsAndRetriesOfflineConnector(t *test
 		t.Fatal(err)
 	}
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.runtime_carrier_attachments
-(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,ready,observed_at)
+(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,lease_session_id,admission,expires_at,ready,observed_at)
 VALUES ($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,'session_00000000-0000-4000-8000-000000000001','{}',now()+interval '1 hour',true,now())`, "route_revoke_"+suffix, userMachineID, userID, "process_revoke_"+suffix, edgeNodeID, "epoch_revoke_"+suffix, publicIdentityKey, "session_00000000-0000-4000-8000-000000000002"); err != nil {
 		t.Fatal(err)
 	}

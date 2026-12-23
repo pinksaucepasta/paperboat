@@ -45,7 +45,7 @@ func (f *agentFixture) carrier(t *testing.T, node, epoch string, active bool, ho
 		name = `"hostname":"` + hostname + `",`
 	}
 	admission := fmt.Sprintf(`{%s"binding":{"tunnel_id":"t","connector_id":"c","config_generation":1},"config_content_hash":"sha256:%s","edge_endpoints":[]}`, name, strings.Repeat("a", 64))
-	f.exec(t, `INSERT INTO runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,active,ready,agent_capabilities)
+	f.exec(t, `INSERT INTO runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,lease_session_id,admission,expires_at,active,ready,agent_capabilities)
 VALUES($1,$2,$3,1,1,'process_holders',1,$4,$5,$6,1,$7,$7,$8::jsonb,now()+interval '20 minutes',$9,true,ARRAY['endpoints','tunnel_endpoints']::text[])`, f.route, f.machine, f.account, node, epoch, f.key, session, admission, active)
 	var valid bool
 	if err := f.database.SQL().QueryRowContext(f.ctx, `SELECT paperboat.runtime_carrier_valid($1,$2,$3,false)`, f.route, node, epoch).Scan(&valid); err != nil || !valid {
@@ -56,29 +56,29 @@ VALUES($1,$2,$3,1,1,'process_holders',1,$4,$5,$6,1,$7,$7,$8::jsonb,now()+interva
 
 func dash(tag string) string { return strings.ReplaceAll(tag, "_", "-") }
 
-func previewHost(tag string, i int) string {
-	return fmt.Sprintf("%s-%d.preview.example.test", dash(tag), i)
+func leaseHost(tag string, i int) string {
+	return fmt.Sprintf("%s-%d.tunnel.example.test", dash(tag), i)
 }
 
-// previews creates n preview endpoints named previewHost(tag, 1..n) of the fixture's machine.
-func (f *agentFixture) previews(t *testing.T, tag string, n int) {
+// temporary tunnels creates n tunnel endpoints named leaseHost(tag, 1..n) of the fixture's machine.
+func (f *agentFixture) leases(t *testing.T, tag string, n int) {
 	t.Helper()
 	ids := `SELECT $1::text||'_'||g AS id, g FROM generate_series(1,$2::int) g`
 	f.leases(t, f.machine, tag, n)
 	f.exec(t, `INSERT INTO endpoints(id,kind,account_id,agent_machine_id,access_mode,lifetime,tunnel_id) SELECT 'lease_'||i.id,'lease',$3,$4,'team','lease',i.id FROM (`+ids+`) i`, tag, n, f.account, f.machine)
-	f.exec(t, `INSERT INTO endpoint_routes(id,endpoint_id,hostname,protocol) SELECT i.id,'lease_'||i.id,replace($1::text,'_','-')||'-'||i.g||'.preview.example.test','http' FROM (`+ids+`) i`, tag, n)
+	f.exec(t, `INSERT INTO endpoint_routes(id,endpoint_id,hostname,protocol) SELECT i.id,'lease_'||i.id,replace($1::text,'_','-')||'-'||i.g||'.tunnel.example.test','http' FROM (`+ids+`) i`, tag, n)
 }
 
-// leases creates n temporary tunnels of machine, tag_1 to tag_n on previewHost(tag, 1..n), without endpoints.
+// leases creates n temporary tunnels of machine, tag_1 to tag_n on leaseHost(tag, 1..n), without endpoints.
 func (f *agentFixture) leases(t *testing.T, machine, tag string, n int) {
 	t.Helper()
 	f.exec(t, `WITH i AS (SELECT $1::text||'_'||g AS id, replace($1::text,'_','-')||'-'||g AS label FROM generate_series(1,$2::int) g),
  made AS (INSERT INTO tunnels(id,account_id,name,access_mode,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id)
-  SELECT id,$3,label,'team','endpoint_'||overlay(overlay(gen_random_uuid()::text PLACING '4' FROM 15) PLACING '8' FROM 20),'https://'||label||'.preview.example.test',$4,$3 FROM i)
+  SELECT id,$3,label,'team','endpoint_'||overlay(overlay(gen_random_uuid()::text PLACING '4' FROM 15) PLACING '8' FROM 20),'https://'||label||'.tunnel.example.test',$4,$3 FROM i)
 INSERT INTO tunnel_leases(tunnel_id,owner_machine_id,owner_session_id,owner_session_kind,lease_deadline) SELECT id,$4,'owner_session','foreground',now()+interval '10 minutes' FROM i`, tag, n, f.account, machine)
 }
 
-// serve assigns the previews of tag to node, observed ready or not.
+// serve assigns the temporary tunnels of tag to node, observed ready or not.
 func (f *agentFixture) serve(t *testing.T, tag string, n int, node, epoch, session string, ready bool) {
 	t.Helper()
 	f.exec(t, `INSERT INTO endpoint_edge_assignments(route_id,endpoint_id,edge_node_id,edge_process_epoch,carrier_session_id,generation,observed_ready,observed_at)
@@ -120,12 +120,12 @@ func TestHoldersOnlyManagedNodesAndValidCarriers(t *testing.T) {
 	runtimeHost := f.machine + ".runtime.example.test"
 	sessionA := f.carrier(t, f.node, "epoch_endpoint", true, runtimeHost)
 	sessionB := f.carrier(t, f.backupNode, "epoch_backup", false, runtimeHost)
-	f.previews(t, f.prefix+"_ok", 1)
+	f.leases(t, f.prefix+"_ok", 1)
 	f.serve(t, f.prefix+"_ok", 1, f.node, "epoch_endpoint", sessionA, true)
 	f.serve(t, f.prefix+"_ok", 1, f.backupNode, "epoch_backup", sessionB, true)
-	f.previews(t, f.prefix+"_waiting", 1)
+	f.leases(t, f.prefix+"_waiting", 1)
 	f.serve(t, f.prefix+"_waiting", 1, f.node, "epoch_endpoint", sessionA, false)
-	okHost := previewHost(f.prefix+"_ok", 1)
+	okHost := leaseHost(f.prefix+"_ok", 1)
 
 	got, _ := allHolders(t, f, f.node, 0)
 	want := map[string][]string{runtimeHost: {f.node}, okHost: {f.node}}
@@ -155,9 +155,9 @@ func TestHoldersMovedCarrierShowsNewNode(t *testing.T) {
 	f := newAgentFixture(t, "holdmove")
 	f.manage(t, f.node, f.backupNode)
 	sessionA := f.carrier(t, f.node, "epoch_endpoint", true, "")
-	f.previews(t, f.prefix+"_mv", 1)
+	f.leases(t, f.prefix+"_mv", 1)
 	f.serve(t, f.prefix+"_mv", 1, f.node, "epoch_endpoint", sessionA, true)
-	host := previewHost(f.prefix+"_mv", 1)
+	host := leaseHost(f.prefix+"_mv", 1)
 	if got, _ := allHolders(t, f, f.backupNode, 0); fmt.Sprint(got) != fmt.Sprint(map[string][]string{host: {f.node}}) {
 		t.Fatalf("before the move: %v", got)
 	}
@@ -175,11 +175,11 @@ func TestHoldersCursorStableUnderInsert(t *testing.T) {
 	f.manage(t, f.node)
 	session := f.carrier(t, f.node, "epoch_endpoint", true, "")
 	mid := f.prefix + "_b"
-	f.previews(t, mid, 10)
+	f.leases(t, mid, 10)
 	f.serve(t, mid, 10, f.node, "epoch_endpoint", session, true)
 	var want []string
 	for i := 1; i <= 10; i++ {
-		want = append(want, previewHost(mid, i))
+		want = append(want, leaseHost(mid, i))
 	}
 	sort.Strings(want)
 	first, next, err := f.service.Holders(f.ctx, f.node, "", 4)
@@ -188,7 +188,7 @@ func TestHoldersCursorStableUnderInsert(t *testing.T) {
 	}
 	// Names sorting before and after the cursor appear while the walk is in progress.
 	for _, tag := range []string{f.prefix + "_a", f.prefix + "_z"} {
-		f.previews(t, tag, 1)
+		f.leases(t, tag, 1)
 		f.serve(t, tag, 1, f.node, "epoch_endpoint", session, true)
 	}
 	seen := []string{first[0].Name, first[1].Name, first[2].Name, first[3].Name}
@@ -209,7 +209,7 @@ func TestHoldersCursorStableUnderInsert(t *testing.T) {
 			t.Fatalf("%s missed by the walk: %v", name, seen)
 		}
 	}
-	if !slices.Contains(seen, previewHost(f.prefix+"_z", 1)) || slices.Contains(seen, previewHost(f.prefix+"_a", 1)) {
+	if !slices.Contains(seen, leaseHost(f.prefix+"_z", 1)) || slices.Contains(seen, leaseHost(f.prefix+"_a", 1)) {
 		t.Fatalf("a name inserted after the cursor must appear, one before it must not: %v", seen)
 	}
 }
@@ -220,7 +220,7 @@ func TestHoldersPagesAcrossMoreThan4096Names(t *testing.T) {
 	sessionA := f.carrier(t, f.node, "epoch_endpoint", true, "")
 	sessionB := f.carrier(t, f.backupNode, "epoch_backup", false, "")
 	tag := f.prefix + "_big"
-	f.previews(t, tag, 5000)
+	f.leases(t, tag, 5000)
 	f.serve(t, tag, 5000, f.node, "epoch_endpoint", sessionA, true)
 	f.serve(t, tag, 5000, f.backupNode, "epoch_backup", sessionB, true)
 	for _, table := range []string{"tunnel_leases", "endpoints", "endpoint_routes", "endpoint_edge_assignments"} {
@@ -239,9 +239,9 @@ func TestHoldersPagesAcrossMoreThan4096Names(t *testing.T) {
 		t.Fatalf("%d names in %d pages, want 5000 in 10 or 11", len(got), pages)
 	}
 	for i := 1; i <= 5000; i++ {
-		nodes := got[previewHost(tag, i)]
+		nodes := got[leaseHost(tag, i)]
 		if len(nodes) != 2 || !slices.Contains(nodes, f.node) || !slices.Contains(nodes, f.backupNode) {
-			t.Fatalf("%s held by %v, want both nodes", previewHost(tag, i), nodes)
+			t.Fatalf("%s held by %v, want both nodes", leaseHost(tag, i), nodes)
 		}
 	}
 }
@@ -406,7 +406,7 @@ func TestTemporaryTunnelDomainHolderSeeded(t *testing.T) {
 	dns := dash(f.prefix)
 	ok, waiting, expired, ended := f.prefix+"_ok", f.prefix+"_waiting", f.prefix+"_expired", f.prefix+"_ended"
 	for _, tag := range []string{ok, waiting, expired, ended} {
-		f.previews(t, tag, 1)
+		f.leases(t, tag, 1)
 		f.serve(t, tag, 1, f.node, "epoch_endpoint", session, tag != waiting)
 	}
 	f.exec(t, `UPDATE tunnel_leases SET lease_deadline=now()-interval '1 minute' WHERE tunnel_id=$1`, expired+"_1")
@@ -425,7 +425,7 @@ func TestTemporaryTunnelDomainHolderSeeded(t *testing.T) {
 
 	got, _ := allHolders(t, f, f.node, 0)
 	want := map[string][]string{
-		previewHost(ok, 1): {f.node}, exact: {f.node}, nodemesh.WildcardKey(wild): {f.node},
+		leaseHost(ok, 1): {f.node}, exact: {f.node}, nodemesh.WildcardKey(wild): {f.node},
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("holders = %v, want %v: ready domains of the live tunnel only", got, want)

@@ -63,8 +63,8 @@ func TestPrivateTCPFullAuthenticatedEdgePath(t *testing.T) {
 	rule := route.RouteRule{ID: request.RouteID, RouteID: request.RouteID, RouteGeneration: request.RouteGeneration, AssignmentID: "assignment_private_tcp", AssignmentGeneration: request.AssignmentGeneration, ResourceKind: "tunnel", SessionGeneration: request.SessionGeneration, AccountID: request.AccountID, HostID: durableIdentity.HostID, TunnelID: request.ResourceID, ConnectorID: request.ConnectorID, ConnectorSessionID: request.CarrierSessionID, ConnectorProcessGeneration: request.ProcessGeneration, ConfigGeneration: request.ConfigGeneration, ConfigContentHash: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", Node: request.EdgeNodeID, EdgeProcessEpoch: request.EdgeProcessEpoch, Kind: route.TunnelPrivateTCP, Protocol: "private_tcp", AccessMode: "private"}
 
 	t.Run("allow duplex beyond TTL until revocation", func(t *testing.T) {
-		accessorServer, accessorClient := testEdgePreviewCarrierPair(t, accessorIdentity)
-		durableServer, durableClient := testEdgePreviewCarrierPair(t, durableIdentity)
+		accessorServer, accessorClient := testEdgeLeaseCarrierPair(t, accessorIdentity)
+		durableServer, durableClient := testEdgeLeaseCarrierPair(t, durableIdentity)
 		registry, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 		if err != nil {
 			t.Fatal(err)
@@ -176,13 +176,13 @@ func TestPrivateTCPFullAuthenticatedEdgePath(t *testing.T) {
 		want        int
 	}{{"wrong account", func(r *connectorprotocol.PrivateAccessRequest) { r.AccountID = "account_other" }, false, true, http.StatusForbidden}, {"stale assignment", func(r *connectorprotocol.PrivateAccessRequest) { r.AssignmentGeneration++ }, true, true, http.StatusServiceUnavailable}, {"removed carrier", func(*connectorprotocol.PrivateAccessRequest) {}, true, false, http.StatusServiceUnavailable}} {
 		t.Run(tc.name, func(t *testing.T) {
-			accessorServer, accessorClient := testEdgePreviewCarrierPair(t, accessorIdentity)
+			accessorServer, accessorClient := testEdgeLeaseCarrierPair(t, accessorIdentity)
 			registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 			defer registry.Close()
 			var opened atomic.Int32
 			var negativeDurableServer *datacarrier.Server
 			if tc.withCarrier {
-				durableServer, durableClient := testEdgePreviewCarrierPair(t, durableIdentity)
+				durableServer, durableClient := testEdgeLeaseCarrierPair(t, durableIdentity)
 				negativeDurableServer = durableServer
 				state := replicaState(rule, durableIdentity.Generation, rule.AssignmentID, "zone_1", time.Millisecond, 2)
 				if err := registry.AttachReplica(durableServer, "owner-key", "owner-thumb", state); err != nil {
@@ -251,8 +251,8 @@ func edgePrivateAccessRequest(now time.Time) connectorprotocol.PrivateAccessRequ
 
 func TestPrivateAccessStreamBridgeAuthorizesBeforeOpaqueDuplex(t *testing.T) {
 	now := time.Now().UTC()
-	identity := testEdgePreviewIdentity(2, 3)
-	server, client := testEdgePreviewCarrierPair(t, identity)
+	identity := testEdgeLeaseIdentity(2, 3)
+	server, client := testEdgeLeaseCarrierPair(t, identity)
 	request := edgePrivateAccessRequest(now)
 	request.AccountID = identity.AccountID
 	request.MachineID = identity.HostID
@@ -347,12 +347,12 @@ type privateTLSStreamConn struct{ *testCarrierStream }
 func (c privateTLSStreamConn) LocalAddr() net.Addr  { return &net.TCPAddr{} }
 func (c privateTLSStreamConn) RemoteAddr() net.Addr { return &net.TCPAddr{} }
 
-func TestPrivatePreviewGrantReachesTLSHTTPIngress(t *testing.T) {
+func TestPrivateLeaseGrantReachesTLSHTTPIngress(t *testing.T) {
 	now := time.Now().UTC()
-	identity := testEdgePreviewIdentity(2, 3)
+	identity := testEdgeLeaseIdentity(2, 3)
 	id := func(noun string) string { return noun + "_11111111-1111-4111-8111-111111111111" }
 	identity.AccountID, identity.TunnelID, identity.ConnectorID, identity.HostID, identity.SessionID = id("user"), id("machine"), id("machine"), id("machine"), id("session")
-	server, client := testEdgePreviewCarrierPair(t, identity)
+	server, client := testEdgeLeaseCarrierPair(t, identity)
 	request := edgePrivateAccessRequest(now)
 	request.ExpiresAt = now.Add(5 * time.Second)
 	request.AccountID, request.MachineID, request.CarrierSessionID = identity.AccountID, identity.HostID, identity.SessionID
@@ -360,17 +360,17 @@ func TestPrivatePreviewGrantReachesTLSHTTPIngress(t *testing.T) {
 	request.SessionID, request.IdempotencyKey, request.RequestID, request.CorrelationID = id("session"), id("operation"), id("request"), id("correlation")
 	request.ProcessGeneration, request.ConfigGeneration = identity.ProcessGeneration, identity.Generation
 	request.SessionGeneration, request.AssignmentGeneration = 1, 1
-	request.EdgeProcessEpoch = "epoch_private_preview_12345678"
-	preview := DataCarrierPreviewRoute{Identity: identity, RouteID: request.RouteID, Revision: request.RouteGeneration, TunnelID: request.ResourceID, AttachmentGeneration: 1, EdgeNodeID: request.EdgeNodeID, EdgeProcessEpoch: request.EdgeProcessEpoch, Kind: runtimewire.TunnelRouteKind, AccessMode: "private", Hostname: request.Host, Endpoint: "https://" + request.Host}
-	preview.Server = server
-	preview.ConfigContentHash, preview.ExpiresAt = "sha256:"+strings.Repeat("a", 64), request.ExpiresAt
-	preview.MachineIdentityPublicKey, preview.MachineIdentityThumbprint = "test-public-key", "test-thumbprint"
-	published, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: request.EdgeProcessEpoch})
+	request.EdgeProcessEpoch = "epoch_private_tunnel_12345678"
+	leased := DataCarrierLeaseRoute{Identity: identity, RouteID: request.RouteID, Revision: request.RouteGeneration, TunnelID: request.ResourceID, AttachmentGeneration: 1, EdgeNodeID: request.EdgeNodeID, EdgeProcessEpoch: request.EdgeProcessEpoch, Kind: runtimewire.TunnelRouteKind, AccessMode: "private", Hostname: request.Host, Endpoint: "https://" + request.Host}
+	leased.Server = server
+	leased.ConfigContentHash, leased.ExpiresAt = "sha256:"+strings.Repeat("a", 64), request.ExpiresAt
+	leased.MachineIdentityPublicKey, leased.MachineIdentityThumbprint = "test-public-key", "test-thumbprint"
+	published, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: request.EdgeProcessEpoch})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer published.Close()
-	if err = published.Attach(preview); err != nil {
+	if err = published.Attach(leased); err != nil {
 		t.Fatal(err)
 	}
 	_, decision := browserTestMatch()
@@ -407,7 +407,7 @@ func TestPrivatePreviewGrantReachesTLSHTTPIngress(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer metering.Close()
-	transport, err := NewDataCarrierPreviewTransport(DataCarrierPreviewTransportConfig{Registry: published, IngressRegistry: metering})
+	transport, err := NewDataCarrierLeaseTransport(DataCarrierLeaseTransportConfig{Registry: published, IngressRegistry: metering})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -452,7 +452,7 @@ func TestPrivatePreviewGrantReachesTLSHTTPIngress(t *testing.T) {
 		fresh.ExpiresAt = fresh.IssuedAt.Add(4 * time.Second)
 		return fresh, nil
 	}
-	policy, err := New(Config{SelfHosted: true, MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewPreviewCarrierRouteMatcher(published), PrivateAccessConnections: registry}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	policy, err := New(Config{SelfHosted: true, MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewLeaseCarrierRouteMatcher(published), PrivateAccessConnections: registry}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		response, err := transport.RoundTrip(r)
 		if err != nil {
 			if !revoked.Load() {
@@ -536,7 +536,7 @@ func TestPrivatePreviewGrantReachesTLSHTTPIngress(t *testing.T) {
 	body, err = io.ReadAll(second.Body)
 	second.Body.Close()
 	if err != nil || second.StatusCode != 200 || string(body) != "private origin reached" {
-		t.Fatalf("persistent native preview failed status=%d body=%q err=%v", second.StatusCode, body, err)
+		t.Fatalf("persistent native temporary tunnel failed status=%d body=%q err=%v", second.StatusCode, body, err)
 	}
 	for i := 0; i < 2; i++ {
 		if err := <-originDone; err != nil {
@@ -548,14 +548,14 @@ func TestPrivatePreviewGrantReachesTLSHTTPIngress(t *testing.T) {
 	var upload, download uint64
 	for _, r := range recorder.records {
 		if r.route != request.RouteID || r.revision != request.RouteGeneration {
-			t.Fatal("wrong native preview accounting binding")
+			t.Fatal("wrong native temporary tunnel accounting binding")
 		}
 		upload += r.ingress
 		download += r.egress
 	}
 	recorder.mu.Unlock()
 	if upload == 0 || download < uint64(len("private origin reached")) {
-		t.Fatalf("native preview unmetered upload=%d download=%d", upload, download)
+		t.Fatalf("native temporary tunnel unmetered upload=%d download=%d", upload, download)
 	}
 	freshDecision, err := transport.privateAuthority(context.Background(), decision)
 	if err != nil {
@@ -570,7 +570,7 @@ func TestPrivatePreviewGrantReachesTLSHTTPIngress(t *testing.T) {
 	missing = missing.WithContext(context.WithValue(missing.Context(), privateAccessRequestContextKey{}, request))
 	if response, err := transport.RoundTrip(missing); err == nil {
 		response.Body.Close()
-		t.Fatal("native preview admitted without accounting authority")
+		t.Fatal("native temporary tunnel admitted without accounting authority")
 	}
 
 	revoked.Store(true)
@@ -607,7 +607,7 @@ func TestPrivatePreviewGrantReachesTLSHTTPIngress(t *testing.T) {
 		mutate(&invalid)
 		originRequest := httptest.NewRequest(http.MethodGet, "https://"+request.Host+"/", nil)
 		originRequest = originRequest.WithContext(context.WithValue(originRequest.Context(), privateAccessRequestContextKey{}, invalid))
-		if _, err := transport.RoundTrip(originRequest); !errors.Is(err, ErrDataCarrierPreviewTransport) {
+		if _, err := transport.RoundTrip(originRequest); !errors.Is(err, ErrDataCarrierLeaseTransport) {
 			t.Fatalf("%s invalid grant transport error=%v", name, err)
 		}
 	}
@@ -624,8 +624,8 @@ func TestPrivatePreviewGrantReachesTLSHTTPIngress(t *testing.T) {
 
 func TestPrivateAccessTargetFailureRecoveryAndJoinedShutdown(t *testing.T) {
 	now := time.Now().UTC()
-	identity := testEdgePreviewIdentity(2, 3)
-	server, client := testEdgePreviewCarrierPair(t, identity)
+	identity := testEdgeLeaseIdentity(2, 3)
+	server, client := testEdgeLeaseCarrierPair(t, identity)
 	request := edgePrivateAccessRequest(now)
 	request.AccountID, request.MachineID, request.CarrierSessionID = identity.AccountID, identity.HostID, identity.SessionID
 	request.ProcessGeneration, request.ConfigGeneration = identity.ProcessGeneration, identity.Generation
@@ -742,8 +742,8 @@ func TestPrivateAccessObserverPreservesMixedCausesAndSkipsOwnedAttempt(t *testin
 }
 
 func TestPrivateAccessShutdownJoinsBlockedOpenEnvelope(t *testing.T) {
-	identity := testEdgePreviewIdentity(2, 3)
-	server, client := testEdgePreviewCarrierPair(t, identity)
+	identity := testEdgeLeaseIdentity(2, 3)
+	server, client := testEdgeLeaseCarrierPair(t, identity)
 	bridge, err := NewPrivateAccessStreamBridge(PrivateAccessStreamBridgeConfig{
 		Authorizer: privateAccessGrantAuthorizerFunc(func(context.Context, string, connectorprotocol.PrivateAccessRequest) (control.PrivateAccessGrantDecision, error) {
 			t.Error("incomplete request reached authorization")
@@ -803,8 +803,8 @@ func TestPrivateTCPAdmissionRulesUseTheRoutesActiveAdmission(t *testing.T) {
 // limit and gives its slot back; data moving in either direction keeps it open.
 func TestPrivateTCPStreamClosesWhenIdle(t *testing.T) {
 	now := time.Now().UTC()
-	identity := testEdgePreviewIdentity(2, 3)
-	server, client := testEdgePreviewCarrierPair(t, identity)
+	identity := testEdgeLeaseIdentity(2, 3)
+	server, client := testEdgeLeaseCarrierPair(t, identity)
 	request := edgePrivateAccessRequest(now)
 	request.RouteID, request.Audience = "route_1", "paperboat-tunnel-tcp"
 	request.Protocol, request.Method, request.Host, request.Path = "tcp", "", "", ""

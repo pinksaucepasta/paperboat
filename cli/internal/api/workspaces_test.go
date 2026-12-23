@@ -66,7 +66,7 @@ func TestWorkspaceSelectorMatchesCanonicalTeamSlug(t *testing.T) {
 	}
 }
 
-func TestScopedPreviewCreateBindsWorkspaceIntoQueryAndProof(t *testing.T) {
+func TestScopedLeaseCreateBindsWorkspaceIntoQueryAndProof(t *testing.T) {
 	var requests int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests++
@@ -77,14 +77,14 @@ func TestScopedPreviewCreateBindsWorkspaceIntoQueryAndProof(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var input PreviewLeaseCreateRequest
+		var input TunnelLeaseCreateRequest
 		if err := json.Unmarshal(body, &input); err != nil {
 			t.Fatal(err)
 		}
 		if input.Workspace != "team-a" {
 			t.Fatalf("body workspace = %q, want team-a", input.Workspace)
 		}
-		wantProof := "preview-operation|POST|" + r.URL.Path + "|" + string(body)
+		wantProof := "tunnel-operation|POST|" + r.URL.Path + "|" + string(body)
 		gotProof, err := base64.RawURLEncoding.DecodeString(r.Header.Get("X-Paperboat-Machine-Proof"))
 		if err != nil || string(gotProof) != wantProof {
 			t.Fatalf("proof = %q, want %q, err=%v", gotProof, wantProof, err)
@@ -100,10 +100,10 @@ func TestScopedPreviewCreateBindsWorkspaceIntoQueryAndProof(t *testing.T) {
 		t.Fatal(err)
 	}
 	client.SetMachineAuth(machineAuthTestSource{})
-	_, err := client.CreatePreviewLease(context.Background(), PreviewLeaseCreateRequest{
+	_, err := client.CreateTunnelLease(context.Background(), TunnelLeaseCreateRequest{
 		Lease:  LeaseOwner{OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground"},
 		Origin: TunnelOriginInput{Scheme: "http", Address: "127.0.0.1:3000"},
-	}, "preview-operation")
+	}, "tunnel-operation")
 	var workspaceErr *WorkspaceAccessError
 	if err == nil || !strings.Contains(err.Error(), "workspace \"team-a\"") || !errors.As(err, &workspaceErr) {
 		t.Fatalf("error = %v, want actionable workspace access error", err)

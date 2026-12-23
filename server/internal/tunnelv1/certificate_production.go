@@ -48,7 +48,7 @@ type CertificateRuntimeConfig struct {
 	MaxCertificateLifetime time.Duration
 	Now                    func() time.Time
 
-	// PlatformBases enables the server-owned preview/tunnel wildcard worker.
+	// PlatformBases enables the server-owned tunnel wildcard worker.
 	// The edge resolver must return exact current node/process/assignment
 	// generations; roots with no platform bases retain the user-domain-only
 	// runtime for deterministic tests and migrations before rollout.

@@ -271,7 +271,7 @@ func TestPrivateAccessCredentialUsesOnlyProtocolAudiences(t *testing.T) {
 		ResourceID: "tunnel_1", RouteID: "tunnel_1", OperationID: "operation_1", Protocol: "http",
 		CarrierSessionID: "carrier_session_1", RouteGeneration: 1, ProcessGeneration: 1, ConfigGeneration: 1,
 		InstallationGeneration: 2, SessionGeneration: 3, AssignmentGeneration: 4, EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_001",
-		Method: "GET", Host: "preview.example.test", Path: "/api", AccessMode: "private", RequestHash: strings.Repeat("a", 64),
+		Method: "GET", Host: "tunnel.example.test", Path: "/api", AccessMode: "private", RequestHash: strings.Repeat("a", 64),
 		IdempotencyKey: "idem_1", RequestID: "req_001", CorrelationID: "corr_001",
 	}
 	token, err := provider.SignCredential(input)
@@ -443,19 +443,19 @@ func TestBrowserTerminalCredentialUsesBrowserAttachmentIdentity(t *testing.T) {
 	}
 }
 
-func TestPreviewLaunchCredentialBindsLeaseAndTraceFields(t *testing.T) {
+func TestLeaseLaunchCredentialBindsLeaseAndTraceFields(t *testing.T) {
 	now := time.Date(2026, 8, 30, 12, 0, 0, 0, time.UTC)
 	provider, err := NewEphemeral(time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
 	input := CredentialInput{
-		Issuer: "https://api.example.test", Audience: "paperboat-machine", Subject: "user_1", JTI: "jti_preview_1",
-		IssuedAt: now, ExpiresAt: now.Add(2 * time.Minute), CredentialClass: "preview_launch", Scopes: []string{"preview:launch"},
+		Issuer: "https://api.example.test", Audience: "paperboat-machine", Subject: "user_1", JTI: "jti_leased_1",
+		IssuedAt: now, ExpiresAt: now.Add(2 * time.Minute), CredentialClass: "tunnel_launch", Scopes: []string{"tunnel:launch"},
 		EnvironmentID: "env_1", AccountID: "acct_1", MachineID: "machine_1", UserID: "user_1", ActorID: "user_1",
-		OperationID: "operation_1", PreviewID: "prv_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", IdempotencyKey: "create_1",
+		OperationID: "operation_1", TunnelID: "prv_1", OwnerSessionID: "session_1", OwnerSessionKind: "foreground", IdempotencyKey: "create_1",
 		RequestID: "request_1", CorrelationID: "correlation_1", TargetScheme: "http", TargetAddress: "127.0.0.1:3000", AccessMode: "public",
-		Endpoint: "https://abc.preview.example.test", LeaseDeadline: now.Add(time.Hour), LeaseETag: `"ptv1:tunnel:cHJ2XzE:1"`,
+		Endpoint: "https://abc.tunnel.example.test", LeaseDeadline: now.Add(time.Hour), LeaseETag: `"ptv1:tunnel:cHJ2XzE:1"`,
 		State: "allocating", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown", CreatedAt: now, LastRenewedAt: now,
 		ExpectedGeneration: 1, RequestHash: strings.Repeat("a", 64),
 	}
@@ -467,7 +467,7 @@ func TestPreviewLaunchCredentialBindsLeaseAndTraceFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if claims.AccountID != input.AccountID || claims.ActorID != input.ActorID || claims.PreviewID != input.PreviewID || claims.OperationID != input.OperationID || claims.OwnerSessionID != input.OwnerSessionID || claims.OwnerSessionKind != input.OwnerSessionKind || claims.LeaseETag != input.LeaseETag || claims.ExpectedGeneration != input.ExpectedGeneration || claims.RequestHash != input.RequestHash || claims.IdempotencyKey != input.IdempotencyKey || claims.RequestID != input.RequestID || claims.CorrelationID != input.CorrelationID {
+	if claims.AccountID != input.AccountID || claims.ActorID != input.ActorID || claims.TunnelID != input.TunnelID || claims.OperationID != input.OperationID || claims.OwnerSessionID != input.OwnerSessionID || claims.OwnerSessionKind != input.OwnerSessionKind || claims.LeaseETag != input.LeaseETag || claims.ExpectedGeneration != input.ExpectedGeneration || claims.RequestHash != input.RequestHash || claims.IdempotencyKey != input.IdempotencyKey || claims.RequestID != input.RequestID || claims.CorrelationID != input.CorrelationID {
 		t.Fatalf("claims = %#v", claims)
 	}
 	for index, mutate := range []func(*CredentialInput){
@@ -493,10 +493,10 @@ func TestPreviewLaunchCredentialBindsLeaseAndTraceFields(t *testing.T) {
 		scoped.AccessMode = mode
 		scopedToken, err := provider.SignCredential(scoped)
 		if err != nil {
-			t.Fatalf("%s preview launch credential refused: %v", mode, err)
+			t.Fatalf("%s tunnel launch credential refused: %v", mode, err)
 		}
 		if _, err := provider.VerifyCredential(scopedToken, input.Issuer, input.CredentialClass, now); err != nil {
-			t.Fatalf("%s preview launch credential not verifiable: %v", mode, err)
+			t.Fatalf("%s tunnel launch credential not verifiable: %v", mode, err)
 		}
 	}
 	// A shared (team-owned) machine's lease is capped at five minutes while the user's own deadline stays later;
@@ -1258,8 +1258,8 @@ func TestTunnelCreateCredentialIsBoundToMachinePersonAndBody(t *testing.T) {
 	if claims, err := provider.VerifyCredential(token, valid.Issuer, "tunnel_create", now); err != nil || claims.MachineID != "machine_1" || claims.RequestHash != valid.RequestHash || claims.IdempotencyKey != "key_1" {
 		t.Fatalf("claims=%+v err=%v", claims, err)
 	}
-	if _, err := provider.VerifyCredential(token, valid.Issuer, "preview_launch", now); err == nil {
-		t.Error("tunnel_create verified as preview_launch")
+	if _, err := provider.VerifyCredential(token, valid.Issuer, "tunnel_launch", now); err == nil {
+		t.Error("tunnel_create verified as tunnel_launch")
 	}
 	for name, change := range map[string]func(*CredentialInput){
 		"no machine":       func(in *CredentialInput) { in.MachineID = "" },
@@ -1267,7 +1267,7 @@ func TestTunnelCreateCredentialIsBoundToMachinePersonAndBody(t *testing.T) {
 		"no body":          func(in *CredentialInput) { in.RequestHash = "" },
 		"no request key":   func(in *CredentialInput) { in.IdempotencyKey = "" },
 		"no operation":     func(in *CredentialInput) { in.OperationID = "" },
-		"another scope":    func(in *CredentialInput) { in.Scopes = []string{"preview:launch"} },
+		"another scope":    func(in *CredentialInput) { in.Scopes = []string{"tunnel:launch"} },
 		"valid for longer": func(in *CredentialInput) { in.ExpiresAt = now.Add(10 * time.Minute) },
 	} {
 		invalid := valid

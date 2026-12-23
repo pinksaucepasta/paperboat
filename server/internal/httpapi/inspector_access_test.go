@@ -53,7 +53,7 @@ func TestInspectorRemoteAccessPostgres(t *testing.T) {
 	})
 	service := inspectaccess.NewService(database)
 	// mate may also inspect the tunnel (checked below). A policy save fences inspector
-	// credentials issued before it, so the access is set before mate's preview credential.
+	// credentials issued before it, so the access is set before mate's tunnel credential.
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) VALUES($1,'tunnel',$2,$3,true,1)`, "team_ih_"+suffix, tunnel, owner)
 	teamstest.SetResourceAccess(t, database, "team_ih_"+suffix, mate, "tunnel", tunnel, "inspect", true)
 	grant, err := service.Issue(ctx, inspectaccess.IssueRequest{AccountID: mate, ResourceKind: "tunnel", ResourceID: lease, RouteID: testutil.LeasedTunnel{ID: lease}.Route(), Action: "inspect", TTL: time.Minute})
@@ -163,7 +163,7 @@ func insertEngineTunnelCarrier(t *testing.T, database *db.DB, owner, machine, tu
 	carrierRoute := "runtime_engine_" + suffix
 	exec(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id,desired_state) SELECT environment_id,environment_id,user_id,'active' FROM paperboat.user_machines WHERE id=$1 ON CONFLICT DO NOTHING`, machine)
 	exec(`INSERT INTO paperboat.control_routes(id,environment_id,kind,public_host,target_host,target_port) SELECT $1,environment_id,'runtime_https_wss',$1||'.runtime.example.test','127.0.0.1',38080 FROM paperboat.user_machines WHERE id=$2`, carrierRoute, machine)
-	exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,active) SELECT $1,m.id,m.user_id,m.installation_generation,1,'process_engine',1,$2,$3,m.public_identity_key,1,$4,$4,$5::jsonb,now()+interval '1 hour',true FROM paperboat.user_machines m WHERE m.id=$6`, carrierRoute, node, epoch, session, string(admission), machine)
+	exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,lease_session_id,admission,expires_at,active) SELECT $1,m.id,m.user_id,m.installation_generation,1,'process_engine',1,$2,$3,m.public_identity_key,1,$4,$4,$5::jsonb,now()+interval '1 hour',true FROM paperboat.user_machines m WHERE m.id=$6`, carrierRoute, node, epoch, session, string(admission), machine)
 	exec(`INSERT INTO paperboat.endpoints(id,kind,account_id,agent_machine_id,access_mode,lifetime,tunnel_id) VALUES($1,'tunnel',$2,$3,'team','persistent',$1)`, tunnel, owner, machine)
 	exec(`INSERT INTO paperboat.endpoint_routes(id,endpoint_id,hostname,protocol,tunnel_route_id) VALUES($1,$2,'engine.tunnels.example.test','http',$1)`, route, tunnel)
 	exec(`INSERT INTO paperboat.endpoint_edge_assignments(route_id,endpoint_id,edge_node_id,edge_process_epoch,carrier_session_id,observed_ready,observed_at) VALUES($1,$2,$3,$4,$5,true,now())`, route, tunnel, node, epoch, session)

@@ -75,7 +75,7 @@ type Claims struct {
 	DeliveryClientID       string   `json:"delivery_client_id,omitempty"`
 	SessionID              string   `json:"session_id,omitempty"`
 	OperationID            string   `json:"operation_id,omitempty"`
-	PreviewID              string   `json:"preview_id,omitempty"`
+	TunnelID               string   `json:"tunnel_id,omitempty"`
 	OwnerSessionID         string   `json:"owner_session_id,omitempty"`
 	OwnerSessionKind       string   `json:"owner_session_kind,omitempty"`
 	TargetScheme           string   `json:"target_scheme,omitempty"`

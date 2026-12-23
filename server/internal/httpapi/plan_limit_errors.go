@@ -52,12 +52,12 @@ func planLimitMessage(l *planlimits.LimitError) string {
 	}
 }
 
-// writePreviewTunnelLimitReached answers a new preview or tunnel past the plan's active limit in
-// the preview/tunnel error schema: nothing was created, upgrading or stopping one is the way out.
-func writePreviewTunnelLimitReached(w http.ResponseWriter, r *http.Request, err error) bool {
+// writeTunnelLimitReached answers a new tunnel past the plan's active limit in
+// the tunnel error schema: nothing was created, upgrading or stopping one is the way out.
+func writeTunnelLimitReached(w http.ResponseWriter, r *http.Request, err error) bool {
 	var teamLimit *teams.LimitError
 	if errors.As(err, &teamLimit) {
-		writePreviewTunnelError(w, r, http.StatusConflict, "team_limit", fmt.Sprintf("Team limit reached: %d of %d %s. Remove one you no longer need and retry. No resource was created.", teamLimit.Used, teamLimit.Limit, teamLimit.Noun()), "unchanged", false, "remove_unused_entries")
+		writeTunnelAPIError(w, r, http.StatusConflict, "team_limit", fmt.Sprintf("Team limit reached: %d of %d %s. Remove one you no longer need and retry. No resource was created.", teamLimit.Used, teamLimit.Limit, teamLimit.Noun()), "unchanged", false, "remove_unused_entries")
 		return true
 	}
 	var limit *planlimits.LimitError
@@ -65,6 +65,6 @@ func writePreviewTunnelLimitReached(w http.ResponseWriter, r *http.Request, err 
 		return false
 	}
 	// The details let pb word the refusal (R7 b: without them a Free TCP tunnel read as the generic limit text).
-	writePreviewTunnelErrorDetails(w, r, http.StatusConflict, limit.Code(), planLimitMessage(limit)+" Nothing was changed.", "unchanged", false, "upgrade_plan", planLimitDetails(limit))
+	writeTunnelErrorDetails(w, r, http.StatusConflict, limit.Code(), planLimitMessage(limit)+" Nothing was changed.", "unchanged", false, "upgrade_plan", planLimitDetails(limit))
 	return true
 }

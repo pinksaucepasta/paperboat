@@ -71,7 +71,7 @@ WHERE tunnel_certificate_records.id = $2
       AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=domain.workspace_domain_id AND wd.ownership_state='verified')
       AND domain.conflict_state = 'clear'
   )
-RETURNING id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, preview_id, preview_generation, preview_state, preview_expires_at, user_account_id
+RETURNING id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, user_account_id
 `
 
 type ActivateTunnelCertificateV1Params struct {
@@ -109,10 +109,6 @@ func (q *Queries) ActivateTunnelCertificateV1(ctx context.Context, arg ActivateT
 		&i.LeafHostname,
 		&i.TargetKind,
 		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
 		&i.UserAccountID,
 	)
 	return i, err
@@ -276,7 +272,7 @@ WHERE tunnel_certificate_records.state IN ('staged','failed')
   AND tunnel_certificate_records.domain_generation = EXCLUDED.domain_generation
   AND tunnel_certificate_records.certificate_generation = EXCLUDED.certificate_generation
   AND tunnel_certificate_records.fingerprint = EXCLUDED.fingerprint
-RETURNING id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, preview_id, preview_generation, preview_state, preview_expires_at, user_account_id
+RETURNING id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, user_account_id
 `
 
 type CreateTunnelCertificateRecordV1Params struct {
@@ -352,10 +348,6 @@ func (q *Queries) CreateTunnelCertificateRecordV1(ctx context.Context, arg Creat
 		&i.LeafHostname,
 		&i.TargetKind,
 		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
 		&i.UserAccountID,
 	)
 	return i, err
@@ -397,7 +389,7 @@ WHERE tunnel_certificate_records.state IN ('staged','failed')
   AND tunnel_certificate_records.not_before = EXCLUDED.not_before
   AND tunnel_certificate_records.expires_at = EXCLUDED.expires_at
   AND tunnel_certificate_records.renewal_at = EXCLUDED.renewal_at
-RETURNING id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, preview_id, preview_generation, preview_state, preview_expires_at, user_account_id
+RETURNING id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, user_account_id
 `
 
 type CreateTunnelPlatformCertificateRecordV1Params struct {
@@ -467,17 +459,13 @@ func (q *Queries) CreateTunnelPlatformCertificateRecordV1(ctx context.Context, a
 		&i.LeafHostname,
 		&i.TargetKind,
 		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
 		&i.UserAccountID,
 	)
 	return i, err
 }
 
 const getActiveTunnelCertificateByHostnameV1 = `-- name: GetActiveTunnelCertificateByHostnameV1 :one
-SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, preview_id, preview_generation, preview_state, preview_expires_at, user_account_id
+SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, user_account_id
 FROM tunnel_certificate_records
 WHERE domain_id = $1
   AND target_kind = 'durable_route'
@@ -522,17 +510,13 @@ func (q *Queries) GetActiveTunnelCertificateByHostnameV1(ctx context.Context, ar
 		&i.LeafHostname,
 		&i.TargetKind,
 		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
 		&i.UserAccountID,
 	)
 	return i, err
 }
 
 const getActiveTunnelCertificateV1 = `-- name: GetActiveTunnelCertificateV1 :one
-SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, preview_id, preview_generation, preview_state, preview_expires_at, user_account_id
+SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, user_account_id
 FROM tunnel_certificate_records
 WHERE domain_id = $1
   AND target_kind = 'durable_route'
@@ -571,17 +555,13 @@ func (q *Queries) GetActiveTunnelCertificateV1(ctx context.Context, domainID sql
 		&i.LeafHostname,
 		&i.TargetKind,
 		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
 		&i.UserAccountID,
 	)
 	return i, err
 }
 
 const getActiveTunnelPlatformCertificateV1 = `-- name: GetActiveTunnelPlatformCertificateV1 :one
-SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, preview_id, preview_generation, preview_state, preview_expires_at, user_account_id
+SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, user_account_id
 FROM tunnel_certificate_records
 WHERE domain_id = $1
   AND target_kind = 'platform_wildcard'
@@ -620,10 +600,6 @@ func (q *Queries) GetActiveTunnelPlatformCertificateV1(ctx context.Context, doma
 		&i.LeafHostname,
 		&i.TargetKind,
 		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
 		&i.UserAccountID,
 	)
 	return i, err
@@ -660,7 +636,7 @@ func (q *Queries) GetDistributionNodeIdentityV1(ctx context.Context, id string) 
 }
 
 const getLatestTunnelCertificateV1 = `-- name: GetLatestTunnelCertificateV1 :one
-SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, preview_id, preview_generation, preview_state, preview_expires_at, user_account_id
+SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, user_account_id
 FROM tunnel_certificate_records
 WHERE domain_id = $1
   AND leaf_hostname IS NULL
@@ -699,10 +675,6 @@ func (q *Queries) GetLatestTunnelCertificateV1(ctx context.Context, domainID sql
 		&i.LeafHostname,
 		&i.TargetKind,
 		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
 		&i.UserAccountID,
 	)
 	return i, err
@@ -800,7 +772,7 @@ func (q *Queries) GetTunnelCertificateRevokeContextV1(ctx context.Context, id st
 }
 
 const getTunnelCertificateV1 = `-- name: GetTunnelCertificateV1 :one
-SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, preview_id, preview_generation, preview_state, preview_expires_at, user_account_id
+SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, user_account_id
 FROM tunnel_certificate_records
 WHERE id = $1
 `
@@ -834,10 +806,6 @@ func (q *Queries) GetTunnelCertificateV1(ctx context.Context, id string) (Tunnel
 		&i.LeafHostname,
 		&i.TargetKind,
 		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
 		&i.UserAccountID,
 	)
 	return i, err
@@ -874,7 +842,7 @@ func (q *Queries) GetTunnelDomainCertificateCommitContextV1(ctx context.Context,
 }
 
 const getTunnelPlatformCertificateForUpdateV1 = `-- name: GetTunnelPlatformCertificateForUpdateV1 :one
-SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, preview_id, preview_generation, preview_state, preview_expires_at, user_account_id
+SELECT id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, user_account_id
 FROM tunnel_certificate_records
 WHERE id = $1
   AND target_kind = 'platform_wildcard'
@@ -910,10 +878,6 @@ func (q *Queries) GetTunnelPlatformCertificateForUpdateV1(ctx context.Context, i
 		&i.LeafHostname,
 		&i.TargetKind,
 		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
 		&i.UserAccountID,
 	)
 	return i, err
@@ -1596,7 +1560,7 @@ UPDATE tunnel_certificate_records
 SET state = 'revoked', revoked_at = $1, updated_at = $1, failure_code = $2
 WHERE id = $3
   AND state <> 'revoked'
-RETURNING id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, preview_id, preview_generation, preview_state, preview_expires_at, user_account_id
+RETURNING id, domain_id, account_id, tunnel_id, hostname, domain_generation, certificate_generation, strategy, state, certificate_reference, master_key_reference, certificate_ciphertext, private_key_ciphertext, fingerprint, issuer, not_before, expires_at, renewal_at, failure_code, revoked_at, created_at, updated_at, leaf_hostname, target_kind, route_id, user_account_id
 `
 
 type RevokeTunnelCertificateV1Params struct {
@@ -1634,10 +1598,6 @@ func (q *Queries) RevokeTunnelCertificateV1(ctx context.Context, arg RevokeTunne
 		&i.LeafHostname,
 		&i.TargetKind,
 		&i.RouteID,
-		&i.PreviewID,
-		&i.PreviewGeneration,
-		&i.PreviewState,
-		&i.PreviewExpiresAt,
 		&i.UserAccountID,
 	)
 	return i, err

@@ -57,7 +57,7 @@ func (s *Store) Forget(resourceID string) error {
 	return s.Revoke(resourceID)
 }
 
-// SaveWhile stops writing the policy file once running reports false. Stopping the runtime ends every preview's
+// SaveWhile stops writing the policy file once running reports false. Stopping the runtime ends every temporary tunnel's
 // carrier like an owner ending it does, and that revoke must not take the setting the next start restores.
 func (s *Store) SaveWhile(running func() bool) {
 	s.mu.Lock()

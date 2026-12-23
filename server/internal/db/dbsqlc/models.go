@@ -537,7 +537,6 @@ type BrowserAccessSession struct {
 	ResourceKind                     string
 	ResourceID                       string
 	ResourceGeneration               int64
-	PreviewOwnerSessionID            sql.NullString
 	OwnerAccountID                   string
 	AccessMode                       string
 	TeamID                           sql.NullString
@@ -559,6 +558,7 @@ type BrowserAccessSession struct {
 	ViewerPolicyTeamGeneration       sql.NullInt64
 	ViewerPolicyMembershipGeneration sql.NullInt64
 	ViewerPolicyBindingGeneration    sql.NullInt64
+	OwnerFingerprint                 sql.NullString
 }
 
 type BrowserAccessTransaction struct {
@@ -570,7 +570,6 @@ type BrowserAccessTransaction struct {
 	ResourceKind                     sql.NullString
 	ResourceID                       sql.NullString
 	ResourceGeneration               sql.NullInt64
-	PreviewOwnerSessionID            sql.NullString
 	OwnerAccountID                   sql.NullString
 	AccessMode                       sql.NullString
 	TeamID                           sql.NullString
@@ -594,29 +593,29 @@ type BrowserAccessTransaction struct {
 	ViewerPolicyMembershipGeneration sql.NullInt64
 	ViewerPolicyBindingGeneration    sql.NullInt64
 	Denied                           bool
+	OwnerFingerprint                 sql.NullString
 }
 
 type BrowserMachineCredential struct {
-	CredentialID          string
-	TokenHash             []byte
-	AccountID             string
-	Hostname              string
-	ResourceKind          string
-	ResourceID            string
-	RouteID               string
-	Action                string
-	ResourceGeneration    int64
-	PreviewOwnerSessionID sql.NullString
-	OwnerAccountID        string
-	AccessMode            string
-	TeamID                sql.NullString
-	TeamGeneration        sql.NullInt64
-	MembershipGeneration  sql.NullInt64
-	BindingGeneration     sql.NullInt64
-	GrantGeneration       sql.NullInt64
-	IssuedAt              time.Time
-	ExpiresAt             time.Time
-	RevokedAt             sql.NullTime
+	CredentialID         string
+	TokenHash            []byte
+	AccountID            string
+	Hostname             string
+	ResourceKind         string
+	ResourceID           string
+	RouteID              string
+	Action               string
+	ResourceGeneration   int64
+	OwnerAccountID       string
+	AccessMode           string
+	TeamID               sql.NullString
+	TeamGeneration       sql.NullInt64
+	MembershipGeneration sql.NullInt64
+	BindingGeneration    sql.NullInt64
+	GrantGeneration      sql.NullInt64
+	IssuedAt             time.Time
+	ExpiresAt            time.Time
+	RevokedAt            sql.NullTime
 }
 
 type BrowserTerminalTicket struct {
@@ -1313,7 +1312,6 @@ type Endpoint struct {
 	AgentMachineID string
 	AccessMode     string
 	Lifetime       string
-	PreviewLeaseID sql.NullString
 	DesiredState   string
 	Generation     int64
 	CreatedAt      time.Time
@@ -1850,7 +1848,6 @@ type LazyActivation struct {
 	BootID           string
 	ActivationID     string
 	Deadline         time.Time
-	PreviewID        sql.NullString
 	State            string
 	ErrorCode        string
 	CooldownUntil    time.Time
@@ -2592,113 +2589,6 @@ type PresenceServer struct {
 	SeenAt time.Time
 }
 
-type PreviewDomain struct {
-	ID                            string
-	AccountID                     string
-	PreviewID                     string
-	PreviewGeneration             int64
-	Hostname                      string
-	MatchType                     string
-	OwnershipChallengeReference   string
-	DnsTarget                     string
-	ObservedRecords               []byte
-	DnsProvider                   string
-	ExpectedRecords               []byte
-	DnsLastCheckedAt              sql.NullTime
-	DnsNextCheckAt                time.Time
-	DnsTtlSeconds                 sql.NullInt32
-	VerificationAttempts          int32
-	CertificateStrategy           string
-	CertificateReference          sql.NullString
-	CertificateState              string
-	CertificateExpiresAt          sql.NullTime
-	CertificateRenewalAttemptedAt sql.NullTime
-	CertificateFailureCode        sql.NullString
-	CaaState                      string
-	ConflictState                 string
-	Generation                    int64
-	CreatedAt                     time.Time
-	UpdatedAt                     time.Time
-	DeletedAt                     sql.NullTime
-	QuarantineUntil               sql.NullTime
-	WorkspaceDomainID             sql.NullString
-}
-
-type PreviewHandover struct {
-	PreviewID              string
-	TunnelID               string
-	PolicyGeneration       int64
-	TunnelPolicyGeneration int64
-	CreatedXid             int64
-	CreatedAt              time.Time
-	EndsAt                 sql.NullTime
-}
-
-type PreviewLease struct {
-	ID               string
-	Endpoint         string
-	AccountID        string
-	ActorID          string
-	OwnerMachineID   string
-	OwnerSessionID   string
-	TargetScheme     string
-	TargetAddress    string
-	AccessMode       string
-	LeaseDeadline    time.Time
-	UserDeadline     sql.NullTime
-	AllocationState  string
-	EdgeState        string
-	OriginState      string
-	TerminalState    string
-	CreatedAt        time.Time
-	ReadyAt          sql.NullTime
-	LastRenewedAt    time.Time
-	StoppedAt        sql.NullTime
-	Generation       int64
-	OwnerLastSeenAt  time.Time
-	OwnerSessionKind string
-	OwnerTeamID      sql.NullString
-	HostHeader       sql.NullString
-}
-
-type PreviewLeaseCreateOperation struct {
-	AccountID   string
-	PreviewID   string
-	OperationID string
-	CreatedAt   time.Time
-	Slot        int16
-}
-
-type PreviewRoute struct {
-	PreviewID                            string
-	AccountID                            string
-	OperationID                          string
-	OwnerMachineID                       string
-	OwnerSessionID                       string
-	HostID                               string
-	TunnelID                             string
-	ConnectorID                          string
-	ConnectorSessionID                   string
-	ProcessGeneration                    int64
-	ConfigGeneration                     int64
-	RouteID                              string
-	RouteGeneration                      int64
-	LeaseGeneration                      int64
-	ConfigContentHash                    string
-	EdgeNodeID                           string
-	EdgeProcessEpoch                     string
-	AttachmentGeneration                 int64
-	MachineIdentityPublicKey             string
-	EdgeEndpoints                        []string
-	EdgeCarrierServerSpkiSha256          string
-	EdgeCarrierServerCertificateChainPem string
-	State                                string
-	EdgeReady                            bool
-	OriginReady                          interface{}
-	ExpiresAt                            time.Time
-	Endpoint                             bool
-}
-
 type PrivateAccessIdempotency struct {
 	AccountID      string
 	SessionID      string
@@ -2974,13 +2864,13 @@ type RuntimeCarrierAttachment struct {
 	Ready                  bool
 	ObservedAt             sql.NullTime
 	Active                 bool
-	PreviewSessionID       string
 	AgentCapabilities      []string
 	PreviousAdmission      []byte
 	PreviousUntil          sql.NullTime
 	AttachedAt             time.Time
 	EverReady              bool
 	DrainUntil             sql.NullTime
+	LeaseSessionID         sql.NullString
 }
 
 type SelfhostInstallation struct {
@@ -3656,10 +3546,6 @@ type TunnelCertificateRecord struct {
 	LeafHostname          sql.NullString
 	TargetKind            string
 	RouteID               sql.NullString
-	PreviewID             sql.NullString
-	PreviewGeneration     sql.NullInt64
-	PreviewState          sql.NullString
-	PreviewExpiresAt      sql.NullTime
 	UserAccountID         sql.NullString
 }
 
@@ -3732,7 +3618,6 @@ type TunnelLogEntry struct {
 	ID             string
 	AccountID      string
 	TunnelID       sql.NullString
-	PreviewID      sql.NullString
 	RouteID        sql.NullString
 	ConnectorID    sql.NullString
 	SessionID      sql.NullString

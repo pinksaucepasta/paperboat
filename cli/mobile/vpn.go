@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
@@ -37,7 +37,7 @@ import (
 // 100.127.0.0/16, excludes this app so the core's own sockets never loop) and hands its fd here, as tailscale-android
 // does (~/ref/tailscale-android/libtailscale/net.go:186-216). Flows end in a userspace gVisor stack; every TCP flow is
 // carried to the same port on the machine by the laptop's per-connection path (NativePrivateTCPAccess.DialMachine,
-// cli/internal/hostruntime/preview/native_private_tcp.go:187, bridged like daemoncmd/coordinator_forward.go:114-191).
+// cli/internal/hostruntime/tunnellease/native_private_tcp.go:187, bridged like daemoncmd/coordinator_forward.go:114-191).
 // UDP is carried per target instead (udp.go).
 
 const (
@@ -570,7 +570,7 @@ func (g *flowGuard) dial(ctx context.Context, dial func(context.Context, string,
 	defer cancel()
 	remote, err := dial(ctx, machineID, port)
 	var refused *api.APIError
-	if errors.Is(err, preview.ErrPrivateTCPAccessForbidden) || errors.Is(err, lanroute.ErrNoAccess) || errors.Is(err, lanroute.ErrNotPublished) || errors.As(err, &refused) && refused.Code == "service_not_announced" {
+	if errors.Is(err, tunnellease.ErrPrivateTCPAccessForbidden) || errors.Is(err, lanroute.ErrNoAccess) || errors.Is(err, lanroute.ErrNotPublished) || errors.As(err, &refused) && refused.Code == "service_not_announced" {
 		g.refuse(machineID, port)
 	}
 	return remote, err

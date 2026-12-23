@@ -739,10 +739,10 @@ func TestTransferModeReadsAndChanges(t *testing.T) {
 func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	deadline := now.Add(8 * time.Hour)
-	lease := api.PreviewLease{
+	lease := api.TunnelLease{
 		ID: "prv_01", AccountID: "acct_me", ActorID: "acct_me",
 		OwnerMachineID: "mch_1", OwnerSessionID: "console_01", OwnerSessionKind: "foreground", Target: api.TunnelTarget{Scheme: "file", Address: "0123456789abcdef"},
-		AccessMode: "private", Endpoint: "https://quiet-river-7.preview.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), UserDeadline: &deadline,
+		AccessMode: "private", Endpoint: "https://quiet-river-7.tunnel.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), UserDeadline: &deadline,
 		State: "connecting", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown", CreatedAt: now, LastRenewedAt: now,
 	}
 	var refusal atomic.Value
@@ -772,14 +772,14 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 				current.State, current.AllocationState, current.EdgeState, current.OriginState = "ready", "ready", "ready", "ready"
 			}
 			data, _ := json.Marshal(current)
-			w.Header().Set("ETag", `"ptv1:tunnel:cHJ2XzAx:1"`) // GetPreviewLease needs the lease's strong ETag (prv_01)
+			w.Header().Set("ETag", `"ptv1:tunnel:cHJ2XzAx:1"`) // GetTunnelLease needs the lease's strong ETag (prv_01)
 			_, _ = io.WriteString(w, `{"data":`+string(data)+`}`)
 		default:
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 		}
 	})
 	out := call(t, c, "machines.inboxShare", `{"machineId":"mch_1","fileId":"0123456789abcdef","accessMode":"private","lifetimeHours":8}`)
-	if out["url"] != "https://quiet-river-7.preview.example.test" || out["accessMode"] != "private" || out["expiresAt"] != deadline.Format(time.RFC3339) || gets.Load() != 2 {
+	if out["url"] != "https://quiet-river-7.tunnel.example.test" || out["accessMode"] != "private" || out["expiresAt"] != deadline.Format(time.RFC3339) || gets.Load() != 2 {
 		t.Fatalf("machines.inboxShare = %v after %d reads", out, gets.Load())
 	}
 	for code, want := range map[string][2]string{

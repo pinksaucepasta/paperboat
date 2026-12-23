@@ -9,7 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	"github.com/pinksaucepasta/paperboat/shared/strictjson"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 )
 
 // holderNodes are the managed edge nodes a holder answer may name: the same population the peer directory lists
@@ -142,9 +142,9 @@ func (h *Handler) serveHolders(w http.ResponseWriter, r *http.Request, raw []byt
 	if len(verified.Header.Values("X-Paperboat-Edge-Process-Epoch")) == 0 {
 		verified.Header.Set("X-Paperboat-Edge-Process-Epoch", request.ProcessEpoch)
 	}
-	edge, err := h.Edge.VerifyPreviewEdgeRequest(r.Context(), verified, raw)
+	edge, err := h.Edge.VerifyLeaseEdgeRequest(r.Context(), verified, raw)
 	if err != nil {
-		if err == previewattachment.ErrUnauthorized {
+		if err == carrierauth.ErrUnauthorized {
 			writeError(w, r, 401, "edge_identity_invalid")
 		} else {
 			serviceError(w, r, err)

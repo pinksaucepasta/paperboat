@@ -21,7 +21,7 @@ import (
 )
 
 // RuntimeCarrierWorker owns the admissions of agents' runtime carriers and their routes: the
-// runtime route (Routes) and the endpoint routes riding on the same carrier (Endpoints, the preview
+// runtime route (Routes) and the endpoint routes riding on the same carrier (Endpoints, the temporary tunnel
 // registry, PLAN 3a). A successful
 // complete pull replaces authority; a failed pull preserves admitted carriers until explicit withdrawal.
 // Runtime endpoints authenticate the forwarded helper credential themselves.
@@ -32,14 +32,14 @@ type RuntimeCarrierWorker struct {
 	// CarrierTunnelHost is this node's HTTPS carrier tunnel name ("" when it serves none); an admission may list
 	// that tunnel (and no other) after h2 and h3.
 	CarrierTunnelHost  string
-	Routes             *edgehttp.DataCarrierPreviewRegistry
-	Endpoints          *edgehttp.DataCarrierPreviewRegistry
+	Routes             *edgehttp.DataCarrierLeaseRegistry
+	Endpoints          *edgehttp.DataCarrierLeaseRegistry
 	BrowserTerminalHub *edgehttp.BrowserTerminalHub
 	Interval           time.Duration
 	// EndpointInterval is the pause before the first held endpoint pull, the shortest gap after a pull that
 	// answered at once with nothing new, and the pause between checks while paused after a failure; zero disables the endpoint
 	// pull (endpoint routes then follow full pulls). Once the worker holds a cursor the pull is held at the
-	// server (EndpointWait) and answered the moment a route is written, so a new preview or tunnel route
+	// server (EndpointWait) and answered the moment a route is written, so a new tunnel route
 	// reaches every edge together (PLAN 3a).
 	EndpointInterval time.Duration
 	// EndpointWait is how long the server may hold a delta pull with nothing new (zero: endpointWait).
@@ -118,7 +118,7 @@ const (
 var reconnectGrace = 15 * time.Second
 
 // Pulled is closed once the first runtime pull AND the first endpoint pull installed this process's admissions
-// (previews and endpoint tunnels ride the endpoint pull): a replacement process takes over from the one it
+// (temporary tunnels and endpoint tunnels ride the endpoint pull): a replacement process takes over from the one it
 // replaces only after that, so it never denies a route it simply has not loaded yet.
 func (w *RuntimeCarrierWorker) Pulled() <-chan struct{} {
 	w.mu.Lock()
@@ -261,7 +261,7 @@ func (w *RuntimeCarrierWorker) Start(ctx context.Context) error {
 }
 
 // registry is where an admission's route lives.
-func (w *RuntimeCarrierWorker) registry(a datacarrier.ExpectedAdmission) *edgehttp.DataCarrierPreviewRegistry {
+func (w *RuntimeCarrierWorker) registry(a datacarrier.ExpectedAdmission) *edgehttp.DataCarrierLeaseRegistry {
 	if a.EndpointRoute() {
 		return w.Endpoints
 	}
@@ -269,12 +269,12 @@ func (w *RuntimeCarrierWorker) registry(a datacarrier.ExpectedAdmission) *edgeht
 }
 
 // routes is every route this worker owns.
-func (w *RuntimeCarrierWorker) routes() []edgehttp.DataCarrierPreviewRoute {
+func (w *RuntimeCarrierWorker) routes() []edgehttp.DataCarrierLeaseRoute {
 	out := w.Routes.Snapshot()
 	return append(out, w.Endpoints.Snapshot()...)
 }
 
-func (w *RuntimeCarrierWorker) detachRoute(r edgehttp.DataCarrierPreviewRoute, log *removalLog, reason string) {
+func (w *RuntimeCarrierWorker) detachRoute(r edgehttp.DataCarrierLeaseRoute, log *removalLog, reason string) {
 	log.add(r.RouteID, r.TunnelID, reason)
 	if r.Kind == runtimewire.TunnelRouteKind {
 		_ = w.Endpoints.Detach(r.RouteID, r.Identity, r.Revision)
@@ -876,5 +876,5 @@ func logRuntimeAttachFailure(a datacarrier.ExpectedAdmission, err error) {
 // no host was refused, and a replaced process logged 24 such lines at its last millisecond during the
 // 2026-11-05 handover, which the deploy gate counts as refused route attaches.
 func attachFailureIsRefusal(err error) bool {
-	return !errors.Is(err, edgehttp.ErrDataCarrierPreviewRegistryClosed)
+	return !errors.Is(err, edgehttp.ErrDataCarrierLeaseRegistryClosed)
 }

@@ -173,7 +173,7 @@ func TestAccountWaitIgnoresTeamRevokedAndForeignMachinesOnPostgres(t *testing.T)
 	}()
 	waitSubscribed(t, hub, accountKey(mine), mine+"_m")
 	for _, machine := range []string{teamMachine, revoked, other + "_m"} {
-		for _, topic := range []string{"tunnels", "previews", "machine_access", "stored_files"} {
+		for _, topic := range []string{"tunnels", "machine_access", "stored_files"} {
 			exec(`SELECT paperboat.publish_machine_topic(ARRAY[$1],$2)`, machine, topic)
 		}
 	}

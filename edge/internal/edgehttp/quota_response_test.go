@@ -27,7 +27,7 @@ type cancelingTransport struct{ end func() }
 
 func (c cancelingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	c.end()
-	return nil, errors.Join(ErrDataCarrierPreviewTransport, errors.New("stream reset"), r.Context().Err())
+	return nil, errors.Join(ErrDataCarrierLeaseTransport, errors.New("stream reset"), r.Context().Err())
 }
 
 // Edge .32 roll on the test host, 2026-11-17 00:03:55Z: the server's terminal snapshot gave up on its /v1/runtime request
@@ -108,7 +108,7 @@ func TestRefusalNegotiatesPageOrProblem(t *testing.T) {
 }
 
 // Public Suffix List prerequisite (edge abuse plan 3.6.1): every cookie the edge sets is host-only
-// (__Host- forbids a Domain attribute), so listing the preview and tunnel base domains on the PSL
+// (__Host- forbids a Domain attribute), so listing the tunnel base domains on the PSL
 // changes nothing for Paperboat and isolates each name for browsers and blocklists.
 func TestEdgeCookiesAreHostOnly(t *testing.T) {
 	for _, name := range []string{browserEdgeCookie, browserHandoffCookie} {

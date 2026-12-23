@@ -18,7 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/originhealth"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	servepkg "github.com/pinksaucepasta/paperboat/cli/internal/serve"
 	"github.com/spf13/cobra"
@@ -124,14 +124,14 @@ func runPreviewCobra(command *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	domains, err := api.NormalizePreviewDomains(rawDomains)
+	domains, err := api.NormalizeLeaseDomains(rawDomains)
 	if err != nil {
 		return err
 	}
 	return runPreviewWithDomains(command, target, chosenAccess(command, allowed), ttl, background, jsonOutput, domains, allowed)
 }
 
-func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, accessMode string, duration time.Duration, background bool, jsonOutput bool, domains, allowed []string) (resultErr error) {
+func runPreviewWithDomains(command *cobra.Command, target tunnellease.LeaseTarget, accessMode string, duration time.Duration, background bool, jsonOutput bool, domains, allowed []string) (resultErr error) {
 	// The path only shapes the printed link: leases and carriers compare targets without it.
 	linkTarget := target
 	target.Path = ""
@@ -174,9 +174,9 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 		}
 		client.SetMachineAuth(machineAuth)
 	}
-	var leaseClient preview.LeaseClient
-	var leaseReader preview.LeaseReader
-	leases, err := preview.NewAPILeaseClient(client)
+	var leaseClient tunnellease.LeaseClient
+	var leaseReader tunnellease.LeaseReader
+	leases, err := tunnellease.NewAPILeaseClient(client)
 	if err != nil {
 		return err
 	}
@@ -185,7 +185,7 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 	}
 	leaseClient, leaseReader = domainClient, domainClient
 	if observer, ok := carrier.(interface {
-		SetLeaseReader(preview.LeaseReader) error
+		SetLeaseReader(tunnellease.LeaseReader) error
 	}); ok {
 		if err := observer.SetLeaseReader(leaseReader); err != nil {
 			return closePreviewCarrier(command.Context(), carrier, err)
@@ -199,8 +199,8 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 		}
 	}()
 	var ownerSessionID string
-	var ownerLease preview.OwnerSessionLease
-	var ownerLeaseClient *preview.LocalOwnerSessionClient
+	var ownerLease tunnellease.OwnerSessionLease
+	var ownerLeaseClient *tunnellease.LocalOwnerSessionClient
 	var ownerLeaseMu sync.Mutex // guards ownerLeaseClient/ownerLease against a heartbeat reattach
 	var heartbeatCancel context.CancelFunc
 	var heartbeatDone chan struct{}
@@ -253,7 +253,7 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 			resultErr = previewFailure("preview failed and owner cleanup was incomplete", resultErr, cleanupErr)
 		}
 	}()
-	ownerSessionKind := preview.OwnerSessionForeground
+	ownerSessionKind := tunnellease.OwnerSessionForeground
 	needsOwnerLease := false
 	if marker, ok := carrier.(interface{ NeedsOwnerSessionLease() bool }); ok {
 		needsOwnerLease = marker.NeedsOwnerSessionLease()
@@ -262,7 +262,7 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 		return closePreviewCarrier(command.Context(), carrier, ErrPreviewOwnerSessionUnavailable)
 	}
 	if needsOwnerLease {
-		ownerSessionKind = preview.OwnerSessionLocalLease
+		ownerSessionKind = tunnellease.OwnerSessionLocalLease
 		ownerLeaseClient, err = deps.owner()
 		if err != nil {
 			return closePreviewCarrier(command.Context(), carrier, previewFailure(ErrPreviewOwnerSessionUnavailable.Error(), ErrPreviewOwnerSessionUnavailable, err))
@@ -289,7 +289,7 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 			go func() {
 				// pb update replaces the worker that holds this lease; reattach
 				// to the new one instead of ending a running preview or tunnel.
-				err := preview.KeepAliveReattaching(heartbeatContext, client, lease, deps.owner, func(next *preview.LocalOwnerSessionClient, updated preview.OwnerSessionLease) {
+				err := tunnellease.KeepAliveReattaching(heartbeatContext, client, lease, deps.owner, func(next *tunnellease.LocalOwnerSessionClient, updated tunnellease.OwnerSessionLease) {
 					ownerLeaseMu.Lock()
 					ownerLeaseClient, ownerLease = next, updated
 					ownerLeaseMu.Unlock()
@@ -305,7 +305,7 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 			startHeartbeat()
 		}
 		if checker, ok := carrier.(interface {
-			CheckOrigin(context.Context, preview.LeaseTarget) error
+			CheckOrigin(context.Context, tunnellease.LeaseTarget) error
 		}); ok {
 			if err := checker.CheckOrigin(foregroundCtx, target); err != nil {
 				if foregroundCtx.Err() != nil {
@@ -345,7 +345,7 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 	}
 	starting := hostruntimecmd.StartStep(command.Context(), written, "Waiting for the address...", false)
 	defer starting.End(false)
-	readinessTimeout := preview.PreviewPublicationTimeout
+	readinessTimeout := tunnellease.LeasePublicationTimeout
 	if len(domains) > 0 {
 		// Self-hosted preview readiness includes customer DNS and certificate
 		// verification. Give the operator time to publish the displayed records.
@@ -367,11 +367,11 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 	})
 	starting.End(err == nil)
 	if err != nil {
-		if errors.Is(err, preview.ErrCustomDomainRequired) {
+		if errors.Is(err, tunnellease.ErrCustomDomainRequired) {
 			return previewFailure("this workspace requires a customer-owned domain on its own edges; rerun with `pb preview --domain <hostname>`, add the displayed DNS records, and retry", err)
 		}
-		if errors.Is(err, servepkg.ErrPreviewReadinessTimeout) {
-			if onlyCause(err, servepkg.ErrPreviewReadinessTimeout) {
+		if errors.Is(err, servepkg.ErrLeaseReadinessTimeout) {
+			if onlyCause(err, servepkg.ErrLeaseReadinessTimeout) {
 				if len(domains) > 0 {
 					return commandRejection{reason: commandRejectPreviewDomainTimeout}
 				}
@@ -379,7 +379,7 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 			}
 			return previewFailure("preview readiness timed out", err)
 		}
-		if onlyCause(err, preview.ErrLeaseExpired) {
+		if onlyCause(err, tunnellease.ErrLeaseExpired) {
 			return commandRejection{reason: commandRejectPreviewExpired}
 		}
 		return previewFailure("preview could not be started", err)
@@ -466,16 +466,16 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 	var domainObserverCancel context.CancelFunc
 	var domainObserverDone <-chan error
 	if jsonOutput {
-		value := api.PreviewLease{}
+		value := api.TunnelLease{}
 		if len(domains) > 0 {
-			value, err = client.GetPreviewLease(foregroundCtx, foreground.Lease.ID)
+			value, err = client.GetTunnelLease(foregroundCtx, foreground.Lease.ID)
 			if err != nil {
 				cancel()
 				waitErr := foreground.Wait()
 				return previewFailure("read preview domains", err, waitErr)
 			}
 		} else {
-			value = preview.LeaseToAPI(foreground.Lease)
+			value = tunnellease.LeaseToAPI(foreground.Lease)
 		}
 		if err := encodePreviewAPILease(command.OutOrStdout(), value); err != nil {
 			cancel()
@@ -542,7 +542,7 @@ func runPreviewStatusCobra(command *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	lease, err := client.GetPreviewLease(command.Context(), args[0])
+	lease, err := client.GetTunnelLease(command.Context(), args[0])
 	if err != nil {
 		return err
 	}
@@ -550,7 +550,7 @@ func runPreviewStatusCobra(command *cobra.Command, args []string) error {
 	if jsonOutput {
 		return encodePreviewAPILease(command.OutOrStdout(), lease)
 	}
-	return writePreviewLeaseTable(command.OutOrStdout(), []api.PreviewLease{lease})
+	return writePreviewLeaseTable(command.OutOrStdout(), []api.TunnelLease{lease})
 }
 
 func previewAllFlag(command *cobra.Command) {
@@ -571,7 +571,7 @@ func runPreviewListCobra(command *cobra.Command, _ []string) error {
 	if all, _ := command.Flags().GetBool("all"); !all && filters.Get("state") == "" {
 		filters.Set("state", "active")
 	}
-	page, err := client.ListPreviewLeasesFiltered(command.Context(), cursor, limit, filters)
+	page, err := client.ListTunnelLeasesFiltered(command.Context(), cursor, limit, filters)
 	if err != nil {
 		return err
 	}
@@ -594,15 +594,15 @@ func runPreviewStopCobra(command *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	lease, err := client.GetPreviewLease(command.Context(), args[0])
+	lease, err := client.GetTunnelLease(command.Context(), args[0])
 	if err != nil {
 		return err
 	}
-	key, err := api.NewPreviewLeaseIdempotencyKey()
+	key, err := api.NewTunnelLeaseIdempotencyKey()
 	if err != nil {
 		return fmt.Errorf("stop preview: create idempotency key: %w", err)
 	}
-	stopped, err := client.StopPreviewLease(command.Context(), lease, key)
+	stopped, err := client.StopTunnelLease(command.Context(), lease, key)
 	if err != nil {
 		return err
 	}
@@ -626,37 +626,37 @@ func previewStopCompletion(command *cobra.Command, args []string, toComplete str
 	return localCompletion(command, "tunnel", "", toComplete)
 }
 
-func parsePreviewTarget(raw string) (preview.LeaseTarget, error) {
+func parsePreviewTarget(raw string) (tunnellease.LeaseTarget, error) {
 	value := strings.TrimSpace(raw)
 	if value == "" || len(value) > 512 || containsPreviewControl(value) {
-		return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "target is empty or contains invalid characters")
+		return tunnellease.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "target is empty or contains invalid characters")
 	}
 	if isDecimal(value) {
 		port, err := strconv.ParseUint(value, 10, 16)
 		if err != nil || port == 0 {
-			return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "port must be between 1 and 65535")
+			return tunnellease.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "port must be between 1 and 65535")
 		}
-		return preview.LeaseTarget{Scheme: "http", Address: net.JoinHostPort("127.0.0.1", strconv.FormatUint(port, 10))}, nil
+		return tunnellease.LeaseTarget{Scheme: "http", Address: net.JoinHostPort("127.0.0.1", strconv.FormatUint(port, 10))}, nil
 	}
 	if strings.HasPrefix(value, "/") {
 		return parsePreviewUnixPath(value)
 	}
 	parsed, err := url.Parse(value)
 	if err != nil || parsed.Scheme == "" {
-		return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "use a port, absolute Unix path, or URL")
+		return tunnellease.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "use a port, absolute Unix path, or URL")
 	}
 	scheme := strings.ToLower(parsed.Scheme)
 	if scheme == "unix" {
 		if parsed.Host != "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.Opaque != "" {
-			return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "Unix targets must be unix:///absolute/path")
+			return tunnellease.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "Unix targets must be unix:///absolute/path")
 		}
 		return parsePreviewUnixPath(parsed.Path)
 	}
 	if scheme != "http" && scheme != "https" && scheme != "h2c" && scheme != "tcp" {
-		return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "unsupported target scheme: use http, https, h2c, tcp or unix")
+		return tunnellease.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "unsupported target scheme: use http, https, h2c, tcp or unix")
 	}
 	if parsed.User != nil || parsed.Opaque != "" || parsed.Fragment != "" || parsed.Hostname() == "" {
-		return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "target URL must be scheme://host[:port][/path], without a user or #fragment")
+		return tunnellease.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "target URL must be scheme://host[:port][/path], without a user or #fragment")
 	}
 	// A path (and query) is where the printed preview link opens; the whole app is still shared, as with a browser bookmark.
 	path := ""
@@ -669,7 +669,7 @@ func parsePreviewTarget(raw string) (preview.LeaseTarget, error) {
 			path = ""
 		}
 	} else if parsed.Path != "" && parsed.Path != "/" || parsed.RawQuery != "" {
-		return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "a tcp target has no path")
+		return tunnellease.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "a tcp target has no path")
 	}
 	portText := parsed.Port()
 	if portText == "" {
@@ -679,22 +679,22 @@ func parsePreviewTarget(raw string) (preview.LeaseTarget, error) {
 		case "https":
 			portText = "443"
 		default:
-			return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "a tcp target must include a port")
+			return tunnellease.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "a tcp target must include a port")
 		}
 	}
 	port, err := strconv.ParseUint(portText, 10, 16)
 	if err != nil || port == 0 {
-		return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "target port must be between 1 and 65535")
+		return tunnellease.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "target port must be between 1 and 65535")
 	}
-	return preview.LeaseTarget{Scheme: scheme, Address: net.JoinHostPort(parsed.Hostname(), strconv.FormatUint(port, 10)), Path: path}, nil
+	return tunnellease.LeaseTarget{Scheme: scheme, Address: net.JoinHostPort(parsed.Hostname(), strconv.FormatUint(port, 10)), Path: path}, nil
 }
 
-func parsePreviewUnixPath(path string) (preview.LeaseTarget, error) {
+func parsePreviewUnixPath(path string) (tunnellease.LeaseTarget, error) {
 	path = strings.TrimSpace(path)
 	if !filepath.IsAbs(path) || path == "/" || len(path) > 512 || containsPreviewControl(path) {
-		return preview.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "Unix target must be a non-root absolute path")
+		return tunnellease.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "Unix target must be a non-root absolute path")
 	}
-	return preview.LeaseTarget{Scheme: "unix", Address: filepath.Clean(path)}, nil
+	return tunnellease.LeaseTarget{Scheme: "unix", Address: filepath.Clean(path)}, nil
 }
 
 func isDecimal(value string) bool {
@@ -729,23 +729,23 @@ func newPreviewOwnerSessionID() (string, error) {
 // previewHoldsTerminal is the first thing a foreground pb preview says.
 const previewHoldsTerminal = "Runs in this terminal: Ctrl+C ends it. To keep it, add --background, or use pb tunnel create.\n"
 
-func writePreviewReady(writer io.Writer, endpoint string, target preview.LeaseTarget) error {
+func writePreviewReady(writer io.Writer, endpoint string, target tunnellease.LeaseTarget) error {
 	if strings.TrimSpace(endpoint) == "" {
-		return fmt.Errorf("%w: readiness did not include an endpoint", preview.ErrSessionInvalid)
+		return fmt.Errorf("%w: readiness did not include an endpoint", tunnellease.ErrSessionInvalid)
 	}
 	_, err := fmt.Fprintf(writer, "Tunnel ready\n%s -> %s\n\nPress Ctrl+C to stop\n", previewLink(endpoint, target), formatPreviewTarget(target))
 	return err
 }
 
 // previewLink is the public endpoint opened at the target's path, if it named one.
-func previewLink(endpoint string, target preview.LeaseTarget) string {
+func previewLink(endpoint string, target tunnellease.LeaseTarget) string {
 	if target.Path == "" {
 		return endpoint
 	}
 	return strings.TrimSuffix(endpoint, "/") + target.Path
 }
 
-func formatPreviewTarget(target preview.LeaseTarget) string {
+func formatPreviewTarget(target tunnellease.LeaseTarget) string {
 	if target.Scheme == "unix" {
 		return "unix://" + target.Address
 	}
@@ -755,19 +755,19 @@ func formatPreviewTarget(target preview.LeaseTarget) string {
 	return target.Scheme + "://" + target.Address
 }
 
-func encodePreviewAPILease(writer io.Writer, value api.PreviewLease) error {
+func encodePreviewAPILease(writer io.Writer, value api.TunnelLease) error {
 	encoder := json.NewEncoder(writer)
 	encoder.SetEscapeHTML(false)
 	return encoder.Encode(value)
 }
 
-func encodePreviewLeasePage(writer io.Writer, page api.PreviewLeasePage) error {
+func encodePreviewLeasePage(writer io.Writer, page api.TunnelLeasePage) error {
 	encoder := json.NewEncoder(writer)
 	encoder.SetEscapeHTML(false)
 	return encoder.Encode(page)
 }
 
-func writePreviewLeaseTable(writer io.Writer, items []api.PreviewLease) error {
+func writePreviewLeaseTable(writer io.Writer, items []api.TunnelLease) error {
 	if len(items) == 0 {
 		_, err := io.WriteString(writer, "No temporary tunnels. Share a port with pb preview 3000.\n")
 		return err
@@ -779,17 +779,17 @@ func writePreviewLeaseTable(writer io.Writer, items []api.PreviewLease) error {
 		if link := previewShareLink(item, ""); link.deadline != nil {
 			ends = relativeTime(link.deadline)
 		}
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\n", item.Endpoint, item.AccessMode, formatPreviewTarget(preview.LeaseTarget{Scheme: item.Target.Scheme, Address: item.Target.Address, HostHeader: item.Target.HostHeader}), item.State, ends, item.ID)
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\n", item.Endpoint, item.AccessMode, formatPreviewTarget(tunnellease.LeaseTarget{Scheme: item.Target.Scheme, Address: item.Target.Address, HostHeader: item.Target.HostHeader}), item.State, ends, item.ID)
 	}
 	return table.Flush()
 }
 
 // writePreviewOriginDown names the app address the owner reported down and, from one local dial,
 // why it is not answering.
-func writePreviewOriginDown(ctx context.Context, writer io.Writer, carrier any, target preview.LeaseTarget) error {
+func writePreviewOriginDown(ctx context.Context, writer io.Writer, carrier any, target tunnellease.LeaseTarget) error {
 	reason := "not answering"
 	if checker, ok := carrier.(interface {
-		CheckOrigin(context.Context, preview.LeaseTarget) error
+		CheckOrigin(context.Context, tunnellease.LeaseTarget) error
 	}); ok {
 		err := checker.CheckOrigin(ctx, target)
 		if err == nil {

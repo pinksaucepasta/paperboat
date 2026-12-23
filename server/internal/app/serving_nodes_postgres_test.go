@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
@@ -39,7 +39,7 @@ func (f *wildcardFixture) workspace(name string, regions ...string) []string {
 			f.exec(query, id)
 		}
 	})
-	proof := previewattachment.MachineProof{UserID: id, MachineID: id, OperationID: "operation_serving", InstallationGeneration: 1}
+	proof := carrierauth.MachineProof{UserID: id, MachineID: id, OperationID: "operation_serving", InstallationGeneration: 1}
 	out, err := (&runtimeattachment.Service{DB: f.store}).Attach(context.Background(), proof, runtimewire.Request{OperationID: proof.OperationID, ProcessID: "process_serving", WorkerGeneration: 1, InstallationGeneration: 1, RuntimeListenPort: 48080})
 	if err != nil {
 		f.t.Fatal(err)

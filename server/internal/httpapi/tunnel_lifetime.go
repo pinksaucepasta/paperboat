@@ -10,7 +10,7 @@ import (
 )
 
 // A tunnel is temporary while only its lease keeps it, and lasting otherwise. Both have the same routes here; the two
-// services behind them differ (previewv1 and tunnelv1).
+// services behind them differ (tunnellease and tunnelv1).
 
 // tunnelCreateByLifetime creates a temporary tunnel when the document has a lease, and a lasting one otherwise.
 func tunnelCreateByLifetime(temporary, lasting http.Handler) http.HandlerFunc {
@@ -29,7 +29,7 @@ func tunnelCreateByLifetime(temporary, lasting http.Handler) http.HandlerFunc {
 }
 
 // tunnelByLifetime serves a request on one tunnel by what the tunnel is now.
-func tunnelByLifetime(leases PreviewLeaseAPI, temporary, lasting http.Handler) http.Handler {
+func tunnelByLifetime(leases TunnelLeaseAPI, temporary, lasting http.Handler) http.Handler {
 	if leases == nil {
 		return lasting
 	}
@@ -37,7 +37,7 @@ func tunnelByLifetime(leases PreviewLeaseAPI, temporary, lasting http.Handler) h
 		is, err := leases.Temporary(r.Context(), tunnelIDFromPath(r))
 		switch {
 		case err != nil:
-			writePreviewLeaseError(w, r, err)
+			writeTunnelLeaseError(w, r, err)
 		case is:
 			temporary.ServeHTTP(w, r)
 		default:
@@ -47,8 +47,8 @@ func tunnelByLifetime(leases PreviewLeaseAPI, temporary, lasting http.Handler) h
 }
 
 // tunnelListByLifetime lists the temporary or the lasting tunnels, each with its own states, or both together.
-func tunnelListByLifetime(tunnels tunnelv1.API, leases PreviewLeaseAPI) http.HandlerFunc {
-	both, lasting, temporary := publicationList(tunnels, leases), tunnelList(tunnels), previewLeaseList(leases)
+func tunnelListByLifetime(tunnels tunnelv1.API, leases TunnelLeaseAPI) http.HandlerFunc {
+	both, lasting, temporary := publicationList(tunnels, leases), tunnelList(tunnels), tunnelLeaseList(leases)
 	return func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Query().Get("lifetime") {
 		case "":

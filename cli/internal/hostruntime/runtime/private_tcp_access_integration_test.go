@@ -9,15 +9,15 @@ type privateTCPAccessHandlerProvider struct{ handler http.Handler }
 
 func (p privateTCPAccessHandlerProvider) PrivateTCPAccess() http.Handler { return p.handler }
 
-func TestPreviewPrivateTCPAccessHandlerRequiresExplicitStableProvider(t *testing.T) {
+func TestLeasePrivateTCPAccessHandlerRequiresExplicitStableProvider(t *testing.T) {
 	want := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
-	if got := previewPrivateTCPAccessHandler(privateTCPAccessHandlerProvider{handler: want}); got == nil {
+	if got := leasePrivateTCPAccessHandler(privateTCPAccessHandlerProvider{handler: want}); got == nil {
 		t.Fatal("expected stable private TCP handler")
 	}
-	if got := previewPrivateTCPAccessHandler(struct{}{}); got != nil {
+	if got := leasePrivateTCPAccessHandler(struct{}{}); got != nil {
 		t.Fatalf("unexpected handler: %#v", got)
 	}
-	if got := previewPrivateTCPAccessHandler(privateTCPAccessHandlerProvider{}); got != nil {
+	if got := leasePrivateTCPAccessHandler(privateTCPAccessHandlerProvider{}); got != nil {
 		t.Fatalf("unexpected nil provider handler: %#v", got)
 	}
 }

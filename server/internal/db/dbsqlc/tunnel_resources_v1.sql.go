@@ -176,24 +176,7 @@ type CreateTunnelLogEntryV1Params struct {
 	OccurredAt    time.Time
 }
 
-type CreateTunnelLogEntryV1Row struct {
-	ID             string
-	AccountID      string
-	TunnelID       sql.NullString
-	RouteID        sql.NullString
-	ConnectorID    sql.NullString
-	SessionID      sql.NullString
-	Level          string
-	Component      string
-	Code           string
-	Message        string
-	Metadata       []byte
-	CorrelationID  string
-	OccurredAt     time.Time
-	CursorSequence sql.NullInt64
-}
-
-func (q *Queries) CreateTunnelLogEntryV1(ctx context.Context, arg CreateTunnelLogEntryV1Params) (CreateTunnelLogEntryV1Row, error) {
+func (q *Queries) CreateTunnelLogEntryV1(ctx context.Context, arg CreateTunnelLogEntryV1Params) (TunnelLogEntry, error) {
 	row := q.db.QueryRow(ctx, createTunnelLogEntryV1,
 		arg.ID,
 		arg.AccountID,
@@ -209,7 +192,7 @@ func (q *Queries) CreateTunnelLogEntryV1(ctx context.Context, arg CreateTunnelLo
 		arg.CorrelationID,
 		arg.OccurredAt,
 	)
-	var i CreateTunnelLogEntryV1Row
+	var i TunnelLogEntry
 	err := row.Scan(
 		&i.ID,
 		&i.AccountID,
@@ -1058,24 +1041,7 @@ type ListTunnelLogsV1Params struct {
 	RowLimit      int32
 }
 
-type ListTunnelLogsV1Row struct {
-	ID             string
-	AccountID      string
-	TunnelID       sql.NullString
-	RouteID        sql.NullString
-	ConnectorID    sql.NullString
-	SessionID      sql.NullString
-	Level          string
-	Component      string
-	Code           string
-	Message        string
-	Metadata       []byte
-	CorrelationID  string
-	OccurredAt     time.Time
-	CursorSequence sql.NullInt64
-}
-
-func (q *Queries) ListTunnelLogsV1(ctx context.Context, arg ListTunnelLogsV1Params) ([]ListTunnelLogsV1Row, error) {
+func (q *Queries) ListTunnelLogsV1(ctx context.Context, arg ListTunnelLogsV1Params) ([]TunnelLogEntry, error) {
 	rows, err := q.db.Query(ctx, listTunnelLogsV1,
 		arg.AccountID,
 		arg.TunnelID,
@@ -1086,9 +1052,9 @@ func (q *Queries) ListTunnelLogsV1(ctx context.Context, arg ListTunnelLogsV1Para
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListTunnelLogsV1Row
+	var items []TunnelLogEntry
 	for rows.Next() {
-		var i ListTunnelLogsV1Row
+		var i TunnelLogEntry
 		if err := rows.Scan(
 			&i.ID,
 			&i.AccountID,

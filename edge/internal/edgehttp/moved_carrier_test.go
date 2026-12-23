@@ -125,13 +125,13 @@ func TestDurableTunnelMovesWithItsOwnCarrier(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	carrier, _ := testEdgePreviewCarrierPair(t, assignedCarrier(rule))
+	carrier, _ := testEdgeLeaseCarrierPair(t, assignedCarrier(rule))
 	if err := registry.AttachReplica(carrier, "key", "thumb", replicaState(rule, rule.ConfigGeneration, rule.AssignmentID, "region_01", time.Millisecond, 2)); err != nil {
 		t.Fatal(err)
 	}
 	identity := assignedCarrier(rule)
 	identity.TunnelID = "tunnel_other"
-	other, _ := testEdgePreviewCarrierPair(t, identity)
+	other, _ := testEdgeLeaseCarrierPair(t, identity)
 	if err := registry.Attach(other); err != nil {
 		t.Fatal(err)
 	}

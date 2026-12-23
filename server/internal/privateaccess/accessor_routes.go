@@ -12,10 +12,10 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/canonicaljson"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
@@ -26,7 +26,7 @@ const (
 )
 
 // AccessorAdmission is a short-lived, secret-free projection. It authorizes one enrolled machine identity
-// to establish a carrier to one exact edge and target generation. It is not derived from preview ownership.
+// to establish a carrier to one exact edge and target generation. It is not derived from temporary tunnel ownership.
 type AccessorAdmission = connectorprotocol.PrivateAccessAdmission
 
 type AccessorSnapshot = connectorprotocol.PrivateAccessSnapshot
@@ -57,7 +57,7 @@ func admissionFromValues(now time.Time, accountID, resourceKind, resourceID, tun
 	if err != nil {
 		return AccessorAdmission{}, ErrInvalid
 	}
-	// A preview's endpoints are its runtime admission's: h2, h3, then the carrier tunnel (wss) behind TLS-inspecting firewalls.
+	// A temporary tunnel's endpoints are its runtime admission's: h2, h3, then the carrier tunnel (wss) behind TLS-inspecting firewalls.
 	admission := AccessorAdmission{Schema: connectorprotocol.PrivateAccessSchema, Kind: connectorprotocol.PrivateAccessAdmissionKind, AccountID: accountID, MachineID: machineID, InstallationGeneration: uint64(installationGeneration), AccessorPublicKey: publicKey, AccessorThumbprint: thumb, ResourceKind: resourceKind, ResourceID: resourceID, TunnelName: tunnelName, RouteName: routeName, OperationID: operationID, ConnectorID: connectorID, CarrierSessionID: carrierSessionID, RouteID: routeID, RouteGeneration: uint64(routeGeneration), SessionGeneration: uint64(sessionGeneration), ProcessGeneration: uint64(processGeneration), ConfigGeneration: uint64(configGeneration), AssignmentGeneration: uint64(assignmentGeneration), AssignmentID: assignmentID, ConfigContentHash: configContentHash, EdgeNodeID: edgeNodeID, EdgeProcessEpoch: edgeEpoch, Protocol: protocol, Hostname: hostname, MatchType: matchType, WildcardSuffix: wildcardSuffix, EdgeEndpoints: append([]string(nil), endpoints...), ExpiresAt: expiresAt.UTC(), TunnelID: tunnelID, CarrierConnectorID: carrierConnectorID, EdgeCarrierServerSPKISHA256: edgeCarrierServerSPKISHA256, EdgeCarrierServerCertificateChainPEM: edgeCarrierServerCertificateChainPEM}
 	if admission.Validate(now) != nil {
 		return AccessorAdmission{}, ErrInvalid
@@ -185,7 +185,7 @@ func (h *AccessorHTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 				writeClockSkew(requestContext(r), w, e)
 				return
 			}
-			if pureExpectedPrivateAccessError(e, controlplane.ErrHelperProof, previewattachment.ErrUnauthorized) {
+			if pureExpectedPrivateAccessError(e, controlplane.ErrHelperProof, carrierauth.ErrUnauthorized) {
 				capturePrivateAccessFailure(r.Context(), http.StatusUnauthorized, "machine_identity_invalid", e, false)
 				writeHTTPError(requestContext(r), w, 401, "machine_identity_invalid", "Machine authentication is required.", false)
 			} else {
@@ -215,7 +215,7 @@ func (h *AccessorHTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	case EdgeAdmissionsPath:
 		edge, e := h.edge.VerifyEdgeRequest(r.Context(), r, raw)
 		if e != nil {
-			if pureExpectedPrivateAccessError(e, previewattachment.ErrUnauthorized) {
+			if pureExpectedPrivateAccessError(e, carrierauth.ErrUnauthorized) {
 				capturePrivateAccessFailure(r.Context(), http.StatusUnauthorized, "edge_identity_invalid", e, false)
 				writeHTTPError(requestContext(r), w, 401, "edge_identity_invalid", "Edge authentication is required.", false)
 			} else {

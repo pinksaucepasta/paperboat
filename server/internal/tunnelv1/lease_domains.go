@@ -10,14 +10,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/publicationdns"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 )
 
 // NormalizeLeaseDomains is the canonical form of the hostnames a temporary tunnel is created with.
 func NormalizeLeaseDomains(hostnames []string) ([]string, error) {
-	if limit := limits.Teams().DomainsPerPreview; len(hostnames) > limit {
+	if limit := limits.Teams().DomainsPerTemporaryTunnel; len(hostnames) > limit {
 		return nil, fmt.Errorf("%w: at most %d domains are allowed", ErrInvalidInput, limit)
 	}
 	out := make([]string, 0, len(hostnames))
@@ -39,7 +39,7 @@ func NormalizeLeaseDomains(hostnames []string) ([]string, error) {
 
 // CreateLeaseDomainsTx gives a temporary tunnel its custom hostnames in the transaction that creates it. That creation's
 // operation and audit event stand for them too.
-func (r *SQLRepository) CreateLeaseDomainsTx(ctx context.Context, tx *db.Tx, input previewtunnelstore.LeaseDomainsInput) error {
+func (r *SQLRepository) CreateLeaseDomainsTx(ctx context.Context, tx *db.Tx, input tunnelstore.LeaseDomainsInput) error {
 	hostnames, err := NormalizeLeaseDomains(input.Hostnames)
 	if err != nil {
 		return err

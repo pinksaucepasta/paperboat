@@ -56,10 +56,10 @@ type Deployment struct {
 	MaxBodyBytes      int64         `json:"max_body_bytes"`
 	MaxHeaderBytes    int64         `json:"max_header_bytes"`
 
-	// PreviewCarrierInterval is how often the edge pulls new preview carrier admissions. A new
-	// preview waits for the next pull, so it is much shorter than ControlInterval; zero means
-	// DefaultPreviewCarrierInterval.
-	PreviewCarrierInterval time.Duration `json:"preview_carrier_interval,omitempty"`
+	// LeaseCarrierInterval is how often the edge pulls new tunnel carrier admissions. A new
+	// temporary tunnel waits for the next pull, so it is much shorter than ControlInterval; zero means
+	// DefaultLeaseCarrierInterval.
+	LeaseCarrierInterval time.Duration `json:"tunnel_carrier_interval,omitempty"`
 
 	// PublicTCPIdleTimeout closes a public TCP or TLS tunnel stream after this long without
 	// traffic in either direction; zero means DefaultPublicTCPIdleTimeout.
@@ -133,11 +133,11 @@ func (d Deployment) validate() error {
 	if d.ControlCAFile != "" && (!filepath.IsAbs(d.ControlCAFile) || len(d.ControlCAFile) > 4096) {
 		return errors.New("control_ca_file must be a bounded absolute path")
 	}
-	// Canonical preview traffic always has both dedicated carrier transports.
+	// Canonical tunnel traffic always has both dedicated carrier transports.
 	// There is no safe legacy-only deployment: buildService cannot construct a
 	// server-admitted carrier or advertise a complete endpoint without them.
 	if d.CarrierTCPListenAddress == "" || d.CarrierQUICListenAddress == "" {
-		return errors.New("canonical preview carrier requires both TCP and QUIC addresses")
+		return errors.New("canonical tunnel carrier requires both TCP and QUIC addresses")
 	}
 	if err := carrierEndpoint(d.CarrierTCPListenAddress); err != nil {
 		return err
@@ -171,8 +171,8 @@ func (d Deployment) validate() error {
 	if err := edgeports.CheckRouteDomains(d.TunnelBaseDomain, d.RuntimeBaseDomain); err != nil {
 		return err
 	}
-	if d.PreviewCarrierInterval < 0 || d.PreviewCarrierInterval > d.ControlInterval && d.PreviewCarrierInterval != 0 || d.PreviewCarrierInterval != 0 && d.PreviewCarrierInterval < 50*time.Millisecond {
-		return errors.New("preview carrier interval is invalid")
+	if d.LeaseCarrierInterval < 0 || d.LeaseCarrierInterval > d.ControlInterval && d.LeaseCarrierInterval != 0 || d.LeaseCarrierInterval != 0 && d.LeaseCarrierInterval < 50*time.Millisecond {
+		return errors.New("tunnel carrier interval is invalid")
 	}
 	if d.PublicTCPIdleTimeout != 0 && (d.PublicTCPIdleTimeout < time.Minute || d.PublicTCPIdleTimeout > 24*time.Hour) {
 		return errors.New("public_tcp_idle_timeout must be between 1m and 24h")
@@ -216,8 +216,8 @@ func carrierEndpoint(address string) error {
 	return nil
 }
 
-// DefaultPreviewCarrierInterval keeps a new preview's wait for edge admission well under a second.
-const DefaultPreviewCarrierInterval = 500 * time.Millisecond
+// DefaultLeaseCarrierInterval keeps a new temporary tunnel's wait for edge admission well under a second.
+const DefaultLeaseCarrierInterval = 500 * time.Millisecond
 
 // DefaultPublicTCPIdleTimeout keeps long quiet sessions (SSH, databases) open and still reclaims
 // streams whose peers vanished (coordinator decision 2026-10-26; no lifetime cap).
@@ -243,10 +243,10 @@ func (d Deployment) RequestBodyIdle() time.Duration {
 	return d.RequestBodyIdleTimeout
 }
 
-// PreviewCarrierPollInterval is the effective preview admission pull interval.
-func (d Deployment) PreviewCarrierPollInterval() time.Duration {
-	if d.PreviewCarrierInterval == 0 {
-		return DefaultPreviewCarrierInterval
+// LeaseCarrierPollInterval is the effective tunnel admission pull interval.
+func (d Deployment) LeaseCarrierPollInterval() time.Duration {
+	if d.LeaseCarrierInterval == 0 {
+		return DefaultLeaseCarrierInterval
 	}
-	return d.PreviewCarrierInterval
+	return d.LeaseCarrierInterval
 }

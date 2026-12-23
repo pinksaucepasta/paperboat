@@ -33,8 +33,8 @@ func TestEstablishedConnectorRoutesSurviveAdmissionExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Runtime routes ride on runtime carriers and are excluded from this projection (see
-	// the runtimeattachment legacy-projection assertion), so the established route is a preview route.
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_routes (id,environment_id,kind,public_host,target_host,target_port) VALUES ($1,$2,'preview_public_https_wss',$3,'127.0.0.1',3000)`, "route_established_"+suffix, environmentID, "established-"+suffix+".example.test"); err != nil {
+	// the runtimeattachment legacy-projection assertion), so the established route is a tunnel route.
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_routes (id,environment_id,kind,public_host,target_host,target_port) VALUES ($1,$2,'tunnel_public_https_wss',$3,'127.0.0.1',3000)`, "route_established_"+suffix, environmentID, "established-"+suffix+".example.test"); err != nil {
 		t.Fatal(err)
 	}
 	service := NewEdgeService(store, "test")

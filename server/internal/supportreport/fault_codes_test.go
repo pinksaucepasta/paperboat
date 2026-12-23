@@ -13,8 +13,8 @@ import (
 
 // codeArgs names the httpapi error writers and which of their arguments are error codes.
 var codeArgs = map[string][]int{
-	"writeError": {3}, "writeErrorDetails": {3}, "writePreviewTunnelError": {3}, "writePreviewTunnelErrorDetails": {3},
-	"writePreviewTunnelErrorWithDiagnosticCode": {3, 4}, "writePreviewTunnelErrorFull": {3, 4},
+	"writeError": {3}, "writeErrorDetails": {3}, "writeTunnelAPIError": {3}, "writeTunnelErrorDetails": {3},
+	"writeTunnelAPIErrorWithDiagnosticCode": {3, 4}, "writeTunnelErrorFull": {3, 4},
 }
 
 func codeName(name string) bool { return name == "code" || strings.HasSuffix(name, "Code") }

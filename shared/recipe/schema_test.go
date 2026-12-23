@@ -72,7 +72,7 @@ func TestSchemaAgreesWithParse(t *testing.T) {
 		{`{"env": {"vaults": ["Bad_Vault"]}}`, `is not valid`},
 		{`{"env": {"vaults": ["a"], "shell": "yes"}}`, `shell must be true or false`},
 		{`{"config": {}}`, `"config" needs "repository"`},
-		{`{"preview": [{"port": 80}]}`, `unknown key "preview"`},
+		{`{"tunnels": [{"port": 80}]}`, `unknown key "tunnels"`},
 		{`{"tunnel": [{"port": 70000}]}`, `port must be a port number`},
 		{`{"tunnel": [{"port": 80, "ttl": "366d"}]}`, `ttl must be a duration`},
 		{`{"tunnel": [{"port": 80, "duration": "2h"}]}`, `duration`},

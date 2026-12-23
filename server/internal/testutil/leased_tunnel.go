@@ -84,7 +84,7 @@ func (l LeasedTunnel) TryInsert(ctx context.Context, store *sql.DB) error {
 
 // ServedLease serves an existing temporary tunnel on its owner machine's runtime carrier to an edge: the agent's
 // carrier, the tunnel's endpoint, its route at RouteRevision and an edge assignment at AssignmentGeneration that the
-// edge observed ready, so preview_routes lists the tunnel ready.
+// edge observed ready, so tunnel_routes lists the tunnel ready.
 type ServedLease struct {
 	Suffix, Tunnel, Account, Machine, Node, Epoch, PublicKey string
 	RouteRevision, WorkerGeneration, ConfigGeneration        int64
@@ -103,8 +103,8 @@ func (p ServedLease) Serve(t *testing.T, exec func(string, ...any)) {
 	exec(`UPDATE paperboat.tunnel_leases SET ready_at=$2 WHERE tunnel_id=$1`, p.Tunnel, p.Now)
 	exec(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id,desired_state) SELECT environment_id,environment_id,user_id,'active' FROM paperboat.user_machines WHERE id=$1 ON CONFLICT DO NOTHING`, p.Machine)
 	exec(`INSERT INTO paperboat.control_routes(id,environment_id,kind,public_host,target_host,target_port) SELECT $1,environment_id,'runtime_https_wss',$1||'.runtime.example.test','127.0.0.1',38080 FROM paperboat.user_machines WHERE id=$2`, carrierRoute, p.Machine)
-	exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,active) VALUES($1,$2,$3,1,$4,'process_engine',1,$5,$6,$7,1,$8,$8,$9::jsonb,$10,true)`, carrierRoute, p.Machine, p.Account, cmp.Or(p.WorkerGeneration, 1), p.Node, p.Epoch, p.PublicKey, session, admission, p.Now.Add(20*time.Minute))
+	exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,lease_session_id,admission,expires_at,active) VALUES($1,$2,$3,1,$4,'process_engine',1,$5,$6,$7,1,$8,$8,$9::jsonb,$10,true)`, carrierRoute, p.Machine, p.Account, cmp.Or(p.WorkerGeneration, 1), p.Node, p.Epoch, p.PublicKey, session, admission, p.Now.Add(20*time.Minute))
 	exec(`INSERT INTO paperboat.endpoints(id,kind,account_id,agent_machine_id,access_mode,lifetime,tunnel_id) VALUES($1,'lease',$2,$3,$4,'lease',$5)`, endpoint, p.Account, p.Machine, cmp.Or(p.AccessMode, "team"), p.Tunnel)
-	exec(`INSERT INTO paperboat.endpoint_routes(id,endpoint_id,hostname,protocol,revision) VALUES($1,$2,$3,'http',$4)`, p.Tunnel, endpoint, "pv-"+strings.ReplaceAll(p.Suffix, "_", "-")+".preview.example.test", cmp.Or(p.RouteRevision, 1))
+	exec(`INSERT INTO paperboat.endpoint_routes(id,endpoint_id,hostname,protocol,revision) VALUES($1,$2,$3,'http',$4)`, p.Tunnel, endpoint, "pv-"+strings.ReplaceAll(p.Suffix, "_", "-")+".tunnel.example.test", cmp.Or(p.RouteRevision, 1))
 	exec(`INSERT INTO paperboat.endpoint_edge_assignments(route_id,endpoint_id,edge_node_id,edge_process_epoch,carrier_session_id,generation,observed_ready,observed_at) VALUES($1,$2,$3,$4,$5,$6,true,$7)`, p.Tunnel, endpoint, p.Node, p.Epoch, session, cmp.Or(p.AssignmentGeneration, 1), p.Now)
 }

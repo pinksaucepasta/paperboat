@@ -14,18 +14,18 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/browseringress"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/privateaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
 type nativePublisherProof struct {
-	proof previewattachment.MachineProof
+	proof carrierauth.MachineProof
 }
 
-func (p nativePublisherProof) VerifyMachineRequest(context.Context, *http.Request, []byte) (previewattachment.MachineProof, error) {
+func (p nativePublisherProof) VerifyMachineRequest(context.Context, *http.Request, []byte) (carrierauth.MachineProof, error) {
 	return p.proof, nil
 }
 
@@ -43,7 +43,7 @@ func TestNativeMachineIngressKeepsOperationalFailureDistinctFromDenial(t *testin
 	if err := d.Validate(now); err != nil {
 		t.Fatal(err)
 	}
-	proof := nativePublisherProof{previewattachment.MachineProof{UserID: q.AccountID, MachineID: d.Binding.HostID, InstallationGeneration: d.Binding.InstallationGeneration}}
+	proof := nativePublisherProof{carrierauth.MachineProof{UserID: q.AccountID, MachineID: d.Binding.HostID, InstallationGeneration: d.Binding.InstallationGeneration}}
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
 	reference := supportreport.NewReference()
@@ -104,7 +104,7 @@ func TestNativeMachineIngressInitialRefreshPublisherFences(t *testing.T) {
 			}
 			for _, mode := range []string{"allow", "accessor-proof", "wrong-install", "wrong-account", "revoked", "target", "carrier", "assignment", "node", "expired"} {
 				t.Run(mode, func(t *testing.T) {
-					proof := previewattachment.MachineProof{UserID: q.AccountID, MachineID: d.Binding.HostID, InstallationGeneration: 9}
+					proof := carrierauth.MachineProof{UserID: q.AccountID, MachineID: d.Binding.HostID, InstallationGeneration: 9}
 					if mode == "accessor-proof" {
 						proof.MachineID = q.MachineID
 					}

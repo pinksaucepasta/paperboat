@@ -10,14 +10,14 @@ import (
 // ErrNotServing means some live edge holding the tunnel's leased route has not observed it yet.
 var ErrNotServing = errors.New("the tunnel is not served by every live edge yet")
 
-// PreviewReadiness gates a temporary tunnel's readiness report: it is ready once its agent serves endpoints
+// LeaseReadiness gates a temporary tunnel's readiness report: it is ready once its agent serves endpoints
 // on an edge that admits them and every live edge holding its route has observed it ready
 // (paperboat.endpoint_route_ready every_holder): DNS resolves to both edges of the pair and edges do not forward.
-type PreviewReadiness struct {
+type LeaseReadiness struct {
 	DB *db.DB
 }
 
-func (r PreviewReadiness) RequirePreviewAttachmentReady(ctx context.Context, accountID, previewID, operationID, ownerMachineID, ownerSessionID string) error {
+func (r LeaseReadiness) RequireLeaseAttachmentReady(ctx context.Context, accountID, tunnelID, operationID, ownerMachineID, ownerSessionID string) error {
 	var engine, serving bool
 	err := r.DB.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM endpoints e JOIN runtime_carrier_attachments a ON a.machine_id=e.agent_machine_id
  AND a.agent_capabilities @> ARRAY['endpoints']::text[]
@@ -26,7 +26,7 @@ func (r PreviewReadiness) RequirePreviewAttachmentReady(ctx context.Context, acc
  EXISTS(SELECT 1 FROM leased_tunnel_routes v WHERE v.tunnel_id=$2 AND v.account_id=$1 AND v.owner_machine_id=$3 AND v.owner_session_id=$4)
  AND EXISTS(SELECT 1 FROM endpoints e JOIN endpoint_routes er ON er.endpoint_id=e.id
  WHERE e.tunnel_id=$2 AND e.kind='lease' AND e.account_id=$1 AND paperboat.endpoint_route_ready(er.id,now(),true))`,
-		accountID, previewID, ownerMachineID, ownerSessionID).Scan(&engine, &serving)
+		accountID, tunnelID, ownerMachineID, ownerSessionID).Scan(&engine, &serving)
 	if err != nil {
 		return err
 	}

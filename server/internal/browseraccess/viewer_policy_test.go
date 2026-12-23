@@ -9,15 +9,15 @@ import (
 )
 
 func TestViewerPolicyEmailAndDomainMatchingIsExact(t *testing.T) {
-	allowed, ok := viewerallow.Viewer.Email("Person+preview@Company.COM")
-	if !ok || allowed != "person+preview@company.com" {
+	allowed, ok := viewerallow.Viewer.Email("Person+tunnel@Company.COM")
+	if !ok || allowed != "person+tunnel@company.com" {
 		t.Fatalf("viewerallow.Viewer.Email returned %q, %v", allowed, ok)
 	}
 	unicodeDomain, ok := viewerallow.Viewer.Email("person@bücher.example")
 	if !ok || unicodeDomain != "person@xn--bcher-kva.example" {
 		t.Fatalf("IDNA email returned %q, %v", unicodeDomain, ok)
 	}
-	if !viewerallow.Allows([]string{allowed}, "person+preview@company.com") || viewerallow.Allows([]string{allowed}, "person@company.com") {
+	if !viewerallow.Allows([]string{allowed}, "person+tunnel@company.com") || viewerallow.Allows([]string{allowed}, "person@company.com") {
 		t.Fatal("specific-email audience was not exact")
 	}
 	for _, tc := range []struct {
@@ -149,10 +149,10 @@ func TestRouteHostResolutionUsesExactAndOneLabelWildcardRules(t *testing.T) {
 		kind, rule, host string
 		class            int
 	}{
-		{"exact", "preview.company.com", "preview.company.com", 3},
-		{"exact", "company.com", "preview.company.com", 0},
-		{"one_label_wildcard", "*.company.com", "preview.company.com", 2},
-		{"one_label_wildcard", "*.company.com", "a.preview.company.com", 0},
+		{"exact", "tunnel.company.com", "tunnel.company.com", 3},
+		{"exact", "company.com", "tunnel.company.com", 0},
+		{"one_label_wildcard", "*.company.com", "tunnel.company.com", 2},
+		{"one_label_wildcard", "*.company.com", "a.tunnel.company.com", 0},
 		{"one_label_wildcard", "*.company.com", "company.com", 0},
 	} {
 		class, _ := hostnameMatch(tc.kind, tc.rule, tc.host)

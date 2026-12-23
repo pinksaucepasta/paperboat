@@ -35,8 +35,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
+	"github.com/pinksaucepasta/paperboat/shared/leasedispatch"
 	"github.com/pinksaucepasta/paperboat/shared/machineservices"
-	"github.com/pinksaucepasta/paperboat/shared/previewdispatch"
 	"github.com/pinksaucepasta/paperboat/shared/routeobservation"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
@@ -139,14 +139,14 @@ func (c *capacity) operation(ctx context.Context, m fleetMachine, name, method, 
 }
 
 // launches answers for the edges and the machines behind them: the server sends each new temporary tunnel there. The machine accepts it
-// and reports it ready as soon as the server has seen every edge serve it (preview/endpoint_carrier.go in cli).
+// and reports it ready as soon as the server has seen every edge serve it (tunnel/endpoint_carrier.go in cli).
 func (c *capacity) launches(ctx context.Context, t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:443")
 	if err != nil {
 		t.Fatal(err)
 	}
 	server := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var launch previewdispatch.Request
+		var launch leasedispatch.Request
 		if err := json.NewDecoder(r.Body).Decode(&launch); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -157,10 +157,10 @@ func (c *capacity) launches(ctx context.Context, t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(previewdispatch.Outcome{Schema: launch.Schema, Kind: launch.Kind, PreviewID: launch.PreviewID, OperationID: launch.OperationID, State: "accepted", Generation: launch.ExpectedGeneration})
+		_ = json.NewEncoder(w).Encode(leasedispatch.Outcome{Schema: launch.Schema, Kind: launch.Kind, TunnelID: launch.TunnelID, OperationID: launch.OperationID, State: "accepted", Generation: launch.ExpectedGeneration})
 		go func() {
 			for wait := 250 * time.Millisecond; ctx.Err() == nil; wait = min(2*wait, 2*time.Second) {
-				status, _ := c.operation(ctx, m, "temporary tunnel ready", http.MethodPost, "/v1/tunnels/"+launch.PreviewID+"/readiness", launch.OperationID, launch.LeaseETag, func(string) any {
+				status, _ := c.operation(ctx, m, "temporary tunnel ready", http.MethodPost, "/v1/tunnels/"+launch.TunnelID+"/readiness", launch.OperationID, launch.LeaseETag, func(string) any {
 					return map[string]any{"owner_machine_id": m.id, "owner_session_id": launch.OwnerSessionID, "allocation_state": "ready", "edge_state": "ready", "origin_state": "ready"}
 				})
 				if status < 300 && status != 0 {

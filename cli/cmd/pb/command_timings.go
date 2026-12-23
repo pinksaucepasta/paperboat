@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 )
 
 // commandTimings holds the waits, polls and deadlines a command may shorten under test. They travel in the command's
@@ -75,7 +75,7 @@ func defaultCommandTimings() commandTimings {
 		teamCreatePoll:          time.Duration(config.DefaultPollIntervalSeconds) * time.Second,
 		doctorClock:             4 * time.Second,
 		updateCancelGrace:       2 * time.Second,
-		accessTunnelHeartbeat:   preview.PrivateTCPAccessHeartbeatInterval,
+		accessTunnelHeartbeat:   tunnellease.PrivateTCPAccessHeartbeatInterval,
 		logoutRevocation:        10 * time.Second,
 		renewLimitFloor:         2 * time.Second,
 		sendQueueWait:           15 * time.Minute,

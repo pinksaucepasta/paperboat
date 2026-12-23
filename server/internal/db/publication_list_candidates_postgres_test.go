@@ -99,7 +99,7 @@ ORDER BY t.created_at DESC, t.id DESC`, f.actor, f.set, f.team, s, f.machine, ki
 		t.Helper()
 		at, id := sql.NullTime{Time: after.at, Valid: after.id != ""}, sql.NullString{String: after.id, Valid: after.id != ""}
 		if kind == "temporary" {
-			rows, err := store.Queries().ListPreviewLeasesV1(ctx, dbsqlc.ListPreviewLeasesV1Params{AccountID: f.actor, RowLimit: limit, WorkspaceSet: f.set, WorkspaceTeamID: f.team, Q: s, State: f.state, Owner: f.owner, MachineID: f.machine, AfterCreatedAt: at, AfterID: id})
+			rows, err := store.Queries().ListTunnelLeasesV1(ctx, dbsqlc.ListTunnelLeasesV1Params{AccountID: f.actor, RowLimit: limit, WorkspaceSet: f.set, WorkspaceTeamID: f.team, Q: s, State: f.state, Owner: f.owner, MachineID: f.machine, AfterCreatedAt: at, AfterID: id})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -108,7 +108,7 @@ ORDER BY t.created_at DESC, t.id DESC`, f.actor, f.set, f.team, s, f.machine, ki
 			}
 			return out
 		}
-		rows, err := store.Queries().ListPreviewTunnelsV1(ctx, dbsqlc.ListPreviewTunnelsV1Params{AccountID: f.actor, RowLimit: limit, WorkspaceSet: f.set, WorkspaceTeamID: f.team, Q: s, State: f.state, Owner: f.owner, MachineID: f.machine, AfterCreatedAt: at, AfterID: id})
+		rows, err := store.Queries().ListTunnelsV1(ctx, dbsqlc.ListTunnelsV1Params{AccountID: f.actor, RowLimit: limit, WorkspaceSet: f.set, WorkspaceTeamID: f.team, Q: s, State: f.state, Owner: f.owner, MachineID: f.machine, AfterCreatedAt: at, AfterID: id})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -121,9 +121,9 @@ ORDER BY t.created_at DESC, t.id DESC`, f.actor, f.set, f.team, s, f.machine, ki
 		t.Helper()
 		var err error
 		if kind == "temporary" {
-			total, err = store.Queries().CountPreviewLeasesV1(ctx, dbsqlc.CountPreviewLeasesV1Params{AccountID: f.actor, WorkspaceSet: f.set, WorkspaceTeamID: f.team, Q: s, State: f.state, Owner: f.owner, MachineID: f.machine})
+			total, err = store.Queries().CountTunnelLeasesV1(ctx, dbsqlc.CountTunnelLeasesV1Params{AccountID: f.actor, WorkspaceSet: f.set, WorkspaceTeamID: f.team, Q: s, State: f.state, Owner: f.owner, MachineID: f.machine})
 		} else {
-			total, err = store.Queries().CountPreviewTunnelsV1(ctx, dbsqlc.CountPreviewTunnelsV1Params{AccountID: f.actor, WorkspaceSet: f.set, WorkspaceTeamID: f.team, Q: s, State: f.state, Owner: f.owner, MachineID: f.machine})
+			total, err = store.Queries().CountTunnelsV1(ctx, dbsqlc.CountTunnelsV1Params{AccountID: f.actor, WorkspaceSet: f.set, WorkspaceTeamID: f.team, Q: s, State: f.state, Owner: f.owner, MachineID: f.machine})
 		}
 		if err != nil {
 			t.Fatal(err)
@@ -379,11 +379,11 @@ func TestRemovedMachinePublicationsAreNotVisibleOnPostgres(t *testing.T) {
 				t.Fatalf("management of %s = %v %v, want %v", id, allowed, inWorkspace, want)
 			}
 		}
-		temporary, err := store.Queries().CountPreviewLeasesV1(ctx, dbsqlc.CountPreviewLeasesV1Params{AccountID: actor, Q: f.s, MachineID: machine})
+		temporary, err := store.Queries().CountTunnelLeasesV1(ctx, dbsqlc.CountTunnelLeasesV1Params{AccountID: actor, Q: f.s, MachineID: machine})
 		if err != nil {
 			t.Fatal(err)
 		}
-		lasting, err := store.Queries().CountPreviewTunnelsV1(ctx, dbsqlc.CountPreviewTunnelsV1Params{AccountID: actor, Q: f.s, MachineID: machine})
+		lasting, err := store.Queries().CountTunnelsV1(ctx, dbsqlc.CountTunnelsV1Params{AccountID: actor, Q: f.s, MachineID: machine})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -83,16 +83,16 @@ func TestIngressAuthorityRefusesBlockedHostname(t *testing.T) {
 	}
 }
 
-// A preview whose owner machine sleeps is listed by the server without a decision: the edge reports it
+// A temporary tunnel whose owner machine sleeps is listed by the server without a decision: the edge reports it
 // owner-offline (the "machine offline" page, and TLS for it), and a name no longer listed is not.
-func TestIngressAuthorityListsOwnerOfflinePreviews(t *testing.T) {
+func TestIngressAuthorityListsOwnerOfflineLeases(t *testing.T) {
 	decision := ingressAuthorityTestDecision(time.Now().UTC())
 	var listed atomic.Bool
 	listed.Store(true)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		offline := []connectorprotocol.IngressOffline{}
 		if listed.Load() {
-			offline = append(offline, connectorprotocol.IngressOffline{Hostname: "asleep.preview.test"}, connectorprotocol.IngressOffline{Hostname: "stopped.tunnel.test", Tunnel: true})
+			offline = append(offline, connectorprotocol.IngressOffline{Hostname: "asleep.tunnel.test"}, connectorprotocol.IngressOffline{Hostname: "stopped.tunnel.test", Tunnel: true})
 		}
 		json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": []connectorprotocol.IngressDecision{decision}, "offline": offline})
 	}))
@@ -105,19 +105,19 @@ func TestIngressAuthorityListsOwnerOfflinePreviews(t *testing.T) {
 	if _, err := authority.Snapshot(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if !authority.OwnerOffline("asleep.preview.test") || authority.OwnerOffline("other.preview.test") || authority.AdmitsPreview("asleep.preview.test") {
-		t.Fatal("owner-offline set wrong: it must list only the named preview and grant no carrier decision")
+	if !authority.OwnerOffline("asleep.tunnel.test") || authority.OwnerOffline("other.tunnel.test") || authority.AdmitsLease("asleep.tunnel.test") {
+		t.Fatal("owner-offline set wrong: it must list only the named tunnel and grant no carrier decision")
 	}
-	// A stopped tunnel is its own set (G-17): the tunnel's 502 page, and never the preview's owner-offline answer, which
+	// A stopped tunnel is its own set (G-17): the tunnel's 502 page, and never the temporary tunnel's owner-offline answer, which
 	// would stop the edge forwarding it to a holder whose carrier came back.
-	if authority.OwnerOffline("stopped.tunnel.test") || !authority.TunnelOffline("stopped.tunnel.test") || authority.TunnelOffline("asleep.preview.test") {
-		t.Fatal("tunnel-offline set wrong: only the listed tunnel is a stopped tunnel, and it is not an owner-offline preview")
+	if authority.OwnerOffline("stopped.tunnel.test") || !authority.TunnelOffline("stopped.tunnel.test") || authority.TunnelOffline("asleep.tunnel.test") {
+		t.Fatal("tunnel-offline set wrong: only the listed tunnel is a stopped tunnel, and it is not an owner-offline temporary tunnel")
 	}
 	listed.Store(false)
 	if _, err := authority.snapshot(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
-	if authority.OwnerOffline("asleep.preview.test") || authority.TunnelOffline("stopped.tunnel.test") {
+	if authority.OwnerOffline("asleep.tunnel.test") || authority.TunnelOffline("stopped.tunnel.test") {
 		t.Fatal("a name the server no longer lists as offline is still reported so")
 	}
 }
@@ -162,7 +162,7 @@ func TestIngressAuthorityAppliesOwnerIPRules(t *testing.T) {
 	}
 }
 
-// 2026-11-11 the test host: one decision the edge cannot accept (a file-origin preview on an older edge) made it
+// 2026-11-11 the test host: one decision the edge cannot accept (a file-origin temporary tunnel on an older edge) made it
 // reject the whole snapshot, so every name created afterwards 404ed. Now only that decision is dropped,
 // the others serve, and the edge does not hold the server's version while it drops one, so the next
 // refresh is a full fetch instead of an "unchanged" answer whose expiries would pair with the wrong set.
@@ -281,8 +281,8 @@ func TestIngressAuthorityNamesTheListedRoutes(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": []connectorprotocol.IngressDecision{decision},
 			"ip_rules": []connectorprotocol.IngressIPRule{
-				{Hostname: "listed.preview.test", ListedRoutes: []string{"route_a"}, FreeRequests: true, Deny: []string{"203.0.113.0/24"}},
-				{Hostname: "free.preview.test", FreeRequests: true},
+				{Hostname: "listed.tunnel.test", ListedRoutes: []string{"route_a"}, FreeRequests: true, Deny: []string{"203.0.113.0/24"}},
+				{Hostname: "free.tunnel.test", FreeRequests: true},
 			}})
 	}))
 	defer server.Close()
@@ -297,16 +297,16 @@ func TestIngressAuthorityNamesTheListedRoutes(t *testing.T) {
 	for _, tc := range []struct {
 		host, route string
 		want        bool
-	}{{"listed.preview.test", "route_a", true}, {"listed.preview.test", "route_b", false}, {"listed.preview.test", "", true}, {"free.preview.test", "route_a", false}, {"free.preview.test", "", false}} {
+	}{{"listed.tunnel.test", "route_a", true}, {"listed.tunnel.test", "route_b", false}, {"listed.tunnel.test", "", true}, {"free.tunnel.test", "route_a", false}, {"free.tunnel.test", "", false}} {
 		if got := authority.RouteListed(tc.host, tc.route); got != tc.want {
 			t.Errorf("RouteListed(%s, %q) = %v, want %v", tc.host, tc.route, got, tc.want)
 		}
 	}
-	if !authority.RequestLimited("listed.preview.test") || authority.AddressAllowed("listed.preview.test", "203.0.113.4") {
+	if !authority.RequestLimited("listed.tunnel.test") || authority.AddressAllowed("listed.tunnel.test", "203.0.113.4") {
 		t.Error("the list mark changed the Free mark or the IP lists")
 	}
 	var nilAuthority *IngressAuthority
-	if nilAuthority.RouteListed("listed.preview.test", "") {
+	if nilAuthority.RouteListed("listed.tunnel.test", "") {
 		t.Error("a nil authority marked a host")
 	}
 }

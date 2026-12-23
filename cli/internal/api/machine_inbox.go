@@ -233,29 +233,29 @@ func DeleteMachineInboxFile(ctx context.Context, h *http.Client, machineID strin
 	return resp.Body.Close()
 }
 
-// ShareMachineInboxFile makes a share link (a file preview) for one Inbox file until expiresAt and returns the preview
-// id; the link appears on the preview once the edge routes it (GetPreviewLease).
+// ShareMachineInboxFile makes a share link (a file temporary tunnel) for one Inbox file until expiresAt and returns the temporary tunnel
+// id; the link appears on the temporary tunnel once the edge routes it (GetTunnelLease).
 func (c *Client) ShareMachineInboxFile(ctx context.Context, machineID, fileID, accessMode string, expiresAt time.Time) (string, error) {
 	if !ValidMachineInboxFileID(fileID) {
 		return "", fmt.Errorf("%w: file id", ErrMachineInboxInvalid)
 	}
-	key, err := NewPreviewLeaseIdempotencyKey()
+	key, err := NewTunnelLeaseIdempotencyKey()
 	if err != nil {
 		return "", err
 	}
-	var response previewLeaseCreateResponse
+	var response tunnelLeaseCreateResponse
 	body := map[string]any{"access_mode": strings.ToLower(accessMode), "expires_at": expiresAt.UTC()}
 	if err := c.doRequestMeta(ctx, http.MethodPost, machineInboxPath(machineID)+"/"+fileID+"/share", body, &response, http.Header{"Idempotency-Key": {key}}, true, nil); err != nil {
 		return "", err
 	}
 	if response.Lease != nil {
-		if err := validatePreviewLease(*response.Lease); err != nil {
+		if err := validateTunnelLease(*response.Lease); err != nil {
 			return "", err
 		}
 		return response.Lease.ID, nil
 	}
 	if response.Operation == nil || validateOperation(response.Operation, tunnelv1.Kind, response.Operation.ResourceID) != nil {
-		return "", fmt.Errorf("%w: share response has neither lease nor operation", ErrPreviewLeaseInvalid)
+		return "", fmt.Errorf("%w: share response has neither lease nor operation", ErrTunnelLeaseInvalid)
 	}
 	return response.Operation.ResourceID, nil
 }

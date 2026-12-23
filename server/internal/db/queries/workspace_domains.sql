@@ -23,7 +23,7 @@ WHERE ((sqlc.narg(team_id)::text IS NULL AND owner_team_id IS NULL AND account_i
 ORDER BY hostname
 LIMIT sqlc.arg(row_limit);
 
--- The workspace domain a tunnel or preview hostname lives under: the hostname itself, or its parent
+-- The workspace domain a tunnel hostname lives under: the hostname itself, or its parent
 -- (one label below the domain, which the domain's wildcard certificate covers). The longest match wins.
 -- name: GetCoveringWorkspaceDomain :one
 SELECT * FROM workspace_domains

@@ -76,8 +76,8 @@ func TestStreamRouterServesHealthWithoutConsumingApplicationStream(t *testing.T)
 	}
 }
 
-func TestPrivatePreviewExtendedConnectWaitsForHTTP3Handoff(t *testing.T) {
-	client, server, closePair := routerSessionPairForClass(t, peerquic.ClassPreview)
+func TestPrivateLeaseExtendedConnectWaitsForHTTP3Handoff(t *testing.T) {
+	client, server, closePair := routerSessionPairForClass(t, peerquic.ClassLease)
 	defer closePair()
 	router, err := peerquic.NewStreamRouter(server, peerquic.DevelopmentStreamRouterConfig())
 	if err != nil {
@@ -86,7 +86,7 @@ func TestPrivatePreviewExtendedConnectWaitsForHTTP3Handoff(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	var nonce [16]byte
-	copy(nonce[:], "preview-handoff")
+	copy(nonce[:], "tunnel-handoff")
 	healthDone := make(chan error, 1)
 	go func() { _, healthErr := client.HealthExchange(ctx, nonce); healthDone <- healthErr }()
 	if err := router.WaitInitialHealth(ctx); err != nil {
@@ -96,20 +96,20 @@ func TestPrivatePreviewExtendedConnectWaitsForHTTP3Handoff(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	previewClient := (&http3.Transport{}).NewClientConn(client.Connection)
+	leaseClient := (&http3.Transport{}).NewClientConn(client.Connection)
 	requestCtx, cancelRequest := context.WithCancel(ctx)
 	defer cancelRequest()
 	request := (&http.Request{
 		Method: http.MethodConnect,
-		URL:    &url.URL{Scheme: "https", Host: "private-preview.paperboat", Path: "/"},
+		URL:    &url.URL{Scheme: "https", Host: "private-tunnel.paperboat", Path: "/"},
 		Proto:  nativeprivate.HTTP3ConnectProtocol,
-		Host:   "private-preview.paperboat",
+		Host:   "private-tunnel.paperboat",
 		Header: make(http.Header),
 	}).WithContext(requestCtx)
 	responseDone := make(chan *http.Response, 1)
 	requestErrors := make(chan error, 1)
 	go func() {
-		response, requestErr := previewClient.RoundTrip(request)
+		response, requestErr := leaseClient.RoundTrip(request)
 		if requestErr != nil {
 			requestErrors <- requestErr
 			return
@@ -128,15 +128,15 @@ func TestPrivatePreviewExtendedConnectWaitsForHTTP3Handoff(t *testing.T) {
 	if err := router.Handoff(); err != nil {
 		t.Fatal(err)
 	}
-	previewServer := &http3.Server{Handler: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	leaseServer := &http3.Server{Handler: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.Method != http.MethodConnect || request.Proto != nativeprivate.HTTP3ConnectProtocol || request.URL.Path != "/" {
-			http.Error(writer, "invalid preview request", http.StatusBadRequest)
+			http.Error(writer, "invalid tunnel request", http.StatusBadRequest)
 			return
 		}
 		writer.WriteHeader(http.StatusOK)
 	})}
 	serveDone := make(chan error, 1)
-	go func() { serveDone <- previewServer.ServeQUICConn(server.Connection) }()
+	go func() { serveDone <- leaseServer.ServeQUICConn(server.Connection) }()
 	select {
 	case response := <-responseDone:
 		_ = response.Body.Close()

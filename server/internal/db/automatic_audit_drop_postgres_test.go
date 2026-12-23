@@ -10,10 +10,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 )
 
-// Migration 167 deletes the automatic audit events no server writes any more (config syncs, a host's preview
+// Migration 167 deletes the automatic audit events no server writes any more (config syncs, a host's temporary tunnel
 // renewals), most of them younger than the 30 days past which the prune job may delete: the audit guard refused
 // it on a production dump. The guard's exception for them is narrow: under paperboat.audit_drop_automatic only
-// those event types go, at any age; a person's preview renewal and every other event stay append-only.
+// those event types go, at any age; a person's temporary tunnel renewal and every other event stay append-only.
 func TestAutomaticAuditEventsAloneMayBeDroppedOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -37,9 +37,9 @@ func TestAutomaticAuditEventsAloneMayBeDroppedOnPostgres(t *testing.T) {
 		"auto_cred_" + s:   {"config.credential_issued", "system"},
 		"auto_repo_" + s:   {"config.repository_access_issued", "system"},
 		"auto_status_" + s: {"config.status_recorded", "system"},
-		"auto_renew_" + s:  {"preview.lease_renewed", "host"},
-		"user_renew_" + s:  {"preview.lease_renewed", "user"},
-		"other_" + s:       {"preview.lease_stopped", "system"},
+		"auto_renew_" + s:  {"tunnel.lease_renewed", "host"},
+		"user_renew_" + s:  {"tunnel.lease_renewed", "user"},
+		"other_" + s:       {"tunnel.lease_stopped", "system"},
 	}
 	for id, e := range events {
 		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.audit_events(id,actor_type,event_type,resource_type,resource_id,metadata)

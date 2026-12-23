@@ -70,7 +70,7 @@ func TestTelemetryRouteFamilyIsFinite(t *testing.T) {
 		"/healthz":                     "health",
 		"/v1/edge/routes":              "edge_control",
 		"/tuf/root.json":               "release",
-		"/v1/tunnels/preview_1":        "public_api",
+		"/v1/tunnels/tunnel_1":         "public_api",
 		"/customer.example/token/path": "other",
 	}
 	for path, want := range tests {

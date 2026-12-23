@@ -6,8 +6,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -29,7 +29,7 @@ func (r *SQLRepository) ResolveManagementAccount(ctx context.Context, actor, tun
 	}
 	return owner, shared, err
 }
-func scopeTunnelManagement(ctx context.Context, repository tunnelManagementRepository, request previewtunnelapi.RequestContext, tunnel string) (context.Context, previewtunnelapi.RequestContext, bool, error) {
+func scopeTunnelManagement(ctx context.Context, repository tunnelManagementRepository, request tunnelapi.RequestContext, tunnel string) (context.Context, tunnelapi.RequestContext, bool, error) {
 	actor := request.Actor.AccountID
 	owner, shared, err := repository.ResolveManagementAccount(ctx, actor, tunnel)
 	if err != nil {
@@ -41,7 +41,7 @@ func scopeTunnelManagement(ctx context.Context, repository tunnelManagementRepos
 	return context.WithValue(ctx, tunnelManagementKey{}, tunnelManagementScope{actor: actor, owner: owner, tunnel: tunnel, host: request.Actor.HostID}), request, shared, nil
 }
 
-// Twin of previewtunnelstore authorizeWorkspacePreviewTx: the tunnel and preview management decisions stay separate (different tables, no divergence); a policy change lands in both.
+// Twin of tunnelstore authorizeWorkspaceLeaseTx: the tunnel management decisions stay separate (different tables, no divergence); a policy change lands in both.
 func authorizeTunnelManagementTx(ctx context.Context, tx *db.Tx) error {
 	scope, ok := ctx.Value(tunnelManagementKey{}).(tunnelManagementScope)
 	if !ok {

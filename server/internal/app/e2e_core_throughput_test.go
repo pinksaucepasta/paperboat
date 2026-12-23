@@ -29,7 +29,7 @@ func (e *e2eCore) assertTunnelThroughput() {
 	})
 	e.step("throughput: tunnel published", func() error {
 		return waitFor(2*time.Minute, func() error {
-			out, err := e.pb(origin, "preview", "8082", "--background", "--json")
+			out, err := e.pb(origin, "tunnel", "8082", "--background", "--json")
 			if err != nil {
 				return err
 			}

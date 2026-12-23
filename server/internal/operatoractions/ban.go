@@ -21,7 +21,7 @@ func lockSignInTx(ctx context.Context, tx *db.Tx, account string) error {
 // sessions, tokens and access ended): the ban record with the identity that may not sign in or sign up again, the account's
 // peer certificates revoked so its machines lose their network access, the teams it owns suspended with it, its paid
 // subscriptions scheduled to end (when the operator chose), and the networks the operator chose to block. Its data stays; a
-// machine's previews and tunnels stop being served because the edge answers the taken-down page for the owner's hostnames.
+// machine's tunnels stop being served because the edge answers the taken-down page for the owner's hostnames.
 func (s *Service) banAccount(ctx context.Context, tx *db.Tx, actor, target, reason string, in Input, out *Result) error {
 	banID, err := activeBanTx(ctx, tx, "user", target)
 	if err != nil {

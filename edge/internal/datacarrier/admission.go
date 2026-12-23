@@ -33,7 +33,7 @@ var (
 	ErrAdmissionConflict    = errors.New("data carrier admission conflicts with current state")
 )
 
-// ExpectedAdmission is the edge's generation-fenced, server-issued preview
+// ExpectedAdmission is the edge's generation-fenced, server-issued temporary tunnel
 // attachment. It is routing and identity metadata only. In particular it has
 // no bearer credential or private key and cannot be used to mint one.
 //

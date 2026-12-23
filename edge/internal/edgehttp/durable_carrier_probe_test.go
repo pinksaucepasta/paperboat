@@ -13,7 +13,7 @@ import (
 
 func TestDurableProbeHeaderFailureClosesStalledBodyAndRecovers(t *testing.T) {
 	identity := replicaIdentity("host_pinned", "connector_pinned", "session_pinned", 3)
-	carrier, connector := testEdgePreviewCarrierPair(t, identity)
+	carrier, connector := testEdgeLeaseCarrierPair(t, identity)
 	rule := replicaRule()
 	rule.Protocol = "http"
 	registry, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})

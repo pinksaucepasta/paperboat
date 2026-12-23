@@ -11,10 +11,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/canonicaljson"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/lazyaccess"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
@@ -26,8 +26,8 @@ type BrowserAccessHandlers struct {
 	Lazy    *lazyaccess.Activator
 	Access  *browseraccess.Service
 	Ingress *browseringress.Service
-	Edge    previewattachment.PreviewEdgeRequestVerifier
-	Machine previewattachment.MachineProofVerifier
+	Edge    carrierauth.LeaseEdgeRequestVerifier
+	Machine carrierauth.MachineProofVerifier
 }
 
 func browserAccessError(w http.ResponseWriter, r *http.Request, err error) {
@@ -89,13 +89,13 @@ func browserActivationResponse(err error) (httpStatus int, code string, expected
 				allowed = []error{context.Canceled, context.DeadlineExceeded}
 			case "generation_conflict":
 				httpStatus = http.StatusConflict
-				allowed = []error{pgx.ErrNoRows, previewtunnelstore.ErrGenerationConflict, lazyaccess.ErrConflict}
+				allowed = []error{pgx.ErrNoRows, tunnelstore.ErrGenerationConflict, lazyaccess.ErrConflict}
 			case "host_offline":
 				// An offline host is a state, not a server fault: never a 5xx (#151, as route_unavailable).
 				httpStatus = http.StatusConflict
-				allowed = []error{previewtunnelstore.ErrOwnerNotFound}
+				allowed = []error{tunnelstore.ErrOwnerNotFound}
 			case "owner_replaced":
-				allowed = []error{previewv1.ErrOwnerDenied}
+				allowed = []error{tunnellease.ErrOwnerDenied}
 			case "activation_cooldown":
 				// A failed start cools down for 2 s (lazy_activations.cooldown_until): a rate limit, not a fault.
 				httpStatus = http.StatusTooManyRequests
@@ -187,9 +187,9 @@ func (h *BrowserAccessHandlers) EdgeRequest(w http.ResponseWriter, r *http.Reque
 		browserAccessError(w, r, err)
 		return
 	}
-	edge, err := h.Edge.VerifyPreviewEdgeRequest(r.Context(), r, raw)
+	edge, err := h.Edge.VerifyLeaseEdgeRequest(r.Context(), r, raw)
 	if err != nil {
-		if errors.Is(err, previewattachment.ErrUnauthorized) {
+		if errors.Is(err, carrierauth.ErrUnauthorized) {
 			logHTTPRejection(r, http.StatusUnauthorized, "edge_identity_invalid", err)
 			writeError(w, r, http.StatusUnauthorized, "edge_identity_invalid", "Edge authentication required.")
 		} else {

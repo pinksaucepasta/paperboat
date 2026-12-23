@@ -281,7 +281,7 @@ func (s *Service) ConnectSharedTerminalSession(ctx context.Context, userID, sour
 	}
 	response.Connectable, response.Status, response.Reason, response.RetryAfterSeconds = true, "ready", "ready", 0
 	setCanonicalMachineIdentity(&response, row)
-	// A session grant is the complete authority: it never advertises file or preview access,
+	// A session grant is the complete authority: it never advertises file or tunnel access,
 	// and the CLI refuses a shared descriptor that claims more than the terminal.
 	response.Capabilities = []string{terminalprotocol.CapabilityTerminal}
 	response.Terminal = &terminalprotocol.Terminal{Protocol: terminalprotocol.TerminalSubprotocol, SessionID: sessionID,

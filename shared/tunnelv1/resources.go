@@ -71,7 +71,7 @@ type Target struct {
 	HostHeader string `json:"host_header,omitempty"`
 }
 
-// EffectiveAccessSignInFree is a public preview or HTTP tunnel on the Free plan: browser page loads sign in first.
+// EffectiveAccessSignInFree is a public temporary tunnel or HTTP tunnel on the Free plan: browser page loads sign in first.
 const EffectiveAccessSignInFree = "signin_required_free"
 
 // AddressChange is the state of a tunnel's last address change: State "moving" (the new address is published

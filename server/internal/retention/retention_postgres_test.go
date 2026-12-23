@@ -141,7 +141,7 @@ func TestDeletedTeamsAreTrimmedAfterTheirWindowOnPostgres(t *testing.T) {
 		"environment_vault_teams":       "removed at deletion", "environment_vault_team_grants": "removed at deletion", "environment_vault_team_members": "removed at deletion",
 		"recording_keys": "removed at deletion", "recording_key_grants": "removed at deletion", "session_recordings": "removed at deletion; Recordings window",
 		"team_inbox_requests": "InboxRequests window", "browser_access_sessions": "a day after its sign-in ended", "browser_access_transactions": "swept by the next sign-in",
-		"browser_machine_credentials": "unused; dropped by the next deploy", "preview_leases": "unused; dropped by the next deploy", "inspector_credentials": "ExpiredCredentials window", "user_machine_access_sessions": "EndedAccessSessions window",
+		"browser_machine_credentials": "unused; dropped by the next deploy", "tunnel_leases": "unused; dropped by the next deploy", "inspector_credentials": "ExpiredCredentials window", "user_machine_access_sessions": "EndedAccessSessions window",
 		"user_machine_terminal_sessions": "EndedSessions window", "user_machines": "final-deleted once revoked", "endpoints": "EndedPublications window", "tunnels": "EndedPublications window",
 		"workspace_domains": "EndedPublications window", "machine_port_names": "cascades with its machine",
 		"api_tokens": "revoked at deletion; owned by an account", "recipes": "owned by an account", "environment_named_vaults": "owned by an account's vault",

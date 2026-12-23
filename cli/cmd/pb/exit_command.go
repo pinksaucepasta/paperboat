@@ -19,7 +19,7 @@ import (
 	hostconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
-	"github.com/pinksaucepasta/paperboat/cli/internal/privatepreviewproxy"
+	"github.com/pinksaucepasta/paperboat/cli/internal/privatetunnelproxy"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"github.com/spf13/cobra"
 )
@@ -230,7 +230,7 @@ func readLocalProxy(ctx context.Context) (browser, socks5 string) {
 	if err != nil {
 		setting = privateproxyconfig.BrowserUnset
 	}
-	return string(setting), privatepreviewproxy.SOCKSAddress(ctx, privatepreviewproxy.AddressPath(hostconfig.RuntimeRoot()))
+	return string(setting), privatetunnelproxy.SOCKSAddress(ctx, privatetunnelproxy.AddressPath(hostconfig.RuntimeRoot()))
 }
 
 func exitSelectionPath(ctx context.Context) (string, error) {

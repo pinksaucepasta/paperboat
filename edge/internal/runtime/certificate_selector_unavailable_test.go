@@ -69,10 +69,10 @@ func TestCertificateSelectorCompletesTLSForUnavailableRoute(t *testing.T) {
 	if err := handshake(t, selector.TLSConfig(), pool, "down.tunnels.example.test"); err != nil {
 		t.Fatalf("handshake for unavailable route: %v", err)
 	}
-	// A stopped or unknown preview also completes TLS and gets the branded page (2026-11-04: a stopped
-	// preview dropped the handshake with SSL_ERROR_SYSCALL); a name the wildcard does not cover is refused.
+	// A stopped or unknown temporary tunnel also completes TLS and gets the branded page (2026-11-04: a stopped
+	// temporary tunnel dropped the handshake with SSL_ERROR_SYSCALL); a name the wildcard does not cover is refused.
 	if err := handshake(t, selector.TLSConfig(), pool, "stopped.tunnels.example.test"); err != nil {
-		t.Fatalf("handshake for a stopped preview: %v", err)
+		t.Fatalf("handshake for a stopped temporary tunnel: %v", err)
 	}
 	if err := handshake(t, selector.TLSConfig(), pool, "other.example.test"); err == nil {
 		t.Fatal("a name outside the wildcard completed TLS")

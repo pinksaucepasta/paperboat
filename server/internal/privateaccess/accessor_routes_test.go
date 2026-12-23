@@ -58,7 +58,7 @@ func TestAdmissionFromValuesRejectsMalformedWireFields(t *testing.T) {
 	}
 }
 
-// A preview's endpoints come from its runtime admission, which lists the edge's carrier tunnel after h2 and h3: the
+// A temporary tunnel's endpoints come from its runtime admission, which lists the edge's carrier tunnel after h2 and h3: the
 // accessor admission carries all three, so an accessor behind a TLS-inspecting firewall reaches the edge too.
 func TestAdmissionFromValuesKeepsTheCarrierTunnelOfARuntimeAdmission(t *testing.T) {
 	now := time.Now().UTC()

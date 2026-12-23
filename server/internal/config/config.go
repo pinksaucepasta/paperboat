@@ -76,7 +76,7 @@ type Config struct {
 	Environment            Environment       `json:"environment"`
 	// LogLevel is the lowest level the server writes. Every answered request is a Debug line.
 	LogLevel slog.Level `json:"log_level"`
-	// Domain is the preview and tunnel domain, the one domain every other public name derives from (domain.go).
+	// Domain is the tunnel domain, the one domain every other public name derives from (domain.go).
 	// Required in production.
 	Domain string `json:"domain"`
 	// StateDirectory holds the keys the server makes itself (state.go), created once with mode 0600. Empty: nothing is
@@ -140,7 +140,7 @@ type Config struct {
 type HTTPConfig struct {
 	BrowserLoginOrigin string `json:"browser_login_origin"`
 	// BrowserLoginExtraOrigins are further consoles that may sign in (a dev console next to the production one); the primary is
-	// BrowserLoginOrigin, the one clients and links name and the only one edges send browsers to for a preview or tunnel
+	// BrowserLoginOrigin, the one clients and links name and the only one edges send browsers to for a tunnel
 	// sign-in. PAPERBOAT_BROWSER_LOGIN_ORIGIN takes them as a comma list.
 	BrowserLoginExtraOrigins []string      `json:"browser_login_extra_origins"`
 	Address                  string        `json:"address"`
@@ -355,14 +355,14 @@ type PlanLimit struct {
 type PlanLimits struct {
 	SDK      SDKLimits `json:"sdk"`
 	Machines PlanLimit `json:"machines"`
-	// Publications are previews and tunnels together, concurrently active.
+	// Publications are tunnels together, concurrently active.
 	Publications PlanLimit `json:"publications"`
 	// BrowserTerminals are console terminals open through the edge; native terminals are unlimited.
 	BrowserTerminals PlanLimit `json:"browser_terminals"`
 	// ViewersPerSharedTerminal caps one shared terminal's viewers (abuse protection; the shared
 	// terminal itself counts as one session, its viewers do not).
 	ViewersPerSharedTerminal int `json:"viewers_per_shared_terminal"`
-	// SelfHostedCeiling is the internal anti-abuse ceiling on live previews and tunnels, and on held public ports, of a workspace whose edges are all
+	// SelfHostedCeiling is the internal anti-abuse ceiling on live tunnels, and on held public ports, of a workspace whose edges are all
 	// self-hosted (console browser terminals always go through Paperboat's edges and keep the plan limit). It protects the database and the projections, is never shown as a plan limit,
 	// and is the only limit such a workspace meets (user decision 2026-11-19).
 	SelfHostedCeiling int `json:"self_hosted_ceiling"`
@@ -500,7 +500,7 @@ type Certificates struct {
 	// DNSWriteBase, when set, confines every Cloudflare write to TXT records at or under this name
 	// (a staging server sharing a token with a production zone).
 	DNSWriteBase string `json:"dns_write_base"`
-	// ManageEdgeWildcards makes the server publish the preview and runtime wildcard names (A/AAAA of every ready,
+	// ManageEdgeWildcards makes the server publish the tunnel and runtime wildcard names (A/AAAA of every ready,
 	// non-draining managed edge). A hand-made wildcard record makes the first publication conflict until it is deleted.
 	ManageEdgeWildcards             bool          `json:"manage_edge_wildcards"`
 	CAAResolver                     string        `json:"caa_resolver"`

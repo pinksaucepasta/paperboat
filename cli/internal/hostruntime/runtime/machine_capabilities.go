@@ -152,7 +152,7 @@ func (c *machineCapabilityController) Enabled(capability string) bool {
 		return desired.ManagedSSH
 	case "file-transfer.v1", "inbox.list.v1", "inbox.read.v1", "inbox.delete.v1", "inbox.size.v1", "inbox.hold.v1":
 		return desired.Files
-	case "preview.launch.v1", "tunnel.create.v1":
+	case "tunnel.launch.v1", "tunnel.create.v1":
 		return desired.TunnelManage
 	case "private.access.v1":
 		return desired.PrivateAccess

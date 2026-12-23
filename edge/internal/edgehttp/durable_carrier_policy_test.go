@@ -21,7 +21,7 @@ func (f durablePolicyRoundTripFunc) RoundTrip(request *http.Request) (*http.Resp
 }
 
 func TestGatewayDispatchesDurableRouteToCanonicalCarrier(t *testing.T) {
-	for _, host := range []string{"service.customer.test", "smart-cloudy-voyage-6024.tunnels.example.test", "123e4567-e89b-12d3-a456-426614174000.tunnels.example.test", "was-a-preview.tunnels.example.test"} {
+	for _, host := range []string{"service.customer.test", "smart-cloudy-voyage-6024.tunnels.example.test", "123e4567-e89b-12d3-a456-426614174000.tunnels.example.test", "was-a-tunnel.tunnels.example.test"} {
 		t.Run(host, func(t *testing.T) { testGatewayDispatchesDurableRoute(t, host) })
 	}
 }
@@ -82,14 +82,14 @@ func testGatewayDispatchesDurableRoute(t *testing.T, host string) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("from-carrier")), Request: request}, nil
 	})
-	var previewCalls, legacyCalls int
-	preview := durablePolicyRoundTripFunc(func(*http.Request) (*http.Response, error) {
-		previewCalls++
-		return nil, errors.New("preview transport must not receive durable route")
+	var leaseCalls, legacyCalls int
+	leased := durablePolicyRoundTripFunc(func(*http.Request) (*http.Response, error) {
+		leaseCalls++
+		return nil, errors.New("tunnel transport must not receive durable route")
 	})
 	legacy := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { legacyCalls++ })
 	config := Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes}
-	policy, err := NewGatewayWithTransports(config, "127.0.0.1:1", preview, canonical)
+	policy, err := NewGatewayWithTransports(config, "127.0.0.1:1", leased, canonical)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,8 +104,8 @@ func testGatewayDispatchesDurableRoute(t *testing.T, host string) {
 	if recorder.Code != http.StatusOK || recorder.Body.String() != "from-carrier" {
 		t.Fatalf("status=%d body=%q", recorder.Code, recorder.Body.String())
 	}
-	if canonicalCalls != 1 || previewCalls != 0 || legacyCalls != 0 {
-		t.Fatalf("canonical=%d preview=%d legacy=%d", canonicalCalls, previewCalls, legacyCalls)
+	if canonicalCalls != 1 || leaseCalls != 0 || legacyCalls != 0 {
+		t.Fatalf("canonical=%d temporary tunnel=%d legacy=%d", canonicalCalls, leaseCalls, legacyCalls)
 	}
 	loop := httptest.NewRequest(http.MethodGet, "https://"+host+"/loop?x=1", nil)
 	loop.Host = host

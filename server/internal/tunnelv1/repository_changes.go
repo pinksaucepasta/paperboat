@@ -34,7 +34,7 @@ func updateTunnelFields(ctx context.Context, tx *db.Tx, input PatchRecord, now t
 	if input.ExpiresAt != nil {
 		expiresAt = sql.NullTime{Time: input.ExpiresAt.UTC(), Valid: true}
 	}
-	tunnel, err := tx.Queries().UpdatePreviewTunnelFieldsV1(ctx, dbsqlc.UpdatePreviewTunnelFieldsV1Params{
+	tunnel, err := tx.Queries().UpdateTunnelFieldsV1(ctx, dbsqlc.UpdateTunnelFieldsV1Params{
 		NameSet: input.Name != nil, Name: name, AccessModeSet: input.AccessMode != nil, AccessMode: accessMode,
 		ExpiresAtSet: input.ExpirySet, ExpiresAt: expiresAt, Now: now, ID: input.TunnelID,
 		AccountID: input.AccountID, ExpectedGeneration: input.ExpectedGeneration,
@@ -324,7 +324,7 @@ func newRouteID(tunnelID string) string {
 // endpoint remains the internal identity used by config generation and switching.
 // A tunnel that serves only public TCP or UDP ports is shown at host:port (its first port): no https link opens it. The host is
 // its entry region's name or, on own edges, IP address; it is down while no edge of that region serves.
-// As for previews (decoratePreviewEndpoints), a self-hosted URL is shown only once
+// As for temporary tunnels (decorateLeaseEndpoints), a self-hosted URL is shown only once
 // its certificate is ready, and a route needs an exact custom domain to have one.
 func (r *SQLRepository) decoratePublicEndpoints(ctx context.Context, tunnels []dbsqlc.Tunnel) error {
 	if len(tunnels) == 0 {

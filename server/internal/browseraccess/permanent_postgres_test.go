@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
@@ -36,8 +36,8 @@ func (f *privatePolicyFixture) makeLasting(actor, id, name, key string) error {
 
 func (f *privatePolicyFixture) makeLastingIn(ctx context.Context, actor, id, name, key string) error {
 	f.t.Helper()
-	result, err := f.tunnels().MakeLasting(ctx, previewtunnelapi.RequestContext{
-		Actor:     previewtunnelapi.Actor{AccountID: actor, ActorID: actor, Role: "user", Scopes: []string{"tunnels:write"}},
+	result, err := f.tunnels().MakeLasting(ctx, tunnelapi.RequestContext{
+		Actor:     tunnelapi.Actor{AccountID: actor, ActorID: actor, Role: "user", Scopes: []string{"tunnels:write"}},
 		RequestID: "request_" + key, CorrelationID: "correlation_" + key,
 	}, id, name, tunnelv1.MutationInput{IdempotencyKey: key, RequestHash: sha256.Sum256([]byte(id + name))})
 	if err == nil && result.Tunnel.ID != id {

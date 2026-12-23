@@ -48,7 +48,7 @@ func carrierTunnelHost(nodeName, runtimeBaseDomain string) (string, error) {
 }
 
 // withCarrierTunnel puts the tunnel handler ahead of every route lookup: a request for the tunnel name never reaches
-// next, so no tunnel or preview can claim it; any other request goes to next unchanged.
+// next, so no tunnel can claim it; any other request goes to next unchanged.
 func withCarrierTunnel(spec carrierTunnelSpec, next http.Handler) (http.Handler, error) {
 	host := spec.host
 	note := func(target, outcome string) {

@@ -28,13 +28,13 @@ import (
 
 // scale matrix: an edge with endpoint deltas gets its endpoint routes only from the endpoint
 // pull, as a full set once and then only what changed since its cursor; an idle poll carries no
-// admission, a stopped preview arrives as a removed route, a new one as an admission.
+// admission, a stopped temporary tunnel arrives as a removed route, a new one as an admission.
 func TestEndpointAdmissionDeltasOnPostgres(t *testing.T) {
 	f := newAgentFixture(t, "epdelta")
 	ctx := f.ctx
 	register := func(lease string) {
 		t.Helper()
-		host := strings.ReplaceAll(lease, "_", "-") + ".preview.example.test"
+		host := strings.ReplaceAll(lease, "_", "-") + ".tunnel.example.test"
 		f.lease(t, testutil.LeasedTunnel{ID: lease, Host: host})
 	}
 	// Real edge carrier certificates, so the edge's own validation can read the golden answer below.
@@ -70,7 +70,7 @@ func TestEndpointAdmissionDeltasOnPostgres(t *testing.T) {
 	if err != nil || idle.Complete || idle.Carriers == nil || len(flatten(idle)) != 0 || len(idle.RemovedRouteIDs) != 0 || idle.ExpiresAt == nil {
 		t.Fatalf("idle delta = %+v, %v", idle, err)
 	}
-	// A new preview arrives as an admission, a stopped one as a removed route.
+	// A new temporary tunnel arrives as an admission, a stopped one as a removed route.
 	register(second)
 	f.endLease(t, first)
 	changed, err := f.service.PullEndpoints(ctx, f.edge, deltas, idle.Cursor, "", 0)
@@ -214,14 +214,14 @@ func testEdgeCertificate(t *testing.T, host string) (string, string) {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), "sha256:" + hex.EncodeToString(digest[:])
 }
 
-// A re-attach that replaces the carrier session (a new worker) re-points the preview's assignment in the
+// A re-attach that replaces the carrier session (a new worker) re-points the temporary tunnel's assignment in the
 // same transaction: a delta pull right after it answers the route on the new session, never as removed
-// (hypothesis for a preview 404 on 2026-11-21, assignment pinned to a session the carrier row left).
+// (hypothesis for a temporary tunnel 404 on 2026-11-21, assignment pinned to a session the carrier row left).
 func TestCarrierSessionReplacementKeepsEndpointRouteOnPostgres(t *testing.T) {
 	f := newAgentFixture(t, "epsession")
 	ctx := f.ctx
 	lease := f.prefix + "_session"
-	host := strings.ReplaceAll(lease, "_", "-") + ".preview.example.test"
+	host := strings.ReplaceAll(lease, "_", "-") + ".tunnel.example.test"
 	leased := testutil.LeasedTunnel{ID: lease, Host: host}
 	f.leaseRows(t, &leased)
 	deltas := []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityEndpointDeltas}

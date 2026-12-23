@@ -5,7 +5,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 	servepkg "github.com/pinksaucepasta/paperboat/cli/internal/serve"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
@@ -149,9 +149,9 @@ func (e commandRejection) Unwrap() error { return e.cause }
 func (e commandRejection) Is(target error) bool {
 	switch e.reason {
 	case commandRejectPreviewExpired:
-		return target == preview.ErrLeaseExpired
+		return target == tunnellease.ErrLeaseExpired
 	case commandRejectPreviewTimeout, commandRejectPreviewDomainTimeout:
-		return target == servepkg.ErrPreviewReadinessTimeout
+		return target == servepkg.ErrLeaseReadinessTimeout
 	}
 	return false
 }

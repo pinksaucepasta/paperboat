@@ -24,7 +24,7 @@ import (
 )
 
 // The edge half of TestE2ECore: a self-hosted installation (relay/selfhost, the supervisor pbh runs) with the real
-// paperboat-edge and paperboat-relay, claimed by the operator as a managed edge, so previews, tunnels, sends and
+// paperboat-edge and paperboat-relay, claimed by the operator as a managed edge, so temporary tunnels, tunnels, sends and
 // relayed native traffic go through it; certificates come from Pebble (Let's Encrypt's test CA, validation off).
 
 const e2ePebbleImage = "ghcr.io/letsencrypt/pebble:2.7.0"
@@ -220,7 +220,7 @@ func (e *e2eCore) awaitEdgeReady() error {
 // edgeServesWithin bounds how long a restarted edge may take to complete a TLS handshake after it reports ready. It
 // serves the certificates its previous process persisted (edge/internal/tlscert/persist.go) while the server
 // stages the new epoch's, so a deploy is not a TLS outage (it was 18 to 109 s when certificates were memory-only,
-// run 43078027365). The server's preview dispatch gives a handshake 10 s.
+// run 43078027365). The server's tunnel dispatch gives a handshake 10 s.
 const edgeServesWithin = 5 * time.Second
 
 // awaitEdgeServes waits until the edge completes a TLS handshake for a runtime name, which needs the platform
@@ -297,7 +297,7 @@ func (e *e2eCore) operator(method, path, body, target string) ([]byte, error) {
 	return raw, nil
 }
 
-// assertEdge is every path through the edge: a file send (the runtime route), a public preview fetched through the
+// assertEdge is every path through the edge: a file send (the runtime route), a public temporary tunnel fetched through the
 // edge's HTTPS listener from outside, another made permanent while it is fetched, and a public UDP tunnel.
 func (e *e2eCore) assertEdge(phase string) {
 	a, b := e.machines[0], e.machines[1]
@@ -316,27 +316,27 @@ func (e *e2eCore) assertEdge(phase string) {
 		}
 		return waitFor(30*time.Second, func() error { _, err := e.docker(b, "grep", "-rqF", content, strings.TrimSpace(inbox)); return err })
 	})
-	e.step(fmt.Sprintf("%s: preview of %s fetched through the edge", phase, b), func() error {
-		return e.publication(phase, b, "preview", "8080", "--background", "--ttl", "30m", "--json")
+	e.step(fmt.Sprintf("%s: temporary tunnel of %s fetched through the edge", phase, b), func() error {
+		return e.publication(phase, b, "tunnel", "8080", "--background", "--ttl", "30m", "--json")
 	})
-	e.step(fmt.Sprintf("%s: preview of %s made permanent answers throughout", phase, b), func() error {
-		return e.permanentPreview(phase, b)
+	e.step(fmt.Sprintf("%s: temporary tunnel of %s made permanent answers throughout", phase, b), func() error {
+		return e.permanentLease(phase, b)
 	})
 	e.assertUDP(phase)
 }
 
-// permanentPreview makes a live preview permanent and fetches its link all along: every request is answered with the
+// permanentLease makes a live temporary tunnel permanent and fetches its link all along: every request is answered with the
 // app's page while the tunnel takes over, and the tunnel has the same address.
-func (e *e2eCore) permanentPreview(phase, machine string) error {
+func (e *e2eCore) permanentLease(phase, machine string) error {
 	marker := "permanent-ok " + phase
 	if err := e.serveMarker(machine, "8081", marker); err != nil {
 		return err
 	}
-	out, err := e.createPublication(machine, []string{"preview", "8081", "--background", "--ttl", "30m", "--json"})
+	out, err := e.createPublication(machine, []string{"tunnel", "8081", "--background", "--ttl", "30m", "--json"})
 	if err != nil {
 		return err
 	}
-	if err := e.fetchThroughEdge("preview", out, marker, false); err != nil {
+	if err := e.fetchThroughEdge("tunnel", out, marker, false); err != nil {
 		return err
 	}
 	var lease struct{ ID string }
@@ -352,9 +352,9 @@ func (e *e2eCore) permanentPreview(phase, machine string) error {
 	}
 	made := make(chan error, 1)
 	go func() {
-		out, err := e.pb(machine, "preview", "make-permanent", lease.ID, "--json")
+		out, err := e.pb(machine, "tunnel", "make-permanent", lease.ID, "--json")
 		if err == nil && publicHostname(out) != host {
-			err = fmt.Errorf("the tunnel is at %q, the preview was at %q", publicHostname(out), host)
+			err = fmt.Errorf("the tunnel is at %q, the temporary tunnel was at %q", publicHostname(out), host)
 		}
 		made <- err
 	}()
@@ -368,7 +368,7 @@ func (e *e2eCore) permanentPreview(phase, machine string) error {
 		raw, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
 		response.Body.Close()
 		if response.StatusCode != http.StatusOK || !strings.Contains(string(raw), marker) {
-			return fmt.Errorf("request %d while the preview became a tunnel: %s: %s", requests, response.Status, lastBytes(string(raw), 200))
+			return fmt.Errorf("request %d while the temporary tunnel became a tunnel: %s: %s", requests, response.Status, lastBytes(string(raw), 200))
 		}
 		select {
 		case err := <-made:
@@ -429,8 +429,8 @@ func (e *e2eCore) createPublication(machine string, args []string) (string, erro
 	return out, err
 }
 
-// serveMarker serves marker over HTTP on port in machine. It binds 127.0.0.1, the preview's target: pb's own local-name listeners hold 127.100.0.x on the same port
-// (another machine's preview of that port), and a wildcard bind then fails with EADDRINUSE in the background.
+// serveMarker serves marker over HTTP on port in machine. It binds 127.0.0.1, the temporary tunnel's target: pb's own local-name listeners hold 127.100.0.x on the same port
+// (another machine's temporary tunnel of that port), and a wildcard bind then fails with EADDRINUSE in the background.
 func (e *e2eCore) serveMarker(machine, port, marker string) error {
 	serve := fmt.Sprintf("mkdir -p /tmp/%[1]s && printf %%s %[2]q >/tmp/%[1]s/index.html && cd /tmp/%[1]s && (setsid python3 -m http.server %[1]s --bind 127.0.0.1 >/dev/null 2>&1 &)", port, marker)
 	_, err := e.run(time.Minute, "docker", "exec", "-u", "pbt", e.ctr(machine), "bash", "-c", serve)

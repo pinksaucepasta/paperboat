@@ -18,13 +18,13 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	hostserver "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/nativeprivate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/clientauthority"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
-	"github.com/pinksaucepasta/paperboat/cli/internal/privatepreviewproxy"
+	"github.com/pinksaucepasta/paperboat/cli/internal/privatetunnelproxy"
 )
 
 // The control-plane responses are fixture data; PostgreSQL tests own grant
@@ -214,7 +214,7 @@ func (d *connectedMachineAccess) exercise(t *testing.T, ctx context.Context, sto
 	runtime.identityFingerprint = identity.LocalCertificate.Fingerprint()
 	tunnel := &PeerTerminalTunnel{config: PeerTerminalConfig{Issuer: issuer, Store: store, Auth: &rotatingNativeAuth{token: "machine-test-token"}, HTTPClient: httpClient, Now: time.Now}, authorities: clientauthority.NewCache(), nativeRuntime: runtime}
 	defer tunnel.authorities.Close()
-	access, err := preview.NewNativePrivateTCPAccess(preview.NativePrivateTCPAccessConfig{Grants: api.New(issuer, config.Credential{AccessToken: "machine-test-token"}, httpClient), DialSession: tunnel.DialPrivateSession, Now: time.Now})
+	access, err := tunnellease.NewNativePrivateTCPAccess(tunnellease.NativePrivateTCPAccessConfig{Grants: api.New(issuer, config.Credential{AccessToken: "machine-test-token"}, httpClient), DialSession: tunnel.DialPrivateSession, Now: time.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,13 +293,13 @@ func (d *connectedMachineAccess) exerciseProxy(t *testing.T, ctx context.Context
 	runtime.identityFingerprint = identity.LocalCertificate.Fingerprint()
 	tunnel := &PeerTerminalTunnel{config: PeerTerminalConfig{Issuer: issuer, Store: store, Auth: &rotatingNativeAuth{token: "machine-test-token"}, HTTPClient: httpClient, Now: time.Now}, authorities: clientauthority.NewCache(), nativeRuntime: runtime}
 	defer tunnel.authorities.Close()
-	access, err := preview.NewNativePrivateTCPAccess(preview.NativePrivateTCPAccessConfig{Grants: api.New(issuer, config.Credential{AccessToken: "machine-test-token"}, httpClient), DialSession: tunnel.DialPrivateSession, Now: time.Now})
+	access, err := tunnellease.NewNativePrivateTCPAccess(tunnellease.NativePrivateTCPAccessConfig{Grants: api.New(issuer, config.Credential{AccessToken: "machine-test-token"}, httpClient), DialSession: tunnel.DialPrivateSession, Now: time.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
 	port := d.origin.Addr().(*net.TCPAddr).Port
 	proxyCtx, cancelProxy := context.WithCancel(ctx)
-	proxy, err := privatepreviewproxy.Start(proxyCtx, privatepreviewproxy.Config{ListenAddress: "127.0.0.1:0", MaximumConnections: 4, Dial: func(openCtx context.Context) (io.ReadWriteCloser, error) {
+	proxy, err := privatetunnelproxy.Start(proxyCtx, privatetunnelproxy.Config{ListenAddress: "127.0.0.1:0", MaximumConnections: 4, Dial: func(openCtx context.Context) (io.ReadWriteCloser, error) {
 		return access.DialMachine(openCtx, "machine_connected", port)
 	}})
 	if err != nil {

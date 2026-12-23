@@ -1,4 +1,4 @@
-// Package accessrules keeps an owner's IP allow and deny lists for one tunnel or preview (edge abuse
+// Package accessrules keeps an owner's IP allow and deny lists for one tunnel (edge abuse
 // plan 3.5), the only visitor control an owner sets. Edges get them in the ingress snapshot and refuse
 // a client address that a deny entry matches, or that no allow entry matches when allow is not empty,
 // before any request reaches the origin. Prior art: ngrok's restrict-ips action (allow/deny CIDRs).

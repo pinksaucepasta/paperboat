@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
@@ -35,9 +35,9 @@ type shareLink struct {
 	here          bool       // the app runs on this computer
 }
 
-func previewShareLink(lease api.PreviewLease, machineID string) shareLink {
+func previewShareLink(lease api.TunnelLease, machineID string) shareLink {
 	link := shareLink{temporary: true, id: lease.ID, url: lease.Endpoint, access: lease.AccessMode, effective: lease.EffectiveAccess, state: lease.State, here: lease.OwnerMachineID == machineID,
-		target: formatPreviewTarget(preview.LeaseTarget{Scheme: lease.Target.Scheme, Address: lease.Target.Address, HostHeader: lease.Target.HostHeader})}
+		target: formatPreviewTarget(tunnellease.LeaseTarget{Scheme: lease.Target.Scheme, Address: lease.Target.Address, HostHeader: lease.Target.HostHeader})}
 	if lease.UserDeadline != nil && time.Until(*lease.UserDeadline) < previewUntilStoppedTTL-24*time.Hour {
 		link.deadline = lease.UserDeadline
 	}
@@ -276,7 +276,7 @@ func shareTypedRows(value string) []selector.Item {
 }
 
 // targetLabel names an app the way a person would: its port when it is a local one.
-func targetLabel(target preview.LeaseTarget) string {
+func targetLabel(target tunnellease.LeaseTarget) string {
 	if host, port, err := net.SplitHostPort(target.Address); err == nil && target.Scheme == "http" && host == "127.0.0.1" && target.Path == "" {
 		return "port " + port
 	}
@@ -462,7 +462,7 @@ func createShareLink(command *cobra.Command, options shareOptions) (shareLink, e
 		return shareLink{}, err
 	}
 	if options.name == "" {
-		var lease api.PreviewLease
+		var lease api.TunnelLease
 		if err := json.Unmarshal([]byte(text), &lease); err != nil {
 			return shareLink{}, fmt.Errorf("read the new link: %w", err)
 		}

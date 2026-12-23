@@ -65,7 +65,7 @@ func writeStatus(output io.Writer, snapshot localapi.Snapshot, sshChecked bool) 
 		}
 		fmt.Fprintf(output, "\n%s (%s)\n", machine.Alias, machine.ID)
 		fmt.Fprintf(output, "  Runtime: %s  Eligible: %t  Generation: %d  Last observed: %s\n", machine.RuntimeState, machine.Eligible, machine.Generation, observed)
-		fmt.Fprintf(output, "  Path: %s  Consumers: %d  Transfer: %s  Preview: %s  SSH: %s\n", path, machine.ActiveConsumers, machine.TransferReadiness, machine.PreviewReadiness, ssh)
+		fmt.Fprintf(output, "  Path: %s  Consumers: %d  Transfer: %s  Preview: %s  SSH: %s\n", path, machine.ActiveConsumers, machine.TransferReadiness, machine.LeaseReadiness, ssh)
 		if len(machine.Tags) > 0 {
 			fmt.Fprintf(output, "  Tags: %s\n", strings.Join(machine.Tags, ", "))
 		}

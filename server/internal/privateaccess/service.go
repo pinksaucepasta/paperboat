@@ -49,7 +49,7 @@ type Config struct {
 	MachineState  MachineStateVerifier
 }
 
-// Service is the policy boundary shared by private preview HTTP and private
+// Service is the policy boundary shared by private temporary tunnel HTTP and private
 // tunnel TCP/HTTP.  It never issues or stores a bearer credential.
 type Service struct {
 	ingress  IngressSource

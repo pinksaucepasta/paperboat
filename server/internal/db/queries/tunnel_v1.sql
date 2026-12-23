@@ -1,7 +1,7 @@
 -- Tunnel lifecycle queries are kept in their own sqlc input so tunnel API work
 -- can evolve independently from the leases and the route API.
 
--- name: ListPreviewTunnelsV1 :many
+-- name: ListTunnelsV1 :many
 -- One page of the lasting tunnels the account may manage (listed_tunnel_ids, migration 837).
 SELECT c.id, c.account_id, c.name, c.desired_state, c.access_mode, c.generation, c.stable_endpoint_id, c.stable_endpoint,
        c.created_by_host_id, c.created_by_actor_id, c.expires_at, c.summary_code, c.summary_transitioned_at, c.created_at,
@@ -15,13 +15,13 @@ WHERE c.id IN (SELECT paperboat.listed_tunnel_ids(sqlc.arg(account_id)::text, sq
 ORDER BY c.created_at DESC, c.id DESC
 LIMIT sqlc.arg(row_limit);
 
--- name: CountPreviewTunnelsV1 :one
--- Every tunnel ListPreviewTunnelsV1 can page through with the same filters.
+-- name: CountTunnelsV1 :one
+-- Every tunnel ListTunnelsV1 can page through with the same filters.
 SELECT count(*) FROM tunnels AS c WHERE c.id IN (SELECT paperboat.listed_tunnel_ids(sqlc.arg(account_id)::text, sqlc.arg(workspace_set)::boolean,
   sqlc.narg(workspace_team_id)::text, sqlc.arg(q)::text, sqlc.arg(state)::text, 'lasting', sqlc.arg(owner)::text, sqlc.arg(machine_id)::text, NULL, NULL, NULL))
  AND (sqlc.narg(scoped_token)::text IS NULL OR paperboat.api_token_scope_sees_item(sqlc.narg(scoped_token)::text, 'tunnel', c.id));
 
--- name: UpdatePreviewTunnelFieldsV1 :one
+-- name: UpdateTunnelFieldsV1 :one
 UPDATE tunnels
 SET name = CASE
       WHEN sqlc.arg(name_set)::boolean THEN sqlc.narg(name)::text
@@ -64,7 +64,7 @@ SET name = CASE WHEN sqlc.arg(name)::text = '' THEN name ELSE sqlc.arg(name)::te
 WHERE id = sqlc.arg(id) AND desired_state = 'active'
 RETURNING *;
 
--- name: GetOwnedActivePreviewTunnelHostV1 :one
+-- name: GetOwnedActiveTunnelHostV1 :one
 SELECT id
 FROM user_machines
 WHERE id = sqlc.arg(host_id)
@@ -84,7 +84,7 @@ WHERE id = sqlc.arg(host_id)
   AND deleted_at IS NULL
   AND revoked_at IS NULL;
 
--- name: ListExpiredPreviewTunnelsV1 :many
+-- name: ListExpiredTunnelsV1 :many
 -- A temporary tunnel ends with its lease instead.
 SELECT *
 FROM tunnels
@@ -97,7 +97,7 @@ ORDER BY expires_at ASC, id ASC
 LIMIT sqlc.arg(row_limit)
 FOR UPDATE SKIP LOCKED;
 
--- name: MarkExpiredPreviewTunnelV1 :one
+-- name: MarkExpiredTunnelV1 :one
 UPDATE tunnels
 SET summary_code = 'expired', summary_transitioned_at = sqlc.arg(now), updated_at = sqlc.arg(now)
 WHERE id = sqlc.arg(id)

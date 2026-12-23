@@ -15,7 +15,7 @@ import (
 
 // A visitor who resolves a published node without their carrier is forwarded to one that has it (edge/internal/forward),
 // by host name or, for a public TCP or UDP port, by port number alone: the names list every region, so a number can have
-// only one tunnel on all of these edges (one pool of paperboat.tunnel_public_ports per name an edge can tell apart; today one). The preview and runtime
+// only one tunnel on all of these edges (one pool of paperboat.tunnel_public_ports per name an edge can tell apart; today one). The tunnel and runtime
 // wildcard names list the serving managed edges (edgeset.ServingNodes: the first few live nodes of each enabled
 // region by id), which are exactly the nodes a machine of any workspace holds carriers to inside its two regions. A
 // draining node leaves the set at once; visitors holding its address still reach a carrier until the record's TTL

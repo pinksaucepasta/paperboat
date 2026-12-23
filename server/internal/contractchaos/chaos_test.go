@@ -18,7 +18,7 @@ import (
 	"github.com/xeipuuv/gojsonschema"
 )
 
-const previewTunnelSchemaV1 = "paperboat.tunnel/v1"
+const tunnelSchemaV1 = "paperboat.tunnel/v1"
 
 type familyDefinition struct {
 	schemaPath  string
@@ -51,7 +51,7 @@ type chaosVectorCorpus struct {
 	Cases   []chaosVector `json:"cases"`
 }
 
-func TestPreviewTunnelV1ContractChaos(t *testing.T) {
+func TestTunnelV1ContractChaos(t *testing.T) {
 	root := findContractRoot(t)
 	families := loadFamilies(t, root)
 	corpus := loadChaosVectors(t)
@@ -84,7 +84,7 @@ func TestPreviewTunnelV1ContractChaos(t *testing.T) {
 				assertSchemaRejects(t, family.validator, corrupt)
 				exerciseLastKnownGood(t, family.validator, base, corrupt)
 			case "duplicate_key":
-				assertStrictRejects(t, duplicateRootKey(base, "schema", previewTunnelSchemaV1))
+				assertStrictRejects(t, duplicateRootKey(base, "schema", tunnelSchemaV1))
 			case "mixed_version":
 				mixed := mixedVersion(base)
 				assertStrictAccepts(t, mixed)
@@ -108,7 +108,7 @@ func TestPreviewTunnelV1ContractChaos(t *testing.T) {
 
 func findContractRoot(t *testing.T) string {
 	t.Helper()
-	return "../../../shared/testdata/contracts/preview-tunnel-v1"
+	return "../../../shared/testdata/contracts/tunnel-v1"
 }
 
 func loadFamilies(t *testing.T, root string) map[string]familyFixture {
@@ -195,8 +195,8 @@ func loadChaosVectors(t *testing.T) chaosVectorCorpus {
 	if err := json.Unmarshal(data, &corpus); err != nil {
 		t.Fatalf("decode chaos vectors: %v", err)
 	}
-	if corpus.Version != 1 || corpus.Schema != previewTunnelSchemaV1 {
-		t.Fatalf("chaos vector header = version %d schema %q, want version 1 schema %q", corpus.Version, corpus.Schema, previewTunnelSchemaV1)
+	if corpus.Version != 1 || corpus.Schema != tunnelSchemaV1 {
+		t.Fatalf("chaos vector header = version %d schema %q, want version 1 schema %q", corpus.Version, corpus.Schema, tunnelSchemaV1)
 	}
 	if len(corpus.Cases) == 0 {
 		t.Fatal("chaos vector corpus is empty")
@@ -367,7 +367,7 @@ func duplicateRootKey(raw []byte, key, value string) []byte {
 }
 
 func mixedVersion(raw []byte) []byte {
-	return bytes.Replace(raw, []byte(`"`+previewTunnelSchemaV1+`"`), []byte(`"paperboat.tunnel/v2"`), 1)
+	return bytes.Replace(raw, []byte(`"`+tunnelSchemaV1+`"`), []byte(`"paperboat.tunnel/v2"`), 1)
 }
 
 func corruptJSON(t *testing.T, family string, raw []byte) []byte {
@@ -393,7 +393,7 @@ func overLimitJSON(t *testing.T, family, operation string, raw []byte) []byte {
 	case "over_limit_domains":
 		domains := decodeArray(t, root["domains"])
 		if len(domains) == 0 {
-			t.Fatal("preview fixture has no domain template")
+			t.Fatal("temporary tunnel fixture has no domain template")
 		}
 		for len(domains) <= 8 {
 			domains = append(domains, cloneJSONValue(t, domains[0]))
@@ -546,12 +546,12 @@ func generationIdentity(family string, raw []byte) (string, int64, error) {
 		key, err = stringField(root, "id")
 		value = root["generation"]
 	case "dispatch":
-		previewID, previewErr := stringField(root, "preview_id")
+		tunnelID, leaseErr := stringField(root, "tunnel_id")
 		operationID, operationErr := stringField(root, "operation_id")
-		if previewErr != nil || operationErr != nil {
-			return "", 0, errors.Join(previewErr, operationErr)
+		if leaseErr != nil || operationErr != nil {
+			return "", 0, errors.Join(leaseErr, operationErr)
 		}
-		key = previewID + ":" + operationID
+		key = tunnelID + ":" + operationID
 		value = root["generation"]
 	case "private_access":
 		admissions, admissionsErr := arrayField(root, "admissions")

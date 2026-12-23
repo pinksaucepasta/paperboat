@@ -25,7 +25,7 @@ import (
 
 type readinessFunc func(string) (string, string, bool)
 
-func (f readinessFunc) PreviewState(host string) (string, string, bool) { return f(host) }
+func (f readinessFunc) LeaseState(host string) (string, string, bool) { return f(host) }
 func (f readinessFunc) RouteState(host string) (string, string, string, bool) {
 	state, reason, found := f(host)
 	return "tunnel_http_wss", state, reason, found
@@ -51,7 +51,7 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) { return f(request) }
 
-func previewConfig() Config {
+func leaseConfig() Config {
 	return Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024}
 }
 
@@ -63,7 +63,7 @@ func TestRouteKindMustMatchTypedDomain(t *testing.T) {
 		{host: "web.runtime.example.test", kind: "tunnel_http_wss"},
 	} {
 		called := false
-		config := previewConfig()
+		config := leaseConfig()
 		config.Readiness = routeReadinessFunc(func(string) (string, string, string, bool) { return test.kind, "ready", "", true })
 		policy, err := New(config, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
 		if err != nil {
@@ -179,7 +179,7 @@ func TestPrivateDurableRouteAcceptsOnlyInternalCarrierToken(t *testing.T) {
 
 func TestHelperRequiresRegisteredConnectorReadiness(t *testing.T) {
 	called := false
-	config := previewConfig()
+	config := leaseConfig()
 	config.Readiness = routeReadinessFunc(func(string) (string, string, string, bool) {
 		return "runtime_https_wss", "offline", "connector_unavailable", true
 	})
@@ -197,7 +197,7 @@ func TestHelperRequiresRegisteredConnectorReadiness(t *testing.T) {
 }
 
 func TestRetryableWebSocketUpgradesThenClosesWith1013(t *testing.T) {
-	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Readiness: readinessFunc(func(string) (string, string, bool) { return "offline", "", true })}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("offline preview reached proxy") }))
+	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Readiness: readinessFunc(func(string) (string, string, bool) { return "offline", "", true })}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("offline temporary tunnel reached proxy") }))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestRetryableWebSocketUpgradesThenClosesWith1013(t *testing.T) {
 	}
 }
 
-func TestUnknownPreviewDoesNotReachPrivateUpstream(t *testing.T) {
+func TestUnknownLeaseDoesNotReachPrivateUpstream(t *testing.T) {
 	nextCalled := false
 	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Readiness: readinessFunc(func(string) (string, string, bool) { return "", "", false })}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { nextCalled = true }))
 	if err != nil {
@@ -241,7 +241,7 @@ func TestUnknownPreviewDoesNotReachPrivateUpstream(t *testing.T) {
 	}
 }
 
-func TestGatewayForwardsReadyPreviewToPrivateUpstream(t *testing.T) {
+func TestGatewayForwardsReadyLeaseToPrivateUpstream(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != "app.tunnels.example.test" || r.Header.Get("X-Forwarded-Proto") != "https" {
 			t.Fatalf("forwarded request host=%q headers=%v", r.Host, r.Header)
@@ -264,11 +264,11 @@ func TestGatewayForwardsReadyPreviewToPrivateUpstream(t *testing.T) {
 	}
 }
 
-func TestPreviewTransportRetriesBodylessSafeRequestOnce(t *testing.T) {
+func TestLeaseTransportRetriesBodylessSafeRequestOnce(t *testing.T) {
 	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodOptions} {
 		t.Run(method, func(t *testing.T) {
 			calls := 0
-			transport := retryPreviewTransport{next: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			transport := retryLeaseTransport{next: roundTripFunc(func(request *http.Request) (*http.Response, error) {
 				calls++
 				if calls == 1 {
 					return nil, io.EOF
@@ -284,7 +284,7 @@ func TestPreviewTransportRetriesBodylessSafeRequestOnce(t *testing.T) {
 	}
 }
 
-func TestPreviewTransportDoesNotReplayUnsafeOrUpgradedRequests(t *testing.T) {
+func TestLeaseTransportDoesNotReplayUnsafeOrUpgradedRequests(t *testing.T) {
 	tests := []struct {
 		name, method string
 		body         io.Reader
@@ -297,7 +297,7 @@ func TestPreviewTransportDoesNotReplayUnsafeOrUpgradedRequests(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			calls := 0
-			transport := retryPreviewTransport{next: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			transport := retryLeaseTransport{next: roundTripFunc(func(*http.Request) (*http.Response, error) {
 				calls++
 				return nil, io.EOF
 			})}
@@ -314,23 +314,23 @@ func TestPreviewTransportDoesNotReplayUnsafeOrUpgradedRequests(t *testing.T) {
 }
 
 // A slow app's first-byte timeout is a net.Error (Timeout() true) joined with the stream reset it caused: it must not be
-// asked again, or the visitor waits two budgets (200 s) for the 504 (F7-08, found on a real preview).
-func TestPreviewTransportDoesNotRetryASlowApp(t *testing.T) {
+// asked again, or the visitor waits two budgets (200 s) for the 504 (F7-08, found on a real temporary tunnel).
+func TestLeaseTransportDoesNotRetryASlowApp(t *testing.T) {
 	calls := 0
-	transport := retryPreviewTransport{next: roundTripFunc(func(*http.Request) (*http.Response, error) {
+	transport := retryLeaseTransport{next: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		calls++
-		return nil, errors.Join(ErrDataCarrierPreviewTransport, io.EOF, &dataCarrierPreviewResponseHeaderTimeoutError{timeout: time.Second})
+		return nil, errors.Join(ErrDataCarrierLeaseTransport, io.EOF, &dataCarrierLeaseResponseHeaderTimeoutError{timeout: time.Second})
 	})}
 	request := httptest.NewRequest(http.MethodGet, "http://app.tunnels.example.test/resource", nil)
-	if _, err := transport.RoundTrip(request); !errors.Is(err, ErrDataCarrierPreviewResponseHeaderTimeout) || calls != 1 {
+	if _, err := transport.RoundTrip(request); !errors.Is(err, ErrDataCarrierLeaseResponseHeaderTimeout) || calls != 1 {
 		t.Fatalf("err=%v calls=%d", err, calls)
 	}
 }
 
-func TestPreviewTransportDoesNotRetryCallerCancellation(t *testing.T) {
+func TestLeaseTransportDoesNotRetryCallerCancellation(t *testing.T) {
 	for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
 		calls := 0
-		transport := retryPreviewTransport{next: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		transport := retryLeaseTransport{next: roundTripFunc(func(*http.Request) (*http.Response, error) {
 			calls++
 			return nil, cause
 		})}
@@ -411,7 +411,7 @@ func TestRetiredUploadRouteIsRejectedBeforeUpstream(t *testing.T) {
 
 func TestFileTransferRoutesRequireAccessAndPreserveResumeHeaders(t *testing.T) {
 	var seen *http.Request
-	config := previewConfig()
+	config := leaseConfig()
 	config.HelperAccess = helperAccessFunc(func(_ context.Context, token string) (admission.Claims, error) {
 		if token != "signed-test-credential" {
 			return admission.Claims{}, errors.New("invalid")
@@ -456,7 +456,7 @@ func TestFileTransferRoutesRequireAccessAndPreserveResumeHeaders(t *testing.T) {
 }
 
 func TestHTTP3AbsoluteHTTPSRequestTargetIsNormalized(t *testing.T) {
-	config := previewConfig()
+	config := leaseConfig()
 	config.HelperAccess = helperAccessFunc(func(context.Context, string) (admission.Claims, error) {
 		return admission.Claims{JTI: "jti_transfer", CredentialClass: "file_transfer", ExpiresAt: time.Now().Add(time.Minute)}, nil
 	})
@@ -551,7 +551,7 @@ func TestInboxCredentialsAreBoundToTheirInboxPathAndMethod(t *testing.T) {
 
 func TestHelperAccessRequiresCredentialAndCancelsWhenRevoked(t *testing.T) {
 	var revoked atomic.Bool
-	config := previewConfig()
+	config := leaseConfig()
 	config.HelperAccess = helperAccessFunc(func(_ context.Context, token string) (admission.Claims, error) {
 		if token != "signed-test-credential" {
 			return admission.Claims{}, errors.New("invalid")
@@ -848,7 +848,7 @@ func TestPolicyFenceClosesOnlyAffectedHTTPStreams(t *testing.T) {
 
 func TestEstablishedHelperAccessSurvivesCredentialExpiry(t *testing.T) {
 	var revoked atomic.Bool
-	config := previewConfig()
+	config := leaseConfig()
 	config.HelperAccess = helperAccessFunc(func(context.Context, string) (admission.Claims, error) {
 		return admission.Claims{JTI: "jti_expiring_stream", EnvironmentID: "env_stream", CredentialClass: "terminal_operation", ExpiresAt: time.Now().Add(5 * time.Millisecond)}, nil
 	})
@@ -903,7 +903,7 @@ func TestGatewayClosesUpgradedHelperConnectionWhenRevoked(t *testing.T) {
 	defer upstream.Close()
 
 	var revoked atomic.Bool
-	config := previewConfig()
+	config := leaseConfig()
 	config.Readiness = routeReadinessFunc(func(string) (string, string, string, bool) {
 		return "runtime_https_wss", "ready", "", true
 	})
@@ -949,7 +949,7 @@ func TestGatewayClosesUpgradedHelperConnectionWhenRevoked(t *testing.T) {
 	}
 }
 
-func TestPreviewRouteStripsHelperOperationHeaders(t *testing.T) {
+func TestLeaseRouteStripsHelperOperationHeaders(t *testing.T) {
 	var seen http.Header
 	policy := policyFor(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen = r.Header.Clone()
@@ -965,7 +965,7 @@ func TestPreviewRouteStripsHelperOperationHeaders(t *testing.T) {
 		t.Fatalf("status = %d", recorder.Code)
 	}
 	if seen.Get("X-Paperboat-Request-ID") != "" || seen.Get("X-Paperboat-Operation-ID") != "" {
-		t.Fatalf("helper operation headers reached preview target: %v", seen)
+		t.Fatalf("helper operation headers reached tunnel target: %v", seen)
 	}
 }
 
@@ -1043,7 +1043,7 @@ func TestWebSocketUpgradeIsPreserved(t *testing.T) {
 	}
 }
 
-func TestPreviewReadinessResponses(t *testing.T) {
+func TestLeaseReadinessResponses(t *testing.T) {
 	for _, tc := range []struct {
 		state, reason string
 		status        int
@@ -1098,7 +1098,7 @@ func TestChunkedBodyLimitAndUntrustedForwarding(t *testing.T) {
 }
 
 func TestConfiguredBodyLimitIsEnforcedByGateway(t *testing.T) {
-	config := previewConfig()
+	config := leaseConfig()
 	config.MaxBodyBytes = 8
 	config.Readiness = readinessFunc(func(string) (string, string, bool) { return "ready", "", true })
 	gateway, err := New(config, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1137,10 +1137,10 @@ func TestFormatForwardedUsesSafeAddressForms(t *testing.T) {
 	}
 }
 
-// (PLAN 3b, first-preview miss): a request to a preview the server admitted on this edge
+// (PLAN 3b, first-tunnel miss): a request to a temporary tunnel the server admitted on this edge
 // waits for its carrier route instead of getting a 404; one that does not attach in time gets a
-// 503 the caller can retry, and an unknown preview still gets an immediate 404.
-func TestAdmittedPreviewWaitsForItsRouteInsteadOfNotFound(t *testing.T) {
+// 503 the caller can retry, and an unknown temporary tunnel still gets an immediate 404.
+func TestAdmittedLeaseWaitsForItsRouteInsteadOfNotFound(t *testing.T) {
 	var ready atomic.Bool
 	var reached atomic.Int32
 	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024,
@@ -1150,7 +1150,7 @@ func TestAdmittedPreviewWaitsForItsRouteInsteadOfNotFound(t *testing.T) {
 			}
 			return "", "", false
 		}),
-		PreviewPending: func(host string) bool { return host != "unknown.tunnels.example.test" },
+		LeasePending: func(host string) bool { return host != "unknown.tunnels.example.test" },
 	}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { reached.Add(1); w.WriteHeader(http.StatusNoContent) }))
 	if err != nil {
 		t.Fatal(err)
@@ -1165,18 +1165,18 @@ func TestAdmittedPreviewWaitsForItsRouteInsteadOfNotFound(t *testing.T) {
 	}
 	time.AfterFunc(200*time.Millisecond, func() { ready.Store(true) })
 	if got, took := serve("fresh.tunnels.example.test"); got.Code != http.StatusNoContent || reached.Load() != 1 || took < 150*time.Millisecond {
-		t.Fatalf("admitted preview: status %d after %s, reached %d", got.Code, took, reached.Load())
+		t.Fatalf("admitted temporary tunnel: status %d after %s, reached %d", got.Code, took, reached.Load())
 	}
 	if got, took := serve("unknown.tunnels.example.test"); got.Code != http.StatusNotFound || took > 100*time.Millisecond {
-		t.Fatalf("unknown preview: status %d after %s", got.Code, took)
+		t.Fatalf("unknown temporary tunnel: status %d after %s", got.Code, took)
 	}
 	got, took := serve("stuck.tunnels.example.test")
-	if got.Code != http.StatusServiceUnavailable || got.Header().Get("X-Paperboat-Error") != "preview_starting" || got.Header().Get("Retry-After") != "1" || took < previewStartingWait || reached.Load() != 1 {
-		t.Fatalf("preview that never attaches: status %d %q after %s", got.Code, got.Header().Get("X-Paperboat-Error"), took)
+	if got.Code != http.StatusServiceUnavailable || got.Header().Get("X-Paperboat-Error") != "tunnel_starting" || got.Header().Get("Retry-After") != "1" || took < leaseStartingWait || reached.Load() != 1 {
+		t.Fatalf("temporary tunnel that never attaches: status %d %q after %s", got.Code, got.Header().Get("X-Paperboat-Error"), took)
 	}
 }
 
-// A public tunnel keeps the app's own framing and referrer choices, also when it made none, and is indexable; a preview is
+// A public tunnel keeps the app's own framing and referrer choices, also when it made none, and is indexable; a temporary tunnel is
 // never indexed; a gated route is never framed and its forms still post with their origin; the origin's Alt-Svc never
 // reaches the browser.
 func TestAppResponseHeadersRespectPublicApps(t *testing.T) {
@@ -1188,10 +1188,10 @@ func TestAppResponseHeadersRespectPublicApps(t *testing.T) {
 	if public.Get("X-Frame-Options") != "SAMEORIGIN" || public.Get("Referrer-Policy") != "strict-origin" || public.Get("X-Robots-Tag") != "index" || public.Get("Alt-Svc") != "" {
 		t.Fatalf("public tunnel headers = %v", public)
 	}
-	preview := app()
-	appResponseHeaders(preview, false, true)
-	if preview.Get("X-Robots-Tag") != "noindex, nofollow, noarchive" || preview.Get("X-Frame-Options") != "SAMEORIGIN" {
-		t.Fatalf("public preview headers = %v", preview)
+	leased := app()
+	appResponseHeaders(leased, false, true)
+	if leased.Get("X-Robots-Tag") != "noindex, nofollow, noarchive" || leased.Get("X-Frame-Options") != "SAMEORIGIN" {
+		t.Fatalf("public temporary tunnel headers = %v", leased)
 	}
 	gated := app()
 	appResponseHeaders(gated, true, false)
@@ -1262,10 +1262,10 @@ func TestOriginFailurePageForEveryHostCode(t *testing.T) {
 	}
 }
 
-// A preview whose live carrier dropped (its host restarted, its network blinked) while the held ingress snapshot still
+// A temporary tunnel whose live carrier dropped (its host restarted, its network blinked) while the held ingress snapshot still
 // admits the name is an app that is reconnecting: the request waits, then gets a retryable 503 (never a 404), and is
 // served again once the carrier is back. A name the snapshot never admitted is still an immediate 404.
-func TestAdmittedPreviewWithoutItsCarrierIsReconnectingNotNotFound(t *testing.T) {
+func TestAdmittedLeaseWithoutItsCarrierIsReconnectingNotNotFound(t *testing.T) {
 	var attached atomic.Bool
 	var reached atomic.Int32
 	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024,
@@ -1275,7 +1275,7 @@ func TestAdmittedPreviewWithoutItsCarrierIsReconnectingNotNotFound(t *testing.T)
 			}
 			return "", "", false
 		}),
-		PreviewAdmitted: func(host string) bool { return host == "app.tunnels.example.test" },
+		LeaseAdmitted: func(host string) bool { return host == "app.tunnels.example.test" },
 	}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { reached.Add(1); w.WriteHeader(http.StatusNoContent) }))
 	if err != nil {
 		t.Fatal(err)
@@ -1289,8 +1289,8 @@ func TestAdmittedPreviewWithoutItsCarrierIsReconnectingNotNotFound(t *testing.T)
 		return recorder, time.Since(started)
 	}
 	got, took := serve("app.tunnels.example.test")
-	if got.Code != http.StatusServiceUnavailable || got.Header().Get("X-Paperboat-Error") != "preview_reconnecting" || got.Header().Get("Retry-After") != "2" || took < previewStartingWait || reached.Load() != 0 {
-		t.Fatalf("admitted preview without a carrier: status %d %q Retry-After %q after %s", got.Code, got.Header().Get("X-Paperboat-Error"), got.Header().Get("Retry-After"), took)
+	if got.Code != http.StatusServiceUnavailable || got.Header().Get("X-Paperboat-Error") != "tunnel_reconnecting" || got.Header().Get("Retry-After") != "2" || took < leaseStartingWait || reached.Load() != 0 {
+		t.Fatalf("admitted temporary tunnel without a carrier: status %d %q Retry-After %q after %s", got.Code, got.Header().Get("X-Paperboat-Error"), got.Header().Get("Retry-After"), took)
 	}
 	if !strings.Contains(got.Body.String(), "reconnecting") {
 		t.Fatalf("the page does not say the app is reconnecting: %s", got.Body.String())
@@ -1304,17 +1304,17 @@ func TestAdmittedPreviewWithoutItsCarrierIsReconnectingNotNotFound(t *testing.T)
 	}
 }
 
-// The production wiring has a route matcher: a preview whose carrier is gone fails the route lookup itself, so the
+// The production wiring has a route matcher: a temporary tunnel whose carrier is gone fails the route lookup itself, so the
 // admitted answer has to come from there too, not only from the readiness check after a successful lookup.
-func TestAdmittedPreviewWithNoRouteMatchIsReconnectingNotNotFound(t *testing.T) {
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
+func TestAdmittedLeaseWithNoRouteMatchIsReconnectingNotNotFound(t *testing.T) {
+	registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
 	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewPreviewCarrierRouteMatcher(registry),
-		PreviewAdmitted: func(host string) bool { return host == "app.tunnels.example.test" },
+		MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewLeaseCarrierRouteMatcher(registry),
+		LeaseAdmitted: func(host string) bool { return host == "app.tunnels.example.test" },
 	}, http.NotFoundHandler())
 	if err != nil {
 		t.Fatal(err)
@@ -1327,26 +1327,26 @@ func TestAdmittedPreviewWithNoRouteMatchIsReconnectingNotNotFound(t *testing.T) 
 		return recorder
 	}
 	got := serve("app.tunnels.example.test")
-	if got.Code != http.StatusServiceUnavailable || got.Header().Get("X-Paperboat-Error") != "preview_reconnecting" || got.Header().Get("Retry-After") != "2" {
-		t.Fatalf("admitted preview with no carrier: status %d %q Retry-After %q", got.Code, got.Header().Get("X-Paperboat-Error"), got.Header().Get("Retry-After"))
+	if got.Code != http.StatusServiceUnavailable || got.Header().Get("X-Paperboat-Error") != "tunnel_reconnecting" || got.Header().Get("Retry-After") != "2" {
+		t.Fatalf("admitted temporary tunnel with no carrier: status %d %q Retry-After %q", got.Code, got.Header().Get("X-Paperboat-Error"), got.Header().Get("Retry-After"))
 	}
 	if unknown := serve("gone.tunnels.example.test"); unknown.Code != http.StatusNotFound {
 		t.Fatalf("a name the snapshot does not admit: status %d", unknown.Code)
 	}
 }
 
-// A preview whose owner machine sleeps keeps its lease: with no carrier its URL answers the branded "machine offline"
+// A temporary tunnel whose owner machine sleeps keeps its lease: with no carrier its URL answers the branded "machine offline"
 // page (503), not a 404 or a 502, and a name that is not listed stays a 404.
-func TestOwnerOfflinePreviewWithNoCarrierAnswersTheOfflinePage(t *testing.T) {
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
+func TestOwnerOfflineLeaseWithNoCarrierAnswersTheOfflinePage(t *testing.T) {
+	registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
 	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewPreviewCarrierRouteMatcher(registry),
-		PreviewOwnerOffline: func(host string) bool { return host == "app.tunnels.example.test" },
-		BrowserAccess:       &BrowserAccess{Authority: refusingBrowserAuthority{t}},
+		MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewLeaseCarrierRouteMatcher(registry),
+		LeaseOwnerOffline: func(host string) bool { return host == "app.tunnels.example.test" },
+		BrowserAccess:     &BrowserAccess{Authority: refusingBrowserAuthority{t}},
 	}, http.NotFoundHandler())
 	if err != nil {
 		t.Fatal(err)
@@ -1364,8 +1364,8 @@ func TestOwnerOfflinePreviewWithNoCarrierAnswersTheOfflinePage(t *testing.T) {
 	}
 	// The offline page, not a sign-in redirect, for a browser visitor too.
 	got := serve("app.tunnels.example.test", true)
-	if got.Code != http.StatusServiceUnavailable || got.Header().Get("X-Paperboat-Error") != "preview_owner_offline" || !strings.Contains(got.Body.String(), "offline or asleep") || !strings.Contains(got.Body.String(), "same URL") {
-		t.Fatalf("owner-offline preview: status %d %q body %q", got.Code, got.Header().Get("X-Paperboat-Error"), got.Body.String())
+	if got.Code != http.StatusServiceUnavailable || got.Header().Get("X-Paperboat-Error") != "tunnel_owner_offline" || !strings.Contains(got.Body.String(), "offline or asleep") || !strings.Contains(got.Body.String(), "same URL") {
+		t.Fatalf("owner-offline temporary tunnel: status %d %q body %q", got.Code, got.Header().Get("X-Paperboat-Error"), got.Body.String())
 	}
 	if unknown := serve("gone.tunnels.example.test", false); unknown.Code != http.StatusNotFound {
 		t.Fatalf("a name that is not listed: status %d", unknown.Code)
@@ -1376,11 +1376,11 @@ func TestOwnerOfflinePreviewWithNoCarrierAnswersTheOfflinePage(t *testing.T) {
 type refusingBrowserAuthority struct{ t *testing.T }
 
 func (a refusingBrowserAuthority) Lookup(context.Context, string, string, string) error {
-	a.t.Error("control was asked about an owner-offline preview")
+	a.t.Error("control was asked about an owner-offline temporary tunnel")
 	return control.ErrBrowserDenied
 }
 func (a refusingBrowserAuthority) Begin(context.Context, string, string) (control.BrowserBegin, error) {
-	a.t.Error("browser sign-in started for an owner-offline preview")
+	a.t.Error("browser sign-in started for an owner-offline temporary tunnel")
 	return control.BrowserBegin{}, control.ErrBrowserDenied
 }
 
@@ -1392,12 +1392,12 @@ func (a refusingBrowserAuthority) Authorize(context.Context, control.BrowserAuth
 	return connectorprotocol.IngressDecision{}, control.ErrBrowserDenied
 }
 
-// Waiting for an admitted preview's route is bounded per name and overall: past the bound a request is answered with
-// its 503 at once instead of holding a connection for previewStartingWait.
-func TestAdmittedPreviewWaitsAreBounded(t *testing.T) {
+// Waiting for an admitted temporary tunnel's route is bounded per name and overall: past the bound a request is answered with
+// its 503 at once instead of holding a connection for leaseStartingWait.
+func TestAdmittedLeaseWaitsAreBounded(t *testing.T) {
 	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024,
-		Readiness:       readinessFunc(func(string) (string, string, bool) { return "", "", false }),
-		PreviewAdmitted: func(host string) bool { return strings.HasSuffix(host, ".tunnels.example.test") },
+		Readiness:     readinessFunc(func(string) (string, string, bool) { return "", "", false }),
+		LeaseAdmitted: func(host string) bool { return strings.HasSuffix(host, ".tunnels.example.test") },
 	}, http.NotFoundHandler())
 	if err != nil {
 		t.Fatal(err)
@@ -1416,8 +1416,8 @@ func TestAdmittedPreviewWaitsAreBounded(t *testing.T) {
 			release()
 		}
 	}()
-	for i := 0; i < previewWaitPerName; i++ {
-		release, ok := policy.previewWaits.acquire("busy.tunnels.example.test", true)
+	for i := 0; i < leaseWaitPerName; i++ {
+		release, ok := policy.leaseWaits.acquire("busy.tunnels.example.test", true)
 		if !ok {
 			t.Fatalf("waiter %d refused below the per-name bound", i)
 		}
@@ -1426,8 +1426,8 @@ func TestAdmittedPreviewWaitsAreBounded(t *testing.T) {
 	if code, took := serve("busy.tunnels.example.test"); code != http.StatusServiceUnavailable || took > time.Second {
 		t.Fatalf("per-name bound reached: status %d after %s, want an immediate 503", code, took)
 	}
-	for i := 0; policy.previewWaits.total < previewWaitMax; i++ {
-		release, ok := policy.previewWaits.acquire(fmt.Sprintf("n%d.tunnels.example.test", i), true)
+	for i := 0; policy.leaseWaits.total < leaseWaitMax; i++ {
+		release, ok := policy.leaseWaits.acquire(fmt.Sprintf("n%d.tunnels.example.test", i), true)
 		if !ok {
 			t.Fatalf("name %d refused below the overall bound", i)
 		}
@@ -1441,16 +1441,16 @@ func TestAdmittedPreviewWaitsAreBounded(t *testing.T) {
 // A name the server withheld for its own failure answers 503 control_unavailable, before the offline page and
 // sign-in, never the 404 of a name that does not exist; an unlisted name still gets its 404.
 func TestServerWithheldNameAnswersUnavailableNotNotFound(t *testing.T) {
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
 	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewPreviewCarrierRouteMatcher(registry),
-		ServerWithheld:      func(host string) bool { return host == "app.tunnels.example.test" },
-		PreviewOwnerOffline: func(host string) bool { return host == "app.tunnels.example.test" },
-		BrowserAccess:       &BrowserAccess{Authority: refusingBrowserAuthority{t}},
+		MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewLeaseCarrierRouteMatcher(registry),
+		ServerWithheld:    func(host string) bool { return host == "app.tunnels.example.test" },
+		LeaseOwnerOffline: func(host string) bool { return host == "app.tunnels.example.test" },
+		BrowserAccess:     &BrowserAccess{Authority: refusingBrowserAuthority{t}},
 	}, http.NotFoundHandler())
 	if err != nil {
 		t.Fatal(err)

@@ -92,7 +92,7 @@ func retryViewerAllowSave(err error) bool {
 
 // savePreviewViewerAllowList saves the list on a ready preview's route.
 func savePreviewViewerAllowList(ctx context.Context, client *api.Client, previewID string, list []string) error {
-	lease, err := client.GetPreviewLease(ctx, previewID)
+	lease, err := client.GetTunnelLease(ctx, previewID)
 	if err != nil {
 		return err
 	}

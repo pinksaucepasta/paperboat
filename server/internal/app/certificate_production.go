@@ -218,7 +218,7 @@ func acmeIssuerConfig(cfg config.Config, secrets tunnelcert.EnvironmentReference
 }
 
 // newRegionalCertificateIssuer issues the server-node wildcard *.<regional_domain> with DNS-01 in the regional
-// zone only, so a node without edges (no preview or runtime domain) can issue it too.
+// zone only, so a node without edges (no temporary tunnel or runtime domain) can issue it too.
 func newRegionalCertificateIssuer(cfg config.Config) (*tunnelcert.ACMEIssuer, error) {
 	secrets := tunnelcert.DerivedReferenceSource(cfg.Secrets.CertificateReferences)
 	if err := checkRegionalCertificateSecrets(cfg, secrets); err != nil {

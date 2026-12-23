@@ -8,8 +8,8 @@ import (
 	"github.com/google/uuid"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 )
 
@@ -93,7 +93,7 @@ func TestTunnelPauseCompletesOnlyAfterEveryLiveEdgeFetchedTheSnapshotOnPostgres(
 			t.Fatalf("pause operation = %q, %v; want %q", got, err, want)
 		}
 	}
-	fetch := func(node string, edge previewattachment.PreviewEdgeIdentity) {
+	fetch := func(node string, edge carrierauth.LeaseEdgeIdentity) {
 		t.Helper()
 		if _, err := control.CanonicalRouteSnapshot(f.ctx, node, edge.ProcessEpoch); err != nil {
 			t.Fatal(err)

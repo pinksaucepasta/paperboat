@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func TestPreviewAdmissionAccessModesRequireExactPrivateAuthority(t *testing.T) {
+func TestLeaseAdmissionAccessModesRequireExactPrivateAuthority(t *testing.T) {
 	for _, mode := range []string{"public", "private", "team"} {
 		t.Run(mode, func(t *testing.T) {
 			now := time.Now().UTC()
@@ -19,7 +19,7 @@ func TestPreviewAdmissionAccessModesRequireExactPrivateAuthority(t *testing.T) {
 			}
 			defer registry.Close()
 			if err := registry.Replace([]ExpectedAdmission{admission}, now); err != nil {
-				t.Fatalf("install %s preview admission: %v", mode, err)
+				t.Fatalf("install %s tunnel admission: %v", mode, err)
 			}
 			open := streamOpenForIdentity(admission.Identity, admission.RouteID, "request_access")
 			err = registry.AuthorizeStream(context.Background(), admission.Identity, open)
@@ -37,9 +37,9 @@ func TestPreviewAdmissionAccessModesRequireExactPrivateAuthority(t *testing.T) {
 			}
 			if mode != "public" {
 				foreign := decision
-				foreign.ResourceID = "preview_foreign"
+				foreign.ResourceID = "tunnel_foreign"
 				if err := registry.AuthorizeStream(WithPrivateAccessDecision(context.Background(), foreign), admission.Identity, open); !errors.Is(err, ErrRouteDenied) {
-					t.Fatalf("foreign preview decision accepted: %v", err)
+					t.Fatalf("foreign temporary tunnel decision accepted: %v", err)
 				}
 			}
 			if err := registry.Remove(admission); err != nil {

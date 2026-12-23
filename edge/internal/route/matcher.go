@@ -977,7 +977,7 @@ func newNoopStreamLease(ctx context.Context, match RouteMatch) *StreamLease {
 // NewStreamLease creates a request-scoped lease for an external route owner.
 // The owner is responsible for generation fencing; this constructor is used
 // by exact-host registries that are not backed by GenerationRegistry's route
-// table (for example the authenticated preview carrier registry).
+// table (for example the authenticated tunnel carrier registry).
 func NewStreamLease(ctx context.Context, match RouteMatch) *StreamLease {
 	return newNoopStreamLease(ctx, match)
 }

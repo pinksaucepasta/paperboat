@@ -17,8 +17,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 )
 
@@ -93,11 +93,11 @@ func TestOrphanOperationsSettledBySweepsOnPostgres(t *testing.T) {
 	testutil.LeasedTunnel{ID: "pl_live_" + suffix, Host: "live-" + suffix + ".example.test", Account: account, Machine: machine, SessionKind: "local_lease", AccessMode: "private", Created: yesterday}.Insert(t, database.SQL())
 	op("op_live_"+suffix, "tunnel", "pl_live_"+suffix, "tunnel.create", "running", "connecting", 60)
 
-	store, err := previewtunnelstore.New(database)
+	store, err := tunnelstore.New(database)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.ReconcilePreviewLeasesV1(ctx, previewtunnelstore.ReconcilePreviewLeasesV1Input{
+	if _, err := store.ReconcileTunnelLeasesV1(ctx, tunnelstore.ReconcileTunnelLeasesV1Input{
 		ActorID: "test", ActorType: "system", CorrelationID: "cor_" + suffix, RequestID: "req_" + suffix,
 		OwnerGrace: time.Minute, BackgroundOwnerGrace: time.Minute, Limit: 100, Now: now,
 	}); err != nil {

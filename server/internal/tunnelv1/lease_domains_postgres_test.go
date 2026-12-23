@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 )
 
@@ -24,14 +24,14 @@ func TestTemporaryTunnelCustomDomainsOnPostgres(t *testing.T) {
 	if _, err := f.database.SQL().ExecContext(t.Context(), `UPDATE paperboat.user_machines SET state='online',online=true WHERE id=$1`, machine); err != nil {
 		t.Fatal(err)
 	}
-	store, err := previewtunnelstore.New(f.database)
+	store, err := tunnelstore.New(f.database)
 	if err != nil {
 		t.Fatal(err)
 	}
 	store.ConfigureLeaseDomains(f.repository)
 	create := func(id string, hostnames ...string) error {
 		hash := sha256.Sum256([]byte(id))
-		_, err := store.CreatePreviewLeaseV1(t.Context(), previewtunnelstore.CreatePreviewLeaseV1Input{
+		_, err := store.CreateTunnelLeaseV1(t.Context(), tunnelstore.CreateTunnelLeaseV1Input{
 			OperationID: "op_" + id, LeaseID: id, AuditEventID: "aud_" + id, AccountID: account, ActorID: account, ActorType: "user",
 			OwnerMachineID: machine, OwnerSessionID: "session_" + id, OwnerSessionKind: "foreground", TargetScheme: "http", TargetAddress: "127.0.0.1:3000",
 			AccessMode: "public", Endpoint: "https://" + id + ".tunnels.example.test", LeaseDeadline: f.now.Add(time.Hour), RequestHash: hash[:],
@@ -56,8 +56,8 @@ func TestTemporaryTunnelCustomDomainsOnPostgres(t *testing.T) {
 			t.Fatalf("%s has domains %+v, %v; want two", id, domains[id], err)
 		}
 		hash := sha256.Sum256([]byte("stop:" + id))
-		if _, err := store.StopPreviewLeaseV1(t.Context(), previewtunnelstore.StopPreviewLeaseV1Input{
-			OperationID: "op_stop_" + id, AuditEventID: "aud_stop_" + id, AccountID: account, ActorID: account, ActorType: "user", PreviewID: id,
+		if _, err := store.StopTunnelLeaseV1(t.Context(), tunnelstore.StopTunnelLeaseV1Input{
+			OperationID: "op_stop_" + id, AuditEventID: "aud_stop_" + id, AccountID: account, ActorID: account, ActorType: "user", TunnelID: id,
 			OwnerMachineID: machine, OwnerSessionID: "session_" + id, ExpectedGeneration: 1, RequestHash: hash[:], IdempotencyKey: "stop:" + id,
 			CorrelationID: "cor_stop_" + id, RequestID: "req_stop_" + id, SourceMachineID: machine, Now: f.now.Add(time.Second),
 		}); err != nil {

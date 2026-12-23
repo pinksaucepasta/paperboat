@@ -24,7 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
@@ -220,7 +220,7 @@ func TestPreviewForegroundPublishesCanonicalResourceOnlyAfterReadiness(t *testin
 	deps.client = func(*cobra.Command) (*api.Client, error) { return client, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
 	carrier := &cliPreviewCarrier{ready: make(chan struct{})}
-	deps.carrier = func(context.Context, preview.LeaseTarget, string, string) (preview.Carrier, error) {
+	deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
 		return carrier, nil
 	}
 
@@ -247,7 +247,7 @@ func TestPreviewForegroundPublishesCanonicalResourceOnlyAfterReadiness(t *testin
 			time.Sleep(5 * time.Millisecond)
 		}
 	}
-	var resource api.PreviewLease
+	var resource api.TunnelLease
 	outputBytes := output.Bytes()
 	if err := json.Unmarshal(outputBytes, &resource); err != nil {
 		t.Fatalf("JSON output = %q: %v", string(outputBytes), err)
@@ -299,19 +299,19 @@ func TestPreviewForegroundProductionOwnerLeaseBindsCreateAndReleasesOnExit(t *te
 	})
 	defer apiServer.Close()
 	runtimeDone := make(chan struct{})
-	registry, err := preview.NewRuntimeOwnerSessionRegistry(preview.RuntimeOwnerSessionRegistryConfig{MachineID: "machine_cli", RuntimeDone: runtimeDone})
+	registry, err := tunnellease.NewRuntimeOwnerSessionRegistry(tunnellease.RuntimeOwnerSessionRegistryConfig{MachineID: "machine_cli", RuntimeDone: runtimeDone})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ownerHandler := &recordingOwnerLeaseHandler{}
-	ownerManager, err := preview.NewOwnerSessionLeaseManager(preview.OwnerSessionLeaseManagerConfig{MachineID: "machine_cli", ControlToken: "control_secret", Registry: registry})
+	ownerManager, err := tunnellease.NewOwnerSessionLeaseManager(tunnellease.OwnerSessionLeaseManagerConfig{MachineID: "machine_cli", ControlToken: "control_secret", Registry: registry})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ownerHandler.next = ownerManager
 	ownerServer := httptest.NewServer(ownerHandler)
 	defer ownerServer.Close()
-	ownerClient, err := preview.NewLocalOwnerSessionClient(ownerServer.URL, "control_secret", ownerServer.Client())
+	ownerClient, err := tunnellease.NewLocalOwnerSessionClient(ownerServer.URL, "control_secret", ownerServer.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,13 +320,13 @@ func TestPreviewForegroundProductionOwnerLeaseBindsCreateAndReleasesOnExit(t *te
 	deps := defaultPreviewDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) { return apiClient, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
-	deps.carrier = func(_ context.Context, _ preview.LeaseTarget, _, ownerID string) (preview.Carrier, error) {
+	deps.carrier = func(_ context.Context, _ tunnellease.LeaseTarget, _, ownerID string) (tunnellease.Carrier, error) {
 		if ownerID != "" {
 			t.Fatalf("production carrier received a CLI-generated owner ID %q", ownerID)
 		}
 		return carrier, nil
 	}
-	deps.owner = func() (*preview.LocalOwnerSessionClient, error) { return ownerClient, nil }
+	deps.owner = func() (*tunnellease.LocalOwnerSessionClient, error) { return ownerClient, nil }
 
 	ctx, cancel := context.WithCancel(context.Background())
 	command := previewCobraCommandV1()
@@ -392,19 +392,19 @@ func TestPreviewBackgroundReturnsAfterReadyAndLeavesOwnershipWithDaemon(t *testi
 		return value, `"ptv1:tunnel:cHJ2X2JhY2tncm91bmRfMQ:1"`, http.StatusOK
 	})
 	defer apiServer.Close()
-	registry, err := preview.NewRuntimeOwnerSessionRegistry(preview.RuntimeOwnerSessionRegistryConfig{MachineID: "machine_cli", RuntimeDone: make(chan struct{})})
+	registry, err := tunnellease.NewRuntimeOwnerSessionRegistry(tunnellease.RuntimeOwnerSessionRegistryConfig{MachineID: "machine_cli", RuntimeDone: make(chan struct{})})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ownerHandler := &recordingOwnerLeaseHandler{}
-	ownerManager, err := preview.NewOwnerSessionLeaseManager(preview.OwnerSessionLeaseManagerConfig{MachineID: "machine_cli", ControlToken: "control_secret", Registry: registry})
+	ownerManager, err := tunnellease.NewOwnerSessionLeaseManager(tunnellease.OwnerSessionLeaseManagerConfig{MachineID: "machine_cli", ControlToken: "control_secret", Registry: registry})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ownerHandler.next = ownerManager
 	ownerServer := httptest.NewServer(ownerHandler)
 	defer ownerServer.Close()
-	ownerClient, err := preview.NewLocalOwnerSessionClient(ownerServer.URL, "control_secret", ownerServer.Client())
+	ownerClient, err := tunnellease.NewLocalOwnerSessionClient(ownerServer.URL, "control_secret", ownerServer.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -413,10 +413,10 @@ func TestPreviewBackgroundReturnsAfterReadyAndLeavesOwnershipWithDaemon(t *testi
 	deps := defaultPreviewDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) { return apiClient, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
-	deps.carrier = func(context.Context, preview.LeaseTarget, string, string) (preview.Carrier, error) {
+	deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
 		return carrier, nil
 	}
-	deps.owner = func() (*preview.LocalOwnerSessionClient, error) { return ownerClient, nil }
+	deps.owner = func() (*tunnellease.LocalOwnerSessionClient, error) { return ownerClient, nil }
 	command := previewCobraCommandV1()
 	command.SetOut(io.Discard)
 	command.SetErr(io.Discard)
@@ -447,19 +447,19 @@ func TestPreviewBackgroundStartupFailureCancelsAndReleasesDaemonOwnership(t *tes
 	})
 	defer apiServer.Close()
 	runtimeDone := make(chan struct{})
-	registry, err := preview.NewRuntimeOwnerSessionRegistry(preview.RuntimeOwnerSessionRegistryConfig{MachineID: "machine_cli", RuntimeDone: runtimeDone})
+	registry, err := tunnellease.NewRuntimeOwnerSessionRegistry(tunnellease.RuntimeOwnerSessionRegistryConfig{MachineID: "machine_cli", RuntimeDone: runtimeDone})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ownerHandler := &recordingOwnerLeaseHandler{}
-	ownerManager, err := preview.NewOwnerSessionLeaseManager(preview.OwnerSessionLeaseManagerConfig{MachineID: "machine_cli", ControlToken: "control_secret", Registry: registry, TTL: 3 * time.Second})
+	ownerManager, err := tunnellease.NewOwnerSessionLeaseManager(tunnellease.OwnerSessionLeaseManagerConfig{MachineID: "machine_cli", ControlToken: "control_secret", Registry: registry, TTL: 3 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ownerHandler.next = ownerManager
 	ownerServer := httptest.NewServer(ownerHandler)
 	defer ownerServer.Close()
-	ownerClient, err := preview.NewLocalOwnerSessionClient(ownerServer.URL, "control_secret", ownerServer.Client())
+	ownerClient, err := tunnellease.NewLocalOwnerSessionClient(ownerServer.URL, "control_secret", ownerServer.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -468,10 +468,10 @@ func TestPreviewBackgroundStartupFailureCancelsAndReleasesDaemonOwnership(t *tes
 	deps := defaultPreviewDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) { return apiClient, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
-	deps.carrier = func(context.Context, preview.LeaseTarget, string, string) (preview.Carrier, error) {
+	deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
 		return carrier, nil
 	}
-	deps.owner = func() (*preview.LocalOwnerSessionClient, error) { return ownerClient, nil }
+	deps.owner = func() (*tunnellease.LocalOwnerSessionClient, error) { return ownerClient, nil }
 	command := previewCobraCommandV1()
 	command.SetOut(io.Discard)
 	command.SetErr(io.Discard)
@@ -499,19 +499,19 @@ func TestPreviewWithoutARunningAppPublishesAndSaysSo(t *testing.T) {
 	})
 	defer apiServer.Close()
 	runtimeDone := make(chan struct{})
-	registry, err := preview.NewRuntimeOwnerSessionRegistry(preview.RuntimeOwnerSessionRegistryConfig{MachineID: "machine_cli", RuntimeDone: runtimeDone})
+	registry, err := tunnellease.NewRuntimeOwnerSessionRegistry(tunnellease.RuntimeOwnerSessionRegistryConfig{MachineID: "machine_cli", RuntimeDone: runtimeDone})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ownerHandler := &recordingOwnerLeaseHandler{}
-	ownerManager, err := preview.NewOwnerSessionLeaseManager(preview.OwnerSessionLeaseManagerConfig{MachineID: "machine_cli", ControlToken: "control_secret", Registry: registry, TTL: 3 * time.Second})
+	ownerManager, err := tunnellease.NewOwnerSessionLeaseManager(tunnellease.OwnerSessionLeaseManagerConfig{MachineID: "machine_cli", ControlToken: "control_secret", Registry: registry, TTL: 3 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ownerHandler.next = ownerManager
 	ownerServer := httptest.NewServer(ownerHandler)
 	defer ownerServer.Close()
-	ownerClient, err := preview.NewLocalOwnerSessionClient(ownerServer.URL, "control_secret", ownerServer.Client())
+	ownerClient, err := tunnellease.NewLocalOwnerSessionClient(ownerServer.URL, "control_secret", ownerServer.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -520,10 +520,10 @@ func TestPreviewWithoutARunningAppPublishesAndSaysSo(t *testing.T) {
 	deps := defaultPreviewDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) { return apiClient, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
-	deps.carrier = func(context.Context, preview.LeaseTarget, string, string) (preview.Carrier, error) {
+	deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
 		return carrier, nil
 	}
-	deps.owner = func() (*preview.LocalOwnerSessionClient, error) { return ownerClient, nil }
+	deps.owner = func() (*tunnellease.LocalOwnerSessionClient, error) { return ownerClient, nil }
 	command := previewCobraCommandV1()
 	command.SetOut(io.Discard)
 	var progress bytes.Buffer
@@ -559,12 +559,12 @@ func TestPreviewForegroundProductionOwnerLeaseHeartbeatFailureCancels(t *testing
 	})
 	defer apiServer.Close()
 	runtimeDone := make(chan struct{})
-	registry, err := preview.NewRuntimeOwnerSessionRegistry(preview.RuntimeOwnerSessionRegistryConfig{MachineID: "machine_cli", RuntimeDone: runtimeDone})
+	registry, err := tunnellease.NewRuntimeOwnerSessionRegistry(tunnellease.RuntimeOwnerSessionRegistryConfig{MachineID: "machine_cli", RuntimeDone: runtimeDone})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ownerHandler := &recordingOwnerLeaseHandler{}
-	ownerManager, err := preview.NewOwnerSessionLeaseManager(preview.OwnerSessionLeaseManagerConfig{MachineID: "machine_cli", ControlToken: "control_secret", Registry: registry, TTL: 3 * time.Second})
+	ownerManager, err := tunnellease.NewOwnerSessionLeaseManager(tunnellease.OwnerSessionLeaseManagerConfig{MachineID: "machine_cli", ControlToken: "control_secret", Registry: registry, TTL: 3 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -573,7 +573,7 @@ func TestPreviewForegroundProductionOwnerLeaseHeartbeatFailureCancels(t *testing
 	defer ownerServer.Close()
 	baseTransport := ownerServer.Client().Transport
 	failTransport := &failOwnerHeartbeatTransport{base: baseTransport}
-	ownerClient, err := preview.NewLocalOwnerSessionClient(ownerServer.URL, "control_secret", &http.Client{Transport: failTransport, Timeout: time.Second})
+	ownerClient, err := tunnellease.NewLocalOwnerSessionClient(ownerServer.URL, "control_secret", &http.Client{Transport: failTransport, Timeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -582,10 +582,10 @@ func TestPreviewForegroundProductionOwnerLeaseHeartbeatFailureCancels(t *testing
 	deps := defaultPreviewDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) { return apiClient, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
-	deps.carrier = func(context.Context, preview.LeaseTarget, string, string) (preview.Carrier, error) {
+	deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
 		return carrier, nil
 	}
-	deps.owner = func() (*preview.LocalOwnerSessionClient, error) { return ownerClient, nil }
+	deps.owner = func() (*tunnellease.LocalOwnerSessionClient, error) { return ownerClient, nil }
 	command := previewCobraCommandV1()
 	command.SetOut(io.Discard)
 	command.SetErr(io.Discard)
@@ -646,7 +646,7 @@ func TestPreviewListAndStopUseCanonicalLeaseClient(t *testing.T) {
 	if err := list.ExecuteContext(context.WithValue(context.Background(), previewDependenciesKey{}, deps)); err != nil {
 		t.Fatal(err)
 	}
-	var page api.PreviewLeasePage
+	var page api.TunnelLeasePage
 	if err := json.Unmarshal(listOutput.Bytes(), &page); err != nil || len(page.Items) != 1 || page.Items[0].ID != "prv_cli_2" {
 		t.Fatalf("list output=%q page=%#v err=%v", listOutput.String(), page, err)
 	}
@@ -659,7 +659,7 @@ func TestPreviewListAndStopUseCanonicalLeaseClient(t *testing.T) {
 	if err := stop.ExecuteContext(context.WithValue(context.Background(), previewDependenciesKey{}, deps)); err != nil {
 		t.Fatal(err)
 	}
-	var stopped api.PreviewLease
+	var stopped api.TunnelLease
 	if err := json.Unmarshal(stopOutput.Bytes(), &stopped); err != nil || stopped.State != "stopped" {
 		t.Fatalf("stop output=%q lease=%#v err=%v", stopOutput.String(), stopped, err)
 	}
@@ -708,17 +708,17 @@ type productionOwnerLeaseCarrier struct {
 
 type backgroundOwnerLeaseCarrier struct{ productionOwnerLeaseCarrier }
 
-func (*backgroundOwnerLeaseCarrier) LeaseLifecycleOwnership() preview.LeaseLifecycleOwnership {
-	return preview.LeaseLifecycleObserved
+func (*backgroundOwnerLeaseCarrier) LeaseLifecycleOwnership() tunnellease.LeaseLifecycleOwnership {
+	return tunnellease.LeaseLifecycleObserved
 }
 
-func (c *productionOwnerLeaseCarrier) CheckOrigin(context.Context, preview.LeaseTarget) error {
+func (c *productionOwnerLeaseCarrier) CheckOrigin(context.Context, tunnellease.LeaseTarget) error {
 	return c.originErr
 }
 
 func (*productionOwnerLeaseCarrier) NeedsOwnerSessionLease() bool { return true }
 
-func (c *productionOwnerLeaseCarrier) Run(ctx context.Context, lease preview.Lease, ready func(preview.Lease) error) error {
+func (c *productionOwnerLeaseCarrier) Run(ctx context.Context, lease tunnellease.Lease, ready func(tunnellease.Lease) error) error {
 	select {
 	case c.owner <- lease.OwnerSessionID:
 	default:
@@ -787,7 +787,7 @@ func (t *failOwnerHeartbeatTransport) putsCount() int {
 	return t.puts
 }
 
-func (c *cliPreviewCarrier) Run(ctx context.Context, lease preview.Lease, ready func(preview.Lease) error) error {
+func (c *cliPreviewCarrier) Run(ctx context.Context, lease tunnellease.Lease, ready func(tunnellease.Lease) error) error {
 	lease.State, lease.AllocationState, lease.EdgeState, lease.OriginState = "ready", "ready", "ready", "ready"
 	if err := ready(lease); err != nil {
 		return err
@@ -1021,7 +1021,7 @@ func TestPreviewReadinessProgressFailureClosesCarrierAndKeepsCauses(t *testing.T
 		return api.New("http://127.0.0.1", config.Credential{}, nil), nil
 	}
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
-	deps.carrier = func(context.Context, preview.LeaseTarget, string, string) (preview.Carrier, error) {
+	deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
 		return carrier, nil
 	}
 
@@ -1029,7 +1029,7 @@ func TestPreviewReadinessProgressFailureClosesCarrierAndKeepsCauses(t *testing.T
 	command.SetContext(context.WithValue(context.Background(), previewDependenciesKey{}, deps))
 	command.SetOut(io.Discard)
 	command.SetErr(&previewDomainFailWriter{err: progressErr})
-	err := runPreviewWithDomains(command, preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, "", time.Minute, false, false, nil, nil)
+	err := runPreviewWithDomains(command, tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, "", time.Minute, false, false, nil, nil)
 	if !errors.Is(err, progressErr) || !errors.Is(err, closeErr) {
 		t.Fatalf("progress failure = %v, want writer and carrier-close causes", err)
 	}
@@ -1042,20 +1042,20 @@ func TestPreviewReadinessProgressFailureClosesCarrierAndKeepsCauses(t *testing.T
 }
 
 func TestPreviewLinkOpensAtTheTargetPath(t *testing.T) {
-	target := preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000", Path: "/admin?x=1"}
+	target := tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000", Path: "/admin?x=1"}
 	if got := previewLink("https://p.example.test/", target); got != "https://p.example.test/admin?x=1" {
 		t.Fatalf("link = %q", got)
 	}
-	if got := previewLink("https://p.example.test/", preview.LeaseTarget{}); got != "https://p.example.test/" {
+	if got := previewLink("https://p.example.test/", tunnellease.LeaseTarget{}); got != "https://p.example.test/" {
 		t.Fatalf("link without a path = %q", got)
 	}
 }
 
 func TestFormatPreviewTargetShowsTheHostHeader(t *testing.T) {
-	if got := formatPreviewTarget(preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000", HostHeader: "app.example.test"}); got != "http://127.0.0.1:3000 (Host: app.example.test)" {
+	if got := formatPreviewTarget(tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000", HostHeader: "app.example.test"}); got != "http://127.0.0.1:3000 (Host: app.example.test)" {
 		t.Fatalf("target with a host header = %q", got)
 	}
-	if got := formatPreviewTarget(preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}); got != "http://127.0.0.1:3000" {
+	if got := formatPreviewTarget(tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}); got != "http://127.0.0.1:3000" {
 		t.Fatalf("plain target = %q", got)
 	}
 }

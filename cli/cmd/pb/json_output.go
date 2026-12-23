@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
@@ -138,7 +138,7 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 		}
 		return result.FailedStep != ""
 	})
-	if boundedErrorWalk(err, func(cause error) bool { return cause == preview.ErrOwnerSessionLeaseLimit }) {
+	if boundedErrorWalk(err, func(cause error) bool { return cause == tunnellease.ErrOwnerSessionLeaseLimit }) {
 		result.Code, result.Category, result.StateChanged = "preview_session_limit_reached", "conflict", false
 		result.Recovery = "Stop a temporary tunnel you no longer need with pb preview stop, then retry."
 	}

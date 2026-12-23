@@ -88,11 +88,11 @@ func TestCloudflareDNSProviderUsesWriteOnlyReferenceAndCleansUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record, err := provider.Present(context.Background(), DNS01Record{Domain: "preview.example.test", Name: "_acme-challenge.preview.example.test", Value: "expected-value", TTL: time.Minute})
+	record, err := provider.Present(context.Background(), DNS01Record{Domain: "tunnel.example.test", Name: "_acme-challenge.tunnel.example.test", Value: "expected-value", TTL: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if record.ProviderID != "record_123" || gotAuth != "Bearer "+token || gotBody.Type != "TXT" || gotBody.Name != "_acme-challenge.preview.example.test" || gotBody.Content != "expected-value" || gotBody.TTL != 60 || gotBody.Proxied {
+	if record.ProviderID != "record_123" || gotAuth != "Bearer "+token || gotBody.Type != "TXT" || gotBody.Name != "_acme-challenge.tunnel.example.test" || gotBody.Content != "expected-value" || gotBody.TTL != 60 || gotBody.Proxied {
 		t.Fatalf("record=%+v auth=%q body=%+v", record, gotAuth, gotBody)
 	}
 	if err := provider.Wait(context.Background(), record); err != nil {
@@ -117,7 +117,7 @@ func TestCloudflareDNSProviderNeverReturnsCredentialOrResponseBody(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = provider.Present(context.Background(), DNS01Record{Domain: "preview.example.test", Name: "_acme-challenge.preview.example.test", Value: "value", TTL: time.Minute})
+	_, err = provider.Present(context.Background(), DNS01Record{Domain: "tunnel.example.test", Name: "_acme-challenge.tunnel.example.test", Value: "value", TTL: time.Minute})
 	if err == nil || strings.Contains(err.Error(), token) || strings.Contains(err.Error(), "success") {
 		t.Fatalf("unsafe provider error=%v", err)
 	}
@@ -188,7 +188,7 @@ func TestCloudflareDNSProviderPreservesRequestCausesWithoutExposingText(t *testi
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = provider.Present(context.Background(), DNS01Record{Domain: "preview.example.test", Name: "_acme-challenge.preview.example.test", Value: "value", TTL: time.Minute})
+			_, err = provider.Present(context.Background(), DNS01Record{Domain: "tunnel.example.test", Name: "_acme-challenge.tunnel.example.test", Value: "value", TTL: time.Minute})
 			if err == nil || calls != test.wantCalls {
 				t.Fatalf("Present calls=%d err=%v", calls, err)
 			}
@@ -226,7 +226,7 @@ func TestCloudflareDNSProviderWaitPreservesFinalLookupCause(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = provider.Wait(context.Background(), DNS01Record{Domain: "preview.example.test", Name: "_acme-challenge.preview.example.test", Value: "value", TTL: time.Minute, ProviderID: "record_123"})
+	err = provider.Wait(context.Background(), DNS01Record{Domain: "tunnel.example.test", Name: "_acme-challenge.tunnel.example.test", Value: "value", TTL: time.Minute, ProviderID: "record_123"})
 	if err == nil || !errors.Is(err, ErrDNSChallengePending) || !errors.Is(err, lookupCause) {
 		t.Fatalf("Wait error=%v, want pending plus the final resolver cause", err)
 	}
@@ -237,14 +237,14 @@ func TestCloudflareDNSProviderWaitPreservesFinalLookupCause(t *testing.T) {
 	provider, err = NewCloudflareDNSProvider(CloudflareDNSConfig{
 		BaseURL: "http://127.0.0.1/client/v4/", ZoneID: "zone_123", TokenReference: "secret/cloudflare",
 		TokenSource: testSecretSource{value: []byte("token")}, Resolver: failingTXTResolver{err: &net.DNSError{
-			Err: "private resolver response", Name: "_acme-challenge.preview.example.test", IsNotFound: true, UnwrapErr: syscall.EIO,
+			Err: "private resolver response", Name: "_acme-challenge.tunnel.example.test", IsNotFound: true, UnwrapErr: syscall.EIO,
 		}},
 		PropagationWait: 5 * time.Millisecond, PollInterval: time.Millisecond,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = provider.Wait(context.Background(), DNS01Record{Domain: "preview.example.test", Name: "_acme-challenge.preview.example.test", Value: "value", TTL: time.Minute, ProviderID: "record_123"})
+	err = provider.Wait(context.Background(), DNS01Record{Domain: "tunnel.example.test", Name: "_acme-challenge.tunnel.example.test", Value: "value", TTL: time.Minute, ProviderID: "record_123"})
 	if err == nil || !errors.Is(err, ErrDNSChallengePending) || !errors.Is(err, syscall.EIO) {
 		t.Fatalf("Wait error=%v, want pending plus independent NXDOMAIN cause", err)
 	}
@@ -259,7 +259,7 @@ func TestCloudflareDNSProviderWaitKeepsOrdinaryPropagationPendingExpected(t *tes
 		resolver TXTResolver
 	}{
 		{name: "no TXT answer", resolver: &testTXTResolver{}},
-		{name: "pure NXDOMAIN", resolver: failingTXTResolver{err: &net.DNSError{Err: "no such host", Name: "_acme-challenge.preview.example.test", IsNotFound: true}}},
+		{name: "pure NXDOMAIN", resolver: failingTXTResolver{err: &net.DNSError{Err: "no such host", Name: "_acme-challenge.tunnel.example.test", IsNotFound: true}}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -271,7 +271,7 @@ func TestCloudflareDNSProviderWaitKeepsOrdinaryPropagationPendingExpected(t *tes
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = provider.Wait(context.Background(), DNS01Record{Domain: "preview.example.test", Name: "_acme-challenge.preview.example.test", Value: "value", TTL: time.Minute, ProviderID: "record_123"})
+			err = provider.Wait(context.Background(), DNS01Record{Domain: "tunnel.example.test", Name: "_acme-challenge.tunnel.example.test", Value: "value", TTL: time.Minute, ProviderID: "record_123"})
 			if err != ErrDNSChallengePending {
 				t.Fatalf("Wait error=%v, want direct pending deferral", err)
 			}
@@ -293,7 +293,7 @@ func TestCloudflareDNSProviderWaitPreservesParentCancellationCause(t *testing.T)
 	ctx, cancel := context.WithCancelCause(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- provider.Wait(ctx, DNS01Record{Domain: "preview.example.test", Name: "_acme-challenge.preview.example.test", Value: "value", TTL: time.Minute, ProviderID: "record_123"})
+		done <- provider.Wait(ctx, DNS01Record{Domain: "tunnel.example.test", Name: "_acme-challenge.tunnel.example.test", Value: "value", TTL: time.Minute, ProviderID: "record_123"})
 	}()
 	<-resolver.started
 	cancel(parentCause)

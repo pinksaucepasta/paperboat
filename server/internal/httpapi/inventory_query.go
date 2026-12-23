@@ -114,7 +114,7 @@ func readCursorInventoryQuery(w http.ResponseWriter, r *http.Request, states []s
 	return readInventoryQuery(w, cloned, states, false, extraKeys...)
 }
 
-// readMachineIDFilter reads the optional machine_id filter of a list (one machine's terminals, previews or
+// readMachineIDFilter reads the optional machine_id filter of a list (one machine's terminals, temporary tunnels or
 // tunnels): an exact machine id, at most 128 bytes, no whitespace or NUL.
 func readMachineIDFilter(w http.ResponseWriter, r *http.Request) (string, bool) {
 	machineID := r.URL.Query().Get("machine_id")

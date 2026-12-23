@@ -32,7 +32,7 @@ type Class uint8
 
 const (
 	ClassInteractive Class = iota + 1
-	ClassPreview
+	ClassLease
 	ClassTransfer
 	// ClassDatagram carries private UDP. Its packets have an association, so a congestion window, of their own: a flood on
 	// one port never waits in front of a terminal.
@@ -379,10 +379,10 @@ func quicConfig(sessionConfig SessionConfig) *quic.Config {
 		maximumUniStreams = 16
 	}
 	switch sessionConfig.Class {
-	case ClassPreview:
+	case ClassLease:
 		maximumStreams = 128
 		// HTTP/3 owns control and QPACK unidirectional streams after
-		// authenticated preview admission.
+		// authenticated tunnel admission.
 		maximumUniStreams = 16
 	case ClassTransfer:
 		maximumStreams = 16
@@ -427,7 +427,7 @@ func handshakeTimeout(c SessionConfig) time.Duration {
 }
 
 func validClass(class Class) bool {
-	return class == ClassInteractive || class == ClassPreview || class == ClassTransfer || class == ClassDatagram
+	return class == ClassInteractive || class == ClassLease || class == ClassTransfer || class == ClassDatagram
 }
 
 func validateClientTLS(config *tls.Config) error {

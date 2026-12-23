@@ -756,17 +756,17 @@ func TestVerticalFramedTerminalAndReadiness(t *testing.T) {
 	<-serveDone
 }
 
-func TestDispatcherRejectsEscapedCWDAndRemovedPreviewCapability(t *testing.T) {
+func TestDispatcherRejectsEscapedCWDAndRemovedLeaseCapability(t *testing.T) {
 	server := verticalServer(t)
 	client, peer := net.Pipe()
 	go server.Serve(peer)
 	payload := json.RawMessage(`{"min_version":"1.0","max_version":"1.0","capabilities":["terminal.v1","health.v1"]}`)
 	_ = sendRequest(t, client, protocol.Frame{Type: "hello", RequestID: "req_hello", Version: "1.0", Payload: payload})
 
-	previewFrame := request("req_preview", "op_preview_0001", json.RawMessage(`{"action":"register","identity":"p-attacker-controlled-identity","logical_name":"web","target_host":"127.0.0.1","target_port":3000,"public_acknowledgement":true}`))
-	previewFrame.Capability = "preview.public.v1"
-	if response := sendRequest(t, client, previewFrame); response.Type != "error" {
-		t.Fatalf("overridden preview identity=%#v", response)
+	leaseFrame := request("req_tunnel", "op_tunnel_0001", json.RawMessage(`{"action":"register","identity":"p-attacker-controlled-identity","logical_name":"web","target_host":"127.0.0.1","target_port":3000,"public_acknowledgement":true}`))
+	leaseFrame.Capability = "tunnel.public.v1"
+	if response := sendRequest(t, client, leaseFrame); response.Type != "error" {
+		t.Fatalf("overridden temporary tunnel identity=%#v", response)
 	}
 	escape := filepath.Join("..", "outside")
 	createPayload, _ := json.Marshal(map[string]any{"action": "create", "name": "bad", "cwd": escape, "columns": 80, "rows": 24})

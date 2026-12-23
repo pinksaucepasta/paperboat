@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	// keptMargin is the life an answer must still have to be used: a request can wait 5 s for a starting preview before
+	// keptMargin is the life an answer must still have to be used: a request can wait 5 s for a starting temporary tunnel before
 	// its machine reads the answer, and the machine refuses an expired one.
 	keptMargin  = 5 * time.Second
 	maximumKept = 4096

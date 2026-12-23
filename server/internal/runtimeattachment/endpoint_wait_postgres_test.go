@@ -8,8 +8,8 @@ import (
 
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
@@ -20,7 +20,7 @@ type endpointPullResult struct {
 }
 
 // A delta endpoint pull with wait_ms and nothing to report is held, and a write to an assignment of that edge answers
-// it at once with the route, so every edge learns of a new preview together instead of at its next poll. A pull
+// it at once with the route, so every edge learns of a new temporary tunnel together instead of at its next poll. A pull
 // without a wait answers at once, and a write for another edge does not wake it.
 func TestEndpointPullHeldUntilAnAssignmentIsWrittenOnPostgres(t *testing.T) {
 	f := newAgentFixture(t, "epwait")
@@ -60,7 +60,7 @@ func TestEndpointPullHeldUntilAnAssignmentIsWrittenOnPostgres(t *testing.T) {
 	}
 	register := func(lease string) {
 		t.Helper()
-		host := strings.ReplaceAll(lease, "_", "-") + ".preview.example.test"
+		host := strings.ReplaceAll(lease, "_", "-") + ".tunnel.example.test"
 		f.lease(t, testutil.LeasedTunnel{ID: lease, Host: host})
 	}
 	for node, host := range map[string]string{f.node: "edge.example.test", f.backupNode: "backup.example.test"} {
@@ -69,7 +69,7 @@ func TestEndpointPullHeldUntilAnAssignmentIsWrittenOnPostgres(t *testing.T) {
 	}
 	register(f.prefix + "_first")
 	deltas := []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityEndpointDeltas}
-	for _, edge := range []previewattachment.PreviewEdgeIdentity{f.edge, f.backupEdge} {
+	for _, edge := range []carrierauth.LeaseEdgeIdentity{f.edge, f.backupEdge} {
 		if _, err := f.service.Pull(ctx, edge, deltas); err != nil {
 			t.Fatal(err)
 		}
@@ -89,7 +89,7 @@ func TestEndpointPullHeldUntilAnAssignmentIsWrittenOnPostgres(t *testing.T) {
 	}
 	// Older than the overlap: nothing is left to report.
 	f.exec(t, `UPDATE endpoint_edge_assignments SET changed_at=now()-interval '1 minute'`)
-	pull := func(edge previewattachment.PreviewEdgeIdentity, since string, wait time.Duration) <-chan endpointPullResult {
+	pull := func(edge carrierauth.LeaseEdgeIdentity, since string, wait time.Duration) <-chan endpointPullResult {
 		out := make(chan endpointPullResult, 1)
 		go func() {
 			started := time.Now()
@@ -114,7 +114,7 @@ func TestEndpointPullHeldUntilAnAssignmentIsWrittenOnPostgres(t *testing.T) {
 	<-other
 	f.exec(t, `UPDATE endpoint_edge_assignments SET changed_at=now()-interval '1 minute'`)
 
-	// A new preview answers the held pull of each edge with the route, by notification: a pull that ran out its
+	// A new temporary tunnel answers the held pull of each edge with the route, by notification: a pull that ran out its
 	// 5 s hold would answer with nothing.
 	heldFirst := pull(f.edge, full.Cursor, 5*time.Second)
 	heldBackup := pull(f.backupEdge, backupFull.Cursor, 5*time.Second)

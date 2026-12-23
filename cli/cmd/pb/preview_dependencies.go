@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/spf13/cobra"
 )
 
@@ -13,9 +13,9 @@ type previewDependencies struct {
 	client     func(*cobra.Command) (*api.Client, error)
 	machineID  func() (string, error)
 	carrier    previewCarrierFactory
-	owner      func() (*preview.LocalOwnerSessionClient, error)
+	owner      func() (*tunnellease.LocalOwnerSessionClient, error)
 	isTerminal func(*cobra.Command) bool
-	console    func(*cobra.Command, preview.Lease, preview.LeaseTarget, string, []string, *api.Client, <-chan error, func(context.Context, time.Duration) (time.Time, error)) (previewConsoleResult, error)
+	console    func(*cobra.Command, tunnellease.Lease, tunnellease.LeaseTarget, string, []string, *api.Client, <-chan error, func(context.Context, time.Duration) (time.Time, error)) (previewConsoleResult, error)
 }
 
 type previewDependenciesKey struct{}

@@ -237,7 +237,7 @@ func TestVerifierRejectsRetiredHelperCredentials(t *testing.T) {
 	}
 }
 
-func TestVerifierAcceptsPreviewLaunchWithoutCLIClientSession(t *testing.T) {
+func TestVerifierAcceptsLeaseLaunchWithoutCLIClientSession(t *testing.T) {
 	public, private, _ := ed25519.GenerateKey(rand.Reader)
 	verifier := &Verifier{Issuer: "https://api.paperboat.test", Keys: StaticKeys{"key-1": public}, Now: func() time.Time { return time.Unix(1000, 0) }}
 	token := tokenFor(t, private, "key-1", func(claims map[string]any) {
@@ -249,16 +249,16 @@ func TestVerifierAcceptsPreviewLaunchWithoutCLIClientSession(t *testing.T) {
 		claims["machine_id"] = "machine_22222222-2222-4222-8222-222222222222"
 		claims["user_id"] = "user_11111111-1111-4111-8111-111111111111"
 		claims["actor_id"] = "user_11111111-1111-4111-8111-111111111111"
-		claims["preview_id"] = "preview_33333333-3333-4333-8333-333333333333"
+		claims["tunnel_id"] = "tunnel_33333333-3333-4333-8333-333333333333"
 		claims["owner_session_id"] = "session_44444444-4444-4444-8444-444444444444"
 		claims["owner_session_kind"] = "local_lease"
 		claims["operation_id"] = "operation_55555555-5555-4555-8555-555555555555"
 		claims["target_scheme"] = "http"
 		claims["target_address"] = "127.0.0.1:43871"
 		claims["access_mode"] = "public"
-		claims["endpoint"] = "https://preview-1.tunnels.example.test"
+		claims["endpoint"] = "https://tunnel-1.tunnels.example.test"
 		claims["lease_deadline"] = int64(1100)
-		claims["lease_etag"] = `"ptv1:tunnel:` + base64.RawURLEncoding.EncodeToString([]byte(claims["preview_id"].(string))) + `:1"`
+		claims["lease_etag"] = `"ptv1:tunnel:` + base64.RawURLEncoding.EncodeToString([]byte(claims["tunnel_id"].(string))) + `:1"`
 		claims["state"] = "connecting"
 		claims["allocation_state"] = "pending"
 		claims["edge_state"] = "pending"
@@ -279,7 +279,7 @@ func TestVerifierAcceptsPreviewLaunchWithoutCLIClientSession(t *testing.T) {
 	})
 	claims, err := verifier.VerifyHelperAccess(context.Background(), token)
 	if err != nil || claims.CredentialClass != "tunnel_launch" || claims.MachineID != "machine_22222222-2222-4222-8222-222222222222" {
-		t.Fatalf("preview claims=%+v err=%v", claims, err)
+		t.Fatalf("temporary tunnel claims=%+v err=%v", claims, err)
 	}
 	parts := strings.Split(token, ".")
 	var payload map[string]any
@@ -295,7 +295,7 @@ func TestVerifierAcceptsPreviewLaunchWithoutCLIClientSession(t *testing.T) {
 		_, err = verifier.VerifyHelperAccess(context.Background(), resignToken(string(mustDecodeSegment(t, parts[0])), string(raw), private))
 		valid := kind == "foreground" || kind == "lazy_runtime"
 		if (err == nil) != valid {
-			t.Fatalf("preview owner session kind %q valid=%t: %v", kind, valid, err)
+			t.Fatalf("tunnel owner session kind %q valid=%t: %v", kind, valid, err)
 		}
 	}
 

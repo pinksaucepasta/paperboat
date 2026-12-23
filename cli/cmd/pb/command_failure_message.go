@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsbuild"
 	"net/http"
 	"os"
@@ -114,7 +114,7 @@ func commandFailureMessage(err error, failure commandFailure) string {
 			return "Windows administrator approval was not given. Run the command again and approve the Windows prompt."
 		}
 	}
-	if boundedErrorWalk(err, func(e error) bool { return e == preview.ErrOwnerSessionLeaseLimit }) {
+	if boundedErrorWalk(err, func(e error) bool { return e == tunnellease.ErrOwnerSessionLeaseLimit }) {
 		return previewSessionLimitMessage
 	}
 	if boundedErrorWalk(err, func(e error) bool { return e == ErrPreviewOwnerSessionUnavailable }) && failure.kind != commandCanceled && failure.kind != commandInteractiveCanceled {

@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -37,7 +37,7 @@ import (
 
 // PLAN 3a step 4.1: a tunnel moves onto the endpoint engine only when its agent and every edge the
 // agent holds carriers to serve tunnel endpoints, and only while all its routes are HTTP; its route
-// is then assigned to each edge over the agent's runtime carrier, never as a preview admission.
+// is then assigned to each edge over the agent's runtime carrier, never as a tunnel admission.
 func TestTunnelsMoveOntoTheEngineOnlyWhenAgentAndEdgesServeThemOnPostgres(t *testing.T) {
 	f := newAgentFixture(t, "tunnelep")
 	tunnel, route, tcpRoute := "tunnel_"+f.prefix, "route_"+f.prefix, "route_tcp_"+f.prefix
@@ -101,13 +101,13 @@ VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('ro
 	}
 	f.key = base64.RawURLEncoding.EncodeToString(ed25519.NewKeyFromSeed(seedBytes).Public().(ed25519.PublicKey))
 	f.exec(t, `UPDATE user_machines SET public_identity_key=$2 WHERE id=$1`, f.machine, f.key)
-	// An agent that serves previews only keeps its tunnel on the connector.
+	// An agent that serves temporary tunnels only keeps its tunnel on the connector.
 	attach([]string{runtimewire.CapabilityEndpoints})
 	sync()
 	if endpoint, _, _ := state(); endpoint {
 		t.Fatal("tunnel moved for an agent without tunnel endpoints")
 	}
-	// The agent serves tunnels, but its edges only serve previews: still the connector.
+	// The agent serves tunnels, but its edges only serve temporary tunnels: still the connector.
 	if _, err := f.service.Pull(f.ctx, f.edge, []string{runtimewire.CapabilityEndpoints}); err != nil {
 		t.Fatal(err)
 	}
@@ -516,7 +516,7 @@ VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'conn
 		t.Fatalf("route answer moved between idle pulls: %v %v\n%s\n%s", errA, errB, encodedA, encodedB)
 	}
 	checkWorkerHandover(t, f, control, route)
-	// Tunnel routes reach the edge with its route snapshot, never as preview admissions.
+	// Tunnel routes reach the edge with its route snapshot, never as tunnel admissions.
 	values, err := f.service.Pull(f.ctx, f.edge, both)
 	if err != nil {
 		t.Fatal(err)
@@ -676,7 +676,7 @@ VALUES ($1,$2,$3,decode(repeat('44',32),'hex'),'domain.create','domain_binding',
 	routeOperation := "op_route_" + f.prefix
 	f.exec(t, `INSERT INTO operations (id,account_id,idempotency_key,request_hash,operation_type,resource_kind,resource_id,phase,state,progress,outcome,correlation_id,created_at,updated_at)
 VALUES ($1,$2,$3,decode(repeat('42',32),'hex'),'route.create','route',$4,'connecting','running',50,'changed',$5,now(),now())`, routeOperation, f.account, "idem_"+routeOperation, route, "cor_"+routeOperation)
-	routeStore, err := previewtunnelstore.New(f.database)
+	routeStore, err := tunnelstore.New(f.database)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -725,7 +725,7 @@ VALUES ($1,$2,$3,decode(repeat('46',32),'hex'),'route.delete','route',$4,'connec
 	f.exec(t, `DELETE FROM tunnel_route_origin_health WHERE route_id=$1`, route)
 	// An operator edge's usage report for an engine route is bound to the route the edge serves, at the
 	// tunnel route generation and agent environment its ingress decision carried: the usage endpoint read
-	// only connector, preview and carrier paths and refused every engine report (staging, 4/s).
+	// only connector, tunnel and carrier paths and refused every engine report (staging, 4/s).
 	var environment string
 	var generation int64
 	if err := f.database.SQL().QueryRowContext(f.ctx, `SELECT m.environment_id,r.generation FROM user_machines m, tunnel_routes r WHERE m.id=$1 AND r.id=$2`, f.machine, route).Scan(&environment, &generation); err != nil {
@@ -959,7 +959,7 @@ VALUES ($1,$2,$3,decode(repeat('46',32),'hex'),'route.delete','route',$4,'connec
 	blockedMove := "blocked-" + endpointID[:8]
 	patch(blockedMove)
 	f.exec(t, `UPDATE tunnel_address_holds SET until=now()-interval '1 second' WHERE hostname=$1`, blockedMove+".tunnels.example.test")
-	if _, err := f.database.SQL().ExecContext(f.ctx, `SELECT paperboat.claim_managed_hostname($1,'preview','pre_moving')`, blockedMove+".tunnels.example.test"); err == nil {
+	if _, err := f.database.SQL().ExecContext(f.ctx, `SELECT paperboat.claim_managed_hostname($1,'temporary tunnel','pre_moving')`, blockedMove+".tunnels.example.test"); err == nil {
 		t.Fatal("a new resource claimed a name the edges may still serve for the move")
 	}
 	var reserved string

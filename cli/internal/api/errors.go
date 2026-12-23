@@ -166,7 +166,7 @@ func planLimitMessage(code string, details map[string]any, billing string) strin
 	return message
 }
 
-// FreeBrowserGateLine is the one line pb prints for a public preview or HTTP tunnel the server marked
+// FreeBrowserGateLine is the one line pb prints for a public temporary tunnel or HTTP tunnel the server marked
 // signin_required_free: who can open it, and where to lift it. "" for any other effective access.
 func FreeBrowserGateLine(effectiveAccess, upgradeURL string) string {
 	if effectiveAccess != "signin_required_free" {

@@ -357,12 +357,12 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	}
 	offlineAuditUploads := newOfflineAuditService(offlineAudit, controlURL, machineID, runtimeConfig.StateRoot, transport, renewingTokens, operationID, reachable)
 	runtimeService := serviceGroup{availabilityService, runtimeObservation, offlineAuditUploads}
-	previewAssembly, err := newProductionPreviewAssembly(productionPreviewAssemblyConfig{
+	leaseAssembly, err := newProductionLeaseAssembly(productionLeaseAssemblyConfig{
 		ControlURL: controlURL.String(), StateRoot: runtimeConfig.StateRoot, MachineID: machineID, InstallationGeneration: machineRegistration.InstallationGeneration, BootID: lazyBootID, OSBootID: bootState.OSBootID,
 		LocalControlToken: localControlToken, Transport: transport, RunContext: ctx,
 		InspectorStore: inspectorStore, InspectorRegistry: inspectorRegistry, InspectorHTTP: inspectorService, InboxPath: inboxPath,
 		PrivateRoutesEvents: machineEvents.Subscribe(machineevents.TopicPrivateRoutes),
-		PreviewsChanged:     machineEvents.Subscribe(machineevents.TopicTunnels).Changed(),
+		LeasesChanged:       machineEvents.Subscribe(machineevents.TopicTunnels).Changed(),
 	})
 	if err != nil {
 		return nil, err
@@ -388,20 +388,20 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 			return server.BrowserTerminalIdentity{}, err
 		}
 		return productionBrowserTerminalIdentity(runtimeConfig.StateRoot, machineID, uint64(machineRegistration.InstallationGeneration))
-	}, AuthorizationService: authorizationRefresh, NetworkMonitor: networkChanges, PreviewDispatcher: previewAssembly, CreateTunnel: previewAssembly.createTunnel, PreviewRecovery: previewAssembly, PreviewOwnerSessions: previewAssembly.OwnerSessionLeases(), RuntimeObservationService: runtimeService, RecordTerminalJoin: runtimeObservation.sender.RecordTerminalJoin, RecordExecEnd: ExecEndAudit(offlineAudit), ManagedEnvironment: managedEnvironment, Metrics: metrics, HealthTracker: healthTracker, LocalControlToken: localControlToken, Inspector: inspectorService, ManagedSSH: managedSSHHost, ManagedSSHService: managedSSHService, Capabilities: capabilityController}
+	}, AuthorizationService: authorizationRefresh, NetworkMonitor: networkChanges, LeaseDispatcher: leaseAssembly, CreateTunnel: leaseAssembly.createTunnel, LeaseRecovery: leaseAssembly, LeaseOwnerSessions: leaseAssembly.OwnerSessionLeases(), RuntimeObservationService: runtimeService, RecordTerminalJoin: runtimeObservation.sender.RecordTerminalJoin, RecordExecEnd: ExecEndAudit(offlineAudit), ManagedEnvironment: managedEnvironment, Metrics: metrics, HealthTracker: healthTracker, LocalControlToken: localControlToken, Inspector: inspectorService, ManagedSSH: managedSSHHost, ManagedSSHService: managedSSHService, Capabilities: capabilityController}
 	if descriptor := environ("PAPERBOAT_RUNTIME_LISTEN_FD"); descriptor != "" {
 		dependencies.Listener = inheritedRuntimeListener(descriptor, listen)
 	}
 	var engineTunnels *runtimeattachment.EngineTunnels
 	{
-		// Not private_routes: it moves for every preview and route of the whole account, and the attachment answer holds
-		// only this machine's edges, previews and tunnels.
+		// Not private_routes: it moves for every tunnel and route of the whole account, and the attachment answer holds
+		// only this machine's edges, tunnels.
 		attachment, attachErr := runtimeattachment.New(runtimeattachment.Config{ControlURL: controlURL.String(), StateRoot: runtimeConfig.StateRoot, Transport: transport, MachineID: machineID, WorkerGeneration: bootState.Generation, InstallationGeneration: uint64(machineRegistration.InstallationGeneration), ListenAddress: listen, Wake: machineEvents.Subscribe(machineevents.TopicTunnels).Changed(), EdgesChanged: machineEvents.Subscribe(machineevents.TopicEdges).Changed()})
 		if attachErr != nil {
 			return nil, attachErr
 		}
-		// Previews are endpoint routes on this agent's runtime carriers (PLAN 3a).
-		if bindErr := previewAssembly.runtime.BindAgentCarriers(attachment); bindErr != nil {
+		// Temporary tunnels are endpoint routes on this agent's runtime carriers (PLAN 3a).
+		if bindErr := leaseAssembly.runtime.BindAgentCarriers(attachment); bindErr != nil {
 			return nil, errors.Join(ErrProductionInvalid, bindErr)
 		}
 		dependencies.RuntimeAttachmentService = attachment
@@ -415,7 +415,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		streams.Inspector, streams.Registry, streams.InspectorHTTP = inspectorStore, inspectorRegistry, inspectorService
 		engineTunnels = &runtimeattachment.EngineTunnels{Service: attachment, Forwarder: *streams, Prober: prober, Events: machineEvents.Subscribe(machineevents.TopicTunnels)}
 	}
-	nativePrivateValidators := []productionNativePrivateValidator{localNativePrivateValidator(previewAssembly.dispatcher)}
+	nativePrivateValidators := []productionNativePrivateValidator{localNativePrivateValidator(leaseAssembly.dispatcher)}
 	lanAccess := newLANDialer(machineServiceObserver.nativePrivateGrant, machineID, lazyBootID, machineRegistration.InstallationGeneration)
 	privateUDP := lanAccess.openUDP(&tunnelmanager.UDPOrigins{})
 	nativePrivateValidators = append(nativePrivateValidators, machineServiceObserver.validateMachineService, lanAccess.validate)
@@ -799,7 +799,7 @@ func waitForPeerEnrollment(ctx context.Context, enrollment peerEnrollmentEnsurer
 // newInspectorService creates the daemon's one shared inspector capture
 // store, replay registry and loopback HTTP service. Captures stay in memory;
 // a restart deletes them, but the capture switches the owner set survive it
-// for every tunnel and for every preview that resumes. Every operation re-verifies the caller's grant
+// for every tunnel and for every temporary tunnel that resumes. Every operation re-verifies the caller's grant
 // against live server authority over the host's machine identity; there is no
 // local-owner substitution.
 func newInspectorService(controlURL, stateRoot string, transport http.RoundTripper) (*inspectorapi.Service, *inspector.Store, *inspector.Registry, error) {
@@ -813,7 +813,7 @@ func newInspectorService(controlURL, stateRoot string, transport http.RoundTripp
 	}
 	store := inspector.NewStore()
 	// shortcut: the setting of a tunnel deleted while the daemon was down stays in the file (2000 fit), upgrade when the server names deleted routes
-	if err := store.RestorePolicies(filepath.Join(stateRoot, "preview", "inspector-policies.json")); err != nil {
+	if err := store.RestorePolicies(filepath.Join(stateRoot, "tunnel", "inspector-policies.json")); err != nil {
 		return nil, nil, nil, err
 	}
 	registry := inspector.NewRegistry()

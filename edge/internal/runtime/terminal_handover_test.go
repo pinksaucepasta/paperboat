@@ -36,7 +36,7 @@ func TestHeldRuntimeStreamCrossesAWorkerHandover(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			routes, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
+			routes, err := edgehttp.NewDataCarrierLeaseRegistry(edgehttp.DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -60,7 +60,7 @@ func TestHeldRuntimeStreamCrossesAWorkerHandover(t *testing.T) {
 			handleInBackground(t, ctx, w, oldServer)
 			host := oldRuntime.Hostname
 			waitRuntime(t, func() bool { r, ok := routes.Lookup(host); return ok && r.Server == oldServer })
-			transport, err := edgehttp.NewDataCarrierPreviewTransport(edgehttp.DataCarrierPreviewTransportConfig{Registry: routes, StreamOpenTimeout: time.Second})
+			transport, err := edgehttp.NewDataCarrierLeaseTransport(edgehttp.DataCarrierLeaseTransportConfig{Registry: routes, StreamOpenTimeout: time.Second})
 			if err != nil {
 				t.Fatal(err)
 			}

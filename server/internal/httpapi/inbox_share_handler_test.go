@@ -10,8 +10,8 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/inboxdispatch"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
@@ -35,24 +35,24 @@ func shareBody(hours int) string {
 
 func TestInboxShareCreatesAFileTunnelOnThatMachine(t *testing.T) {
 	inbox := &fakeInboxAPI{size: 10}
-	previews := &fakePreviewLeaseAPI{create: previewv1.CreateResult{
-		Preview: previewv1.Preview{ID: "tunnel_1"}, ETag: `"e"`,
-		Operation: previewtunnelapi.Operation{ID: "operation_1", State: "succeeded"},
+	leases := &fakeTunnelLeaseAPI{create: tunnellease.CreateResult{
+		Tunnel: tunnellease.Tunnel{ID: "tunnel_1"}, ETag: `"e"`,
+		Operation: tunnelapi.Operation{ID: "operation_1", State: "succeeded"},
 	}}
-	handler := userMachineInboxShare(fakeInboxAuthority{}, inbox, previews, 1<<20)
+	handler := userMachineInboxShare(fakeInboxAuthority{}, inbox, leases, 1<<20)
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, shareHTTP(t, validInboxFile, shareBody(8), "key-1"))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status %d body %s", recorder.Code, recorder.Body)
 	}
 	var answer struct {
-		Data previewv1.Preview `json:"data"`
+		Data tunnellease.Tunnel `json:"data"`
 	}
 	if err := json.Unmarshal(recorder.Body.Bytes(), &answer); err != nil || answer.Data.ID != "tunnel_1" || recorder.Header().Get("ETag") != `"e"` {
 		t.Fatalf("answer %s (%v)", recorder.Body, err)
 	}
-	got := previews.createRequest
-	if got.OwnerMachineID != "machine_1" || got.OwnerSessionKind != "foreground" || got.Target != (previewv1.Target{Scheme: "file", Address: validInboxFile}) ||
+	got := leases.createRequest
+	if got.OwnerMachineID != "machine_1" || got.OwnerSessionKind != "foreground" || got.Target != (tunnellease.Target{Scheme: "file", Address: validInboxFile}) ||
 		got.AccessMode != "public" || got.ExpiresAt == nil || got.IdempotencyKey != "key-1" || got.Domains == nil || !strings.HasPrefix(got.OwnerSessionID, "console_") {
 		t.Fatalf("create request %+v", got)
 	}
@@ -62,7 +62,7 @@ func TestInboxShareCreatesAFileTunnelOnThatMachine(t *testing.T) {
 	// The same key replays the same create: the owner session does not change between retries.
 	first := got.OwnerSessionID
 	handler.ServeHTTP(httptest.NewRecorder(), shareHTTP(t, validInboxFile, shareBody(8), "key-1"))
-	if previews.createRequest.OwnerSessionID != first {
+	if leases.createRequest.OwnerSessionID != first {
 		t.Fatal("owner session must be derived from the Idempotency-Key")
 	}
 }
@@ -88,16 +88,16 @@ func TestInboxShareRefusals(t *testing.T) {
 		{"plan limit", fakeInboxAuthority{}, &fakeInboxAPI{size: 1},
 			&planlimits.LimitError{Kind: planlimits.Publications, Plan: planlimits.Free, Limit: 1, Used: 1}, validInboxFile, shareBody(1), "k", http.StatusConflict, ""},
 		{"owner denied", fakeInboxAuthority{}, &fakeInboxAPI{size: 1},
-			previewv1.ErrOwnerDenied, validInboxFile, shareBody(1), "k", http.StatusForbidden, "forbidden"},
+			tunnellease.ErrOwnerDenied, validInboxFile, shareBody(1), "k", http.StatusForbidden, "forbidden"},
 	}
 	for _, tc := range cases {
-		previews := &fakePreviewLeaseAPI{err: tc.createErr}
+		leases := &fakeTunnelLeaseAPI{err: tc.createErr}
 		recorder := httptest.NewRecorder()
-		userMachineInboxShare(tc.authority, tc.inbox, previews, 1<<20).ServeHTTP(recorder, shareHTTP(t, tc.fileID, tc.body, tc.key))
+		userMachineInboxShare(tc.authority, tc.inbox, leases, 1<<20).ServeHTTP(recorder, shareHTTP(t, tc.fileID, tc.body, tc.key))
 		if recorder.Code != tc.status || tc.code != "" && !strings.Contains(recorder.Body.String(), `"`+tc.code+`"`) {
 			t.Fatalf("%s: status %d body %s", tc.name, recorder.Code, recorder.Body)
 		}
-		if tc.createErr == nil && previews.createRequest.Target.Scheme != "" {
+		if tc.createErr == nil && leases.createRequest.Target.Scheme != "" {
 			t.Fatalf("%s: a refused share must not create a tunnel", tc.name)
 		}
 	}

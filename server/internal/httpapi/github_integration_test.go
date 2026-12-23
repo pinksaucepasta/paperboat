@@ -68,8 +68,8 @@ func TestGitHubOAuthProvisionAndSecretRedaction(t *testing.T) {
 	if fake.Created != 1 {
 		t.Fatalf("created repos = %d, want 1", fake.Created)
 	}
-	if !strings.Contains(strings.Join(fake.PutFiles, "\n"), ".paperboat/preview-url-skill.md") {
-		t.Fatalf("preview URL skill fixture was not initialized: %#v", fake.PutFiles)
+	if !strings.Contains(strings.Join(fake.PutFiles, "\n"), ".paperboat/tunnel-url-skill.md") {
+		t.Fatalf("temporary tunnel URL skill fixture was not initialized: %#v", fake.PutFiles)
 	}
 
 	retry := httptest.NewRecorder()

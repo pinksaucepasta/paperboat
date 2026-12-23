@@ -16,16 +16,16 @@ import (
 
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/privateaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 )
 
-// PLAN 3a step 1: a preview endpoint is served over the agent's runtime carriers. Its route is
+// PLAN 3a step 1: a tunnel endpoint is served over the agent's runtime carriers. Its route is
 // assigned to every edge where the agent holds a carrier that can serve endpoints, and is sent
 // only to an edge that can admit it; the edge's observation marks the assignment ready.
 // agentFixture is an account with one enrolled machine, its runtime route and two edges: the
@@ -36,9 +36,9 @@ type agentFixture struct {
 	prefix, account, machine, env, route, key string
 	node, backupNode                          string
 	service                                   *Service
-	proof                                     previewattachment.MachineProof
+	proof                                     carrierauth.MachineProof
 	request                                   runtimewire.Request
-	edge, backupEdge                          previewattachment.PreviewEdgeIdentity
+	edge, backupEdge                          carrierauth.LeaseEdgeIdentity
 }
 
 func (f *agentFixture) exec(t *testing.T, query string, args ...any) {
@@ -132,10 +132,10 @@ func newAgentFixture(t *testing.T, name string) *agentFixture {
 VALUES($1,'default','1.0',$2,'ready',true,now(),$3,$4,ARRAY['edge']::text[],ARRAY['http3','http2']::text[],0,now(),now()+interval '1 hour',$5,7272,7273,$6,'fixture certificate')`, n.id, n.epoch, n.region, n.domain, n.host, "sha256:"+strings.Repeat(n.pin, 64))
 	}
 	f.service = &Service{DB: database}
-	f.proof = previewattachment.MachineProof{UserID: f.account, MachineID: f.machine, OperationID: "operation_endpoint", InstallationGeneration: 1}
+	f.proof = carrierauth.MachineProof{UserID: f.account, MachineID: f.machine, OperationID: "operation_endpoint", InstallationGeneration: 1}
 	f.request = runtimewire.Request{OperationID: f.proof.OperationID, ProcessID: "process_endpoint", WorkerGeneration: 1, InstallationGeneration: 1, RuntimeListenPort: 48080}
-	f.edge = previewattachment.PreviewEdgeIdentity{NodeID: f.node, ProcessEpoch: "epoch_endpoint"}
-	f.backupEdge = previewattachment.PreviewEdgeIdentity{NodeID: f.backupNode, ProcessEpoch: "epoch_backup"}
+	f.edge = carrierauth.LeaseEdgeIdentity{NodeID: f.node, ProcessEpoch: "epoch_endpoint"}
+	f.backupEdge = carrierauth.LeaseEdgeIdentity{NodeID: f.backupNode, ProcessEpoch: "epoch_backup"}
 	return f
 }
 
@@ -145,7 +145,7 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 	account, machine, node, backupNode := f.account, f.machine, f.node, f.backupNode
 	lease := prefix + "_lease"
 	endpoint := "lease_" + lease
-	host := strings.ReplaceAll(prefix, "_", "-") + ".preview.example.test"
+	host := strings.ReplaceAll(prefix, "_", "-") + ".tunnel.example.test"
 	exec := func(query string, args ...any) {
 		t.Helper()
 		f.exec(t, query, args...)
@@ -171,9 +171,9 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 		return out
 	}
 
-	readiness := endpoints.PreviewReadiness{DB: database}
+	readiness := endpoints.LeaseReadiness{DB: database}
 	gate := func() error {
-		return readiness.RequirePreviewAttachmentReady(ctx, account, lease, "operation_unused", machine, "owner_session_endpoint")
+		return readiness.RequireLeaseAttachmentReady(ctx, account, lease, "operation_unused", machine, "owner_session_endpoint")
 	}
 	served := func() []string {
 		t.Helper()
@@ -193,7 +193,7 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 		return out
 	}
 
-	// An agent that does not advertise endpoints gets no assignment and its previews are not served.
+	// An agent that does not advertise endpoints gets no assignment and its temporary tunnels are not served.
 	if _, err := service.Attach(ctx, proof, request); err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 		t.Fatalf("assignments for an agent without the endpoints capability: %v", got)
 	}
 	if err := gate(); !errors.Is(err, endpoints.ErrNotServing) {
-		t.Fatalf("readiness of a preview whose agent lacks the capability = %v, want not serving", err)
+		t.Fatalf("readiness of a temporary tunnel whose agent lacks the capability = %v, want not serving", err)
 	}
 	request.Capabilities = capable
 	a, err := service.Attach(ctx, proof, request)
@@ -211,9 +211,9 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 	if got := assignments(); len(got) != 2 || got[node] != "active/false" || got[backupNode] != "active/false" {
 		t.Fatalf("assignments after capable attach = %v, want both edges active and unobserved", got)
 	}
-	// A preview created while the agent already holds both carriers is assigned to both, the same assignments the full
+	// A temporary tunnel created while the agent already holds both carriers is assigned to both, the same assignments the full
 	// reconcile derives, without running it (it read every live lease of the agent: F21-168).
-	lease2, host2 := prefix+"_lease2", strings.ReplaceAll(prefix, "_", "-")+"-two.preview.example.test"
+	lease2, host2 := prefix+"_lease2", strings.ReplaceAll(prefix, "_", "-")+"-two.tunnel.example.test"
 	f.lease(t, testutil.LeasedTunnel{ID: lease2, Host: host2, Session: "owner_session_endpoint", Target: "127.0.0.1:3001", AccessMode: "team"})
 	endpoint2 := "lease_" + lease2
 	generations := func() string {
@@ -226,13 +226,13 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 	}
 	afterCreate := generations()
 	if want := 4; strings.Count(afterCreate, ",")+1 != want || !strings.Contains(afterCreate, endpoint2+"/"+node+"/active/false/") || !strings.Contains(afterCreate, endpoint2+"/"+backupNode+"/active/false/") {
-		t.Fatalf("assignments after creating a preview on a machine with two carriers = %s", afterCreate)
+		t.Fatalf("assignments after creating a temporary tunnel on a machine with two carriers = %s", afterCreate)
 	}
 	if err := database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return endpoints.ReconcileAgentTx(ctx, tx, machine) }); err != nil {
 		t.Fatal(err)
 	}
 	if afterReconcile := generations(); afterReconcile != afterCreate {
-		t.Fatalf("the full reconcile changed what creating the preview assigned:\n%s\n%s", afterCreate, afterReconcile)
+		t.Fatalf("the full reconcile changed what creating the temporary tunnel assigned:\n%s\n%s", afterCreate, afterReconcile)
 	}
 	exec(`DELETE FROM tunnels WHERE id=$1`, lease2)
 	// No edge has advertised endpoints yet: nothing is served.
@@ -243,7 +243,7 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 		t.Fatalf("readiness before the edges admit endpoints = %v, want not serving", err)
 	}
 	backupEdge := f.backupEdge
-	for _, e := range []previewattachment.PreviewEdgeIdentity{edge, backupEdge} {
+	for _, e := range []carrierauth.LeaseEdgeIdentity{edge, backupEdge} {
 		if _, err := service.Pull(ctx, e, capable); err != nil {
 			t.Fatal(err)
 		}
@@ -421,16 +421,16 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 	if got := served(); len(got) != 1 || got[0] != node+"/ready" {
 		t.Fatalf("routes after origin ready = %v", got)
 	}
-	// The app stopping does not withdraw the route: the preview shows origin_unavailable, not a
+	// The app stopping does not withdraw the route: the temporary tunnel shows origin_unavailable, not a
 	// pending route ("connecting"), and the app's health stays in origin_state.
 	exec(`UPDATE tunnel_leases SET origin_state='down' WHERE tunnel_id=$1`, lease)
 	if got := served(); len(got) != 1 || got[0] != node+"/ready" {
 		t.Fatalf("routes while the app is down = %v, want %s/ready", got, node)
 	}
 	exec(`UPDATE tunnel_leases SET origin_state='ready' WHERE tunnel_id=$1`, lease)
-	// A managed preview's route is pending until EVERY live edge serves it: the wildcard answers with all of them
+	// A managed temporary tunnel's route is pending until EVERY live edge serves it: the wildcard answers with all of them
 	// and edges do not forward, so a visitor may land on any live edge.
-	store, err := previewtunnelstore.New(database)
+	store, err := tunnelstore.New(database)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -438,7 +438,7 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 	exec(`UPDATE control_tunnel_nodes SET public_ingress_ipv4='192.0.2.11',public_ingress_verified_at=now(),last_heartbeat_at=now() WHERE id=$1`, backupNode)
 	pending := func() bool {
 		t.Helper()
-		record, err := store.GetPreviewLeaseV1(ctx, account, lease)
+		record, err := store.GetTunnelLeaseV1(ctx, account, lease)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -454,21 +454,21 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 			t.Fatalf("%s: readiness gate = %v disagrees with pending = %v", why, err, want)
 		}
 	}
-	agree(true, "a preview served by one of two live edges")
+	agree(true, "a temporary tunnel served by one of two live edges")
 	exec(`UPDATE endpoint_edge_assignments SET observed_ready=true,observed_at=now() WHERE endpoint_id=$1 AND edge_node_id=$2`, endpoint, backupNode)
-	agree(false, "a preview served by every live edge")
-	// A private preview served by both edges has one route row per edge; the grant for the edge the
+	agree(false, "a temporary tunnel served by every live edge")
+	// A private temporary tunnel served by both edges has one route row per edge; the grant for the edge the
 	// agent's carrier is on must bind that edge's row, never the other one (macOS: wrong_route, 2026-11-05).
-	resolver, err := privateaccess.NewPreviewRouteResolver(database)
+	resolver, err := privateaccess.NewLeaseRouteResolver(database)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, edge := range []previewattachment.PreviewEdgeIdentity{f.edge, f.backupEdge} {
+	for _, edge := range []carrierauth.LeaseEdgeIdentity{f.edge, f.backupEdge} {
 		for attempt := 0; attempt < 20; attempt++ { // the pair has no row order; repeat so a wrong pick shows
 			binding, err := resolver.ResolvePrivate(ctx, privateaccess.Lookup{AccountID: account, Edge: privateaccess.EdgeIdentity{NodeID: edge.NodeID, ProcessEpoch: edge.ProcessEpoch},
 				Request: privateaccess.Request{ResourceKind: privateaccess.ResourceTunnel, ResourceID: lease, RouteID: lease, OperationID: lease}})
 			if err != nil || binding.EdgeNodeID != edge.NodeID || binding.EdgeProcessEpoch != edge.ProcessEpoch {
-				t.Fatalf("private preview binding for edge %s = %+v, %v; want that edge's own route", edge.NodeID, binding, err)
+				t.Fatalf("private temporary tunnel binding for edge %s = %+v, %v; want that edge's own route", edge.NodeID, binding, err)
 			}
 		}
 	}
@@ -476,14 +476,14 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 	exec(`UPDATE control_tunnel_nodes SET drain_deadline=now()+interval '1 hour' WHERE id=$1`, backupNode)
 	agree(false, "a drained edge")
 	exec(`UPDATE control_tunnel_nodes SET drain_deadline=NULL WHERE id=$1`, backupNode)
-	// A customer's own edge never serves a managed preview, so it is not waited for: a self-hosted edge that is
-	// live and does not hold the route must not keep every managed preview "connecting" (staging 2026-11-16,
-	// F21-168: two live edges of another account's pool held a managed preview pending forever).
+	// A customer's own edge never serves a managed temporary tunnel, so it is not waited for: a self-hosted edge that is
+	// live and does not hold the route must not keep every managed temporary tunnel "connecting" (staging 2026-11-16,
+	// F21-168: two live edges of another account's pool held a managed temporary tunnel pending forever).
 	agree(true, "setup: the unserved live edge")
 	exec(`INSERT INTO selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete) VALUES($1,$2,$3,$3,'fixture','customer edge','tunnel','account',$4,$1,true)`, prefix+"_customer_edge", backupNode, []byte(strings.Repeat("k", 32)), prefix+"_other_account")
 	agree(false, "a customer's self-hosted edge that does not serve the route")
 	exec(`DELETE FROM selfhost_installations WHERE id=$1`, prefix+"_customer_edge")
-	// The owner's native `pb preview inspect` gets its inspector network scope from a preview served
+	// The owner's native `pb preview inspect` gets its inspector network scope from a temporary tunnel served
 	// as an endpoint route (it read only the legacy attachments, so the dial was refused).
 	cli, credential := prefix+"_cli", prefix+"_inspector"
 	exec(`INSERT INTO cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,$1,'endpoint test','desktop','test',ARRAY['machines:connect'],'active',now(),now())`, cli, account)
@@ -510,7 +510,7 @@ SELECT $1::text,sha256(convert_to($1::text,'UTF8')),$2,$2,'tunnel',$3,'rte_'||$3
 		t.Fatal("inspector admission outlived the lease")
 	}
 	exec(`UPDATE tunnel_leases SET lease_deadline=now()+interval '1 hour' WHERE tunnel_id=$1`, lease)
-	// Edge bandwidth on the endpoint route is attributed to the preview (the projection found previews
+	// Edge bandwidth on the endpoint route is attributed to the temporary tunnel (the projection found temporary tunnels
 	// only through the legacy attachments).
 	usage := prefix + "_usage"
 	t.Cleanup(func() {
@@ -551,7 +551,7 @@ SELECT $1::text,sha256(convert_to($1::text,'UTF8')),$2,$2,'tunnel',$3,'rte_'||$3
 	// The lease ends: the route leaves the edge snapshot at once and the next reconcile removes it.
 	f.endLease(t, lease)
 	if values, err := service.Pull(ctx, edge, capable); err != nil || len(values) != 1 {
-		t.Fatalf("stopped preview still pulled: %d, %v", len(values), err)
+		t.Fatalf("stopped temporary tunnel still pulled: %d, %v", len(values), err)
 	}
 	if _, err := service.Attach(ctx, proof, request); err != nil {
 		t.Fatal(err)

@@ -210,7 +210,7 @@ func TestAddressReconcilerPersistsUncertainWriteAndRetainsHealthyRecordOnPostgre
 	if err := reconciler.Reconcile(context.Background(), withdraw); err != nil {
 		t.Fatalf("NXDOMAIN withdrawal verification: %v", err)
 	}
-	// Deleting an exact preview record exposes its parent wildcard. That is a
+	// Deleting an exact tunnel record exposes its parent wildcard. That is a
 	// completed withdrawal, not an endless provider retry consuming DNS budget.
 	resolver.values, resolver.err = []string{"8.8.4.4"}, nil
 	withdraw.ReadinessVersion, withdraw.ObservedAt = "withdraw_wildcard", now.Add(2500*time.Millisecond)
@@ -505,7 +505,7 @@ func TestAddressPublishWritesEveryAddressWithoutWaitingForResolverOnPostgres(t *
 		t.Fatal(err)
 	}
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
-	host, owner := "publish-"+suffix+".example.test", "preview_"+suffix
+	host, owner := "publish-"+suffix+".example.test", "tunnel_"+suffix
 	t.Cleanup(func() {
 		_, _ = database.Pool().Exec(context.Background(), `DELETE FROM edge_dns_publications WHERE hostname=$1`, host)
 	})
@@ -639,7 +639,7 @@ func TestAddressPublishRecordsAFailureAfterItsBudgetExpiredOnPostgres(t *testing
 		t.Fatal(err)
 	}
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
-	host, owner := "budget-"+suffix+".example.test", "preview_"+suffix
+	host, owner := "budget-"+suffix+".example.test", "tunnel_"+suffix
 	t.Cleanup(func() {
 		_, _ = database.Pool().Exec(context.Background(), `DELETE FROM edge_dns_publications WHERE hostname=$1`, host)
 	})

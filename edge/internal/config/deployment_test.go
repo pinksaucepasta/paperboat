@@ -85,7 +85,7 @@ func TestSelfHostedStartsWithoutManagedDomains(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "deployment.json")
 	value := validDeploymentJSON()
-	for _, domain := range []string{"tunnels.example.test", "tunnels.example.test", "runtime.example.test"} {
+	for _, domain := range []string{"tunnels.example.test", "runtime.example.test"} {
 		value = strings.ReplaceAll(value, domain, "")
 	}
 	value = strings.Replace(value, `{`, `{"self_hosted":true,`, 1)
@@ -133,22 +133,22 @@ func TestDeploymentAllowsSharedPublicBaseAndRejectsRuntimeOverlap(t *testing.T) 
 	}
 }
 
-func TestPreviewCarrierIntervalDefaultsBelowControlInterval(t *testing.T) {
+func TestLeaseCarrierIntervalDefaultsBelowControlInterval(t *testing.T) {
 	deployment, err := LoadDeployment(writeDeployment(t, validDeploymentJSON()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := deployment.PreviewCarrierPollInterval(); got != DefaultPreviewCarrierInterval || got >= deployment.ControlInterval {
-		t.Fatalf("default preview carrier interval = %s with control interval %s", got, deployment.ControlInterval)
+	if got := deployment.LeaseCarrierPollInterval(); got != DefaultLeaseCarrierInterval || got >= deployment.ControlInterval {
+		t.Fatalf("default tunnel carrier interval = %s with control interval %s", got, deployment.ControlInterval)
 	}
-	explicit := strings.TrimSuffix(validDeploymentJSON(), "}") + `,"preview_carrier_interval":200000000}`
+	explicit := strings.TrimSuffix(validDeploymentJSON(), "}") + `,"tunnel_carrier_interval":200000000}`
 	deployment, err = LoadDeployment(writeDeployment(t, explicit))
-	if err != nil || deployment.PreviewCarrierPollInterval() != 200*time.Millisecond {
-		t.Fatalf("explicit preview carrier interval = %v, %v", deployment.PreviewCarrierPollInterval(), err)
+	if err != nil || deployment.LeaseCarrierPollInterval() != 200*time.Millisecond {
+		t.Fatalf("explicit tunnel carrier interval = %v, %v", deployment.LeaseCarrierPollInterval(), err)
 	}
-	for _, bad := range []string{`,"preview_carrier_interval":-1}`, `,"preview_carrier_interval":1000000}`, `,"preview_carrier_interval":3600000000000}`} {
+	for _, bad := range []string{`,"tunnel_carrier_interval":-1}`, `,"tunnel_carrier_interval":1000000}`, `,"tunnel_carrier_interval":3600000000000}`} {
 		if _, err := LoadDeployment(writeDeployment(t, strings.TrimSuffix(validDeploymentJSON(), "}")+bad)); err == nil {
-			t.Fatalf("accepted preview carrier interval %s", bad)
+			t.Fatalf("accepted tunnel carrier interval %s", bad)
 		}
 	}
 }

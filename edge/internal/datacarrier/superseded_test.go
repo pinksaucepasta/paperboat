@@ -8,7 +8,7 @@ import (
 )
 
 // A worker handover keeps the old endpoint admission only for the same machine's newer attachment
-// of the same route, up to DrainLimit (its open preview websockets finish; a 30 s cap cut them, 1006
+// of the same route, up to DrainLimit (its open temporary tunnel websockets finish; a 30 s cap cut them, 1006
 // prod canary 12-05..12-11); a withdrawal or a move to another machine ends it at once.
 func TestSupersededEndpointAdmissionIsBoundToTheSameMachinesNewerAttachment(t *testing.T) {
 	now := time.Now()

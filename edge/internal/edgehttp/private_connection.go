@@ -202,7 +202,7 @@ func (r *PrivateAccessConnectionRegistry) ingress(ctx context.Context, address s
 }
 
 // revalidate asks the server for a current decision for the same grant and request, as it does for each
-// preview request. The answer serves this connection's next requests until it expires too, so revocation
+// tunnel request. The answer serves this connection's next requests until it expires too, so revocation
 // lands within one decision lifetime. One call is in flight per connection; a transport failure is
 // not retried for privateRevalidateBackoff and an explicit deny holds for the rest of the connection.
 func (r *PrivateAccessConnectionRegistry) revalidate(ctx context.Context, address string, entry privateConnectionEntry, current connectorprotocol.IngressDecision, flight *privateRevalidation) {

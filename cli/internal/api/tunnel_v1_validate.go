@@ -385,7 +385,7 @@ func requiredTunnelMutationHeaders(etag, key string) (http.Header, error) {
 func validateTunnel(v Tunnel) error {
 	if v.Lease != nil {
 		leased, err := v.Leased()
-		if err != nil || validatePreviewLease(leased) != nil {
+		if err != nil || validateTunnelLease(leased) != nil {
 			return ErrUnsafeTunnelResponse
 		}
 		return nil

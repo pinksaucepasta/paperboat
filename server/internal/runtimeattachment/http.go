@@ -18,8 +18,8 @@ import (
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/canonicaljson"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
@@ -27,8 +27,8 @@ import (
 
 type Handler struct {
 	Service      *Service
-	Machine      previewattachment.MachineProofVerifier
-	Edge         previewattachment.PreviewEdgeRequestVerifier
+	Machine      carrierauth.MachineProofVerifier
+	Edge         carrierauth.LeaseEdgeRequestVerifier
 	OriginHealth OriginHealthRecorder
 	// Attachments bounds how often one machine may ask for its carriers; Loops bounds the warnings about one that
 	// keeps asking too often. Nil means no bound (tests).
@@ -124,7 +124,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		diagnostics.Stage(r.Context(), "attach_read") // the access log's steps: where the request's time went
 		proof, err := h.Machine.VerifyMachineRequest(r.Context(), r, raw)
 		if err != nil {
-			if err == previewattachment.ErrUnauthorized {
+			if err == carrierauth.ErrUnauthorized {
 				writeError(w, r, 401, "device_identity_invalid")
 			} else {
 				serviceError(w, r, err)
@@ -152,7 +152,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		proof, err := h.Machine.VerifyMachineRequest(r.Context(), r, raw)
 		if err != nil {
-			if err == previewattachment.ErrUnauthorized {
+			if err == carrierauth.ErrUnauthorized {
 				writeError(w, r, 401, "device_identity_invalid")
 			} else {
 				serviceError(w, r, err)
@@ -180,7 +180,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		proof, err := h.Machine.VerifyMachineRequest(r.Context(), r, raw)
 		if err != nil {
-			if err == previewattachment.ErrUnauthorized {
+			if err == carrierauth.ErrUnauthorized {
 				writeError(w, r, 401, "device_identity_invalid")
 			} else {
 				serviceError(w, r, err)
@@ -220,9 +220,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if len(verifiedRequest.Header.Values("X-Paperboat-Edge-Process-Epoch")) == 0 {
 		verifiedRequest.Header.Set("X-Paperboat-Edge-Process-Epoch", request.ProcessEpoch)
 	}
-	edge, err := h.Edge.VerifyPreviewEdgeRequest(r.Context(), verifiedRequest, raw)
+	edge, err := h.Edge.VerifyLeaseEdgeRequest(r.Context(), verifiedRequest, raw)
 	if err != nil {
-		if err == previewattachment.ErrUnauthorized {
+		if err == carrierauth.ErrUnauthorized {
 			writeError(w, r, 401, "edge_identity_invalid")
 		} else {
 			serviceError(w, r, err)

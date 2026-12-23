@@ -16,7 +16,7 @@ import (
 // intact: the edge must not end the stream while the origin is still reading.
 func TestDurableTunnelCarriesALargeSlowUpload(t *testing.T) {
 	identity := replicaIdentity("host_pinned", "connector_pinned", "session_pinned", 3)
-	carrier, connector := testEdgePreviewCarrierPair(t, identity)
+	carrier, connector := testEdgeLeaseCarrierPair(t, identity)
 	rule := replicaRule()
 	rule.Generation = 1
 	rule.Target = rule.RouteID

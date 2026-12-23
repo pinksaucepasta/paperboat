@@ -18,8 +18,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/edgehttp"
 )
 
-// a test VM feat9: at pb update the old worker's preview carrier closed while the edge still routed
-// the preview to it, and 21 preview GETs failed. The handover is make-before-break: the old
+// a test VM feat9: at pb update the old worker's tunnel carrier closed while the edge still routed
+// the temporary tunnel to it, and 21 temporary tunnel GETs failed. The handover is make-before-break: the old
 // worker sends a goaway and keeps serving, the server names the new worker's carrier, the edge
 // keeps the old one serving until the new one attaches, then the old one closes. A GET every
 // 50 ms through all of it never fails.
@@ -37,7 +37,7 @@ func TestEndpointRouteMovesToTheNextWorkerWithoutAFailedRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	routes, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
+	routes, err := edgehttp.NewDataCarrierLeaseRegistry(edgehttp.DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestEndpointRouteMovesToTheNextWorkerWithoutAFailedRequest(t *testing.T) {
 	host := oldEndpoint.Hostname
 	waitRuntime(t, func() bool { r, ok := endpoints.Lookup(host); return ok && r.Server == oldServer })
 
-	transport, err := edgehttp.NewDataCarrierPreviewTransport(edgehttp.DataCarrierPreviewTransportConfig{Registry: endpoints, StreamOpenTimeout: time.Second})
+	transport, err := edgehttp.NewDataCarrierLeaseTransport(edgehttp.DataCarrierLeaseTransportConfig{Registry: endpoints, StreamOpenTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestMovedMachineKeepsOpenWebSocketUntilWithdrawn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	routes, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
+	routes, err := edgehttp.NewDataCarrierLeaseRegistry(edgehttp.DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestMovedMachineKeepsOpenWebSocketUntilWithdrawn(t *testing.T) {
 	serves := func() bool { r, ok := endpoints.Lookup(host); return ok && r.Server == server }
 	waitRuntime(t, serves)
 
-	transport, err := edgehttp.NewDataCarrierPreviewTransport(edgehttp.DataCarrierPreviewTransportConfig{Registry: endpoints, StreamOpenTimeout: time.Second})
+	transport, err := edgehttp.NewDataCarrierLeaseTransport(edgehttp.DataCarrierLeaseTransportConfig{Registry: endpoints, StreamOpenTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +295,7 @@ func TestMovedMachineKeepsOpenWebSocketUntilWithdrawn(t *testing.T) {
 
 	answer(true, runtimeRoute, endpoint)
 	waitRuntime(t, server.Moved)
-	answer(true, runtimeRoute) // the preview was deleted or its access revoked during the drain
+	answer(true, runtimeRoute) // the temporary tunnel was deleted or its access revoked during the drain
 	cutAtOnce(socket)
 
 	answer(false, runtimeRoute, endpoint)

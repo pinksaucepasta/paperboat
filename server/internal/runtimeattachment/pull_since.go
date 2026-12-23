@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
@@ -69,7 +69,7 @@ func (s *Service) heldPull(node string) *heldPull {
 // server knows, it is the full set. What is valid is always read from the database, but only for the carriers that
 // something changed about since the last answer: a resting edge's pull reads none. Prior art: Headscale answers a map
 // request from its node snapshot and the changes to it (~/ref/headscale hscontrol/state/node_store.go, mapper/batcher.go).
-func (s *Service) PullSince(ctx context.Context, edge previewattachment.PreviewEdgeIdentity, capabilities []string, since string) (runtimewire.Snapshot, error) {
+func (s *Service) PullSince(ctx context.Context, edge carrierauth.LeaseEdgeIdentity, capabilities []string, since string) (runtimewire.Snapshot, error) {
 	if !runtimewire.HasCapability(capabilities, runtimewire.CapabilityEndpointDeltas) {
 		admissions, err := s.Pull(ctx, edge, capabilities)
 		return runtimewire.Snapshot{Schema: runtimewire.Schema, Complete: true, Admissions: &admissions}, err
@@ -119,7 +119,7 @@ func (s *Service) PullSince(ctx context.Context, edge previewattachment.PreviewE
 
 // pullChanges reads the valid carriers among routes (nil: of the edge) and answers how they differ from last, together
 // with the carriers the edge then holds.
-func (s *Service) pullChanges(ctx context.Context, edge previewattachment.PreviewEdgeIdentity, last map[string]heldCarrier, routes []string) (runtimewire.Snapshot, map[string]heldCarrier, error) {
+func (s *Service) pullChanges(ctx context.Context, edge carrierauth.LeaseEdgeIdentity, last map[string]heldCarrier, routes []string) (runtimewire.Snapshot, map[string]heldCarrier, error) {
 	next, changed, removed := maps.Clone(last), []string{}, []string(nil)
 	if next == nil {
 		next = map[string]heldCarrier{}
@@ -186,7 +186,7 @@ WHERE a.route_id=ANY($2::text[]) AND a.edge_node_id=$1 AND a.drain_until IS NOT 
 }
 
 // validCarriers reads which of the routes (nil: all of the edge's) have a valid carrier on the edge.
-func (s *Service) validCarriers(ctx context.Context, edge previewattachment.PreviewEdgeIdentity, routes []string) (map[string]heldCarrier, error) {
+func (s *Service) validCarriers(ctx context.Context, edge carrierauth.LeaseEdgeIdentity, routes []string) (map[string]heldCarrier, error) {
 	const columns = `route_id,version::text::bigint,CASE WHEN drain_until IS NOT NULL THEN drain_until WHEN NOT ready THEN expires_at END`
 	// OFFSET 0: read this edge's rows once, not one lookup for each valid route.
 	query, args := `SELECT `+columns+` FROM (SELECT route_id,xmin AS version,drain_until,ready,expires_at FROM runtime_carrier_attachments WHERE edge_node_id=$1 AND edge_process_epoch=$2 OFFSET 0) a
@@ -217,7 +217,7 @@ WHERE paperboat.runtime_carrier_valid(route_id,$1,$2,false)`, append(args, route
 }
 
 // admissions reads the stored admissions of routes on an edge, with the deadline this answer gives them.
-func (s *Service) admissions(ctx context.Context, edge previewattachment.PreviewEdgeIdentity, routes []string, expires time.Time) ([]runtimewire.Admission, error) {
+func (s *Service) admissions(ctx context.Context, edge carrierauth.LeaseEdgeIdentity, routes []string, expires time.Time) ([]runtimewire.Admission, error) {
 	out := make([]runtimewire.Admission, 0, len(routes))
 	if len(routes) == 0 {
 		return out, nil

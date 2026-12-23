@@ -42,18 +42,18 @@ func (c *trackedCarrierComponent) Done() <-chan error {
 	return nil
 }
 
-// previewReadiness answers a host's route state from the endpoint registry first, then the fallback.
-type previewReadiness struct {
+// leaseReadiness answers a host's route state from the endpoint registry first, then the fallback.
+type leaseReadiness struct {
 	Canonical interface {
 		RouteState(string) (string, string, string, bool)
-		Lookup(string) (edgehttp.DataCarrierPreviewRoute, bool)
+		Lookup(string) (edgehttp.DataCarrierLeaseRoute, bool)
 	}
 	Fallback interface {
 		RouteState(string) (string, string, string, bool)
 	}
 }
 
-func (r previewReadiness) RouteState(host string) (string, string, string, bool) {
+func (r leaseReadiness) RouteState(host string) (string, string, string, bool) {
 	if r.Canonical != nil {
 		if _, ok := r.Canonical.Lookup(host); ok {
 			return r.Canonical.RouteState(host)

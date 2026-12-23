@@ -55,10 +55,10 @@ type trk36LatencyReport struct {
 	Max   time.Duration `json:"max_ns"`
 }
 
-// TestTRK36SustainedPreviewTunnelSoak keeps real route, yamux carrier,
+// TestTRK36SustainedTunnelSoak keeps real route, yamux carrier,
 // origin-stream, wildcard matcher, and replacement lifecycles active for a
 // sustained interval. It is opt-in so the ordinary unit gate stays bounded.
-func TestTRK36SustainedPreviewTunnelSoak(t *testing.T) {
+func TestTRK36SustainedTunnelSoak(t *testing.T) {
 	if os.Getenv("PAPERBOAT_TRK36_SOAK") != "1" {
 		t.Skip("set PAPERBOAT_TRK36_SOAK=1 to run the sustained soak")
 	}

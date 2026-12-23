@@ -73,7 +73,7 @@ func TestRuntimeCarrierBecomesTheReplicaOfItsEngineTunnelRoutes(t *testing.T) {
 	if err := runtimeExpected.Replace([]datacarrier.ExpectedAdmission{runtimeAdmission}, now); err != nil {
 		t.Fatalf("publish runtime admission: %v", err)
 	}
-	runtimeRoutes, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: edgeProcess})
+	runtimeRoutes, err := edgehttp.NewDataCarrierLeaseRegistry(edgehttp.DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: edgeProcess})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestRuntimeRouteAttachesWhenItsAdmissionArrivesAfterTheEngineCarrierConnect
 	}}, now); err != nil {
 		t.Fatalf("publish tunnel admission: %v", err)
 	}
-	runtimeRoutes, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: edgeProcess})
+	runtimeRoutes, err := edgehttp.NewDataCarrierLeaseRegistry(edgehttp.DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: edgeProcess})
 	if err != nil {
 		t.Fatal(err)
 	}

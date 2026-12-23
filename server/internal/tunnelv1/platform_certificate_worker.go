@@ -169,7 +169,7 @@ func NewPlatformCertificateWorker(config PlatformCertificateWorkerConfig) (*Plat
 }
 
 // SetTelemetryObserver installs the same process-owned lifecycle adapter used
-// by user and preview certificate workers. Platform target IDs are emitted as
+// by user and tunnel certificate workers. Platform target IDs are emitted as
 // DomainID so existing certificate health and diagnostics retain one schema.
 func (w *PlatformCertificateWorker) SetTelemetryObserver(observer func(context.Context, CertificateTelemetryEvent)) error {
 	if w == nil || observer == nil {

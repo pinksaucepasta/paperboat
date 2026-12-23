@@ -14,7 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// F21-02: a private preview/tunnel binding carries the server's expiry. With the host's clock 10 min ahead,
+// F21-02: a private tunnel binding carries the server's expiry. With the host's clock 10 min ahead,
 // a binding with a minute left was refused before the target dial; 10 min behind, an expired one was let in.
 func TestNativePrivateBindingIsJudgedOnTheServerClock(t *testing.T) {
 	t.Cleanup(func() { serverclock.Observe(time.Now().UTC().Format(http.TimeFormat), time.Now(), time.Now()) })

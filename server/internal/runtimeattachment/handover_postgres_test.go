@@ -26,17 +26,17 @@ const (
 	handoverNew
 )
 
-// checkWorkerHandover runs pb update's worker handover for a public preview and an engine tunnel while
+// checkWorkerHandover runs pb update's worker handover for a public tunnel and an engine tunnel while
 // the edge sends each a request every 50 ms on the carrier it holds the route on. Every request needs
 // an ingress decision for that carrier (Linux test VM prefix1, 2026-11-05: the next worker's attachment
-// withdrew the old carrier's decisions before the new carrier served the routes, and 20 preview and 16
+// withdrew the old carrier's decisions before the new carrier served the routes, and 20 tunnel and 16
 // tunnel requests failed for 4.6 s). After the run f.request is the new worker's.
 func checkWorkerHandover(t *testing.T, f *agentFixture, control *controlplane.EdgeService, tunnelRoute string) {
 	t.Helper()
 	both := []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints}
 	f.request.Capabilities = both
 	lease := f.prefix + "_handover"
-	host := "handover-" + strings.ReplaceAll(f.prefix, "_", "-") + ".preview.example.test"
+	host := "handover-" + strings.ReplaceAll(f.prefix, "_", "-") + ".tunnel.example.test"
 	// Not ready yet (ready_at NULL): the host reports readiness only once every holder serves the route, so an edge's
 	// decision must not wait for it (see "before readiness" below).
 	f.lease(t, testutil.LeasedTunnel{ID: lease, Host: host})
@@ -50,7 +50,7 @@ func checkWorkerHandover(t *testing.T, f *agentFixture, control *controlplane.Ed
 		}
 		return a.Admission
 	}
-	// The edge holds the carrier up and the preview and tunnel routes on it ready.
+	// The edge holds the carrier up and the tunnel routes on it ready.
 	serve := func(carrier runtimewire.Admission, routes bool) {
 		t.Helper()
 		observations := []runtimewire.Observation{{RouteID: f.route, SessionID: carrier.Binding.SessionID, AttachmentGeneration: carrier.AttachmentGeneration, Ready: true}}
@@ -65,7 +65,7 @@ func checkWorkerHandover(t *testing.T, f *agentFixture, control *controlplane.Ed
 				}
 			}
 			if len(observations) != 2 {
-				t.Fatalf("preview %s not pulled by the edge: %+v", lease, values)
+				t.Fatalf("temporary tunnel %s not pulled by the edge: %+v", lease, values)
 			}
 		}
 		if err := f.service.Observe(f.ctx, f.edge, observations); err != nil {
@@ -111,14 +111,14 @@ func checkWorkerHandover(t *testing.T, f *agentFixture, control *controlplane.Ed
 
 	old := attach(f.request)
 	if got, err := authorized(); err != nil || len(got[lease]) != 0 {
-		t.Fatalf("a preview route this edge has not reported serving is authorized: %v, %v", got, err)
+		t.Fatalf("a tunnel route this edge has not reported serving is authorized: %v, %v", got, err)
 	}
 	// Before readiness: the edge serves the route on the carrier, so it gets the decision at once, without waiting for
 	// the host's readiness report (every holder serving, then the host's retry): india/anvit 2026-12-17 02:40Z served
 	// smooth-orange-station-4603 ~6 s after us-west-1 and refused visitors meanwhile.
 	serve(old, true)
 	if got, err := authorized(); err != nil || !got[lease][old.Binding.SessionID] || !got[tunnelRoute][old.Binding.SessionID] {
-		t.Fatalf("before readiness, the carrier of the edge serving the preview is not authorized: %v, %v", got, err)
+		t.Fatalf("before readiness, the carrier of the edge serving the temporary tunnel is not authorized: %v, %v", got, err)
 	}
 	other, err := ingressprojection.SQLIngressSource{DB: f.database, Quota: openQuota{}}.Edge(f.ctx, f.backupNode, f.backupEdge.ProcessEpoch)
 	if err != nil {
@@ -126,7 +126,7 @@ func checkWorkerHandover(t *testing.T, f *agentFixture, control *controlplane.Ed
 	}
 	for _, d := range other {
 		if d.Binding.PublicationID == lease {
-			t.Fatalf("an edge that has not reported serving the preview got its decision: %+v", d)
+			t.Fatalf("an edge that has not reported serving the temporary tunnel got its decision: %+v", d)
 		}
 	}
 	f.exec(t, `UPDATE tunnel_leases SET origin_state='ready',ready_at=now() WHERE tunnel_id=$1`, lease)
@@ -135,7 +135,7 @@ func checkWorkerHandover(t *testing.T, f *agentFixture, control *controlplane.Ed
 	var next atomic.Value
 	next.Store("")
 	var mu sync.Mutex
-	// A sample and the private-access check below never overlap: a private preview has no public decision.
+	// A sample and the private-access check below never overlap: a private temporary tunnel has no public decision.
 	var privateWindow sync.RWMutex
 	var failures []string
 	var slowest time.Duration
@@ -189,7 +189,7 @@ func checkWorkerHandover(t *testing.T, f *agentFixture, control *controlplane.Ed
 		t.Fatal("the next worker reused the old carrier session")
 	}
 	next.Store(fresh.Binding.SessionID)
-	// Linux test VM vm1-1a6479a4-124638: the edge had the preview route on the new carrier at once and was denied
+	// Linux test VM vm1-1a6479a4-124638: the edge had the tunnel route on the new carrier at once and was denied
 	// there for 8 s until the server learned the carrier was up, so every request fell back to the old one.
 	phase.Store(handoverBoth)
 	step()
@@ -210,7 +210,7 @@ func checkWorkerHandover(t *testing.T, f *agentFixture, control *controlplane.Ed
 	for _, session := range []string{old.Binding.SessionID, fresh.Binding.SessionID} {
 		d, ok := carriers[session]
 		if !ok || len(carriers) != 2 {
-			t.Fatalf("handover overlap: public preview decisions on carriers %v, want both %s and %s", carriers, old.Binding.SessionID, fresh.Binding.SessionID)
+			t.Fatalf("handover overlap: public temporary tunnel decisions on carriers %v, want both %s and %s", carriers, old.Binding.SessionID, fresh.Binding.SessionID)
 		}
 		route := d.Binding.RouteID
 		now := time.Now().UTC()
@@ -223,7 +223,7 @@ func checkWorkerHandover(t *testing.T, f *agentFixture, control *controlplane.Ed
 		}}
 		got, err := ingressprojection.SQLIngressSource{DB: f.database, Quota: openQuota{}}.NativeLease(f.ctx, f.node, f.edge.ProcessEpoch, evidence)
 		if err != nil || got.SessionID != session {
-			t.Fatalf("private preview stream on carrier %s in the handover overlap: session %q, %v", session, got.SessionID, err)
+			t.Fatalf("private tunnel stream on carrier %s in the handover overlap: session %q, %v", session, got.SessionID, err)
 		}
 	}
 	f.exec(t, `UPDATE tunnels SET access_mode='public' WHERE id=$1`, lease)

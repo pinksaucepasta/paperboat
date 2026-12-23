@@ -17,7 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machinecontrol"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/spf13/cobra"
 )
 
@@ -25,18 +25,18 @@ import (
 // lease and the production CLI carrier observes the canonical resource.
 type delayedPublicationAuthority struct {
 	mu           sync.Mutex
-	lease        preview.Lease
+	lease        tunnellease.Lease
 	ownerDone    <-chan struct{}
-	host         *preview.Session
+	host         *tunnellease.Session
 	renewals     int
 	stops        int
 	publishAfter time.Duration
 }
 
-func (a *delayedPublicationAuthority) Create(context.Context, preview.LeaseRequest) (preview.Lease, error) {
+func (a *delayedPublicationAuthority) Create(context.Context, tunnellease.LeaseRequest) (tunnellease.Lease, error) {
 	panic("host must attach to the existing resource")
 }
-func (a *delayedPublicationAuthority) Renew(_ context.Context, _ preview.Lease, _ string) (preview.Lease, error) {
+func (a *delayedPublicationAuthority) Renew(_ context.Context, _ tunnellease.Lease, _ string) (tunnellease.Lease, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.renewals++
@@ -46,14 +46,14 @@ func (a *delayedPublicationAuthority) Renew(_ context.Context, _ preview.Lease, 
 	a.lease.LeaseDeadline = a.lease.LastRenewedAt.Add(30 * time.Second)
 	return a.lease, nil
 }
-func (a *delayedPublicationAuthority) Stop(context.Context, preview.Lease, string) error {
+func (a *delayedPublicationAuthority) Stop(context.Context, tunnellease.Lease, string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.stops++
 	return nil
 }
 func (a *delayedPublicationAuthority) Close(context.Context) error { return nil }
-func (a *delayedPublicationAuthority) Run(ctx context.Context, _ preview.Lease, ready func(preview.Lease) error) error {
+func (a *delayedPublicationAuthority) Run(ctx context.Context, _ tunnellease.Lease, ready func(tunnellease.Lease) error) error {
 	timer := time.NewTimer(a.publishAfter)
 	defer timer.Stop()
 	select {
@@ -75,12 +75,12 @@ func (a *delayedPublicationAuthority) Run(ctx context.Context, _ preview.Lease, 
 }
 
 func TestPreviewManagedPublicationRetainsOwnerBeyondThirtySeconds(t *testing.T) {
-	registry, err := preview.NewRuntimeOwnerSessionRegistry(preview.RuntimeOwnerSessionRegistryConfig{MachineID: "machine_cli", RuntimeDone: t.Context().Done()})
+	registry, err := tunnellease.NewRuntimeOwnerSessionRegistry(tunnellease.RuntimeOwnerSessionRegistryConfig{MachineID: "machine_cli", RuntimeDone: t.Context().Done()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	owners, err := preview.NewOwnerSessionLeaseManager(preview.OwnerSessionLeaseManagerConfig{MachineID: "machine_cli", ControlToken: "local_control", Registry: registry, RunContext: t.Context()})
+	owners, err := tunnellease.NewOwnerSessionLeaseManager(tunnellease.OwnerSessionLeaseManagerConfig{MachineID: "machine_cli", ControlToken: "local_control", Registry: registry, RunContext: t.Context()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestPreviewManagedPublicationRetainsOwnerBeyondThirtySeconds(t *testing.T) 
 	ownerHandler := &recordingOwnerLeaseHandler{next: owners}
 	ownerServer := httptest.NewServer(ownerHandler)
 	defer ownerServer.Close()
-	ownerClient, err := preview.NewLocalOwnerSessionClient(ownerServer.URL, "local_control", ownerServer.Client())
+	ownerClient, err := tunnellease.NewLocalOwnerSessionClient(ownerServer.URL, "local_control", ownerServer.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,26 +104,26 @@ func TestPreviewManagedPublicationRetainsOwnerBeyondThirtySeconds(t *testing.T) 
 				t.Error(err)
 			}
 			now := time.Now().UTC()
-			authority.lease = preview.Lease{ID: "prv_publish", AccountID: "acct_cli", ActorID: "actor_cli", OwnerMachineID: "machine_cli", OwnerSessionID: owner, OwnerSessionKind: preview.OwnerSessionLocalLease, Target: preview.LeaseTarget{Scheme: target["scheme"].(string), Address: target["address"].(string)}, AccessMode: "public", Endpoint: "https://preview.example.test", EndpointState: "ready", State: "connecting", AllocationState: "ready", EdgeState: "pending", OriginState: "ready", CreatedAt: now, LastRenewedAt: now, LeaseDeadline: now.Add(30 * time.Second), UserDeadline: &deadline, Generation: 1, ETag: `"ptv1:tunnel:cHJ2X3B1Ymxpc2g:1"`}
-			ownerDone, err := registry.OwnerSessionDoneForTarget("acct_cli", "machine_cli", owner, preview.OwnerSessionLocalLease, authority.lease.Target)
+			authority.lease = tunnellease.Lease{ID: "prv_publish", AccountID: "acct_cli", ActorID: "actor_cli", OwnerMachineID: "machine_cli", OwnerSessionID: owner, OwnerSessionKind: tunnellease.OwnerSessionLocalLease, Target: tunnellease.LeaseTarget{Scheme: target["scheme"].(string), Address: target["address"].(string)}, AccessMode: "public", Endpoint: "https://preview.example.test", EndpointState: "ready", State: "connecting", AllocationState: "ready", EdgeState: "pending", OriginState: "ready", CreatedAt: now, LastRenewedAt: now, LeaseDeadline: now.Add(30 * time.Second), UserDeadline: &deadline, Generation: 1, ETag: `"ptv1:tunnel:cHJ2X3B1Ymxpc2g:1"`}
+			ownerDone, err := registry.OwnerSessionDoneForTarget("acct_cli", "machine_cli", owner, tunnellease.OwnerSessionLocalLease, authority.lease.Target)
 			if err != nil {
 				t.Error(err)
 			}
 			authority.ownerDone = ownerDone
 			lease := authority.lease
-			host, err := preview.StartExisting(t.Context(), preview.SessionConfig{LeaseClient: authority, Carrier: authority, OwnerMachineID: lease.OwnerMachineID, OwnerSessionID: owner, OwnerSessionKind: lease.OwnerSessionKind, Target: lease.Target, AccessMode: lease.AccessMode, OwnerDone: ownerDone, DisableParentWatch: true}, lease)
+			host, err := tunnellease.StartExisting(t.Context(), tunnellease.SessionConfig{LeaseClient: authority, Carrier: authority, OwnerMachineID: lease.OwnerMachineID, OwnerSessionID: owner, OwnerSessionKind: lease.OwnerSessionKind, Target: lease.Target, AccessMode: lease.AccessMode, OwnerDone: ownerDone, DisableParentWatch: true}, lease)
 			if err != nil {
 				t.Error(err)
 			}
 			authority.mu.Lock()
 			authority.host = host
 			authority.mu.Unlock()
-			return preview.LeaseToAPI(lease), lease.ETag, http.StatusOK
+			return tunnellease.LeaseToAPI(lease), lease.ETag, http.StatusOK
 		}
 		if r.Method == http.MethodGet && r.URL.Path == "/v1/tunnels/prv_publish" {
 			authority.mu.Lock()
 			defer authority.mu.Unlock()
-			return preview.LeaseToAPI(authority.lease), authority.lease.ETag, http.StatusOK
+			return tunnellease.LeaseToAPI(authority.lease), authority.lease.ETag, http.StatusOK
 		}
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/machines/machine_cli/events/wait" {
 			// A ready lease's observer long-polls its machine's topics (ff03f92a4); no topic moves here.
@@ -146,7 +146,7 @@ func TestPreviewManagedPublicationRetainsOwnerBeyondThirtySeconds(t *testing.T) 
 		}
 	}()
 	auth := publicationMachineSource(t, apiServer.URL)
-	carrier, err := preview.NewLeaseObserverCarrier(preview.LeaseObserverCarrierConfig{MachineAuth: auth})
+	carrier, err := tunnellease.NewLeaseObserverCarrier(tunnellease.LeaseObserverCarrierConfig{MachineAuth: auth})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,10 +154,10 @@ func TestPreviewManagedPublicationRetainsOwnerBeyondThirtySeconds(t *testing.T) 
 	deps := defaultPreviewDependencies()
 	deps.client = func(*cobra.Command) (*api.Client, error) { return client, nil }
 	deps.machineID = func() (string, error) { return "machine_cli", nil }
-	deps.carrier = func(context.Context, preview.LeaseTarget, string, string) (preview.Carrier, error) {
+	deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
 		return carrier, nil
 	}
-	deps.owner = func() (*preview.LocalOwnerSessionClient, error) { return ownerClient, nil }
+	deps.owner = func() (*tunnellease.LocalOwnerSessionClient, error) { return ownerClient, nil }
 	command := previewCobraCommandV1()
 	command.SetOut(io.Discard)
 	command.SetErr(io.Discard)

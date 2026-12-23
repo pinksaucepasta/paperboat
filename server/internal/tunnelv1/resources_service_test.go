@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
@@ -439,7 +439,7 @@ func TestResourceServiceListCursorsAreScopedAndTailBounded(t *testing.T) {
 	}
 	otherAccount := testRequest(false)
 	otherAccount.Actor.AccountID = "acct_2"
-	if _, err := service.ListRoutes(context.Background(), otherAccount, "tun_1", page.NextCursor, 1); !errors.Is(err, previewtunnelapi.ErrInvalidCursor) {
+	if _, err := service.ListRoutes(context.Background(), otherAccount, "tun_1", page.NextCursor, 1); !errors.Is(err, tunnelapi.ErrInvalidCursor) {
 		t.Fatalf("cross-account cursor error = %v", err)
 	}
 	repo.listRoutes = repo.listRoutes[:1]
@@ -477,10 +477,10 @@ func TestResourceServicePublicTCPDomainUsesDNSWithoutHTTPTLS(t *testing.T) {
 	}
 }
 
-func resourceLog(sequence int64, message, correlation string, preview bool) dbsqlc.TunnelLogEntry {
+func resourceLog(sequence int64, message, correlation string, leased bool) dbsqlc.TunnelLogEntry {
 	entry := dbsqlc.TunnelLogEntry{ID: fmt.Sprintf("log_%d", sequence), AccountID: "acct_1", Level: "info", Component: "control", Code: "route_updated", Message: message, Metadata: []byte(`{"attempt":2,"nested":{"state":"ready"}}`), CorrelationID: correlation, OccurredAt: testNow, CursorSequence: sql.NullInt64{Int64: sequence, Valid: true}}
-	if preview {
-		entry.PreviewID = sql.NullString{String: "pre_1", Valid: true}
+	if leased {
+		entry.TunnelID = sql.NullString{String: "pre_1", Valid: true}
 	} else {
 		entry.TunnelID = sql.NullString{String: "tun_1", Valid: true}
 	}
@@ -499,7 +499,7 @@ func TestResourceServiceLogsAreBoundedResumableAndRedacted(t *testing.T) {
 	}
 	for _, message := range []string{"origin failed: https://user:pass@example.test", "request failed: Bearer abc", "BEGIN PRIVATE KEY"} {
 		repo.tunnelLogs[0].Message = message
-		if _, err := service.ListTunnelLogs(context.Background(), testRequest(false), "tun_1", "", 1); !errors.Is(err, previewtunnelapi.ErrUnsafeMetadata) {
+		if _, err := service.ListTunnelLogs(context.Background(), testRequest(false), "tun_1", "", 1); !errors.Is(err, tunnelapi.ErrUnsafeMetadata) {
 			t.Errorf("unsafe log %q error = %v", message, err)
 		}
 	}

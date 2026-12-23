@@ -12,7 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
@@ -21,7 +21,7 @@ import (
 // create payload and carries the server's projected public URL through the
 // preview session. The server owns alias IDs, readiness, and endpoint changes.
 type previewDomainLeaseClient struct {
-	*preview.APILeaseClient
+	*tunnellease.APILeaseClient
 	client  *api.Client
 	domains []string
 
@@ -33,21 +33,21 @@ type previewDomainLeaseClient struct {
 // errPreviewMadePermanent ends the watch of a preview that became a tunnel; endPermanentPreview turns it into a clean end.
 var errPreviewMadePermanent = errors.New("the preview was made permanent")
 
-func (c *previewDomainLeaseClient) Create(ctx context.Context, request preview.LeaseRequest) (preview.Lease, error) {
+func (c *previewDomainLeaseClient) Create(ctx context.Context, request tunnellease.LeaseRequest) (tunnellease.Lease, error) {
 	if c == nil || c.client == nil {
-		return preview.Lease{}, errors.New("preview domain lease client is unavailable")
+		return tunnellease.Lease{}, errors.New("preview domain lease client is unavailable")
 	}
 	return c.CreateWithDomains(ctx, request, c.domains)
 }
 
-func (c *previewDomainLeaseClient) Get(ctx context.Context, previewID string) (preview.Lease, error) {
+func (c *previewDomainLeaseClient) Get(ctx context.Context, previewID string) (tunnellease.Lease, error) {
 	if c == nil || c.client == nil {
-		return preview.Lease{}, errors.New("preview domain lease client is unavailable")
+		return tunnellease.Lease{}, errors.New("preview domain lease client is unavailable")
 	}
 	lease, err := c.APILeaseClient.Get(ctx, previewID)
 	if errors.Is(err, tunnelv1.ErrNotLeased) || err == nil && lease.Permanent {
 		c.permanent.Store(true)
-		return preview.Lease{}, errPreviewMadePermanent
+		return tunnellease.Lease{}, errPreviewMadePermanent
 	}
 	return lease, err
 }
@@ -61,7 +61,7 @@ func (c *previewDomainLeaseClient) WaitMachineEvents(ctx context.Context, machin
 	return c.client.WaitMachineEvents(ctx, machineID, known)
 }
 
-var _ preview.LeaseChangeWaiter = (*previewDomainLeaseClient)(nil)
+var _ tunnellease.LeaseChangeWaiter = (*previewDomainLeaseClient)(nil)
 
 func observePreviewDomainChanges(ctx context.Context, client *api.Client, previewID string, requested []string, observe func(api.TunnelDomain) error) error {
 	if ctx == nil || client == nil || observe == nil {
@@ -70,7 +70,7 @@ func observePreviewDomainChanges(ctx context.Context, client *api.Client, previe
 	if len(requested) == 0 {
 		return nil
 	}
-	requested, err := api.NormalizePreviewDomains(requested)
+	requested, err := api.NormalizeLeaseDomains(requested)
 	if err != nil {
 		return err
 	}
@@ -83,7 +83,7 @@ func observePreviewDomainChanges(ctx context.Context, client *api.Client, previe
 	delay := previewDomainPollMin
 	for {
 		changed := false
-		lease, err := client.GetPreviewLease(ctx, previewID)
+		lease, err := client.GetTunnelLease(ctx, previewID)
 		if err == nil {
 			if hadFailure {
 				if reporter := errorreport.Current(); reporter != nil {

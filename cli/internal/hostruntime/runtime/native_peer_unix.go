@@ -262,7 +262,7 @@ func (s *productionNativePeerService) Start(ctx context.Context) error {
 // Invalid identity, protocol, or authorization still fails startup closed.
 // A peer network the server refuses to configure (the account's configuration is too large, or the
 // key generation moved during registration) leaves only peer networking down: the carrier keeps
-// serving exec, terminals and previews through the edge and retries peer networking. Exiting instead
+// serving exec, terminals and temporary tunnels through the edge and retries peer networking. Exiting instead
 // stopped every fresh pair on a large account (2026-10-22).
 // A rejected machine credential (401: the machine was removed or revoked) is the same: the carrier
 // stays up with no peer listener until `pb pair` replaces the credential, like tailscaled's
@@ -577,7 +577,7 @@ func (s *productionNativePeerService) supervise(ctx context.Context, generation 
 				generation.requestRefresh()
 			}
 			// A renewal, not a restart: falling through rebuilt the engine (new port, every open exec, ssh,
-			// terminal and inspect dropped) on each peer or inventory event, e.g. a preview being created.
+			// terminal and inspect dropped) on each peer or inventory event, e.g. a temporary tunnel being created.
 			continue
 		case <-identityCheck.C:
 			fingerprint, err := s.currentIdentityFingerprint()

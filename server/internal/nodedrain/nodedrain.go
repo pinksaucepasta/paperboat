@@ -93,7 +93,7 @@ func Resume(ctx context.Context, tx *db.Tx, node string) error {
 	return nil
 }
 
-// Wake tells every machine holding a live carrier on the node to look at its tunnels and previews again, so it
+// Wake tells every machine holding a live carrier on the node to look at its tunnels again, so it
 // re-attaches now instead of when its attachment expires. Call it after Begin has committed.
 func Wake(ctx context.Context, pool *db.Pool, node string) error {
 	after := ""

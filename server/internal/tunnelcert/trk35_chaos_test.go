@@ -262,7 +262,7 @@ func TestTRK35DistributionHubReplayStateStaysIdempotent(t *testing.T) {
 func trk35DistributionRequest(index int, now time.Time, identity DistributionNodeIdentity) DistributionRequest {
 	return DistributionRequest{
 		Certificate: StoredCertificate{
-			ID: fmt.Sprintf("certificate_trk35_%03d", index), AccountID: "account_trk35", TunnelID: "tunnel_trk35", DomainID: "domain_trk35", Hostname: "preview.example.test",
+			ID: fmt.Sprintf("certificate_trk35_%03d", index), AccountID: "account_trk35", TunnelID: "tunnel_trk35", DomainID: "domain_trk35", Hostname: "tunnel.example.test",
 			DomainGeneration: 1, CertificateGeneration: uint64(index), Fingerprint: [32]byte{byte(index)}, Issuer: "test", NotBefore: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour),
 		},
 		Bundle: CertificateBundle{CertificatePEM: []byte("certificate-secret"), PrivateKeyPEM: []byte("private-key-secret")},

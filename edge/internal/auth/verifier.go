@@ -69,7 +69,7 @@ type claims struct {
 	OperationID            string   `json:"operation_id,omitempty"`
 	ResourceKind           string   `json:"resource_kind,omitempty"`
 	ResourceID             string   `json:"resource_id,omitempty"`
-	PreviewID              string   `json:"preview_id,omitempty"`
+	TunnelID               string   `json:"tunnel_id,omitempty"`
 	OwnerSessionID         string   `json:"owner_session_id,omitempty"`
 	OwnerSessionKind       string   `json:"owner_session_kind,omitempty"`
 	IdempotencyKey         string   `json:"idempotency_key,omitempty"`
@@ -78,7 +78,7 @@ type claims struct {
 	TargetScheme           string   `json:"target_scheme,omitempty"`
 	TargetAddress          string   `json:"target_address,omitempty"`
 	AccessMode             string   `json:"access_mode,omitempty"`
-	PreviewEndpoint        string   `json:"endpoint,omitempty"`
+	LeaseEndpoint          string   `json:"endpoint,omitempty"`
 	LeaseDeadline          int64    `json:"lease_deadline,omitempty"`
 	UserDeadline           *int64   `json:"user_deadline,omitempty"`
 	LeaseETag              string   `json:"lease_etag,omitempty"`

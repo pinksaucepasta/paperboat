@@ -9,7 +9,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
 	"net"
 	"os"
 	"path/filepath"
@@ -19,7 +19,7 @@ import (
 )
 
 // Listener metadata is accepted only from the protected, live edge fixture.
-// Preview admission, route readiness and ingress authorization remain production APIs.
+// Tunnel admission, route readiness and ingress authorization remain production APIs.
 func task368RegisterBrowserEdge(t *testing.T, ctx context.Context, database *sql.DB, directory, account string) {
 	t.Helper()
 	path := filepath.Join(directory, "browser-edge-ready.json")
@@ -127,13 +127,13 @@ func task368RegisterBrowserTarget(t *testing.T, ctx context.Context, database *s
 type task368ObservedDispatch struct {
 	t    *testing.T
 	next interface {
-		Dispatch(context.Context, previewv1.DispatchRequest) (previewv1.DispatchOutcome, error)
+		Dispatch(context.Context, tunnellease.DispatchRequest) (tunnellease.DispatchOutcome, error)
 	}
 }
 
-func (d task368ObservedDispatch) Dispatch(ctx context.Context, r previewv1.DispatchRequest) (previewv1.DispatchOutcome, error) {
-	d.t.Log("real preview dispatch entered")
+func (d task368ObservedDispatch) Dispatch(ctx context.Context, r tunnellease.DispatchRequest) (tunnellease.DispatchOutcome, error) {
+	d.t.Log("real tunnel dispatch entered")
 	out, e := d.next.Dispatch(ctx, r)
-	d.t.Logf("real preview dispatch returned error=%v", e)
+	d.t.Logf("real tunnel dispatch returned error=%v", e)
 	return out, e
 }

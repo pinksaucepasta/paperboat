@@ -25,7 +25,7 @@ const (
 	staleTTL      = time.Hour // an older report is not shown while a new one is read
 	refreshBudget = 45 * time.Second
 	callTimeout   = 6 * time.Second // a list page answers in two; Stripe now and then leaves one hanging
-	previewRows   = 5
+	leaseRows     = 5
 	renewalWindow = 30 * 24 * time.Hour
 	day           = 24 * time.Hour
 )
@@ -517,7 +517,7 @@ func head(rows []Row) []Row {
 	if rows == nil {
 		return []Row{}
 	}
-	return rows[:min(len(rows), previewRows)]
+	return rows[:min(len(rows), leaseRows)]
 }
 
 func trend(subs []Sub, days int, now time.Time) []TrendPoint {

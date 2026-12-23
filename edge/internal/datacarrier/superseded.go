@@ -9,10 +9,10 @@ import (
 // supersededBy returns the endpoint and runtime admissions of prior (just replaced) and held
 // (superseded earlier) that next replaces with a newer attachment of the same machine and route. Each
 // stays up to runtimewire.DrainLimit: the old worker's carrier keeps serving what it already holds (a
-// preview's open websocket, a browser terminal) and takes no new work (the newer carrier is the route's
+// temporary tunnel's open websocket, a browser terminal) and takes no new work (the newer carrier is the route's
 // current one), as nginx keeps an old worker's connections through a reload; the old worker closes the
 // carrier once those end. A 30 s cap for endpoint admissions detached the old carrier's route under an
-// open preview websocket on every worker replacement (websocket close 1006, prod canary 12-05..12-11).
+// open temporary tunnel websocket on every worker replacement (websocket close 1006, prod canary 12-05..12-11).
 // Its own short expiry does not end it: the successor is the server's live word that this machine
 // still holds the route. A route next drops, moves to another machine, opens to other people (access mode), or
 // that an older generation names, is not held: that is a withdrawal, and it ends at once.

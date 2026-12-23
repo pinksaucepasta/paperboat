@@ -16,9 +16,9 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/execprocess"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
@@ -62,12 +62,12 @@ type handoverGeneration struct {
 	controller *hostdproto.Controller
 	queue      chan net.Conn
 	refused    *atomic.Int32
-	leases     *preview.OwnerSessionLeaseManager
-	registry   *preview.RuntimeOwnerSessionRegistry
+	leases     *tunnellease.OwnerSessionLeaseManager
+	registry   *tunnellease.RuntimeOwnerSessionRegistry
 }
 
 // startHandoverGeneration runs one generation's hostd controller, its
-// workload bridge, its worker's dispatch handler and its preview lease manager.
+// workload bridge, its worker's dispatch handler and its tunnel lease manager.
 func startHandoverGeneration(t *testing.T, ctx context.Context, name string, shared net.Listener, pending func() bool, leaseDir string) *handoverGeneration {
 	t.Helper()
 	config := hostdproto.ControllerConfig{APIMin: 1, APIMax: 1}
@@ -147,11 +147,11 @@ func startHandoverGeneration(t *testing.T, ctx context.Context, name string, sha
 	worker := &http.Server{Handler: handler, ReadHeaderTimeout: time.Second}
 	go func() { _ = worker.Serve(listener) }()
 	t.Cleanup(func() { _ = worker.Close(); _ = handler.Close(context.Background()) })
-	g.registry, err = preview.NewRuntimeOwnerSessionRegistry(preview.RuntimeOwnerSessionRegistryConfig{MachineID: "machine_01", RuntimeDone: make(chan struct{})})
+	g.registry, err = tunnellease.NewRuntimeOwnerSessionRegistry(tunnellease.RuntimeOwnerSessionRegistryConfig{MachineID: "machine_01", RuntimeDone: make(chan struct{})})
 	if err != nil {
 		t.Fatal(err)
 	}
-	g.leases, err = preview.NewOwnerSessionLeaseManager(preview.OwnerSessionLeaseManagerConfig{MachineID: "machine_01", ControlToken: "control_secret", Registry: g.registry, HandoverDir: leaseDir})
+	g.leases, err = tunnellease.NewOwnerSessionLeaseManager(tunnellease.OwnerSessionLeaseManagerConfig{MachineID: "machine_01", ControlToken: "control_secret", Registry: g.registry, HandoverDir: leaseDir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func startHandoverGeneration(t *testing.T, ctx context.Context, name string, sha
 }
 
 // a test VM feat8: a pb update left 3-10 s in which no generation admitted new
-// native work and foreground previews lost their owner. Every 50 ms a stream
+// native work and foreground temporary tunnels lost their owner. Every 50 ms a stream
 // opens through the shared listener while a second generation starts with the
 // update-pending fence, takes the listener over and the old one stops
 // accepting; a foreground lease heartbeats whichever generation answers.
@@ -189,7 +189,7 @@ func TestHostdHandoverAdmitsEveryDispatchAndKeepsForegroundLease(t *testing.T) {
 			}
 		}
 	}()
-	lease, err := old.leases.Acquire(preview.OwnerSessionLeaseRequest{Target: preview.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}}, "foreground_01")
+	lease, err := old.leases.Acquire(tunnellease.OwnerSessionLeaseRequest{Target: tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}}, "foreground_01")
 	if err != nil {
 		t.Fatal(err)
 	}

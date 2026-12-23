@@ -20,15 +20,15 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 // GET /v1/tunnels is GET /v1/tunnels and GET /v1/tunnels as one list: the same rows for every reader, what runs
 // first and newest first, each row once over any page size, and right totals and counts for every filter.
-func TestPublicationsMergeTunnelsAndPreviewsOnPostgres(t *testing.T) {
+func TestPublicationsMergeTunnelsAndLeasesOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
 		t.Skip("requires isolated remote PostgreSQL")
@@ -78,11 +78,11 @@ func TestPublicationsMergeTunnelsAndPreviewsOnPostgres(t *testing.T) {
  FROM (VALUES (1,'/api','127.0.0.1:9000'),(2,'/','127.0.0.1:3100')) AS v(n,p,o)`, "tun_a"+x+"1", owner)
 
 	cfg, key := config.Default(), sha256.Sum256([]byte("publications-test"))
-	previewStore, err := previewtunnelstore.New(store)
+	leaseStore, err := tunnelstore.New(store)
 	if err != nil {
 		t.Fatal(err)
 	}
-	previews, err := previewv1.NewService(previewStore, previewv1.Config{EndpointDomain: "preview.example.test", CursorKey: key[:]})
+	leases, err := tunnellease.NewService(leaseStore, tunnellease.Config{EndpointDomain: "tunnel.example.test", CursorKey: key[:]})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestPublicationsMergeTunnelsAndPreviewsOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := NewRouter(Options{Config: cfg, Auth: auth.NewService(store, audit.NewWriter(store), nil, []string{"test-publications-key"}, false), DeviceAuth: &auth.DeviceService{}, Workspaces: workspace.New(store),
-		PreviewLeases: previews, Tunnels: tunnels, PreviewTunnelAPI: struct{ PreviewTunnelAPI }{}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		TunnelLeases: leases, Tunnels: tunnels, TunnelAPI: struct{ TunnelAPI }{}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	cookies := map[string]string{}
 	for _, user := range []string{owner, stranger, many} {
 		cookies[user] = "publications-token-" + user

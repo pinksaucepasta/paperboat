@@ -273,7 +273,7 @@ func TestCountedTerminalCountsWhatTheHostSends(t *testing.T) {
 			_, _, _ = conn.Read(r.Context())
 		}))
 		hub := NewBrowserTerminalHub()
-		identity := testEdgePreviewIdentity(1, 1)
+		identity := testEdgeLeaseIdentity(1, 1)
 		fence := BrowserTerminalRouteFence{Identity: identity, Revision: 1, AttachmentGeneration: 1}
 		if err := hub.ActivateRoute("route_counted", fence); err != nil {
 			t.Fatal(err)

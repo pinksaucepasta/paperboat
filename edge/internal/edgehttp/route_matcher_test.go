@@ -23,10 +23,10 @@ func (m *fixedMatcher) Acquire(ctx context.Context, _, _ string) (*route.StreamL
 	return m.lease, match, nil
 }
 
-// While a preview made permanent and its tunnel both hold the name, a request goes to the tunnel, whichever matcher
+// While a temporary tunnel made permanent and its tunnel both hold the name, a request goes to the tunnel, whichever matcher
 // answers first; any other overlap is still refused.
-func TestCompositeRouteMatcherPrefersTheTunnelAPreviewBecame(t *testing.T) {
-	preview := route.RouteRule{ID: "preview", ResourceKind: "tunnel", Kind: route.TunnelHTTPSWSS, Leased: true, AccountID: "account", HostID: "host"}
+func TestCompositeRouteMatcherPrefersTheTunnelALeaseBecame(t *testing.T) {
+	leased := route.RouteRule{ID: "tunnel", ResourceKind: "tunnel", Kind: route.TunnelHTTPSWSS, Leased: true, AccountID: "account", HostID: "host"}
 	tunnel := route.RouteRule{ID: "tunnel", Kind: route.TunnelHTTPSWSS, AccountID: "account", HostID: "host"}
 	otherAccount, otherHost, otherTunnel := tunnel, tunnel, tunnel
 	otherAccount.AccountID, otherHost.HostID, otherTunnel.ID = "other", "other", "second"
@@ -34,13 +34,13 @@ func TestCompositeRouteMatcherPrefersTheTunnelAPreviewBecame(t *testing.T) {
 		rules    []route.RouteRule
 		conflict bool
 	}{
-		"tunnel first":    {rules: []route.RouteRule{tunnel, preview}},
-		"preview first":   {rules: []route.RouteRule{preview, tunnel}},
-		"another account": {rules: []route.RouteRule{otherAccount, preview}, conflict: true},
-		"another machine": {rules: []route.RouteRule{preview, otherHost}, conflict: true},
-		"two tunnels":     {rules: []route.RouteRule{tunnel, otherTunnel}, conflict: true},
-		"two and preview": {rules: []route.RouteRule{tunnel, preview, otherTunnel}, conflict: true},
-		"two previews":    {rules: []route.RouteRule{preview, preview}, conflict: true},
+		"tunnel first":             {rules: []route.RouteRule{tunnel, leased}},
+		"temporary tunnel first":   {rules: []route.RouteRule{leased, tunnel}},
+		"another account":          {rules: []route.RouteRule{otherAccount, leased}, conflict: true},
+		"another machine":          {rules: []route.RouteRule{leased, otherHost}, conflict: true},
+		"two tunnels":              {rules: []route.RouteRule{tunnel, otherTunnel}, conflict: true},
+		"two and temporary tunnel": {rules: []route.RouteRule{tunnel, leased, otherTunnel}, conflict: true},
+		"two temporary tunnels":    {rules: []route.RouteRule{leased, leased}, conflict: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var owners []*fixedMatcher

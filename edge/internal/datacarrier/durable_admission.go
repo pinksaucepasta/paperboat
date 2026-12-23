@@ -24,7 +24,7 @@ var (
 
 // DurableAdmission is the public, server-issued binding used to admit a
 // connector carrier. It is deliberately separate from ExpectedAdmission:
-// previews are ephemeral owner leases, while one durable connector identity
+// temporary tunnels are ephemeral owner leases, while one durable connector identity
 // may serve many tunnel routes. No bearer, private key, or credential secret
 // is represented here.
 type DurableAdmission struct {
@@ -415,7 +415,7 @@ func durableIdentityKey(identity Identity) string {
 	return fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00%d", identity.AccountID, identity.HostID, identity.TunnelID, identity.ConnectorID, identity.SessionID, identity.ProcessGeneration, identity.Generation)
 }
 
-// AnyPeerBinding and AnyAuthorizer compose preview and durable authorities
+// AnyPeerBinding and AnyAuthorizer compose tunnel and durable authorities
 // without making either registry understand the other's resource model.
 func AnyPeerBinding(bindings ...PeerBinding) PeerBinding {
 	return func(state tls.ConnectionState) (Identity, error) {

@@ -20,8 +20,8 @@ func TestDurableReplicaSelectionEligibilityLatencyAndDeterministicTie(t *testing
 	rule := replicaRule()
 	fastIdentity := replicaIdentity("host_fast", "connector_fast", "session_fast", 3)
 	slowIdentity := replicaIdentity("host_slow", "connector_slow", "session_slow", 3)
-	fast, fastClient := testEdgePreviewCarrierPair(t, fastIdentity)
-	slow, slowClient := testEdgePreviewCarrierPair(t, slowIdentity)
+	fast, fastClient := testEdgeLeaseCarrierPair(t, fastIdentity)
+	slow, slowClient := testEdgeLeaseCarrierPair(t, slowIdentity)
 	defer fast.Close()
 	defer fastClient.Close()
 	defer slow.Close()
@@ -99,8 +99,8 @@ func TestDurableReplicaOldSessionCleanupCannotRemoveReplacement(t *testing.T) {
 	}
 	defer registry.Close()
 	identity := replicaIdentity("host_one", "connector_one", "session_same", 4)
-	oldServer, oldClient := testEdgePreviewCarrierPair(t, identity)
-	newServer, newClient := testEdgePreviewCarrierPair(t, identity)
+	oldServer, oldClient := testEdgeLeaseCarrierPair(t, identity)
+	newServer, newClient := testEdgeLeaseCarrierPair(t, identity)
 	defer oldClient.Close()
 	defer newClient.Close()
 	defer newServer.Close()
@@ -134,8 +134,8 @@ func TestDurableReplicaExactAssignmentSelectsOnlyAuthorizedConnector(t *testing.
 	rule := replicaRule()
 	firstIdentity := replicaIdentity("host_first", "connector_first", "session_first", rule.ConfigGeneration)
 	secondIdentity := replicaIdentity("host_second", "connector_second", "session_second", rule.ConfigGeneration)
-	first, firstClient := testEdgePreviewCarrierPair(t, firstIdentity)
-	second, secondClient := testEdgePreviewCarrierPair(t, secondIdentity)
+	first, firstClient := testEdgeLeaseCarrierPair(t, firstIdentity)
+	second, secondClient := testEdgeLeaseCarrierPair(t, secondIdentity)
 	defer first.Close()
 	defer firstClient.Close()
 	defer second.Close()
@@ -205,8 +205,8 @@ func TestDurableReplicaPublicRequestUsesSelectedReplicaDecision(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	representative, _ := testEdgePreviewCarrierPair(t, replicaIdentity(rule.HostID, rule.ConnectorID, rule.ConnectorSessionID, 3))
-	sibling, siblingClient := testEdgePreviewCarrierPair(t, replicaIdentity("host_fast", "connector_fast", "session_fast", 3))
+	representative, _ := testEdgeLeaseCarrierPair(t, replicaIdentity(rule.HostID, rule.ConnectorID, rule.ConnectorSessionID, 3))
+	sibling, siblingClient := testEdgeLeaseCarrierPair(t, replicaIdentity("host_fast", "connector_fast", "session_fast", 3))
 	if err := registry.AttachReplica(representative, "key-a", "thumb-a", replicaState(rule, 3, rule.AssignmentID, "zone_a", 20*time.Millisecond, 4)); err != nil {
 		t.Fatal(err)
 	}
@@ -251,9 +251,9 @@ func TestDurableReplicaSkipsDrainingAndRetriesFailedOpen(t *testing.T) {
 		return errors.New("refused")
 	})
 	fastIdentity := replicaIdentity("host_fast", "connector_fast", "session_fast", 3)
-	fast, fastClient := testEdgePreviewCarrierPair(t, fastIdentity)
-	refusing, _ := testEdgePreviewCarrierPair(t, replicaIdentity("host_refusing", "connector_refusing", "session_refusing", 3), denied)
-	slow, slowClient := testEdgePreviewCarrierPair(t, replicaIdentity("host_slow", "connector_slow", "session_slow", 3))
+	fast, fastClient := testEdgeLeaseCarrierPair(t, fastIdentity)
+	refusing, _ := testEdgeLeaseCarrierPair(t, replicaIdentity("host_refusing", "connector_refusing", "session_refusing", 3), denied)
+	slow, slowClient := testEdgeLeaseCarrierPair(t, replicaIdentity("host_slow", "connector_slow", "session_slow", 3))
 	for _, replica := range []struct {
 		server  *datacarrier.Server
 		latency time.Duration
@@ -304,7 +304,7 @@ func TestDurableReplicaServesAnOlderRuleFromACarrierOnANewerRouteGeneration(t *t
 	}
 	defer registry.Close()
 	rule := replicaRule()
-	server, client := testEdgePreviewCarrierPair(t, replicaIdentity("host_a", "connector_a", "session_a", 3))
+	server, client := testEdgeLeaseCarrierPair(t, replicaIdentity("host_a", "connector_a", "session_a", 3))
 	defer server.Close()
 	defer client.Close()
 	state := replicaState(rule, 3, "assignment_a", "zone_a", time.Millisecond, 10)

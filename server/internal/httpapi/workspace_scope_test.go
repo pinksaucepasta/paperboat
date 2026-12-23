@@ -92,7 +92,7 @@ func TestWorkspaceTargetRejectsCrossWorkspaceSelector(t *testing.T) {
 func stringPointer(value string) *string { return &value }
 
 func TestPublisherListsValidateWorkspaceBeforeService(t *testing.T) {
-	for _, endpoint := range []string{"previews", "tunnels"} {
+	for _, endpoint := range []string{"temporary", "all"} {
 		for _, test := range []struct {
 			name, query, code string
 			status            int
@@ -103,20 +103,20 @@ func TestPublisherListsValidateWorkspaceBeforeService(t *testing.T) {
 			{"unselected", "", "", http.StatusOK},
 		} {
 			t.Run(endpoint+"/"+test.name, func(t *testing.T) {
-				previews, tunnels := &fakePreviewLeaseAPI{}, &tunnelAPIStub{}
-				var handler http.Handler = previewLeaseList(previews)
-				if endpoint == "tunnels" {
+				leases, tunnels := &fakeTunnelLeaseAPI{}, &tunnelAPIStub{}
+				var handler http.Handler = tunnelLeaseList(leases)
+				if endpoint == "all" {
 					handler = tunnelList(tunnels)
 				}
 				// A missing workspace authority service must fail closed for a
 				// selected team, just as a real service denying revoked membership.
 				handler = workspaceQueryContext(requireWorkspaceSelection(nil, handler))
 				response := httptest.NewRecorder()
-				handler.ServeHTTP(response, tunnelHandlerRequest(http.MethodGet, "/v1/"+endpoint+test.query, nil))
+				handler.ServeHTTP(response, tunnelHandlerRequest(http.MethodGet, "/v1/tunnels"+test.query, nil))
 				if response.Code != test.status || (test.code != "" && !strings.Contains(response.Body.String(), `"code":"`+test.code+`"`)) {
 					t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 				}
-				calls := previews.listCalls + tunnels.listCalls
+				calls := leases.listCalls + tunnels.listCalls
 				if (test.status == http.StatusOK && calls != 1) || (test.status != http.StatusOK && calls != 0) {
 					t.Fatalf("service list calls=%d", calls)
 				}

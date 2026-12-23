@@ -5,13 +5,13 @@ import (
 	"net/http"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/accessrules"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 )
 
 // ipRules serves GET and PUT of one tunnel's owner IP lists (edge abuse plan 3.5).
 func ipRules(store *accessrules.Store, write bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		request, ok := previewTunnelRequestContext(w, r)
+		request, ok := tunnelAPIRequestContext(w, r)
 		if !ok {
 			return
 		}
@@ -19,8 +19,8 @@ func ipRules(store *accessrules.Store, write bool) http.HandlerFunc {
 		if write {
 			action = "write"
 		}
-		if err := previewtunnelapi.Authorize(request.Actor, previewtunnelapi.AccessRequest{AccountID: request.Actor.AccountID, Resource: "tunnels", Action: action}); err != nil {
-			writePreviewTunnelError(w, r, http.StatusForbidden, "forbidden", "This credential cannot "+action+" tunnels.", "unchanged", false, "use_authorized_credential")
+		if err := tunnelapi.Authorize(request.Actor, tunnelapi.AccessRequest{AccountID: request.Actor.AccountID, Resource: "tunnels", Action: action}); err != nil {
+			writeTunnelAPIError(w, r, http.StatusForbidden, "forbidden", "This credential cannot "+action+" tunnels.", "unchanged", false, "use_authorized_credential")
 			return
 		}
 		var rules accessrules.Rules
@@ -35,11 +35,11 @@ func ipRules(store *accessrules.Store, write bool) http.HandlerFunc {
 		}
 		switch {
 		case errors.Is(err, accessrules.ErrInvalid):
-			writePreviewTunnelError(w, r, http.StatusBadRequest, "invalid_ip_rules", err.Error(), "unchanged", false, "fix_request")
+			writeTunnelAPIError(w, r, http.StatusBadRequest, "invalid_ip_rules", err.Error(), "unchanged", false, "fix_request")
 		case errors.Is(err, accessrules.ErrNotFound):
-			writePreviewTunnelError(w, r, http.StatusNotFound, "tunnel_not_found", "The tunnel was not found, or this account cannot manage it.", "unchanged", false, "refresh")
+			writeTunnelAPIError(w, r, http.StatusNotFound, "tunnel_not_found", "The tunnel was not found, or this account cannot manage it.", "unchanged", false, "refresh")
 		case err != nil:
-			writePreviewTunnelError(w, r, http.StatusServiceUnavailable, "ip_rules_unavailable", "IP rules are unavailable. Try again.", "unknown", true, "retry", err)
+			writeTunnelAPIError(w, r, http.StatusServiceUnavailable, "ip_rules_unavailable", "IP rules are unavailable. Try again.", "unknown", true, "retry", err)
 		default:
 			w.Header().Set("Cache-Control", "no-store")
 			writeJSON(w, http.StatusOK, SuccessResponse{Data: struct {

@@ -1,7 +1,7 @@
 package tunnelcert
 
 // This file contains the server-owned platform certificate target store. The
-// platform targets intentionally do not use tunnel_domains, preview_domains,
+// platform targets intentionally do not use tunnel_domains, tunnel_domains,
 // users, or any other user-owned row. Certificate records use the explicit
 // platform-wildcard wire target so the existing authenticated edge protocol
 // and distributor can be reused without granting an edge DNS credential.

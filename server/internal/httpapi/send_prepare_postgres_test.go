@@ -169,7 +169,7 @@ func (f *sendPrepareFixture) route(env, machineID string) {
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT user_id FROM paperboat.user_machines WHERE id=$1`, machineID).Scan(&owner); err != nil {
 		f.t.Fatal(err)
 	}
-	f.exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,ready,observed_at,active) VALUES($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now(),true) ON CONFLICT DO NOTHING`,
+	f.exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,lease_session_id,admission,expires_at,ready,observed_at,active) VALUES($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$9,'{}',now()+interval '1 hour',true,now(),true) ON CONFLICT DO NOTHING`,
 		"route_"+env, machineID, owner, "process_"+env, edge, epoch, key, "session_"+uuid.NewString(), "session_"+uuid.NewString())
 	var ready bool
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT paperboat.runtime_carrier_current($1,true)`, "route_"+env).Scan(&ready); err != nil || !ready {

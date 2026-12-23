@@ -180,7 +180,7 @@ func TestPrivateDomainLifecycleOnPostgres(t *testing.T) {
 	cancel()
 	service.nameChecks = lanes
 
-	// Never public: no certificate order, no tunnel or preview name, no change of purpose.
+	// Never public: no certificate order, no tunnel name, no change of purpose.
 	if len(issuer.names) != 0 {
 		t.Fatalf("a public certificate was ordered for %v", issuer.names)
 	}

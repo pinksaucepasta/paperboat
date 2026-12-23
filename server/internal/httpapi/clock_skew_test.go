@@ -30,9 +30,9 @@ func TestClockSkewIsAnsweredApartFromProofDenials(t *testing.T) {
 		t.Fatal("clock skew is not seen as a proof denial by the strict classifier")
 	}
 	w := httptest.NewRecorder()
-	writePreviewMachineProofFailure(w, httptest.NewRequest(http.MethodPost, "/v1/tunnels", nil), controlplane.ErrClockSkew)
+	writeLeaseMachineProofFailure(w, httptest.NewRequest(http.MethodPost, "/v1/tunnels", nil), controlplane.ErrClockSkew)
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "clock_skew") {
-		t.Fatalf("preview path clock skew = %d %s", w.Code, w.Body.String())
+		t.Fatalf("tunnel path clock skew = %d %s", w.Code, w.Body.String())
 	}
 }
 

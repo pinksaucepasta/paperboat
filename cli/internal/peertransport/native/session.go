@@ -98,7 +98,7 @@ func (s *Session) sessionContext() context.Context {
 }
 
 // OpenAuthorizedHTTP3 validates native network admission and exposes the
-// preview-class connection exclusively to HTTP/3. The canonical operation
+// tunnel-class connection exclusively to HTTP/3. The canonical operation
 // credential is carried by the CONNECT request, not a competing raw stream.
 func (s *Session) OpenAuthorizedHTTP3(ctx context.Context, header streamauth.Header, accessSessionID string) (http.RoundTripper, error) {
 	if ctx == nil || header.Consumer != "private_http" || !s.IsPrivateHTTP3() || !s.owner.authority.Allows(s.peerID, accessSessionID, "private_access", "dial") {

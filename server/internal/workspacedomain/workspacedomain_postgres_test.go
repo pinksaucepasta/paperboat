@@ -455,7 +455,7 @@ func (f *fakeIssuer) IssueDNS01Names(_ context.Context, domain tunnelcert.Domain
 	return tunnelcert.CertificateBundle{CertificatePEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: raw}), PrivateKeyPEM: pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})}, nil
 }
 
-// A member sees which tunnels and previews use a team domain only for those they can see; the others are counted.
+// A member sees which tunnels use a team domain only for those they can see; the others are counted.
 func TestDomainUsesHideWhatTheMemberCannotSee(t *testing.T) {
 	ctx, database := context.Background(), openTestDB(t)
 	suffix := fmt.Sprint(time.Now().UnixNano())

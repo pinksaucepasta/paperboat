@@ -94,7 +94,7 @@ func (s *ResourceSampler) run(ctx context.Context, done chan<- struct{}) {
 }
 
 func (s *ResourceSampler) sample() {
-	counts := map[string]uint64{"sessions": 0, "attachments": 0, "processes": 0, "uploads": 0, "previews": 0, "connectors": 0}
+	counts := map[string]uint64{"sessions": 0, "attachments": 0, "processes": 0, "uploads": 0, "tunnels": 0, "connectors": 0}
 	for _, source := range s.config.Sources {
 		for kind, count := range source.ResourceCounts() {
 			if _, allowed := counts[kind]; allowed {

@@ -281,7 +281,7 @@ func TestInboxHandlerRefusesAnythingTheCredentialDoesNotBind(t *testing.T) {
 			c.MachineID = "machine_2"
 			return c
 		},
-		"wrong class": func(id, _ string) auth.Claims { return goodInboxClaims(id, "preview_launch") },
+		"wrong class": func(id, _ string) auth.Claims { return goodInboxClaims(id, "tunnel_launch") },
 		"wrong resource": func(id, class string) auth.Claims {
 			c := goodInboxClaims(id, class)
 			c.ResourceKind = "tunnel"

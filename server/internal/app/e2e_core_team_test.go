@@ -17,7 +17,7 @@ import (
 // worked, and an ENV regression went unseen for days: both passed every unit and PostgreSQL test. So the owner
 // (usr_e2e) transfers e2e-t to the seeded paid team (team-owned: `pb team machine share` or a team enrollment
 // token would only bind a personal machine to the team), grants itself and the member (usr_e2e2, machine e2e-d) exact
-// capabilities, and every phase asserts exec both ways, pb connect, a --team preview and tunnel (the edge gates them) of the team
+// capabilities, and every phase asserts exec both ways, pb connect, a --team tunnel (the edge gates them) of the team
 // machine, the team ENV value on it (and never the owner's personal one), and the personal value on e2e-a.
 // Prior art: tools/device-smoke/team_machines.py and xplat_envteam.py run the same commands on real devices.
 
@@ -168,19 +168,19 @@ func (e *e2eCore) assertTeam(phase string) {
 	e.step(fmt.Sprintf("%s: personal ENV value on %s", phase, a), func() error {
 		return waitFor(150*time.Second, func() error { return e.pbWant("personal-ok", b, "exec", a, "--", "printenv", e2ePersonalName) })
 	})
-	e.step(fmt.Sprintf("%s: team preview of the team machine %s gated at the edge", phase, c), func() error {
-		marker := "preview-ok " + phase
+	e.step(fmt.Sprintf("%s: team temporary tunnel of the team machine %s gated at the edge", phase, c), func() error {
+		marker := "tunnel-ok " + phase
 		if err := e.serveMarker(c, "8080", marker); err != nil {
 			return err
 		}
 		started := time.Now()
 		out, err := e.run(3*time.Minute, "docker", "exec", "-u", "pbt", "-e", "HOME=/home/pbt", "-e", "XDG_RUNTIME_DIR=/run/user/1000", "-w", "/home/pbt", e.ctr(c),
-			"/usr/local/bin/pb", "preview", "8080", "--workspace", e2eTeam, "--team", "--background", "--ttl", "30m", "--json")
-		e.t.Logf("%s: team preview answered after %s", phase, time.Since(started).Round(time.Millisecond))
+			"/usr/local/bin/pb", "tunnel", "8080", "--workspace", e2eTeam, "--team", "--background", "--ttl", "30m", "--json")
+		e.t.Logf("%s: team temporary tunnel answered after %s", phase, time.Since(started).Round(time.Millisecond))
 		if err != nil {
 			return err
 		}
-		return e.fetchThroughEdge("preview", out, marker, true)
+		return e.fetchThroughEdge("tunnel", out, marker, true)
 	})
 	e.step(fmt.Sprintf("%s: team tunnel of the team machine %s gated at the edge", phase, c), func() error {
 		// A named team tunnel, as tools/device-smoke/xplat_team.py makes one (a deleted name stays taken: one per phase).

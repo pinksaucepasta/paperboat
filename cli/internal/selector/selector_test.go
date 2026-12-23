@@ -344,9 +344,9 @@ func TestChooserReturnsHeaderClickAction(t *testing.T) {
 }
 
 func TestEmptyChooserRendersUsefulState(t *testing.T) {
-	model := chooserModel{options: Options{Title: "Public previews", Empty: "No public previews yet"}, choices: NewModel(nil, 8), width: 80, height: 24}
+	model := chooserModel{options: Options{Title: "Public temporary tunnels", Empty: "No public temporary tunnels yet"}, choices: NewModel(nil, 8), width: 80, height: 24}
 	view := model.View().Content
-	if !strings.Contains(view, "No public previews yet") || strings.Contains(view, "No matches") {
+	if !strings.Contains(view, "No public temporary tunnels yet") || strings.Contains(view, "No matches") {
 		t.Fatalf("empty view = %q", view)
 	}
 	if _, ok := model.choices.Selected(); ok {

@@ -217,7 +217,7 @@ func TestInspectorBrowserLiveFixture(t *testing.T) {
 	descriptor["session_cookie_value"] = sessionValue
 	descriptor["csrf_header"] = auth.CSRFHeaderName
 	descriptor["csrf_token"] = csrfValue
-	descriptor["preview_id"] = lease
+	descriptor["tunnel_id"] = lease
 	descriptor["tunnel_id"] = tunnel
 	descriptor["route_id"] = routeID
 	file, err := os.OpenFile(readyPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)

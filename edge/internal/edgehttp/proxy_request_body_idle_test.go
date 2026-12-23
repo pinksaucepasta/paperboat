@@ -98,7 +98,7 @@ func TestRequestBodyIdleIsAnsweredWith408(t *testing.T) {
 // Through the gateway and a durable carrier: a stalled upload ends with 408, not a hung request.
 func TestStalledUploadThroughDurableTunnelGets408(t *testing.T) {
 	identity := replicaIdentity("host_pinned", "connector_pinned", "session_pinned", 3)
-	carrier, connector := testEdgePreviewCarrierPair(t, identity)
+	carrier, connector := testEdgeLeaseCarrierPair(t, identity)
 	rule := replicaRule()
 	rule.Generation, rule.Target, rule.Hostname, rule.MatchType, rule.PathPrefix = 1, rule.RouteID, "upload.customer.test", route.MatchExact, "/"
 	rule.AccessMode, rule.ObservedState, rule.Node, rule.EdgeProcessEpoch, rule.EdgeFailureDomain = "public", "ready", "edge_01", "epoch_0001", "region_01"

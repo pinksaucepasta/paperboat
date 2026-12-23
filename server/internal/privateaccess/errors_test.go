@@ -15,11 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
 
@@ -468,9 +468,9 @@ func TestPrivateAccessVerifierDistinguishesRejectionFromOutage(t *testing.T) {
 		err  error
 		want int
 	}{
-		{name: "invalid credential", err: previewattachment.ErrUnauthorized, want: http.StatusUnauthorized},
+		{name: "invalid credential", err: carrierauth.ErrUnauthorized, want: http.StatusUnauthorized},
 		{name: "database outage", err: errors.Join(syscall.ECONNREFUSED, secret), want: http.StatusServiceUnavailable},
-		{name: "credential rejection joined with I/O failure", err: errors.Join(previewattachment.ErrUnauthorized, syscall.EIO), want: http.StatusServiceUnavailable},
+		{name: "credential rejection joined with I/O failure", err: errors.Join(carrierauth.ErrUnauthorized, syscall.EIO), want: http.StatusServiceUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			handler, err := NewHTTPHandler(service, fakeEdge{err: tc.err})

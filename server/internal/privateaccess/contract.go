@@ -1,4 +1,4 @@
-// Package privateaccess contains the server authority for private preview and
+// Package privateaccess contains the server authority for private tunnel and
 // tunnel requests.  It deliberately returns a short-lived decision, never a
 // reusable bearer or connector credential.
 package privateaccess
@@ -198,8 +198,8 @@ type Lookup struct {
 }
 
 // Binding is the authoritative resource/carrier state returned by a
-// resolver.  It is not client input.  Preview bindings are derived from
-// previewattachment.Attachment and tunnel bindings from tunnel resource and
+// resolver.  It is not client input.  Temporary tunnel bindings are derived from
+// carrierauth.Attachment and tunnel bindings from tunnel resource and
 // connector-session rows.
 type Binding struct {
 	AccountID        string

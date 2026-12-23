@@ -112,7 +112,7 @@ type RouteSource interface {
 // RouteSnapshot is the complete control-plane route response. Complete is a
 // safety fence: a failed or truncated response must never be interpreted as
 // an empty desired set. Canonical distinguishes tunnel assignments from the
-// legacy helper/preview feed, including a successful empty canonical set in
+// legacy helper/tunnel feed, including a successful empty canonical set in
 // deterministic tests and future server responses.
 type RouteSnapshot struct {
 	Routes    []RouteAssignment

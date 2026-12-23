@@ -37,7 +37,7 @@ func TestTLSListenerTwoOriginsCertificatesAndRemoval(t *testing.T) {
 	}
 	address := probe.Addr().String()
 	identity := replicaIdentity("host_pinned", "connector_pinned", "session_pinned", 3)
-	carrier, connector := testEdgePreviewCarrierPair(t, identity)
+	carrier, connector := testEdgeLeaseCarrierPair(t, identity)
 	registry, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	if err != nil {
 		t.Fatal(err)
@@ -368,7 +368,7 @@ func (a *slowSnapshotAuthority) Snapshot(ctx context.Context) ([]connectorprotoc
 }
 
 // A drain closes the shared listener first: a connection it accepted just before still finishes its dispatch and
-// reaches the HTTP server, instead of being closed unanswered (edge handover 2026-11-12 22:28Z: a preview 000).
+// reaches the HTTP server, instead of being closed unanswered (edge handover 2026-11-12 22:28Z: a temporary tunnel 000).
 func TestSharedTLSCloseLetsAnAcceptedConnectionFinishItsDispatch(t *testing.T) {
 	probe, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

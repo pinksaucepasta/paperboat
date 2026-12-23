@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -49,7 +49,7 @@ type fakeRunningTunnels struct {
 	n int
 }
 
-func (f fakeRunningTunnels) ListTunnels(ctx context.Context, _ previewtunnelapi.RequestContext, cursor string, limit int) (tunnelv1.TunnelPage, error) {
+func (f fakeRunningTunnels) ListTunnels(ctx context.Context, _ tunnelapi.RequestContext, cursor string, limit int) (tunnelv1.TunnelPage, error) {
 	from, to, next, err := pageOf(ctx, cursor, limit, f.n)
 	page := tunnelv1.TunnelPage{NextCursor: next}
 	for i := from; i < to; i++ {
@@ -58,16 +58,16 @@ func (f fakeRunningTunnels) ListTunnels(ctx context.Context, _ previewtunnelapi.
 	return page, err
 }
 
-type fakeRunningPreviews struct {
-	PreviewLeaseAPI
+type fakeRunningLeases struct {
+	TunnelLeaseAPI
 	n int
 }
 
-func (f fakeRunningPreviews) List(ctx context.Context, _ previewtunnelapi.RequestContext, cursor string, limit int) (previewv1.PreviewPage, error) {
+func (f fakeRunningLeases) List(ctx context.Context, _ tunnelapi.RequestContext, cursor string, limit int) (tunnellease.LeasePage, error) {
 	from, to, next, err := pageOf(ctx, cursor, limit, f.n)
-	page := previewv1.PreviewPage{NextCursor: next}
+	page := tunnellease.LeasePage{NextCursor: next}
 	for i := from; i < to; i++ {
-		page.Items = append(page.Items, previewv1.Preview{OwnerMachineID: fmt.Sprintf("machine_%d", i%2)})
+		page.Items = append(page.Items, tunnellease.Tunnel{OwnerMachineID: fmt.Sprintf("machine_%d", i%2)})
 	}
 	return page, err
 }
@@ -80,7 +80,7 @@ func TestRunningCountsGroupEveryPageByMachine(t *testing.T) {
 		terminals.sessions = append(terminals.sessions, usermachines.SharedTerminalSession{Target: usermachines.SharedTerminalTarget{MachineID: "machine_0"}})
 	}
 	ctx := workspace.WithContext(context.Background(), workspace.Scope{ID: "personal"})
-	counts, err := countRunning(ctx, terminals, fakeRunningPreviews{n: 2501}, fakeRunningTunnels{n: 2999}, "user_1", previewtunnelapi.RequestContext{})
+	counts, err := countRunning(ctx, terminals, fakeRunningLeases{n: 2501}, fakeRunningTunnels{n: 2999}, "user_1", tunnelapi.RequestContext{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestRunningCountsGroupEveryPageByMachine(t *testing.T) {
 	if counts.Truncated || fmt.Sprint(counts.Items) != fmt.Sprint(want) {
 		t.Fatalf("counts %+v, want %+v (not truncated)", counts, want)
 	}
-	counts, err = countRunning(ctx, terminals, fakeRunningPreviews{n: runningCountsMaxRows + 500}, nil, "user_1", previewtunnelapi.RequestContext{})
+	counts, err = countRunning(ctx, terminals, fakeRunningLeases{n: runningCountsMaxRows + 500}, nil, "user_1", tunnelapi.RequestContext{})
 	if err != nil || !counts.Truncated {
 		t.Fatalf("past %d temporary tunnels: truncated=%v err=%v, want truncated", runningCountsMaxRows, counts.Truncated, err)
 	}

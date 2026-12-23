@@ -1,5 +1,5 @@
 // Package nativeprivate owns the v1 authorization binding carried by native
-// private preview, tunnel, machine-service and LAN streams. It intentionally contains no edge or
+// private temporary tunnel, tunnel, machine-service and LAN streams. It intentionally contains no edge or
 // connector identity: those belong to the browser/public trust boundary.
 package nativeprivate
 

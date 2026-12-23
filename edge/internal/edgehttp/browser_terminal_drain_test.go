@@ -29,20 +29,20 @@ func TestHeldBrowserTerminalCrossesAWorkerHandover(t *testing.T) {
 		t.Run(end, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			oldIdentity, newIdentity := testEdgePreviewIdentity(1, 1), testEdgePreviewIdentity(1, 2)
+			oldIdentity, newIdentity := testEdgeLeaseIdentity(1, 1), testEdgeLeaseIdentity(1, 2)
 			newIdentity.SessionID = "session_02"
-			oldServer, oldClient := testEdgePreviewCarrierPair(t, oldIdentity)
+			oldServer, oldClient := testEdgeLeaseCarrierPair(t, oldIdentity)
 			defer oldServer.Close()
 			defer oldClient.Close()
-			newServer, newClient := testEdgePreviewCarrierPair(t, newIdentity)
+			newServer, newClient := testEdgeLeaseCarrierPair(t, newIdentity)
 			defer newServer.Close()
 			defer newClient.Close()
-			registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
+			registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer registry.Close()
-			oldRoute := DataCarrierPreviewRoute{RouteID: "runtime_browser", Hostname: "machine.runtime.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: oldIdentity, Server: oldServer, ExpiresAt: time.Now().Add(time.Minute)}
+			oldRoute := DataCarrierLeaseRoute{RouteID: "runtime_browser", Hostname: "machine.runtime.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: oldIdentity, Server: oldServer, ExpiresAt: time.Now().Add(time.Minute)}
 			newRoute := oldRoute
 			newRoute.Identity, newRoute.Server, newRoute.AttachmentGeneration = newIdentity, newServer, 2
 			oldFence := BrowserTerminalRouteFence{Identity: oldIdentity, Revision: 1, AttachmentGeneration: 1}
@@ -77,7 +77,7 @@ func TestHeldBrowserTerminalCrossesAWorkerHandover(t *testing.T) {
 			admissions := 0
 			policy, err := New(Config{
 				TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-				MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewPreviewCarrierRouteMatcher(registry),
+				MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewLeaseCarrierRouteMatcher(registry),
 				RuntimeCarrierTransport: browserTerminalTestRoundTripper{target: hostURL}, BrowserTerminalHub: hub,
 				BrowserTerminal: browserTerminalAdmissionFunc(func(context.Context, string, string, string) (control.BrowserTerminalAdmission, error) {
 					admissions++
@@ -152,7 +152,7 @@ func TestHeldBrowserTerminalCrossesAWorkerHandover(t *testing.T) {
 			}
 			read(held, "r4") // in order: the held browser never saw the new generation's record
 			// A second update: a third generation takes the route; the first one still serves the held browser.
-			thirdIdentity := testEdgePreviewIdentity(1, 3)
+			thirdIdentity := testEdgeLeaseIdentity(1, 3)
 			thirdIdentity.SessionID = "session_03"
 			if err := hub.ActivateRoute(oldRoute.RouteID, BrowserTerminalRouteFence{Identity: thirdIdentity, Revision: 1, AttachmentGeneration: 3}); err != nil {
 				t.Fatal(err)
@@ -265,16 +265,16 @@ func handOverEndsBrowserTerminalsMoved(t *testing.T, mode string) {
 	defer slog.SetDefault(previous)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	identity := testEdgePreviewIdentity(1, 1)
-	server, client := testEdgePreviewCarrierPair(t, identity)
+	identity := testEdgeLeaseIdentity(1, 1)
+	server, client := testEdgeLeaseCarrierPair(t, identity)
 	defer server.Close()
 	defer client.Close()
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	route := DataCarrierPreviewRoute{RouteID: "runtime_browser", Hostname: "machine.runtime.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: identity, Server: server, ExpiresAt: time.Now().Add(time.Minute)}
+	route := DataCarrierLeaseRoute{RouteID: "runtime_browser", Hostname: "machine.runtime.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: identity, Server: server, ExpiresAt: time.Now().Add(time.Minute)}
 	if err := registry.Attach(route); err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ func handOverEndsBrowserTerminalsMoved(t *testing.T, mode string) {
 	admissions := 0
 	policy, err := New(Config{
 		TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewPreviewCarrierRouteMatcher(registry),
+		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewLeaseCarrierRouteMatcher(registry),
 		RuntimeCarrierTransport: browserTerminalTestRoundTripper{target: hostURL}, BrowserTerminalHub: hub,
 		BrowserTerminal: browserTerminalAdmissionFunc(func(context.Context, string, string, string) (control.BrowserTerminalAdmission, error) {
 			admissions++

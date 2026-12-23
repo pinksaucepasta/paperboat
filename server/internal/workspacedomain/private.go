@@ -17,7 +17,7 @@ import (
 
 // What a workspace domain is for, chosen when it is added and never changed.
 const (
-	PurposeTunnels = "tunnels" // public names of tunnels and previews, through our edges
+	PurposeTunnels = "tunnels" // public names of tunnels, through our edges
 	PurposePrivate = "private" // private access: homelab.<domain>, answered by the workspace's own computers and phones
 )
 

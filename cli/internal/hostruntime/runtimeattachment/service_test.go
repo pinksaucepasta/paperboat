@@ -29,7 +29,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/edgeplacement"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -115,14 +115,14 @@ func TestChooseLiveKeepsRecoveredPrimaryAsBackup(t *testing.T) {
 
 func TestRuntimeCarrierDiagnosticsPreserveAuthorityCauseWithoutText(t *testing.T) {
 	secret := errors.New("private machine identity detail")
-	err := carrierFailure(errors.Join(preview.ErrMachineAttachmentTrustRequired, secret))
-	if !errors.Is(err, preview.ErrMachineAttachmentTrustRequired) || !errors.Is(err, secret) {
+	err := carrierFailure(errors.Join(tunnellease.ErrMachineAttachmentTrustRequired, secret))
+	if !errors.Is(err, tunnellease.ErrMachineAttachmentTrustRequired) || !errors.Is(err, secret) {
 		t.Fatalf("typed cause chain=%v", err)
 	}
 	if strings.Contains(err.Error(), secret.Error()) {
 		t.Fatalf("raw identity detail escaped: %v", err)
 	}
-	fault := errorreport.ProjectFault(context.Background(), "paperboat-daemon", "preview_attachment", "lifecycle", "service_failed", err)
+	fault := errorreport.ProjectFault(context.Background(), "paperboat-daemon", "tunnel_attachment", "lifecycle", "service_failed", err)
 	if fault.Stage != peerAuthorityStage || fault.Code != peerAuthorityCode || fault.Cause == "context_canceled" {
 		t.Fatalf("authority classification=%+v", fault)
 	}
@@ -151,7 +151,7 @@ func TestBackgroundFailureObservationsKeepSafeTypedClassesAndRecoveryBoundary(t 
 	reference := supportref.New()
 	ctx := supportref.WithContext(context.Background(), reference)
 	secretCause := errors.New("edge credential content")
-	first := carrierFailure(errors.Join(preview.ErrMachineAttachmentTrustRequired, secretCause))
+	first := carrierFailure(errors.Join(tunnellease.ErrMachineAttachmentTrustRequired, secretCause))
 	previous := service.observeFailure(ctx, first, nil)
 	previous = service.observeFailure(ctx, first, previous)
 	previous = service.observeFailure(ctx, peerConnectFailure(secretCause), previous)
@@ -417,7 +417,7 @@ func startRuntimeCarrier(t *testing.T, ctx context.Context, options runtimeCarri
 		options.tweak(&document)
 	}
 	dials := map[string]int{}
-	source, err := preview.NewMachineAttachmentSessionSource(preview.MachineAttachmentSessionSourceConfig{StateRoot: service.config.StateRoot, SessionFactory: func(got connector.DataCarrierIdentity, config connector.DataCarrierPoolConfig, _ connector.NetworkDialerConfig) (connector.DataCarrierSessionSource, error) {
+	source, err := tunnellease.NewMachineAttachmentSessionSource(tunnellease.MachineAttachmentSessionSourceConfig{StateRoot: service.config.StateRoot, SessionFactory: func(got connector.DataCarrierIdentity, config connector.DataCarrierPoolConfig, _ connector.NetworkDialerConfig) (connector.DataCarrierSessionSource, error) {
 		return connector.NewDataCarrierSessionSource(got, config, func(_ context.Context, request connector.DataCarrierDialRequest) (connector.DataCarrierDialResult, error) {
 			mu.Lock()
 			dials[request.EdgeID]++
@@ -604,7 +604,7 @@ func TestHealthyRuntimeCarrierDoesNotAskForItsAttachmentEverySecond(t *testing.T
 	}
 }
 
-// A preview or private-route event reaches the poll loop through Config.Wake: the next tick asks the
+// A temporary tunnel or private-route event reaches the poll loop through Config.Wake: the next tick asks the
 // control plane at once, not after healthyRecheck.
 func TestHealthyRuntimeCarrierAsksAtOnceWhenWakeFires(t *testing.T) {
 	var calls atomic.Int32
@@ -691,7 +691,7 @@ func TestAnUnreachableEdgeIsAskedAboutOncePerDial(t *testing.T) {
 			ActiveEdgeNodeID: "edge-test", ActiveEdgeProcessEpoch: "epoch-1234567890123456789012345678",
 			Binding: binding{AccountID: "account-test", HostID: "machine-test", TunnelID: "machine-test", ConnectorID: "machine-test", SessionID: "session-test", ProcessGeneration: 1, ConfigGeneration: 1, InstallationGeneration: 1, RouteID: "route-test", EdgeNodeID: "edge-test", EdgeProcessEpoch: "epoch-1234567890123456789012345678",
 				MachineIdentityPublicKey: base64.RawURLEncoding.EncodeToString(public), MachineIdentityThumbprint: "sha256:" + base64.RawURLEncoding.EncodeToString(digest[:]), EdgeCarrierServerSPKISHA256: "sha256:" + strings.Repeat("a", 64)}}
-		service.sessions, err = preview.NewMachineAttachmentSessionSource(preview.MachineAttachmentSessionSourceConfig{StateRoot: service.config.StateRoot, SessionFactory: func(connector.DataCarrierIdentity, connector.DataCarrierPoolConfig, connector.NetworkDialerConfig) (connector.DataCarrierSessionSource, error) {
+		service.sessions, err = tunnellease.NewMachineAttachmentSessionSource(tunnellease.MachineAttachmentSessionSourceConfig{StateRoot: service.config.StateRoot, SessionFactory: func(connector.DataCarrierIdentity, connector.DataCarrierPoolConfig, connector.NetworkDialerConfig) (connector.DataCarrierSessionSource, error) {
 			return connector.DataCarrierSessionSource{}, errors.New("edge does not answer")
 		}})
 		if err != nil {
@@ -769,7 +769,7 @@ func TestRuntimeCarrierConnectsWhileAnotherEdgeCandidateIsUnresponsive(t *testin
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	connected := make(chan *connector.DataCarrier, 1)
-	source, err := preview.NewMachineAttachmentSessionSource(preview.MachineAttachmentSessionSourceConfig{StateRoot: service.config.StateRoot, SessionFactory: func(got connector.DataCarrierIdentity, config connector.DataCarrierPoolConfig, _ connector.NetworkDialerConfig) (connector.DataCarrierSessionSource, error) {
+	source, err := tunnellease.NewMachineAttachmentSessionSource(tunnellease.MachineAttachmentSessionSourceConfig{StateRoot: service.config.StateRoot, SessionFactory: func(got connector.DataCarrierIdentity, config connector.DataCarrierPoolConfig, _ connector.NetworkDialerConfig) (connector.DataCarrierSessionSource, error) {
 		local, remote := net.Pipe()
 		edge, err := connector.NewDataCarrierServer(ctx, remote, config.Carrier, connector.DataCarrierAdmission{Identity: got, Authorize: func(context.Context, connector.StreamOpen) error { return nil }})
 		if err != nil {
@@ -818,7 +818,7 @@ func TestRuntimeCarrierConnectsWhileAnotherEdgeCandidateIsUnresponsive(t *testin
 }
 
 // PLAN 3a: the agent advertises that it serves endpoint routes on its runtime carriers, and uses
-// the engine for previews only when the server says every edge of the attachment admits them.
+// the engine for temporary tunnels only when the server says every edge of the attachment admits them.
 func TestRuntimeAttachmentAdvertisesEndpointsAndReadsWhetherEdgesServeThem(t *testing.T) {
 	var sent struct {
 		Capabilities []string `json:"capabilities"`
@@ -852,7 +852,7 @@ func TestRuntimeAttachmentAdvertisesEndpointsAndReadsWhetherEdgesServeThem(t *te
 	}
 }
 
-// F7-04: a background preview resumed right after a host restart must not choose its carrier
+// F7-04: a background temporary tunnel resumed right after a host restart must not choose its carrier
 // before the agent's first attachment answer says whether the edges serve endpoint routes.
 func TestEndpointsServedWaitsForTheFirstAttachmentAnswer(t *testing.T) {
 	service := newRuntimeAttachmentTestService(t, roundTripperFunc(func(*http.Request) (*http.Response, error) {
@@ -913,7 +913,7 @@ func TestClosingRuntimeCarrierSendsHostGoaway(t *testing.T) {
 }
 
 // a test VM feat9: the old worker closed its carriers right after its goaway while the edge still
-// sent it the preview's requests. Make-before-break: after the goaway the worker keeps serving
+// sent it the temporary tunnel's requests. Make-before-break: after the goaway the worker keeps serving
 // as long as the edge opens streams on its carrier, and closes once the edge has moved to the
 // next worker's carrier (handoverQuiet without a stream), never later than carrierDrainGrace.
 func TestGoawayCarrierServesUntilTheEdgeStopsOpeningStreams(t *testing.T) {
@@ -1185,7 +1185,7 @@ func TestDrainEndsTheBrowserTerminalsItHoldsAfterTheHandover(t *testing.T) {
 	}
 }
 
-// A preview or private-route event wakes a round although the healthy recheck is far away.
+// A temporary tunnel or private-route event wakes a round although the healthy recheck is far away.
 func TestPacerRunsARoundAtOnceWhenAnEventWakesIt(t *testing.T) {
 	now := time.Now()
 	pacer := roundPacer{}

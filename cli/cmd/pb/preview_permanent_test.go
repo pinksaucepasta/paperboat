@@ -19,7 +19,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -225,20 +225,20 @@ func TestSharedFileIsNotOfferedToBePermanent(t *testing.T) {
 // watchingCarrier reports the preview ready, then ends as `end` says once it has been made permanent elsewhere: after pb
 // printed its link, since a preview that ends before that was never started.
 type watchingCarrier struct {
-	reader  preview.LeaseReader
+	reader  tunnellease.LeaseReader
 	printed chan struct{}
-	end     func(context.Context, preview.LeaseReader, string) error
+	end     func(context.Context, tunnellease.LeaseReader, string) error
 }
 
-func (c *watchingCarrier) SetLeaseReader(reader preview.LeaseReader) error {
+func (c *watchingCarrier) SetLeaseReader(reader tunnellease.LeaseReader) error {
 	c.reader = reader
 	return nil
 }
-func (*watchingCarrier) LeaseLifecycleOwnership() preview.LeaseLifecycleOwnership {
-	return preview.LeaseLifecycleObserved
+func (*watchingCarrier) LeaseLifecycleOwnership() tunnellease.LeaseLifecycleOwnership {
+	return tunnellease.LeaseLifecycleObserved
 }
 func (*watchingCarrier) Close(context.Context) error { return nil }
-func (c *watchingCarrier) Run(ctx context.Context, lease preview.Lease, ready func(preview.Lease) error) error {
+func (c *watchingCarrier) Run(ctx context.Context, lease tunnellease.Lease, ready func(tunnellease.Lease) error) error {
 	lease.State, lease.AllocationState, lease.EdgeState, lease.OriginState = "ready", "ready", "ready", "ready"
 	if err := ready(lease); err != nil {
 		return err
@@ -258,11 +258,11 @@ func (ownedCarrier) NeedsOwnerSessionLease() bool { return true }
 
 func newOwnerLeases(t *testing.T) http.Handler {
 	t.Helper()
-	registry, err := preview.NewRuntimeOwnerSessionRegistry(preview.RuntimeOwnerSessionRegistryConfig{MachineID: "machine_cli", RuntimeDone: make(chan struct{})})
+	registry, err := tunnellease.NewRuntimeOwnerSessionRegistry(tunnellease.RuntimeOwnerSessionRegistryConfig{MachineID: "machine_cli", RuntimeDone: make(chan struct{})})
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager, err := preview.NewOwnerSessionLeaseManager(preview.OwnerSessionLeaseManagerConfig{MachineID: "machine_cli", ControlToken: "control_secret", Registry: registry, TTL: 3 * time.Second})
+	manager, err := tunnellease.NewOwnerSessionLeaseManager(tunnellease.OwnerSessionLeaseManagerConfig{MachineID: "machine_cli", ControlToken: "control_secret", Registry: registry, TTL: 3 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,17 +273,19 @@ func newOwnerLeases(t *testing.T) http.Handler {
 // A foreground `pb preview` whose preview became a tunnel ends with exit 0 and says so, whichever part of it notices
 // first; any other end stays the failure it was.
 func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
-	watched := func(ctx context.Context, reader preview.LeaseReader, id string) error {
+	watched := func(ctx context.Context, reader tunnellease.LeaseReader, id string) error {
 		_, err := reader.Get(ctx, id)
 		return err
 	}
-	lost := func(context.Context, preview.LeaseReader, string) error { return preview.ErrLeaseObserverTerminal }
-	untilCtrlC := func(ctx context.Context, _ preview.LeaseReader, _ string) error {
+	lost := func(context.Context, tunnellease.LeaseReader, string) error {
+		return tunnellease.ErrLeaseObserverTerminal
+	}
+	untilCtrlC := func(ctx context.Context, _ tunnellease.LeaseReader, _ string) error {
 		<-ctx.Done()
 		return ctx.Err()
 	}
 	for name, test := range map[string]struct {
-		end       func(context.Context, preview.LeaseReader, string) error
+		end       func(context.Context, tunnellease.LeaseReader, string) error
 		permanent bool
 		json      bool
 		stopped   bool // by the user: no failure
@@ -318,17 +320,17 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 			deps := defaultPreviewDependencies()
 			deps.client = func(*cobra.Command) (*api.Client, error) { return client, nil }
 			deps.machineID = func() (string, error) { return "machine_cli", nil }
-			deps.carrier = func(context.Context, preview.LeaseTarget, string, string) (preview.Carrier, error) {
+			deps.carrier = func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error) {
 				return ownedCarrier{&watchingCarrier{end: test.end, printed: printed}}, nil
 			}
 			owners := &recordingOwnerLeaseHandler{next: newOwnerLeases(t)}
 			ownerServer := httptest.NewServer(owners)
 			defer ownerServer.Close()
-			ownerClient, err := preview.NewLocalOwnerSessionClient(ownerServer.URL, "control_secret", ownerServer.Client())
+			ownerClient, err := tunnellease.NewLocalOwnerSessionClient(ownerServer.URL, "control_secret", ownerServer.Client())
 			if err != nil {
 				t.Fatal(err)
 			}
-			deps.owner = func() (*preview.LocalOwnerSessionClient, error) { return ownerClient, nil }
+			deps.owner = func() (*tunnellease.LocalOwnerSessionClient, error) { return ownerClient, nil }
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			command := previewCobraCommandV1()
@@ -361,7 +363,7 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 			case err != nil:
 				t.Fatal(err)
 			case test.json:
-				var lease api.PreviewLease
+				var lease api.TunnelLease
 				if json.Unmarshal(output.Bytes(), &lease) != nil || !strings.Contains(errors.String(), said) {
 					t.Fatalf("stdout %q, stderr %q", output.String(), errors.String())
 				}
@@ -373,8 +375,8 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 }
 
 func TestLiveViewEndsWhenItsPreviewBecameATunnel(t *testing.T) {
-	model := previewConsoleModel{ctx: t.Context(), lease: preview.Lease{State: "ready"}, input: textinput.New()}
-	next, command := model.Update(previewConsoleStatus{lease: api.PreviewLease{State: "ready", Permanent: true}})
+	model := previewConsoleModel{ctx: t.Context(), lease: tunnellease.Lease{State: "ready"}, input: textinput.New()}
+	next, command := model.Update(previewConsoleStatus{lease: api.TunnelLease{State: "ready", Permanent: true}})
 	if ended := next.(previewConsoleModel); command == nil || !ended.stopped || !errors.Is(ended.outcome.err, errPreviewMadePermanent) {
 		t.Fatalf("the view stayed open: %+v", ended.outcome)
 	}

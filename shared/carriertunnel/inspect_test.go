@@ -184,7 +184,7 @@ func TestTunnelThroughInspectingProxyKeepsInnerPinnedTLS(t *testing.T) {
 	defer outer.Close()
 	inner := tls.Client(outer, carrier.machineTLS(machine))
 	_ = inner.SetDeadline(time.Now().Add(5 * time.Second))
-	const secret = "grant-and-preview-bytes-7f3a"
+	const secret = "grant-and-tunnel-bytes-7f3a"
 	if _, err := inner.Write([]byte(secret + "\n")); err != nil {
 		t.Fatalf("inner pinned handshake through the inspector: %v", err)
 	}

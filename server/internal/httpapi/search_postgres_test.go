@@ -22,12 +22,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -83,7 +83,7 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 		testutil.LeasedTunnel{ID: id["temporary"], Host: name + "t.tunnel.example.test", Account: account, Team: team, Machine: id["machine"], AccessMode: "private"}.Insert(t, store.SQL())
 		exec(`INSERT INTO tunnels(id,account_id,name,access_mode,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,owner_team_id) VALUES($1,$2,$3,'private',$4,$5,$6,$2,nullif($7,''))`,
 			id["tunnel"], account, name, testutil.EndpointID(id["tunnel"]), "https://"+testutil.EndpointLabel(testutil.EndpointID(id["tunnel"]))+".tunnel.example.test", id["machine"], team)
-		if team != "" { // as creating them in a team does (previewtunnelstore)
+		if team != "" { // as creating them in a team does (tunnelstore)
 			exec(`INSERT INTO team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'tunnel',$2,$4),($1,'tunnel',$3,$4)`, team, id["temporary"], id["tunnel"], account)
 		}
 		exec(`INSERT INTO workspace_domains(id,account_id,owner_team_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,nullif($3,''),$4,'x','verified',$2)`, id["domain"], account, team, name+".example.test")
@@ -108,12 +108,12 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	previewStore, err := previewtunnelstore.New(store)
+	leaseStore, err := tunnelstore.New(store)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cursorKey := sha256.Sum256([]byte("search-test"))
-	previews, err := previewv1.NewService(previewStore, previewv1.Config{EndpointDomain: "preview.example.test", CursorKey: cursorKey[:]})
+	leases, err := tunnellease.NewService(leaseStore, tunnellease.Config{EndpointDomain: "tunnel.example.test", CursorKey: cursorKey[:]})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 	}
 	accounts := auth.NewService(store, writer, nil, []string{"test-search-key"}, false)
 	handler := NewRouter(Options{Config: cfg, Auth: accounts, Workspaces: workspace.New(store), Machines: usermachines.New(store, writer, usermachines.Policy{}, nil),
-		PreviewLeases: previews, Tunnels: tunnels, Domains: workspacedomain.New(store, workspacedomain.Config{ChallengeZone: "acme.example.test", RoutingBase: "tunnel.example.test"}),
+		TunnelLeases: leases, Tunnels: tunnels, Domains: workspacedomain.New(store, workspacedomain.Config{ChallengeZone: "acme.example.test", RoutingBase: "tunnel.example.test"}),
 		MachineServices: machineservices.New(store, "local.example.test"), Recordings: recordings.New(store, cfg.Recordings, signer, "https://api.example.test"),
 		Recipes: recipes.New(store, writer, nil), APITokens: apitokens.New(store, writer, cfg.APITokens, "test-encryption-key-0123456789abcdef"), Teams: teams.NewService(store),
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})

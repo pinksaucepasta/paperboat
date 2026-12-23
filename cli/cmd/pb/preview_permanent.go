@@ -37,7 +37,7 @@ func makePreviewPermanent(ctx context.Context, command *cobra.Command, id, name 
 	if err != nil {
 		return api.TunnelMutation{}, err
 	}
-	lease, err := client.GetPreviewLease(ctx, id)
+	lease, err := client.GetTunnelLease(ctx, id)
 	if err != nil {
 		return api.TunnelMutation{}, err
 	}
@@ -46,7 +46,7 @@ func makePreviewPermanent(ctx context.Context, command *cobra.Command, id, name 
 		return api.TunnelMutation{}, err
 	}
 	return retryTunnelRead(ctx, func() (api.TunnelMutation, error) {
-		return client.MakePreviewPermanent(ctx, lease, name, key)
+		return client.MakeLeasePermanent(ctx, lease, name, key)
 	})
 }
 

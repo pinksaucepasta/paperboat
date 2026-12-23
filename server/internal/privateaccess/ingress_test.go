@@ -31,8 +31,8 @@ func (s *nativeRouteSource) RestrictedRoute(_ context.Context, node, epoch, audi
 func TestNativeIngressRechecksAccessorAndPublisherOnInitialAndRefresh(t *testing.T) {
 	testNativeIngress(t, false)
 }
-func TestNativePreviewIngressRechecksAccessorAndPublisher(t *testing.T) { testNativeIngress(t, true) }
-func testNativeIngress(t *testing.T, preview bool) {
+func TestNativeLeaseIngressRechecksAccessorAndPublisher(t *testing.T) { testNativeIngress(t, true) }
+func testNativeIngress(t *testing.T, leased bool) {
 	now := testClock()
 	q := testRequest(now)
 	q.ResourceKind, q.ResourceID, q.RouteID, q.ConnectorID = ResourceTunnel, "tunnel_1", "route_1", "connector_1"
@@ -40,7 +40,7 @@ func testNativeIngress(t *testing.T, preview bool) {
 	b := testBinding(now)
 	b.ResourceKind, b.ResourceID, b.RouteID, b.ConnectorID, b.OwnerMachineID, b.EdgeProcessEpoch = ResourceTunnel, q.ResourceID, q.RouteID, q.ConnectorID, "publisher_1", q.EdgeProcessEpoch
 	d := connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_1", AccountID: q.AccountID, TunnelID: q.ResourceID, Lifecycle: "durable", ResourceGeneration: 1, RouteID: q.RouteID, RouteGeneration: q.RouteGeneration, TargetID: q.RouteID, TargetGeneration: q.RouteGeneration, HostID: b.OwnerMachineID, InstallationGeneration: 9, Audience: "private", ConnectionMethod: "edge", Protocol: "http", Hostname: q.Host, PathPrefix: "/api", OriginScheme: "http", OriginAddress: "127.0.0.1:3000", TLSVerification: "not_applicable", PublicationID: q.RouteID, PublicationGeneration: q.RouteGeneration}, DecisionID: "decision_1", PolicyGeneration: 1, EdgeNodeID: q.EdgeNodeID, EdgeProcessEpoch: q.EdgeProcessEpoch, ConnectorID: q.ConnectorID, SessionID: q.CarrierSessionID, ProcessGeneration: q.ProcessGeneration, ConfigGeneration: q.ConfigGeneration, AssignmentGeneration: q.AssignmentGeneration, Action: "view", IssuedAt: now, ExpiresAt: now.Add(10 * time.Second)}
-	if preview {
+	if leased {
 		q.RouteID = q.ResourceID
 		q.ConnectorID = ""
 		b.RouteID = q.ResourceID

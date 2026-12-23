@@ -28,9 +28,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/availability"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/rootupdate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
@@ -382,7 +382,7 @@ type runtimeObservationSender struct {
 	serviceScope           string
 	// carriers is the agent's runtime carrier set; its hubs decide the reported connector_state.
 	carriers interface {
-		Hubs() ([]*preview.DataCarrierPreviewHub, <-chan struct{})
+		Hubs() ([]*tunnellease.DataCarrierLeaseHub, <-chan struct{})
 	}
 	transferPolicy *filetransfer.PolicyStore
 	// terminals is the host's session manager: each observation carries its sessions' states and attachments, so

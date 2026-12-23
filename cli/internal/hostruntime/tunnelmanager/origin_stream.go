@@ -48,7 +48,7 @@ const (
 // authority lifetime.
 //
 // CaptureIdentity overrides the capture/replay identity for forwarding paths
-// whose carrier route is not the product resource. Ephemeral preview leases
+// whose carrier route is not the product resource. Ephemeral tunnel leases
 // are owner-addressed by lease ID with the uniform lease generation (matching
 // the native private binding pattern); their carrier route is an opaque
 // server hash owners never see. When nil, capture keys to route.ID with the
@@ -357,7 +357,7 @@ func (f OriginStreamForwarder) roundTripAndRespond(ctx context.Context, stream i
 // reader carries any bytes the caller already peeked for protocol sniffing.
 // Upgrades and streams are recorded unsupported; malformed HTTP gets a minimal
 // 400 without ever presenting a partial capture. A supplied Registry uses the
-// caller-owned transport; preview leaves it nil and registers its own lease
+// caller-owned transport; temporary tunnel leaves it nil and registers its own lease
 // forwarder because its per-stream transport closes after this exchange.
 func (f OriginStreamForwarder) ServePublicHTTP(ctx context.Context, stream io.ReadWriteCloser, reader *bufio.Reader, route hoststate.TunnelConfigRoute, identity CaptureIdentity) (result error) {
 	if f.Transport == nil || f.Inspector == nil || stream == nil || ctx == nil || reader == nil || route.Protocol != "http" || !identity.valid() {
@@ -495,7 +495,7 @@ type inspectorCapture struct {
 	pending *inspector.Pending
 	binding *connectorprotocol.IngressBinding
 	// identity overrides binding generations when the product resource
-	// differs from the carrier route (ephemeral preview leases).
+	// differs from the carrier route (ephemeral tunnel leases).
 	identity *CaptureIdentity
 }
 
@@ -572,7 +572,7 @@ const replayStreamRead = 5 * time.Second
 // origin through the route's transport and TLS policy. The caller supplies
 // only parsed method/target/headers/body; destination and trust policy come
 // from the bound route and can never be overridden per request. It is
-// exported so ephemeral preview forwarding can reuse the exact same replay
+// exported so ephemeral temporary tunnel forwarding can reuse the exact same replay
 // path with its own per-lease transport instead of a per-stream one.
 func ReplayViaTransport(ctx context.Context, transport *OriginHTTPTransport, route hoststate.TunnelConfigRoute, method, requestURI string, header http.Header, body []byte) (int, http.Header, []byte, bool, error) {
 	if ctx == nil || transport == nil || method == "" || !strings.HasPrefix(requestURI, "/") || int64(len(body)) > inspector.RawMaxBytes {
@@ -777,7 +777,7 @@ func writeOriginFailure(stream io.Writer, err error) error {
 	return WriteOriginFailure(stream, err)
 }
 
-// WriteOriginFailure is writeOriginFailure for other forwarders of HTTP origins (the preview data carrier).
+// WriteOriginFailure is writeOriginFailure for other forwarders of HTTP origins (the temporary tunnel data carrier).
 func WriteOriginFailure(stream io.Writer, err error) error {
 	code := originHealthCode(originhealth.Classify(err), err)
 	_, _ = io.WriteString(stream, "HTTP/1.1 502 Bad Gateway\r\n"+connectorprotocol.OriginFailureHeader+": "+code+"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")

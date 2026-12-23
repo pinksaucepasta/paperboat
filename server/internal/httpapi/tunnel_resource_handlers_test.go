@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 )
 
@@ -23,30 +23,30 @@ import (
 // it exercises; uncalled methods cannot accidentally become a second fake API.
 type resourceAPIStub struct {
 	tunnelv1.ResourceAPI
-	createRouteFn    func(context.Context, previewtunnelapi.RequestContext, string, tunnelv1.RouteCreateRequest) (tunnelv1.RouteMutationResult, error)
-	patchRouteFn     func(context.Context, previewtunnelapi.RequestContext, string, string, tunnelv1.RoutePatchRequest) (tunnelv1.RouteMutationResult, error)
-	tunnelLogsFn     func(context.Context, previewtunnelapi.RequestContext, string, string, int) (tunnelv1.LogPage, error)
+	createRouteFn    func(context.Context, tunnelapi.RequestContext, string, tunnelv1.RouteCreateRequest) (tunnelv1.RouteMutationResult, error)
+	patchRouteFn     func(context.Context, tunnelapi.RequestContext, string, string, tunnelv1.RoutePatchRequest) (tunnelv1.RouteMutationResult, error)
+	tunnelLogsFn     func(context.Context, tunnelapi.RequestContext, string, string, int) (tunnelv1.LogPage, error)
 	createRouteInput tunnelv1.RouteCreateRequest
 }
 
-func (s *resourceAPIStub) CreateRoute(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID string, input tunnelv1.RouteCreateRequest) (tunnelv1.RouteMutationResult, error) {
+func (s *resourceAPIStub) CreateRoute(ctx context.Context, request tunnelapi.RequestContext, tunnelID string, input tunnelv1.RouteCreateRequest) (tunnelv1.RouteMutationResult, error) {
 	s.createRouteInput = input
 	return s.createRouteFn(ctx, request, tunnelID, input)
 }
 
-func (s *resourceAPIStub) PatchRoute(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, routeID string, input tunnelv1.RoutePatchRequest) (tunnelv1.RouteMutationResult, error) {
+func (s *resourceAPIStub) PatchRoute(ctx context.Context, request tunnelapi.RequestContext, tunnelID, routeID string, input tunnelv1.RoutePatchRequest) (tunnelv1.RouteMutationResult, error) {
 	return s.patchRouteFn(ctx, request, tunnelID, routeID, input)
 }
 
-func (s *resourceAPIStub) ListTunnelLogs(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, cursor string, limit int) (tunnelv1.LogPage, error) {
+func (s *resourceAPIStub) ListTunnelLogs(ctx context.Context, request tunnelapi.RequestContext, tunnelID, cursor string, limit int) (tunnelv1.LogPage, error) {
 	return s.tunnelLogsFn(ctx, request, tunnelID, cursor, limit)
 }
 
 func resourceRouteMutationForHandler() tunnelv1.RouteMutationResult {
 	now := time.Date(2026, 8, 30, 10, 0, 0, 0, time.UTC)
 	return tunnelv1.RouteMutationResult{
-		Route:     tunnelv1.RouteView{Schema: tunnelv1.Schema, Kind: "route", ID: "rte_1", TunnelID: "tun_1", Name: "wild", Protocol: "http", HostMatch: tunnelv1.RouteHostMatch{Type: "one_label_wildcard", Hostname: "*.example.com", WildcardLabels: intPtr(1)}, Origin: tunnelv1.RouteOrigin{Scheme: "http", Address: "127.0.0.1:3000", PreserveHost: true}, Priority: 100, ConnectTimeoutMS: 10000, IdleTimeoutMS: 90000, MaxConcurrentStreams: 128, DesiredState: "active", Generation: 1, ETag: previewtunnelapi.ETag("route", "rte_1", 1)},
-		Operation: previewtunnelapi.Operation{Schema: tunnelv1.Schema, Kind: "operation", ID: "op_1", ResourceKind: "route", ResourceID: "rte_1", Phase: "ready", State: "succeeded", Progress: 100, CorrelationID: "corr_1", CreatedAt: now, UpdatedAt: now},
+		Route:     tunnelv1.RouteView{Schema: tunnelv1.Schema, Kind: "route", ID: "rte_1", TunnelID: "tun_1", Name: "wild", Protocol: "http", HostMatch: tunnelv1.RouteHostMatch{Type: "one_label_wildcard", Hostname: "*.example.com", WildcardLabels: intPtr(1)}, Origin: tunnelv1.RouteOrigin{Scheme: "http", Address: "127.0.0.1:3000", PreserveHost: true}, Priority: 100, ConnectTimeoutMS: 10000, IdleTimeoutMS: 90000, MaxConcurrentStreams: 128, DesiredState: "active", Generation: 1, ETag: tunnelapi.ETag("route", "rte_1", 1)},
+		Operation: tunnelapi.Operation{Schema: tunnelv1.Schema, Kind: "operation", ID: "op_1", ResourceKind: "route", ResourceID: "rte_1", Phase: "ready", State: "succeeded", Progress: 100, CorrelationID: "corr_1", CreatedAt: now, UpdatedAt: now},
 		Changed:   true,
 	}
 }
@@ -56,7 +56,7 @@ func intPtr(value int) *int {
 }
 
 func TestTunnelResourceRouteCreateNormalizesWildcardWireInput(t *testing.T) {
-	service := &resourceAPIStub{createRouteFn: func(_ context.Context, _ previewtunnelapi.RequestContext, tunnelID string, input tunnelv1.RouteCreateRequest) (tunnelv1.RouteMutationResult, error) {
+	service := &resourceAPIStub{createRouteFn: func(_ context.Context, _ tunnelapi.RequestContext, tunnelID string, input tunnelv1.RouteCreateRequest) (tunnelv1.RouteMutationResult, error) {
 		if tunnelID != "tun_1" {
 			t.Fatalf("tunnel id = %q", tunnelID)
 		}
@@ -81,7 +81,7 @@ func TestTunnelResourceRouteCreateNormalizesWildcardWireInput(t *testing.T) {
 
 func TestTunnelResourceMutationsRejectUnknownEmptyBodiesAndInvalidETags(t *testing.T) {
 	service := &resourceAPIStub{
-		patchRouteFn: func(context.Context, previewtunnelapi.RequestContext, string, string, tunnelv1.RoutePatchRequest) (tunnelv1.RouteMutationResult, error) {
+		patchRouteFn: func(context.Context, tunnelapi.RequestContext, string, string, tunnelv1.RoutePatchRequest) (tunnelv1.RouteMutationResult, error) {
 			return resourceRouteMutationForHandler(), nil
 		},
 	}
@@ -95,7 +95,7 @@ func TestTunnelResourceMutationsRejectUnknownEmptyBodiesAndInvalidETags(t *testi
 		wantStatus int
 		wantCode   string
 	}{
-		{name: "unknown delete field", handler: tunnelResourceRouteDelete(service), method: http.MethodDelete, path: "/v1/tunnels/tun_1/routes/rte_1", body: `{"secret":1}`, ifMatch: previewtunnelapi.ETag("route", "rte_1", 1), wantStatus: http.StatusBadRequest, wantCode: "invalid_request"},
+		{name: "unknown delete field", handler: tunnelResourceRouteDelete(service), method: http.MethodDelete, path: "/v1/tunnels/tun_1/routes/rte_1", body: `{"secret":1}`, ifMatch: tunnelapi.ETag("route", "rte_1", 1), wantStatus: http.StatusBadRequest, wantCode: "invalid_request"},
 		{name: "missing if match", handler: tunnelResourceRouteDelete(service), method: http.MethodDelete, path: "/v1/tunnels/tun_1/routes/rte_1", body: `{}`, wantStatus: http.StatusPreconditionRequired, wantCode: "if_match_required"},
 		{name: "malformed if match", handler: tunnelResourceRoutePatch(service), method: http.MethodPatch, path: "/v1/tunnels/tun_1/routes/rte_1", body: `{}`, ifMatch: "not-an-etag", wantStatus: http.StatusBadRequest, wantCode: "invalid_etag"},
 	}
@@ -126,7 +126,7 @@ func TestTunnelResourceMutationsRejectUnknownEmptyBodiesAndInvalidETags(t *testi
 
 func TestTunnelResourceLogsExposeTypedOutcomes(t *testing.T) {
 	service := &resourceAPIStub{
-		tunnelLogsFn: func(context.Context, previewtunnelapi.RequestContext, string, string, int) (tunnelv1.LogPage, error) {
+		tunnelLogsFn: func(context.Context, tunnelapi.RequestContext, string, string, int) (tunnelv1.LogPage, error) {
 			return tunnelv1.LogPage{Items: []tunnelv1.LogEntry{{Schema: tunnelv1.Schema, Kind: "log_entry", ID: "log_1", TunnelID: "tun_1", Level: "info", Component: "control", Code: "route_updated", Message: "route persisted", Metadata: map[string]any{"attempt": 2}, CorrelationID: "corr_1", OccurredAt: time.Date(2026, 8, 30, 10, 0, 0, 0, time.UTC), Cursor: "1"}}}, nil
 		},
 	}
@@ -140,7 +140,7 @@ func TestTunnelResourceLogsExposeTypedOutcomes(t *testing.T) {
 }
 
 func TestTunnelResourceConflictIsMappedWithoutLeakingStorageDetails(t *testing.T) {
-	service := &resourceAPIStub{createRouteFn: func(context.Context, previewtunnelapi.RequestContext, string, tunnelv1.RouteCreateRequest) (tunnelv1.RouteMutationResult, error) {
+	service := &resourceAPIStub{createRouteFn: func(context.Context, tunnelapi.RequestContext, string, tunnelv1.RouteCreateRequest) (tunnelv1.RouteMutationResult, error) {
 		return tunnelv1.RouteMutationResult{}, fmt.Errorf("constraint tunnel_routes_tunnel_id_name_key: %w", tunnelv1.ErrRouteConflict)
 	}}
 	body := []byte(`{"name":"route","protocol":"http","host_match":{"type":"catch_all"},"origin":{"scheme":"http","address":"127.0.0.1:3000","preserve_host":true}}`)
@@ -156,7 +156,7 @@ func TestTunnelResourceConflictIsMappedWithoutLeakingStorageDetails(t *testing.T
 
 func TestTunnelResourceMixedConflictRetainsOperationalFailure(t *testing.T) {
 	const private = "private-storage-detail"
-	service := &resourceAPIStub{createRouteFn: func(context.Context, previewtunnelapi.RequestContext, string, tunnelv1.RouteCreateRequest) (tunnelv1.RouteMutationResult, error) {
+	service := &resourceAPIStub{createRouteFn: func(context.Context, tunnelapi.RequestContext, string, tunnelv1.RouteCreateRequest) (tunnelv1.RouteMutationResult, error) {
 		return tunnelv1.RouteMutationResult{}, errors.Join(tunnelv1.ErrRouteConflict, syscall.EIO, errors.New(private))
 	}}
 	body := []byte(`{"name":"route","protocol":"http","host_match":{"type":"catch_all"},"origin":{"scheme":"http","address":"127.0.0.1:3000","preserve_host":true}}`)
@@ -189,14 +189,14 @@ func TestTunnelResourceMixedConflictRetainsOperationalFailure(t *testing.T) {
 }
 
 func TestTunnelResourceServiceErrorsDoNotExposeSecrets(t *testing.T) {
-	service := &resourceAPIStub{patchRouteFn: func(context.Context, previewtunnelapi.RequestContext, string, string, tunnelv1.RoutePatchRequest) (tunnelv1.RouteMutationResult, error) {
+	service := &resourceAPIStub{patchRouteFn: func(context.Context, tunnelapi.RequestContext, string, string, tunnelv1.RoutePatchRequest) (tunnelv1.RouteMutationResult, error) {
 		return tunnelv1.RouteMutationResult{}, errors.New("Bearer secret-value")
 	}}
 	request := tunnelHandlerRequest(http.MethodPatch, "/v1/tunnels/tun_1/routes/rte_1", []byte(`{"name":"route"}`))
 	request.SetPathValue("tunnel_id", "tun_1")
 	request.SetPathValue("route_id", "rte_1")
 	request.Header.Set("Idempotency-Key", "route_secret_1")
-	request.Header.Set("If-Match", previewtunnelapi.ETag("route", "rte_1", 1))
+	request.Header.Set("If-Match", tunnelapi.ETag("route", "rte_1", 1))
 	response := httptest.NewRecorder()
 	tunnelResourceRoutePatch(service).ServeHTTP(response, request)
 	if response.Code != http.StatusInternalServerError || bytes.Contains(response.Body.Bytes(), []byte("secret-value")) {

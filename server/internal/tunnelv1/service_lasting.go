@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 )
 
 // MakeLasting takes the time limit off a temporary tunnel (repository_lasting.go). A refusal leaves it as it was.
-func (s *Service) MakeLasting(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, name string, input MutationInput) (MutationResult, error) {
+func (s *Service) MakeLasting(ctx context.Context, request tunnelapi.RequestContext, tunnelID, name string, input MutationInput) (MutationResult, error) {
 	if err := s.authorize(request, false, "write"); err != nil {
 		return MutationResult{}, err
 	}

@@ -92,7 +92,7 @@ func TestStandingRuleAdmitsExecWithoutHostRefresh(t *testing.T) {
 	open := func(consumer string) (net.Conn, error) {
 		header, err := streamauth.New("op_"+consumer, consumer, "stream_"+consumer, "credential", time.Now().Add(time.Minute), 1<<20)
 		if consumer == "inspector" { // the shape tunnel.InspectorRequest sends
-			target := []byte(`{"action":"inspect","resource_id":"preview_test","resource_kind":"preview","route_id":"route_test"}`)
+			target := []byte(`{"action":"inspect","resource_id":"tunnel_test","resource_kind":"tunnel","route_id":"route_test"}`)
 			header, err = streamauth.NewNativePrivate("credential_inspector", "inspector", "inspector_request", "grant", time.Now().Add(time.Minute), 1<<20, target)
 		}
 		if err != nil {

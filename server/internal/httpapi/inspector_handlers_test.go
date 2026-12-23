@@ -21,18 +21,18 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/inspectaccess"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 )
 
 type inspectorMachineStub struct {
-	proof previewattachment.MachineProof
+	proof carrierauth.MachineProof
 	err   error
 }
 
-func (s inspectorMachineStub) VerifyMachineRequest(context.Context, *http.Request, []byte) (previewattachment.MachineProof, error) {
+func (s inspectorMachineStub) VerifyMachineRequest(context.Context, *http.Request, []byte) (carrierauth.MachineProof, error) {
 	return s.proof, s.err
 }
 
@@ -153,7 +153,7 @@ func TestInspectorHandlersPostgres(t *testing.T) {
 	suffix := fmt.Sprint(time.Now().UnixNano())
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	owner, mate, lease, _, _, _ := inspectorHTTPFixture(t, ctx, database, now, suffix)
-	handlers := &InspectorHandlers{Access: inspectaccess.NewService(database), Machine: inspectorMachineStub{proof: previewattachment.MachineProof{UserID: owner, MachineID: "mch_ih_" + suffix, OperationID: "op", InstallationGeneration: 1}}}
+	handlers := &InspectorHandlers{Access: inspectaccess.NewService(database), Machine: inspectorMachineStub{proof: carrierauth.MachineProof{UserID: owner, MachineID: "mch_ih_" + suffix, OperationID: "op", InstallationGeneration: 1}}}
 
 	// Owner issuance carries the stable attachment triple.
 	recorder := inspectorHTTPRequest(t, handlers.IssueCredential, http.MethodPost, "/v1/inspector/credentials", fmt.Sprintf(`{"resource_kind":"tunnel","resource_id":%q,"route_id":%q,"action":"inspect","ttl_seconds":300}`, lease, testutil.LeasedTunnel{ID: lease}.Route()), owner)

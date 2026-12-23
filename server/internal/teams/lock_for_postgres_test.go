@@ -11,7 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// Team-scoped writers (billing, SMTP, audit stream, config defaults, workspace previews) took the server-wide
+// Team-scoped writers (billing, SMTP, audit stream, config defaults, workspace temporary tunnels) took the server-wide
 // fence, so one team's write queued every other team's. LockFor locks only the team's bucket; "" stays global.
 func TestLockForSerializesOnlyTheSameTeamOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")

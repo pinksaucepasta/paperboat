@@ -32,11 +32,11 @@ type InspectorAuthority interface {
 }
 
 type InspectorEdgeAccess struct {
-	OnFailure       func(context.Context, error)
-	Authority       InspectorAuthority
-	Carriers        *DataCarrierRouteRegistry
-	PreviewCarriers *DataCarrierPreviewRegistry
-	RequestID       func() string
+	OnFailure     func(context.Context, error)
+	Authority     InspectorAuthority
+	Carriers      *DataCarrierRouteRegistry
+	LeaseCarriers *DataCarrierLeaseRegistry
+	RequestID     func() string
 }
 
 type inspectorSelectors struct {
@@ -68,7 +68,7 @@ func inspectorOperation(method, path string) (string, bool) {
 func (a *InspectorEdgeAccess) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
-	if a == nil || a.Authority == nil || a.Carriers == nil || a.PreviewCarriers == nil {
+	if a == nil || a.Authority == nil || a.Carriers == nil || a.LeaseCarriers == nil {
 		var report func(context.Context, error)
 		if a != nil {
 			report = a.OnFailure
@@ -185,7 +185,7 @@ func inspectorRequestSelectors(w http.ResponseWriter, r *http.Request) (inspecto
 
 func (a *InspectorEdgeAccess) openInspectorStream(ctx context.Context, access control.InspectorAccess, requestID string) (io.ReadWriteCloser, error) {
 	if connectorprotocol.LeasedRoute(access.ResourceID, access.Carrier.RouteID) {
-		return a.PreviewCarriers.openInspectorStream(ctx, access, requestID)
+		return a.LeaseCarriers.openInspectorStream(ctx, access, requestID)
 	}
 	return a.Carriers.openInspectorStream(ctx, access.Carrier, requestID)
 }
@@ -215,18 +215,18 @@ func (r *DataCarrierRouteRegistry) openInspectorStream(ctx context.Context, carr
 	return stream, nil
 }
 
-func (r *DataCarrierPreviewRegistry) openInspectorStream(ctx context.Context, access control.InspectorAccess, requestID string) (io.ReadWriteCloser, error) {
+func (r *DataCarrierLeaseRegistry) openInspectorStream(ctx context.Context, access control.InspectorAccess, requestID string) (io.ReadWriteCloser, error) {
 	carrier := access.Carrier
 	if r == nil || ctx == nil || connectorprotocol.ValidateIdentifier(requestID) != nil {
-		return nil, ErrDataCarrierPreviewRegistryInvalid
+		return nil, ErrDataCarrierLeaseRegistryInvalid
 	}
 	route, ok := r.Route(carrier.RouteID)
 	if !ok || route.Server == nil || route.TunnelID != access.ResourceID || route.RouteID != carrier.AssignmentID || route.AttachmentGeneration != carrier.AssignmentGeneration || route.Revision != carrier.RouteGeneration || route.ConfigContentHash != carrier.ConfigContentHash || route.EdgeNodeID != carrier.EdgeNodeID || route.EdgeProcessEpoch != carrier.EdgeProcessEpoch {
-		return nil, ErrDataCarrierPreviewRegistryStale
+		return nil, ErrDataCarrierLeaseRegistryStale
 	}
 	identity := route.Server.Identity()
 	if identity.AccountID != carrier.AccountID || identity.HostID != carrier.MachineID || identity.TunnelID != carrier.TunnelID || identity.ConnectorID != carrier.ConnectorID || identity.SessionID != carrier.SessionID || identity.ProcessGeneration != carrier.ProcessGeneration || identity.Generation != carrier.Generation {
-		return nil, ErrDataCarrierPreviewRegistryStale
+		return nil, ErrDataCarrierLeaseRegistryStale
 	}
 	open := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: identity.AccountID, TunnelID: identity.TunnelID, ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, Generation: identity.Generation, RouteID: carrier.RouteID, RequestID: requestID, Kind: connectorprotocol.InspectorHTTP}
 	// A private or team route opens only on an access decision; the server's for this inspector request is one.

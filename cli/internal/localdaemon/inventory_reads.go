@@ -61,8 +61,8 @@ func (i *Inventory) completionAge() time.Duration {
 	return i.clock().Sub(i.completionAt)
 }
 
-// renameCompletions follows a machine list without reading previews and terminals: the names are the list's, and a
-// preview or terminal of a machine that left it goes with it.
+// renameCompletions follows a machine list without reading temporary tunnels and terminals: the names are the list's, and a
+// temporary tunnel or terminal of a machine that left it goes with it.
 func (i *Inventory) renameCompletions(machines []api.UserMachine) {
 	if _, ok := i.source.(CompletionInventorySource); !ok {
 		return

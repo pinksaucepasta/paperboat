@@ -21,7 +21,7 @@ func TestEndpointPullTakesDeltasBetweenFullSets(t *testing.T) {
 	runtimeRoute := runtimeAdmission(t)
 	endpoint := func(i int) runtimewire.Admission {
 		a := endpointAdmission(runtimeRoute, "public")
-		a.Binding.RouteID, a.EndpointID = fmt.Sprintf("route_%05d", i), fmt.Sprintf("preview_%05d", i)
+		a.Binding.RouteID, a.EndpointID = fmt.Sprintf("route_%05d", i), fmt.Sprintf("tunnel_%05d", i)
 		a.Hostname = fmt.Sprintf("endpoint-%05d.tunnels.example.test", i)
 		return a
 	}

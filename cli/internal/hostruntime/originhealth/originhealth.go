@@ -1,4 +1,4 @@
-// Package originhealth tracks whether the app a preview or tunnel route forwards to is
+// Package originhealth tracks whether the app a tunnel route forwards to is
 // reachable, from the connector's own dial results plus a small periodic probe, and reports
 // only state changes. It exists so that an app that was stopped shows up as such in
 // `pb preview list` and `pb tunnel status` instead of visitors silently getting a bare 502.

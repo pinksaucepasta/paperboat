@@ -36,21 +36,21 @@ func testPrivateDurableGrantReachesTLSHTTPIngress(t *testing.T, afterExpiry bool
 		issued = now.Add(-connectorprotocol.IngressAuthorityLifetime + time.Second) // expires 1 s from now
 	}
 	refused := revalidateErr != nil
-	identity := testEdgePreviewIdentity(2, 3)
+	identity := testEdgeLeaseIdentity(2, 3)
 	id := func(noun string) string { return noun + "_11111111-1111-4111-8111-111111111111" }
 	identity.AccountID, identity.TunnelID, identity.ConnectorID, identity.HostID, identity.SessionID = id("user"), id("machine"), id("machine"), id("machine"), id("session")
-	server, client := testEdgePreviewCarrierPair(t, identity)
+	server, client := testEdgeLeaseCarrierPair(t, identity)
 	accessorIdentity := identity
 	accessorIdentity.HostID = "machine_22222222-2222-4222-8222-222222222222"
-	accessorServer, accessorClient := testEdgePreviewCarrierPair(t, accessorIdentity)
+	accessorServer, accessorClient := testEdgeLeaseCarrierPair(t, accessorIdentity)
 	request := edgePrivateAccessRequest(now)
 	request.AccountID, request.MachineID, request.CarrierSessionID = identity.AccountID, accessorIdentity.HostID, identity.SessionID
-	request.ResourceID, request.RouteID, request.OperationID = id("preview"), id("route"), id("operation")
+	request.ResourceID, request.RouteID, request.OperationID = id("tunnel"), id("route"), id("operation")
 	request.SessionID, request.IdempotencyKey, request.RequestID, request.CorrelationID = id("session"), id("operation"), id("request"), id("correlation")
 	request.ResourceKind, request.ResourceID, request.ConnectorID, request.Audience = "tunnel", identity.TunnelID, identity.ConnectorID, "paperboat-tunnel-http"
 	request.ProcessGeneration, request.ConfigGeneration = identity.ProcessGeneration, identity.Generation
 	request.SessionGeneration, request.AssignmentGeneration = 1, 1
-	request.EdgeProcessEpoch = "epoch_private_preview_12345678"
+	request.EdgeProcessEpoch = "epoch_private_tunnel_12345678"
 	rule := replicaRule()
 	rule.Generation, rule.Revision = 1, request.RouteGeneration
 	rule.Target, rule.ObservedState = request.RouteID, "ready"

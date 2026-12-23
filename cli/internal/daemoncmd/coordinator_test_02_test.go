@@ -9,7 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
-	previewruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
+	leaseruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
@@ -359,9 +359,9 @@ func TestCoordinatorHTTPAndTLSUseRealNativePrivateAuthority(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	issuer := &coordinatorNativeIssuer{now: now}
 	headers := make(chan streamauth.Header, 2)
-	access, err := previewruntime.NewNativePrivateTCPAccess(previewruntime.NativePrivateTCPAccessConfig{
+	access, err := leaseruntime.NewNativePrivateTCPAccess(leaseruntime.NativePrivateTCPAccessConfig{
 		Grants: issuer,
-		DialSession: func(context.Context, string, uint64) (previewruntime.NativePrivateSession, error) {
+		DialSession: func(context.Context, string, uint64) (leaseruntime.NativePrivateSession, error) {
 			return &coordinatorNativeSession{headers: headers}, nil
 		},
 		Now: func() time.Time { return now },

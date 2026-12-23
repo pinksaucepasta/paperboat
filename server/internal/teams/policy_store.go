@@ -225,7 +225,7 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 
 // policyInventoryForTx is policyInventoryTx for a decision about the stored file source and a few accounts, without the
 // team's whole member list: its members are accounts, those source names, and the owners of the workspace's machines,
-// services, previews and tunnels. Every other member differs from the next only by role, so one member stands for all of
+// services, tunnels. Every other member differs from the next only by role, so one member stands for all of
 // a role: others has their number by the policy label of the one ("user:..."). With nil accounts it reads every member.
 func policyInventoryForTx(ctx context.Context, tx *db.Tx, w Workspace, source string, accounts []string) (inv policy.Inventory, others map[string]int, err error) {
 	named, ok := policy.NamedAccounts([]byte(source))

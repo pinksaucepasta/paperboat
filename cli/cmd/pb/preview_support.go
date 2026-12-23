@@ -17,8 +17,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machinecontrol"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/preview"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/spf13/cobra"
 )
 
@@ -36,7 +36,7 @@ var (
 // the foreground session lifecycle and TRK-14 owns carrier implementations;
 // the CLI must not invent a fake ready state when the runtime has not attached
 // a production carrier yet.
-type previewCarrierFactory func(context.Context, preview.LeaseTarget, string, string) (preview.Carrier, error)
+type previewCarrierFactory func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error)
 
 func productionPreviewClient(command *cobra.Command) (*api.Client, error) {
 	return backendClient(actionContext(command, nil))
@@ -93,7 +93,7 @@ func onlyCause(err, target error) bool {
 	return errors.Is(err, target)
 }
 
-func closePreviewCarrier(ctx context.Context, carrier preview.Carrier, primary error) error {
+func closePreviewCarrier(ctx context.Context, carrier tunnellease.Carrier, primary error) error {
 	if carrier == nil {
 		return primary
 	}
@@ -111,10 +111,10 @@ const (
 	previewMaximumTTL = 24 * time.Hour
 	// previewUntilStoppedTTL is the deadline of a background preview started without --ttl:
 	// like `tailscale serve --bg` it runs until `pb preview stop` (the ceiling only bounds the lease).
-	previewUntilStoppedTTL = preview.BackgroundPreviewMaximumTTL
+	previewUntilStoppedTTL = tunnellease.BackgroundLeaseMaximumTTL
 )
 
-func newProductionPreviewCarrier(ctx context.Context, target preview.LeaseTarget, machineID, ownerSessionID string) (preview.Carrier, error) {
+func newProductionPreviewCarrier(ctx context.Context, target tunnellease.LeaseTarget, machineID, ownerSessionID string) (tunnellease.Carrier, error) {
 	if ctx == nil {
 		return nil, previewFailure(ErrPreviewMachineNotConfigured.Error(), ErrPreviewMachineNotConfigured)
 	}
@@ -143,7 +143,7 @@ func newProductionPreviewCarrier(ctx context.Context, target preview.LeaseTarget
 	if err != nil {
 		return nil, previewFailure(ErrPreviewMachineNotConfigured.Error(), ErrPreviewMachineNotConfigured, err)
 	}
-	carrier, err := preview.NewLeaseObserverCarrier(preview.LeaseObserverCarrierConfig{MachineAuth: auth})
+	carrier, err := tunnellease.NewLeaseObserverCarrier(tunnellease.LeaseObserverCarrierConfig{MachineAuth: auth})
 	if err != nil {
 		return nil, previewFailure(ErrPreviewCarrierUnavailable.Error(), ErrPreviewCarrierUnavailable, err)
 	}
@@ -165,12 +165,12 @@ func previewRuntimeStateRoot() (string, error) {
 	return stateRoot, nil
 }
 
-func newProductionPreviewOwnerSessionClient() (*preview.LocalOwnerSessionClient, error) {
+func newProductionPreviewOwnerSessionClient() (*tunnellease.LocalOwnerSessionClient, error) {
 	listen, token, err := readLocalRuntimeEndpoint()
 	if err != nil {
 		return nil, previewFailure(ErrPreviewOwnerSessionUnavailable.Error(), ErrPreviewOwnerSessionUnavailable, err)
 	}
-	client, err := preview.NewLocalOwnerSessionClient("http://"+listen, token, nil)
+	client, err := tunnellease.NewLocalOwnerSessionClient("http://"+listen, token, nil)
 	if err != nil {
 		return nil, previewFailure(ErrPreviewOwnerSessionUnavailable.Error(), ErrPreviewOwnerSessionUnavailable, err)
 	}

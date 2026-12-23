@@ -16,7 +16,7 @@ import (
 // CompositeRouteMatcher combines independent authoritative route owners. A
 // request is accepted only when exactly one owner can acquire it; overlap is
 // a fail-closed conflict rather than an order-dependent result. The one overlap
-// that is no conflict is a preview made permanent (tunnelOverPreview).
+// that is no conflict is a temporary tunnel made permanent (tunnelOverLease).
 type CompositeRouteMatcher struct {
 	matchers []RouteMatcher
 }
@@ -119,29 +119,29 @@ func (m *CompositeRouteMatcher) Acquire(ctx context.Context, host, requestPath s
 	return leases[0], matched, nil
 }
 
-// PreviewCarrierRouteMatcher adapts the authenticated preview registry to the
+// LeaseCarrierRouteMatcher adapts the authenticated tunnel registry to the
 // policy's generation-fenced request boundary. It is exact-host only because
-// preview route ownership and expiry are server-issued admission facts.
-type PreviewCarrierRouteMatcher struct {
-	registry *DataCarrierPreviewRegistry
+// tunnel route ownership and expiry are server-issued admission facts.
+type LeaseCarrierRouteMatcher struct {
+	registry *DataCarrierLeaseRegistry
 }
 
-func NewPreviewCarrierRouteMatcher(registry *DataCarrierPreviewRegistry) *PreviewCarrierRouteMatcher {
-	return &PreviewCarrierRouteMatcher{registry: registry}
+func NewLeaseCarrierRouteMatcher(registry *DataCarrierLeaseRegistry) *LeaseCarrierRouteMatcher {
+	return &LeaseCarrierRouteMatcher{registry: registry}
 }
 
-func (m *PreviewCarrierRouteMatcher) Match(host, requestPath string) (route.RouteMatch, error) {
-	preview, _, ok := m.lookup(host, requestPath)
+func (m *LeaseCarrierRouteMatcher) Match(host, requestPath string) (route.RouteMatch, error) {
+	leased, _, ok := m.lookup(host, requestPath)
 	if !ok {
 		return route.RouteMatch{}, route.ErrNoMatch
 	}
-	match := previewRouteMatch(preview)
+	match := leaseRouteMatch(leased)
 	match.Path = requestPath
 	return match, nil
 }
 
-func (m *PreviewCarrierRouteMatcher) Acquire(ctx context.Context, host, requestPath string) (*route.StreamLease, route.RouteMatch, error) {
-	preview, entryDone, ok := m.lookup(host, requestPath)
+func (m *LeaseCarrierRouteMatcher) Acquire(ctx context.Context, host, requestPath string) (*route.StreamLease, route.RouteMatch, error) {
+	leased, entryDone, ok := m.lookup(host, requestPath)
 	if !ok {
 		return nil, route.RouteMatch{}, route.ErrNoMatch
 	}
@@ -149,12 +149,12 @@ func (m *PreviewCarrierRouteMatcher) Acquire(ctx context.Context, host, requestP
 		ctx = context.Background()
 	}
 	streamContext, cancel := context.WithCancelCause(ctx)
-	match := previewRouteMatch(preview)
+	match := leaseRouteMatch(leased)
 	match.Path = requestPath
 	lease := route.NewStreamLease(streamContext, match)
 	go func() {
 		select {
-		case <-preview.Server.Done():
+		case <-leased.Server.Done():
 			cancel(route.ErrStreamLeaseEnded)
 		case <-entryDone:
 			cancel(route.ErrStreamLeaseEnded)
@@ -166,45 +166,45 @@ func (m *PreviewCarrierRouteMatcher) Acquire(ctx context.Context, host, requestP
 	return lease, match, nil
 }
 
-func (m *PreviewCarrierRouteMatcher) lookup(host, requestPath string) (DataCarrierPreviewRoute, <-chan struct{}, bool) {
-	if m == nil || m.registry == nil || !validPreviewMatcherPath(requestPath) {
-		return DataCarrierPreviewRoute{}, nil, false
+func (m *LeaseCarrierRouteMatcher) lookup(host, requestPath string) (DataCarrierLeaseRoute, <-chan struct{}, bool) {
+	if m == nil || m.registry == nil || !validLeaseMatcherPath(requestPath) {
+		return DataCarrierLeaseRoute{}, nil, false
 	}
-	preview, entryDone, ok := m.registry.acquire(host)
-	if !ok || preview.Server == nil || preview.Kind != runtimewire.TunnelRouteKind && preview.Kind != runtimewire.RouteKind {
-		return DataCarrierPreviewRoute{}, nil, false
+	leased, entryDone, ok := m.registry.acquire(host)
+	if !ok || leased.Server == nil || leased.Kind != runtimewire.TunnelRouteKind && leased.Kind != runtimewire.RouteKind {
+		return DataCarrierLeaseRoute{}, nil, false
 	}
 	select {
-	case <-preview.Server.Done():
-		return DataCarrierPreviewRoute{}, nil, false
+	case <-leased.Server.Done():
+		return DataCarrierLeaseRoute{}, nil, false
 	default:
-		return preview, entryDone, true
+		return leased, entryDone, true
 	}
 }
 
-func previewRouteMatch(preview DataCarrierPreviewRoute) route.RouteMatch {
-	generation := preview.AttachmentGeneration
+func leaseRouteMatch(leased DataCarrierLeaseRoute) route.RouteMatch {
+	generation := leased.AttachmentGeneration
 	if generation == 0 {
-		generation = preview.Identity.Generation
+		generation = leased.Identity.Generation
 	}
 	// The edge knows no lease: the server and hostd bind a leased route as generation 1, so grants for it name generation 1.
 	const leaseGeneration = 1
-	rule := route.RouteRule{ID: preview.RouteID, RouteID: preview.RouteID, RouteGeneration: preview.Revision, Revision: preview.Revision, Generation: generation, AssignmentID: preview.RouteID, AssignmentGeneration: leaseGeneration, ResourceKind: "tunnel", Leased: true, SessionGeneration: leaseGeneration, Environment: preview.TunnelID, AccountID: preview.Identity.AccountID, HostID: preview.Identity.HostID, TunnelID: preview.TunnelID, ConnectorID: preview.Identity.ConnectorID, ConnectorSessionID: preview.Identity.SessionID, ConnectorProcessGeneration: preview.Identity.ProcessGeneration, ConfigGeneration: preview.Identity.Generation, Node: preview.EdgeNodeID, EdgeProcessEpoch: preview.EdgeProcessEpoch, Kind: route.TunnelHTTPSWSS, MatchType: route.MatchExact, Hostname: preview.Hostname, PathPrefix: "/", Target: preview.Endpoint, Protocol: "https", OriginScheme: "http", AccessMode: preview.AccessMode, PreserveHost: true, DesiredState: "active", ObservedState: "ready"}
-	if preview.Kind == runtimewire.RouteKind {
+	rule := route.RouteRule{ID: leased.RouteID, RouteID: leased.RouteID, RouteGeneration: leased.Revision, Revision: leased.Revision, Generation: generation, AssignmentID: leased.RouteID, AssignmentGeneration: leaseGeneration, ResourceKind: "tunnel", Leased: true, SessionGeneration: leaseGeneration, Environment: leased.TunnelID, AccountID: leased.Identity.AccountID, HostID: leased.Identity.HostID, TunnelID: leased.TunnelID, ConnectorID: leased.Identity.ConnectorID, ConnectorSessionID: leased.Identity.SessionID, ConnectorProcessGeneration: leased.Identity.ProcessGeneration, ConfigGeneration: leased.Identity.Generation, Node: leased.EdgeNodeID, EdgeProcessEpoch: leased.EdgeProcessEpoch, Kind: route.TunnelHTTPSWSS, MatchType: route.MatchExact, Hostname: leased.Hostname, PathPrefix: "/", Target: leased.Endpoint, Protocol: "https", OriginScheme: "http", AccessMode: leased.AccessMode, PreserveHost: true, DesiredState: "active", ObservedState: "ready"}
+	if leased.Kind == runtimewire.RouteKind {
 		rule.Kind = route.Kind(runtimewire.RouteKind)
 		rule.ResourceKind = "runtime"
 		rule.Leased, rule.AssignmentID = false, ""
-		rule.TunnelID = preview.Identity.TunnelID
+		rule.TunnelID = leased.Identity.TunnelID
 		rule.Target = ""
 	}
-	return route.RouteMatch{Rule: rule, Host: preview.Hostname, Path: "/", Generation: generation}
+	return route.RouteMatch{Rule: rule, Host: leased.Hostname, Path: "/", Generation: generation}
 }
 
-func validPreviewMatcherPath(requestPath string) bool {
+func validLeaseMatcherPath(requestPath string) bool {
 	return requestPath != "" && strings.HasPrefix(requestPath, "/") && !strings.ContainsAny(requestPath, "\r\n\x00?#") && !strings.Contains(requestPath, "//")
 }
 
-// Held lists the hostnames the matchers that can say (the carrier-backed preview and runtime matchers) serve now.
+// Held lists the hostnames the matchers that can say (the carrier-backed tunnel and runtime matchers) serve now.
 func (m *CompositeRouteMatcher) Held() []string {
 	if m == nil {
 		return nil
@@ -218,8 +218,8 @@ func (m *CompositeRouteMatcher) Held() []string {
 	return held
 }
 
-// Held lists the preview and runtime hostnames whose carrier is attached.
-func (m *PreviewCarrierRouteMatcher) Held() []string {
+// Held lists the tunnel and runtime hostnames whose carrier is attached.
+func (m *LeaseCarrierRouteMatcher) Held() []string {
 	if m == nil {
 		return nil
 	}
@@ -237,7 +237,7 @@ func (m *CompositeRouteMatcher) HasHTTPSHostname(host string) bool {
 	}
 	return false
 }
-func (m *PreviewCarrierRouteMatcher) HasHTTPSHostname(host string) bool {
+func (m *LeaseCarrierRouteMatcher) HasHTTPSHostname(host string) bool {
 	_, _, ok := m.lookup(host, "/")
 	return ok
 }
@@ -245,24 +245,24 @@ func (m *PreviewCarrierRouteMatcher) HasHTTPSHostname(host string) bool {
 // HasAdmittedHTTPSHostname identifies live server-admitted resources whose HTTP
 // requests require independent browser grants. Expiry cannot revoke an admitted
 // carrier; its owner must withdraw the route.
-func (m *PreviewCarrierRouteMatcher) HasAdmittedHTTPSHostname(host string) bool {
+func (m *LeaseCarrierRouteMatcher) HasAdmittedHTTPSHostname(host string) bool {
 	value, _, ok := m.lookup(host, "/")
 	return ok && value.AttachmentGeneration != 0 &&
 		(value.Kind == runtimewire.RouteKind || value.AccessMode != datacarrier.AccessPublic)
 }
 
-// AuthorizePublicHTTPS refreshes only an exact live public preview admission.
+// AuthorizePublicHTTPS refreshes only an exact live public tunnel admission.
 // The caller must still inspect the full current ingress snapshot for conflicts.
 //
-// A preview's carrier entry is often replaced right after it turns ready (the host attaches the route again), and a
+// A temporary tunnel's carrier entry is often replaced right after it turns ready (the host attaches the route again), and a
 // decision authorized for the replaced entry is no authority for the new one. The current entry is then authorized
-// again, up to previewAuthorityAttempts times: a name whose entry keeps changing is still refused, and nothing is
+// again, up to leaseAuthorityAttempts times: a name whose entry keeps changing is still refused, and nothing is
 // admitted on an entry that was not authorized as it stands (F7-08: such a replacement answered a first visit 404).
-func (m *PreviewCarrierRouteMatcher) AuthorizePublicHTTPS(ctx context.Context, host string, authorize func(context.Context, DataCarrierPreviewRoute) (connectorprotocol.IngressDecision, error)) error {
-	for attempt := 0; attempt < previewAuthorityAttempts; attempt++ {
+func (m *LeaseCarrierRouteMatcher) AuthorizePublicHTTPS(ctx context.Context, host string, authorize func(context.Context, DataCarrierLeaseRoute) (connectorprotocol.IngressDecision, error)) error {
+	for attempt := 0; attempt < leaseAuthorityAttempts; attempt++ {
 		admission, entryDone, ok := m.lookup(host, "/")
 		if !ok || admission.Kind != runtimewire.TunnelRouteKind || admission.AccessMode != "public" || authorize == nil {
-			logUnserved("preview_authority", host, "carrier", ok, "kind", admission.Kind, "access", admission.AccessMode, "attempt", attempt)
+			logUnserved("tunnel_authority", host, "carrier", ok, "kind", admission.Kind, "access", admission.AccessMode, "attempt", attempt)
 			return connectorprotocol.ErrIngressDenied
 		}
 		if _, err := authorize(ctx, admission); err != nil {
@@ -274,17 +274,17 @@ func (m *PreviewCarrierRouteMatcher) AuthorizePublicHTTPS(ctx context.Context, h
 		default:
 		}
 		current, currentDone, ok := m.lookup(host, "/")
-		if ok && currentDone == entryDone && sameDataCarrierPreviewRoute(admission, current) {
+		if ok && currentDone == entryDone && sameDataCarrierLeaseRoute(admission, current) {
 			return nil
 		}
 	}
-	logUnserved("preview_authority", host, "replaced", previewAuthorityAttempts)
+	logUnserved("tunnel_authority", host, "replaced", leaseAuthorityAttempts)
 	return connectorprotocol.ErrIngressDenied
 }
 
-// previewAuthorityAttempts bounds how often AuthorizePublicHTTPS follows a carrier entry that was replaced while it was
+// leaseAuthorityAttempts bounds how often AuthorizePublicHTTPS follows a carrier entry that was replaced while it was
 // being authorized.
-const previewAuthorityAttempts = 3
+const leaseAuthorityAttempts = 3
 
 // HasAdmittedHTTPSHostname grants TLS ownership only to a current restricted
 // HTTP assignment backed by an eligible authenticated carrier. Public routes
@@ -310,7 +310,7 @@ func (r *DataCarrierRouteRegistry) HasAdmittedHTTPSHostname(host string, assignm
 }
 
 // HeldHosts lists the holder keys of the active HTTPS tunnel rules and TLS-passthrough tunnel rules that have a ready
-// replica attached here: what this node serves that no preview registry knows. A rule is announced as its hostname,
+// replica attached here: what this node serves that no tunnel registry knows. A rule is announced as its hostname,
 // or as its one-label wildcard key; other patterns are left out.
 func (r *DataCarrierRouteRegistry) HeldHosts(assignments *route.Registry) []string {
 	if r == nil || assignments == nil {

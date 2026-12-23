@@ -11,7 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 )
 
@@ -20,7 +20,7 @@ func TestRawTunnelLimitIsATyped409(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/v1/tunnels", nil)
 	err := fmt.Errorf("create tunnel: %w", &planlimits.LimitError{Kind: planlimits.RawTunnels, Plan: planlimits.Free, Limit: 1, Used: 1})
-	if !writePreviewTunnelLimitReached(recorder, request, err) {
+	if !writeTunnelLimitReached(recorder, request, err) {
 		t.Fatal("the limit was not handled")
 	}
 	var body struct {
@@ -39,7 +39,7 @@ func TestRawTunnelsOnFreeNeedPro(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/v1/tunnels", nil)
 	err := &planlimits.LimitError{Kind: planlimits.RawTunnels, Plan: planlimits.Free, Limit: 0, Used: 0}
-	if !writePreviewTunnelLimitReached(recorder, request, err) {
+	if !writeTunnelLimitReached(recorder, request, err) {
 		t.Fatal("the limit was not handled")
 	}
 	var body struct {
@@ -80,7 +80,7 @@ func TestBrowserPublicOnFreeNamesSelfHostedEdge(t *testing.T) {
 // answered 500 (pb retried and said "temporarily unavailable"). It is the same typed 409, details and text as create.
 func TestRawTunnelRouteAddOnFreeIsATyped409(t *testing.T) {
 	// Through the real route-create handler (P2, F13-03T): the service refuses as tunnelv1 does on Free.
-	service := &resourceAPIStub{createRouteFn: func(context.Context, previewtunnelapi.RequestContext, string, tunnelv1.RouteCreateRequest) (tunnelv1.RouteMutationResult, error) {
+	service := &resourceAPIStub{createRouteFn: func(context.Context, tunnelapi.RequestContext, string, tunnelv1.RouteCreateRequest) (tunnelv1.RouteMutationResult, error) {
 		return tunnelv1.RouteMutationResult{}, fmt.Errorf("create route: %w", &planlimits.LimitError{Kind: planlimits.RawTunnels, Plan: planlimits.Free, Limit: 0, Used: 0})
 	}}
 	reqBody := []byte(`{"name":"db","protocol":"tcp","host_match":{"type":"managed_exact"},"origin":{"scheme":"tcp","address":"127.0.0.1:5432","preserve_host":false}}`)

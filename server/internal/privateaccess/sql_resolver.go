@@ -15,20 +15,20 @@ import (
 // tunnels are read from leased_tunnel_routes, while lasting tunnel rows, route rows, and the current connector session are checked in a
 // single SQL statement. Every call rechecks current state and expiry.
 type SQLResolver struct {
-	db      *db.DB
-	preview *PreviewRouteResolver
-	clock   func() time.Time
+	db     *db.DB
+	leased *LeaseRouteResolver
+	clock  func() time.Time
 }
 
 func NewSQLResolver(database *db.DB) (*SQLResolver, error) {
 	if database == nil || database.Pool() == nil {
 		return nil, fmt.Errorf("%w: private access database is not open", ErrInvalid)
 	}
-	preview, err := NewPreviewRouteResolver(database)
+	leased, err := NewLeaseRouteResolver(database)
 	if err != nil {
 		return nil, err
 	}
-	return &SQLResolver{db: database, preview: preview, clock: func() time.Time { return time.Now().UTC() }}, nil
+	return &SQLResolver{db: database, leased: leased, clock: func() time.Time { return time.Now().UTC() }}, nil
 }
 
 func (r *SQLResolver) SetClock(now func() time.Time) error {
@@ -36,7 +36,7 @@ func (r *SQLResolver) SetClock(now func() time.Time) error {
 		return fmt.Errorf("%w: SQL resolver clock is required", ErrInvalid)
 	}
 	r.clock = now
-	return r.preview.SetClock(now)
+	return r.leased.SetClock(now)
 }
 
 func (r *SQLResolver) ResolvePrivate(ctx context.Context, lookup Lookup) (Binding, error) {
@@ -56,7 +56,7 @@ func (r *SQLResolver) ResolvePrivate(ctx context.Context, lookup Lookup) (Bindin
 		return Binding{}, ErrResourceNotFound
 	}
 	if connectorprotocol.LeasedRoute(lookup.Request.ResourceID, lookup.Request.RouteID) {
-		return r.preview.ResolvePrivate(ctx, lookup)
+		return r.leased.ResolvePrivate(ctx, lookup)
 	}
 	now := lookup.Now
 	if now.IsZero() {

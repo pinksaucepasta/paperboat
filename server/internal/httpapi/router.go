@@ -169,8 +169,8 @@ type Options struct {
 	OverrideHandler          http.Handler
 	ReleaseFiles             http.Handler
 	ReleaseAuthority         *releaseauthority.Service
-	PreviewTunnelAPI         PreviewTunnelAPI
-	PreviewLeases            PreviewLeaseAPI
+	TunnelAPI                TunnelAPI
+	TunnelLeases             TunnelLeaseAPI
 	LazyPolicies             LazyPolicyAPI
 	LazyActivation           *lazyaccess.Activator
 	Tunnels                  tunnelv1.API
@@ -195,7 +195,7 @@ type Options struct {
 	TelemetryDiagnostics  *telemetry.Diagnostics
 }
 
-// tunnelMachineAuth mirrors the preview machine-auth boundary: machine
+// tunnelMachineAuth mirrors the temporary tunnel machine-auth boundary: machine
 // requests reach the handler for exact proof verification, while ordinary
 // browser and client-session requests retain bearer scope and CSRF checks.
 func tunnelMachineAuth(user *auth.Service, machines *auth.DeviceService, next http.Handler) http.Handler {
@@ -259,11 +259,11 @@ func NewRouter(opts Options) http.Handler {
 		if opts.MintKeys != nil {
 			mux.Handle("GET /.well-known/jwks.json", opts.MintKeys)
 		}
-		if opts.PreviewTunnelAPI != nil && opts.Auth != nil && opts.DeviceAuth != nil {
-			mux.Handle("GET /v1/operations/{operation_id}", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("operations:read", previewTunnelOperationGet(opts.PreviewTunnelAPI))))
-			mux.Handle("DELETE /v1/operations/{operation_id}", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("operations:write", requireCSRF(opts.Auth, previewTunnelOperationCancel(opts.PreviewTunnelAPI)))))
+		if opts.TunnelAPI != nil && opts.Auth != nil && opts.DeviceAuth != nil {
+			mux.Handle("GET /v1/operations/{operation_id}", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("operations:read", tunnelOperationGet(opts.TunnelAPI))))
+			mux.Handle("DELETE /v1/operations/{operation_id}", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("operations:write", requireCSRF(opts.Auth, tunnelOperationCancel(opts.TunnelAPI)))))
 		}
-		if opts.PreviewLeases != nil && opts.PreviewTunnelAPI != nil && opts.Auth != nil && opts.DeviceAuth != nil {
+		if opts.TunnelLeases != nil && opts.TunnelAPI != nil && opts.Auth != nil && opts.DeviceAuth != nil {
 			if opts.LazyPolicies != nil {
 				registerLazyPolicyRoutes(mux, opts.LazyPolicies, func(next http.Handler) http.Handler {
 					return requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("tunnels:read", next))
@@ -271,24 +271,24 @@ func NewRouter(opts Options) http.Handler {
 					return requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("tunnels:write", requireCSRF(opts.Auth, next)))
 				})
 			}
-			mux.Handle("POST /v1/tunnel-lease-renewals", tunnelMachineAuth(opts.Auth, opts.DeviceAuth, previewLeaseRenewBatch(opts.PreviewLeases, opts.RuntimeIdentity)))
+			mux.Handle("POST /v1/tunnel-lease-renewals", tunnelMachineAuth(opts.Auth, opts.DeviceAuth, tunnelLeaseRenewBatch(opts.TunnelLeases, opts.RuntimeIdentity)))
 		}
-		if opts.PreviewLeases != nil && opts.RuntimeIdentity != nil {
-			if readiness, ok := opts.PreviewLeases.(PreviewReadinessReadAPI); ok {
-				mux.Handle("GET /v1/tunnels/{tunnel_id}/readiness", previewLeaseReadinessGet(readiness, opts.RuntimeIdentity))
+		if opts.TunnelLeases != nil && opts.RuntimeIdentity != nil {
+			if readiness, ok := opts.TunnelLeases.(LeaseReadinessReadAPI); ok {
+				mux.Handle("GET /v1/tunnels/{tunnel_id}/readiness", tunnelLeaseReadinessGet(readiness, opts.RuntimeIdentity))
 			}
-			if readiness, ok := opts.PreviewLeases.(PreviewReadinessAPI); ok {
+			if readiness, ok := opts.TunnelLeases.(LeaseReadinessAPI); ok {
 				// Readiness is deliberately machine-auth-only. Browser sessions and
 				// CLI client-session bearers may observe a tunnel, but only a
 				// renewable signed machine identity can complete the host-owned CAS.
-				mux.Handle("POST /v1/tunnels/{tunnel_id}/readiness", previewLeaseReadiness(readiness, opts.RuntimeIdentity))
+				mux.Handle("POST /v1/tunnels/{tunnel_id}/readiness", tunnelLeaseReadiness(readiness, opts.RuntimeIdentity))
 			}
 		}
 		if opts.EdgeControlAdmin != nil && opts.Auth != nil && opts.DeviceAuth != nil {
 			mux.Handle("GET /v1/edges", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("tunnels:read", hostedEdgeList(opts.EdgeControlAdmin))))
 			mux.Handle("GET /v1/relays", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:read", hostedRelayList(opts.EdgeControlAdmin))))
 		}
-		if opts.Tunnels != nil && opts.PreviewTunnelAPI != nil && opts.Auth != nil && opts.DeviceAuth != nil {
+		if opts.Tunnels != nil && opts.TunnelAPI != nil && opts.Auth != nil && opts.DeviceAuth != nil {
 			tunnelRead := func(next http.Handler) http.Handler {
 				return requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("tunnels:read", next))
 			}
@@ -303,8 +303,8 @@ func NewRouter(opts Options) http.Handler {
 			machine := func(next http.Handler) http.Handler { return tunnelMachineAuth(opts.Auth, opts.DeviceAuth, next) }
 			addressLimiter := ratelimit.New(opts.Config.RateLimits.TunnelAddressPerMinute, opts.Config.RateLimits.TunnelAddressBurst, opts.Config.RateLimits.MaxClients)
 			create := tunnelCreate(opts.Tunnels, opts.Enrollment, addressLimiter)
-			if opts.PreviewLeases != nil {
-				create = tunnelCreateByLifetime(previewLeaseCreate(opts.PreviewLeases, opts.RuntimeIdentity), create)
+			if opts.TunnelLeases != nil {
+				create = tunnelCreateByLifetime(tunnelLeaseCreate(opts.TunnelLeases, opts.RuntimeIdentity), create)
 			}
 			mux.Handle("POST /v1/tunnels", machine(create))
 			if opts.MachineTunnels != nil {
@@ -316,7 +316,7 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("POST /v1/machines/{machine_id}/tunnels", mcpOrElse("tunnels:write", create, requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, create))))
 			}
 			mux.Handle("POST /v1/tunnels/{tunnel_id}/make-permanent", tunnelWrite(tunnelMakeLasting(opts.Tunnels)))
-			mux.Handle("GET /v1/tunnels", tunnelRead(requireWorkspaceSelection(opts.Workspaces, tunnelListByLifetime(opts.Tunnels, opts.PreviewLeases))))
+			mux.Handle("GET /v1/tunnels", tunnelRead(requireWorkspaceSelection(opts.Workspaces, tunnelListByLifetime(opts.Tunnels, opts.TunnelLeases))))
 			if opts.Domains != nil {
 				limits := opts.Config.RateLimits
 				mux.HandleFunc("GET /v1/private-names/{name}", privateNameCheck(opts.Domains, ratelimit.New(limits.PrivateNamesPerMinute, limits.PrivateNamesBurst, limits.MaxClients)))
@@ -332,11 +332,11 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("POST /v1/domains/{domain_id}/check", domainWrite("check"))
 				mux.Handle("DELETE /v1/domains/{domain_id}", domainWrite("remove"))
 			}
-			mux.Handle("GET /v1/tunnels/{tunnel_id}", tunnelRead(tunnelByLifetime(opts.PreviewLeases, previewLeaseGet(opts.PreviewLeases), tunnelGet(opts.Tunnels))))
-			mux.Handle("PATCH /v1/tunnels/{tunnel_id}", machine(tunnelByLifetime(opts.PreviewLeases, previewLeaseSetAccess(opts.PreviewLeases), tunnelPatch(opts.Tunnels, opts.Enrollment, addressLimiter))))
+			mux.Handle("GET /v1/tunnels/{tunnel_id}", tunnelRead(tunnelByLifetime(opts.TunnelLeases, tunnelLeaseGet(opts.TunnelLeases), tunnelGet(opts.Tunnels))))
+			mux.Handle("PATCH /v1/tunnels/{tunnel_id}", machine(tunnelByLifetime(opts.TunnelLeases, tunnelLeaseSetAccess(opts.TunnelLeases), tunnelPatch(opts.Tunnels, opts.Enrollment, addressLimiter))))
 			mux.Handle("GET /v1/tunnels/subdomain-availability", tunnelWrite(requireWorkspaceSelection(opts.Workspaces, tunnelSubdomainAvailability(opts.Tunnels, addressLimiter))))
 			mux.Handle("GET /v1/tunnels/{tunnel_id}/subdomain-availability", tunnelWrite(tunnelSubdomainAvailability(opts.Tunnels, addressLimiter)))
-			mux.Handle("DELETE /v1/tunnels/{tunnel_id}", machine(tunnelByLifetime(opts.PreviewLeases, previewLeaseStop(opts.PreviewLeases, opts.RuntimeIdentity), tunnelDelete(opts.Tunnels, opts.Enrollment))))
+			mux.Handle("DELETE /v1/tunnels/{tunnel_id}", machine(tunnelByLifetime(opts.TunnelLeases, tunnelLeaseStop(opts.TunnelLeases, opts.RuntimeIdentity), tunnelDelete(opts.Tunnels, opts.Enrollment))))
 			mux.Handle("POST /v1/tunnels/{tunnel_id}/pause", machine(tunnelPause(opts.Tunnels, opts.Enrollment)))
 			mux.Handle("POST /v1/tunnels/{tunnel_id}/resume", machine(tunnelResume(opts.Tunnels, opts.Enrollment)))
 			mux.Handle("GET /v1/tunnels/{tunnel_id}/status", tunnelRead(tunnelStatus(opts.Tunnels)))
@@ -344,7 +344,7 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("GET /v1/tunnels/{tunnel_id}/ip-rules", tunnelRead(ipRules(opts.IPRules, false)))
 				mux.Handle("PUT /v1/tunnels/{tunnel_id}/ip-rules", tunnelWrite(ipRules(opts.IPRules, true)))
 			}
-			mux.Handle("GET /v1/tunnels/{tunnel_id}/events", tunnelRead(previewTunnelEvents(opts.PreviewTunnelAPI, "tunnel", "tunnel_id")))
+			mux.Handle("GET /v1/tunnels/{tunnel_id}/events", tunnelRead(tunnelEvents(opts.TunnelAPI, "tunnel", "tunnel_id")))
 			if opts.TunnelResources != nil {
 				mux.Handle("POST /v1/tunnels/{tunnel_id}/routes", tunnelWrite(tunnelResourceRouteCreate(opts.TunnelResources)))
 				mux.Handle("GET /v1/tunnels/{tunnel_id}/routes", tunnelRead(tunnelResourceRouteList(opts.TunnelResources)))
@@ -719,8 +719,8 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("PUT /v1/machines/{machine_id}/network-latency", userMachineAuth("machines:connect", requireCSRF(opts.Auth, machineLatencyReport(opts.Machines, opts.MachineLatency))))
 			}
 			if opts.Inbox != nil {
-				if opts.PreviewLeases != nil {
-					mux.Handle("POST /v1/machines/{machine_id}/inbox/{file_id}/share", userMachineAuthAny([]string{"tunnels:write", "inbox:share"}, requireCSRF(opts.Auth, userMachineInboxShare(opts.Machines, opts.Inbox, opts.PreviewLeases, opts.Config.Tunnel.SharedFileMaxBytes))))
+				if opts.TunnelLeases != nil {
+					mux.Handle("POST /v1/machines/{machine_id}/inbox/{file_id}/share", userMachineAuthAny([]string{"tunnels:write", "inbox:share"}, requireCSRF(opts.Auth, userMachineInboxShare(opts.Machines, opts.Inbox, opts.TunnelLeases, opts.Config.Tunnel.SharedFileMaxBytes))))
 				}
 			}
 			mux.Handle("GET /v1/machines/{machine_id}/maintenance-approvals", userMachineAuth("machines:read", userMachineMaintenanceApprovalsList(opts.Machines)))
@@ -782,11 +782,11 @@ func NewRouter(opts Options) http.Handler {
 			if opts.DeviceAuth != nil {
 				mux.Handle("GET /v1/machines", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:read", requireWorkspaceSelection(opts.Workspaces, machinesList(opts.Machines)))))
 				mux.Handle("GET /v1/machines/summary", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:read", requireWorkspaceSelection(opts.Workspaces, machinesSummary(opts.Machines)))))
-				mux.Handle("GET /v1/machines/running-counts", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:read", requireWorkspaceSelection(opts.Workspaces, machineRunningCounts(opts.Machines, opts.PreviewLeases, opts.Tunnels)))))
+				mux.Handle("GET /v1/machines/running-counts", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:read", requireWorkspaceSelection(opts.Workspaces, machineRunningCounts(opts.Machines, opts.TunnelLeases, opts.Tunnels)))))
 			} else {
 				mux.Handle("GET /v1/machines", requireAuth(opts.Auth, requireWorkspaceSelection(opts.Workspaces, machinesList(opts.Machines))))
 				mux.Handle("GET /v1/machines/summary", requireAuth(opts.Auth, requireWorkspaceSelection(opts.Workspaces, machinesSummary(opts.Machines))))
-				mux.Handle("GET /v1/machines/running-counts", requireAuth(opts.Auth, requireWorkspaceSelection(opts.Workspaces, machineRunningCounts(opts.Machines, opts.PreviewLeases, opts.Tunnels))))
+				mux.Handle("GET /v1/machines/running-counts", requireAuth(opts.Auth, requireWorkspaceSelection(opts.Workspaces, machineRunningCounts(opts.Machines, opts.TunnelLeases, opts.Tunnels))))
 			}
 		}
 		if opts.ManagedSSH != nil && opts.RuntimeIdentity != nil {

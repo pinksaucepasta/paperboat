@@ -25,13 +25,13 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/inspectaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/nodeauth"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/testauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
@@ -39,7 +39,7 @@ import (
 type inspectorLinkedAuthority struct {
 	Signer          *mint.Provider
 	Enrollment      *controlplane.EnrollmentService
-	MachineVerifier previewattachment.MachineProofVerifier
+	MachineVerifier carrierauth.MachineProofVerifier
 	EdgeService     *controlplane.EdgeService
 	TLSConfig       *tls.Config
 	Descriptor      map[string]any
@@ -91,16 +91,16 @@ func newInspectorLinkedAuthority(t *testing.T, database *db.DB, now time.Time, s
 		t.Fatalf("minted machine credential self-check: %v", err)
 	}
 	enrollment := controlplane.NewEnrollmentService(database, signer, audit.NewWriter(database), issuer, "")
-	verifier, err := NewPreviewAttachmentMachineProofVerifier(enrollment)
+	verifier, err := NewLeaseAttachmentMachineProofVerifier(enrollment)
 	if err != nil {
 		t.Fatal(err)
 	}
 	insertEngineTunnelCarrier(t, database, owner, machine, tunnel, route, node, epoch, suffix)
-	var previewEndpoint, tunnelEndpoint string
-	if err = database.SQL().QueryRowContext(ctx, `SELECT p.stable_endpoint,t.stable_endpoint FROM paperboat.tunnels p CROSS JOIN paperboat.tunnels t WHERE p.id=$1 AND t.id=$2`, lease, tunnel).Scan(&previewEndpoint, &tunnelEndpoint); err != nil {
+	var leaseEndpoint, tunnelEndpoint string
+	if err = database.SQL().QueryRowContext(ctx, `SELECT p.stable_endpoint,t.stable_endpoint FROM paperboat.tunnels p CROSS JOIN paperboat.tunnels t WHERE p.id=$1 AND t.id=$2`, lease, tunnel).Scan(&leaseEndpoint, &tunnelEndpoint); err != nil {
 		t.Fatal(err)
 	}
-	previewURL, _ := url.Parse(previewEndpoint)
+	leaseURL, _ := url.Parse(leaseEndpoint)
 	tunnelURL, _ := url.Parse(tunnelEndpoint)
 	tlsPublic, tlsPrivate, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -110,7 +110,7 @@ func newInspectorLinkedAuthority(t *testing.T, database *db.DB, now time.Time, s
 	if err != nil {
 		t.Fatal(err)
 	}
-	certTemplate := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "Paperboat linked inspector test"}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}, IsCA: true, BasicConstraintsValid: true, DNSNames: []string{"localhost", "edge.example.test", previewURL.Hostname(), tunnelURL.Hostname()}, IPAddresses: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")}}
+	certTemplate := &x509.Certificate{SerialNumber: serial, Subject: pkix.Name{CommonName: "Paperboat linked inspector test"}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}, IsCA: true, BasicConstraintsValid: true, DNSNames: []string{"localhost", "edge.example.test", leaseURL.Hostname(), tunnelURL.Hostname()}, IPAddresses: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")}}
 	certDER, err := x509.CreateCertificate(rand.Reader, certTemplate, certTemplate, tlsPublic, tlsPrivate)
 	if err != nil {
 		t.Fatal(err)
@@ -151,7 +151,7 @@ func newInspectorLinkedAuthority(t *testing.T, database *db.DB, now time.Time, s
 		}
 		return out
 	}
-	previewAccess, tunnelAccess := access("tunnel", lease, testutil.LeasedTunnel{ID: lease}.Route()), access("tunnel", tunnel, route)
+	leaseAccess, tunnelAccess := access("tunnel", lease, testutil.LeasedTunnel{ID: lease}.Route()), access("tunnel", tunnel, route)
 	// F1 follow-up: a draining edge keeps resolving temporary and lasting tunnels' inspect access until its drain deadline
 	// (plain drain and a drain-move's 90 s alike), refuses after it, and resolves again once back to ready.
 	resolveBoth := func() (error, error) {
@@ -205,7 +205,7 @@ func newInspectorLinkedAuthority(t *testing.T, database *db.DB, now time.Time, s
 	// The fixture's edge credential is bound to its node: node routes refuse the shared one.
 	edgeService := controlplane.NewEdgeService(database, "inspector-fixture-shared-credential-0123456789")
 	edgeService.SetNodeCredentials(fixtureNodeCredential{credential: edgeCredential, node: node})
-	return &inspectorLinkedAuthority{Signer: signer, Enrollment: enrollment, MachineVerifier: verifier, EdgeService: edgeService, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{tlsPair}}, Descriptor: map[string]any{"FixtureExpiresAt": now.Add(time.Hour), "OwnerAccountID": owner, "MachineID": machine, "EnvironmentID": environment, "MachineGeneration": 1, "MachineToken": token, "MachinePrivateKey": base64.RawURLEncoding.EncodeToString(private), "MachinePublicKey": base64.RawURLEncoding.EncodeToString(public), "MachineThumbprint": base64.RawURLEncoding.EncodeToString(thumb[:]), "EdgeNodeID": node, "EdgeProcessEpoch": epoch, "EdgeCredential": edgeCredential, "TLSCertificatePEM": string(certPEM), "TLSPrivateKeyPEM": string(keyPEM), "OriginAddress": origin, "PreviewAccess": previewAccess, "TunnelAccess": tunnelAccess, "PreviewCarrier": previewAccess.Carrier, "TunnelCarrier": tunnelAccess.Carrier, "PreviewEndpoint": previewEndpoint, "TunnelEndpoint": tunnelEndpoint}}
+	return &inspectorLinkedAuthority{Signer: signer, Enrollment: enrollment, MachineVerifier: verifier, EdgeService: edgeService, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{tlsPair}}, Descriptor: map[string]any{"FixtureExpiresAt": now.Add(time.Hour), "OwnerAccountID": owner, "MachineID": machine, "EnvironmentID": environment, "MachineGeneration": 1, "MachineToken": token, "MachinePrivateKey": base64.RawURLEncoding.EncodeToString(private), "MachinePublicKey": base64.RawURLEncoding.EncodeToString(public), "MachineThumbprint": base64.RawURLEncoding.EncodeToString(thumb[:]), "EdgeNodeID": node, "EdgeProcessEpoch": epoch, "EdgeCredential": edgeCredential, "TLSCertificatePEM": string(certPEM), "TLSPrivateKeyPEM": string(keyPEM), "OriginAddress": origin, "LeaseAccess": leaseAccess, "TunnelAccess": tunnelAccess, "LeaseCarrier": leaseAccess.Carrier, "TunnelCarrier": tunnelAccess.Carrier, "LeaseEndpoint": leaseEndpoint, "TunnelEndpoint": tunnelEndpoint}}
 }
 
 func TestInspectorLinkedAuthorityProductionPostgres(t *testing.T) {

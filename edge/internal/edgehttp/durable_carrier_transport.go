@@ -83,7 +83,7 @@ type ReplicaState struct {
 	Latency       time.Duration
 	Capacity      uint32
 	// Engine marks an agent's runtime carrier serving its tunnel routes (PLAN 3a step 4). Like a
-	// public endpoint (preview) stream, a public tunnel stream on it carries no ingress decision
+	// public endpoint (temporary tunnel) stream, a public tunnel stream on it carries no ingress decision
 	// preface: the agent has no connector bootstrap authority to check one against.
 	Engine bool
 }
@@ -795,7 +795,7 @@ func (t *DataCarrierRouteTransport) RoundTrip(request *http.Request) (*http.Resp
 		}
 		writeDone <- writeErr
 	}()
-	responseReader := bufio.NewReader(&boundedPreviewResponseHeaderReader{reader: stream, maximum: maximumDataCarrierProbeHeader})
+	responseReader := bufio.NewReader(&boundedLeaseResponseHeaderReader{reader: stream, maximum: maximumDataCarrierProbeHeader})
 	response, err := readFinalHTTPResponse(responseReader, out)
 	if err != nil {
 		stopCancel()
@@ -808,7 +808,7 @@ func (t *DataCarrierRouteTransport) RoundTrip(request *http.Request) (*http.Resp
 	if response.StatusCode == http.StatusSwitchingProtocols {
 		response.Body = &dataCarrierRouteUpgradeBody{reader: responseReader, stream: stream, stopCancel: stopCancel, writeDone: writeDone, closeRequestBody: closeRequestBody}
 	} else {
-		response.Body = &dataCarrierPreviewResponseBody{body: response.Body, stream: stream, stopCancel: stopCancel, writeDone: writeDone, closeRequestBody: closeRequestBody}
+		response.Body = &dataCarrierLeaseResponseBody{body: response.Body, stream: stream, stopCancel: stopCancel, writeDone: writeDone, closeRequestBody: closeRequestBody}
 	}
 	return response, nil
 }
@@ -847,7 +847,7 @@ func (b *dataCarrierRouteUpgradeBody) Close() error {
 		return nil
 	}
 	b.once.Do(func() {
-		stopPreviewStreamLifetime(b.lifetimeCancel)
+		stopLeaseStreamLifetime(b.lifetimeCancel)
 		if b.stopCancel != nil {
 			b.stopCancel()
 		}
@@ -880,7 +880,7 @@ func (r *DataCarrierRouteRegistry) openWithTimeout(openCtx, lifetimeCtx context.
 		return nil, err
 	}
 	// A carrier whose open fails has sent nothing, so any request retries once on the next replica,
-	// as preview does (preview_carrier_failover.go roundTripCandidates).
+	// as temporary tunnel does (tunnel_carrier_failover.go roundTripCandidates).
 	for index, entry := range entries[:min(len(entries), 2)] {
 		last := index == len(entries)-1 || index == 1
 		stream, err := r.openOnEntry(openCtx, lifetimeCtx, entry, rule, requestID, last)

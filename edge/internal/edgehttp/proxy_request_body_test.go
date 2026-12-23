@@ -87,7 +87,7 @@ func TestProxyRequestBodyCloseInterruptsActualSlowHTTPUpload(t *testing.T) {
 
 func TestPrivateStreamCloseNeverMasksJoinedOperationalCause(t *testing.T) {
 	var calls atomic.Int32
-	body := &dataCarrierPreviewResponseBody{body: closeOnlyReader{closeErr: errors.Join(io.EOF, syscall.EIO)}, closeRequestBody: func() error { calls.Add(1); return nil }, writeDone: readyWriteResult(errors.Join(io.EOF, context.DeadlineExceeded))}
+	body := &dataCarrierLeaseResponseBody{body: closeOnlyReader{closeErr: errors.Join(io.EOF, syscall.EIO)}, closeRequestBody: func() error { calls.Add(1); return nil }, writeDone: readyWriteResult(errors.Join(io.EOF, context.DeadlineExceeded))}
 	err := body.Close()
 	if !errors.Is(err, syscall.EIO) || !errors.Is(err, context.DeadlineExceeded) || calls.Load() != 1 {
 		t.Fatal("close lost operational sibling")
@@ -103,7 +103,7 @@ func (closeOnlyReader) Read([]byte) (int, error) { return 0, io.EOF }
 func (r closeOnlyReader) Close() error           { return r.closeErr }
 func readyWriteResult(err error) <-chan error    { done := make(chan error, 1); done <- err; return done }
 
-func TestPreviewResponseCloseInterruptsIncompleteResponseBody(t *testing.T) {
+func TestLeaseResponseCloseInterruptsIncompleteResponseBody(t *testing.T) {
 	local, remote := net.Pipe()
 	defer remote.Close()
 	sent := make(chan error, 1)
@@ -115,7 +115,7 @@ func TestPreviewResponseCloseInterruptsIncompleteResponseBody(t *testing.T) {
 	if err := <-sent; err != nil {
 		t.Fatal(err)
 	}
-	body := &dataCarrierPreviewResponseBody{body: response.Body, stream: local}
+	body := &dataCarrierLeaseResponseBody{body: response.Body, stream: local}
 	done := make(chan error, 1)
 	go func() { done <- body.Close() }()
 	select {

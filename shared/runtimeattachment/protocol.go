@@ -50,7 +50,7 @@ const EdgePullPath = "/v1/edge/runtime/carrier-admissions"
 const EdgeObservePath = "/v1/edge/runtime/carrier-observations"
 
 // EdgeEndpointPullPath returns only the endpoint routes of an edge's runtime snapshot (PLAN 3a). It
-// is small, so an edge pulls it at its preview interval and a new preview or tunnel route is
+// is small, so an edge pulls it at its temporary tunnel interval and a new tunnel route is
 // admitted within a second instead of waiting for the next full runtime pull.
 const EdgeEndpointPullPath = "/v1/edge/runtime/endpoint-admissions"
 
@@ -189,7 +189,7 @@ type HostAdmission struct {
 	ActiveEdgeNodeID       string   `json:"active_edge_node_id,omitempty"`
 	ActiveEdgeProcessEpoch string   `json:"active_edge_process_epoch,omitempty"`
 	// EndpointsServed: every edge of this attachment admits endpoint routes, so the agent serves
-	// its previews as endpoint routes on these carriers (PLAN 3a).
+	// its temporary tunnels as endpoint routes on these carriers (PLAN 3a).
 	EndpointsServed bool `json:"endpoints_served,omitempty"`
 	// TunnelEndpointsServed: every edge of this attachment also serves tunnel routes on these
 	// carriers, so the agent serves its tunnels here instead of running their connectors.

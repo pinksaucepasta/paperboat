@@ -21,8 +21,8 @@ import (
 func TestTRK35PrivateAccessProofRevocationAndExpiryFailClosed(t *testing.T) {
 	wireNow := time.Now().UTC().Truncate(time.Second)
 	clockNow := wireNow
-	identity := testEdgePreviewIdentity(2, 3)
-	server, client := testEdgePreviewCarrierPair(t, identity)
+	identity := testEdgeLeaseIdentity(2, 3)
+	server, client := testEdgeLeaseCarrierPair(t, identity)
 	authorizer := &trk35PrivateAccessAuthorizer{}
 	var targetCalls atomic.Int32
 	bridge, err := NewPrivateAccessStreamBridge(PrivateAccessStreamBridgeConfig{
@@ -55,7 +55,7 @@ func TestTRK35PrivateAccessProofRevocationAndExpiryFailClosed(t *testing.T) {
 		}
 		if malformed {
 			bad := connectorprotocol.PrivateAccessOpen{
-				Schema: "paperboat.preview-tunnel/forged", Kind: connectorprotocol.PrivateAccessKind,
+				Schema: "paperboat.tunnel/forged", Kind: connectorprotocol.PrivateAccessKind,
 				Grant: "forged-grant", Request: request,
 			}
 			if err := trk35WritePrivateAccessFrame(stream, bad); err != nil {
@@ -133,13 +133,13 @@ func TestTRK35PrivateAccessProofRevocationAndExpiryFailClosed(t *testing.T) {
 	}
 }
 
-func TestTRK35UnsafePreviewReplayFailsClosedWithoutResourceDisclosure(t *testing.T) {
+func TestTRK35UnsafeLeaseReplayFailsClosedWithoutResourceDisclosure(t *testing.T) {
 	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
 		t.Run(method, func(t *testing.T) {
 			var calls atomic.Int32
 			var bodies []string
 			var mu sync.Mutex
-			transport := retryPreviewTransport{next: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			transport := retryLeaseTransport{next: roundTripFunc(func(request *http.Request) (*http.Response, error) {
 				calls.Add(1)
 				body, err := io.ReadAll(request.Body)
 				if err != nil {

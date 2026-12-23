@@ -24,7 +24,7 @@ import (
 	"github.com/quic-go/quic-go/http3"
 )
 
-// ServeNativePrivateHTTP3WithBindingDial hands one authenticated preview-class native session exclusively to HTTP/3 and
+// ServeNativePrivateHTTP3WithBindingDial hands one authenticated tunnel-class native session exclusively to HTTP/3 and
 // forwards exactly one CONNECT request; retrying an HTTP request is left to the caller. It keeps the canonical
 // authorized binding intact when its origin is owned by a different local runtime process.
 func ServeNativePrivateHTTP3WithBindingDial(ctx context.Context, session *native.Session, authorize func(context.Context, streamauth.Header) (string, error), current NativePrivateTCPCurrent, dial func(context.Context, nativeprivate.Binding) (net.Conn, error), captureStore *inspector.Store) error {
