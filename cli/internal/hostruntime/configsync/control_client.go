@@ -790,7 +790,7 @@ func (e *controlRequestFailure) Unwrap() error {
 }
 
 func (e *controlRequestFailure) Is(target error) bool {
-	return e != nil && e.classification != nil && target == e.classification
+	return e != nil && e.classification != nil && errors.Is(e.classification, target)
 }
 
 func (*controlRequestFailure) DiagnosticStage() string { return "control_request" }

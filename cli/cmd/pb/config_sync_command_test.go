@@ -228,6 +228,8 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 			writeAPIData(t, w, map[string]any{"items": []map[string]any{{"id": "repo", "display_name": "Source", "provider": "git", "external_ref": bare}}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 1, "next_offset": nil}})
 		case "POST /v1/config-repositories/repo/read-access":
 			writeAPIData(t, w, configsync.RepositoryReadAccess{RepositoryID: "repo", CloneURL: bare, Branch: "main", Transport: "local", Capability: "repository_contents_read", ExpiresAt: time.Now().Add(5 * time.Minute)})
+		case "GET /v1/machines/machine/config-rule":
+			writeAPIData(t, w, map[string]any{"matched": false, "state": "none", "allow_other_repository": true})
 		case "GET /v1/machines/machine/config-assignment":
 			writeAPIData(t, w, map[string]any{"version": version})
 		case "PUT /v1/machines/machine/config-assignment":
