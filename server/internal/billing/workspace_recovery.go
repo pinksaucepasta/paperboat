@@ -206,9 +206,9 @@ func (s *WorkspaceRecoveryService) retire(ctx context.Context, actorID, recovery
 				return err
 			}
 		}
-		eventType := "billing.workspace_operation_not_applied"
+		eventType := "payment.not_applied"
 		if disposition == "superseded_portal" {
-			eventType = "billing.workspace_portal_superseded"
+			eventType = "payment.portal_replaced"
 		}
 		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actorID, ActorType: audit.ActorAdmin, EventType: eventType, ResourceType: "billing_workspace_operation", ResourceID: operationKey, IdempotencyKey: "workspace-recovery:" + recoveryKey, Metadata: map[string]any{"workspace_id": workspaceID, "operation_kind": kind, "disposition": disposition, "evidence_sha256": hex.EncodeToString(evidenceHash[:])}})
 	})
@@ -254,6 +254,6 @@ func (s *WorkspaceRecoveryService) recordRecovery(ctx context.Context, actorID, 
 		if _, err = tx.Exec(ctx, `INSERT INTO billing_workspace_recoveries(idempotency_key,operation_key,workspace_id,actor_user_id,disposition,request_hash,evidence_sha256) VALUES($1,$2,$3,$4,$5,$6,$7)`, recoveryKey, operationKey, workspaceID, actorID, disposition, rh[:], eh[:]); err != nil {
 			return err
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actorID, ActorType: audit.ActorAdmin, EventType: "billing.workspace_operation_recovered", ResourceType: "billing_workspace_operation", ResourceID: operationKey, IdempotencyKey: "workspace-recovery:" + recoveryKey, Metadata: map[string]any{"workspace_id": workspaceID, "disposition": disposition, "evidence_sha256": hex.EncodeToString(eh[:])}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actorID, ActorType: audit.ActorAdmin, EventType: "payment.recovered", ResourceType: "billing_workspace_operation", ResourceID: operationKey, IdempotencyKey: "workspace-recovery:" + recoveryKey, Metadata: map[string]any{"workspace_id": workspaceID, "disposition": disposition, "evidence_sha256": hex.EncodeToString(eh[:])}})
 	})
 }

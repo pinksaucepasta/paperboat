@@ -86,8 +86,8 @@
     const t = await fetch(`/api/v1/teams/${team}`)
     pass("the exempt admin still reaches the team", t.ok, String(t.status))
     const acts = (await (await fetch(`/api/v1/activity?workspace=${team}&limit=50`)).json()).data?.items ?? []
-    const by = acts.filter((a) => (a.action ?? a.type) === "team.sso_bypassed")
-    const req = acts.filter((a) => (a.action ?? a.type) === "team.sso_settings" && a.details?.required === true)
+    const by = acts.filter((a) => (a.action ?? a.type) === "sso.bypassed")
+    const req = acts.filter((a) => (a.action ?? a.type) === "sso.settings_changed" && a.details?.required === true)
     pass(
       "Activity has the Require SSO change and the bypass",
       req.length > 0 && by.length > 0,

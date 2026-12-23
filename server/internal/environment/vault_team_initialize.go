@@ -107,7 +107,7 @@ func (s *Service) CreateVaultTeam(ctx context.Context, account string, request V
 		if err != nil {
 			return err
 		}
-		if err := teams.AuditTx(ctx, tx, account, request.TeamID, "env.initialize", request.OperationID, map[string]any{"generation": out.Generation, "epoch": out.KeyEpoch}); err != nil {
+		if err := teams.AuditTx(ctx, tx, account, request.TeamID, "environment.set_up", request.OperationID, map[string]any{"generation": out.Generation, "epoch": out.KeyEpoch}); err != nil {
 			return err
 		}
 		return saveVaultOperationTx(ctx, tx, account, request.OperationID, digest, out)

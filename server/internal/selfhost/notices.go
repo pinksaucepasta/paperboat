@@ -23,15 +23,14 @@ func ReleaseComponent(capability string) string {
 // noticeLifetime is how long a node notice stays in the bell (announcements retention removes it after).
 const noticeLifetime = 30 * 24 * time.Hour
 
-// notify puts a notice in the bell of whoever owns node's installations: the account (personal), the team's owner
-// (team), or operators in admin (global nodes). One notice per key, ever: a repeat is a no-op.
+// notify puts a notice in the bell of whoever owns node's installations: the account (personal) or the team's owner
+// (team). Paperboat's own servers have none; the admin panel shows their state. One notice per key, ever: a repeat is a no-op.
 func (s *Service) notify(ctx context.Context, node, key, severity, title, body string) error {
 	_, err := s.database.SQL().ExecContext(ctx, `INSERT INTO paperboat.announcements(id,kind,title,body,link_url,severity,dismissible,audience_kind,audience_value,starts_at,ends_at,created_by,idempotency_key)
-SELECT $1,'notice',$2,$3,CASE WHEN i.scope_kind='global' THEN NULL ELSE '/network/regions' END,$4,true,
- CASE WHEN i.scope_kind='global' THEN 'operators' ELSE 'user' END,
- CASE i.scope_kind WHEN 'global' THEN '' WHEN 'team' THEN (SELECT t.owner_account FROM paperboat.teams t WHERE t.team_id=i.scope_id) ELSE i.scope_id END,
+SELECT $1,'notice',$2,$3,'/network/regions',$4,true,
+ 'user',CASE i.scope_kind WHEN 'team' THEN (SELECT t.owner_account FROM paperboat.teams t WHERE t.team_id=i.scope_id) ELSE i.scope_id END,
  $5,$6,'system',$7
-FROM paperboat.selfhost_installations i WHERE i.node_id=$8 AND i.state='active' ORDER BY i.created_at LIMIT 1
+FROM paperboat.selfhost_installations i WHERE i.node_id=$8 AND i.state='active' AND i.scope_kind<>'global' ORDER BY i.created_at LIMIT 1
 ON CONFLICT (created_by,idempotency_key) DO NOTHING`, "ann_"+uuid.NewString(), clip(title, 80), clip(body, 280), severity, s.now().UTC(), s.now().UTC().Add(noticeLifetime), key, node)
 	return err
 }
@@ -49,7 +48,7 @@ func clip(text string, n int) string {
 type NodeUpdateState func(ctx context.Context, component, version string) (available, required string)
 
 // NotifyNodeUpdates tells each self-hosted node's owner, once per release, that it is outdated or below the update
-// floor. Operators get the same for global nodes.
+// floor.
 func (s *Service) NotifyNodeUpdates(ctx context.Context, state NodeUpdateState) error {
 	rows, err := s.database.SQL().QueryContext(ctx, `SELECT DISTINCT ON (i.node_id,i.capability) i.node_id,i.capability,i.name,c.version
 FROM paperboat.selfhost_installations i JOIN paperboat.node_capacity c ON c.node_id=i.node_id

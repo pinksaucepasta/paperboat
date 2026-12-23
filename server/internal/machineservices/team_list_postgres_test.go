@@ -186,7 +186,7 @@ INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,su
 		t.Fatalf("session admitted before the setting went off still current: %v", e)
 	}
 	var events int
-	if e := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='team.private_access'`, teamA).Scan(&events); e != nil || events != 1 {
+	if e := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='team.private_access_changed'`, teamA).Scan(&events); e != nil || events != 1 {
 		t.Fatalf("activity events for the change: %d %v", events, e)
 	}
 	if e := setting(owner, true, "tl-on"); e != nil {

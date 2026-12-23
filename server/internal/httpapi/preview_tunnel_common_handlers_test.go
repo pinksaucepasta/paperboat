@@ -289,7 +289,7 @@ func TestPreviewTunnelServiceErrorDoesNotExposeCause(t *testing.T) {
 func TestPreviewTunnelEventsReturnsJSONPage(t *testing.T) {
 	service := &fakePreviewTunnelAPI{events: previewtunnelapi.EventPage{Items: []previewtunnelapi.Event{{
 		Schema: "paperboat.preview-tunnel/v1", Kind: "event", ID: "evt_1", Cursor: "cur_1",
-		EventType: "preview.created", ResourceKind: "preview_lease", ResourceID: "prv_1",
+		EventType: "tunnel.started", ResourceKind: "preview_lease", ResourceID: "prv_1",
 		OccurredAt: time.Date(2026, 8, 30, 1, 2, 3, 0, time.UTC),
 		Actor:      previewtunnelapi.EventActor{Type: "user", ID: "acct_1"}, CorrelationID: "corr_1",
 		SafeMetadata: map[string]any{"generation": 1},
@@ -299,7 +299,7 @@ func TestPreviewTunnelEventsReturnsJSONPage(t *testing.T) {
 	ctx := context.WithValue(req.Context(), authContextKey{}, principal{User: auth.User{ID: "acct_1", Role: auth.Role("user")}})
 	rec := httptest.NewRecorder()
 	previewTunnelEvents(service, "preview_lease", "preview_id").ServeHTTP(rec, req.WithContext(ctx))
-	if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"event_type":"preview.created"`)) {
+	if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"event_type":"tunnel.started"`)) {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 }

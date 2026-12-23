@@ -1,5 +1,24 @@
 {
   "name": "paperboat-web",
   "private": true,
-  "workspaces": ["brand", "marketing", "status"]
+  "packageManager": "bun@1.4.5",
+  "workspaces": [
+    "admin",
+    "brand",
+    "console",
+    "marketing",
+    "packages/*",
+    "status"
+  ],
+  "scripts": {
+    "dev": "turbo run dev",
+    "lint": "turbo run lint",
+    "check": "turbo run check"
+  },
+  "devDependencies": {
+    "turbo": "2.11.16"
+  },
+  "patchedDependencies": {
+    "@wterm/dom@0.6.1": "console/patches/@wterm%2Fdom@0.6.1.patch"
+  }
 }

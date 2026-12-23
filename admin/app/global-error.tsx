@@ -2,11 +2,11 @@
 
 import { useEffect } from "react"
 import { errorReference } from "@/lib/error-reference"
-import { reportShownError } from "@/lib/sentry-report"
+import { mintsFindableReference, reportShownError } from "@/lib/sentry-report"
 
 /** The root layout itself crashed: no theme or components are available, so the page is plain. */
 export default function GlobalError({ error, retry }: { error: Error & { digest?: string }; retry: () => void }) {
-  const reference = errorReference(error)
+  const reference = mintsFindableReference(error) ? errorReference(error) : undefined
   useEffect(() => reportShownError(error), [error])
   return (
     <html lang="en">
@@ -16,9 +16,11 @@ export default function GlobalError({ error, retry }: { error: Error & { digest?
           <button onClick={() => retry()} style={{ padding: "6px 14px", marginBottom: 12 }}>
             Try again
           </button>
-          <p style={{ fontSize: 12, color: "#666" }}>
-            Reference: <code>{reference}</code>
-          </p>
+          {reference && (
+            <p style={{ fontSize: 12, color: "#666" }}>
+              Reference: <code>{reference}</code>
+            </p>
+          )}
         </div>
       </body>
     </html>

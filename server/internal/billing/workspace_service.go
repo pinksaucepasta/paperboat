@@ -698,7 +698,7 @@ func (s *WorkspaceService) reconcileSubscriptionWith(ctx context.Context, known 
 		}
 		// A plan or state change is a product event (retention, revenue): record it so analytics and support can see it.
 		if productCode != previousProduct || current.Status != previousState {
-			if err = audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "billing.plan_changed", ResourceType: "billing_workspace", ResourceID: workspaceID,
+			if err = audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "plan.changed", ResourceType: "billing_workspace", ResourceID: workspaceID,
 				Metadata: map[string]any{"product_code": productCode, "state": current.Status, "previous_product_code": previousProduct, "previous_state": previousState}}); err != nil {
 				return err
 			}

@@ -194,19 +194,19 @@ const joined = (ids: string[]) => ids.map(toolsetTitle).join(", ")
  * Undefined for any event that isn't an AI agent event.
  */
 export function mcpPhrase(event: { action: string; details?: Record<string, unknown> }) {
-  if (!event.action.startsWith("mcp.")) return undefined
+  if (!/^agent(_approval)?\./.test(event.action)) return undefined
   const d = event.details ?? {}
   const clientId = text(d.client_id)
   const agent = clientId ? agentWithHost({ client_id: clientId, client_name: text(d.client_name) }) : (text(d.client_name) ?? "an AI agent")
   const tool = text(d.tool) ? toolTitle(text(d.tool)!) : "a call"
   switch (event.action) {
-    case "mcp.authorization.connected":
+    case "agent.connected":
       return `Connected ${agent}`
-    case "mcp.authorization.expired":
+    case "agent.sign_in_expired":
       return `${agent} signed out: its sign-in expired`
-    case "mcp.authorization.disconnected":
+    case "agent.disconnected":
       return `Disconnected ${agent}`
-    case "mcp.authorization.toolsets_changed": {
+    case "agent.permissions_changed": {
       const gained = list(d.gained)
       const lost = list(d.lost)
       const parts = [
@@ -215,17 +215,17 @@ export function mcpPhrase(event: { action: string; details?: Record<string, unkn
       ].filter(Boolean)
       return parts.length ? parts.join("; ") : `Changed what ${agent} may do`
     }
-    case "mcp.approval.requested":
+    case "agent_approval.requested":
       return `Approval needed: ${tool}`
-    case "mcp.approval.approved":
+    case "agent_approval.approved":
       return `Approved ${tool}`
-    case "mcp.approval.denied":
+    case "agent_approval.denied":
       return `Denied ${tool}`
-    case "mcp.approval.used":
+    case "agent_approval.used":
       return `Ran ${tool} with your approval`
-    case "mcp.approval.expired":
+    case "agent_approval.expired":
       return `Approval for ${tool} expired`
-    case "mcp.tool.called": {
+    case "agent.tool_called": {
       const result = text(d.outcome) ? (outcomes[text(d.outcome)!] ?? text(d.outcome)) : undefined
       const where = d.source === "local" ? "on your computer" : d.source === "hosted" ? "hosted" : undefined
       const token = text(d.api_token)

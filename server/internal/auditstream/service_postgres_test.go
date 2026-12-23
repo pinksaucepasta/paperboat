@@ -118,7 +118,7 @@ func TestPostgresAuditStreamDelivery(t *testing.T) {
 	}
 	exec(`UPDATE paperboat.audit_stream_destinations SET url=$2 WHERE team_id=$1`, team, srv.URL)
 	w := audit.NewWriter(store)
-	for _, eventType := range []string{"team.rename", "team.role", "team.invite"} {
+	for _, eventType := range []string{"team.renamed", "member.role_changed", "invitation.sent"} {
 		if err = w.Write(ctx, audit.Event{ActorUserID: owner, ActorType: audit.ActorUser, EventType: eventType, ResourceType: "team", ResourceID: team}); err != nil {
 			t.Fatal(err)
 		}
@@ -149,17 +149,17 @@ func TestPostgresAuditStreamDelivery(t *testing.T) {
 	if len(parts) != 2 || parts[1] != hex.EncodeToString(m.Sum(nil)) {
 		t.Fatal("signature does not verify")
 	}
-	if !strings.Contains(string(bodies[0]), `"action":"team.rename"`) || strings.Index(string(bodies[0]), `"team.rename"`) > strings.Index(string(bodies[0]), `"team.invite"`) {
+	if !strings.Contains(string(bodies[0]), `"action":"team.renamed"`) || strings.Index(string(bodies[0]), `"team.renamed"`) > strings.Index(string(bodies[0]), `"invitation.sent"`) {
 		t.Fatal("events missing or out of order")
 	}
 	fail = true
 	mu.Unlock()
 
-	if err = w.Write(ctx, audit.Event{ActorUserID: owner, ActorType: audit.ActorUser, EventType: "team.leave", ResourceType: "team", ResourceID: team}); err != nil {
+	if err = w.Write(ctx, audit.Event{ActorUserID: owner, ActorType: audit.ActorUser, EventType: "member.left", ResourceType: "team", ResourceID: team}); err != nil {
 		t.Fatal(err)
 	}
 	exec(`ALTER TABLE paperboat.audit_events DISABLE TRIGGER audit_events_append_only`)
-	exec(`UPDATE paperboat.audit_events SET created_at=now()-interval '1 minute' WHERE event_type='team.leave' AND resource_id=$1`, team)
+	exec(`UPDATE paperboat.audit_events SET created_at=now()-interval '1 minute' WHERE event_type='member.left' AND resource_id=$1`, team)
 	exec(`ALTER TABLE paperboat.audit_events ENABLE TRIGGER audit_events_append_only`)
 	if err = s.Deliver(ctx); err != nil {
 		t.Fatal(err)
@@ -174,7 +174,7 @@ func TestPostgresAuditStreamDelivery(t *testing.T) {
 		t.Fatalf("status = %+v err=%v", list, err)
 	}
 	var alerts, mails int
-	_ = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='team.activity_stream_failing'`, team).Scan(&alerts)
+	_ = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='audit_stream.failing'`, team).Scan(&alerts)
 	_ = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.transactional_mail_outbox WHERE mail_id LIKE 'audit-stream-failing:'||$1||':%'`, team).Scan(&mails)
 	if alerts != 1 || mails != 1 {
 		t.Fatalf("alerts=%d mails=%d", alerts, mails)
@@ -195,7 +195,7 @@ func TestPostgresAuditStreamDelivery(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(headers) != 1 || !strings.HasPrefix(headers[0].Get("Authorization"), "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE/") || !strings.Contains(string(bodies[0]), "team.activity_stream_test") {
+	if len(headers) != 1 || !strings.HasPrefix(headers[0].Get("Authorization"), "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE/") || !strings.Contains(string(bodies[0]), "audit_stream.test") {
 		t.Fatalf("s3 upload headers=%v body=%q", headers, bodies)
 	}
 }

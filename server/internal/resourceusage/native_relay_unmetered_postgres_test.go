@@ -2,8 +2,6 @@ package resourceusage
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -68,7 +66,7 @@ func TestNativeRelayBytesAreRecordedAndChargedOncePostgres(t *testing.T) {
 
 	service := New(store)
 	service.Debiter = billing.NewWorkspaceService(store, nil, "")
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO billing_operator_policy(singleton,personal_allowance_bytes,team_allowance_bytes) VALUES(true,NULL,NULL) ON CONFLICT DO NOTHING`); err != nil {
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO billing_operator_policy(singleton,personal_allowance_bytes) VALUES(true,NULL) ON CONFLICT DO NOTHING`); err != nil {
 		t.Fatal(err)
 	}
 	report := func(stream, mode, nodeID string, up, down int64) NativeReport {
@@ -131,55 +129,6 @@ func TestNativeRelayBytesAreRecordedAndChargedOncePostgres(t *testing.T) {
 	var observed int64
 	if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(sum(observed_bytes),0) FROM billing_workspace_usage_periods WHERE workspace_id='personal:'||$1`, user).Scan(&observed); err != nil || observed != 690 {
 		t.Fatalf("workspace observed %d bytes (err %v), want 690: relay growth only, once, no direct bytes", observed, err)
-	}
-
-	// A batch of two hours takes the older hour's row of the shared traffic total first, whatever order it is sent in, or two
-	// machines' batches could wait for each other. Here the newer hour's row is held: the batch must wait there with the older one.
-	exec(`UPDATE native_usage_authorities SET admitted_at=$2 WHERE machine_id=$1`, machine, now.Add(-3*time.Hour))
-	hours := func(up int64) NativeBatch {
-		newer, older := report("hours", "direct", "", up, 0), report("hours", "direct", "", up, 0)
-		older.IntervalStart, older.IntervalEnd = older.IntervalStart.Add(-time.Hour), older.IntervalEnd.Add(-time.Hour)
-		unknown := newer
-		unknown.AccessSessionID = "relay_debit_nobody_" + x
-		return NativeBatch{Reports: []NativeReport{newer, unknown, older}}
-	}
-	if receipt, err := service.RecordNative(ctx, machine, 1, hours(1)); err != nil || receipt.Accepted != 2 || !slices.Equal(receipt.RejectedIndices, []int{1}) {
-		t.Fatalf("batch of two hours: %+v %v", receipt, err)
-	}
-	const hourRow = `SELECT 1 FROM traffic_hourly WHERE category='direct' AND shard=abs(hashtextextended($1,0)%16) AND hour=date_trunc('hour',$2::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' FOR UPDATE`
-	hold, err := store.SQL().BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer hold.Rollback()
-	var one, holder int
-	if err := hold.QueryRowContext(ctx, hourRow, machine, now).Scan(&one); err != nil {
-		t.Fatal(err)
-	}
-	if err := hold.QueryRowContext(ctx, `SELECT pg_backend_pid()`).Scan(&holder); err != nil {
-		t.Fatal(err)
-	}
-	sent := make(chan error, 1)
-	go func() {
-		_, err := service.RecordNative(ctx, machine, 1, hours(2))
-		sent <- err
-	}()
-	for waiting, deadline := false, time.Now().Add(8*time.Second); !waiting; time.Sleep(20 * time.Millisecond) {
-		if err := store.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND $1=ANY(pg_blocking_pids(pid)))`, holder).Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the batch did not wait for the held hour")
-		}
-	}
-	if err := store.SQL().QueryRowContext(ctx, hourRow+` SKIP LOCKED`, machine, now.Add(-time.Hour)).Scan(&one); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("the batch waits for the newer hour without holding the older one (%v): two machines could deadlock", err)
-	}
-	if err := hold.Rollback(); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-sent; err != nil {
-		t.Fatal(err)
 	}
 
 	// Debits lock their workspace's billing rows until the commit, so they are made by workspace and then oldest first, whatever

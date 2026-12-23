@@ -59,7 +59,7 @@ await context.addInitScript(() => {
 // can be data in one place even where it is a label in another.
 const fixed = new Set()
 const values = new Set()
-for (const dir of ["components", "app", "lib"]) {
+for (const dir of ["components", "app", "lib", "../packages/ui/components", "../packages/ui/lib"]) {
   const root = new URL(`../${dir}/`, import.meta.url)
   for (const file of readdirSync(root, { recursive: true }).filter((f) => /\.tsx?$/.test(f))) {
     const src = readFileSync(new URL(file, root), "utf8")

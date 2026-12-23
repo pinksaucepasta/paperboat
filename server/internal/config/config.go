@@ -307,7 +307,6 @@ type Billing struct {
 	PersonalPortalConfigurationID string `json:"personal_portal_configuration_id,omitempty"`
 	TeamPortalConfigurationID     string `json:"team_portal_configuration_id,omitempty"`
 	PersonalAllowanceBytes        *int64 `json:"personal_allowance_bytes,omitempty"`
-	TeamAllowanceBytes            *int64 `json:"team_allowance_bytes,omitempty"`
 	// Limits are the per-plan count limits (user decision 2026-10-23), the one place they live.
 	Limits PlanLimits `json:"limits"`
 	// FairUse is what happens to public traffic past a plan's included amount: slowed, never cut off or billed.
@@ -965,8 +964,8 @@ func (c Config) Validate() error {
 	if c.Billing.TopupMaxQuantity < 1 {
 		return errors.New("billing.topup_max_quantity must be positive")
 	}
-	if (c.Billing.PersonalAllowanceBytes != nil && *c.Billing.PersonalAllowanceBytes < 0) || (c.Billing.TeamAllowanceBytes != nil && *c.Billing.TeamAllowanceBytes < 0) {
-		errs = append(errs, fmt.Errorf("configured billing allowances must be nonnegative"))
+	if c.Billing.PersonalAllowanceBytes == nil || *c.Billing.PersonalAllowanceBytes < 0 { // none would mean no limit
+		errs = append(errs, fmt.Errorf("billing.personal_allowance_bytes must be a number, 0 or more"))
 	}
 	if !c.Billing.Limits.SDK.valid() {
 		errs = append(errs, fmt.Errorf("billing.limits.sdk: positive token limits and account limits at least as large are required"))

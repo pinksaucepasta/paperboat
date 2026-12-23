@@ -668,17 +668,18 @@ const insertPreviewTunnelAuditEvent = `-- name: InsertPreviewTunnelAuditEvent :o
 INSERT INTO audit_events
   (id, account_id, actor_id, actor_user_id, actor_type, event_type, change_type, outcome,
    resource_type, resource_id, idempotency_key, request_id, correlation_id,
-   source_machine_id, metadata, created_at)
+   source_machine_id, metadata, created_at, actor_token_id, client_ip, user_agent)
 VALUES
   ($1, $2, $3, $4,
    $5, $6, $7, $8,
    $9, $10, $11,
    $12, $13, $14,
-   $15::jsonb, $16)
+   $15::jsonb, $16,
+   nullif($17::text, ''), nullif($18::text, ''), nullif($19::text, ''))
 ON CONFLICT (event_type, resource_type, resource_id, idempotency_key)
   WHERE idempotency_key IS NOT NULL
 DO NOTHING
-RETURNING id, actor_user_id, actor_type, event_type, resource_type, resource_id, idempotency_key, metadata, created_at, account_id, actor_id, change_type, outcome, request_id, correlation_id, source_machine_id, cursor_sequence, activity_workspace_id, activity_machine_id, activity_machine_name, activity_target_name, actor_email, actor_token_id, result, reason, client_ip, user_agent
+RETURNING id, actor_user_id, actor_type, event_type, resource_type, resource_id, idempotency_key, metadata, created_at, account_id, actor_id, change_type, outcome, request_id, correlation_id, source_machine_id, cursor_sequence, activity_workspace_id, activity_machine_id, activity_machine_name, activity_target_name, actor_email, actor_token_id, result, reason, client_ip, user_agent, note, targets, changes
 `
 
 type InsertPreviewTunnelAuditEventParams struct {
@@ -698,6 +699,9 @@ type InsertPreviewTunnelAuditEventParams struct {
 	SourceMachineID sql.NullString
 	Metadata        []byte
 	CreatedAt       time.Time
+	ActorTokenID    string
+	ClientIp        string
+	UserAgent       string
 }
 
 func (q *Queries) InsertPreviewTunnelAuditEvent(ctx context.Context, arg InsertPreviewTunnelAuditEventParams) (AuditEvent, error) {
@@ -718,6 +722,9 @@ func (q *Queries) InsertPreviewTunnelAuditEvent(ctx context.Context, arg InsertP
 		arg.SourceMachineID,
 		arg.Metadata,
 		arg.CreatedAt,
+		arg.ActorTokenID,
+		arg.ClientIp,
+		arg.UserAgent,
 	)
 	var i AuditEvent
 	err := row.Scan(
@@ -748,6 +755,9 @@ func (q *Queries) InsertPreviewTunnelAuditEvent(ctx context.Context, arg InsertP
 		&i.Reason,
 		&i.ClientIp,
 		&i.UserAgent,
+		&i.Note,
+		&i.Targets,
+		&i.Changes,
 	)
 	return i, err
 }
