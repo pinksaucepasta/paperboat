@@ -391,6 +391,6 @@ for approval, so give it only the machines and permissions the agent needs. Acti
 - **Disconnect** (`DELETE /v1/mcp-clients/{id}`, console or CLI login) ends the authorization at once and revokes at
   WorkOS. WorkOS revokes per user and client, so the person's other authorizations of the same client end with it.
 - `mcp.max_in_flight_calls` bounds one account's concurrent hosted calls per server (a tool error, audited).
-- **Audit**: every tool call, hosted and local (`POST /v1/mcp-tool-calls`, reported by `pb mcp`), is `mcp.tool.called` in
+- **Audit**: every tool call, hosted and local (`POST /v1/mcp-tool-calls`, reported by `pb mcp`), is `agent.tool_called` in
   the person's own activity under the `agents` area, with tool, outcome, duration and client name, never arguments or
   output; so are connect, expiry, disconnect, toolset changes and each approval step (`mcp.*`).

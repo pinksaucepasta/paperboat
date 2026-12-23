@@ -1,0 +1,91 @@
+"use client"
+
+import { useState } from "react"
+import { ChoiceField, optionsOf, TextField } from "@/components/fields"
+import { personName, RecordLink, teamHref, teamName, userHref } from "@/components/links"
+import { Button } from "@/components/ui/button"
+import { useDebounced } from "@/hooks/use-debounced"
+import { useApiQuery, useFeature, type Data, type Schemas } from "@/lib/api"
+import { planName } from "@/lib/customers"
+import { useAllPages } from "@/lib/paging"
+
+export type Audience = { kind: string; value: string }
+
+const names: Record<string, string> = { all: "Everyone", paid: "Paying customers", plan: "People on a plan", team: "One team", user: "One user" }
+const picked = (kind: string) => kind === "team" || kind === "user"
+export const audienceReady = ({ kind, value }: Audience) => kind === "all" || kind === "paid" || value !== ""
+
+/** Who got it, as a list says it. */
+export function AudienceName({ kind, value }: Audience) {
+  if (picked(kind) && value) return <RecordLink href={kind === "team" ? teamHref(value) : userHref(value)}>{names[kind]}</RecordLink>
+  return kind === "plan" ? `${planName(value === "free" ? "" : value)} plan` : names[kind]
+}
+
+/** Who gets it: everyone, a plan, or one team or user found by search. */
+export function AudienceField({ audience, onChange, paid }: { audience: Audience; onChange: (audience: Audience) => void; /** Also offers "Paying customers". */ paid?: boolean }) {
+  const { kind, value } = audience
+  const plans = useAllPages<Schemas["AdminBillingProduct"]>(kind === "plan" ? "/v1/admin/billing/products" : null, "products")
+  const { all, paid: paying, plan, ...rest } = names
+  const sells = useFeature("billing")
+  return (
+    <>
+      <ChoiceField label="Who gets it" value={kind} onChange={(next) => onChange({ kind: next, value: "" })} options={optionsOf({ all, ...(sells && { ...(paid && { paid: paying }), plan }), ...rest })} />
+      {kind === "plan" && (
+        <ChoiceField
+          label="Plan"
+          value={value}
+          onChange={(next) => onChange({ kind, value: next })}
+          options={[
+            ...(value ? [] : [{ value: "", label: plans.isPending ? "Loading…" : "Pick a plan", disabled: true }]),
+            { value: "free", label: "Free" },
+            ...(plans.data ?? []).filter((p) => p.active && p.catalog_type.endsWith("_subscription")).map((p) => ({ value: p.code, label: p.display_name })),
+          ]}
+        />
+      )}
+      {picked(kind) && <PersonField key={kind} kind={kind} value={value} onChange={(next) => onChange({ kind, value: next })} />}
+    </>
+  )
+}
+
+type Person = { id: string; name: string; below?: string }
+const ofTeam = (t: Schemas["OperatorTeam"]): Person => ({ id: t.id, name: teamName(t), below: t.name ? personName(t.owner) : t.owner.email })
+const ofUser = (a: Schemas["OperatorAccount"]): Person => ({ id: a.id, name: a.display_name || a.primary_email, below: a.display_name ? a.primary_email : undefined })
+
+function PersonField({ kind, value, onChange }: { kind: string; value: string; onChange: (id: string) => void }) {
+  const team = kind === "team"
+  const [typed, setTyped] = useState("")
+  const q = useDebounced(typed.trim(), 300)
+  const path = team ? "/v1/admin/teams" : "/v1/admin/accounts"
+  const found = useApiQuery<Partial<Data<"/v1/admin/teams"> & Data<"/v1/admin/accounts">>>(["audience", kind, q], q && !value ? `${path}?q=${encodeURIComponent(q)}&limit=5` : null)
+  const one = useApiQuery<Schemas["OperatorTeam"] & Schemas["OperatorAccount"]>(["audience", kind, "one", value], value ? `${path}/${encodeURIComponent(value)}` : null)
+  const people = team ? (found.data?.teams ?? []).map(ofTeam) : (found.data?.accounts ?? []).map(ofUser)
+  if (value) {
+    const person = one.data && (team ? ofTeam(one.data) : ofUser(one.data))
+    return (
+      <div className="flex items-center justify-between gap-3 rounded-md bg-surface py-1.5 pr-1.5 pl-3 text-sm" data-audience-chosen>
+        <span className="min-w-0 truncate">{person ? [person.name, person.below].filter(Boolean).join(", ") : one.isError ? "Couldn’t load who it is" : "Loading…"}</span>
+        <Button type="button" variant="ghost" size="sm" onClick={() => onChange("")}>
+          Change
+        </Button>
+      </div>
+    )
+  }
+  return (
+    <div className="flex flex-col gap-1.5">
+      <TextField label={team ? "Team" : "User"} value={typed} onChange={setTyped} placeholder={team ? "Name or owner" : "Name or email"} autoComplete="off" />
+      {q && (
+        <ul className="flex flex-col text-sm" aria-label="Matches">
+          {people.map((p) => (
+            <li key={p.id}>
+              <button type="button" className="flex w-full items-baseline gap-2 rounded-md px-3 py-1.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/30" onClick={() => onChange(p.id)}>
+                <span className="min-w-0 truncate">{p.name}</span>
+                {p.below && <span className="min-w-0 truncate text-xs text-muted-foreground">{p.below}</span>}
+              </button>
+            </li>
+          ))}
+          {people.length === 0 && <li className="px-3 py-1.5 text-muted-foreground">{found.isPending ? "Searching…" : found.isError ? "Couldn’t search. Try again." : "No match."}</li>}
+        </ul>
+      )}
+    </div>
+  )
+}

@@ -465,8 +465,6 @@
   "superseded_mesh_entries": 3600000000000,
   "recordings": 7776000000000000,
   "node_capacity_daily": 7776000000000000,
-  "traffic_hourly": 691200000000000,
-  "traffic_daily": 34560000000000000,
   "fleet_daily": 34560000000000000,
   "ended_announcements": 7776000000000000,
   "deleted_teams": 2592000000000000,

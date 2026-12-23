@@ -27,7 +27,7 @@ import {
 import { useNow } from "@/lib/use-now"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { ConfirmAction } from "@/components/list-toolbar"
-import { StatusDot } from "@/components/machine-status"
+import { StatusDot } from "@/components/status-dot"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { Time } from "@/components/time"
 import { errorToast } from "@/components/error-reference"

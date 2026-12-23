@@ -446,6 +446,15 @@ func TestValidationRejectsUnboundedSDKLimits(t *testing.T) {
 
 // F21-170: the bounds PLAN 3b lists are the defaults: config sync takes 5 MiB per file (25 MiB per batch) and a
 // team audit export stops at one million rows.
+// No amount for Free would mean no limit, also for a team whose plan ended.
+func TestFreeTrafficMustBeANumber(t *testing.T) {
+	c := Default()
+	c.Billing.PersonalAllowanceBytes = nil
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "billing.personal_allowance_bytes") {
+		t.Fatalf("a configuration without Free's traffic: %v", err)
+	}
+}
+
 func TestDefaultScaleBounds(t *testing.T) {
 	cfg := Default()
 	if cfg.ConfigSync.MaxFileBytes != 5<<20 || cfg.ConfigSync.MaxBatchBytes != 25<<20 {

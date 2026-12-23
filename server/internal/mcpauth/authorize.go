@@ -115,8 +115,8 @@ func (a *Authorizer) Grant(ctx context.Context, c Claims) (Grant, error) {
 			if _, err := tx.Exec(ctx, `DELETE FROM paperboat.mcp_authorizations WHERE user_id=$1 AND created_at < $2 AND workos_revoked_at IS NOT NULL`, user.ID, now.Add(-2*a.MaxAge)); err != nil {
 				return fmt.Errorf("delete old MCP authorizations: %w", err)
 			}
-			return a.Audit.WriteTx(ctx, tx, audit.Event{ActorUserID: user.ID, ActorType: audit.ActorUser, EventType: "mcp.authorization.connected",
-				ResourceType: "user", ResourceID: user.ID, IdempotencyKey: "mcp.authorization.connected:" + c.ConsentID,
+			return a.Audit.WriteTx(ctx, tx, audit.Event{ActorUserID: user.ID, ActorType: audit.ActorUser, EventType: "agent.connected",
+				ResourceType: "user", ResourceID: user.ID, IdempotencyKey: "agent.connected:" + c.ConsentID,
 				Metadata: map[string]any{"authorization_id": c.ConsentID, "client_id": c.ClientID}})
 		}
 		if !row.revoked && now.Sub(row.createdAt) > a.MaxAge {
@@ -124,8 +124,8 @@ func (a *Authorizer) Grant(ctx context.Context, c Claims) (Grant, error) {
 				return fmt.Errorf("end the expired MCP authorization: %w", err)
 			}
 			row.revoked = true
-			if err := a.Audit.WriteTx(ctx, tx, audit.Event{ActorUserID: user.ID, ActorType: audit.ActorSystem, EventType: "mcp.authorization.expired",
-				ResourceType: "user", ResourceID: user.ID, IdempotencyKey: "mcp.authorization.expired:" + c.ConsentID,
+			if err := a.Audit.WriteTx(ctx, tx, audit.Event{ActorUserID: user.ID, ActorType: audit.ActorSystem, EventType: "agent.sign_in_expired",
+				ResourceType: "user", ResourceID: user.ID, IdempotencyKey: "agent.sign_in_expired:" + c.ConsentID,
 				Metadata: map[string]any{"authorization_id": c.ConsentID, "client_id": c.ClientID}}); err != nil {
 				return err
 			}

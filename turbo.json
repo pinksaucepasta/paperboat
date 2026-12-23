@@ -1,0 +1,24 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "globalPassThroughEnv": [
+    "*"
+  ],
+  "tasks": {
+    "dev": {
+      "cache": false,
+      "persistent": true
+    },
+    "lint": {
+      "cache": false
+    },
+    "check": {
+      "dependsOn": [
+        "^check"
+      ],
+      "cache": false
+    },
+    "build": {
+      "cache": false
+    }
+  }
+}

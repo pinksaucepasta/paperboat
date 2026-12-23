@@ -725,11 +725,6 @@ func New(opts Options) (*App, error) {
 			return nil, err
 		}
 	}
-	reportingService, err := operatorreporting.New(store, auditWriter, operatorreporting.Config{BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken})
-	if err != nil {
-		_ = store.Close()
-		return nil, err
-	}
 	mailEnabled := opts.Config.Mail.Enabled(opts.Config.Secrets.ResendAPIKey)
 	if opts.Config.Mail.RecordOnly {
 		opts.Logger.Warn("mail record-only is on: transactional mail is queued and marked recorded, none is sent")
@@ -834,8 +829,8 @@ func New(opts Options) (*App, error) {
 		ServerNodes:              serverNodes,
 		Database:                 store,
 		TestFixtures:             fixturesService,
-		OperatorReporting:        reportingService,
 		OperatorAnalytics:        posthogquery.New(posthogquery.Config{Host: opts.Config.Analytics.PostHogHost, ProjectID: opts.Config.Analytics.PostHogProjectID, Key: opts.Config.Secrets.PostHogPersonalKey}),
+		OperatorReporting:        operatorreporting.New(operatorreporting.Config{BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken}),
 		Operator:                 operatorService,
 		OperatorAuth:             operatorAuthService,
 		OperatorHealth:           telemetryHealth,
@@ -891,6 +886,7 @@ func New(opts Options) (*App, error) {
 		Activity:                 activityLog,
 		Flows:                    flowlog.NewReader(store, opts.Config.Business),
 		Extend:                   parts.Routes,
+		SellsPlans:               parts.Sells,
 		Providers:                parts.Providers,
 		Recordings:               recordingService,
 		TeamBuckets:              teamBuckets,
@@ -966,13 +962,7 @@ func New(opts Options) (*App, error) {
 			return controlplane.NodeUpdateState(ctx, release, component, version, time.Now())
 		})
 	}), progress))
-	if opts.Config.ReleaseDirectory != "" {
-		releaseNotices := announcements.New(store)
-		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_release_expiry_notices", periodicPreviewTunnelWorker(10*time.Minute, func(ctx context.Context) error {
-			return releaseExpiryNotices(ctx, opts.Config.ReleaseDirectory, releaseNotices, time.Now())
-		}), progress))
-	}
-	// The Fleet page's rollout chart: today's version counts, rewritten every 10 minutes (fleet_version_daily).
+	// The Releases page's rollout chart: today's version counts, rewritten every 10 minutes (fleet_version_daily).
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_fleet_snapshot", periodicPreviewTunnelWorker(10*time.Minute, operatorService.SnapshotFleet), progress))
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_recipe_machines", periodicPreviewTunnelWorker(time.Minute, recipeService.CollectMachines), progress))
 	// The table policies find their rows by scanning past the ones still kept, so an idle pass costs the most on the largest

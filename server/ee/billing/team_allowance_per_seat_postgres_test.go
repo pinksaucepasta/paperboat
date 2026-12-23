@@ -104,4 +104,18 @@ func TestTeamAllowanceIsPerSeatPooledPostgres(t *testing.T) {
 	if w = overview(); !w.Throttled {
 		t.Fatal("a team past its 200 GB pool is not throttled")
 	}
+	// A team whose plan ended has what Free has, never no limit.
+	var free *int64
+	if err := store.SQL().QueryRowContext(ctx, `SELECT personal_allowance_bytes FROM paperboat.billing_operator_policy WHERE singleton`).Scan(&free); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = store.SQL().ExecContext(context.Background(), `UPDATE paperboat.billing_operator_policy SET personal_allowance_bytes=$1 WHERE singleton`, free)
+	})
+	exec(`UPDATE paperboat.billing_operator_policy SET personal_allowance_bytes=5000 WHERE singleton`)
+	exec(`DELETE FROM paperboat.billing_workspace_usage_periods WHERE workspace_id=$1`, workspace)
+	exec(`UPDATE paperboat.billing_workspaces SET state='canceled',period_start=$2,period_end=$3 WHERE id=$1`, workspace, at.AddDate(0, -2, 0), at.AddDate(0, -1, 0))
+	if w = overview(); w.AllowanceBytes == nil || *w.AllowanceBytes != 5000 || w.AllowanceSeats != 0 {
+		t.Fatalf("a team whose plan ended: allowance %v seats %d, want Free's 5000 and none", w.AllowanceBytes, w.AllowanceSeats)
+	}
 }

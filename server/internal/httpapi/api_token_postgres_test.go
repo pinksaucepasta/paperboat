@@ -204,12 +204,9 @@ func TestAPITokenBearerRequests(t *testing.T) {
 	if status, out = do(http.MethodGet, "/v1/workspaces", scopedSession, ""); status != http.StatusUnauthorized {
 		t.Fatalf("the session ends with its token = %d %v", status, out)
 	}
-	var metadata []byte
-	if err := store.SQL().QueryRowContext(t.Context(), `SELECT metadata FROM audit_events WHERE resource_id=$1 AND event_type='api_token.revoked'`, memberToken.ID).Scan(&metadata); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(metadata), `"api_token_id": "`+memberToken.ID+`"`) && !strings.Contains(string(metadata), `"api_token_id":"`+memberToken.ID+`"`) {
-		t.Fatalf("audit metadata %s does not name the token", metadata)
+	var through string
+	if err := store.SQL().QueryRowContext(t.Context(), `SELECT coalesce(actor_token_id,'') FROM audit_events WHERE resource_id=$1 AND event_type='api_token.revoked'`, memberToken.ID).Scan(&through); err != nil || through != memberToken.ID {
+		t.Fatalf("the event names the token %q that acted (%v), want %q", through, err, memberToken.ID)
 	}
 	if status, out = do(http.MethodGet, "/v1/favorites", secret, ""); status != http.StatusUnauthorized || code(out) != "api_token_invalid" {
 		t.Fatalf("revoked = %d %v", status, out)

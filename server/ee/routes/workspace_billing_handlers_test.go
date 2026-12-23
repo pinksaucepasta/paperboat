@@ -50,7 +50,7 @@ func TestWorkspaceAllowancePeriodsPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := billing.NewWorkspaceService(store, nil, "")
-	if err := service.InitializeAllowancePolicy(ctx, nil, nil); err != nil {
+	if err := service.InitializeAllowancePolicy(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
 	user := "allowance_period_" + strconv.FormatInt(time.Now().UnixNano(), 10)

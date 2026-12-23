@@ -7,7 +7,8 @@ import { loadState } from "@/lib/load-state"
 import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { FilterChip } from "@/components/filters"
-import { useListScope, useUrlFilter } from "@/components/list-toolbar"
+import { useListScope } from "@/components/list-scope"
+import { useUrlFilter } from "@/components/list-toolbar"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -16,10 +17,12 @@ import { StripedPanel } from "@/components/striped-panel"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { SectionHeading } from "@/components/section"
 import { FairUse } from "@/components/usage/fair-use"
-import { bucketsOf, namedPaths, PathName, paths, TrafficChart, TrafficChartFrame, useTraffic } from "@/components/usage/traffic"
+import { BarChartFrame } from "@/components/bar-chart"
+import { bucketsOf, namedPaths, PathName, paths, TrafficChart, useTraffic } from "@/components/usage/traffic"
 import { useLastCount } from "@/lib/last-count"
 import { useWorkspaceId } from "@/lib/workspace"
 import { useShellState } from "@/lib/use-shell-state"
+import { ListHead, ListTable } from "@/components/list-table"
 
 /*
  * How much traffic Paperboat carried and which way it went: directly between machines, through a
@@ -252,7 +255,7 @@ function Loaded({
 /** The ranked table's columns and header, around its rows. */
 function UsageTable({ perMachine, children }: { perMachine: boolean; children: React.ReactNode }) {
   return (
-    <table className="w-full table-fixed text-sm">
+    <ListTable>
       <colgroup>
         <col />
         <col className="hidden w-[24%] lg:table-column" />
@@ -260,17 +263,15 @@ function UsageTable({ perMachine, children }: { perMachine: boolean; children: R
         <col className="hidden w-[12%] sm:table-column" />
         <col className="w-24" />
       </colgroup>
-      <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-        <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+      <ListHead>
           <th>{perMachine ? "Machine" : "Resource"}</th>
           <th className="hidden lg:table-cell">Path</th>
           <th className="hidden text-right sm:table-cell">Up</th>
           <th className="hidden text-right sm:table-cell">Down</th>
           <th className="text-right">Total</th>
-        </tr>
-      </thead>
+        </ListHead>
       <tbody className="divide-y divide-divider border-b border-divider">{children}</tbody>
-    </table>
+    </ListTable>
   )
 }
 
@@ -325,7 +326,7 @@ function UsageSkeleton({ perMachine, rows }: { perMachine: boolean; rows: number
             ))}
           </dl>
         </div>
-        <TrafficChartFrame className="h-40" />
+        <BarChartFrame className="h-40" />
       </StripedPanel>
       <div className="flex flex-col gap-3">
         <SectionHeading title={perMachine ? "By machine" : "By resource"} />

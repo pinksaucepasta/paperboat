@@ -71,7 +71,7 @@ func TestRelayGrantOfAHundredPeerAccountIsOneMembershipOnPostgres(t *testing.T) 
 		peers = append(peers, p)
 		want[p.Identity.WireGuardPublicKey] = true
 	}
-	nodes, err := service.relayNodes(ctx, account, now)
+	nodes, err := service.relayNodes(ctx, service.store.SQL(), account, now)
 	if err != nil {
 		t.Fatal(err)
 	}

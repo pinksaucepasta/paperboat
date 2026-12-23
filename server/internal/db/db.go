@@ -93,7 +93,7 @@ func Open(cfg config.Database) (*DB, error) {
 		// described column types; each execution is an unnamed statement, which any backend accepts.
 		poolConfig.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeCacheDescribe
 	}
-	poolConfig.ConnConfig.Tracer = boundedAcquire{queryObserver: observer, timeout: cmp.Or(cfg.AcquireTimeout, 3*time.Second)}
+	poolConfig.ConnConfig.Tracer = boundedAcquire{queryObserver: observer, timeout: cmp.Or(cfg.AcquireTimeout, 3*time.Second), nested: newNestedAcquires()}
 	directConfig, err := newPoolConfig(cfg, cmp.Or(strings.TrimSpace(cfg.DirectDSN), cfg.DSN), cmp.Or(cfg.DirectMaxConns, directMaxConns), observer)
 	if err != nil {
 		return nil, fmt.Errorf("parse postgres direct dsn: %w", err)
@@ -270,6 +270,7 @@ func (d *DB) WarmPool(ctx context.Context, n int) error {
 		return errors.New("database is not open")
 	}
 	n = min(n, int(d.pool.Config().MaxConns))
+	ctx = context.WithValue(ctx, manyConnectionsKey{}, true)
 	held := make([]*pgxpool.Conn, 0, n)
 	defer func() {
 		for _, conn := range held {
@@ -679,7 +680,9 @@ func rollbackFailedTx(tx pgx.Tx) error {
 }
 
 func (d *DB) runInTx(ctx context.Context, options pgx.TxOptions, fn func(context.Context, *Tx) error) error {
-	return runInTxOn(ctx, d.sealer, d.pool, options, fn)
+	after := &afterTx{}
+	defer after.run()
+	return runInTxOn(context.WithValue(ctx, afterTxKey{}, after), d.sealer, d.pool, options, fn)
 }
 
 // txBeginner is a pool or one held connection.

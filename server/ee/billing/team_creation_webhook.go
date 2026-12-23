@@ -146,7 +146,7 @@ func (s *WorkspaceService) materializePaidTeam(ctx context.Context, event Stripe
 		if _, err := tx.Exec(ctx, `INSERT INTO billing_workspaces(id,team_id,provider_customer_id,provider_subscription_id,provider_item_id,product_code,state,quantity,period_start,period_end,bandwidth_anchor,cancel_at_period_end) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$9,$11)`, "team:"+req.Input.TeamID, req.Input.TeamID, sub.CustomerID, sub.ID, sub.ItemID, req.ProductCode, sub.Status, sub.Quantity, sub.PeriodStart, sub.PeriodEnd, sub.CancelAtPeriodEnd); err != nil {
 			return err
 		}
-		if err := teams.AuditTx(ctx, tx, actor, req.Input.TeamID, "create", key, nil); err != nil {
+		if err := teams.AuditTx(ctx, tx, actor, req.Input.TeamID, "team.created", key, nil); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE billing_team_orders SET state='paid',provider_session_id=$2,updated_at=now() WHERE operation_id=$1`, key, id); err != nil {

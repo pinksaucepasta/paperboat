@@ -119,9 +119,9 @@ type ProductPage struct {
 	Next     string    `json:"next,omitempty"`
 }
 
+// OperatorPolicy is the traffic included in Free, a month. It also holds for a team whose plan ended.
 type OperatorPolicy struct {
 	PersonalAllowanceBytes *int64 `json:"personal_allowance_bytes"`
-	TeamAllowanceBytes     *int64 `json:"team_allowance_bytes"`
 	Revision               int64  `json:"revision"`
 }
 
@@ -130,15 +130,27 @@ type OperatorService struct {
 	prices   PriceReader
 	audit    *audit.Writer
 	business config.Business
+	teamSeat int64 // a team's traffic per seat
 }
 
-// NewOperatorService takes the loaded business configuration (the add-on prices) when it is not the default.
-func NewOperatorService(store *db.DB, prices PriceReader, business ...config.Business) *OperatorService {
-	s := &OperatorService{store: store, prices: prices, audit: audit.NewWriter(store), business: config.Default().Business}
-	for _, b := range business {
-		s.business = b
+// NewOperatorService takes the loaded configuration (the add-on prices, a team's traffic per seat) when it is not the default.
+func NewOperatorService(store *db.DB, prices PriceReader, loaded ...config.Config) *OperatorService {
+	cfg := config.Default()
+	for _, c := range loaded {
+		cfg = c
 	}
-	return s
+	return &OperatorService{store: store, prices: prices, audit: audit.NewWriter(store), business: cfg.Business, teamSeat: cfg.Billing.FairUse.TeamPerSeatBytes}
+}
+
+// Sells says whether this server sells plans: it can reach Stripe.
+func (s *OperatorService) Sells() bool { return s != nil && s.prices != nil }
+
+// included is the traffic a product includes: a team's is the configured amount for each seat, not the product's.
+func (s *OperatorService) included(catalogType string, own *int64) *int64 {
+	if catalogType == "team_subscription" {
+		return &s.teamSeat
+	}
+	return own
 }
 
 func (s *OperatorService) ListProducts(ctx context.Context, actorID, after string, limit int) (ProductPage, error) {
@@ -155,9 +167,6 @@ func (s *OperatorService) ListProducts(ctx context.Context, actorID, after strin
 	err := s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		out = ProductPage{Products: []Product{}}
 		if err := requireBillingRole(ctx, tx, actorID, false); err != nil {
-			return err
-		}
-		if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actorID, ActorType: audit.ActorUser, EventType: "billing.operator.products_read", ResourceType: "billing_configuration", ResourceID: "products", Metadata: map[string]any{"after": after, "limit": limit}}); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM billing_products WHERE provider='stripe'`).Scan(&out.Total); err != nil {
@@ -179,6 +188,7 @@ func (s *OperatorService) ListProducts(ctx context.Context, actorID, after strin
 			if err = parseProductMetadata(metadata, &p); err != nil {
 				return err
 			}
+			p.AllowanceBytes = s.included(p.CatalogType, p.AllowanceBytes)
 			if p.DisplayName == "" {
 				p.DisplayName = p.Code
 			}
@@ -202,10 +212,10 @@ func (s *OperatorService) ListProducts(ctx context.Context, actorID, after strin
 
 func (s *OperatorService) PutProduct(ctx context.Context, actorID, key, code, reason string, input ProductInput) (Product, error) {
 	var out Product
-	if s.prices == nil {
+	if !s.Sells() {
 		return out, ErrStripeUnavailable
 	}
-	if strings.TrimSpace(key) == "" || !billingCodePattern.MatchString(code) || strings.TrimSpace(reason) == "" || len(reason) > 500 || validateProductInput(input) != nil {
+	if strings.TrimSpace(key) == "" || !billingCodePattern.MatchString(code) || len(reason) > audit.MaxText || validateProductInput(input) != nil {
 		return out, ErrOperatorBillingInvalid
 	}
 	hash, err := operatorHash(struct {
@@ -244,9 +254,19 @@ func (s *OperatorService) PutProduct(ctx context.Context, actorID, key, code, re
 		if found, err := operationReplayTx(ctx, tx, key, hash, &out); found || err != nil {
 			return err
 		}
+		var before Product
 		if input.Version == 0 {
 			err = tx.QueryRow(ctx, `INSERT INTO billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref,active,verified_unit_amount,verified_currency,verified_interval) VALUES($1,$2,'stripe',$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING RETURNING version`, newBillingID(), code, price.ProductID, price.ID, input.CatalogType, string(metadata), input.Active, price.UnitAmount, price.Currency, price.Interval).Scan(&out.Version)
 		} else {
+			var metadata string
+			if err := tx.QueryRow(ctx, `SELECT catalog_ref,active,coalesce(verified_unit_amount,0) FROM billing_products WHERE code=$1 AND version=$2 FOR UPDATE`, code, input.Version).Scan(&metadata, &before.Active, &before.UnitAmount); err == pgx.ErrNoRows {
+				return ErrOperatorBillingConflict
+			} else if err != nil {
+				return err
+			}
+			if err := parseProductMetadata(metadata, &before); err != nil {
+				return err
+			}
 			err = tx.QueryRow(ctx, `UPDATE billing_products SET catalog_ref=$4,active=$5,verified_unit_amount=$6,verified_currency=$7,verified_interval=$8,updated_at=now(),version=version+1 WHERE code=$1 AND version=$2 AND catalog_type=$3 AND provider='stripe' AND provider_price_id=$9 AND provider_product_id=$10 RETURNING version`, code, input.Version, input.CatalogType, string(metadata), input.Active, price.UnitAmount, price.Currency, price.Interval, price.ID, price.ProductID).Scan(&out.Version)
 		}
 		if err == pgx.ErrNoRows {
@@ -259,8 +279,10 @@ func (s *OperatorService) PutProduct(ctx context.Context, actorID, key, code, re
 			}
 			return err
 		}
-		out = Product{Code: code, DisplayName: strings.TrimSpace(input.DisplayName), CatalogType: input.CatalogType, ProviderPriceID: price.ID, ProviderProductID: price.ProductID, UnitAmount: price.UnitAmount, PriceVerified: true, Currency: price.Currency, Interval: price.Interval, AllowanceBytes: input.AllowanceBytes, BytesAmount: input.BytesAmount, Active: input.Active, Version: out.Version}
-		return recordOperatorResult(ctx, tx, s.audit, actorID, key, "put_product", code, hash, reason, out)
+		out = Product{Code: code, DisplayName: strings.TrimSpace(input.DisplayName), CatalogType: input.CatalogType, ProviderPriceID: price.ID, ProviderProductID: price.ProductID, UnitAmount: price.UnitAmount, PriceVerified: true, Currency: price.Currency, Interval: price.Interval, AllowanceBytes: s.included(input.CatalogType, input.AllowanceBytes), BytesAmount: input.BytesAmount, Active: input.Active, Version: out.Version}
+		return recordOperatorResult(ctx, tx, s.audit, key, "put_product", hash, out, audit.Event{ActorUserID: actorID, EventType: "plan_price.changed", ResourceType: "plan_price", ResourceID: code, TargetName: out.DisplayName,
+			Changes: audit.Changed(audit.Change{Field: "name", Before: before.DisplayName, After: out.DisplayName}, audit.Change{Field: "price", Before: before.UnitAmount, After: out.UnitAmount},
+				audit.Change{Field: "traffic_included", Before: before.AllowanceBytes, After: input.AllowanceBytes}, audit.Change{Field: "for_sale", Before: before.Active, After: out.Active})})
 	})
 	return out, err
 }
@@ -284,17 +306,14 @@ func (s *OperatorService) Policy(ctx context.Context, actorID string) (OperatorP
 		if err := requireBillingRole(ctx, tx, actorID, false); err != nil {
 			return err
 		}
-		if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actorID, ActorType: audit.ActorUser, EventType: "billing.operator.policy_read", ResourceType: "billing_configuration", ResourceID: "global", Metadata: map[string]any{}}); err != nil {
-			return err
-		}
-		return scanPolicy(tx.QueryRow(ctx, `SELECT personal_allowance_bytes,team_allowance_bytes,revision FROM billing_operator_policy WHERE singleton`), &out)
+		return scanPolicy(tx.QueryRow(ctx, `SELECT personal_allowance_bytes,revision FROM billing_operator_policy WHERE singleton`), &out)
 	})
 	return out, err
 }
 
 func (s *OperatorService) PutPolicy(ctx context.Context, actorID, key, reason string, input OperatorPolicy) (OperatorPolicy, error) {
 	var out OperatorPolicy
-	if strings.TrimSpace(key) == "" || strings.TrimSpace(reason) == "" || len(reason) > 500 || input.Revision < 1 || invalidPolicy(input) {
+	if strings.TrimSpace(key) == "" || len(reason) > audit.MaxText || input.Revision < 1 || invalidPolicy(input) {
 		return out, ErrOperatorBillingInvalid
 	}
 	hash, err := operatorHash(struct {
@@ -311,14 +330,19 @@ func (s *OperatorService) PutPolicy(ctx context.Context, actorID, key, reason st
 		if found, err := operationReplayTx(ctx, tx, key, hash, &out); found || err != nil {
 			return err
 		}
-		err := tx.QueryRow(ctx, `UPDATE billing_operator_policy SET personal_allowance_bytes=$1,team_allowance_bytes=$2,revision=revision+1,updated_at=now() WHERE singleton AND revision=$3 RETURNING personal_allowance_bytes,team_allowance_bytes,revision`, input.PersonalAllowanceBytes, input.TeamAllowanceBytes, input.Revision).Scan(nullableInt64(&out.PersonalAllowanceBytes), nullableInt64(&out.TeamAllowanceBytes), &out.Revision)
+		var before OperatorPolicy
+		if err := scanPolicy(tx.QueryRow(ctx, `SELECT personal_allowance_bytes,revision FROM billing_operator_policy WHERE singleton FOR UPDATE`), &before); err != nil {
+			return err
+		}
+		err := tx.QueryRow(ctx, `UPDATE billing_operator_policy SET personal_allowance_bytes=$1,revision=revision+1,updated_at=now() WHERE singleton AND revision=$2 RETURNING personal_allowance_bytes,revision`, input.PersonalAllowanceBytes, input.Revision).Scan(nullableInt64(&out.PersonalAllowanceBytes), &out.Revision)
 		if err == pgx.ErrNoRows {
 			return ErrOperatorBillingConflict
 		}
 		if err != nil {
 			return err
 		}
-		return recordOperatorResult(ctx, tx, s.audit, actorID, key, "put_policy", "global", hash, reason, out)
+		return recordOperatorResult(ctx, tx, s.audit, key, "put_policy", hash, out, audit.Event{ActorUserID: actorID, EventType: "plan_allowances.changed", ResourceType: "plan_allowances", ResourceID: "global",
+			Changes: audit.Changed(audit.Change{Field: "personal_traffic", Before: before.PersonalAllowanceBytes, After: out.PersonalAllowanceBytes})})
 	})
 	return out, err
 }
@@ -348,25 +372,30 @@ func validateProductInput(in ProductInput) error {
 	} else if in.BytesAmount != nil {
 		return ErrOperatorBillingInvalid
 	}
+	if in.AllowanceBytes != nil && in.CatalogType != "personal_subscription" {
+		return ErrOperatorBillingInvalid // a team's traffic is configured for each seat, and an add-on has none
+	}
 	if in.Version < 0 || strings.TrimSpace(in.DisplayName) == "" || len(in.DisplayName) > 120 || strings.TrimSpace(in.ProviderPriceID) == "" || (in.CatalogType != "personal_subscription" && in.CatalogType != "team_subscription" && in.CatalogType != "top_up" && in.CatalogType != AddonCatalog) || (in.AllowanceBytes != nil && *in.AllowanceBytes < 0) {
 		return ErrOperatorBillingInvalid
 	}
 	return nil
 }
+
+// validStripePriceStructure also refuses a price of nothing: Free is the only free plan, and it is no product.
 func validStripePriceStructure(p StripePrice) bool {
-	if strings.TrimSpace(p.ID) == "" || strings.TrimSpace(p.ProductID) == "" || p.UnitAmount < 0 || !stripeCurrencyPattern.MatchString(p.Currency) {
+	if strings.TrimSpace(p.ID) == "" || strings.TrimSpace(p.ProductID) == "" || p.UnitAmount <= 0 || !stripeCurrencyPattern.MatchString(p.Currency) {
 		return false
 	}
 	switch p.Interval {
 	case "one_time":
-		return !p.Recurring && !p.Licensed && p.UnitAmount > 0
+		return !p.Recurring && !p.Licensed
 	case "month", "year":
 		return p.Recurring && p.Licensed
 	}
 	return false
 }
 func invalidPolicy(p OperatorPolicy) bool {
-	return (p.PersonalAllowanceBytes != nil && *p.PersonalAllowanceBytes < 0) || (p.TeamAllowanceBytes != nil && *p.TeamAllowanceBytes < 0)
+	return p.PersonalAllowanceBytes == nil || *p.PersonalAllowanceBytes < 0 // none would mean no limit
 }
 func operatorHash(v any) (string, error) {
 	b, e := json.Marshal(v)
@@ -394,19 +423,20 @@ func operationReplayTx[T any](ctx context.Context, tx *db.Tx, key, hash string, 
 	}
 	return true, nil
 }
-func recordOperatorResult(ctx context.Context, tx *db.Tx, w *audit.Writer, actor, key, kind, target, hash, reason string, result any) error {
+func recordOperatorResult(ctx context.Context, tx *db.Tx, w *audit.Writer, key, kind, hash string, result any, event audit.Event) error {
 	b, e := json.Marshal(result)
 	if e != nil {
 		return e
 	}
-	if _, e = tx.Exec(ctx, `INSERT INTO billing_operator_operations(idempotency_key,actor_user_id,operation_type,target,request_hash,result) VALUES($1,$2,$3,$4,$5,$6)`, key, actor, kind, target, hash, string(b)); e != nil {
+	if _, e = tx.Exec(ctx, `INSERT INTO billing_operator_operations(idempotency_key,actor_user_id,operation_type,target,request_hash,result) VALUES($1,$2,$3,$4,$5,$6)`, key, event.ActorUserID, kind, event.ResourceID, hash, string(b)); e != nil {
 		var conflict *pgconn.PgError
 		if errors.As(e, &conflict) && conflict.Code == "23505" {
 			return ErrOperatorBillingConflict
 		}
 		return e
 	}
-	return w.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "billing.operator." + kind, ResourceType: "billing_configuration", ResourceID: target, IdempotencyKey: "billing.operator:" + key, Metadata: map[string]any{"reason": reason}})
+	event.ActorType, event.IdempotencyKey = audit.ActorAdmin, "billing.operator:"+key
+	return w.WriteTx(ctx, tx, event)
 }
 func parseProductMetadata(raw string, p *Product) error {
 	var m struct {
@@ -426,7 +456,7 @@ func parseProductMetadata(raw string, p *Product) error {
 type rowScanner interface{ Scan(...any) error }
 
 func scanPolicy(row rowScanner, p *OperatorPolicy) error {
-	return row.Scan(nullableInt64(&p.PersonalAllowanceBytes), nullableInt64(&p.TeamAllowanceBytes), &p.Revision)
+	return row.Scan(nullableInt64(&p.PersonalAllowanceBytes), &p.Revision)
 }
 func nullableInt64(dst **int64) sql.Scanner { return &nullableInt64Dest{dst: dst} }
 

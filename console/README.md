@@ -3,12 +3,16 @@
 The Paperboat web console: Next.js 16 (App Router, Cache Components), Bun, shadcn/ui on Base UI,
 TanStack Query, nuqs.
 
+The theme, primitives, app frame, lists and dialogs are shared with the admin panel: they live in `../packages/ui`, and
+`@/x` finds a file here first, then there. Put a part there as soon as both apps need it; a file may not exist in both.
+Add shadcn components from `packages/ui`.
+
 ```bash
-bun install
+bun install        # the whole workspace, from any folder of it
 bun run dev        # or: bun run build && bun run start
 bun run lint       # ESLint (Next rules)
 bun run format     # Prettier, with Tailwind class ordering; format:check to verify
-bun run api:types  # regenerate lib/api-schema.d.ts from ../paperboat-server/docs/openapi.json
+bun run api:types  # regenerate lib/api-schema.d.ts from ../server/docs/openapi.json
 ```
 
 API types come from the server's OpenAPI document (`lib/api-schema.d.ts`, checked in, never

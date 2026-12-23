@@ -52,7 +52,7 @@ func parts(core app.Core) (app.Parts, error) {
 	}
 	policyContext, cancelPolicy := context.WithTimeout(context.Background(), cfg.HTTP.RequestTimeout)
 	defer cancelPolicy()
-	if err := workspaceBilling.InitializeAllowancePolicy(policyContext, cfg.Billing.PersonalAllowanceBytes, cfg.Billing.TeamAllowanceBytes); err != nil {
+	if err := workspaceBilling.InitializeAllowancePolicy(policyContext, cfg.Billing.PersonalAllowanceBytes); err != nil {
 		return app.Parts{}, err
 	}
 	workspaceBilling.ConfigureNotificationMail(cfg.Mail, mailEnabled)
@@ -68,10 +68,11 @@ func parts(core app.Core) (app.Parts, error) {
 	}
 	teamIdentity := teamidentity.New(store, workOSOrganizations, cfg.Business, cfg.Mail.InvitationLifetimeSeconds, strings.TrimRight(cfg.HTTP.BrowserLoginOrigin, "/")+"/team", workspaceBilling)
 
+	operatorBilling := billing.NewOperatorService(store, priceReader, cfg)
 	services := routes.Services{
 		Billing:             workspaceBilling,
 		BillingRecovery:     billing.NewWorkspaceRecoveryService(store, core.Audit, workspaceBilling),
-		OperatorBilling:     billing.NewOperatorService(store, priceReader, cfg.Business),
+		OperatorBilling:     operatorBilling,
 		TeamIdentity:        teamIdentity,
 		AuditStreams:        auditStreams,
 		StripeWebhookSecret: own.Secrets.StripeWebhookSecret,
@@ -93,6 +94,7 @@ func parts(core app.Core) (app.Parts, error) {
 		SignIn:       signIn,
 		SignInClient: signIn.HTTPClient,
 		Billing:      workspaceBilling,
+		Sells:        operatorBilling.Sells(),
 		Routes:       func(mux *http.ServeMux, opts httpapi.Options) { routes.Register(mux, opts, services) },
 		Ready:        func() error { return ready(own) },
 		Providers: map[string]bool{

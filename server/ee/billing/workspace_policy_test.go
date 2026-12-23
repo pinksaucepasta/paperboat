@@ -35,27 +35,27 @@ func TestUnsetWorkspaceAllowancesAccountUsageWithoutLimitingFree(t *testing.T) {
 		}
 	})
 	service := billing.NewWorkspaceService(store, nil, "")
-	if err := service.InitializeAllowancePolicy(ctx, nil, nil); err != nil {
+	if err := service.InitializeAllowancePolicy(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
-	var originalPersonal, originalTeam sql.NullInt64
+	var originalPersonal sql.NullInt64
 	var originalRevision int64
-	if err := store.SQL().QueryRowContext(ctx, `SELECT personal_allowance_bytes,team_allowance_bytes,revision FROM paperboat.billing_operator_policy WHERE singleton`).Scan(&originalPersonal, &originalTeam, &originalRevision); err != nil {
+	if err := store.SQL().QueryRowContext(ctx, `SELECT personal_allowance_bytes,revision FROM paperboat.billing_operator_policy WHERE singleton`).Scan(&originalPersonal, &originalRevision); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if _, err := store.SQL().ExecContext(context.Background(), `UPDATE paperboat.billing_operator_policy SET personal_allowance_bytes=$1,team_allowance_bytes=$2,revision=$3,updated_at=now() WHERE singleton`, originalPersonal, originalTeam, originalRevision); err != nil {
+		if _, err := store.SQL().ExecContext(context.Background(), `UPDATE paperboat.billing_operator_policy SET personal_allowance_bytes=$1,revision=$2,updated_at=now() WHERE singleton`, originalPersonal, originalRevision); err != nil {
 			t.Error(err)
 		}
 	})
-	setPolicy := func(personal, team *int64) {
+	setPolicy := func(personal *int64) {
 		t.Helper()
-		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.billing_operator_policy SET personal_allowance_bytes=$1,team_allowance_bytes=$2,revision=revision+1,updated_at=now() WHERE singleton`, personal, team); err != nil {
+		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.billing_operator_policy SET personal_allowance_bytes=$1,revision=revision+1,updated_at=now() WHERE singleton`, personal); err != nil {
 			t.Fatal(err)
 		}
 	}
 	zeroBytes := int64(0)
-	setPolicy(&zeroBytes, nil)
+	setPolicy(&zeroBytes)
 	err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		w, err := billing.WorkspaceTx(ctx, tx, user, "", false)
 		if err != nil {
@@ -73,7 +73,7 @@ func TestUnsetWorkspaceAllowancesAccountUsageWithoutLimitingFree(t *testing.T) {
 	if !errors.Is(err, errRollback) {
 		t.Fatal(err)
 	}
-	setPolicy(nil, nil)
+	setPolicy(nil)
 	if _, err := service.Overview(ctx, user, ""); err != nil {
 		t.Fatal(err)
 	}

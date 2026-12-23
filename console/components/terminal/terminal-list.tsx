@@ -20,8 +20,9 @@ import { ListPager } from "@/components/list-pager"
 import { terminalCanAttach, type TerminalSession } from "@/lib/terminal/use-terminal-connection"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { NewTerminalButton } from "@/components/terminal/new-terminal"
-import { StatusDot } from "@/components/machine-status"
-import { ConfirmAction, ListToolbar, useListScope, usePickedView } from "@/components/list-toolbar"
+import { StatusDot } from "@/components/status-dot"
+import { useListScope } from "@/components/list-scope"
+import { ConfirmAction, ListToolbar, useUrlValue } from "@/components/list-toolbar"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { RecordingList } from "@/components/recordings/recording-list"
 import { RowMenus, type Entry } from "@/components/row-menus"
@@ -38,6 +39,7 @@ import { useLastCount } from "@/lib/last-count"
 import { cn } from "@/lib/utils"
 import { useShellState } from "@/lib/use-shell-state"
 import { useViewTotals } from "@/lib/use-view-totals"
+import { ListHead, ListTable } from "@/components/list-table"
 
 const day = 86_400_000
 
@@ -87,7 +89,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   const ws = workspace?.id ?? ""
   const { now, date } = useTimeFormat(60_000)
   const machines = useMachines(30_000)
-  const picked = usePickedView()
+  const picked = useUrlValue("view")
   const [view, setView] = useShellState<View>(
     "terminal/terminal-list.tsx:view",
     !tabMachine && picked === "recordings" ? "recordings" : "open",
@@ -197,7 +199,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
 
   /** The table with or without the Running column. Fixed column widths: loading data (or a long name) never moves them. */
   const table = (running: boolean, body: React.ReactNode) => (
-    <table className="w-full table-fixed text-sm">
+    <ListTable>
       <colgroup>
         <col />
         {!scope && <col className="hidden w-[16%] md:table-column" />}
@@ -206,18 +208,16 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
         <col className="hidden w-44 sm:table-column" />
         <col className="w-12" />
       </colgroup>
-      <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-        <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+      <ListHead>
           <th>Terminal</th>
           {!scope && <th className="hidden md:table-cell">Machine</th>}
           {running && <th className="hidden xl:table-cell">Running</th>}
           <th className="hidden lg:table-cell">Folder</th>
           <th className="hidden sm:table-cell">{view === "open" ? "Status" : "Ended"}</th>
           <th className="w-12" aria-label="Actions" />
-        </tr>
-      </thead>
+        </ListHead>
       {body}
-    </table>
+    </ListTable>
   )
   const loading = (quiet: boolean) => {
     const running = view === "open" && !quiet

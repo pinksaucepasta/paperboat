@@ -96,7 +96,7 @@ func TestFreshEnrollmentReplacesTheNamedRetiredRecord(t *testing.T) {
 	if got := slotOf(fresh); got != retiredSlot {
 		t.Fatalf("local address slot %d did not carry over (%d)", got, retiredSlot)
 	}
-	if n := count(`SELECT count(*) FROM paperboat.audit_events WHERE (resource_id=$1 AND event_type='user_machine.deleted') OR (resource_id=$2 AND event_type='user_machine.replaced')`, retired, fresh); n != 2 {
+	if n := count(`SELECT count(*) FROM paperboat.audit_events WHERE (resource_id=$1 AND event_type='machine.removed') OR (resource_id=$2 AND event_type='machine.replaced')`, retired, fresh); n != 2 {
 		t.Fatalf("audit rows kept = %d, want 2", n)
 	}
 

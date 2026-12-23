@@ -60,10 +60,10 @@ func TestFailedMailIsListedAndRedrivenOncePostgres(t *testing.T) {
 		t.Fatalf("failed-mail list = %v (total %d), want %s and not %s", listed, page.Total, failedID, sentID)
 	}
 
-	if err := service.RedriveMail(ctx, sentID); !errors.Is(err, ErrNotFound) {
+	if err := service.RedriveMail(ctx, "", sentID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("redrive of a sent mail = %v, want not found (it must never be sent twice)", err)
 	}
-	if err := service.RedriveMail(ctx, failedID); err != nil {
+	if err := service.RedriveMail(ctx, "", failedID); err != nil {
 		t.Fatal(err)
 	}
 	var state string
@@ -75,7 +75,7 @@ func TestFailedMailIsListedAndRedrivenOncePostgres(t *testing.T) {
 	if state != "queued" || attempts != 0 || first != nil {
 		t.Fatalf("redriven mail = %s, %d attempts, first attempt %v; want queued, 0, none (the 23 h clock restarts)", state, attempts, first)
 	}
-	if err := service.RedriveMail(ctx, failedID); !errors.Is(err, ErrNotFound) {
+	if err := service.RedriveMail(ctx, "", failedID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("second redrive = %v, want not found", err)
 	}
 }

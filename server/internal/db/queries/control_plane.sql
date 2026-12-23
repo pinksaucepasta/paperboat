@@ -632,9 +632,12 @@ WHERE environment_id = sqlc.arg(environment_id) AND state = 'pending' AND revoke
 ORDER BY updated_at DESC LIMIT 1;
 
 -- name: RevokeExpiredControlHelperEnrollments :execrows
+-- An expired grant gives its operation key up: a caller that retries with the key (a machine setup or recovery left
+-- unfinished keeps one) is issued a new grant instead of being handed the dead one every time.
 UPDATE control_helper_enrollments
-SET state='revoked', revoked_at=sqlc.arg(now)
-WHERE environment_id=sqlc.arg(environment_id) AND state='pending' AND expires_at<=sqlc.arg(now) AND revoked_at IS NULL;
+SET state='revoked', revoked_at=coalesce(revoked_at, sqlc.arg(now)), operation_key=operation_key||':expired:'||id
+WHERE environment_id=sqlc.arg(environment_id) AND expires_at<=sqlc.arg(now)
+  AND (state='pending' AND revoked_at IS NULL OR state<>'consumed' AND operation_key=sqlc.arg(operation_key));
 
 -- name: RevokeUnboundAuthenticatedHostHelperEnrollment :one
 WITH revoked AS (
@@ -1027,19 +1030,6 @@ RETURNING state, ready, drain_deadline, version;
 SELECT public_key FROM control_usage_verification_keys
 WHERE key_id = sqlc.arg(key_id) AND edge_node_id = sqlc.arg(edge_node_id)
   AND revoked_at IS NULL AND not_before <= sqlc.arg(now) AND expires_at > sqlc.arg(now);
-
--- name: CreateControlUsageVerificationKey :one
-INSERT INTO control_usage_verification_keys (key_id, edge_node_id, public_key, not_before, expires_at)
-VALUES (sqlc.arg(key_id), sqlc.arg(edge_node_id), sqlc.arg(public_key), sqlc.arg(not_before), sqlc.arg(expires_at))
-ON CONFLICT (key_id) DO NOTHING
-RETURNING *;
-
--- name: GetControlUsageVerificationKey :one
-SELECT * FROM control_usage_verification_keys WHERE key_id = $1;
-
--- name: RevokeControlUsageVerificationKey :execrows
-UPDATE control_usage_verification_keys SET revoked_at = coalesce(revoked_at, sqlc.arg(revoked_at))
-WHERE key_id = sqlc.arg(key_id) AND revoked_at IS NULL;
 
 -- name: ListStaleControlTunnelNodesForUpdate :many
 SELECT id, version FROM control_tunnel_nodes
