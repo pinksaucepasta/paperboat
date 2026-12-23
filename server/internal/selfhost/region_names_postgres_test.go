@@ -3,7 +3,6 @@ package selfhost
 import (
 	"encoding/json"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
