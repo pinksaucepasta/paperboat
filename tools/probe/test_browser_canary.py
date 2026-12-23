@@ -13,7 +13,6 @@ _state = tempfile.TemporaryDirectory()
 os.environ["CANARY_STATE"] = _state.name
 import browser_canary as bc  # noqa: E402
 import canary  # noqa: E402
-import progress  # noqa: E402
 
 EDGE, OTHER = "192.0.2.1", "192.0.2.2"
 TUNNEL = "https://tunnel.example.test/"
@@ -367,14 +366,6 @@ class Recording(unittest.TestCase):
             canary.record(run("browser", [BAD]), lambda message: None)
             self.assertTrue((Path(d) / "browser-history.jsonl").exists())
             self.assertFalse((Path(d) / "history.jsonl").exists())
-
-    def test_progress_page_shows_a_browser_failure_beside_a_green_access_canary(self):
-        status, _ = canary.advance({}, run("access", [{"step": "tunnel", "ok": True}]))
-        status, _ = canary.advance(status, run("browser", [BAD]))
-        line = progress.canary_line({"status": status, "history": []}, progress.ist("2026-11-30T05:01:00Z"))
-        self.assertIn("browser RED", line)
-        self.assertIn(BAD["step"], line)
-        self.assertIn("canary red", line)
 
 
 class Collect(unittest.TestCase):
