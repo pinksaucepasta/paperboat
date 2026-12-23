@@ -78,6 +78,9 @@ func (s *Service) Create(ctx context.Context, actor string, ws workspace.Scope, 
 		if err := workspace.ValidateTx(ctx, tx, actor, ws); err != nil {
 			return err
 		}
+		if err := signinrules.CheckAddress(ctx, tx); err != nil {
+			return err
+		}
 		var scopeRows []policy.Row
 		if len(scope) > 0 {
 			w := teams.Workspace{TeamID: ws.TeamID}

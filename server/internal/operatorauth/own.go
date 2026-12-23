@@ -2,13 +2,13 @@ package operatorauth
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
@@ -19,7 +19,6 @@ import (
 // proven=false (a wrong password beside it), counts towards the sign-in lockout, is recorded as `failed` and answers
 // ErrMFAInvalid without saying which of the two was wrong. While the operator is locked out it answers ErrLocked.
 func (s *Service) confirmed(ctx context.Context, token, csrf, code string, proven bool, failed string, apply func(ctx context.Context, tx *db.Tx, p pendingSession) error) error {
-	code = normalizeCode(code)
 	var invalid bool
 	err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
@@ -31,17 +30,13 @@ func (s *Service) confirmed(ctx context.Context, token, csrf, code string, prove
 		if p.pending || !p.enrolled {
 			return ErrMFAState
 		}
-		secret, lastUsed, err := s.lockedSecret(ctx, tx, p.operatorID, true)
+		ok, err := p.kind.SpendTOTP(ctx, tx, s.SecretKey, p.holder, code, s.clock(), true)
 		if err != nil {
 			return err
 		}
-		step := matchTOTP(secret, code, s.clock(), lastUsed)
-		if step == 0 || !proven {
+		if !ok || !proven {
 			invalid = true
-			return fail(ctx, tx, p.operatorID, s.audit(), failed)
-		}
-		if _, err = tx.Exec(ctx, `UPDATE paperboat.operator_totp SET last_used_step=$2 WHERE operator_id=$1`, p.operatorID, step); err != nil {
-			return err
+			return s.fail(ctx, tx, p, failed)
 		}
 		return apply(ctx, tx, p)
 	})
@@ -85,14 +80,14 @@ func (s *Service) Rename(ctx context.Context, token, csrf, name string) error {
 
 // endOthers signs the operator out everywhere but here.
 func endOthers(ctx context.Context, tx *db.Tx, operatorID, token string) error {
-	_, err := tx.Exec(ctx, `UPDATE paperboat.operator_sessions SET revoked_at=now() WHERE operator_id=$1 AND token_hash<>$2 AND revoked_at IS NULL`, operatorID, hash(token))
+	_, err := tx.Exec(ctx, `UPDATE paperboat.operator_sessions SET revoked_at=now() WHERE operator_id=$1 AND token_hash<>$2 AND revoked_at IS NULL`, operatorID, credentials.Hash(token))
 	return err
 }
 
 // RegenerateRecoveryCodes replaces the operator's recovery codes; the old ones stop working.
 func (s *Service) RegenerateRecoveryCodes(ctx context.Context, token, csrf, code string) (codes []string, err error) {
 	err = s.confirmed(ctx, token, csrf, code, true, "operator.recovery_codes_failed", func(ctx context.Context, tx *db.Tx, p pendingSession) (err error) {
-		if codes, err = newRecoveryCodes(ctx, tx, p.operatorID); err != nil {
+		if codes, err = p.kind.NewRecoveryCodes(ctx, tx, p.holder); err != nil {
 			return err
 		}
 		return s.ownEvent(ctx, tx, p, "operator.recovery_codes_replaced")
@@ -100,56 +95,62 @@ func (s *Service) RegenerateRecoveryCodes(ctx context.Context, token, csrf, code
 	return codes, err
 }
 
-// ChangePassword needs the present password beside the code and ends the operator's other sessions. ErrPassword says the
-// new one is too short or too long.
+// ChangePassword needs the present password beside the code and ends the operator's other sessions. ErrPassword and
+// ErrPasswordCommon say what is wrong with the new one. On a server with its own accounts it is the account's password.
 func (s *Service) ChangePassword(ctx context.Context, token, csrf, present, next, code string) error {
 	account, err := s.Authenticate(ctx, token, csrf, true)
 	if err != nil {
 		return err
 	}
 	var stored string
-	if err = s.Store.SQL().QueryRowContext(ctx, `SELECT password_hash FROM paperboat.operator_accounts WHERE id=$1`, account.ID).Scan(&stored); err != nil {
+	if err = s.Store.SQL().QueryRowContext(ctx, `SELECT `+storedPassword+` FROM paperboat.operator_accounts a LEFT JOIN paperboat.user_credentials c ON c.user_id=a.user_id WHERE a.id=$1`, account.ID).Scan(&stored); err != nil {
 		return err
 	}
 	// Both hashes are computed with no transaction open, like Login's.
-	proven := verifyPassword(stored, present)
-	encoded, err := passwordHash(next)
-	if errors.Is(err, ErrInvalid) {
-		return ErrPassword
-	}
+	proven, _ := credentials.VerifyPassword(stored, present)
+	encoded, err := credentials.HashPassword(next)
 	if err != nil {
 		return err
 	}
 	return s.confirmed(ctx, token, csrf, code, proven, "operator.password_failed", func(ctx context.Context, tx *db.Tx, p pendingSession) error {
-		tag, err := tx.Exec(ctx, `UPDATE paperboat.operator_accounts SET password_hash=$2,failed_attempts=0 WHERE id=$1 AND password_hash=$3`, p.operatorID, encoded, stored)
+		changed, err := p.kind.ChangePassword(ctx, tx, p.holder, stored, encoded)
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
+		if !changed {
 			return ErrInvalid // changed in another window meanwhile
 		}
 		// A next authenticator somebody else began with the old password goes with it.
-		if _, err = tx.Exec(ctx, `UPDATE paperboat.operator_totp SET next_secret_cipher=NULL,next_expires_at=NULL WHERE operator_id=$1`, p.operatorID); err != nil {
+		if err = p.kind.DropNext(ctx, tx, p.holder); err != nil {
 			return err
 		}
-		if err = endOthers(ctx, tx, p.operatorID, token); err != nil {
+		if err = s.endOtherSignIns(ctx, tx, p, token); err != nil {
 			return err
 		}
 		return s.ownEvent(ctx, tx, p, "operator.password_changed")
 	})
 }
 
+// endOtherSignIns ends the operator's other sessions, and on a server with its own accounts those of the account too.
+func (s *Service) endOtherSignIns(ctx context.Context, tx *db.Tx, p pendingSession, token string) error {
+	if s.Changed != nil && p.holder != p.operatorID {
+		if err := s.Changed(ctx, tx, p.holder); err != nil {
+			return err
+		}
+	}
+	return endOthers(ctx, tx, p.operatorID, token)
+}
+
 // ReplaceStart makes the operator's next authenticator, valid for a quarter of an hour. The present one keeps working
 // until ReplaceConfirm proves the next, so giving up halfway changes nothing.
 func (s *Service) ReplaceStart(ctx context.Context, token, csrf, code string) (out Enrollment, err error) {
-	encoded, cipher, err := s.newSecret()
+	encoded, cipher, err := credentials.NewSecret(s.SecretKey)
 	if err != nil {
 		return Enrollment{}, err
 	}
 	err = s.confirmed(ctx, token, csrf, code, true, "operator.authenticator_failed", func(ctx context.Context, tx *db.Tx, p pendingSession) error {
 		out = enrollment(p.email, encoded)
-		_, err := tx.Exec(ctx, `UPDATE paperboat.operator_totp SET next_secret_cipher=$2,next_expires_at=$3 WHERE operator_id=$1`, p.operatorID, cipher, time.Now().Add(pendingLifetime))
-		return err
+		return p.kind.StartNext(ctx, tx, p.holder, cipher, time.Now().Add(pendingLifetime))
 	})
 	if err != nil {
 		return Enrollment{}, err
@@ -160,11 +161,6 @@ func (s *Service) ReplaceStart(ctx context.Context, token, csrf, code string) (o
 // ReplaceConfirm swaps in the next authenticator once a code of it proves it works: new recovery codes, and the
 // operator's other sessions end.
 func (s *Service) ReplaceConfirm(ctx context.Context, token, csrf, code string) (codes []string, err error) {
-	key, err := s.key()
-	if err != nil {
-		return nil, err
-	}
-	code = normalizeCode(code)
 	var invalid bool
 	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		invalid = false
@@ -175,33 +171,18 @@ func (s *Service) ReplaceConfirm(ctx context.Context, token, csrf, code string) 
 		if p.pending {
 			return ErrMFAState
 		}
-		var cipher []byte
-		err = tx.QueryRow(ctx, `SELECT next_secret_cipher FROM paperboat.operator_totp WHERE operator_id=$1 AND next_secret_cipher IS NOT NULL AND next_expires_at>now() FOR UPDATE`, p.operatorID).Scan(&cipher)
-		if operatorAuthNoRowsOnly(err) {
-			return ErrMFAState
-		}
+		ok, err := p.kind.ConfirmNext(ctx, tx, s.SecretKey, p.holder, code, s.clock())
 		if err != nil {
 			return err
 		}
-		if err = refuseLocked(ctx, tx, p.operatorID); err != nil {
-			return err
-		}
-		secret, err := openSecret(key, cipher)
-		if err != nil {
-			return err
-		}
-		step := matchTOTP(secret, code, s.clock(), 0)
-		if step == 0 {
+		if !ok {
 			invalid = true
-			return fail(ctx, tx, p.operatorID, s.audit(), "operator.authenticator_failed")
+			return s.fail(ctx, tx, p, "operator.authenticator_failed")
 		}
-		if _, err = tx.Exec(ctx, `UPDATE paperboat.operator_totp SET secret_cipher=next_secret_cipher,confirmed_at=now(),last_used_step=$2,next_secret_cipher=NULL,next_expires_at=NULL WHERE operator_id=$1`, p.operatorID, step); err != nil {
+		if codes, err = p.kind.NewRecoveryCodes(ctx, tx, p.holder); err != nil {
 			return err
 		}
-		if codes, err = newRecoveryCodes(ctx, tx, p.operatorID); err != nil {
-			return err
-		}
-		if err = endOthers(ctx, tx, p.operatorID, token); err != nil {
+		if err = s.endOtherSignIns(ctx, tx, p, token); err != nil {
 			return err
 		}
 		return s.ownEvent(ctx, tx, p, "operator.authenticator_replaced")

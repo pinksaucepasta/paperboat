@@ -242,6 +242,9 @@ type Invitation struct {
 	Generation   uint64    `json:"generation"`
 	// Resent: the recipient already had this pending invitation; it was refreshed and re-sent.
 	Resent bool `json:"resent,omitempty"`
+	// URL is the link to send by hand, on a server with its own accounts and without a mail server. It is told once and is
+	// in no receipt: invite again for a new one.
+	URL string `json:"url,omitempty"`
 }
 type GrantRequest struct {
 	OperationID        string `json:"operation_id"`

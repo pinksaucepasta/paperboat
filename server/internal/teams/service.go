@@ -438,7 +438,7 @@ func (s *Service) Invite(ctx context.Context, account, team string, r InviteRequ
 			if err != nil {
 				return err
 			}
-			return save(ctx, tx, account, r.OperationID, digest, out)
+			return save(ctx, tx, account, r.OperationID, digest, withoutURL(out))
 		}
 		if err = reserveInvitationSeatTx(ctx, tx, team); err != nil {
 			return err
@@ -454,7 +454,7 @@ func (s *Service) Invite(ctx context.Context, account, team string, r InviteRequ
 		if err != nil {
 			return err
 		}
-		if err = s.enqueueInvitation(ctx, tx, out.InvitationID, false); err != nil {
+		if out.URL, err = s.enqueueInvitation(ctx, tx, out.InvitationID, false); err != nil {
 			return err
 		}
 		if err = advance(ctx, tx, team); err != nil {
@@ -463,10 +463,14 @@ func (s *Service) Invite(ctx context.Context, account, team string, r InviteRequ
 		if err = AuditTx(ctx, tx, account, team, "invitation.sent", r.OperationID, map[string]any{"recipient_account": r.AccountID}); err != nil {
 			return err
 		}
-		return save(ctx, tx, account, r.OperationID, digest, out)
+		return save(ctx, tx, account, r.OperationID, digest, withoutURL(out))
 	})
 	return out, err
 }
+
+// withoutURL is the invitation as a receipt keeps it: the link in it is a secret.
+func withoutURL(i Invitation) Invitation { i.URL = ""; return i }
+
 func (s *Service) Accept(ctx context.Context, account, id string, r AcceptRequest) (Team, error) {
 	var out Team
 	if !validID(id) {
@@ -495,62 +499,72 @@ func (s *Service) Accept(ctx context.Context, account, id string, r AcceptReques
 			out = current
 			return nil
 		}
-		var team, role string
-		var recipient bool
-		var expires time.Time
-		var usable bool
-		err = tx.QueryRow(ctx, `SELECT i.team_id,i.role,`+invitationRecipientSQL+`,i.expires_at,i.accepted_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at>now() FROM team_invitations i JOIN users viewer ON viewer.id=$2 AND viewer.status='active' WHERE i.invitation_id=$1 FOR UPDATE OF i`, id, account).Scan(&team, &role, &recipient, &expires, &usable)
-		if err == pgx.ErrNoRows {
-			return ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		if team != locked {
-			return ErrConflict
-		}
-		if !recipient {
-			return ErrForbidden
-		}
-		if !usable {
-			return ErrExpired
-		}
-		t, err := readForWriteTx(ctx, tx, team, []string{account})
-		if err != nil {
-			return err
-		}
-		if t.Suspended {
-			return ErrSuspended
-		}
-		if t.Deleted {
-			return ErrForbidden
-		}
-		if _, ok := member(t, account); ok {
-			return ErrConflict
-		}
-		if err = capacity(ctx, tx, account, team); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,$3,true) ON CONFLICT(team_id,account_id) DO UPDATE SET membership_generation=team_members.membership_generation+1,role=EXCLUDED.role,active=true,joined_at=now()`, team, account, role); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, `UPDATE team_invitations SET recipient_account=$2,accepted_at=now() WHERE invitation_id=$1`, id, account); err != nil {
-			return err
-		}
-		if err = advance(ctx, tx, team); err != nil {
-			return err
-		}
-		out, err = readForWriteTx(ctx, tx, team, []string{account})
-		if err != nil {
-			return err
-		}
-		if err = AuditTx(ctx, tx, account, team, "member.joined", r.OperationID, nil); err != nil {
+		if out, err = acceptTx(ctx, tx, account, locked, id, r.OperationID); err != nil {
 			return err
 		}
 		return save(ctx, tx, account, r.OperationID, digest, out)
 	})
 	return out, err
 }
+
+// acceptTx makes the recipient of a usable invitation a member. The caller holds the lock of the team locked.
+func acceptTx(ctx context.Context, tx *db.Tx, account, locked, id, operation string) (Team, error) {
+	var out Team
+	var team, role string
+	var recipient bool
+	var expires time.Time
+	var usable bool
+	err := tx.QueryRow(ctx, `SELECT i.team_id,i.role,`+invitationRecipientSQL+`,i.expires_at,i.accepted_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at>now() FROM team_invitations i JOIN users viewer ON viewer.id=$2 AND viewer.status='active' WHERE i.invitation_id=$1 FOR UPDATE OF i`, id, account).Scan(&team, &role, &recipient, &expires, &usable)
+	if err == pgx.ErrNoRows {
+		return out, ErrNotFound
+	}
+	if err != nil {
+		return out, err
+	}
+	if team != locked {
+		return out, ErrConflict
+	}
+	if !recipient {
+		return out, ErrForbidden
+	}
+	if !usable {
+		return out, ErrExpired
+	}
+	t, err := readForWriteTx(ctx, tx, team, []string{account})
+	if err != nil {
+		return out, err
+	}
+	if t.Suspended {
+		return out, ErrSuspended
+	}
+	if t.Deleted {
+		return out, ErrForbidden
+	}
+	if _, ok := member(t, account); ok {
+		return out, ErrConflict
+	}
+	if err = capacity(ctx, tx, account, team); err != nil {
+		return out, err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,$3,true) ON CONFLICT(team_id,account_id) DO UPDATE SET membership_generation=team_members.membership_generation+1,role=EXCLUDED.role,active=true,joined_at=now()`, team, account, role); err != nil {
+		return out, err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE team_invitations SET recipient_account=$2,accepted_at=now() WHERE invitation_id=$1`, id, account); err != nil {
+		return out, err
+	}
+	if err = advance(ctx, tx, team); err != nil {
+		return out, err
+	}
+	out, err = readForWriteTx(ctx, tx, team, []string{account})
+	if err != nil {
+		return out, err
+	}
+	if err = AuditTx(ctx, tx, account, team, "member.joined", operation, nil); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
 func (s *Service) CancelInvite(ctx context.Context, account, team, id string, r MutationRequest) (Team, error) {
 	return s.mutate(ctx, account, team, r.OperationID, "cancel_invite", r.ExpectedGeneration, []any{id, r}, func(ctx context.Context, tx *db.Tx, t Team, m Member) error {
 		if !Allowed(m.Role, PermissionMembersManage) {

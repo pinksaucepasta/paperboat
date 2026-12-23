@@ -174,6 +174,7 @@ type DeviceService struct {
 	keys                       [][]byte
 	enroller                   DeviceEnroller
 	draining                   <-chan struct{} // closes when the server drains; nil: never
+	ownAccounts                bool
 	now                        func() time.Time
 }
 
@@ -368,6 +369,9 @@ func (s *DeviceService) pollGrant(ctx context.Context, in DeviceTokenInput, held
 			return &DeviceError{Code: "invalid_grant"}
 		}
 		due = grant
+		if err := s.checkSignInAddress(ctx, tx); err != nil {
+			return err
+		}
 		now := s.now()
 		if !now.Before(grant.ExpiresAt) {
 			if err := q.ExpireDeviceGrant(ctx, grant.ID); err != nil {
@@ -585,6 +589,9 @@ func (s *DeviceService) Decide(ctx context.Context, userCode, userID string, app
 		}
 		var teamID sql.NullString
 		if approve && grant.State == "pending" {
+			if err = s.checkSignInAddress(ctx, tx); err != nil {
+				return err
+			}
 			if teamID, err = s.approvedWorkspace(ctx, tx, grant.Enroll, userID, workspaceID); err != nil {
 				return err
 			}
@@ -682,10 +689,10 @@ func (s *DeviceService) Refresh(ctx context.Context, token, attemptID string) (T
 		return TokenSet{}, err
 	}
 	var out TokenSet
-	var replay bool
+	var ended bool // the session is over: refused after its end is stored
 	err := s.inTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
-		out, replay = TokenSet{}, false
+		out, ended = TokenSet{}, false
 		q := tx.Queries()
 		stored, err := q.GetClientRefreshTokenForUpdate(ctx, s.hashList(token))
 		if errors.Is(err, sql.ErrNoRows) {
@@ -716,11 +723,15 @@ func (s *DeviceService) Refresh(ctx context.Context, token, attemptID string) (T
 			if err != nil || matched {
 				return err
 			}
-			replay = true
+			ended = true
 			return s.revokeTx(ctx, tx, stored.CLIClientSessionID, "refresh_replay")
 		}
 		if !s.now().Before(stored.ExpiresAt) {
 			return ErrUnauthenticated
+		}
+		if over, err := s.signInOverTx(ctx, tx, stored.CLIClientSessionID); err != nil || over {
+			ended = over
+			return err
 		}
 		now := s.now()
 		access, refresh := randomToken(32), randomToken(32)
@@ -736,7 +747,7 @@ func (s *DeviceService) Refresh(ctx context.Context, token, attemptID string) (T
 	if err != nil {
 		return TokenSet{}, err
 	}
-	if replay {
+	if ended {
 		return TokenSet{}, ErrUnauthenticated
 	}
 	return out, nil

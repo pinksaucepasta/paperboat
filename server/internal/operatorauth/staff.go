@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
@@ -24,7 +25,7 @@ var (
 
 const (
 	inviteLifetime = 72 * time.Hour
-	// unsetPassword is stored until the invited operator chooses one; verifyPassword rejects it for every input.
+	// unsetPassword is stored until the invited operator chooses one; credentials.VerifyPassword rejects it for every input.
 	unsetPassword = "!"
 	// adminsLock serialises everything that can remove an active admin, so the last one cannot be removed twice.
 	adminsLock = `SELECT pg_advisory_xact_lock(hashtextextended('operator_admins', 714215))`
@@ -48,13 +49,10 @@ func InviteTx(ctx context.Context, tx *db.Tx, email, role string) (Invitation, e
 	if len(email) > 254 || strings.ContainsAny(email, " \t\r\n") || strings.Count(email, "@") != 1 || strings.HasPrefix(email, "@") || strings.HasSuffix(email, "@") || !validRole(role) {
 		return Invitation{}, ErrInvalid
 	}
-	token, err := randomToken()
-	if err != nil {
-		return Invitation{}, err
-	}
+	token := credentials.Token()
 	invitation := Invitation{Token: token, ExpiresAt: time.Now().UTC().Add(inviteLifetime)}
 	var existingHash, status string
-	err = tx.QueryRow(ctx, `SELECT id,password_hash,status FROM paperboat.operator_accounts WHERE email=$1 FOR UPDATE`, email).Scan(&invitation.OperatorID, &existingHash, &status)
+	err := tx.QueryRow(ctx, `SELECT id,password_hash,status FROM paperboat.operator_accounts WHERE email=$1 FOR UPDATE`, email).Scan(&invitation.OperatorID, &existingHash, &status)
 	switch {
 	case err == nil:
 		if existingHash != unsetPassword || status != "active" {
@@ -80,7 +78,7 @@ func InviteTx(ctx context.Context, tx *db.Tx, email, role string) (Invitation, e
 		return Invitation{}, err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO paperboat.operator_invitations(operator_id,token_hash,expires_at) VALUES($1,$2,$3)
- ON CONFLICT (operator_id) DO UPDATE SET token_hash=EXCLUDED.token_hash,expires_at=EXCLUDED.expires_at,created_at=now()`, invitation.OperatorID, hash(token), invitation.ExpiresAt); err != nil {
+ ON CONFLICT (operator_id) DO UPDATE SET token_hash=EXCLUDED.token_hash,expires_at=EXCLUDED.expires_at,created_at=now()`, invitation.OperatorID, credentials.Hash(token), invitation.ExpiresAt); err != nil {
 		return Invitation{}, err
 	}
 	return invitation, nil
@@ -121,12 +119,8 @@ func SetDisabledTx(ctx context.Context, tx *db.Tx, actor, target string, disable
 		return "active", err
 	}
 	if status == "active" && role == "admin" {
-		var others int
-		if err = tx.QueryRow(ctx, `SELECT count(*) FROM paperboat.operator_accounts WHERE role='admin' AND status='active' AND id<>$1`, target).Scan(&others); err != nil {
+		if err = otherAdminTx(ctx, tx, target); err != nil {
 			return "", err
-		}
-		if others == 0 {
-			return "", ErrConflict
 		}
 	}
 	if _, err = tx.Exec(ctx, `UPDATE paperboat.operator_accounts SET status='disabled' WHERE id=$1`, target); err != nil {
@@ -134,6 +128,107 @@ func SetDisabledTx(ctx context.Context, tx *db.Tx, actor, target string, disable
 	}
 	_, err = revokeAll(ctx, tx, target)
 	return "disabled", err
+}
+
+// otherAdminTx answers ErrConflict when target is the last admin who can act. The caller holds adminsLock.
+func otherAdminTx(ctx context.Context, tx *db.Tx, target string) error {
+	var others bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM operator_accounts a WHERE a.role='admin' AND a.id<>$1 AND `+activeOperator+`)`, target).Scan(&others); err != nil {
+		return err
+	}
+	if !others {
+		return ErrConflict
+	}
+	return nil
+}
+
+// AccountEndsTx is called before an account is suspended, banned or deleted: the last admin cannot be (ErrConflict), and an
+// admin's sessions end with the account.
+func AccountEndsTx(ctx context.Context, tx *db.Tx, userID string) error {
+	var id, role, status string
+	err := tx.QueryRow(ctx, `SELECT id,role,status FROM operator_accounts WHERE user_id=$1`, userID).Scan(&id, &role, &status)
+	if operatorAuthNoRowsOnly(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, adminsLock); err != nil {
+		return err
+	}
+	if role == "admin" && status == "active" {
+		if err = otherAdminTx(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	_, err = revokeAll(ctx, tx, id)
+	return err
+}
+
+// EndSessionsTx ends the admin panel sessions of an account; most accounts have none.
+func EndSessionsTx(ctx context.Context, tx *db.Tx, userID string) error {
+	_, err := tx.Exec(ctx, `UPDATE operator_sessions SET revoked_at=now() WHERE operator_id=(SELECT id FROM operator_accounts WHERE user_id=$1) AND revoked_at IS NULL`, userID)
+	return err
+}
+
+// ActiveAdminTx says whether anybody can act as an admin.
+func ActiveAdminTx(ctx context.Context, tx *db.Tx) (found bool, err error) {
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM operator_accounts a WHERE a.role='admin' AND `+activeOperator+`)`).Scan(&found)
+	return found, err
+}
+
+// AdminWithProviderTx says whether an admin who can act has signed in through a provider that is on, other than except.
+func AdminWithProviderTx(ctx context.Context, tx *db.Tx, except string) (found bool, err error) {
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM operator_accounts a JOIN user_identities i ON i.user_id=a.user_id
+ JOIN sign_in_providers p ON i.provider='oidc:'||p.id AND p.enabled AND p.id<>$1 WHERE a.role='admin' AND `+activeOperator+`)`, except).Scan(&found)
+	return found, err
+}
+
+// AccountOperatorTx is the operator an account is, if it is an active one.
+func AccountOperatorTx(ctx context.Context, tx *db.Tx, userID string) (id, role string, err error) {
+	err = tx.QueryRow(ctx, `SELECT a.id,a.role FROM operator_accounts a WHERE a.user_id=$1 AND `+activeOperator, userID).Scan(&id, &role)
+	if operatorAuthNoRowsOnly(err) {
+		return "", "", ErrNotFound
+	}
+	return id, role, err
+}
+
+// GrantTx gives an account a role in the admin panel, or changes the one it has. Its password and second factor stay the
+// account's.
+func GrantTx(ctx context.Context, tx *db.Tx, userID, role string) (operatorID string, err error) {
+	if !validRole(role) {
+		return "", ErrInvalid
+	}
+	id, err := uuid.NewRandom()
+	if err != nil {
+		return "", err
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO operator_accounts(id,email,display_name,password_hash,role,user_id)
+ SELECT $1,lower(primary_email),left(display_name,80),$3,$4,id FROM users WHERE id=$2 AND status='active'
+ ON CONFLICT (user_id) DO UPDATE SET role=EXCLUDED.role,status='active' RETURNING id`, "operator_"+id.String(), userID, unsetPassword, role).Scan(&operatorID)
+	if operatorAuthNoRowsOnly(err) {
+		return "", ErrNotFound
+	}
+	return operatorID, err
+}
+
+// InviteAccountTx is InviteTx on a server with its own accounts: the person has an account already, and becomes staff with
+// their next sign-in to the admin panel. ErrNotFound: nobody has an account with this address yet.
+func InviteAccountTx(ctx context.Context, tx *db.Tx, email, role string) (Invitation, error) {
+	var userID string
+	var staff bool
+	err := tx.QueryRow(ctx, `SELECT u.id,EXISTS(SELECT 1 FROM operator_accounts a WHERE a.user_id=u.id AND a.status='active') FROM users u WHERE u.status='active' AND lower(u.primary_email)=$1`, canonicalEmail(email)).Scan(&userID, &staff)
+	if operatorAuthNoRowsOnly(err) {
+		return Invitation{}, ErrNotFound
+	}
+	if err != nil {
+		return Invitation{}, err
+	}
+	if staff {
+		return Invitation{}, ErrConflict
+	}
+	id, err := GrantTx(ctx, tx, userID, role)
+	return Invitation{OperatorID: id}, err
 }
 
 // ResetMFATx deletes the operator's authenticator and recovery codes and ends all their sessions (a signed-in
@@ -145,14 +240,13 @@ func ResetMFATx(ctx context.Context, tx *db.Tx, actor, target string) error {
 	if _, _, err := lockOperator(ctx, tx, target); err != nil {
 		return err
 	}
+	var userID *string
+	if err := tx.QueryRow(ctx, `SELECT user_id FROM operator_accounts WHERE id=$1`, target).Scan(&userID); err != nil {
+		return err
+	}
 	// A lockout from failed codes ends with the factor it guarded, so the operator can enrol at their next sign-in.
-	if _, err := tx.Exec(ctx, `UPDATE paperboat.operator_accounts SET failed_attempts=0,locked_until=NULL WHERE id=$1`, target); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `DELETE FROM paperboat.operator_totp WHERE operator_id=$1`, target); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `DELETE FROM paperboat.operator_recovery_codes WHERE operator_id=$1`, target); err != nil {
+	kind, holder := holderOf(target, userID)
+	if err := kind.RemoveFactor(ctx, tx, holder); err != nil {
 		return err
 	}
 	_, err := revokeAll(ctx, tx, target)
@@ -193,24 +287,17 @@ func (s *Service) setupInvited(ctx context.Context, email, token, password, name
 	// A wrong or expired token is refused before the password hash is computed, so garbage requests stay cheap.
 	var valid bool
 	if err := s.Store.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.operator_accounts a JOIN paperboat.operator_invitations i ON i.operator_id=a.id
- WHERE a.email=$1 AND a.status='active' AND a.password_hash=$2 AND i.token_hash=$3 AND i.expires_at>now())`, email, unsetPassword, hash(token)).Scan(&valid); err != nil {
+ WHERE a.email=$1 AND a.status='active' AND a.password_hash=$2 AND i.token_hash=$3 AND i.expires_at>now())`, email, unsetPassword, credentials.Hash(token)).Scan(&valid); err != nil {
 		return Session{}, err
 	}
 	if !valid {
 		return Session{}, ErrInvalid
 	}
-	encoded, err := passwordHash(password)
+	encoded, err := credentials.HashPassword(password)
 	if err != nil {
 		return Session{}, err
 	}
-	sessionToken, err := randomToken()
-	if err != nil {
-		return Session{}, err
-	}
-	csrf, err := randomToken()
-	if err != nil {
-		return Session{}, err
-	}
+	sessionToken, csrf := credentials.Token(), credentials.Token()
 	tx, err := s.Store.SQL().BeginTx(ctx, nil)
 	if err != nil {
 		return Session{}, err
@@ -218,7 +305,7 @@ func (s *Service) setupInvited(ctx context.Context, email, token, password, name
 	defer captureOperatorAuthRollback(tx, &resultErr)
 	account := Account{Email: email, Name: name}
 	err = tx.QueryRowContext(ctx, `SELECT a.id,a.role FROM paperboat.operator_accounts a JOIN paperboat.operator_invitations i ON i.operator_id=a.id
- WHERE a.email=$1 AND a.status='active' AND a.password_hash=$2 AND i.token_hash=$3 AND i.expires_at>now() FOR UPDATE OF a,i`, email, unsetPassword, hash(token)).Scan(&account.ID, &account.Role)
+ WHERE a.email=$1 AND a.status='active' AND a.password_hash=$2 AND i.token_hash=$3 AND i.expires_at>now() FOR UPDATE OF a,i`, email, unsetPassword, credentials.Hash(token)).Scan(&account.ID, &account.Role)
 	if operatorAuthNoRowsOnly(err) {
 		return Session{}, ErrInvalid
 	}
@@ -233,7 +320,7 @@ func (s *Service) setupInvited(ctx context.Context, email, token, password, name
 	}{
 		{`UPDATE paperboat.operator_accounts SET password_hash=$2,display_name=$3,failed_attempts=0,locked_until=NULL WHERE id=$1`, []any{account.ID, encoded, name}},
 		{`DELETE FROM paperboat.operator_invitations WHERE operator_id=$1`, []any{account.ID}},
-		{`INSERT INTO paperboat.operator_sessions(token_hash,operator_id,csrf_hash,expires_at,mfa_pending) VALUES($1,$2,$3,$4,true)`, []any{hash(sessionToken), account.ID, hash(csrf), expires}},
+		{`INSERT INTO paperboat.operator_sessions(token_hash,operator_id,csrf_hash,expires_at,mfa_pending) VALUES($1,$2,$3,$4,true)`, []any{credentials.Hash(sessionToken), account.ID, credentials.Hash(csrf), expires}},
 	} {
 		if _, err = tx.ExecContext(ctx, statement.query, statement.args...); err != nil {
 			return Session{}, err

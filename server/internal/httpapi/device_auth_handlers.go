@@ -307,6 +307,9 @@ func writeDeviceError(w http.ResponseWriter, r *http.Request, err error) bool {
 	case "ip_blocked":
 		status = http.StatusForbidden
 		message = "Sign-in from this network is blocked. Contact support and quote the reference."
+	case "address_not_allowed":
+		status = http.StatusForbidden
+		message = addressNotAllowedMessage
 	case "workspace_forbidden":
 		status = http.StatusForbidden
 		message = "You cannot add machines to that workspace."

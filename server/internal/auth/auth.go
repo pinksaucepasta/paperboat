@@ -112,6 +112,7 @@ type Service struct {
 	providerEncryptionKey string
 	analytics             *posthogcapture.Client // optional: a new account is reported as signed_up
 	providerRefresh       *singleflight.Group    // one in-process provider refresh per session
+	ownAccounts           bool
 }
 
 // SetAnalytics reports each newly created account to product analytics (nil: off).
@@ -304,6 +305,12 @@ func (s *Service) AuthenticateRequest(ctx context.Context, r *http.Request) (Use
 			}
 		}
 	}
+	if s.ownAccounts {
+		// Once an hour at most: the person's list of sign-ins says when each was used.
+		if _, err := s.db.SQL().ExecContext(ctx, `UPDATE paperboat.sessions SET last_seen_at=now() WHERE id=$1 AND (last_seen_at IS NULL OR last_seen_at<now()-interval '1 hour')`, row.SessionID); err != nil {
+			return User{}, Session{}, err
+		}
+	}
 	user := User{ID: row.ID, ProviderSubject: row.WorkosSubject, PrimaryEmail: row.PrimaryEmail, EmailVerified: row.EmailVerified, DisplayName: row.DisplayName, Status: row.Status, Role: Role(row.Role), CreatedAt: row.CreatedAt}
 	session := Session{ID: row.SessionID, UserID: row.UserID, ExpiresAt: row.ExpiresAt, SignedInAt: row.SignedInAt}
 	if row.WorkosSessionID.Valid {
@@ -367,6 +374,9 @@ func (s *Service) RefreshCSRF(ctx context.Context, session Session) (string, err
 }
 
 func (s *Service) ShouldRotate(session Session) bool {
+	if s.ownAccounts {
+		return false // the length counts from the sign-in (signinrules), so there is nothing to renew
+	}
 	return !session.ExpiresAt.IsZero() && session.ExpiresAt.Before(s.now().Add(s.sessionPolicy.LoginRotateBefore))
 }
 
