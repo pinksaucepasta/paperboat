@@ -50,3 +50,12 @@ func TestRecordEdgeBandwidthKeepsItsPlanOnPostgres(t *testing.T) {
 		t.Fatal("a report without an owner recorded a bandwidth event")
 	}
 }
+
+// An edge's pull renews every admission it holds, all the time: with a B-tree on its expiry each renewal wrote every index again (758).
+func TestAdmissionRenewalsUpdateInPlaceOnPostgres(t *testing.T) {
+	f := newCeilingTeam(t)
+	if n := f.value(`SELECT count(*) FROM pg_index x JOIN pg_class i ON i.oid=x.indexrelid JOIN pg_am a ON a.oid=i.relam
+		WHERE x.indrelid='paperboat.usage_accounting_authorities'::regclass AND a.amname<>'brin' AND pg_get_indexdef(i.oid) ~ 'retain_until|admission_expires_at'`); n != 0 {
+		t.Fatalf("%d indexes keep a renewal from updating its row in place", n)
+	}
+}
