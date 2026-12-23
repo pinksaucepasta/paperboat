@@ -11,15 +11,16 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/ee/teamidentity"
+	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
 )
 
 // P-27: a provider refusal (WorkOS 400) is a 422 that says what was rejected and does not ask for a retry; a provider
 // outage stays the retryable 503.
 func TestTeamIdentityProviderRefusalIsNotUnavailability(t *testing.T) {
-	answer := func(err error) (int, ErrorResponse) {
+	answer := func(err error) (int, httpapi.ErrorResponse) {
 		recorder := httptest.NewRecorder()
 		writeTeamIdentityError(recorder, httptest.NewRequest(http.MethodPost, "/v1/teams/team_1/identity/portal", nil), err)
-		var body ErrorResponse
+		var body httpapi.ErrorResponse
 		if decodeErr := json.Unmarshal(recorder.Body.Bytes(), &body); decodeErr != nil {
 			t.Fatalf("body %q: %v", recorder.Body.String(), decodeErr)
 		}
