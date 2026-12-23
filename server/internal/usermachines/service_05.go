@@ -256,7 +256,7 @@ func (s *Service) PairingOwner(ctx context.Context, token string) (string, strin
 func (s *Service) RemovedBy(ctx context.Context, userID, userMachineID string) (bool, error) {
 	var removed bool
 	err := s.db.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.user_machines WHERE id=$1 AND user_id=$2 AND (deleted_at IS NOT NULL OR revoked_at IS NOT NULL))
- OR EXISTS(SELECT 1 FROM paperboat.audit_events WHERE event_type='user_machine.final_deleted' AND resource_type='user_machine' AND resource_id=$1 AND actor_user_id=$2)`, userMachineID, userID).Scan(&removed)
+ OR EXISTS(SELECT 1 FROM paperboat.audit_events WHERE event_type='machine.deleted' AND resource_type='user_machine' AND resource_id=$1 AND actor_user_id=$2)`, userMachineID, userID).Scan(&removed)
 	return removed, err
 }
 
@@ -265,7 +265,7 @@ func (s *Service) auditRename(ctx context.Context, tx *db.Tx, userID, previous s
 	if row.Alias == previous {
 		return nil
 	}
-	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.renamed", ResourceType: "user_machine", ResourceID: row.ID, IdempotencyKey: "user_machine.renamed:" + row.ID + ":" + strconv.FormatInt(row.Version, 10), Metadata: map[string]any{"alias": row.Alias, "version": row.Version}})
+	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.renamed", ResourceType: "user_machine", ResourceID: row.ID, IdempotencyKey: "machine.renamed:" + row.ID + ":" + strconv.FormatInt(row.Version, 10), Metadata: map[string]any{"alias": row.Alias, "version": row.Version}})
 }
 
 func (s *Service) Rename(ctx context.Context, userID, userMachineID, alias string) (UserMachine, error) {
@@ -313,7 +313,7 @@ func (s *Service) Update(ctx context.Context, userID, userMachineID string, alia
 				return err
 			}
 			result = mapMachine(row)
-			if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.renamed", ResourceType: "user_machine", ResourceID: userMachineID, IdempotencyKey: "user_machine.renamed:" + userMachineID + ":" + strconv.FormatInt(row.Version, 10), Metadata: map[string]any{"alias": *alias, "version": row.Version}}); err != nil {
+			if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.renamed", ResourceType: "user_machine", ResourceID: userMachineID, IdempotencyKey: "machine.renamed:" + userMachineID + ":" + strconv.FormatInt(row.Version, 10), Metadata: map[string]any{"alias": *alias, "version": row.Version}}); err != nil {
 				return err
 			}
 		}
@@ -326,7 +326,7 @@ func (s *Service) Update(ctx context.Context, userID, userMachineID string, alia
 				return err
 			}
 			result = mapMachine(row)
-			return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.device_type_set", ResourceType: "user_machine", ResourceID: userMachineID, IdempotencyKey: "user_machine.device_type_set:" + userMachineID + ":" + strconv.FormatInt(row.Version, 10), Metadata: map[string]any{"device_type": *deviceType, "version": row.Version}})
+			return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.type_changed", ResourceType: "user_machine", ResourceID: userMachineID, IdempotencyKey: "machine.type_changed:" + userMachineID + ":" + strconv.FormatInt(row.Version, 10), Metadata: map[string]any{"device_type": *deviceType, "version": row.Version}})
 		}
 		return nil
 	})
@@ -944,8 +944,7 @@ func (s *Service) Disconnect(ctx context.Context, userID, userMachineID string) 
 	if err := s.revokeUserMachineControl(ctx, userID, userMachineID, false); err != nil {
 		return err
 	}
-	auditErr := s.audit.Write(ctx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.disconnected", ResourceType: "user_machine", ResourceID: userMachineID, IdempotencyKey: "user_machine.disconnected:" + userMachineID, Metadata: map[string]any{}})
-	return errors.Join(auditErr, s.RevokeUserMachineSessions(ctx, userMachineID, "user_machine_disconnected"))
+	return s.RevokeUserMachineSessions(ctx, userMachineID, "user_machine_disconnected")
 }
 
 func expireAuthenticatedMachineInstallationPairingsTx(ctx context.Context, tx *db.Tx, machineID string, now time.Time) error {
@@ -985,8 +984,8 @@ func (s *Service) DeleteMachinesTx(ctx context.Context, tx *db.Tx, userID string
 		}
 		for _, m := range chunk {
 			if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser,
-				EventType: "user_machine.deleted", ResourceType: "user_machine", ResourceID: m.ID,
-				IdempotencyKey: "user_machine.deleted:" + m.ID, Metadata: map[string]any{"alias": m.Alias}}); err != nil {
+				EventType: "machine.removed", ResourceType: "user_machine", ResourceID: m.ID,
+				IdempotencyKey: "machine.removed:" + m.ID, Metadata: map[string]any{"alias": m.Alias}}); err != nil {
 				return err
 			}
 		}
@@ -1047,12 +1046,12 @@ func (s *Service) revokeUserMachineControlTx(ctx context.Context, tx *db.Tx, use
 	if err := db.RevokeMachineEnvironmentTx(ctx, tx, machine.EnvironmentID, now); err != nil {
 		return err
 	}
+	event := "machine.disconnected"
 	if deleted {
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser,
-			EventType: "user_machine.deleted", ResourceType: "user_machine", ResourceID: machine.ID,
-			IdempotencyKey: "user_machine.deleted:" + machine.ID, Metadata: map[string]any{"alias": machine.Alias}})
+		event = "machine.removed"
 	}
-	return nil
+	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: event, ResourceType: "user_machine", ResourceID: machine.ID,
+		IdempotencyKey: event + ":" + machine.ID, Metadata: map[string]any{"alias": machine.Alias}})
 }
 
 // RevokeUserMachineSessions records revocation before attempting the downstream

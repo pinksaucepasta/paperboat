@@ -4,6 +4,7 @@
 package activity
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -56,22 +58,29 @@ type Machine struct {
 // Event is the documented audit event shape (server/docs/teams-business.md), the same in the
 // API, the export and the stream.
 type Event struct {
-	ID         string         `json:"id"`
-	OccurredAt time.Time      `json:"occurred_at"`
-	Workspace  string         `json:"workspace"`
-	Action     string         `json:"action"`
-	Area       string         `json:"area"`
-	Phrase     string         `json:"phrase"`
-	Actor      Actor          `json:"actor"`
-	Target     Target         `json:"target"`
-	Machine    *Machine       `json:"machine,omitempty"`
-	Result     string         `json:"result"`
-	Reason     string         `json:"reason,omitempty"`
-	IP         string         `json:"ip,omitempty"`
-	UserAgent  string         `json:"user_agent,omitempty"`
-	RequestID  string         `json:"request_id,omitempty"`
-	Details    map[string]any `json:"details"`
-	sequence   int64
+	ID         string    `json:"id"`
+	OccurredAt time.Time `json:"occurred_at"`
+	Workspace  string    `json:"workspace"`
+	Action     string    `json:"action"`
+	Area       string    `json:"area"`
+	Phrase     string    `json:"phrase"`
+	Actor      Actor     `json:"actor"`
+	Target     Target    `json:"target"`
+	// Targets are what else it is about: the member whose role changed, the machine that was shared.
+	Targets []Target `json:"targets,omitempty"`
+	Machine *Machine `json:"machine,omitempty"`
+	Result  string   `json:"result"`
+	// Reason is the stable code of a refusal, or what the customer was told.
+	Reason string `json:"reason,omitempty"`
+	// Changes are the settings it changed, each before and after.
+	Changes []audit.Change `json:"changes,omitempty"`
+	// Note is an operator's own words. Only the operator's log has it.
+	Note      string         `json:"note,omitempty"`
+	IP        string         `json:"ip,omitempty"`
+	UserAgent string         `json:"user_agent,omitempty"`
+	RequestID string         `json:"request_id,omitempty"`
+	Details   map[string]any `json:"details"`
+	sequence  int64
 }
 type Page struct {
 	Items      []Event `json:"items"`
@@ -205,14 +214,19 @@ func (q Query) read(ws string, retention time.Duration, before int64) audit.Read
 	}
 	if q.Search != "" {
 		word := strings.ToLower(q.Search)
-		r.Filter(`strpos(lower(event_type||' '||coalesce(activity_target_name,'')||' '||coalesce(actor_email,'')),lower(?))>0`, q.Search, func(e *audit.Head) bool {
-			return strings.Contains(strings.ToLower(e.EventType+" "+e.TargetName+" "+e.ActorEmail), word)
+		r.Filter(`strpos(lower(event_type||' '||coalesce(activity_target_name,'')||' '||CASE WHEN actor_type='admin' THEN 'Paperboat' ELSE coalesce(actor_email,'') END),lower(?))>0`, q.Search, func(e *audit.Head) bool {
+			who := e.ActorEmail
+			if e.Staff() {
+				who = "Paperboat"
+			}
+			return strings.Contains(strings.ToLower(e.EventType+" "+e.TargetName+" "+who), word)
 		})
 	}
 	if q.Actor != "" {
 		email := strings.ToLower(q.Actor)
-		r.Filter(`(actor_user_id=? OR lower(actor_email)=lower(?) OR actor_token_id=?)`, q.Actor, func(e *audit.Head) bool {
-			return e.ActorUserID == q.Actor || strings.ToLower(e.ActorEmail) == email || e.ActorTokenID == q.Actor
+		// Never by an operator: a match would tell who it was.
+		r.Filter(`(actor_type<>'admin' AND (actor_user_id=? OR lower(actor_email)=lower(?) OR actor_token_id=?))`, q.Actor, func(e *audit.Head) bool {
+			return !e.Staff() && (e.ActorUserID == q.Actor || strings.ToLower(e.ActorEmail) == email || e.ActorTokenID == q.Actor)
 		}, audit.Term(audit.TermActor, q.Actor))
 	}
 	if q.Action != "" { // each an exact type or a dotted prefix
@@ -227,7 +241,8 @@ func (q Query) read(ws string, retention time.Duration, before int64) audit.Read
 		}, terms...)
 	}
 	if q.Target != "" {
-		r.Filter(`(resource_id=? OR activity_machine_id=?)`, q.Target, func(e *audit.Head) bool { return e.ResourceID == q.Target || e.MachineID == q.Target },
+		r.Filter(`(resource_id=? OR activity_machine_id=? OR targets @> jsonb_build_array(jsonb_build_object('id',?::text)))`, q.Target,
+			func(e *audit.Head) bool { return e.MachineID == q.Target || e.About(q.Target) },
 			audit.Term(audit.TermResource, q.Target), audit.Term(audit.TermMachine, q.Target))
 	}
 	if q.Result != "" {
@@ -236,14 +251,27 @@ func (q Query) read(ws string, retention time.Duration, before int64) audit.Read
 	return r
 }
 
-// view is the documented form of a stored event of workspace ws.
+// view is the documented form of a stored event of workspace ws, as its people see it. Of what an operator did they see
+// that Paperboat did it and what they were told, never who, from where, or the operator's note.
 func view(e audit.Row, ws string) Event {
+	event := OperatorView(e)
+	event.Workspace, event.Note = ws, ""
+	if event.Actor.Kind == "operator" {
+		event.Actor, event.IP, event.UserAgent, event.RequestID = Actor{Kind: "operator"}, "", "", ""
+		event.Changes, event.Details = nil, map[string]any{}
+	}
+	event.Details = teams.ProjectActivityMetadata(event.Details)
+	return event
+}
+
+// OperatorView is the documented form of a stored event with everything in it, for Paperboat's own staff.
+func OperatorView(e audit.Row) Event {
 	kind := audit.Describe(e.EventType)
-	event := Event{ID: e.ID, OccurredAt: e.CreatedAt, Workspace: ws, Action: e.EventType, Area: kind.Area, Phrase: kind.Phrase,
+	event := Event{ID: e.ID, OccurredAt: e.CreatedAt, Workspace: e.Workspace, Action: e.EventType, Area: kind.Area, Phrase: kind.Phrase,
 		Actor:  Actor{Kind: actorKind(e.ActorType, e.ActorTokenID), ID: e.ActorUserID, Email: e.ActorEmail},
 		Target: Target{Kind: e.ResourceType, ID: e.ResourceID, Name: e.TargetName},
-		Result: e.Result, Reason: e.Reason, IP: e.IP, UserAgent: e.UserAgent, sequence: e.Sequence}
-	// actor_token_id holds an API token id (apitok_…) or a recipe id (recipe_…).
+		Result: e.Result, Reason: e.Reason, Note: e.Note, IP: e.IP, UserAgent: e.UserAgent, sequence: e.Sequence}
+	// actor_token_id holds an API token id (apitok_…), a recipe id (recipe_…) or the id of an AI agent's connection.
 	if strings.HasPrefix(e.ActorTokenID, "recipe_") {
 		event.Actor.RecipeID = e.ActorTokenID
 	} else {
@@ -258,16 +286,62 @@ func view(e audit.Row, ws string) Event {
 	case "preview_lease":
 		event.Target.Kind = "preview"
 	}
+	for _, t := range e.ParseTargets() {
+		event.Targets = append(event.Targets, Target{Kind: t.Type, ID: t.ID, Name: t.Name})
+	}
+	if e.Changes != "" {
+		_ = json.Unmarshal([]byte(e.Changes), &event.Changes)
+	}
 	if e.MachineID != "" {
 		event.Machine = &Machine{ID: e.MachineID, Name: e.MachineName}
 	}
-	var raw map[string]any
-	if json.Unmarshal([]byte(e.Metadata), &raw) == nil {
-		event.RequestID, _ = raw["request_id"].(string)
+	event.Details = map[string]any{}
+	if json.Unmarshal([]byte(e.Metadata), &event.Details) == nil {
+		event.RequestID, _ = event.Details["request_id"].(string)
 	}
-	event.Details = teams.ProjectActivityMetadata(raw)
+	event.RequestID = cmp.Or(event.RequestID, e.RequestID)
 	delete(event.Details, "request_id")
 	return event
+}
+
+// NameUsersTx gives the accounts events are about their e-mail. It is not stored with the event, so that it goes when the
+// account is deleted.
+func NameUsersTx(ctx context.Context, tx *db.Tx, events []Event) error {
+	var ids []string
+	unnamed := func(visit func(*Target, string)) {
+		for i := range events {
+			for j := range events[i].Targets {
+				visit(&events[i].Targets[j], events[i].Targets[j].ID)
+			}
+			visit(&events[i].Target, strings.TrimPrefix(events[i].Target.ID, "personal:"))
+		}
+	}
+	isUser := func(t *Target) bool {
+		return t.Name == "" && (t.Kind == "user" || t.Kind == "account" || t.Kind == "billing_workspace" && strings.HasPrefix(t.ID, "personal:"))
+	}
+	unnamed(func(t *Target, id string) {
+		if isUser(t) {
+			ids = append(ids, id)
+		}
+	})
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `SELECT id,primary_email FROM users WHERE id=ANY($1::text[]) AND status<>'deleted'`, ids)
+	if err != nil {
+		return err
+	}
+	names := map[string]string{}
+	var id, email string
+	if _, err = pgx.ForEachRow(rows, []any{&id, &email}, func() error { names[id] = email; return nil }); err != nil {
+		return err
+	}
+	unnamed(func(t *Target, id string) {
+		if isUser(t) {
+			t.Name = names[id]
+		}
+	})
+	return nil
 }
 
 // actorKind maps the stored actor type to the documented one.
@@ -277,7 +351,7 @@ func actorKind(actorType, tokenID string) string {
 		return "recipe"
 	case actorType == "user" && tokenID != "":
 		return "api_token"
-	case actorType == "user", actorType == "directory":
+	case actorType == "user", actorType == "directory", actorType == "agent":
 		return actorType
 	case actorType == "admin":
 		return "operator"
@@ -315,10 +389,13 @@ func (s *Service) List(ctx context.Context, account string, scope workspace.Scop
 			events = events[:limit]
 			out.NextCursor = cursor(ws, events[limit-1].Sequence)
 		}
+		if err != nil {
+			return err
+		}
 		for _, e := range events {
 			out.Items = append(out.Items, view(e, ws))
 		}
-		return err
+		return NameUsersTx(ctx, tx, out.Items)
 	})
 	return out, err
 }

@@ -383,7 +383,7 @@ func TestRetriedKeyMustMeanTheSameWriteAndRetractIsAuditedOncePostgres(t *testin
 		}
 	}
 	var events int
-	f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_type='announcement' AND resource_id=$1 AND event_type='operator.announcement_retract'`, a.ID).Scan(&events)
+	f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_type='announcement' AND resource_id=$1 AND event_type='announcement.retracted'`, a.ID).Scan(&events)
 	if events != 1 {
 		t.Fatalf("retract audited %d times, want once", events)
 	}

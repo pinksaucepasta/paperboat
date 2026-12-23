@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
@@ -65,7 +66,7 @@ func flowsGet(reader *flowlog.Reader) http.HandlerFunc {
 	}
 }
 
-// flowsExport streams the flow log as a CSV or JSON file (team workspaces).
+// flowsExport streams the flow log as a CSV or JSON lines file (team workspaces).
 func flowsExport(reader *flowlog.Reader) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)
@@ -74,8 +75,8 @@ func flowsExport(reader *flowlog.Reader) http.HandlerFunc {
 			return
 		}
 		format := r.URL.Query().Get("format")
-		if format != "csv" && format != "json" {
-			writeError(w, r, 400, "invalid_flows_query", "Choose an export format: csv or json.")
+		if !slices.Contains(activity.Formats, format) {
+			writeError(w, r, 400, "invalid_flows_query", "Choose an export format: csv or jsonl.")
 			return
 		}
 		out := &deferredHeader{w: w, format: format, team: scope.ID, log: "flows"}

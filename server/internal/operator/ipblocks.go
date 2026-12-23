@@ -31,7 +31,7 @@ type AccountIPs struct {
 // maxRecentIPs bounds the addresses one account shows.
 const maxRecentIPs = 25
 
-var loginEvents = []string{"auth.login", "auth.device.completed", "auth.client.approved", "auth.client.api_token", "auth.client.recipe"}
+var loginEvents = []string{"user.signed_in", "device_sign_in.completed", "cli.approved", "api_token.signed_in", "recipe.session_started"}
 
 func readAccountIPs(ctx context.Context, tx *db.Tx, account string) (AccountIPs, error) {
 	out := AccountIPs{AccountID: account, IPs: []RecentIP{}}

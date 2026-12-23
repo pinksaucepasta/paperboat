@@ -111,7 +111,7 @@ func TestPlanGrantAndRevokeThroughTheWorkspaceRow(t *testing.T) {
 		t.Fatalf("a stale revision: %v", err)
 	}
 	var events int
-	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='operator.plan_grant' AND resource_id=$1 AND metadata->>'product_code'=$2 AND resource_type='billing_workspace'`, personal, pro).Scan(&events); err != nil || events != 1 {
+	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='plan.granted' AND resource_id=$1 AND metadata->>'product_code'=$2 AND resource_type='billing_workspace'`, personal, pro).Scan(&events); err != nil || events != 1 {
 		t.Fatalf("audit events=%d %v", events, err)
 	}
 	// A new grant replaces the old one; revoke ends it; a second revoke finds no grant.

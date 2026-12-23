@@ -128,7 +128,8 @@ func (s *Service) MutateRegion(ctx context.Context, actor, key string, in Region
 	if !validCommon(actor, key, in.ID, in.Reason) || !regionIdentifier.MatchString(in.ID) || len(in.DisplayName) > 80 || in.Revision < 0 || (in.Action != "create" && in.Action != "update" && in.Action != "enable" && in.Action != "disable" && in.Action != "replace") {
 		return out, ErrInvalid
 	}
-	err := s.mutate(ctx, actor, key, "region."+in.Action, in.ID, in, &out, func(ctx context.Context, tx *db.Tx) error {
+	err := s.mutate(ctx, actor, key, map[string]string{"create": "region.created", "update": "region.changed", "enable": "region.enabled", "disable": "region.disabled", "replace": "region.emptied"}[in.Action], in.ID, in, &out, func(ctx context.Context, tx *db.Tx, event *audit.Event) error {
+		event.TargetName = in.DisplayName
 		if in.Action == "create" {
 			if in.Revision != 0 || in.DisplayName == "" {
 				return ErrInvalid
@@ -154,6 +155,7 @@ func (s *Service) MutateRegion(ctx context.Context, actor, key string, in Region
 		if revision != in.Revision || (in.Action == "replace" && enabled) {
 			return ErrConflict
 		}
+		event.TargetName = name
 		if in.Action == "replace" {
 			out = Region{ID: in.ID, DisplayName: name, Enabled: enabled, Revision: revision}
 			return tx.QueryRow(ctx, `SELECT updated_at FROM operator_regions WHERE id=$1`, in.ID).Scan(&out.UpdatedAt)
@@ -163,6 +165,7 @@ func (s *Service) MutateRegion(ctx context.Context, actor, key string, in Region
 			if in.DisplayName == "" {
 				return ErrInvalid
 			}
+			event.Changes = audit.Changed(audit.Change{Field: "name", Before: name, After: in.DisplayName})
 			name = in.DisplayName
 		case "enable":
 			enabled = true
@@ -196,6 +199,8 @@ func (s *Service) MutateRegion(ctx context.Context, actor, key string, in Region
 	return out, nil
 }
 
+var nodeEvents = map[string]string{"verify-ingress": "node.address_checked", "site": "node.city_set", "drain": "node.draining", "drain-move": "node.emptied", "resume": "node.resumed", "retire": "node.removed"}
+
 func (s *Service) MutateNode(ctx context.Context, actor, key string, in NodeMutation) (NodeMutationResult, error) {
 	var out NodeMutationResult
 	if !validCommon(actor, key, in.NodeID, in.Reason) || in.Revision < 0 {
@@ -228,7 +233,7 @@ func (s *Service) MutateNode(ctx context.Context, actor, key string, in NodeMuta
 			}
 		}
 	}
-	err := s.mutate(ctx, actor, key, "node."+in.Action, in.NodeID, in, &out, func(ctx context.Context, tx *db.Tx) error {
+	err := s.mutate(ctx, actor, key, nodeEvents[in.Action], in.NodeID, in, &out, func(ctx context.Context, tx *db.Tx, event *audit.Event) error {
 		switch in.Action {
 		case "verify-ingress":
 			if err := recordNodeIngress(ctx, tx, probe); err != nil {
@@ -239,13 +244,15 @@ func (s *Service) MutateNode(ctx context.Context, actor, key string, in NodeMuta
 			if !validSite(in.Site) {
 				return ErrInvalid
 			}
-			tag, err := tx.Exec(ctx, `UPDATE control_tunnel_nodes SET site=$2 WHERE id=$1 AND state<>'retired'`, in.NodeID, in.Site)
+			var before string
+			err := tx.QueryRow(ctx, `UPDATE control_tunnel_nodes n SET site=$2 FROM (SELECT id,coalesce(site,'') site FROM control_tunnel_nodes WHERE id=$1 AND state<>'retired' FOR UPDATE) old WHERE n.id=old.id RETURNING old.site`, in.NodeID, in.Site).Scan(&before)
+			if err == pgx.ErrNoRows {
+				return ErrNotFound
+			}
 			if err != nil {
 				return err
 			}
-			if tag.RowsAffected() != 1 {
-				return ErrNotFound
-			}
+			event.Changes = audit.Changed(audit.Change{Field: "city", Before: before, After: in.Site})
 		case "drain", "drain-move", "resume", "retire":
 			if in.Revision < 1 {
 				return ErrInvalid
@@ -292,7 +299,11 @@ func (s *Service) MutateNode(ctx context.Context, actor, key string, in NodeMuta
 		default:
 			return ErrInvalid
 		}
-		return readNodeTx(ctx, tx, in.NodeID, &out.Node)
+		if err := readNodeTx(ctx, tx, in.NodeID, &out.Node); err != nil {
+			return err
+		}
+		event.TargetName = out.Node.EndpointHost
+		return nil
 	})
 	if err != nil {
 		return NodeMutationResult{}, err
@@ -357,10 +368,7 @@ func (s *Service) ListRegions(ctx context.Context, actor, after string, limit in
 			out.Items = append(out.Items, v)
 		}
 		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "operator.infrastructure.regions_listed", ResourceType: "infrastructure_region", ResourceID: "*"})
+		return rows.Err()
 	})
 	if err != nil {
 		return RegionPage{}, err
@@ -403,10 +411,7 @@ func (s *Service) ListNodes(ctx context.Context, actor, region, after string, li
 			out.Items = append(out.Items, v)
 		}
 		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "operator.infrastructure.nodes_listed", ResourceType: "infrastructure_node", ResourceID: region})
+		return rows.Err()
 	})
 	if err != nil {
 		return NodePage{}, err
@@ -428,16 +433,9 @@ func allowRead(ctx context.Context, tx *db.Tx, actor string) error {
 	return nil
 }
 
-func (s *Service) mutate(ctx context.Context, actor, key, kind, target string, request, resultValue any, fn func(context.Context, *db.Tx) error) error {
+func (s *Service) mutate(ctx context.Context, actor, key, kind, target string, request, resultValue any, fn func(context.Context, *db.Tx, *audit.Event) error) error {
 	raw, _ := json.Marshal(request)
 	hash := sha256.Sum256(raw)
-	reason := ""
-	switch value := request.(type) {
-	case RegionMutation:
-		reason = value.Reason
-	case NodeMutation:
-		reason = value.Reason
-	}
 	return s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		switch result := resultValue.(type) {
 		case *NodeMutationResult:
@@ -471,7 +469,9 @@ func (s *Service) mutate(ctx context.Context, actor, key, kind, target string, r
 		if err != pgx.ErrNoRows {
 			return err
 		}
-		if err = fn(ctx, tx); err != nil {
+		resource, _, _ := strings.Cut(kind, ".")
+		event := audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: kind, ResourceType: resource, ResourceID: target, IdempotencyKey: key}
+		if err = fn(ctx, tx, &event); err != nil {
 			return err
 		}
 		result, _ = json.Marshal(resultValue)
@@ -482,7 +482,7 @@ func (s *Service) mutate(ctx context.Context, actor, key, kind, target string, r
 			}
 			return err
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "operator.infrastructure." + kind, ResourceType: "infrastructure", ResourceID: target, IdempotencyKey: key, Metadata: map[string]any{"reason": reason}})
+		return s.audit.WriteTx(ctx, tx, event)
 	})
 }
 
@@ -511,7 +511,7 @@ func validSite(v string) bool {
 }
 
 func validCommon(actor, key, target, reason string) bool {
-	return identifier.MatchString(actor) && len(key) >= 8 && len(key) <= 200 && identifier.MatchString(key) && identifier.MatchString(target) && identifier.MatchString(reason)
+	return identifier.MatchString(actor) && len(key) >= 8 && len(key) <= 200 && identifier.MatchString(key) && identifier.MatchString(target) && len(reason) <= audit.MaxText
 }
 
 func mapErr(err error) error {

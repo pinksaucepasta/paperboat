@@ -49,8 +49,13 @@ type Input struct {
 	CIDR string `json:"cidr,omitempty"`
 	// Subscriptions and BlockIPs only ride an account_ban: what happens to the account's paid subscriptions (keep, period_end
 	// or immediate; empty keeps them) and the networks to block along with it.
-	Subscriptions string   `json:"subscriptions,omitempty"`
-	BlockIPs      []string `json:"block_ips,omitempty"`
+	Subscriptions string `json:"subscriptions,omitempty"`
+	// Note rides the actions whose reason is mailed to the customer (account_ban, team_ban, publication_block): what the
+	// operator adds for the audit log alone.
+	Note string `json:"note,omitempty"`
+	// ReportID rides a publication_block: the abuse report it answers.
+	ReportID string   `json:"report_id,omitempty"`
+	BlockIPs []string `json:"block_ips,omitempty"`
 }
 type Result struct {
 	ResourceID string `json:"resource_id"`
@@ -65,6 +70,9 @@ type Result struct {
 	GrantID string `json:"grant_id,omitempty"`
 	// Teams counts the teams an account ban suspended along with it, or the unban restored.
 	Teams int64 `json:"teams,omitempty"`
+
+	name    string         // what the target is called, for the audit event of what no table names
+	targets []audit.Target // what else the action reached
 }
 type Service struct {
 	store       *db.DB
@@ -83,7 +91,7 @@ func (s *Service) ConfigureMail(policy config.TransactionalMail, enabled bool) {
 
 func (s *Service) Execute(ctx context.Context, actorID, key, kind, target, reason string, input Input) (Result, error) {
 	actorID, key, kind, target, reason = strings.TrimSpace(actorID), strings.TrimSpace(key), strings.TrimSpace(kind), strings.TrimSpace(target), strings.TrimSpace(reason)
-	if s == nil || s.store == nil || actorID == "" || len(key) < 8 || len(key) > 256 || target == "" || len(target) > 256 || reason == "" || len(reason) > 512 || !validKind(kind) || !inputFits(kind, input) {
+	if s == nil || s.store == nil || actorID == "" || len(key) < 8 || len(key) > 256 || target == "" || len(target) > 256 || reason == "" && events[kind].reason || len(reason) > audit.MaxText || len(input.Note) > audit.MaxText || !validKind(kind) || !inputFits(kind, input) {
 		return Result{}, ErrInvalid
 	}
 	request, _ := json.Marshal(struct {
@@ -172,10 +180,6 @@ func (s *Service) Execute(ctx context.Context, actorID, key, kind, target, reaso
 			if err = staffAction(ctx, tx, actorID, kind, target, input, &result); err != nil {
 				return err
 			}
-		case "relay_drain", "relay_resume":
-			if err = relayAction(ctx, tx, target, kind == "relay_drain", input.Revision, &result); err != nil {
-				return err
-			}
 		case "publication_block", "publication_unblock":
 			if err = s.publicationAction(ctx, tx, actorID, target, reason, kind == "publication_block", input, &result); err != nil {
 				return err
@@ -197,7 +201,14 @@ func (s *Service) Execute(ctx context.Context, actorID, key, kind, target, reaso
 		if _, err = tx.Exec(ctx, `INSERT INTO operator_actions(actor_user_id,idempotency_key,kind,target,request_hash,result) VALUES($1,$2,$3,$4,$5,$6)`, actorID, key, kind, target, hash[:], raw); err != nil {
 			return err
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actorID, ActorType: audit.ActorAdmin, EventType: "operator." + kind, ResourceType: resourceType(kind), ResourceID: auditResource(kind, target, result), IdempotencyKey: key, Metadata: auditMetadata(kind, reason, input, result)})
+		event := audit.Event{ActorUserID: actorID, ActorType: audit.ActorAdmin, EventType: events[kind].name, ResourceType: resourceType(kind), ResourceID: auditResource(kind, target, result),
+			TargetName: result.name, Targets: result.targets, IdempotencyKey: key, Note: input.Note, Metadata: auditMetadata(kind, input, result)}
+		if events[kind].sent {
+			event.Reason = reason
+		} else {
+			event.Note = reason
+		}
+		return s.audit.WriteTx(ctx, tx, event)
 	})
 	return result, err
 }
@@ -361,56 +372,35 @@ func sessionsRevokeAction(ctx context.Context, tx *db.Tx, target string, revisio
 	return nil
 }
 
-func relayAction(ctx context.Context, tx *db.Tx, target string, drain bool, revision int64, out *Result) error {
-	// Managed nodes have a configuration revision independent of runtime heartbeats.
-	// All their operator transitions go through that owner, avoiding competing CAS paths.
-	var managed bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM managed_node_authority WHERE node_id=$1)`, target).Scan(&managed); err != nil {
-		return err
-	}
-	if managed {
-		return ErrConflict
-	}
-
-	var state string
-	var version int64
-	var drained bool // offline with the drain's deadline still set: an operator drain whose grace ended
-	if err := tx.QueryRow(ctx, `SELECT state,version,state='offline' AND drain_deadline IS NOT NULL FROM control_tunnel_nodes WHERE id=$1 AND roles @> ARRAY['relay']::text[] FOR UPDATE`, target).Scan(&state, &version, &drained); err != nil {
-		if operatorNoRowsOnly(err) {
-			return ErrNotFound
-		}
-		return err
-	}
-	if revision != version {
-		return ErrConflict
-	}
-	wanted := "registered"
-	if drain {
-		wanted = "draining"
-	}
-	if state != wanted {
-		if drain && state != "ready" && state != "registered" {
-			return ErrConflict
-		}
-		if !drain && state != "draining" && !drained {
-			return ErrConflict
-		}
-		if _, err := tx.Exec(ctx, `UPDATE control_tunnel_nodes SET state=$2,ready=false,drain_deadline=CASE WHEN $2='draining' THEN now()+interval '30 seconds' ELSE NULL END,version=version+1,updated_at=now() WHERE id=$1`, target, wanted); err != nil {
-			return err
-		}
-		version++
-	}
-	*out = Result{ResourceID: target, State: wanted, Version: version}
-	return nil
+// events is what each kind of action is called in the audit log, whether the operator must say why, and whether the customer
+// is told: then the reason is what the mail says, and Input.Note is the operator's own.
+var events = map[string]struct {
+	name         string
+	reason, sent bool
+}{
+	"account_ban":              {"user.banned", true, true},
+	"account_unban":            {"user.unbanned", false, false},
+	"account_sessions_revoke":  {"user.signed_out_everywhere", true, false},
+	"plan_grant":               {"plan.granted", true, false},
+	"plan_revoke":              {"plan.grant_ended", true, false},
+	"entitlement_grant":        {"allowance.granted", true, false},
+	"entitlement_revoke":       {"allowance.ended", true, false},
+	"ip_block_add":             {"ip.blocked", true, false},
+	"ip_block_remove":          {"ip.unblocked", false, false},
+	"team_ban":                 {"team.banned", true, true},
+	"team_unban":               {"team.unbanned", false, false},
+	"tunnel_disable":           {"tunnel.paused", true, false},
+	"tunnel_enable":            {"tunnel.resumed", false, false},
+	"publication_block":        {"hostname.blocked", true, true},
+	"publication_unblock":      {"hostname.unblocked", false, false},
+	"operator_create":          {"operator.invited", false, false},
+	"operator_disable":         {"operator.disabled", true, false},
+	"operator_enable":          {"operator.enabled", false, false},
+	"operator_mfa_reset":       {"operator.authenticator_reset", true, false},
+	"operator_sessions_revoke": {"operator.signed_out", true, false},
 }
 
-func validKind(v string) bool {
-	switch v {
-	case "account_ban", "account_unban", "account_sessions_revoke", "plan_grant", "plan_revoke", "entitlement_grant", "entitlement_revoke", "ip_block_add", "ip_block_remove", "team_ban", "team_unban", "relay_drain", "relay_resume", "tunnel_disable", "tunnel_enable", "publication_block", "publication_unblock", "operator_create", "operator_disable", "operator_enable", "operator_mfa_reset", "operator_sessions_revoke":
-		return true
-	}
-	return false
-}
+func validKind(v string) bool { return events[v].name != "" }
 func allowed(role, kind string) bool {
 	if isStaffKind(kind) {
 		return role == "admin"
@@ -425,7 +415,7 @@ func resourceType(kind string) string {
 		return "operator_account"
 	}
 	if strings.HasPrefix(kind, "publication_") {
-		return "publication"
+		return "hostname"
 	}
 	if strings.HasPrefix(kind, "account_") {
 		return "account"
@@ -438,9 +428,6 @@ func resourceType(kind string) string {
 	}
 	if strings.HasPrefix(kind, "team_") {
 		return "team"
-	}
-	if strings.HasPrefix(kind, "relay_") {
-		return "relay"
 	}
 	return "tunnel"
 }

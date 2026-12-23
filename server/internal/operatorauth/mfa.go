@@ -271,7 +271,7 @@ func (s *Service) EnrollConfirm(ctx context.Context, token, csrf, code string) (
 		step := matchTOTP(secret, code, s.clock(), lastUsed)
 		if step == 0 {
 			invalid = true
-			return fail(ctx, tx, p.operatorID, s.audit(), "operator.mfa.enroll_failed")
+			return fail(ctx, tx, p.operatorID, s.audit(), "operator.authenticator_failed")
 		}
 		if _, err = tx.Exec(ctx, `UPDATE paperboat.operator_totp SET confirmed_at=now(),last_used_step=$2 WHERE operator_id=$1`, p.operatorID, step); err != nil {
 			return err
@@ -285,7 +285,7 @@ func (s *Service) EnrollConfirm(ctx context.Context, token, csrf, code string) (
 		if expires, err = complete(ctx, tx, token); err != nil {
 			return err
 		}
-		return s.audit().WriteTx(ctx, tx, audit.Event{ActorUserID: p.operatorID, ActorType: audit.ActorAdmin, EventType: "operator.mfa.enrolled", ResourceType: "operator_mfa", ResourceID: p.operatorID})
+		return s.audit().WriteTx(ctx, tx, audit.Event{ActorUserID: p.operatorID, ActorType: audit.ActorAdmin, EventType: "operator.authenticator_added", ResourceType: "operator_mfa", ResourceID: p.operatorID})
 	})
 	if err == nil && invalid {
 		err = ErrMFAInvalid
@@ -310,7 +310,7 @@ func (s *Service) Verify(ctx context.Context, token, csrf, code string) (expires
 		if !p.pending || !p.enrolled {
 			return ErrMFAState
 		}
-		event, metadata := "operator.mfa.verified", map[string]any{}
+		event, metadata := "operator.signed_in", map[string]any{}
 		ok := false
 		if isTOTPCode(code) {
 			secret, lastUsed, err := s.lockedSecret(ctx, tx, p.operatorID, true)
@@ -333,12 +333,12 @@ func (s *Service) Verify(ctx context.Context, token, csrf, code string) (expires
 				if err = tx.QueryRow(ctx, `SELECT count(*) FROM paperboat.operator_recovery_codes WHERE operator_id=$1 AND used_at IS NULL`, p.operatorID).Scan(&left); err != nil {
 					return err
 				}
-				event, metadata = "operator.mfa.recovery_used", map[string]any{"codes_left": left}
+				event, metadata = "operator.recovery_code_used", map[string]any{"codes_left": left}
 			}
 		}
 		if !ok {
 			invalid = true
-			return fail(ctx, tx, p.operatorID, s.audit(), "operator.mfa.verify_failed")
+			return fail(ctx, tx, p.operatorID, s.audit(), "operator.sign_in_failed")
 		}
 		if _, err = tx.Exec(ctx, `UPDATE paperboat.operator_accounts SET failed_attempts=0 WHERE id=$1`, p.operatorID); err != nil {
 			return err
@@ -379,7 +379,7 @@ func (s *Service) RegenerateRecoveryCodes(ctx context.Context, token, csrf, code
 		step := matchTOTP(secret, code, s.clock(), lastUsed)
 		if step == 0 {
 			invalid = true
-			return fail(ctx, tx, p.operatorID, s.audit(), "operator.mfa.regenerate_failed")
+			return fail(ctx, tx, p.operatorID, s.audit(), "operator.recovery_codes_failed")
 		}
 		if _, err = tx.Exec(ctx, `UPDATE paperboat.operator_totp SET last_used_step=$2 WHERE operator_id=$1`, p.operatorID, step); err != nil {
 			return err
@@ -387,7 +387,7 @@ func (s *Service) RegenerateRecoveryCodes(ctx context.Context, token, csrf, code
 		if codes, err = newRecoveryCodes(ctx, tx, p.operatorID); err != nil {
 			return err
 		}
-		return s.audit().WriteTx(ctx, tx, audit.Event{ActorUserID: p.operatorID, ActorType: audit.ActorAdmin, EventType: "operator.mfa.recovery_regenerated", ResourceType: "operator_mfa", ResourceID: p.operatorID})
+		return s.audit().WriteTx(ctx, tx, audit.Event{ActorUserID: p.operatorID, ActorType: audit.ActorAdmin, EventType: "operator.recovery_codes_replaced", ResourceType: "operator_mfa", ResourceID: p.operatorID})
 	})
 	if err == nil && invalid {
 		err = ErrMFAInvalid
@@ -416,7 +416,7 @@ func (s *Service) CheckTOTP(ctx context.Context, operatorID, code string) error 
 		step := matchTOTP(secret, code, s.clock(), lastUsed)
 		if step == 0 {
 			invalid = true
-			return fail(ctx, tx, operatorID, s.audit(), "operator.mfa.verify_failed")
+			return fail(ctx, tx, operatorID, s.audit(), "operator.sign_in_failed")
 		}
 		_, err = tx.Exec(ctx, `UPDATE paperboat.operator_totp SET last_used_step=$2 WHERE operator_id=$1`, operatorID, step)
 		return err

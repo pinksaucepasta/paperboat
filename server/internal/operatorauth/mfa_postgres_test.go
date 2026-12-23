@@ -165,8 +165,8 @@ func TestOperatorSecondFactorLifecycle(t *testing.T) {
 		t.Fatalf("the pending session must be revoked by the lockout: %v", err)
 	}
 	var failed, locked int
-	store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE actor_user_id=$1 AND event_type='operator.mfa.verify_failed'`, id).Scan(&failed)
-	store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE actor_user_id=$1 AND event_type IN ('operator.mfa.enrolled','operator.mfa.verified','operator.mfa.recovery_used')`, id).Scan(&locked)
+	store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE actor_user_id=$1 AND event_type='operator.sign_in_failed'`, id).Scan(&failed)
+	store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE actor_user_id=$1 AND event_type IN ('operator.authenticator_added','operator.signed_in','operator.recovery_code_used')`, id).Scan(&locked)
 	if failed < maxFailures || locked != 4 {
 		t.Fatalf("audit: %d failed, %d successes", failed, locked)
 	}

@@ -1,0 +1,163 @@
+package operator
+
+import (
+	"context"
+	"io"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/activity"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+)
+
+// AuditPage is one page of the whole audit log, newest first, in the shape the customers' logs have.
+type AuditPage struct {
+	Events    []activity.Event `json:"events"`
+	NextAfter string           `json:"next_after,omitempty"`
+}
+
+// recordOpened is the one read that is an event. It is left out unless it is asked for: it would drown the actions.
+const recordOpened = "customer_record.opened"
+
+var auditFilters = []string{"by", "actor", "action", "about", "result", "since", "until"}
+
+// auditRead selects events of every workspace. by=staff keeps what operators did; actor is an account, operator, token or
+// e-mail; action is a comma list of event types or the word before their dot; about is an account, team, machine or
+// anything else an event names, and what an account did itself.
+func auditRead(ctx context.Context, tx *db.Tx, target string) (read audit.Read, err error) {
+	f, err := parseFilter(target, auditFilters...)
+	if err != nil || !oneOf(f["by"], "staff") || !oneOf(f["result"], audit.ResultSuccess, audit.ResultDenied) {
+		return read, ErrInvalid
+	}
+	for key, at := range map[string]*time.Time{"since": &read.Since, "until": &read.Until} {
+		if f[key] == "" {
+			continue
+		}
+		if *at, err = time.Parse(time.RFC3339, f[key]); err != nil {
+			return read, ErrInvalid
+		}
+	}
+	if f["by"] == "staff" {
+		read.Filter(`actor_type=?`, string(audit.ActorAdmin), (*audit.Head).Staff, audit.TermStaff)
+	}
+	if actor := f["actor"]; actor != "" {
+		if strings.Contains(actor, "@") {
+			if err = tx.QueryRow(ctx, `SELECT coalesce((SELECT id FROM operator_accounts WHERE lower(email)=lower($1) LIMIT 1),(SELECT id FROM users WHERE lower(primary_email)=lower($1) LIMIT 1),$1)`, actor).Scan(&actor); err != nil {
+				return read, err
+			}
+		}
+		read.Filter(`(actor_user_id=? OR actor_token_id=?)`, actor, func(e *audit.Head) bool { return e.ActorUserID == actor || e.ActorTokenID == actor }, audit.Term(audit.TermActor, actor))
+	}
+	if about := f["about"]; about != "" {
+		read.Filter(`(actor_user_id=? OR resource_id=ANY(ARRAY[?,'personal:'||?,'team:'||?]) OR targets @> jsonb_build_array(jsonb_build_object('id',?::text)))`, about,
+			func(e *audit.Head) bool {
+				return e.ActorUserID == about || e.About(about) || e.ResourceID == "personal:"+about || e.ResourceID == "team:"+about
+			}, audit.Term(audit.TermActor, about), audit.Term(audit.TermResource, about),
+			audit.Term(audit.TermResource, "personal:"+about), audit.Term(audit.TermResource, "team:"+about))
+	}
+	if f["action"] != "" {
+		var types []string
+		var terms []int32
+		for a := range strings.SplitSeq(f["action"], ",") {
+			under := audit.TypesUnder(a)
+			if len(under) == 0 {
+				return read, ErrInvalid
+			}
+			types, terms = append(types, under...), append(terms, audit.Term(audit.TermType, a))
+		}
+		read.Filter(`event_type=ANY(?::text[])`, types, func(e *audit.Head) bool { return slices.Contains(types, e.EventType) }, terms...)
+	} else {
+		read.Filter(`event_type<>?`, recordOpened, func(e *audit.Head) bool { return e.EventType != recordOpened })
+	}
+	if f["result"] != "" {
+		read.Filter(`result=?`, f["result"], func(e *audit.Head) bool { return e.Result == f["result"] }, audit.Term(audit.TermResult, f["result"]))
+	}
+	return read, nil
+}
+
+func auditPage(ctx context.Context, tx *db.Tx, read audit.Read, limit int) ([]activity.Event, error) {
+	rows, err := read.PageTx(ctx, tx, limit)
+	if err != nil {
+		return nil, err
+	}
+	events := make([]activity.Event, len(rows))
+	for i, row := range rows {
+		events[i] = activity.OperatorView(row)
+	}
+	return events, activity.NameUsersTx(ctx, tx, events)
+}
+
+// readAudit is one page of the events the filters in target select. The cursor is the last event's sequence.
+func readAudit(ctx context.Context, tx *db.Tx, target, after string, limit int) (AuditPage, error) {
+	page := AuditPage{}
+	read, err := auditRead(ctx, tx, target)
+	if err != nil {
+		return page, err
+	}
+	if after != "" {
+		if read.Below, err = strconv.ParseInt(after, 10, 64); err != nil || read.Below < 1 {
+			return page, ErrInvalid
+		}
+	}
+	page.Events, err = auditPage(ctx, tx, read, limit+1)
+	if len(page.Events) > limit {
+		page.Events = page.Events[:limit]
+		page.NextAfter = strconv.FormatInt(page.Events[limit-1].Sequence(), 10)
+	}
+	return page, err
+}
+
+// ExportAudit writes the events the filters select, newest first and at most max, to w (activity.Formats). Each page is read
+// in its own short transaction, which checks the operator again. The export is an event itself, written before the first byte.
+func (s *Service) ExportAudit(ctx context.Context, actor auth.User, target, format string, max int, w io.Writer) error {
+	if !slices.Contains(activity.Formats, format) {
+		return ErrInvalid
+	}
+	var out *activity.Encoder
+	var below int64
+	for left := max; left > 0; {
+		want := min(audit.ChunkEvents, left)
+		var page []activity.Event
+		if err := s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+			var role, status string
+			if err := tx.QueryRow(ctx, `SELECT role,status FROM operator_accounts WHERE id=$1`, actor.ID).Scan(&role, &status); err != nil {
+				return operatorReadAuthorizationError(err)
+			}
+			if status != "active" || !allowed(auth.Role(role), "audit") {
+				return ErrForbidden
+			}
+			read, err := auditRead(ctx, tx, target)
+			if err != nil {
+				return err
+			}
+			if out == nil {
+				if err = s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor.ID, ActorType: audit.ActorAdmin, EventType: "audit_log.exported", ResourceType: "audit_log", ResourceID: "all",
+					Metadata: map[string]any{"format": format, "filters": target}}); err != nil {
+					return err
+				}
+			}
+			read.Below = below
+			page, err = auditPage(ctx, tx, read, want)
+			return err
+		}); err != nil {
+			return err
+		}
+		if out == nil {
+			out = activity.NewEncoder(format, w, true)
+		}
+		for _, e := range page {
+			if err := out.Event(e); err != nil {
+				return err
+			}
+			below = e.Sequence()
+		}
+		if left -= len(page); len(page) < want {
+			break
+		}
+	}
+	return out.Close()
+}

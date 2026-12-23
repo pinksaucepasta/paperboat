@@ -41,7 +41,7 @@ func (s *Service) execute(ctx context.Context, run Run, stage *StageState) (bool
 		since, _ := s.pickupSince(run, *stage)
 		return s.pickupDone(ctx, stage, since, true)
 	case StageSwitch:
-		return s.switchAccounts(ctx, stage)
+		return s.switchAccounts(ctx, run.OperatorID, stage)
 	case StageRevoke:
 		return s.revoke(ctx, run, stage)
 	case StageReseal:
@@ -56,13 +56,13 @@ func (s *Service) execute(ctx context.Context, run Run, stage *StageState) (bool
 
 // advanceAccounts moves up to a batch of accounts one CA step (publish adds the pending CA, retire removes the
 // retiring one) and returns how many it moved. having selects the accounts still waiting for the step.
-func (s *Service) advanceAccounts(ctx context.Context, stage *StageState, having, key string) (moved int, committed time.Time, err error) {
+func (s *Service) advanceAccounts(ctx context.Context, operatorID string, stage *StageState, having, key string) (moved int, committed time.Time, err error) {
 	ids, err := s.accounts(ctx, `SELECT account_id FROM paperboat.managed_ssh_user_cas GROUP BY account_id `+having+` ORDER BY account_id LIMIT $1`)
 	if err != nil {
 		return 0, time.Time{}, err
 	}
 	for _, id := range ids {
-		if _, err := s.cfg.SSH.AdvanceUserCA(ctx, id, s.now(), 0, 0); err != nil {
+		if _, err := s.cfg.SSH.AdvanceUserCA(ctx, operatorID, id, s.now(), 0, 0); err != nil {
 			return 0, time.Time{}, fmt.Errorf("account %s: %w", id, err)
 		}
 		add(stage.Detail, key, 1)
@@ -139,13 +139,13 @@ func (s *Service) accounts(ctx context.Context, query string) ([]string, error) 
 
 // switchAccounts makes the pending CA sign and the old one retiring: no waiting (propagation 0), because the pickup
 // stage already saw the machines hold it.
-func (s *Service) switchAccounts(ctx context.Context, stage *StageState) (bool, error) {
+func (s *Service) switchAccounts(ctx context.Context, operatorID string, stage *StageState) (bool, error) {
 	ids, err := s.accounts(ctx, `SELECT account_id FROM paperboat.managed_ssh_user_cas GROUP BY account_id HAVING bool_or(state = 'pending') AND NOT bool_or(state = 'retiring') ORDER BY account_id LIMIT $1`)
 	if err != nil {
 		return false, err
 	}
 	for _, id := range ids {
-		if _, err := s.cfg.SSH.AdvanceUserCA(ctx, id, s.now(), 0, 0); err != nil {
+		if _, err := s.cfg.SSH.AdvanceUserCA(ctx, operatorID, id, s.now(), 0, 0); err != nil {
 			return false, fmt.Errorf("account %s: %w", id, err)
 		}
 		add(stage.Detail, "switched", 1)
@@ -362,7 +362,7 @@ func (s *Service) raiseFloor(ctx context.Context, run Run, stage *StageState) (b
 // the key by hand (control-plane-credential-rotation.md, Emergency revocation).
 func (s *Service) retire(ctx context.Context, run Run, stage *StageState) (bool, error) {
 	if done, _ := stage.Detail["cas_removed_all"].(bool); !done {
-		moved, committed, err := s.advanceAccounts(ctx, stage, `HAVING bool_or(state = 'retiring')`, "cas_removed")
+		moved, committed, err := s.advanceAccounts(ctx, run.OperatorID, stage, `HAVING bool_or(state = 'retiring')`, "cas_removed")
 		if err != nil {
 			return false, err
 		}

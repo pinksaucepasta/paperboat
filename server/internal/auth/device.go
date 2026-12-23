@@ -248,7 +248,7 @@ func (s *DeviceService) Authorize(ctx context.Context, in DeviceAuthorizationInp
 		if err := tx.Queries().CreateDeviceGrant(ctx, dbsqlc.CreateDeviceGrantParams{ID: grantID, ClientID: in.ClientID, ClientLabel: in.ClientLabel, DeviceType: in.DeviceType, Os: strings.TrimSpace(in.OS), Scopes: normalizedScopes(in.Scopes), DeviceCodeHash: s.hash(deviceCode), UserCodeHash: s.hashUserCode(userCode), IssuedAt: now, ExpiresAt: expires, PollIntervalSeconds: int32(interval), CreatedNetworkHash: s.hash(in.Network), Enroll: in.Enroll, EnrolledMachineID: nullText(in.EnrolledMachineID), RequestedWorkspace: nullText(in.Workspace), InstallationHash: installation}); err != nil {
 			return err
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "auth.device.requested", ResourceType: "device_grant", ResourceID: grantID, IdempotencyKey: "auth.device.requested:" + grantID, Metadata: map[string]any{"client_id": in.ClientID, "device_type": in.DeviceType}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "device_sign_in.requested", ResourceType: "device_grant", ResourceID: grantID, IdempotencyKey: "device_sign_in.requested:" + grantID, Metadata: map[string]any{"client_id": in.ClientID, "device_type": in.DeviceType}})
 	})
 	if err != nil {
 		return DeviceAuthorization{}, fmt.Errorf("create device grant: %w", err)
@@ -455,14 +455,14 @@ func (s *DeviceService) pollGrant(ctx context.Context, in DeviceTokenInput, held
 		if rows != 1 {
 			return &DeviceError{Code: "invalid_grant"}
 		}
-		if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: grant.UserID, ActorType: audit.ActorUser, EventType: "auth.client.approved", ResourceType: "client_session", ResourceID: sessionID, IdempotencyKey: "auth.client.approved:" + sessionID, Metadata: map[string]any{"client_id": grant.ClientID}}); err != nil {
+		if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: grant.UserID, ActorType: audit.ActorUser, EventType: "cli.approved", ResourceType: "client_session", ResourceID: sessionID, IdempotencyKey: "cli.approved:" + sessionID, Metadata: map[string]any{"client_id": grant.ClientID}}); err != nil {
 			return err
 		}
 		completionLatency = now.Sub(grant.IssuedAt).Milliseconds()
 		if completionLatency < 0 {
 			completionLatency = 0
 		}
-		if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: grant.UserID, ActorType: audit.ActorUser, EventType: "auth.device.completed", ResourceType: "device_grant", ResourceID: grant.ID, IdempotencyKey: "auth.device.completed:" + grant.ID, Metadata: map[string]any{"client_id": grant.ClientID, "cli_client_session_id": sessionID, "latency_ms": completionLatency}}); err != nil {
+		if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: grant.UserID, ActorType: audit.ActorUser, EventType: "device_sign_in.completed", ResourceType: "device_grant", ResourceID: grant.ID, IdempotencyKey: "device_sign_in.completed:" + grant.ID, Metadata: map[string]any{"client_id": grant.ClientID, "cli_client_session_id": sessionID, "latency_ms": completionLatency}}); err != nil {
 			return err
 		}
 		out = TokenSet{AccessToken: access, RefreshToken: refresh, TokenType: "Bearer", ExpiresIn: int(s.cfg.AccessTokenLifetime / time.Second), Scope: grant.Scopes, CLIClientSessionID: sessionID, Enrollment: enrollment, MachineID: phoneID}
@@ -587,7 +587,7 @@ func (s *DeviceService) Decide(ctx context.Context, userCode, userID string, app
 		if err != nil {
 			return err
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "auth.device." + wanted, ResourceType: "device_grant", ResourceID: grant.ID, IdempotencyKey: "auth.device." + wanted + ":" + grant.ID, Metadata: map[string]any{"client_id": grant.ClientID}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "device_sign_in." + wanted, ResourceType: "device_grant", ResourceID: grant.ID, IdempotencyKey: "device_sign_in." + wanted + ":" + grant.ID, Metadata: map[string]any{"client_id": grant.ClientID}})
 	})
 	if err != nil {
 		return DeviceRequest{}, err
@@ -769,7 +769,7 @@ func (s *DeviceService) revokeTx(ctx context.Context, tx *db.Tx, sid, reason str
 	if _, err = q.ExpireAuthenticatedMachineInstallationPairingsForCLISession(ctx, dbsqlc.ExpireAuthenticatedMachineInstallationPairingsForCLISessionParams{Now: now, CLIClientSessionID: sql.NullString{String: sid, Valid: true}}); err != nil {
 		return err
 	}
-	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: identity.UserID, ActorType: audit.ActorUser, EventType: "auth.client.revoked", ResourceType: "client_session", ResourceID: sid, IdempotencyKey: "auth.client.revoked:" + sid, Metadata: map[string]any{"client_id": identity.ClientID, "reason": reason}})
+	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: identity.UserID, ActorType: audit.ActorUser, EventType: "cli.signed_out", ResourceType: "client_session", ResourceID: sid, IdempotencyKey: "cli.signed_out:" + sid, Metadata: map[string]any{"client_id": identity.ClientID, "reason": reason}})
 }
 
 func (s *DeviceService) RevokeClient(ctx context.Context, userID, sid, reason string) error {

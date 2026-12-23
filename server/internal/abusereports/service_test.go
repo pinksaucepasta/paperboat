@@ -130,7 +130,7 @@ func TestSubmitListAndRetentionOnPostgres(t *testing.T) {
 	if open, err := s.List(ctx, host, "", "open", time.Time{}, "", 10); err != nil || open.Total != 2 || open.Reports[0].Status != "open" {
 		t.Fatalf("new reports are open: %+v err=%v", open, err)
 	}
-	dismissed, err := s.Triage(ctx, operator, first.ID, "dismissed", " Not ours: a third-party host. ", "TICKET-7")
+	dismissed, err := s.Triage(ctx, operator, first.ID, "dismissed", " Not ours: a third-party host. ")
 	if err != nil || dismissed.Status != "dismissed" || dismissed.TriagedBy != operator || dismissed.TriagedAt == nil || dismissed.TriageNote != "Not ours: a third-party host." {
 		t.Fatalf("dismissed=%+v err=%v", dismissed, err)
 	}
@@ -138,23 +138,23 @@ func TestSubmitListAndRetentionOnPostgres(t *testing.T) {
 		t.Fatalf("open queue after the dismissal=%+v err=%v", open, err)
 	}
 	var audited int
-	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='abuse_report.triaged' AND resource_id=$1 AND actor_user_id=$2 AND metadata->>'reference'='TICKET-7'`, first.ID, operator).Scan(&audited); err != nil || audited != 1 {
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='abuse_report.answered' AND resource_id=$1 AND actor_user_id=$2`, first.ID, operator).Scan(&audited); err != nil || audited != 1 {
 		t.Fatalf("triage audit rows=%d err=%v", audited, err)
 	}
-	reopened, err := s.Triage(ctx, operator, first.ID, "open", "back to the queue", "TICKET-8")
+	reopened, err := s.Triage(ctx, operator, first.ID, "open", "back to the queue")
 	if err != nil || reopened.Status != "open" || reopened.TriagedBy != "" || reopened.TriagedAt != nil || reopened.TriageNote != "" {
 		t.Fatalf("reopened=%+v err=%v", reopened, err)
 	}
-	if _, err := s.Triage(ctx, support, first.ID, "dismissed", "", "TICKET-9"); !errors.Is(err, ErrForbidden) {
+	if _, err := s.Triage(ctx, support, first.ID, "dismissed", ""); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("support triage err=%v", err)
 	}
-	if _, err := s.Triage(ctx, operator, "abuse_00000000-0000-4000-8000-000000000000", "dismissed", "", "TICKET-9"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.Triage(ctx, operator, "abuse_00000000-0000-4000-8000-000000000000", "dismissed", ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing report err=%v", err)
 	}
-	if _, err := s.Triage(ctx, operator, first.ID, "closed", "", "TICKET-9"); !errors.Is(err, ErrInvalid) {
+	if _, err := s.Triage(ctx, operator, first.ID, "closed", ""); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("unknown status err=%v", err)
 	}
-	if _, err := s.Triage(ctx, operator, first.ID, "dismissed", strings.Repeat("x", 1001), "TICKET-9"); !errors.Is(err, ErrInvalid) {
+	if _, err := s.Triage(ctx, operator, first.ID, "dismissed", strings.Repeat("x", 1001)); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("over-long note err=%v", err)
 	}
 	if _, err := s.List(ctx, host, "", "closed", time.Time{}, "", 10); !errors.Is(err, ErrInvalid) {

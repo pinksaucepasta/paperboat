@@ -48,10 +48,10 @@ func TestBanFieldsRecentAddressesAndBlockList(t *testing.T) {
 	exec(`INSERT INTO teams(team_id,owner_account,generation,suspended,suspended_at,suspended_by) VALUES($1,$2,2,true,now(),$2)`, team, bannedID)
 	exec(`INSERT INTO bans(id,subject_kind,subject_id,reason,banned_by) VALUES('ban_u_'||$1,'user',$2,'ABUSE-17','operator_x'),('ban_t_'||$1,'team',$3,'ABUSE-17','operator_x')`, suffix, bannedID, team)
 	for i, ip := range []string{"203.0.113.9", "198.51.100.4", "203.0.113.9"} {
-		exec(`INSERT INTO audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id,client_ip,created_at) VALUES($1,$2,'user','auth.login','user',$2,$3,now()-($4||' minutes')::interval)`, "aud_bn_"+suffix+string(rune('a'+i)), bannedID, ip, fmt.Sprint(10-i))
+		exec(`INSERT INTO audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id,client_ip,created_at) VALUES($1,$2,'user','user.signed_in','user',$2,$3,now()-($4||' minutes')::interval)`, "aud_bn_"+suffix+string(rune('a'+i)), bannedID, ip, fmt.Sprint(10-i))
 	}
-	exec(`INSERT INTO audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id,client_ip) VALUES($1,$2,'user','auth.logout','user',$2,'192.0.2.50')`, "aud_bn_out_"+suffix, bannedID)
-	for i, kind := range []string{"auth.device.completed", "auth.client.approved", "auth.client.api_token", "auth.client.recipe"} {
+	exec(`INSERT INTO audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id,client_ip) VALUES($1,$2,'user','user.signed_out','user',$2,'192.0.2.50')`, "aud_bn_out_"+suffix, bannedID)
+	for i, kind := range []string{"device_sign_in.completed", "cli.approved", "api_token.signed_in", "recipe.session_started"} {
 		exec(`INSERT INTO audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id,client_ip,created_at) VALUES($1,$2,'user',$3,'client_session','s',$4,now()-interval '20 minutes')`, fmt.Sprintf("aud_bn_k%d_%s", i, suffix), bannedID, kind, fmt.Sprintf("192.0.2.%d", 100+i))
 	}
 	exec(`INSERT INTO ip_blocks(id,cidr,reason,created_by,expires_at,revoked_at,revoked_by) VALUES

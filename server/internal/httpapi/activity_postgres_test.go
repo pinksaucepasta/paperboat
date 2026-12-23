@@ -110,14 +110,14 @@ func (f *activityFixture) get(user, path string) (int, activity.Page, string) {
 // projection and current authorization; no precomputed activity rows are seeded.
 func TestActivityConnectedWorkspaceHistory(t *testing.T) {
 	f := newActivityFixture(t)
-	f.write("user_machine.renamed", "user_machine", f.machine)
-	f.write("machine.setup", "machine", f.machine)
+	f.write("machine.renamed", "user_machine", f.machine)
+	f.write("machine.set_up", "machine", f.machine)
 	code, page, body := f.get(f.owner, "/v1/activity?workspace=personal&limit=1")
 	if code != 200 || len(page.Items) != 1 || page.NextCursor == "" {
 		t.Fatalf("normal activity code=%d items=%d cursor=%t", code, len(page.Items), page.NextCursor != "")
 	}
 	event := page.Items[0]
-	if event.Action != "machine.setup" || event.Area != "machines" || event.Phrase != "set up the machine" || page.RetentionDays != 30 || event.Target.Name != "activity-machine" || event.Machine == nil || event.Actor.ID != f.owner || strings.Contains(body, "PRIVATE_ACTIVITY_CANARY") {
+	if event.Action != "machine.set_up" || event.Area != "machines" || event.Phrase != "set up the machine" || page.RetentionDays != 30 || event.Target.Name != "activity-machine" || event.Machine == nil || event.Actor.ID != f.owner || strings.Contains(body, "PRIVATE_ACTIVITY_CANARY") {
 		t.Fatal("incorrect or unsafe summary")
 	}
 	code, next, _ := f.get(f.owner, "/v1/activity?workspace=personal&limit=1&cursor="+page.NextCursor)
@@ -134,8 +134,8 @@ func TestActivityConnectedWorkspaceHistory(t *testing.T) {
 	if code, p, _ := f.get(f.owner, "/v1/activity?workspace=personal&area=machines&q=activity&machine_id="+f.machine); code != 200 || len(p.Items) != 2 || p.Items[0].Target.Name != "activity-machine" {
 		t.Fatal("snapshot/filter changed")
 	}
-	f.write("auth.login", "user", f.owner)
-	if code, p, _ := f.get(f.owner, "/v1/activity?workspace=personal&area=account"); code != 200 || len(p.Items) != 1 || p.Items[0].Action != "auth.login" {
+	f.write("user.signed_in", "user", f.owner)
+	if code, p, _ := f.get(f.owner, "/v1/activity?workspace=personal&area=account"); code != 200 || len(p.Items) != 1 || p.Items[0].Action != "user.signed_in" {
 		t.Fatal("account activity filter lost real sign-in action")
 	}
 	// A type the catalog does not name (an old row) is filed under "other", its name as the phrase.
@@ -143,12 +143,12 @@ func TestActivityConnectedWorkspaceHistory(t *testing.T) {
 	if code, p, _ := f.get(f.owner, "/v1/activity?workspace=personal&area=other"); code != 200 || len(p.Items) != 1 || p.Items[0].Area != "other" || p.Items[0].Phrase != "legacy old thing" {
 		t.Fatalf("other area = %d %+v", code, p.Items)
 	}
-	if code, p, _ := f.get(f.owner, "/v1/activity?workspace=personal&action=auth.login,machine"); code != 200 || len(p.Items) != 2 || p.Items[0].Action != "auth.login" || p.Items[1].Action != "machine.setup" {
+	if code, p, _ := f.get(f.owner, "/v1/activity?workspace=personal&action=user.signed_in,machine"); code != 200 || len(p.Items) != 2 || p.Items[0].Action != "user.signed_in" || p.Items[1].Action != "machine.set_up" {
 		t.Fatalf("action list filter = %d %+v", code, p.Items)
 	}
 	f.exec(`INSERT INTO teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'Activity team')`, f.team, f.owner)
 	f.exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'admin',true)`, f.team, f.owner, f.other)
-	f.write("team.create", "team", f.team)
+	f.write("team.created", "team", f.team)
 	if code, p, _ := f.get(f.other, "/v1/activity?workspace="+f.team); code != 200 || len(p.Items) != 1 || p.Items[0].Target.Name != "Activity team" || p.RetentionDays != 365 {
 		t.Fatal("team activity unavailable")
 	}
@@ -183,10 +183,10 @@ func TestActivityAuditLogFiltersExportAndRoles(t *testing.T) {
 	f.exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'auditor',true)`, f.team, f.owner, f.other)
 	// Written under an API-token session: the event names the token (F19-07 actor.token_id).
 	ctx := audit.WithRecipe(audit.WithClient(t.Context(), audit.Client{IP: "203.0.113.7", UserAgent: "pb/test"}), "recipe_activity_test")
-	if err := f.writer.Write(ctx, audit.Event{ActorUserID: f.owner, ActorType: audit.ActorUser, EventType: "team.accept", ResourceType: "team", ResourceID: f.team, Result: audit.ResultDenied, Reason: "team_sso_required"}); err != nil {
+	if err := f.writer.Write(ctx, audit.Event{ActorUserID: f.owner, ActorType: audit.ActorUser, EventType: "member.joined", ResourceType: "team", ResourceID: f.team, Result: audit.ResultDenied, Reason: "team_sso_required"}); err != nil {
 		t.Fatal(err)
 	}
-	f.write("team.rename", "team", f.team)
+	f.write("team.renamed", "team", f.team)
 	code, page, _ := f.get(f.other, "/v1/activity?workspace="+f.team+"&result=denied")
 	if code != 200 || len(page.Items) != 1 {
 		t.Fatalf("auditor denied filter code=%d items=%d", code, len(page.Items))
@@ -206,12 +206,12 @@ func TestActivityAuditLogFiltersExportAndRoles(t *testing.T) {
 	if code != 200 || !strings.HasPrefix(body, "id,occurred_at,workspace,action,result") || strings.Count(body, "\n") != 3 || !strings.Contains(header.Get("Content-Disposition"), "attachment") {
 		t.Fatalf("csv export code=%d body=%q", code, body)
 	}
-	code, body, _ = f.raw(f.other, "/v1/activity/export?workspace="+f.team+"&format=json&result=denied")
-	var exported []activity.Event
-	if code != 200 || json.Unmarshal([]byte(body), &exported) != nil || len(exported) != 1 || exported[0].Reason != "team_sso_required" {
+	code, body, _ = f.raw(f.other, "/v1/activity/export?workspace="+f.team+"&format=jsonl&result=denied")
+	var exported activity.Event
+	if code != 200 || json.Unmarshal([]byte(body), &exported) != nil || strings.Count(body, "\n") != 1 || exported.Reason != "team_sso_required" {
 		t.Fatalf("json export code=%d body=%q", code, body)
 	}
-	if code, p, _ := f.get(f.owner, "/v1/activity?workspace="+f.team+"&action=team.activity_exported"); code != 200 || len(p.Items) != 2 || p.Items[0].Details["format"] != "json" {
+	if code, p, _ := f.get(f.owner, "/v1/activity?workspace="+f.team+"&action=audit_log.exported"); code != 200 || len(p.Items) != 2 || p.Items[0].Details["format"] != "json" {
 		t.Fatalf("exports not recorded: code=%d items=%+v", code, p.Items)
 	}
 	if code, _, _ := f.raw(f.owner, "/v1/activity/export?workspace=personal&format=csv"); code != 400 {

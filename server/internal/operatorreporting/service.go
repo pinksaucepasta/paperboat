@@ -187,7 +187,7 @@ func (s *Service) ListLocalReferences(ctx context.Context, actor auth.User, afte
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor.ID, ActorType: audit.ActorAdmin, EventType: "operator_reporting.read", ResourceType: "support_references", ResourceID: after, Metadata: map[string]any{"outcome": "available", "count": len(page.References)}})
+		return nil
 	})
 	if err != nil {
 		return LocalReferencePage{}, classifyDB(err)
@@ -231,7 +231,7 @@ func (s *Service) ListIssues(ctx context.Context, actor auth.User, cursor string
 		page.Issues = append(page.Issues, v.safe())
 	}
 	page.NextCursor = nextCursor(header.Get("Link"))
-	if err := s.auditRemote(ctx, actor, "sentry_issues", strings.Join(s.projects, ","), len(page.Issues)); err != nil {
+	if err := s.preAuthorize(ctx, actor); err != nil {
 		return IssuePage{}, err
 	}
 	return page, nil
@@ -272,7 +272,7 @@ func (s *Service) GetIssue(ctx context.Context, actor auth.User, issueID string,
 		e.Project = issue.Project.Slug
 		out.Events = append(out.Events, e)
 	}
-	if err := s.auditRemote(ctx, actor, "sentry_issue", issueID, len(out.Events)); err != nil {
+	if err := s.preAuthorize(ctx, actor); err != nil {
 		return IssueDetail{}, err
 	}
 	return out, nil
@@ -351,7 +351,7 @@ func (s *Service) ResolveReference(ctx context.Context, actor auth.User, referen
 	if !issue.inProjects(projects) || issue.Project.ID != foundProject.ID {
 		return ReferenceResolution{}, ErrNotFound
 	}
-	if err = s.auditRemote(ctx, actor, "support_reference", reference, 1); err != nil {
+	if err = s.preAuthorize(ctx, actor); err != nil {
 		return ReferenceResolution{}, err
 	}
 	return out, nil
@@ -409,15 +409,6 @@ func (s *Service) preAuthorize(ctx context.Context, actor auth.User) error {
 		return ErrForbidden
 	}
 	return nil
-}
-func (s *Service) auditRemote(ctx context.Context, actor auth.User, kind, id string, count int) error {
-	err := s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := authorize(ctx, tx, actor.ID); err != nil {
-			return err
-		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor.ID, ActorType: audit.ActorAdmin, EventType: "operator_reporting.read", ResourceType: kind, ResourceID: id, Metadata: map[string]any{"outcome": "available", "count": count}})
-	})
-	return classifyDB(err)
 }
 func classifyDB(err error) error {
 	if err == nil {

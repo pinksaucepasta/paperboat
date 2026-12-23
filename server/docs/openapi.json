@@ -12958,40 +12958,185 @@
           "id": {
             "type": "string"
           },
-          "actor_user_id": {
-            "type": "string"
-          },
-          "actor_type": {
-            "type": "string"
-          },
-          "event_type": {
-            "type": "string"
-          },
-          "resource_type": {
-            "type": "string"
-          },
-          "resource_id": {
-            "type": "string"
-          },
-          "created_at": {
+          "occurred_at": {
             "type": "string",
             "format": "date-time"
           },
-          "outcome": {
+          "workspace": {
+            "type": "string",
+            "description": "personal:<account> or team:<team>."
+          },
+          "action": {
+            "type": "string",
+            "description": "What happened: <thing>.<what happened>. All of them: docs/teams-business.md."
+          },
+          "area": {
+            "type": "string",
+            "enum": [
+              "account",
+              "machines",
+              "sessions",
+              "network",
+              "files",
+              "environment",
+              "team",
+              "agents",
+              "billing",
+              "support",
+              "other",
+              "operators"
+            ],
+            "description": "Where the action is filed (server/internal/audit/catalog.go); other for a type the catalog does not name."
+          },
+          "phrase": {
+            "type": "string",
+            "description": "What happened, as the middle of a sentence: <actor> <phrase> <target>."
+          },
+          "actor": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "api_token",
+                  "recipe",
+                  "agent",
+                  "directory",
+                  "operator",
+                  "system",
+                  "deleted_user"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "recipe_id": {
+                "type": "string",
+                "description": "The recipe a machine acted through; kind is recipe."
+              },
+              "token_id": {
+                "type": "string",
+                "description": "The API token or the AI agent's connection the person acted through."
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ]
+          },
+          "target": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id"
+            ]
+          },
+          "machine": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "success",
+              "denied"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "description": "The stable code of a refusal, or the reason the team was sent when Paperboat staff acted."
+          },
+          "ip": {
+            "type": "string"
+          },
+          "user_agent": {
             "type": "string"
           },
           "request_id": {
             "type": "string"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Documented detail keys only."
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "id"
+              ]
+            },
+            "description": "What else it was about: the member whose role changed, the machine that was shared."
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditChange"
+            },
+            "description": "Settings that changed."
+          },
+          "note": {
+            "type": "string",
+            "description": "The operator's own words. No customer sees them."
           }
         },
         "required": [
           "id",
-          "actor_type",
-          "event_type",
-          "resource_type",
-          "resource_id",
-          "created_at"
-        ]
+          "occurred_at",
+          "workspace",
+          "action",
+          "area",
+          "phrase",
+          "actor",
+          "target",
+          "result",
+          "details"
+        ],
+        "description": "One event of the whole audit log, in the shape of ActivityEvent."
       },
       "OperatorAuditPage": {
         "type": "object",
@@ -13727,6 +13872,16 @@
               "maxLength": 64
             },
             "description": "account ban only: addresses or CIDR ranges to block along with the account (sign-up, sign-in and CLI login from them is refused)."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "For Paperboat only: kept in the audit log, never sent. What the customer is sent is Operator-Reason."
+          },
+          "report_id": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "publication_block only: the abuse report this answers."
           }
         },
         "required": [
@@ -14145,65 +14300,6 @@
           "total": {
             "type": "integer",
             "description": "Rows matching the filters."
-          }
-        }
-      },
-      "OperatorUsageKey": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "key_id",
-          "edge_node_id",
-          "not_before",
-          "expires_at",
-          "created_at"
-        ],
-        "properties": {
-          "key_id": {
-            "type": "string"
-          },
-          "edge_node_id": {
-            "type": "string"
-          },
-          "not_before": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "revoked_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
-      "OperatorUsageKeyPage": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "items",
-          "total"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "maxItems": 100,
-            "items": {
-              "$ref": "#/components/schemas/OperatorUsageKey"
-            }
-          },
-          "next_after": {
-            "type": "string"
-          },
-          "total": {
-            "type": "integer",
-            "description": "All usage keys."
           }
         }
       },
@@ -17055,7 +17151,8 @@
             "description": "personal:<account> or team:<team>."
           },
           "action": {
-            "type": "string"
+            "type": "string",
+            "description": "What happened: <thing>.<what happened>. All of them: docs/teams-business.md."
           },
           "area": {
             "type": "string",
@@ -17088,6 +17185,7 @@
                   "user",
                   "api_token",
                   "recipe",
+                  "agent",
                   "directory",
                   "operator",
                   "system",
@@ -17106,7 +17204,7 @@
               },
               "token_id": {
                 "type": "string",
-                "description": "The API token a person acted through; kind is api_token."
+                "description": "The API token or the AI agent's connection the person acted through."
               }
             },
             "required": [
@@ -17158,7 +17256,7 @@
           },
           "reason": {
             "type": "string",
-            "description": "Stable code of a denial."
+            "description": "The stable code of a refusal, or the reason the team was sent when Paperboat staff acted."
           },
           "ip": {
             "type": "string"
@@ -17173,6 +17271,36 @@
             "type": "object",
             "additionalProperties": true,
             "description": "Documented detail keys only."
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "id"
+              ]
+            },
+            "description": "What else it was about: the member whose role changed, the machine that was shared."
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditChange"
+            },
+            "description": "Settings that changed."
           }
         },
         "required": [
@@ -20381,32 +20509,6 @@
         },
         "required": [
           "machines",
-          "total"
-        ]
-      },
-      "OperatorAuditSearchPage": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "events": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OperatorAuditEvent"
-            }
-          },
-          "next_after": {
-            "type": "string"
-          },
-          "total": {
-            "type": "integer",
-            "description": "Rows matching the filters, capped at 100000 (total_capped true)."
-          },
-          "total_capped": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "events",
           "total"
         ]
       },
@@ -24254,6 +24356,22 @@
             "description": "The key itself. Shown only in this answer."
           }
         }
+      },
+      "AuditChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "before": {},
+          "after": {}
+        },
+        "required": [
+          "field",
+          "before",
+          "after"
+        ]
       }
     },
     "responses": {
@@ -35036,270 +35154,6 @@
         },
         "operationId": "post_v1_admin_control_operations_operation_id_recover",
         "x-operator-capability": "operations",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result."
-      }
-    },
-    "/v1/admin/edge/usage-keys": {
-      "get": {
-        "operationId": "get_admin_edge_usage_keys",
-        "summary": "List edge usage verification keys",
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "admin",
-        "parameters": [
-          {
-            "name": "after",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 50
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Audited page of usage verification keys, by key id. Public keys are not returned.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/OperatorUsageKeyPage"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      },
-      "post": {
-        "summary": "Provision edge usage verification key",
-        "security": [
-          {
-            "csrfHeader": [],
-            "operatorCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          },
-          {
-            "name": "Operator-Target",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.:-]+$"
-            }
-          },
-          {
-            "name": "Operator-Reason",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.:-]+$"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "Usage key provisioned."
-          },
-          "409": {
-            "description": "Stale resource revision or conflicting idempotency request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "operationId": "post_v1_admin_edge_usage_keys",
-        "x-operator-capability": "admin",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result."
-      }
-    },
-    "/v1/admin/edge/usage-keys/{key_id}/revoke": {
-      "post": {
-        "summary": "Revoke edge usage verification key",
-        "security": [
-          {
-            "csrfHeader": [],
-            "operatorCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          },
-          {
-            "name": "key_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "Operator-Target",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.:-]+$"
-            }
-          },
-          {
-            "name": "Operator-Reason",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.:-]+$"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Usage key revoked."
-          },
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Stale resource revision or conflicting idempotency request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "operationId": "post_v1_admin_edge_usage_keys_key_id_revoke",
-        "x-operator-capability": "admin",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result."
       }
     },
@@ -51087,266 +50941,6 @@
         }
       }
     },
-    "/v1/admin/relays/{node_id}/drain": {
-      "post": {
-        "operationId": "post_v1_admin_relays_node_id_drain",
-        "summary": "Operator drain",
-        "responses": {
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Stale resource revision or conflicting idempotency request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "Audited result. Cache-Control: no-store.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/OperatorActionResult"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "node_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "Operator-Target",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.:-]+$"
-            }
-          },
-          {
-            "name": "Operator-Reason",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.:-]+$"
-            }
-          },
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "security": [
-          {
-            "csrfHeader": [],
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "operations",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OperatorActionInput"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/admin/relays/{node_id}/resume": {
-      "post": {
-        "operationId": "post_v1_admin_relays_node_id_resume",
-        "summary": "Operator resume",
-        "responses": {
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Stale resource revision or conflicting idempotency request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "Audited result. Cache-Control: no-store.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/OperatorActionResult"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "node_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "Operator-Target",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.:-]+$"
-            }
-          },
-          {
-            "name": "Operator-Reason",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_.:-]+$"
-            }
-          },
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "security": [
-          {
-            "csrfHeader": [],
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "operations",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OperatorActionInput"
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/admin/publications": {
       "get": {
         "operationId": "get_admin_publications",
@@ -53368,119 +52962,6 @@
           }
         ],
         "x-operator-capability": "operations",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
-      }
-    },
-    "/v1/admin/audit/{resource_id}": {
-      "get": {
-        "operationId": "get_v1_admin_audit_resource_id",
-        "summary": "Operator resource_id",
-        "responses": {
-          "400": {
-            "description": "Invalid target, body, pagination or confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Browser authentication required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Operator session or capability required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "Audited result. Cache-Control: no-store.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/OperatorAuditPage"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "resource_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 50
-            }
-          },
-          {
-            "name": "after",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "resource_type",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "admin",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
       }
     },
@@ -61078,7 +60559,7 @@
       "get": {
         "operationId": "get_v1_activity_export",
         "summary": "Export the team audit log",
-        "description": "Team workspaces only; role with audit.read. Streams every matching event (newest first, at most business.audit_export_max_rows) as a CSV file (columns: id, occurred_at, workspace, action, result, reason, actor_kind, actor_id, actor_email, actor_token_id, target_kind, target_id, target_name, machine_id, machine_name, ip, user_agent, request_id, details) or one JSON array of ActivityEvent. The export is recorded as team.activity_exported.",
+        "description": "Team workspaces only; role with audit.read. Streams every matching event (newest first, at most business.audit_export_max_rows) as a CSV file (columns: id, occurred_at, workspace, action, result, reason, actor_kind, actor_id, actor_email, actor_token_id, target_kind, target_id, target_name, machine_id, machine_name, ip, user_agent, request_id, details, targets, changes) or one ActivityEvent per line. The export is recorded as audit_log.exported.",
         "security": [
           {
             "cookieSession": []
@@ -61207,7 +60688,7 @@
               "type": "string",
               "enum": [
                 "csv",
-                "json"
+                "jsonl"
               ]
             }
           }
@@ -61221,12 +60702,9 @@
                   "type": "string"
                 }
               },
-              "application/json": {
+              "application/x-ndjson": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ActivityEvent"
-                  }
+                  "type": "string"
                 }
               }
             }
@@ -61407,7 +60885,7 @@
       "get": {
         "operationId": "get_v1_flows_export",
         "summary": "Export the team network flow log",
-        "description": "Team workspaces only; role with audit.read. Streams every matching flow (newest first, at most business.audit_export_max_rows) as a CSV file (columns: id, started_at, last_seen, ended_at, duration_ms, open, source_account_id, source_email, source_machine_id, source_machine_name, destination_machine_id, destination_machine_name, destination_target, protocol, path_mode, path_node_id, bytes_up, bytes_down, outcome, reason, count, access_session_id; cells starting with = + - @ are prefixed with an apostrophe) or one JSON array of Flow. The export is recorded as team.flows_exported.",
+        "description": "Team workspaces only; role with audit.read. Streams every matching flow (newest first, at most business.audit_export_max_rows) as a CSV file (columns: id, started_at, last_seen, ended_at, duration_ms, open, source_account_id, source_email, source_machine_id, source_machine_name, destination_machine_id, destination_machine_name, destination_target, protocol, path_mode, path_node_id, bytes_up, bytes_down, outcome, reason, count, access_session_id; cells starting with = + - @ are prefixed with an apostrophe) or one Flow per line. The export is recorded as flow_log.exported.",
         "security": [
           {
             "cookieSession": []
@@ -61509,7 +60987,7 @@
               "type": "string",
               "enum": [
                 "csv",
-                "json"
+                "jsonl"
               ]
             }
           }
@@ -61523,12 +61001,9 @@
                   "type": "string"
                 }
               },
-              "application/json": {
+              "application/x-ndjson": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Flow"
-                  }
+                  "type": "string"
                 }
               }
             }
@@ -65288,7 +64763,7 @@
       "post": {
         "operationId": "team_audit_stream_test",
         "summary": "Send a test event",
-        "description": "Sends one team.activity_stream_test event now; 502 audit_stream_delivery_failed says why it was refused.",
+        "description": "Sends one audit_stream.test event now; 502 audit_stream_delivery_failed says why it was refused.",
         "security": [
           {
             "cookieSession": [],
@@ -69313,7 +68788,7 @@
     "/v1/admin/audit": {
       "get": {
         "operationId": "get_v1_admin_audit",
-        "summary": "Operator audit search",
+        "summary": "The audit log",
         "responses": {
           "400": {
             "description": "Invalid target, body, pagination or confirmation",
@@ -69356,7 +68831,7 @@
             }
           },
           "200": {
-            "description": "Audited result. Cache-Control: no-store.",
+            "description": "Cache-Control: no-store.",
             "content": {
               "application/json": {
                 "schema": {
@@ -69366,7 +68841,7 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/OperatorAuditSearchPage"
+                      "$ref": "#/components/schemas/OperatorAuditPage"
                     }
                   }
                 }
@@ -69396,52 +68871,56 @@
             }
           },
           {
+            "name": "by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "staff"
+              ],
+              "description": "Only what operators did."
+            }
+          },
+          {
             "name": "actor",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 320,
+              "description": "Account, operator, API token or agent connection ID, or an email."
             }
           },
           {
-            "name": "event_type",
+            "name": "action",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 1000,
+              "description": "Comma-separated, each an action or the word before its dot."
             }
           },
           {
-            "name": "resource_type",
+            "name": "about",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
+              "maxLength": 256,
+              "description": "Account, team, machine or anything else an event names; for an account also what it did."
             }
           },
           {
-            "name": "resource_id",
+            "name": "result",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
-            }
-          },
-          {
-            "name": "outcome",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 128,
               "enum": [
-                "unchanged",
-                "changed",
-                "uncertain"
+                "success",
+                "denied"
               ]
             }
           },
@@ -69470,7 +68949,163 @@
           }
         ],
         "x-operator-capability": "admin",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
+        "description": "Every event of every workspace, newest first, in the shape the customers' logs have. Opening a customer's record is left out unless action asks for it. Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md."
+      }
+    },
+    "/v1/admin/audit/export": {
+      "get": {
+        "operationId": "get_v1_admin_audit_export",
+        "summary": "Export the audit log",
+        "responses": {
+          "400": {
+            "description": "Invalid target, body, pagination or confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Browser authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "The export file (Content-Disposition attachment).",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "staff"
+              ],
+              "description": "Only what operators did."
+            }
+          },
+          {
+            "name": "actor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 320,
+              "description": "Account, operator, API token or agent connection ID, or an email."
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 1000,
+              "description": "Comma-separated, each an action or the word before its dot."
+            }
+          },
+          {
+            "name": "about",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 256,
+              "description": "Account, team, machine or anything else an event names; for an account also what it did."
+            }
+          },
+          {
+            "name": "result",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "success",
+                "denied"
+              ]
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "csv",
+                "jsonl"
+              ]
+            }
+          }
+        ],
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "description": "Every matching event, newest first, at most business.audit_export_max_rows, as a CSV file or as one OperatorAuditEvent per line. The export is recorded as audit_log.exported."
       }
     },
     "/v1/admin/analytics/status": {

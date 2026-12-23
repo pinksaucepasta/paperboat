@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
@@ -64,10 +63,7 @@ func (s *Service) ListPublicationBlocks(ctx context.Context, actor, blocked, aft
 			out.Items = append(out.Items, v)
 		}
 		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "operator.infrastructure.publication_blocks_listed", ResourceType: "publication_block", ResourceID: "*"})
+		return rows.Err()
 	})
 	if err != nil {
 		return PublicationBlockPage{}, err

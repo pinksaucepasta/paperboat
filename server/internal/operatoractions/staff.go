@@ -34,6 +34,9 @@ func inputFits(kind string, in Input) bool {
 	case "ip_block_remove":
 		return reflect.DeepEqual(in, Input{})
 	}
+	if in.Note != "" && !events[kind].sent || in.ReportID != "" && kind != "publication_block" {
+		return false
+	}
 	if in.Legal && kind != "publication_block" && kind != "publication_unblock" {
 		return false // only a hostname takedown has a legal flag
 	}

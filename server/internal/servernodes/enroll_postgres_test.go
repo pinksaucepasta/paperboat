@@ -100,16 +100,16 @@ func TestServerNodeEnrollmentDeliversSealedConfigOnPostgres(t *testing.T) {
 
 	// Drain, then remove: a removed node cannot rejoin by heartbeating, actions on it conflict, and its slot
 	// can be enrolled again.
-	if s, err := Drain(ctx, store, id); err != nil || s.State != "draining" || s.PublicAddress != "203.0.113.20" {
+	if s, err := Drain(ctx, store, "", id); err != nil || s.State != "draining" || s.PublicAddress != "203.0.113.20" {
 		t.Fatalf("drain: %+v %v", s, err)
 	}
-	if s, err := Remove(ctx, store, id); err != nil || s.State != "removed" {
+	if s, err := Remove(ctx, store, "", id); err != nil || s.State != "removed" {
 		t.Fatalf("remove: %+v %v", s, err)
 	}
-	if _, err := Drain(ctx, store, id); !errors.Is(err, ErrState) {
+	if _, err := Drain(ctx, store, "", id); !errors.Is(err, ErrState) {
 		t.Fatalf("drain of a removed node: %v", err)
 	}
-	if _, err := Remove(ctx, store, "missing-"+id); !errors.Is(err, ErrNotFound) {
+	if _, err := Remove(ctx, store, "", "missing-"+id); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("remove of an unknown node: %v", err)
 	}
 	if err := Heartbeat(ctx, store, Node{ID: id, Region: "mumbai", Version: "v", Commit: "c", StartedAt: time.Now()}); !errors.Is(err, ErrRemoved) {

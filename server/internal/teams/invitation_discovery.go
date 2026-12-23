@@ -141,7 +141,7 @@ func (s *Service) DeclineInvitation(ctx context.Context, account, id string, req
 		if err = advance(ctx, tx, team); err != nil {
 			return err
 		}
-		if err = AuditTx(ctx, tx, account, team, "invitation_declined", request.OperationID, nil); err != nil {
+		if err = AuditTx(ctx, tx, account, team, "invitation.declined", request.OperationID, nil); err != nil {
 			return err
 		}
 		result = Invitation{InvitationID: id, TeamID: team, AccountID: account}

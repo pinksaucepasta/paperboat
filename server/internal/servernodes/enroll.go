@@ -340,6 +340,9 @@ RETURNING started_at`,
 	if got.Nonce != in.Nonce || subtle.ConstantTimeCompare(got.BundleHash, sum[:]) != 1 || !verify(signKey, sig, got) {
 		return Status{}, e.forget(id, ErrUnauthorized)
 	}
+	if err := e.DB.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return record(ctx, tx, actor, "node.enrolled", id) }); err != nil {
+		return Status{}, err
+	}
 	return Status{ID: id, Region: in.Region, State: "registered", PublicAddress: in.PublicAddress, Version: in.Version, Commit: in.Commit,
 		StartedAt: enrolledAt, LastSeenAt: enrolledAt}, nil
 }

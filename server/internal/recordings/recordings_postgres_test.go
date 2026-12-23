@@ -345,7 +345,7 @@ func TestPostgresRecordingsEndToEnd(t *testing.T) {
 		t.Fatalf("ticket claims = %+v, %v", claims, err)
 	}
 	var audited int
-	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='team.recording_replayed' AND resource_id=$1 AND actor_user_id=$2 AND metadata->>'recording_id'=$3 AND idempotency_key=$2||':'||$4`, f.team, f.member, recID, claims.JTI).Scan(&audited); err != nil || audited != 1 {
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='recording.replayed' AND resource_id=$1 AND actor_user_id=$2 AND metadata->>'recording_id'=$3 AND idempotency_key=$2||':'||$4`, f.team, f.member, recID, claims.JTI).Scan(&audited); err != nil || audited != 1 {
 		t.Fatalf("replay audit events = %d, %v", audited, err)
 	}
 
@@ -370,7 +370,7 @@ func TestPostgresRecordingsEndToEnd(t *testing.T) {
 	if team, machine, owner, err := f.s.ResolveReplay(f.ctx, f.member, recID); err != nil || team != f.team || machine != f.prod || owner != f.owner {
 		t.Fatalf("ResolveReplay = %q %q %q %v", team, machine, owner, err)
 	}
-	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='team.recording_replayed' AND resource_id=$1 AND actor_user_id=$2`, f.team, f.member).Scan(&audited); err != nil || audited != 2 {
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='recording.replayed' AND resource_id=$1 AND actor_user_id=$2`, f.team, f.member).Scan(&audited); err != nil || audited != 2 {
 		t.Fatalf("replay audit events = %d, %v", audited, err)
 	}
 	// Losing recording_view removes the copy (history is not re-encrypted); deletion on the machine ends replay.
@@ -548,7 +548,7 @@ func TestPostgresPersonalRecordings(t *testing.T) {
 		t.Fatalf("personal replay = %+v, claims %+v, %v", out, claims, err)
 	}
 	var audited int
-	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='personal.recording_replayed' AND resource_id=$1 AND actor_user_id=$1 AND metadata->>'recording_id'=$2`, f.member, recID).Scan(&audited); err != nil || audited != 1 {
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='recording.replayed' AND resource_id=$1 AND actor_user_id=$1 AND metadata->>'recording_id'=$2`, f.member, recID).Scan(&audited); err != nil || audited != 1 {
 		t.Fatalf("personal replay audit events = %d, %v", audited, err)
 	}
 	if _, err := f.s.Replay(f.ctx, f.member, recID, recording.ReplayRequest{Source: recording.SourceBucket}); !errors.Is(err, ErrNoBucket) && !errors.Is(err, ErrNotArchived) {
@@ -635,7 +635,7 @@ func TestPostgresRecordingKeyResetIsTheOwnersAndLeavesOldRecordingsUnreadable(t 
 		t.Fatalf("replay of a recording made before the reset = %v, want ErrKeyUnavailable", err)
 	}
 	var audited int
-	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type LIKE '%recording_key_reset%'`).Scan(&audited); err != nil || audited < 1 {
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='recording.key_reset'`).Scan(&audited); err != nil || audited < 1 {
 		t.Fatalf("the reset must be audited: %d %v", audited, err)
 	}
 }

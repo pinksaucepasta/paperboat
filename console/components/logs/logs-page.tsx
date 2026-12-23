@@ -148,8 +148,8 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
                   <DropdownMenuItem render={<a href={exportHref(place.scope, "csv")} download />}>
                     CSV (spreadsheets)
                   </DropdownMenuItem>
-                  <DropdownMenuItem render={<a href={exportHref(place.scope, "json")} download />}>
-                    JSON
+                  <DropdownMenuItem render={<a href={exportHref(place.scope, "jsonl")} download />}>
+                    JSON lines
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>

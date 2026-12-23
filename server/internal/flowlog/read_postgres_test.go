@@ -275,7 +275,7 @@ func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("client w
 func (f *readFixture) exportEvents(account string) int {
 	f.t.Helper()
 	var n int
-	if err := f.store.SQL().QueryRowContext(f.t.Context(), `SELECT count(*) FROM audit_events WHERE event_type='team.flows_exported' AND actor_user_id=$1 AND resource_id=$2 AND metadata->>'format'='csv'`, account, f.team).Scan(&n); err != nil {
+	if err := f.store.SQL().QueryRowContext(f.t.Context(), `SELECT count(*) FROM audit_events WHERE event_type='flow_log.exported' AND actor_user_id=$1 AND resource_id=$2 AND metadata->>'format'='csv'`, account, f.team).Scan(&n); err != nil {
 		f.t.Fatal(err)
 	}
 	return n
@@ -302,7 +302,7 @@ func TestPostgresFlowsExport(t *testing.T) {
 		t.Fatalf("member export = %v", err)
 	}
 	if n := f.exportEvents(f.member); n != 0 {
-		t.Fatalf("a refused export wrote %d team.flows_exported events", n)
+		t.Fatalf("a refused export wrote %d flow_log.exported events", n)
 	}
 	if err := r.Export(ctx, f.auditor, f.teamScope(), Query{}, "csv", &out); err != nil {
 		t.Fatal(err)
@@ -318,22 +318,27 @@ func TestPostgresFlowsExport(t *testing.T) {
 		t.Fatalf("formula cell after a leading space = %q", got)
 	}
 	if n := f.exportEvents(f.auditor); n != 1 {
-		t.Fatalf("team.flows_exported events = %d, want 1", n)
+		t.Fatalf("flow_log.exported events = %d, want 1", n)
 	}
 	// The event is written before the first byte: a download that fails on its first write is still recorded.
 	if err := r.Export(ctx, f.admin, f.teamScope(), Query{}, "csv", failingWriter{}); err == nil {
 		t.Fatal("export to a failing writer succeeded")
 	}
 	if n := f.exportEvents(f.admin); n != 1 {
-		t.Fatalf("an export cut short wrote %d team.flows_exported events, want 1", n)
+		t.Fatalf("an export cut short wrote %d flow_log.exported events, want 1", n)
 	}
 	capped := f.reader(func(b *config.Business) { b.AuditExportMaxRows = 2 })
 	out.Reset()
-	if err := capped.Export(ctx, f.owner, f.teamScope(), Query{}, "json", &out); err != nil {
+	if err := capped.Export(ctx, f.owner, f.teamScope(), Query{}, "jsonl", &out); err != nil {
 		t.Fatal(err)
 	}
-	var rows []Flow
-	if err := json.Unmarshal([]byte(out.String()), &rows); err != nil || len(rows) != 2 || rows[0].Destination.Target != "=HYPERLINK(1)" || rows[1].Outcome != "allowed" {
+	rows := make([]Flow, strings.Count(out.String(), "\n"))
+	lines := json.NewDecoder(strings.NewReader(out.String()))
+	var err error
+	for i := range rows {
+		err = errors.Join(err, lines.Decode(&rows[i]))
+	}
+	if err != nil || len(rows) != 2 || rows[0].Destination.Target != "=HYPERLINK(1)" || rows[1].Outcome != "allowed" {
 		t.Fatalf("json export = %s, %v", out.String(), err)
 	}
 }

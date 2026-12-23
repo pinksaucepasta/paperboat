@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
@@ -59,13 +60,15 @@ func readMailFailures(ctx context.Context, tx *db.Tx, target, after string, limi
 // RedriveMail puts a failed mail back in the queue with fresh attempts. The attempt clock restarts too: the 23 h
 // horizon counts from first_attempt_at, so keeping it would fail the mail again at the next dispatch.
 // ErrNotFound: no such mail, or it is not failed (sent mail must never be sent twice).
-func (s *Service) RedriveMail(ctx context.Context, mailID string) error {
-	tag, err := s.store.Pool().Exec(ctx, `UPDATE paperboat.transactional_mail_outbox SET state='queued',attempts=0,first_attempt_at=NULL,lease_until=NULL,next_attempt_at=now() WHERE mail_id=$1 AND state='failed'`, mailID)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() != 1 {
-		return ErrNotFound
-	}
-	return nil
+func (s *Service) RedriveMail(ctx context.Context, actor, mailID string) error {
+	return s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE paperboat.transactional_mail_outbox SET state='queued',attempts=0,first_attempt_at=NULL,lease_until=NULL,next_attempt_at=now() WHERE mail_id=$1 AND state='failed'`, mailID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return ErrNotFound
+		}
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "mail.retried", ResourceType: "mail", ResourceID: mailID})
+	})
 }

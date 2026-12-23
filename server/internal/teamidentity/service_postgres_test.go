@@ -177,7 +177,7 @@ func TestPostgresTeamSSOAndDirectorySync(t *testing.T) {
 	groupEvents := func(group, role string) int {
 		t.Helper()
 		var n int
-		if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='team.directory_group_role' AND actor_user_id=$2 AND metadata->>'group_id'=$3 AND metadata->>'role'=$4`, team, owner, group, role).Scan(&n); err != nil {
+		if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='directory.group_role_changed' AND actor_user_id=$2 AND metadata->>'group_id'=$3 AND metadata->>'role'=$4`, team, owner, group, role).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n
@@ -220,7 +220,7 @@ func TestPostgresTeamSSOAndDirectorySync(t *testing.T) {
 		t.Fatalf("alice after SSO: %v", err)
 	}
 	var bypass int
-	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='team.sso_bypassed' AND actor_user_id=$2`, team, owner).Scan(&bypass); err != nil || bypass != 1 {
+	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='sso.bypassed' AND actor_user_id=$2`, team, owner).Scan(&bypass); err != nil || bypass != 1 {
 		t.Fatalf("owner bypass audited %d times err=%v", bypass, err)
 	}
 
@@ -329,7 +329,7 @@ func TestPostgresTeamSSOAndDirectorySync(t *testing.T) {
 		t.Fatalf("dave after JIT: %v", err)
 	}
 	var events int
-	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type IN ('team.directory_provisioned','team.directory_invited','team.directory_deprovisioned','team.directory_owner_kept','team.jit_provisioned','team.sso_signed_in')`, team).Scan(&events); err != nil || events < 6 {
+	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type IN ('directory.member_added','directory.member_invited','directory.member_removed','directory.owner_kept','member.joined_by_sso','sso.signed_in')`, team).Scan(&events); err != nil || events < 6 {
 		t.Fatalf("audit events=%d err=%v", events, err)
 	}
 }

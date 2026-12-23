@@ -132,7 +132,7 @@ VALUES(sha256(convert_to($1,'UTF8')),$1,'machine_'||$1,'machine',1,1,decode(repe
 	if n := count(`SELECT count(*) FROM paperboat.ip_blocks WHERE reason=$1 AND revoked_at IS NULL AND cidr IN ('203.0.113.0/24','2001:db8:99::/48')`, "ban:"+x); n != 2 {
 		t.Fatalf("%d networks blocked, want 2", n)
 	}
-	if n := count(`SELECT count(*) FROM paperboat.audit_events WHERE event_type='operator.account_ban' AND resource_id=$1 AND metadata->>'subscriptions'='period_end'`, user); n != 1 {
+	if n := count(`SELECT count(*) FROM paperboat.audit_events WHERE event_type='user.banned' AND resource_id=$1 AND metadata->>'subscriptions'='period_end'`, user); n != 1 {
 		t.Fatalf("%d audit events", n)
 	}
 
@@ -258,7 +258,7 @@ func TestIPBlockThroughReceipts(t *testing.T) {
 		t.Fatalf("lifting a lifted block: %v", err)
 	}
 	var events int
-	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type IN ('operator.ip_block_add','operator.ip_block_remove') AND resource_type='ip_block' AND resource_id IN ($1,$2)`, one.ResourceID, again.ResourceID).Scan(&events); err != nil || events != 3 {
+	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type IN ('ip.blocked','ip.unblocked') AND resource_type='ip_block' AND resource_id IN ($1,$2)`, one.ResourceID, again.ResourceID).Scan(&events); err != nil || events != 3 {
 		t.Fatalf("audit events %d %v", events, err)
 	}
 }

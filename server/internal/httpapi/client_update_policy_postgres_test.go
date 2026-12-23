@@ -115,7 +115,7 @@ func TestClientUpdatePolicyOperatorPostgres(t *testing.T) {
 	if e = store.Pool().QueryRow(ctx, `SELECT id FROM paperboat.operator_accounts WHERE email=$1`, email).Scan(&actor); e != nil {
 		t.Fatal(e)
 	}
-	if err := audit.NewWriter(store).Write(ctx, audit.Event{ActorUserID: "operator_" + uuid.NewString(), ActorType: audit.ActorAdmin, EventType: "client_update_policy.changed", ResourceType: "client_update_policy", ResourceID: "client-update-policy"}); err == nil {
+	if err := audit.NewWriter(store).Write(ctx, audit.Event{ActorUserID: "operator_" + uuid.NewString(), ActorType: audit.ActorAdmin, EventType: "oldest_version.changed", ResourceType: "client_update_policy", ResourceID: "client-update-policy"}); err == nil {
 		t.Fatal("unknown operator actor was accepted")
 	}
 	signIn, _ := json.Marshal(map[string]string{"email": email, "password": password})

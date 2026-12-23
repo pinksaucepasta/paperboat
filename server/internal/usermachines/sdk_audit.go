@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
@@ -63,11 +62,7 @@ func (s *Service) recordSDKOperationEndTx(ctx context.Context, tx *db.Tx, machin
 	if team != "" {
 		ws = team
 	}
-	key := "api_token_id"
-	if strings.HasPrefix(token, "recipe_") {
-		key = "recipe_id"
-	}
-	metadata := map[string]any{key: token, "cli_client_session_id": e.PeerEndpointID, "workspace": ws,
+	metadata := map[string]any{"cli_client_session_id": e.PeerEndpointID, "workspace": ws,
 		"operation_id": e.OperationID, "access_session_id": e.SessionID, "capability": capability, "outcome": e.Outcome,
 		"scope_set": true, "occurred_at": e.OccurredAt.UTC(), "reporter": "destination"}
 	if team != "" {

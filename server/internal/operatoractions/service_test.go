@@ -3,7 +3,6 @@ package operatoractions
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -16,7 +15,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
@@ -145,74 +143,6 @@ func TestAccountBanRevokesAuthorityAndReplaysExactResult(t *testing.T) {
 	}
 	if _, err := s.Execute(ctx, actor, "ban-key-"+x, "account_ban", target, "case:test", Input{Revision: 1}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("demoted replay=%v", err)
-	}
-}
-
-func TestOperatorActionsRelayDrainResumeAndAuthority(t *testing.T) {
-	store := testDB(t)
-	ctx := context.Background()
-	x := fmt.Sprint(time.Now().UnixNano())
-	actor, node := "operator_"+uuid.NewString(), "opa_relay_"+x
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.operator_accounts(id,email,password_hash,status,role) VALUES($1,$1||'@test.invalid','unused test login','active','operations')`, actor); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,roles,transports,version,region,failure_domain,capacity_observed_at,registry_expires_at) VALUES($1,'default','1.0',$2,'ready',true,ARRAY['relay'],ARRAY['derp_quic','derp_wss'],1,'test','test-domain',now(),now()+interval '1 minute')`, node, "epoch_"+x); err != nil {
-		t.Fatal(err)
-	}
-	s := NewService(store)
-	drained, err := s.Execute(ctx, actor, "drain-key-"+x, "relay_drain", node, "case:test", Input{Revision: 1})
-	if err != nil || drained.State != "draining" {
-		t.Fatalf("drain=%#v err=%v", drained, err)
-	}
-	heartbeat, err := store.Queries().HeartbeatControlTunnelNode(ctx, dbsqlc.HeartbeatControlTunnelNodeParams{ID: node, ProcessEpoch: "epoch_" + x, Ready: true, Observation: []byte("{}"), Now: sql.NullTime{Time: time.Now(), Valid: true}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var state string
-	var ready bool
-	if err = store.SQL().QueryRowContext(ctx, `SELECT state,ready FROM paperboat.control_tunnel_nodes WHERE id=$1`, node).Scan(&state, &ready); err != nil || state != "draining" || ready {
-		t.Fatalf("heartbeat state=%s ready=%t err=%v", state, ready, err)
-	}
-	resumed, err := s.Execute(ctx, actor, "resume-key-"+x, "relay_resume", node, "case:test", Input{Revision: heartbeat.Version})
-	if err != nil || resumed.State != "registered" {
-		t.Fatalf("resume=%#v err=%v", resumed, err)
-	}
-	if err = store.SQL().QueryRowContext(ctx, `SELECT ready FROM paperboat.control_tunnel_nodes WHERE id=$1`, node).Scan(&ready); err != nil || ready {
-		t.Fatalf("resume ready=%t err=%v", ready, err)
-	}
-	failKey := "audit-fail-" + x
-	fn := "fail_operator_audit_" + x
-	trigger := "fail_operator_audit_trigger_" + x
-	if _, err = store.SQL().ExecContext(ctx, fmt.Sprintf(`CREATE FUNCTION paperboat.%s() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.idempotency_key=$key$%s$key$ THEN RAISE EXCEPTION 'forced audit failure'; END IF; RETURN NEW; END $$`, fn, failKey)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = store.SQL().ExecContext(ctx, fmt.Sprintf(`CREATE TRIGGER %s BEFORE INSERT ON paperboat.audit_events FOR EACH ROW EXECUTE FUNCTION paperboat.%s()`, trigger, fn)); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		store.SQL().ExecContext(context.Background(), fmt.Sprintf(`DROP TRIGGER IF EXISTS %s ON paperboat.audit_events`, trigger))
-		store.SQL().ExecContext(context.Background(), fmt.Sprintf(`DROP FUNCTION IF EXISTS paperboat.%s()`, fn))
-	})
-	if _, err = s.Execute(ctx, actor, failKey, "relay_drain", node, "case:test", Input{Revision: resumed.Version}); err == nil {
-		t.Fatal("forced audit failure succeeded")
-	}
-	var version int64
-	if err = store.SQL().QueryRowContext(ctx, `SELECT state,version FROM paperboat.control_tunnel_nodes WHERE id=$1`, node).Scan(&state, &version); err != nil || state != "registered" || version != resumed.Version {
-		t.Fatalf("audit rollback state/version=%s/%d err=%v", state, version, err)
-	}
-	var failedReceipts int
-	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.operator_actions WHERE actor_user_id=$1 AND idempotency_key=$2`, actor, failKey).Scan(&failedReceipts); err != nil || failedReceipts != 0 {
-		t.Fatalf("failed receipts=%d err=%v", failedReceipts, err)
-	}
-	fresh, freshErr := store.Queries().HeartbeatControlTunnelNode(ctx, dbsqlc.HeartbeatControlTunnelNodeParams{ID: node, ProcessEpoch: "epoch_" + x, Ready: true, Observation: []byte("{}"), Now: sql.NullTime{Time: time.Now(), Valid: true}})
-	if freshErr != nil || fresh.State != "ready" || !fresh.Ready {
-		t.Fatalf("resume did not recover on heartbeat: %s %t %v", fresh.State, fresh.Ready, freshErr)
-	}
-	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.operator_accounts SET role='support' WHERE id=$1`, actor); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.Execute(ctx, actor, "denied-key-"+x, "relay_drain", node, "case:test", Input{Revision: resumed.Version}); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("support drain=%v", err)
 	}
 }
 

@@ -2234,47 +2234,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/edge/usage-keys": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List edge usage verification keys */
-        get: operations["get_admin_edge_usage_keys"];
-        put?: never;
-        /**
-         * Provision edge usage verification key
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
-         */
-        post: operations["post_v1_admin_edge_usage_keys"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/edge/usage-keys/{key_id}/revoke": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Revoke edge usage verification key
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
-         */
-        post: operations["post_v1_admin_edge_usage_keys_key_id_revoke"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/metrics": {
         parameters: {
             query?: never;
@@ -5762,46 +5721,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/relays/{node_id}/drain": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Operator drain
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
-         */
-        post: operations["post_v1_admin_relays_node_id_drain"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/relays/{node_id}/resume": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Operator resume
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result.
-         */
-        post: operations["post_v1_admin_relays_node_id_resume"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/admin/publications": {
         parameters: {
             query?: never;
@@ -6135,26 +6054,6 @@ export interface paths {
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_reporting"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/audit/{resource_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Operator resource_id
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
-         */
-        get: operations["get_v1_admin_audit_resource_id"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7734,7 +7633,7 @@ export interface paths {
         };
         /**
          * Export the team audit log
-         * @description Team workspaces only; role with audit.read. Streams every matching event (newest first, at most business.audit_export_max_rows) as a CSV file (columns: id, occurred_at, workspace, action, result, reason, actor_kind, actor_id, actor_email, actor_token_id, target_kind, target_id, target_name, machine_id, machine_name, ip, user_agent, request_id, details) or one JSON array of ActivityEvent. The export is recorded as team.activity_exported.
+         * @description Team workspaces only; role with audit.read. Streams every matching event (newest first, at most business.audit_export_max_rows) as a CSV file (columns: id, occurred_at, workspace, action, result, reason, actor_kind, actor_id, actor_email, actor_token_id, target_kind, target_id, target_name, machine_id, machine_name, ip, user_agent, request_id, details, targets, changes) or one ActivityEvent per line. The export is recorded as audit_log.exported.
          */
         get: operations["get_v1_activity_export"];
         put?: never;
@@ -7774,7 +7673,7 @@ export interface paths {
         };
         /**
          * Export the team network flow log
-         * @description Team workspaces only; role with audit.read. Streams every matching flow (newest first, at most business.audit_export_max_rows) as a CSV file (columns: id, started_at, last_seen, ended_at, duration_ms, open, source_account_id, source_email, source_machine_id, source_machine_name, destination_machine_id, destination_machine_name, destination_target, protocol, path_mode, path_node_id, bytes_up, bytes_down, outcome, reason, count, access_session_id; cells starting with = + - @ are prefixed with an apostrophe) or one JSON array of Flow. The export is recorded as team.flows_exported.
+         * @description Team workspaces only; role with audit.read. Streams every matching flow (newest first, at most business.audit_export_max_rows) as a CSV file (columns: id, started_at, last_seen, ended_at, duration_ms, open, source_account_id, source_email, source_machine_id, source_machine_name, destination_machine_id, destination_machine_name, destination_target, protocol, path_mode, path_node_id, bytes_up, bytes_down, outcome, reason, count, access_session_id; cells starting with = + - @ are prefixed with an apostrophe) or one Flow per line. The export is recorded as flow_log.exported.
          */
         get: operations["get_v1_flows_export"];
         put?: never;
@@ -8486,7 +8385,7 @@ export interface paths {
         put?: never;
         /**
          * Send a test event
-         * @description Sends one team.activity_stream_test event now; 502 audit_stream_delivery_failed says why it was refused.
+         * @description Sends one audit_stream.test event now; 502 audit_stream_delivery_failed says why it was refused.
          */
         post: operations["team_audit_stream_test"];
         delete?: never;
@@ -9404,10 +9303,30 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Operator audit search
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * The audit log
+         * @description Every event of every workspace, newest first, in the shape the customers' logs have. Opening a customer's record is left out unless action asks for it. Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md.
          */
         get: operations["get_v1_admin_audit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/audit/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export the audit log
+         * @description Every matching event, newest first, at most business.audit_export_max_rows, as a CSV file or as one OperatorAuditEvent per line. The export is recorded as audit_log.exported.
+         */
+        get: operations["get_v1_admin_audit_export"];
         put?: never;
         post?: never;
         delete?: never;
@@ -13767,17 +13686,62 @@ export interface components {
             total: number;
             total_capped?: boolean;
         };
+        /** @description One event of the whole audit log, in the shape of ActivityEvent. */
         OperatorAuditEvent: {
             id: string;
-            actor_user_id?: string;
-            actor_type: string;
-            event_type: string;
-            resource_type: string;
-            resource_id: string;
             /** Format: date-time */
-            created_at: string;
-            outcome?: string;
+            occurred_at: string;
+            /** @description personal:<account> or team:<team>. */
+            workspace: string;
+            /** @description What happened: <thing>.<what happened>. All of them: docs/teams-business.md. */
+            action: string;
+            /**
+             * @description Where the action is filed (server/internal/audit/catalog.go); other for a type the catalog does not name.
+             * @enum {string}
+             */
+            area: "account" | "machines" | "sessions" | "network" | "files" | "environment" | "team" | "agents" | "billing" | "support" | "other" | "operators";
+            /** @description What happened, as the middle of a sentence: <actor> <phrase> <target>. */
+            phrase: string;
+            actor: {
+                /** @enum {string} */
+                kind: "user" | "api_token" | "recipe" | "agent" | "directory" | "operator" | "system" | "deleted_user";
+                id: string;
+                email?: string;
+                /** @description The recipe a machine acted through; kind is recipe. */
+                recipe_id?: string;
+                /** @description The API token or the AI agent's connection the person acted through. */
+                token_id?: string;
+            };
+            target: {
+                kind: string;
+                id: string;
+                name?: string;
+            };
+            machine?: {
+                id: string;
+                name: string;
+            };
+            /** @enum {string} */
+            result: "success" | "denied";
+            /** @description The stable code of a refusal, or the reason the team was sent when Paperboat staff acted. */
+            reason?: string;
+            ip?: string;
+            user_agent?: string;
             request_id?: string;
+            /** @description Documented detail keys only. */
+            details: {
+                [key: string]: unknown;
+            };
+            /** @description What else it was about: the member whose role changed, the machine that was shared. */
+            targets?: {
+                kind: string;
+                id: string;
+                name?: string;
+            }[];
+            /** @description Settings that changed. */
+            changes?: components["schemas"]["AuditChange"][];
+            /** @description The operator's own words. No customer sees them. */
+            note?: string;
         };
         OperatorAuditPage: {
             events: components["schemas"]["OperatorAuditEvent"][];
@@ -13964,6 +13928,10 @@ export interface components {
             subscriptions?: "keep" | "period_end" | "immediate";
             /** @description account ban only: addresses or CIDR ranges to block along with the account (sign-up, sign-in and CLI login from them is refused). */
             block_ips?: string[];
+            /** @description For Paperboat only: kept in the audit log, never sent. What the customer is sent is Operator-Reason. */
+            note?: string;
+            /** @description publication_block only: the abuse report this answers. */
+            report_id?: string;
         };
         OperatorActionResult: {
             resource_id: string;
@@ -14088,24 +14056,6 @@ export interface components {
             items: components["schemas"]["OperatorPublicationBlock"][];
             next_after?: string;
             /** @description Rows matching the filters. */
-            total: number;
-        };
-        OperatorUsageKey: {
-            key_id: string;
-            edge_node_id: string;
-            /** Format: date-time */
-            not_before: string;
-            /** Format: date-time */
-            expires_at: string;
-            /** Format: date-time */
-            revoked_at?: string;
-            /** Format: date-time */
-            created_at: string;
-        };
-        OperatorUsageKeyPage: {
-            items: components["schemas"]["OperatorUsageKey"][];
-            next_after?: string;
-            /** @description All usage keys. */
             total: number;
         };
         OperatorSigningKey: {
@@ -14892,6 +14842,7 @@ export interface components {
             occurred_at: string;
             /** @description personal:<account> or team:<team>. */
             workspace: string;
+            /** @description What happened: <thing>.<what happened>. All of them: docs/teams-business.md. */
             action: string;
             /**
              * @description Where the action is filed (server/internal/audit/catalog.go); other for a type the catalog does not name.
@@ -14902,12 +14853,12 @@ export interface components {
             phrase: string;
             actor: {
                 /** @enum {string} */
-                kind: "user" | "api_token" | "recipe" | "directory" | "operator" | "system" | "deleted_user";
+                kind: "user" | "api_token" | "recipe" | "agent" | "directory" | "operator" | "system" | "deleted_user";
                 id: string;
                 email?: string;
                 /** @description The recipe a machine acted through; kind is recipe. */
                 recipe_id?: string;
-                /** @description The API token a person acted through; kind is api_token. */
+                /** @description The API token or the AI agent's connection the person acted through. */
                 token_id?: string;
             };
             target: {
@@ -14921,7 +14872,7 @@ export interface components {
             };
             /** @enum {string} */
             result: "success" | "denied";
-            /** @description Stable code of a denial. */
+            /** @description The stable code of a refusal, or the reason the team was sent when Paperboat staff acted. */
             reason?: string;
             ip?: string;
             user_agent?: string;
@@ -14930,6 +14881,14 @@ export interface components {
             details: {
                 [key: string]: unknown;
             };
+            /** @description What else it was about: the member whose role changed, the machine that was shared. */
+            targets?: {
+                kind: string;
+                id: string;
+                name?: string;
+            }[];
+            /** @description Settings that changed. */
+            changes?: components["schemas"]["AuditChange"][];
         };
         ActivityPage: {
             items: components["schemas"]["ActivityEvent"][];
@@ -15804,13 +15763,6 @@ export interface components {
         };
         OperatorMachinePage: {
             machines: components["schemas"]["OperatorMachine"][];
-            next_after?: string;
-            /** @description Rows matching the filters, capped at 100000 (total_capped true). */
-            total: number;
-            total_capped?: boolean;
-        };
-        OperatorAuditSearchPage: {
-            events: components["schemas"]["OperatorAuditEvent"][];
             next_after?: string;
             /** @description Rows matching the filters, capped at 100000 (total_capped true). */
             total: number;
@@ -16936,6 +16888,11 @@ export interface components {
             created_at: string;
             /** @description The key itself. Shown only in this answer. */
             secret: string;
+        };
+        AuditChange: {
+            field: string;
+            before: unknown;
+            after: unknown;
         };
     };
     responses: {
@@ -22815,171 +22772,6 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Control operation requeued. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Stale resource revision or conflicting idempotency request */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_admin_edge_usage_keys: {
-        parameters: {
-            query?: {
-                after?: string;
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited page of usage verification keys, by key id. Public keys are not returned. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorUsageKeyPage"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    post_v1_admin_edge_usage_keys: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                "Operator-Target": string;
-                "Operator-Reason": string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Usage key provisioned. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Stale resource revision or conflicting idempotency request */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    post_v1_admin_edge_usage_keys_key_id_revoke: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-                "Operator-Target": string;
-                "Operator-Reason": string;
-            };
-            path: {
-                key_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Usage key revoked. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -31178,160 +30970,6 @@ export interface operations {
             };
         };
     };
-    post_v1_admin_relays_node_id_drain: {
-        parameters: {
-            query?: never;
-            header: {
-                "Operator-Target": string;
-                "Operator-Reason": string;
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path: {
-                node_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OperatorActionInput"];
-            };
-        };
-        responses: {
-            /** @description Audited result. Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorActionResult"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Stale resource revision or conflicting idempotency request */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    post_v1_admin_relays_node_id_resume: {
-        parameters: {
-            query?: never;
-            header: {
-                "Operator-Target": string;
-                "Operator-Reason": string;
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path: {
-                node_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OperatorActionInput"];
-            };
-        };
-        responses: {
-            /** @description Audited result. Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorActionResult"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Stale resource revision or conflicting idempotency request */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     get_admin_publications: {
         parameters: {
             query?: {
@@ -32502,70 +32140,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SuccessResponse"];
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_v1_admin_audit_resource_id: {
-        parameters: {
-            query: {
-                limit?: number;
-                after?: string;
-                resource_type: string;
-            };
-            header?: never;
-            path: {
-                resource_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited result. Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorAuditPage"];
-                    };
                 };
             };
             /** @description Invalid target, body, pagination or confirmation */
@@ -36217,7 +35791,7 @@ export interface operations {
                 result?: "success" | "denied";
                 since?: string;
                 until?: string;
-                format: "csv" | "json";
+                format: "csv" | "jsonl";
             };
             header?: never;
             path?: never;
@@ -36232,7 +35806,7 @@ export interface operations {
                 };
                 content: {
                     "text/csv": string;
-                    "application/json": components["schemas"]["ActivityEvent"][];
+                    "application/x-ndjson": string;
                 };
             };
             400: components["responses"]["Error"];
@@ -36288,7 +35862,7 @@ export interface operations {
                 outcome?: "allowed" | "denied";
                 since?: string;
                 until?: string;
-                format: "csv" | "json";
+                format: "csv" | "jsonl";
             };
             header?: never;
             path?: never;
@@ -36303,7 +35877,7 @@ export interface operations {
                 };
                 content: {
                     "text/csv": string;
-                    "application/json": components["schemas"]["Flow"][];
+                    "application/x-ndjson": string;
                 };
             };
             400: components["responses"]["Error"];
@@ -40013,11 +39587,11 @@ export interface operations {
             query?: {
                 limit?: number;
                 after?: string;
+                by?: "staff";
                 actor?: string;
-                event_type?: string;
-                resource_type?: string;
-                resource_id?: string;
-                outcome?: "unchanged" | "changed" | "uncertain";
+                action?: string;
+                about?: string;
+                result?: "success" | "denied";
                 since?: string;
                 until?: string;
             };
@@ -40027,15 +39601,81 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Audited result. Cache-Control: no-store. */
+            /** @description Cache-Control: no-store. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["OperatorAuditSearchPage"];
+                        data: components["schemas"]["OperatorAuditPage"];
                     };
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_v1_admin_audit_export: {
+        parameters: {
+            query: {
+                by?: "staff";
+                actor?: string;
+                action?: string;
+                about?: string;
+                result?: "success" | "denied";
+                since?: string;
+                until?: string;
+                format: "csv" | "jsonl";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The export file (Content-Disposition attachment). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                    "application/x-ndjson": string;
                 };
             };
             /** @description Invalid target, body, pagination or confirmation */

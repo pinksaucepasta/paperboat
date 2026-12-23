@@ -210,7 +210,7 @@ func alertMessage(policy config.TransactionalMail, r Report) transactionalmail.M
 	}
 	return transactionalmail.Compose(policy, policy.AbuseMailbox, "Abuse report ("+r.Reason+"): "+r.Hostname, transactionalmail.Content{
 		Heading:    "Abuse report " + r.ID,
-		Paragraphs: []string{fmt.Sprintf("Received %s. Take it down: POST /v1/admin/publications/%s/block with Operator-Reason %s.", transactionalmail.Time(r.CreatedAt), r.Hostname, r.ID)},
+		Paragraphs: []string{fmt.Sprintf("Received %s. Answer it in the admin panel, under Abuse: %s.", transactionalmail.Time(r.CreatedAt), r.ID)},
 		Details:    []transactionalmail.Detail{{Label: "Link", Value: r.URL}, {Label: "Reason", Value: r.Reason}, {Label: "Reporter", Value: reporter}, {Label: "Details", Value: r.Details}},
 		Why:        "You got this because this address receives abuse reports.",
 	})
@@ -231,8 +231,8 @@ func scanReport(row interface{ Scan(...any) error }) (Report, error) {
 }
 
 // Triage sets a report's status (open, actioned or dismissed) with a note, recording who and when, audited in the
-// same transaction with the operator's reference. Reopening clears the note, who and when.
-func (s *Service) Triage(ctx context.Context, actor, id, status, note, reference string) (Report, error) {
+// same transaction. Reopening clears the note, who and when.
+func (s *Service) Triage(ctx context.Context, actor, id, status, note string) (Report, error) {
 	note = strings.TrimSpace(note)
 	if actor == "" || id == "" || len(id) > 64 || !slices.Contains(Statuses, status) || len(note) > 1000 || hasControlExceptNewline(note) {
 		return Report{}, ErrInvalid
@@ -256,7 +256,7 @@ func (s *Service) Triage(ctx context.Context, actor, id, status, note, reference
 		if err != nil {
 			return err
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "abuse_report.triaged", ResourceType: "abuse_report", ResourceID: id, Metadata: map[string]any{"status": status, "note": note, "reference": reference, "hostname": out.Hostname}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "abuse_report.answered", ResourceType: "abuse_report", ResourceID: id, TargetName: out.Hostname, Note: note, Metadata: map[string]any{"status": status}})
 	})
 	if err != nil {
 		return Report{}, err

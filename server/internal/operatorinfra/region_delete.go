@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
@@ -30,7 +31,7 @@ func (s *Service) DeleteRegion(ctx context.Context, actor, key, id, reason strin
 		return out, ErrInvalid
 	}
 	in := RegionMutation{Action: "delete", ID: id, Reason: reason}
-	err := s.mutate(ctx, actor, key, "region.delete", id, in, &out, func(ctx context.Context, tx *db.Tx) error {
+	err := s.mutate(ctx, actor, key, "region.deleted", id, in, &out, func(ctx context.Context, tx *db.Tx, event *audit.Event) error {
 		// Enrollment locks this same row before reserving a managed installation.
 		err := tx.QueryRow(ctx, `SELECT id,display_name,enabled,revision,updated_at
 FROM operator_regions WHERE id=$1 FOR UPDATE`, id).Scan(&out.ID, &out.DisplayName, &out.Enabled, &out.Revision, &out.UpdatedAt)
@@ -40,6 +41,7 @@ FROM operator_regions WHERE id=$1 FOR UPDATE`, id).Scan(&out.ID, &out.DisplayNam
 		if err != nil {
 			return err
 		}
+		event.TargetName = out.DisplayName
 		var tunnels RegionTunnelsError
 		if err = tx.QueryRow(ctx, `SELECT count(*),coalesce((array_agg(t.name ORDER BY t.name))[1:20],'{}') FROM tunnels t
 WHERE EXISTS (SELECT 1 FROM tunnel_public_ports c WHERE c.tunnel_id=t.id AND c.pool=$1 AND c.released_at IS NULL)`, id).Scan(&tunnels.Total, &tunnels.Names); err != nil {

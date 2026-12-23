@@ -46,7 +46,7 @@ const removedSelfhostNodes = `WITH gone AS MATERIALIZED (
  AND EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.node_id=n.id)
  AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.node_id=n.id AND i.state<>'removed')
  AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.node_id=n.id AND NOT EXISTS(SELECT 1 FROM paperboat.audit_events e
-  WHERE e.event_type='selfhost.installation_removed' AND e.resource_type='selfhost_installation' AND e.resource_id=i.id))
+  WHERE e.event_type='server.removed' AND e.resource_type='selfhost_installation' AND e.resource_id=i.id))
  AND NOT EXISTS(SELECT 1 FROM paperboat.edge_dns_publications p WHERE p.owner_id LIKE 'selfhost\_node:%' AND p.hostname=n.endpoint_host
   AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_installations x JOIN paperboat.control_tunnel_nodes m ON m.id=x.node_id
    WHERE x.state='active' AND m.endpoint_host=p.hostname))

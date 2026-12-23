@@ -177,22 +177,26 @@ func (s *ConfigAssignmentService) ConnectRepository(ctx context.Context, userID,
 	if err != nil {
 		return dbsqlc.ControlConfigRepository{}, err
 	}
-	item, err := s.store.Queries().CreateControlConfigRepository(ctx, dbsqlc.CreateControlConfigRepositoryParams{
-		ID: id, OwnerUserID: userID, Provider: provider, ExternalRef: externalRef, DisplayName: strings.TrimSpace(connection.DisplayName),
-		ProviderAccountID: nullableString(connection.ProviderAccountID), ExternalRepositoryID: nullableString(connection.ExternalRepositoryID),
-		CloneUrl: nullableString(connection.CloneURL), PublishUrl: nullableString(connection.PublishURL),
-		DefaultBranch: nullableString(connection.DefaultBranch), AuthorizationRef: nullableString(connection.AuthorizationRef),
-		CredentialCapability: nullableString(connection.CredentialCapability), ObservedRevision: nullableString(connection.ObservedRevision),
+	var item dbsqlc.ControlConfigRepository
+	err = s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		item, err = tx.Queries().CreateControlConfigRepository(ctx, dbsqlc.CreateControlConfigRepositoryParams{
+			ID: id, OwnerUserID: userID, Provider: provider, ExternalRef: externalRef, DisplayName: strings.TrimSpace(connection.DisplayName),
+			ProviderAccountID: nullableString(connection.ProviderAccountID), ExternalRepositoryID: nullableString(connection.ExternalRepositoryID),
+			CloneUrl: nullableString(connection.CloneURL), PublishUrl: nullableString(connection.PublishURL),
+			DefaultBranch: nullableString(connection.DefaultBranch), AuthorizationRef: nullableString(connection.AuthorizationRef),
+			CredentialCapability: nullableString(connection.CredentialCapability), ObservedRevision: nullableString(connection.ObservedRevision),
+		})
+		if err != nil {
+			return err
+		}
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "config.repository_connected",
+			ResourceType: "config_repository", ResourceID: item.ID, IdempotencyKey: "config.repository.connect:" + item.ID, TargetName: item.DisplayName,
+			Metadata: map[string]any{"provider": provider, "external_repository_id": item.ExternalRepositoryID.String}})
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return dbsqlc.ControlConfigRepository{}, ErrAssignmentConflict
 	}
 	if err != nil {
-		return dbsqlc.ControlConfigRepository{}, err
-	}
-	if err := s.audit.Write(ctx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "config.repository_connected",
-		ResourceType: "config_repository", ResourceID: item.ID, IdempotencyKey: "config.repository.connect:" + item.ID,
-		Metadata: map[string]any{"provider": provider, "external_repository_id": item.ExternalRepositoryID.String}}); err != nil {
 		return dbsqlc.ControlConfigRepository{}, err
 	}
 	return item, nil
@@ -387,7 +391,7 @@ func (s *ConfigAssignmentService) assignProjection(ctx context.Context, userID, 
 		if _, err = tx.Queries().RevokeControlConfigRepositoryLeasesForEnvironment(ctx, dbsqlc.RevokeControlConfigRepositoryLeasesForEnvironmentParams{EnvironmentID: sql.NullString{String: environmentID, Valid: true}, Now: sql.NullTime{Time: now, Valid: true}}); err != nil {
 			return err
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "config.assignment_set", ResourceType: "environment", ResourceID: environmentID, IdempotencyKey: "config.assignment:" + environmentID + ":" + strconv.FormatInt(assignment.Version, 10), Metadata: map[string]any{"pull_repository_id": pullRepositoryID, "push_repository_id": pushRepositoryID, "mode": mode, "automatic_updates": automaticUpdates, "consent_state": consent, "source": source}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "config.assigned", ResourceType: "environment", ResourceID: environmentID, IdempotencyKey: "config.assignment:" + environmentID + ":" + strconv.FormatInt(assignment.Version, 10), Metadata: map[string]any{"pull_repository_id": pullRepositoryID, "push_repository_id": pushRepositoryID, "mode": mode, "automatic_updates": automaticUpdates, "consent_state": consent, "source": source}})
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return dbsqlc.ControlConfigAssignment{}, ErrAssignmentConflict
@@ -409,14 +413,21 @@ func (s *ConfigAssignmentService) AcceptConsent(ctx context.Context, userID, mac
 	if err != nil {
 		return dbsqlc.ControlConfigAssignment{}, err
 	}
-	assignment, err := s.store.Queries().AcceptControlConfigConsent(ctx, dbsqlc.AcceptControlConfigConsentParams{EnvironmentID: environmentID, WarningRevision: sql.NullString{String: warningRevision, Valid: true}, ExpectedVersion: expectedVersion, Now: sql.NullTime{Time: s.clock().UTC(), Valid: true}})
+	var assignment dbsqlc.ControlConfigAssignment
+	err = s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		assignment, err = tx.Queries().AcceptControlConfigConsent(ctx, dbsqlc.AcceptControlConfigConsentParams{EnvironmentID: environmentID, WarningRevision: sql.NullString{String: warningRevision, Valid: true}, ExpectedVersion: expectedVersion, Now: sql.NullTime{Time: s.clock().UTC(), Valid: true}})
+		if err != nil {
+			return err
+		}
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "config.sync_allowed", ResourceType: "environment", ResourceID: environmentID, IdempotencyKey: "config.consent:" + environmentID + ":" + strconv.FormatInt(assignment.Version, 10), Metadata: map[string]any{"warning_revision": warningRevision}})
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return dbsqlc.ControlConfigAssignment{}, ErrAssignmentConflict
 	}
 	if err != nil {
 		return dbsqlc.ControlConfigAssignment{}, err
 	}
-	return assignment, s.audit.Write(ctx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "config.consent_accepted", ResourceType: "environment", ResourceID: environmentID, IdempotencyKey: "config.consent:" + environmentID + ":" + strconv.FormatInt(assignment.Version, 10), Metadata: map[string]any{"warning_revision": warningRevision}})
+	return assignment, nil
 }
 
 func (s *ConfigAssignmentService) ApprovePullRevision(ctx context.Context, userID, machineID, revision string, expectedVersion int64) (dbsqlc.ControlConfigAssignment, error) {
@@ -428,8 +439,18 @@ func (s *ConfigAssignmentService) ApprovePullRevision(ctx context.Context, userI
 	if err != nil {
 		return dbsqlc.ControlConfigAssignment{}, err
 	}
-	item, err := s.store.Queries().ApproveControlConfigPullRevision(ctx, dbsqlc.ApproveControlConfigPullRevisionParams{
-		RemoteRevision: sql.NullString{String: revision, Valid: true}, Now: sql.NullTime{Time: s.clock().UTC(), Valid: true}, EnvironmentID: environmentID, ExpectedVersion: expectedVersion,
+	var item dbsqlc.ControlConfigAssignment
+	err = s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		item, err = tx.Queries().ApproveControlConfigPullRevision(ctx, dbsqlc.ApproveControlConfigPullRevisionParams{
+			RemoteRevision: sql.NullString{String: revision, Valid: true}, Now: sql.NullTime{Time: s.clock().UTC(), Valid: true}, EnvironmentID: environmentID, ExpectedVersion: expectedVersion,
+		})
+		if err != nil {
+			return err
+		}
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser,
+			EventType: "config.update_approved", ResourceType: "environment", ResourceID: environmentID,
+			IdempotencyKey: "config.update_approved:" + item.ID + ":" + strconv.FormatInt(item.Version, 10),
+			Metadata:       map[string]any{"remote_revision": revision}})
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return dbsqlc.ControlConfigAssignment{}, ErrAssignmentConflict
@@ -437,10 +458,7 @@ func (s *ConfigAssignmentService) ApprovePullRevision(ctx context.Context, userI
 	if err != nil {
 		return dbsqlc.ControlConfigAssignment{}, err
 	}
-	return item, s.audit.Write(ctx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser,
-		EventType: "config.pull_revision_approved", ResourceType: "environment", ResourceID: environmentID,
-		IdempotencyKey: "config.pull_revision_approved:" + item.ID + ":" + strconv.FormatInt(item.Version, 10),
-		Metadata:       map[string]any{"remote_revision": revision}})
+	return item, nil
 }
 
 type ConfigWarningFacts struct {
@@ -518,7 +536,7 @@ func (s *ConfigAssignmentService) RemoveConsent(ctx context.Context, userID, mac
 		if _, err = tx.Queries().RevokeControlConfigRepositoryLeasesForEnvironment(ctx, dbsqlc.RevokeControlConfigRepositoryLeasesForEnvironmentParams{EnvironmentID: sql.NullString{String: environmentID, Valid: true}, Now: sql.NullTime{Time: now, Valid: true}}); err != nil {
 			return err
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "config.consent_removed",
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "config.sync_stopped",
 			ResourceType: "environment", ResourceID: environmentID, IdempotencyKey: "config.consent.remove:" + environmentID + ":" + strconv.FormatInt(assignment.Version, 10),
 			Metadata: map[string]any{"warning_revision": s.warningRevision}})
 	})
@@ -543,7 +561,7 @@ func (s *ConfigAssignmentService) ReconcileWarning(ctx context.Context) ([]strin
 			return err
 		}
 		for _, environmentID := range environments {
-			if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "config.warning_superseded",
+			if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "config.warning_replaced",
 				ResourceType: "environment", ResourceID: environmentID,
 				IdempotencyKey: "config.warning.superseded:" + environmentID + ":" + s.warningRevision,
 				Metadata:       map[string]any{"warning_revision": s.warningRevision}}); err != nil {
@@ -609,7 +627,7 @@ func (s *ConfigAssignmentService) Clear(ctx context.Context, userID, machineID s
 		if _, err = tx.Queries().RevokeControlConfigRepositoryLeasesForEnvironment(ctx, dbsqlc.RevokeControlConfigRepositoryLeasesForEnvironmentParams{EnvironmentID: sql.NullString{String: environmentID, Valid: true}, Now: sql.NullTime{Time: now, Valid: true}}); err != nil {
 			return err
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "config.assignment_cleared", ResourceType: "environment", ResourceID: environmentID, IdempotencyKey: "config.assignment.clear:" + environmentID + ":" + strconv.FormatInt(assignment.Version, 10), Metadata: map[string]any{}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "config.unassigned", ResourceType: "environment", ResourceID: environmentID, IdempotencyKey: "config.assignment.clear:" + environmentID + ":" + strconv.FormatInt(assignment.Version, 10), Metadata: map[string]any{}})
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrAssignmentConflict

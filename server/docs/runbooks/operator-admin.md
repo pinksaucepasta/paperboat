@@ -52,8 +52,8 @@ prior art: Teleport `lib/auth/password.go` checkOTP and its used-token store).
   session) replaces the recovery codes; the old ones stop working.
 - The TOTP secret is encrypted with `PAPERBOAT_ENCRYPTION_KEY`; without a key the
   MFA routes answer `mfa_unavailable` and nobody can finish signing in.
-- Every enrolment, verification, failure, recovery-code use and replacement is
-  audited (`operator.mfa.*`).
+- Every enrolment, sign-in, failure, recovery-code use and replacement is in the audit
+  log (`operator.authenticator_added`, `operator.signed_in`, `operator.recovery_code_used`, …).
 - Lost authenticator and no recovery codes: an operator cannot recover
   themselves. With database access, delete the operator's `operator_totp` row
   (`DELETE FROM paperboat.operator_totp WHERE operator_id = '…'`); the next
@@ -62,8 +62,8 @@ prior art: Teleport `lib/auth/password.go` checkOTP and its used-token store).
 
 ### Managing operators (admin only)
 
-The panel's Operators page (and these routes) let an admin run the staff list. Every write is audited
-(`operator.operator_*` receipts plus the `operator.request` trail) and needs the usual `Operator-Target`,
+The panel's Operators page (and these routes) let an admin run the staff list. Every write is in the audit
+log (`operator.invited`, `operator.disabled`, …) and needs the usual `Operator-Target`,
 `Operator-Reason` and `Idempotency-Key` headers.
 
 - `GET /v1/admin/operators` lists operators with role, status, whether an authenticator is enrolled, whether
@@ -99,9 +99,11 @@ filters. Accounts take `q` (email, name or id contains) and `status`; teams take
   account/team, platform, state, freshness (`ready`/`stale`), versions and
   capabilities. Filters `q`, `state`, `platform`, `stale`, `deleted`. Removed
   machines are hidden unless `deleted=true`. No workspace paths or file contents.
-- `/v1/admin/audit` (admin): search the whole audit log, newest first. Filters
-  `actor`, `event_type`, `resource_type`, `resource_id`, `outcome`, `since`, `until`
-  (RFC 3339); `after` is the sequence number of the last row seen.
+- `/v1/admin/audit` (admin): the whole audit log, newest first, in the shape the customers' logs have
+  (docs/teams-business.md) plus the operator's `note`. Filters `by=staff`, `actor` (id, token or email), `action`
+  (comma-separated; `machine` is every `machine.…`), `about` (an account, team, machine, or anything an event names),
+  `result`, `since`, `until` (RFC 3339); `after` is the last page's `next_after`. `/v1/admin/audit/export` takes the
+  same filters and `format=csv|jsonl`. `customer_record.opened` is left out unless `action` asks for it.
 - `/v1/admin/analytics/status` and `/overview?days=7|30|90` (admin): product
   analytics read from PostHog's Query API by the server (visits, page views,
   console users, funnel, top pages, referrers, countries, devices). Aggregates
@@ -157,24 +159,23 @@ filters. Accounts take `q` (email, name or id contains) and `status`; teams take
   for SaaS receipt, source-map upload and other component processes.
 - `/v1/admin/support/{reference}?owner_id=...`: one PB reference, optional exact
   account filter, bounded timelines grouped by owner and Sentry deep links.
-- `/v1/admin/audit/{resource_id}?resource_type=...`: bounded audit identity/action
-  metadata for an exact resource, without raw event metadata or private content.
 
-Sensitive reads and their audit event share a transaction. The HTTP boundary
-also records request intent/outcome and holds the response until its outcome
-audit succeeds. Responses are `Cache-Control: no-store` and bounded to 2 MiB.
-Audit failures prevent disclosure or execution; no raw request bodies, provider
-errors, tokens, keys, terminal/file contents or ENV values enter these views.
+What an operator does is one event, written by the action in its own transaction, with who, what, the reason and what
+changed; nothing is recorded for looking at lists and pages. Two things the HTTP boundary records itself: a change that
+was refused (`result: denied`, the error's code as the reason), and `customer_record.opened`, once an hour per operator
+and customer, before a customer's record is shown. If that cannot be written, the answer is
+`operator_audit_unavailable` and nothing is shown. Responses are `Cache-Control: no-store` and bounded to 2 MiB; no
+request bodies, provider errors, tokens, keys, terminal or file contents or ENV values enter these views.
 
 ## Mutations and retries
 
 Every operator mutation requires session/Origin/CSRF checks plus:
 
 - `Operator-Target`: exact resource ID from the path. Product updates use product
-  code; global billing policy uses `billing-policy`; usage-key provisioning uses
-  body `key_id`; release requests/imports use body `release_id`.
-- `Operator-Reason`: an opaque ticket/evidence reference, 1–128 ASCII letters,
-  digits, `_`, `-`, `.`, or `:`. Never send private content as a reason.
+  code; global billing policy uses `billing-policy`; release requests/imports use body `release_id`.
+- `Operator-Reason`: why, in plain words, up to 500 characters, percent-encoded. Required for what takes something
+  from someone or gives them something (ban, block, pause, drain, grant, …), optional otherwise. For a ban, a block and
+  a pause it is what the customer is sent; the body's `note` is then for Paperboat only.
 - `Idempotency-Key`: a stable 8–128 character opaque token for the logical change. Retain it when
   retrying an interrupted/uncertain request; do not change the request body.
 - The current resource `revision`/`version` where required. Fetch it first;
@@ -209,33 +210,33 @@ the older one; `seats` only for teams). `ends_at` is optional and must be in the
 instant by itself. `POST .../entitlements/revoke` with `{"grant_id"}` ends one grant now. Enforcement (machine, preview,
 tunnel, terminal and seat admission, the bandwidth gate, and the usage the customer sees as "granted") reads plan plus grant
 from one place, `internal/planlimits`; an override that lowers a limit below current use deletes nothing, it only refuses new
-use. A seats override sets what invitations may fill; it does not grow the team's pool of TCP and UDP tunnels (override `raw_tunnels` too) and directory sync still buys seats from the bought count. SDK limits are the same for every plan and cannot be overridden. Each write needs the operator's reference and an
-idempotency key and is audited as `operator.entitlement_grant` or `operator.entitlement_revoke` in the same transaction.
+use. A seats override sets what invitations may fill; it does not grow the team's pool of TCP and UDP tunnels (override `raw_tunnels` too) and directory sync still buys seats from the bought count. SDK limits are the same for every plan and cannot be overridden. Each write needs a reason and an
+idempotency key and is audited as `allowance.granted` or `allowance.ended` in the same transaction.
 Bans (`POST /v1/admin/accounts/{id}/ban`, `.../unban`, `POST /v1/admin/teams/{id}/ban`, `.../unban`; admin only, typed id in the panel,
-`revision` = the version or generation just read, the reference in `Operator-Reason` is the ban's recorded reason). An account ban, in one
+`revision` = the version or generation just read, `Operator-Reason` is the ban's recorded reason and what the owner is mailed). An account ban, in one
 transaction: the account is suspended and every browser session, CLI login, API/recipe token and machine access session ends (existing
 `revokeUserAuthority`); its peer certificates are revoked so its machines lose network access (the status change also advances the relay
 revocation generation); every team it owns is suspended with it (members lose access; each gets its own ban row, `cause_ban_id` = the
-account's); a `bans` row keeps the reference, the WorkOS subject and the canonical e-mail (case-insensitive, `+suffix` removed), and
+account's); a `bans` row keeps the reason, the WorkOS subject and the canonical e-mail (case-insensitive, `+suffix` removed), and
 sign-in or sign-up with that subject, that e-mail or that account answers 403 `account_banned` and creates nothing. Optional body
 `subscriptions`: `keep` (default), `period_end` (Stripe `cancel_at_period_end`) or `immediate` (cancel now): queued in the deletion
 outbox (`account_deletion_jobs`, kinds `stripe_cancel_at_period_end` / `stripe_subscription`) for the account's personal and its owned
 teams' subscriptions, run after commit with retries. Optional `block_ips` (up to 20 addresses or ranges): blocked with the same
-reference. The data stays. The edge answers the takedown page (403 `publication_blocked`) for the hostnames (and custom domains) of the banned account's and
+reason. The data stays. The edge answers the takedown page (403 `publication_blocked`) for the hostnames (and custom domains) of the banned account's and
 banned teams' previews and tunnels (`blocked[]` in the ingress snapshot, within one 5 s poll; a name beyond the edge's 4096-entry bound is withheld and answers "does not exist").
 A ban waits for a sign-in in flight (same canonical e-mail lock) and then revokes the session it created; banning an account that is already banned is a conflict (unban first). Unban lifts the ban rows (the account's
 and the team bans it caused), restores sign-in, and does not undo cancelled subscriptions or network blocks; the owner's machines join
-again with a new `pb login`. A team ban (`team_ban`) suspends the team, records the reference and takes `subscriptions` the same way.
-The admin panel shows "Banned" and the reference on the user and team pages and lists, and filters on it.
+again with a new `pb login`. A team ban (`team_ban`) suspends the team, records the reason and takes `subscriptions` the same way.
+The admin panel shows "Banned" and the reason on the user and team pages and lists, and filters on it.
 
 IP blocks (`GET/POST /v1/admin/ip-blocks`, `POST /v1/admin/ip-blocks/{id}/remove`; admin only): a block is an address or CIDR (IPv4
-not wider than /8, IPv6 not wider than /16) with the operator's reference and an optional end (`ends_at`). While one runs, sign-up,
+not wider than /8, IPv6 not wider than /16) with the operator's reason and an optional end (`ends_at`). While one runs, sign-up,
 sign-in (WorkOS callback) and CLI login (device authorize and token poll, API-token sessions) from inside it answer 403 `ip_blocked`;
 existing sessions are not cut by address. Operator login is deliberately not blocked by address, so an operator can always lift a block; blocked attempts leave no audit row (the recent-addresses list shows only addresses of sign-ins that happened). The address is the trusted client address the server derives behind its proxy
 (`PAPERBOAT_TRUSTED_PROXY_CIDRS`; the rightmost `X-Forwarded-For` entry inside the trusted ranges, never a client-supplied header).
 `GET /v1/admin/accounts/{id}/ips` (admin only) lists the addresses of the account's recent sign-ins, sign-ups and CLI logins, read from
 the audit log (recent rows and packed chunks), so they exist for as long as the audit log keeps events (the plan's audit retention); each is marked when
-a running block contains it. Blocks and ranges are audited (`operator.ip_block_add`, `operator.ip_block_remove`).
+a running block contains it. Blocks and ranges are audited (`ip.blocked`, `ip.unblocked`).
 Relay drain stops new scheduling; resume requires a new heartbeat before ready.
 
 Draining a managed node has two actions. **Drain** (`drain`) stops new connections: the node leaves placement and the
@@ -243,7 +244,7 @@ wildcard DNS at once, machines that hold a carrier on it keep it until the drain
 region's other nodes (or the backup region). **Drain and move** (`drain-move`) also wakes every machine attached to
 the node so it re-attaches now, and for a relay lists the accounts it serves for handover; the node's carriers end
 after 90 seconds (longer than the wildcard record's TTL, so a visitor holding the old address still reaches a carrier
-until it expires). Both are audited (`operator.infrastructure.node.drain`, `...drain-move`), take `{"revision": n}`
+until it expires). Both are audited (`node.draining`, `node.emptied`), take `{"revision": n}`
 and the usual `Operator-Target`, `Operator-Reason` and `Idempotency-Key` headers. Node responses carry `carriers`,
 the number of machines holding a live carrier on the node: retire a node only when it is 0. They also carry `load_percent` (absent when the node reported nothing in 2 minutes), `in_rotation` (false while the load rule holds a ready node out: an edge out of the wildcard DNS names, a relay out of the relay candidate list; see preview-tunnel-control-plane.md) and `ingress_verified`. `resume` cancels a drain
 and its handovers; the node is ready again after its next heartbeat.
@@ -258,11 +259,9 @@ actual provider session, and supersede portal operations under the owning billin
 rules. Control recovery requeues eligible dead-letter operations. Key lifecycle
 and signed release trust operations keep their underlying integrity checks.
 
-Mutation effects, durable retry receipts and success audit records commit
-atomically. If an HTTP outcome cannot be audited after a committed effect, the
-API returns `operator_result_unavailable`: inspect state and retry with the same
-key. A `started` audit with no final outcome identifies an interrupted request;
-it does not prove failure or success. Never issue a different key just to bypass
+Mutation effects, durable retry receipts and their audit event commit
+atomically. If an answer is lost after the commit (`operator_result_unavailable`),
+inspect the state and retry with the same key. Never issue a different key just to bypass
 a conflict or an uncertain provider operation.
 
 ## Pricing and runtime billing policy
@@ -361,7 +360,7 @@ artifacts still require qualification after deployment credentials are installed
 
 The admin-only client update policy lives at `GET/PUT /v1/admin/client-update-policy`.
 Use the separate operator session and CSRF token, allowed Origin,
-`Operator-Target: client-update-policy`, an opaque `Operator-Reason` evidence reference,
+`Operator-Target: client-update-policy`, a plain-words `Operator-Reason`,
 and an `Idempotency-Key`. Read the current revision before sending
 `{"expected_revision":0,"minimum_version":"2026.10.8.1","reason":"Required protocol support","enforce_at":"2026-10-09T00:00:00Z"}`.
 The reason is public, nonsecret text of at most 256 UTF-8 bytes; do not include account
@@ -375,9 +374,9 @@ candidate for just one platform does not make that floor safe for the others.
 
 Policy state, its mutation audit, and the original response receipt commit atomically.
 `revision_conflict` requires a fresh read and new intentional request.
-`idempotency_conflict` means the same actor/key was reused with different input or evidence.
+`idempotency_conflict` means the same actor/key was reused with different input or reason.
 After an uncertain network or `operator_result_unavailable` response, retry the exact
-body, key, and evidence reference: identical retries return the original policy response
+body, key, and reason: identical retries return the original policy response
 for seven days. Receipts expire after seven days and are cleaned on the next mutation.
 The public nonsecret `GET /v1/client/update-policy` returns the same policy in `data`,
 with revision zero and an empty floor before the first mutation.

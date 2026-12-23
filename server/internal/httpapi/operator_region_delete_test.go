@@ -87,7 +87,7 @@ func testOperatorRegionDelete(t *testing.T, store *db.DB,
 		}
 		var count int
 		err := store.Pool().QueryRow(ctx, `SELECT count(*) FROM audit_events
-WHERE actor_user_id=$1 AND resource_id=$2 AND event_type='operator.infrastructure.region.delete'
+WHERE actor_user_id=$1 AND resource_id=$2 AND event_type='region.deleted'
 AND idempotency_key=$3 AND metadata->>'reason'='http-delete'`, operatorID, regionID, key).Scan(&count)
 		if err != nil || count != 1 {
 			t.Fatalf("delete audit count = %d (%v)", count, err)

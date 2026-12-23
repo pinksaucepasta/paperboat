@@ -141,7 +141,7 @@ VALUES($1::text,sha256(convert_to($1::text,'UTF8')),$2,'pm.preview.example.test'
 	open := func() (sessions, audits int, endpoint string) {
 		t.Helper()
 		if err := database.Pool().QueryRow(ctx, `SELECT (SELECT count(*) FROM paperboat.browser_access_sessions WHERE resource_id=$1 AND revoked_at IS NULL),
-(SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='preview.access_changed'),
+(SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='tunnel.access_changed'),
 (SELECT access_mode FROM paperboat.endpoints WHERE preview_lease_id=$1)`, preview).Scan(&sessions, &audits, &endpoint); err != nil {
 			t.Fatal(err)
 		}

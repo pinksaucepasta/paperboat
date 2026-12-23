@@ -8,7 +8,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"slices"
 	"strings"
 	"time"
 
@@ -151,23 +150,6 @@ type InfrastructurePage struct {
 	NextAfter string           `json:"next_after,omitempty"`
 }
 
-type AuditEvent struct {
-	ID           string    `json:"id"`
-	ActorUserID  string    `json:"actor_user_id,omitempty"`
-	ActorType    string    `json:"actor_type"`
-	EventType    string    `json:"event_type"`
-	ResourceType string    `json:"resource_type"`
-	ResourceID   string    `json:"resource_id"`
-	Outcome      string    `json:"outcome,omitempty"`
-	RequestID    string    `json:"request_id,omitempty"`
-	CreatedAt    time.Time `json:"created_at"`
-}
-
-type AuditPage struct {
-	Events    []AuditEvent `json:"events"`
-	NextAfter string       `json:"next_after,omitempty"`
-}
-
 type AccountPage struct {
 	Counted
 	Accounts  []Account `json:"accounts"`
@@ -268,18 +250,10 @@ func (s *Service) Read(ctx context.Context, actor auth.User, kind, target, after
 			return ErrForbidden
 		}
 		value, readErr = s.readTx(ctx, tx, kind, target, after, limit)
-		if readErr != nil && readErr != ErrNotFound {
-			return readErr
-		}
-		outcome := "available"
 		if readErr == ErrNotFound {
-			outcome = "unavailable"
+			return nil
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{
-			ActorUserID: actor.ID, ActorType: audit.ActorAdmin,
-			EventType: "operator.read", ResourceType: kind, ResourceID: target,
-			Metadata: map[string]any{"outcome": outcome},
-		})
+		return readErr
 	})
 	if err != nil {
 		return nil, &operatorReadFailure{cause: err}
@@ -306,11 +280,11 @@ func allowed(role auth.Role, kind string) bool {
 }
 
 func validKind(kind string) bool {
-	return kind == "account" || kind == "team" || kind == "billing" || kind == "infrastructure" || kind == "control_operation" || kind == "billing_operation" || kind == "audit" || kind == "accounts" || kind == "teams" || kind == "workspaces" || kind == "billing_operations" || kind == "control_operations" || kind == "mail_failures" || kind == "overview" || kind == "tunnel_status" || kind == "audit_events" || kind == "machines" || kind == "machine" || kind == "capacity" || kind == "traffic" || kind == "traffic_nodes" || kind == "operators" || kind == "operator_sessions" || kind == "entitlements" || kind == "account_ips" || kind == "ip_blocks" || kind == "fleet_versions" || kind == "fleet_rollouts" || kind == "fleet_offline"
+	return kind == "account" || kind == "team" || kind == "billing" || kind == "infrastructure" || kind == "control_operation" || kind == "billing_operation" || kind == "audit" || kind == "accounts" || kind == "teams" || kind == "workspaces" || kind == "billing_operations" || kind == "control_operations" || kind == "mail_failures" || kind == "overview" || kind == "tunnel_status" || kind == "machines" || kind == "machine" || kind == "capacity" || kind == "traffic" || kind == "traffic_nodes" || kind == "operators" || kind == "operator_sessions" || kind == "entitlements" || kind == "account_ips" || kind == "ip_blocks" || kind == "fleet_versions" || kind == "fleet_rollouts" || kind == "fleet_offline"
 }
 
 func pageKind(kind string) bool {
-	return kind == "infrastructure" || kind == "audit" || kind == "accounts" || kind == "teams" || kind == "workspaces" || kind == "billing_operations" || kind == "control_operations" || kind == "mail_failures" || kind == "audit_events" || kind == "machines" || kind == "capacity" || kind == "traffic_nodes" || kind == "operators" || kind == "ip_blocks" || kind == "fleet_versions" || kind == "fleet_rollouts" || kind == "fleet_offline"
+	return kind == "infrastructure" || kind == "audit" || kind == "accounts" || kind == "teams" || kind == "workspaces" || kind == "billing_operations" || kind == "control_operations" || kind == "mail_failures" || kind == "machines" || kind == "capacity" || kind == "traffic_nodes" || kind == "operators" || kind == "ip_blocks" || kind == "fleet_versions" || kind == "fleet_rollouts" || kind == "fleet_offline"
 }
 
 func safeID(v string) bool {
@@ -357,8 +331,6 @@ func (s *Service) readTx(ctx context.Context, tx *db.Tx, kind, target, after str
 		return s.readInfrastructure(ctx, tx, target, after, limit)
 	case "audit":
 		return readAudit(ctx, tx, target, after, limit)
-	case "audit_events":
-		return readAuditEvents(ctx, tx, target, after, limit)
 	case "machines":
 		return s.readMachines(ctx, tx, target, after, limit)
 	case "machine":
@@ -846,39 +818,6 @@ func readTunnelStatus(ctx context.Context, tx *db.Tx, id string) (TunnelStatus, 
 		}
 	}
 	return out, nil
-}
-
-func readAudit(ctx context.Context, tx *db.Tx, target, after string, limit int) (AuditPage, error) {
-	resourceType, resourceID, ok := strings.Cut(target, ":")
-	if !ok || !safeID(resourceType) || !safeID(resourceID) {
-		return AuditPage{}, ErrInvalid
-	}
-	rows, err := tx.Query(ctx, `SELECT id,coalesce(actor_user_id,''),actor_type,event_type,resource_type,resource_id,created_at FROM audit_events WHERE resource_type=$1 AND resource_id=$2 AND id COLLATE "C">$3 ORDER BY id COLLATE "C" LIMIT $4`, resourceType, resourceID, after, limit+1)
-	if err != nil {
-		return AuditPage{}, err
-	}
-	events, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (v AuditEvent, err error) {
-		return v, row.Scan(&v.ID, &v.ActorUserID, &v.ActorType, &v.EventType, &v.ResourceType, &v.ResourceID, &v.CreatedAt)
-	})
-	if err != nil {
-		return AuditPage{}, err
-	}
-	var packed audit.Read
-	packed.Filter(`resource_type=?`, resourceType, func(e *audit.Head) bool { return e.ResourceType == resourceType })
-	packed.Filter(`resource_id=?`, resourceID, func(e *audit.Head) bool { return e.ResourceID == resourceID }, audit.Term(audit.TermResource, resourceID))
-	if err := packed.PackedTx(ctx, tx, func(e audit.Row) {
-		if e.ID > after {
-			events = append(events, AuditEvent{ID: e.ID, ActorUserID: e.ActorUserID, ActorType: e.ActorType, EventType: e.EventType, ResourceType: e.ResourceType, ResourceID: e.ResourceID, CreatedAt: e.CreatedAt})
-		}
-	}); err != nil {
-		return AuditPage{}, err
-	}
-	slices.SortFunc(events, func(a, b AuditEvent) int { return strings.Compare(a.ID, b.ID) })
-	page := AuditPage{Events: events[:min(len(events), limit)]}
-	if len(events) > limit {
-		page.NextAfter = events[limit-1].ID
-	}
-	return page, nil
 }
 
 func scanErr(err error) error {

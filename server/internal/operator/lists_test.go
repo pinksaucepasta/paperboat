@@ -61,7 +61,7 @@ func TestAdminListsSearchTotalsAndAuditSearch(t *testing.T) {
 	exec(`INSERT INTO operator_accounts(id,email,password_hash,status,role) VALUES($1,$2,'unused test login','active','admin')`, actorID, actorID+"@example.test")
 	exec(`INSERT INTO users(id,workos_subject,primary_email,display_name,status,role) VALUES($1,$1,$2,'Adm Active','active','user'),($3,$3,$4,'Adm Banned','suspended','user')`, activeID, activeID+"@example.test", bannedID, bannedID+"@example.test")
 	exec(`INSERT INTO user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,alias) VALUES($1,$2,$1,'linux','amd64','/workspace','offline','released','adm-box'),($3,$2,$3,'darwin','arm64','/workspace','offline','released','adm-mac')`, "host-adm-l-"+suffix, activeID, "host-adm-m-"+suffix)
-	exec(`INSERT INTO audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id) VALUES($1,$2,'admin','adm.test.one','adm_resource',$3),($4,$2,'admin','adm.test.two','adm_resource',$3)`, "aud_adm_1_"+suffix, actorID, suffix, "aud_adm_2_"+suffix)
+	exec(`INSERT INTO audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id) VALUES($1,$2,'admin','tunnel.paused','adm_resource',$3),($4,$2,'admin','tunnel.resumed','adm_resource',$3)`, "aud_adm_1_"+suffix, actorID, suffix, "aud_adm_2_"+suffix)
 	t.Cleanup(func() {
 		bg := context.Background()
 		store.Pool().Exec(bg, `DELETE FROM user_machines WHERE user_id=$1`, activeID)
@@ -148,24 +148,34 @@ SELECT 10000+n,p,'tun_adm_ports','account:adm',CASE n WHEN 34999 THEN now() WHEN
 		t.Fatalf("missing machine err=%v", err)
 	}
 
-	// audit search: filters, newest first, cursor continues, and role gate.
-	v, err = service.Read(ctx, actor, "audit_events", filter("actor", actorID, "resource_type", "adm_resource", "resource_id", suffix), "", 1)
-	page := v.(AuditSearchPage)
-	if err != nil || page.Total != 2 || len(page.Events) != 1 || page.Events[0].EventType != "adm.test.two" || page.NextAfter == "" {
-		t.Fatalf("audit page 1: %+v err=%v", page, err)
+	// The audit log: what this operator did, newest first, the cursor continues, and what it refuses.
+	audited := func(target, after string) AuditPage {
+		t.Helper()
+		v, err := service.Read(ctx, actor, "audit", target, after, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.(AuditPage)
 	}
-	v, err = service.Read(ctx, actor, "audit_events", filter("actor", actorID, "resource_type", "adm_resource", "resource_id", suffix), page.NextAfter, 1)
-	if err != nil || len(v.(AuditSearchPage).Events) != 1 || v.(AuditSearchPage).Events[0].EventType != "adm.test.one" || v.(AuditSearchPage).NextAfter != "" {
-		t.Fatalf("audit page 2: %+v err=%v", v, err)
+	page := audited(filter("by", "staff", "about", suffix), "")
+	if len(page.Events) != 1 || page.Events[0].Action != "tunnel.resumed" || page.Events[0].Actor.ID != actorID || page.NextAfter == "" {
+		t.Fatalf("audit page 1: %+v", page)
 	}
-	if v, err = service.Read(ctx, actor, "audit_events", filter("event_type", "adm.test.one", "since", time.Now().Add(time.Hour).UTC().Format(time.RFC3339)), "", 5); err != nil || v.(AuditSearchPage).Total != 0 {
-		t.Fatalf("since filter: %+v err=%v", v, err)
+	if next := audited(filter("by", "staff", "about", suffix), page.NextAfter); len(next.Events) != 1 || next.Events[0].Action != "tunnel.paused" || next.NextAfter != "" {
+		t.Fatalf("audit page 2: %+v", next)
 	}
-	if _, err := service.Read(ctx, actor, "audit_events", filter("since", "yesterday"), "", 5); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("bad since err=%v", err)
+	for _, target := range []string{filter("actor", actorID, "action", "tunnel.paused"), filter("actor", actorID+"@example.test", "action", "tunnel.paused,member"), filter("about", actorID, "action", "tunnel.paused", "result", "success")} {
+		if got := audited(target, ""); len(got.Events) != 1 || got.Events[0].Action != "tunnel.paused" {
+			t.Fatalf("%s: %+v", target, got)
+		}
 	}
-	if _, err := service.Read(ctx, actor, "audit_events", "", "not-a-number", 5); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("bad cursor err=%v", err)
+	if got := audited(filter("actor", actorID, "since", time.Now().Add(time.Hour).UTC().Format(time.RFC3339)), ""); len(got.Events) != 0 {
+		t.Fatalf("since filter: %+v", got)
+	}
+	for _, bad := range [][2]string{{filter("since", "yesterday"), ""}, {filter("by", "me"), ""}, {filter("action", "nothing.like_it"), ""}, {"", "not-a-number"}} {
+		if _, err := service.Read(ctx, actor, "audit", bad[0], bad[1], 5); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%v: %v, want ErrInvalid", bad, err)
+		}
 	}
 
 	// An operator's live sessions are paged by id; revoked and expired ones are not counted.
@@ -221,7 +231,7 @@ func TestMachinesAndAuditSearchRoles(t *testing.T) {
 		want bool
 	}{
 		{"support", "machines", true}, {"operations", "machines", true}, {"billing", "machine", true},
-		{"support", "audit_events", false}, {"operations", "audit_events", false}, {"admin", "audit_events", true},
+		{"support", "audit", false}, {"operations", "audit", false}, {"admin", "audit", true},
 	} {
 		if got := allowed(c.role, c.kind); got != c.want {
 			t.Errorf("allowed(%s,%s)=%v want %v", c.role, c.kind, got, c.want)

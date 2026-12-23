@@ -77,15 +77,15 @@ func TestTeamConfigLifecycleAuthorityCASAndAuditAtomicity(t *testing.T) {
 	if _, err := service.SetTeamDefault(teamContext, admin, teamID, adminRepo.ID, 0); !errors.Is(err, ErrAssignmentConflict) {
 		t.Fatalf("stale set error = %v", err)
 	}
-	assertConfigAudit(t, store, teamID, "team.config_default_changed", admin, 1, adminRepo.ID)
+	assertConfigAudit(t, store, teamID, "config.default_changed", admin, 1, adminRepo.ID)
 	if _, err := service.AdoptTeamDefault(teamContext, member, teamID, 1); err != nil {
 		t.Fatal(err)
 	}
-	assertConfigAudit(t, store, teamID, "team.config_default_adopted", member, 1, memberRepo.ID)
+	assertConfigAudit(t, store, teamID, "config.default_adopted", member, 1, memberRepo.ID)
 	if err := service.UnadoptTeamDefault(teamContext, member); err != nil {
 		t.Fatal(err)
 	}
-	assertConfigAudit(t, store, teamID, "team.config_default_unadopted", member, 1, memberRepo.ID)
+	assertConfigAudit(t, store, teamID, "config.default_unadopted", member, 1, memberRepo.ID)
 
 	rollbackTime := time.Date(2026, 9, 12, 12, 0, 0, 0, time.UTC)
 	service.clock = func() time.Time { return rollbackTime }
@@ -113,14 +113,14 @@ func TestTeamConfigLifecycleAuthorityCASAndAuditAtomicity(t *testing.T) {
 	if err := service.DeleteTeamDefault(teamContext, admin, teamID, 1); err != nil {
 		t.Fatal(err)
 	}
-	assertConfigAudit(t, store, teamID, "team.config_default_deleted", admin, 1, "")
+	assertConfigAudit(t, store, teamID, "config.default_deleted", admin, 1, "")
 	// A repeated remove (double click, or a page still showing the removed default) has its outcome already: it
 	// succeeds without a second audit event, where it used to answer "changed; refresh and retry" forever.
 	if err := service.DeleteTeamDefault(teamContext, admin, teamID, 1); err != nil {
 		t.Fatalf("removing an already removed default = %v; want success", err)
 	}
 	var deletions int
-	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='team.config_default_deleted'`, teamID).Scan(&deletions); err != nil || deletions != 1 {
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='config.default_deleted'`, teamID).Scan(&deletions); err != nil || deletions != 1 {
 		t.Fatalf("delete audit events = %d err=%v; want 1", deletions, err)
 	}
 	if err := service.DeleteTeamDefault(teamContext, member, teamID, 1); !errors.Is(err, ErrAssignmentForbidden) {
@@ -289,7 +289,7 @@ func TestTeamConfigPublicationAuditUsesAuthoritativeAdoptionAndCommitsAtomically
 		_, _ = store.SQL().ExecContext(context.Background(), fmt.Sprintf(`DROP TRIGGER IF EXISTS %s ON paperboat.audit_events`, triggerName))
 		_, _ = store.SQL().ExecContext(context.Background(), fmt.Sprintf(`DROP FUNCTION IF EXISTS paperboat.%s()`, functionName))
 	})
-	if _, err := store.SQL().ExecContext(ctx, fmt.Sprintf(`CREATE TRIGGER %s BEFORE INSERT ON paperboat.audit_events FOR EACH ROW WHEN (NEW.resource_id = '%s' AND NEW.event_type = 'team.config_published') EXECUTE FUNCTION paperboat.%s()`, triggerName, teamID, functionName)); err != nil {
+	if _, err := store.SQL().ExecContext(ctx, fmt.Sprintf(`CREATE TRIGGER %s BEFORE INSERT ON paperboat.audit_events FOR EACH ROW WHEN (NEW.resource_id = '%s' AND NEW.event_type = 'config.published') EXECUTE FUNCTION paperboat.%s()`, triggerName, teamID, functionName)); err != nil {
 		t.Fatal(err)
 	}
 	report.SyncRevision, report.LastPublishedRevision = 3, "published-2"
@@ -409,7 +409,7 @@ func assertTeamPublicationAudit(t *testing.T, store interface{ SQL() *sql.DB }, 
 	t.Helper()
 	var gotActor, gotRevision string
 	var gotCount int
-	err := store.SQL().QueryRowContext(context.Background(), `SELECT actor_user_id,metadata->>'published_revision',count(*) OVER () FROM paperboat.audit_events WHERE resource_type='team' AND resource_id=$1 AND event_type='team.config_published' ORDER BY created_at DESC LIMIT 1`, teamID).Scan(&gotActor, &gotRevision, &gotCount)
+	err := store.SQL().QueryRowContext(context.Background(), `SELECT actor_user_id,metadata->>'published_revision',count(*) OVER () FROM paperboat.audit_events WHERE resource_type='team' AND resource_id=$1 AND event_type='config.published' ORDER BY created_at DESC LIMIT 1`, teamID).Scan(&gotActor, &gotRevision, &gotCount)
 	if err != nil || gotActor != actor || gotRevision != revision || gotCount != count {
 		t.Fatalf("publication audit actor=%q revision=%q count=%d error=%v", gotActor, gotRevision, gotCount, err)
 	}
