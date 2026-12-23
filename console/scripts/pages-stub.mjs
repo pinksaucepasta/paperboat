@@ -1496,6 +1496,8 @@ function change(method, path, body) {
     state.permanent.push({ ...row, tunnel_id: made.id })
     return made
   }
+  if (method === "DELETE" && (m = path.match(/^tunnels\/[^/]+\/domains\/([^/]+)$/)))
+    return routeDomains.splice(routeDomains.findIndex((row) => row.id === m[1]), 1)[0]
   if (method === "POST" && (m = path.match(/^tunnels\/([^/]+)\/domains$/))) {
     if (body.hostname.startsWith("taken."))
       return { refused: 409, code: "domain_conflict", message: `${body.hostname} is used by another tunnel.` }
