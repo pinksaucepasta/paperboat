@@ -177,7 +177,7 @@ func editShortcutsAndKeys(c *cobra.Command, doc *preferences.Document) error {
 		choice, err := chooseHomeAction(c, "Shortcuts & keys", []selector.Item{
 			{ID: "shortcuts", Title: "Shortcuts", Description: fmt.Sprintf("%d shortcuts for connect, SSH, files and more", len(doc.Shortcuts))},
 			{ID: "favorites", Title: "Pinned shortcuts", Description: "Show your shortcuts at the top of Home"},
-			{ID: "ports", Title: "Port shortcut", Description: "pb 3000 → " + doc.PortAction},
+			{ID: "ports", Title: "Port shortcut", Description: "pb 3000: " + doc.PortAction},
 			{ID: "defaults", Title: "Command defaults", Description: fmt.Sprintf("%d commands customized · flags you type always win", len(doc.Defaults))},
 			{ID: "keys", Title: "Keybindings", Description: "Enter, Esc and Ctrl+C always work"},
 		})

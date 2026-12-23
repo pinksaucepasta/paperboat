@@ -226,7 +226,7 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "Claim address: %s\nSelf-host code: %s\nExpires: %s\nPaste the address and code into Dashboard → Network → Add self-hosted node.\n", address, code, expires.UTC().Format(time.RFC3339))
+		fmt.Fprintf(out, "Claim address: %s\nSelf-host code: %s\nExpires: %s\nPaste the address and code into Dashboard > Network > Add self-hosted node.\n", address, code, expires.UTC().Format(time.RFC3339))
 		return nil
 	case "serve":
 		fs := flag.NewFlagSet("serve", flag.ContinueOnError)

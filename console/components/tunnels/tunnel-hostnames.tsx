@@ -8,6 +8,7 @@ import {
   TrashIcon,
   WarningCircleIcon,
 } from "@phosphor-icons/react"
+import { ArrowRightIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { useApiQuery } from "@/lib/api"
@@ -203,7 +204,7 @@ function HostnameRow({
                 </Badge>
               )}
             </span>
-            <span className="hidden text-center text-muted-foreground trim-cap sm:block">→</span>
+            <ArrowRightIcon aria-hidden className="hidden size-3.5 justify-self-center text-muted-foreground sm:block" />
             <span className="hidden truncate-x min-w-0 font-mono text-code text-muted-foreground trim-cap sm:block">
               {originLabel(route.origin)}
             </span>

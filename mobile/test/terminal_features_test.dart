@@ -273,7 +273,7 @@ void main() {
     testWidgets('a held arrow repeats until it is let go', (tester) async {
       await openTerminal(tester);
       final calls = terminalControllers['h1']!.calls;
-      final g = await tester.startGesture(tester.getCenter(find.text('↑')));
+      final g = await tester.startGesture(tester.getCenter(find.byIcon(Icons.arrow_upward)));
       await tester.pump(kLongPressTimeout + const Duration(milliseconds: 10));
       await tester.pump(const Duration(milliseconds: 165));
       await g.up();
@@ -286,7 +286,7 @@ void main() {
 
     testWidgets('a tap on an arrow sends it once', (tester) async {
       await openTerminal(tester);
-      await tester.tap(find.text('↑'));
+      await tester.tap(find.byIcon(Icons.arrow_upward));
       await tester.pump(kLongPressTimeout * 2);
       expect(terminalControllers['h1']!.calls, ['key up']);
     });

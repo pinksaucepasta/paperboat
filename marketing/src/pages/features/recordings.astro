@@ -1,4 +1,5 @@
 ---
+import Icon from '../../components/Icon.astro';
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
 
@@ -63,7 +64,7 @@ ana@studio:~$ sudo journalctl -u api -n 1
 ana@studio:~$ sudo systemctl restart api
 <span class="ok">● api.service active</span></pre>
       <div class="scrub" aria-hidden="true">
-        <span class="play">▶</span>
+        <span class="play"><Icon name="play" size={12} /></span>
         <span class="track"><i class="done"></i><b style="left: 34%"></b><b style="left: 61%"></b><b style="left: 88%"></b></span>
         <span class="d-mono clock">02:51 / 04:31</span>
       </div>
@@ -86,9 +87,9 @@ ana@studio:~$ sudo systemctl restart api
         <div class="d-float">
           <div class="fhead"><b>Recordings</b><span>3</span></div>
           <ul class="recs">
-            <li><span class="dot" aria-hidden="true">▶</span><div><b>studio</b><em>today 02:14 · 4m 31s</em></div><span class="how">by hand</span></li>
-            <li><span class="dot" aria-hidden="true">▶</span><div><b>staging</b><em>yesterday 17:40 · 12m 08s</em></div><span class="how">by rule</span></li>
-            <li><span class="dot" aria-hidden="true">▶</span><div><b>prod-2</b><em>Monday 09:03 · 2m 55s</em></div><span class="how">by rule</span></li>
+            <li><span class="dot" aria-hidden="true"><Icon name="play" size={12} /></span><div><b>studio</b><em>today 02:14 · 4m 31s</em></div><span class="how">by hand</span></li>
+            <li><span class="dot" aria-hidden="true"><Icon name="play" size={12} /></span><div><b>staging</b><em>yesterday 17:40 · 12m 08s</em></div><span class="how">by rule</span></li>
+            <li><span class="dot" aria-hidden="true"><Icon name="play" size={12} /></span><div><b>prod-2</b><em>Monday 09:03 · 2m 55s</em></div><span class="how">by rule</span></li>
           </ul>
         </div>
       </div>
