@@ -217,19 +217,18 @@ export function ProtocolChoice({ value, onChange }: { value: Service; onChange: 
 }
 
 /**
- * Where a public TCP or UDP address enters, and the host name it gets there. Paperboat chooses among its own edges, so the
- * region is asked only of a workspace with several of its own. `on` keeps a web tunnel from asking the server.
+ * Where a public TCP or UDP address enters, which is all there is to choose about it. Paperboat chooses among its own
+ * edges, so the region is asked only of a workspace with several of its own. `on` keeps a web tunnel from asking the server.
  */
 export function useRegion(name: string, on: boolean) {
   const workspace = useWorkspace()?.id ?? ""
-  const { regions = [], default_hostname } = useQuery({ ...ownRegionsQuery(workspace), enabled: on && Boolean(workspace) }).data ?? {}
+  const { regions = [] } = useQuery({ ...ownRegionsQuery(workspace), enabled: on && Boolean(workspace) }).data ?? {}
   const [chosen, choose] = useShellState<string | undefined>(`tunnels/port-service.tsx:region:${name}`, undefined)
   const several = on && regions.length > 1
   return {
     regions: several ? regions : [],
     chosen: several ? chosen : undefined,
     choose,
-    hostname: (several && regions.find((each) => each.id === chosen)?.hostname) || (default_hostname ?? ""),
   }
 }
 
@@ -263,6 +262,9 @@ export function RegionChoice({ region }: { region: ReturnType<typeof useRegion> 
  */
 export const needsConfirmation = (error: unknown): error is ApiError =>
   error instanceof ApiError && error.code === "confirm_abused_service"
+
+/** Whether a route is a TCP or UDP port: its address is its region's, never a hostname. Private ones have none at all. */
+export const isPortRoute = (route: TunnelRoute) => ["tcp", "udp", "tcp_private"].includes(route.protocol)
 
 /** The public port of a TCP or UDP route; web and TLS passthrough share 443. */
 export const publicPort = (route: TunnelRoute) =>

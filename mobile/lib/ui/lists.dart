@@ -191,6 +191,8 @@ class TunnelsList extends StatelessWidget {
             if (t.name.isNotEmpty || t.url.isNotEmpty) t.target,
             if (machine == null) _machineName(context, t.machineId),
           ].where((s) => s.isNotEmpty).join(' · '),
+          // A TCP or UDP address ends in its port, and an IPv6 one is long.
+          subtitleLines: t.url.isEmpty || t.url.startsWith('https://') ? 1 : 2,
           state: state,
           tone: tone,
           note: [

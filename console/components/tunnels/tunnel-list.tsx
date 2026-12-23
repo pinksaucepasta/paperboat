@@ -11,8 +11,9 @@ import { usePageParam } from "@/lib/use-page-param"
 import { useLastCount } from "@/lib/last-count"
 import { useNow } from "@/lib/use-now"
 import { useShellState } from "@/lib/use-shell-state"
+import { cn } from "@/lib/utils"
 import { useWorkspaceId } from "@/lib/workspace"
-import { CopyText } from "@/components/copy-button"
+import { CopyText, wholeAddress } from "@/components/copy-button"
 import { ListPager } from "@/components/list-pager"
 import { ListToolbar, UrlScope, useListScope, useMachineAlias, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
@@ -21,6 +22,7 @@ import { RememberedEmpty } from "@/components/remembered-empty"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { linkAudience, whoOpens } from "@/components/tunnels/free-browser-gate"
+import { AddressText } from "@/components/tunnels/link-page"
 import { NewTunnelDialog } from "@/components/tunnels/new-tunnel"
 import { usePreviewActions } from "@/components/tunnels/preview-actions"
 import { useTunnelActions } from "@/components/tunnels/tunnel-actions"
@@ -331,7 +333,7 @@ function Row({
       row={(actions) => (
         <tr
           data-type={type}
-          className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3 max-xl:[&>td]:py-2"
+          className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3 [&>td]:py-2"
         >
           <td>
             <div className="flex min-w-0 flex-col items-start">
@@ -354,7 +356,15 @@ function Row({
                   </Badge>
                 )}
               </span>
-              {address && <CopyText value={hostOf(address)} className="font-mono text-xs text-muted-foreground" />}
+              {address && (
+                <CopyText
+                  value={hostOf(address)}
+                  // The port is at the end, and nobody gets there without it: such an address wraps.
+                  className={cn("font-mono text-xs text-muted-foreground", !isWebAddress(address) && wholeAddress)}
+                >
+                  {!isWebAddress(address) && <AddressText value={address} />}
+                </CopyText>
+              )}
               <span className="flex max-w-full items-center gap-1.5 text-xs text-muted-foreground xl:hidden">
                 <span className="shrink-0 sm:hidden">{status}</span>
                 {ends && (

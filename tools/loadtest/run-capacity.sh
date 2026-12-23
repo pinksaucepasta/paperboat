@@ -18,7 +18,7 @@ sudo prlimit --pid $$ --nofile=200000:200000 || true
 # The database settings are the live ones.
 docker run -d --name $PG --cpus "${DB_CPUS:-2}" --memory "${DB_MEMORY:-4g}" -p 127.0.0.1:55434:5432 -e POSTGRES_PASSWORD="$PASS" -e POSTGRES_DB=paperboat_fleet_test postgres:17 \
   -c max_connections=100 -c shared_buffers=768MB -c work_mem=8MB -c effective_cache_size=2GB -c random_page_cost=1.1 -c max_wal_size=2GB -c wal_compression=zstd -c checkpoint_timeout=15min \
-  -c max_locks_per_transaction=256 -c shared_preload_libraries=pg_stat_statements,auto_explain -c pg_stat_statements.track=top >/dev/null
+  -c max_locks_per_transaction=256 -c shared_preload_libraries=pg_stat_statements,auto_explain -c pg_stat_statements.track=top -c pg_stat_statements.track_planning=on >/dev/null
 until docker logs $PG 2>&1 | grep -q "init process complete" && docker exec $PG pg_isready -q -U postgres; do sleep 1; done
 psql() { docker exec -i $PG psql -U postgres -d paperboat_fleet_test -qAt -F' | ' "$@"; }
 psql -c "CREATE EXTENSION pg_stat_statements"
@@ -32,5 +32,5 @@ export PAPERBOAT_FLEET_URL=http://$LISTEN PAPERBOAT_CAPACITY_SERVER=$SERVER PAPE
 "$BIN" -test.run '^TestCapacityRun$' -test.v -test.timeout 40m || status=$?
 psql -c "SELECT 'STATEMENT',calls,round(total_exec_time::numeric/1000,1),round(mean_exec_time::numeric,2),left(regexp_replace(query,'\s+',' ','g'),150) FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 30"
 psql -c "SELECT 'TABLE',relname,n_live_tup,pg_total_relation_size(relid)/1024 FROM pg_stat_user_tables ORDER BY pg_total_relation_size(relid) DESC LIMIT 15"
-[ -z "${PAPERBOAT_CAPACITY_PLANS:-}" ] || docker logs --since 60s $PG 2>&1 | grep -v "checkpoint" | tail -c 250000
+[ -z "${PAPERBOAT_CAPACITY_PLANS:-}" ] || docker logs --since 180s $PG 2>&1 | grep -v "checkpoint" | tail -c 4000000
 exit "${status:-0}"

@@ -280,11 +280,17 @@ func installForPairing(ctx context.Context, serverURL string) error {
 // serves) and the server accepted the new host's first runtime observation, which marks the machine
 // online there: a pair that says done shows the machine online in the console at once. A new enrollment ends the
 // owner's `pb daemon stop`: a stopped machine that was revoked comes back through `pb login`, and its host child
-// must run to serve the new enrollment.
+// must run to serve the new enrollment. Each step the host gets to (stopped, a new hostd started, ready) gives the next one
+// a new hostProgressWindow: on a slow disk (1.2 s a flush, an SD card) a host that was getting there took over 60 s in all,
+// and the pair failed a second before it was online.
 func restartEnrolledHost(ctx context.Context, stateRoot string) error {
-	ctx, cancel := context.WithTimeout(ctx, daemonBindWindow)
-	defer cancel()
-	if _, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpRestartHost}); err != nil {
+	order := func(op adminapi.Op) error {
+		ctx, cancel := context.WithTimeout(ctx, hostProgressWindow)
+		defer cancel()
+		_, err := adminCall(ctx, adminapi.Request{Op: op})
+		return err
+	}
+	if err := order(adminapi.OpRestartHost); err != nil {
 		return runtimeFailure("restarting the Paperboat host on the new enrollment failed; run `pb doctor`", err)
 	}
 	// The old host child has ended: only a receipt from a newer hostd shows the new host online.
@@ -294,19 +300,30 @@ func restartEnrolledHost(ctx context.Context, stateRoot string) error {
 	if err != nil {
 		return runtimeFailure("reading this machine's host generation failed; run `pb doctor`", err)
 	}
-	if _, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpOnline}); err != nil {
+	if err := order(adminapi.OpOnline); err != nil {
 		return runtimeFailure("bringing this machine online on the new enrollment failed; run `pb daemon start`", err)
 	}
-	hostReady := false // kept across polls: a status call cut by the deadline must not forget a ready host
-	var first error    // with the last one, what a timeout reports (readinessFailures)
+	hostStarted, hostReady := false, false // kept across polls: a status call cut by the deadline must not forget a ready host
+	var first error                        // with the last one, what a timeout reports (readinessFailures)
 	failed := 0
+	deadline := time.Now().Add(hostProgressWindow)
+	reached := func(step *bool, now bool) {
+		if now && !*step {
+			*step, deadline = true, time.Now().Add(hostProgressWindow)
+		}
+	}
 	for {
-		response, err := adminCall(ctx, adminapi.Request{Op: adminapi.OpStatus})
+		poll, stop := context.WithDeadline(ctx, deadline)
+		response, err := adminCall(poll, adminapi.Request{Op: adminapi.OpStatus})
+		stop()
 		var status adminapi.Status
 		if err == nil {
 			err = json.Unmarshal(response.Result, &status)
 		}
-		hostReady = hostReady || err == nil && status.HostReady
+		reached(&hostReady, err == nil && status.HostReady)
+		if current, bootErr := hostruntime.WorkerGeneration(stateRoot); bootErr == nil {
+			reached(&hostStarted, current > generation)
+		}
 		if hostReady {
 			var online bool
 			if online, err = hostruntime.ServerHeartbeatAfter(stateRoot, generation); err == nil && online {
@@ -317,21 +334,27 @@ func restartEnrolledHost(ctx context.Context, stateRoot string) error {
 			first = cmp.Or(first, err)
 			failed++
 		}
+		wait, stop := context.WithDeadline(ctx, deadline)
 		select {
-		case <-ctx.Done():
+		case <-wait.Done():
+			stop()
 			// The pending probe is named (old checkBootstrapWorkerReadyNamed) and tags the error report.
 			seen := readinessFailures(first, cmp.Or(err, first), failed) // a clean last poll keeps the first failure
 			if hostReady {
-				return &readinessProbeError{Probe: probeServerHeartbeat, Err: runtimeFailure("the Paperboat server has not seen this machine online after enrollment; check its network and run `pb doctor`", seen, ctx.Err())}
+				return &readinessProbeError{Probe: probeServerHeartbeat, Err: runtimeFailure("the Paperboat server has not seen this machine online after enrollment; check its network and run `pb doctor`", seen, wait.Err())}
 			}
-			return &readinessProbeError{Probe: probeHelperHealth, Err: runtimeFailure("the Paperboat host did not become ready after enrollment; run `pb doctor`", seen, ctx.Err())}
+			return &readinessProbeError{Probe: probeHelperHealth, Err: runtimeFailure("the Paperboat host did not become ready after enrollment; run `pb doctor`", seen, wait.Err())}
 		case <-time.After(250 * time.Millisecond):
+			stop()
 		}
 	}
 }
 
 // Seams: tests never install or call a real service.
 var pairingInstalled = statedir.Installed
+
+// hostProgressWindow is how long pairing waits for each step of the restarted host; a variable only so a test can shorten it.
+var hostProgressWindow = daemonBindWindow
 
 // bootstrapUpdaterReady verifies that the newly installed managed updater is
 // actually serving its authenticated control socket before enrollment is

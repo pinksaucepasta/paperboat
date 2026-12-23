@@ -59,7 +59,7 @@ func TestSharedTLSBrowserAuthorization(t *testing.T) {
 			// The logical route matcher does not know this customer alias.
 			shared := newTestSharedTLSListener(t, raw, ingress, registry, func(string) bool { return false }, "")
 			server := &http.Server{TLSConfig: serverTLS, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				_, finish, ok := browser.authorize(w, r, match)
+				_, finish, ok := browser.authorize(w, r, match, "")
 				defer finish()
 				if ok {
 					_, _ = io.WriteString(w, "authorized application")

@@ -34,7 +34,16 @@ access_expires_at
 access_forbidden
 access_get
 access_invalid
+access_key
+access_key_delete
 access_key_id
+access_key_limit
+access_key_name
+access_key_name_taken
+access_key_needs_person
+access_keys
+access_keys_per_tunnel
+access_keys_unavailable
 access_method
 access_mode
 access_refused
@@ -769,7 +778,6 @@ browser_login_cancellation
 browser_login_extra_origins
 browser_login_origin
 browser_lookup
-browser_machine_credentials
 browser_machine_operation
 browser_only
 browser_port_listener
@@ -3353,6 +3361,7 @@ interval_end
 interval_start
 into
 invalid
+invalid_access_key_name
 invalid_activity_query
 invalid_api_token_scope
 invalid_argument
@@ -4393,6 +4402,7 @@ native_private_h3
 native_private_unavailable
 native_tested
 native_uninstall
+native_usage_authorities
 nativeflow
 nativeprivate
 nativeprivateaccess
@@ -8275,7 +8285,6 @@ unlocked
 unmarshal
 unmount
 unowned
-unpack
 unpadded
 unpaired
 unreachable
@@ -8600,6 +8609,7 @@ watcher
 way
 web
 webhook
+webhook_url
 websites
 websocket
 websocket_ticket
