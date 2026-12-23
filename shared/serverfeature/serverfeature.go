@@ -24,6 +24,12 @@ const (
 	Analytics    = "analytics"     // the admin panel reads PostHog
 )
 
+// Where files go on a self-hosted server. On the hosted service only a team has a bucket, its own.
+const (
+	ServerStorage  = "server_storage"  // files go to the server's storage unless the workspace connected a bucket
+	PersonalBucket = "personal_bucket" // a person may connect a bucket for the personal workspace
+)
+
 // MissingCode is the error code, with HTTP 404, of a request this server has no endpoint for: it is older, or lacks the
 // feature. It never means that a thing was removed; that is not_found or a code of its own.
 const MissingCode = "not_on_this_server"

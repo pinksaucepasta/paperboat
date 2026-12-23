@@ -20025,8 +20025,10 @@
                 "config_sync",
                 "error_tracker",
                 "mail",
+                "personal_bucket",
                 "releases",
                 "server_nodes",
+                "server_storage",
                 "status_page",
                 "team_scim",
                 "team_sso"
