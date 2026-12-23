@@ -47,7 +47,7 @@ export function MachinesList({ filters, owned, empty = "No machines." }: { filte
           cell: (m) => (
             <>
               <div className="truncate tabular-nums">{m.version || "Unknown"}</div>
-              {(m.too_old || m.update_state) && <div className="truncate text-xs text-destructive">{updateProblem(m) || "Too old, must update"}</div>}
+              {(m.too_old || m.update_state) && <div className="truncate text-xs text-destructive">{m.update_state ? (m.update_state === "rolled_back" ? "Update undone" : "Update failed") : "Too old, must update"}</div>}
             </>
           ),
         },

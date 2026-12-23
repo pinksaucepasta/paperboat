@@ -92,7 +92,7 @@ function ConsoleDialog({ kind, start, existing, children, ...control }: { kind: 
         <TextField label="Until" optional type="datetime-local" value={ends} onChange={setEnds} wrong={!timesOk} hint={timesOk ? "Empty keeps it until you take it back." : "It must end after it starts."} />
       </div>
       <div className="flex flex-col gap-1.5 text-sm">
-        <span className="font-medium">What they see</span>
+        <span className="text-xs font-medium">What they see</span>
         {kind === "banner" ? <BannerPreview {...shown} severity={severity} dismissible={dismissible} /> : <BellPreview {...shown} />}
       </div>
     </ActionDialog>

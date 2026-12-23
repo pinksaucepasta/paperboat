@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils"
 /** `className` goes on the header and every cell (hiding on phones, widths). */
 export type Column<R> = { header: string; cell: (row: R) => React.ReactNode; className?: string }
 
-type Page = { total?: number; total_capped?: boolean; pagination?: { total: number } }
+type Page = { next_after?: string; total?: number; total_capped?: boolean; pagination?: { total: number } }
 
 type TableProps<R> = {
   /** Undefined while loading. */

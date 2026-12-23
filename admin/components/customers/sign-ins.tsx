@@ -29,7 +29,7 @@ export function SignIns({ id, email, version }: { id: string; email: string; ver
           rowKey={(s) => s.id}
           empty="Not signed in anywhere."
           columns={[
-            { header: "Where", cell: (s) => <Name title={s.name || kinds[s.kind]} below={[s.name && kinds[s.kind], s.os && formatPlatform(s.os)].filter(Boolean).join(", ") || undefined} /> },
+            { header: "Where", cell: (s) => <Name title={s.name || kinds[s.kind]} below={[s.name && kinds[s.kind], s.os && !s.name?.includes(formatPlatform(s.os)) && formatPlatform(s.os)].filter(Boolean).join(", ") || undefined} /> },
             { header: "Last used", className: "w-36", cell: (s) => <Time iso={s.used_at} relative /> },
             { header: "Signed in", className: "hidden w-36 sm:table-cell", cell: (s) => <Time iso={s.created_at} relative /> },
           ]}

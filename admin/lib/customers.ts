@@ -39,7 +39,7 @@ export const mails = {
     subject: `Paperboat: ${subject} was banned`,
     paragraphs: [
       `Paperboat banned ${subject} because it broke the Terms of Service or the Acceptable Use Policy. Sign-in sessions and tokens ended, machines can no longer connect, and public links stopped. Your data is kept.`,
-      `Reason: ${reason.replace(/\.$/, "")}. Reference for an appeal: (added when it is sent).`,
+      `Reason: ${reason.replace(/[.…]$/, "")}${reason === "…" ? "…" : "."} Reference for an appeal: (added when it is sent).`,
     ],
   }),
   blocked: (address: string, reason: string) => ({
@@ -50,3 +50,6 @@ export const mails = {
     ],
   }),
 }
+
+/** A text of the server as a sentence of ours: it starts with a capital. */
+export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)

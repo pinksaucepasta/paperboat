@@ -57,7 +57,7 @@ export function AddServerDialog({ region, servers, ...control }: { region: Regio
     >
       <TextField label="City" value={city} onChange={setCity} placeholder="Helsinki" maxLength={60} />
       <div className="flex flex-col gap-2 text-sm">
-        <span className="font-medium">Run this on the new server</span>
+        <span className="text-xs font-medium">Run this on the new server</span>
         {options.isError ? (
           <ErrorBlock what="the command" error={options.error} retry={() => options.refetch()} />
         ) : !options.data ? (
@@ -70,7 +70,7 @@ export function AddServerDialog({ region, servers, ...control }: { region: Regio
         <p className="text-xs text-muted-foreground">As root on Linux, with Docker and a public IPv4 address.</p>
       </div>
       <div className="flex flex-col gap-3 border-t border-divider pt-4">
-        <p className="text-sm font-medium">Paste what it printed</p>
+        <p className="text-xs font-medium">Paste what it printed</p>
         <TextField label="Address" value={address} onChange={setAddress} placeholder="203.0.113.7" {...code} />
         <TextField label="Code" value={secret} onChange={setSecret} hint="The code works once, for 15 minutes." {...code} />
       </div>
@@ -132,12 +132,12 @@ export function AddCoreServerDialog(control: DialogControl) {
       </div>
       <TextField label="Its name in the DNS" value={host} onChange={(v) => setHost(v.trim())} placeholder="server-3.example.com" />
       <div className="flex flex-col gap-2 text-sm">
-        <span className="font-medium">Run this on the new server</span>
+        <span className="text-xs font-medium">Run this on the new server</span>
         {ready ? <CommandBlock command={coreCommand(region, number, host)} /> : <p className="rounded-lg bg-muted px-3.5 py-3 text-xs text-muted-foreground">Fill in the fields above first.</p>}
       </div>
       <TextField label="The code it printed" value={secret} onChange={setSecret} hint="The code works once, for 15 minutes." {...code} />
       <div className="flex flex-col gap-2 text-sm">
-        <span className="font-medium">Once it is added, start it there</span>
+        <span className="text-xs font-medium">Once it is added, start it there</span>
         <CommandBlock command="paperboat-server serve --config /etc/paperboat/node.json" />
       </div>
     </ActionDialog>

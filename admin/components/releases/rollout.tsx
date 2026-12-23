@@ -10,6 +10,7 @@ import { Time } from "@/components/time"
 import { operatorAction, type ActionHeaders, type Schemas } from "@/lib/api"
 import { count, formatCount, formatPlatform } from "@/lib/format"
 import { aheadOf, isVersion, latestDecisions, releaseFile, type Decision, type SignedDecision } from "@/lib/releases"
+import { useTimeFormat } from "@/lib/use-time-format"
 
 type Rollout = Schemas["OperatorFleetRollout"]
 
@@ -121,6 +122,7 @@ function stateOf(r: Rollout) {
 
 /** The version that goes out now: how far it is, and what can be decided about it (when signing is set up). */
 export function CurrentRelease({ rollout: r, latest, signed }: { rollout?: Rollout; latest?: string; signed?: SignedDecision[] }) {
+  const time = useTimeFormat()
   const reachable = r ? r.updated + r.older : 0
   const share = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0)
   const version = r?.version ?? latest
@@ -135,15 +137,16 @@ export function CurrentRelease({ rollout: r, latest, signed }: { rollout?: Rollo
           r && ["Systems", r.platforms.map(formatPlatform).join(", ")],
           r && ["Updated", `${share(r.updated, reachable)}%, ${formatCount(r.updated)} of ${count(reachable, "machine", "machines")}`],
           r && ["Did not work", r.failed + r.rolled_back === 0 ? "None" : count(r.failed + r.rolled_back, "machine", "machines")],
-          r && r.offline_since_start > 0 && ["Off since before", count(r.offline_since_start, "machine", "machines")],
+          r && r.offline_since_start > 0 && ["Not seen since", count(r.offline_since_start, "machine", "machines")],
         ]}
       />
       {r && r.series.length > 1 && (
-        <div className="pt-3">
+        <div className="flex flex-col gap-3 pt-3">
+          <p className="text-xs text-muted-foreground">Share of machines updated, per day</p>
           <BarChart
             title="Share of machines on this version or a newer one"
             className="h-32"
-            bars={r.series.map((d) => ({ key: d.day, label: d.day, value: share(d.updated, d.total), text: `${share(d.updated, d.total)}% updated, ${formatCount(d.updated)} of ${formatCount(d.total)}` }))}
+            bars={r.series.map((d) => ({ key: d.day, label: time.date(`${d.day}T12:00:00Z`, "day"), value: share(d.updated, d.total), text: `${share(d.updated, d.total)}% updated, ${formatCount(d.updated)} of ${formatCount(d.total)}` }))}
           />
         </div>
       )}

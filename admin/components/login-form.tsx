@@ -46,26 +46,25 @@ export function LoginForm() {
 
   // An invitation comes first; else a reload mid-sign-in keeps its session and resumes at the step it still needs.
   useEffect(() => {
+    void arrive()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on arrival
+  }, [])
+
+  async function arrive() {
     const invited = invitation()
+    const me = invited ? undefined : await api<Operator>("/v1/operator/me").catch(() => undefined)
     if (invited) {
       // The link works once and is a secret: it leaves the address bar and the history.
       window.history.replaceState(null, "", window.location.pathname)
       setEmail(invited.email)
       setToken(invited.token)
       setStep("invited")
-      return
+    } else if (me?.mfa === "verified") router.replace(returnTo)
+    else if (me) {
+      setEmail(me.email)
+      await startMfa(me.mfa)
     }
-    api<Operator>("/v1/operator/me")
-      .then((me) => {
-        if (me.mfa === "verified") router.replace(returnTo)
-        else {
-          setEmail(me.email)
-          void startMfa(me.mfa)
-        }
-      })
-      .catch(() => {})
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on arrival
-  }, [])
+  }
 
   async function startMfa(state: MfaState) {
     if (state === "verify") return setStep("verify")

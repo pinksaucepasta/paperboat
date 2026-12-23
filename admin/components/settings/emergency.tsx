@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, operatorAction, useApiQuery, type Schemas } from "@/lib/api"
+import { sentence } from "@/lib/customers"
 import { count, formatCount, formatPlatform } from "@/lib/format"
 import { isVersion } from "@/lib/releases"
 
@@ -265,7 +266,7 @@ function After({ run, close }: { run: Run; close: () => void }) {
   const done = new Set(stored.split("|").filter(Boolean))
   const items: { id: string; title: string; detail: React.ReactNode; link?: string }[] = [
     { id: "old-keys", title: "Take the old keys off the server", detail: "Leave only the new ones in its settings, then deploy." },
-    ...run.preview.third_party_checklist.map((p) => ({ id: p.name, title: `New password for ${p.name}`, detail: `${p.what}. ${p.where}.`, link: p.link })),
+    ...run.preview.third_party_checklist.map((p) => ({ id: p.name, title: `New password for ${p.name}`, detail: `${sentence(p.what)}. ${sentence(p.where)}.`, link: p.link })),
     { id: "authority", title: "Tell the data protection authority", detail: "Within 72 hours of learning of it, when personal data was affected." },
     {
       id: "customers",

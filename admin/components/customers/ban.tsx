@@ -20,7 +20,7 @@ function Addresses({ id, chosen, onChange }: { id: string; chosen: string[]; onC
   if (list.length === 0) return null
   return (
     <fieldset className="flex flex-col gap-2 text-sm">
-      <legend className="mb-2 font-medium">Also block these addresses</legend>
+      <legend className="mb-2 text-xs font-medium">Also block these addresses</legend>
       {list.map((v) => (
         <label key={v.ip} className="flex items-center gap-2">
           <Checkbox checked={v.blocked || chosen.includes(v.ip)} disabled={v.blocked} onCheckedChange={(on) => onChange(on === true ? [...chosen, v.ip] : chosen.filter((x) => x !== v.ip))} />

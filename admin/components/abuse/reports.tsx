@@ -89,7 +89,7 @@ export function Reports() {
           { header: "Reason", className: "w-28", cell: (r) => reasons[r.reason] },
           { header: "Owner", className: "hidden w-1/5 md:table-cell", cell: (r) => (r.owner ? people ? <Owner person={r.owner} /> : personName(r.owner) : "Nobody") },
           ...(status === "open" ? [] : [{ header: "State", className: "hidden w-28 sm:table-cell", cell: (r: Report) => states[r.status] }]),
-          { header: "Reported", className: "w-32", cell: (r) => <Time iso={r.created_at} relative /> },
+          { header: "Reported", className: "w-36", cell: (r) => <Time iso={r.created_at} relative /> },
         ]}
       />
       {open && <ReportDialog report={open} close={() => setOpen(undefined)} />}
@@ -98,6 +98,10 @@ export function Reports() {
 }
 
 function ReportDialog({ report: r, close }: { report: Report; close: () => void }) {
+  const [next, setNext] = useState<"dismiss" | "block">()
+  const control = { open: true, onOpenChange: (open: boolean) => !open && close() }
+  if (next === "dismiss") return <NotAbuse {...control} report={r} />
+  if (next === "block") return <BlockAddressDialog {...control} address={r.hostname} report={r.id} />
   return (
     <Dialog open onOpenChange={(next) => !next && close()}>
       <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-lg" data-report={r.id}>
@@ -123,6 +127,16 @@ function ReportDialog({ report: r, close }: { report: Report; close: () => void 
           <Button variant="outline" size="lg" onClick={() => openSafely(r)}>
             Open the page
           </Button>
+          {r.status === "open" && (
+            <>
+              <Button variant="outline" size="lg" onClick={() => setNext("dismiss")}>
+                Not abuse
+              </Button>
+              <Button variant="destructive" size="lg" onClick={() => setNext("block")}>
+                Block
+              </Button>
+            </>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

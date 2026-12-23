@@ -32,6 +32,8 @@ export function serverActions(server: Server): RowAction[] {
   const target = nodes[0]?.id ?? installations[0]?.installation_id ?? host
   const out = state === "out" || state === "emptying"
   // Every job of a server has its own update request.
+  // Two servers can be in one city: what is typed must name one of them.
+  const label = host.split(".")[0] || name
   const waiting = installations.filter((i) => i.update_available)
   return [
     ...(out
@@ -86,12 +88,12 @@ export function serverActions(server: Server): RowAction[] {
       dialog: (c) => (
         <ActionDialog
           {...c}
-          title={`Remove ${name}?`}
+          title={`Remove ${label}?`}
           description={`${machines > 0 ? `${count(machines, "machine still uses", "machines still use")} it and lose it now: take it out of service first. ` : ""}It can’t come back; add it again as a new server. Uninstall it on the server afterwards.`}
           target={target}
           destructive
           reason
-          confirmName={name}
+          confirmName={label}
           submitLabel="Remove"
           run={async (h) => {
             await onEach(nodes, h, "retire")

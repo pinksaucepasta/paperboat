@@ -62,7 +62,7 @@ export function StatusPage() {
                 <State state={c.state} />
               </span>
               {c.units
-                .filter((u) => u.state !== c.state)
+                .filter((u) => u.state !== "operational")
                 .map((u) => (
                   <span key={u.id} className="flex items-center justify-between gap-4 text-xs text-muted-foreground">
                     {u.name}
@@ -83,7 +83,7 @@ export function StatusPage() {
 function Affected({ page, value, onChange }: { page: Shown | undefined; value: string[]; onChange: (v: string[]) => void }) {
   return (
     <fieldset className="flex flex-col gap-2 text-sm">
-      <legend className="mb-2 font-medium">What is affected</legend>
+      <legend className="mb-2 text-xs font-medium">What is affected</legend>
       {!page && <Skeleton className="h-4 w-40" />}
       {page?.public.components.map((c) => (
         <label key={c.id} className="flex items-center gap-2">

@@ -73,13 +73,15 @@ export function Plan({ record, team }: { record?: { plan: string; billing?: Sche
   const billing = record?.billing
   const stripe = stripeUrl(billing?.stripe_customer_id)
   const plan = record?.plan ?? ""
+  // On Free the line under the name says it all.
+  if (record && !plan && !billing?.stripe_customer_id && !billing?.addon) return null
   return (
     <Panel title="Plan">
       <Facts
         rows={[
           ["Plan", record ? planName(plan) : <Skeleton key="s" className="h-4 w-20" />],
           Boolean(billing && (plan || paymentFailed(billing.state))) && ["State", billing?.granted ? "Given by us" : (states[billing?.state ?? ""] ?? billing?.state)],
-          Boolean(plan && billing?.period_end) && [billing?.granted || billing?.cancel_at_period_end ? "Ends" : "Renews", billing?.period_end && <Time key="t" iso={billing.period_end} />],
+          Boolean(plan && billing?.period_end) && [billing?.granted || billing?.cancel_at_period_end ? "Ends" : "Renews", billing?.period_end && <Time key="t" iso={billing.period_end} day />],
           Boolean(team && plan) && ["Seats bought", billing?.quantity],
           Boolean(billing?.addon) && ["Add-on", addons[billing?.addon ?? ""] ?? billing?.addon],
           Boolean(billing?.stripe_customer_id) && [
@@ -98,7 +100,7 @@ export function Plan({ record, team }: { record?: { plan: string; billing?: Sche
   )
 }
 
-const amountOf = (g: Grant) => (g.kind === "bandwidth" ? formatBytes(g.amount) : g.kind in limitNames ? `Limit ${formatCount(g.amount)}` : "On")
+const amountOf = (g: Grant) => (g.kind === "bandwidth" ? formatBytes(g.amount) : g.kind in limitNames ? `limit ${formatCount(g.amount)}` : "")
 
 /** What we gave them beyond their plan, by whom, why and until when; nothing when there is nothing. */
 export function Allowances({ entitlements, plan }: { entitlements?: Entitlements; plan?: { billing: Schemas["OperatorBilling"]; name: string } }) {
@@ -129,7 +131,7 @@ export function Allowances({ entitlements, plan }: { entitlements?: Entitlements
         columns={[
           { header: "What", cell: (r) => <Name title={[r.what, r.amount].filter(Boolean).join(", ")} below={r.why || undefined} /> },
           { header: "By", className: "hidden w-1/4 md:table-cell", cell: (r) => r.by || "See History" },
-          { header: "Until", className: "w-44", cell: (r) => (r.until ? <Time iso={r.until} /> : "Taken back") },
+          { header: "Until", className: "w-36", cell: (r) => (r.until ? <Time iso={r.until} day /> : "Taken back") },
         ]}
         actions={(r) => [
           {

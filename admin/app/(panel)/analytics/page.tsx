@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, useApiQuery, type Data } from "@/lib/api"
 import { formatCount } from "@/lib/format"
 import { useTab, useUrlParam } from "@/lib/url-state"
+import { useTimeFormat } from "@/lib/use-time-format"
 
 type Site = Data<"/v1/admin/analytics/site">
 type Console = Data<"/v1/admin/analytics/console">
@@ -19,10 +20,13 @@ const features: Record<string, string> = { terminal: "Terminal", exec: "Commands
 const periods = { "7": "7 days", "30": "30 days", "90": "90 days" }
 const share = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0)
 
-const dayName = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" })
-/** Days as the analytics service counts them; they have no time zone of their own. */
-const barsOf = <T,>(rows: T[], day: (row: T) => string, value: (row: T) => number, unit: string): Bar[] =>
-  rows.map((row) => ({ key: day(row), label: dayName.format(new Date(`${day(row)}T00:00:00Z`)), value: value(row), text: `${formatCount(value(row))} ${unit}` }))
+type Series = { day: string; value: number }[]
+
+/** Days as the analytics service counts them; noon keeps the date in every zone. */
+function useBars() {
+  const time = useTimeFormat()
+  return (series: Series, unit: string): Bar[] => series.map(({ day, value }) => ({ key: day, label: time.date(`${day}T12:00:00Z`, "day"), value, text: `${formatCount(value)} ${unit}` }))
+}
 
 export default function AnalyticsPage() {
   const [app, setApp] = useTab(["site", "console"])
@@ -95,12 +99,13 @@ function Loading() {
 }
 
 function Website({ d, product }: { d: Site; product?: Console }) {
+  const bars = useBars()
   return (
     <>
       <Metrics
         metrics={[
-          { id: "visits", title: "Visits", counts: "Browser tabs that opened the website", ...d.visitors, chart: { title: "Visits per day", bars: barsOf(d.daily, (r) => r.day, (r) => r.visitors, "visits") } },
-          { id: "signups", title: "New accounts", counts: "People who finished signing up", ...d.signups, chart: { title: "New accounts per day", bars: barsOf(d.daily, (r) => r.day, (r) => r.signups, "new") } },
+          { id: "visits", title: "Visits", counts: "Browser tabs that opened the website", ...d.visitors, chart: { title: "Visits per day", bars: bars(d.daily.map((r) => ({ day: r.day, value: r.visitors })), "visits") } },
+          { id: "signups", title: "New accounts", counts: "People who finished signing up", ...d.signups, chart: { title: "New accounts per day", bars: bars(d.daily.map((r) => ({ day: r.day, value: r.signups })), "new") } },
         ]}
       />
       {product && product.funnel.length > 0 && (
@@ -124,15 +129,16 @@ function Website({ d, product }: { d: Site; product?: Console }) {
 }
 
 function Product({ d }: { d: Console }) {
+  const bars = useBars()
   const stay = d.retention
-  const active = { title: "Active people per day", bars: barsOf(d.daily, (r) => r.day, (r) => r.active, "active") }
+  const active = { title: "Active people per day", bars: bars(d.daily.map((r) => ({ day: r.day, value: r.active })), "active") }
   return (
     <>
       <Metrics
         metrics={[
           { id: "day", title: "Active today", counts: "Used Paperboat in the last 24 hours", ...d.daily_active, chart: active },
-          { id: "week", title: "Active this week", counts: "Used Paperboat in the last 7 days", ...d.weekly_active, chart: { title: "Active people per week", bars: barsOf(d.weekly, (r) => r.name, (r) => r.count, "active in the week") } },
-          { id: "paid", title: "New paying customers", counts: "Finished a checkout in this period", ...d.paid, chart: { title: "New paying customers per day", bars: barsOf(d.daily, (r) => r.day, (r) => r.paid, "new") } },
+          { id: "week", title: "Active this week", counts: "Used Paperboat in the last 7 days", ...d.weekly_active, chart: { title: "Active people per week", bars: bars(d.weekly.map((r) => ({ day: r.name, value: r.count })), "active in the week") } },
+          { id: "paid", title: "New paying customers", counts: "Finished a checkout in this period", ...d.paid, chart: { title: "New paying customers per day", bars: bars(d.daily.map((r) => ({ day: r.day, value: r.paid })), "new") } },
         ]}
       />
       <div className="grid gap-x-10 gap-y-8 md:grid-cols-2">

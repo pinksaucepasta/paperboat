@@ -81,7 +81,7 @@ export default function ReleasesPage() {
                     <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-surface">
                       <span className="block h-full rounded-full bg-primary/70" style={{ width: `${total > 0 ? (r.machines / total) * 100 : 0}%` }} />
                     </span>
-                    <span className="w-10 text-right tabular-nums">{total > 0 ? Math.round((r.machines / total) * 100) : 0}%</span>
+                    <span className="w-10 text-right tabular-nums">{r.machines > 0 && r.machines * 200 < total ? "<1" : total > 0 ? Math.round((r.machines / total) * 100) : 0}%</span>
                   </span>
                 ),
               },

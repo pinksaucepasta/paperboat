@@ -37,7 +37,7 @@ export function Metrics({ metrics }: { metrics: Metric[] }) {
             role="radio"
             aria-checked={m.id === metric.id}
             onClick={() => choose(m.id)}
-            className={cn("-mb-px flex min-w-0 flex-col items-start gap-1 border-b-2 border-transparent py-3 pr-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/30 sm:min-w-52", m.id === metric.id ? "border-foreground" : "text-muted-foreground hover:text-foreground")}
+            className={cn("-mb-px flex min-w-0 flex-col items-start gap-1 border-b-2 border-transparent py-3 pr-8 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/30 sm:min-w-52", m.id === metric.id ? "border-foreground" : "text-muted-foreground hover:text-foreground")}
           >
             <span className="text-sm">{m.title}</span>
             <span className="flex items-baseline gap-2">

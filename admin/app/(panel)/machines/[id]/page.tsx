@@ -12,11 +12,12 @@ import { ActionMenu, copyAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useApiQuery, useCan, type Schemas } from "@/lib/api"
+import { sentence } from "@/lib/customers"
 import { useTab } from "@/lib/url-state"
 
 const titles = { overview: "Overview", tunnels: "Tunnels", history: "History" }
 
-const words = (value: string) => value.replaceAll("_", " ") || "Unknown"
+const words = (value: string) => sentence(value.replaceAll("_", " ")) || "Unknown"
 
 export default function MachinePage() {
   const { id } = useParams<{ id: string }>()
@@ -32,7 +33,7 @@ export default function MachinePage() {
         <ErrorBlock what="this machine" error={machine.error} retry={() => machine.refetch()} />
       ) : (
         <>
-          <RecordHeader title={m?.alias} facts={m ? [<Owner key="o" person={m.owner} team={{ id: m.team_id, name: m.team_name }} />, systemOf(m), m.ready ? "Online" : <>Last seen <MachineState key="s" machine={m} /></>] : []}>
+          <RecordHeader title={m?.alias} facts={m ? [<Owner key="o" person={m.owner} team={{ id: m.team_id, name: m.team_name }} />, m.ready ? "Online" : <>Last seen <MachineState key="s" machine={m} /></>] : []}>
             {m && <ActionMenu label="More" actions={[copyAction("machine ID", id)]} />}
           </RecordHeader>
           {m && (
@@ -50,7 +51,6 @@ export default function MachinePage() {
                 <>
                   <Facts
                     rows={[
-                      ["Owner", <Owner key="o" person={m.owner} team={{ id: m.team_id, name: m.team_name }} />],
                       Boolean(m.team_id) && ["Added by", <Owner key="p" person={m.owner} />],
                       ["System", systemOf(m)],
                       ["Version", m.version || "Unknown"],
@@ -64,7 +64,7 @@ export default function MachinePage() {
                       ["Connection", words(m.connector_state)],
                       ["Update state", words(m.update_health)],
                       ["Installed", `${m.installation_generation} ${m.installation_generation === 1 ? "time" : "times"}`],
-                      ["Can do", m.observed_capabilities.map(words).join(", ")],
+                      ["Can do", sentence(m.observed_capabilities.join(", ").replaceAll("_", " "))],
                     ]}
                   />
                 </>

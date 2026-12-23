@@ -45,7 +45,7 @@ export default function RegionsPage() {
                   <Name
                     href={regionHref(r.id)}
                     title={r.display_name}
-                    below={!r.enabled ? "Turned off" : r.down > 0 ? <span className="text-destructive">{count(r.down, "server is", "servers are")} not answering</span> : count(r.servers, "server", "servers")}
+                    below={!r.enabled ? "Turned off" : r.down > 0 ? <span className="text-destructive">{count(r.down, "server is", "servers are")} not answering</span> : undefined}
                     wrong={r.enabled ? (r.down > 0 ? "down" : undefined) : "off"}
                   />
                 ),

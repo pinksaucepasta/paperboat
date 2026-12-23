@@ -68,6 +68,7 @@ export const highest = (nodes: Node[], of: (n: Node) => number | undefined) => {
 export const slug = (text: string) =>
   text
     .normalize("NFKD")
+    .replaceAll(/\p{M}/gu, "")
     .toLowerCase()
     .replaceAll(/[^a-z0-9]+/g, "-")
     .replaceAll(/^-+|-+$/g, "")

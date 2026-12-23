@@ -57,7 +57,7 @@ export function Blocked() {
           { header: "Blocked", cell: (b) => <Name title={b.value} below={b.legal ? `${b.reason} (asked for by a court or authority)` : b.reason} /> },
           { header: "Owner", className: "hidden w-1/5 lg:table-cell", cell: (b) => (b.kind === "ip" ? "Anyone using it" : b.owner ? people ? <Owner person={b.owner} /> : personName(b.owner) : "Nobody") },
           { header: "By", className: "hidden w-1/5 md:table-cell", cell: (b) => b.blocked_by || "Paperboat" },
-          { header: "Until", className: "hidden w-32 sm:table-cell", cell: (b) => (b.expires_at ? <Time iso={b.expires_at} relative /> : b.running ? "Unblocked" : "Ended") },
+          { header: "Until", className: "hidden w-32 sm:table-cell", cell: (b) => (b.expires_at ? <Time iso={b.expires_at} relative /> : b.running ? "No end" : "Ended") },
           { header: "Since", className: "w-32", cell: (b) => <Time iso={b.created_at} relative /> },
         ]}
       />

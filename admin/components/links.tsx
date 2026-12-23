@@ -11,8 +11,8 @@ export const regionHref = (id: string) => `/regions/${encodeURIComponent(id)}`
 
 /** Whose plan it is: `personal:<account>` or `team:<team>`. */
 export function workspaceHref(id: string): string {
-  const [scope, owner = ""] = id.split(/:(.*)/s)
-  return scope === "team" ? teamHref(owner) : userHref(owner)
+  const owner = id.slice(id.indexOf(":") + 1)
+  return id.startsWith("team:") ? teamHref(owner) : userHref(owner)
 }
 
 /** A link inside a list's row or a line of facts; it stays above the row's own link. */
