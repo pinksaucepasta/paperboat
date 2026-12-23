@@ -224,7 +224,12 @@ async function measure(page, spec, visit, act, prepare) {
   try {
     // A terminal opens in a new tab: the clicks answer the page to watch.
     const watched = (await act())?.watched ?? page
-    await spec.ready(watched).filter({ visible: true }).first().waitFor({ timeout: 20_000 })
+    // Not waitFor: it soon looks only twice a second, and what the page asks for in the background meanwhile would count.
+    const target = spec.ready(watched).filter({ visible: true }).first()
+    while (!(await target.isVisible().catch(() => false))) {
+      if (now() - began > 20_000) throw new Error("not usable after 20 s")
+      await sleep(20)
+    }
     usable = now()
   } catch (reason) {
     failure(reason)

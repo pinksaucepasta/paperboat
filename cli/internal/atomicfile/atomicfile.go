@@ -42,6 +42,10 @@ type Options struct {
 	Mode     fs.FileMode
 	OwnerUID int
 	OwnerGID int
+	// Volatile skips the disk flushes, over a second each on a slow disk, for a file its writer makes again after a power cut
+	// (a cache, what a running process tells the others). Its reader must treat a damaged file as a missing one. Replacing
+	// stays atomic for other processes and across a crash of this one.
+	Volatile bool
 }
 
 func Write(path string, data []byte, options Options) error {
@@ -81,7 +85,11 @@ func WriteFrom(path string, r io.Reader, options Options) (resultErr error) {
 	if err != nil {
 		return &Error{Stage: StageCreate, Path: path, Err: err}
 	}
+	published := false
 	defer func() {
+		if published {
+			return
+		}
 		if err := pending.Cleanup(); err != nil {
 			resultErr = errors.Join(resultErr, &Error{Stage: StageWrite, Path: path, Err: err})
 		}
@@ -94,17 +102,43 @@ func WriteFrom(path string, r io.Reader, options Options) (resultErr error) {
 			return &Error{Stage: StageOwner, Path: path, Err: err}
 		}
 	}
+	if options.Volatile {
+		// A full quota or a network disk may report a failed write only here: a cut-off file must not replace the good one.
+		if err := pending.Close(); err != nil {
+			return &Error{Stage: StageWrite, Path: path, Err: err}
+		}
+		//paperboat:allow-source-policy atomic-replacement owner=atomicfile reason=same-directory-unflushed-volatile-replacement
+		if err := os.Rename(pending.Name(), path); err != nil {
+			return &Error{Stage: StageReplace, Path: path, Err: err}
+		}
+		published = true
+		return nil
+	}
 	if err := pending.CloseAtomicallyReplace(); err != nil {
 		return &Error{Stage: StageReplace, Path: path, Err: err}
 	}
-	directory, err := os.Open(parent)
-	if err != nil {
-		return &Error{Stage: StageSyncDir, Path: path, Err: err}
-	}
-	syncErr := directory.Sync()
-	closeErr := directory.Close()
-	if err := errors.Join(syncErr, closeErr); err != nil {
+	if err := syncDirectory(parent); err != nil {
 		return &Error{Stage: StageSyncDir, Path: path, Err: err}
 	}
 	return nil
+}
+
+// Flush puts a file written with Volatile on the disk as it is now. A file that is gone needs none.
+func Flush(path string) error {
+	file, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return errors.Join(file.Sync(), file.Close(), syncDirectory(filepath.Dir(path)))
+}
+
+func syncDirectory(path string) error {
+	directory, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	return errors.Join(directory.Sync(), directory.Close())
 }

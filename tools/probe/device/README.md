@@ -100,8 +100,7 @@ Install the same stack on as many hosts as you like: **every device runs every c
 `pb config set route next`. The setting is persisted, and both the CLI and the daemon send it as a header on every server request, TUF update checks
 included. So during a server rollout the front door sends everything the probes do (the canary machines' daemons and commands, the account probe) to the
 NEW server by that header, wherever the device's address is, and the probes' own status checks (curl and the Worker posts) are the plain HTTP checks the
-front door treats like any client. The machines also follow the TUF "next" update list, so they always run the newest pb; `deploy/release.py`'s `clients` step
-still installs the release's pb on them.
+front door treats like any client. The machines also follow the TUF "next" update list, so they always run the newest pb.
 
 ## After recreating a canary machine
 
@@ -111,7 +110,7 @@ still installs the release's pb on them.
 4. Tag the machine's Sentry/GlitchTip reports `canary`: `canary-setup.sh` does it before `pb install`; a machine recreated by other means:
    `tools/probe/device/canary-sentry-env.sh pb-canary-a pb-canary-b pb-pair`.
 5. Recreate the controllers: `docker compose -f tools/probe/device/compose.yaml up -d --force-recreate` (`docker restart` does not re-read `env_file`).
-6. Upgrading `pb` on the machines is `deploy/release.py`'s `clients` step (`canary_machines` in the release config lists the device's three containers).
+6. `pb` on the machines follows the update list by itself; no deploy step touches them, and no deploy waits for this device.
 
 ## Browser canary
 
@@ -128,8 +127,7 @@ vantage key); lines it did not take are sent again next run.
 **The status page itself.** After every access run the canary reads the public page's own data (`/api/page` at the origin of `status.json`'s `url`) and fails the
 step `statuspage` when its newest decision (`at`, the Worker's last cron run, judged against the `now` in the same answer) is more than 5 minutes old, when the
 page cannot be read, or when it has no decision. Like the browser canary it alerts after two runs in a row (about 7 to 9 minutes after the cron stops), says
-`RECOVERED` when the page is fresh again, shows in the admin panel's canary health, and never sets the canary's `red` (the deploy gate reads that: a dead
-status page must not refuse the deploy that fixes it). The Worker has no dependency on this check. **Limit:** the alert line travels the device's usual
+`RECOVERED` when the page is fresh again, shows in the admin panel's canary health, and never sets the canary's `red`. The Worker has no dependency on this check. **Limit:** the alert line travels the device's usual
 path (`alerts.log`, then the Worker's alert endpoint, then the relay): a cron that throws on every run still leaves the API able to take and mail it, but a
 Worker that is down, over its free-tier cap or without its D1 database cannot, and then the line waits in `alerts.log`/`alerts.spool` until it can. A channel
 that does not pass through the Worker needs `CANARY_ALERT_THREAD` and the `t3` CLI on the device, which the container does not have.
@@ -139,10 +137,9 @@ that does not pass through the Worker needs `CANARY_ALERT_THREAD` and the `t3` C
 Not a script and not part of any product: these are the exact commands, read from what runs on anvit, eu-1 and us-west-1 on 2026-12-15 (compose project
 `pb-probe` built from `~/probe-build-8fd53819` (anvit: `/home/ubuntu/...`, eu-1 and us-west-1: `/root/...`); no systemd timers, no cron entries). Run them
 only when the device is live and green: the Worker is deployed with the `device` vantage and its key, `status.json`'s `vantage` is `device`, the admin Status
-section shows the device's last report under a minute old with its internet up, every probe-device check there is operational, and one release `canary` run is green
-(`deploy/gated-deploy.py --canary-host <probe device>`). Cutover order: deploy the Worker (`status/deploy.sh`) and start the device in the same session
-(`install.sh`); the device's checks show "delayed" in the admin view until its first report (the public page does not depend on it); then update `canary_host`/`vantages`/`canary_machines` in the release config
-(`deploy/release.example.json`). Edge and relay (`paperboat-pbh-*` containers, `ghcr.io/pinksaucepasta/paperboat/*` and `paperboat-{edge,relay}:*` images)
+section shows the device's last report under a minute old with its internet up, every probe-device check there is operational. Cutover order: deploy the Worker (`status/deploy.sh`) and start the device in the same session
+(`install.sh`); the device's checks show "delayed" in the admin view until its first report (the public page does not depend on it).
+Edge and relay (`paperboat-pbh-*` containers, `ghcr.io/pinksaucepasta/paperboat/*` and `paperboat-{edge,relay}:*` images)
 are never touched.
 
 On each node, as root (anvit: `pb-pair-b pb-canary-t pb-canary-b pb-canary-b-old`; eu-1: `pb-pair-eu pb-canary-eu`; us-west-1: `pb-pair-us pb-canary-us`):

@@ -31,9 +31,6 @@ const (
 // only so a test can measure the old behaviour; no production code assigns it.
 var batchLinger = 100 * time.Millisecond
 
-// syncDiagnosticFile makes an appended batch durable; a variable so a test can give it a slow disk.
-var syncDiagnosticFile = func(file *os.File) error { return file.Sync() }
-
 // diskOperationTimeout bounds every disk operation. It is a variable only so a test of a
 // maximum-size history can lift it under the race detector; no production code assigns it.
 var diskOperationTimeout = 2 * time.Second
@@ -274,8 +271,8 @@ func (r *DiskRing) run() {
 		encoded := record.encoded
 		count := uint64(1)
 		var barrier chan struct{}
-		// Gather the burst for batchLinger into one bounded, atomic append+fsync.
-		// A flush barrier is acknowledged only after every preceding record is durable.
+		// Gather the burst for batchLinger into one bounded, atomic append.
+		// A flush barrier is acknowledged only after every preceding record is appended.
 		linger := time.NewTimer(batchLinger)
 	drain:
 		for len(encoded) < MaximumRecordBytes {
@@ -322,56 +319,48 @@ func (r *DiskRing) persistRecords(encoded []byte, count uint64) {
 	}
 }
 
-// persist appends one batch under writer.lock and syncs it after releasing the lock. Every pb process of the user
-// (daemons, each command and its SSH helpers) shares the ring: a sync under the lock made all of them wait out each
-// slow disk flush (4.4 s on a Raspberry Pi's SD card), so commands lost their records at exit.
+// persist appends one batch under writer.lock, which every pb process of the user shares (daemons, each command and its
+// SSH helpers). It never syncs: the kernel writes the batch out within seconds, so only a power cut can lose the last
+// events, and recoverSegment cuts a torn tail. A sync a batch kept an idle machine's disk busy about once a second and
+// held up every command for each slow flush (4.4 s on a Raspberry Pi's SD card). journald also syncs only every 5 min.
 func (r *DiskRing) persist(encoded []byte) error {
-	file, err := r.appendLocked(encoded)
-	if err != nil {
-		return err
-	}
-	// The batch is already visible to other writers, so a failed sync is reported and never truncated away.
-	if err := errors.Join(syncDiagnosticFile(file), file.Close()); err != nil {
+	if err := r.appendLocked(encoded); err != nil {
 		return err
 	}
 	r.persistedBytes.Add(uint64(len(encoded)))
 	return nil
 }
 
-// appendLocked returns the segment it appended to, still open for the caller to sync and close.
-func (r *DiskRing) appendLocked(encoded []byte) (appended *os.File, result error) {
+func (r *DiskRing) appendLocked(encoded []byte) (result error) {
 	ctx, cancel := context.WithTimeout(r.workerContext, diskOperationTimeout)
 	defer cancel()
 	unlock, err := acquireDiskLock(ctx, filepath.Join(r.config.Directory, "writer.lock"), r.owner)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() {
-		if result = errors.Join(result, unlock()); result != nil && appended != nil {
-			result = errors.Join(result, appended.Close())
-			appended = nil
-		}
+		result = errors.Join(result, unlock())
 	}()
 	// Appending after a crashed writer's partial record would join the two into one corrupt line.
 	if err := r.repairSkippedLocked(); err != nil {
-		return nil, err
+		return err
 	}
 	segments, total, err := r.segments()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	// Enforce age retention during normal operation, not only at startup.
 	segments, total, err = r.removeExpired(segments, total)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	segments, total, inUse, err := r.evict(segments, total, r.config.MaximumBytes-int64(len(encoded)))
 	if err != nil {
-		return nil, err
+		return err
 	}
-	// A segment another process is still syncing may keep the ring over its budget until a later append removes it.
+	// A segment another process still reads may keep the ring over its budget until a later append removes it.
 	if int64(len(encoded)) > r.config.MaximumBytes-(total-inUse) {
-		return nil, errors.New("diagnostic ring capacity exhausted")
+		return errors.New("diagnostic ring capacity exhausted")
 	}
 	path := ""
 	if len(segments) > 0 {
@@ -386,23 +375,23 @@ func (r *DiskRing) appendLocked(encoded []byte) (appended *os.File, result error
 	if path == "" {
 		path, err = r.createSegment()
 		if err != nil {
-			return nil, err
+			return err
 		}
 	}
 	file, err := openDiagnosticAppend(path, r.owner)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	before, statErr := file.Stat()
 	if statErr != nil {
-		return nil, errors.Join(statErr, file.Close())
+		return errors.Join(statErr, file.Close())
 	}
 	written, writeErr := file.Write(encoded)
 	if written != len(encoded) && writeErr == nil {
 		writeErr = io.ErrShortWrite
 	}
 	if writeErr == nil {
-		return file, nil
+		return file.Close()
 	}
 	var rollbackErr error
 	if truncateErr := file.Truncate(before.Size()); truncateErr != nil {
@@ -416,7 +405,7 @@ func (r *DiskRing) appendLocked(encoded []byte) (appended *os.File, result error
 		// writer if the file can still be repaired under the lock we already hold.
 		rollbackErr = errors.Join(rollbackErr, recoverSegment(path, r.owner))
 	}
-	return nil, errors.Join(writeErr, rollbackErr, closeErr)
+	return errors.Join(writeErr, rollbackErr, closeErr)
 }
 
 type segmentInfo struct {
