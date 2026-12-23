@@ -704,10 +704,10 @@ func TestSessionExpiryLeavesLeaseForServerAfterRenewalRetriesReachDeadline(t *te
 	if len(client.stopLeases) != 0 {
 		t.Fatalf("stop calls = %d, want server-owned expiry", len(client.stopLeases))
 	}
-	if len(client.renewKeys) < 2 || client.renewKeys[0] == "" {
+	if len(client.renewKeys) < 3 || client.renewKeys[0] == "" {
 		t.Fatalf("renew retry keys = %#v", client.renewKeys)
 	}
-	for _, key := range client.renewKeys[1:] {
+	for _, key := range client.renewKeys[1 : len(client.renewKeys)-1] { // the last one asks at the deadline whether it is permanent now
 		if key != client.renewKeys[0] {
 			t.Fatalf("renew retry changed idempotency key: %#v", client.renewKeys)
 		}
@@ -944,5 +944,64 @@ func TestSessionKeepsServingAPreviewMadePermanent(t *testing.T) {
 	permanent.TunnelID = "tunnel_1"
 	if err := validateSessionLease(permanent, config, time.Now()); err != nil || !sameLeaseIdentity(limited, permanent) {
 		t.Fatalf("a preview made permanent was refused: %v", err)
+	}
+}
+
+type permanentAtLimitClient struct{ *sessionLeaseClient }
+
+func (c permanentAtLimitClient) Renew(ctx context.Context, lease Lease, idempotencyKey string) (Lease, error) {
+	renewed, err := c.sessionLeaseClient.Renew(ctx, lease, idempotencyKey)
+	renewed.UserDeadline, renewed.TunnelID = nil, "tunnel_1"
+	return renewed, err
+}
+
+// Made permanent after its last renewal, a preview does not end at the old limit: its machine asks before it stops.
+func TestSessionMadePermanentJustBeforeItsLimitServesOn(t *testing.T) {
+	var jump atomic.Int64
+	client := permanentAtLimitClient{&sessionLeaseClient{renewExtend: 3 * time.Hour}}
+	base := time.Now().UTC()
+	deadline := base.Add(time.Hour)
+	carrier := &sessionCarrier{closed: make(chan struct{}), run: func(ctx context.Context, lease Lease, ready func(Lease) error) error {
+		if err := ready(sessionReadyLease(lease)); err != nil {
+			return err
+		}
+		jump.Store(int64(time.Hour + time.Second)) // the limit passes before the first renewal
+		<-ctx.Done()
+		return ctx.Err()
+	}}
+	session, err := Start(context.Background(), SessionConfig{
+		LeaseClient: client, Carrier: carrier, OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: OwnerSessionLocalLease,
+		Target: LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, UserDeadline: &deadline,
+		Now:           func() time.Time { return base.Add(time.Duration(jump.Load())) },
+		RenewInterval: 200 * time.Millisecond, ShutdownTimeout: time.Second, DisableParentWatch: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for wait := time.Now().Add(5 * time.Second); session.currentLease().TunnelID == ""; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(wait) {
+			t.Fatal("the machine never learned that the preview is permanent")
+		}
+	}
+	select {
+	case <-session.done:
+		t.Fatalf("the preview ended at its old limit: %v", session.Wait())
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := session.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPrivateRouteOfAPreviewMadePermanentOutlivesItsLimit(t *testing.T) {
+	now := time.Now()
+	lease := Lease{}
+	route := privateAccessRoute{currentLease: func() Lease { return lease }, admission: CarrierAdmission{ExpiresAt: now.Add(-time.Second)}}
+	if route.expiresAt(now).After(now) {
+		t.Fatal("a preview past its limit is still open")
+	}
+	lease.TunnelID = "tunnel_1"
+	if !route.expiresAt(now).After(now) {
+		t.Fatal("a preview made permanent closed at its old limit")
 	}
 }
