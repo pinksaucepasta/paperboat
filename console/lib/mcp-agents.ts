@@ -328,7 +328,7 @@ export function setups(url: string): Setup[] {
       local: "pb mcp install codex",
       docs: "https://learn.chatgpt.com/docs/extend/mcp.md",
     },
-    inFile("cursor", "Cursor (Grok Build)", "~/.cursor/mcp.json", "https://docs.grok.com/build/agents-window/mcp"),
+    inFile("cursor", "Grok Build", "~/.cursor/mcp.json", "https://docs.grok.com/build/agents-window/mcp"),
     {
       id: "vscode",
       title: "VS Code",
@@ -346,8 +346,8 @@ export function setups(url: string): Setup[] {
     inFile("antigravity", "Antigravity", "~/.gemini/config/mcp_config.json", "https://antigravity.google/docs/mcp", { serverUrl: url }),
     inFile("gemini-cli", "Gemini CLI", "~/.gemini/settings.json", "https://geminicli.com/docs/tools/mcp-server.md", { httpUrl: url }),
     inFile(
-      "windsurf",
-      "Windsurf (Devin Desktop)",
+      "devin-desktop",
+      "Devin Desktop",
       "its mcp_config.json",
       "https://docs.devin.ai/desktop/devin-local/customizations.md",
       { url, transport: "http" },
