@@ -566,7 +566,8 @@ const syncs = [
     mode: "pull_only",
     repository_name: "acme/server-config",
     managed_path_count: 3,
-    source: "team_default",
+    source: "team",
+    adopted_team_id: "acme",
     last: 20 * minute,
   },
 ].map(({ last, ...row }) => ({
@@ -1226,14 +1227,26 @@ function answer(path, url, scenario, wrote) {
           ...(path.includes("acme") ? [{ account_id: "acc_1", has_grant: false }] : []),
         ],
       }
-    case "teams/acme/config-default":
-      return named("ConfigTeamDefault", {
-        provider: "github",
-        external_repository_id: "gh_acme",
-        display_name: "acme/dotfiles",
-        branch: "main",
-        version: 1,
-      })
+    case "teams/acme/config-repositories":
+      return {
+        items: empty
+          ? []
+          : [
+              ["101", "acme/dotfiles", "Ana Kovač", 40, "connected", 4],
+              ["102", "acme/server-config", "Ben Osei", 12, "ended", 1],
+            ].map(([repository_id, display_name, connected_by, age, state, machine_count]) =>
+              named("TeamConfigRepository", {
+                repository_id,
+                display_name,
+                url: `https://github.example.test/${display_name}.git`,
+                default_branch: "main",
+                connected_by,
+                connected_at: ago(age * day),
+                state,
+                machine_count,
+              }),
+            ),
+      }
     case "teams/acme/bucket":
       return { refused: 404, code: "bucket_not_configured", message: "This team has no bucket." }
     case "teams/acme/identity":
@@ -1301,7 +1314,19 @@ function answer(path, url, scenario, wrote) {
     )
   }
   if ((m = path.match(/^machines\/([^/]+)\/browser-ticket$/))) return machineTicket(m[1])
-  if ((m = path.match(/^machines\/([^/]+)\/config-rule$/))) return { ...answerFor(path), matched: false }
+  if ((m = path.match(/^machines\/([^/]+)\/config-rule$/)))
+    return m[1] === "m3"
+      ? {
+          matched: true,
+          team_id: "acme",
+          target: "machine:*",
+          repository: "https://github.example.test/acme/server-config.git",
+          branch: "main",
+          state: "connected",
+          allow_other_repository: false,
+          read_only: true,
+        }
+      : { ...answerFor(path), matched: false }
   if ((m = path.match(/^teams\/(personal|acme)\/recordings$/))) {
     const kind = url.searchParams.get("kind")
     const rows = pick(recordings, big?.recordings ?? manyRecordings, (row) => row.machine_id).filter(

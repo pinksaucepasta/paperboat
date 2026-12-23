@@ -91,7 +91,6 @@ owns it.
   (`team_resource_bindings`), so its Team section offers Attach and Detach without a current state.
 - **Team grants on previews and tunnels need an attached resource.** `POST /v1/teams/{id}/grants` refuses one that is not
   bound; the grant dialog lists the team workspace's resources.
-- **Team default adoption replaces every machine's assignment** with a pull-only one (`AdoptTeamDefault`), so the console asks first.
 
 ## Sections waiting on server APIs
 
@@ -416,16 +415,16 @@ their reasons. By decision, conflicts are only reported; they're resolved on the
 `reason` and `recovery_actions` values aren't enumerated in the OpenAPI document, so the console
 shows them humanized (`changed_both_sides` → "Changed both sides").
 
-Layout (2026-11-16): the GitHub block is only the account link; repositories (any Git URL, GitHub ones
-pickable once linked) are their own list; "Team default" shows only in a team workspace.
+Layout: the GitHub block is only the account link; your repositories (any Git URL, GitHub ones pickable once
+linked) are their own list in Personal. A team's owners and admins see "Team repositories"
+(`/v1/teams/{id}/config-repositories`): GitHub repositories the team reads through its own connection, read only.
 
 Policy-chosen repositories (FEAT-CONFIGREPOS): `config_sync` rules are edited in the policy file like every other section (Access → Policy file;
 its errors read in plain words, and the hint under the file names the section). A machine's
 Config sync tab shows `GET /v1/machines/{id}/config-rule` as a Policy rule section. "Chosen by" (machine
 detail and the all-machines table) is the status row's `source`: `machine`, `tag_rule`, `recipe`,
-`team_default`. Each repository says "Used by N machines" (`machine_count`); owners and admins choose or
-change the team default from the Config page's Team default row (same dialog as the team page, which marks
-the current default from `team_default`), any connected repository including a Git URL.
+`team`. Each repository says "Used by N machines" (`machine_count`). Which machines use a team repository is the
+policy's `config_sync`; `allow_other_repository: false` there takes the choice away from the machine's owner.
 
 ## Domains page
 

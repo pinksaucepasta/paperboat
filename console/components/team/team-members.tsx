@@ -30,7 +30,6 @@ import { setWorkspace } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
 import { CopyButton } from "@/components/copy-button"
 import { InviteDialog } from "@/components/team/invite-dialog"
-import { TeamConfigDefault } from "@/components/team/team-config-default"
 import { TeamSecurity } from "@/components/team/team-security"
 import { TeamStorage } from "@/components/team/team-storage"
 import { RowMenus, type Entry } from "@/components/row-menus"
@@ -228,7 +227,6 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
 
           <MachineAccess team={team.data} admin={admin} accountId={me.data.id} names={names} />
 
-          {admin && <TeamConfigDefault team={team.data.team_id} />}
           <DangerZone team={team.data} owner={actor === "owner"} />
         </>
       )}
