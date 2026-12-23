@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -73,6 +74,7 @@ type Dispatcher struct {
 	compareGate           chan struct{}
 	config                DispatcherConfig
 	browserTransferCreate chan struct{}
+	browserUploads        atomic.Int64 // uploads streaming in from browsers
 	ssh                   sshStreamRegistry
 	snapshots             singleflight.Group // terminal details being read, by session
 	// browserScreens maps a live browser attachment to its stream's checkpoint requests ("screen").

@@ -70,6 +70,15 @@ export type BrowserTerminalAPI = {
     id: string,
     request: Record<string, unknown>,
   ): Promise<{ result?: unknown; error?: string; message?: string }>
+  /**
+   * Streams the file into a created transfer from `offset`. Called again with the offset it last answered, it resolves
+   * with the next progress (within seconds) until `done`: the machine has the whole file.
+   */
+  uploadFile(
+    id: string,
+    upload: { transfer_id: string; offset: number },
+    file: File,
+  ): Promise<{ result?: { offset: number; done: boolean }; error?: string; message?: string }>
   /** Inspector channels only (`mode: "inspector"`): one daemon inspector API call. */
   inspectorRequest(
     id: string,
@@ -298,13 +307,15 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
     activity: (id) => call("activity", [id]),
     probe: (id) => call("probe", [id]),
     ack: (id, next) => call("ack", [id, next]),
-    hashFile: (file) => call("hashFile", [file]),
+    // Reads the whole file: 2 GB take longer than the default bound, which would stop the worker under every terminal.
+    hashFile: (file) => call("hashFile", [file], 0, undefined, 10 * 60_000),
     fileRequest: (id, request) => {
       const bytes = new TextEncoder().encode(JSON.stringify(request)).byteLength
       if (bytes > 48 << 10)
         return Promise.resolve({ error: "file_limit", message: "The file request exceeds the upload limit." })
       return call("fileRequest", [id, request], bytes)
     },
+    uploadFile: (id, upload, file) => call("uploadFile", [id, upload, file]),
     inspectorRequest: (id, payload) => {
       const bytes = new TextEncoder().encode(JSON.stringify(payload)).byteLength
       if (bytes > 48 << 10)

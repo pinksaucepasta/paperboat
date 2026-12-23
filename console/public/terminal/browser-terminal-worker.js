@@ -89,7 +89,7 @@ self.onmessage = async ({ data }) => {
         flow.close()
         flows.delete(callbackID)
       }
-    } else if (["createIdentity", "inspectRoot", "discardIdentity", "sendInput", "resize", "activity", "probe", "ack", "cursor", "hashFile", "fileRequest", "inspectorRequest", "recordingControl", "recordingRead", "machineRequest", "machineRead"].includes(data.method)) {
+    } else if (["createIdentity", "inspectRoot", "discardIdentity", "sendInput", "resize", "activity", "probe", "ack", "cursor", "hashFile", "fileRequest", "uploadFile", "inspectorRequest", "recordingControl", "recordingRead", "machineRequest", "machineRead"].includes(data.method)) {
       value = await api[data.method](...data.args)
     } else throw new Error("invalid method")
     // A file range moves to the page instead of being copied.

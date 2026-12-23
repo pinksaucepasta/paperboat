@@ -266,17 +266,17 @@ func nativeNode(ctx context.Context, tx *db.Tx, machine string, generation int64
 	return node, err
 }
 
-// RecordBrowserAttached keeps a browser terminal attachment counted until until (it is still attached);
+// RecordBrowserAttached keeps a browser attachment counted until until (it is still attached);
 // RecordBrowserDetached ends it now. Neither changes the authority's expires_at.
 func (s *Service) RecordBrowserAttached(ctx context.Context, attachment string, until time.Time) error {
-	_, err := s.Store.SQL().ExecContext(ctx, `UPDATE native_usage_authorities SET attached_until=$2 WHERE access_session_id=$1 AND resource_kind='terminal' AND attached_until>now()`, attachment, until)
+	_, err := s.Store.SQL().ExecContext(ctx, `UPDATE native_usage_authorities SET attached_until=$2 WHERE access_session_id=$1 AND attached_until>now()`, attachment, until)
 	return err
 }
 
 // RecordBrowserDetached ends the attachment unless a resume extended attached_until past until (the
 // value the detaching connection last wrote): then the resumed connection owns it and it stays attached.
 func (s *Service) RecordBrowserDetached(ctx context.Context, attachment string, until time.Time) error {
-	_, err := s.Store.SQL().ExecContext(ctx, `UPDATE native_usage_authorities SET attached_until=least(attached_until,now()) WHERE access_session_id=$1 AND resource_kind='terminal' AND attached_until<=$2`, attachment, until)
+	_, err := s.Store.SQL().ExecContext(ctx, `UPDATE native_usage_authorities SET attached_until=least(attached_until,now()) WHERE access_session_id=$1 AND attached_until<=$2`, attachment, until)
 	return err
 }
 
@@ -291,6 +291,13 @@ func (s *Service) ResumeBrowserAttached(ctx context.Context, attachment, termina
 		return cmp.Or(err, ErrDenied)
 	}
 	return nil
+}
+
+// RecordBrowserChannel records an attachment without a terminal whose bytes count (the machine's Inbox, a shared recording),
+// so its edge is told when the workspace is past its allowance. It attributes no use the machine itself reports.
+func (s *Service) RecordBrowserChannel(ctx context.Context, attachment, machine, node, actor string, expires time.Time) error {
+	_, err := s.Store.SQL().ExecContext(ctx, `INSERT INTO native_usage_authorities(access_session_id,machine_id,installation_generation,workspace_id,resource_kind,resource_id,resource_name,machine_name,capabilities,admitted_at,expires_at,retain_until,edge_node_id,actor_account_id,attached_until) SELECT $1,m.id,m.installation_generation,coalesce('team:'||m.owner_team_id,'personal:'||m.user_id),'machine',m.id,m.alias,m.alias,ARRAY[]::text[],now(),$3::timestamptz,$3::timestamptz+interval '7 days',$4,coalesce(nullif($5,''),m.user_id),$3::timestamptz FROM user_machines m WHERE m.id=$2 ON CONFLICT(access_session_id) DO NOTHING`, attachment, machine, expires, node, actor)
+	return err
 }
 
 // RecordBrowserAdmission snapshots the exact issued browser attachment. A

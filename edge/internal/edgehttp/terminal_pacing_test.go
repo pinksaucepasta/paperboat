@@ -363,3 +363,63 @@ func TestSmallFileRecordsAreSlowedPastTheAllowance(t *testing.T) {
 		t.Fatalf("%d bytes of small file records counted in %v, want all counted and slowed to 32 KiB/s (about 4 s)", counted, elapsed)
 	}
 }
+
+// Files are not under the terminal cap in either direction; typing and output of the same terminal stay under it, and a file neither
+// uses the cap up nor delays a keystroke.
+func TestFilesAreNotUnderTheTerminalCap(t *testing.T) {
+	throttles := newThrottles()
+	const host = "machine.runtime.example.test"
+	throttles.Set([]connectorprotocol.IngressThrottle{{Hostname: host, Workspace: "personal:one", BytesPerSecond: 64 << 10, Terminal: true}})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var workers sync.WaitGroup
+	counted := 0
+	in, done := terminalPacing{throttles: throttles, host: host, fileHost: "files:" + host, fileBytes: func(n int) { counted += n }}.start(ctx, &workers, func(err error) { t.Errorf("pacing failed: %v", err) }, func([]byte) error { return nil })
+	started := time.Now()
+	for range 640 { // 10 MiB: 160 s at the cap
+		in <- terminalFrame{payload: make([]byte, 16<<10), file: true}
+	}
+	in <- terminalFrame{payload: []byte("k")}
+	in <- terminalFrame{payload: make([]byte, 16<<10)} // output within the cap's burst: the file took none of it
+	close(in)
+	<-done
+	workers.Wait()
+	if elapsed := time.Since(started); elapsed > 2*time.Second || counted != 10<<20 {
+		t.Fatalf("10 MiB of file records took %v with %d bytes counted", elapsed, counted)
+	}
+}
+
+// One browser's file does not hold up another's terminal: each bridge waits for its own machine alone, and what it holds is bounded.
+func TestAFileToASlowMachineHoldsUpNobodyAndIsBounded(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	var workers sync.WaitGroup
+	defer func() { cancel(); workers.Wait() }()
+	stuck := make(chan struct{})
+	files, _ := terminalPacing{fileBytes: func(int) {}}.start(ctx, &workers, func(error) {}, func([]byte) error {
+		select {
+		case <-stuck:
+		case <-ctx.Done():
+		}
+		return ctx.Err()
+	})
+	taken := 0
+	for full := false; !full; {
+		select {
+		case files <- terminalFrame{payload: make([]byte, 16<<10), file: true}:
+			taken++
+		case <-time.After(200 * time.Millisecond):
+			full = true
+		}
+		if taken > 32 {
+			t.Fatal("a machine that takes nothing leaves the edge reading its browser's file on")
+		}
+	}
+	typed := make(chan struct{}, 1)
+	keys, _ := terminalPacing{}.start(ctx, &workers, func(error) {}, func([]byte) error { typed <- struct{}{}; return nil })
+	keys <- terminalFrame{payload: []byte("k")}
+	select {
+	case <-typed:
+	case <-time.After(time.Second):
+		t.Fatal("another browser's key waited behind the file")
+	}
+}
