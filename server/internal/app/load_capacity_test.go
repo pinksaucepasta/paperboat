@@ -124,10 +124,21 @@ func (c *capacity) browser(ctx context.Context, m fleetMachine, name, method, pa
 	})
 }
 
-func (c *capacity) attach(ctx context.Context, m fleetMachine) {
-	c.machine(ctx, m, "carrier-attachment", http.MethodPost, runtimewire.HostPath, func(operation string) any {
+// attach renews m's carriers and returns when it asks again, as the daemon does (runtimeattachment/pacing.go in cli).
+func (c *capacity) attach(ctx context.Context, m fleetMachine) time.Duration {
+	_, raw := c.machine(ctx, m, "carrier-attachment", http.MethodPost, runtimewire.HostPath, func(operation string) any {
 		return runtimewire.Request{OperationID: operation, ProcessID: "process_" + m.id, WorkerGeneration: 1, InstallationGeneration: 1, RuntimeListenPort: 38080, Capabilities: []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints}}
 	})
+	var answer struct {
+		Data struct {
+			ExpiresAt time.Time `json:"expires_at"`
+		} `json:"data"`
+	}
+	wait := capacityRound
+	if json.Unmarshal(raw, &answer) == nil && !answer.Data.ExpiresAt.IsZero() {
+		wait = max(time.Second, min(wait, time.Until(answer.Data.ExpiresAt)/2))
+	}
+	return backoff.Spread(wait)
 }
 
 func (c *capacity) observe(ctx context.Context, m fleetMachine) {
@@ -139,9 +150,8 @@ func (c *capacity) observe(ctx context.Context, m fleetMachine) {
 	})
 }
 
-// round is a quiet machine's periodic work.
+// round is a quiet machine's periodic work beside its carriers.
 func (c *capacity) round(ctx context.Context, m fleetMachine) {
-	c.attach(ctx, m)
 	c.observe(ctx, m)
 	c.machine(ctx, m, "endpoint-tunnels", http.MethodPost, runtimewire.HostTunnelsPath, func(operation string) any { return runtimewire.TunnelsRequest{OperationID: operation} })
 	c.machine(ctx, m, "peer-network-config", http.MethodPost, "/v1/machine-peer-network/config", func(operation string) any { return map[string]any{"operation_id": operation} })
@@ -360,6 +370,12 @@ func TestCapacityRun(t *testing.T) {
 				c.round(ctx, m)
 			}
 		})
+		wg.Go(func() {
+			for wait := rand.N(capacityRound); ctx.Err() == nil; {
+				sleepFor(ctx, wait)
+				wait = c.attach(ctx, m)
+			}
+		})
 		if i%100 == 99 {
 			time.Sleep(100 * time.Millisecond)
 		}
@@ -492,6 +508,7 @@ func TestCapacityRun(t *testing.T) {
 	}
 	c.reset()
 	for range 8 {
+		c.attach(ctx, fleet[0])
 		c.round(ctx, fleet[0])
 		for _, path := range capacityPages {
 			c.browser(ctx, fleet[0], "GET "+path, http.MethodGet, path, nil)
