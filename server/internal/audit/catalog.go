@@ -342,6 +342,9 @@ func init() {
 			"customer_record.opened":           "opened the record of",
 			"mail.retried":                     "sent held mail again",
 			"node.enrolled":                    "added the server",
+			"main_server.line_created":         "made a line that adds a machine with",
+			"main_server.joined":               "added the machine",
+			"main_server.removed":              "removed the machine",
 		},
 	} {
 		for eventType, phrase := range kinds {

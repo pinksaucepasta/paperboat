@@ -30,7 +30,7 @@ func TestPublicAddressUsesConfiguredEndpoint(t *testing.T) {
 				_, _ = w.Write([]byte(test.body))
 			}))
 			defer server.Close()
-			t.Setenv("PAPERBOAT_SELFHOST_ADDRESS_URL", server.URL+"/selfhost/address")
+			useSettings(t, "PAPERBOAT_SELFHOST_ADDRESS_URL="+server.URL+"/selfhost/address\n")
 			address, err := publicAddress(context.Background())
 			if !called || address != test.want || (err != nil) != (test.want == "") {
 				t.Fatalf("called=%t address=%q error=%v", called, address, err)
@@ -40,7 +40,7 @@ func TestPublicAddressUsesConfiguredEndpoint(t *testing.T) {
 }
 
 func TestPublicAddressMissingConfigurationExplainsEndpointFlag(t *testing.T) {
-	t.Setenv("PAPERBOAT_SELFHOST_ADDRESS_URL", "")
+	useSettings(t, "")
 	_, err := publicAddress(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "--endpoint-host") {
 		t.Fatalf("missing endpoint guidance: %v", err)

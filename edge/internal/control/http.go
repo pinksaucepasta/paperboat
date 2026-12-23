@@ -79,6 +79,8 @@ type HTTPConfig struct {
 	Timeout    time.Duration
 	TLS        *tls.Config
 	Client     *http.Client
+	// Dial reaches the control plane; nil: httptransport.DialIPv4First.
+	Dial func(ctx context.Context, network, address string) (net.Conn, error)
 	// ControlFailure receives a failed request's call (its fixed API path or name), support reference and error;
 	// ControlRecovered the call of each request that succeeded.
 	ControlFailure   func(context.Context, string, string, error)
@@ -174,7 +176,7 @@ func NewHTTPClient(config HTTPConfig) (*HTTPClient, error) {
 				tlsConfig.MinVersion = tls.VersionTLS13
 			}
 		}
-		client = &http.Client{Transport: controlTransport(tlsConfig)}
+		client = &http.Client{Transport: controlTransport(tlsConfig, config.Dial)}
 	} else {
 		cloned := *client
 		client = &cloned
@@ -203,9 +205,12 @@ const controlIdleConnsPerHost = 64
 const controlIdleConnTimeout = 90 * time.Second
 
 // controlTransport is the transport of every control request: HTTP/1.1 as before, with idle connections kept warm.
-func controlTransport(tlsConfig *tls.Config) *http.Transport {
+func controlTransport(tlsConfig *tls.Config, dial func(context.Context, string, string) (net.Conn, error)) *http.Transport {
+	if dial == nil {
+		dial = httptransport.DialIPv4First
+	}
 	return &http.Transport{
-		DialContext:         httptransport.DialIPv4First,
+		DialContext:         dial,
 		TLSClientConfig:     tlsConfig,
 		MaxIdleConns:        controlIdleConnsPerHost,
 		MaxIdleConnsPerHost: controlIdleConnsPerHost,

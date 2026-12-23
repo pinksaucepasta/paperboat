@@ -67,7 +67,7 @@ func TestControlTransportKeepsABurstsConnectionsWarm(t *testing.T) {
 }
 
 func TestControlTransportSettings(t *testing.T) {
-	transport := controlTransport(&tls.Config{MinVersion: tls.VersionTLS13})
+	transport := controlTransport(&tls.Config{MinVersion: tls.VersionTLS13}, nil)
 	if transport.MaxIdleConnsPerHost < 32 || transport.IdleConnTimeout <= 0 || transport.IdleConnTimeout >= 5*time.Minute || transport.TLSClientConfig == nil {
 		t.Fatalf("idle per host=%d idle timeout=%v", transport.MaxIdleConnsPerHost, transport.IdleConnTimeout)
 	}
