@@ -338,7 +338,7 @@ def billing_team_lifecycle(m):
     grown = api(m, state, path)
     steps.add('F13-04', 'three seats pool three seats of allowance', grown['allowance_bytes'] == 3 * bought['allowance_bytes'] // 2,
               '%s -> %s' % (bought['allowance_bytes'], grown['allowance_bytes']))
-    later = paid_invoices(browser(m, steps, 'F13-04', state, 'billing_console.mjs', 'invoices', **on_team))
+    later = paid_invoices(browser(m, steps, 'F13-04', state, 'billing_console.mjs', 'invoices', str((invoices or 0) + 1), **on_team))
     steps.add('F13-04', 'the added seat was charged at once: one more paid invoice', None not in (invoices, later) and later == invoices + 1, '%s -> %s paid invoices' % (invoices, later))
     browser(m, steps, 'F13-04', state, 'billing_console.mjs', 'seats', '2', **on_team)
     browser(m, steps, 'F13-04', state, 'billing_console.mjs', 'portal', 'cancel', **on_team)
@@ -596,7 +596,7 @@ def billing_renewal_failure(m):
     steps.add('F13-04G', 'the payment clears the grace and restores the paid plan', healed.get('state') == 'active' and not healed.get('renewal_grace_until') and plan_of(healed) == plan_of(paid),
               'state=%s grace=%s %s' % (healed.get('state'), healed.get('renewal_grace_until'), plan_of(healed)))
     browser(m, steps, 'F13-04', state, 'billing_console.mjs', 'payment-state', 'none')
-    found = browser(m, steps, 'F13-04', state, 'billing_console.mjs', 'invoices')
+    found = browser(m, steps, 'F13-04', state, 'billing_console.mjs', 'invoices', '2')
     shown = next((s['detail'] for s in found or [] if s.get('step', '').endswith('invoices')), '')
     steps.add('F13-04', 'the portal lists both $8.00 invoices as paid (the purchase and the recovered renewal)', paid_charges(shown, '$8.00') == 2, shown)
     return steps.result('billing-renewal-failure', 'failed renewal: seven days of grace that a retry does not extend, Free once it ends, full recovery on payment')
