@@ -139,6 +139,7 @@ async function run(name, options) {
       await arrow.focus()
       await page.keyboard.press("Enter")
       await machines.first().waitFor()
+      await page.waitForFunction(() => document.activeElement?.closest('[role="dialog"]')) // the menu takes the keyboard a frame after it shows
       await page.keyboard.press("ArrowDown")
       await page.keyboard.press("Enter")
       await page.waitForFunction((count) => document.querySelectorAll('[role="tab"]').length === count, before + 1)
