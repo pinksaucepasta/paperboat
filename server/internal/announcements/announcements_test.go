@@ -290,9 +290,9 @@ func TestPlanAudienceAndValidationPostgres(t *testing.T) {
 		t.Fatalf("retry = %v / %v, %v %v", a1.ID, a2.ID, err, err2)
 	}
 
-	// free: users without a paid personal plan; a paid plan code: users on it (inserted directly: no billing product fixture).
-	f.exec(t, `INSERT INTO paperboat.billing_workspaces(id,user_id,state,product_code,quantity,period_start,period_end) VALUES($1,$2,'active','ann-pro',1,now()-interval '1 day',now()+interval '30 days')`, "bw_"+f.sfx, f.bob)
-	for kind, value := range map[string]string{"free-" + f.sfx: FreePlan, "pro-" + f.sfx: "ann-pro"} {
+	// free: users without a paid personal plan; a paid plan: users on it, whichever price they pay.
+	f.exec(t, `INSERT INTO paperboat.billing_workspaces(id,user_id,state,product_code,quantity,period_start,period_end) VALUES($1,$2,'active','pro-month-2',1,now()-interval '1 day',now()+interval '30 days')`, "bw_"+f.sfx, f.bob)
+	for kind, value := range map[string]string{"free-" + f.sfx: FreePlan, "pro-" + f.sfx: "pro"} {
 		f.exec(t, `INSERT INTO paperboat.announcements(id,kind,title,audience_kind,audience_value,starts_at,created_by,idempotency_key) VALUES($1,'notice',$1,'plan',$2,now(),$3,$1)`, "ann_"+kind, value, f.admin)
 	}
 	has := func(user, title string) bool {

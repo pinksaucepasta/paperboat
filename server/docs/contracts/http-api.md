@@ -698,8 +698,7 @@ unredeemed tickets it may; they lapse after 30 seconds) and `unauthenticated` (4
 ended). A caller never retries a 404 or 409 in a loop.
 
 Code admission is bounded to 120 attempts/minute and the shared-terminal viewer cap of
-unexpired guest identities per terminal (`billing.limits.viewers_per_shared_terminal`,
-default 50), serialized in PostgreSQL across server processes. Rate limits return
+unexpired guest identities per terminal (the plan's, 50 to start with), serialized in PostgreSQL across server processes. Rate limits return
 429 with `Retry-After: 60`; capacity returns 409 with guidance to reset access.
 Normal code expiry choices support a small collaboration session through a full
 workday, with an explicit 24-hour maximum rather than permanent guest authority.

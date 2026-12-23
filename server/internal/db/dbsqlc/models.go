@@ -363,6 +363,13 @@ type BillingOperatorPolicy struct {
 	RenewalGraceSeconds    int32
 }
 
+type BillingPlanLimit struct {
+	Plan      string
+	Limits    []byte
+	Revision  int64
+	UpdatedAt time.Time
+}
+
 type BillingPortalOperation struct {
 	IdempotencyKey   string
 	UserID           string
@@ -515,6 +522,7 @@ type BillingWorkspaceUsagePeriod struct {
 	ObservedBytes int64
 	Paid          bool
 	BudgetStart   sql.NullTime
+	SeatBytes     sql.NullInt64
 }
 
 type BreakglassRun struct {

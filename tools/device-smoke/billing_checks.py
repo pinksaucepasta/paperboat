@@ -49,7 +49,7 @@ import workspace_usage
 
 SPENT = 7_000_000
 SEND_BYTES = 1_500_000
-FREE_SLOW_BYTES_PER_SECOND = 64_000  # config FairUse.EdgeFreeBytesPerSecond: 512 kbit/s
+FREE_SLOW_BYTES_PER_SECOND = 64_000  # Free's starting SlowMbit (server/internal/limits): 512 kbit/s
 MAX_LOAD = 12
 
 

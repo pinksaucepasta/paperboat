@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -64,10 +65,12 @@ func New(store *db.DB) *Gate {
 	return g
 }
 
-// accountPaid is whether account a.id is on a paid plan: its personal workspace has a paid period, or it is an active member of a
-// team with a paid entitlement (the plan whose slow speed applies to its relayed traffic).
-const accountPaid = `(EXISTS(SELECT 1 FROM paperboat.billing_workspaces w WHERE w.user_id=a.id AND w.team_id IS NULL AND w.product_code IS NOT NULL AND paperboat.billing_workspace_paid_until(w)>now())
- OR EXISTS(SELECT 1 FROM paperboat.team_members m WHERE m.account_id=a.id AND m.active AND paperboat.team_paid_entitled(m.team_id)))`
+// The paid plans of account a.id: its personal workspace has a paid period (Pro), it is an active member of a team with a paid
+// entitlement (Team).
+const (
+	accountPro  = `EXISTS(SELECT 1 FROM paperboat.billing_workspaces w WHERE w.user_id=a.id AND w.team_id IS NULL AND w.product_code IS NOT NULL AND paperboat.billing_workspace_paid_until(w)>now())`
+	accountTeam = `EXISTS(SELECT 1 FROM paperboat.team_members m WHERE m.account_id=a.id AND m.active AND paperboat.team_paid_entitled(m.team_id))`
+)
 
 // NewRelayPool is a gate with the same cache and fail-safe rules whose question is another: has any workspace the account belongs to
 // (its personal workspace, an active team) used its pool this period? Edge and relay traffic share one pool per workspace, but a relay
@@ -82,22 +85,33 @@ func NewRelayPool(store *db.DB) *Gate {
 	return g
 }
 
-// PaidAccounts is the subset of accounts on a paid plan (see accountPaid), in one query.
-func PaidAccounts(ctx context.Context, store *db.DB, accounts []string) (map[string]bool, error) {
-	paid := map[string]bool{}
-	rows, err := store.SQL().QueryContext(ctx, `SELECT a.id FROM unnest($1::text[]) AS a(id) WHERE `+accountPaid, accounts)
+// Plans names the plans each account has, in one query: its paid ones, else Free.
+func Plans(ctx context.Context, store *db.DB, accounts []string) (map[string][]limits.Plan, error) {
+	plans := make(map[string][]limits.Plan, len(accounts))
+	rows, err := store.SQL().QueryContext(ctx, `SELECT a.id,`+accountPro+`,`+accountTeam+` FROM unnest($1::text[]) AS a(id)`, accounts)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
+		var pro, team bool
+		if err := rows.Scan(&id, &pro, &team); err != nil {
 			return nil, err
 		}
-		paid[id] = true
+		var has []limits.Plan
+		if pro {
+			has = append(has, limits.Pro)
+		}
+		if team {
+			has = append(has, limits.Team)
+		}
+		if has == nil {
+			has = []limits.Plan{limits.Free}
+		}
+		plans[id] = has
 	}
-	return paid, rows.Err()
+	return plans, rows.Err()
 }
 
 // SetLookupTimeout changes how long one lookup may take before the gate fails open; tests

@@ -2,10 +2,9 @@ package billing_test
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"testing"
 	"time"
@@ -14,7 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-func TestUnsetWorkspaceAllowancesAccountUsageWithoutLimitingFree(t *testing.T) {
+func TestFreeTrafficAndMachinesFollowThePlan(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
 	suffix := fmt.Sprint(time.Now().UnixNano())
@@ -35,27 +34,7 @@ func TestUnsetWorkspaceAllowancesAccountUsageWithoutLimitingFree(t *testing.T) {
 		}
 	})
 	service := billing.NewWorkspaceService(store, nil, "")
-	if err := service.InitializeAllowancePolicy(ctx, nil); err != nil {
-		t.Fatal(err)
-	}
-	var originalPersonal sql.NullInt64
-	var originalRevision int64
-	if err := store.SQL().QueryRowContext(ctx, `SELECT personal_allowance_bytes,revision FROM paperboat.billing_operator_policy WHERE singleton`).Scan(&originalPersonal, &originalRevision); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if _, err := store.SQL().ExecContext(context.Background(), `UPDATE paperboat.billing_operator_policy SET personal_allowance_bytes=$1,revision=$2,updated_at=now() WHERE singleton`, originalPersonal, originalRevision); err != nil {
-			t.Error(err)
-		}
-	})
-	setPolicy := func(personal *int64) {
-		t.Helper()
-		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.billing_operator_policy SET personal_allowance_bytes=$1,revision=revision+1,updated_at=now() WHERE singleton`, personal); err != nil {
-			t.Fatal(err)
-		}
-	}
-	zeroBytes := int64(0)
-	setPolicy(&zeroBytes)
+	includes(t, limits.Free, 0)
 	err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		w, err := billing.WorkspaceTx(ctx, tx, user, "", false)
 		if err != nil {
@@ -73,7 +52,7 @@ func TestUnsetWorkspaceAllowancesAccountUsageWithoutLimitingFree(t *testing.T) {
 	if !errors.Is(err, errRollback) {
 		t.Fatal(err)
 	}
-	setPolicy(nil)
+	includes(t, limits.Free, 1<<41)
 	if _, err := service.Overview(ctx, user, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +63,7 @@ func TestUnsetWorkspaceAllowancesAccountUsageWithoutLimitingFree(t *testing.T) {
 		}
 		granted, exhausted, err := service.DebitWorkspaceBandwidthTx(ctx, tx, workspace, used, time.Now().UTC())
 		if err == nil && (granted != used || exhausted) {
-			t.Errorf("unset allowance restricted Free: granted=%d exhausted=%v", granted, exhausted)
+			t.Errorf("Free was restricted within its traffic: granted=%d exhausted=%v", granted, exhausted)
 		}
 		return err
 	}); err != nil {
@@ -94,16 +73,13 @@ func TestUnsetWorkspaceAllowancesAccountUsageWithoutLimitingFree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if overview.AllowanceBytes != nil || overview.UsageBytes != used {
-		t.Fatalf("unset usage: allowance=%v usage=%d", overview.AllowanceBytes, overview.UsageBytes)
+	if overview.AllowanceBytes == nil || *overview.AllowanceBytes != 1<<41 || overview.UsageBytes != used {
+		t.Fatalf("usage: allowance=%v usage=%d", overview.AllowanceBytes, overview.UsageBytes)
 	}
 	// Concurrent enrollments cannot each claim the final configured place.
 	// The user already holds one machine from the reservation above; a Free limit of 2 leaves
 	// exactly one place for the two racing enrollments.
-	limits := config.Default().Billing.Limits
-	limits.Machines.Free = 2
-	planlimits.Configure(limits, "")
-	t.Cleanup(func() { planlimits.Configure(config.Default().Billing.Limits, "") })
+	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Machines = 2 })
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES($1,$2,$1,'quota-held','linux','amd64','/workspace','offline','occupied')`, "quota_held_"+suffix, user); err != nil {
 		t.Fatal(err)
 	}

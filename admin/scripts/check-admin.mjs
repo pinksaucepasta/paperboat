@@ -392,15 +392,23 @@ try {
     await has("Tell customers")
   })
 
-  await step("three plans and their extras, one row each; Free’s traffic can change; nothing of it on a server that sells nothing", async () => {
+  await step("three plans and their extras, one row each; each opens, and what it includes and costs can change; nothing of it on a server that sells nothing", async () => {
     await open("/settings?tab=plans")
     await row("SSO + SCIM").getByText("$150 a month, $1,500 a year").waitFor()
     await row("Pro").getByText("$8 a month, $80 a year").waitFor()
     await row("Team").getByText("$15 a month, $150 a year, per seat").waitFor()
     expect((await rows()) === 7, `${await rows()} rows`)
-    await inMenu("Free", "Change")
-    const [w] = await confirm("Save", { fields: { "Traffic included": "8" } })
-    expect(w.path === "/v1/admin/config/billing" && w.body.personal_allowance_bytes === 8e9, JSON.stringify(w))
+    await p.getByRole("button", { name: "Pro", exact: true }).click()
+    await dialog().getByLabel("Tunnels", { exact: true }).fill("20")
+    await dialog().getByText("36 customers use more now.").waitFor()
+    await dialog().getByText("Nothing stops").waitFor()
+    const [w] = await confirm("Save", { fields: { "Price a month ($)": "10", "Traffic a month (GB)": "200" } })
+    expect(w.path === "/v1/admin/plans/pro" && w.body.limits.publications === 20 && w.body.limits.traffic_bytes === 2e11 && w.body.price_month === 1000 && w.body.price_year === 8000 && w.body.revision === 4, JSON.stringify(w))
+    await gone()
+    await row("Pro").getByText("$10 a month, $80 a year").waitFor()
+    await p.getByRole("button", { name: "Team", exact: true }).click()
+    expect((await dialog().getByText("Safety limit, sold as unlimited.").count()) === 3, "a team’s safety limits are not named")
+    await p.keyboard.press("Escape")
     await gone()
     const sold = p
     p = await signedIn("admin-none")

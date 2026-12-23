@@ -80,16 +80,16 @@ type TrafficGate interface {
 	DeniedAmong(ctx context.Context, accounts []string, at time.Time, maxFresh int) []string
 }
 
-// PlanSpeeds is what an edition with plans says about who is slowed and who pays; a nil field slows nobody or lists nobody as paid.
+// PlanSpeeds is what an edition with plans says about who is slowed and which plans an account has; a nil field slows nobody or puts everybody on Free.
 type PlanSpeeds struct {
 	Workspace, RelayPool TrafficGate // a workspace past its included traffic; an account with any such workspace
-	Paid                 func(ctx context.Context, accounts []string) (map[string]bool, error)
+	Plans                func(ctx context.Context, accounts []string) (map[string][]limits.Plan, error)
 }
 
-// SetPlanSpeeds slows terminal file transfers and relayed accounts past their included traffic, and gives paid accounts their speed.
+// SetPlanSpeeds slows terminal file transfers and relayed accounts past their included traffic, and gives each account its plan's speed.
 func (s *EdgeService) SetPlanSpeeds(speeds PlanSpeeds) { s.speeds = speeds }
 
-// SetFairUse sets the slowdown speeds the edges' throttle entries carry.
+// SetFairUse sets the cap on a workspace's browser-terminal traffic.
 func (s *EdgeService) SetFairUse(fair config.FairUse) { s.fairUse = fair }
 
 // SetIngressLimits sets the ingress limits edges receive in every heartbeat answer (T11).

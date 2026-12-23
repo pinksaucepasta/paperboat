@@ -25,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
@@ -50,18 +51,21 @@ func parts(core app.Core) (app.Parts, error) {
 	mailEnabled := cfg.Mail.Enabled()
 
 	stripeClient := newStripeClient(cfg)
-	workspaceBilling := billing.NewWorkspaceService(store, stripeClient, cfg.Secrets.EncryptionKey, billing.PortalConfigurations{Personal: own.Billing.PersonalPortalConfigurationID, Team: own.Billing.TeamPortalConfigurationID})
+	portals := billing.PortalConfigurations{Personal: own.Billing.PersonalPortalConfigurationID, Team: own.Billing.TeamPortalConfigurationID}
+	workspaceBilling := billing.NewWorkspaceService(store, stripeClient, cfg.Secrets.EncryptionKey, portals)
 	if err := workspaceBilling.ConfigureTopupMaxQuantity(cfg.Billing.TopupMaxQuantity); err != nil {
 		return app.Parts{}, err
 	}
 	policyContext, cancelPolicy := context.WithTimeout(context.Background(), cfg.HTTP.RequestTimeout)
 	defer cancelPolicy()
-	if err := workspaceBilling.InitializeAllowancePolicy(policyContext, cfg.Billing.PersonalAllowanceBytes); err != nil {
+	if err := billing.StartPlans(policyContext, store); err != nil {
 		return app.Parts{}, err
 	}
 	workspaceBilling.ConfigureNotificationMail(cfg.Mail, mailEnabled)
-	workspaceBilling.SetThrottleRates(cfg.Billing.FairUse)
-	priceReader, _ := stripeClient.(billing.PriceReader)
+	var catalogue *billing.CatalogueService
+	if provider, ok := stripeClient.(billing.CatalogueProvider); ok {
+		catalogue = billing.NewCatalogueService(store, provider, cfg.Business, portals)
+	}
 
 	auditStreams := auditstream.New(store, activity.New(store, cfg.Business), cfg.Business, cfg.Secrets.EncryptionKey, cfg.Mail, mailEnabled)
 
@@ -72,11 +76,10 @@ func parts(core app.Core) (app.Parts, error) {
 	}
 	teamIdentity := teamidentity.New(store, workOSOrganizations, cfg.Business, cfg.Mail.InvitationLifetimeSeconds, strings.TrimRight(cfg.HTTP.BrowserLoginOrigin, "/")+"/team", workspaceBilling)
 
-	operatorBilling := billing.NewOperatorService(store, priceReader, cfg)
 	services := routes.Services{
 		Billing:             workspaceBilling,
 		BillingRecovery:     billing.NewWorkspaceRecoveryService(store, core.Audit, workspaceBilling),
-		OperatorBilling:     operatorBilling,
+		OperatorBilling:     billing.NewOperatorService(store, catalogue),
 		TeamIdentity:        teamIdentity,
 		AuditStreams:        auditStreams,
 		StripeWebhookSecret: own.Secrets.StripeWebhookSecret,
@@ -90,7 +93,14 @@ func parts(core app.Core) (app.Parts, error) {
 		services.TestFixtures = fixtures
 	}
 	workers := []app.Worker{{Name: "worker_audit_streams", Job: "audit_stream_delivery", Code: "audit_stream_delivery_failed",
-		Every: cfg.Business.AuditStreamBatchWindow, Timeout: 2 * time.Minute, Run: auditStreams.Deliver}}
+		Every: cfg.Business.AuditStreamBatchWindow, Timeout: 2 * time.Minute, Run: auditStreams.Deliver},
+		// A plan changed on one server counts on all of them within this time.
+		{Name: "worker_plans", Job: "plans_load", Code: "plans_load_failed", EveryServer: true,
+			Every: 20 * time.Second, Timeout: cfg.HTTP.RequestTimeout, Run: func(ctx context.Context) error { return billing.LoadPlans(ctx, store) }}}
+	if catalogue != nil {
+		workers = append(workers, app.Worker{Name: "worker_catalogue", Job: "catalogue_ensure", Code: "catalogue_ensure_failed",
+			Every: time.Minute, Timeout: 2 * time.Minute, Run: catalogue.Ensure})
+	}
 	if stripeClient != nil {
 		workers = append(workers, app.Worker{Name: "worker_team_billing", Job: "team_billing_reconcile", Code: "team_billing_failed", Outcome: true,
 			Every: time.Minute, Timeout: cfg.HTTP.RequestTimeout, Run: func(ctx context.Context) error { return workspaceBilling.ReconcileMemberships(ctx, 128) }})
@@ -106,10 +116,10 @@ func parts(core app.Core) (app.Parts, error) {
 		SignInClient: signIn.HTTPClient,
 		Billing:      workspaceBilling,
 		PlanSpeeds: controlplane.PlanSpeeds{Workspace: bandwidthgate.New(store), RelayPool: bandwidthgate.NewRelayPool(store),
-			Paid: func(ctx context.Context, accounts []string) (map[string]bool, error) {
-				return bandwidthgate.PaidAccounts(ctx, store, accounts)
+			Plans: func(ctx context.Context, accounts []string) (map[string][]limits.Plan, error) {
+				return bandwidthgate.Plans(ctx, store, accounts)
 			}},
-		Sells:           operatorBilling.Sells(),
+		Sells:           catalogue != nil,
 		PurchaseConsent: &httpapi.PurchaseConsent{Version: legalconsent.Version, Text: legalconsent.Text},
 		Routes:          func(mux *http.ServeMux, opts httpapi.Options) { routes.Register(mux, opts, services) },
 		Ready:           func() error { return ready(own) },

@@ -89,6 +89,8 @@ type Worker struct {
 	Name, Job, Code string
 	Every, Timeout  time.Duration
 	Run             func(context.Context) error
+	// EveryServer runs it in every server process, not only in the one that leads.
+	EveryServer bool
 	// Outcome also records each run's outcome as an operation named Name.
 	Outcome bool
 }

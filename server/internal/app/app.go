@@ -760,7 +760,7 @@ func New(opts Options) (*App, error) {
 	teamInboxService.SetBuckets(teamBuckets)
 	browserTerminalGateway := &browserterminal.Gateway{
 		AdmissionLifetime: opts.Config.CLIAuth.MintProofLifetime,
-		MaxPerSession:     opts.Config.Billing.Limits.BrowserTerminals.TeamCeiling,
+		MaxPerSession:     func() int { return planlimits.TeamCeiling(planlimits.BrowserTerminals) },
 		RecordUsageAdmission: func(ctx context.Context, attachment, machine, terminal, node, actor string, expires time.Time) error {
 			// File transfers through the terminal count toward the workspace's allowance: the edge reports their bytes under this attachment.
 			if err := userMachineService.AdmitBrowserTerminalIngress(ctx, attachment, machine, actor, node, expires); err != nil {
@@ -1046,8 +1046,14 @@ func New(opts Options) (*App, error) {
 		supportService.Operation(ctx, "worker_team_entitlements", outcome, "", -1)
 		return ctx.Err()
 	}), progress))
+	var everyServer []workers.Worker
 	for _, w := range parts.Workers {
-		serverWorkers = append(serverWorkers, observedWorker(supportService, w.Name, w.worker(supportService), progress))
+		observed := observedWorker(supportService, w.Name, w.worker(supportService), progress)
+		if w.EveryServer {
+			everyServer = append(everyServer, observed)
+		} else {
+			serverWorkers = append(serverWorkers, observed)
+		}
 	}
 	if teamInboxReceiptWorker != nil {
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_team_inbox", teamInboxReceiptWorker.Run, progress))
@@ -1080,7 +1086,7 @@ func New(opts Options) (*App, error) {
 	// Every process listens for its own key withdrawals and event waits, leader or not: a retired
 	// server keeps serving held connections after it hands over leadership (F21-04), and the new
 	// one serves waits before it wins it.
-	processListeners := workers.NewSupervisor(
+	processListeners := workers.NewSupervisor(append(everyServer,
 		observedWorker(supportService, "worker_mint_withdrawals", listenerWorker(24*time.Second, func(ctx context.Context) error {
 			return mintWithdrawals.ListenFor(ctx, 24*time.Second)
 		}), progress),
@@ -1096,7 +1102,7 @@ func New(opts Options) (*App, error) {
 		// Each server process records its own CPU and memory for the operator capacity page.
 		observedWorker(supportService, "worker_node_capacity", periodicPreviewTunnelWorker(30*time.Second, serverCapacityRecorder(store, opts.Config.Reporting.Instance)), progress),
 		// Managed relays above the load-out percent leave the relay candidate list; whatever the wildcard DNS flag says.
-		observedWorker(supportService, "worker_node_load", periodicPreviewTunnelWorker(10*time.Second, newRelayLoad(store, opts.Config).Sync), progress))
+		observedWorker(supportService, "worker_node_load", periodicPreviewTunnelWorker(10*time.Second, newRelayLoad(store, opts.Config).Sync), progress))...)
 	sweeps := 0
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_edge_sets", periodicPreviewTunnelWorker(edgeset.SweepEvery, func(ctx context.Context) error {
 		reconcileContext, cancel := context.WithTimeout(ctx, opts.Config.HTTP.RequestTimeout)
