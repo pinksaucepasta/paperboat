@@ -338,6 +338,24 @@ try {
     await has("Tell customers")
   })
 
+  await step("three plans and their extras, one row each; Free’s traffic can change; nothing of it on a server that sells nothing", async () => {
+    await open("/settings?tab=plans")
+    await row("SSO + SCIM").getByText("$150 a month, $1,500 a year").waitFor()
+    await row("Pro").getByText("$8 a month, $80 a year").waitFor()
+    await row("Team").getByText("$15 a month, $150 a year, per seat").waitFor()
+    expect((await rows()) === 7, `${await rows()} rows`)
+    await inMenu("Free", "Change")
+    const [w] = await confirm("Save", { fields: { "Traffic included": "8" } })
+    expect(w.path === "/v1/admin/config/billing" && w.body.personal_allowance_bytes === 8e9, JSON.stringify(w))
+    await gone()
+    const sold = p
+    p = await signedIn("admin-none")
+    await open("/settings")
+    expect((await p.getByRole("tab", { name: "Plans" }).count()) === 0, "plans on a server that sells nothing")
+    await p.context().close()
+    p = sold
+  })
+
   // ---- roles
   await step("text sits in the middle of its box on every page, desktop and phone", async () => {
     const paths = ["problems", "problems?tab=status", "users", "users/usr_1000", "teams", "teams/team_200", "machines", "machines/host_303", "abuse", "abuse?tab=blocked", "regions", "regions/eu", "releases", "announcements", "analytics", "audit", "settings", "settings?tab=plans", "settings?tab=me", "settings?tab=emergency"]

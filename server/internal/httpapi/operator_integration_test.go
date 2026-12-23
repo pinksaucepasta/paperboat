@@ -336,6 +336,9 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	if r := request("POST", "/v1/operator/logout", "{}", false); r.Code != 403 {
 		t.Fatalf("operator logout accepted without CSRF: %d", r.Code)
 	}
+	if r := request("GET", "/v1/operator/me", "", false); r.Code != 200 || !strings.Contains(r.Body.String(), `"billing":false`) {
+		t.Fatalf("a server without Stripe says it sells plans: %d %s", r.Code, r.Body.String())
+	}
 	if r := request("GET", path, "", false); r.Code != 200 || !strings.Contains(r.Body.String(), "staff@example.test") {
 		t.Fatalf("audited read: %d %s", r.Code, r.Body.String())
 	}
@@ -435,7 +438,7 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 		t.Fatalf("connected unban: %d %s", r.Code, r.Body.String())
 	}
 	var n int
-	if err = store.Pool().QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE actor_user_id=$1 AND event_type='customer_record.opened'`, operatorID).Scan(&n); err != nil || n != 1 {
+	if err = store.Pool().QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE actor_user_id=$1 AND event_type='customer_record.opened' AND resource_id=$2`, operatorID, user.ID).Scan(&n); err != nil || n != 1 {
 		t.Fatal("read audit missing", err, n)
 	}
 	checkServerNodeRoutes(t, ctx, store, request)

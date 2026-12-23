@@ -35,6 +35,7 @@ function InviteDialog({ again, ...control }: { again?: Operator } & DialogContro
   const [email, setEmail] = useState(again?.email ?? "")
   const [role, setRole] = useState<string>(again?.role ?? "support")
   const to = email.trim()
+  const sells = useOperator()?.billing
   return (
     <ActionDialog<{ setup_token?: string }>
       {...control}
@@ -49,7 +50,7 @@ function InviteDialog({ again, ...control }: { again?: Operator } & DialogContro
       {!again && (
         <>
           <TextField label="Email" type="email" value={email} onChange={setEmail} autoComplete="off" />
-          <ChoiceField label="Role" value={role} onChange={setRole} options={Object.entries(roles).map(([value, r]) => ({ value, ...r }))} />
+          <ChoiceField label="Role" value={role} onChange={setRole} options={Object.entries(roles).filter(([value]) => value !== "billing" || sells).map(([value, r]) => ({ value, ...r }))} />
         </>
       )}
     </ActionDialog>

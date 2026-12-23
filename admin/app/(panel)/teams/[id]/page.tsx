@@ -30,6 +30,7 @@ const titles = { overview: "Overview", members: "Members", machines: "Machines",
 export default function TeamPage() {
   const { id } = useParams<{ id: string }>()
   const admin = useCan("admin")
+  const billing = useCan("billing")
   const team = useApiQuery<Team>(["team", id], `/v1/admin/teams/${encodeURIComponent(id)}`)
   const t = team.data
   const entitlements = useApiQuery<Data<"/v1/admin/billing/workspaces/{workspace_id}/entitlements">>(["entitlements", id], admin && t && !t.deleted_at ? `/v1/admin/billing/workspaces/${encodeURIComponent(`team:${id}`)}/entitlements` : null)
@@ -46,7 +47,7 @@ export default function TeamPage() {
       ) : (
         <>
           <RecordHeader title={title} facts={t ? [<>Owned by <Owner key="o" person={t.owner} /></>, planName(t.plan), <>Created <Time key="c" iso={t.created_at} relative /></>, t.deleted_at && "Deleted"] : []}>
-            {admin && t && !t.suspended && !t.deleted_at && (
+            {admin && billing && t && !t.suspended && !t.deleted_at && (
               <Button size="lg" onClick={() => setDialog("give")}>
                 Give plan or allowance
               </Button>

@@ -15504,6 +15504,8 @@ export interface components {
             /** @enum {string} */
             role: "admin" | "support" | "billing" | "operations";
             mfa: components["schemas"]["OperatorMfaState"];
+            /** @description Whether this server sells plans. Without it the panel shows no plans, no billing role and nothing to give. */
+            billing: boolean;
         };
         OperatorStatus: {
             /** Format: date-time */

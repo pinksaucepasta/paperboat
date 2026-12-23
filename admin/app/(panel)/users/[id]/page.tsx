@@ -34,6 +34,7 @@ const titles = { overview: "Overview", machines: "Machines", tunnels: "Tunnels",
 export default function UserPage() {
   const { id } = useParams<{ id: string }>()
   const admin = useCan("admin")
+  const billing = useCan("billing")
   const user = useApiQuery<User>(["account", id], `/v1/admin/accounts/${encodeURIComponent(id)}`)
   const entitlements = useApiQuery<Data<"/v1/admin/billing/workspaces/{workspace_id}/entitlements">>(
     ["entitlements", id],
@@ -54,7 +55,7 @@ export default function UserPage() {
       ) : (
         <>
           <RecordHeader title={title} facts={u ? [u.primary_email, planName(u.plan), <>Joined <Time key="j" iso={u.created_at} relative /></>, <>Last seen <Time key="s" iso={u.last_seen_at} relative /></>] : []}>
-            {admin && u?.status === "active" && (
+            {admin && billing && u?.status === "active" && (
               <Button size="lg" onClick={() => setDialog("give")}>
                 Give plan or allowance
               </Button>

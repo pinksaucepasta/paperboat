@@ -2,11 +2,11 @@ import type { Schemas } from "@/lib/api"
 
 export type Scope = "personal" | "team"
 
-/** A plan as a customer knows it: the server's product codes are `<plan>_<period>`; none is Free. */
+/** A plan as a customer knows it: the server's product codes are `<plan>-<month or year>`; none is Free. */
 export function planName(code: string): string {
   if (!code) return "Free"
-  const [plan, period] = code.split("_")
-  return `${plan.charAt(0).toUpperCase()}${plan.slice(1)}${period === "yearly" || period === "annual" ? ", yearly" : ""}`
+  const [plan, period] = code.split("-")
+  return `${plan.charAt(0).toUpperCase()}${plan.slice(1)}${period === "year" ? ", yearly" : ""}`
 }
 
 /** What a counted limit is called in the console. The add-ons are switched on or off and have no number. */

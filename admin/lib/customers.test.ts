@@ -18,5 +18,5 @@ test("the previewed mails say what the server sends", () => {
 })
 
 test("a plan reads as its name", () => {
-  expect(["", "pro_monthly", "team_yearly"].map(planName)).toEqual(["Free", "Pro", "Team, yearly"])
+  expect(["", "pro-month", "team-year"].map(planName)).toEqual(["Free", "Pro", "Team, yearly"])
 })

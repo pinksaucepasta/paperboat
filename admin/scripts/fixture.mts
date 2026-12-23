@@ -29,7 +29,7 @@ const mail = (i: number) => {
 }
 const person = (i: number): S["OperatorPerson"] => ({ id: `usr_${1000 + i}`, name: pick(names, i), email: mail(i) })
 const versions = ["2026.12.20.1", "2026.12.20.1", "2026.12.20.1", "2026.12.11.2", "2026.11.28.1", "dev-4f1c2ab"]
-const plans = ["", "pro_monthly", "", "", "pro_yearly", ""]
+const plans = ["", "pro-month", "", "", "pro-year", ""]
 
 const user = (i: number): S["OperatorAccount"] => ({
   id: person(i).id,
@@ -52,7 +52,7 @@ const team = (i: number): S["OperatorTeam"] => ({
   owner: person(i + 1),
   generation: 2,
   suspended: i === 4,
-  plan: i % 3 === 2 ? "" : "team_monthly",
+  plan: i % 3 === 2 ? "" : "team-month",
   billing_state: i === 4 ? "unpaid" : i % 3 === 2 ? "free" : "active",
   seats: pick([12, 5, 1, 48], i),
   members: pick([9, 5, 1, 41], i),
@@ -236,13 +236,11 @@ function worldOf(size: "many" | "one" | "none") {
     ] as S["OperatorSummary"][],
     plans: has
       ? [
-          plan("pro_monthly", "Pro", "personal_subscription", 800, "month", 1e11),
-          plan("pro_yearly", "Pro, yearly", "personal_subscription", 8000, "year", 1e11),
-          plan("team_monthly", "Team, per seat", "team_subscription", 1500, "month", 1e11),
-          plan("team_yearly", "Team, per seat, yearly", "team_subscription", 15000, "year", 1e11),
-          plan("sso_monthly", "SSO", "team_addon", 10000, "month", null),
-          plan("scim_monthly", "SCIM", "team_addon", 10000, "month", null),
-          plan("sso_scim_monthly", "SSO + SCIM", "team_addon", 15000, "month", null),
+          plan("pro-month", "Pro", "personal_subscription", 800, "month", 1e11),
+          plan("pro-year", "Pro, yearly", "personal_subscription", 8000, "year", 1e11),
+          plan("team-month", "Team, per seat", "team_subscription", 1500, "month", 1e11),
+          plan("team-year", "Team, per seat, yearly", "team_subscription", 15000, "year", 1e11),
+          ...Object.entries({ sso: 100, scim: 100, sso_scim: 150 }).flatMap(([addon, dollars]) => [plan(`addon-${addon}-month`, addon, "team_addon", dollars * 100, "month", null), plan(`addon-${addon}-year`, addon, "team_addon", dollars * 1000, "year", null)]),
           plan("traffic", "100 GB more", "top_up", 500, "one_time", null, { bytes_amount: 1e11 }),
         ]
       : [],
@@ -250,7 +248,7 @@ function worldOf(size: "many" | "one" | "none") {
     announcements: has
       ? ([
           { id: "ann_1", kind: "banner", title: "Short maintenance on Sunday", body: "Tunnels pause for about a minute between 06:00 and 06:10 UTC.", severity: "warning", dismissible: true, audience_kind: "all", starts_at: ago(3 * hour), ends_at: new Date(Date.now() + 2 * day).toISOString(), created_by: "root@example.test", created_at: ago(4 * hour), updated_at: ago(4 * hour), state: "live", reads: 0, dismissals: 214 },
-          { id: "ann_2", kind: "notice", title: "New region: Southeast Asia", body: "Machines nearby use it by themselves.", link_url: "/network/regions", severity: "info", dismissible: true, audience_kind: "plan", audience_value: "team_monthly", starts_at: ago(6 * day), created_by: "root@example.test", created_at: ago(6 * day), updated_at: ago(6 * day), state: "live", reads: 1290, dismissals: 0 },
+          { id: "ann_2", kind: "notice", title: "New region: Southeast Asia", body: "Machines nearby use it by themselves.", link_url: "/network/regions", severity: "info", dismissible: true, audience_kind: "plan", audience_value: "team-month", starts_at: ago(6 * day), created_by: "root@example.test", created_at: ago(6 * day), updated_at: ago(6 * day), state: "live", reads: 1290, dismissals: 0 },
           { id: "ann_3", kind: "notice", title: "Please update your server oslo-1", body: "It runs 2026.11.28.1, 2026.12.20.1 is out.", severity: "info", dismissible: true, audience_kind: "team", audience_value: "team_200", starts_at: ago(9 * day), ends_at: ago(2 * day), created_by: "ops@example.test", created_at: ago(9 * day), updated_at: ago(9 * day), state: "ended", reads: 3, dismissals: 0 },
         ] as S["OperatorAnnouncement"][]).slice(0, size === "many" ? 3 : 1)
       : [],
@@ -603,7 +601,7 @@ export function startFixture(port: number) {
           return send(204, undefined, { "set-cookie": "pb-operator-session=; Path=/; Max-Age=0" })
       }
       if (!me) return refused(401, "unauthenticated", "Sign in required.")
-      if (url.pathname === "/v1/operator/me") return send(200, { data: { ...me, mfa: pending.get(session) ?? "verified" } })
+      if (url.pathname === "/v1/operator/me") return send(200, { data: { ...me, billing: world(session).size !== "none", mfa: pending.get(session) ?? "verified" } })
       if (url.pathname.startsWith("/v1/operator/")) {
         if (req.headers["x-csrf-token"] !== "csrf-fixture") return refused(403, "forbidden", "Operator session or CSRF token is invalid.")
         const step = url.pathname.replace("/v1/operator/", "")

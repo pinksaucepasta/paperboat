@@ -263,9 +263,9 @@ subscriptions and webhook recovery. Deactivation blocks new purchase, not
 recognition of existing subscriptions. This is not an automatic customer plan
 migration, refund or provider invoice adjustment.
 
-`GET/PUT /v1/admin/config/billing` manages the authoritative shared policy for
-personal/team bandwidth allowances. `null` means unlimited; zero means no
-allowance. Deployment defaults seed it only once. Changes apply to new accounting
+`GET/PUT /v1/admin/config/billing` manages the traffic included in Free; a team
+whose plan ended gets it too. Zero means no allowance. The deployment's default
+seeds it only once. Changes apply to new accounting
 periods; recorded usage periods retain their committed allowance. Per-plan count
 limits are not part of this policy: they are deployment configuration
 (`billing.limits`): machines and concurrent previews plus tunnels 100 Free, 1000 Pro,

@@ -140,6 +140,9 @@ func NewOperatorService(store *db.DB, prices PriceReader, loaded ...config.Confi
 	return &OperatorService{store: store, prices: prices, audit: audit.NewWriter(store), business: cfg.Business, teamSeat: cfg.Billing.FairUse.TeamPerSeatBytes}
 }
 
+// Sells says whether this server sells plans: it can reach Stripe.
+func (s *OperatorService) Sells() bool { return s != nil && s.prices != nil }
+
 // included is the traffic a product includes: a team's is the configured amount for each seat, not the product's.
 func (s *OperatorService) included(catalogType string, own *int64) *int64 {
 	if catalogType == "team_subscription" {
@@ -207,7 +210,7 @@ func (s *OperatorService) ListProducts(ctx context.Context, actorID, after strin
 
 func (s *OperatorService) PutProduct(ctx context.Context, actorID, key, code, reason string, input ProductInput) (Product, error) {
 	var out Product
-	if s.prices == nil {
+	if !s.Sells() {
 		return out, ErrStripeUnavailable
 	}
 	if strings.TrimSpace(key) == "" || !billingCodePattern.MatchString(code) || len(reason) > audit.MaxText || validateProductInput(input) != nil {

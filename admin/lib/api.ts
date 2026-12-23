@@ -127,8 +127,8 @@ export const can = {
   operate: ["admin", "operations"],
 } satisfies Record<string, Role[]>
 
-/** Whether the signed-in operator's role may do it. */
+/** Whether the signed-in operator's role may do it. Nobody can do billing on a server that sells nothing. */
 export function useCan(what: keyof typeof can): boolean {
-  const role = useOperator()?.role
-  return role !== undefined && (can[what] as Role[]).includes(role)
+  const operator = useOperator()
+  return operator !== undefined && (what !== "billing" || operator.billing) && (can[what] as Role[]).includes(operator.role)
 }

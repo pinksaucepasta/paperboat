@@ -19993,7 +19993,8 @@
           "email",
           "name",
           "role",
-          "mfa"
+          "mfa",
+          "billing"
         ],
         "properties": {
           "email": {
@@ -20014,6 +20015,10 @@
           },
           "mfa": {
             "$ref": "#/components/schemas/OperatorMfaState"
+          },
+          "billing": {
+            "type": "boolean",
+            "description": "Whether this server sells plans. Without it the panel shows no plans, no billing role and nothing to give."
           }
         }
       },
