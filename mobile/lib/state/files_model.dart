@@ -51,6 +51,9 @@ class FilesModel extends ChangeNotifier {
 
   /// Why receiving files failed, as the core says it; null when it did not.
   String? receiveError;
+
+  /// Received files that are still only in the app, and why.
+  Unsaved? unsaved;
   List<LocalFile> incoming = const [];
   final Set<String> _hidden = {};
 
@@ -83,6 +86,7 @@ class FilesModel extends ChangeNotifier {
       _inbox = list.files;
       receiving = list.receiving;
       receiveError = list.error;
+      unsaved = list.unsaved;
       inboxState = LoadState.ready;
       inboxError = null;
     } catch (e) {
@@ -404,8 +408,10 @@ class FilesModel extends ChangeNotifier {
   Future<void> open(String id) => _core.inboxOpen(id);
   Future<void> share(String id) => _core.inboxShare(id);
 
-  /// Copies a received file to the folder chosen in Settings; returns the name it got and the folder.
-  Future<SavedFile> saveToDevice(String id) => _core.inboxSave(id);
+  /// Does what [unsaved] asks for; the Inbox reloads once the files are saved.
+  Future<void> saveWaiting(Unsaved unsaved) => unsaved.fix == 'folder'
+      ? _core.chooseSaveFolder()
+      : _core.inboxSaveAgain();
 
   /// Hides a file while its delete can still be undone.
   void hide(String id) {

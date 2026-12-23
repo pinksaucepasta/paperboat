@@ -687,10 +687,7 @@ class FakeCore implements Core {
   Future<void> inboxDelete(String id) async => calls.add('inbox.delete $id');
 
   @override
-  Future<SavedFile> inboxSave(String id) async {
-    calls.add('inbox.save $id');
-    return (name: 'saved-$id', folder: 'Downloads/Paperboat');
-  }
+  Future<void> inboxSaveAgain() async => calls.add('inbox.saveAgain');
 
   /// What `machines.inbox` answers for any machine; [machineInboxError] makes it throw instead.
   var remoteFiles = <RemoteFile>[];

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only the Inbox is shared with other apps (open / share a received file). -->
+<!-- Shared with other apps: the Inbox and, on Android 8 and 9, the folder received files are saved to (open / share). -->
 <paths>
     <files-path name="inbox" path="Inbox/" />
+    <external-path name="downloads" path="Download/Paperboat/" />
 </paths>

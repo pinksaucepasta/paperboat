@@ -158,8 +158,8 @@ abstract class Core {
   Future<void> shareLink(String text);
   Future<void> inboxDelete(String id);
 
-  /// Copies a received file out of the app ([saveFolder]); returns the name it was saved under and the folder.
-  Future<SavedFile> inboxSave(String id);
+  /// Tries again to save the received files that are still only in the app; Android 8-9 first ask for storage.
+  Future<void> inboxSaveAgain();
 
   /// The newest files in a machine's Inbox; [q] narrows by name. Throws `machine_offline`, `machine_unavailable` (connected, no route) or `machine_update_required`.
   Future<RemoteInbox> machineInbox(String machineId, {String q = ''});
@@ -228,7 +228,7 @@ abstract class Core {
   /// Opens one of Android's own settings pages for this app (`settings.open`).
   Future<void> openSystemSettings(SystemSettingsPage page);
 
-  /// The folder `inbox.save` copies received files to: its name, or null for
+  /// The folder received files are saved to: its name, or null for
   /// Downloads/Paperboat.
   Future<String?> saveFolder();
 

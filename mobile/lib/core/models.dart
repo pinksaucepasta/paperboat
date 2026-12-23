@@ -536,6 +536,7 @@ class InboxFile {
     this.receivedAt,
     this.fromMachine,
     this.mime,
+    this.folder,
   });
 
   factory InboxFile.fromJson(Json j) => InboxFile(
@@ -545,6 +546,7 @@ class InboxFile {
     receivedAt: DateTime.tryParse(asText(j['receivedAt']) ?? ''),
     fromMachine: asText(j['fromMachine']),
     mime: asText(j['mime']),
+    folder: asText(j['folder']),
   );
 
   final String id;
@@ -553,19 +555,40 @@ class InboxFile {
   final DateTime? receivedAt;
   final String? fromMachine;
   final String? mime;
+
+  /// The folder on the phone the file was saved to; null while it is only in the app.
+  final String? folder;
 }
+
+/// Received files that are still only in the app, why, and what one tap does about it: `folder` (choose one), `storage`
+/// (allow access) or `retry`.
+typedef Unsaved = ({int count, String message, String fix});
 
 @immutable
 class InboxList {
-  const InboxList(this.files, {this.receiving = false, this.error});
+  const InboxList(
+    this.files, {
+    this.receiving = false,
+    this.error,
+    this.unsaved,
+  });
 
   factory InboxList.fromJson(Json j) => InboxList(
     [for (final f in asJsonList(j['files'])) InboxFile.fromJson(f)],
     receiving: j['receiving'] == true,
     error: asText(j['error']),
+    unsaved: switch (j['unsaved']) {
+      final Map<Object?, Object?> u => (
+        count: asInt(u['count'], 1),
+        message: asText(u['message']) ?? '',
+        fix: asText(u['fix']) ?? 'retry',
+      ),
+      _ => null,
+    },
   );
 
   final List<InboxFile> files;
+  final Unsaved? unsaved;
   final bool receiving;
 
   /// Why the last collection of files sent to this device failed (the path and a support reference); null when none.
