@@ -14,9 +14,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 )
 
-// Official helper packages receive the server-mode images at build time, like the relay and edge images.
-var defaultServerImage, defaultProxyImage string
-
 // serverMode reports whether install should take the server path: --server was given, or the state directory
 // already holds a server installation (a rerun or a self-update runs plain `pbh install`).
 func serverMode(args []string) bool {
@@ -47,8 +44,8 @@ func installServer(ctx context.Context, args []string, out io.Writer) error {
 	dir := fs.String("state-dir", defaultState, "protected installation directory")
 	noService := fs.Bool("no-service", false, "write the configuration without starting anything (isolated testing)")
 	images := containers.ServerImages{}
-	fs.StringVar(&images.Server, "server-image", defaultServerImage, "server container image")
-	fs.StringVar(&images.Proxy, "proxy-image", defaultProxyImage, "Caddy container image")
+	fs.StringVar(&images.Server, "server-image", "", "server container image (default: this release's own)")
+	fs.StringVar(&images.Proxy, "proxy-image", "", "Caddy container image (default: this release's own)")
 	if done, err := parseFlags(fs, args, out); done {
 		return err
 	}
@@ -76,6 +73,9 @@ func installServer(ctx context.Context, args []string, out io.Writer) error {
 	}
 	if _, err := selfhost.ReadConfig(*dir); err == nil {
 		return commandError("this host already runs a relay or edge; install the server on its own host (both need port 443)")
+	}
+	if err := releaseImages(map[string]*string{"server": &images.Server, "caddy": &images.Proxy}); err != nil {
+		return err
 	}
 	envFile, err := envFileFromFlags(fs, *dir)
 	if err != nil {

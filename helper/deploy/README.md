@@ -153,9 +153,11 @@ reporting excludes
 private traffic, credential values, headers, URLs, raw errors, locals, and command
 arguments; public browser traffic still has the edge trust boundary described above.
 
-Container image references are supplied by the package build using
-`PAPERBOAT_SELFHOST_RELAY_IMAGE` and `PAPERBOAT_SELFHOST_EDGE_IMAGE`; the
-initial public-address API uses `PAPERBOAT_SELFHOST_ADDRESS_URL`. An operator can explicitly pass `--relay-image` and `--edge-image` to `pbh install`.
+The signed package carries `images.json`: every container image of the release with its sha256 digest
+(`PAPERBOAT_SELFHOST_IMAGES` at the package build; release.yml takes the digests from the run that pushed the images).
+`pbh` keeps it beside its binary and runs exactly those images; a list of another release, or an image named only by its
+tag, is refused before anything changes. An operator can name another image with `--relay-image`, `--edge-image`,
+`--server-image` or `--proxy-image`. The initial public-address API uses `PAPERBOAT_SELFHOST_ADDRESS_URL`.
 Image configuration is atomic and owner-only; the claim and certificate identity
 remain owned by the shared installation supervisor.
 
