@@ -16,6 +16,7 @@ func TestTeamTopicAnswersTheWaitsOfItsMembersOnPostgres(t *testing.T) {
 	team := "ttw-" + f.mine[len(f.mine)-12:]
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, f.other)
 	t.Cleanup(func() {
+		_, _ = f.database.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.user_machines WHERE id=$1`, team)
 		_, _ = f.database.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.teams WHERE team_id=$1`, team)
 	})
 	publish := func() {
@@ -96,6 +97,22 @@ func TestTeamTopicAnswersTheWaitsOfItsMembersOnPostgres(t *testing.T) {
 	member := read()
 	if m, a, c := answered(member, 20*time.Second, []string{account, teamKey}, publish); !m || !a || !c {
 		t.Fatalf("the team's topic did not answer a member: machine %v, app %v, console %v", m, a, c)
+	}
+	// The update state of a team's machine is one row for the team too, and only the console hears it.
+	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,owner_team_id)
+VALUES($1,$2,$1,'linux','amd64','/w','online','occupied',true,$1)`, team, f.other)
+	member = read()
+	if m, a, c := answered(member, time.Second, []string{account, teamKey}, func() {
+		if err := PublishMachineUpdate(ctx, f.database.Pool(), team); err != nil {
+			t.Fatal(err)
+		}
+	}); m || a || !c {
+		t.Fatalf("an update step answered: machine %v, app %v, console %v, want the console alone", m, a, c)
+	}
+	var teamRows, accountRows int
+	if err := f.database.SQL().QueryRowContext(ctx, `SELECT (SELECT count(*) FROM paperboat.team_topic_bumps WHERE team_id=$1 AND topic=$2),
+(SELECT count(*) FROM paperboat.account_topic_bumps WHERE account_id IN ($3,$4) AND topic=$2)`, team, TopicMachineUpdates, f.mine, f.other).Scan(&teamRows, &accountRows); err != nil || teamRows != 1 || accountRows != 0 {
+		t.Fatalf("an update step wrote %d team and %d account rows (%v), want 1 and 0", teamRows, accountRows, err)
 	}
 	exec(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, team, f.mine)
 	var left seen
