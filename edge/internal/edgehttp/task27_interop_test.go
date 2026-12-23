@@ -149,7 +149,7 @@ func (*task27Authority) Redeem(context.Context, string, string, string, string, 
 }
 func (a *task27Authority) Authorize(_ context.Context, r control.BrowserAuthorizeRequest) (connectorprotocol.IngressDecision, error) {
 	d := a.current()
-	if r.Token != "fixture-session" || r.Host != d.Binding.Hostname || r.ResourceKind != "preview" || r.ResourceID != d.Binding.PublicationID || r.RouteID != d.Binding.RouteID {
+	if r.Token != "fixture-session" || r.Host != d.Binding.Hostname || r.ResourceKind != "tunnel" || r.ResourceID != d.Binding.PublicationID || r.RouteID != d.Binding.RouteID {
 		return connectorprotocol.IngressDecision{}, control.ErrBrowserDenied
 	}
 	return d, nil

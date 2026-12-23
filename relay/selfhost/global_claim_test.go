@@ -13,7 +13,7 @@ import (
 
 func TestActualTLSGlobalClaimExportsManagedRuntimeAndReappliesOnRestart(t *testing.T) {
 	dir, secret, client, server := testInstallation(t, true)
-	setDomains(t, dir, "p.example.test", "t.example.test", "r.example.test")
+	setDomains(t, dir, "t.example.test", "r.example.test")
 	claim := testClaim(true)
 	claim.ScopeType, claim.ScopeID = "global", "global-native"
 	status, _ := post(t, client, server.URL+"/v1/selfhost/claim", secret, claim)

@@ -104,7 +104,7 @@ func (h *BrowserAccessHandlers) ViewerPolicyPut(w http.ResponseWriter, r *http.R
 		browserViewerPolicyError(w, r, err)
 		return
 	}
-	if policy.ServingState != "ready" && policy.ServingState != "not_applicable" {
+	if policy.ServingState != "ready" {
 		w.Header().Set("Retry-After", "1")
 		writeJSON(w, http.StatusAccepted, SuccessResponse{Data: policy})
 		return

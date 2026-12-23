@@ -5,14 +5,16 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/config"
-	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/inspectaccess"
-	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 	"net/http"
 	"os"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/inspectaccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
 func TestInspectorRemoteAccessPostgres(t *testing.T) {
@@ -54,11 +56,11 @@ func TestInspectorRemoteAccessPostgres(t *testing.T) {
 	// credentials issued before it, so the access is set before mate's preview credential.
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) VALUES($1,'tunnel',$2,$3,true,1)`, "team_ih_"+suffix, tunnel, owner)
 	teamstest.SetResourceAccess(t, database, "team_ih_"+suffix, mate, "tunnel", tunnel, "inspect", true)
-	grant, err := service.Issue(ctx, inspectaccess.IssueRequest{AccountID: mate, ResourceKind: "preview", ResourceID: lease, RouteID: lease, Action: "inspect", TTL: time.Minute})
+	grant, err := service.Issue(ctx, inspectaccess.IssueRequest{AccountID: mate, ResourceKind: "tunnel", ResourceID: lease, RouteID: testutil.LeasedTunnel{ID: lease}.Route(), Action: "inspect", TTL: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := inspectaccess.AccessRequest{AccountID: mate, CLIClientSessionID: cli, Token: grant.Token, ResourceKind: "preview", ResourceID: lease, RouteID: lease, Action: "inspect", Transport: "native"}
+	input := inspectaccess.AccessRequest{AccountID: mate, CLIClientSessionID: cli, Token: grant.Token, ResourceKind: "tunnel", ResourceID: lease, RouteID: testutil.LeasedTunnel{ID: lease}.Route(), Action: "inspect", Transport: "native"}
 	access, err := service.ResolveAccess(ctx, input)
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +110,7 @@ func TestInspectorRemoteAccessPostgres(t *testing.T) {
 		t.Fatal("inspect-only target discovery admitted replay")
 	}
 	handlers := &InspectorHandlers{Access: service}
-	body, _ := json.Marshal(map[string]any{"credential_token": grant.Token, "resource_kind": "preview", "resource_id": lease, "route_id": lease, "action": "inspect", "transport": "edge"})
+	body, _ := json.Marshal(map[string]any{"credential_token": grant.Token, "resource_kind": "tunnel", "resource_id": lease, "route_id": testutil.LeasedTunnel{ID: lease}.Route(), "action": "inspect", "transport": "edge"})
 	response := inspectorHTTPRequest(t, handlers.ResolveAccess, http.MethodPost, "/v1/inspector/access", string(body), mate)
 	if response.Code != http.StatusOK {
 		t.Fatalf("edge route status=%d", response.Code)
@@ -133,7 +135,7 @@ func TestInspectorRemoteAccessPostgres(t *testing.T) {
 	if _, e = service.Targets(ctx, mate, tunnel, "inspect"); e == nil {
 		t.Fatal("deleted route remained discoverable")
 	}
-	teamstest.SetResourceAccess(t, database, "team_ih_"+suffix, mate, "preview", lease, "inspect", false)
+	teamstest.SetResourceAccess(t, database, "team_ih_"+suffix, mate, "tunnel", lease, "inspect", false)
 	if _, err = service.ResolveAccess(ctx, input); err == nil {
 		t.Fatal("revoked inspect grant admitted")
 	}

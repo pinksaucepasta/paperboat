@@ -124,7 +124,7 @@ func TestTheFirstWaitAfterAFailureIsNotHeld(t *testing.T) {
 }
 
 // A server restart ends every machine's wait at once. The next answer says what moved meanwhile, so only that is read
-// again now; everything else is refreshed once in the next five minutes, not by the whole fleet in the same second.
+// again; the whole fleet refreshing everything was the largest load a server ever saw.
 // After an outage, or a sleep, everybody refreshes at once.
 func TestAShortBreakWakesOnlyWhatMoved(t *testing.T) {
 	for _, test := range []struct {
@@ -193,8 +193,8 @@ func TestAShortBreakWakesOnlyWhatMoved(t *testing.T) {
 					synctest.Wait()
 					select {
 					case <-still.Changed():
+						t.Fatal("a short break refreshed later what had not changed")
 					default:
-						t.Fatal("the later refresh never came")
 					}
 				}
 			})

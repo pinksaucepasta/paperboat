@@ -17,20 +17,6 @@
       "expected": "schema_rejected"
     },
     {
-      "id": "attachment-snapshot-truncated",
-      "family": "attachment",
-      "fixture_case": "complete-edge-snapshot",
-      "operation": "truncate",
-      "expected": "decode_rejected"
-    },
-    {
-      "id": "attachment-snapshot-corrupt",
-      "family": "attachment",
-      "fixture_case": "complete-edge-snapshot",
-      "operation": "corrupt",
-      "expected": "schema_rejected"
-    },
-    {
       "id": "private-access-snapshot-truncated",
       "family": "private_access",
       "fixture_case": "complete-accessor-carrier-snapshot",
@@ -73,13 +59,6 @@
       "expected": "duplicate_key_rejected"
     },
     {
-      "id": "attachment-duplicate-json-key",
-      "family": "attachment",
-      "fixture_case": "carrier-admission",
-      "operation": "duplicate_key",
-      "expected": "duplicate_key_rejected"
-    },
-    {
       "id": "private-access-duplicate-json-key",
       "family": "private_access",
       "fixture_case": "allow-preview-access",
@@ -97,13 +76,6 @@
       "id": "dispatch-mixed-version",
       "family": "dispatch",
       "fixture_case": "dispatch-outcome-accepted",
-      "operation": "mixed_version",
-      "expected": "schema_rejected"
-    },
-    {
-      "id": "attachment-mixed-version",
-      "family": "attachment",
-      "fixture_case": "carrier-admission",
       "operation": "mixed_version",
       "expected": "schema_rejected"
     },
@@ -136,13 +108,6 @@
       "expected": "schema_rejected"
     },
     {
-      "id": "attachment-aliases-over-limit",
-      "family": "attachment",
-      "fixture_case": "carrier-admission",
-      "operation": "over_limit_aliases",
-      "expected": "schema_rejected"
-    },
-    {
       "id": "private-access-admissions-over-limit",
       "family": "private_access",
       "fixture_case": "complete-accessor-carrier-snapshot",
@@ -164,13 +129,6 @@
       "expected": "ledger_rejected"
     },
     {
-      "id": "attachment-generation-replay-stale",
-      "family": "attachment",
-      "fixture_case": "server-detachment",
-      "operation": "replay_stale_generation",
-      "expected": "ledger_rejected"
-    },
-    {
       "id": "private-access-generation-replay-stale",
       "family": "private_access",
       "fixture_case": "complete-accessor-carrier-snapshot",
@@ -188,13 +146,6 @@
       "id": "dispatch-secret-rejected",
       "family": "dispatch",
       "fixture_case": "dispatch-outcome-accepted",
-      "operation": "secret",
-      "expected": "schema_rejected"
-    },
-    {
-      "id": "attachment-secret-rejected",
-      "family": "attachment",
-      "fixture_case": "complete-edge-snapshot",
       "operation": "secret",
       "expected": "schema_rejected"
     },

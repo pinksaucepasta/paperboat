@@ -93,7 +93,7 @@ func TestShareOptionsAreOneScreen(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			script := &menuScript{t: t, steps: test.steps, answers: test.names, output: shareOutput(t)}
-			if err := shareWithOptions(script.command(t.Context()), "3000", policy.DefaultAccess{Previews: "public", Tunnels: "public"}); err != nil && !errors.Is(err, selector.ErrCanceled) {
+			if err := shareWithOptions(script.command(t.Context()), "3000", policy.DefaultAccess{Tunnels: "public"}); err != nil && !errors.Is(err, selector.ErrCanceled) {
 				t.Fatal(err)
 			}
 			assertRuns(t, script.runs, test.want)
@@ -101,15 +101,11 @@ func TestShareOptionsAreOneScreen(t *testing.T) {
 	}
 }
 
-// The form starts from the workspace's default for the kind of link it makes, and only a choice is sent.
+// The form starts from the workspace's default, and only a choice is sent.
 func TestShareFormShowsTheWorkspaceDefault(t *testing.T) {
-	form := &shareForm{options: shareOptions{target: "3000"}, defaults: policy.DefaultAccess{Previews: "private", Tunnels: "team"}}
-	if form.access() != "private" || slices.Contains(form.options.args(), "--private") {
+	form := &shareForm{options: shareOptions{target: "3000"}, defaults: policy.DefaultAccess{Tunnels: "team"}}
+	if form.access() != "team" || slices.Contains(form.options.args(), "--team") {
 		t.Fatalf("temporary link: %q, %v", form.access(), form.options.args())
-	}
-	form.options.name = "my-app"
-	if form.access() != "team" {
-		t.Fatalf("permanent link: %q", form.access())
 	}
 	form.cycle("access", 1)
 	if form.access() != "public" || !slices.Contains(form.options.args(), "--public") {

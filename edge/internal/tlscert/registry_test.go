@@ -123,7 +123,6 @@ func TestRegistryAcceptsOnlyBoundPlatformWildcardFamilies(t *testing.T) {
 		serial   uint64
 	}{
 		{domainID: "platform_tunnel", hostname: "*.tunnels.example.test", child: "random.tunnels.example.test", serial: 11},
-		{domainID: "platform_tunnel", hostname: "*.tunnels.example.test", child: "random.tunnels.example.test", serial: 12},
 	} {
 		binding := testBinding(test.hostname, 1)
 		binding.TargetKind = TargetPlatformWildcard

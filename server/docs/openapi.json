@@ -5655,8 +5655,8 @@
           },
           "scopes": {
             "type": "array",
-            "minItems": 12,
-            "maxItems": 12,
+            "minItems": 10,
+            "maxItems": 10,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -5869,8 +5869,8 @@
           },
           "scopes": {
             "type": "array",
-            "minItems": 12,
-            "maxItems": 12,
+            "minItems": 10,
+            "maxItems": 10,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -6363,8 +6363,8 @@
           },
           "scopes": {
             "type": "array",
-            "minItems": 12,
-            "maxItems": 12,
+            "minItems": 10,
+            "maxItems": 10,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -14679,6 +14679,14 @@
             "type": "boolean",
             "description": "With sso_required: whether the viewer's SSO sign-in currently satisfies the team."
           },
+          "private_domain": {
+            "type": "string",
+            "description": "The workspace's own domain for private access: its machines are also <machine>.<private_domain> on its computers and phones."
+          },
+          "private_domain_ready": {
+            "type": "boolean",
+            "description": "With private_domain: public DNS sends its names to a computer's own Paperboat, so they open there."
+          },
           "default_access": {
             "type": "object",
             "additionalProperties": false,
@@ -17673,6 +17681,7 @@
           "id",
           "hostname",
           "workspace",
+          "purpose",
           "state",
           "records",
           "observed_records",
@@ -17693,6 +17702,14 @@
           "workspace": {
             "type": "string",
             "description": "personal or the team slug"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "tunnels",
+              "private"
+            ],
+            "description": "tunnels: public names of tunnels and previews. private: private names of the workspace's machines, answered only by its own computers and phones."
           },
           "state": {
             "type": "string",
@@ -17731,9 +17748,10 @@
                     "verification",
                     "routing",
                     "region_routing",
-                    "apex_routing"
+                    "apex_routing",
+                    "private_access"
                   ],
-                  "description": "region_routing: one region of the workspace's own edges, for its TCP and UDP tunnels' address <region>.<domain>. Not required: until DNS has it, that address is the IP address of an edge there, and dns_health does not count it. Left out while a web tunnel has the name."
+                  "description": "private_access: a private domain's names, answered by each computer itself. region_routing: one region of the workspace's own edges, for its TCP and UDP tunnels' address <region>.<domain>. Not required: until DNS has it, that address is the IP address of an edge there, and dns_health does not count it. Left out while a web tunnel or preview has the name."
                 },
                 "required": {
                   "type": "boolean"
@@ -17821,8 +17839,10 @@
                 "enum": [
                   "pending",
                   "ready",
-                  "failed"
-                ]
+                  "failed",
+                  "not_applicable"
+                ],
+                "description": "not_applicable: a private domain; each computer and phone makes its own certificate."
               },
               "expires_at": {
                 "type": "string",
@@ -18141,6 +18161,15 @@
             "minLength": 3,
             "maxLength": 253,
             "description": "An apex or subdomain you control, such as example.com or dev.example.com."
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "tunnels",
+              "private"
+            ],
+            "default": "tunnels",
+            "description": "What the domain is for. It cannot be changed later; a workspace has at most one private domain."
           }
         }
       },
@@ -27386,6 +27415,74 @@
           }
         },
         "operationId": "get_v1_client_configuration"
+      }
+    },
+    "/v1/private-names/{name}": {
+      "get": {
+        "summary": "Check a private name for a computer",
+        "description": "A computer's machine guard asks before it serves https for a name under a workspace's private domain. A name that is not one label under a private domain verified here is not looked up.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 253
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the name is.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "points_to_computer"
+                      ],
+                      "properties": {
+                        "points_to_computer": {
+                          "type": "boolean",
+                          "description": "The name is one label under a private domain verified here, and public DNS answers it with the computer's own address and nothing else."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many checks from this network; rate_limited.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The name could not be looked up; private_name_unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "get_v1_private_names_name"
       }
     },
     "/tuf/{path...}": {
@@ -54618,9 +54715,9 @@
         }
       }
     },
-    "/v1/selfhost/placements/{resourceKind}/{resourceID}": {
+    "/v1/selfhost/placements/tunnel/{tunnelID}": {
       "get": {
-        "operationId": "get_v1_selfhost_placements_resource_kind_resource_id",
+        "operationId": "get_v1_selfhost_placements_tunnel_tunnel_id",
         "summary": "Read publication tunnel-server placement",
         "security": [
           {
@@ -54635,18 +54732,7 @@
         ],
         "parameters": [
           {
-            "name": "resourceKind",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "tunnel"
-              ]
-            }
-          },
-          {
-            "name": "resourceID",
+            "name": "tunnelID",
             "in": "path",
             "required": true,
             "schema": {
@@ -54693,7 +54779,7 @@
         }
       },
       "put": {
-        "operationId": "put_v1_selfhost_placements_resource_kind_resource_id",
+        "operationId": "put_v1_selfhost_placements_tunnel_tunnel_id",
         "summary": "Set publication tunnel-server placement",
         "security": [
           {
@@ -54709,18 +54795,7 @@
         ],
         "parameters": [
           {
-            "name": "resourceKind",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "tunnel"
-              ]
-            }
-          },
-          {
-            "name": "resourceID",
+            "name": "tunnelID",
             "in": "path",
             "required": true,
             "schema": {

@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/inspectaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/testauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
 func TestInspectorBrowserCredentialRouteAuthAndCSRFPostgres(t *testing.T) {
@@ -56,7 +57,7 @@ func TestInspectorBrowserCredentialRouteAuthAndCSRFPostgres(t *testing.T) {
 		_, _ = database.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.users WHERE primary_email=$1`, "viewer-"+suffix+"@test.invalid")
 	})
 	ownerCSRF := csrfCookie(t, ownerCookies)
-	body := fmt.Sprintf(`{"resource_kind":"preview","resource_id":%q,"route_id":%q,"action":"inspect","ttl_seconds":60}`, lease, lease)
+	body := fmt.Sprintf(`{"resource_kind":"tunnel","resource_id":%q,"route_id":%q,"action":"inspect","ttl_seconds":60}`, lease, testutil.LeasedTunnel{ID: lease}.Route())
 
 	issue := func(cookies []*http.Cookie, origin, csrf string) *httptest.ResponseRecorder {
 		t.Helper()

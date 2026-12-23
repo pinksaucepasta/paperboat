@@ -123,7 +123,9 @@ func makeLastingTx(ctx context.Context, tx *db.Tx, input LastingRecord, now time
 	if err := current.canLast(input.Account); err != nil {
 		return MutationRecord{}, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE tunnel_leases SET converted_at=$2,converted_xid=pg_current_xact_id()::text::bigint WHERE tunnel_id=$1`, input.TunnelID, now); err != nil {
+	// The lease ended with the time limit, so it gets the time its machine needs to renew it (every minute).
+	if _, err := tx.Exec(ctx, `UPDATE tunnel_leases SET converted_at=$2,converted_xid=pg_current_xact_id()::text::bigint,
+lease_deadline=GREATEST(lease_deadline,now()+interval '5 minutes') WHERE tunnel_id=$1`, input.TunnelID, now); err != nil {
 		return MutationRecord{}, translate(err)
 	}
 	tunnel, err := queries.MakeTunnelLastingV1(ctx, dbsqlc.MakeTunnelLastingV1Params{ID: input.TunnelID, Name: input.Name, Now: now})

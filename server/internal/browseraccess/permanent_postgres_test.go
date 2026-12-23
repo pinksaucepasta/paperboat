@@ -111,6 +111,7 @@ VALUES($1,$2,$3,$4,$5,'exact','dns:test','edge.example.test','managed','ready','
 	}
 	f.want("refused tunnel", before, all, id)
 
+	f.exec(`UPDATE paperboat.tunnel_leases SET lease_deadline=now()+interval '1 minute' WHERE tunnel_id=$1`, id)
 	for range 2 { // the second time is the same request again
 		if err := f.makeLasting(f.owner, id, "", "permanent"); err != nil {
 			t.Fatal(err)
@@ -125,6 +126,8 @@ VALUES($1,$2,$3,$4,$5,'exact','dns:test','edge.example.test','managed','ready','
 	f.want("IP rules", "{192.0.2.0/24}", `SELECT allow_cidrs::text FROM paperboat.access_ip_rules WHERE resource_kind='tunnel' AND resource_id=$1`, id)
 	f.want("domain", domain+" ready reference", `SELECT id||' '||certificate_state||' '||certificate_reference FROM paperboat.tunnel_domains WHERE tunnel_id=$1 AND deleted_at IS NULL`, id)
 	f.want("listed as a lasting tunnel", id, `SELECT paperboat.listed_tunnel_ids($1,false,NULL,$2,'','lasting','','',NULL,NULL,1)`, f.owner, id)
+	// Made permanent just before its limit, its lease does not end with the old limit.
+	f.want("lease", "true", `SELECT lease_deadline>now()+interval '4 minutes' FROM paperboat.tunnel_leases WHERE tunnel_id=$1`, id)
 
 	open := func(id, route string) error {
 		_, err := f.svc.Authorize(f.ctx, AuthorizeRequest{Token: guest, Host: host, ResourceKind: "tunnel", ResourceID: id, RouteID: route})

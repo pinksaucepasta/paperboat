@@ -256,7 +256,7 @@ var refreshMix = []string{
 	"/v1/machines?limit=200&offset=0&sort=alias",
 	"/v1/workspaces",
 	"/v1/machine-services",
-	"/v1/previews?limit=200",
+	"/v1/tunnels?lifetime=temporary&limit=200",
 	"/v1/terminal-sessions?owner=mine&live=false&limit=200&offset=0",
 	"/v1/client-configuration",
 }

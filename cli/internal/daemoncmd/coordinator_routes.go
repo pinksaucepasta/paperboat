@@ -76,6 +76,7 @@ func (c *Coordinator) resolveLocalDomainLocked(ctx context.Context, nameClient g
 		return coordinatorFailure("This computer has no local access domain; run pb install again.", err)
 	}
 	c.domain.Store(&domain)
+	c.followPrivateDomainLocked(ctx, nameClient, status)
 	return nil
 }
 

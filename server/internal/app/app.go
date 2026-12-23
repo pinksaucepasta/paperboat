@@ -146,6 +146,9 @@ func New(opts Options) (*App, error) {
 		return nil, fmt.Errorf("configure preview tunnel store: %w", err)
 	}
 	cursorKey := sha256.Sum256([]byte("paperboat.preview-tunnel.cursor\x00" + secrets.Split(opts.Config.Secrets.EncryptionKey)[0]))
+	previewTunnelStore.ConfigureTunnelHealth(func(ctx context.Context, accountID, tunnelID string) error {
+		return tunnelv1.RefreshHealth(ctx, store.Pool(), accountID, []string{tunnelID}, time.Now().UTC())
+	})
 	previewTunnelAPI, err := previewtunnelapi.NewService(previewTunnelStore, cursorKey[:])
 	if err != nil {
 		_ = store.Close()

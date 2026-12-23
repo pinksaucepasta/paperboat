@@ -43,7 +43,7 @@ func (*task26BrowserAuthority) Redeem(context.Context, string, string, string, s
 	return control.BrowserSession{}, control.ErrBrowserDenied
 }
 func (a *task26BrowserAuthority) Authorize(_ context.Context, r control.BrowserAuthorizeRequest) (connectorprotocol.IngressDecision, error) {
-	if r.Token != "fixture-session" || r.Host != "app.tunnels.example.test" || r.ResourceKind != "preview" || r.ResourceID != "preview_browser" || r.RouteID != "route_browser" || a.revoked.Load() {
+	if r.Token != "fixture-session" || r.Host != "app.tunnels.example.test" || r.ResourceKind != "tunnel" || r.ResourceID != "preview_browser" || r.RouteID != "route_browser" || a.revoked.Load() {
 		return connectorprotocol.IngressDecision{}, control.ErrBrowserDenied
 	}
 	return a.current(), nil

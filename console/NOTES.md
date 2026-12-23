@@ -63,11 +63,10 @@ owns it.
   says "Showing 200 of N" and typing searches the whole workspace on the server (`?q=`).
 - **Machine hostname.** The payload carries no hostname; the console builds `<alias>.<domain>` from
   `local_access_base_domain` in `GET /v1/client-configuration` (`clientConfigQuery`, no domain is
-  hardcoded). The same response gives `installer_base_url` for the self-host install command.
+  hardcoded) and, first, from the workspace's own domain (see "Machine domains"). The same response gives `installer_base_url` for the self-host install command.
 - **Updates are personal only.** `GET /v1/machines/update-summary` uses the personal workspace,
   so team machines show no update state. Update = request + approve a maintenance approval; if
   the approve call fails, the pending request remains until it expires.
-- **Custom machine domain.** Not yet: see "Machine domains".
 - **Hide my email.** Replaces the address with random letters of the same shape. A per-browser preference (`lib/privacy.ts`) until the control plane stores
   it so the CLI and other clients can honor it too.
 - **Tunnels.** One word for users; the server keeps two lifecycles, `/v1/tunnels` and `/v1/previews` (those that end by
@@ -129,12 +128,13 @@ The sidebar has these sections; each needs the listed control-plane support.
 
 ## Machine domains
 
-Machines answer on `<name>.<local_access_base_domain>` only (`lib/machine-domains.ts`). Machine
-addresses on your own domains need, in order: the server delivering a workspace's verified domains
-to its machines (machine policy or heartbeat); `pb` accepting several browser domains and asking
-once per machine for administrator approval of each domain's local HTTPS certificate authority,
-reporting per domain whether it is approved. Until then the Domains page lists your domains for
-tunnels and previews only.
+Machines and services answer on `<name>.<local_access_base_domain>` and, when the workspace has a domain added for private
+access whose DNS leads there (`private_domain`, `private_domain_ready` in `GET /v1/workspaces`), on `<name>.<own domain>` too.
+`lib/machine-domains.ts` gives every address, the own domain first; the machine's Address menu and the service panel list
+both, so there is always one that works on a computer that has not picked the domain up yet. A name with a DNS record of its
+own (www) leads elsewhere, so each shown name is asked about once an hour (`GET /v1/private-names/{name}`) and such a
+machine keeps its Paperboat name. The browser never tries a private address itself: that would raise Chrome's prompt for
+devices on the local network.
 
 ## Bandwidth card
 
@@ -426,16 +426,18 @@ the current default from `team_default`), any connected repository including a G
 ## Domains page
 
 Workspace domains (`lib/workspace-domains.ts`, `components/domains/`), on `GET/POST /v1/domains`,
-`GET/DELETE /v1/domains/{id}` and `POST /v1/domains/{id}/check`. A domain is added once; its panel
+`GET/DELETE /v1/domains/{id}` and `POST /v1/domains/{id}/check`. Adding one asks what it is for, tunnels or private access
+(`purpose`, at most one private per workspace). Record names are shown relative to the DNS zone they go in, which
+`/api/dns-zone` finds by the nearest SOA record. A domain is added once; a tunnels domain's panel
 shows the DNS records (the `_acme-challenge` CNAME that proves control, the `*.domain` record that
 routes names to Paperboat through the one `domains.<tunnel base>` target, an optional apex ALIAS/ANAME
 record with an A/AAAA fallback note), live verification (polled every 5 s while DNS or
 the certificate is pending), the one wildcard certificate, and the tunnel and preview hostnames that
 use it. Removing is refused while anything uses it. Tunnels ("Add a public hostname") and new
 previews pick a name under a verified domain (`HostnameInput`); there is no DNS step per hostname.
-Paperboat's own machine domain (`local_access_base_domain`) is listed first for machine addresses
-only. Custom machine-address domains were a browser-only stand-in and are gone until the server
-delivers domains to machines (see "Machine domains").
+A private domain has two records (the `_paperboat` CNAME that proves control and `*.domain` to the address every computer
+answers itself), no certificate of ours and no users to list. Paperboat's own machine domain (`local_access_base_domain`) is
+listed first.
 
 ## Network (self-hosted relays and tunnel servers)
 

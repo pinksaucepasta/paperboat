@@ -92,3 +92,26 @@ func TestRenewPreviewLeasesRefusesAnOversizedBatchBeforeSending(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// A preview made permanent loses its time limit, and its machine serves it until the edges serve the tunnel: the renewal
+// that says so is a success. A limit that goes away otherwise is another lease.
+func TestRenewalOfAPreviewMadePermanentIsAccepted(t *testing.T) {
+	limited := renewalTestLease("prv_a")
+	deadline := time.Now().Add(time.Hour).UTC()
+	limited.UserDeadline = &deadline
+	answer := func(permanent bool) PreviewLeaseRenewalResult {
+		renewed := renewalTestLease("prv_a")
+		renewed.UserDeadline, renewed.Permanent = nil, permanent
+		body, err := json.Marshal(renewed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return renewalResult(limited, http.StatusOK, renewalTestETag("prv_a", 2), body, nil)
+	}
+	if got := answer(true); got.Err != nil || !got.Lease.Permanent {
+		t.Fatalf("renewal of a permanent preview = %+v", got)
+	}
+	if got := answer(false); !errors.Is(got.Err, ErrPreviewLeaseInvalid) {
+		t.Fatalf("a time limit gone without a tunnel = %v", got.Err)
+	}
+}

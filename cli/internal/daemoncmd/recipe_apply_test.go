@@ -130,12 +130,12 @@ func TestRecipeApplyReportsAFailedSection(t *testing.T) {
 		return []byte(`{"ok":false,"error":{"message":"tunnel limit reached"}}`), recipeCommandError(args, []byte(`{"ok":false,"error":{"message":"tunnel limit reached"}}`), nil, errors.New("exit status 3"))
 	}
 	a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "s.json"), run: run}
-	sections, err := a.apply(context.Background(), 1, recipe.Recipe{Tunnel: []recipe.Tunnel{{Port: 3000, TTL: "1h"}}})
+	sections, err := a.apply(context.Background(), 1, recipe.Recipe{Tunnel: []recipe.Tunnel{{Name: "web", Port: 3000, TTL: "1h"}}})
 	v, _ := sections["tunnel"].(map[string]any)
-	if err == nil || v["error"] != "pb tunnel create: tunnel limit reached" {
+	if err == nil || v["error"] != "pb tunnel create web: tunnel limit reached" {
 		t.Fatalf("err=%v sections=%v", err, sections)
 	}
-	if again, _ := a.apply(context.Background(), 1, recipe.Recipe{Tunnel: []recipe.Tunnel{{Port: 3000, TTL: "1h"}}}); again["tunnel"] == nil {
+	if again, _ := a.apply(context.Background(), 1, recipe.Recipe{Tunnel: []recipe.Tunnel{{Name: "web", Port: 3000, TTL: "1h"}}}); again["tunnel"] == nil {
 		t.Fatal("a failed tunnel is tried again")
 	}
 }

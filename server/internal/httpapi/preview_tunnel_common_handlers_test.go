@@ -299,7 +299,7 @@ func TestPreviewTunnelEventsReturnsJSONPage(t *testing.T) {
 	ctx := context.WithValue(req.Context(), authContextKey{}, principal{User: auth.User{ID: "acct_1", Role: auth.Role("user")}})
 	rec := httptest.NewRecorder()
 	previewTunnelEvents(service, "tunnel", "tunnel_id").ServeHTTP(rec, req.WithContext(ctx))
-	if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"event_type":"preview.created"`)) {
+	if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"event_type":"tunnel.created"`)) {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 }

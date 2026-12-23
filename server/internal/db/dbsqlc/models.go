@@ -4216,6 +4216,8 @@ type WorkspaceDomain struct {
 	UpdatedAt                 time.Time
 	CertificateRenewalAt      sql.NullTime
 	CertificateRenewalCheckAt sql.NullTime
+	Purpose                   string
+	PrivateReady              bool
 }
 
 type WorkspaceEdgeSet struct {

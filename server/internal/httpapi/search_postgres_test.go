@@ -80,7 +80,7 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 			exec(`INSERT INTO team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, team, id["machine"], account)
 		}
 		exec(`INSERT INTO user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,runtime_state) VALUES($1,$2,$3,nullif($4,''),$5,'running')`, id["terminal"], id["machine"], account, team, name)
-		testutil.LeasedTunnel{ID: id["temporary"], Host: name + ".tunnel.example.test", Account: account, Team: team, Machine: id["machine"], AccessMode: "private"}.Insert(t, store.SQL())
+		testutil.LeasedTunnel{ID: id["temporary"], Host: name + "t.tunnel.example.test", Account: account, Team: team, Machine: id["machine"], AccessMode: "private"}.Insert(t, store.SQL())
 		exec(`INSERT INTO tunnels(id,account_id,name,access_mode,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,owner_team_id) VALUES($1,$2,$3,'private',$4,$5,$6,$2,nullif($7,''))`,
 			id["tunnel"], account, name, testutil.EndpointID(id["tunnel"]), "https://"+testutil.EndpointLabel(testutil.EndpointID(id["tunnel"]))+".tunnel.example.test", id["machine"], team)
 		if team != "" { // as creating them in a team does (previewtunnelstore)
@@ -246,7 +246,7 @@ func TestSearchShowsOnlyWhatTheReaderMayOpen(t *testing.T) {
 			t.Errorf("%q = %d, want 400", query, code)
 		}
 	}
-	if _, found, _, body := get(owner, "workspace=personal&type=machine,port_name,tunnel"); len(found) != 3 || !strings.Contains(body, `"address":"https://ndp`+x+`.tunnel.example.test"`) {
+	if _, found, _, body := get(owner, "workspace=personal&type=machine,port_name,tunnel"); len(found) != 3 || !strings.Contains(body, `"address":"https://ndp`+x+`t.tunnel.example.test"`) {
 		t.Fatalf("types without text = %v %s", found, body)
 	}
 	// Bounded per type, one type wider.

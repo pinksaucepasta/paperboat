@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -514,6 +515,7 @@ type RouteWorker struct {
 	canonicalAssignments           []control.RouteAssignment
 	canonicalPendingDetached       []control.RouteAssignment
 	canonicalPublicationPending    bool
+	canonicalReportedAt            time.Time // the last report of every served assignment (reportReady)
 }
 
 // RouteCarrier is implemented by the edge's authenticated carrier registry.
@@ -886,6 +888,9 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 	if source, ok := w.Source.(control.RouteSnapshotSource); ok {
 		snapshot, err = source.DesiredRouteSnapshot(ctx, w.NodeID, w.ProcessEpoch)
 		if err != nil {
+			if !errors.Is(err, control.ErrRouteSnapshotMoved) {
+				w.canonicalReportedAt = time.Time{} // the server was away or restarted: tell it everything once
+			}
 			return err
 		}
 		if !snapshot.Complete && snapshot.Canonical {
@@ -1059,7 +1064,9 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 			if len(probeFailures) != 0 {
 				observedAssignments = readyAssignments
 			}
-			if err := w.Observer.ObserveRoutes(ctx, w.NodeID, canonicalRouteObservations(observedAssignments, "prepared")); err != nil {
+			// Only what changed: the server takes a prepared route as not ready, so the others would lose their visitors.
+			fresh := changedCanonicalAssignments(w.canonicalAssignments, observedAssignments)
+			if err := w.Observer.ObserveRoutes(ctx, w.NodeID, canonicalRouteObservations(fresh, "prepared")); err != nil {
 				return err
 			}
 			// Server authority is committed before publication. Fence any cache
@@ -1098,11 +1105,11 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 				detachedCanonicalAssignments(w.canonicalAssignments, activeAssignments), supersededAssignments,
 			)
 			w.canonicalAssignments = append([]control.RouteAssignment(nil), activeAssignments...)
+			all := w.canonicalPublicationPending
 			w.canonicalPublicationPending = true
-			if err := w.Observer.ObserveRoutes(ctx, w.NodeID, canonicalRouteObservations(observedAssignments, "ready")); err != nil {
+			if err := w.reportReady(ctx, observedAssignments, fresh, all); err != nil {
 				return err
 			}
-			w.canonicalPublicationPending = false
 			if err := w.flushCanonicalDetached(ctx); err != nil {
 				return err
 			}
@@ -1147,10 +1154,9 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 			if len(probeFailures) != 0 {
 				observedAssignments = readyAssignments
 			}
-			if err := w.Observer.ObserveRoutes(ctx, w.NodeID, canonicalRouteObservations(observedAssignments, "ready")); err != nil {
+			if err := w.reportReady(ctx, observedAssignments, nil, w.canonicalPublicationPending); err != nil {
 				return err
 			}
-			w.canonicalPublicationPending = false
 			if err := w.flushCanonicalDetached(ctx); err != nil {
 				return err
 			}
@@ -1720,6 +1726,46 @@ func mergeCanonicalAssignments(left, right []control.RouteAssignment) []control.
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].AssignmentID < result[j].AssignmentID })
 	return result
+}
+
+// reportReady reports the served assignments the server does not have as ready: the fresh ones and those its snapshot calls
+// otherwise. All of them go after a request that failed, and every fullReportEvery as the net. The server locks each reported
+// tunnel and works out its health again, so repeating every one on every tick cost it more than all else 20,000 machines did.
+func (w *RouteWorker) reportReady(ctx context.Context, served, fresh []control.RouteAssignment, all bool) error {
+	now := time.Now()
+	all = all || now.Sub(w.canonicalReportedAt) >= fullReportEvery
+	due := served
+	if !all {
+		due = append([]control.RouteAssignment(nil), fresh...)
+		for _, assignment := range served {
+			if assignment.ObservedState != "ready" && !slices.ContainsFunc(fresh, func(f control.RouteAssignment) bool { return f.AssignmentID == assignment.AssignmentID }) {
+				due = append(due, assignment)
+			}
+		}
+	}
+	if err := w.Observer.ObserveRoutes(ctx, w.NodeID, canonicalRouteObservations(due, "ready")); err != nil {
+		return err
+	}
+	w.canonicalPublicationPending = false
+	if all {
+		w.canonicalReportedAt = now
+	}
+	return nil
+}
+
+// changedCanonicalAssignments are those of current that previous does not hold exactly.
+func changedCanonicalAssignments(previous, current []control.RouteAssignment) []control.RouteAssignment {
+	held := make(map[string][sha256.Size]byte, len(previous))
+	for _, assignment := range previous {
+		held[assignment.AssignmentID] = canonicalRouteHash([]control.RouteAssignment{assignment})
+	}
+	var changed []control.RouteAssignment
+	for _, assignment := range current {
+		if hash, ok := held[assignment.AssignmentID]; !ok || hash != canonicalRouteHash([]control.RouteAssignment{assignment}) {
+			changed = append(changed, assignment)
+		}
+	}
+	return changed
 }
 
 func (w *RouteWorker) flushCanonicalDetached(ctx context.Context) error {

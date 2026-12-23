@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
@@ -80,7 +81,7 @@ func TestInboxShareScopeIsAcceptedOnlyOnTheShareRoute(t *testing.T) {
 	}
 	router := NewRouter(Options{
 		Config: config.Default(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: &auth.Service{}, DeviceAuth: &auth.DeviceService{},
-		PreviewLeases: struct{ PreviewLeaseAPI }{}, PreviewTunnelAPI: struct{ PreviewTunnelAPI }{}, LazyPolicies: struct{ LazyPolicyAPI }{},
+		PreviewLeases: struct{ PreviewLeaseAPI }{}, Tunnels: struct{ tunnelv1.API }{}, PreviewTunnelAPI: struct{ PreviewTunnelAPI }{}, LazyPolicies: struct{ LazyPolicyAPI }{},
 		IPRules: &accessrules.Store{}, Machines: &usermachines.Service{}, Inbox: &fakeInboxAPI{},
 	})
 	param := regexp.MustCompile(`\{[^}]+\}`)

@@ -16,7 +16,7 @@ import (
 )
 
 func TestLinuxSystemTrustInstallActivatesAndIsIdempotent(t *testing.T) {
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 	root, err := parseLocalTrustRoot(rootPEM)
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +48,7 @@ func TestLinuxSystemTrustInstallActivatesAndIsIdempotent(t *testing.T) {
 		t.Fatalf("system trust updater ran %d times; want once", runs)
 	}
 
-	foreignPath := linuxOwnedTrustPath(trust, testBrowserDomain)
+	foreignPath := linuxOwnedTrustPath(trust, localRootName)
 	if err = os.WriteFile(foreignPath, []byte("foreign certificate"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestLinuxUserTrustInstallsAndRemovesExactOwnedRoot(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("browser trust cleanup refuses root by design; this runs in the unprivileged test step")
 	}
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 	root, err := parseLocalTrustRoot(rootPEM)
 	if err != nil {
 		t.Fatal(err)
@@ -191,7 +191,7 @@ func TestLinuxUserTrustIsSystemTrustForRoot(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("needs root; runs in tools/cli-root-tests.sh")
 	}
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 	root, err := parseLocalTrustRoot(rootPEM)
 	if err != nil {
 		t.Fatal(err)
@@ -268,7 +268,7 @@ func TestLinuxFirefoxProfileIndexAllowsOrdinaryReadPermissions(t *testing.T) {
 }
 
 func TestLinuxUserTrustRefusesCorruptReceiptAndNicknameConflict(t *testing.T) {
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 	root, err := parseLocalTrustRoot(rootPEM)
 	if err != nil {
 		t.Fatal(err)
@@ -321,12 +321,12 @@ func TestLinuxUserTrustRetiresPriorReceiptsAndKeepsActiveRoot(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("user-scoped browser trust test must not run as root")
 	}
-	_, _, oldPEM := renewalFixture(t, 365)
+	oldPEM := localRootPEM(t)
 	oldRoot, err := parseLocalTrustRoot(oldPEM)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, activePEM := renewalFixture(t, 365)
+	activePEM := localRootPEM(t)
 	activeRoot, err := parseLocalTrustRoot(activePEM)
 	if err != nil {
 		t.Fatal(err)
@@ -368,7 +368,7 @@ func TestLinuxUserTrustRetiresPriorReceiptsAndKeepsActiveRoot(t *testing.T) {
 }
 
 func TestLinuxNSSCertificatePresenceRequiresSSLTrust(t *testing.T) {
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 	root, err := parseLocalTrustRoot(rootPEM)
 	if err != nil {
 		t.Fatal(err)
@@ -399,8 +399,8 @@ func TestNSSOutputLimit(t *testing.T) {
 
 // A browser database that returns several certificates for one nickname still holds our root.
 func TestLinuxNSSRootPresentWhenTheNicknameListsSeveralCertificates(t *testing.T) {
-	_, _, otherPEM := renewalFixture(t, 365)
-	_, _, rootPEM := renewalFixture(t, 365)
+	otherPEM := localRootPEM(t)
+	rootPEM := localRootPEM(t)
 	root, err := parseLocalTrustRoot(rootPEM)
 	if err != nil {
 		t.Fatal(err)
@@ -425,12 +425,12 @@ func TestLinuxUserTrustInstallsTheActiveRootDespiteAnUnretirableOldEntry(t *test
 	if os.Geteuid() == 0 {
 		t.Skip("user-scoped browser trust test must not run as root")
 	}
-	_, _, oldPEM := renewalFixture(t, 365)
+	oldPEM := localRootPEM(t)
 	oldRoot, err := parseLocalTrustRoot(oldPEM)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, activePEM := renewalFixture(t, 365)
+	activePEM := localRootPEM(t)
 	activeRoot, err := parseLocalTrustRoot(activePEM)
 	if err != nil {
 		t.Fatal(err)
@@ -452,7 +452,7 @@ func TestLinuxUserTrustInstallsTheActiveRootDespiteAnUnretirableOldEntry(t *test
 		t.Fatal(err)
 	}
 	// The old nickname now holds material that is not the old root (what the device showed).
-	_, _, strangerPEM := renewalFixture(t, 365)
+	strangerPEM := localRootPEM(t)
 	stranger := append(append([]byte(nil), strangerPEM...), strangerPEM...)
 	fake.certificates[profile+"\x00"+localTrustNickname(oldRoot)] = stranger
 
@@ -475,7 +475,7 @@ func TestLinuxUserTrustFinishesAnInstallCutOffBeforeItsTrust(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("browser trust refuses root by design; this runs in the unprivileged test step")
 	}
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 	root, err := parseLocalTrustRoot(rootPEM)
 	if err != nil {
 		t.Fatal(err)
@@ -524,8 +524,8 @@ func TestLinuxUserTrustFinishesAnInstallCutOffBeforeItsTrust(t *testing.T) {
 // leaves its Paperboat root at the same owned trust path. That orphan root is
 // replaced, so pb install recovers; any other content is still preserved.
 func TestLinuxSystemTrustReplacesOrphanedPaperboatRoot(t *testing.T) {
-	_, _, oldPEM := renewalFixture(t, 365)
-	_, _, rootPEM := renewalFixture(t, 365)
+	oldPEM := localRootPEM(t)
+	rootPEM := localRootPEM(t)
 	root, err := parseLocalTrustRoot(rootPEM)
 	if err != nil {
 		t.Fatal(err)
@@ -536,7 +536,7 @@ func TestLinuxSystemTrustReplacesOrphanedPaperboatRoot(t *testing.T) {
 	if err = os.Mkdir(trust, 0755); err != nil {
 		t.Fatal(err)
 	}
-	path := linuxOwnedTrustPath(trust, localTrustDomain(root))
+	path := linuxOwnedTrustPath(trust, localRootName)
 	if err = os.WriteFile(path, oldPEM, 0644); err != nil {
 		t.Fatal(err)
 	}

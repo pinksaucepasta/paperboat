@@ -155,6 +155,14 @@ func (r privateAccessRoute) private() bool {
 	return r.currentLease == nil || r.currentLease().AccessMode == "private"
 }
 
+// expiresAt: a preview made permanent lost the time limit it was registered with; it is unregistered when it ends.
+func (r privateAccessRoute) expiresAt(now time.Time) time.Time {
+	if r.currentLease != nil && r.currentLease().Permanent {
+		return now.Add(privateEndpointRouteLifetime)
+	}
+	return r.admission.ExpiresAt
+}
+
 // PrivateAccessSource is the stable hostd-owned PAC and CONNECT source. It
 // publishes only currently attached private names and reauthorizes every
 // opened stream with the renewable machine credential.
@@ -409,7 +417,7 @@ func (s *PrivateAccessSource) Open(ctx context.Context, host string) (io.ReadWri
 	if closed {
 		return nil, privatepreviewproxy.ErrAccessTemporarilyUnavailable
 	}
-	if !ok || !entry.admission.ExpiresAt.After(s.now()) {
+	if !ok || !entry.expiresAt(s.now()).After(s.now()) {
 		if entry.accessor == nil {
 			return nil, privatepreviewproxy.ErrAccessForbidden
 		}
@@ -434,8 +442,8 @@ func (s *PrivateAccessSource) Open(ctx context.Context, host string) (io.ReadWri
 		return nil, privatepreviewproxy.ErrAccessTemporarilyUnavailable
 	}
 	expires := s.now().Add(privateAccessGrantTTL)
-	if entry.admission.ExpiresAt.Before(expires) {
-		expires = entry.admission.ExpiresAt
+	if limit := entry.expiresAt(s.now()); limit.Before(expires) {
+		expires = limit
 	}
 	expires = expires.UTC().Truncate(time.Second)
 	binding := entry.admission.Binding

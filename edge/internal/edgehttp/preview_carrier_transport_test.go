@@ -41,7 +41,7 @@ func TestDataCarrierPreviewRegistryFencesReplacementGeneration(t *testing.T) {
 	if err := registry.Attach(routeOne); err != nil {
 		t.Fatal(err)
 	}
-	routeTwo := DataCarrierPreviewRoute{RouteID: routeOne.RouteID, Hostname: routeOne.Hostname, Kind: routeOne.Kind, EdgeProcessEpoch: routeOne.EdgeProcessEpoch, Revision: 1, Server: serverTwo}
+	routeTwo := DataCarrierPreviewRoute{RouteID: routeOne.RouteID, Hostname: routeOne.Hostname, Kind: routeOne.Kind, AccessMode: "public", EdgeProcessEpoch: routeOne.EdgeProcessEpoch, Revision: 1, Server: serverTwo}
 	if err := registry.Attach(routeTwo); err != nil {
 		t.Fatalf("replacement attach: %v", err)
 	}
@@ -59,8 +59,15 @@ func TestDataCarrierPreviewRegistryFencesReplacementGeneration(t *testing.T) {
 	if got, ok := registry.Lookup(routeOne.Hostname); !ok || got.Server != serverTwo {
 		t.Fatalf("old server completion removed replacement: %+v, ok=%v", got, ok)
 	}
-	if err := registry.Attach(routeOne); !errors.Is(err, ErrDataCarrierPreviewRegistryStale) {
-		t.Fatalf("stale replacement error = %v, want %v", err, ErrDataCarrierPreviewRegistryStale)
+	// Its closed carrier is a standby until the registry has seen it close.
+	for deadline := time.Now().Add(time.Second); ; time.Sleep(time.Millisecond) {
+		err := registry.Attach(routeOne)
+		if errors.Is(err, ErrDataCarrierPreviewRegistryStale) {
+			break
+		}
+		if err != nil || time.Now().After(deadline) {
+			t.Fatalf("stale replacement error = %v, want %v", err, ErrDataCarrierPreviewRegistryStale)
+		}
 	}
 	olderProcessIdentity := identityTwo
 	olderProcessIdentity.Generation = 3
@@ -68,7 +75,7 @@ func TestDataCarrierPreviewRegistryFencesReplacementGeneration(t *testing.T) {
 	olderProcessServer, olderProcessClient := testEdgePreviewCarrierPair(t, olderProcessIdentity)
 	defer olderProcessClient.Close()
 	defer olderProcessServer.Close()
-	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: routeOne.RouteID, Hostname: routeOne.Hostname, Kind: routeOne.Kind, EdgeProcessEpoch: routeOne.EdgeProcessEpoch, Revision: 2, Server: olderProcessServer}); !errors.Is(err, ErrDataCarrierPreviewRegistryStale) {
+	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: routeOne.RouteID, Hostname: routeOne.Hostname, Kind: routeOne.Kind, AccessMode: "public", EdgeProcessEpoch: routeOne.EdgeProcessEpoch, Revision: 2, Server: olderProcessServer}); !errors.Is(err, ErrDataCarrierPreviewRegistryStale) {
 		t.Fatalf("older process with newer config error = %v", err)
 	}
 	otherAccountIdentity := identityTwo
@@ -78,7 +85,7 @@ func TestDataCarrierPreviewRegistryFencesReplacementGeneration(t *testing.T) {
 	otherAccountServer, otherAccountClient := testEdgePreviewCarrierPair(t, otherAccountIdentity)
 	defer otherAccountClient.Close()
 	defer otherAccountServer.Close()
-	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: routeOne.RouteID, Hostname: routeOne.Hostname, Kind: routeOne.Kind, EdgeProcessEpoch: routeOne.EdgeProcessEpoch, Revision: 2, Server: otherAccountServer}); !errors.Is(err, ErrDataCarrierPreviewRegistryStale) {
+	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: routeOne.RouteID, Hostname: routeOne.Hostname, Kind: routeOne.Kind, AccessMode: "public", EdgeProcessEpoch: routeOne.EdgeProcessEpoch, Revision: 2, Server: otherAccountServer}); !errors.Is(err, ErrDataCarrierPreviewRegistryStale) {
 		t.Fatalf("cross-account replacement error = %v", err)
 	}
 

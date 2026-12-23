@@ -84,7 +84,7 @@ func TestPrivateDurableRouteRejectsPublicBrowserProof(t *testing.T) {
 	rule := route.RouteRule{
 		ID: "route_private_01", Revision: 1, Generation: 1,
 		RouteID: "route_private_01", RouteGeneration: 1,
-		AssignmentID: "operation_1", AssignmentGeneration: 5, ResourceKind: "tunnel", SessionGeneration: 4, AccountID: "account_1", HostID: "machine_1", TunnelID: "preview_1", ConnectorSessionID: "session_1", ConnectorProcessGeneration: 2, ConfigGeneration: 3, Node: "edge_1", EdgeProcessEpoch: "epoch_1",
+		AssignmentID: "operation_1", AssignmentGeneration: 5, ResourceKind: "tunnel", SessionGeneration: 4, AccountID: "account_1", HostID: "machine_1", TunnelID: "tunnel_1", ConnectorID: "connector_1", ConnectorSessionID: "session_1", ConnectorProcessGeneration: 2, ConfigGeneration: 3, Node: "edge_1", EdgeProcessEpoch: "epoch_1",
 		Kind: route.TunnelHTTPSWSS, Hostname: "tunnel.example.test", Target: "carrier://tunnel_01/route_private_01",
 		Protocol: "http", AccessMode: "private", DesiredState: "active", ObservedState: "ready",
 	}
@@ -125,7 +125,7 @@ func TestPrivateDurableRouteAcceptsOnlyInternalCarrierToken(t *testing.T) {
 	routes := route.NewRegistry("runtime.example.test")
 	rule := route.RouteRule{
 		ID: "route_private_01", Revision: 1, RouteID: "route_private_01", RouteGeneration: 1, Generation: 1,
-		AssignmentID: "operation_1", AssignmentGeneration: 5, ResourceKind: "tunnel", SessionGeneration: 4, AccountID: "account_1", HostID: "machine_1", TunnelID: "preview_1", ConnectorSessionID: "session_1", ConnectorProcessGeneration: 2, ConfigGeneration: 3, Node: "edge_1", EdgeProcessEpoch: "epoch_1",
+		AssignmentID: "operation_1", AssignmentGeneration: 5, ResourceKind: "tunnel", SessionGeneration: 4, AccountID: "account_1", HostID: "machine_1", TunnelID: "tunnel_1", ConnectorID: "connector_1", ConnectorSessionID: "session_1", ConnectorProcessGeneration: 2, ConfigGeneration: 3, Node: "edge_1", EdgeProcessEpoch: "epoch_1",
 		Kind: route.TunnelHTTPSWSS, Hostname: "tunnel.example.test", Target: "carrier://tunnel_01/route_private_01",
 		Protocol: "http", AccessMode: "private", DesiredState: "active", ObservedState: "ready",
 	}
@@ -141,7 +141,7 @@ func TestPrivateDurableRouteAcceptsOnlyInternalCarrierToken(t *testing.T) {
 	const token = "private-access-token-0123456789abcdef"
 	connections := NewPrivateAccessConnectionRegistry()
 	expires := time.Now().Add(time.Minute)
-	accessRequest := connectorprotocol.PrivateAccessRequest{AccountID: "account_1", ResourceKind: "tunnel", ResourceID: "preview_1", RouteID: "route_private_01", Audience: "paperboat-preview-http", MachineID: "machine_1", SessionID: "installation_4", InstallationGeneration: 4, ExpiresAt: expires, Nonce: "nonce_1", OperationID: "operation_1", CarrierSessionID: "session_1", RouteGeneration: 1, ProcessGeneration: 2, ConfigGeneration: 3, SessionGeneration: 4, AssignmentGeneration: 5, EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_1", Protocol: "http", Method: http.MethodConnect, Host: "tunnel.example.test", Path: "/", IdempotencyKey: "access_1", RequestID: "request_1", CorrelationID: "correlation_1"}
+	accessRequest := connectorprotocol.PrivateAccessRequest{AccountID: "account_1", ResourceKind: "tunnel", ResourceID: "tunnel_1", RouteID: "route_private_01", ConnectorID: "connector_1", Audience: "paperboat-tunnel-http", MachineID: "machine_1", SessionID: "installation_4", InstallationGeneration: 4, ExpiresAt: expires, Nonce: "nonce_1", OperationID: "operation_1", CarrierSessionID: "session_1", RouteGeneration: 1, ProcessGeneration: 2, ConfigGeneration: 3, SessionGeneration: 4, AssignmentGeneration: 5, EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_1", Protocol: "http", Method: http.MethodConnect, Host: "tunnel.example.test", Path: "/", IdempotencyKey: "access_1", RequestID: "request_1", CorrelationID: "correlation_1"}
 	_, err := connections.Register("127.0.0.1:41001", accessRequest, expires)
 	if err != nil {
 		t.Fatal(err)
@@ -366,7 +366,7 @@ func TestPreservesRequestAndSanitizesHeaders(t *testing.T) {
 		w.WriteHeader(http.StatusCreated)
 	}))
 	request := httptest.NewRequest(http.MethodPatch, "/a/b?q=one%20two", strings.NewReader("payload"))
-	request.Host = "App.Preview.Example.Test."
+	request.Host = "App.Tunnels.Example.Test."
 	request.RemoteAddr = "10.0.0.2:1234"
 	request.Header.Set("X-Forwarded-For", "198.51.100.4, 10.1.1.1")
 	request.Header.Set("Forwarded", "for=secret")

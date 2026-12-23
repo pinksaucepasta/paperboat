@@ -12,15 +12,14 @@ func TestPrivateConnectionBindsExactRouteAndFencesStaleClose(t *testing.T) {
 	registry := NewPrivateAccessConnectionRegistry()
 	registry.now = func() time.Time { return now }
 	request := edgePrivateAccessRequest(now)
-	request.RouteID = "route_a"
-	request.ResourceID = "preview_a"
+	request.RouteID, request.ResourceID = "tunnel_a", "tunnel_a"
 	request.RouteGeneration = 7
 	request.AssignmentGeneration = 9
 	token, err := registry.Register("127.0.0.1:41001", request, request.ExpiresAt)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ruleA := route.RouteMatch{Host: request.Host, Rule: route.RouteRule{ID: "route_a", Revision: 7, AssignmentID: request.OperationID, ResourceKind: request.ResourceKind, SessionGeneration: request.SessionGeneration, AssignmentGeneration: 9, AccountID: request.AccountID, HostID: "connector_host_other_machine", TunnelID: "preview_a", ConnectorID: request.ConnectorID, ConnectorSessionID: request.CarrierSessionID, ConnectorProcessGeneration: request.ProcessGeneration, ConfigGeneration: request.ConfigGeneration, Node: request.EdgeNodeID, EdgeProcessEpoch: request.EdgeProcessEpoch}}
+	ruleA := route.RouteMatch{Host: request.Host, Rule: route.RouteRule{ID: "tunnel_a", Leased: true, Revision: 7, AssignmentID: request.OperationID, ResourceKind: request.ResourceKind, SessionGeneration: request.SessionGeneration, AssignmentGeneration: 9, AccountID: request.AccountID, HostID: "connector_host_other_machine", TunnelID: "tunnel_a", ConnectorID: request.ConnectorID, ConnectorSessionID: request.CarrierSessionID, ConnectorProcessGeneration: request.ProcessGeneration, ConfigGeneration: request.ConfigGeneration, Node: request.EdgeNodeID, EdgeProcessEpoch: request.EdgeProcessEpoch}}
 	if status, ok := registry.Authorize("127.0.0.1:41001", ruleA); !ok || status != 200 {
 		t.Fatalf("route A status=%d ok=%v", status, ok)
 	}
@@ -62,7 +61,7 @@ func TestPrivateConnectionDomainAliasesKeepAuthoritativeRouteBinding(t *testing.
 			registry.now = func() time.Time { return now }
 			request := edgePrivateAccessRequest(now)
 			request.Host = host
-			request.RouteID = "route_a"
+			request.RouteID, request.ConnectorID = "route_a", "connector_1"
 			request.RouteGeneration = 7
 			request.AssignmentGeneration = 9
 			if _, err := registry.Register("127.0.0.1:41001", request, request.ExpiresAt); err != nil {

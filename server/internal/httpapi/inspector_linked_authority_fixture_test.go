@@ -33,6 +33,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/nodeauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/testauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
 type inspectorLinkedAuthority struct {
@@ -150,13 +151,13 @@ func newInspectorLinkedAuthority(t *testing.T, database *db.DB, now time.Time, s
 		}
 		return out
 	}
-	previewAccess, tunnelAccess := access("preview", lease, lease), access("tunnel", tunnel, route)
-	// F1 follow-up: a draining edge keeps resolving preview and tunnel inspect access until its drain deadline
+	previewAccess, tunnelAccess := access("tunnel", lease, testutil.LeasedTunnel{ID: lease}.Route()), access("tunnel", tunnel, route)
+	// F1 follow-up: a draining edge keeps resolving temporary and lasting tunnels' inspect access until its drain deadline
 	// (plain drain and a drain-move's 90 s alike), refuses after it, and resolves again once back to ready.
 	resolveBoth := func() (error, error) {
 		t.Helper()
 		var errs [2]error
-		for i, k := range [][3]string{{"preview", lease, lease}, {"tunnel", tunnel, route}} {
+		for i, k := range [][3]string{{"tunnel", lease, testutil.LeasedTunnel{ID: lease}.Route()}, {"tunnel", tunnel, route}} {
 			credential, e := service.Issue(ctx, inspectaccess.IssueRequest{AccountID: owner, ResourceKind: k[0], ResourceID: k[1], RouteID: k[2], Action: "inspect", TTL: time.Minute})
 			if e != nil {
 				t.Fatal(e)
@@ -169,16 +170,16 @@ func newInspectorLinkedAuthority(t *testing.T, database *db.DB, now time.Time, s
 	for _, grace := range []string{"10 minutes", "90 seconds"} {
 		exec(`UPDATE paperboat.control_tunnel_nodes SET state='draining',ready=false,drain_deadline=now()+$2::interval,last_heartbeat_at=now() WHERE id=$1`, node, grace)
 		if pe, te := resolveBoth(); pe != nil || te != nil {
-			t.Fatalf("draining edge (deadline in %s) refused inspect access: preview=%v tunnel=%v", grace, pe, te)
+			t.Fatalf("draining edge (deadline in %s) refused inspect access: temporary=%v lasting=%v", grace, pe, te)
 		}
 	}
 	exec(`UPDATE paperboat.control_tunnel_nodes SET drain_deadline=now()-interval '1 second' WHERE id=$1`, node)
 	if pe, te := resolveBoth(); pe == nil || te == nil {
-		t.Fatalf("drained edge resolved inspect access after the deadline: preview=%v tunnel=%v", pe, te)
+		t.Fatalf("drained edge resolved inspect access after the deadline: temporary=%v lasting=%v", pe, te)
 	}
 	exec(`UPDATE paperboat.control_tunnel_nodes SET state='ready',ready=true,drain_deadline=NULL,last_heartbeat_at=now() WHERE id=$1`, node)
 	if pe, te := resolveBoth(); pe != nil || te != nil {
-		t.Fatalf("inspect access not restored after the edge returned to ready: preview=%v tunnel=%v", pe, te)
+		t.Fatalf("inspect access not restored after the edge returned to ready: temporary=%v lasting=%v", pe, te)
 	}
 	lifetime, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -232,11 +233,11 @@ func TestInspectorLinkedAuthorityProductionPostgres(t *testing.T) {
 	server.TLS = linked.TLSConfig
 	server.StartTLS()
 	t.Cleanup(server.Close)
-	grant, err := inspectaccess.NewService(database).Issue(t.Context(), inspectaccess.IssueRequest{AccountID: owner, ResourceKind: "preview", ResourceID: lease, RouteID: lease, Action: "inspect", TTL: time.Minute})
+	grant, err := inspectaccess.NewService(database).Issue(t.Context(), inspectaccess.IssueRequest{AccountID: owner, ResourceKind: "tunnel", ResourceID: lease, RouteID: testutil.LeasedTunnel{ID: lease}.Route(), Action: "inspect", TTL: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, _ := json.Marshal(map[string]string{"credential_token": grant.Token, "resource_kind": "preview", "resource_id": lease, "route_id": lease, "action": "inspect"})
+	body, _ := json.Marshal(map[string]string{"credential_token": grant.Token, "resource_kind": "tunnel", "resource_id": lease, "route_id": testutil.LeasedTunnel{ID: lease}.Route(), "action": "inspect"})
 	digest := sha256.Sum256(body)
 	issued := time.Now().UTC()
 	proofBody, _ := json.Marshal(map[string]any{"machine_id": linked.Descriptor["MachineID"], "environment_id": linked.Descriptor["EnvironmentID"], "installation_generation": 1, "operation_id": "inspector-proof-" + suffix, "nonce": proofTestNonce(), "method": "POST", "path": "/v1/inspector/authorize", "body_sha256": base64.RawURLEncoding.EncodeToString(digest[:]), "issued_at": issued, "expires_at": issued.Add(time.Minute)})
@@ -256,7 +257,7 @@ func TestInspectorLinkedAuthorityProductionPostgres(t *testing.T) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("production machine-proof inspector authorization status=%d", response.StatusCode)
 	}
-	edgeBody, _ := json.Marshal(map[string]string{"credential_token": grant.Token, "resource_kind": "preview", "resource_id": lease, "route_id": lease, "action": "inspect", "edge_node_id": node, "process_epoch": "epoch-ih-" + suffix})
+	edgeBody, _ := json.Marshal(map[string]string{"credential_token": grant.Token, "resource_kind": "tunnel", "resource_id": lease, "route_id": testutil.LeasedTunnel{ID: lease}.Route(), "action": "inspect", "edge_node_id": node, "process_epoch": "epoch-ih-" + suffix})
 	for _, allowed := range []bool{true, false} {
 		req, _ := http.NewRequest(http.MethodPost, server.URL+"/v1/edge/inspector/access", bytes.NewReader(edgeBody))
 		req.Header.Set("Content-Type", "application/json")

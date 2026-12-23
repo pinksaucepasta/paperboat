@@ -822,7 +822,9 @@ func (s *Session) watchOwner(ownerDone <-chan struct{}) {
 	defer safego.Report()
 	select {
 	case <-ownerDone:
-		s.cancel()
+		if !s.currentLease().Permanent { // made permanent, it needs no owner any more: the server ends it
+			s.cancel()
+		}
 	case <-s.ctx.Done():
 	}
 }

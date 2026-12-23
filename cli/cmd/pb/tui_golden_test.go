@@ -41,7 +41,7 @@ func TestTUIScreensGolden(t *testing.T) {
 	root.SetContext(ctx)
 	view := testHomeView()
 	view.inbox = 1
-	form := &shareForm{options: shareOptions{target: "3000"}, defaults: policy.DefaultAccess{Previews: "public", Tunnels: "public"}, submit: selector.Item{ID: "submit", Title: "Share", Description: "Make the link and copy it", Action: true}}
+	form := &shareForm{options: shareOptions{target: "3000"}, defaults: policy.DefaultAccess{Tunnels: "public"}, submit: selector.Item{ID: "submit", Title: "Share", Description: "Make the link and copy it", Action: true}}
 	link := shareLink{temporary: true, id: "preview_1", url: "https://quiet-river-7.preview.example.test", target: "http://127.0.0.1:3000", access: "private", state: "ready", here: true}
 	change := &shareForm{change: true, suggest: "quiet-river-7", options: shareOptions{target: link.target, access: "private"}, submit: selector.Item{ID: "submit", Title: "Save", Description: "The link stays the same", Action: true}}
 	permanent := *change
@@ -59,7 +59,7 @@ func TestTUIScreensGolden(t *testing.T) {
 		"link-file":     {Title: link.url, Subtitle: "Who can open it: Only me", Items: linkItems(sharedFile)},
 		"link-change":   {Title: "Change " + link.url, Items: change.items()},
 		"link-named":    {Title: "Change " + link.url, Items: permanent.items()},
-		"tunnel":        {Title: "https://docs.example.test", Items: linkItems(shareLink{kind: "tunnel", url: "https://docs.example.test"})},
+		"tunnel":        {Title: "https://docs.example.test", Items: linkItems(shareLink{url: "https://docs.example.test"})},
 		"settings":      {Title: "Settings", Subtitle: "Preferences are local to this computer", Items: settingsItems(root, draft)},
 		"machine":       {Title: "studio", Subtitle: "online", Items: machineHomeActions(machine)},
 	}

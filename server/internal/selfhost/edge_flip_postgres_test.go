@@ -144,11 +144,9 @@ VALUES($1,'default','1.0','epoch','ready',true,now(),CASE WHEN $1=$2 THEN $3 ELS
 			t.Fatalf("%s after the flip to self-hosted: target=%q record=%s %q gen %d", id, target, typ, value, generation)
 		}
 	}
-	for _, topic := range []string{"tunnels", "previews"} {
-		var woken int
-		if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic=$2`, machine, topic).Scan(&woken); err != nil || woken != 1 {
-			t.Fatalf("machine not woken on %s by a pool flip: %d %v", topic, woken, err)
-		}
+	var woken int
+	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.machine_topic_generations WHERE machine_id=$1 AND topic='tunnels'`, machine).Scan(&woken); err != nil || woken != 1 {
+		t.Fatalf("machine not woken by a pool flip: %d %v", woken, err)
 	}
 
 	// 4. self-hosted -> managed through a pair: the placement is gone and the domains name the managed targets.

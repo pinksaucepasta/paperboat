@@ -208,8 +208,8 @@ func fleetEdges(ctx context.Context, t *testing.T, store *db.DB, count int) {
 	t.Helper()
 	beat := func() {
 		for i := 1; i <= count; i++ {
-			_, err := store.SQL().ExecContext(context.Background(), `INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,carrier_endpoint_host,carrier_endpoint_tcp_port,carrier_endpoint_quic_port,carrier_server_spki_sha256,carrier_server_certificate_chain_pem,tls_spki_sha256,public_ingress_verified_at)
-VALUES($1,'default','1.0',$3,'ready',true,now(),'region',$2,ARRAY['edge'],ARRAY['http3','http2'],0,now(),now()+interval '1 hour',replace($1,'_','-')||'.example.test',7272,7273,'sha256:' || repeat('ab',32),'pem',decode(repeat('ab',32),'hex'),now())
+			_, err := store.SQL().ExecContext(context.Background(), `INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,carrier_endpoint_host,carrier_endpoint_tcp_port,carrier_endpoint_quic_port,carrier_server_spki_sha256,carrier_server_certificate_chain_pem,tls_spki_sha256,public_ingress_ipv4,public_ingress_verified_at)
+VALUES($1,'default','1.0',$3,'ready',true,now(),'region',$2,ARRAY['edge'],ARRAY['http3','http2'],0,now(),now()+interval '1 hour',replace($1,'_','-')||'.example.test',7272,7273,'sha256:' || repeat('ab',32),'pem',decode(repeat('ab',32),'hex'),'127.0.0.1',now())
 ON CONFLICT (id) DO UPDATE SET last_heartbeat_at=now(),registry_expires_at=now()+interval '1 hour',capacity_observed_at=now(),ready=true,state='ready'`,
 				"fleet_edge_"+strconv.Itoa(i), "domain-"+strconv.Itoa(i), capacityEdgeEpoch)
 			if err != nil {
@@ -219,6 +219,16 @@ ON CONFLICT (id) DO UPDATE SET last_heartbeat_at=now(),registry_expires_at=now()
 		}
 	}
 	beat()
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.operator_regions(id,display_name,enabled) VALUES('region','Load region',true) ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= count; i++ { // each signs in with its own credential, as an enrolled managed node does
+		node := "fleet_edge_" + strconv.Itoa(i)
+		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete)
+VALUES($1,$1,sha256(convert_to($1,'UTF8')),sha256(convert_to($2,'UTF8')),'fixture','load edge','tunnel','global','global',$1,true) ON CONFLICT DO NOTHING`, node, capacityEdgeCredential+node); err != nil {
+			t.Fatal(err)
+		}
+	}
 	go func() {
 		for ticker := time.NewTicker(5 * time.Second); ; {
 			select {
@@ -289,7 +299,7 @@ func fleetLoop(ctx context.Context, base string, m fleetMachine, client *http.Cl
 		return time.Duration(float64(d) * (0.5 + float64(time.Now().UnixNano()%1000)/1000))
 	}
 	topics := map[string]int64{}
-	for _, name := range []string{"machine_access", "peer_network", "previews", "tunnels", "config", "inventory", "private_routes", "machine_services"} {
+	for _, name := range []string{"machine_access", "peer_network", "tunnels", "config", "inventory", "private_routes", "machine_services"} {
 		topics[name] = 0
 	}
 	wg.Add(3)

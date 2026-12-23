@@ -184,13 +184,14 @@ func validPreviewHTTPSURL(value string) bool {
 	return err == nil && endpoint.Scheme == "https" && endpoint.Hostname() != "" && endpoint.User == nil && endpoint.Opaque == "" && endpoint.RawQuery == "" && endpoint.Fragment == "" && (endpoint.Path == "" || endpoint.Path == "/") && (endpoint.RawPath == "" || endpoint.RawPath == "/")
 }
 
-// samePreviewLeaseIdentity ignores the access mode: its owner may change who can open a running preview.
+// samePreviewLeaseIdentity ignores the access mode: its owner may change who can open a running preview. right is the
+// server's answer: a temporary tunnel made permanent lost its time limit.
 func samePreviewLeaseIdentity(left, right PreviewLease) bool {
 	return left.ID == right.ID &&
 		left.AccountID == right.AccountID && left.ActorID == right.ActorID &&
 		left.OwnerMachineID == right.OwnerMachineID && left.OwnerSessionID == right.OwnerSessionID && left.OwnerSessionKind == right.OwnerSessionKind &&
 		left.Target == right.Target &&
-		left.CreatedAt.Equal(right.CreatedAt) && equalPreviewOptionalTime(left.UserDeadline, right.UserDeadline)
+		left.CreatedAt.Equal(right.CreatedAt) && (right.Permanent || equalPreviewOptionalTime(left.UserDeadline, right.UserDeadline))
 }
 
 func equalPreviewOptionalTime(left, right *time.Time) bool {

@@ -55,7 +55,7 @@ func TestPrivateTCPFullAuthenticatedEdgePath(t *testing.T) {
 	accessorIdentity.HostID = "accessor_1"
 	request := edgePrivateAccessRequest(now)
 	request.AccountID, request.MachineID = accessorIdentity.AccountID, accessorIdentity.HostID
-	request.ResourceKind, request.ResourceID = "tunnel", durableIdentity.TunnelID
+	request.ResourceID, request.RouteID = durableIdentity.TunnelID, "route_1"
 	request.Audience, request.Protocol = "paperboat-tunnel-tcp", "tcp"
 	request.Method, request.Host, request.Path = "", "", ""
 	request.ConnectorID, request.CarrierSessionID = durableIdentity.ConnectorID, durableIdentity.SessionID
@@ -240,8 +240,8 @@ func TestPrivateTCPFullAuthenticatedEdgePath(t *testing.T) {
 
 func edgePrivateAccessRequest(now time.Time) connectorprotocol.PrivateAccessRequest {
 	return connectorprotocol.PrivateAccessRequest{
-		AccountID: "account_1", ResourceKind: "tunnel", ResourceID: "preview_1", RouteID: "route_1",
-		Audience: "paperboat-preview-http", MachineID: "machine_1", SessionID: "installation_1", InstallationGeneration: 1,
+		AccountID: "account_1", ResourceKind: "tunnel", ResourceID: "tunnel_1", RouteID: "tunnel_1",
+		Audience: "paperboat-tunnel-http", MachineID: "machine_1", SessionID: "installation_1", InstallationGeneration: 1,
 		ExpiresAt: now.Add(time.Minute), Nonce: "nonce_1", OperationID: "operation_1", CarrierSessionID: "session_1",
 		RouteGeneration: 1, ProcessGeneration: 2, ConfigGeneration: 3, SessionGeneration: 4, AssignmentGeneration: 5,
 		EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_1", Protocol: "http", Method: http.MethodConnect,
@@ -324,8 +324,7 @@ func TestPrivateAccessStreamBridgeMapsAuthorizationFailures(t *testing.T) {
 
 func TestPrivateTCPRuleMatchesTheEngineRouteRuleAndRequiresExactGenerations(t *testing.T) {
 	request := edgePrivateAccessRequest(time.Now().UTC())
-	request.ResourceKind = "tunnel"
-	request.ResourceID = "tunnel_1"
+	request.RouteID = "route_1"
 	request.Audience = "paperboat-tunnel-tcp"
 	request.Protocol = "tcp"
 	request.Method, request.Host, request.Path = "", "", ""
@@ -807,7 +806,7 @@ func TestPrivateTCPStreamClosesWhenIdle(t *testing.T) {
 	identity := testEdgePreviewIdentity(2, 3)
 	server, client := testEdgePreviewCarrierPair(t, identity)
 	request := edgePrivateAccessRequest(now)
-	request.ResourceKind, request.ResourceID, request.Audience = "tunnel", "tunnel_1", "paperboat-tunnel-tcp"
+	request.RouteID, request.Audience = "route_1", "paperboat-tunnel-tcp"
 	request.Protocol, request.Method, request.Host, request.Path = "tcp", "", "", ""
 	request.AccountID, request.MachineID, request.CarrierSessionID, request.ConnectorID = identity.AccountID, identity.HostID, identity.SessionID, identity.ConnectorID
 	request.ProcessGeneration, request.ConfigGeneration = identity.ProcessGeneration, identity.Generation

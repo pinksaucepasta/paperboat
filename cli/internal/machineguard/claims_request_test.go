@@ -23,7 +23,7 @@ func TestGuardRefusesAMachineListenerRequestWithoutAccount(t *testing.T) {
 	if moved, err := g.assignClaim("1002", newer); err != nil || moved.IP == "127.100.1.7" {
 		t.Fatalf("another uid was not given the claimed address: ip=%q err=%v", moved.IP, err)
 	}
-	if status := g.runtimeStatus(); !slices.Contains(status.Features, FeatureAddressClaims) || slices.Contains(status.Features, FeatureGatewayRouting) != gatewayRouting {
+	if status := g.runtimeStatus(""); !slices.Contains(status.Features, FeatureAddressClaims) || slices.Contains(status.Features, FeatureGatewayRouting) != gatewayRouting {
 		t.Fatalf("status features=%v", status.Features)
 	}
 }

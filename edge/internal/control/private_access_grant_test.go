@@ -128,7 +128,7 @@ func TestAccessorAdmissionRejectsMalformedWireFields(t *testing.T) {
 			a.WildcardSuffix = "*.example.test"
 		},
 		"protocol resource mismatch": func(a *PrivateAccessCarrierAdmission) {
-			a.ResourceKind = "preview"
+			a.RouteID = a.ResourceID
 			a.OperationID = "operation_1"
 			a.ConnectorID = ""
 			a.TunnelName = ""

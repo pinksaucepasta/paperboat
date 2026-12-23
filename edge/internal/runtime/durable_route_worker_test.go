@@ -394,6 +394,7 @@ func TestRouteWorkerRestartDetachesSupersededActiveAssignmentAfterReplacement(t 
 
 type workerSnapshotSource struct {
 	snapshot control.RouteSnapshot
+	err      error
 }
 
 type appendRouteObserver struct {
@@ -406,7 +407,7 @@ func (o *appendRouteObserver) ObserveRoutes(_ context.Context, _ string, observa
 }
 
 func (s *workerSnapshotSource) DesiredRouteSnapshot(context.Context, string, string) (control.RouteSnapshot, error) {
-	return s.snapshot, nil
+	return s.snapshot, s.err
 }
 
 func (s *workerSnapshotSource) DesiredRoutes(context.Context, string) ([]control.RouteAssignment, error) {

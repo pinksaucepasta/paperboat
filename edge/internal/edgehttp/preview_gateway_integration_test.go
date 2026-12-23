@@ -33,6 +33,7 @@ func TestGatewayRoutesAttachedPreviewToCarrierTransport(t *testing.T) {
 		RouteID:          "preview_live",
 		Hostname:         "app.tunnels.example.test",
 		Kind:             runtimewire.TunnelRouteKind,
+		AccessMode:       "public",
 		EdgeProcessEpoch: "edge_epoch_1",
 		Revision:         1,
 		Server:           server,

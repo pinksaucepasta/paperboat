@@ -156,7 +156,7 @@ func TestInspectorHandlersPostgres(t *testing.T) {
 	handlers := &InspectorHandlers{Access: inspectaccess.NewService(database), Machine: inspectorMachineStub{proof: previewattachment.MachineProof{UserID: owner, MachineID: "mch_ih_" + suffix, OperationID: "op", InstallationGeneration: 1}}}
 
 	// Owner issuance carries the stable attachment triple.
-	recorder := inspectorHTTPRequest(t, handlers.IssueCredential, http.MethodPost, "/v1/inspector/credentials", fmt.Sprintf(`{"resource_kind":"preview","resource_id":%q,"route_id":%q,"action":"inspect","ttl_seconds":300}`, lease, lease), owner)
+	recorder := inspectorHTTPRequest(t, handlers.IssueCredential, http.MethodPost, "/v1/inspector/credentials", fmt.Sprintf(`{"resource_kind":"tunnel","resource_id":%q,"route_id":%q,"action":"inspect","ttl_seconds":300}`, lease, testutil.LeasedTunnel{ID: lease}.Route()), owner)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("owner issue = %d: %s", recorder.Code, recorder.Body.String())
 	}
@@ -168,29 +168,29 @@ func TestInspectorHandlersPostgres(t *testing.T) {
 	}
 
 	// Mate issuance honors the inspect grant; replay issuance is denied.
-	recorder = inspectorHTTPRequest(t, handlers.IssueCredential, http.MethodPost, "/v1/inspector/credentials", fmt.Sprintf(`{"resource_kind":"preview","resource_id":%q,"route_id":%q,"action":"inspect","ttl_seconds":60}`, lease, lease), mate)
+	recorder = inspectorHTTPRequest(t, handlers.IssueCredential, http.MethodPost, "/v1/inspector/credentials", fmt.Sprintf(`{"resource_kind":"tunnel","resource_id":%q,"route_id":%q,"action":"inspect","ttl_seconds":60}`, lease, testutil.LeasedTunnel{ID: lease}.Route()), mate)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("mate issue inspect = %d: %s", recorder.Code, recorder.Body.String())
 	}
-	recorder = inspectorHTTPRequest(t, handlers.IssueCredential, http.MethodPost, "/v1/inspector/credentials", fmt.Sprintf(`{"resource_kind":"preview","resource_id":%q,"route_id":%q,"action":"replay"}`, lease, lease), mate)
+	recorder = inspectorHTTPRequest(t, handlers.IssueCredential, http.MethodPost, "/v1/inspector/credentials", fmt.Sprintf(`{"resource_kind":"tunnel","resource_id":%q,"route_id":%q,"action":"replay"}`, lease, testutil.LeasedTunnel{ID: lease}.Route()), mate)
 	if recorder.Code != http.StatusForbidden {
 		t.Fatalf("mate issue replay = %d, want 403", recorder.Code)
 	}
 	// Strict bodies and unknown actions fail before any authority read.
-	recorder = inspectorHTTPRequest(t, handlers.IssueCredential, http.MethodPost, "/v1/inspector/credentials", fmt.Sprintf(`{"resource_kind":"preview","resource_id":%q,"route_id":%q,"action":"inspect","extra":1}`, lease, lease), mate)
+	recorder = inspectorHTTPRequest(t, handlers.IssueCredential, http.MethodPost, "/v1/inspector/credentials", fmt.Sprintf(`{"resource_kind":"tunnel","resource_id":%q,"route_id":%q,"action":"inspect","extra":1}`, lease, testutil.LeasedTunnel{ID: lease}.Route()), mate)
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("unknown field = %d, want 400", recorder.Code)
 	}
 
 	// Machine-channel authorize returns the 10-second decision; proof
 	// failures are 401 without touching authority.
-	authorizeBody := fmt.Sprintf(`{"credential_token":%q,"resource_kind":"preview","resource_id":%q,"route_id":%q,"action":"inspect"}`, token, lease, lease)
+	authorizeBody := fmt.Sprintf(`{"credential_token":%q,"resource_kind":"tunnel","resource_id":%q,"route_id":%q,"action":"inspect"}`, token, lease, testutil.LeasedTunnel{ID: lease}.Route())
 	recorder = inspectorHTTPRequest(t, handlers.Authorize, http.MethodPost, "/v1/inspector/authorize", authorizeBody, "")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("authorize = %d: %s", recorder.Code, recorder.Body.String())
 	}
 	decision := decodeInspectorData(t, recorder)
-	if decision["account_id"] != owner || decision["route_generation"] != float64(4) {
+	if decision["account_id"] != owner || decision["route_generation"] != float64(1) {
 		t.Fatalf("decision = %v", decision)
 	}
 	badProof := &InspectorHandlers{Access: inspectaccess.NewService(database), Machine: inspectorMachineStub{err: controlplane.ErrHelperProof}}
@@ -216,7 +216,7 @@ func TestInspectorHandlersPostgres(t *testing.T) {
 // rejected before any database mutation surface is reached.
 func TestInspectorHandlersDenyWithoutPrincipal(t *testing.T) {
 	handlers := &InspectorHandlers{}
-	recorder := inspectorHTTPRequest(t, handlers.IssueCredential, http.MethodPost, "/v1/inspector/credentials", `{"resource_kind":"preview","resource_id":"x","route_id":"x","action":"inspect"}`, "")
+	recorder := inspectorHTTPRequest(t, handlers.IssueCredential, http.MethodPost, "/v1/inspector/credentials", `{"resource_kind":"tunnel","resource_id":"x","route_id":"x","action":"inspect"}`, "")
 	if recorder.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous issue = %d, want 401", recorder.Code)
 	}

@@ -318,6 +318,8 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("POST /v1/tunnels/{tunnel_id}/make-permanent", tunnelWrite(tunnelMakeLasting(opts.Tunnels)))
 			mux.Handle("GET /v1/tunnels", tunnelRead(requireWorkspaceSelection(opts.Workspaces, tunnelListByLifetime(opts.Tunnels, opts.PreviewLeases))))
 			if opts.Domains != nil {
+				limits := opts.Config.RateLimits
+				mux.HandleFunc("GET /v1/private-names/{name}", privateNameCheck(opts.Domains, ratelimit.New(limits.PrivateNamesPerMinute, limits.PrivateNamesBurst, limits.MaxClients)))
 				domainRead := func(action string) http.Handler {
 					return tunnelRead(requireWorkspaceSelection(opts.Workspaces, workspaceDomainHandler(opts.Domains, action)))
 				}

@@ -35,9 +35,10 @@ var (
 )
 
 type Store struct {
-	db           *db.DB
-	now          func() time.Time
-	leaseDomains LeaseDomains
+	db            *db.DB
+	now           func() time.Time
+	leaseDomains  LeaseDomains
+	refreshHealth func(ctx context.Context, accountID, tunnelID string) error
 }
 
 // LeaseDomains writes the custom hostnames a temporary tunnel is created with (tunnelv1.SQLRepository).
@@ -57,6 +58,11 @@ type LeaseDomainsInput struct {
 
 func (s *Store) ConfigureLeaseDomains(domains LeaseDomains) { s.leaseDomains = domains }
 
+// ConfigureTunnelHealth sets what projects a tunnel's health and settles its operations (tunnelv1.RefreshHealth).
+func (s *Store) ConfigureTunnelHealth(refresh func(ctx context.Context, accountID, tunnelID string) error) {
+	s.refreshHealth = refresh
+}
+
 func (s *Store) GetOperation(ctx context.Context, accountID, operationID string) (dbsqlc.Operation, error) {
 	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(operationID) == "" {
 		return dbsqlc.Operation{}, ErrInvalidInput
@@ -69,6 +75,22 @@ func (s *Store) GetOperation(ctx context.Context, accountID, operationID string)
 	operation, err := s.db.Queries().GetPreviewTunnelOperation(ctx, dbsqlc.GetPreviewTunnelOperationParams{
 		ID: operationID, AccountID: accountID,
 	})
+	if err == nil && s.refreshHealth != nil && (operation.State == "pending" || operation.State == "running") && (operation.ResourceKind == "tunnel" || operation.OperationType == "route.delete") {
+		// An edge that never connects stops counting after a while (endpoint_route_ready), and nothing reports that:
+		// whoever waits for the operation projects its tunnel's health.
+		tunnelID := operation.ResourceID.String
+		if operation.ResourceKind == "route" {
+			if err := s.db.Pool().QueryRow(ctx, `SELECT coalesce((SELECT tunnel_id FROM tunnel_routes WHERE id=$1),'')`, tunnelID).Scan(&tunnelID); err != nil {
+				return dbsqlc.Operation{}, translate(err)
+			}
+		}
+		if tunnelID != "" {
+			if err := s.refreshHealth(ctx, accountID, tunnelID); err != nil {
+				return dbsqlc.Operation{}, translate(err)
+			}
+			operation, err = s.db.Queries().GetPreviewTunnelOperation(ctx, dbsqlc.GetPreviewTunnelOperationParams{ID: operationID, AccountID: accountID})
+		}
+	}
 	if err == nil && (operation.OperationType == "route.delete" || operation.OperationType == "route.create" || operation.OperationType == "route.patch") && (operation.State == "pending" || operation.State == "running") {
 		// Deletion completes only after the committed serving config excludes the
 		// route and every old assignment has acknowledged withdrawal. Polling also
@@ -84,7 +106,7 @@ func (s *Store) GetOperation(ctx context.Context, accountID, operationID string)
  AND (o.operation_type<>'route.delete' OR (
  NOT EXISTS (SELECT 1 FROM endpoint_routes er JOIN endpoint_edge_assignments x ON x.route_id=er.id WHERE er.tunnel_route_id=r.id AND x.desired='active')
  AND (t.desired_state='deleted' OR (
- (t.summary_code='ready' OR NOT EXISTS (SELECT 1 FROM tunnel_routes remaining WHERE remaining.tunnel_id=t.id AND remaining.desired_state='active' AND remaining.deleted_at IS NULL))
+ (t.summary_code IN ('ready','origin_unreachable') OR NOT EXISTS (SELECT 1 FROM tunnel_routes remaining WHERE remaining.tunnel_id=t.id AND remaining.desired_state='active' AND remaining.deleted_at IS NULL))
  AND EXISTS (
  SELECT 1 FROM tunnel_config_generations g WHERE g.tunnel_id=t.id AND g.activation_state='active'
  AND g.created_at>=r.deleted_at AND NOT EXISTS (

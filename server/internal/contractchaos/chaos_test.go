@@ -89,7 +89,7 @@ func TestPreviewTunnelV1ContractChaos(t *testing.T) {
 				mixed := mixedVersion(base)
 				assertStrictAccepts(t, mixed)
 				assertSchemaRejects(t, family.validator, mixed)
-			case "over_limit_domains", "over_limit_metadata", "over_limit_target", "over_limit_aliases", "over_limit_admissions":
+			case "over_limit_domains", "over_limit_metadata", "over_limit_target", "over_limit_admissions":
 				overLimit := overLimitJSON(t, vector.Family, vector.Operation, base)
 				assertStrictAccepts(t, overLimit)
 				assertSchemaRejects(t, family.validator, overLimit)
@@ -121,10 +121,6 @@ func loadFamilies(t *testing.T, root string) map[string]familyFixture {
 		"dispatch": {
 			schemaPath:  "schemas/dispatch.schema.json",
 			fixturePath: "fixtures/dispatch.ndjson",
-		},
-		"attachment": {
-			schemaPath:  "schemas/attachment.schema.json",
-			fixturePath: "fixtures/attachment.ndjson",
 		},
 		"private_access": {
 			schemaPath:  "schemas/private_access.schema.json",
@@ -210,7 +206,7 @@ func loadChaosVectors(t *testing.T) chaosVectorCorpus {
 
 func assertVectorCoverage(t *testing.T, corpus chaosVectorCorpus) {
 	t.Helper()
-	families := []string{"resources", "dispatch", "attachment", "private_access"}
+	families := []string{"resources", "dispatch", "private_access"}
 	operations := []string{"truncate", "corrupt", "duplicate_key", "mixed_version", "secret", "replay_stale_generation"}
 	seen := make(map[string]map[string]bool)
 	ids := make(map[string]bool)
@@ -259,7 +255,7 @@ func expectedOutcome(operation string) string {
 		return "decode_rejected"
 	case "duplicate_key":
 		return "duplicate_key_rejected"
-	case "corrupt", "mixed_version", "over_limit_domains", "over_limit_metadata", "over_limit_target", "over_limit_aliases", "over_limit_admissions", "secret":
+	case "corrupt", "mixed_version", "over_limit_domains", "over_limit_metadata", "over_limit_target", "over_limit_admissions", "secret":
 		return "schema_rejected"
 	case "replay_stale_generation":
 		return "ledger_rejected"
@@ -382,7 +378,7 @@ func corruptJSON(t *testing.T, family string, raw []byte) []byte {
 		root["routes"] = map[string]any{"corrupt": true}
 	case "dispatch":
 		root["target"] = []any{"corrupt"}
-	case "attachment", "private_access":
+	case "private_access":
 		root["admissions"] = map[string]any{"corrupt": true}
 	default:
 		t.Fatalf("unsupported corrupt family %q", family)
@@ -413,20 +409,6 @@ func overLimitJSON(t *testing.T, family, operation string, raw []byte) []byte {
 		target := objectValue(t, root["target"])
 		target["address"] = strings.Repeat("a", 513)
 		root["target"] = target
-	case "over_limit_aliases":
-		aliases := decodeArray(t, root["aliases"])
-		if len(aliases) == 0 {
-			t.Fatal("attachment fixture has no alias template")
-		}
-		template := objectValue(t, aliases[0])
-		for len(aliases) <= 64 {
-			alias := cloneJSONMap(t, template)
-			index := len(aliases)
-			alias["domain_id"] = fmt.Sprintf("domain_chaos_%02d", index)
-			alias["hostname"] = fmt.Sprintf("chaos-%02d.example.com", index)
-			aliases = append(aliases, alias)
-		}
-		root["aliases"] = aliases
 	case "over_limit_admissions":
 		admissions := decodeArray(t, root["admissions"])
 		if len(admissions) == 0 {
@@ -571,18 +553,6 @@ func generationIdentity(family string, raw []byte) (string, int64, error) {
 		}
 		key = previewID + ":" + operationID
 		value = root["generation"]
-	case "attachment":
-		binding, bindingErr := objectField(root, "binding")
-		if bindingErr == nil {
-			previewID, previewErr := stringField(binding, "preview_id")
-			if previewErr != nil {
-				return "", 0, previewErr
-			}
-			key = previewID
-		} else {
-			return "", 0, bindingErr
-		}
-		value = root["attachment_generation"]
 	case "private_access":
 		admissions, admissionsErr := arrayField(root, "admissions")
 		if admissionsErr != nil || len(admissions) == 0 {
@@ -628,12 +598,6 @@ func mutateGeneration(t *testing.T, family string, raw []byte, delta int64) []by
 			}
 			root["etag"] = fmt.Sprintf("\"%s:%d\"", id, updatedGeneration)
 		}
-	case "attachment":
-		generation, err := integerValue(root["attachment_generation"])
-		if err != nil {
-			t.Fatal(err)
-		}
-		root["attachment_generation"] = json.Number(strconv.FormatInt(generation+delta, 10))
 	case "private_access":
 		admissions := decodeArray(t, root["admissions"])
 		admission := objectValue(t, admissions[0])
@@ -666,8 +630,6 @@ func mutateSameGeneration(t *testing.T, family string, raw []byte) []byte {
 		} else {
 			root["state"] = "ready"
 		}
-	case "attachment":
-		root["observed_at"] = "2026-08-30T12:03:00Z"
 	case "private_access":
 		admissions := decodeArray(t, root["admissions"])
 		admission := objectValue(t, admissions[0])

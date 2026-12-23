@@ -13,13 +13,14 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-// The machine list's two queries keep one plan for every account (db.InReadOnlySnapshotKeepingPlans). It has to serve the
+// The machine list's two queries and the terminal list keep one plan for every account (db.InReadOnlySnapshotKeepingPlans). It has to serve the
 // extremes as well as a plan made for the values: one machine, a team of 2,000, and an account in 100 teams, beside 4,000 other
 // accounts' machines and 6,000 other teams. Neither may read a whole table.
-func TestMachineListKeptPlansServeTheExtremesOnPostgres(t *testing.T) {
+func TestListKeptPlansServeTheExtremesOnPostgres(t *testing.T) {
 	_ = testStore(t) // migrated
 	// One connection, so the statements the service prepared can be explained on it.
 	store, err := db.Open(config.Database{Driver: "postgres", DSN: os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"), MaxConns: 1})
@@ -40,6 +41,9 @@ func TestMachineListKeptPlansServeTheExtremesOnPostgres(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		for _, q := range []string{
+			`DELETE FROM paperboat.team_terminal_session_grants WHERE team_id LIKE 'kp-%-'||$1`,
+			`DELETE FROM paperboat.terminal_browser_access_policies WHERE terminal_session_id LIKE 'skp\_%\_'||$1`,
+			`DELETE FROM paperboat.user_machine_terminal_sessions WHERE user_machine_id LIKE 'kp\_%\_'||$1`,
 			`DELETE FROM paperboat.workspace_policies WHERE team_id LIKE 'kp-%-'||$1`,
 			`DELETE FROM paperboat.team_resource_bindings WHERE team_id LIKE 'kp-%-'||$1`,
 			`DELETE FROM paperboat.billing_workspaces WHERE team_id LIKE 'kp-%-'||$1`,
@@ -82,7 +86,18 @@ func TestMachineListKeptPlansServeTheExtremesOnPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest) SELECT team_id,1,'{}','sha256:test' FROM paperboat.teams WHERE team_id LIKE 'kp-%-'||$1`, s)
 	exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
  SELECT id,0,false,'all','','all_machines','','terminal',int4range(1,65536) FROM paperboat.workspace_policies WHERE team_id LIKE 'kp-%-'||$1`, s)
-	for _, table := range []string{"users", "user_machines", "teams", "team_members", "team_resource_bindings", "workspace_policies", "workspace_policy_rules"} {
+	// Terminals: one on every machine, 20,000 more of the other accounts and 5,000 closed ones on the big team's first. Each of the 100 teams shares its machines'
+	// terminals with all members, and other accounts have opened 2,000 of theirs to a browser.
+	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key,runtime_state,owner_team_id) SELECT 's'||id,id,user_id,'main','s'||id,'running',owner_team_id FROM paperboat.user_machines WHERE id LIKE 'kp\_%\_'||$1`, s)
+	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key,runtime_state)
+ SELECT 'so'||n||id,id,user_id,'more-'||n,'so'||n||id,'running' FROM paperboat.user_machines CROSS JOIN generate_series(1,5) n WHERE id LIKE 'kp\_other%\_'||$1`, s)
+	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name,idempotency_key,desired_state,runtime_state,closed_reason,closed_at,owner_team_id)
+ SELECT 'sc'||g||'_'||$1::text,'kp_big1_'||$1::text,$2,'old-'||g,'sc'||g||'_'||$1::text,'closed','closed','user_closed',now(),$3 FROM generate_series(1,5000) g`, s, owner, big)
+	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,terminal_process_generation) SELECT owner_team_id,'terminal_session','s'||id,user_id,true,1 FROM paperboat.user_machines WHERE owner_team_id LIKE 'kp-t%-'||$1`, s)
+	exec(`INSERT INTO paperboat.team_terminal_session_grants(team_id,terminal_session_id,audience,role,active) SELECT owner_team_id,'s'||id,'all_members','viewer',true FROM paperboat.user_machines WHERE owner_team_id LIKE 'kp-t%-'||$1`, s)
+	exec(`INSERT INTO paperboat.terminal_browser_access_policies(terminal_session_id,audience,allowed_emails) SELECT 'skp_other'||g||'_'||$1::text,'specific_emails',ARRAY['nobody'||g||'@example.test'] FROM generate_series(1,2000) g
+ ON CONFLICT(terminal_session_id) DO UPDATE SET audience=excluded.audience,allowed_emails=excluded.allowed_emails`, s)
+	for _, table := range []string{"users", "user_machines", "teams", "team_members", "team_resource_bindings", "workspace_policies", "workspace_policy_rules", "user_machine_terminal_sessions", "team_terminal_session_grants", "terminal_browser_access_policies"} {
 		exec(`ANALYZE paperboat.` + table)
 	}
 
@@ -119,21 +134,62 @@ func TestMachineListKeptPlansServeTheExtremesOnPostgres(t *testing.T) {
 			{"page", `WITH rules AS (%SELECT x.id,x.total,%`, page},
 			{"access", `SELECT m.id,%CASE WHEN NOT $3::boolean THEN (m.owner_team_id%`, []any{list.account, ids, filter[1], filter[2]}},
 		} {
-			kept, pages, keptScans := explainPrepared(t, store, "force_generic_plan", statement.like, statement.args)
-			fresh, _, freshScans := explainPrepared(t, store, "force_custom_plan", statement.like, statement.args)
-			t.Logf("%-36s %-7s kept %6.1f ms   fresh %6.1f ms (%.1f of it planning)   %7d pages", list.name, statement.name, kept[1], fresh[0]+fresh[1], fresh[0], pages)
-			// Reading 100 machines takes up to 39,000 pages, whatever else the database holds. An access function whose lookup fits no
-			// index reads far more: one that walked every team's shares took 1.4 s here.
-			if pages > 60_000 {
-				t.Errorf("%s, %s: read %d pages, want what the account's own machines need", list.name, statement.name, pages)
-			}
-			if len(keptScans) != 0 {
-				t.Errorf("%s, %s: the kept plan reads whole tables: %v (a fresh one: %v)", list.name, statement.name, keptScans, freshScans)
-			}
-			if kept[1] > 3*(fresh[0]+fresh[1])+20 {
-				t.Errorf("%s, %s: the kept plan took %.1f ms, one made for the values %.1f ms", list.name, statement.name, kept[1], fresh[0]+fresh[1])
+			compareKeptPlan(t, store, list.name, statement.name, statement.like, 60_000, statement.args)
+		}
+	}
+
+	open, shut := false, true
+	for _, list := range []struct {
+		name, account string
+		ctx           context.Context
+		opts          InventoryOptions
+		want, pages   int // the total asks each of the account's machines whether it may use terminals there: about 90 pages each with its rows
+	}{
+		{"terminals: one machine", solo, ctx, InventoryOptions{}, 1, 60_000},
+		{"terminals: a team of 2,000", owner, team(big), InventoryOptions{Closed: &open}, 2000, 250_000},
+		{"terminals: all of the owner of 2,300", owner, ctx, InventoryOptions{}, 7300, 250_000},
+		{"terminals: 5,000 closed", owner, ctx, InventoryOptions{Closed: &shut}, 5000, 250_000},
+		{"terminals: one machine of 2,300", owner, ctx, InventoryOptions{MachineID: "kp_big7_" + s}, 1, 60_000},
+		{"terminals: shared by 100 teams", joiner, ctx, InventoryOptions{}, 300, 60_000},
+		{"terminals: one of the 100 teams", joiner, team("kp-t1-" + s), InventoryOptions{}, 3, 60_000},
+	} {
+		list.opts.Limit = 100
+		items, total, err := service.TerminalSessionInventory(list.ctx, list.account, list.opts)
+		if err != nil || total != list.want || len(items) != min(100, list.want) {
+			t.Fatalf("%s: %d of %d terminals, want %d: %v", list.name, len(items), total, list.want, err)
+		}
+		scoped, scopeTeam := machineaccess.WorkspaceTeam(list.ctx)
+		var teamID, closed any
+		if scopeTeam.Valid {
+			teamID = scopeTeam.String
+		}
+		like := `WITH browser_policies%ORDER BY lower(x.name)%`
+		if list.opts.Closed != nil {
+			closed = *list.opts.Closed
+			if *list.opts.Closed {
+				like = `WITH browser_policies%ORDER BY coalesce(x.closed_at%`
 			}
 		}
+		compareKeptPlan(t, store, list.name, "", like, list.pages, []any{list.account, nil, scoped, teamID, "", "", "", closed, list.opts.MachineID, nil, 100, 0})
+	}
+}
+
+// compareKeptPlan fails when the kept plan of a prepared statement reads whole tables or is far slower than one made for args.
+func compareKeptPlan(t *testing.T, store *db.DB, list, statement, like string, maxPages int, args []any) {
+	t.Helper()
+	kept, pages, keptScans := explainPrepared(t, store, "force_generic_plan", like, args)
+	fresh, _, freshScans := explainPrepared(t, store, "force_custom_plan", like, args)
+	t.Logf("%-36s %-7s kept %6.1f ms   fresh %6.1f ms (%.1f of it planning)   %7d pages", list, statement, kept[1], fresh[0]+fresh[1], fresh[0], pages)
+	// Reading 100 machines takes up to 39,000 pages, whatever else the database holds. An access function whose lookup fits no
+	// index reads far more: one that walked every team's shares took 1.4 s here.
+	if pages > maxPages {
+		t.Errorf("%s, %s: read %d pages, want what the account's own machines need", list, statement, pages)
+	}
+	if len(keptScans) != 0 {
+		t.Errorf("%s, %s: the kept plan reads whole tables: %v (a fresh one: %v)", list, statement, keptScans, freshScans)
+	}
+	if kept[1] > 3*(fresh[0]+fresh[1])+20 {
+		t.Errorf("%s, %s: the kept plan took %.1f ms, one made for the values %.1f ms", list, statement, kept[1], fresh[0]+fresh[1])
 	}
 }
 
@@ -197,7 +253,7 @@ func explainPrepared(t *testing.T, store *db.DB, mode, like string, args []any) 
 
 func wholeTableScans(node map[string]any) (scans []string) {
 	relation, _ := node["Relation Name"].(string)
-	large := []string{"users", "user_machines", "team_resource_bindings", "team_members"}
+	large := []string{"users", "user_machines", "team_resource_bindings", "team_members", "user_machine_terminal_sessions", "terminal_browser_access_policies"}
 	if loops, _ := node["Actual Loops"].(float64); node["Node Type"] == "Seq Scan" && loops > 0 && slices.Contains(large, relation) {
 		scans = append(scans, relation)
 	}

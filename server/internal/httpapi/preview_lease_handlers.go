@@ -484,7 +484,7 @@ func writePreviewLeaseError(w http.ResponseWriter, r *http.Request, err error) {
 	if writePreviewTunnelLimitReached(w, r, err) {
 		return
 	}
-	if expectedHTTPErrorOnly(err, tunnelv1.ErrDomainConflict, tunnelv1.ErrDomainQuarantined, tunnelv1.ErrInvalidInput, workspacedomain.ErrNotCovered, workspacedomain.ErrNotVerified) {
+	if expectedHTTPErrorOnly(err, tunnelv1.ErrDomainConflict, tunnelv1.ErrDomainQuarantined, workspacedomain.ErrNotCovered, workspacedomain.ErrNotVerified) {
 		writeTunnelResourceError(w, r, err) // a custom hostname
 		return
 	}
@@ -528,7 +528,7 @@ func writePreviewLeaseError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, previewtunnelstore.ErrPreviewLeaseTerminal, previewtunnelstore.ErrPreviewLeaseExpired, previewtunnelstore.ErrPreviewLeaseDeadlineExceeded):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "tunnel_ended", "The tunnel has ended.", "unchanged", false, "create_new_tunnel"
 	case expectedHTTPErrorOnly(err, previewv1.ErrInvalidInput):
-		status, code, message, outcome, retryable, action = http.StatusBadRequest, "validation_failed", "Tunnel request details are invalid.", "unchanged", false, "correct_request"
+		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_request", "Tunnel request details are invalid.", "unchanged", false, "fix_request"
 	}
 	writePreviewTunnelErrorWithValues(w, r, status, code, message, outcome, retryable, action, err)
 }
