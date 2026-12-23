@@ -52,6 +52,8 @@ type TunnelCreateInput struct {
 	AccessMode string            `json:"access_mode,omitempty"`
 	Origin     TunnelOriginInput `json:"origin"`
 	ExpiresAt  *time.Time        `json:"expires_at,omitempty"`
+	// Region is the region of the workspace's own edges a TCP or UDP tunnel is in; empty for its primary one.
+	Region string `json:"region,omitempty"`
 }
 
 type TunnelPatchInput struct {
@@ -91,6 +93,7 @@ type TunnelRouteInput struct {
 	MaxConcurrentStreams int32                   `json:"max_concurrent_streams,omitempty"`
 	RewriteRules         *tunnelrouterules.Rules `json:"rewrite_rules,omitempty"`
 	ProxyProtocol        string                  `json:"proxy_protocol,omitempty"` // udp: off, first or every
+	Region               string                  `json:"region,omitempty"`         // tcp, udp: a region of the workspace's own edges
 }
 
 type TunnelRoutePatch struct {

@@ -88,7 +88,7 @@ export function openAlerts(reports: Reports | undefined, now: number): Alert[] {
     }
   }
   for (const [pool, r] of Object.entries(pick(reports, "ports")?.payload.pools ?? {}))
-    if (r.level !== "normal") alerts.push({ id: `ports:${pool}`, level: r.level, title: `Public port numbers ${r.level} (${pool})`, body: `${r.percent}% of this pool's TCP and UDP port numbers are in use. When it is full, no new TCP or UDP tunnel can start on our edges.` })
+    if (r.level !== "normal") alerts.push({ id: `ports:${pool}`, level: r.level, title: `${pool} public ports ${r.level}`, body: `${r.percent}% of this region's TCP and UDP port numbers are in use. When they run out, no new TCP or UDP tunnel can start there.` })
   if (canary && isStale(canary, now)) alerts.push({ id: "canary-stale", level: "critical", title: "The production canary is not reporting", body: "No canary result has arrived.", since: canary.reported_at })
   if (canary?.payload.red) {
     for (const [step, runs] of Object.entries(canary.payload.failing)) {

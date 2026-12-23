@@ -136,8 +136,11 @@ func ValidateCreateRequest(input CreateTunnelRequest) error {
 			return err
 		}
 	}
-	_, err := normalizeOriginRequest(input.Origin)
-	return err
+	origin, err := normalizeOriginRequest(input.Origin)
+	if err != nil {
+		return err
+	}
+	return checkRegionProtocol(input.Region, origin.Scheme)
 }
 
 func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.RequestContext, input CreateTunnelRequest) (MutationResult, error) {
@@ -166,6 +169,12 @@ func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.Req
 		return MutationResult{}, err
 	}
 	input.Origin = origin
+	if err := checkRegionProtocol(input.Region, origin.Scheme); err != nil {
+		return MutationResult{}, err
+	}
+	if accessMode != AccessPublic && input.Region != "" {
+		return MutationResult{}, regionChoiceError{"A region can be chosen for public TCP and UDP tunnels only."}
+	}
 	if input.ExpiresAt != nil && !input.ExpiresAt.After(now) {
 		return MutationResult{}, fmt.Errorf("%w: expires_at must be in the future", ErrInvalidInput)
 	}
@@ -218,7 +227,7 @@ func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.Req
 		}
 		result, err := s.repository.Create(ctx, CreateRecord{
 			OperationID: operationID, TunnelID: tunnelID, StableEndpointID: endpointID, StableEndpoint: endpoint,
-			AccountID: request.Actor.AccountID, Name: name, AccessMode: accessMode, Origin: input.Origin,
+			AccountID: request.Actor.AccountID, Name: name, AccessMode: accessMode, Origin: input.Origin, Region: input.Region,
 			ExpiresAt: expiresAt, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash,
 			ActorID: request.Actor.ActorID, AuditActorID: auditActorIDForActor(request.Actor), ActorType: auditActorType(request.Actor), HostID: request.Actor.HostID,
 			RequestID: request.RequestID, CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID,
@@ -234,7 +243,7 @@ func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.Req
 		// Best effort: the create is done; a failed read only leaves the field out (pb then says nothing extra).
 		views := []TunnelView{view.Tunnel}
 		if s.addViewFacts(ctx, "", views) == nil {
-			view.Tunnel.EffectiveAccess, view.Tunnel.UpgradeURL = views[0].EffectiveAccess, views[0].UpgradeURL
+			view.Tunnel.EffectiveAccess, view.Tunnel.UpgradeURL, view.Tunnel.Region = views[0].EffectiveAccess, views[0].UpgradeURL, views[0].Region
 		}
 		return view, nil
 	}
@@ -336,13 +345,15 @@ func (s *Service) GetTunnel(ctx context.Context, request previewtunnelapi.Reques
 // (paperboat.workspace_navigation_gated, the edge snapshot's own test).
 // A page can hold tunnels of several owners (a team's, one shared with the viewer): each owner's are asked for together.
 //
+// Region is set on tunnels with public TCP or UDP ports.
+//
 // AttachedTeamIDs is set only on a tunnel the viewer owns; "" sets it on none.
 func (s *Service) addViewFacts(ctx context.Context, viewer string, views []TunnelView) error {
 	byOwner := map[string][]string{}
 	for i := range views {
 		byOwner[views[i].AccountID] = append(byOwner[views[i].AccountID], views[i].ID)
 	}
-	changes, gated, attached := map[string]tunnelshared.AddressChange{}, map[string]bool{}, map[string][]string{}
+	changes, gated, attached, regions := map[string]tunnelshared.AddressChange{}, map[string]bool{}, map[string][]string{}, map[string]EntryRegion{}
 	for owner, ids := range byOwner {
 		found, err := s.repository.ViewFacts(ctx, owner, ids)
 		if err != nil {
@@ -351,6 +362,7 @@ func (s *Service) addViewFacts(ctx context.Context, viewer string, views []Tunne
 		maps.Copy(changes, found.AddressChanges)
 		maps.Copy(gated, found.NavigationGated)
 		maps.Copy(attached, found.AttachedTeams)
+		maps.Copy(regions, found.EntryRegions)
 	}
 	for i := range views {
 		views[i].EffectiveAccess, views[i].UpgradeURL = views[i].AccessMode, ""
@@ -359,6 +371,9 @@ func (s *Service) addViewFacts(ctx context.Context, viewer string, views []Tunne
 		}
 		if change, ok := changes[views[i].ID]; ok {
 			views[i].AddressChange = &change
+		}
+		if region, ok := regions[views[i].ID]; ok {
+			views[i].Region = &region.Region
 		}
 		if views[i].AccountID == viewer {
 			views[i].AttachedTeamIDs = attached[views[i].ID]

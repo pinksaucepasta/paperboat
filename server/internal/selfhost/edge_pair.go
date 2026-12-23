@@ -80,6 +80,28 @@ func (s *Service) EdgePair(ctx context.Context, actor string, scope Scope) (Edge
 	return s.readPair(ctx, actor, ws, mode, regions)
 }
 
+// TunnelRegion is one region of a workspace's own edges its TCP and UDP tunnels can come in on.
+type TunnelRegion struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Online bool   `json:"online"` // an edge of it serves now
+	// Primary is the one a tunnel gets when its creator names none.
+	Primary bool `json:"primary"`
+}
+
+// OwnTunnelRegions lists them, the primary one first; none while the workspace uses Paperboat's edges.
+func (s *Service) OwnTunnelRegions(ctx context.Context, actor string, scope Scope) ([]TunnelRegion, error) {
+	ws, err := s.pairScope(ctx, actor, scope, false)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.database.Pool().Query(ctx, `SELECT id,name,online,rank=1 FROM paperboat.own_tunnel_regions_v1($1,$2) ORDER BY rank`, ws.Kind, ws.ID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.AppendRows([]TunnelRegion{}, rows, pgx.RowToStructByPos[TunnelRegion])
+}
+
 func workspaceTeam(ws edgeset.Scope) any {
 	if ws.Kind == "team" {
 		return ws.ID
@@ -185,10 +207,10 @@ func (s *Service) SetEdgePair(ctx context.Context, actor string, scope Scope, ki
 	var mode string
 	err = s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) (storeErr error) {
 		mode, storeErr = s.storePair(ctx, tx, actor, ws, kind, []string{primary, fallback})
-		return portTaken(storeErr)
+		return storeErr
 	})
 	if err != nil {
-		return EdgePair{}, err
+		return EdgePair{}, portTaken(err) // refused at the commit
 	}
 	// The pair is stored; a failed wake-up only leaves machines to see it when their attachment next refreshes.
 	edgeset.DrainWakesLogged(ctx, s.database)

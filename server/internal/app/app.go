@@ -529,7 +529,7 @@ func New(opts Options) (*App, error) {
 		if err != nil {
 			return nil, err
 		}
-		selfhostService.Names = newNodeNames(store, opts.Config, publisher)
+		selfhostService.Names = newNodeNames(store, opts.Config, publisher, nil)
 	}
 	trustService := controlplane.NewEdgeService(store, opts.Config.Secrets.EdgeControlCredential)
 	trustService.SetSigner(mintKeys)

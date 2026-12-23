@@ -27,7 +27,7 @@ func syncTunnelPool(ctx context.Context, tx *db.Tx, ws edgeset.Scope) error {
 	return err
 }
 
-// portTaken turns the database's refusal of a pool change (migration 771: a tunnel's public port is another tunnel's on
+// portTaken turns the database's refusal of a pool change (migration 772, at the commit: a tunnel's public port is another tunnel's on
 // the servers it would move to) into the sentence it carries for the user; any other error passes unchanged.
 func portTaken(err error) error {
 	var refused *pgconn.PgError

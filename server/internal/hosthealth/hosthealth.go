@@ -52,10 +52,10 @@ ON CONFLICT(source) DO UPDATE SET payload=EXCLUDED.payload,reported_at=EXCLUDED.
 	return err
 }
 
-// A pool of public port numbers warns at 70%, well before the hosts' own 80%: a new pool needs new addresses and DNS names.
+// A pool of public port numbers warns at 70%, well before the hosts' own 80%: adding a region, or a second set of edges in one, takes days.
 const portsWarnPercent, portsCriticalPercent = 70, 90
 
-// PortPool is how full one pool of Paperboat's public TCP and UDP port numbers is; a released number counts while it is held.
+// PortPool is how full one region's public TCP and UDP port numbers are; a released number counts while it is held.
 type PortPool struct {
 	Percent float64 `json:"percent"`
 	Level   string  `json:"level"`
@@ -72,10 +72,10 @@ func portPool(used int) PortPool {
 	return PortPool{Percent: percent, Level: level}
 }
 
-// portPools reads every pool of Paperboat's edges in use; the pools of self-hosted edges are their owners' matter.
+// portPools reads every region of Paperboat's edges in use; the numbers on self-hosted edges are their owners' matter.
 func (s *Service) portPools(ctx context.Context) (Entry, error) {
 	rows, err := s.store.Pool().Query(ctx, `SELECT pool,count(*) FROM tunnel_public_ports
-WHERE pool LIKE 'paperboat-%' AND (released_at IS NULL OR released_at>now()-paperboat.public_port_hold_v1()) GROUP BY pool`)
+WHERE pool NOT LIKE '%:%' AND pool<>'-' AND (released_at IS NULL OR released_at>now()-paperboat.public_port_hold_v1()) GROUP BY pool`)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -96,7 +96,7 @@ WHERE pool LIKE 'paperboat-%' AND (released_at IS NULL OR released_at>now()-pape
 	return Entry{Source: "ports", Payload: payload, ReportedAt: time.Now().UTC()}, err
 }
 
-// Snapshot lists the operator reports, and last how full Paperboat's public port numbers are.
+// Snapshot lists the operator reports, and last how full each region's public port numbers are.
 func (s *Service) Snapshot(ctx context.Context) ([]Entry, error) {
 	out := []Entry{}
 	rows, err := s.store.Pool().Query(ctx, `SELECT source,payload,reported_at FROM host_health_reports ORDER BY source`)

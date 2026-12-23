@@ -61,7 +61,12 @@ func (s *EdgeService) handleIngress(w http.ResponseWriter, r *http.Request) {
 	if s.http01 != nil {
 		responses = s.http01.ForEdge(input.NodeID)
 	}
-	version := wire.IngressVersion(decisions, throttled, blocked, ipRules, offline, unavailable, responses)
+	entry, err := s.entry(r.Context(), input.NodeID)
+	if err != nil {
+		writeEdgeError(w, r, http.StatusServiceUnavailable, "control_unavailable", true, 1000, err)
+		return
+	}
+	version := wire.IngressVersion(decisions, throttled, blocked, ipRules, offline, unavailable, responses, entry)
 	if input.Version == version {
 		expires := make([]time.Time, len(decisions))
 		for i, d := range decisions {
@@ -70,11 +75,17 @@ func (s *EdgeService) handleIngress(w http.ResponseWriter, r *http.Request) {
 		writeEdgeSnapshot(w, r, map[string]any{"complete": true, "unchanged": true, "version": version, "issued_at": latestIssuedAt(decisions), "expires_at": expires})
 		return
 	}
-	snapshotBody := map[string]any{"complete": true, "version": version, "decisions": decisions, "throttled": throttled, "blocked": blocked, "ip_rules": ipRules, "offline": offline, "unavailable": unavailable}
+	snapshotBody := map[string]any{"complete": true, "version": version, "decisions": decisions, "throttled": throttled, "blocked": blocked, "ip_rules": ipRules, "offline": offline, "unavailable": unavailable, "entry": entry}
 	if s.http01 != nil {
 		snapshotBody["http01_responses"] = responses
 	}
 	writeEdgeSnapshot(w, r, snapshotBody)
+}
+
+// entry is the edge's region: the TCP and UDP tunnels that come in there are the ones it listens for.
+func (s *EdgeService) entry(ctx context.Context, nodeID string) (entry string, err error) {
+	err = s.store.Pool().QueryRow(ctx, `SELECT coalesce((SELECT region FROM paperboat.control_tunnel_nodes WHERE id=$1),'')`, nodeID).Scan(&entry)
+	return entry, err
 }
 
 // ingressProjection is the database work behind one desired-state answer: the node's decisions, the throttles

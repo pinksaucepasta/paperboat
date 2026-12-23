@@ -441,8 +441,8 @@ func TestTunnelCreateSendsTheHostHeader(t *testing.T) {
 	if input.Origin.HostOverride == nil || *input.Origin.HostOverride != "app.example.test" || input.Origin.PreserveHost == nil || *input.Origin.PreserveHost {
 		t.Fatalf("origin = %+v", input.Origin)
 	}
-	first, _ := tunnelCreateRequestDigest("demo", "", "http", "127.0.0.1:3000", "", 0, nil, nil)
-	second, _ := tunnelCreateRequestDigest("demo", "", "http", "127.0.0.1:3000", "app.example.test", 0, nil, nil)
+	first, _ := tunnelCreateRequestDigest("demo", "", "http", "127.0.0.1:3000", "", 0, nil, nil, "")
+	second, _ := tunnelCreateRequestDigest("demo", "", "http", "127.0.0.1:3000", "app.example.test", 0, nil, nil, "")
 	if first == second {
 		t.Fatal("a create with another Host resumes the first one")
 	}

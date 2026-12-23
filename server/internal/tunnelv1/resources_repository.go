@@ -136,6 +136,9 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 		if err := checkPublicPortLimit(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: tunnel.OwnerTeamID.String}, candidate.Protocol); err != nil {
 			return err
 		}
+		if err := chooseEntryRegionTx(ctx, tx, tunnel.ID, input.Region); err != nil {
+			return err
+		}
 		if publicPortProtocol(candidate.Protocol) || candidate.Protocol == "tls" {
 			if err := q.LockTunnelPublicListenerAllocatorV1(ctx); err != nil {
 				return translate(err)
@@ -543,7 +546,7 @@ func routeCandidateFromRecord(current dbsqlc.TunnelRoute, input RouteRecord) dbs
 	if input.MatchTypeSet {
 		candidate.MatchType = input.MatchType
 	}
-	if input.HostnameSet {
+	if input.HostnameSet && !publicPortProtocol(current.Protocol) { // their shown name is the entry region's, not the stored one
 		candidate.MatchHostname = input.Hostname
 	}
 	if input.WildcardSuffixSet {

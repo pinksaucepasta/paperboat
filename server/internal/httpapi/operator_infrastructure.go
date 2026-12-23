@@ -1,7 +1,10 @@
 package httpapi
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorinfra"
 )
@@ -109,7 +112,10 @@ func registerOperatorInfrastructure(mux *http.ServeMux, opts Options) {
 	}
 }
 func operatorInfrastructureError(w http.ResponseWriter, r *http.Request, err error) {
+	var tunnels *operatorinfra.RegionTunnelsError
 	switch {
+	case errors.As(err, &tunnels):
+		writeError(w, r, 409, "region_in_use", fmt.Sprintf("%d TCP and UDP tunnels come in on this region and would lose their address: %s. Their owners must delete them first.", tunnels.Total, strings.Join(tunnels.Names, ", ")))
 	case expectedHTTPErrorOnly(err, operatorinfra.ErrInvalid):
 		writeError(w, r, 400, "invalid_request", "Use a valid region/node configuration and explicit revision.")
 	case expectedHTTPErrorOnly(err, operatorinfra.ErrForbidden):

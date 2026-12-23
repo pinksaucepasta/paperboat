@@ -62,8 +62,8 @@ func TestLatestReportReplacesThePreviousOneAndBadReportsAreRefusedPostgres(t *te
 		t.Fatalf("snapshot = %+v; want deploy, the second hosts report and the port pools", entries)
 	}
 
-	// 40 numbers in use, one released today (still held) and one released two days ago, in a pool of Paperboat's; a self-hoster's pool is not listed.
-	const pool = "paperboat-health-test"
+	// 40 numbers in use, one released today (still held) and one released two days ago, in a region; a self-hoster's pool is not listed.
+	const pool = "health-test"
 	t.Cleanup(func() {
 		_, _ = store.Pool().Exec(context.Background(), `DELETE FROM tunnel_public_ports WHERE tunnel_id='tun_health_test'`)
 	})

@@ -1454,6 +1454,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/regions/own": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the regions of a workspace's own edges
+         * @description Returns the regions a public TCP or UDP tunnel of the workspace can name in its create request, the primary one first. Empty while the workspace uses Paperboat's edges.
+         */
+        get: operations["get_own_tunnel_regions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/relays": {
         parameters: {
             query?: never;
@@ -11197,6 +11217,8 @@ export interface components {
              * @enum {unknown}
              */
             proxy_protocol?: "off" | "first" | "every";
+            /** @description Public TCP and UDP tunnels of a workspace on its own edges only: the region of those edges the tunnel comes in on, by id or exact name (GET /v1/regions/own). Left out, it is the workspace's primary region. On Paperboat's edges it is always that one, and naming a region is refused. */
+            region?: string;
         };
         TunnelRoutePatchRequest: {
             name?: string;
@@ -11463,6 +11485,13 @@ export interface components {
              * @description Console Billing page that makes it fully public. Only with effective_access signin_required_free.
              */
             upgrade_url?: string;
+            /** @description The region visitors of the tunnel's public TCP and UDP ports come in on: every edge of it listens, and the tunnel keeps it. Absent for a tunnel without such ports. */
+            region?: {
+                id: string;
+                name: string;
+                /** @description An edge of the region serves now; without one the tunnel's ports cannot be reached and its summary_code is region_down. */
+                online: boolean;
+            };
         } & (unknown & unknown);
         TunnelPage: {
             items: components["schemas"]["Tunnel"][];
@@ -11497,6 +11526,8 @@ export interface components {
             expires_at?: string | null;
             /** @description personal or canonical team slug, bound into the signed body and idempotency digest. Must match explicit query selection. */
             workspace?: string;
+            /** @description Public TCP and UDP tunnels of a workspace on its own edges only: the region of those edges the tunnel comes in on, by id or exact name (GET /v1/regions/own). Left out, it is the workspace's primary region. On Paperboat's edges it is always that one, and naming a region is refused. */
+            region?: string;
         };
         TunnelPatchRequest: {
             name?: string;
@@ -19685,6 +19716,53 @@ export interface operations {
             403: components["responses"]["Error"];
             /** @description previews_running: the switch would strand running previews or tunnels; details.count says how many and details.items names them. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: components["responses"]["Error"];
+        };
+    };
+    get_own_tunnel_regions: {
+        parameters: {
+            query?: {
+                /** @description Workspace whose regions these are: personal or a canonical team slug. Defaults to personal. Validated against current authority. */
+                workspace?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The regions, the primary one first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            regions: {
+                                id: string;
+                                name: string;
+                                /** @description An edge of the region serves now. */
+                                online: boolean;
+                                /** @description The one a tunnel gets when its creator names none. */
+                                primary: boolean;
+                            }[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            /** @description No region can serve the workspace yet (code edge_pair_unassigned). */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -40512,7 +40590,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The latest report of each source; a source that never reported is absent. */
+            /** @description The latest report of each source; a source that never reported is absent. The server adds ports: how full each pool of Paperboat's public port numbers is. */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -1103,6 +1103,7 @@ child
 chmod
 choose
 choose_another_name
+choose_another_region
 choose_another_subdomain
 choose_different_domain
 choose_different_hostname
@@ -6118,10 +6119,12 @@ refused_total
 refuses
 refusing
 region
+region_down
 region_exists
 region_id
 region_in_use
 region_name
+region_not_available
 region_not_found
 region_write
 regional

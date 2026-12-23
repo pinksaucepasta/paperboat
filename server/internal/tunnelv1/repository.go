@@ -59,6 +59,8 @@ type ViewFacts struct {
 	NavigationGated map[string]bool
 	// AttachedTeams is the teams the owner attached each tunnel to.
 	AttachedTeams map[string][]string
+	// EntryRegions is the region of each tunnel with public TCP or UDP ports.
+	EntryRegions map[string]EntryRegion
 }
 
 // TunnelRepository is the narrow persistence boundary used by the lifecycle
@@ -94,6 +96,7 @@ type CreateRecord struct {
 	Name                string
 	AccessMode          string
 	Origin              OriginRequest
+	Region              string
 	ExpiresAt           sql.NullTime
 	IdempotencyKey      string
 	RequestHash         [sha256.Size]byte
@@ -436,6 +439,9 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 			if err := previewtunnelstore.BindWorkspacePublisherTx(ctx, tx, ws.TeamID, "tunnel", tunnel.ID, input.AccountID); err != nil {
 				return err
 			}
+		}
+		if err := chooseEntryRegionTx(ctx, tx, tunnel.ID, input.Region); err != nil {
+			return err
 		}
 		route, err := createInitialRoute(ctx, queries, input, tunnel, now)
 		if err != nil {

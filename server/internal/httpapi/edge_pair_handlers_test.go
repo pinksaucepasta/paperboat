@@ -28,6 +28,11 @@ func (s *edgePairStub) EdgePair(_ context.Context, actor string, scope selfhost.
 	return s.pair(), s.err
 }
 
+func (s *edgePairStub) OwnTunnelRegions(_ context.Context, actor string, scope selfhost.Scope) ([]selfhost.TunnelRegion, error) {
+	s.actor, s.scope = actor, scope
+	return []selfhost.TunnelRegion{{ID: "eu", Name: "Europe", Online: true, Primary: true}}, nil
+}
+
 func (s *edgePairStub) SetEdgePair(_ context.Context, actor string, scope selfhost.Scope, kind, primary, fallback string) (selfhost.EdgePair, error) {
 	s.actor, s.scope, s.kind, s.primary, s.fallback = actor, scope, kind, primary, fallback
 	return s.pair(), s.err

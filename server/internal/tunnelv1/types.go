@@ -46,6 +46,8 @@ type CreateTunnelRequest struct {
 	AccessMode string
 	Origin     OriginRequest
 	ExpiresAt  *time.Time
+	// Region is the region of the workspace's own edges a TCP or UDP tunnel is in (id or exact name); empty for the primary one.
+	Region string
 	MutationInput
 }
 

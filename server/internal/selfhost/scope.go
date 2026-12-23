@@ -231,10 +231,10 @@ func (s *Service) SetPoolScoped(ctx context.Context, actor, capability string, p
 	flipped := false
 	err = s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		flipped, err = s.storePool(ctx, tx, actor, capability, p, scope)
-		return portTaken(err)
+		return err
 	})
 	if err != nil {
-		return p, err
+		return p, portTaken(err) // refused at the commit
 	}
 	// The pool is stored; a failed wake-up leaves machines to see the new edges when their attachment next refreshes.
 	if flipped {
@@ -365,7 +365,7 @@ func (s *Service) remove(ctx context.Context, id, actor string, authorizedScope 
 	if err = removeTx(ctx, tx, id, actor, authorizedScope); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return portTaken(tx.Commit())
 }
 
 // removeTx removes installation id inside tx: the caller has authorized authorizedScope and holds its write lock.
@@ -405,7 +405,7 @@ FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON
 	}
 	// A removed server leaves the pool of the workspace it served.
 	if _, err = tx.ExecContext(ctx, syncTunnelPoolSQL, scope.Kind, scope.ID); err != nil {
-		return portTaken(err)
+		return err
 	}
 	return revokeIneligible(ctx, tx, scope)
 }

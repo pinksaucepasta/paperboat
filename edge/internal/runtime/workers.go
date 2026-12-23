@@ -1362,7 +1362,7 @@ func canonicalTCPRouteRules(assignments []control.RouteAssignment) []route.Route
 			ConfigGeneration: assignment.ConfigGeneration, ConfigContentHash: assignment.ConfigContentHash, MachineIdentityPublicKey: assignment.MachineIdentityPublicKey,
 			MachineIdentityThumbprint: assignment.MachineIdentityThumbprint, Node: assignment.NodeID, EdgeProcessEpoch: assignment.EdgeProcessEpoch,
 			EdgeFailureDomain: assignment.EdgeFailureDomain, Kind: route.Kind(assignment.Kind), Protocol: assignment.Protocol, AccessMode: assignment.AccessMode, ViewerPolicyGeneration: assignment.ViewerPolicyGeneration, Target: assignment.RouteID,
-			PublicTCPListenerID: assignment.PublicTCPListenerID, PublicTCPPort: assignment.PublicTCPPort,
+			PublicTCPListenerID: assignment.PublicTCPListenerID, PublicTCPPort: assignment.PublicTCPPort, Entry: assignment.Entry,
 			DesiredState: assignment.DesiredState, ObservedState: assignment.ObservedState})
 	}
 	sortRouteRules(rules)

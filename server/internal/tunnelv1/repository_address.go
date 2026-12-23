@@ -27,12 +27,13 @@ type AddressCheck struct {
 
 // CheckAddress reads the stored (unmasked) endpoint. A tunnel's hostname is reserved in managed_hostnames for its
 // whole life (and after deletion), so this covers tunnels, previews and machine hostnames alike; a name another
-// tunnel is moving to or just left (tunnel_address_holds) is not free either.
+// tunnel is moving to or just left (tunnel_address_holds) is not free either, nor is a region's id: DNS has names under it.
 func (r *SQLRepository) CheckAddress(ctx context.Context, accountID, tunnelID, label string) (AddressCheck, error) {
 	var check AddressCheck
 	err := r.db.Pool().QueryRow(ctx, `SELECT h.host, h.host=substring(t.stable_endpoint from 9),
  NOT EXISTS(SELECT 1 FROM paperboat.managed_hostnames WHERE hostname=h.host AND NOT (resource_kind='tunnel' AND resource_id=t.id))
  AND NOT EXISTS(SELECT 1 FROM paperboat.publication_blocks WHERE hostname=h.host AND blocked)
+ AND NOT EXISTS(SELECT 1 FROM paperboat.operator_regions WHERE replace(id,'_','-')=$3)
  AND NOT EXISTS(SELECT 1 FROM paperboat.tunnel_address_holds WHERE hostname=h.host AND (kind='incoming' OR (until>now() AND tunnel_id<>t.id))),
  paperboat.workspace_edge_mode(t.account_id,paperboat.publication_workspace_team('tunnel',t.id))='self-hosted-only'
 FROM paperboat.tunnels t, LATERAL (SELECT $3::text||substring(t.stable_endpoint from position('.' in t.stable_endpoint)) AS host) h
@@ -71,7 +72,7 @@ func startAddressMoveTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, ne
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.publication_blocks WHERE hostname=$1 AND blocked),
  EXISTS(SELECT 1 FROM paperboat.publication_blocks WHERE hostname=$2 AND blocked),
  EXISTS(SELECT 1 FROM paperboat.tunnel_address_holds WHERE tunnel_id=$3 AND kind='incoming'),
- EXISTS(SELECT 1 FROM paperboat.managed_hostnames WHERE hostname=$2)`, oldHost, newHost, tunnel.ID).Scan(&blocked, &newBlocked, &pending, &inManagedNames); err != nil {
+ EXISTS(SELECT 1 FROM paperboat.managed_hostnames WHERE hostname=$2) OR EXISTS(SELECT 1 FROM paperboat.operator_regions WHERE replace(id,'_','-')=split_part($2,'.',1))`, oldHost, newHost, tunnel.ID).Scan(&blocked, &newBlocked, &pending, &inManagedNames); err != nil {
 		return tunnel, false, translate(err)
 	}
 	switch {
@@ -374,6 +375,8 @@ WHERE tr.tunnel_id=$1 AND tr.protocol='http' AND tr.match_type='managed' AND tr.
 // (paperboat.workspace_navigation_gated, the same test the edge snapshot uses).
 //
 // AttachedTeams is the teams the owner attached each tunnel to.
+//
+// EntryRegions is the region of each tunnel with public TCP or UDP ports, read in a statement of its own.
 func (r *SQLRepository) ViewFacts(ctx context.Context, accountID string, tunnelIDs []string) (ViewFacts, error) {
 	facts := ViewFacts{AddressChanges: map[string]tunnelshared.AddressChange{}, NavigationGated: map[string]bool{}, AttachedTeams: map[string][]string{}}
 	if len(tunnelIDs) == 0 {
@@ -424,5 +427,6 @@ WHERE b.resource_kind='tunnel' AND b.resource_id=ANY($2::text[]) AND b.owner_acc
 	if err := rows.Err(); err != nil {
 		return ViewFacts{}, translate(err)
 	}
-	return facts, nil
+	facts.EntryRegions, err = EntryRegions(ctx, r.db.Pool(), tunnelIDs)
+	return facts, err
 }

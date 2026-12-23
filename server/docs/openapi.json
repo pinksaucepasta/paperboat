@@ -3739,6 +3739,11 @@
               "every"
             ],
             "description": "udp routes only: which packets start with a PROXY protocol v2 header that tells the service the client's address: none (off, the default), the first packet of each client, or every packet. Turn it on only for a service that expects it."
+          },
+          "region": {
+            "type": "string",
+            "maxLength": 63,
+            "description": "Public TCP and UDP tunnels of a workspace on its own edges only: the region of those edges the tunnel comes in on, by id or exact name (GET /v1/regions/own). Left out, it is the workspace's primary region. On Paperboat's edges it is always that one, and naming a region is refused."
           }
         }
       },
@@ -4824,6 +4829,27 @@
             "type": "string",
             "format": "uri",
             "description": "Console Billing page that makes it fully public. Only with effective_access signin_required_free."
+          },
+          "region": {
+            "type": "object",
+            "description": "The region visitors of the tunnel's public TCP and UDP ports come in on: every edge of it listens, and the tunnel keeps it. Absent for a tunnel without such ports.",
+            "required": [
+              "id",
+              "name",
+              "online"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "online": {
+                "type": "boolean",
+                "description": "An edge of the region serves now; without one the tunnel's ports cannot be reached and its summary_code is region_down."
+              }
+            }
           }
         },
         "allOf": [
@@ -5006,6 +5032,11 @@
             "type": "string",
             "maxLength": 63,
             "description": "personal or canonical team slug, bound into the signed body and idempotency digest. Must match explicit query selection."
+          },
+          "region": {
+            "type": "string",
+            "maxLength": 63,
+            "description": "Public TCP and UDP tunnels of a workspace on its own edges only: the region of those edges the tunnel comes in on, by id or exact name (GET /v1/regions/own). Left out, it is the workspace's primary region. On Paperboat's edges it is always that one, and naming a region is refused."
           }
         }
       },
@@ -29561,6 +29592,111 @@
           }
         },
         "operationId": "put_v1_edges_pair"
+      }
+    },
+    "/v1/regions/own": {
+      "get": {
+        "summary": "List the regions of a workspace's own edges",
+        "description": "Returns the regions a public TCP or UDP tunnel of the workspace can name in its create request, the primary one first. Empty while the workspace uses Paperboat's edges.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "tunnels:read"
+        ],
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Workspace whose regions these are: personal or a canonical team slug. Defaults to personal. Validated against current authority."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The regions, the primary one first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "regions"
+                      ],
+                      "properties": {
+                        "regions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "name",
+                              "online",
+                              "primary"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "online": {
+                                "type": "boolean",
+                                "description": "An edge of the region serves now."
+                              },
+                              "primary": {
+                                "type": "boolean",
+                                "description": "The one a tunnel gets when its creator names none."
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "No region can serve the workspace yet (code edge_pair_unassigned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "get_own_tunnel_regions"
       }
     },
     "/v1/relays": {

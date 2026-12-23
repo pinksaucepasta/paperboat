@@ -226,6 +226,13 @@ func tunnelCreateCommand() *cobra.Command {
 			return err
 		}
 		mode := chosenAccess(command, allowed)
+		region, err := regionFlag(command, scheme)
+		if err != nil {
+			return err
+		}
+		if region != "" && mode != "" && mode != "public" {
+			return localArgumentError("--region is for public TCP and UDP tunnels")
+		}
 		if scheme == "udp" {
 			if mode != "" && mode != "public" || len(allowed) > 0 {
 				return localArgumentError("a UDP tunnel is public: anyone can send to its port. Limit the addresses with `pb tunnel ip-rules`")
@@ -275,7 +282,7 @@ func tunnelCreateCommand() *cobra.Command {
 		}
 		creating := hostruntimecmd.StartStep(ctx, progress, "Creating tunnel... Ctrl+C to cancel.", false)
 		defer creating.End(false)
-		requestDigest, err := tunnelCreateRequestDigest(name, mode, scheme, address, hostHeader, expiry, domains, allowed)
+		requestDigest, err := tunnelCreateRequestDigest(name, mode, scheme, address, hostHeader, expiry, domains, allowed, region)
 		if err != nil {
 			return err
 		}
@@ -301,7 +308,7 @@ func tunnelCreateCommand() *cobra.Command {
 			originInput.PreserveHost, originInput.HostOverride = &preserve, &hostHeader
 		}
 		out, err := retryTunnelRead(ctx, func() (api.TunnelMutation, error) {
-			return client.CreateTunnelV1(ctx, api.TunnelCreateInput{Name: name, AccessMode: mode, Origin: originInput, ExpiresAt: expires}, journal.TunnelKey)
+			return client.CreateTunnelV1(ctx, api.TunnelCreateInput{Name: name, AccessMode: mode, Origin: originInput, ExpiresAt: expires, Region: region}, journal.TunnelKey)
 		})
 		if err != nil {
 			var apiErr *api.APIError
@@ -447,6 +454,7 @@ func tunnelCreateCommand() *cobra.Command {
 	command.Args = commandArgs(tunnelCreateNameArgs) // the second argument may be a URL, which other tunnel commands refuse as a name
 	addLinkFlags(command)
 	command.Flags().Int("port", 0, "local TCP port to serve (or use --from)")
+	addRegionFlag(command)
 	command.Flags().Int("udp", 0, "local UDP port to serve, such as a game server's")
 	command.Flags().String("from", "", "origin URL: http, https, h2c, tcp, udp or unix (instead of --port)")
 	addYesFlag(command)
@@ -489,7 +497,7 @@ func tunnelCreatePendingRecovery(result tunnelCreateOutput) string {
 	return "Rerun this same `pb tunnel create` command when the public endpoint is ready."
 }
 
-func tunnelCreateRequestDigest(name, mode, scheme, address, hostHeader string, duration time.Duration, domains, allowed []string) (string, error) {
+func tunnelCreateRequestDigest(name, mode, scheme, address, hostHeader string, duration time.Duration, domains, allowed []string, region string) (string, error) {
 	// A create without an allow list keeps the digest it had before the list existed.
 	allow := append([]string(nil), allowed...)
 	sort.Strings(allow)
@@ -503,7 +511,8 @@ func tunnelCreateRequestDigest(name, mode, scheme, address, hostHeader string, d
 		DurationNanos int64    `json:"duration_nanos"`
 		Domains       []string `json:"domains"`
 		Allow         []string `json:"allow,omitempty"`
-	}{"paperboat.tunnel-create-request/v1", name, mode, scheme, address, hostHeader, int64(duration), append([]string(nil), domains...), allow}
+		Region        string   `json:"region,omitempty"`
+	}{"paperboat.tunnel-create-request/v1", name, mode, scheme, address, hostHeader, int64(duration), append([]string(nil), domains...), allow, region}
 	body, err := json.Marshal(request)
 	if err != nil {
 		return "", err

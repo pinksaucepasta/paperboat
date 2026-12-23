@@ -322,6 +322,7 @@ type routeAssignmentWire struct {
 	Protocol                   string                  `json:"protocol"`
 	PublicTCPListenerID        string                  `json:"public_tcp_listener_id"`
 	PublicTCPPort              uint16                  `json:"public_tcp_port"`
+	Entry                      string                  `json:"entry"`
 	OriginScheme               string                  `json:"origin_scheme"`
 	AccessMode                 string                  `json:"access_mode"`
 	ViewerPolicyGeneration     uint64                  `json:"viewer_policy_generation"`
@@ -462,7 +463,7 @@ func (c *HTTPClient) DesiredRouteSnapshot(ctx context.Context, nodeID, processEp
 			NodeID: wire.NodeID, Kind: wire.Kind, PublicHost: wire.PublicHost, MatchType: matchType,
 			MatchHostname: wire.MatchHostname, WildcardSuffix: wire.WildcardSuffix, PathPrefix: wire.PathPrefix,
 			Priority: wire.Priority, Protocol: wire.Protocol, OriginScheme: wire.OriginScheme, AccessMode: wire.AccessMode,
-			PublicTCPListenerID: wire.PublicTCPListenerID, PublicTCPPort: wire.PublicTCPPort,
+			PublicTCPListenerID: wire.PublicTCPListenerID, PublicTCPPort: wire.PublicTCPPort, Entry: wire.Entry,
 			ViewerPolicyGeneration: wire.ViewerPolicyGeneration, OriginAddress: originAddress,
 			PreserveHost: wire.PreserveHost, HostOverride: wire.HostOverride, RewriteRules: wire.RewriteRules, DomainBindings: append([]DomainBinding(nil), wire.DomainBindings...), State: wire.State,
 			DesiredState: wire.DesiredState, ObservedState: wire.ObservedState, TargetHost: wire.Target.Host,

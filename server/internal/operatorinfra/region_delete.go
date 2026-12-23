@@ -12,6 +12,15 @@ import (
 
 var ErrRegionInUse = errors.New("region is still in use")
 
+// RegionTunnelsError is ErrRegionInUse for a region public TCP and UDP tunnels come in on: their addresses end with it.
+type RegionTunnelsError struct {
+	Total int
+	Names []string // the first ones
+}
+
+func (e *RegionTunnelsError) Error() string { return ErrRegionInUse.Error() + " by tunnels" }
+func (e *RegionTunnelsError) Unwrap() error { return ErrRegionInUse }
+
 func (s *Service) DeleteRegion(ctx context.Context, actor, key, id, reason string) (Region, error) {
 	var out Region
 	if !validCommon(actor, key, id, reason) || !regionIdentifier.MatchString(id) {
@@ -39,6 +48,14 @@ EXISTS (SELECT 1 FROM selfhost_regions WHERE slug=$1)`, id).Scan(&used)
 		}
 		if used {
 			return ErrRegionInUse
+		}
+		var tunnels RegionTunnelsError
+		if err = tx.QueryRow(ctx, `SELECT count(*),coalesce((array_agg(t.name ORDER BY t.name))[1:20],'{}') FROM tunnels t
+WHERE EXISTS (SELECT 1 FROM tunnel_public_ports c WHERE c.tunnel_id=t.id AND c.pool=$1 AND c.released_at IS NULL)`, id).Scan(&tunnels.Total, &tunnels.Names); err != nil {
+			return err
+		}
+		if tunnels.Total > 0 {
+			return &tunnels
 		}
 		_, err = tx.Exec(ctx, `DELETE FROM operator_regions WHERE id=$1`, id)
 		var pgerr *pgconn.PgError

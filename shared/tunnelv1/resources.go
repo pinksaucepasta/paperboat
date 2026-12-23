@@ -40,6 +40,15 @@ type Tunnel struct {
 	UpgradeURL      string `json:"upgrade_url,omitempty"`
 	// AttachedTeamIDs are the teams its owner attached it to. Read responses only, and only to the owner.
 	AttachedTeamIDs []string `json:"attached_team_ids,omitempty"`
+	// Region is where visitors of its public TCP and UDP ports come in; absent for a tunnel without any.
+	Region *Region `json:"region,omitempty"`
+}
+
+// Region is a region of Paperboat's edges or of the workspace's own. Online: an edge of it serves now.
+type Region struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Online bool   `json:"online"`
 }
 
 // EffectiveAccessSignInFree is a public preview or HTTP tunnel on the Free plan: browser page loads sign in first.

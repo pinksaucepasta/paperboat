@@ -45,6 +45,7 @@ StateText tunnelState(String state, String status) => switch (state) {
     'pending' || 'connecting' => ('Connecting', Tone.idle),
     'route_unavailable' ||
     'origin_unreachable' => ('Can’t reach the service', Tone.warn),
+    'region_down' => ('Region is down', Tone.warn),
     'custom_domain_required' => ('Needs a domain', Tone.warn),
     'expired' || 'tunnel_expired' => ('Expired', Tone.warn),
     _ => ('Not ready', Tone.warn),

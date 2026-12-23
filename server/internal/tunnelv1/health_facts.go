@@ -16,6 +16,8 @@ import (
 type HealthFacts struct {
 	// EdgeReady reports whether any edge node can currently accept tunnel traffic.
 	EdgeReady bool
+	// RegionDown names the region of the tunnel's public TCP and UDP ports while no edge of it serves, or is "".
+	RegionDown string
 	// PendingDomains and PendingCertificates hold hostnames still waiting for DNS ownership
 	// verification, or for their certificate once ownership is verified.
 	PendingDomains      []string
@@ -75,6 +77,13 @@ func (r *SQLRepository) HealthFacts(ctx context.Context, accountID, tunnelID str
 		return HealthFacts{}, translate(err)
 	}
 	facts.EdgeRefusedSince = edgeRefusedSince(now)
+	region, err := r.EntryRegion(ctx, tunnelID)
+	if err != nil {
+		return HealthFacts{}, err
+	}
+	if region.ID != "" && !region.Online {
+		facts.RegionDown = region.Name
+	}
 	insecure, err := r.db.Pool().Query(ctx, `SELECT name, origin_address FROM tunnel_routes
  WHERE tunnel_id=$1 AND tls_verification='insecure' AND desired_state='active' AND deleted_at IS NULL ORDER BY name LIMIT 64`, tunnelID)
 	if err != nil {
@@ -129,6 +138,11 @@ func explainHealth(view HealthView, facts HealthFacts) HealthView {
 	set := func(code, summary, action string, retrying bool) HealthView {
 		view.OverallCode, view.Summary, view.RepairAction, view.Retrying = code, summary, action, retrying
 		return view
+	}
+	if facts.RegionDown != "" {
+		view.Dimensions.Edge = HealthDimension{Status: "down", Code: "region_down"}
+		return set("region_down", "The region "+facts.RegionDown+" is down, so this tunnel's TCP and UDP ports can't be reached.",
+			"The tunnel comes back by itself, at the same address, when an edge of the region does.", true)
 	}
 	if facts.BandwidthThrottled {
 		view.Dimensions.Access = HealthDimension{Status: "degraded", Code: "bandwidth_throttled"}

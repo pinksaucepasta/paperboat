@@ -27,10 +27,10 @@ test("resource levels, unreachable hosts and failing canary steps are alerts, cr
 })
 
 test("a pool of public port numbers that fills up is an alert", () => {
-  const reports = [report("ports", { pools: { "paperboat-1": { percent: 72.5, level: "warning" }, "paperboat-2": { percent: 3, level: "normal" } } })]
+  const reports = [report("ports", { pools: { "eu-1": { percent: 72.5, level: "warning" }, "us-1": { percent: 3, level: "normal" } } })]
   const alerts = openAlerts(reports, now)
-  expect(alerts.map((a) => [a.id, a.level])).toEqual([["ports:paperboat-1", "warning"]])
-  expect(alerts[0].body).toStartWith("72.5% of this pool")
+  expect(alerts.map((a) => [a.id, a.level])).toEqual([["ports:eu-1", "warning"]])
+  expect(alerts[0].body).toStartWith("72.5% of this region")
 })
 
 test("a reporter that went quiet is an alert; a source that never reported is not", () => {

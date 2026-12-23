@@ -67,7 +67,7 @@ func TestViewerAllowFlagIsCheckedBeforeAnythingIsCreated(t *testing.T) {
 
 func TestTunnelCreateAllowListDigestKeepsTheOldOneWithoutAList(t *testing.T) {
 	digest := func(allowed ...string) string {
-		value, err := tunnelCreateRequestDigest("demo", "private", "http", "127.0.0.1:3000", "", 0, nil, allowed)
+		value, err := tunnelCreateRequestDigest("demo", "private", "http", "127.0.0.1:3000", "", 0, nil, allowed, "")
 		if err != nil {
 			t.Fatal(err)
 		}

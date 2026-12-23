@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 )
 
 type publicTCPAuthorityFixture struct {
@@ -73,7 +74,16 @@ func (f *publicTCPAuthorityFixture) Snapshot(context.Context) ([]connectorprotoc
 func (f *publicTCPAuthorityFixture) ResolveDecision(_ context.Context, d connectorprotocol.IngressDecision) (connectorprotocol.IngressDecision, error) {
 	return d, nil
 }
+
+// testPort is a public port in the region the decisions of these tests come in on.
+func testPort(port uint16) nodemesh.EntryPort { return nodemesh.EntryPort{Entry: "test", Port: port} }
+
 func (f *publicTCPAuthorityFixture) set(d ...connectorprotocol.IngressDecision) {
+	for i := range d {
+		if b := &d[i].Binding; b.Entry == "" && (b.Protocol == "tcp" || b.Protocol == "udp") {
+			b.Entry = "test"
+		}
+	}
 	f.mu.Lock()
 	f.decisions = d
 	f.mu.Unlock()

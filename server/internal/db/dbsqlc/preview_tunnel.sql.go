@@ -241,7 +241,7 @@ VALUES
    $6, $7, $8,
    $9, $10, $11,
    $12, $13, $13, $13)
-RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, public_port_pool
+RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
 `
 
 type CreatePreviewTunnelParams struct {
@@ -296,7 +296,7 @@ func (q *Queries) CreatePreviewTunnel(ctx context.Context, arg CreatePreviewTunn
 		&i.DeletedAt,
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
-		&i.PublicPortPool,
+		&i.EntryRegion,
 	)
 	return i, err
 }
@@ -555,7 +555,7 @@ func (q *Queries) CreatePreviewTunnelRoute(ctx context.Context, arg CreatePrevie
 }
 
 const getPreviewTunnel = `-- name: GetPreviewTunnel :one
-SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, public_port_pool FROM tunnels WHERE id = $1 AND account_id = $2
+SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region FROM tunnels WHERE id = $1 AND account_id = $2
 `
 
 type GetPreviewTunnelParams struct {
@@ -585,7 +585,7 @@ func (q *Queries) GetPreviewTunnel(ctx context.Context, arg GetPreviewTunnelPara
 		&i.DeletedAt,
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
-		&i.PublicPortPool,
+		&i.EntryRegion,
 	)
 	return i, err
 }
@@ -847,7 +847,7 @@ SET desired_state = $1, generation = generation + 1,
       THEN $2::timestamptz ELSE NULL::timestamptz END
 WHERE id = $3 AND account_id = $4
   AND generation = $5 AND desired_state <> 'deleted'
-RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, public_port_pool
+RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
 `
 
 type UpdatePreviewTunnelDesiredStateParams struct {
@@ -886,7 +886,7 @@ func (q *Queries) UpdatePreviewTunnelDesiredState(ctx context.Context, arg Updat
 		&i.DeletedAt,
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
-		&i.PublicPortPool,
+		&i.EntryRegion,
 	)
 	return i, err
 }
