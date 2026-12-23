@@ -80,7 +80,7 @@ func TestTunnelListMatchesThePreviousDecisionsOnPostgres(t *testing.T) {
 		t.Logf("%s: %d lists, %d tunnels in them, none differs", stage, cases, listed)
 	}
 	sweep("initial")
-	exec(`UPDATE paperboat.tunnels SET expires_at=now()-interval '1 hour' WHERE id=(SELECT min(id) FROM paperboat.tunnels WHERE id LIKE '%'||$1::text AND desired_state='active')`, f.s)
+	exec(`UPDATE paperboat.tunnels SET created_at=now()-interval '2 hours',expires_at=now()-interval '1 hour' WHERE id=(SELECT min(id) FROM paperboat.tunnels WHERE id LIKE '%'||$1::text AND desired_state='active')`, f.s)
 	sweep("a tunnel past its time limit")
 	exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=$2 WHERE team_id=$1`, f.team, owner)
 	sweep("suspended team")
