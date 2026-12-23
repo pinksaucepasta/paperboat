@@ -10,11 +10,11 @@ pb-preview-inspect - Show daemon-local HTTP captures
 
 
 .SH DESCRIPTION
-Read or manage the HTTP requests this machine's daemon captured for a preview. --id
+Read or manage the HTTP requests this machine's daemon captured for a temporary tunnel. --id
 shows one capture with its headers and bodies, and --curl prints it as a curl command for this system's shell or the one in --shell; page with
 --cursor and --limit (1-100, default 20). --min-size and --min-request-size leave out smaller
 bodies. --enable and --disable turn capturing on or off, --purge deletes the captured requests, and --body and --raw (bodies, exact
-requests for replay) apply only together with --enable. A preview has one origin, so unlike
+requests for replay) apply only together with --enable. It has one origin, so unlike
 pb tunnel inspect there is no --route.
 
 .PP

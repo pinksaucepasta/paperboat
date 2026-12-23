@@ -31,7 +31,7 @@ func homeItems() []selector.Item {
 		{ID: "previews", Group: group, Title: "Share a port", Description: "Get a link to an app on this computer", Search: "preview tunnel link url expose"},
 		{ID: "send", Group: group, Title: "Send files", Description: "To one of your machines", Search: "upload copy transfer"},
 		{ID: "services", Group: group, Title: "Services", Description: "Hosts and subnets on your machines' networks", Search: "nas printer lan network publish discover wake 127.100"},
-		{ID: "exit-node", Group: group, Title: "Exit node", Description: "Browse through one of your machines", Search: "proxy socks internet"},
+		{ID: "exit-node", Group: group, Title: "Exit node", Description: "Use the internet through a machine", Search: "proxy socks internet"},
 		{ID: "all-sessions", Group: group, Title: "All sessions", Description: "Closed ones and those shared with you too", Search: "terminal"},
 		{ID: "environment-variables", Group: group, Title: "Environment variables", Description: "Encrypted, delivered to your machines", Search: "env secret"},
 		{ID: "transfers", Group: group, Title: "Sent files", Description: "What arrived; cancel what has not", Search: "transfer status"},

@@ -10,8 +10,8 @@ pb-tunnel-route-add - Add a tunnel route
 
 
 .SH DESCRIPTION
-Add a route to a durable tunnel. --name and --to are required: --to is the origin URL the route forwards to. --domain is
-the hostname it matches (an exact name or a one-label wildcard) and --path an optional HTTP path
+Add a route to a tunnel. --name and --to are required: --to is the origin URL the route forwards to. --domain is
+the hostname it answers at (an exact name, or for http a one-label wildcard) and --path an optional HTTP path
 prefix, which may end in *. --protocol is http (the default), tcp, udp, tls passthrough or
 tcp_private. A udp:// origin makes a udp route; it gets the same public port number as the tunnel's tcp route.
 --proxy-protocol tells a udp service each client's address (PROXY v2) on the first or every packet.
@@ -104,6 +104,10 @@ JSON output is supported with --json.
 .PP
 \fB--redirect\fP=[]
 	redirect a path prefix: '/from -> [301|302|307|308:]/to-or-https-URL' (repeatable, at most 4)
+
+.PP
+\fB--region\fP=""
+	your own edges only: the region (id or exact name) a public TCP or UDP tunnel comes in on (default: the workspace's primary region)
 
 .PP
 \fB--request-header\fP=[]

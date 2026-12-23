@@ -330,6 +330,7 @@ func (c *Core) signInWait(arguments) (any, error) {
 		if !serverclock.Now().Before(pending.expires) {
 			return nil, failure("expired", "The sign-in code expired before it was approved. Start again for a new code.", nil)
 		}
+		asked := time.Now()
 		tokens, err := api.PollDeviceLogin(pending.ctx, c.issuer, pending.authorization.DeviceCode, c.http)
 		if err == nil {
 			return c.finishSignIn(pending, tokens.AccessToken, tokens.RefreshToken, tokens.TokenType, tokens.CLIClientSessionID, tokens.MachineID, tokens.ExpiresIn)
@@ -350,7 +351,7 @@ func (c *Core) signInWait(arguments) (any, error) {
 		}
 		select {
 		case <-pending.ctx.Done():
-		case <-time.After(interval):
+		case <-time.After(api.DeviceLoginDelay(interval, time.Since(asked))):
 		}
 	}
 }

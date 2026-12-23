@@ -332,7 +332,8 @@ func NewRouter(opts Options) http.Handler {
 			// so the handler verifies its exact machine proof before constructing the
 			// host actor.
 			machine := func(next http.Handler) http.Handler { return tunnelMachineAuth(opts.Auth, opts.DeviceAuth, next) }
-			mux.Handle("POST /v1/tunnels", machine(tunnelCreate(opts.Tunnels, opts.Enrollment)))
+			addressLimiter := ratelimit.New(opts.Config.RateLimits.TunnelAddressPerMinute, opts.Config.RateLimits.TunnelAddressBurst, opts.Config.RateLimits.MaxClients)
+			mux.Handle("POST /v1/tunnels", machine(tunnelCreate(opts.Tunnels, opts.Enrollment, addressLimiter)))
 			if opts.MachineTunnels != nil {
 				// The console asks one of the person's machines to create the tunnel; the machine does it with its own proof.
 				allowed := func(ctx context.Context, account string) (workspace.Scope, bool, error) {
@@ -343,6 +344,9 @@ func NewRouter(opts Options) http.Handler {
 			}
 			mux.Handle("POST /v1/previews/{preview_id}/make-permanent", tunnelWrite(requireScope("previews:write", previewMakePermanent(opts.Tunnels))))
 			mux.Handle("GET /v1/tunnels", tunnelRead(requireWorkspaceSelection(opts.Workspaces, tunnelList(opts.Tunnels))))
+			if opts.PreviewLeases != nil {
+				mux.Handle("GET /v1/publications", tunnelRead(requireScope("previews:read", requireWorkspaceSelection(opts.Workspaces, publicationList(opts.Tunnels, opts.PreviewLeases)))))
+			}
 			if opts.Domains != nil {
 				// Workspace domains: tunnel and preview hostnames live under them, so reads need both read scopes.
 				domainRead := func(action string) http.Handler {
@@ -358,8 +362,8 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("DELETE /v1/domains/{domain_id}", domainWrite("remove"))
 			}
 			mux.Handle("GET /v1/tunnels/{tunnel_id}", tunnelRead(tunnelGet(opts.Tunnels)))
-			addressLimiter := ratelimit.New(opts.Config.RateLimits.TunnelAddressPerMinute, opts.Config.RateLimits.TunnelAddressBurst, opts.Config.RateLimits.MaxClients)
 			mux.Handle("PATCH /v1/tunnels/{tunnel_id}", machine(tunnelPatch(opts.Tunnels, opts.Enrollment, addressLimiter)))
+			mux.Handle("GET /v1/tunnels/subdomain-availability", tunnelWrite(requireWorkspaceSelection(opts.Workspaces, tunnelSubdomainAvailability(opts.Tunnels, addressLimiter))))
 			mux.Handle("GET /v1/tunnels/{tunnel_id}/subdomain-availability", tunnelWrite(tunnelSubdomainAvailability(opts.Tunnels, addressLimiter)))
 			mux.Handle("DELETE /v1/tunnels/{tunnel_id}", machine(tunnelDelete(opts.Tunnels, opts.Enrollment)))
 			mux.Handle("POST /v1/tunnels/{tunnel_id}/pause", machine(tunnelPause(opts.Tunnels, opts.Enrollment)))
@@ -451,6 +455,7 @@ func NewRouter(opts Options) http.Handler {
 			write := requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, account)))
 			if opts.Selfhost.Service != nil {
 				mux.Handle("GET /v1/edges/pair", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("tunnels:read", requireWorkspaceSelection(opts.Workspaces, edgePairGet(opts.Selfhost.Service)))))
+				mux.Handle("GET /v1/regions/own", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("tunnels:read", requireWorkspaceSelection(opts.Workspaces, ownTunnelRegionsGet(opts.Selfhost.Service, opts.Config.Tunnel.BaseDomain)))))
 				mux.Handle("PUT /v1/edges/pair", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, edgePairPut(opts.Selfhost.Service))))))
 			}
 			mux.Handle("POST /v1/selfhost/enrollments", write)
@@ -631,6 +636,7 @@ func NewRouter(opts Options) http.Handler {
 				}
 				if opts.Recordings != nil {
 					registerRecordingRoutes(mux, opts.Recordings, opts.BrowserTerminal, opts.PeerIdentity, func(h http.Handler) http.Handler { return secure("machines:read", h) }, func(h http.Handler) http.Handler { return secure("machines:connect", requireCSRF(opts.Auth, h)) })
+					mux.HandleFunc("POST /v1/recording-shares/{share_id}/open", recordingShareOpen(opts.Recordings, opts.Auth, opts.BrowserTerminal, opts.PeerIdentity))
 				}
 				if opts.TeamIdentity != nil {
 					registerTeamIdentityRoutes(mux, opts.TeamIdentity, func(h http.Handler) http.Handler { return secure("machines:read", h) }, func(h http.Handler) http.Handler { return secure("machines:connect", requireCSRF(opts.Auth, h)) })
@@ -1043,7 +1049,7 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		viewerPolicyPath := "/v1/browser-access/policies/{resource_kind}/{resource_id}/{route_id}"
 		mux.Handle("GET "+viewerPolicyPath, viewerPolicyAuth(opts.Auth, opts.DeviceAuth, "read", http.HandlerFunc(opts.BrowserAccess.ViewerPolicyGet)))
 		mux.Handle("PUT "+viewerPolicyPath, viewerPolicyAuth(opts.Auth, opts.DeviceAuth, "write", requireCSRF(opts.Auth, http.HandlerFunc(opts.BrowserAccess.ViewerPolicyPut))))
-		mux.Handle("POST /v1/browser-access/machine-credentials", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, http.HandlerFunc(opts.BrowserAccess.MachineCredential)))))
+		registerAccessKeyRoutes(mux, opts)
 		mux.Handle("POST /v1/browser-access/issue", requireAuth(opts.Auth, requireCSRF(opts.Auth, http.HandlerFunc(opts.BrowserAccess.Issue))))
 		mux.HandleFunc("POST /v1/edge/browser-access/{operation}", opts.BrowserAccess.EdgeRequest)
 		mux.HandleFunc("POST /v1/browser-access/ingress/authorize", opts.BrowserAccess.MachineRequest)

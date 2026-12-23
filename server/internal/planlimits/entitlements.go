@@ -27,8 +27,8 @@ const (
 	// SSO and SCIM grant a team the SAML single sign-on or directory sync add-on without a subscription item (amount 1).
 	SSO  Kind = "sso"
 	SCIM Kind = "scim"
-	// PublicBrowser lifts the Free plan's browser sign-in gate (amount 1): browser page loads of the workspace's public
-	// previews and HTTP tunnels no longer need sign-in (SQL workspace_navigation_gated).
+	// PublicBrowser lets a Free workspace open its previews and HTTP tunnels to anyone (amount 1): no visitor or script
+	// needs a sign-in or an access key (SQL workspace_navigation_gated).
 	PublicBrowser Kind = "public_browser"
 )
 
@@ -39,8 +39,7 @@ var GrantKinds = map[Kind]struct{ Personal, Team bool }{
 	Machines:           {true, true},
 	Publications:       {true, true},
 	BrowserTerminals:   {true, true},
-	PublicTCP:          {true, true},
-	PublicUDP:          {true, true},
+	RawTunnels:         {true, true},
 	Seats:              {false, true},
 	ViewersPerTerminal: {true, true},
 	SSO:                {false, true},
@@ -239,7 +238,7 @@ type LimitRow struct {
 	Used     int  `json:"used"`
 	Plan     int  `json:"plan"`
 	Override *int `json:"override,omitempty"`
-	// Limit is what is enforced: nil only for a team without an override (advertised unlimited) or a self-hosted public TCP edge.
+	// Limit is what is enforced: nil only for a team without an override (advertised unlimited) or a self-hosted tunnel edge.
 	Limit *int `json:"limit"`
 }
 
@@ -263,11 +262,11 @@ func LimitsTx(ctx context.Context, tx *db.Tx, workspaceID string) ([]LimitRow, e
 	}
 	set := current.Load()
 	out := []LimitRow{}
-	for _, kind := range []Kind{Machines, Publications, BrowserTerminals, PublicTCP, PublicUDP} {
+	for _, kind := range []Kind{Machines, Publications, BrowserTerminals, RawTunnels} {
 		row := LimitRow{Kind: kind, Used: usage[kind].Used, Limit: usage[kind].Limit}
-		if kind == PublicTCP || kind == PublicUDP {
+		if kind == RawTunnels {
 			if !usage[kind].SelfHosted {
-				row.Plan = publicPortLimit(set.limits, kind, plan, seats)
+				row.Plan = rawTunnelLimit(set.limits, plan, seats)
 			}
 		} else {
 			row.Plan = limitFor(set.limits, kind, plan)

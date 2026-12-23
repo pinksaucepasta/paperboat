@@ -133,7 +133,10 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 		if err := checkAbusedService(candidate.OriginScheme, candidate.OriginAddress, input.Origin.AcknowledgeAbuseRisk); err != nil {
 			return err
 		}
-		if err := checkPublicPortLimit(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: tunnel.OwnerTeamID.String}, candidate.Protocol); err != nil {
+		if err := checkPublicPortLimit(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: tunnel.OwnerTeamID.String}, tunnel.ID, candidate.Protocol); err != nil {
+			return err
+		}
+		if err := chooseEntryRegionTx(ctx, tx, tunnel.ID, input.Region); err != nil {
 			return err
 		}
 		if publicPortProtocol(candidate.Protocol) || candidate.Protocol == "tls" {
@@ -273,6 +276,12 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 		changed := routeRecordChanges(current, input)
 		now := input.Now
 		if changed {
+			// On a paused tunnel it does not run yet: resuming checks.
+			if tunnel.DesiredState == DesiredActive && publicPortProtocol(candidate.Protocol) && candidate.DesiredState == DesiredActive && current.DesiredState != DesiredActive {
+				if err := planlimits.CheckRawTunnelBackTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: tunnel.OwnerTeamID.String}, tunnel.ID, false); err != nil {
+					return err
+				}
+			}
 			params := updateRouteParams(input)
 			if params.SealedRules, err = tx.SealRules(input.RewriteRules); err != nil {
 				return err
@@ -543,7 +552,7 @@ func routeCandidateFromRecord(current dbsqlc.TunnelRoute, input RouteRecord) dbs
 	if input.MatchTypeSet {
 		candidate.MatchType = input.MatchType
 	}
-	if input.HostnameSet {
+	if input.HostnameSet && !publicPortProtocol(current.Protocol) { // their shown name is the entry region's, not the stored one
 		candidate.MatchHostname = input.Hostname
 	}
 	if input.WildcardSuffixSet {
@@ -584,12 +593,11 @@ func routeCandidateFromRecord(current dbsqlc.TunnelRoute, input RouteRecord) dbs
 	return candidate
 }
 
-// serverOwnedHostname gives a managed TLS, TCP or UDP route the tunnel's authoritative
-// endpoint host. A self-hosted-only account sees its customer URL (or none, for a
-// TCP-only tunnel) as the tunnel endpoint, so the client cannot know the managed
-// name the edge keys the route on.
+// serverOwnedHostname gives a managed route the tunnel's authoritative endpoint host. The tunnel endpoint a client
+// reads may be a customer hostname (or none, for a TCP-only tunnel on self-hosted edges), so it cannot know the
+// managed name the edge keys the route on. An HTTP route may name it itself.
 func serverOwnedHostname(tunnel dbsqlc.Tunnel, input RouteRecord) sql.NullString {
-	if input.Protocol != "tls" && !publicPortProtocol(input.Protocol) || input.MatchType != "managed" {
+	if input.MatchType != "managed" || input.Protocol == "http" && input.Hostname.Valid {
 		return input.Hostname
 	}
 	if endpoint, err := url.Parse(tunnel.StableEndpoint); err == nil && endpoint.Hostname() != "" {
@@ -885,6 +893,7 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		return ResourceMutationRecord{}, err
 	}
 	var result ResourceMutationRecord
+	portDomain := ""
 	err := r.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
 			return err
@@ -939,16 +948,29 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		if err != nil {
 			return err
 		}
-		if existing, lookupErr := q.GetTunnelDomainByHostnameV1(ctx, input.Hostname); lookupErr == nil {
+		if existing, lookupErr := q.GetTunnelDomainByHostnameV1(ctx, dbsqlc.GetTunnelDomainByHostnameV1Params{
+			Hostname: input.Hostname, PortOnly: publicPortProtocol(route.Protocol), RouteID: input.RouteID, WorkspaceDomainID: workspaceDomain.ID}); lookupErr == nil {
 			if err := domainClaimError(existing, workspaceDomain.ID, input.Now); err != nil {
 				return err
 			}
 		} else if !errors.Is(lookupErr, pgx.ErrNoRows) {
 			return translate(lookupErr)
 		}
-		targets, err := publicationdns.ResolveTargetsTx(ctx, tx, "tunnel", input.TunnelID, tunnel.StableEndpoint)
-		if err != nil {
-			return err
+		// A domain on a public TCP or UDP port points at the region the port is in.
+		var targets []string
+		if publicPortProtocol(route.Protocol) {
+			var host string
+			if err := tx.QueryRow(ctx, `SELECT coalesce(paperboat.tunnel_region_host_v1($1),'')`, tunnel.ID).Scan(&host); err != nil {
+				return translate(err)
+			}
+			if host != "" {
+				targets = []string{host}
+			}
+		}
+		if targets == nil {
+			if targets, err = publicationdns.ResolveTargetsTx(ctx, tx, "tunnel", input.TunnelID, tunnel.StableEndpoint); err != nil {
+				return err
+			}
 		}
 
 		input.DNSTarget = targets[0]
@@ -970,7 +992,7 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		domain, err := q.CreateTunnelDomainV1(ctx, dbsqlc.CreateTunnelDomainV1Params{ID: input.DomainID, AccountID: input.AccountID, TunnelID: input.TunnelID, RouteID: input.RouteID,
 			Hostname: input.Hostname, MatchType: input.MatchType, OwnershipChallengeReference: input.ChallengeReference, DnsTarget: input.DNSTarget,
 			ObservedRecords: []byte("[]"), CertificateStrategy: input.CertificateStrategy, DnsProvider: input.DNSProvider, ExpectedRecords: input.ExpectedRecords, Now: input.Now,
-			WorkspaceDomainID: sql.NullString{String: workspaceDomain.ID, Valid: true}})
+			WorkspaceDomainID: sql.NullString{String: workspaceDomain.ID, Valid: true}, PortOnly: publicPortProtocol(route.Protocol)})
 		if err != nil {
 			return translate(err)
 		}
@@ -991,8 +1013,15 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 			return err
 		}
 		result = ResourceMutationRecord{Domain: domain, Operation: op, Changed: true}
+		if domain.PortOnly {
+			portDomain = workspaceDomain.ID
+		}
 		return nil
 	})
+	if err == nil && portDomain != "" {
+		// The name's own DNS record is looked for now. The binding stands without this: the hourly check comes anyway.
+		_, _ = r.db.Queries().CheckWorkspaceDomainNow(ctx, dbsqlc.CheckWorkspaceDomainNowParams{ID: portDomain, Now: input.Now})
+	}
 	return result, translate(err)
 }
 

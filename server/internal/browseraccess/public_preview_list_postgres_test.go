@@ -7,8 +7,7 @@ import (
 )
 
 // A live public preview takes, changes and clears a list of viewers in place, on Free, Pro and Team: while a list
-// is saved only signed-in listed viewers (and the owner) get a browser grant, for its page loads (NavigationGated:
-// APIs and webhooks stay public, user decision 2026-12-22), and
+// is saved only signed-in listed viewers (and the owner) and access keys open it (NavigationGated), and
 // clearing it back to everyone makes the address public again with no sign-in. Before P3b the first set was
 // refused with ErrPolicyEdgeTransition.
 func TestLivePublicPreviewTakesChangesAndClearsAListPostgres(t *testing.T) {

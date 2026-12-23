@@ -366,21 +366,27 @@ func (m *Manager) Create(ctx context.Context, request CreateRequest) (Snapshot, 
 	session.opMu.Lock()
 	defer session.opMu.Unlock()
 	setSessionSupportReference(session, supportref.FromContext(ctx))
+	recording, err := m.prepareShellRecording(ctx, id)
+	if err != nil {
+		return Snapshot{}, err
+	}
 	process, err := m.launch(ctx, request.Command)
 	if err != nil {
+		m.abortShellRecording(recording)
 		_ = session.lifecycle.Transition(Closed)
 		return Snapshot{}, err
 	}
-	err = session.lifecycle.Transition(Running)
+	err = errors.Join(session.lifecycle.Transition(Running), m.activateShellRecording(recording, request.Command.Dimensions))
 	if err == nil && m.config.Store != nil { // one synced record: the answer waits for it, a shell that died with the host needs none
 		err = classifySessionFailure("lifecycle", m.config.Store.CreateSession(ctx, session.storeRecordLocked()))
 		session.persistedState = Running
 	}
-	if err != nil { // the shell runs but has no record: end it (CloseIO alone leaves one that ignores the hangup running)
+	if err != nil { // the shell runs without its record or recording: end it (CloseIO alone leaves one that ignores the hangup running)
 		terminateCtx, cancel := context.WithTimeout(context.Background(), m.config.TerminationTimeout)
 		_, terminateErr := process.Terminate(terminateCtx, 0)
 		cancel()
 		observeSessionFailure(session, "lifecycle", terminateErr)
+		m.endRecording(id)
 		return Snapshot{}, errors.Join(err, classifySessionFailure("lifecycle", terminateErr))
 	}
 	_, generation := session.lifecycle.Snapshot()

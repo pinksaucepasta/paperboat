@@ -8,8 +8,8 @@ import (
 // ResourceBandwidthWindow is how long workspace usage history is kept.
 const ResourceBandwidthWindow = 90 * 24 * time.Hour
 
-// ResourceBandwidthExactWindow is how long it is kept as the reports arrived. Older history is merged into one row per
-// hour, resource and path. A day more than the 7-day delivery window of an edge or native report, so a late replay of a
+// ResourceBandwidthExactWindow is how long it is kept as the reports arrived; older history is one row per hour
+// and path. A day more than the 7-day delivery window of an edge or native report, so a late replay of a
 // report finds its row and adds nothing.
 const ResourceBandwidthExactWindow = 8 * 24 * time.Hour
 
@@ -23,9 +23,12 @@ type Retention struct {
 	IdempotencyRecords time.Duration `json:"idempotency_records"`
 	// FinishedOperations: operations in a terminal state, which clients read back to reconcile a result.
 	FinishedOperations time.Duration `json:"finished_operations"`
-	// EndedSessions: access, CLI and browser sessions and device grants after they end. At least
-	// UserMachines.ExpiredAccessSessionRetention, during which daemons may still name an ended access session.
+	// EndedSessions: CLI and console sessions and device grants after they end.
 	EndedSessions time.Duration `json:"ended_sessions"`
+	// EndedAccessSessions: machine access sessions after they expire. An admitted stream lives on its session for up to
+	// UserMachines.ExpiredAccessSessionRetention (7 days), and a machine may report that operation's end 7 days late
+	// (usermachines.OfflineAuditRetention). A day more is enough.
+	EndedAccessSessions time.Duration `json:"ended_access_sessions"`
 	// EndedPublications: a preview after it ended (`pb preview list --all` and the console's ended filter show it
 	// until then), and a tunnel, tunnel route or preview/tunnel domain after it was deleted (past its quarantine), and a DNS
 	// publication after its records were withdrawn.
@@ -38,9 +41,9 @@ type Retention struct {
 	AbandonedEnrollments time.Duration `json:"abandoned_enrollments"`
 	// AccountDeletionJobs: a finished (done or failed) provider job of an account deletion, the proof its cleanup ran.
 	AccountDeletionJobs time.Duration `json:"account_deletion_jobs"`
-	// UsageReceipts: edge usage receipts and the running totals (counters) of ended admissions, by age. A receipt only
-	// answers a replay of the same operation (the edge delivers a durable report up to accountingauthority.DeliveryWindow,
-	// 7 days, late), and a later one is never billed, so twice the delivery window is enough.
+	// UsageReceipts: the running totals (counters) of ended admissions after they last counted, and the receipts the
+	// previous server wrote. A counter then only answers replays, which the edge delivers up to
+	// accountingauthority.DeliveryWindow (7 days) late; a later one is never billed. A day more is enough.
 	UsageReceipts          time.Duration `json:"usage_receipts"`
 	TunnelLogs             time.Duration `json:"tunnel_logs"`
 	DecidedMachineRequests time.Duration `json:"decided_machine_requests"`
@@ -80,9 +83,9 @@ type Retention struct {
 
 func defaultRetention() Retention {
 	return Retention{
-		ExpiredCredentials: time.Hour, IdempotencyRecords: day, FinishedOperations: 7 * day, EndedSessions: 30 * day, EndedPublications: 30 * day,
+		ExpiredCredentials: time.Hour, IdempotencyRecords: day, FinishedOperations: 7 * day, EndedSessions: 30 * day, EndedAccessSessions: 15 * day, EndedPublications: 30 * day,
 		FinishedEnrollments: 7 * day, AbandonedEnrollments: 30 * day, AccountDeletionJobs: 90 * day,
-		UsageReceipts: 14 * day, TunnelLogs: 7 * day, DecidedMachineRequests: 90 * day, InboxRequests: 30 * day, StripeEvents: 30 * day,
+		UsageReceipts: 8 * day, TunnelLogs: 7 * day, DecidedMachineRequests: 90 * day, InboxRequests: 30 * day, StripeEvents: 30 * day,
 		SupersededMeshEntries: time.Hour, Recordings: 90 * day, NodeCapacityDaily: 90 * day, TrafficHourly: 8 * day, TrafficDaily: 400 * day, FleetDaily: 400 * day, EndedAnnouncements: 90 * day, DeletedTeams: 30 * day, SupportReportsPerAccount: 1000, Batch: 500, Budget: 20 * time.Second,
 	}
 }
@@ -93,8 +96,10 @@ func (r Retention) validate(accessSessionRetention time.Duration) error {
 		r.UsageReceipts < 7*day, r.TunnelLogs < time.Hour, r.DecidedMachineRequests < day, r.InboxRequests < day, r.StripeEvents < 4*day,
 		r.SupersededMeshEntries < time.Minute, r.NodeCapacityDaily < 35*day, r.TrafficHourly < 2*day, r.TrafficDaily < 62*day, r.FleetDaily < 35*day, r.EndedAnnouncements < day, r.DeletedTeams < day:
 		return fmt.Errorf("retention: a window is below its minimum")
-	case r.EndedSessions < accessSessionRetention:
-		return fmt.Errorf("retention.ended_sessions must be at least user_machines.expired_access_session_retention")
+	case r.EndedSessions < day:
+		return fmt.Errorf("retention.ended_sessions must be at least a day")
+	case r.EndedAccessSessions < accessSessionRetention+7*day:
+		return fmt.Errorf("retention.ended_access_sessions must be at least 7 days more than user_machines.expired_access_session_retention")
 	case r.SupportReportsPerAccount < 10:
 		return fmt.Errorf("retention.support_reports_per_account must be at least 10")
 	case r.Batch < 1 || r.Batch > 10_000, r.Budget < time.Second || r.Budget > 5*time.Minute:

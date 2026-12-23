@@ -21,11 +21,9 @@ import {
 export function AppSidebar({
   navigation,
   userMenu,
-  help,
 }: {
   navigation: React.ReactNode
   userMenu: React.ReactNode
-  help: React.ReactNode
 }) {
   const { setOpenMobile } = useSidebar()
   return (
@@ -38,10 +36,7 @@ export function AppSidebar({
         <div className="flex flex-col py-2">{navigation}</div>
       </SidebarContent>
       <SidebarFooter className="gap-0 p-0">
-        <div className="flex items-center gap-1 border-t p-2">
-          <div className="min-w-0 flex-1">{userMenu}</div>
-          {help}
-        </div>
+        <div className="border-t p-2">{userMenu}</div>
       </SidebarFooter>
     </Sidebar>
   )
@@ -57,7 +52,7 @@ export function Navigation({ pathname }: { pathname: string | null }) {
     pathname !== null &&
     (href === "/"
       ? pathname === "/" || pathname.startsWith("/machines/")
-      : // Previews are a view of Tunnels, recordings of Terminals.
+      : // A preview is in the Tunnels list, a recording in Terminals.
         pathname.startsWith(href) ||
         (href === "/tunnels" && pathname.startsWith("/previews")) ||
         (href === "/terminals" && pathname.startsWith("/recordings/")))

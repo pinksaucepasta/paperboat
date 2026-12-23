@@ -91,10 +91,14 @@ func routeAddCommand() *cobra.Command {
 		if (protocol == "udp") != (scheme == "udp") {
 			return errors.New("a udp route takes a udp:// origin, and only a udp route does")
 		}
-		if protocol == "udp" && (host != "" || command.Flags().Changed("path")) {
-			return errors.New("a udp route answers at the tunnel's own hostname and port, without --domain or --path")
+		if protocol == "udp" && command.Flags().Changed("path") {
+			return errors.New("a udp route has no --path")
 		}
 		proxyProtocol, e := proxyProtocolFlag(command, protocol)
+		if e != nil {
+			return e
+		}
+		region, e := regionFlag(command, protocol)
 		if e != nil {
 			return e
 		}
@@ -142,9 +146,15 @@ func routeAddCommand() *cobra.Command {
 		if protocol == "tcp_private" && (host != "" || pathValue != nil || scheme != "tcp") {
 			return errors.New("tcp_private routes require tcp:// origin without domain or path matching")
 		}
-		// A TLS passthrough route is public TCP whose edge picks it by SNI: same managed hostname rule.
-		if (protocol == "tcp" || protocol == "tls") && (host != "" || pathValue != nil || scheme != "tcp") {
-			return errors.New("public tcp and tls routes use the tunnel managed hostname and require tcp:// origin without --domain or --path")
+		if (protocol == "tcp" || protocol == "tls") && (pathValue != nil || scheme != "tcp") {
+			return errors.New("public tcp and tls routes require a tcp:// origin and have no --path")
+		}
+		ownName := "" // of a tcp, udp or tls route: bound to it once it exists
+		if protocol == "tcp" || protocol == "udp" || protocol == "tls" {
+			if strings.HasPrefix(host, "*.") {
+				return errors.New("a tcp, udp or tls route takes one full hostname as its --domain")
+			}
+			ownName = strings.ToLower(host)
 		}
 		if protocol == "http" && scheme == "tcp" {
 			return errors.New("HTTP routes cannot target a tcp origin")
@@ -185,7 +195,6 @@ func routeAddCommand() *cobra.Command {
 		// keep catch_all.
 		if protocol == "tcp" || protocol == "udp" || protocol == "tls" {
 			// The server names the tunnel's managed hostname; a self-hosted-only account has no customer URL to copy it from.
-			// A TLS route is served at a customer domain bound afterwards with `pb tunnel domain add --route`.
 			hostMatch = api.TunnelRouteHostMatch{Type: "managed_exact"}
 		}
 		if protocol == "http" && host == "" {
@@ -197,12 +206,11 @@ func routeAddCommand() *cobra.Command {
 				if tunnel.StableEndpoint == "" {
 					return fmt.Errorf("public HTTP routes require a verified customer domain; list routes with `pb tunnel route list %s`, add a domain with `pb tunnel domain add %s HOSTNAME --route ROUTE_ID`, then retry", tunnelID, tunnelID)
 				}
-				hostname, _, _ := strings.Cut(strings.TrimPrefix(tunnel.StableEndpoint, "https://"), ":")
-				hostMatch = api.TunnelRouteHostMatch{Type: "managed_exact", Hostname: hostname}
+				hostMatch = api.TunnelRouteHostMatch{Type: "managed_exact"}
 			}
 		}
 		out, e := retryTunnelRead(ctx, func() (api.TunnelRouteMutation, error) {
-			return c.CreateTunnelRouteV1(ctx, tunnelID, key, api.TunnelRouteInput{Name: name, Protocol: protocol, HostMatch: hostMatch, PathPrefix: pathValue, Origin: originValue, RewriteRules: routeRules, Priority: priority, ConnectTimeoutMS: int32(connectTimeout / time.Millisecond), IdleTimeoutMS: int32(idleTimeout / time.Millisecond), MaxConcurrentStreams: maxStreams, ProxyProtocol: proxyProtocol})
+			return c.CreateTunnelRouteV1(ctx, tunnelID, key, api.TunnelRouteInput{Name: name, Protocol: protocol, HostMatch: hostMatch, PathPrefix: pathValue, Origin: originValue, RewriteRules: routeRules, Priority: priority, ConnectTimeoutMS: int32(connectTimeout / time.Millisecond), IdleTimeoutMS: int32(idleTimeout / time.Millisecond), MaxConcurrentStreams: maxStreams, ProxyProtocol: proxyProtocol, Region: region})
 		})
 		if e != nil {
 			return e
@@ -211,7 +219,25 @@ func routeAddCommand() *cobra.Command {
 		if e != nil {
 			return e
 		}
-		return tunnelOutput(command, out, fmt.Sprintf("Created route %s; status: %s", out.Route.ID, tunnelOperationHuman(out.Operation)))
+		text := fmt.Sprintf("Created route %s; status: %s", out.Route.ID, tunnelOperationHuman(out.Operation))
+		port := publicRoutePort(out.Route)
+		if port != "" && out.Route.HostMatch.Hostname != "" {
+			text += "\nAddress: " + net.JoinHostPort(out.Route.HostMatch.Hostname, port)
+		}
+		if ownName != "" {
+			key, e := tunnelKey(ctx)
+			if e != nil {
+				return e
+			}
+			domain, e := retryTunnelRead(ctx, func() (api.TunnelDomainMutation, error) {
+				return c.CreateTunnelDomainV1(ctx, tunnelID, key, api.TunnelDomainInput{Hostname: ownName, RouteID: out.Route.ID})
+			})
+			if e != nil {
+				return tunnelCreateDomainError(tunnelID, ownName, out.Route.ID, "addition", e)
+			}
+			text += "\nAlso at: " + tunnelDomainText(domain.Domain, port)
+		}
+		return tunnelOutput(command, out, text)
 	})
 	for flag, usage := range map[string]string{"name": "route name (required)", "to": "origin URL the route forwards to (required)"} {
 		command.Flags().String(flag, "", usage)
@@ -221,6 +247,7 @@ func routeAddCommand() *cobra.Command {
 	command.Flags().String("path", "", "HTTP path prefix, optionally ending in *")
 	command.Flags().String("protocol", "http", "route protocol (http, tcp, udp, tls passthrough, or tcp_private)")
 	addProxyProtocolFlag(command)
+	addRegionFlag(command)
 	addYesFlag(command)
 	tunnelRouteOriginFlags(command, true)
 	tunnelRouteRuleFlags(command, false)

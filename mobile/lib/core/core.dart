@@ -91,17 +91,10 @@ abstract class Core {
     String? machineId,
   });
 
-  /// One page of previews, live (`active`) or `ended`; [cursor] is the previous page's `next`.
-  Future<Paged<PreviewLink>> previewsList({
-    String? machineId,
-    String state = 'active',
-    String q = '',
-    int limit = 50,
-    String? cursor,
-  });
-
+  /// One page of tunnels, those there are or the [ended] ones; [cursor] is the previous page's `next`.
   Future<Paged<TunnelLink>> tunnelsList({
     String? machineId,
+    bool ended = false,
     String q = '',
     int limit = 50,
     String? cursor,
@@ -113,11 +106,10 @@ abstract class Core {
     String? machineId,
     bool closed = false,
   });
-  Future<Paged<PreviewLink>?> keptPreviews({
+  Future<Paged<TunnelLink>?> keptTunnels({
     String? machineId,
-    String state = 'active',
+    bool ended = false,
   });
-  Future<Paged<TunnelLink>?> keptTunnels({String? machineId});
 
   /// The personal workspace and every team the account is in.
   Future<WorkspaceList> workspaces();

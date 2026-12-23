@@ -2,9 +2,12 @@ package operator
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/ipblocks"
 )
@@ -40,23 +43,40 @@ func readAccountIPs(ctx context.Context, tx *db.Tx, account string) (AccountIPs,
 		return out, ErrNotFound
 	}
 	rows, err := tx.Query(ctx, `SELECT client_ip,max(created_at),count(*) FROM audit_events
- WHERE actor_user_id=$1 AND event_type=ANY($2::text[]) AND client_ip IS NOT NULL
- GROUP BY client_ip ORDER BY max(created_at) DESC LIMIT $3`, account, loginEvents, maxRecentIPs)
+ WHERE actor_user_id=$1 AND event_type=ANY($2::text[]) AND client_ip IS NOT NULL GROUP BY client_ip`, account, loginEvents)
 	if err != nil {
 		return out, err
 	}
-	for rows.Next() {
-		var v RecentIP
-		if err = rows.Scan(&v.IP, &v.LastSeen, &v.Count); err != nil {
-			rows.Close()
-			return out, err
-		}
-		out.IPs = append(out.IPs, v)
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
+	if out.IPs, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (v RecentIP, err error) {
+		return v, row.Scan(&v.IP, &v.LastSeen, &v.Count)
+	}); err != nil {
 		return out, err
 	}
+	var packed audit.Read
+	packed.Filter(`actor_user_id=?`, account, func(e *audit.Head) bool { return e.ActorUserID == account }, audit.Term(audit.TermActor, account))
+	var logins []int32
+	for _, t := range loginEvents {
+		logins = append(logins, audit.Term(audit.TermType, t))
+	}
+	packed.Filter(`event_type=ANY(?::text[])`, loginEvents, func(e *audit.Head) bool { return slices.Contains(loginEvents, e.EventType) }, logins...)
+	if err = packed.PackedTx(ctx, tx, func(e audit.Row) {
+		if e.IP == "" {
+			return
+		}
+		at := slices.IndexFunc(out.IPs, func(v RecentIP) bool { return v.IP == e.IP })
+		if at < 0 {
+			at = len(out.IPs)
+			out.IPs = append(out.IPs, RecentIP{IP: e.IP, LastSeen: e.CreatedAt})
+		}
+		out.IPs[at].Count++
+		if e.CreatedAt.After(out.IPs[at].LastSeen) {
+			out.IPs[at].LastSeen = e.CreatedAt
+		}
+	}); err != nil {
+		return out, err
+	}
+	slices.SortFunc(out.IPs, func(a, b RecentIP) int { return b.LastSeen.Compare(a.LastSeen) })
+	out.IPs = out.IPs[:min(len(out.IPs), maxRecentIPs)]
 	for i := range out.IPs {
 		err = ipblocks.Check(ctx, tx, out.IPs[i].IP)
 		out.IPs[i].Blocked = err == ipblocks.ErrBlocked

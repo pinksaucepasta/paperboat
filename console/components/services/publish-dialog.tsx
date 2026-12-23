@@ -1,153 +1,140 @@
 "use client"
 
+import { CaretUpDownIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { ApiError, clientConfigQuery, useApiQuery, useMachine, useWorkspace, type Machine } from "@/lib/api"
+import { ApiError, clientConfigQuery, useApiQuery, useMachine, useMachines, useWorkspace, type Machine } from "@/lib/api"
 import {
   canonicalPorts,
+  defaultAppName,
   defaultName,
+  exitNodeChanged,
+  neighborPorts,
   publishService,
+  serviceAddress,
   serviceNamePattern,
+  setExitNode,
   targetProblem,
   validPort,
   type Service,
-  type ServiceKind,
   type ServiceScope,
 } from "@/lib/services"
 import { useShellState } from "@/lib/use-shell-state"
+import { cn } from "@/lib/utils"
 import { ErrorMessage } from "@/components/error-reference"
 import { MachinePicker } from "@/components/machine-picker"
-import { ExitNode } from "@/components/services/exit-nodes"
+import { ListeningApps, OnItsNetwork } from "@/components/services/discovery"
 import { nameRule, portRule } from "@/components/services/service-dialogs"
+import { Segmented, typeLabels, type ServiceType } from "@/components/services/service-types"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Field, FieldError, FieldLabel } from "@/components/ui/field"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Field, FieldError, FieldLabel, FieldTitle } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 
-/** What someone wants from a machine: a service of one kind, or to browse through it (an exit node, no service). */
-type Wish = ServiceKind | "exit"
-
-/** What the dialog opens with; a found host fills in everything (`hints`: the names it announced). */
+/** What the dialog opens with; a subnet's host fills in everything (`hints`: the names it announced). */
 export type PublishDraft = {
   machineId?: string
-  kind?: Wish
+  kind?: ServiceType
   target?: string
   hints?: string[]
-  /** As typed in the ports field: "22, 53/udp". */
-  ports?: string
 }
 
-/** One line beside three others on a phone too, where the hint below says "everything". */
-const wholeNetwork = (
-  <>
-    <span className="max-sm:hidden">Whole network</span>
-    <span className="sm:hidden">Network</span>
-  </>
-)
-const wishes: { value: Wish; label: React.ReactNode; hint: (machine: string) => string }[] = [
-  { value: "port", label: "App", hint: (machine) => `Open an app on ${machine} by name (a port).` },
-  { value: "host", label: "Device", hint: (machine) => `Reach one computer, NAS or printer on ${machine}’s network.` },
-  { value: "subnet", label: wholeNetwork, hint: (machine) => `Reach everything on ${machine}’s network (a subnet).` },
-  { value: "exit", label: "Browse", hint: (machine) => `Go out to the internet through ${machine} (an exit node).` },
-]
 const scopes: { value: ServiceScope; label: string }[] = [
-  { value: "machine", label: "One machine" },
-  { value: "all_machines", label: "All machines" },
-  { value: "top_level", label: "Top level" },
+  { value: "machine", label: "This machine" },
+  { value: "top_level", label: "This machine, short name" },
+  { value: "all_machines", label: "The same port on every machine" },
 ]
-
-const Toggle = <T extends string>({
-  value,
-  options,
-  onChange,
-}: {
-  value: T
-  options: { value: T; label: React.ReactNode; disabled?: boolean }[]
-  onChange: (value: T) => void
-}) => (
-  <ToggleGroup
-    value={[value]}
-    onValueChange={(next) => next[0] && onChange(next[0] as T)}
-    variant="segmented"
-  >
-    {options.map((option) => (
-      <ToggleGroupItem key={option.value} value={option.value} disabled={option.disabled}>
-        {option.label}
-      </ToggleGroupItem>
-    ))}
-  </ToggleGroup>
-)
+const mono = { autoComplete: "off", spellCheck: false, className: "font-mono" }
 
 /**
- * Publish a port, a host or a subnet, or offer a machine to browse through. `machine` fixes the machine (its own Services
- * tab); elsewhere it is picked.
+ * New service: the machine, what of it (an app, a device or a network near it, or the machine as an exit node), then
+ * what was found there to choose from. `machine` fixes the machine (its own Services tab); elsewhere it is picked.
  */
 export function PublishDialog({
   machine: fixed,
   draft,
   onClose,
   onPublished,
+  onOffered,
 }: {
   machine?: Machine
   draft?: PublishDraft
   onClose: () => void
   onPublished: (service: Service) => void
+  onOffered: (machineId: string) => void
 }) {
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
   // Owners and admins (everyone in a personal workspace) publish names that cover more than one machine.
   const wide = workspace?.kind === "personal" || workspace?.role === "owner" || workspace?.role === "admin"
   const domain = useApiQuery(clientConfigQuery).data?.local_access_base_domain
-  const [wish, setWish] = useShellState<Wish>("services/publish-dialog.tsx:kind", draft?.kind ?? "port")
-  const browse = wish === "exit"
-  const kind = browse ? "port" : wish
+  const [kind, setKind] = useShellState<ServiceType>("services/publish-dialog.tsx:kind", draft?.kind ?? "port")
   const [scope, setScope] = useShellState<ServiceScope>("services/publish-dialog.tsx:scope", "machine")
-  const [machineId, setMachineId] = useShellState<string | null>(
-    "services/publish-dialog.tsx:machineId",
-    fixed?.id ?? draft?.machineId ?? null,
-  )
-  const [nameText, setNameText] = useShellState("services/publish-dialog.tsx:name", "")
+  const [picked, setPicked] = useShellState<string | null>("services/publish-dialog.tsx:machineId", draft?.machineId ?? null)
+  // Null until it is typed: the name follows what is chosen.
+  const [nameText, setNameText] = useShellState<string | null>("services/publish-dialog.tsx:name", null)
   const [portText, setPortText] = useShellState("services/publish-dialog.tsx:port", "")
   const [targetText, setTargetText] = useShellState("services/publish-dialog.tsx:target", draft?.target ?? "")
-  const [portsText, setPortsText] = useShellState("services/publish-dialog.tsx:ports", draft?.ports?.replaceAll(",", ", ") ?? "")
+  const [hints, setHints] = useShellState<string[]>("services/publish-dialog.tsx:hints", draft?.hints ?? [])
+  const [portsText, setPortsText] = useShellState("services/publish-dialog.tsx:ports", "")
+  const only = useMachines(false, !fixed).data
+  const machineId = fixed?.id ?? picked ?? (only?.length === 1 ? only[0].id : null)
   const machine = useMachine(fixed ? null : machineId).data ?? fixed
-  const needsMachine = browse || kind !== "port" || scope !== "all_machines"
+  const app = kind === "port"
+  const lan = kind === "host" || kind === "subnet" ? kind : undefined
+  const everywhere = app && scope === "all_machines"
 
   const target = targetText.trim()
   const port = Number(portText)
   const ports = canonicalPorts(portsText)
-  const targetIssue = kind === "port" ? undefined : targetProblem(kind, target)
+  const targetIssue = lan && targetProblem(lan, target)
   const portIssue = portText && !validPort(port) ? portRule : undefined
   const portsIssue = portsText.trim() && !ports ? "Use ports and ranges, like 22, 8000-8100, 53/udp." : undefined
-  // A host or subnet has a name of its own; a port needs one.
-  const suggested = kind !== "port" && target && !targetIssue ? defaultName(kind, target, draft?.hints) : ""
-  const typed = nameText.trim().toLowerCase()
+  const suggested = app
+    ? portText && !portIssue
+      ? defaultAppName(port)
+      : ""
+    : lan && target && !targetIssue
+      ? defaultName(lan, target, hints)
+      : ""
+  const typed = nameText?.trim().toLowerCase()
   const name = typed || suggested
   const nameIssue = typed && !serviceNamePattern.test(typed) ? nameRule : undefined
-  const denied = machine && needsMachine && !machine.can_manage ? "You can’t manage this machine." : undefined
+  const denied = machine && !everywhere && !machine.can_manage ? `You can’t manage ${machine.alias}.` : undefined
+  const offered = kind === "exit" && machine?.exit_node_offered
   const ready =
-    name &&
-    !nameIssue &&
-    (!needsMachine || machineId) &&
+    machineId &&
     !denied &&
-    (kind === "port" ? portText && !portIssue : target && !targetIssue) &&
-    (kind !== "host" || !portsIssue)
+    (kind === "exit"
+      ? machine && !offered
+      : name && !nameIssue && (app ? portText && !portIssue : target && !targetIssue) && (kind !== "host" || !portsIssue))
 
   const publish = useMutation({
-    mutationFn: () =>
-      publishService(workspace?.id ?? "", {
+    mutationFn: async () => {
+      if (kind === "exit") return setExitNode(machineId ?? "", true)
+      return publishService(workspace?.id ?? "", {
         name,
         kind,
-        ...(needsMachine && machineId && { machine_id: machineId }),
-        ...(kind === "port" ? { port, scope } : { target }),
+        ...(!everywhere && machineId && { machine_id: machineId }),
+        ...(app ? { port, scope } : { target }),
         ...(kind === "host" && ports && { ports }),
-      }),
-    onSuccess: async (service) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["services"] }),
-        queryClient.invalidateQueries({ queryKey: ["discovered"] }),
-      ])
-      onPublished(service)
+      })
+    },
+    onSuccess: async (made) => {
+      if ("offered" in made) {
+        exitNodeChanged(queryClient, machineId ?? "", made.offered)
+        return onOffered(machineId ?? "")
+      }
+      await Promise.all(
+        [["services"], ["discovered"], ["listening"]].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      )
+      onPublished(made)
     },
   })
   const refusal = publish.error instanceof ApiError ? publish.error.code : undefined
@@ -158,47 +145,77 @@ export function PublishDialog({
     publish.reset()
     set(event.target.value)
   }
-  const label = machine?.alias ?? "the machine"
-  const middle = kind === "port" && scope !== "machine" ? (scope === "top_level" ? "" : "<machine>.") : `${machine?.alias ?? "<machine>"}.`
-  const mono = { autoComplete: "off", spellCheck: false, className: "font-mono" }
+  const choose = (next: { port?: string; target?: string; hints?: string[]; ports?: string } = {}) => {
+    publish.reset()
+    setNameText(null)
+    setPortText(next.port ?? "")
+    setTargetText(next.target ?? "")
+    setHints(next.hints ?? [])
+    setPortsText(next.ports?.replaceAll(",", ", ") ?? "")
+  }
+
+  const nameField = (
+    <Field data-invalid={Boolean(nameIssue) || nameTaken} className="gap-1.5">
+      <FieldLabel htmlFor="service-name">Name</FieldLabel>
+      <Input
+        id="service-name"
+        placeholder={suggested || (app ? "jellyfin" : kind === "host" ? "nas" : "office")}
+        value={nameText ?? suggested}
+        onChange={edit(setNameText)}
+        aria-invalid={Boolean(nameIssue) || nameTaken}
+        {...mono}
+      />
+      {(nameIssue || nameTaken) && <FieldError>{nameIssue ?? failure}</FieldError>}
+    </Field>
+  )
 
   return (
     <Dialog open onOpenChange={(next) => !next && !publish.isPending && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>New service</DialogTitle>
+          <DialogTitle className="truncate pr-6">{fixed ? `New service on ${fixed.alias}` : "New service"}</DialogTitle>
         </DialogHeader>
         <form
-          className="flex flex-col gap-4"
+          className="flex min-w-0 flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault()
-            if (!browse && ready && !publish.isPending) publish.mutate()
+            if (ready && !publish.isPending) publish.mutate()
           }}
         >
-          <Field className="gap-1.5">
-            <FieldLabel>What</FieldLabel>
-            <Toggle value={wish} options={wishes} onChange={setWish} />
-            <span className="text-xs text-muted-foreground">
-              {wishes.find((option) => option.value === wish)?.hint(label)}
-            </span>
-          </Field>
-          {needsMachine && !fixed && (
-            <Field className="gap-1.5" data-invalid={Boolean(denied)}>
-              <FieldLabel>{kind === "port" && !browse ? "Machine" : "Through"}</FieldLabel>
-              <MachinePicker field value={machineId} onChange={setMachineId} />
-              {denied && <FieldError>{denied}</FieldError>}
+          {!fixed && (
+            <Field className="gap-1.5">
+              <FieldTitle>Machine</FieldTitle>
+              <MachinePicker
+                field
+                value={machineId}
+                onChange={(id) => {
+                  setPicked(id)
+                  choose()
+                }}
+              />
             </Field>
           )}
-          {browse ? (
-            machine && <ExitNode machine={machine} />
-          ) : (
+          <Field className="gap-1.5">
+            <FieldTitle>What</FieldTitle>
+            <Segmented
+              label="What"
+              value={kind}
+              options={typeLabels}
+              onChange={(next) => {
+                setKind(next)
+                choose()
+              }}
+            />
+          </Field>
+          {machine && denied && <p className="text-muted-foreground">{denied}</p>}
+          {machine && !denied && app && (
             <>
-              {kind === "port" ? (
+              <ListeningApps machine={machine} port={portText} onPick={(next) => choose({ port: String(next) })} />
+              <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-3">
                 <Field data-invalid={Boolean(portIssue)} className="gap-1.5">
                   <FieldLabel htmlFor="service-port">Port</FieldLabel>
                   <Input
                     id="service-port"
-                    autoFocus
                     inputMode="numeric"
                     placeholder="8096"
                     value={portText}
@@ -206,76 +223,58 @@ export function PublishDialog({
                     aria-invalid={Boolean(portIssue)}
                     {...mono}
                   />
-                  {portIssue && <FieldError>{portIssue}</FieldError>}
                 </Field>
-              ) : (
-                <Field key={kind} data-invalid={Boolean(targetIssue) || targetRefused} className="gap-1.5">
-                  <FieldLabel htmlFor="service-target">{kind === "host" ? "Its address on the network" : "Range"}</FieldLabel>
+                {nameField}
+                {portIssue && <FieldError className="col-span-2 -mt-1.5">{portIssue}</FieldError>}
+              </div>
+              {domain && (
+                <Field className="gap-1.5">
+                  <FieldTitle>Address</FieldTitle>
+                  <AddressChoice
+                    addressOf={(each) => serviceAddress(name || "<name>", each, machine.alias, domain)}
+                    scope={scope}
+                    wide={wide}
+                    onChange={setScope}
+                  />
+                </Field>
+              )}
+            </>
+          )}
+          {machine && !denied && lan && (
+            <>
+              <OnItsNetwork
+                key={`${machine.id}:${lan}`}
+                machine={machine}
+                kind={lan}
+                target={target}
+                onPick={(next, device) =>
+                  choose({ target: next, ...(device && { hints: device.names, ports: neighborPorts(device) }) })
+                }
+              />
+              <div className="grid grid-cols-2 gap-3">
+                <Field key={lan} data-invalid={Boolean(targetIssue) || targetRefused} className="gap-1.5">
+                  <FieldLabel htmlFor="service-target">{lan === "host" ? "IP or DNS name" : "Range"}</FieldLabel>
                   <Input
                     id="service-target"
-                    autoFocus
-                    placeholder={kind === "host" ? "192.168.1.20" : "192.168.1.0/24"}
+                    placeholder={lan === "host" ? "192.168.1.20" : "192.168.1.0/24"}
                     value={targetText}
-                    onChange={edit(setTargetText)}
+                    onChange={edit((value) => {
+                      setTargetText(value)
+                      setHints([])
+                    })}
                     aria-invalid={Boolean(targetIssue) || targetRefused}
                     {...mono}
                   />
-                  {targetIssue || targetRefused ? (
-                    <FieldError>{targetIssue ?? failure}</FieldError>
-                  ) : (
-                    kind === "subnet" && (
-                      <span className="text-xs text-muted-foreground">
-                        A host gets its own address when it is found or first used.
-                      </span>
-                    )
-                  )}
                 </Field>
-              )}
-              <Field data-invalid={Boolean(nameIssue) || nameTaken} className="gap-1.5">
-                <FieldLabel htmlFor="service-name" className="flex justify-between">
-                  Name
-                  {kind !== "port" && <span className="font-normal text-muted-foreground">Optional</span>}
-                </FieldLabel>
-                <Input
-                  id="service-name"
-                  placeholder={suggested || (kind === "port" ? "jellyfin" : kind === "host" ? "nas" : "office")}
-                  value={nameText}
-                  onChange={edit(setNameText)}
-                  aria-invalid={Boolean(nameIssue) || nameTaken}
-                  {...mono}
-                />
-                {nameIssue || nameTaken ? (
-                  <FieldError>{nameIssue ?? failure}</FieldError>
-                ) : (
-                  name &&
-                  domain &&
-                  kind !== "subnet" && (
-                    <span className="truncate font-mono text-xs text-muted-foreground">
-                      https://{name}.{middle}
-                      {domain}
-                    </span>
-                  )
+                {nameField}
+                {(targetIssue || targetRefused) && (
+                  <FieldError className="col-span-2 -mt-1.5">{targetIssue ?? failure}</FieldError>
                 )}
-              </Field>
-              {kind === "port" && (
-                <Field className="gap-1.5">
-                  <FieldLabel>Applies to</FieldLabel>
-                  <Toggle
-                    value={scope}
-                    options={scopes.map((option) => ({ ...option, disabled: option.value !== "machine" && !wide }))}
-                    onChange={setScope}
-                  />
-                  {!wide && (
-                    <span className="text-xs text-muted-foreground">
-                      Names for all machines or at the top level need a workspace owner or admin.
-                    </span>
-                  )}
-                </Field>
-              )}
-              {kind === "host" && (
+              </div>
+              {lan === "host" && (
                 <Field data-invalid={Boolean(portsIssue)} className="gap-1.5">
-                  <FieldLabel htmlFor="service-ports" className="flex justify-between">
-                    Ports <span className="font-normal text-muted-foreground">Optional</span>
+                  <FieldLabel htmlFor="service-ports" className="flex w-full justify-between">
+                    Ports <span className="font-normal text-muted-foreground">Optional, common ones are found</span>
                   </FieldLabel>
                   <Input
                     id="service-ports"
@@ -285,29 +284,92 @@ export function PublishDialog({
                     aria-invalid={Boolean(portsIssue)}
                     {...mono}
                   />
-                  {portsIssue ? (
-                    <FieldError>{portsIssue}</FieldError>
-                  ) : (
-                    <span className="text-xs text-muted-foreground">Common ports are found for you.</span>
-                  )}
+                  {portsIssue && <FieldError>{portsIssue}</FieldError>}
                 </Field>
               )}
-              {machine && needsMachine && !machine.online && (
-                <p className="text-xs text-muted-foreground">{machine.alias} is offline. It works once it is back.</p>
+              {domain && (
+                <Field className="gap-1.5">
+                  <FieldTitle>Address</FieldTitle>
+                  <span className={cn("truncate text-muted-foreground", lan === "host" && "font-mono")}>
+                    {lan === "host"
+                      ? serviceAddress(name || "<name>", "machine", machine.alias, domain)
+                      : "One for each device"}
+                  </span>
+                </Field>
               )}
-              {failure && !nameTaken && !targetRefused && <p className="text-sm text-destructive">{failure}</p>}
-              <DialogFooter>
-                <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={publish.isPending}>
-                  Cancel
-                </Button>
-                <Button type="submit" size="lg" disabled={!ready || publish.isPending}>
-                  {publish.isPending ? "Publishing…" : "Publish"}
-                </Button>
-              </DialogFooter>
             </>
           )}
+          {machine && !denied && kind === "exit" && (
+            <p className="text-muted-foreground">
+              {offered
+                ? `${machine.alias} is already an exit node.`
+                : `Browse the internet through ${machine.alias}, wherever you are.`}
+              {!machine.online && ` ${machine.alias} is offline. It works once it is back.`}
+            </p>
+          )}
+          {failure && !nameTaken && !targetRefused && <p className="text-sm text-destructive">{failure}</p>}
+          <DialogFooter>
+            <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={publish.isPending}>
+              Cancel
+            </Button>
+            <Button type="submit" size="lg" disabled={!ready || publish.isPending}>
+              {kind === "exit"
+                ? publish.isPending
+                  ? "Offering…"
+                  : "Offer as exit node"
+                : publish.isPending
+                  ? "Publishing…"
+                  : "Publish"}
+            </Button>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** The address the app will have. It opens the other two it can have instead, each written out. */
+function AddressChoice({
+  addressOf,
+  scope,
+  wide,
+  onChange,
+}: {
+  addressOf: (scope: ServiceScope) => string
+  scope: ServiceScope
+  wide: boolean
+  onChange: (scope: ServiceScope) => void
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`Address: ${addressOf(scope)}`}
+        render={
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full min-w-0 justify-between border-input bg-input/20 font-mono font-normal dark:bg-input/30"
+          />
+        }
+      >
+        <span className="truncate">{addressOf(scope)}</span>
+        <CaretUpDownIcon className="text-muted-foreground" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-(--anchor-width)">
+        <DropdownMenuRadioGroup value={scope} onValueChange={(next) => onChange(next as ServiceScope)}>
+          {scopes.map(({ value, label }) => (
+            <DropdownMenuRadioItem key={value} value={value} disabled={value !== "machine" && !wide} closeOnClick>
+              <span className="flex min-w-0 flex-col">
+                <span className="font-mono break-all">{addressOf(value)}</span>
+                <span className="text-muted-foreground">
+                  {label}
+                  {value !== "machine" && !wide && " · admins only"}
+                </span>
+              </span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

@@ -193,6 +193,9 @@ func (r *udpRoute) dial(ctx context.Context) (*udpLive, error) {
 
 // serverFor is the attached carrier a decision names, nil when there is none.
 func (r *DataCarrierRouteRegistry) serverFor(d connectorprotocol.IngressDecision) *datacarrier.Server {
+	if r == nil {
+		return nil
+	}
 	identity := datacarrier.Identity{AccountID: d.Binding.AccountID, HostID: d.Binding.HostID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration}
 	r.mu.RLock()
 	defer r.mu.RUnlock()

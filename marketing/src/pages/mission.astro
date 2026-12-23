@@ -48,7 +48,7 @@ const rows: { what: string; tun: string; space: string; us: string; status: Stat
   { what: "Every app, with no setup at all", tun: "Yes", space: "No, each app has to use a proxy or a mapped address", us: "More apps with no setup", status: "planned" },
   { what: "ping and other ICMP", tun: "Yes", space: "No, only the client's own ping", us: "No", status: "no" },
   { what: "Other IP protocols (SCTP, GRE)", tun: "Yes", space: "No, only TCP and UDP", us: "No", status: "no" },
-  { what: "Inbound on your own address", tun: "Yes", space: "No", us: "Tunnels and previews instead", status: "no" },
+  { what: "Inbound on your own address", tun: "Yes", space: "No", us: "Tunnels instead", status: "no" },
 ]
 const label: Record<Status, string> = { yes: "Today", planned: "Planned", no: "Not possible" }
 
