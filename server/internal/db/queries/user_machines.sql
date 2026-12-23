@@ -1416,3 +1416,6 @@ WHERE m.id=sqlc.arg(id) AND m.deleted_at IS NULL AND (
 SELECT d.workspace::text AS workspace, coalesce(d.reason, '')::text AS reason, coalesce(d.policy_version, 0)::bigint AS policy_version
 FROM machine_access_decision(sqlc.arg(actor)::text, sqlc.arg(machine)::text, sqlc.arg(capability)::text,
  sqlc.arg(scope_set)::boolean, sqlc.narg(scope_team)::text) d;
+
+-- name: APITokenSeesMachine :one
+SELECT paperboat.api_token_scope_sees(sqlc.arg(token)::text, sqlc.arg(machine_id)::text, NULL)::boolean;

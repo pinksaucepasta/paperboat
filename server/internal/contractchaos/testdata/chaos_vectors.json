@@ -61,7 +61,7 @@
     {
       "id": "private-access-duplicate-json-key",
       "family": "private_access",
-      "fixture_case": "allow-preview-access",
+      "fixture_case": "allow-temporary-tunnel-access",
       "operation": "duplicate_key",
       "expected": "duplicate_key_rejected"
     },
@@ -82,14 +82,14 @@
     {
       "id": "private-access-mixed-version",
       "family": "private_access",
-      "fixture_case": "allow-preview-access",
+      "fixture_case": "allow-temporary-tunnel-access",
       "operation": "mixed_version",
       "expected": "schema_rejected"
     },
     {
       "id": "resources-domains-over-limit",
       "family": "resources",
-      "fixture_case": "preview-public-session-owned",
+      "fixture_case": "temporary-tunnel-session-owned",
       "operation": "over_limit_domains",
       "expected": "schema_rejected"
     },
@@ -152,7 +152,7 @@
     {
       "id": "private-access-secret-rejected",
       "family": "private_access",
-      "fixture_case": "allow-preview-access",
+      "fixture_case": "allow-temporary-tunnel-access",
       "operation": "secret",
       "expected": "schema_rejected"
     }

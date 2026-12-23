@@ -32,10 +32,11 @@ func TestTunnelV1HostOwnership(t *testing.T) {
 			t.Fatalf("%s: readable resource exposes reusable credential material", vector.Case)
 		}
 		switch vector.Resource["kind"] {
-		case "tunnel_lease":
-			seenLease = true
-			if vector.Resource["persistent"] != false || vector.Resource["owner_machine_id"] == "" || vector.Resource["owner_session_id"] == "" {
-				t.Fatalf("%s: temporary tunnel must be foreground-owned and nonpersistent", vector.Case)
+		case "tunnel":
+			lease, temporary := vector.Resource["lease"].(map[string]any)
+			seenLease = seenLease || temporary
+			if temporary && (vector.Resource["created_by_host_id"] == "" || lease["owner_session_id"] == "") {
+				t.Fatalf("%s: a temporary tunnel must name the machine and session that renew it", vector.Case)
 			}
 		case "connector":
 			seenConnector = true

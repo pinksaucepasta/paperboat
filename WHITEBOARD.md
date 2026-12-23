@@ -230,11 +230,6 @@ a year 495 (packed already), finished operations of 7 days 153 (80 with 16-byte 
 sums after 8 days, which loses the older hours), edge authorities 105 (60 with a hashed key), access sessions 94 (55 with 16-byte
 ids), ended previews 83 (50, the same way). All of it: about 26,000 machines. Decided: nothing now.
 
-### Server log: the most frequent line left (23 Dec)
-Answered requests are no longer logged in production (failed and slow ones are). Of the 8,100 lines an hour that remain, 6,100 are
-`endpoint_route_removed` (runtimeattachment/service.go logRemovals), a diagnosis from November that also runs a query per pull with
-removals. Debug level, and the query only when it is on, would leave about 2,000 an hour.
-
 ### From the final launch batch (26 Nov): recorded, after launch
 Measured during the 22-26 Nov fix batch; none makes first use feel broken, so they wait.
 - **Parallel opens group commit:** worse on a slow disk (4/20 vs 19/20 at 120 s), parked.

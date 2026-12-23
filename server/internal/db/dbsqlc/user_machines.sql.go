@@ -11,6 +11,22 @@ import (
 	"time"
 )
 
+const aPITokenSeesMachine = `-- name: APITokenSeesMachine :one
+SELECT paperboat.api_token_scope_sees($1::text, $2::text, NULL)::boolean
+`
+
+type APITokenSeesMachineParams struct {
+	Token     string
+	MachineID string
+}
+
+func (q *Queries) APITokenSeesMachine(ctx context.Context, arg APITokenSeesMachineParams) (bool, error) {
+	row := q.db.QueryRow(ctx, aPITokenSeesMachine, arg.Token, arg.MachineID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const approveUserMachinePairing = `-- name: ApproveUserMachinePairing :execrows
 UPDATE user_machine_pairings
 SET state = 'approved', installation_state='approved', approved_by_user_id = $1,

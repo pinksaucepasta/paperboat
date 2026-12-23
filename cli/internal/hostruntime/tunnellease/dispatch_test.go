@@ -97,7 +97,7 @@ func TestDispatchRequestHashMatchesTheSharedGoldenVector(t *testing.T) {
 		IdempotencyKey: "idem_1", RequestID: "req_1", CorrelationID: "cor_1",
 	}}
 	got, err := request.ComputeRequestHash()
-	if err != nil || got != "7165337b975e98052281094974837d2859edcfd8f63043d53f66d8ec02767d82" {
+	if err != nil || got != "9e87c8edf97733869d9d11773185800f0c1a3fae1155ad7fce9ee2593165e878" {
 		t.Fatalf("hash = %q, %v", got, err)
 	}
 }

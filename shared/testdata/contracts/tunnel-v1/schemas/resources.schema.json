@@ -1,11 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "paperboat://contracts/preview-tunnel-v1/resources",
-  "title": "Paperboat preview and tunnel v1 resources",
+  "$id": "paperboat://contracts/tunnel-v1/resources",
+  "title": "Paperboat tunnel v1 resources",
   "oneOf": [
-    {
-      "$ref": "#/definitions/preview_lease"
-    },
     {
       "$ref": "#/definitions/tunnel"
     },
@@ -161,47 +158,21 @@
       },
       "additionalProperties": false
     },
-    "preview_lease": {
+    "lease": {
       "type": "object",
       "required": [
-        "schema",
-        "kind",
-        "id",
-        "account_id",
-        "actor_id",
-        "owner_machine_id",
         "owner_session_id",
         "owner_session_kind",
-        "target",
-        "access_mode",
-        "persistent",
-        "endpoint",
-        "lease_deadline",
+        "deadline",
+        "last_renewed_at",
         "state",
         "allocation_state",
         "edge_state",
         "origin_state",
-        "domains"
+        "endpoint_state",
+        "route_id"
       ],
       "properties": {
-        "schema": {
-          "$ref": "#/definitions/schema"
-        },
-        "kind": {
-          "const": "preview_lease"
-        },
-        "id": {
-          "$ref": "#/definitions/id"
-        },
-        "account_id": {
-          "$ref": "#/definitions/id"
-        },
-        "actor_id": {
-          "$ref": "#/definitions/id"
-        },
-        "owner_machine_id": {
-          "$ref": "#/definitions/id"
-        },
         "owner_session_id": {
           "$ref": "#/definitions/id"
         },
@@ -212,25 +183,11 @@
             "lazy_runtime"
           ]
         },
-        "target": {
-          "$ref": "#/definitions/target"
-        },
-        "access_mode": {
-          "$ref": "#/definitions/access_mode"
-        },
-        "persistent": {
-          "const": false
-        },
-        "endpoint": {
-          "type": "string",
-          "format": "uri",
-          "pattern": "^https://"
-        },
-        "lease_deadline": {
+        "deadline": {
           "$ref": "#/definitions/timestamp"
         },
-        "user_deadline": {
-          "$ref": "#/definitions/nullable_timestamp"
+        "last_renewed_at": {
+          "$ref": "#/definitions/timestamp"
         },
         "state": {
           "enum": [
@@ -266,21 +223,18 @@
             "unavailable"
           ]
         },
-        "domains": {
-          "type": "array",
-          "maxItems": 8,
-          "items": {
-            "$ref": "#/definitions/preview_domain_summary"
-          }
-        },
-        "created_at": {
-          "$ref": "#/definitions/timestamp"
-        },
-        "last_renewed_at": {
-          "$ref": "#/definitions/timestamp"
+        "endpoint_state": {
+          "enum": [
+            "ready",
+            "custom_domain_not_ready",
+            "ended"
+          ]
         },
         "route_id": {
           "$ref": "#/definitions/id"
+        },
+        "permanent": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false
@@ -320,7 +274,6 @@
         },
         "name": {
           "type": "string",
-          "minLength": 1,
           "maxLength": 63
         },
         "desired_state": {
@@ -340,10 +293,10 @@
           "$ref": "#/definitions/etag"
         },
         "stable_endpoint_id": {
-          "$ref": "#/definitions/endpoint_uuid"
+          "type": "string"
         },
         "stable_endpoint": {
-          "$ref": "#/definitions/tunnel_address"
+          "type": "string"
         },
         "created_by_host_id": {
           "$ref": "#/definitions/id"
@@ -363,6 +316,74 @@
         },
         "updated_at": {
           "$ref": "#/definitions/timestamp"
+        },
+        "target": {
+          "$ref": "#/definitions/target"
+        },
+        "route_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "protocols": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          }
+        },
+        "lease": {
+          "$ref": "#/definitions/lease"
+        },
+        "domains": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/definitions/domain_binding"
+          }
+        }
+      },
+      "if": {
+        "required": [
+          "lease"
+        ]
+      },
+      "then": {
+        "required": [
+          "target",
+          "domains"
+        ],
+        "properties": {
+          "stable_endpoint": {
+            "anyOf": [
+              {
+                "const": ""
+              },
+              {
+                "$ref": "#/definitions/tunnel_address"
+              }
+            ]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63
+          },
+          "stable_endpoint_id": {
+            "$ref": "#/definitions/endpoint_uuid"
+          },
+          "stable_endpoint": {
+            "$ref": "#/definitions/tunnel_address"
+          }
+        },
+        "not": {
+          "required": [
+            "domains"
+          ]
         }
       },
       "additionalProperties": false
@@ -855,88 +876,15 @@
       },
       "additionalProperties": false
     },
-    "preview_domain_dns_instructions": {
+    "domain_binding": {
       "type": "object",
       "required": [
         "schema",
         "kind",
-        "target_kind",
-        "preview_id",
-        "domain_id",
-        "hostname",
-        "provider",
-        "records",
-        "certificate_strategy",
-        "verification_state",
-        "note"
-      ],
-      "properties": {
-        "schema": {
-          "$ref": "#/definitions/schema"
-        },
-        "kind": {
-          "const": "dns_instructions"
-        },
-        "target_kind": {
-          "const": "preview_lease"
-        },
-        "preview_id": {
-          "$ref": "#/definitions/id"
-        },
-        "domain_id": {
-          "$ref": "#/definitions/id"
-        },
-        "hostname": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 253
-        },
-        "provider": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64
-        },
-        "records": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 8,
-          "items": {
-            "$ref": "#/definitions/dns_record_instruction"
-          }
-        },
-        "certificate_strategy": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "verification_state": {
-          "enum": [
-            "requested",
-            "waiting_dns",
-            "verified",
-            "issuing_tls",
-            "ready",
-            "conflict",
-            "dns_error",
-            "tls_error",
-            "expired",
-            "quarantined"
-          ]
-        },
-        "note": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 512
-        }
-      },
-      "additionalProperties": false
-    },
-    "preview_domain_summary": {
-      "type": "object",
-      "required": [
         "id",
-        "target_kind",
-        "preview_id",
+        "account_id",
+        "tunnel_id",
+        "route_id",
         "hostname",
         "match_type",
         "state",
@@ -946,19 +894,27 @@
         "etag"
       ],
       "properties": {
+        "schema": {
+          "$ref": "#/definitions/schema"
+        },
+        "kind": {
+          "const": "domain_binding"
+        },
         "id": {
           "$ref": "#/definitions/id"
         },
-        "target_kind": {
-          "const": "preview_lease"
+        "account_id": {
+          "$ref": "#/definitions/id"
         },
-        "preview_id": {
+        "tunnel_id": {
+          "$ref": "#/definitions/id"
+        },
+        "route_id": {
           "$ref": "#/definitions/id"
         },
         "hostname": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 253
+          "minLength": 1
         },
         "match_type": {
           "enum": [
@@ -996,185 +952,13 @@
         "etag": {
           "$ref": "#/definitions/etag"
         },
-        "instructions": {
-          "$ref": "#/definitions/preview_domain_dns_instructions"
-        }
-      },
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "match_type": {
-                "const": "one_label_wildcard"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "wildcard_labels"
-            ],
-            "properties": {
-              "hostname": {
-                "pattern": "^\\*\\.[^.]+(?:\\.[^.]+)+$"
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "match_type": {
-                "const": "exact"
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "hostname": {
-                "pattern": "^[^*]+$"
-              },
-              "wildcard_labels": {
-                "not": {}
-              }
-            }
-          }
-        }
-      ],
-      "additionalProperties": false
-    },
-    "domain_binding": {
-      "type": "object",
-      "required": [
-        "schema",
-        "kind",
-        "id",
-        "account_id",
-        "target_kind",
-        "hostname",
-        "match_type",
-        "state",
-        "dns",
-        "certificate",
-        "generation",
-        "etag"
-      ],
-      "properties": {
-        "schema": {
-          "$ref": "#/definitions/schema"
-        },
-        "kind": {
-          "const": "domain_binding"
-        },
-        "id": {
-          "$ref": "#/definitions/id"
-        },
-        "account_id": {
-          "$ref": "#/definitions/id"
-        },
-        "target_kind": {
-          "enum": [
-            "tunnel_route",
-            "preview_lease"
-          ]
-        },
-        "tunnel_id": {
-          "$ref": "#/definitions/id"
-        },
-        "route_id": {
-          "$ref": "#/definitions/id"
-        },
-        "preview_id": {
-          "$ref": "#/definitions/id"
-        },
-        "hostname": {
+        "certificate_strategy": {
           "type": "string",
-          "minLength": 1
-        },
-        "match_type": {
-          "enum": [
-            "exact",
-            "one_label_wildcard"
-          ]
-        },
-        "wildcard_labels": {
-          "const": 1
-        },
-        "state": {
-          "enum": [
-            "requested",
-            "waiting_dns",
-            "verified",
-            "issuing_tls",
-            "ready",
-            "conflict",
-            "dns_error",
-            "tls_error",
-            "expired",
-            "quarantined"
-          ]
-        },
-        "dns": {
-          "$ref": "#/definitions/dns_state"
-        },
-        "certificate": {
-          "$ref": "#/definitions/certificate_state"
-        },
-        "generation": {
-          "$ref": "#/definitions/generation"
-        },
-        "etag": {
-          "$ref": "#/definitions/etag"
+          "minLength": 1,
+          "maxLength": 128
         }
       },
       "allOf": [
-        {
-          "if": {
-            "properties": {
-              "target_kind": {
-                "const": "tunnel_route"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "tunnel_id",
-              "route_id"
-            ],
-            "not": {
-              "required": [
-                "preview_id"
-              ]
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "target_kind": {
-                "const": "preview_lease"
-              }
-            }
-          },
-          "then": {
-            "required": [
-              "preview_id"
-            ],
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "tunnel_id"
-                  ]
-                },
-                {
-                  "required": [
-                    "route_id"
-                  ]
-                }
-              ]
-            }
-          }
-        },
         {
           "if": {
             "properties": {
@@ -1728,7 +1512,6 @@
         },
         "resource_kind": {
           "enum": [
-            "preview_lease",
             "tunnel",
             "route",
             "domain_binding",
@@ -1817,9 +1600,6 @@
           "$ref": "#/definitions/id"
         },
         "tunnel_id": {
-          "$ref": "#/definitions/id"
-        },
-        "preview_id": {
           "$ref": "#/definitions/id"
         },
         "route_id": {
@@ -2058,7 +1838,6 @@
         },
         "resource_kind": {
           "enum": [
-            "preview_lease",
             "tunnel",
             "route",
             "domain_binding",
@@ -2247,7 +2026,6 @@
         },
         "resource_kind": {
           "enum": [
-            "preview_lease",
             "tunnel",
             "route",
             "domain_binding",

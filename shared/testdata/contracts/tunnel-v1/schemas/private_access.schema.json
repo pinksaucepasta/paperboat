@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "paperboat://contracts/preview-tunnel-v1/private-access",
-  "title": "Paperboat private preview and tunnel access v1 messages",
+  "$id": "paperboat://contracts/tunnel-v1/private-access",
+  "title": "Paperboat private tunnel access v1 messages",
   "oneOf": [
     { "$ref": "#/definitions/grant_issue_request" },
     { "$ref": "#/definitions/grant_issue_response" },
@@ -42,12 +42,11 @@
     "audience": {
       "type": "string",
       "enum": [
-        "paperboat-preview-http",
         "paperboat-tunnel-http",
         "paperboat-tunnel-tcp"
       ]
     },
-    "resource_kind": { "enum": ["preview", "tunnel"] },
+    "resource_kind": { "const": "tunnel" },
     "protocol": { "enum": ["http", "tcp"] },
     "carrier_admission": {
       "type": "object",
@@ -91,8 +90,7 @@
       },
       "additionalProperties": false,
       "allOf": [
-        { "if": { "properties": { "resource_kind": { "const": "preview" } } }, "then": { "required": ["operation_id"], "properties": { "protocol": { "const": "http" } }, "not": { "anyOf": [{ "required": ["connector_id"] }, { "required": ["tunnel_name"] }, { "required": ["route_name"] }] } } },
-        { "if": { "properties": { "resource_kind": { "const": "tunnel" } } }, "then": { "required": ["connector_id", "tunnel_name", "route_name"], "not": { "required": ["operation_id"] } } },
+        { "if": { "required": ["operation_id"] }, "then": { "properties": { "protocol": { "const": "http" } }, "not": { "anyOf": [{ "required": ["connector_id"] }, { "required": ["tunnel_name"] }, { "required": ["route_name"] }] } }, "else": { "required": ["connector_id", "tunnel_name", "route_name"] } },
         { "if": { "properties": { "protocol": { "const": "http" } } }, "then": { "required": ["hostname"] }, "else": { "properties": { "match_type": { "const": "catch_all" } }, "not": { "anyOf": [{ "required": ["hostname"] }, { "required": ["wildcard_suffix"] }] } } },
         { "if": { "properties": { "match_type": { "const": "one_label_wildcard" } } }, "then": { "required": ["wildcard_suffix"], "properties": { "hostname": { "pattern": "^\\*\\.[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$" }, "wildcard_suffix": { "pattern": "^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$" } } }, "else": { "properties": { "hostname": { "pattern": "^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$" } }, "not": { "required": ["wildcard_suffix"] } } }
       ]
@@ -153,15 +151,9 @@
           ]
         },
         {
-          "if": { "properties": { "resource_kind": { "const": "preview" } } },
-          "then": {
-            "required": ["operation_id"],
-            "not": { "required": ["connector_id"] }
-          }
-        },
-        {
-          "if": { "properties": { "resource_kind": { "const": "tunnel" } } },
-          "then": { "required": ["connector_id"] }
+          "if": { "required": ["operation_id"] },
+          "then": { "not": { "required": ["connector_id"] } },
+          "else": { "required": ["connector_id"] }
         },
         {
           "if": { "properties": { "protocol": { "const": "http" } } },
@@ -169,7 +161,7 @@
             "required": ["method", "host", "path"],
             "properties": {
               "audience": {
-                "enum": ["paperboat-preview-http", "paperboat-tunnel-http"]
+                "enum": ["paperboat-tunnel-http"]
               }
             }
           },

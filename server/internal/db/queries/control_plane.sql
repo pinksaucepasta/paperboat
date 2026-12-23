@@ -632,9 +632,12 @@ WHERE environment_id = sqlc.arg(environment_id) AND state = 'pending' AND revoke
 ORDER BY updated_at DESC LIMIT 1;
 
 -- name: RevokeExpiredControlHelperEnrollments :execrows
+-- An expired grant gives its operation key up: a caller that retries with the key (a machine setup or recovery left
+-- unfinished keeps one) is issued a new grant instead of being handed the dead one every time.
 UPDATE control_helper_enrollments
-SET state='revoked', revoked_at=sqlc.arg(now)
-WHERE environment_id=sqlc.arg(environment_id) AND state='pending' AND expires_at<=sqlc.arg(now) AND revoked_at IS NULL;
+SET state='revoked', revoked_at=coalesce(revoked_at, sqlc.arg(now)), operation_key=operation_key||':expired:'||id
+WHERE environment_id=sqlc.arg(environment_id) AND expires_at<=sqlc.arg(now)
+  AND (state='pending' AND revoked_at IS NULL OR state<>'consumed' AND operation_key=sqlc.arg(operation_key));
 
 -- name: RevokeUnboundAuthenticatedHostHelperEnrollment :one
 WITH revoked AS (

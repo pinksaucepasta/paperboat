@@ -31,7 +31,7 @@ const DimensionControl health.Dimension = "control"
 var (
 	resourceIDPattern     = lazyre.New(`^[A-Za-z0-9._:-]{3,128}$`)
 	healthResourceKindSet = map[string]struct{}{
-		"tunnel_lease": {}, "tunnel": {}, "route": {}, "domain_binding": {}, "connector": {},
+		"tunnel": {}, "route": {}, "domain_binding": {}, "connector": {},
 	}
 	actorTypeSet              = map[string]struct{}{"user": {}, "host": {}, "system": {}, "edge": {}}
 	metadataKeyPattern        = lazyre.New(`(?i)(token|secret|private[_-]?key|authorization|password|cookie)`)

@@ -22,7 +22,7 @@ func GoldenRequest() Request {
 	}
 }
 
-const GoldenHash = "7165337b975e98052281094974837d2859edcfd8f63043d53f66d8ec02767d82"
+const GoldenHash = "9e87c8edf97733869d9d11773185800f0c1a3fae1155ad7fce9ee2593165e878"
 
 func TestHashInputIsByteStable(t *testing.T) {
 	input, err := MarshalHashInput(Normalize(GoldenRequest()))

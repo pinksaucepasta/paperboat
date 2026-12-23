@@ -53,7 +53,7 @@ func TestOperatorAuditReadsReachPackedEvents(t *testing.T) {
 		out := map[string]string{}
 		if err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 			clear(out)
-			for _, filter := range []url.Values{{}, {"actor": {"po_1"}}, {"event_type": {"tunnel.ready"}}, {"event_type": {"machine"}}, {"resource_type": {"tunnel_lease"}}, {"outcome": {"unchanged"}},
+			for _, filter := range []url.Values{{}, {"actor": {"po_1"}}, {"event_type": {"tunnel.ready"}}, {"event_type": {"machine"}}, {"resource_type": {"tunnel"}}, {"outcome": {"unchanged"}},
 				{"resource_type": {"machine_access"}, "resource_id": {audittest.Machine(2)}}, {"since": {since}, "until": {until}}, {"until": {until}, "actor": {"po_2"}}, {"actor": {"none"}}} {
 				for after, page := "", 0; page == 0 || after != "" && page < 40; page++ {
 					got, err := readAuditEvents(ctx, tx, filter.Encode(), after, 90)

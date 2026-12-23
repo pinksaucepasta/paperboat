@@ -157,7 +157,7 @@ func TestAccountBasisFollowsEveryRevocationOnPostgres(t *testing.T) {
 			if bareErr != nil {
 				t.Fatal(bareErr)
 			}
-			fresh, freshErr := bare.buildPolicy(ctx, f.request(id), map[string][]string{}, time.Now().UTC())
+			fresh, freshErr := bare.buildPolicy(ctx, bare.store.SQL(), f.request(id), map[string][]string{}, time.Now().UTC())
 			if (err == nil) != (freshErr == nil) {
 				t.Fatalf("%s: %s answered %v, without a cache %v", name, id, err, freshErr)
 			}
@@ -215,7 +215,7 @@ func TestAccountBasisFollowsEveryRevocationOnPostgres(t *testing.T) {
 	if err := f.service.policySync(ctx); err != nil {
 		t.Fatal(err)
 	}
-	built, err := f.service.buildPolicy(ctx, f.request(cli[0]), map[string][]string{}, time.Now().UTC())
+	built, err := f.service.buildPolicy(ctx, f.service.store.SQL(), f.request(cli[0]), map[string][]string{}, time.Now().UTC())
 	if err != nil || !slices.ContainsFunc(built.peers, func(p networkPeer) bool { return p.Identity.EndpointID == f.hosts[0] }) {
 		t.Fatalf("a build after a left-out host became valid does not hold it (%v)", err)
 	}
@@ -343,5 +343,39 @@ func TestSharedDocIsNotReusedAcrossItsNotification(t *testing.T) {
 	get(nil)
 	if get(nil); builds != 7 {
 		t.Fatalf("%d builds: an entry was shared without a LISTEN session", builds)
+	}
+}
+
+// A request takes one connection from the pool for its own steps and one more when it builds its document. Each is a wait
+// of its own on a busy server: at six per build, 64 requests in flight answered 20 a second and the rest were refused.
+func TestAConfigurationTakesAtMostTwoConnectionsOnPostgres(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+	f := newBasisFixture(t, ctx, 3, 2, 4)
+	if err := f.service.policySync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.service.policySync = nil // its own statements are not the request's
+	for _, step := range []struct {
+		name string
+		want int64
+	}{{"first", 2}, {"second", 1}} {
+		for _, id := range f.endpoints[:3] {
+			var queries atomic.Int64
+			f.store.SetQueryObserver(func(ctx context.Context) (context.Context, func(string)) {
+				queries.Add(1)
+				return ctx, func(string) {}
+			})
+			before := f.store.Pool().Stat().AcquireCount()
+			if _, err := f.service.Configuration(ctx, f.request(id)); err != nil {
+				t.Fatal(err)
+			}
+			taken := f.store.Pool().Stat().AcquireCount() - before
+			f.store.SetQueryObserver(nil)
+			t.Logf("RESULT %s configuration of %s: %d connections, %d statements", step.name, id, taken, queries.Load())
+			if taken > step.want {
+				t.Errorf("the %s configuration of %s took %d connections, want at most %d", step.name, id, taken, step.want)
+			}
+		}
 	}
 }

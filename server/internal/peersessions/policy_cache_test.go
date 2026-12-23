@@ -58,7 +58,8 @@ func usePolicyCache(t *testing.T, s *NetworkService, store *db.DB) {
 		mu.Lock()
 		waiting[marker] = ch
 		mu.Unlock()
-		if _, err := store.SQL().ExecContext(ctx, `SELECT pg_notify('machine_events','policy:'||$1)`, marker); err != nil {
+		// Not from the pool: the request that runs this holds one of its connections.
+		if _, err := store.Direct().Exec(ctx, `SELECT pg_notify('machine_events','policy:'||$1)`, marker); err != nil {
 			return err
 		}
 		select {

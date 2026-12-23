@@ -139,9 +139,9 @@ type meshState struct {
 // refreshMesh brings the account's shared mesh up to date and returns its state. One builder per account at a
 // time (a transaction advisory lock); the others then find it fresh. A rebuild reads the account's endpoints once,
 // set-based, and appends only the entries that changed: a join or leave writes one row however large the account.
-func (s *NetworkService) refreshMesh(ctx context.Context, account string) (meshState, error) {
+func (s *NetworkService) refreshMesh(ctx context.Context, conn dbConn, account string) (meshState, error) {
 	now := s.now().UTC()
-	tx, err := s.store.SQL().BeginTx(ctx, nil)
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return meshState{}, err
 	}
@@ -149,17 +149,11 @@ func (s *NetworkService) refreshMesh(ctx context.Context, account string) (meshS
 	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('peer_mesh:'||$1,0))`, account); err != nil {
 		return meshState{}, err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO paperboat.peer_mesh_accounts(account_id) VALUES($1) ON CONFLICT DO NOTHING`, account); err != nil {
-		return meshState{}, err
-	}
-	var seq, builtSignal int64
+	var seq, builtSignal, signal int64
 	var builtAt, validUntil sql.NullTime
-	if err = tx.QueryRowContext(ctx, `SELECT mesh_seq,built_signal,built_at,valid_until FROM paperboat.peer_mesh_accounts WHERE account_id=$1`, account).
-		Scan(&seq, &builtSignal, &builtAt, &validUntil); err != nil {
-		return meshState{}, err
-	}
-	signal, err := meshSignal(ctx, tx, account)
-	if err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT coalesce(a.mesh_seq,0),coalesce(a.built_signal,0),a.built_at,a.valid_until,paperboat.peer_mesh_signal(ARRAY[$1::text])
+ FROM (SELECT) one LEFT JOIN paperboat.peer_mesh_accounts a ON a.account_id=$1`, account).
+		Scan(&seq, &builtSignal, &builtAt, &validUntil, &signal); err != nil {
 		return meshState{}, err
 	}
 	if builtAt.Valid && signal == builtSignal && now.Sub(builtAt.Time) < meshMaxAge && (!validUntil.Valid || now.Before(validUntil.Time)) {
@@ -173,7 +167,7 @@ func (s *NetworkService) refreshMesh(ctx context.Context, account string) (meshS
 	if err != nil {
 		return meshState{}, err
 	}
-	// One statement for every change (a first build of a 1,000-machine account is 1,000 adds).
+	// One statement for every change and the state (a first build of a 1,000-machine account is 1,000 adds).
 	changes := diffMesh(previous, current)
 	ids, ops, entries := make([]string, len(changes)), make([]string, len(changes)), make([]string, len(changes))
 	for i, change := range changes {
@@ -186,22 +180,18 @@ func (s *NetworkService) refreshMesh(ctx context.Context, account string) (meshS
 			entries[i] = string(raw)
 		}
 	}
-	if len(changes) > 0 {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO paperboat.peer_mesh_log(account_id,mesh_seq,endpoint_id,op,entry)
-SELECT $1,$2+c.n,c.endpoint_id,c.op,nullif(c.entry,'')::jsonb FROM unnest($3::text[],$4::text[],$5::text[]) WITH ORDINALITY AS c(endpoint_id,op,entry,n)`,
-			account, seq, ids, ops, entries); err != nil {
-			return meshState{}, err
-		}
-		seq += int64(len(changes))
-	}
 	var until any
 	if !earliest.IsZero() {
 		until = earliest
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE paperboat.peer_mesh_accounts SET mesh_seq=$2,built_signal=$3,built_at=$4,valid_until=$5 WHERE account_id=$1`,
-		account, seq, signal, now, until); err != nil {
+	if _, err = tx.ExecContext(ctx, `WITH added AS (INSERT INTO paperboat.peer_mesh_log(account_id,mesh_seq,endpoint_id,op,entry)
+ SELECT $1,$2+c.n,c.endpoint_id,c.op,nullif(c.entry,'')::jsonb FROM unnest($3::text[],$4::text[],$5::text[]) WITH ORDINALITY AS c(endpoint_id,op,entry,n))
+INSERT INTO paperboat.peer_mesh_accounts(account_id,mesh_seq,built_signal,built_at,valid_until) VALUES($1,$2::bigint+cardinality($3::text[]),$6,$7,$8)
+ON CONFLICT (account_id) DO UPDATE SET mesh_seq=EXCLUDED.mesh_seq,built_signal=EXCLUDED.built_signal,built_at=EXCLUDED.built_at,valid_until=EXCLUDED.valid_until`,
+		account, seq, ids, ops, entries, signal, now, until); err != nil {
 		return meshState{}, err
 	}
+	seq += int64(len(changes))
 	return meshState{seq, signal, now, earliest}, tx.Commit()
 }
 

@@ -4788,17 +4788,21 @@ func (q *Queries) RevokeControlUsageVerificationKey(ctx context.Context, arg Rev
 
 const revokeExpiredControlHelperEnrollments = `-- name: RevokeExpiredControlHelperEnrollments :execrows
 UPDATE control_helper_enrollments
-SET state='revoked', revoked_at=$1
-WHERE environment_id=$2 AND state='pending' AND expires_at<=$1 AND revoked_at IS NULL
+SET state='revoked', revoked_at=coalesce(revoked_at, $1), operation_key=operation_key||':expired:'||id
+WHERE environment_id=$2 AND expires_at<=$1
+  AND (state='pending' AND revoked_at IS NULL OR state<>'consumed' AND operation_key=$3)
 `
 
 type RevokeExpiredControlHelperEnrollmentsParams struct {
 	Now           sql.NullTime
 	EnvironmentID string
+	OperationKey  string
 }
 
+// An expired grant gives its operation key up: a caller that retries with the key (a machine setup or recovery left
+// unfinished keeps one) is issued a new grant instead of being handed the dead one every time.
 func (q *Queries) RevokeExpiredControlHelperEnrollments(ctx context.Context, arg RevokeExpiredControlHelperEnrollmentsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeExpiredControlHelperEnrollments, arg.Now, arg.EnvironmentID)
+	result, err := q.db.Exec(ctx, revokeExpiredControlHelperEnrollments, arg.Now, arg.EnvironmentID, arg.OperationKey)
 	if err != nil {
 		return 0, err
 	}
