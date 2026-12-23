@@ -5366,6 +5366,7 @@ plane
 planlimits
 plans_load
 plans_load_failed
+planspeeds
 platform
 platform_cert_public_v1
 platform_cert_runtime_v1
