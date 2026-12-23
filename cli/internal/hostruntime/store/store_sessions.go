@@ -185,14 +185,20 @@ type OutputBatch struct {
 	Events                 []OutputEvent
 }
 
-// AppendOutputBatch persists every session's pending output in one transaction, so the host's
-// fsync rate stays bounded however many terminals print at once.
+// AppendOutputBatch persists every session's pending output in one transaction. It does not flush the disk: a crash of pb
+// loses nothing, and what a power cut loses since the next synced commit belongs to shells that ended with it. Flushed, each
+// 50 ms of a printing terminal cost a disk flush, and a close waited for it (2 s of the 3 s on a slow disk).
 func (s *Store) AppendOutputBatch(ctx context.Context, batches []OutputBatch, maxRetained uint64) (resultErr error) {
 	defer protectStoreError(&resultErr)
 	if maxRetained == 0 {
 		return ErrConflict
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	conn, err := s.unsyncedConn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.release()
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

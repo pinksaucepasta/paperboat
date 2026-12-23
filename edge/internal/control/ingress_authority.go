@@ -203,11 +203,19 @@ func (a *IngressAuthority) Start(ctx context.Context) error {
 		defer ticker.Stop()
 		_, _ = a.refresh(runCtx, false)
 		for {
+			a.mu.Lock()
+			wait := time.Until(a.retryAt)
+			a.mu.Unlock()
+			var retry <-chan time.Time
+			if wait > 0 {
+				retry = time.After(wait) // the end of a backoff, not up to a tick later
+			}
 			select {
 			case <-runCtx.Done():
 				return
 			case <-ticker.C:
 			case <-wake:
+			case <-retry:
 			}
 			a.mu.Lock()
 			// Out of sync: retry as soon as the backoff allows (refresh honours retryAt); a forced preview miss is
@@ -313,7 +321,9 @@ func (a *IngressAuthority) refresh(ctx context.Context, force bool) ([]connector
 			}
 		}
 		if !need || now.Before(a.retryAt) {
-			if !a.fetched.IsZero() && now.Sub(a.fetched) >= connectorprotocol.IngressRefreshInterval {
+			// Never while backing off: the loop itself refreshes here, so it woke itself without pause and burned a whole
+			// core for as long as the control plane failed. The loop asks again at retryAt.
+			if !now.Before(a.retryAt) && !a.fetched.IsZero() && now.Sub(a.fetched) >= connectorprotocol.IngressRefreshInterval {
 				a.kickLocked()
 			}
 			defer a.mu.Unlock()
