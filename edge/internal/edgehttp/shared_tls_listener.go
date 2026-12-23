@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"golang.org/x/time/rate"
 )
@@ -30,7 +31,8 @@ type SharedTLSListener struct {
 	admittedHTTPSHostname  func(string) bool
 	previewHTTPSAuthority  func(context.Context, string) error
 	infrastructureHostname string
-	carrierTunnelHostname  string // set before Accept runs (WrapTLSListener)
+	carrierTunnelHostname  string                          // WrapTLSListener
+	relay                  func(context.Context, net.Conn) // PublicTCPListenerConfig.Relay
 	ctx                    context.Context
 	cancel                 context.CancelFunc
 	// hello bounds reading a ClientHello; Close ends it at once, so a client that sent nothing is not waited for.
@@ -131,13 +133,13 @@ func (l *SharedTLSListener) ServeUnknownNamesWithPage(config *tls.Config) {
 	l.unknown = config
 }
 
-func newSharedTLSListener(listener net.Listener, authority PublicTCPAuthority, routes *DataCarrierRouteRegistry, httpsHostname func(string) bool, infrastructureHostname string, admittedHTTPSHostname func(string) bool, previewHTTPSAuthority func(context.Context, string) error, observe func(context.Context, string, error)) *SharedTLSListener {
+// prepareSharedTLSListener makes the listener; it takes connections once run starts, so every other field is set before that.
+func prepareSharedTLSListener(listener net.Listener, authority PublicTCPAuthority, routes *DataCarrierRouteRegistry, httpsHostname func(string) bool, infrastructureHostname string, admittedHTTPSHostname func(string) bool, previewHTTPSAuthority func(context.Context, string) error, observe func(context.Context, string, error)) *SharedTLSListener {
 	ctx, cancel := context.WithCancel(context.Background())
 	l := &SharedTLSListener{Listener: listener, authority: authority, routes: routes, httpsHostname: httpsHostname, admittedHTTPSHostname: admittedHTTPSHostname, previewHTTPSAuthority: previewHTTPSAuthority, infrastructureHostname: infrastructureHostname, ctx: ctx, cancel: cancel, ready: make(chan net.Conn), held: newHoldSet(takeoverHoldMax, takeoverHoldPerName, takeoverHoldReserve), http3Held: newHoldSet(http3HoldMax, takeoverHoldPerName, 0), forward: routes.ForwardPublicTCP, done: make(chan struct{}), onFailure: observe,
 		handshakes: addrlimit.New(addressHandshakeRate, addrlimit.Rate{}, 0),
 		closedLog:  rate.NewLimiter(1, 10)}
 	l.hello, l.cancelHello = context.WithCancel(ctx)
-	go l.run()
 	return l
 }
 
@@ -200,12 +202,31 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 		}
 	}()
 	hooks := l.hooks.Load()
-	replay, info, err := inspectClientHello(l.hello, conn, l.infrastructureHostname, hooks != nil && hooks.Mesh != nil && !forwarded)
+	var protocols []string
+	if !forwarded && hooks != nil && hooks.Mesh != nil {
+		protocols = append(protocols, nodemesh.EdgeForwardALPN)
+	}
+	if !forwarded && l.relay != nil {
+		protocols = append(protocols, nodemesh.RelayWSSALPN)
+	}
+	replay, info, err := inspectClientHello(l.hello, conn, l.infrastructureHostname, protocols...)
 	if err != nil {
 		l.observe("tls_dispatch", err)
 		return
 	}
-	if info.link {
+	if info.protocol == nodemesh.RelayWSSALPN {
+		// A machine asking for this node's relay: passed on unopened, the relay authenticates it. The worker holds it.
+		owned = false
+		l.workers.Add(1)
+		go func() {
+			defer safego.Report()
+			defer l.workers.Done()
+			defer conn.Close()
+			l.relay(l.ctx, replay)
+		}()
+		return
+	}
+	if info.protocol == nodemesh.EdgeForwardALPN {
 		// A peer's node link: the mesh authenticates it by certificate pin before anything else happens.
 		if hooks.Mesh.Accept(replay) == nil {
 			owned = false
