@@ -1,13 +1,16 @@
 package api
 
 import (
+	"encoding/json"
 	"fmt"
 	hostconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // ResponseDecodeError preserves the protocol cause without displaying response
@@ -90,6 +93,9 @@ func apiErrorMessageFor(code string, status int, details map[string]any) string 
 		if console := consoleURL(details); console != "" {
 			return "Deleting an account is done in the Paperboat console: " + console
 		}
+	case maintenance.Code:
+		encoded, _ := json.Marshal(details)
+		return maintenance.FromDetails(encoded).Message(time.Now())
 	case "team_limit":
 		kind, _ := details["kind"].(string)
 		used, _ := details["used"].(float64)

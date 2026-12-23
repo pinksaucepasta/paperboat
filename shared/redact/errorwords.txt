@@ -2663,6 +2663,7 @@ foreground_process
 foreign
 foreign-owned
 forget
+forgets
 fork
 forked
 form

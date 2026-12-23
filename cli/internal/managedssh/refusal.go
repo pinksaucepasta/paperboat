@@ -6,8 +6,10 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 )
 
 // A host that refuses an SSH stream writes one refusal line in place of sshd's banner (streamauth.WriteSSHRefusal).
@@ -24,6 +26,8 @@ func (e *RefusedError) Error() string {
 	switch e.Reason {
 	case RefusedNoAccess:
 		return "you do not have SSH access to this machine; ask a team admin to grant it"
+	case maintenance.Code:
+		return maintenance.Notice{}.Sentence(time.Now())
 	case RefusedNotSetUp:
 		return "SSH is not set up on this machine yet; run `pb ssh doctor <machine>` for the next step"
 	case RefusedOwnerUntrusted:

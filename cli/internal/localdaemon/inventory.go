@@ -1,8 +1,10 @@
 package localdaemon
 
 import (
+	"cmp"
 	"context"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"math/rand/v2"
 	"net/url"
@@ -23,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 )
 
 const (
@@ -507,6 +510,13 @@ func controlPlaneUnavailableHealth(current *localapi.Snapshot, now time.Time, ca
 		Severity: "error",
 		Title:    "Control plane is unavailable",
 		Recovery: "Check network access and Paperboat authentication",
+	}
+	var refused *api.APIError
+	if errors.As(cause, &refused) && refused.Code == maintenance.Code {
+		details, _ := json.Marshal(refused.Details)
+		notice := maintenance.FromDetails(details)
+		return []localapi.HealthItem{healthSince(current, now, localapi.HealthItem{Code: maintenance.Code, Severity: "warning",
+			Title: notice.Sentence(now.Local()), Recovery: localapi.FitText(cmp.Or(notice.Text, "Paperboat connects again on its own."))})}
 	}
 	if portal { // same item (the updater and local access gates key on its code), named cause
 		item.Title, item.Recovery = api.CaptivePortalMessage, "Sign in to the network in a browser; Paperboat reconnects on its own once the network is open."
