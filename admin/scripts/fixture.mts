@@ -235,9 +235,18 @@ function worldOf(size: "many" | "one" | "none") {
         : []),
     ] as S["OperatorSummary"][],
     plans: has
-      ? [plan("pro_monthly", "Pro", "personal_subscription", 800, "month", 1e12), plan("pro_yearly", "Pro, yearly", "personal_subscription", 8000, "year", 1e12), plan("team_monthly", "Team, per seat", "team_subscription", 1500, "month", 2e12), plan("sso", "SSO and SCIM", "team_addon", 9900, "month", null), plan("traffic", "100 GB more", "top_up", 500, "one_time", null, { bytes_amount: 1e11 }), plan("pro_old", "Pro (2025)", "personal_subscription", 600, "month", 5e11, { active: false })]
+      ? [
+          plan("pro_monthly", "Pro", "personal_subscription", 800, "month", 1e11),
+          plan("pro_yearly", "Pro, yearly", "personal_subscription", 8000, "year", 1e11),
+          plan("team_monthly", "Team, per seat", "team_subscription", 1500, "month", 1e11),
+          plan("team_yearly", "Team, per seat, yearly", "team_subscription", 15000, "year", 1e11),
+          plan("sso_monthly", "SSO", "team_addon", 10000, "month", null),
+          plan("scim_monthly", "SCIM", "team_addon", 10000, "month", null),
+          plan("sso_scim_monthly", "SSO + SCIM", "team_addon", 15000, "month", null),
+          plan("traffic", "100 GB more", "top_up", 500, "one_time", null, { bytes_amount: 1e11 }),
+        ]
       : [],
-    policy: { personal_allowance_bytes: 5e10, team_allowance_bytes: 1e11, revision: 3 } as S["AdminBillingOperatorPolicy"],
+    policy: { personal_allowance_bytes: 5e9, revision: 3 } as S["AdminBillingOperatorPolicy"],
     announcements: has
       ? ([
           { id: "ann_1", kind: "banner", title: "Short maintenance on Sunday", body: "Tunnels pause for about a minute between 06:00 and 06:10 UTC.", severity: "warning", dismissible: true, audience_kind: "all", starts_at: ago(3 * hour), ends_at: new Date(Date.now() + 2 * day).toISOString(), created_by: "root@example.test", created_at: ago(4 * hour), updated_at: ago(4 * hour), state: "live", reads: 0, dismissals: 214 },
@@ -421,7 +430,7 @@ function read(w: World, url: URL): unknown {
         return paged("operations", all.filter((o) => !q("workspace") || o.workspace_id === q("workspace")), url, (o) => o.id)
       }
       return {
-        workspace_id: sub, bandwidth: { plan_bytes: 1e12, granted_bytes: 1e11, usage_bytes: 7.4e11, throttled: false, throttle_lifted: false, resets_at: new Date(Date.now() + 18 * day).toISOString() },
+        workspace_id: sub, bandwidth: { plan_bytes: 1e11, granted_bytes: 1e11, usage_bytes: 7.4e10, throttled: false, throttle_lifted: false, resets_at: new Date(Date.now() + 18 * day).toISOString() },
         limits: [{ kind: "machines", used: w.users.find((u) => sub === `personal:${u.id}`)?.machines ?? 22, plan: 25, limit: 25 }, { kind: "publications", used: 6, plan: 5, override: 20, limit: 20 }, { kind: "browser_terminals", used: 1, plan: 5, limit: 5 }],
         grants: [{ id: "gr_1", workspace_id: sub, kind: "publications", amount: 20, reason: "Runs a workshop in January", created_by: "Ravi Menon", created_at: ago(5 * day), ends_at: new Date(Date.now() + 40 * day).toISOString(), running: true }],
       } satisfies S["OperatorEntitlements"]

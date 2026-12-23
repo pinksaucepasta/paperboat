@@ -48,7 +48,11 @@ func TestOperatorInputValidation(t *testing.T) {
 	if validateProductInput(ProductInput{DisplayName: "Plan", ProviderPriceID: "price", CatalogType: "personal_subscription", AllowanceBytes: &negative}) == nil {
 		t.Fatal("negative allowance accepted")
 	}
-	if !invalidPolicy(OperatorPolicy{PersonalAllowanceBytes: &negative, Revision: 1}) {
-		t.Fatal("negative policy accepted")
+	if !invalidPolicy(OperatorPolicy{PersonalAllowanceBytes: &negative, Revision: 1}) || !invalidPolicy(OperatorPolicy{Revision: 1}) {
+		t.Fatal("a negative or missing amount for Free accepted")
+	}
+	amount := int64(1)
+	if validateProductInput(ProductInput{DisplayName: "Plan", ProviderPriceID: "price", CatalogType: "team_subscription", AllowanceBytes: &amount}) == nil {
+		t.Fatal("a team plan with an amount of its own accepted, which no team would get")
 	}
 }

@@ -65,7 +65,7 @@ func newSendPrepareFixture(t *testing.T) *sendPrepareFixture {
 	machineService := auth.NewDeviceService(store, auditWriter, config.Default().CLIAuth, []string{"test-machine-hash-key"})
 	machineService.ConfigureAuthorizationEncryptionKey("test-enrollment-key")
 	billingService := billing.NewWorkspaceService(store, nil, "test-billing-key")
-	if err := billingService.InitializeAllowancePolicy(context.Background(), nil, nil); err != nil {
+	if err := billingService.InitializeAllowancePolicy(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 	userMachineService := usermachines.New(store, auditWriter, usermachines.Policy{}, billingService)

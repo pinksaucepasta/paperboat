@@ -43,7 +43,7 @@ func TestOperatorBillingCatalogAndPolicyPostgres(t *testing.T) {
 	})
 	stripeCheckout := &workspaceStripeFake{}
 	workspace := billing.NewWorkspaceService(store, stripeCheckout, "operator-catalog-test-key")
-	if err := workspace.InitializeAllowancePolicy(ctx, nil, nil); err != nil {
+	if err := workspace.InitializeAllowancePolicy(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
 	prices := operatorPriceReader{billing.StripePrice{ID: priceID, ProductID: productID, Currency: "usd", Interval: "month", UnitAmount: 2500, Active: true, Recurring: true, Licensed: true}}
@@ -53,7 +53,7 @@ func TestOperatorBillingCatalogAndPolicyPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_, _ = store.SQL().ExecContext(ctx, `UPDATE paperboat.billing_operator_policy SET personal_allowance_bytes=$1,team_allowance_bytes=$2,revision=$3,updated_at=now() WHERE singleton`, originalPolicy.PersonalAllowanceBytes, originalPolicy.TeamAllowanceBytes, originalPolicy.Revision)
+		_, _ = store.SQL().ExecContext(ctx, `UPDATE paperboat.billing_operator_policy SET personal_allowance_bytes=$1,revision=$2,updated_at=now() WHERE singleton`, originalPolicy.PersonalAllowanceBytes, originalPolicy.Revision)
 	})
 	allowance := int64(4096)
 	input := billing.ProductInput{DisplayName: "Operator Plan", ProviderPriceID: priceID, CatalogType: "personal_subscription", Active: true, AllowanceBytes: &allowance}
@@ -183,13 +183,13 @@ func TestOperatorBillingCatalogAndPolicyPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	attempt := before
-	team := int64(9)
-	attempt.TeamAllowanceBytes = &team
+	nine := int64(9)
+	attempt.PersonalAllowanceBytes = &nine
 	if _, err = service.PutPolicy(ctx, admin, "audit-fail-"+x, "must rollback", attempt); err == nil {
 		t.Fatal("audit failure committed policy")
 	}
 	after, err := service.Policy(ctx, admin)
-	if err != nil || after.Revision != before.Revision || after.TeamAllowanceBytes != before.TeamAllowanceBytes {
+	if err != nil || after.Revision != before.Revision || *after.PersonalAllowanceBytes != *before.PersonalAllowanceBytes {
 		t.Fatalf("policy changed across audit failure: before=%+v after=%+v err=%v", before, after, err)
 	}
 }

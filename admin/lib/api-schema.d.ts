@@ -13649,7 +13649,6 @@ export interface components {
         };
         AdminBillingOperatorPolicy: {
             personal_allowance_bytes: number | null;
-            team_allowance_bytes: number | null;
             /** Format: int64 */
             revision: number;
         };

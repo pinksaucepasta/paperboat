@@ -237,7 +237,7 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	policyContext, cancelPolicy := context.WithTimeout(context.Background(), opts.Config.HTTP.RequestTimeout)
-	policyErr := workspaceBilling.InitializeAllowancePolicy(policyContext, opts.Config.Billing.PersonalAllowanceBytes, opts.Config.Billing.TeamAllowanceBytes)
+	policyErr := workspaceBilling.InitializeAllowancePolicy(policyContext, opts.Config.Billing.PersonalAllowanceBytes)
 	cancelPolicy()
 	if policyErr != nil {
 		_ = store.Close()
@@ -841,7 +841,7 @@ func New(opts Options) (*App, error) {
 		OperatorActions:          operatorActions,
 		AbuseReports:             abuseReports,
 		IPRules:                  accessrules.New(store),
-		OperatorBilling:          billing.NewOperatorService(store, priceReader, opts.Config.Business),
+		OperatorBilling:          billing.NewOperatorService(store, priceReader, opts.Config),
 		OperatorAudit:            auditWriter,
 		Selfhost:                 &httpapi.SelfhostHandlers{Service: selfhostService, Floors: map[string]httpapi.NodeUpdatePolicy{"pbh": nodeFloors["pbh"], "edge": nodeFloors["edge"], "relay": nodeFloors["relay"]}, PortProbeLimit: ratelimit.New(opts.Config.RateLimits.SelfhostPortProbePerMinute, opts.Config.RateLimits.SelfhostPortProbeBurst, opts.Config.RateLimits.MaxClients)},
 		Config:                   opts.Config,

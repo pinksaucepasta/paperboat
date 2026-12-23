@@ -13341,17 +13341,6 @@
               }
             ]
           },
-          "team_allowance_bytes": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "format": "int64"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "revision": {
             "type": "integer",
             "format": "int64"
@@ -13359,7 +13348,6 @@
         },
         "required": [
           "personal_allowance_bytes",
-          "team_allowance_bytes",
           "revision"
         ]
       },
