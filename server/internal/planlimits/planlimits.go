@@ -42,7 +42,7 @@ const (
 	VaultRotate       Kind = "vault_rotate"
 )
 
-// Plan is the plan a workspace's limits come from.
+// Plan is the plan a workspace's limits come from (see also None).
 type Plan string
 
 const (
@@ -65,6 +65,9 @@ type LimitError struct {
 }
 
 func (e *LimitError) Error() string {
+	if e.Plan == None {
+		return fmt.Sprintf("this server allows %d %s per workspace", e.Limit, e.Kind)
+	}
 	return fmt.Sprintf("%s plan allows %d %s", e.Plan, e.Limit, e.Kind)
 }
 func (e *LimitError) Unwrap() error { return ErrLimitReached }
@@ -94,6 +97,9 @@ func init() { current.Store(&settings{limits: config.Default().Billing.Limits}) 
 
 // Configure sets the deployment's limits and the console Billing page named in refusals.
 func Configure(limits config.PlanLimits, billingURL string) {
+	if limits.NoPlans {
+		billingURL = "" // nothing to buy
+	}
 	current.Store(&settings{limits: limits, billingURL: billingURL})
 }
 
@@ -308,6 +314,7 @@ CASE WHEN $2::text<>'' THEN ` + paidAddonSQL("$2") + ` ELSE '' END`
 		u := Usage{Used: used[i]}
 		override, overridden := overrides[kind]
 		switch {
+		case plan == None && !overridden: // nothing to show: the ceilings stay hidden, as a team's do
 		case kind == RawTunnels:
 			// Per plan, and per paid seat for a team; nil when the workspace's tunnel edge is self-hosted.
 			if u.SelfHosted = own; !own {
@@ -366,6 +373,8 @@ func paidSeatsTx(ctx context.Context, tx *db.Tx, scope Scope) (seats int, err er
 func rawTunnelLimit(limits config.PlanLimits, plan Plan, seats int) int {
 	l := limits.RawTunnels
 	switch plan {
+	case None:
+		return limits.SelfHostedCeiling
 	case Team:
 		return seats * l.TeamPerSeat
 	case Pro:
@@ -399,17 +408,17 @@ func limitFor(l config.PlanLimits, kind Kind, plan Plan) int {
 	switch plan {
 	case Pro:
 		return p.Pro
-	case Team:
+	case Team, None:
 		return p.TeamCeiling
 	}
 	return p.Free
 }
 
 // planTx is Team for a team scope, Pro while the personal workspace has a paid Pro period
-// (including a renewal grace), Free otherwise.
+// (including a renewal grace), Free otherwise; None on a server without billing.
 func planTx(ctx context.Context, tx *db.Tx, scope Scope) (Plan, error) {
-	if scope.Team != "" {
-		return Team, nil
+	if scope.Team != "" || NoPlans() {
+		return planOf(scope, ""), nil
 	}
 	var product string
 	err := tx.QueryRow(ctx, `SELECT coalesce((SELECT w.product_code FROM billing_workspaces w
@@ -422,6 +431,8 @@ func planTx(ctx context.Context, tx *db.Tx, scope Scope) (Plan, error) {
 
 func planOf(scope Scope, product string) Plan {
 	switch {
+	case NoPlans():
+		return None
 	case scope.Team != "":
 		return Team
 	case strings.HasPrefix(product, "pro-"):

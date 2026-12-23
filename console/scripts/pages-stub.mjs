@@ -935,6 +935,7 @@ function answer(path, url, scenario, wrote) {
       return {
         ...answerFor(path),
         installer_base_url: "https://get.example.test",
+        mail_enabled: true,
         local_access_base_domain: "boats.example.test",
         tunnel_base_domain: "tunnel.example.test",
         runtime_base_domain: "run.example.test",

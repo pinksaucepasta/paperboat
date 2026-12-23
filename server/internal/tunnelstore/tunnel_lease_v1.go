@@ -462,7 +462,7 @@ func (s *Store) CreateTunnelLeaseV1(ctx context.Context, input CreateTunnelLease
 		}
 		if err := insertTunnelLeaseAudit(ctx, q, tunnelLeaseAuditInput{
 			ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-			EventType: "tunnel.created", ChangeType: "create", Outcome: "changed", ResourceID: input.LeaseID,
+			EventType: "tunnel.started", ChangeType: "create", Outcome: "changed", ResourceID: input.LeaseID,
 			IdempotencyKey: input.IdempotencyKey, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
 			SourceMachineID: input.SourceMachineID, Metadata: map[string]any{
 				"access_mode": input.AccessMode, "allocation_state": "pending", "persistent": false,
@@ -770,8 +770,8 @@ func (s *Store) MarkTunnelLeaseReadyV1(ctx context.Context, input MarkTunnelLeas
 			}
 			return insertTunnelLeaseAudit(ctx, q, tunnelLeaseAuditInput{
 				ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-				EventType: "tunnel.ready", ChangeType: "state", Outcome: "changed", ResourceID: input.TunnelID,
-				IdempotencyKey: "tunnel.ready:" + input.TunnelID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
+				EventType: "tunnel.published", ChangeType: "state", Outcome: "changed", ResourceID: input.TunnelID,
+				IdempotencyKey: "tunnel.published:" + input.TunnelID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
 				SourceMachineID: input.SourceMachineID, Metadata: map[string]any{"allocation_state": "ready", "edge_state": "ready", "origin_state": "ready"}, CreatedAt: now,
 			})
 		}
@@ -804,8 +804,8 @@ func (s *Store) MarkTunnelLeaseDispatchUncertainV1(ctx context.Context, input Ma
 		}
 		return insertTunnelLeaseAudit(ctx, tx.Queries(), tunnelLeaseAuditInput{
 			ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-			EventType: "tunnel.dispatch_uncertain", ChangeType: "dispatch", Outcome: "uncertain", ResourceID: input.TunnelID,
-			IdempotencyKey: "tunnel.dispatch_uncertain:" + input.TunnelID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
+			EventType: "tunnel.unconfirmed", ChangeType: "dispatch", Outcome: "uncertain", ResourceID: input.TunnelID,
+			IdempotencyKey: "tunnel.unconfirmed:" + input.TunnelID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
 			SourceMachineID: input.SourceMachineID, Metadata: map[string]any{"error_code": input.ErrorCode}, CreatedAt: now,
 		})
 	})
@@ -927,7 +927,7 @@ func insertTunnelLeaseAudit(ctx context.Context, q *dbsqlc.Queries, input tunnel
 	if err != nil {
 		return err
 	}
-	_, err = q.InsertTunnelAuditEvent(ctx, dbsqlc.InsertTunnelAuditEventParams{
+	err = audit.WriteTunnelTx(ctx, dbsqlc.InsertTunnelAuditEventParams{
 		ID: input.ID, AccountID: nullString(input.AccountID), ActorID: nullString(input.ActorID),
 		ActorUserID: actorUserID(input.ActorType, input.ActorID), ActorType: input.ActorType, EventType: input.EventType,
 		ChangeType: input.ChangeType, Outcome: input.Outcome, ResourceType: "tunnel", ResourceID: input.ResourceID,

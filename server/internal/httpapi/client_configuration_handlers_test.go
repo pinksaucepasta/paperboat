@@ -36,6 +36,9 @@ func TestClientConfigurationPublishesDashboardURLs(t *testing.T) {
 	if response.Data.Version != "1" {
 		t.Fatalf("version=%q", response.Data.Version)
 	}
+	if response.Data.MailEnabled {
+		t.Fatal("mail_enabled without a mail server")
+	}
 	if response.Data.CLIVerificationURL != cfg.CLIAuth.VerificationURL {
 		t.Fatalf("cli_verification_url=%q", response.Data.CLIVerificationURL)
 	}
@@ -58,6 +61,7 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 			cfg.Tunnel.BaseDomain = "public." + base
 			cfg.RuntimeBaseDomain = "runtime." + base
 			cfg.Mail.AbuseMailbox = "abuse@mail." + base
+			cfg.Mail.SMTPHost = "smtp." + base
 			cfg.Mail.SiteURL = "https://www." + base
 			w := httptest.NewRecorder()
 			clientConfiguration(cfg).ServeHTTP(w, httptest.NewRequest("GET", "/v1/client-configuration", nil))

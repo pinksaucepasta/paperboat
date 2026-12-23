@@ -12,7 +12,7 @@ func sampleRows() []Row {
 	id := "0f8fad5b-d9cb-469f-a165-70867728950e"
 	return []Row{
 		{Head: Head{Sequence: 7, CreatedAt: time.UnixMicro(1_790_000_000_000_001), EventType: "machine.access_started", ActorUserID: "user_" + id,
-			ActorEmail: "Ada@Example.test", ResourceID: id + id, TargetName: "Ünï\ncode \x01\x02", Result: "success"}, ID: "event_" + id, Metadata: `{"a": "` + id + `", "b": "line\nbreak"}`},
+			ActorEmail: "Ada@Example.test", ResourceID: id + id, TargetName: "Ünï\ncode \x01\x02", Result: "success", Targets: `[{"id":"machine_1","type":"machine"}]`}, ID: "event_" + id, Changes: `[{"field":"role","before":"member","after":"admin"}]`, Metadata: `{"a": "` + id + `", "b": "line\nbreak"}`},
 		// Earlier than the one before it: sequences and times are only nearly in the same order.
 		{Head: Head{Sequence: 9, CreatedAt: time.UnixMicro(1_789_999_999_000_000), EventType: "x", ActorUserID: "user_" + id, Result: "denied",
 			ResourceID: "7C9E6679-7425-40DE-944B-E07FC1F90AE7"}, ID: "event_7c9e6679-7425-40de-944b-e07fc1f90ae7", UserAgent: "almost-0f8fad5b-d9cb-469f-a165-70867728950"},
@@ -43,7 +43,7 @@ func TestChunkReadsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	tailColumns = all
-	if back, err = decodeChunk(data, nil); err != nil || back[0].ID != "" || back[0].Metadata != rows[0].Metadata {
+	if back, err = decodeChunk(data, nil); err != nil || back[0].Changes != "" || back[0].Metadata != rows[0].Metadata {
 		t.Fatalf("chunk without the last column: %+v, %v", back, err)
 	}
 }
@@ -68,7 +68,7 @@ func TestDamagedChunkIsAnError(t *testing.T) {
 
 func TestTermsHoldWhatFiltersAsk(t *testing.T) {
 	got := terms(sampleRows())
-	for _, want := range []int32{Term(TermType, "machine"), Term(TermType, "machine.access_started"), Term(TermActor, "ada@example.test"), Term(TermResult, "denied")} {
+	for _, want := range []int32{Term(TermType, "machine"), Term(TermType, "machine.access_started"), Term(TermActor, "ada@example.test"), Term(TermResult, "denied"), Term(TermResource, "machine_1")} {
 		if !slices.Contains(got, want) {
 			t.Errorf("term %d is missing", want)
 		}

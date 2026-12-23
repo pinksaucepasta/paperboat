@@ -63,14 +63,16 @@ const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
   // Only for tools/console-prod.sh, which uploads the browser maps to GlitchTip and deletes them before the host gets them.
   ...(process.env.PB_CONSOLE_SOURCE_MAPS === "1" && { productionBrowserSourceMaps: true }),
-  // Icon files without the three weights the console never draws.
   turbopack: {
+    // The workspace: packages/ui and the root node_modules are outside this folder.
+    root: join(import.meta.dirname, ".."),
     resolveAlias: Object.fromEntries(
       ["shiki/langs", "shiki/wasm", "@pierre/theming/themes", "@pierre/highlights/themes/loader"].map((name) => [
         name,
         "./lib/no-shiki-catalogue.js",
       ]),
     ),
+    // Icon files without the three weights the console never draws.
     rules: { "**/@phosphor-icons/react/dist/defs/*.es.js": { loaders: ["./scripts/phosphor-weights-loader.cjs"] } },
   },
   cacheComponents: true,

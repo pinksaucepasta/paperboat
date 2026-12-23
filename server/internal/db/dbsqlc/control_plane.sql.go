@@ -1029,42 +1029,6 @@ func (q *Queries) CreateControlRoute(ctx context.Context, arg CreateControlRoute
 	return i, err
 }
 
-const createControlUsageVerificationKey = `-- name: CreateControlUsageVerificationKey :one
-INSERT INTO control_usage_verification_keys (key_id, edge_node_id, public_key, not_before, expires_at)
-VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (key_id) DO NOTHING
-RETURNING key_id, edge_node_id, public_key, not_before, expires_at, revoked_at, created_at
-`
-
-type CreateControlUsageVerificationKeyParams struct {
-	KeyID      string
-	EdgeNodeID string
-	PublicKey  []byte
-	NotBefore  time.Time
-	ExpiresAt  time.Time
-}
-
-func (q *Queries) CreateControlUsageVerificationKey(ctx context.Context, arg CreateControlUsageVerificationKeyParams) (ControlUsageVerificationKey, error) {
-	row := q.db.QueryRow(ctx, createControlUsageVerificationKey,
-		arg.KeyID,
-		arg.EdgeNodeID,
-		arg.PublicKey,
-		arg.NotBefore,
-		arg.ExpiresAt,
-	)
-	var i ControlUsageVerificationKey
-	err := row.Scan(
-		&i.KeyID,
-		&i.EdgeNodeID,
-		&i.PublicKey,
-		&i.NotBefore,
-		&i.ExpiresAt,
-		&i.RevokedAt,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
 const createHelperIdentityRenewal = `-- name: CreateHelperIdentityRenewal :one
 INSERT INTO helper_identity_renewals (operation_key,helper_id,environment_id,request_hash,identity_ciphertext,expires_at)
 VALUES ($1,$2,$3,$4,$5,$6)
@@ -2135,25 +2099,6 @@ func (q *Queries) GetControlUsageCounterForUpdate(ctx context.Context, arg GetCo
 		&i.Bytes,
 		&i.ObservedAt,
 		&i.AuthorityID,
-	)
-	return i, err
-}
-
-const getControlUsageVerificationKey = `-- name: GetControlUsageVerificationKey :one
-SELECT key_id, edge_node_id, public_key, not_before, expires_at, revoked_at, created_at FROM control_usage_verification_keys WHERE key_id = $1
-`
-
-func (q *Queries) GetControlUsageVerificationKey(ctx context.Context, keyID string) (ControlUsageVerificationKey, error) {
-	row := q.db.QueryRow(ctx, getControlUsageVerificationKey, keyID)
-	var i ControlUsageVerificationKey
-	err := row.Scan(
-		&i.KeyID,
-		&i.EdgeNodeID,
-		&i.PublicKey,
-		&i.NotBefore,
-		&i.ExpiresAt,
-		&i.RevokedAt,
-		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -4766,24 +4711,6 @@ func (q *Queries) RevokeControlSigningKey(ctx context.Context, arg RevokeControl
 		&i.CreatedAt,
 	)
 	return i, err
-}
-
-const revokeControlUsageVerificationKey = `-- name: RevokeControlUsageVerificationKey :execrows
-UPDATE control_usage_verification_keys SET revoked_at = coalesce(revoked_at, $1)
-WHERE key_id = $2 AND revoked_at IS NULL
-`
-
-type RevokeControlUsageVerificationKeyParams struct {
-	RevokedAt sql.NullTime
-	KeyID     string
-}
-
-func (q *Queries) RevokeControlUsageVerificationKey(ctx context.Context, arg RevokeControlUsageVerificationKeyParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeControlUsageVerificationKey, arg.RevokedAt, arg.KeyID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }
 
 const revokeExpiredControlHelperEnrollments = `-- name: RevokeExpiredControlHelperEnrollments :execrows

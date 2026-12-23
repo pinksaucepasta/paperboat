@@ -43,7 +43,7 @@ func TestInspectorBrowserCredentialRouteAuthAndCSRFPostgres(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	suffix := fmt.Sprint(now.UnixNano())
 	owner, _, lease, _, _, _ := inspectorHTTPFixture(t, context.Background(), database, now, suffix)
-	authService := auth.NewService(database, audit.NewWriter(database), testauth.FakeWorkOSVerifier{}, []string{"inspector-browser-session-key"}, true, "https://login.example.test")
+	authService := auth.NewService(database, audit.NewWriter(database), testauth.FakeSignInVerifier{}, []string{"inspector-browser-session-key"}, true, "https://login.example.test")
 	router := NewRouter(Options{
 		Config: config.Default(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: authService,
 		Inspector: &InspectorHandlers{Access: inspectaccess.NewService(database)},
@@ -177,7 +177,7 @@ func TestInspectorBrowserLiveFixture(t *testing.T) {
 	defer listener.Close()
 	tlsListener := tls.NewListener(listener, linked.TLSConfig)
 	accessService := inspectaccess.NewService(database)
-	authService := auth.NewService(database, audit.NewWriter(database), testauth.FakeWorkOSVerifier{}, []string{"inspector-live-session-key"}, false, origin)
+	authService := auth.NewService(database, audit.NewWriter(database), testauth.FakeSignInVerifier{}, []string{"inspector-live-session-key"}, false, origin)
 	opts := Options{Config: config.Default(), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: authService, EdgeControl: linked.EdgeService.Handler(), Inspector: &InspectorHandlers{Access: accessService, Machine: linked.MachineVerifier}}
 	if os.Getenv("PAPERBOAT_INSPECTOR_FIXTURE_NATIVE") == "1" {
 		issuer := strings.TrimSpace(os.Getenv("PAPERBOAT_INSPECTOR_FIXTURE_NATIVE_ISSUER"))

@@ -127,7 +127,7 @@ INSERT INTO audit_events(id, actor_user_id, actor_type, event_type, resource_typ
   account_id, actor_id, change_type, outcome, cursor_sequence, activity_workspace_id, activity_machine_id,
   activity_machine_name)
 SELECT pg_temp.pid('event', i), 'user_perf_' || lpad((1 + i % 1200)::text, 4, '0'), 'user',
-       (ARRAY['machine.terminal.open','machine.exec','machine.file.send','tunnel.create','auth.login'])[1 + i % 5],
+       (ARRAY['machine.terminal.open','machine.exec','machine.file.send','tunnel.create','user.signed_in'])[1 + i % 5],
        CASE WHEN i % 5 = 0 THEN 'team' ELSE 'machine' END,
        CASE WHEN i % 5 = 0 THEN 'perf-team-' || lpad((1 + (i / 5) % 3)::text, 3, '0') ELSE pg_temp.pid('machine', 1 + i % 5000) END,
        jsonb_build_object('n', i), now() - ((200000 - i) || ' minutes')::interval,

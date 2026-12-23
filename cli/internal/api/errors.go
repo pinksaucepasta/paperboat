@@ -141,7 +141,12 @@ func PlanLimitRefusal(status int, code string, details map[string]any) *APIError
 func planLimitMessage(code string, details map[string]any, billing string) string {
 	limit, _ := details["limit"].(float64)
 	message := apiErrorMessage(code, http.StatusConflict)
-	if plan, _ := details["plan"].(string); plan == "free" && limit == 0 {
+	plan, _ := details["plan"].(string)
+	if plan == "none" { // a server without billing: its safety ceiling, nothing to upgrade
+		noun := map[string]string{"machine_limit_reached": "machines", "tunnel_limit_reached": "running tunnels", "raw_tunnels_limit_reached": "TCP and UDP tunnels", "browser_terminal_limit_reached": "open browser terminals"}[code]
+		return fmt.Sprintf("This server allows %d %s in one workspace. Remove one you no longer use.", int64(limit), noun)
+	}
+	if plan == "free" && limit == 0 {
 		if _, ok := details["limit"]; ok && code == "raw_tunnels_limit_reached" {
 			message = RawTunnelsNeedPro
 		}

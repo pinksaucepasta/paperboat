@@ -288,6 +288,9 @@ func (s *EdgeService) ObserveRelayNode(ctx context.Context, in relayNodeObservat
 // split among them is max-min fair as in Doorman's FairShare (github.com/youtube/doorman); a central bucket would put the control plane on every
 // packet's path.
 func (s *EdgeService) relayFairUse(ctx context.Context, nodeID string, demand map[string]relayshare.Demand, set relaySubjectSet, now time.Time, out *relayNodeLeaseDocument) error {
+	if s.fairUse.RelayMbitPaid == 0 { // no plans (config.WithoutPlans): the relay's own ceiling
+		return nil
+	}
 	if customerOwned, err := s.customerOwnedNode(ctx, nodeID); err != nil || customerOwned {
 		return err // a customer-owned relay is never limited, and its accounts' demand is not Paperboat's to divide
 	}

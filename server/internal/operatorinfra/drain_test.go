@@ -133,7 +133,7 @@ func TestOperatorDrainMoveWakesAttachedMachines(t *testing.T) {
 		t.Fatalf("the deadline did not shorten to the move grace: %v s err=%v", secs, err)
 	}
 	var audits int
-	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='operator.infrastructure.node.drain-move' AND resource_id=$1`, node.ID).Scan(&audits); err != nil || audits != 1 {
+	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='node.emptied' AND resource_id=$1`, node.ID).Scan(&audits); err != nil || audits != 1 {
 		t.Fatalf("drain-move audit rows=%d err=%v", audits, err)
 	}
 	// Drain and move of a retired node is refused.

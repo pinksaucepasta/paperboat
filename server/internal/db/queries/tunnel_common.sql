@@ -114,13 +114,14 @@ RETURNING *;
 INSERT INTO audit_events
   (id, account_id, actor_id, actor_user_id, actor_type, event_type, change_type, outcome,
    resource_type, resource_id, idempotency_key, request_id, correlation_id,
-   source_machine_id, metadata, created_at)
+   source_machine_id, metadata, created_at, actor_token_id, client_ip, user_agent)
 VALUES
   (sqlc.arg(id), sqlc.arg(account_id), sqlc.arg(actor_id), sqlc.narg(actor_user_id),
    sqlc.arg(actor_type), sqlc.arg(event_type), sqlc.arg(change_type), sqlc.arg(outcome),
    sqlc.arg(resource_type), sqlc.arg(resource_id), sqlc.narg(idempotency_key),
    sqlc.narg(request_id), sqlc.arg(correlation_id), sqlc.narg(source_machine_id),
-   sqlc.arg(metadata)::jsonb, sqlc.arg(created_at))
+   sqlc.arg(metadata)::jsonb, sqlc.arg(created_at),
+   nullif(sqlc.arg(actor_token_id)::text, ''), nullif(sqlc.arg(client_ip)::text, ''), nullif(sqlc.arg(user_agent)::text, ''))
 ON CONFLICT (event_type, resource_type, resource_id, idempotency_key)
   WHERE idempotency_key IS NOT NULL
 DO NOTHING

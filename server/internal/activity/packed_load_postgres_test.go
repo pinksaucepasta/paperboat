@@ -90,7 +90,7 @@ func (f *packedFixture) measureReads() {
 	}{
 		{"first page", 0, Query{}}, {"page from half a year ago", middle, Query{}}, {"search, no match in a year", 0, Query{Search: "nothing like it"}}, {"search, many matches", 0, Query{Search: "émile"}},
 		{"search, half a year ago", middle, Query{Search: "émile"}}, {"machine", 0, Query{MachineID: audittest.Machine(3)}}, {"person", 0, Query{Actor: "person.1@example.test"}},
-		{"unknown person", 0, Query{Actor: "nobody"}}, {"action", 0, Query{Action: "machine.access_started"}}, {"rare action", 0, Query{Action: "team.leave"}}, {"area", 0, Query{Area: "billing"}},
+		{"unknown person", 0, Query{Actor: "nobody"}}, {"action", 0, Query{Action: "machine.access_started"}}, {"rare action", 0, Query{Action: "member.left"}}, {"area", 0, Query{Area: "billing"}},
 		{"denied", 0, Query{Result: "denied"}}, {"one old tunnel", 0, Query{Target: tunnel}}, {"three old days", 0, Query{Since: time.Now().Add(-203 * 24 * time.Hour), Until: time.Now().Add(-200 * 24 * time.Hour)}},
 	} {
 		var before, after []time.Duration
@@ -122,12 +122,12 @@ func (f *packedFixture) measureReads() {
 		}
 	}
 	started := time.Now()
-	n, csv := 0, newEncoder("csv", io.Discard)
+	n, csv := 0, NewEncoder("csv", io.Discard, false)
 	for before := int64(0); ; {
 		page := f.old(ws, year, before, Query{}, exportPageRows)
 		n += len(page)
 		for _, e := range page {
-			if err := csv.event(e); err != nil {
+			if err := csv.Event(e); err != nil {
 				f.t.Fatal(err)
 			}
 		}

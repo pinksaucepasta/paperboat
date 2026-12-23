@@ -35,17 +35,19 @@ TRACKER_READERS = ("policy", "smoke")  # smoke: test_browser_links.py asserts a 
 # finding shows within a week even when no input changed.
 WEEKLY = ("server", "policy")
 GO = ("shared", "relay", "cli", "edge", "helper", "server")
-AREAS = GO + ("console", "admin", "marketing", "mobile", "brand", "status")  # the directories only some groups read
+WEB = ("console", "admin", "packages", "marketing", "brand", "status")  # the Bun workspace of the root package.json
+AREAS = GO + WEB + ("mobile",)  # the directories only some groups read
+WEB_ROOT = ("package.json", "bun.lock", "turbo.json")  # the workspace's own files: read by the groups that read one of WEB
 # What a module reads besides its go.mod dependencies (derived below): an area (the drain machine is built from cli, the server tests run
 # a built pbh, the console builds its WASM from cli) or one path of another area (the OpenAPI document, the helper's installer script).
-EXTRA = {"cli": ("server/docs", "helper/deploy"), "edge": ("cli",), "server": ("helper",), "console": ("cli", "server/docs"),
-         "admin": ("server/docs", "server/internal/httpapi/operator_handlers.go", "console/scripts/text-centering.mjs")}
+EXTRA = {"cli": ("server/docs", "helper/deploy"), "edge": ("cli",), "server": ("helper",), "console": ("cli", "server/docs", "packages"),
+         "admin": ("packages", "server/docs", "server/internal/httpapi/operator_handlers.go", "server/internal/operatoractions", "console/scripts/text-centering.mjs")}
 # The areas (or one path inside an area) whose *_test.go files a group reads: it runs their `go test` (or builds a test binary, or scans them).
 # A group not named here reads no test file; a module's tests are no input of a group that only builds or reads the module.
 TESTS = {"shared": ("shared",), "cli": ("cli",), "relay": ("relay",), "helper": ("helper",), "server": ("server",),
          "edge": ("edge", "cli/cmd/browserterminal-wasm"),  # ci-job.sh edge_extras: the drain test binary is built in cli
-         "e2e": ("server", "relay/selfhost"),  # TestE2ECore (server/internal/app) builds relay's selfhost test binary
-         "e2e-multi": ("server",),  # tools/e2e/run.sh builds server/internal/app's test binary
+         "e2e": ("server", "relay/selfhost"),  # TestE2ECore (server/ee/e2e) builds relay's selfhost test binary
+         "e2e-multi": ("server",),  # tools/e2e/run.sh builds server/ee/e2e's test binary
          "policy": AREAS,  # check_domains.py scans every tracked file, test_ci_shards.py reads a server test
          "skip-audit": GO, "platform-shared": ("shared",), "platform-cli": ("cli",), "s4u": ("cli",), "macos-root": ("cli",),
          "mobile": ("cli",)}  # cli/mobile and cli/internal/splitdns tests
@@ -67,13 +69,13 @@ E2E_TAGS = ("", "e2etest,pbe2efault")  # the seams the e2e's builds add
 WASM = (("js", "wasm"),)
 # group -> (builds, .go files read by path, areas keyed by package: None = every Go area the group reads and does not run the tests of)
 PACKAGE_KEYS = {
-    # server/internal/app/e2e_core_test.go:417, e2e_update_from_test.go:65 and e2e_update_p3_test.go:169,218 build cli's pb and tools,
-    # e2e_core_edge_test.go:57-59 the edge and relay binaries and relay's selfhost test binary; the test run itself is server/internal/app
+    # server/ee/e2e/e2e_core_test.go:417, e2e_update_from_test.go:65 and e2e_update_p3_test.go:169,218 build cli's pb and tools,
+    # e2e_core_edge_test.go:57-59 the edge and relay binaries and relay's selfhost test binary; the test run itself is server/ee/e2e
     "e2e": ((Build("cli", ("./cmd/pb", "./tools/tuf-repository", "./tools/release-plan"), LINUX, E2E_TAGS),
              Build("edge", ("./cmd/paperboat-edge",), AMD64), Build("relay", ("./cmd/paperboat-relay",), AMD64),
-             Build("relay", ("./selfhost",), AMD64, test=True, cgo="1"), Build("server", ("./internal/app",), AMD64, test=True, cgo="1")), (), None),
+             Build("relay", ("./selfhost",), AMD64, test=True, cgo="1"), Build("server", ("./ee/e2e",), AMD64, ("", "coreedition"), test=True, cgo="1")), (), None),
     # tools/e2e/run.sh:51 builds pb, :54 the server's test binary
-    "e2e-multi": ((PB._replace(targets=AMD64), Build("server", ("./internal/app",), AMD64, test=True, cgo="1")), (), None),
+    "e2e-multi": ((PB._replace(targets=AMD64), Build("server", ("./ee/e2e",), AMD64, test=True, cgo="1")), (), None),
     # test_ssh_mac_rows.py reads these; the other smoke tests read no Go file
     "smoke": ((), ("cli/cmd/pb/ssh_command.go", "cli/internal/hostruntime/service/service.go", "cli/internal/hostruntime/hostinstall/tray_darwin.go"), None),
     # cli/tools/package-smoke.sh and .ps1 build pb for the release targets (build-release-asset.sh:77 mkwinres for the Windows resources)
@@ -109,7 +111,7 @@ GROUPS = {
     "admin": (("admin",), ["admin"]),
     "smoke": (("cli", "shared"), ["smoke"]),  # test_ssh_mac_rows.py reads cli/cmd/pb/ssh_command.go, test_winhost.py shared/policy/schema.json
     "policy": (AREAS, ["policy"]),  # reads the whole repository: domains, doc links, migration numbers
-    "e2e": (("cli", "server", "edge", "relay", "helper", "shared"), [*shards("e2e", 5), "e2e-services", "e2e-team-services", "e2e-private-udp", "e2e-scoped-token", "e2e-edge-moves"]),
+    "e2e": (("cli", "server", "edge", "relay", "helper", "shared"), [*shards("e2e", 5), "e2e-services", "e2e-team-services", "e2e-private-udp", "e2e-scoped-token", "e2e-edge-moves", "e2e-core-edition"]),
     "e2e-multi": (("cli", "server", "edge", "relay", "helper", "shared"), ["e2e-multi"]),
     "skip-audit": (GO, ["skip-audit"]),
     "platform-shared": (("shared",), [f"shared on {os}" for os in OSES]),
@@ -256,7 +258,7 @@ def key(group, rev="HEAD"):
         if not entry:
             continue
         meta, name = entry.split("\t", 1)
-        if (name in TRACKERS and group not in TRACKER_READERS) or (name in AREAS and name not in read):
+        if (name in TRACKERS and group not in TRACKER_READERS) or (name in AREAS and name not in read) or (name in WEB_ROOT and not read & set(WEB)):
             continue
         if found is not None and name in (by_package[2] or [a for a in GO if a not in tests]):  # binary-only: the Go source the builds compile
             lines += package_lines(name, found, rev)

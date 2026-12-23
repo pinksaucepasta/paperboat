@@ -20,7 +20,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/browseringress"
 	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
@@ -100,14 +99,10 @@ func TestTask368ServeMachineServices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	accounts := auth.NewService(database, writer, testauth.FakeWorkOSVerifier{}, []string{secret}, true, "https://login.example.test")
+	accounts := auth.NewService(database, writer, testauth.FakeSignInVerifier{}, []string{secret}, true, "https://login.example.test")
 	cliAuth := auth.NewDeviceService(database, writer, cfg.CLIAuth, []string{secret})
 	cliAuth.ConfigureAuthorizationEncryptionKey("test-device-recovery-key")
-	billingService := billing.NewWorkspaceService(database, nil, secret)
-	if err := billingService.InitializeAllowancePolicy(context.Background(), nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	machines := usermachines.New(database, writer, usermachines.Policy{PairingLifetime: cfg.UserMachines.PairingLifetime, OfflineAfter: cfg.UserMachines.OfflineAfter, AllowedPlatforms: cfg.UserMachines.AllowedPlatforms}, billingService)
+	machines := usermachines.New(database, writer, usermachines.Policy{PairingLifetime: cfg.UserMachines.PairingLifetime, OfflineAfter: cfg.UserMachines.OfflineAfter, AllowedPlatforms: cfg.UserMachines.AllowedPlatforms}, openSeat{})
 	machines.ConfigureInstallationEncryption(secret)
 	machines.ConfigureMachineControl(nil, base)
 	machines.ConfigureFileTransfer(cfg.Access.FileTransfer.Published())
@@ -185,9 +180,9 @@ func TestTask368ServeMachineServices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	browserHandlers := &BrowserAccessHandlers{Lazy: lazy, Access: browser, Ingress: &browseringress.Service{DB: database, Access: browser, Quota: billingService}, Edge: edgeVerifier, Machine: machineVerifier}
+	browserHandlers := &BrowserAccessHandlers{Lazy: lazy, Access: browser, Ingress: &browseringress.Service{DB: database, Access: browser, Quota: openSeat{}}, Edge: edgeVerifier, Machine: machineVerifier}
 	machineServices := machineservices.New(database, "local.example.test")
-	router := authTestOriginHandler{next: NewRouter(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: accounts, DeviceAuth: cliAuth, WorkspaceBilling: billingService, Machines: machines, MintKeys: signer, MachineServices: machineServices, NativePrivateAccess: &nativeprivateaccess.Service{Resolver: nativeResolver, Signer: signer, Issuer: base}, Enrollment: enrollment, RuntimeIdentity: enrollment, PeerIdentity: identities, PeerNetwork: network, LazyActivation: lazy, LazyPolicies: policies, TunnelLeases: leases, TunnelAPI: leaseAPI, BrowserAccess: browserHandlers, MeteringRepo: metering.NewRuntimeRepository(database, cfg.UserMachines.OfflineAfter/2, cfg.ConfigSync.StaleHeartbeatAfter)})}
+	router := authTestOriginHandler{next: NewRouter(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: accounts, DeviceAuth: cliAuth, Machines: machines, MintKeys: signer, MachineServices: machineServices, NativePrivateAccess: &nativeprivateaccess.Service{Resolver: nativeResolver, Signer: signer, Issuer: base}, Enrollment: enrollment, RuntimeIdentity: enrollment, PeerIdentity: identities, PeerNetwork: network, LazyActivation: lazy, LazyPolicies: policies, TunnelLeases: leases, TunnelAPI: leaseAPI, BrowserAccess: browserHandlers, MeteringRepo: metering.NewRuntimeRepository(database, cfg.UserMachines.OfflineAfter/2, cfg.ConfigSync.StaleHeartbeatAfter)})}
 	type actor struct {
 		Name      string         `json:"name"`
 		AccountID string         `json:"account_id"`

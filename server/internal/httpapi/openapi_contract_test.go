@@ -39,6 +39,11 @@ func TestOpenAPIMatchesRegisteredRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	extension, err := filepath.Glob("../../ee/routes/*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files = append(files, extension...)
 	var lines []string
 	for _, name := range files {
 		if strings.HasSuffix(name, "_test.go") {
@@ -142,18 +147,16 @@ func TestEveryOpenAPIPathHasARoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	var source strings.Builder
-	for _, root := range []string{"..", "../../cmd"} {
-		err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-			if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-				return err
-			}
-			data, err := os.ReadFile(path)
-			source.Write(data)
+	err = filepath.WalkDir("../..", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return err
-		})
-		if err != nil {
-			t.Fatal(err)
 		}
+		data, err := os.ReadFile(path)
+		source.Write(data)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 	code := source.String()
 	for path := range doc.Paths {
@@ -748,8 +751,6 @@ func TestOpenAPIDocumentCoversPublicAndFrozenTargetPaths(t *testing.T) {
 		"/v1/tunnels":                                                  {"get", "post"},
 		"/v1/tunnels/{tunnel_id}":                                      {"get", "patch", "delete"},
 		"/v1/admin/mint/signing-keys/{key_id}/revoke":                  {"post"},
-		"/v1/admin/edge/usage-keys":                                    {"post"},
-		"/v1/admin/edge/usage-keys/{key_id}/revoke":                    {"post"},
 		"/v1/admin/control-operations/{operation_id}/recover":          {"post"},
 		"/v1/admin/transactional-mails/{mail_id}/redrive":              {"post"},
 		"/v1/admin/billing/workspace-operations/{operation_id}/retire": {"post"},

@@ -43,11 +43,11 @@ standalone-build:
 
 ## run: start the server with .env.local loaded (real providers)
 run:
-	$(load-env); $(GO) run ./cmd/paperboat-server serve $(config-arg)
+	$(load-env); $(GO) run ./ee/cmd/paperboat-server serve $(config-arg)
 
 ## migrate: apply database migrations with .env.local loaded
 migrate:
-	$(load-env); $(GO) run ./cmd/paperboat-server migrate $(config-arg)
+	$(load-env); $(GO) run ./ee/cmd/paperboat-server migrate $(config-arg)
 
 ## generate: regenerate type-safe database access
 generate:

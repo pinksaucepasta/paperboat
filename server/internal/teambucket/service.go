@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/pinksaucepasta/paperboat/server/internal/auditstream"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/publicdial"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	shared "github.com/pinksaucepasta/paperboat/shared/teambucket"
@@ -33,7 +33,7 @@ type Service struct {
 }
 
 func New(store *db.DB, encryptionKey string) *Service {
-	return &Service{db: store, key: encryptionKey, now: time.Now, client: func() *http.Client { return auditstream.PublicClient(20 * time.Second) }}
+	return &Service{db: store, key: encryptionKey, now: time.Now, client: func() *http.Client { return publicdial.Client(20 * time.Second) }}
 }
 
 // authorizeTx checks the team, its Team plan and the account's permission to manage settings.
@@ -167,7 +167,7 @@ func (s *Service) Put(ctx context.Context, account, team string, in shared.Input
 			return err
 		}
 		out = next
-		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "team_bucket_configured", map[string]any{})
+		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "team_bucket.configured", map[string]any{})
 	})
 	return out, err
 }
@@ -192,7 +192,7 @@ func (s *Service) Delete(ctx context.Context, account, team string) error {
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "team_bucket_removed", map[string]any{})
+		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "team_bucket.removed", map[string]any{})
 	})
 }
 

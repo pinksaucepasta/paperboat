@@ -102,16 +102,7 @@ func (s *Service) RecordNative(ctx context.Context, machine string, generation i
 		}
 		records, recorded := &pgx.Batch{}, []int{}
 		nodes := map[[2]string][2]string{}
-		// Oldest first: a batch of two hours adds to two rows of traffic_hourly that other machines' batches add to as well, and
-		// in any other order two of them could wait for each other. Reports of one minute keep their order.
-		order := make([]int, len(batch.Reports))
-		for i := range order {
-			order[i] = i
-		}
-		slices.SortStableFunc(order, func(a, b int) int {
-			return batch.Reports[a].IntervalStart.Compare(batch.Reports[b].IntervalStart)
-		})
-		for _, index := range order {
+		for index := range batch.Reports {
 			r, a := batch.Reports[index], &authorities[index]
 			if !a.allowed {
 				receipt.RejectedIndices = append(receipt.RejectedIndices, index)

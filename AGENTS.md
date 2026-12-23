@@ -39,7 +39,8 @@ after each push batch. Each worktree keeps one paired pair of test machines and 
 | `edge/` | public/browser edge for tunnels, Go |
 | `shared/` | code used by more than one module (wire protocols, common packages, helpers), Go |
 | `console/` | web console (Next.js; read `console/AGENTS.md`, `DESIGN.md`, `NOTES.md`) |
-| `admin/` | operator admin panel (Next.js, copied from `console/`'s patterns; operator sign-in, own origin; `tools/admin-prod.sh`) |
+| `admin/` | operator admin panel (Next.js, built from the same parts as `console/`; operator sign-in, own origin; `tools/admin-prod.sh`) |
+| `packages/ui/` | what console and admin share: theme, primitives, app frame, lists, dialogs; both import it as `@/…` (one Bun workspace with turborepo at the root) |
 | `marketing/` | marketing site (Astro) |
 | `tools/device-smoke/` | device smoke suite (see below) |
 

@@ -21,6 +21,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -108,7 +109,9 @@ type Config struct {
 	MintDrain time.Duration
 	// Batch bounds the rows one step touches.
 	Batch int
-	Now   func() time.Time
+	// Credentials are the build's own third-party credentials, listed with ThirdParty.
+	Credentials []Provider
+	Now         func() time.Time
 }
 
 type Service struct {
@@ -176,7 +179,7 @@ func (p Preview) Ready() bool {
 }
 
 func (s *Service) Preview(ctx context.Context, keepSessionHash []byte) (Preview, error) {
-	p := Preview{Sessions: map[string]int{}, Sealed: map[string]int{}, ThirdParty: ThirdParty()}
+	p := Preview{Sessions: map[string]int{}, Sealed: map[string]int{}, ThirdParty: slices.Concat(s.cfg.Credentials, ThirdParty())}
 	count := func(query string, args ...any) (n int, err error) {
 		err = s.cfg.Store.Pool().QueryRow(ctx, query, args...).Scan(&n)
 		return n, err
@@ -317,7 +320,7 @@ func (s *Service) Start(ctx context.Context, in StartInput) (Run, error) {
 			}
 			return err
 		}
-		return s.writeAudit(ctx, tx, id, in.OperatorID, "breakglass.started", map[string]any{"reason": reason, "floor_version": in.FloorVersion, "preview": preview})
+		return s.writeAudit(ctx, tx, id, in.OperatorID, "emergency.started", map[string]any{"floor_version": in.FloorVersion, "preview": preview})
 	})
 	if err != nil {
 		return Run{}, err
@@ -352,10 +355,10 @@ func (s *Service) Cancel(ctx context.Context, id, operatorID string) error {
 		if tag.RowsAffected() == 0 {
 			return ErrNotRunning
 		}
-		return s.writeAudit(ctx, tx, id, operatorID, "breakglass.cancelled", nil)
+		return s.writeAudit(ctx, tx, id, operatorID, "emergency.cancelled", nil)
 	})
 }
 
 func (s *Service) writeAudit(ctx context.Context, tx *db.Tx, runID, operatorID, event string, metadata map[string]any) error {
-	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: operatorID, ActorType: audit.ActorAdmin, EventType: event, ResourceType: "breakglass_run", ResourceID: runID, Metadata: metadata})
+	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: operatorID, ActorType: audit.ActorAdmin, EventType: event, ResourceType: "emergency_run", ResourceID: runID, Metadata: metadata})
 }

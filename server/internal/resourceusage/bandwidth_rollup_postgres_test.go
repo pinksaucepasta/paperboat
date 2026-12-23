@@ -46,7 +46,7 @@ func TestOldBandwidthHistoryReadsTheSameWithoutItsReportsPostgres(t *testing.T) 
 		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM bandwidth_events WHERE workspace_hash=hashtextextended($1,0)`, workspaceID)
 		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM users WHERE id=$1`, user)
 	})
-	// Two old hours (older than the exact window) and one recent hour. The traffic_hourly trigger counts direct rows once, as written.
+	// Two old hours (older than the exact window) and one recent hour.
 	old := now.Truncate(time.Hour).Add(-20 * 24 * time.Hour)
 	recent := now.Truncate(time.Hour).Add(-3 * time.Hour)
 	type row struct {
@@ -77,23 +77,13 @@ func TestOldBandwidthHistoryReadsTheSameWithoutItsReportsPostgres(t *testing.T) 
 		raw, _ := json.Marshal(got)
 		return string(raw)
 	}
-	// The retention run also folds hourly traffic older than its window into daily rows, so count both.
-	traffic := func() (up int64) {
-		t.Helper()
-		if err := store.SQL().QueryRowContext(ctx, `SELECT
- coalesce((SELECT sum(upload_bytes) FROM traffic_hourly WHERE category='direct' AND hour>=$1 AND hour<$2),0)+
- coalesce((SELECT sum(upload_bytes) FROM traffic_daily WHERE category='direct' AND day>=$1::date AND day<=$2::date),0)`, old, old.Add(2*time.Hour)).Scan(&up); err != nil {
-			t.Fatal(err)
-		}
-		return up
-	}
 	// The last two start or end inside an old hour: its row counts whole, where its last report ended.
 	windows := [][2]time.Time{{old, old.Add(2 * time.Hour)}, {old, old.Add(time.Hour)}, {old.Add(time.Hour), old.Add(2 * time.Hour)}, {old.Add(-time.Hour), now}, {old.Add(6 * time.Minute), old.Add(80 * time.Minute)}, {old.Add(10 * time.Minute), now}}
 	before := make([]string, len(windows))
 	for i, w := range windows {
 		before[i] = read(w[0], w[1], "")
 	}
-	memberBefore, trafficBefore := read(old, old.Add(2*time.Hour), user), traffic()
+	memberBefore := read(old, old.Add(2*time.Hour), user)
 
 	cfg := config.Default().Retention
 	cfg.Batch = 3
@@ -116,8 +106,5 @@ func TestOldBandwidthHistoryReadsTheSameWithoutItsReportsPostgres(t *testing.T) 
 	}
 	if got := read(old, old.Add(2*time.Hour), user); got != memberBefore {
 		t.Fatalf("member filter reads differently after retention:\nbefore %s\nafter  %s", memberBefore, got)
-	}
-	if got := traffic(); got != trafficBefore {
-		t.Fatalf("operator direct traffic changed from %d to %d", trafficBefore, got)
 	}
 }

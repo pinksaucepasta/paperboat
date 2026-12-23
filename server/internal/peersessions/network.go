@@ -22,6 +22,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/keyedlock"
 	"golang.org/x/crypto/curve25519"
@@ -249,15 +250,13 @@ func (s *NetworkService) registerAttempt(ctx context.Context, in NetworkRegistra
 	if _, err = tx.ExecContext(ctx, `DELETE FROM paperboat.peer_network_registration_operations o WHERE o.user_id=$1 AND o.endpoint_id=$2 AND o.operation_id IN (SELECT operation_id FROM paperboat.peer_network_registration_operations WHERE user_id=$1 AND endpoint_id=$2 ORDER BY key_generation DESC,created_at DESC,operation_id DESC OFFSET 64)`, in.UserID, in.EndpointID); err != nil {
 		return NetworkRegistrationResult{}, err
 	}
-	eventType := "peer_network.key_rotated"
+	eventType := "network_keys.rotated"
 	if created {
-		eventType = "peer_network.key_registered"
+		eventType = "network_keys.registered"
 	} else if equalBytes(currentWireGuard, in.WireGuardPublicKey) && equalBytes(currentDisco, in.DiscoPublicKey) && !equalBytes(currentCertificate, in.QUICCertificateFingerprint) {
-		eventType = "peer_network.certificate_rebound"
+		eventType = "network_certificate.renewed"
 	}
-	auditID := "aud_peer_network_" + hex.EncodeToString(hash[:16])
-	metadata, _ := json.Marshal(map[string]any{"endpoint_id": in.EndpointID, "role": in.Role, "key_generation": currentGen, "virtual_address": address})
-	if _, err = tx.ExecContext(ctx, `INSERT INTO paperboat.audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id,idempotency_key,metadata,created_at) VALUES($1,$2,'user',$3,'peer_network_identity',$4,$5,$6::jsonb,$7) ON CONFLICT (event_type,resource_type,resource_id,idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`, auditID, in.UserID, eventType, in.EndpointID, in.OperationID, metadata, now); err != nil {
+	if err = audit.WriteSQLTx(ctx, tx, audit.Event{ID: "aud_peer_network_" + hex.EncodeToString(hash[:16]), ActorUserID: in.UserID, ActorType: audit.ActorUser, EventType: eventType, ResourceType: "peer_network_identity", ResourceID: in.EndpointID, IdempotencyKey: in.OperationID, Metadata: map[string]any{"endpoint_id": in.EndpointID, "role": in.Role, "key_generation": currentGen, "virtual_address": address}}); err != nil {
 		return NetworkRegistrationResult{}, err
 	}
 	if err = tx.Commit(); err != nil {

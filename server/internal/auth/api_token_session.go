@@ -75,8 +75,8 @@ func (s *DeviceService) StartAPITokenSession(ctx context.Context, in APITokenSes
 				return err
 			}
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: in.Account, ActorType: audit.ActorUser, EventType: "auth.client.api_token", ResourceType: "client_session", ResourceID: sessionID,
-			IdempotencyKey: "auth.client.api_token:" + sessionID, Metadata: map[string]any{"api_token_id": in.TokenID, "token_expires_at": expires}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: in.Account, ActorType: audit.ActorUser, EventType: "api_token.signed_in", ResourceType: "client_session", ResourceID: sessionID,
+			IdempotencyKey: "api_token.signed_in:" + sessionID, Metadata: map[string]any{"api_token_id": in.TokenID, "token_expires_at": expires}})
 	})
 	if err != nil {
 		return TokenSet{}, err

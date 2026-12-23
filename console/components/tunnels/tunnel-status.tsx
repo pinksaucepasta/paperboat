@@ -2,7 +2,7 @@
 
 import { isTemporary, type TemporaryTunnel, type Tunnel } from "@/lib/tunnels"
 import { formatRelative } from "@/lib/format"
-import { StatusDot } from "@/components/machine-status"
+import { StatusDot } from "@/components/status-dot"
 
 /** Stopped, expired, owner lost (`owner_disconnected` is terminal), past its deadline, or the server says its lease ended. */
 export const ended = ({ lease, expires_at }: TemporaryTunnel, now: number) =>

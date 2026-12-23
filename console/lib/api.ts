@@ -23,34 +23,13 @@ import { fetchAllPages, type MachinePages } from "@/lib/machine-pages"
 import { checkResponse } from "@/lib/api-validate"
 import { isPhone } from "@/lib/phones"
 import { presence, presenceMatters, presenceRead } from "@/lib/presence"
-import { traceFrom, type ServerTrace } from "@/lib/error-reference"
+import { ApiError, isFinalRefusal } from "@/lib/api-error"
+import { traceFrom } from "@/lib/error-reference"
 import { useHydrated } from "@/lib/use-hydrated"
 
-/** Error envelope returned by the control plane: `{ error: { code, message } }`. */
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-    /** The error's `details`, for errors whose next step needs them (e.g. sso_review_required). */
-    readonly details?: unknown,
-    /** The server's Retry-After, in milliseconds, when it sent one (e.g. 429). */
-    readonly retryAfterMs?: number,
-    /** The server's support reference and request id for this answer; absent when no server answered. */
-    trace?: ServerTrace,
-  ) {
-    super(message)
-    this.reference = trace?.reference
-    this.requestId = trace?.requestId
-  }
-  readonly reference?: string
-  readonly requestId?: string
-}
+export { ApiError, isFinalRefusal }
 
 type ErrorBody = { code?: string; message?: string; details?: unknown; support_reference?: string; request_id?: string }
-
-/** A refusal retrying cannot fix, whose sentence the page shows instead of "Couldn't load": a 403. */
-export const isFinalRefusal = (error: unknown): error is ApiError => error instanceof ApiError && error.status === 403
 
 /** Retry-After in milliseconds (seconds or an HTTP date), bounded to 10 minutes. */
 export function retryAfterMs(response: Response, now = Date.now()): number | undefined {

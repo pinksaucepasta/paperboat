@@ -24,8 +24,7 @@
     "dsn": "postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable"
   },
   "billing": {
-    "personal_allowance_bytes": null,
-    "team_allowance_bytes": null
+    "personal_allowance_bytes": 5000000000
   },
   "user_machines": {
     "pairing_lifetime": 600000000000,

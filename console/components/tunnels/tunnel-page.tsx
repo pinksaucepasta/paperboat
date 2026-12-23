@@ -27,7 +27,7 @@ import {
   tunnelQuery,
   type Tunnel,
 } from "@/lib/tunnels"
-import { Detail } from "@/components/machine-overview"
+import { Detail } from "@/components/detail"
 import { CrumbLink, Crumb, PageHeader } from "@/components/page-header"
 import { Time } from "@/components/time"
 import { AccessKeys } from "@/components/tunnels/access-keys"

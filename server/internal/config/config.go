@@ -69,6 +69,9 @@ type Analytics struct {
 }
 
 type Config struct {
+	// Extension is the settings of server/ee, nil in the core alone.
+	Extension Extension `json:"-"`
+
 	Mail                   TransactionalMail `json:"mail"`
 	Analytics              Analytics         `json:"analytics"`
 	OperatorBootstrapEmail string            `json:"operator_bootstrap_email"`
@@ -127,7 +130,6 @@ type Config struct {
 	Retention            Retention        `json:"retention"`
 	NodeCapacity         NodeCapacity     `json:"node_capacity"`
 	Recordings           Recordings       `json:"recordings"`
-	Notifications        Notifications    `json:"notifications"`
 	Providers            Providers        `json:"providers"`
 	MCP                  MCP              `json:"mcp"`
 	Secrets              Secrets          `json:"secrets"`
@@ -304,11 +306,8 @@ type RateLimits struct {
 }
 
 type Billing struct {
-	TopupMaxQuantity              int    `json:"topup_max_quantity"`
-	PersonalPortalConfigurationID string `json:"personal_portal_configuration_id,omitempty"`
-	TeamPortalConfigurationID     string `json:"team_portal_configuration_id,omitempty"`
-	PersonalAllowanceBytes        *int64 `json:"personal_allowance_bytes,omitempty"`
-	TeamAllowanceBytes            *int64 `json:"team_allowance_bytes,omitempty"`
+	TopupMaxQuantity       int    `json:"topup_max_quantity"`
+	PersonalAllowanceBytes *int64 `json:"personal_allowance_bytes,omitempty"`
 	// Limits are the per-plan count limits (user decision 2026-10-23), the one place they live.
 	Limits PlanLimits `json:"limits"`
 	// FairUse is what happens to public traffic past a plan's included amount: slowed, never cut off or billed.
@@ -368,6 +367,8 @@ type PlanLimits struct {
 	SelfHostedCeiling int `json:"self_hosted_ceiling"`
 	// RawTunnels bounds concurrent tunnels with public TCP or UDP, one count for both (user decision 2026-12-23).
 	RawTunnels RawTunnelLimit `json:"raw_tunnels"`
+	// NoPlans is set by WithoutPlans only, never by a setting: no plan's limit applies, only the safety ceilings.
+	NoPlans bool `json:"-"`
 }
 
 // SDKLimits counts live token sessions per creator and token, and outstanding operation reservations
@@ -594,8 +595,6 @@ type MCP struct {
 }
 
 type Providers struct {
-	WorkOS ProviderConfig `json:"workos"`
-	Stripe ProviderConfig `json:"stripe"`
 	GitHub ProviderConfig `json:"github"`
 }
 
@@ -629,11 +628,6 @@ type Diagnostics struct {
 	Retention      time.Duration `json:"retention"`
 }
 
-type Notifications struct {
-	ReceiptEmailEndpoint string `json:"receipt_email_endpoint"`
-	ReceiptEmailFrom     string `json:"receipt_email_from"`
-}
-
 // ReleaseAuthority holds only public verification material. The independent
 // release authority keeps the threshold private signing keys outside this
 // service and submits already signed policy bundles for audit and visibility.
@@ -643,22 +637,17 @@ type ReleaseAuthority struct {
 }
 
 type Secrets struct {
-	ResendAPIKey        string   `json:"resend_api_key"`
-	SentryAPIToken      string   `json:"sentry_api_token"`
-	PostHogPersonalKey  string   `json:"posthog_personal_api_key"`
-	StatusNodesToken    string   `json:"status_nodes_token"`
-	TestFixturesToken   string   `json:"test_fixtures_token"`
-	SentryDSN           string   `json:"sentry_dsn"`
-	SessionKeys         []string `json:"session_keys"`
-	EncryptionKey       string   `json:"encryption_key"`
-	WorkOSAPIKey        string   `json:"workos_api_key"`
-	WorkOSClientID      string   `json:"workos_client_id"`
-	WorkOSActionsSecret string   `json:"workos_actions_secret"`
+	SMTPPassword       string   `json:"smtp_password"`
+	SentryAPIToken     string   `json:"sentry_api_token"`
+	PostHogPersonalKey string   `json:"posthog_personal_api_key"`
+	StatusNodesToken   string   `json:"status_nodes_token"`
+	TestFixturesToken  string   `json:"test_fixtures_token"`
+	SentryDSN          string   `json:"sentry_dsn"`
+	SessionKeys        []string `json:"session_keys"`
+	EncryptionKey      string   `json:"encryption_key"`
 	// ConsoleClientIPKey signs the browser client IP the console forwards (X-Paperboat-Client-IP),
 	// so per-network limits key on the visitor instead of the console host. Empty: header ignored.
 	ConsoleClientIPKey    string `json:"console_client_ip_key"`
-	StripeAPIKey          string `json:"stripe_api_key"`
-	StripeWebhookSecret   string `json:"stripe_webhook_secret"`
 	GitHubClientID        string `json:"github_client_id"`
 	GitHubClientSecret    string `json:"github_client_secret"`
 	EdgeControlCredential string `json:"edge_control_credential"`
@@ -672,7 +661,6 @@ type Secrets struct {
 	MintSigningKeys       []string          `json:"mint_signing_keys"`
 	DiagnosticsAccessKey  string            `json:"diagnostics_access_key"`
 	DiagnosticsSecretKey  string            `json:"diagnostics_secret_key"`
-	ReceiptEmailToken     string            `json:"receipt_email_token"`
 }
 
 type LoadOptions struct {
@@ -680,6 +668,8 @@ type LoadOptions struct {
 	FilePath    string
 	LookupEnv   func(string) (string, bool)
 	ReadFile    func(string) ([]byte, error)
+	// Extension also loads its settings, from the same file and environment.
+	Extension Extension
 }
 
 var githubAppSlug = regexp.MustCompile(`^[a-z0-9-]{1,100}$`)
@@ -707,17 +697,24 @@ func Load(ctx context.Context, opts LoadOptions) (Config, error) {
 	if opts.Environment != "" {
 		cfg.Environment = Environment(opts.Environment)
 	}
+	var file []byte
 	if opts.FilePath != "" {
-		b, err := opts.ReadFile(opts.FilePath)
-		if err != nil {
+		var err error
+		if file, err = opts.ReadFile(opts.FilePath); err != nil {
 			return Config{}, fmt.Errorf("read config file: %w", err)
 		}
-		if err := json.Unmarshal(b, &cfg); err != nil {
+		if err := json.Unmarshal(file, &cfg); err != nil {
 			return Config{}, fmt.Errorf("parse config file: %w", err)
 		}
 	}
 	if err := overlayEnv(&cfg, opts.LookupEnv, opts.ReadFile); err != nil {
 		return Config{}, err
+	}
+	if opts.Extension != nil {
+		if err := opts.Extension.Load(file, Env{Lookup: opts.LookupEnv, ReadFile: opts.ReadFile}); err != nil {
+			return Config{}, err
+		}
+		cfg.Extension = opts.Extension
 	}
 	cfg.applyDomain()
 	// Production refuses to run without managed certificates, so they are on there unless the environment says.
@@ -741,7 +738,7 @@ func Default() Config {
 			PollInterval: 10 * time.Second, MaxAttempts: 5, RetryBase: time.Minute, RetryMax: 2 * time.Minute,
 		},
 		EdgeIngressLimits: limits.EdgeIngress(),
-		Mail:              TransactionalMail{Endpoint: "https://api.resend.com/emails", InvitationLifetimeSeconds: 2592000, InvitationMailDedupSeconds: 86400},
+		Mail:              TransactionalMail{SMTPPort: 587, InvitationLifetimeSeconds: 2592000, InvitationMailDedupSeconds: 86400},
 		Reporting: Reporting{
 			Enabled: reportingEnabled,
 			Release: DefaultSentryRelease,
@@ -822,8 +819,6 @@ func Default() Config {
 		NodeCapacity: defaultNodeCapacity(),
 		Recordings:   defaultRecordings(),
 		Providers: Providers{
-			WorkOS: ProviderConfig{BaseURL: "https://api.workos.com"},
-			Stripe: ProviderConfig{BaseURL: "https://api.stripe.com"},
 			GitHub: ProviderConfig{
 				BaseURL: "https://api.github.com",
 			},
@@ -863,7 +858,7 @@ func (c Config) Validate() error {
 	if c.ServerInstances > 1 && len(c.Secrets.MintSigningKeys) == 0 {
 		errs = append(errs, errors.New("server_instances above 1 requires shared mint signing keys (secrets.mint_signing_keys); generated keys differ per instance"))
 	}
-	if err := c.Mail.Validate(c.Secrets.ResendAPIKey); err != nil {
+	if err := c.Mail.Validate(c.Secrets.SMTPPassword); err != nil {
 		errs = append(errs, err)
 	}
 	if c.Reporting.WorkerStallTimeout != 0 && (c.Reporting.WorkerStallTimeout < time.Minute || c.Reporting.WorkerStallTimeout > 24*time.Hour) {
@@ -965,8 +960,8 @@ func (c Config) Validate() error {
 	if c.Billing.TopupMaxQuantity < 1 {
 		return errors.New("billing.topup_max_quantity must be positive")
 	}
-	if (c.Billing.PersonalAllowanceBytes != nil && *c.Billing.PersonalAllowanceBytes < 0) || (c.Billing.TeamAllowanceBytes != nil && *c.Billing.TeamAllowanceBytes < 0) {
-		errs = append(errs, fmt.Errorf("configured billing allowances must be nonnegative"))
+	if c.Billing.PersonalAllowanceBytes == nil || *c.Billing.PersonalAllowanceBytes < 0 { // none would mean no limit
+		errs = append(errs, fmt.Errorf("billing.personal_allowance_bytes must be a number, 0 or more"))
 	}
 	if !c.Billing.Limits.SDK.valid() {
 		errs = append(errs, fmt.Errorf("billing.limits.sdk: positive token limits and account limits at least as large are required"))
@@ -1123,13 +1118,6 @@ func (c Config) Validate() error {
 	} else if c.Environment == EnvironmentProduction {
 		errs = append(errs, fmt.Errorf("diagnostics object storage is required in production"))
 	}
-	receiptEmailConfigured := strings.TrimSpace(c.Notifications.ReceiptEmailEndpoint) != "" || strings.TrimSpace(c.Notifications.ReceiptEmailFrom) != "" || strings.TrimSpace(c.Secrets.ReceiptEmailToken) != ""
-	if receiptEmailConfigured {
-		endpoint, err := url.Parse(c.Notifications.ReceiptEmailEndpoint)
-		if err != nil || endpoint.Host == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || endpoint.Scheme != "https" && !(c.Environment != EnvironmentProduction && endpoint.Scheme == "http") || strings.TrimSpace(c.Notifications.ReceiptEmailFrom) == "" || strings.ContainsAny(c.Notifications.ReceiptEmailFrom, "\r\n\x00") || len(c.Secrets.ReceiptEmailToken) < 8 {
-			errs = append(errs, fmt.Errorf("receipt email delivery configuration is incomplete or invalid"))
-		}
-	}
 	if strings.TrimSpace(c.GitHub.OAuthAuthorizeURL) == "" || strings.TrimSpace(c.GitHub.OAuthTokenURL) == "" {
 		errs = append(errs, fmt.Errorf("github oauth urls are required"))
 	}
@@ -1171,10 +1159,8 @@ func (c Config) Validate() error {
 	if c.Secrets.EdgeControlCredential != "" && len(c.Secrets.EdgeControlCredential) < 32 {
 		errs = append(errs, fmt.Errorf("edge control credential must be at least 32 characters"))
 	}
-	workOSClientID := strings.TrimSpace(c.Secrets.WorkOSClientID)
-	workOSAPIKey := strings.TrimSpace(c.Secrets.WorkOSAPIKey)
-	if (workOSClientID == "") != (workOSAPIKey == "") {
-		errs = append(errs, errors.New("WorkOS client ID and API key must be configured together"))
+	if c.Extension != nil {
+		errs = append(errs, c.Extension.Validate(c))
 	}
 	if issuer := strings.TrimSpace(c.MCP.AuthorizationServer); issuer != "" {
 		u, err := url.Parse(issuer)
@@ -1187,19 +1173,10 @@ func (c Config) Validate() error {
 		if c.MCP.ApprovalTTL < time.Minute || c.MCP.ApprovalTTL > time.Hour || c.MCP.MaxPendingApprovals < 1 || c.MCP.MaxInFlightCalls < 1 {
 			errs = append(errs, errors.New("mcp.approval_ttl must be one minute to one hour; mcp.max_pending_approvals and mcp.max_in_flight_calls at least 1"))
 		}
-		if workOSAPIKey == "" {
-			errs = append(errs, errors.New("the hosted MCP endpoint needs the WorkOS API key, to revoke expired authorizations"))
-		}
 	}
 	// GitHub OAuth serves config sync, an optional feature: both or neither, in every environment.
 	if (strings.TrimSpace(c.Secrets.GitHubClientID) == "") != (strings.TrimSpace(c.Secrets.GitHubClientSecret) == "") {
 		errs = append(errs, errors.New("GitHub client ID and secret must be configured together (PAPERBOAT_GITHUB_CLIENT_ID, PAPERBOAT_GITHUB_CLIENT_SECRET)"))
-	}
-	if workOSClientID != "" && workOSAPIKey != "" {
-		providerURL, err := url.Parse(c.Providers.WorkOS.BaseURL)
-		if err != nil || providerURL.Scheme != "https" || !strings.EqualFold(providerURL.Host, "api.workos.com") || providerURL.Path != "" && providerURL.Path != "/" || providerURL.RawQuery != "" || providerURL.Fragment != "" || providerURL.User != nil {
-			errs = append(errs, errors.New("WorkOS base URL must be https://api.workos.com"))
-		}
 	}
 	if c.Environment == EnvironmentProduction {
 		if !c.Certificates.Enabled {
@@ -1207,9 +1184,6 @@ func (c Config) Validate() error {
 		}
 		if len(c.HTTP.AllowedOrigins) == 0 {
 			errs = append(errs, fmt.Errorf("http.allowed_origins is required in production"))
-		}
-		if c.Secrets.WorkOSAPIKey == "" || c.Secrets.WorkOSClientID == "" {
-			errs = append(errs, fmt.Errorf("production provider secrets are required: PAPERBOAT_WORKOS_CLIENT_ID and PAPERBOAT_WORKOS_API_KEY"))
 		}
 		if len(c.Secrets.EdgeControlCredential) < 32 {
 			errs = append(errs, fmt.Errorf("production edge control credential is required: set PAPERBOAT_STATE_DIRECTORY or PAPERBOAT_EDGE_CONTROL_CREDENTIAL_FILE"))

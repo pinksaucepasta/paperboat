@@ -30,12 +30,12 @@ const (
 // errMoreChunks is a DeletedActorJob that did its share and is due again at once.
 var errMoreChunks = errors.New("more audit chunks to rewrite")
 
-// WorkOSUsers deletes a WorkOS user by subject. A user that no longer exists counts as deleted.
-type WorkOSUsers interface {
-	DeleteWorkOSUser(ctx context.Context, subject string) error
+// Users deletes the sign-in provider's user by subject. A user that no longer exists counts as deleted.
+type Users interface {
+	DeleteUser(ctx context.Context, subject string) error
 }
 
-// Subscriptions cancels a Stripe subscription now, or schedules its end at the end of the paid period (an operator's ban).
+// Subscriptions cancels a paid subscription now, or schedules its end at the end of the paid period (an operator's ban).
 // A subscription that no longer exists counts as cancelled.
 type Subscriptions interface {
 	CancelSubscription(ctx context.Context, subscriptionID string) error
@@ -45,15 +45,15 @@ type Subscriptions interface {
 // Outbox runs the provider work queued by account deletion. Every job is retried with backoff and
 // bounded; a failure never reaches the deletion, which committed before the job ran.
 type Outbox struct {
-	db     *db.DB
-	mail   config.TransactionalMail
-	workos WorkOSUsers
-	stripe Subscriptions
+	db    *db.DB
+	mail  config.TransactionalMail
+	users Users
+	paid  Subscriptions
 }
 
 // Worker returns the outbox for the given provider clients. A nil client fails its jobs until configured.
-func (s *Service) Worker(workos WorkOSUsers, subscriptions Subscriptions) *Outbox {
-	return &Outbox{db: s.db, mail: s.mail, workos: workos, stripe: subscriptions}
+func (s *Service) Worker(users Users, subscriptions Subscriptions) *Outbox {
+	return &Outbox{db: s.db, mail: s.mail, users: users, paid: subscriptions}
 }
 
 // Run keeps dispatching jobs until ctx ends. Database errors are reported; job failures are recorded on the job.
@@ -112,22 +112,25 @@ func (o *Outbox) claim(ctx context.Context) (job, bool, error) {
 // retry after a crash cannot send it twice.
 func (o *Outbox) run(ctx context.Context, j job) error {
 	switch j.kind {
-	case jobWorkOSUser:
-		if o.workos == nil {
-			return errors.New("WorkOS is not configured")
+	case jobProviderUser:
+		if o.users == nil {
+			return errors.New("the sign-in provider is not configured")
 		}
-		return o.workos.DeleteWorkOSUser(ctx, j.target)
-	case jobStripeCancel:
-		if o.stripe == nil {
-			return errors.New("Stripe is not configured")
+		return o.users.DeleteUser(ctx, j.target)
+	case jobCancelNow:
+		if o.paid == nil {
+			return errors.New("the payment provider is not configured")
 		}
-		return o.stripe.CancelSubscription(ctx, j.target)
-	case JobStripeCancelAtPeriodEnd:
-		if o.stripe == nil {
-			return errors.New("Stripe is not configured")
+		return o.paid.CancelSubscription(ctx, j.target)
+	case JobCancelAtPeriodEnd:
+		if o.paid == nil {
+			return errors.New("the payment provider is not configured")
 		}
-		return o.stripe.ScheduleCancelAtPeriodEnd(ctx, j.target)
+		return o.paid.ScheduleCancelAtPeriodEnd(ctx, j.target)
 	case jobConfirmation:
+		if !o.mail.Enabled() {
+			return nil // no mail can be sent, and the address must not wait in the queue for a day it can
+		}
 		return o.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 			_, err := transactionalmail.EnqueueOnceTx(ctx, tx, "account-deleted:"+j.userID, deletedMessage(o.mail, j.recipient))
 			return err

@@ -180,7 +180,6 @@ type ResourceRepository interface {
 type RouteRecord struct {
 	OperationID          string
 	AuditEventID         string
-	ParentAuditEventID   string
 	AccountID            string
 	TunnelID             string
 	RouteID              string
@@ -233,7 +232,6 @@ type RouteRecord struct {
 type DomainRecord struct {
 	OperationID         string
 	AuditEventID        string
-	ParentAuditEventID  string
 	AccountID           string
 	TunnelID            string
 	DomainID            string

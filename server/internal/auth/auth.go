@@ -1,4 +1,4 @@
-// Package auth owns the control plane's sign-in and credential logic: WorkOS-backed browser sessions,
+// Package auth owns the control plane's sign-in and credential logic: browser sessions backed by a sign-in provider,
 // the CLI device-authorization flow and its session rotation and recovery, API-token and recipe
 // sessions, team sign-in and sign-up policy, and registration aliases. It stores keyed hashes of
 // secrets, never the secrets themselves.
@@ -52,14 +52,14 @@ const (
 )
 
 type User struct {
-	ID            string
-	WorkOSSubject string
-	PrimaryEmail  string
-	EmailVerified bool
-	DisplayName   string
-	Status        string
-	Role          Role
-	CreatedAt     time.Time
+	ID              string
+	ProviderSubject string
+	PrimaryEmail    string
+	EmailVerified   bool
+	DisplayName     string
+	Status          string
+	Role            Role
+	CreatedAt       time.Time
 }
 
 type Session struct {
@@ -72,16 +72,16 @@ type Session struct {
 	// token refreshes do not sign anyone in again.
 	SignedInAt              time.Time
 	OperatorAuthenticatedAt time.Time
-	WorkOSSessionID         string
+	ProviderSessionID       string
 }
 
-type WorkOSProfile struct {
+type SignInProfile struct {
 	Subject              string
 	Email                string
 	EmailVerified        bool
 	DisplayName          string
 	AuthenticationMethod string
-	// OrganizationID is the WorkOS organization the user signed in to (SSO).
+	// OrganizationID is the provider's organization the user signed in to (SSO).
 	OrganizationID  string
 	Impersonator    bool
 	SessionID       string
@@ -89,8 +89,8 @@ type WorkOSProfile struct {
 	AccessExpiresAt time.Time
 }
 
-type WorkOSVerifier interface {
-	VerifyCallback(context.Context, CallbackInput) (WorkOSProfile, error)
+type SignInVerifier interface {
+	VerifyCallback(context.Context, CallbackInput) (SignInProfile, error)
 }
 
 type CallbackInput struct {
@@ -104,26 +104,26 @@ type Service struct {
 	sessionPolicy         config.BrowserSessions
 	db                    *db.DB
 	audit                 *audit.Writer
-	verifier              WorkOSVerifier
+	verifier              SignInVerifier
 	sessionKeys           []string
 	cookieSecure          bool
 	trustedOrigins        []string
 	now                   func() time.Time
 	providerEncryptionKey string
 	analytics             *posthogcapture.Client // optional: a new account is reported as signed_up
-	workOSRefresh         *singleflight.Group    // one in-process WorkOS refresh per session
+	providerRefresh       *singleflight.Group    // one in-process provider refresh per session
 }
 
 // SetAnalytics reports each newly created account to product analytics (nil: off).
 func (s *Service) SetAnalytics(c *posthogcapture.Client) { s.analytics = c }
 
-// RequireWorkOSSessions binds browser authorization to live WorkOS refresh credentials.
+// RequireProviderSessions binds browser authorization to live provider refresh credentials.
 // Existing sessions without provider credentials must sign in again.
-func (s *Service) RequireWorkOSSessions(encryptionKey string) {
+func (s *Service) RequireProviderSessions(encryptionKey string) {
 	s.providerEncryptionKey = encryptionKey
 }
 
-func NewService(store *db.DB, auditWriter *audit.Writer, verifier WorkOSVerifier, sessionKeys []string, cookieSecure bool, trustedOrigin ...string) *Service {
+func NewService(store *db.DB, auditWriter *audit.Writer, verifier SignInVerifier, sessionKeys []string, cookieSecure bool, trustedOrigin ...string) *Service {
 	if auditWriter == nil && store != nil {
 		auditWriter = audit.NewWriter(store)
 	}
@@ -134,36 +134,36 @@ func NewService(store *db.DB, auditWriter *audit.Writer, verifier WorkOSVerifier
 		}
 	}
 	return &Service{
-		workOSRefresh:  new(singleflight.Group),
-		sessionPolicy:  config.DefaultBrowserSessions(),
-		db:             store,
-		audit:          auditWriter,
-		verifier:       verifier,
-		sessionKeys:    sessionKeys,
-		cookieSecure:   cookieSecure,
-		trustedOrigins: origins,
-		now:            func() time.Time { return time.Now().UTC() },
+		providerRefresh: new(singleflight.Group),
+		sessionPolicy:   config.DefaultBrowserSessions(),
+		db:              store,
+		audit:           auditWriter,
+		verifier:        verifier,
+		sessionKeys:     sessionKeys,
+		cookieSecure:    cookieSecure,
+		trustedOrigins:  origins,
+		now:             func() time.Time { return time.Now().UTC() },
 	}
 }
 
 func (s *Service) VerifyCallback(ctx context.Context, input CallbackInput) (User, Session, error) {
 	if s.verifier == nil {
-		return User{}, Session{}, errors.New("workos verifier is not configured")
+		return User{}, Session{}, ErrNoSignInProvider
 	}
 	profile, err := s.verifier.VerifyCallback(ctx, input)
 	if err != nil {
 		return User{}, Session{}, err
 	}
 	if strings.TrimSpace(profile.Subject) == "" || strings.TrimSpace(profile.Email) == "" {
-		return User{}, Session{}, &WorkOSVerificationError{Reason: "profile_incomplete"}
+		return User{}, Session{}, &SignInError{Reason: "profile_incomplete"}
 	}
 	if profile.Impersonator || profile.AuthenticationMethod == "Impersonation" {
-		return User{}, Session{}, ErrWorkOSImpersonation
+		return User{}, Session{}, ErrImpersonation
 	}
 	var refreshCiphertext []byte
 	if s.providerEncryptionKey != "" {
 		if profile.SessionID == "" || profile.RefreshToken == "" || !s.now().Before(profile.AccessExpiresAt) {
-			return User{}, Session{}, &WorkOSVerificationError{Reason: "session_credentials_missing"}
+			return User{}, Session{}, &SignInError{Reason: "session_credentials_missing"}
 		}
 		refreshCiphertext, err = secrets.Encrypt(s.providerEncryptionKey, profile.RefreshToken)
 		if err != nil {
@@ -183,9 +183,9 @@ func (s *Service) VerifyCallback(ctx context.Context, input CallbackInput) (User
 		if err := ipblocks.Check(ctx, tx, audit.ClientFrom(ctx).IP); err != nil {
 			return mapIPBlocked(err)
 		}
-		canonical, accountID, err := resolveWorkOSIdentity(ctx, tx, profile)
+		canonical, accountID, err := resolveProviderIdentity(ctx, tx, profile)
 		var taken *EmailAlreadyRegisteredError
-		var unverified *WorkOSVerificationError
+		var unverified *SignInError
 		if errors.As(err, &taken) || (errors.As(err, &unverified) && canonical != "") {
 			// A banned account stays banned for every new identity of its address, and a banned caller learns
 			// nothing else (not that the address has an account, not that it must verify first).
@@ -200,7 +200,7 @@ func (s *Service) VerifyCallback(ctx context.Context, input CallbackInput) (User
 		if err = checkNotBanned(ctx, tx, accountID, canonical, profile.Subject); err != nil {
 			return err
 		}
-		// resolveWorkOSIdentity names an id that does not exist yet for a first sign-in: this is where an account is created.
+		// resolveProviderIdentity names an id that does not exist yet for a first sign-in: this is where an account is created.
 		// canonical_email is unique: a legacy account without it keeps it NULL (as
 		// refresh does), and so does an account whose canonical address another
 		// account already holds (a legacy duplicate from before F13-07 first-sign-up-wins).
@@ -211,11 +211,11 @@ func (s *Service) VerifyCallback(ctx context.Context, input CallbackInput) (User
 			return err
 		}
 		created = !existed
-		row, err := q.UpsertWorkOSUser(ctx, dbsqlc.UpsertWorkOSUserParams{CanonicalEmail: sql.NullString{String: canonical, Valid: !legacy}, UserID: accountID, WorkosSubject: profile.Subject, PrimaryEmail: strings.ToLower(strings.TrimSpace(profile.Email)), EmailVerified: profile.EmailVerified, DisplayName: profile.DisplayName})
+		row, err := q.UpsertProviderUser(ctx, dbsqlc.UpsertProviderUserParams{CanonicalEmail: sql.NullString{String: canonical, Valid: !legacy}, UserID: accountID, WorkosSubject: profile.Subject, PrimaryEmail: strings.ToLower(strings.TrimSpace(profile.Email)), EmailVerified: profile.EmailVerified, DisplayName: profile.DisplayName})
 		if err != nil {
 			return err
 		}
-		user = User{ID: row.ID, WorkOSSubject: row.WorkosSubject, PrimaryEmail: row.PrimaryEmail, EmailVerified: row.EmailVerified, DisplayName: row.DisplayName, Status: row.Status, Role: Role(row.Role), CreatedAt: row.CreatedAt}
+		user = User{ID: row.ID, ProviderSubject: row.WorkosSubject, PrimaryEmail: row.PrimaryEmail, EmailVerified: row.EmailVerified, DisplayName: row.DisplayName, Status: row.Status, Role: Role(row.Role), CreatedAt: row.CreatedAt}
 		if err = recordTeamSignInTx(ctx, tx, user.ID, canonical, profile); err != nil {
 			return err
 		}
@@ -226,20 +226,20 @@ func (s *Service) VerifyCallback(ctx context.Context, input CallbackInput) (User
 		return s.audit.WriteTx(ctx, tx, audit.Event{
 			ActorUserID:    user.ID,
 			ActorType:      audit.ActorUser,
-			EventType:      "auth.login",
+			EventType:      "user.signed_in",
 			ResourceType:   "user",
 			ResourceID:     user.ID,
-			IdempotencyKey: "auth.login:" + user.ID + ":" + sessionHash,
+			IdempotencyKey: "user.signed_in:" + user.ID + ":" + sessionHash,
 			Metadata:       map[string]any{"provider": "workos"},
 		})
 	})
 	if err != nil {
-		return User{}, Session{}, fmt.Errorf("upsert workos user and session: %w", err)
+		return User{}, Session{}, fmt.Errorf("upsert user and session: %w", err)
 	}
 	if created {
 		s.analytics.Capture(posthogcapture.Event{Name: "signed_up", Distinct: user.ID, At: s.now(), UUID: uuid.NewSHA1(uuid.NameSpaceOID, []byte("signed_up:"+user.ID)).String()})
 	}
-	return user, Session{ID: sessionID, UserID: user.ID, Token: sessionToken, CSRFToken: csrfToken, ExpiresAt: expiresAt, SignedInAt: s.now(), WorkOSSessionID: profile.SessionID}, nil
+	return user, Session{ID: sessionID, UserID: user.ID, Token: sessionToken, CSRFToken: csrfToken, ExpiresAt: expiresAt, SignedInAt: s.now(), ProviderSessionID: profile.SessionID}, nil
 }
 
 func (s *Service) NewOAuthState() (string, error) {
@@ -287,8 +287,8 @@ func (s *Service) AuthenticateRequest(ctx context.Context, r *http.Request) (Use
 			return User{}, Session{}, ErrUnauthenticated
 		}
 		if !s.now().Add(10 * time.Second).Before(row.WorkosAccessExpiresAt.Time) {
-			if err := s.refreshWorkOSSession(ctx, sessionHash, row.WorkosSubject, row.WorkosSessionID.String); err != nil {
-				if !errors.Is(err, ErrWorkOSTemporarilyUnavailable) || !s.now().Before(row.WorkosAccessExpiresAt.Time) {
+			if err := s.refreshProviderSession(ctx, sessionHash, row.WorkosSubject, row.WorkosSessionID.String); err != nil {
+				if !errors.Is(err, ErrSignInUnavailable) || !s.now().Before(row.WorkosAccessExpiresAt.Time) {
 					return User{}, Session{}, err
 				}
 			} else {
@@ -304,10 +304,10 @@ func (s *Service) AuthenticateRequest(ctx context.Context, r *http.Request) (Use
 			}
 		}
 	}
-	user := User{ID: row.ID, WorkOSSubject: row.WorkosSubject, PrimaryEmail: row.PrimaryEmail, EmailVerified: row.EmailVerified, DisplayName: row.DisplayName, Status: row.Status, Role: Role(row.Role), CreatedAt: row.CreatedAt}
+	user := User{ID: row.ID, ProviderSubject: row.WorkosSubject, PrimaryEmail: row.PrimaryEmail, EmailVerified: row.EmailVerified, DisplayName: row.DisplayName, Status: row.Status, Role: Role(row.Role), CreatedAt: row.CreatedAt}
 	session := Session{ID: row.SessionID, UserID: row.UserID, ExpiresAt: row.ExpiresAt, SignedInAt: row.SignedInAt}
 	if row.WorkosSessionID.Valid {
-		session.WorkOSSessionID = row.WorkosSessionID.String
+		session.ProviderSessionID = row.WorkosSessionID.String
 	}
 	if row.OperatorAuthenticatedAt.Valid {
 		session.OperatorAuthenticatedAt = row.OperatorAuthenticatedAt.Time
@@ -330,13 +330,13 @@ func (s *Service) RotateSession(ctx context.Context, session Session) (Session, 
 		return Session{}, ErrUnauthenticated
 	}
 	next := Session{
-		ID:              session.ID,
-		UserID:          session.UserID,
-		Token:           newToken(),
-		CSRFToken:       newToken(),
-		ExpiresAt:       s.now().Add(s.sessionPolicy.LoginLifetime),
-		SignedInAt:      session.SignedInAt,
-		WorkOSSessionID: session.WorkOSSessionID,
+		ID:                session.ID,
+		UserID:            session.UserID,
+		Token:             newToken(),
+		CSRFToken:         newToken(),
+		ExpiresAt:         s.now().Add(s.sessionPolicy.LoginLifetime),
+		SignedInAt:        session.SignedInAt,
+		ProviderSessionID: session.ProviderSessionID,
 	}
 	operatorAuthenticatedAt, err := s.db.Queries().RotateBrowserSession(ctx, dbsqlc.RotateBrowserSessionParams{SessionHash: tokenHash(next.Token), CsrfHash: tokenHash(next.CSRFToken), ExpiresAt: next.ExpiresAt, ID: session.ID})
 	if err != nil {
@@ -391,10 +391,10 @@ func (s *Service) Logout(ctx context.Context, r *http.Request) (string, error) {
 		return s.audit.WriteTx(ctx, tx, audit.Event{
 			ActorUserID:    row.UserID,
 			ActorType:      audit.ActorUser,
-			EventType:      "auth.logout",
+			EventType:      "user.signed_out",
 			ResourceType:   "user",
 			ResourceID:     row.UserID,
-			IdempotencyKey: "auth.logout:" + sessionHash,
+			IdempotencyKey: "user.signed_out:" + sessionHash,
 			Metadata:       map[string]any{},
 		})
 	})

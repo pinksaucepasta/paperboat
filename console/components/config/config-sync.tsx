@@ -25,20 +25,22 @@ import { useLastCount } from "@/lib/last-count"
 import { GitHubConnection } from "@/components/config/github-connection"
 import { ConfigRepositories, TeamConfigDefaults } from "@/components/config/repositories"
 import { SyncActions } from "@/components/config/sync-actions"
-import { ListToolbar, useListScope } from "@/components/list-toolbar"
-import { Detail } from "@/components/machine-overview"
+import { useListScope } from "@/components/list-scope"
+import { ListToolbar } from "@/components/list-toolbar"
+import { Detail } from "@/components/detail"
 import { useCurrentMachine } from "@/components/machine-shell"
-import { StatusDot } from "@/components/machine-status"
+import { StatusDot } from "@/components/status-dot"
 import { SchemaHelp } from "@/components/schema-help"
 import { Section, SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
-import { CommandBlock } from "@/components/add-machine-dialog"
+import { CommandBlock } from "@/components/command-block"
 import { EmptySkeleton, TableRowsSkeleton } from "@/components/skeletons"
 import { LoadError } from "@/components/load-error"
 import { useShellState } from "@/lib/use-shell-state"
+import { ListHead, ListTable } from "@/components/list-table"
 
 /** The machine page's Config sync tab. */
 export function MachineConfigSync() {
@@ -247,7 +249,7 @@ function MachineTable(props: {
   const { loading, environments, total, page, go } = props
   return (
     <>
-      <table className="w-full table-fixed text-sm">
+      <ListTable>
         <colgroup>
           <col className="md:w-[16%]" />
           <col className="hidden md:table-column" />
@@ -257,8 +259,7 @@ function MachineTable(props: {
           <col className="w-[45%] sm:w-[20%]" />
           <col className="hidden w-36 sm:table-column" />
         </colgroup>
-        <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-          <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+        <ListHead>
             <th>Machine</th>
             <th className="hidden md:table-cell">Repository</th>
             <th className="hidden xl:table-cell">Direction</th>
@@ -266,8 +267,7 @@ function MachineTable(props: {
             <th className="hidden text-right sm:table-cell">Files</th>
             <th>Status</th>
             <th className="hidden sm:table-cell">Last synced</th>
-          </tr>
-        </thead>
+          </ListHead>
         <tbody className="divide-y divide-divider border-b border-divider">
           {loading && (
             <TableRowsSkeleton
@@ -344,7 +344,7 @@ function MachineTable(props: {
             )
           })}
         </tbody>
-      </table>
+      </ListTable>
       <ListPager page={page} size={cursorPageSize} total={total} go={go} />
     </>
   )

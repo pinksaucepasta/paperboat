@@ -29,6 +29,10 @@ func TestPlanLimitRefusalsNameTheLimitAndTheWayOut(t *testing.T) {
 	if !strings.Contains(tcp, "allows 1 TCP and UDP tunnels") || !strings.Contains(tcp, "own tunnel edge") || !strings.HasSuffix(tcp, "https://console.example.test/billing") {
 		t.Fatalf("TCP and UDP tunnels: %q", tcp)
 	}
+	ceiling := apiErrorMessageFor("raw_tunnels_limit_reached", http.StatusConflict, map[string]any{"limit": float64(10000), "plan": "none"})
+	if ceiling != "This server allows 10000 TCP and UDP tunnels in one workspace. Remove one you no longer use." {
+		t.Fatalf("a server without billing: %q", ceiling)
+	}
 	free := apiErrorMessageFor("raw_tunnels_limit_reached", http.StatusConflict, map[string]any{"limit": float64(0), "plan": "free", "billing_url": "https://console.example.test/billing"})
 	if free != RawTunnelsNeedPro+" Upgrade: https://console.example.test/billing" {
 		t.Fatalf("TCP and UDP tunnels on Free: %q", free)

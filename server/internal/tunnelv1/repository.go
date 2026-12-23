@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"net/url"
 	"strings"
 	"time"
@@ -777,14 +778,17 @@ func transitionTx(ctx context.Context, tx *db.Tx, input StateRecord, now time.Ti
 		return result, err
 	}
 	eventType := "tunnel." + stateOperationName(input.DesiredState)
-	if err := insertAudit(ctx, queries, input.AuditEventID, input.AccountID, auditActorID(input.ActorID, input.AuditActorID), input.ActorType,
-		eventType, stateOperationName(input.DesiredState), outcome, current.ID, input.IdempotencyKey, input.RequestID,
-		input.CorrelationID, input.SourceMachineID, now, map[string]any{
-			"previous_state": previousState,
-			"desired_state":  current.DesiredState,
-			"generation":     current.Generation,
-		}); err != nil {
-		return result, err
+	// An operator's change is recorded by operatoractions, with the reason and note.
+	if input.ActorType != string(audit.ActorAdmin) {
+		if err := insertAudit(ctx, queries, input.AuditEventID, input.AccountID, auditActorID(input.ActorID, input.AuditActorID), input.ActorType,
+			eventType, stateOperationName(input.DesiredState), outcome, current.ID, input.IdempotencyKey, input.RequestID,
+			input.CorrelationID, input.SourceMachineID, now, map[string]any{
+				"previous_state": previousState,
+				"desired_state":  current.DesiredState,
+				"generation":     current.Generation,
+			}); err != nil {
+			return result, err
+		}
 	}
 	if changed {
 		// The tunnel's own log says who stopped, paused or resumed it (pb tunnel logs).
@@ -944,7 +948,7 @@ func insertAudit(ctx context.Context, queries *dbsqlc.Queries, id, accountID, ac
 	if err != nil {
 		return fmt.Errorf("encode tunnel audit metadata: %w", err)
 	}
-	_, err = queries.InsertTunnelAuditEvent(ctx, dbsqlc.InsertTunnelAuditEventParams{
+	err = audit.WriteTunnelTx(ctx, queries, dbsqlc.InsertTunnelAuditEventParams{
 		ID: id, AccountID: nullableString(accountID), ActorID: nullableString(actorID),
 		ActorUserID: actorUserID(actorType, actorID), ActorType: actorType, EventType: eventType,
 		ChangeType: changeType, Outcome: outcome, ResourceType: "tunnel", ResourceID: resourceID,

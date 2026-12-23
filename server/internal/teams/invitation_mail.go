@@ -124,7 +124,7 @@ func (s *Service) ResendInvitation(ctx context.Context, account, team, id string
 		if err = advance(ctx, tx, team); err != nil {
 			return err
 		}
-		if err = AuditTx(ctx, tx, account, team, "invitation_resent", r.OperationID, nil); err != nil {
+		if err = AuditTx(ctx, tx, account, team, "invitation.resent", r.OperationID, nil); err != nil {
 			return err
 		}
 		receipt = Invitation{InvitationID: id, TeamID: team}
@@ -175,5 +175,5 @@ func (s *Service) reinviteTx(ctx context.Context, tx *db.Tx, account, inviterRol
 	if err = tx.QueryRow(ctx, `SELECT generation FROM teams WHERE team_id=$1`, out.TeamID).Scan(&out.Generation); err != nil {
 		return out, err
 	}
-	return out, AuditTx(ctx, tx, account, out.TeamID, "invitation_resent", r.OperationID, map[string]any{"recipient_account": out.AccountID})
+	return out, AuditTx(ctx, tx, account, out.TeamID, "invitation.resent", r.OperationID, map[string]any{"recipient_account": out.AccountID})
 }

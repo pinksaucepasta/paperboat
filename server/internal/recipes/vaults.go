@@ -103,7 +103,7 @@ func (s *Service) CreateVault(ctx context.Context, actor string, ws workspace.Sc
 		if out, err = vaultTx(ctx, tx, actor, ws, name, false); err != nil {
 			return err
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "environment.vault.created",
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "vault.created",
 			ResourceType: "environment_vault", ResourceID: id, Metadata: map[string]any{"workspace": ws.ID, "name": name}})
 	})
 	return out, err
@@ -227,7 +227,7 @@ func (s *Service) Rekey(ctx context.Context, actor string, ws workspace.Scope, n
 		if err := publishVaultTx(ctx, tx, id); err != nil {
 			return err
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "environment.vault.rekeyed",
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "vault.rekeyed",
 			ResourceType: "environment_vault", ResourceID: id, Metadata: map[string]any{"workspace": ws.ID, "name": name, "key_epoch": epoch, "recipes": len(recipeWraps)}})
 	})
 	return out, err
@@ -253,7 +253,7 @@ func (s *Service) DeleteVault(ctx context.Context, actor string, ws workspace.Sc
 		if _, err := tx.Exec(ctx, `DELETE FROM environment_named_vault_wraps WHERE vault_id=$1`, id); err != nil {
 			return err
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "environment.vault.deleted",
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "vault.deleted",
 			ResourceType: "environment_vault", ResourceID: id, Metadata: map[string]any{"workspace": ws.ID, "name": name}})
 	})
 }

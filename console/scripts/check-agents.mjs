@@ -39,14 +39,14 @@ const event = (id, action, details, minutesAgo, phrase) => ({
   actor: { kind: "user", id: "usr_1", email: "ana@example.test" }, target: { kind: "user", id: "usr_1" }, result: "success", details,
 })
 const activity = [
-  event("e1", "mcp.tool.called", { tool: "tunnel_delete", client_name: "Cursor", outcome: "ok", duration_ms: 412, source: "hosted", authorization_id: "c2" }, 3, "an AI agent called a tool"),
-  event("e2", "mcp.approval.used", { approval_id: "ap1", tool: "tunnel_delete", authorization_id: "c2" }, 3, "an AI agent ran an approved call"),
-  event("e3", "mcp.approval.approved", { approval_id: "ap1", tool: "tunnel_delete", authorization_id: "c2" }, 4, "approved an AI agent's call"),
-  event("e4", "mcp.approval.requested", { approval_id: "ap1", tool: "tunnel_delete", authorization_id: "c2" }, 5, "an AI agent asked for approval of a call"),
-  event("e5", "mcp.tool.called", { tool: "machine_update", client_name: "Claude Code", outcome: "ok", duration_ms: 90, source: "local", authorization_id: "c1" }, 30, "an AI agent called a tool"),
-  event("e6", "mcp.tool.called", { tool: "tunnel_delete", client_name: "Claude Code", outcome: "denied", duration_ms: 12, source: "hosted", authorization_id: "c1" }, 40, "an AI agent called a tool"),
-  event("e7", "mcp.authorization.toolsets_changed", { client_name: "Cursor", client_id: cursor.client_id, gained: ["machines", "tunnels"], lost: [], toolsets: ["machines", "tunnels"] }, 60 * 24, "changed what an AI agent may change"),
-  event("e8", "mcp.authorization.connected", { client_name: "Claude Code", client_id: claudeCode.client_id, authorization_id: "c1" }, 60 * 24 * 9, "connected an AI agent"),
+  event("e1", "agent.tool_called", { tool: "tunnel_delete", client_name: "Cursor", outcome: "ok", duration_ms: 412, source: "hosted", authorization_id: "c2" }, 3, "an AI agent called a tool"),
+  event("e2", "agent_approval.used", { approval_id: "ap1", tool: "tunnel_delete", authorization_id: "c2" }, 3, "an AI agent ran an approved call"),
+  event("e3", "agent_approval.approved", { approval_id: "ap1", tool: "tunnel_delete", authorization_id: "c2" }, 4, "approved an AI agent's call"),
+  event("e4", "agent_approval.requested", { approval_id: "ap1", tool: "tunnel_delete", authorization_id: "c2" }, 5, "an AI agent asked for approval of a call"),
+  event("e5", "agent.tool_called", { tool: "machine_update", client_name: "Claude Code", outcome: "ok", duration_ms: 90, source: "local", authorization_id: "c1" }, 30, "an AI agent called a tool"),
+  event("e6", "agent.tool_called", { tool: "tunnel_delete", client_name: "Claude Code", outcome: "denied", duration_ms: 12, source: "hosted", authorization_id: "c1" }, 40, "an AI agent called a tool"),
+  event("e7", "agent.permissions_changed", { client_name: "Cursor", client_id: cursor.client_id, gained: ["machines", "tunnels"], lost: [], toolsets: ["machines", "tunnels"] }, 60 * 24, "changed what an AI agent may change"),
+  event("e8", "agent.connected", { client_name: "Claude Code", client_id: claudeCode.client_id, authorization_id: "c1" }, 60 * 24 * 9, "connected an AI agent"),
 ]
 
 const json = (response, status, body) => {

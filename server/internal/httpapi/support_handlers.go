@@ -186,9 +186,9 @@ func logHTTPRejection(r *http.Request, status int, code string, err error) {
 	requestLogger(r.Context(), logger, fault.SupportReference).WarnContext(r.Context(), "HTTP request rejected", fault.LogAttrs()...)
 }
 
-// supportUploadLookup tells whether the caller uploaded a diagnostic bundle under a support reference.
+// supportUploadLookup names who uploaded a diagnostic bundle under a support reference: the user, or anyone without one.
 type supportUploadLookup interface {
-	Uploaded(ctx context.Context, userID, reference string) (bool, error)
+	Uploaded(ctx context.Context, userID, reference string) (string, error)
 }
 
 func supportLookup(service *supportreport.Service, uploads supportUploadLookup, operator bool, issueURL string) http.Handler {
@@ -232,7 +232,7 @@ func supportLookup(service *supportreport.Service, uploads supportUploadLookup, 
 					writeError(w, r, 503, "support_unavailable", "Support evidence is unavailable. Keep the reference and try again later.", uploadErr)
 					return
 				}
-				if uploaded {
+				if uploaded != "" {
 					state, reporting = "recorded", "diagnostic_bundle"
 				}
 			}
@@ -261,19 +261,22 @@ func supportLookup(service *supportreport.Service, uploads supportUploadLookup, 
 		}
 		// A failure that happened only on the client (an install, a command before any request) is on the
 		// server only when the user uploaded its bundle (`pb bugreport`): show that too.
-		bundle := false
-		if uploads != nil && owner != "" {
-			bundle, err = uploads.Uploaded(r.Context(), owner, ref)
+		uploader := ""
+		if uploads != nil {
+			uploader, err = uploads.Uploaded(r.Context(), owner, ref)
 			if err != nil {
 				writeError(w, r, 503, "support_unavailable", "Support evidence is unavailable. Keep the reference and try again later.", err)
 				return
 			}
 		}
+		if owner == "" {
+			owner = uploader
+		}
 		state := "available"
-		if len(records) == 0 && !bundle {
+		if len(records) == 0 && uploader == "" {
 			state = "unavailable"
 		}
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"support_reference": ref, "owner_id": owner, "status": state, "diagnostic_bundle_uploaded": bundle, "records_by_owner": groups, "truncated": truncated, "sentry_links": links, "sentry_search_url": searchURL, "dropped_records": service.Dropped(), "message": "Event IDs indicate an attempted capture, not confirmed receipt. Missing evidence may be expired, filtered, local, or dropped."}})
+		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"support_reference": ref, "owner_id": owner, "status": state, "diagnostic_bundle_uploaded": uploader != "", "records_by_owner": groups, "truncated": truncated, "sentry_links": links, "sentry_search_url": searchURL, "dropped_records": service.Dropped(), "message": "Event IDs indicate an attempted capture, not confirmed receipt. Missing evidence may be expired, filtered, local, or dropped."}})
 	})
 }
 

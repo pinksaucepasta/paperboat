@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/http"
@@ -37,6 +38,10 @@ const RawTunnelsNeedPro = "Public TCP and UDP tunnels need Pro or your own edge 
 const BrowserPublicNeedsPro = "On the free plan, a link is open only to you and the people you add. Upgrade to Pro to open it to anyone. Or run it on your own edge: self-hosted edges have no plan limits (`pb edge --help`)."
 
 func planLimitMessage(l *planlimits.LimitError) string {
+	if l.Plan == planlimits.None { // a server without billing: only its safety ceiling refuses
+		noun := map[planlimits.Kind]string{planlimits.Machines: "machines", planlimits.Publications: "active tunnels", planlimits.RawTunnels: "TCP and UDP tunnels"}[l.Kind]
+		return fmt.Sprintf("This server allows %d %s in one workspace. Remove one you no longer use.", l.Limit, cmp.Or(noun, "open browser terminals"))
+	}
 	switch l.Kind {
 	case planlimits.Machines:
 		return fmt.Sprintf("This workspace has reached its plan's limit of %d machines. Remove machines you no longer use, or upgrade your plan.", l.Limit)
@@ -65,6 +70,10 @@ func writeTunnelLimitReached(w http.ResponseWriter, r *http.Request, err error) 
 		return false
 	}
 	// The details let pb word the refusal (R7 b: without them a Free TCP tunnel read as the generic limit text).
-	writeTunnelErrorDetails(w, r, http.StatusConflict, limit.Code(), planLimitMessage(limit)+" Nothing was changed.", "unchanged", false, "upgrade_plan", planLimitDetails(limit))
+	action := "upgrade_plan"
+	if limit.Plan == planlimits.None {
+		action = "remove_unused_entries"
+	}
+	writeTunnelErrorDetails(w, r, http.StatusConflict, limit.Code(), planLimitMessage(limit)+" Nothing was changed.", "unchanged", false, action, planLimitDetails(limit))
 	return true
 }

@@ -126,11 +126,7 @@ when its failure class changes or a successful iteration recovers. Cleanup count
 each failed cleanup pass; its support record and log are emitted on failure and recovery
 transitions rather than once per retry.
 
-`GET /v1/admin/reporting` reports process configuration, report drop counts, and cleanup
-failure counts under `signals` even when Sentry is disabled; the
-[operator runbook](operator-admin.md) documents multi-project errors/logs/traces/metric
-APIs and partial-capability responses. Existing billing, account/team and infrastructure
-APIs remain the authoritative product/operational state. Diagnostic events
+Product and operational state is read from the product's own APIs. Diagnostic events
 are not audit records or billing evidence. A disabled Sentry integration leaves those
 APIs and local diagnostic sources usable.
 
@@ -169,7 +165,7 @@ every component**; each component has one sampling value, and the numbers below 
 | pb (every machine) | `PB_SENTRY_TRACES_SAMPLE_RATE` (`errorreport.DefaultTracesSampleRate`) | 0 (off) | see below |
 
 The console and admin also drop everything past 10 error events and 60 transactions a minute per process
-(`console/lib/sentry-options.ts` `budget`, `admin/lib/sentry-options.ts`), and their transactions carry the route pattern, ids,
+(`packages/ui/lib/sentry-options.ts` `budget`), and their transactions carry the route pattern, ids,
 operation names and timings only (`maskTransaction`): no span descriptions, URLs, queries or headers, no outgoing-request
 spans, no trace headers to the control plane. Relay and edge send a transaction only for an `Observe` or `ControlTrace` call (an admission, a stream close, a control POST),
 never per packet, and the per-process cap of 128 a minute bounds them whatever the traffic; the rate only picks how many of those

@@ -47,15 +47,15 @@ func TestFinalDeleteWaitsForRevocationAndRetainsAccounting(t *testing.T) {
 			if _, err := service.Rename(ctx, owner, machine, "renamed-host"); err != nil {
 				t.Fatal(err)
 			}
-			removalEvent := "user_machine.deleted"
+			removalEvent := "machine.removed"
 			if action == "revoke" {
 				exec(`UPDATE user_machines SET state='revoked' WHERE id=$1`, machine)
-				removalEvent = "user_machine.revoked"
+				removalEvent = "machine.revoked"
 			} else if action == "disconnect" {
 				if err := service.Disconnect(ctx, owner, machine); err != nil {
 					t.Fatal(err)
 				}
-				removalEvent = "user_machine.disconnected"
+				removalEvent = "machine.disconnected"
 			} else if err := service.Delete(ctx, owner, machine); err != nil {
 				t.Fatal(err)
 			}
@@ -92,13 +92,13 @@ func TestFinalDeleteWaitsForRevocationAndRetainsAccounting(t *testing.T) {
 			if err := store.SQL().QueryRowContext(ctx, `SELECT user_machine_id,machine_name FROM user_machine_bandwidth_periods WHERE user_id=$1`, owner).Scan(&id, &name); err != nil || id != machine || name != "original-name" {
 				t.Fatalf("accounting identity=%s/%s: %v", id, name, err)
 			}
-			for _, event := range []string{"user_machine.renamed", removalEvent, "user_machine.final_deleted"} {
+			for _, event := range []string{"machine.renamed", removalEvent, "machine.deleted"} {
 				var count int
 				if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM audit_events WHERE resource_id=$1 AND event_type=$2`, machine, event).Scan(&count); err != nil || count != 1 {
 					t.Fatalf("%s audit count=%d: %v", event, count, err)
 				}
 			}
-			page, err := activity.New(store, config.Business{AuditRetentionFree: 24 * time.Hour}).List(ctx, owner, workspace.Scope{ID: "personal"}, activity.Query{MachineID: machine, Action: "user_machine.final_deleted"})
+			page, err := activity.New(store, config.Business{AuditRetentionFree: 24 * time.Hour}).List(ctx, owner, workspace.Scope{ID: "personal"}, activity.Query{MachineID: machine, Action: "machine.deleted"})
 			if err != nil || len(page.Items) != 1 {
 				t.Fatalf("final deletion missing from machine activity: %+v: %v", page, err)
 			}
@@ -311,7 +311,7 @@ func TestFinalDeleteUnderConcurrentMachineTraffic(t *testing.T) {
 		t.Fatalf("removed machines remaining=%d: %v", remaining, err)
 	}
 	var events int
-	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM audit_events WHERE actor_user_id=$1 AND event_type='user_machine.final_deleted'`, owner).Scan(&events); err != nil || events != 34 {
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM audit_events WHERE actor_user_id=$1 AND event_type='machine.deleted'`, owner).Scan(&events); err != nil || events != 34 {
 		t.Fatalf("final_deleted events=%d: %v", events, err)
 	}
 }
@@ -350,7 +350,7 @@ func TestFinalDeleteTwoWorkersDrain(t *testing.T) {
 	if err := seed.SQL().QueryRowContext(ctx, `SELECT count(*) FROM user_machines WHERE user_id=$1`, owner).Scan(&remaining); err != nil || remaining != 0 {
 		t.Fatalf("removed machines remaining=%d: %v", remaining, err)
 	}
-	if err := seed.SQL().QueryRowContext(ctx, `SELECT count(*),count(DISTINCT resource_id) FROM audit_events WHERE actor_user_id=$1 AND event_type='user_machine.final_deleted'`, owner).Scan(&events, &distinct); err != nil || events != 66 || distinct != 66 {
+	if err := seed.SQL().QueryRowContext(ctx, `SELECT count(*),count(DISTINCT resource_id) FROM audit_events WHERE actor_user_id=$1 AND event_type='machine.deleted'`, owner).Scan(&events, &distinct); err != nil || events != 66 || distinct != 66 {
 		t.Fatalf("final_deleted events=%d distinct=%d: %v", events, distinct, err)
 	}
 }

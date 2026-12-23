@@ -132,6 +132,9 @@ export function createTeam(teamId: string) {
   })
 }
 
+/** Where an invited person accepts; what to send them when the server sends no mail. */
+export const teamPageLink = () => `${window.location.origin}/team`
+
 /**
  * Creating a team is paying first (NOTES.md "Teams"): the server returns Checkout for the seats,
  * and the team exists once payment succeeds. Used when `billingLive.paidTeamCreate` is on.

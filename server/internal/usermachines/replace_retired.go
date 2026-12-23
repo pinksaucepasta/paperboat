@@ -74,8 +74,8 @@ func (s *Service) replaceMachineTx(ctx context.Context, tx *db.Tx, userID, retir
 		// this one; a retry by the machine that replaced it, or an unknown record, stays a no-op.
 		if !onlyRetired {
 			var taker string
-			err := tx.QueryRow(ctx, `SELECT resource_id FROM paperboat.audit_events WHERE event_type='user_machine.replaced' AND actor_user_id=$1 AND starts_with(idempotency_key,$2) LIMIT 1`,
-				userID, "user_machine.replaced:"+retiredID+":").Scan(&taker)
+			err := tx.QueryRow(ctx, `SELECT resource_id FROM paperboat.audit_events WHERE event_type='machine.replaced' AND actor_user_id=$1 AND starts_with(idempotency_key,$2) LIMIT 1`,
+				userID, "machine.replaced:"+retiredID+":").Scan(&taker)
 			if err == nil && taker != replacementID {
 				return false, ErrAlreadyReplaced
 			}
@@ -174,7 +174,7 @@ func isNumberedVariant(alias, name string) bool {
 }
 
 func (s *Service) auditReplacedTx(ctx context.Context, tx *db.Tx, userID string, retired dbsqlc.UserMachine, replacementID string) error {
-	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.replaced", ResourceType: "user_machine", ResourceID: replacementID, IdempotencyKey: "user_machine.replaced:" + retired.ID + ":" + replacementID, Metadata: map[string]any{"replaced_machine_id": retired.ID, "alias": retired.Alias}})
+	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.replaced", ResourceType: "user_machine", ResourceID: replacementID, IdempotencyKey: "machine.replaced:" + retired.ID + ":" + replacementID, Metadata: map[string]any{"replaced_machine_id": retired.ID, "alias": retired.Alias}})
 }
 
 // retireForFreshEnrollmentTx honours a pairing's replaces_machine_id hint when a fresh machine is

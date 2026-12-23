@@ -152,9 +152,9 @@ Status: approved model; commercial values unset.
 Free and Pro have identical personal features and differ only in the count limits in
 `billing.limits` (machines, concurrently active tunnels, console browser
 terminals; defaults 100/10/10 on Free and 1000/100/100 on Pro). Team workspaces are
-advertised as unlimited and meet only a hidden per-team ceiling. Optional byte allowances
-(`personal_allowance_bytes`, initially 5 GB; `team_allowance_bytes`, initially unset) seed
-the operator policy once; an unset allowance imposes no limit. Team
+advertised as unlimited and meet only a hidden per-team ceiling. The traffic included in Free
+(`personal_allowance_bytes`, initially 5 GB) seeds the operator policy once and cannot be unset. A team has
+`billing.fair_use.team_per_seat_bytes` for each seat, and Free's amount once its plan ended. Team
 subscriptions are billed per active member and apply only to that team's authorized
 resources. They do not upgrade personal subscriptions or grant permissions.
 
