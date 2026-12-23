@@ -119,7 +119,11 @@ name under Paperboat's domain below; the first verified domain by name counts, u
 new web name cannot take it. Without the record the address is the IP of the region's first edge, by age, that serves (IPv4 where
 there is one); every edge there listens on every number, so `<ip>:<port>` works with the record too. Until an edge's address is
 checked the status is `address_pending`. The record is looked up hourly, and every 30 s while someone reads the domain; a missing
-one never makes the domain unhealthy. An edge whose IP changed is not noticed until it is added again.
+one never makes the domain unhealthy. A server whose IP changed is
+noticed by itself (`selfhost.RecheckIngress`): the address its heartbeat comes from is tried from outside on port 443, with the node's
+own key and credential, and replaces the old one only when that no longer answers; DNS and the shown IP follow, the port stays. Every
+own edge is also tried each 10 minutes. After three failures, a minute apart, with no other address that answers, its region is down
+(`region_down`) and shows no IP until it answers again; websites are not taken off the edge for it.
 
 Nothing of this is set up by hand. The server's leader loop (every 10 s) writes `<region>.<tunnel base domain>` when a region's
 first edge serves, adds each further edge's addresses, takes out a down, draining or removed edge, keeps the last one listed

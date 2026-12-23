@@ -92,6 +92,24 @@ func TestOwnRegionAddressesOnPostgres(t *testing.T) {
 	want("no edge serves", older)
 	serves(node, true)
 	serves(spareNode, true)
+	reachable := func(node string, yes bool) {
+		p.must(`UPDATE paperboat.control_tunnel_nodes SET public_ingress_failed_at=CASE WHEN NOT $2 THEN now() END WHERE id=$1`, node, yes)
+	}
+	up := func() string {
+		return p.text(`SELECT concat(e.online,' ',(SELECT r.online FROM paperboat.own_tunnel_regions_v1('team',$2) r WHERE r.id=e.id)) FROM paperboat.tunnel_entry_v1($1) e`, p.tteam, p.team)
+	}
+	reachable(node, false)
+	want("the first edge does not answer from outside", spare)
+	if got := up(); got != "t t" {
+		t.Fatalf("one edge still answers: online = %q", got)
+	}
+	reachable(spareNode, false)
+	want("no edge answers from outside", "")
+	if got := up(); got != "f f" {
+		t.Fatalf("no edge answers: online = %q", got)
+	}
+	reachable(node, true)
+	reachable(spareNode, true)
 	ip(node, "", older6)
 	want("the first edge has IPv6 only", spare)
 	ip(spareNode, "", spare6)

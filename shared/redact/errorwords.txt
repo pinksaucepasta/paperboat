@@ -6377,6 +6377,7 @@ report_test
 reportcause
 reported
 reported_at
+reported_ip
 reported_ready
 reporter_email
 reporter_sha256
@@ -6966,6 +6967,7 @@ selfhost_command
 selfhost_command_failed
 selfhost_drain_move_wake_failed
 selfhost_failed
+selfhost_ingress_recheck_failed
 selfhost_installations
 selfhost_limit
 selfhost_port_probe_burst

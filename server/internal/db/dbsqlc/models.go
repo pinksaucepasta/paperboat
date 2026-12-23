@@ -1131,6 +1131,7 @@ type ControlTunnelNode struct {
 	OperatorRevision                 int64
 	CapabilityVersion                sql.NullInt32
 	CarriersReportedAt               time.Time
+	PublicIngressFailedAt            sql.NullTime
 }
 
 type ControlUsageCounter struct {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -188,9 +189,22 @@ const controlIdleConnsPerHost = 64
 // 5 min), so a request is not written onto a connection the proxy has just closed.
 const controlIdleConnTimeout = 90 * time.Second
 
+// dialControl prefers IPv4: the control plane compares the address reports come from with the edge's public one, and a home server's
+// IPv4 address is the one that changes and that visitors are given first.
+func dialControl(ctx context.Context, network, address string) (net.Conn, error) {
+	var dialer net.Dialer
+	first, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if conn, err := dialer.DialContext(first, "tcp4", address); err == nil {
+		return conn, nil
+	}
+	return dialer.DialContext(ctx, network, address)
+}
+
 // controlTransport is the transport of every control request: HTTP/1.1 as before, with idle connections kept warm.
 func controlTransport(tlsConfig *tls.Config) *http.Transport {
 	return &http.Transport{
+		DialContext:         dialControl,
 		TLSClientConfig:     tlsConfig,
 		MaxIdleConns:        controlIdleConnsPerHost,
 		MaxIdleConnsPerHost: controlIdleConnsPerHost,
