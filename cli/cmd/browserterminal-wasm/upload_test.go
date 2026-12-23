@@ -20,7 +20,8 @@ func (l *line) report(now time.Time, n int64) time.Time {
 	return l.free.Add(l.delay)
 }
 
-// simulate sends size bytes over l and returns how long it took and the longest queue after the first two seconds.
+// simulate sends size bytes over l and returns how long it took and the longest queue once the start,
+// which looks for the line's rate and overshoots it once, is over.
 func simulate(p *uploadPace, l *line, size int64) (time.Duration, time.Duration) {
 	type report struct {
 		at     time.Time
@@ -36,7 +37,7 @@ func simulate(p *uploadPace, l *line, size int64) (time.Duration, time.Duration)
 			sent += n
 			p.sending(sent, now)
 			reports = append(reports, report{l.report(now, n), sent})
-			if now.Sub(start) > 2*time.Second {
+			if now.Sub(start) > 2*time.Second+10*l.delay {
 				queue = max(queue, l.free.Sub(now))
 			}
 			continue
