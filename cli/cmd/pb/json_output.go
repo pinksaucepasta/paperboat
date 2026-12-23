@@ -139,7 +139,7 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 		return result.FailedStep != ""
 	})
 	if boundedErrorWalk(err, func(cause error) bool { return cause == tunnellease.ErrOwnerSessionLeaseLimit }) {
-		result.Code, result.Category, result.StateChanged = "preview_session_limit_reached", "conflict", false
+		result.Code, result.Category, result.StateChanged = "tunnel_session_limit_reached", "conflict", false
 		result.Recovery = "Stop a temporary tunnel you no longer need with pb preview stop, then retry."
 	}
 	owner := soleCommandOwner(err)
@@ -295,7 +295,7 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 		if failure.kind == commandRejected && typed.valid() {
 			result.Code, result.Category, result.Message = "operation_refused", "conflict", typed.Error()
 			if typed.reason == commandRejectPreviewAllowList {
-				result.Code, result.StateChanged, result.Retryable = "preview_allow_list_not_saved", false, true
+				result.Code, result.StateChanged, result.Retryable = "tunnel_allow_list_not_saved", false, true
 				result.Recovery = "Run `pb login` if this computer is not signed in, then retry."
 			}
 			if typed.reason == commandRejectUpdateVerification {

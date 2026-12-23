@@ -42,7 +42,7 @@ Background mode transfers ownership to the running daemon before returning. It
 runs until `pb preview stop` (or its `--ttl`, at most 24 hours) or until the computer restarts.
 It keeps the same URL through a restart of the daemon or the host service (an update restarts
 it); after a reboot the tunnel is released. Use a tunnel (`pb tunnel create`) for something
-permanent, or `pb preview make-permanent <preview> [--name NAME]` to turn this one into it: the
+permanent, or `pb preview make-permanent <tunnel> [--name NAME]` to turn this one into it: the
 address, who can open it, IP rules, custom domains and team sharing stay, and only the time limit goes. A
 `pb preview` still running in a terminal then ends cleanly and says the link stays up. A shared file cannot be
 made permanent.
@@ -57,10 +57,10 @@ List or stop them:
 ```console
 pb preview list
 pb preview list --json
-pb preview status <preview>
-pb preview make-permanent <preview>
-pb preview stop <preview>
-pb preview delete <preview>
+pb preview status <tunnel>
+pb preview make-permanent <tunnel>
+pb preview stop <tunnel>
+pb preview delete <tunnel>
 ```
 
 ## Private tunnels
@@ -122,7 +122,7 @@ curl -H 'Paperboat-Access-Token: <key>' https://<address>/hook
 - A key in the header opens everything, pages too. A key in the link never opens a page in a browser: a person still
   signs in.
 - A deleted key is refused within 10 seconds.
-- A tunnel has at most 10 keys. `pb preview key` does the same for a preview. A key stops working when the tunnel is
+- A tunnel has at most 10 keys. `pb preview key` does the same for a temporary tunnel. A key stops working when the tunnel is
   deleted, or when whoever made it can no longer manage the tunnel.
 
 ## Create a durable tunnel
@@ -402,7 +402,7 @@ revocation, expiry, or a generation change closes active access. Closing the
 command closes the local listener; it does not change the durable route.
 
 Native private HTTP keeps the existing loopback PAC/CONNECT experience but
-uses a dedicated preview-class Paperboat QUIC session. The session is admitted
+uses a dedicated tunnel-class Paperboat QUIC session. The session is admitted
 for the current machine-access grant and then owned exclusively by HTTP/3; the
 CONNECT request carries the exact signed tunnel route and target
 binding. Paperboat revalidates current state before dialing the literal-loopback
@@ -425,7 +425,7 @@ Preview the support-bundle manifest before upload and remove any unexpected
 private hostname, path, header, payload, or local address.
 
 For recovery procedures, see
-[`runbooks-preview-tunnels.md`](runbooks-preview-tunnels.md).
+[`runbooks-tunnels.md`](runbooks-tunnels.md).
 
 ### Inspecting requests
 

@@ -41,7 +41,7 @@ answer in the chat. If the person or the project wants a Markdown file, write th
    > The plan is here: <link>. Only you can open it, signed in to Paperboat, also on your phone. It ends in 8 hours.
 
 To change the page, write the same file again; the link stays. Leave it running when you finish. When the person is done,
-stop the preview and the web server and delete the folder.
+stop the temporary tunnel and the web server and delete the folder.
 
 ## The page
 

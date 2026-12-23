@@ -59,7 +59,7 @@ func TestPreviewCommandDomainsUsesCanonicalRequestAndSafeProjection(t *testing.T
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("ETag", `"ptv1:tunnel:cHJ2X2RvbWFpbnM:1"`)
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/tunnels" {
-			w.Header().Set("X-Paperboat-Operation-ID", "operation_preview_domains")
+			w.Header().Set("X-Paperboat-Operation-ID", "operation_tunnel_domains")
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": value})
 	}))
@@ -99,7 +99,7 @@ func TestPreviewCommandDomainsUsesCanonicalRequestAndSafeProjection(t *testing.T
 	for bytes.Count(output.Bytes(), []byte("\n")) < 3 {
 		select {
 		case <-deadline:
-			t.Fatal("preview command did not publish JSON")
+			t.Fatal("temporary tunnel command did not publish JSON")
 		default:
 			time.Sleep(5 * time.Millisecond)
 		}
@@ -129,7 +129,7 @@ func TestPreviewCommandDomainsUsesCanonicalRequestAndSafeProjection(t *testing.T
 			t.Fatal(err)
 		}
 	case <-time.After(30 * time.Second):
-		t.Fatal("preview command did not stop")
+		t.Fatal("temporary tunnel command did not stop")
 	}
 	if errorOutput.Len() != 0 {
 		t.Fatalf("JSON emitted prose on stderr: %q", errorOutput.String())
@@ -174,7 +174,7 @@ func previewDomainCommandLease(now time.Time, state, ownerSessionID string) leas
 		"id": "prv_domains", "account_id": "acct_cli", "actor_id": "actor_cli",
 		"owner_machine_id": "machine_cli", "owner_session_id": ownerSessionID, "owner_session_kind": "foreground",
 		"target": map[string]string{"scheme": "http", "address": "127.0.0.1:3000"}, "access_mode": "public",
-		"endpoint": "https://preview-domain.preview.example.test", "endpoint_state": "ready", "lease_deadline": now.Add(time.Hour), "user_deadline": nil,
+		"endpoint": "https://leased-domain.tunnel.example.test", "endpoint_state": "ready", "lease_deadline": now.Add(time.Hour), "user_deadline": nil,
 		"state": state, "allocation_state": "pending", "edge_state": "pending", "origin_state": "unknown",
 		"created_at": now, "last_renewed_at": now,
 	}
@@ -329,7 +329,7 @@ func TestPreviewDomainJSONOutputFailureStopsSession(t *testing.T) {
 	wasStopped := stopped
 	mu.Unlock()
 	if !wasStopped {
-		t.Fatal("output failure left preview active")
+		t.Fatal("output failure left temporary tunnel active")
 	}
 }
 

@@ -25,11 +25,11 @@ import (
 var (
 	// These sentinels let callers and tests branch on a stable failure class
 	// without depending on the human-readable detail appended to the error.
-	ErrPreviewInvalidTarget           = errors.New("invalid preview target")
-	ErrPreviewInvalidDuration         = errors.New("invalid preview duration")
-	ErrPreviewCarrierUnavailable      = errors.New("preview carrier unavailable")
-	ErrPreviewMachineNotConfigured    = errors.New("preview machine is not configured")
-	ErrPreviewOwnerSessionUnavailable = errors.New("preview owner session unavailable")
+	ErrPreviewInvalidTarget           = errors.New("invalid temporary tunnel target")
+	ErrPreviewInvalidDuration         = errors.New("invalid temporary tunnel duration")
+	ErrPreviewCarrierUnavailable      = errors.New("temporary tunnel carrier unavailable")
+	ErrPreviewMachineNotConfigured    = errors.New("temporary tunnel machine is not configured")
+	ErrPreviewOwnerSessionUnavailable = errors.New("temporary tunnel owner session unavailable")
 )
 
 // previewCarrierFactory is the narrow runtime composition seam. TRK-10 owns
@@ -102,14 +102,14 @@ func closePreviewCarrier(ctx context.Context, carrier tunnellease.Carrier, prima
 		return primary
 	}
 	if primary == nil {
-		return previewFailure("preview carrier cleanup failed", closeErr)
+		return previewFailure("temporary tunnel carrier cleanup failed", closeErr)
 	}
-	return previewFailure("preview setup failed and carrier cleanup was incomplete", primary, closeErr)
+	return previewFailure("temporary tunnel setup failed and carrier cleanup was incomplete", primary, closeErr)
 }
 
 const (
 	previewMaximumTTL = 24 * time.Hour
-	// previewUntilStoppedTTL is the deadline of a background preview started without --ttl:
+	// previewUntilStoppedTTL is the deadline of a background temporary tunnel started without --ttl:
 	// like `tailscale serve --bg` it runs until `pb preview stop` (the ceiling only bounds the lease).
 	previewUntilStoppedTTL = tunnellease.BackgroundLeaseMaximumTTL
 )
@@ -179,7 +179,7 @@ func newProductionPreviewOwnerSessionClient() (*tunnellease.LocalOwnerSessionCli
 
 var errLocalRuntimeDescriptorInvalid = errors.New("local runtime descriptor is invalid")
 
-// readLocalRuntimeEndpoint reads the running hostd's loopback control address and token, the one way preview owner
+// readLocalRuntimeEndpoint reads the running hostd's loopback control address and token, the one way temporary tunnel owner
 // sessions and private tunnel access reach it.
 func readLocalRuntimeEndpoint() (listenAddress, token string, err error) {
 	stateRoot, err := previewRuntimeStateRoot()

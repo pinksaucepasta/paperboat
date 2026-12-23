@@ -76,8 +76,8 @@ type shareForm struct {
 	submit   selector.Item
 	defaults policy.DefaultAccess // shown until the person chooses
 	tunnel   bool                 // editing a permanent link: it always has a name and no lifetime
-	change   bool                 // editing a preview: who can open it and making it permanent change it in place
-	fixed    bool                 // editing a preview that this computer cannot make a new link for, so its lifetime stays
+	change   bool                 // editing a temporary tunnel: who can open it and making it permanent change it in place
+	fixed    bool                 // editing a temporary tunnel that this computer cannot make a new link for, so its lifetime stays
 	file     bool                 // editing a shared file, which cannot be made permanent
 	suggest  string               // the name offered when the link has none
 }
@@ -309,7 +309,7 @@ func confirmHomeAction(command *cobra.Command, title, description string) error 
 	return err
 }
 
-// makeLinkPermanent asks for the name, with the first label of the address ready, and makes the preview a tunnel.
+// makeLinkPermanent asks for the name, with the first label of the address ready, and makes the temporary tunnel permanent.
 func makeLinkPermanent(command *cobra.Command, link shareLink) (shareLink, error) {
 	name, err := homeDependenciesOf(command.Context()).promptText(prompt.TextOptions{Title: permanentNameTitle, Description: "The link stays the same, keeps working after a restart and has no time limit.", Placeholder: "my-app", Initial: permanentName(link.url), Stdin: os.Stdin, Context: command.Context(), Output: command.ErrOrStderr(), Validate: validateTunnelCreateName})
 	if err != nil {
@@ -318,7 +318,7 @@ func makeLinkPermanent(command *cobra.Command, link shareLink) (shareLink, error
 	return savePermanentLink(command, link, link.access, name)
 }
 
-// savePermanentLink changes who can open the preview when that was chosen too, then makes it permanent in place.
+// savePermanentLink changes who can open the temporary tunnel when that was chosen too, then makes it permanent in place.
 func savePermanentLink(command *cobra.Command, link shareLink, access, name string) (shareLink, error) {
 	err := homeLoading(command, "Change "+link.url, "Saving", func(ctx context.Context) error {
 		if access != link.access {
@@ -353,7 +353,7 @@ func patchLink(ctx context.Context, command *cobra.Command, link *shareLink, pat
 }
 
 // changeLink edits a link on the options screen. Who can open it and a permanent address change it in place. A
-// preview's lifetime is fixed when it is made, so changing that replaces it: the new link first, then the old one stops.
+// temporary tunnel's lifetime is fixed when it is made, so changing that replaces it: the new link first, then the old one stops.
 func changeLink(command *cobra.Command, link shareLink) (shareLink, error) {
 	form := &shareForm{tunnel: !link.temporary, change: link.temporary, fixed: link.temporary && (!link.here || isSharedFile(link.target)), file: isSharedFile(link.target), suggest: permanentName(link.url), options: shareOptions{target: link.target, access: link.access, name: link.name}, submit: selector.Item{ID: "submit", Title: "Save", Description: "The link stays the same", Action: true}}
 	before := form.options

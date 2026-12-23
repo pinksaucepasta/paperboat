@@ -1,11 +1,11 @@
-# Preview And Tunnel Runbooks
+# Tunnel Runbooks
 
 Record stable resource, operation, connector, session, assignment, and
 configuration-generation IDs before repair. Never record credentials, signed
 grants, certificate private keys, provider tokens, origin payloads, or private
 request headers. Retry a mutation only with its original idempotency key.
 
-## Preview does not become ready
+## Temporary tunnel does not become ready
 
 Managed publication has a two-minute client wait budget (15 minutes with `--domain`,
 which waits for DNS and certificate checks). DNS queueing or outages
@@ -14,12 +14,12 @@ the requested TTL can end startup earlier. Waiting never extends `--ttl`.
 
 1. Confirm the foreground `pb preview` process and stable host runtime are
    running.
-2. Check origin reachability, the preview owner lease, absolute expiry, carrier
+2. Check origin reachability, the temporary tunnel owner lease, absolute expiry, carrier
    state, and the edge attachment generation.
 3. Keep the managed hostname and owner identity unchanged while the origin or
-   carrier reconnects. Do not create a second preview as recovery.
-4. Stop a terminal or unwanted lease with `pb preview stop <preview>`. An
-   expired, stopped, or ownership-lost preview must not return after reboot.
+   carrier reconnects. Do not create a second temporary tunnel as recovery.
+4. Stop a terminal or unwanted lease with `pb preview stop <tunnel>`. An
+   expired, stopped, or ownership-lost temporary tunnel must not return after reboot.
 
 ## Private URL fails
 

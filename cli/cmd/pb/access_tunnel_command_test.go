@@ -383,8 +383,8 @@ func TestAccessTunnelHeartbeatIntervalLeavesTwoMissedBeatsBeforeTheTTL(t *testin
 	}
 }
 
-// Preview owner sessions and private tunnel access read hostd's endpoint with one loader; the access copy once
-// accepted port 0, which the preview copy refused.
+// Temporary tunnel owner sessions and private tunnel access read hostd's endpoint with one loader; the access copy once
+// accepted port 0, which the temporary tunnel copy refused.
 func TestLocalRuntimeEndpointIsReadOneWayForPreviewAndAccess(t *testing.T) {
 	for _, test := range []struct {
 		listen string
@@ -400,10 +400,10 @@ func TestLocalRuntimeEndpointIsReadOneWayForPreviewAndAccess(t *testing.T) {
 		_, accessErr := newProductionAccessTunnelRuntime()
 		_, previewErr := newProductionPreviewOwnerSessionClient()
 		if test.valid && (accessErr != nil || previewErr != nil) {
-			t.Fatalf("%s: access=%v preview=%v", test.listen, accessErr, previewErr)
+			t.Fatalf("%s: access=%v temporary tunnel=%v", test.listen, accessErr, previewErr)
 		}
 		if !test.valid && (!errors.Is(accessErr, ErrAccessTunnelUnavailable) || !errors.Is(previewErr, ErrPreviewOwnerSessionUnavailable)) {
-			t.Fatalf("%s accepted: access=%v preview=%v", test.listen, accessErr, previewErr)
+			t.Fatalf("%s accepted: access=%v temporary tunnel=%v", test.listen, accessErr, previewErr)
 		}
 	}
 }

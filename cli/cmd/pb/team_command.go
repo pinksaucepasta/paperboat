@@ -442,7 +442,7 @@ func teamMutationMessage(action string, args []string) string {
 }
 
 func teamGrantCommand() *cobra.Command {
-	c := &cobra.Command{Use: "grant <team> <account> <env|preview|tunnel> <resource> <permission>", Short: "Set or revoke an explicit resource permission", Args: commandArgs(cobra.ExactArgs(5)), RunE: func(c *cobra.Command, args []string) error {
+	c := &cobra.Command{Use: "grant <team> <account> <env|tunnel> <resource> <permission>", Short: "Set or revoke an explicit resource permission", Args: commandArgs(cobra.ExactArgs(5)), RunE: func(c *cobra.Command, args []string) error {
 		active, _ := c.Flags().GetBool("active")
 		if err := validateTeamResource(args[2], args[4]); err != nil {
 			return err

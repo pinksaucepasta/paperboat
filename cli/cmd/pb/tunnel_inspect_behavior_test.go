@@ -207,19 +207,19 @@ func TestPreviewAliasExposesSameInspectorControls(t *testing.T) {
 	daemon := inspectorTestDaemon(t, func(writer http.ResponseWriter, request *http.Request) {
 		hits.Add(1)
 		query := request.URL.Query()
-		if query.Get("resource") != "preview_01" || query.Get("route") != "rte_preview_01_default" {
-			t.Errorf("preview scope = %v", query)
+		if query.Get("resource") != "tunnel_01" || query.Get("route") != "rte_tunnel_01_default" {
+			t.Errorf("temporary tunnel scope = %v", query)
 		}
 		writer.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprint(writer, `{"schema":"paperboat.inspector/v1","kind":"capture_page","resource_id":"preview_01","records":[],"next_cursor":""}`)
+		_, _ = fmt.Fprint(writer, `{"schema":"paperboat.inspector/v1","kind":"capture_page","resource_id":"tunnel_01","records":[],"next_cursor":""}`)
 	})
 	ctx := wireInspectorTestClients(daemon, client)
-	preview := previewCobraCommandV1()
+	temporary := previewCobraCommandV1()
 	var output strings.Builder
-	preview.SetOut(&output)
-	preview.SetErr(&output)
-	preview.SetArgs([]string{"inspect", "preview_01"})
-	if err := preview.ExecuteContext(ctx); err != nil {
+	temporary.SetOut(&output)
+	temporary.SetErr(&output)
+	temporary.SetArgs([]string{"inspect", "tunnel_01"})
+	if err := temporary.ExecuteContext(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(output.String(), "No captures") {
@@ -272,7 +272,7 @@ func TestTunnelReplayTransportFailurePreservesGeneratedRecoveryKey(t *testing.T)
 	}
 }
 
-// F7-07: a preview whose capture was never enabled (or was purged) has no captures; listing says so.
+// F7-07: a temporary tunnel whose capture was never enabled (or was purged) has no captures; listing says so.
 func TestTunnelInspectListWithCaptureNeverEnabledShowsNoCaptures(t *testing.T) {
 	client, _ := newInspectorTestServer(t, http.StatusOK, inspectorTestRouteJSON)
 	var hits atomic.Int32

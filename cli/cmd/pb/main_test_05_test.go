@@ -233,7 +233,7 @@ func TestWriteStatusIncludesOperationalFieldsAndSafeHealth(t *testing.T) {
 	}
 	var output bytes.Buffer
 	writeStatus(&output, snapshot, false)
-	for _, expected := range []string{"Daemon: degraded", "Control plane is unavailable", "Studio Mac (machine_1)", "Runtime: ready", "Path: relay/bom", "Consumers: 2", "Transfer: ready", "Preview: degraded", "SSH: unavailable"} {
+	for _, expected := range []string{"Daemon: degraded", "Control plane is unavailable", "Studio Mac (machine_1)", "Runtime: ready", "Path: relay/bom", "Consumers: 2", "Transfer: ready", "Temporary tunnel: degraded", "SSH: unavailable"} {
 		if !strings.Contains(output.String(), expected) {
 			t.Fatalf("output missing %q:\n%s", expected, output.String())
 		}

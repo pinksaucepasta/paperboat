@@ -19,7 +19,7 @@ import (
 
 // previewDomainLeaseClient adds requested aliases to the canonical lease
 // create payload and carries the server's projected public URL through the
-// preview session. The server owns alias IDs, readiness, and endpoint changes.
+// temporary tunnel session. The server owns alias IDs, readiness, and endpoint changes.
 type previewDomainLeaseClient struct {
 	*tunnellease.APILeaseClient
 	client  *api.Client
@@ -30,19 +30,19 @@ type previewDomainLeaseClient struct {
 	askedPermanent bool // becameTunnel asked the server (the command's own goroutine only)
 }
 
-// errPreviewMadePermanent ends the watch of a preview that became a tunnel; endPermanentPreview turns it into a clean end.
-var errPreviewMadePermanent = errors.New("the preview was made permanent")
+// errPreviewMadePermanent ends the watch of a temporary tunnel that became a lasting one; endPermanentPreview turns it into a clean end.
+var errPreviewMadePermanent = errors.New("the temporary tunnel was made permanent")
 
 func (c *previewDomainLeaseClient) Create(ctx context.Context, request tunnellease.LeaseRequest) (tunnellease.Lease, error) {
 	if c == nil || c.client == nil {
-		return tunnellease.Lease{}, errors.New("preview domain lease client is unavailable")
+		return tunnellease.Lease{}, errors.New("temporary tunnel domain lease client is unavailable")
 	}
 	return c.CreateWithDomains(ctx, request, c.domains)
 }
 
 func (c *previewDomainLeaseClient) Get(ctx context.Context, previewID string) (tunnellease.Lease, error) {
 	if c == nil || c.client == nil {
-		return tunnellease.Lease{}, errors.New("preview domain lease client is unavailable")
+		return tunnellease.Lease{}, errors.New("temporary tunnel domain lease client is unavailable")
 	}
 	lease, err := c.APILeaseClient.Get(ctx, previewID)
 	if errors.Is(err, tunnelv1.ErrNotLeased) || err == nil && lease.Permanent {
@@ -52,11 +52,11 @@ func (c *previewDomainLeaseClient) Get(ctx context.Context, previewID string) (t
 	return lease, err
 }
 
-// WaitMachineEvents lets the foreground observer wait for the preview's owner machine topics instead
+// WaitMachineEvents lets the foreground observer wait for the temporary tunnel's owner machine topics instead
 // of polling the lease.
 func (c *previewDomainLeaseClient) WaitMachineEvents(ctx context.Context, machineID string, known map[string]int64) (map[string]int64, error) {
 	if c == nil || c.client == nil {
-		return nil, errors.New("preview domain lease client is unavailable")
+		return nil, errors.New("temporary tunnel domain lease client is unavailable")
 	}
 	return c.client.WaitMachineEvents(ctx, machineID, known)
 }
@@ -65,7 +65,7 @@ var _ tunnellease.LeaseChangeWaiter = (*previewDomainLeaseClient)(nil)
 
 func observePreviewDomainChanges(ctx context.Context, client *api.Client, previewID string, requested []string, observe func(api.TunnelDomain) error) error {
 	if ctx == nil || client == nil || observe == nil {
-		return errors.New("preview domain observer is not configured")
+		return errors.New("temporary tunnel domain observer is not configured")
 	}
 	if len(requested) == 0 {
 		return nil
@@ -113,7 +113,7 @@ func observePreviewDomainChanges(ctx context.Context, client *api.Client, previe
 					seen[hostname] = key
 					changed = true
 					if err := observe(domain); err != nil {
-						return previewFailure("preview domain status output failed", err)
+						return previewFailure("temporary tunnel domain status output failed", err)
 					}
 				}
 				if previewDomainReady(domain) {
@@ -185,9 +185,9 @@ func previewDomainObservationKey(domain api.TunnelDomain) string {
 
 func writePreviewDomainJSON(writer io.Writer, previewID string, domain api.TunnelDomain) error {
 	return writeCLIJSON(writer, struct {
-		Event     string           `json:"event"`
-		PreviewID string           `json:"tunnel_id"`
-		Domain    api.TunnelDomain `json:"domain"`
+		Event    string           `json:"event"`
+		TunnelID string           `json:"tunnel_id"`
+		Domain   api.TunnelDomain `json:"domain"`
 	}{"domain_status", previewID, domain})
 }
 

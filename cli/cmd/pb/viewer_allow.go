@@ -90,14 +90,14 @@ func retryViewerAllowSave(err error) bool {
 	return refusal.Code == "not_found" || refusal.Code == "viewer_policy_conflict" || refusal.Code == "viewer_policy_unavailable"
 }
 
-// savePreviewViewerAllowList saves the list on a ready preview's route.
+// savePreviewViewerAllowList saves the list on a ready temporary tunnel's route.
 func savePreviewViewerAllowList(ctx context.Context, client *api.Client, previewID string, list []string) error {
 	lease, err := client.GetTunnelLease(ctx, previewID)
 	if err != nil {
 		return err
 	}
 	if lease.ID != previewID || lease.RouteID == "" || lease.AccessMode != "private" {
-		return errors.New("the server did not return this private preview's route")
+		return errors.New("the server did not return this private temporary tunnel's route")
 	}
 	return saveViewerAllowList(ctx, client, previewID, lease.RouteID, list)
 }

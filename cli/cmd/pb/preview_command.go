@@ -24,7 +24,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// previewCobraCommandV1 is the only public preview command tree.
+// previewCobraCommandV1 is the only public temporary tunnel command tree.
 func previewCobraCommandV1() *cobra.Command {
 	command := &cobra.Command{
 		Use:           "preview <port|url|path>",
@@ -52,7 +52,7 @@ func previewCobraCommandV1() *cobra.Command {
 	previewAllFlag(list)
 
 	stop := &cobra.Command{
-		Use:           "stop <preview>",
+		Use:           "stop <tunnel>",
 		Short:         "Stop a temporary tunnel",
 		Args:          commandArgs(cobra.ExactArgs(1)),
 		RunE:          runPreviewStopCobra,
@@ -60,14 +60,14 @@ func previewCobraCommandV1() *cobra.Command {
 		SilenceErrors: true,
 	}
 	stop.Flags().Bool("json", false, "print the stopped tunnel as JSON")
-	status := &cobra.Command{Use: "status <preview>", Short: "Show a temporary tunnel's status", Args: commandArgs(cobra.ExactArgs(1)), RunE: runPreviewStatusCobra, SilenceUsage: true, SilenceErrors: true}
+	status := &cobra.Command{Use: "status <tunnel>", Short: "Show a temporary tunnel's status", Args: commandArgs(cobra.ExactArgs(1)), RunE: runPreviewStatusCobra, SilenceUsage: true, SilenceErrors: true}
 	status.Flags().Bool("json", false, "print the tunnel as JSON")
-	deleteCommand := &cobra.Command{Use: "delete <preview>", Short: "Delete a temporary tunnel", Args: commandArgs(cobra.ExactArgs(1)), RunE: runPreviewStopCobra, SilenceUsage: true, SilenceErrors: true}
+	deleteCommand := &cobra.Command{Use: "delete <tunnel>", Short: "Delete a temporary tunnel", Args: commandArgs(cobra.ExactArgs(1)), RunE: runPreviewStopCobra, SilenceUsage: true, SilenceErrors: true}
 	deleteCommand.Flags().Bool("json", false, "print the deleted tunnel as JSON")
 	// Inspector views and deliberate replay share the exact tunnel implementation.
 	inspect := previewInspectCommand()
 	replay := previewReplayCommand()
-	command.AddCommand(list, status, previewMakePermanentCommand(), stop, deleteCommand, inspect, replay, ipRulesCommand("preview"), linkAccessCommand("preview"), accessKeyCommand("preview"))
+	command.AddCommand(list, status, previewMakePermanentCommand(), stop, deleteCommand, inspect, replay, ipRulesCommand(), linkAccessCommand("preview"), accessKeyCommand("preview"))
 	return command
 }
 
@@ -135,7 +135,7 @@ func runPreviewWithDomains(command *cobra.Command, target tunnellease.LeaseTarge
 	// The path only shapes the printed link: leases and carriers compare targets without it.
 	linkTarget := target
 	target.Path = ""
-	// One live step from here until the preview is ready; JSON output gets no progress text.
+	// One live step from here until the temporary tunnel is ready; JSON output gets no progress text.
 	var progress io.Writer = command.ErrOrStderr()
 	if jsonOutput {
 		progress = io.Discard
@@ -231,7 +231,7 @@ func runPreviewWithDomains(command *cobra.Command, target tunnellease.LeaseTarge
 		ownerLeaseMu.Lock()
 		defer ownerLeaseMu.Unlock()
 		if ownerLeaseClient != nil && ownerLease.ID != "" && !retainOwnerLease {
-			// Made permanent: this computer's service goes on serving the preview until its tunnel is up everywhere and
+			// Made permanent: this computer's service goes on serving the temporary tunnel until its tunnel is up everywhere and
 			// the open streams had their time; the server ends it then.
 			permanent := madeHere || published && domainClient.becameTunnel(command.Context(), foregroundLeaseID)
 			releaseCtx, releaseCancel := context.WithTimeout(context.WithoutCancel(command.Context()), 2*time.Second)
@@ -246,11 +246,11 @@ func runPreviewWithDomains(command *cobra.Command, target tunnellease.LeaseTarge
 		if heartbeatErr != nil {
 			heartbeatErr = previewFailure(ErrPreviewOwnerSessionUnavailable.Error(), ErrPreviewOwnerSessionUnavailable, heartbeatErr)
 		}
-		return previewFailure("preview owner session cleanup failed", cleanupErr, heartbeatErr, releaseErr)
+		return previewFailure("temporary tunnel owner session cleanup failed", cleanupErr, heartbeatErr, releaseErr)
 	}
 	defer func() {
 		if cleanupErr := cleanupOwnerLease(); cleanupErr != nil {
-			resultErr = previewFailure("preview failed and owner cleanup was incomplete", resultErr, cleanupErr)
+			resultErr = previewFailure("temporary tunnel failed and owner cleanup was incomplete", resultErr, cleanupErr)
 		}
 	}()
 	ownerSessionKind := tunnellease.OwnerSessionForeground
@@ -288,7 +288,7 @@ func runPreviewWithDomains(command *cobra.Command, target tunnellease.LeaseTarge
 			client, lease := ownerLeaseClient, ownerLease
 			go func() {
 				// pb update replaces the worker that holds this lease; reattach
-				// to the new one instead of ending a running preview or tunnel.
+				// to the new one instead of ending a running tunnel.
 				err := tunnellease.KeepAliveReattaching(heartbeatContext, client, lease, deps.owner, func(next *tunnellease.LocalOwnerSessionClient, updated tunnellease.OwnerSessionLease) {
 					ownerLeaseMu.Lock()
 					ownerLeaseClient, ownerLease = next, updated
@@ -309,9 +309,9 @@ func runPreviewWithDomains(command *cobra.Command, target tunnellease.LeaseTarge
 		}); ok {
 			if err := checker.CheckOrigin(foregroundCtx, target); err != nil {
 				if foregroundCtx.Err() != nil {
-					return closePreviewCarrier(command.Context(), carrier, previewFailure("preview origin check was interrupted", foregroundCtx.Err(), err))
+					return closePreviewCarrier(command.Context(), carrier, previewFailure("temporary tunnel origin check was interrupted", foregroundCtx.Err(), err))
 				}
-				// As ngrok does, an app that is not running yet does not hold the preview back (the console
+				// As ngrok does, an app that is not running yet does not hold the temporary tunnel back (the console
 				// publishes it the same way): the address answers "App not responding" until the app starts.
 				if !jsonOutput {
 					where := target.Address
@@ -319,7 +319,7 @@ func runPreviewWithDomains(command *cobra.Command, target tunnellease.LeaseTarge
 						where = "port " + port
 					}
 					if _, err := fmt.Fprintf(stderr, "Nothing answers on %s yet; the address shows 'App not responding' until your app starts.\n", where); err != nil {
-						return closePreviewCarrier(command.Context(), carrier, previewFailure("preview output failed", err))
+						return closePreviewCarrier(command.Context(), carrier, previewFailure("temporary tunnel output failed", err))
 					}
 				}
 			}
@@ -339,15 +339,15 @@ func runPreviewWithDomains(command *cobra.Command, target tunnellease.LeaseTarge
 		sessionDuration = 0
 	}
 	preparing.End(true)
-	// A progress writer that already failed (a closed stderr) stops the preview before it is published.
+	// A progress writer that already failed (a closed stderr) stops the temporary tunnel before it is published.
 	if err := written.Err(); err != nil {
-		return closePreviewCarrier(command.Context(), carrier, previewFailure("preview output failed", err))
+		return closePreviewCarrier(command.Context(), carrier, previewFailure("temporary tunnel output failed", err))
 	}
 	starting := hostruntimecmd.StartStep(command.Context(), written, "Waiting for the address...", false)
 	defer starting.End(false)
 	readinessTimeout := tunnellease.LeasePublicationTimeout
 	if len(domains) > 0 {
-		// Self-hosted preview readiness includes customer DNS and certificate
+		// Self-hosted temporary tunnel readiness includes customer DNS and certificate
 		// verification. Give the operator time to publish the displayed records.
 		readinessTimeout = 15 * time.Minute
 	}
@@ -377,29 +377,29 @@ func runPreviewWithDomains(command *cobra.Command, target tunnellease.LeaseTarge
 				}
 				return commandRejection{reason: commandRejectPreviewTimeout}
 			}
-			return previewFailure("preview readiness timed out", err)
+			return previewFailure("temporary tunnel readiness timed out", err)
 		}
 		if onlyCause(err, tunnellease.ErrLeaseExpired) {
 			return commandRejection{reason: commandRejectPreviewExpired}
 		}
-		return previewFailure("preview could not be started", err)
+		return previewFailure("temporary tunnel could not be started", err)
 	}
 	published, foregroundLeaseID = !background, foreground.Lease.ID
 	if len(allowed) > 0 {
 		if allowErr := savePreviewViewerAllowList(foregroundCtx, client, foreground.Lease.ID, allowed); allowErr != nil {
-			// A preview nobody on the list can open is stopped, so its address is never handed out as shared.
+			// A temporary tunnel nobody on the list can open is stopped, so its address is never handed out as shared.
 			cancel()
 			rejection := commandRejection{reason: commandRejectPreviewAllowList, detail: viewerAllowFailureDetail(allowErr)}
 			if waitErr := foreground.Wait(); waitErr != nil {
-				return previewFailure("preview allow list was not saved", rejection, waitErr)
+				return previewFailure("temporary tunnel allow list was not saved", rejection, waitErr)
 			}
-			// Returned alone, the refusal keeps its own message: what happened and who could open the preview.
+			// Returned alone, the refusal keeps its own message: what happened and who could open the temporary tunnel.
 			return rejection
 		}
 		if _, err := fmt.Fprintln(command.ErrOrStderr(), viewerAllowSentence(allowed)); err != nil {
 			cancel()
 			waitErr := foreground.Wait()
-			return previewFailure("preview output failed", err, waitErr)
+			return previewFailure("temporary tunnel output failed", err, waitErr)
 		}
 	}
 	if !background && !jsonOutput && previewDependenciesOf(command).isTerminal(command) {
@@ -418,20 +418,20 @@ func runPreviewWithDomains(command *cobra.Command, target tunnellease.LeaseTarge
 			// Drain errors before replacing the heartbeat channels.
 			select {
 			case err := <-heartbeatErrors:
-				return time.Time{}, previewFailure("preview heartbeat failed", ErrPreviewOwnerSessionUnavailable, err)
+				return time.Time{}, previewFailure("temporary tunnel heartbeat failed", ErrPreviewOwnerSessionUnavailable, err)
 			default:
 			}
 			updated, err := ownerLeaseClient.TransferBackground(ctx, ownerLease, deadline)
 			if err != nil {
 				// A heartbeat reconciles a definitive failure. If transfer actually
-				// committed, heartbeat conflicts; stop this preview and release its owner
+				// committed, heartbeat conflicts; stop this temporary tunnel and release its owner
 				// rather than claiming or abandoning uncertain background ownership.
 				reconcileCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 				_, reconcileErr := ownerLeaseClient.Heartbeat(reconcileCtx, ownerLease)
 				stop()
 				if reconcileErr != nil {
 					cancel()
-					return time.Time{}, previewFailure("background preview transfer could not be reconciled", err, reconcileErr)
+					return time.Time{}, previewFailure("background temporary tunnel transfer could not be reconciled", err, reconcileErr)
 				}
 				startHeartbeat()
 				return time.Time{}, err
@@ -452,7 +452,7 @@ func runPreviewWithDomains(command *cobra.Command, target tunnellease.LeaseTarge
 		if outcome.output != "" {
 			_, err = fmt.Fprint(command.OutOrStdout(), outcome.output)
 		}
-		return previewFailure("preview stopped with an error", consoleErr, outcome.err, waitErr, err)
+		return previewFailure("temporary tunnel stopped with an error", consoleErr, outcome.err, waitErr, err)
 	}
 	if foreground.Lease.State == "origin_unavailable" {
 		// The URL is live but the app behind it is not answering: say so at once (stderr, so --json
@@ -460,7 +460,7 @@ func runPreviewWithDomains(command *cobra.Command, target tunnellease.LeaseTarge
 		if err := writePreviewOriginDown(command.Context(), command.ErrOrStderr(), carrier, target); err != nil {
 			cancel()
 			waitErr := foreground.Wait()
-			return previewFailure("preview output failed", err, waitErr)
+			return previewFailure("temporary tunnel output failed", err, waitErr)
 		}
 	}
 	var domainObserverCancel context.CancelFunc
@@ -472,7 +472,7 @@ func runPreviewWithDomains(command *cobra.Command, target tunnellease.LeaseTarge
 			if err != nil {
 				cancel()
 				waitErr := foreground.Wait()
-				return previewFailure("read preview domains", err, waitErr)
+				return previewFailure("read temporary tunnel domains", err, waitErr)
 			}
 		} else {
 			value = tunnellease.LeaseToAPI(foreground.Lease)
@@ -480,13 +480,13 @@ func runPreviewWithDomains(command *cobra.Command, target tunnellease.LeaseTarge
 		if err := encodePreviewAPILease(command.OutOrStdout(), value); err != nil {
 			cancel()
 			waitErr := foreground.Wait()
-			return previewFailure("preview output failed", err, waitErr)
+			return previewFailure("temporary tunnel output failed", err, waitErr)
 		}
 	} else {
 		if err := writePreviewReady(command.OutOrStdout(), foreground.Lease.Endpoint, linkTarget); err != nil {
 			cancel()
 			waitErr := foreground.Wait()
-			return previewFailure("preview output failed", err, waitErr)
+			return previewFailure("temporary tunnel output failed", err, waitErr)
 		}
 		if len(allowed) == 0 {
 			fmt.Fprintln(command.OutOrStdout(), whoCanOpenLine("preview", foreground.Lease.ID, foreground.Lease.AccessMode, foreground.Lease.EffectiveAccess))
@@ -529,7 +529,7 @@ func runPreviewWithDomains(command *cobra.Command, target tunnellease.LeaseTarge
 		observerErr = <-domainObserverDone
 	}
 	if err := errors.Join(waitErr, observerErr); err != nil {
-		return previewFailure("preview ended before the requested domain state was reached", waitErr, observerErr)
+		return previewFailure("temporary tunnel ended before the requested domain state was reached", waitErr, observerErr)
 	}
 	if background {
 		retainOwnerLease = true
@@ -567,7 +567,7 @@ func runPreviewListCobra(command *cobra.Command, _ []string) error {
 		return err
 	}
 	filters := inventoryFilters(command)
-	// Ended previews stay listable for their 30 days of retention, but only on request.
+	// Ended temporary tunnels stay listable for their 30 days of retention, but only on request.
 	if all, _ := command.Flags().GetBool("all"); !all && filters.Get("state") == "" {
 		filters.Set("state", "active")
 	}
@@ -600,7 +600,7 @@ func runPreviewStopCobra(command *cobra.Command, args []string) error {
 	}
 	key, err := api.NewTunnelLeaseIdempotencyKey()
 	if err != nil {
-		return fmt.Errorf("stop preview: create idempotency key: %w", err)
+		return fmt.Errorf("stop temporary tunnel: create idempotency key: %w", err)
 	}
 	stopped, err := client.StopTunnelLease(command.Context(), lease, key)
 	if err != nil {
@@ -617,7 +617,7 @@ func runPreviewStopCobra(command *cobra.Command, args []string) error {
 	return err
 }
 
-// previewStopCompletion reads the daemon's cached live previews: one server list call took ~1.7 s, far past the
+// previewStopCompletion reads the daemon's cached live temporary tunnels: one server list call took ~1.7 s, far past the
 // shell completion deadline, so <TAB> never offered anything.
 func previewStopCompletion(command *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 	if len(args) > 0 {
@@ -658,7 +658,7 @@ func parsePreviewTarget(raw string) (tunnellease.LeaseTarget, error) {
 	if parsed.User != nil || parsed.Opaque != "" || parsed.Fragment != "" || parsed.Hostname() == "" {
 		return tunnellease.LeaseTarget{}, previewInvalid(ErrPreviewInvalidTarget, "target URL must be scheme://host[:port][/path], without a user or #fragment")
 	}
-	// A path (and query) is where the printed preview link opens; the whole app is still shared, as with a browser bookmark.
+	// A path (and query) is where the printed temporary tunnel link opens; the whole app is still shared, as with a browser bookmark.
 	path := ""
 	if scheme != "tcp" {
 		path = parsed.EscapedPath()

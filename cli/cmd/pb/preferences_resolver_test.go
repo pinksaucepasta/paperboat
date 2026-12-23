@@ -20,8 +20,8 @@ func preferenceTestRoot() *cobra.Command {
 	root.PersistentFlags().String("server", "", "")
 	root.PersistentFlags().Bool("json", false, "")
 	root.PersistentFlags().Bool("no-customization", false, "")
-	preview := &cobra.Command{Use: "preview [port]", Run: func(*cobra.Command, []string) {}}
-	preview.Flags().Bool("background", false, "")
+	share := &cobra.Command{Use: "preview [port]", Run: func(*cobra.Command, []string) {}}
+	share.Flags().Bool("background", false, "")
 	tunnel := &cobra.Command{Use: "tunnel"}
 	create := &cobra.Command{Use: "create [name]", Run: func(*cobra.Command, []string) {}}
 	create.Flags().String("port", "", "")
@@ -33,7 +33,7 @@ func preferenceTestRoot() *cobra.Command {
 	}
 	config := &cobra.Command{Use: "config"}
 	config.AddCommand(&cobra.Command{Use: "customize", Run: func(*cobra.Command, []string) {}})
-	root.AddCommand(preview, tunnel, ssh, config)
+	root.AddCommand(share, tunnel, ssh, config)
 	return root
 }
 

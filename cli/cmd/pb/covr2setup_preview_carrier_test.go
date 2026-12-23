@@ -102,7 +102,7 @@ func TestCovR2SetupProductionPreviewCarrierBuildsForMatchingRegistration(t *test
 	}
 	observer, ok := carrier.(*tunnellease.LeaseObserverCarrier)
 	if !ok {
-		t.Fatalf("carrier type=%T, want *preview.LeaseObserverCarrier", carrier)
+		t.Fatalf("carrier type=%T, want *tunnellease.LeaseObserverCarrier", carrier)
 	}
 	if !observer.NeedsOwnerSessionLease() {
 		t.Fatal("production carrier does not mark NeedsOwnerSessionLease")

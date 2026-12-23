@@ -66,7 +66,7 @@ func (e commandRejection) Error() string {
 	case commandRejectHostLocalSendNoSession:
 		return "pb send could not start host-local delivery: this process runs with a Paperboat terminal's file delivery settings but outside a terminal session. Run pb send from a Paperboat terminal, or pass --session <id> of the terminal that should receive the file."
 	case commandRejectPreviewExpired:
-		return "The preview's time limit ended before it was ready. Retry with a longer --ttl; publishing can take up to a minute."
+		return "The temporary tunnel's time limit ended before it was ready. Retry with a longer --ttl; publishing can take up to a minute."
 	case commandRejectPreviewTimeout:
 		return "The tunnel did not become ready in time and was stopped. Retry; run pb doctor if this continues."
 	case commandRejectPreviewAllowList:
@@ -145,7 +145,7 @@ func (e commandRejection) Error() string {
 }
 func (e commandRejection) Unwrap() error { return e.cause }
 
-// Is lets callers branch on the preview sentinel a preview refusal stands for.
+// Is lets callers branch on the temporary tunnel sentinel a temporary tunnel refusal stands for.
 func (e commandRejection) Is(target error) bool {
 	switch e.reason {
 	case commandRejectPreviewExpired:

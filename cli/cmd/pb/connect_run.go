@@ -1045,7 +1045,7 @@ func friendlyAPIError(err error) string {
 		return "the machine is not ready yet; retry in a moment"
 	case api.PhoneRefused: // the server's sentence names the phone
 		return cmp.Or(apiErr.ServerMessage, apiErr.Message)
-	case "machine_unreachable": // a preview create the server could not hand to the machine: its own words
+	case "machine_unreachable": // a temporary tunnel create the server could not hand to the machine: its own words
 		return apiErr.Message
 	case "machine_offline":
 		return offlineMachineError(cmp.Or(apiErr.Machine, "the machine")).Error()

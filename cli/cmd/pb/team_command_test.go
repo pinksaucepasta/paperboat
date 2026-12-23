@@ -449,7 +449,7 @@ func TestTeamGetPreservesIdentitySuspensionAndResourcePermissions(t *testing.T) 
 			}
 			continue
 		}
-		for _, want := range []string{"Name: Research crew", "State: suspended", "acct_member admin", "preview preview_1 acct_member use"} {
+		for _, want := range []string{"Name: Research crew", "State: suspended", "acct_member admin", "temporary tunnel tunnel_1 acct_member use"} {
 			if !strings.Contains(strings.Join(strings.Fields(output.String()), " "), want) {
 				t.Errorf("missing %q in %s", want, &output)
 			}

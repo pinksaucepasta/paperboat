@@ -130,7 +130,7 @@ func tunnelCreateTarget(command *cobra.Command, args []string) ([]string, error)
 	if len(args) == 0 {
 		return args, nil
 	}
-	if last := args[len(args)-1]; strings.HasPrefix(strings.ToLower(last), "udp://") { // previews have no UDP, so their parser does not know it
+	if last := args[len(args)-1]; strings.HasPrefix(strings.ToLower(last), "udp://") { // temporary tunnels have no UDP, so their parser does not know it
 		if err := command.Flags().Set("from", last); err != nil {
 			return nil, err
 		}

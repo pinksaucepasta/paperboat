@@ -12,7 +12,7 @@ import (
 )
 
 func previewMakePermanentCommand() *cobra.Command {
-	command := &cobra.Command{Use: "make-permanent <preview>", Short: "Keep a temporary tunnel: same link, no time limit", Args: commandArgs(cobra.ExactArgs(1)), SilenceUsage: true, SilenceErrors: true,
+	command := &cobra.Command{Use: "make-permanent <tunnel>", Short: "Keep a temporary tunnel: same link, no time limit", Args: commandArgs(cobra.ExactArgs(1)), SilenceUsage: true, SilenceErrors: true,
 		RunE: func(command *cobra.Command, args []string) error {
 			name, _ := command.Flags().GetString("name")
 			if command.Flags().Changed("name") {
@@ -31,7 +31,7 @@ func previewMakePermanentCommand() *cobra.Command {
 	return command
 }
 
-// makePreviewPermanent turns the preview into a tunnel in place, for the command and every screen.
+// makePreviewPermanent turns the temporary tunnel into a lasting one in place, for the command and every screen.
 func makePreviewPermanent(ctx context.Context, command *cobra.Command, id, name string) (api.TunnelMutation, error) {
 	client, err := tunnelDependenciesOf(ctx).client(command)
 	if err != nil {
@@ -54,7 +54,7 @@ func permanentPreviewText(tunnel api.Tunnel) string {
 	return fmt.Sprintf("The link is permanent now, as tunnel %s: %s\nIts address, access and domains stay the same, and it has no time limit. Manage it with `pb tunnel show %s`.", tunnel.Name, tunnelAddress(tunnel), tunnel.Name)
 }
 
-// permanentName is the name a preview's tunnel gets when nobody chooses: the first label of its address.
+// permanentName is the name a temporary tunnel gets when it is made permanent and nobody chooses: the first label of its address.
 func permanentName(address string) string {
 	parsed, err := url.Parse(address)
 	if err != nil {
@@ -67,7 +67,7 @@ func permanentName(address string) string {
 	return name
 }
 
-// isSharedFile: a preview of one Inbox file, which has no app behind it and cannot become a tunnel.
+// isSharedFile: a temporary tunnel of one Inbox file, which has no app behind it and cannot become a lasting one.
 func isSharedFile(target string) bool { return strings.HasPrefix(target, "file://") }
 
 // becameTunnel reports whether the tunnel was made lasting. The watch may not have seen it yet when something else ended
@@ -82,7 +82,7 @@ func (c *previewDomainLeaseClient) becameTunnel(ctx context.Context, previewID s
 	return c.permanent.Load()
 }
 
-// endPermanentPreview is how `pb preview` ends once its preview became a tunnel: the watch of the lease, the owner
+// endPermanentPreview is how `pb preview` ends once its temporary tunnel became a lasting one: the watch of the lease, the owner
 // session, the domains or Ctrl+C may end it first, so every end asks the server once.
 func endPermanentPreview(command *cobra.Command, leases *previewDomainLeaseClient, previewID string, said, jsonOutput bool, ended error) error {
 	if said {
@@ -99,7 +99,7 @@ func endPermanentPreview(command *cobra.Command, leases *previewDomainLeaseClien
 	}
 	writer := command.OutOrStdout()
 	if jsonOutput {
-		writer = command.ErrOrStderr() // stdout holds the one preview resource
+		writer = command.ErrOrStderr() // stdout holds the one temporary tunnel resource
 	}
 	_, err := fmt.Fprintf(writer, "The time limit is gone: the link stays up as tunnel %s.\n", name)
 	return err

@@ -104,7 +104,7 @@ func TestPreviewManagedPublicationRetainsOwnerBeyondThirtySeconds(t *testing.T) 
 				t.Error(err)
 			}
 			now := time.Now().UTC()
-			authority.lease = tunnellease.Lease{ID: "prv_publish", AccountID: "acct_cli", ActorID: "actor_cli", OwnerMachineID: "machine_cli", OwnerSessionID: owner, OwnerSessionKind: tunnellease.OwnerSessionLocalLease, Target: tunnellease.LeaseTarget{Scheme: target["scheme"].(string), Address: target["address"].(string)}, AccessMode: "public", Endpoint: "https://preview.example.test", EndpointState: "ready", State: "connecting", AllocationState: "ready", EdgeState: "pending", OriginState: "ready", CreatedAt: now, LastRenewedAt: now, LeaseDeadline: now.Add(30 * time.Second), UserDeadline: &deadline, Generation: 1, ETag: `"ptv1:tunnel:cHJ2X3B1Ymxpc2g:1"`}
+			authority.lease = tunnellease.Lease{ID: "prv_publish", AccountID: "acct_cli", ActorID: "actor_cli", OwnerMachineID: "machine_cli", OwnerSessionID: owner, OwnerSessionKind: tunnellease.OwnerSessionLocalLease, Target: tunnellease.LeaseTarget{Scheme: target["scheme"].(string), Address: target["address"].(string)}, AccessMode: "public", Endpoint: "https://tunnel.example.test", EndpointState: "ready", State: "connecting", AllocationState: "ready", EdgeState: "pending", OriginState: "ready", CreatedAt: now, LastRenewedAt: now, LeaseDeadline: now.Add(30 * time.Second), UserDeadline: &deadline, Generation: 1, ETag: `"ptv1:tunnel:cHJ2X3B1Ymxpc2g:1"`}
 			ownerDone, err := registry.OwnerSessionDoneForTarget("acct_cli", "machine_cli", owner, tunnellease.OwnerSessionLocalLease, authority.lease.Target)
 			if err != nil {
 				t.Error(err)

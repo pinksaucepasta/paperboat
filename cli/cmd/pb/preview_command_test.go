@@ -85,7 +85,7 @@ func TestPreviewCommandSurfaceAndHelp(t *testing.T) {
 	root := newRootCommand()
 	previewCommand, remaining, err := root.Find([]string{"preview"})
 	if err != nil || len(remaining) != 0 || previewCommand == root {
-		t.Fatalf("preview lookup command=%v remaining=%v err=%v", previewCommand, remaining, err)
+		t.Fatalf("temporary tunnel lookup command=%v remaining=%v err=%v", previewCommand, remaining, err)
 	}
 	for _, child := range []string{"list", "stop"} {
 		entry, remaining, err := root.Find([]string{"preview", child})
@@ -93,7 +93,7 @@ func TestPreviewCommandSurfaceAndHelp(t *testing.T) {
 			t.Fatalf("preview %s lookup command=%v remaining=%v err=%v", child, entry, remaining, err)
 		}
 	}
-	for _, removed := range []string{"create", "revoke", "serve", "previews"} {
+	for _, removed := range []string{"create", "revoke", "serve", "temporary tunnels"} {
 		entry, remaining, err := root.Find(strings.Fields(removed))
 		if err != nil || entry != root || len(remaining) != 1 {
 			t.Fatalf("removed command %q is discoverable: command=%v remaining=%v err=%v", removed, entry, remaining, err)
@@ -101,12 +101,12 @@ func TestPreviewCommandSurfaceAndHelp(t *testing.T) {
 	}
 	for _, flagName := range []string{"public", "private", "team", "allow", "ttl", "background", "domain", "json"} {
 		if previewCommand.Flags().Lookup(flagName) == nil {
-			t.Fatalf("preview missing --%s", flagName)
+			t.Fatalf("temporary tunnel missing --%s", flagName)
 		}
 	}
 	for _, removed := range []string{"name", "machine", "indefinite", "detach", "listen-port"} {
 		if previewCommand.Flags().Lookup(removed) != nil {
-			t.Fatalf("preview exposes removed --%s", removed)
+			t.Fatalf("temporary tunnel exposes removed --%s", removed)
 		}
 	}
 
@@ -124,7 +124,7 @@ func TestPreviewCommandSurfaceAndHelp(t *testing.T) {
 			t.Fatalf("help missing %q: %s", want, text)
 		}
 	}
-	for _, removed := range []string{"--name", "preview create", "revoke"} {
+	for _, removed := range []string{"--name", "temporary tunnel create", "revoke"} {
 		if strings.Contains(text, removed) {
 			t.Fatalf("help contains removed %q: %s", removed, text)
 		}
@@ -157,7 +157,7 @@ func TestHostHeaderFlagIsValidatedBeforeAnythingStarts(t *testing.T) {
 	}
 }
 
-// G-48: a refused preview ttl or target is told to the user, not "could not finish the command".
+// G-48: a refused temporary tunnel ttl or target is told to the user, not "could not finish the command".
 func TestPreviewRefusalsNameTheirLimit(t *testing.T) {
 	for _, test := range []struct {
 		args []string
@@ -242,7 +242,7 @@ func TestPreviewForegroundPublishesCanonicalResourceOnlyAfterReadiness(t *testin
 	for output.Len() == 0 {
 		select {
 		case <-deadline:
-			t.Fatal("preview command did not publish output after readiness")
+			t.Fatal("temporary tunnel command did not publish output after readiness")
 		default:
 			time.Sleep(5 * time.Millisecond)
 		}
@@ -265,7 +265,7 @@ func TestPreviewForegroundPublishesCanonicalResourceOnlyAfterReadiness(t *testin
 			t.Fatal(err)
 		}
 	case <-time.After(30 * time.Second):
-		t.Fatal("preview command did not stop after context cancellation")
+		t.Fatal("temporary tunnel command did not stop after context cancellation")
 	}
 	requestsMu.Lock()
 	gotRequests := append([]string(nil), requests...)
@@ -354,7 +354,7 @@ func TestPreviewForegroundProductionOwnerLeaseBindsCreateAndReleasesOnExit(t *te
 	for output.Len() == 0 {
 		select {
 		case <-outputDeadline:
-			t.Fatal("preview command did not publish output")
+			t.Fatal("temporary tunnel command did not publish output")
 		default:
 			time.Sleep(5 * time.Millisecond)
 		}
@@ -363,10 +363,10 @@ func TestPreviewForegroundProductionOwnerLeaseBindsCreateAndReleasesOnExit(t *te
 	select {
 	case err := <-done:
 		if err != nil {
-			t.Fatalf("preview command result=%v local_calls=%v", err, ownerHandler.methods())
+			t.Fatalf("temporary tunnel command result=%v local_calls=%v", err, ownerHandler.methods())
 		}
 	case <-time.After(3 * time.Second):
-		t.Fatal("preview command did not stop")
+		t.Fatal("temporary tunnel command did not stop")
 	}
 	if ownerHandler.count(http.MethodPost) != 1 || ownerHandler.count(http.MethodDelete) != 1 {
 		t.Fatalf("local owner lease calls = %v", ownerHandler.methods())
@@ -440,7 +440,7 @@ func TestPreviewBackgroundReturnsAfterReadyAndLeavesOwnershipWithDaemon(t *testi
 func TestPreviewBackgroundStartupFailureCancelsAndReleasesDaemonOwnership(t *testing.T) {
 	apiServer := newPreviewCommandServer(t, func(r *http.Request, _ map[string]any) (any, string, int) {
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/tunnels" {
-			return map[string]any{"error": map[string]string{"code": "preview_unavailable"}}, "", http.StatusServiceUnavailable
+			return map[string]any{"error": map[string]string{"code": "tunnel_unavailable"}}, "", http.StatusServiceUnavailable
 		}
 		t.Fatalf("unexpected API request %s %s", r.Method, r.URL.Path)
 		return nil, "", http.StatusNotFound
@@ -477,7 +477,7 @@ func TestPreviewBackgroundStartupFailureCancelsAndReleasesDaemonOwnership(t *tes
 	command.SetErr(io.Discard)
 	command.SetArgs([]string{"3000", "--background", "--ttl", "30m"})
 	if err := command.ExecuteContext(context.WithValue(context.Background(), previewDependenciesKey{}, deps)); err == nil {
-		t.Fatal("preview create unexpectedly succeeded")
+		t.Fatal("temporary tunnel create unexpectedly succeeded")
 	}
 	if ownerHandler.count(http.MethodPost) != 1 || ownerHandler.count(http.MethodDelete) != 1 {
 		t.Fatalf("local owner lease calls = %v", ownerHandler.methods())
@@ -485,7 +485,7 @@ func TestPreviewBackgroundStartupFailureCancelsAndReleasesDaemonOwnership(t *tes
 }
 
 // An app that is not running yet does not stop pb preview, as the console publishes the same
-// preview: the CLI says so in one line and publishes, and the daemon keeps the preview.
+// temporary tunnel: the CLI says so in one line and publishes, and the daemon keeps the temporary tunnel.
 func TestPreviewWithoutARunningAppPublishesAndSaysSo(t *testing.T) {
 	apiServer := newPreviewCommandServer(t, func(r *http.Request, body map[string]any) (any, string, int) {
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/tunnels" {
@@ -530,7 +530,7 @@ func TestPreviewWithoutARunningAppPublishesAndSaysSo(t *testing.T) {
 	command.SetErr(&progress)
 	command.SetArgs([]string{"3000", "--background", "--ttl", "30m"})
 	if err := command.ExecuteContext(context.WithValue(context.Background(), previewDependenciesKey{}, deps)); err != nil {
-		t.Fatalf("preview without a running app = %v", err)
+		t.Fatalf("temporary tunnel without a running app = %v", err)
 	}
 	if !strings.Contains(progress.String(), "Nothing answers on port 3000 yet; the address shows 'App not responding' until your app starts.") {
 		t.Fatalf("missing the no-app line: %q", progress.String())
@@ -597,7 +597,7 @@ func TestPreviewForegroundProductionOwnerLeaseHeartbeatFailureCancels(t *testing
 	select {
 	case <-carrier.ready:
 	case <-time.After(30 * time.Second):
-		t.Fatal("preview did not become ready before heartbeat failure")
+		t.Fatal("temporary tunnel did not become ready before heartbeat failure")
 	}
 	select {
 	case err := <-started:
@@ -605,7 +605,7 @@ func TestPreviewForegroundProductionOwnerLeaseHeartbeatFailureCancels(t *testing
 			t.Fatalf("heartbeat result = %v", err)
 		}
 	case <-time.After(4 * time.Second):
-		t.Fatalf("heartbeat failure did not cancel preview; calls=%v transport_puts=%d", ownerHandler.methods(), failTransport.putsCount())
+		t.Fatalf("heartbeat failure did not cancel temporary tunnel; calls=%v transport_puts=%d", ownerHandler.methods(), failTransport.putsCount())
 	}
 	if failTransport.putsCount() == 0 || ownerHandler.count(http.MethodDelete) != 1 {
 		t.Fatalf("local owner lease calls = %v transport_puts=%d", ownerHandler.methods(), failTransport.putsCount())
@@ -665,7 +665,7 @@ func TestPreviewListAndStopUseCanonicalLeaseClient(t *testing.T) {
 	}
 }
 
-// pb preview list shows active previews; --all adds the ended ones the server keeps for 30 days; an explicit
+// pb preview list shows active temporary tunnels; --all adds the ended ones the server keeps for 30 days; an explicit
 // --state wins.
 func TestPreviewListShowsActiveUnlessAll(t *testing.T) {
 	var states []string
@@ -840,7 +840,7 @@ func newPreviewCommandServer(t *testing.T, handler func(*http.Request, map[strin
 			w.Header().Set("ETag", etag)
 		}
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/tunnels" {
-			w.Header().Set("X-Paperboat-Operation-ID", "operation_preview_cli_1")
+			w.Header().Set("X-Paperboat-Operation-ID", "operation_tunnel_cli_1")
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
@@ -886,7 +886,7 @@ func previewCommandLease(id, machine, session, ownerSessionKind, scheme, address
 	return leaseDocument{
 		"id": id, "account_id": "acct_cli", "actor_id": "actor_cli",
 		"owner_machine_id": machine, "owner_session_id": session, "owner_session_kind": ownerSessionKind, "target": map[string]string{"scheme": scheme, "address": address},
-		"access_mode": "public", "endpoint": "https://quiet-river-7.preview.example.test", "endpoint_state": "ready", "lease_deadline": now.Add(time.Hour),
+		"access_mode": "public", "endpoint": "https://quiet-river-7.tunnel.example.test", "endpoint_state": "ready", "lease_deadline": now.Add(time.Hour),
 		"state": state, "allocation_state": map[bool]string{true: "ready", false: "pending"}[state == "ready"], "edge_state": map[bool]string{true: "ready", false: "pending"}[state == "ready"],
 		"origin_state": map[bool]string{true: "ready", false: "unknown"}[state == "ready"], "created_at": now, "last_renewed_at": now,
 	}
@@ -982,7 +982,7 @@ func TestPreviewDomainPollingReportsUnownedFailureAndRecovers(t *testing.T) {
 				}
 			}
 			if !foundRecovery {
-				t.Fatalf("preview recovery event missing or uncorrelated: %+v", recorder.Recent())
+				t.Fatalf("temporary tunnel recovery event missing or uncorrelated: %+v", recorder.Recent())
 			}
 		})
 	}
@@ -1037,7 +1037,7 @@ func TestPreviewReadinessProgressFailureClosesCarrierAndKeepsCauses(t *testing.T
 		t.Fatalf("carrier close count = %d, want one", carrier.closeCalls)
 	}
 	if strings.Contains(err.Error(), "PRIVATE_PROGRESS_WRITER_FAILURE") || strings.Contains(err.Error(), "PRIVATE_CARRIER_CLOSE_FAILURE") {
-		t.Fatalf("preview failure exposed private causes: %q", err.Error())
+		t.Fatalf("temporary tunnel failure exposed private causes: %q", err.Error())
 	}
 }
 
@@ -1067,7 +1067,7 @@ func (s previewCompletionSource) Completions(context.Context) (localapi.Completi
 }
 
 // pb preview stop <TAB> offered nothing: one server list call took ~1.7 s against a 200 ms completion deadline.
-// It reads the daemon's cached live previews instead and never calls the server.
+// It reads the daemon's cached live temporary tunnels instead and never calls the server.
 func TestPreviewStopCompletionReadsTheDaemonCache(t *testing.T) {
 	root := commandRuntimeTestRoot(t)
 	runtimeRoot := filepath.Join(root, "runtime")

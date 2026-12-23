@@ -27,7 +27,15 @@ ALLOWED = [
     # The command.
     (ANY, r"\bpb([ -]|_)preview(?!s)([_-][a-z]+(-[a-z]+)*)?", "the `pb preview` command, its pages and its subcommands"),
     (r"^cli/docs/(cli/pb_preview|man/man1/pb-preview)", r"preview(?!s)", "the command's own reference pages"),
+    # The `pb preview` command's own code, and the values that name the command.
+    (r"^cli/(cmd/pb|internal/preferences)/", r"(?-i:\w+Preview\w*|preview[A-Z0-9]\w*)", "Go identifiers of the `pb preview` command"),
+    (r"^cli/(cmd/pb|internal/preferences)/", r"(covr2setup_)?preview_[a-z_]+\.go", "the files that are the `pb preview` command"),
+    (r"^cli/(cmd/pb|internal/preferences)/", r"[\"'`]preview(?=[\"'`]| (\d|--|%s|http|stop\b|status\b|<|\[))|\"preview tunnel (access|link)", "the command's name as an argument, a `port_action` value or a search word"),
+    (ANY, r"port_action[\"']?( ?[:=] ?| must be )[\"']?preview( or tunnel)?", "the `port_action` preference names the commands"),
+    (r"^cli/README\.md$", r"\"preview\": \{", "the `pb preview` command's defaults in the configuration file"),
     # A look before it happens.
+    (r"^cli/(README\.md|docs/|cmd/pb/preferences_command\.go)", r"`apply` previews|previews a bounded|the previewed file|\bpreview the (bounded )?support-bundle", "dry runs and the support bundle: a look before it happens"),
+    (r"^cli/(cmd/pb/(tunnel_(doctor\w*|command|host_diagnostics)(_test)?|help_text_tunnel)\.go|internal/hostruntime/supportbundle/)", r"\w*preview\w*", "the support bundle shown before it is written"),
     (ANY, r"\w*(seat|deletion|break_?glass|notice|banner|announcement)s?[-_/ ]?preview\w*", "seat price, account deletion, break-glass, notice and banner previews"),
     (ANY, r"\bPreviewSeats\b|/v1/invoices/create_preview|\binvoice preview\b", "the price of a seat change, from Stripe's invoice preview"),
     (ANY, r"status[- ]?bar[-_ ]preview\w*|StatusBar\w*Preview\w*", "`pb config status-bar preview`"),

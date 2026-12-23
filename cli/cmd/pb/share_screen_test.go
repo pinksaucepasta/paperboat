@@ -21,14 +21,14 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const testShareURL = "https://quiet-river-7.preview.example.test"
+const testShareURL = "https://quiet-river-7.tunnel.example.test"
 
 func shareOutput(t *testing.T) func([]string) (string, error) {
 	return func(args []string) (string, error) {
 		var value any
 		switch {
 		case args[0] == "preview" && slices.Contains(args, "--json"):
-			value = previewCommandLease("preview_1", "machine_cli", "session_cli", "local_lease", "http", "127.0.0.1:3000", "ready")
+			value = previewCommandLease("tunnel_1", "machine_cli", "session_cli", "local_lease", "http", "127.0.0.1:3000", "ready")
 			access := "public"
 			for _, mode := range []string{"private", "team"} {
 				if slices.Contains(args, "--"+mode) {
@@ -136,18 +136,18 @@ func TestShareFormRefusesBadValues(t *testing.T) {
 
 // A new lifetime or address is a new link: it is made first, then the old one stops.
 func TestChangingAPreviewsLifetimeReplacesItsLink(t *testing.T) {
-	link := shareLink{temporary: true, id: "preview_old", url: "https://old.example.test", target: "http://127.0.0.1:3000", access: "private", here: true}
+	link := shareLink{temporary: true, id: "tunnel_old", url: "https://old.example.test", target: "http://127.0.0.1:3000", access: "private", here: true}
 	script := &menuScript{t: t, output: shareOutput(t), steps: []menuStep{{pick: "change"}, {cycle: []string{"lifetime"}, pick: "submit"}}}
 	if err := linkMenu(script.command(t.Context()), link); !errors.Is(err, selector.ErrCanceled) {
 		t.Fatal(err)
 	}
-	assertRuns(t, script.runs, "preview http://127.0.0.1:3000 --background --ttl 30m --private --json", "preview stop preview_old")
+	assertRuns(t, script.runs, "preview http://127.0.0.1:3000 --background --ttl 30m --private --json", "preview stop tunnel_old")
 	if last := script.titles[len(script.titles)-1]; last != testShareURL || !slices.Equal(script.copied, []string{testShareURL}) {
 		t.Fatalf("screen %q, copied %q", last, script.copied)
 	}
 }
 
-// Who can open a preview changes in place, from any computer of its owner; another computer offers only that.
+// Who can open a temporary tunnel changes in place, from any computer of its owner; another computer offers only that.
 func TestChangingWhoCanOpenAPreviewKeepsItsLink(t *testing.T) {
 	for _, here := range []bool{true, false} {
 		asked := ""
@@ -157,13 +157,13 @@ func TestChangingWhoCanOpenAPreviewKeepsItsLink(t *testing.T) {
 			}
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			asked = r.Method + " " + r.URL.Path + " " + body.AccessMode
-			lease := previewCommandLease("preview_old", "machine_cli", "session_cli", "local_lease", "http", "127.0.0.1:3000", "ready")
+			lease := previewCommandLease("tunnel_old", "machine_cli", "session_cli", "local_lease", "http", "127.0.0.1:3000", "ready")
 			lease["access_mode"] = body.AccessMode
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("ETag", `"ptv1:tunnel:cHJldmlld19vbGQ:2"`)
 			_ = json.NewEncoder(w).Encode(map[string]any{"data": lease})
 		}))
-		link := shareLink{temporary: true, id: "preview_old", url: "https://old.example.test", target: "http://127.0.0.1:3000", access: "private", here: here}
+		link := shareLink{temporary: true, id: "tunnel_old", url: "https://old.example.test", target: "http://127.0.0.1:3000", access: "private", here: here}
 		script := &menuScript{t: t, steps: []menuStep{{pick: "change"}, {cycle: []string{"access"}, pick: "submit"}}}
 		ctx := withTunnelDependencies(t.Context(), func(d *tunnelDependencies) {
 			d.client = func(*cobra.Command) (*api.Client, error) {
@@ -174,7 +174,7 @@ func TestChangingWhoCanOpenAPreviewKeepsItsLink(t *testing.T) {
 			t.Fatal(err)
 		}
 		server.Close()
-		if asked != "PATCH /v1/tunnels/preview_old team" || len(script.runs) != 0 {
+		if asked != "PATCH /v1/tunnels/tunnel_old team" || len(script.runs) != 0 {
 			t.Fatalf("here=%v: asked %q, ran %q", here, asked, script.runs)
 		}
 		if last := script.titles[len(script.titles)-1]; last != link.url {
@@ -187,7 +187,7 @@ func TestChangingWhoCanOpenAPreviewKeepsItsLink(t *testing.T) {
 }
 
 func TestStoppingALinkAsksFirst(t *testing.T) {
-	link := shareLink{temporary: true, id: "preview_1", url: testShareURL}
+	link := shareLink{temporary: true, id: "tunnel_1", url: testShareURL}
 	for _, yes := range []bool{false, true} {
 		script := &menuScript{t: t, yes: yes, steps: []menuStep{{pick: "stop"}}}
 		err := linkMenu(script.command(t.Context()), link)
@@ -226,7 +226,7 @@ func TestShareScreenPagesLinksAndFindsTheAppsOwnLink(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		data := map[string]any{"items": []any{}, "total": 0}
 		if r.URL.Path == "/v1/tunnels" {
-			lease := previewCommandLease("preview_1", "machine_cli", "session_cli", "local_lease", "http", "127.0.0.1:3000", "ready")
+			lease := previewCommandLease("tunnel_1", "machine_cli", "session_cli", "local_lease", "http", "127.0.0.1:3000", "ready")
 			data = map[string]any{"items": []any{lease}, "next_cursor": "two", "total": 2}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
@@ -251,7 +251,7 @@ func TestShareScreenPagesLinksAndFindsTheAppsOwnLink(t *testing.T) {
 	}
 	data.links[0].here = true
 	items := data.items()
-	if !slices.Equal(itemIDs(items), []string{"app:3000", "app:22", "app:5432", "app:40123", shareOther, "preview:preview_1", "more"}) {
+	if !slices.Equal(itemIDs(items), []string{"app:3000", "app:22", "app:5432", "app:40123", shareOther, "link:tunnel_1", "more"}) {
 		t.Fatalf("rows = %v", itemIDs(items))
 	}
 	if items[0].Description != "node · shared: anyone with the link" || !items[1].Hidden || items[2].Hidden || !items[3].Hidden {
@@ -262,7 +262,7 @@ func TestShareScreenPagesLinksAndFindsTheAppsOwnLink(t *testing.T) {
 func TestShareLinkSaysWhatMatters(t *testing.T) {
 	soon := time.Now().Add(90 * time.Minute)
 	item := shareLink{temporary: true, id: "p", url: testShareURL, target: "http://127.0.0.1:3000", access: "team", state: "origin_unavailable", deadline: &soon}.item()
-	if item.Title != "quiet-river-7.preview.example.test" || item.Description != "app not responding · port 3000 · Teammates you grant access · stops in 1h" {
+	if item.Title != "quiet-river-7.tunnel.example.test" || item.Description != "app not responding · port 3000 · Teammates you grant access · stops in 1h" {
 		t.Fatalf("row = %+v", item)
 	}
 }

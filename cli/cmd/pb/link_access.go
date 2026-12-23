@@ -112,7 +112,7 @@ func (a linkAccess) text() string {
 }
 
 func linkAccessCommand(kind string) *cobra.Command {
-	command := &cobra.Command{Use: "access <" + kind + "> [public|private|team]", Short: "Show or change who can open this " + kind,
+	command := &cobra.Command{Use: "access <tunnel> [public|private|team]", Short: "Show or change who can open this tunnel",
 		Args: commandArgs(linkAccessArgs), SilenceUsage: true, SilenceErrors: true, RunE: func(command *cobra.Command, args []string) error {
 			add, err := accessListFlag(command, viewerAllowFlag)
 			if err != nil {

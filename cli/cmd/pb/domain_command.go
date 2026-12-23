@@ -12,12 +12,12 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// pb domain: domains added once to the workspace, then used by any tunnel or preview hostname under them
+// pb domain: domains added once to the workspace, then used by any tunnel hostname under them
 // (`pb tunnel create --domain app.example.com`, `pb preview --domain app.example.com`), or by the machines' private names.
 func domainCobraCommand() *cobra.Command {
 	root := &cobra.Command{Use: "domain", Short: "Add your own domains to the workspace", Long: `Add a domain you control (example.com or dev.example.com) once. After its DNS records
 are in place and it shows verified, any name one level under it (app.example.com) can be used by
-tunnels and previews with --domain, with HTTPS from one shared certificate. A domain added with
+tunnels with --domain, with HTTPS from one shared certificate. A domain added with
 --for private names your machines instead (homelab.example.com), on your own computers and phones only.`, Args: commandArgs(cobra.NoArgs)}
 	root.AddCommand(domainAddCommandV1(), domainListCommandV1(), domainShowCommandV1(), domainVerifyCommandV1(), domainRemoveCommandV1())
 	return root

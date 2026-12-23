@@ -499,7 +499,7 @@ func nativeLaunchMessage(launch managedssh.NativeLaunchError) string {
 	return "The native SSH or transfer tool could not start. Check that the required tool is installed and executable, then retry; run `pb ssh doctor` to check SSH setup."
 }
 
-// previewSessionLimitMessage names the limit the local service hit: previews this computer keeps open (the daemon's own
+// previewSessionLimitMessage names the limit the local service hit: temporary tunnels this computer keeps open (the daemon's own
 // cap, separate from the plan limit the server enforces), so a user at the cap is not told the service is restarting.
 const previewSessionLimitMessage = "This computer already keeps the most temporary tunnels open that its Paperboat service allows. Stop one you no longer need (pb preview stop), then retry."
 

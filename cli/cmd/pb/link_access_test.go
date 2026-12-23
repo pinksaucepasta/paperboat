@@ -41,7 +41,7 @@ func TestChangingWhoCanOpenALink(t *testing.T) {
 		{"team", "team", false, api.ViewerPolicy{}, []string{"a@example.test"}, nil, "", nil, "private"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			access := linkAccess{Kind: "preview", ID: "preview_1", RouteID: "r", AccessMode: tc.mode, SignIn: tc.free}
+			access := linkAccess{Kind: "preview", ID: "tunnel_1", RouteID: "r", AccessMode: tc.mode, SignIn: tc.free}
 			access.setPolicy(tc.saved)
 			input, err := access.withPeople(tc.add, tc.remove)
 			if tc.refusal != "" {
@@ -72,9 +72,9 @@ func TestWhoCanOpenALinkIsSaidPlainly(t *testing.T) {
 		}
 	}
 	for want, line := range map[string]string{
-		"pb preview access preview_1 --allow": whoCanOpenLine("preview", "preview_1", "public", "signin_required_free"),
-		"anyone with the link":                whoCanOpenLine("preview", "preview_1", "public", "public"),
-		"only you":                            whoCanOpenLine("tunnel", "web", "private", "private"),
+		"pb preview access tunnel_1 --allow": whoCanOpenLine("preview", "tunnel_1", "public", "signin_required_free"),
+		"anyone with the link":               whoCanOpenLine("preview", "tunnel_1", "public", "public"),
+		"only you":                           whoCanOpenLine("tunnel", "web", "private", "private"),
 	} {
 		if !strings.Contains(line, want) {
 			t.Errorf("%q does not say %q", line, want)

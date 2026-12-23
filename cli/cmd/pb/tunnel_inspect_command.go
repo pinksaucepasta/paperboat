@@ -326,7 +326,7 @@ func tunnelInspectCommand() *cobra.Command {
 }
 
 func previewInspectCommand() *cobra.Command {
-	command := tunnelCommand("inspect <preview>", "Show daemon-local HTTP captures", cobra.ExactArgs(1), runPreviewInspect)
+	command := tunnelCommand("inspect <tunnel>", "Show daemon-local HTTP captures", cobra.ExactArgs(1), runPreviewInspect)
 	command.Flags().String("cursor", "", "continue after a capture cursor")
 	command.Flags().Int("limit", 20, "maximum captures per request (1-100)")
 	command.Flags().String("min-size", "", "only captures whose response body is at least this big, for example 100KB or 2MB")
@@ -392,7 +392,7 @@ func readTunnelInspectOptions(command *cobra.Command) (tunnelInspectOptions, err
 	}
 	if (options.withBody || options.withRaw) && !options.enable {
 		return options, usageError{err: errors.New("--body and --raw require --enable"),
-			publicMessage: "--body and --raw only work together with --enable, for example `pb preview inspect <preview> --enable --body`"}
+			publicMessage: "--body and --raw only work together with --enable, for example `pb preview inspect <tunnel> --enable --body`"}
 	}
 	selected := 0
 	for _, active := range []bool{options.purge, options.enable, options.disable, options.captureID != ""} {
@@ -435,7 +435,7 @@ func runTunnelInspect(command *cobra.Command, args []string) error {
 
 func runPreviewInspect(command *cobra.Command, args []string) error {
 	if !validInspectorResourceID(args[0]) {
-		return errors.New("preview argument is invalid")
+		return errors.New("temporary tunnel argument is invalid")
 	}
 	options, err := readTunnelInspectOptions(command)
 	if err != nil {
@@ -574,7 +574,7 @@ func tunnelReplayCommand() *cobra.Command {
 }
 
 func previewReplayCommand() *cobra.Command {
-	command := tunnelCommand("replay <preview> <capture-id>", "Send one captured HTTP request again, as it was or edited", cobra.ExactArgs(2), runPreviewReplay)
+	command := tunnelCommand("replay <tunnel> <capture-id>", "Send one captured HTTP request again, as it was or edited", cobra.ExactArgs(2), runPreviewReplay)
 	command.Flags().String("idempotency-key", "", "explicit idempotency key for safe retry (generated when omitted)")
 	replayEditFlags(command)
 	tunnelJSONFlag(command)
@@ -602,7 +602,7 @@ func runTunnelReplay(command *cobra.Command, args []string) error {
 
 func runPreviewReplay(command *cobra.Command, args []string) error {
 	if !validInspectorResourceID(args[0]) {
-		return errors.New("preview argument is invalid")
+		return errors.New("temporary tunnel argument is invalid")
 	}
 	clients, err := tunnelDependenciesOf(command.Context()).inspector(command)
 	if err != nil {

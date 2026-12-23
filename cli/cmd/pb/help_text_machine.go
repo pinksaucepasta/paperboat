@@ -144,7 +144,7 @@ the pool mode and the relays, each with latency_ms once measured.`,
   pb relay list
   pb relay list --json`},
 	"pb edge": {
-		Long: `Inspect the regions that serve the active workspace's tunnels and previews: Paperboat's
+		Long: `Inspect the regions that serve the active workspace's tunnels: Paperboat's
 regions, or the regions of the self-hosted servers you selected. Listing a region never grants
 a route admission.`,
 		Example: `

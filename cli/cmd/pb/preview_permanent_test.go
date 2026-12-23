@@ -25,12 +25,12 @@ import (
 	"github.com/spf13/pflag"
 )
 
-// permanentAPI is a server with one preview that can be made permanent as tun_1.
+// permanentAPI is a server with one temporary tunnel that can be made permanent as tun_1.
 type permanentAPI struct {
 	mu        sync.Mutex
 	requests  []string // method, path, If-Match generation and body of every change
 	keys      []string
-	target    string // scheme of the preview's target
+	target    string // scheme of the temporary tunnel's target
 	conflicts int    // make-permanent calls answered with a stale generation first
 	refusal   string // error code of make-permanent
 	permanent bool   // the lease says it is lasting now
@@ -151,10 +151,10 @@ func TestMakePermanentKeepsTheLinkAndNamesTheTunnel(t *testing.T) {
 
 func TestMakePermanentRefusalsArePlainSentences(t *testing.T) {
 	for code, want := range map[string]string{
-		"tunnel_name_conflict":  "A tunnel with this name already exists. Choose another name.",
-		"preview_ended":         "This tunnel has ended",
-		"preview_not_permanent": "a shared file always ends",
-		"tunnel_limit_reached":  "plan limit for running tunnels is reached",
+		"tunnel_name_conflict": "A tunnel with this name already exists. Choose another name.",
+		"tunnel_ended":         "This tunnel has ended",
+		"tunnel_not_permanent": "a shared file always ends",
+		"tunnel_limit_reached": "plan limit for running tunnels is reached",
 	} {
 		_, err := runMakePermanent(t, &permanentAPI{refusal: code}, "prv_1")
 		if message := commandFailureMessage(err, classifyCommandFailure(err)); err == nil || !strings.Contains(message, want) || strings.Contains(message, "server words") {
@@ -172,7 +172,7 @@ func TestMakePermanentRefusalsArePlainSentences(t *testing.T) {
 	}
 }
 
-// The link menu and the Change form both make the preview permanent in place, from any computer; nothing is stopped.
+// The link menu and the Change form both make the temporary tunnel permanent in place, from any computer; nothing is stopped.
 func TestScreensMakeAPreviewPermanentInPlace(t *testing.T) {
 	const call = `POST /v1/tunnels/prv_1/make-permanent {"name":"web"}`
 	for name, test := range map[string]struct {
@@ -186,11 +186,11 @@ func TestScreensMakeAPreviewPermanentInPlace(t *testing.T) {
 	} {
 		for _, here := range []bool{true, false} {
 			if name == "change form, no lifetime" && !here {
-				continue // another computer's preview has no lifetime row
+				continue // another computer's temporary tunnel has no lifetime row
 			}
 			server := &permanentAPI{}
 			script := &menuScript{t: t, steps: test.steps, answers: map[string]string{permanentNameTitle: "web"}}
-			link := shareLink{temporary: true, id: "prv_1", url: "https://quiet-river-7.preview.example.test", target: "http://127.0.0.1:3000", access: "private", here: here}
+			link := shareLink{temporary: true, id: "prv_1", url: "https://quiet-river-7.tunnel.example.test", target: "http://127.0.0.1:3000", access: "private", here: here}
 			if err := linkMenu(script.command(server.context(t)), link); !errors.Is(err, selector.ErrCanceled) {
 				t.Fatalf("%s: %v", name, err)
 			}
@@ -203,13 +203,13 @@ func TestScreensMakeAPreviewPermanentInPlace(t *testing.T) {
 			}
 		}
 	}
-	if got := permanentName("https://quiet-river-7.preview.example.test"); got != "quiet-river-7" {
+	if got := permanentName("https://quiet-river-7.tunnel.example.test"); got != "quiet-river-7" {
 		t.Fatalf("offered name %q", got)
 	}
 }
 
 func TestSharedFileIsNotOfferedToBePermanent(t *testing.T) {
-	link := shareLink{temporary: true, id: "prv_1", url: "https://quiet-river-7.preview.example.test", target: "file://item_1", access: "private", here: true}
+	link := shareLink{temporary: true, id: "prv_1", url: "https://quiet-river-7.tunnel.example.test", target: "file://item_1", access: "private", here: true}
 	if slices.Contains(itemIDs(linkItems(link)), "permanent") {
 		t.Fatal("the menu offers it")
 	}
@@ -222,8 +222,8 @@ func TestSharedFileIsNotOfferedToBePermanent(t *testing.T) {
 	}
 }
 
-// watchingCarrier reports the preview ready, then ends as `end` says once it has been made permanent elsewhere: after pb
-// printed its link, since a preview that ends before that was never started.
+// watchingCarrier reports the temporary tunnel ready, then ends as `end` says once it has been made permanent elsewhere: after pb
+// printed its link, since a temporary tunnel that ends before that was never started.
 type watchingCarrier struct {
 	reader  tunnellease.LeaseReader
 	printed chan struct{}
@@ -270,7 +270,7 @@ func newOwnerLeases(t *testing.T) http.Handler {
 	return manager
 }
 
-// A foreground `pb preview` whose preview became a tunnel ends with exit 0 and says so, whichever part of it notices
+// A foreground `pb preview` whose temporary tunnel became a lasting one ends with exit 0 and says so, whichever part of it notices
 // first; any other end stays the failure it was.
 func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 	watched := func(ctx context.Context, reader tunnellease.LeaseReader, id string) error {
@@ -310,7 +310,7 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 				owner, _ = requestLease(body)["owner_session_id"].(string)
 				w.Header().Set("Content-Type", "application/json")
 				w.Header().Set("ETag", permanentETag(1))
-				w.Header().Set("X-Paperboat-Operation-ID", "operation_preview_cli_1")
+				w.Header().Set("X-Paperboat-Operation-ID", "operation_tunnel_cli_1")
 				_ = json.NewEncoder(w).Encode(map[string]any{"data": previewCommandLease("prv_1", "machine_cli", owner, "local_lease", "http", "127.0.0.1:3000", "connecting")})
 			}))
 			defer created.Close()
@@ -358,7 +358,7 @@ func TestForegroundPreviewMadePermanentEndsCleanly(t *testing.T) {
 			switch {
 			case !test.permanent:
 				if (err == nil) != test.stopped || strings.Contains(output.String(), said) {
-					t.Fatalf("a lost preview ended as %v: %q", err, output.String())
+					t.Fatalf("a lost temporary tunnel ended as %v: %q", err, output.String())
 				}
 			case err != nil:
 				t.Fatal(err)
@@ -424,7 +424,7 @@ func TestPreviewAndTunnelShareTheirSettings(t *testing.T) {
 	tunnelNames, tunnelTexts := usage(tunnelCreateCommand())
 	n := len(shared)
 	if !slices.Equal(previewNames[:n], shared) || !slices.Equal(tunnelNames[:n], shared) || !slices.Equal(previewTexts[:n], tunnelTexts[:n]) {
-		t.Fatalf("preview %q\ntunnel %q", previewNames, tunnelNames)
+		t.Fatalf("temporary tunnel %q\ntunnel %q", previewNames, tunnelNames)
 	}
 }
 

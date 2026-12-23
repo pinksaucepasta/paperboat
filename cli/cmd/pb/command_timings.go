@@ -40,7 +40,7 @@ type commandTimings struct {
 	// updateCancelGrace is how long a canceled or expired update waits for the control call to report its own cause.
 	updateCancelGrace time.Duration
 	// accessTunnelHeartbeat: hostd closes the listener of a session that has not beaten within its TTL (a CLI killed
-	// without Release); both numbers live in preview.
+	// without Release); both numbers live in tunnellease.
 	accessTunnelHeartbeat time.Duration
 	// logoutRevocation bounds the server revocation after local sign-out. A server that answers in a few seconds (a slow
 	// link) must still revoke: with 2 s, `pb logout` left the session live on the server, and a running exec or terminal

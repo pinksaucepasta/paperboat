@@ -10,9 +10,9 @@ import (
 
 // ipRulesCommand shows or changes a tunnel's owner IP lists (edge abuse plan 3.5). A
 // list given by flags replaces that list; the other is kept. --clear removes both.
-func ipRulesCommand(kind string) *cobra.Command {
-	command := &cobra.Command{Use: "ip-rules <" + kind + ">", Short: "Show or set which client addresses may open this " + kind,
-		Long: "Without flags, show the " + kind + "'s IP allow and deny lists. --allow and --deny take an address or CIDR and repeat; each replaces that whole list. " +
+func ipRulesCommand() *cobra.Command {
+	command := &cobra.Command{Use: "ip-rules <tunnel>", Short: "Show or set which client addresses may open this tunnel",
+		Long: "Without flags, show the tunnel's IP allow and deny lists. --allow and --deny take an address or CIDR and repeat; each replaces that whole list. " +
 			"An address a deny entry matches is refused, and when the allow list is not empty only its addresses get in. Links answer on IPv4 and IPv6, and one visitor often has both: name both kinds. Refused visitors see 403 \"Access to this link is restricted\".",
 		Args: commandArgs(cobra.ExactArgs(1)), SilenceUsage: true, SilenceErrors: true,
 		RunE: func(command *cobra.Command, args []string) error {

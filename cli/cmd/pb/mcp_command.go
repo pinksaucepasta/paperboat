@@ -55,7 +55,7 @@ The agent uses this computer's pb sign-in, so it can do what you can do with pb 
 pb mcp install; you do not need to run pb mcp yourself.
 
 The agent gets tools to run commands on your machines, read and write files, see and use your terminals, and
-look at or change machines, tunnels, previews, services, access and teams. Calls that let more people in, or
+look at or change machines, tunnels, temporary tunnels, services, access and teams. Calls that let more people in, or
 lose something for good, ask you first in the agent's own window. A client that cannot ask you gets those calls
 refused. Running commands, writing files and typing into terminals follow your agent's own approval settings.
 

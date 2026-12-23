@@ -263,9 +263,9 @@ func allowPreviewRun(t *testing.T, refuse bool) (requests []string, stderr, stdo
 	for !refuse && out.Len() == 0 {
 		select {
 		case err := <-result:
-			t.Fatalf("preview ended before it was published: %v", err)
+			t.Fatalf("temporary tunnel ended before it was published: %v", err)
 		case <-deadline:
-			t.Fatal("preview was not published")
+			t.Fatal("temporary tunnel was not published")
 		default:
 			time.Sleep(5 * time.Millisecond)
 		}
@@ -276,7 +276,7 @@ func allowPreviewRun(t *testing.T, refuse bool) (requests []string, stderr, stdo
 	select {
 	case runErr = <-result:
 	case <-time.After(30 * time.Second):
-		t.Fatal("preview command did not end")
+		t.Fatal("temporary tunnel command did not end")
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -302,11 +302,11 @@ func TestPreviewAllowFailureStopsThePreviewAndNeverPrintsItsAddress(t *testing.T
 	if !errors.As(err, &rejection) || rejection.reason != commandRejectPreviewAllowList {
 		t.Fatalf("error = %v", err)
 	}
-	if strings.Contains(stdout, "preview.example.test") {
-		t.Fatalf("the address of an unshared preview was printed: %q", stdout)
+	if strings.Contains(stdout, "tunnel.example.test") {
+		t.Fatalf("the address of an unshared temporary tunnel was printed: %q", stdout)
 	}
 	if !slices.Contains(requests, "DELETE /v1/tunnels/prv_cli_1") {
-		t.Fatalf("the preview was not stopped: %v", requests)
+		t.Fatalf("the temporary tunnel was not stopped: %v", requests)
 	}
 	if message := commandFailureMessage(err, classifyCommandFailure(err)); !strings.Contains(message, "Nobody but you could open it") {
 		t.Fatalf("message = %q", message)
