@@ -85,7 +85,9 @@ type capacityBrake struct {
 
 type capacityBrakeKey struct{}
 
-func (c *capacity) awaitMaintenance(ctx context.Context, b *capacityBrake) {
+func (c *capacity) awaitMaintenance(ctx context.Context, m fleetMachine) *capacityBrake {
+	known, _ := c.brakes.LoadOrStore(m.id, new(capacityBrake))
+	b := known.(*capacityBrake)
 	for ctx.Err() == nil && b.until.Load() != 0 {
 		b.asking.Lock()
 		if until := b.until.Load(); until != 0 {
@@ -97,6 +99,7 @@ func (c *capacity) awaitMaintenance(ctx context.Context, b *capacityBrake) {
 		}
 		b.asking.Unlock()
 	}
+	return b
 }
 
 func (c *capacity) reset() { c.mu.Lock(); c.calls = map[string]*capacityCall{}; c.mu.Unlock() }
@@ -154,9 +157,7 @@ func (c *capacity) machine(ctx context.Context, m fleetMachine, name, method, pa
 }
 
 func (c *capacity) operation(ctx context.Context, m fleetMachine, name, method, path, operation, etag string, body func(operation string) any) (int, []byte) {
-	known, _ := c.brakes.LoadOrStore(m.id, new(capacityBrake))
-	ctx = context.WithValue(ctx, capacityBrakeKey{}, known)
-	c.awaitMaintenance(ctx, known.(*capacityBrake))
+	ctx = context.WithValue(ctx, capacityBrakeKey{}, c.awaitMaintenance(ctx, m))
 	proofBody := []byte(nil)
 	if body != nil {
 		proofBody, _ = json.Marshal(body(operation))
@@ -320,6 +321,7 @@ func (c *capacity) hold(ctx context.Context, index int, m fleetMachine) {
 	}
 	delay, settled := time.Duration(0), false
 	for ctx.Err() == nil {
+		c.awaitMaintenance(ctx, m)
 		started := time.Now()
 		status, raw := c.machine(ctx, m, "events-wait", http.MethodPost, "/v1/machine-events/wait", func(string) any { return map[string]any{"topics": topics} })
 		if status == http.StatusOK || status == http.StatusNoContent {
