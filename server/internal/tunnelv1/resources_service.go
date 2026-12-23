@@ -140,7 +140,7 @@ func (s *ResourceService) CreateRoute(ctx context.Context, request previewtunnel
 	if err := checkRegionProtocol(input.Region, normalized.Protocol); err != nil {
 		return RouteMutationResult{}, err
 	}
-	opID, auditID, parentAuditID, err := s.mutationIDs()
+	opID, auditID, err := s.mutationIDs()
 	if err != nil {
 		return RouteMutationResult{}, err
 	}
@@ -148,7 +148,7 @@ func (s *ResourceService) CreateRoute(ctx context.Context, request previewtunnel
 	if err != nil {
 		return RouteMutationResult{}, err
 	}
-	record := RouteRecord{OperationID: opID, AuditEventID: auditID, ParentAuditEventID: parentAuditID, AccountID: request.Actor.AccountID, TunnelID: tunnelID,
+	record := RouteRecord{OperationID: opID, AuditEventID: auditID, AccountID: request.Actor.AccountID, TunnelID: tunnelID,
 		RouteID: routeID, Name: normalized.Name, Protocol: dbProtocol(normalized.Protocol), MatchType: normalized.MatchType,
 		Hostname: normalized.Hostname, WildcardSuffix: normalized.WildcardSuffix, PathPrefix: normalized.PathPrefix, Origin: normalized.Origin,
 		Priority: normalized.Priority, ConnectTimeoutMS: normalized.ConnectTimeoutMS, IdleTimeoutMS: normalized.IdleTimeoutMS, MaxConcurrentStreams: normalized.MaxConcurrentStreams,
@@ -192,11 +192,11 @@ func (s *ResourceService) PatchRoute(ctx context.Context, request previewtunnela
 	if err != nil {
 		return RouteMutationResult{}, err
 	}
-	opID, auditID, parentAuditID, err := s.mutationIDs()
+	opID, auditID, err := s.mutationIDs()
 	if err != nil {
 		return RouteMutationResult{}, err
 	}
-	record := RouteRecord{OperationID: opID, AuditEventID: auditID, ParentAuditEventID: parentAuditID, AccountID: request.Actor.AccountID, TunnelID: tunnelID, RouteID: routeID,
+	record := RouteRecord{OperationID: opID, AuditEventID: auditID, AccountID: request.Actor.AccountID, TunnelID: tunnelID, RouteID: routeID,
 		Name: normalized.Name, Protocol: dbProtocol(normalized.Protocol), MatchType: normalized.MatchType, Hostname: normalized.Hostname, WildcardSuffix: normalized.WildcardSuffix,
 		PathPrefix: normalized.PathPrefix, Origin: normalized.Origin, Priority: normalized.Priority, ConnectTimeoutMS: normalized.ConnectTimeoutMS, IdleTimeoutMS: normalized.IdleTimeoutMS,
 		MaxConcurrentStreams: normalized.MaxConcurrentStreams, DesiredState: normalized.DesiredState, ExpectedGeneration: input.Mutation.ExpectedGeneration,
@@ -230,11 +230,11 @@ func (s *ResourceService) DeleteRoute(ctx context.Context, request previewtunnel
 	if err != nil {
 		return RouteMutationResult{}, err
 	}
-	opID, auditID, parentAuditID, err := s.mutationIDs()
+	opID, auditID, err := s.mutationIDs()
 	if err != nil {
 		return RouteMutationResult{}, err
 	}
-	record := RouteRecord{OperationID: opID, AuditEventID: auditID, ParentAuditEventID: parentAuditID, AccountID: request.Actor.AccountID, TunnelID: tunnelID, RouteID: routeID,
+	record := RouteRecord{OperationID: opID, AuditEventID: auditID, AccountID: request.Actor.AccountID, TunnelID: tunnelID, RouteID: routeID,
 		ExpectedGeneration: input.ExpectedGeneration, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash, ActorID: request.Actor.ActorID, AuditActorID: auditActorIDForActor(request.Actor), ActorType: auditActorType(request.Actor),
 		RequestID: request.RequestID, CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID, Now: s.now().UTC()}
 	result, err := s.repository.DeleteResourceRoute(ctx, record)
@@ -348,7 +348,7 @@ func (s *ResourceService) CreateDomain(ctx context.Context, request previewtunne
 	if err != nil {
 		return DomainMutationResult{}, err
 	}
-	opID, auditID, parentAuditID, err := s.mutationIDs()
+	opID, auditID, err := s.mutationIDs()
 	if err != nil {
 		return DomainMutationResult{}, err
 	}
@@ -360,7 +360,7 @@ func (s *ResourceService) CreateDomain(ctx context.Context, request previewtunne
 	if err != nil {
 		return DomainMutationResult{}, err
 	}
-	record := DomainRecord{OperationID: opID, AuditEventID: auditID, ParentAuditEventID: parentAuditID, AccountID: request.Actor.AccountID, TunnelID: tunnelID, DomainID: domainID, RouteID: input.RouteID,
+	record := DomainRecord{OperationID: opID, AuditEventID: auditID, AccountID: request.Actor.AccountID, TunnelID: tunnelID, DomainID: domainID, RouteID: input.RouteID,
 		Hostname: hostname, MatchType: matchType, CertificateStrategy: certificateStrategy, ChallengeReference: "dns-challenge://" + challengeID, DNSProvider: provider, IdempotencyKey: input.Mutation.IdempotencyKey, RequestHash: input.Mutation.RequestHash,
 		ActorID: request.Actor.ActorID, AuditActorID: auditActorIDForActor(request.Actor), ActorType: auditActorType(request.Actor), RequestID: request.RequestID, CorrelationID: request.CorrelationID,
 		SourceMachineID: request.Actor.MachineID, Now: s.now().UTC()}
@@ -391,11 +391,11 @@ func (s *ResourceService) DeleteDomain(ctx context.Context, request previewtunne
 	if err != nil {
 		return DomainMutationResult{}, err
 	}
-	opID, auditID, parentAuditID, err := s.mutationIDs()
+	opID, auditID, err := s.mutationIDs()
 	if err != nil {
 		return DomainMutationResult{}, err
 	}
-	record := DomainRecord{OperationID: opID, AuditEventID: auditID, ParentAuditEventID: parentAuditID, AccountID: request.Actor.AccountID, TunnelID: tunnelID, DomainID: domainID,
+	record := DomainRecord{OperationID: opID, AuditEventID: auditID, AccountID: request.Actor.AccountID, TunnelID: tunnelID, DomainID: domainID,
 		ExpectedGeneration: input.ExpectedGeneration, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash, ActorID: request.Actor.ActorID, AuditActorID: auditActorIDForActor(request.Actor), ActorType: auditActorType(request.Actor),
 		RequestID: request.RequestID, CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID, Now: s.now().UTC()}
 	result, err := s.repository.DeleteResourceDomain(ctx, record)
@@ -529,20 +529,13 @@ func validateResourceListLimit(limit int) error {
 	return nil
 }
 
-func (s *ResourceService) mutationIDs() (string, string, string, error) {
+func (s *ResourceService) mutationIDs() (string, string, error) {
 	op, err := s.newID("operation")
 	if err != nil {
-		return "", "", "", err
+		return "", "", err
 	}
 	audit, err := s.newID("event")
-	if err != nil {
-		return "", "", "", err
-	}
-	parent, err := s.newID("event")
-	if err != nil {
-		return "", "", "", err
-	}
-	return op, audit, parent, nil
+	return op, audit, err
 }
 
 // routeView is the wire view of a route. The stored hostname is the tunnel's identity; visitors of a public TCP or UDP port use

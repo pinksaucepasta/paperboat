@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
@@ -480,7 +481,7 @@ func (s *Store) CreatePreviewLeaseV1(ctx context.Context, input CreatePreviewLea
 		}
 		if err := insertPreviewLeaseAudit(ctx, q, previewLeaseAuditInput{
 			ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-			EventType: "preview.created", ChangeType: "create", Outcome: "changed", ResourceID: input.LeaseID,
+			EventType: "tunnel.started", ChangeType: "create", Outcome: "changed", ResourceID: input.LeaseID,
 			IdempotencyKey: input.IdempotencyKey, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
 			SourceMachineID: input.SourceMachineID, Metadata: map[string]any{
 				"access_mode": input.AccessMode, "allocation_state": "pending", "persistent": false,
@@ -597,7 +598,7 @@ func (s *Store) RenewPreviewLeaseV1(ctx context.Context, input RenewPreviewLease
 		}
 		return insertPreviewLeaseAudit(ctx, q, previewLeaseAuditInput{
 			ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-			EventType: "preview.lease_renewed", ChangeType: "renew", Outcome: "changed", ResourceID: input.PreviewID,
+			EventType: "tunnel.renewed", ChangeType: "renew", Outcome: "changed", ResourceID: input.PreviewID,
 			IdempotencyKey: input.IdempotencyKey, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
 			SourceMachineID: input.SourceMachineID, Metadata: map[string]any{"lease_deadline": input.LeaseDeadline.UTC()}, CreatedAt: now,
 		})
@@ -717,7 +718,7 @@ func (s *Store) StopPreviewLeaseV1(ctx context.Context, input StopPreviewLeaseV1
 		}
 		if err := insertPreviewLeaseAudit(ctx, q, previewLeaseAuditInput{
 			ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-			EventType: "preview.stopped", ChangeType: "stop", Outcome: "changed", ResourceID: input.PreviewID,
+			EventType: "tunnel.stopped", ChangeType: "stop", Outcome: "changed", ResourceID: input.PreviewID,
 			IdempotencyKey: key, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
 			SourceMachineID: input.SourceMachineID, Metadata: map[string]any{"endpoint_released": true}, CreatedAt: now,
 		}); err != nil {
@@ -803,8 +804,8 @@ func (s *Store) MarkPreviewLeaseReadyV1(ctx context.Context, input MarkPreviewLe
 			}
 			return insertPreviewLeaseAudit(ctx, q, previewLeaseAuditInput{
 				ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-				EventType: "preview.failed", ChangeType: "state", Outcome: "changed", ResourceID: input.PreviewID,
-				IdempotencyKey: "preview.failed:" + input.PreviewID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
+				EventType: "tunnel.failed", ChangeType: "state", Outcome: "changed", ResourceID: input.PreviewID,
+				IdempotencyKey: "tunnel.failed:" + input.PreviewID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
 				SourceMachineID: input.SourceMachineID, Metadata: map[string]any{"allocation_state": "failed"}, CreatedAt: now,
 			})
 		}
@@ -814,8 +815,8 @@ func (s *Store) MarkPreviewLeaseReadyV1(ctx context.Context, input MarkPreviewLe
 			}
 			return insertPreviewLeaseAudit(ctx, q, previewLeaseAuditInput{
 				ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-				EventType: "preview.ready", ChangeType: "state", Outcome: "changed", ResourceID: input.PreviewID,
-				IdempotencyKey: "preview.ready:" + input.PreviewID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
+				EventType: "tunnel.published", ChangeType: "state", Outcome: "changed", ResourceID: input.PreviewID,
+				IdempotencyKey: "tunnel.published:" + input.PreviewID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
 				SourceMachineID: input.SourceMachineID, Metadata: map[string]any{"allocation_state": "ready", "edge_state": "ready", "origin_state": "ready"}, CreatedAt: now,
 			})
 		}
@@ -848,8 +849,8 @@ func (s *Store) MarkPreviewLeaseDispatchUncertainV1(ctx context.Context, input M
 		}
 		return insertPreviewLeaseAudit(ctx, tx.Queries(), previewLeaseAuditInput{
 			ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-			EventType: "preview.dispatch_uncertain", ChangeType: "dispatch", Outcome: "uncertain", ResourceID: input.PreviewID,
-			IdempotencyKey: "preview.dispatch_uncertain:" + input.PreviewID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
+			EventType: "tunnel.unconfirmed", ChangeType: "dispatch", Outcome: "uncertain", ResourceID: input.PreviewID,
+			IdempotencyKey: "tunnel.unconfirmed:" + input.PreviewID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
 			SourceMachineID: input.SourceMachineID, Metadata: map[string]any{"error_code": input.ErrorCode}, CreatedAt: now,
 		})
 	})
@@ -892,9 +893,9 @@ func (s *Store) ReconcilePreviewLeasesV1(ctx context.Context, input ReconcilePre
 			}
 			result.Expired = append(result.Expired, record)
 			if err := insertPreviewLeaseAudit(ctx, q, previewLeaseAuditInput{
-				ID: previewLeaseAuditID("preview.expired", record.ID, input.RequestID, input.CorrelationID), AccountID: record.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-				EventType: "preview.expired", ChangeType: "expire", Outcome: "changed", ResourceID: record.ID,
-				IdempotencyKey: "preview.expired:" + record.ID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
+				ID: previewLeaseAuditID("tunnel.expired", record.ID, input.RequestID, input.CorrelationID), AccountID: record.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
+				EventType: "tunnel.expired", ChangeType: "expire", Outcome: "changed", ResourceID: record.ID,
+				IdempotencyKey: "tunnel.expired:" + record.ID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
 				Metadata: map[string]any{"endpoint_released": true}, CreatedAt: now,
 			}); err != nil {
 				return err
@@ -930,9 +931,9 @@ func (s *Store) ReconcilePreviewLeasesV1(ctx context.Context, input ReconcilePre
 			}
 			result.OwnerLost = append(result.OwnerLost, record)
 			if err := insertPreviewLeaseAudit(ctx, q, previewLeaseAuditInput{
-				ID: previewLeaseAuditID("preview.owner_lost", record.ID, input.RequestID, input.CorrelationID), AccountID: record.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-				EventType: "preview.owner_lost", ChangeType: "expire", Outcome: "changed", ResourceID: record.ID,
-				IdempotencyKey: "preview.owner_lost:" + record.ID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
+				ID: previewLeaseAuditID("tunnel.owner_lost", record.ID, input.RequestID, input.CorrelationID), AccountID: record.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
+				EventType: "tunnel.owner_lost", ChangeType: "expire", Outcome: "changed", ResourceID: record.ID,
+				IdempotencyKey: "tunnel.owner_lost:" + record.ID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
 				Metadata: map[string]any{"endpoint_released": true, "owner_grace_seconds": int(input.OwnerGrace / time.Second)}, CreatedAt: now,
 			}); err != nil {
 				return err
@@ -997,7 +998,7 @@ func insertPreviewLeaseAudit(ctx context.Context, q *dbsqlc.Queries, input previ
 	if err != nil {
 		return err
 	}
-	_, err = q.InsertPreviewTunnelAuditEvent(ctx, dbsqlc.InsertPreviewTunnelAuditEventParams{
+	err = audit.WriteTunnelTx(ctx, q, dbsqlc.InsertPreviewTunnelAuditEventParams{
 		ID: input.ID, AccountID: nullString(input.AccountID), ActorID: nullString(input.ActorID),
 		ActorUserID: actorUserID(input.ActorType, input.ActorID), ActorType: input.ActorType, EventType: input.EventType,
 		ChangeType: input.ChangeType, Outcome: input.Outcome, ResourceType: "preview_lease", ResourceID: input.ResourceID,

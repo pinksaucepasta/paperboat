@@ -164,7 +164,7 @@ func (s *WorkspaceService) ChangeAddon(ctx context.Context, account, team, addon
 			return Workspace{}, err
 		}
 		err = s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-			return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: "billing.addon_changed", ResourceType: "team", ResourceID: team,
+			return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: "plan.addons_changed", ResourceType: "team", ResourceID: team,
 				Metadata: map[string]any{"addon": addon, "previous_addon": previous, "accepted_refund_policy": consent}})
 		})
 		if err != nil {

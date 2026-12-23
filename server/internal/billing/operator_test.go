@@ -14,6 +14,7 @@ func TestHTTPStripeClientGetPriceValidatesRecurringLicensedPrice(t *testing.T) {
 	}{
 		{"valid", `{"id":"price_ok","object":"price","active":true,"livemode":false,"currency":"usd","product":"prod_ok","type":"recurring","unit_amount":1200,"recurring":{"interval":"month","interval_count":1,"usage_type":"licensed"}}`, false},
 		{"inactive-archive", `{"id":"price_ok","object":"price","active":false,"livemode":false,"currency":"usd","product":"prod_ok","type":"recurring","unit_amount":1200,"recurring":{"interval":"month","interval_count":1,"usage_type":"licensed"}}`, false},
+		{"free", `{"id":"price_ok","object":"price","active":true,"livemode":false,"currency":"usd","product":"prod_ok","type":"recurring","unit_amount":0,"recurring":{"interval":"month","interval_count":1,"usage_type":"licensed"}}`, true},
 		{"metered", `{"id":"price_ok","object":"price","active":true,"livemode":false,"currency":"usd","product":"prod_ok","type":"recurring","unit_amount":1200,"recurring":{"interval":"month","interval_count":1,"usage_type":"metered"}}`, true},
 		{"custom-amount", `{"id":"price_ok","object":"price","active":true,"livemode":false,"currency":"usd","product":"prod_ok","type":"recurring","unit_amount":null,"recurring":{"interval":"month","interval_count":1,"usage_type":"licensed"}}`, true},
 		{"invalid-currency", `{"id":"price_ok","object":"price","active":true,"livemode":false,"currency":"US","product":"prod_ok","type":"recurring","unit_amount":1200,"recurring":{"interval":"month","interval_count":1,"usage_type":"licensed"}}`, true},
@@ -48,7 +49,11 @@ func TestOperatorInputValidation(t *testing.T) {
 	if validateProductInput(ProductInput{DisplayName: "Plan", ProviderPriceID: "price", CatalogType: "personal_subscription", AllowanceBytes: &negative}) == nil {
 		t.Fatal("negative allowance accepted")
 	}
-	if !invalidPolicy(OperatorPolicy{PersonalAllowanceBytes: &negative, Revision: 1}) {
-		t.Fatal("negative policy accepted")
+	if !invalidPolicy(OperatorPolicy{PersonalAllowanceBytes: &negative, Revision: 1}) || !invalidPolicy(OperatorPolicy{Revision: 1}) {
+		t.Fatal("a negative or missing amount for Free accepted")
+	}
+	amount := int64(1)
+	if validateProductInput(ProductInput{DisplayName: "Plan", ProviderPriceID: "price", CatalogType: "team_subscription", AllowanceBytes: &amount}) == nil {
+		t.Fatal("a team plan with an amount of its own accepted, which no team would get")
 	}
 }

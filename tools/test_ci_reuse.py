@@ -30,7 +30,7 @@ class Keys(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         sh("git", "init", "-q", cwd=self.dir.name)
-        files = {f"{a}/file.txt": "1" for a in ci_reuse.AREAS} | {"tools/x.sh": "1", "go.work": "1", "CHECKLIST.md": "1", "WHITEBOARD.md": "1",
+        files = {f"{a}/file.txt": "1" for a in ci_reuse.AREAS} | {"tools/x.sh": "1", "go.work": "1", "package.json": "1", "bun.lock": "1", "turbo.json": "1", "CHECKLIST.md": "1", "WHITEBOARD.md": "1",
                                                                    "server/docs/openapi.json": "1", "helper/deploy/install.sh": "1",
                                                                    "server/internal/httpapi/operator_handlers.go": "1"} | {f"{d}/a_test.go": "1" for d in (
             "cli/cmd/pb", "cli/cmd/browserterminal-wasm", "shared", "relay", "relay/selfhost", "server", "edge")}
@@ -117,6 +117,12 @@ class Keys(unittest.TestCase):
                     commit(self.dir.name, {path: str(len(path)) + "x"})
                     self.assertNotEqual(ci_reuse.key(module, "HEAD"), ci_reuse.key(module, self.base))
                     sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
+
+    def test_the_shared_web_package_and_the_workspace_files_rerun_both_apps_and_no_go_group(self):
+        for path in ("packages/file.txt", "packages/ui/components/x.tsx", "package.json", "bun.lock", "turbo.json"):
+            with self.subTest(path=path):
+                self.assertEqual(self.changed(path), {"console", "admin", "mobile", "policy"})  # mobile: its device icon check runs the console
+                sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
 
     def test_smoke_reads_cli_shared_and_the_checklist(self):
         for path in ("cli/file.txt", "shared/file.txt", "CHECKLIST.md"):

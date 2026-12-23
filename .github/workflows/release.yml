@@ -1943,7 +1943,10 @@ jobs:
           bun install --frozen-lockfile
           bun run build
           rm -rf "$NEXT_DIST_DIR/cache"
-          tar -czf ../console-build.tgz package.json bun.lock bunfig.toml next.config.ts patches public "$NEXT_DIST_DIR"
+          # What the host needs, in the repository's own layout: the build links to its packages by relative path.
+          cd ..
+          tar -czf console-build.tgz package.json bun.lock */package.json packages/*/package.json \
+            console/{bunfig.toml,next.config.ts,patches,public,"$NEXT_DIST_DIR"}
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with: {name: console-build, path: console-build.tgz, retention-days: 3, if-no-files-found: error}
 

@@ -83,7 +83,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/releaseauthority"
 	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/retention"
-	"github.com/pinksaucepasta/paperboat/server/internal/revenue"
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
@@ -242,7 +241,7 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	policyContext, cancelPolicy := context.WithTimeout(context.Background(), opts.Config.HTTP.RequestTimeout)
-	policyErr := workspaceBilling.InitializeAllowancePolicy(policyContext, opts.Config.Billing.PersonalAllowanceBytes, opts.Config.Billing.TeamAllowanceBytes)
+	policyErr := workspaceBilling.InitializeAllowancePolicy(policyContext, opts.Config.Billing.PersonalAllowanceBytes)
 	cancelPolicy()
 	if policyErr != nil {
 		_ = store.Close()
@@ -721,11 +720,6 @@ func New(opts Options) (*App, error) {
 			return nil, err
 		}
 	}
-	reportingService, err := operatorreporting.New(store, auditWriter, operatorreporting.Config{BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken})
-	if err != nil {
-		_ = store.Close()
-		return nil, err
-	}
 	mailEnabled := opts.Config.Mail.Enabled(opts.Config.Secrets.ResendAPIKey)
 	if opts.Config.Mail.RecordOnly {
 		opts.Logger.Warn("mail record-only is on: transactional mail is queued and marked recorded, none is sent")
@@ -844,16 +838,15 @@ func New(opts Options) (*App, error) {
 		ServerNodes:              newServerNodeEnroller(store, opts.Config),
 		Database:                 store,
 		TestFixtures:             fixturesService,
-		OperatorReporting:        reportingService,
-		OperatorMoney:            moneyService(stripeClient, store),
 		OperatorAnalytics:        posthogquery.New(posthogquery.Config{Host: opts.Config.Analytics.PostHogHost, ProjectID: opts.Config.Analytics.PostHogProjectID, Key: opts.Config.Secrets.PostHogPersonalKey}),
+		OperatorReporting:        operatorreporting.New(operatorreporting.Config{BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken}),
 		Operator:                 operatorService,
 		OperatorAuth:             operatorAuthService,
 		OperatorHealth:           telemetryHealth,
 		OperatorActions:          operatorActions,
 		AbuseReports:             abuseReports,
 		IPRules:                  accessrules.New(store),
-		OperatorBilling:          billing.NewOperatorService(store, priceReader, opts.Config.Business),
+		OperatorBilling:          billing.NewOperatorService(store, priceReader, opts.Config),
 		OperatorAudit:            auditWriter,
 		Selfhost:                 &httpapi.SelfhostHandlers{Service: selfhostService, Floors: map[string]httpapi.NodeUpdatePolicy{"pbh": nodeFloors["pbh"], "edge": nodeFloors["edge"], "relay": nodeFloors["relay"]}, PortProbeLimit: ratelimit.New(opts.Config.RateLimits.SelfhostPortProbePerMinute, opts.Config.RateLimits.SelfhostPortProbeBurst, opts.Config.RateLimits.MaxClients)},
 		Config:                   opts.Config,
@@ -980,13 +973,7 @@ func New(opts Options) (*App, error) {
 			return controlplane.NodeUpdateState(ctx, release, component, version, time.Now())
 		})
 	}), progress))
-	if opts.Config.ReleaseDirectory != "" {
-		releaseNotices := announcements.New(store)
-		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_release_expiry_notices", periodicPreviewTunnelWorker(10*time.Minute, func(ctx context.Context) error {
-			return releaseExpiryNotices(ctx, opts.Config.ReleaseDirectory, releaseNotices, time.Now())
-		}), progress))
-	}
-	// The Fleet page's rollout chart: today's version counts, rewritten every 10 minutes (fleet_version_daily).
+	// The Releases page's rollout chart: today's version counts, rewritten every 10 minutes (fleet_version_daily).
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_fleet_snapshot", periodicPreviewTunnelWorker(10*time.Minute, operatorService.SnapshotFleet), progress))
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_recipe_machines", periodicPreviewTunnelWorker(time.Minute, recipeService.CollectMachines), progress))
 	// The table policies find their rows by scanning past the ones still kept, so an idle pass costs the most on the largest
@@ -1249,7 +1236,6 @@ func newServerNodeEnroller(store *db.DB, cfg config.Config) *servernodes.Enrolle
 	return e
 }
 
-// moneyService reads Stripe for the operator money page; with no Stripe key it is the unconfigured service.
 // newStripeClient is nil without a key. Only production may charge real cards: anywhere else a live key is refused.
 func newStripeClient(cfg config.Config) billing.StripeClient {
 	if cfg.Secrets.StripeAPIKey == "" {
@@ -1257,12 +1243,4 @@ func newStripeClient(cfg config.Config) billing.StripeClient {
 	}
 	return billing.HTTPStripeClient{BaseURL: cfg.Providers.Stripe.BaseURL, APIKey: cfg.Secrets.StripeAPIKey,
 		AutomaticTax: cfg.Business.StripeTax, AllowLive: cfg.Environment == config.EnvironmentProduction}
-}
-
-func moneyService(client billing.StripeClient, store *db.DB) *revenue.Service {
-	getter, ok := client.(revenue.Getter)
-	if !ok {
-		return revenue.New(nil, nil)
-	}
-	return revenue.New(getter, revenue.Records{Store: store})
 }

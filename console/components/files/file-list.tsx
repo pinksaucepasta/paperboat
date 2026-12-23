@@ -24,7 +24,8 @@ import { SendFilesButton, SendFilesDialog } from "@/components/files/file-dialog
 import { DropOverlay, usePageFileDrop } from "@/components/file-drop"
 import { ShareDialog, ShareFileButton } from "@/components/files/share-dialog"
 import { Transfers } from "@/components/files/transfers"
-import { ConfirmAction, ListToolbar, useListScope } from "@/components/list-toolbar"
+import { useListScope } from "@/components/list-scope"
+import { ConfirmAction, ListToolbar } from "@/components/list-toolbar"
 import { ListPager } from "@/components/list-pager"
 import { MachineChooser } from "@/components/machine-chooser"
 import { useCurrentMachine } from "@/components/machine-shell"
@@ -39,6 +40,7 @@ import { SectionHeading } from "@/components/section"
 import { errorToast } from "@/components/error-reference"
 import { usePageParam } from "@/lib/use-page-param"
 import { useShellState } from "@/lib/use-shell-state"
+import { ListHead, ListTable } from "@/components/list-table"
 
 const filesOf = (id: string) => `/files?machine=${encodeURIComponent(id)}`
 
@@ -203,7 +205,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
           </ListToolbar>
 
           {!(inbox.isError && !inbox.data) && (
-            <table className="w-full table-fixed text-sm">
+            <ListTable>
               <colgroup>
                 <col className="w-10" />
                 <col />
@@ -211,8 +213,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
                 <col className="hidden w-[16%] sm:table-column" />
                 <col className="w-12" />
               </colgroup>
-              <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-                <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+              <ListHead>
                   <th>
                     <Checkbox
                       aria-label="Select all"
@@ -225,8 +226,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
                   <th className="hidden text-right sm:table-cell">Size</th>
                   <th className="hidden sm:table-cell">Received</th>
                   <th className="w-12" aria-label="Actions" />
-                </tr>
-              </thead>
+                </ListHead>
               <tbody className="divide-y divide-divider border-b border-divider">
                 {loading && !rows.length ? (
                   <TableRowsSkeleton
@@ -250,7 +250,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
                   ))
                 )}
               </tbody>
-            </table>
+            </ListTable>
           )}
           <ListPager page={page} size={cursorPageSize} total={rows.length} go={pages.go} />
           {!loading && rows.length === 0 && q && (
