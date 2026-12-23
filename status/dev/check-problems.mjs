@@ -21,7 +21,7 @@ const jwk = { ...(await crypto.subtle.exportKey("jwk", pair.publicKey)), kid: "k
 const unsigned = `${b64(JSON.stringify({ alg: "RS256", kid: "k1" }))}.${b64(JSON.stringify({ iss: "https://team.cloudflareaccess.com", aud: ["aud-1"], exp: Date.now() / 1000 + 600, email: "owner@example.test" }))}`
 const jwt = `${unsigned}.${b64(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", pair.privateKey, Buffer.from(unsigned)))}`
 globalThis.fetch = async () => Response.json({ keys: [jwk] })
-const e = { DB: env.DB, PROBE_KEYS: "{}", ACCESS_TEAM: "team", ACCESS_AUD: "aud-1", GITHUB_WEBHOOK_SECRET: "x", HOST_KEYS: JSON.stringify({ server: "s", db: "d", console: "c", deploy: "p" }) }
+const e = { DB: env.DB, PROBE_KEYS: "{}", ACCESS_TEAM: "team", ACCESS_AUD: "aud-1", GITHUB_WEBHOOK_SECRET: "x", HOST_KEYS: JSON.stringify(Object.fromEntries(["server", "db", "console", "deploy"].map((n) => [n, "k".repeat(40)]))) }
 
 const now = Date.now(), put = (id, state) => env.DB.prepare("INSERT OR REPLACE INTO sources (id, seen, state) VALUES (?, ?, ?)").bind(id, now, JSON.stringify(state)).run()
 await put("server", { usage: { cpu: 12, memory: 48, files: 2, disks: { "/": 61 } } })
