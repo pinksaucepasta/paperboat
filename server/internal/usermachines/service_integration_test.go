@@ -988,6 +988,48 @@ authenticated_setup_cli_session_id,authenticated_setup_operation_id,authenticate
 	if err := store.SQL().QueryRowContext(ctx, `SELECT state,revoked_at FROM paperboat.control_helper_enrollments WHERE id=$1`, replacementEnrollmentID).Scan(&replacementState, &replacementRevokedAt); err != nil || replacementState != "revoked" || !replacementRevokedAt.Valid {
 		t.Fatalf("authenticated recovery replacement grant state=%q revoked_at=%v err=%v", replacementState, replacementRevokedAt, err)
 	}
+	// A recovery left unfinished until its grant expired keeps its operation key; recovering again gets a new grant that binds.
+	recoverAgain := func(bind bool) (HelperEnrollmentGrant, error) {
+		begun, err := store.Queries().BeginUserMachineInstallationRecovery(ctx, dbsqlc.BeginUserMachineInstallationRecoveryParams{
+			ID: pairingID, VerifierHash: verifierHash[:], PublicIdentityKey: sql.NullString{String: publicKey, Valid: true},
+			OperationKey: sql.NullString{String: "unused-" + suffix, Valid: true}, RecoveryAfter: sql.NullTime{Time: time.Now().Add(-time.Hour), Valid: true}, ExpiresAt: time.Now().Add(10 * time.Minute),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		recoveryGuard := func(ctx context.Context, tx *db.Tx, enrollmentID string) error {
+			if enrollmentID == "" {
+				return nil
+			}
+			if !bind {
+				return unavailable
+			}
+			if n, err := tx.Queries().BindAuthenticatedMachineInstallationHelperEnrollment(ctx, dbsqlc.BindAuthenticatedMachineInstallationHelperEnrollmentParams{ID: pairingID, HelperEnrollmentID: sql.NullString{String: enrollmentID, Valid: true}}); err != nil || n != 1 {
+				return errors.Join(err, ErrInstallationUnavailable)
+			}
+			return nil
+		}
+		return PersistAuthenticatedHelperEnrollment(ctx, store, environmentID, recoveryGuard, func(ctx context.Context) (HelperEnrollmentGrant, error) {
+			grant, err := enrollments.Issue(ctx, userID, begun.InstallationRecoveryOperationKey.String, environmentID, 10*time.Minute)
+			issued = grant
+			return HelperEnrollmentGrant{EnrollmentID: grant.EnrollmentID, HelperID: grant.HelperID, Credential: grant.Credential, ExpiresAt: grant.ExpiresAt}, err
+		})
+	}
+	if _, err := recoverAgain(false); !errors.Is(err, unavailable) {
+		t.Fatalf("unfinished recovery: %v", err)
+	}
+	unfinished := issued.EnrollmentID
+	for query, id := range map[string]string{
+		`UPDATE paperboat.control_helper_enrollments SET expires_at=now()-interval '1 minute' WHERE id=$1`: unfinished,
+		`UPDATE paperboat.user_machine_pairings SET expires_at=now()-interval '1 minute' WHERE id=$1`:      pairingID,
+	} {
+		if _, err := store.SQL().ExecContext(ctx, query, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if grant, err := recoverAgain(true); err != nil || grant.EnrollmentID == "" || grant.EnrollmentID == unfinished {
+		t.Fatalf("recovery after the grant expired: grant=%q, unfinished %q, err=%v", grant.EnrollmentID, unfinished, err)
+	}
 }
 
 func TestEntitlementRevocationExpiresAuthenticatedHostGrant(t *testing.T) {
