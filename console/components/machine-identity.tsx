@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation"
 import type { Machine } from "@/lib/api"
-import { useMachineHostnames } from "@/lib/machine-domains"
+import { useMachineDomains } from "@/lib/machine-domains"
 import { Input } from "@/components/ui/input"
 import { DeviceIcon } from "@/components/device-icon"
 import { EditPencil, InPlaceButtons, inPlaceInput } from "@/components/in-place"
@@ -38,7 +38,7 @@ export function MachineTitle({ machine }: { machine: Machine }) {
 
 function TitleEditor({ machine, onDone }: { machine: Machine; onDone: () => void }) {
   const edit = useMachineEdit(machine, onDone)
-  const [hostname] = useMachineHostnames(edit.finalName)
+  const [domain] = useMachineDomains()
   const nameChanged = edit.finalName !== machine.alias
   return (
     <form
@@ -76,9 +76,9 @@ function TitleEditor({ machine, onDone }: { machine: Machine; onDone: () => void
             <ErrorMessage error={edit.save.error} />
           ) : (
             (edit.problem ??
-            (hostname && (
+            (domain && (
               <>
-                Reachable as <span className="font-mono">{hostname}</span>
+                Reachable as <span className="font-mono">{`${edit.finalName}.${domain}`}</span>
               </>
             )))
           )}

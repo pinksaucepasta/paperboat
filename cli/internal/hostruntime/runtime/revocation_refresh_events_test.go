@@ -4,6 +4,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -119,6 +120,82 @@ func TestRevocationRefreshHourlySafety(t *testing.T) {
 		synctest.Wait()
 		if fetches.Load() != 3 {
 			t.Fatalf("push refreshes: %d", fetches.Load())
+		}
+	})
+}
+
+// Access taken away while the server restarts: the machine's stream comes back, says at once that access changed, and
+// the running operation ends within seconds. Nothing refreshes everything later, so this is the only way it hears it.
+func TestAccessTakenAwayDuringARestartEndsWithinSeconds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var down, revoked atomic.Bool
+		var generation atomic.Int64
+		generation.Store(4)
+		cut := make(chan struct{})
+		refused := errors.New("connection refused")
+		hub, err := machineevents.NewWithWaiter(func(ctx context.Context, known map[machineevents.Topic]int64) (map[machineevents.Topic]int64, error) {
+			if down.Load() {
+				return nil, refused
+			}
+			if now := generation.Load(); known[machineevents.TopicMachineAccess] < now {
+				return map[machineevents.Topic]int64{machineevents.TopicMachineAccess: now}, nil
+			}
+			select {
+			case <-cut:
+				return nil, refused
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cache := auth.NewRevocationCache()
+		_, ended, release, err := cache.Watch("jti-running")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		service, err := newRevocationRefreshService("https://control.example.test/v1/helper-trust/revocations", revocationTestAuth{}, revocationTestAuth{}, func() (string, error) { return "operation_test", nil }, cache, revocationRoundTripper(func(r *http.Request) (*http.Response, error) {
+			if down.Load() {
+				return nil, refused
+			}
+			answer := `{"jtis":[]}`
+			if revoked.Load() {
+				answer = `{"jtis":["jti-running"]}`
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(answer)), Header: make(http.Header), Request: r}, nil
+		}), 15*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		service.events = hub.Subscribe(machineevents.TopicMachineAccess)
+		if err := hub.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		defer hub.Shutdown(context.Background())
+		if err := service.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		defer service.Shutdown(context.Background())
+		time.Sleep(time.Minute)
+		synctest.Wait()
+
+		stopped := time.Now()
+		down.Store(true)
+		cut <- struct{}{}
+		time.Sleep(time.Second)
+		revoked.Store(true)
+		generation.Add(1)
+		time.Sleep(2 * time.Second)
+		down.Store(false)
+		select {
+		case <-ended:
+		case <-time.After(time.Minute):
+			t.Fatal("the operation went on although its access was taken away during the restart")
+		}
+		if took := time.Since(stopped); took > 10*time.Second {
+			t.Fatalf("the operation ended %v after the server went down for 3 s", took)
 		}
 	})
 }

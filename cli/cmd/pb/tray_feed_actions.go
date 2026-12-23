@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tray"
+	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
 // Bounds of the menu's longer actions: an update as `pb update` allows, a sign-in as long as the server's
@@ -215,19 +216,19 @@ func (f *trayFeed) openConsole(path string, query url.Values) error {
 // sshCommand is the command that reaches a machine with the managed SSH configuration (`pb ssh` before it is set up).
 func (f *trayFeed) sshCommand(machineID string) (string, error) {
 	f.mu.Lock()
-	machines, domain := f.state.Machines, f.state.Snapshot.SSHNames().Shown()
+	machines, names := f.state.Machines, f.state.Snapshot.SSHNames()
 	f.mu.Unlock()
 	for _, machine := range machines {
 		if machine.ID != machineID {
 			continue
 		}
-		return traySSHCommand(machine, domain), nil
+		return traySSHCommand(machine, names), nil
 	}
 	return "", errors.New("that machine is no longer in this workspace")
 }
 
-func traySSHCommand(machine localapi.MachineStatus, domain string) string {
-	if domain == "" {
+func traySSHCommand(machine localapi.MachineStatus, names sshnames.Endings) string {
+	if names.Canonical() == "" {
 		return "pb ssh " + machine.Alias
 	}
 	command := "ssh "
@@ -237,7 +238,7 @@ func traySSHCommand(machine localapi.MachineStatus, domain string) string {
 	if machine.SSHUser != "" {
 		command += machine.SSHUser + "@"
 	}
-	return command + strings.ToLower(machine.Alias+"."+domain)
+	return command + strings.ToLower(names.Hosts(machine.Alias)[0])
 }
 
 // signIn runs `pb login --json`, opens the approval page it names and waits for the approval.

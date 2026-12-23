@@ -2,6 +2,8 @@
 // hostname under them (ngrok reserved domains, Vercel team domains). A domain is verified once by its
 // _acme-challenge CNAME, which also delegates DNS-01 for one wildcard certificate (the domain and *.domain)
 // that every hostname under it reuses. Tunnel and preview hostnames point at the workspace domain.
+// A domain for private access (PurposePrivate) instead names the workspace's machines on its own computers and phones; it never
+// has a tunnel, a preview or a certificate here (private.go).
 package workspacedomain
 
 import (
@@ -12,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"log/slog"
 	"net"
 	"regexp"
@@ -40,22 +43,32 @@ var (
 	ErrNotCovered      = errors.New("hostname is not under a domain of this workspace")
 	ErrNotVerified     = errors.New("domain is not verified yet")
 	ErrUnavailable     = errors.New("workspace domains are not configured on this server")
+	ErrInvalidPurpose  = errors.New("domain purpose is invalid")
+	ErrOtherPurpose    = errors.New("domain is already added for the other purpose")
+	ErrPrivateExists   = errors.New("workspace already has a private domain")
 )
 
 // Config is the server configuration the DNS instructions come from.
 type Config struct {
 	ChallengeZone string // Paperboat-owned zone the _acme-challenge CNAMEs point into
 	RoutingBase   string // the platform tunnel wildcard base the routing CNAME points into
+	// LocalDomain and SSHEndings are the names every machine already has; a private domain is neither above nor below one.
+	LocalDomain string
+	SSHEndings  []string
 }
 
 type Service struct {
 	db  *db.DB
 	cfg Config
 	now func() time.Time
+	// lookup answers CheckPrivateName, nameChecks bounds how many run at once; tests replace both.
+	lookup     DNSLookup
+	nameChecks []chan struct{}
+	laneSeed   maphash.Seed
 }
 
 func New(database *db.DB, cfg Config) *Service {
-	return &Service{db: database, cfg: cfg, now: func() time.Time { return time.Now().UTC() }}
+	return &Service{db: database, cfg: cfg, now: func() time.Time { return time.Now().UTC() }, lookup: SystemDNS, nameChecks: newNameCheckLanes(), laneSeed: maphash.MakeSeed()}
 }
 
 // Record is one DNS record the user adds at their provider.
@@ -63,7 +76,7 @@ type Record struct {
 	Name     string `json:"name"`
 	Type     string `json:"type"`
 	Value    string `json:"value"`
-	Purpose  string `json:"purpose"` // verification, routing, region_routing or apex_routing
+	Purpose  string `json:"purpose"` // verification, routing, region_routing, apex_routing or private_access
 	Required bool   `json:"required"`
 	// Status is RecordVerified, RecordWrongAddress, RecordMissing, RecordPending or RecordNotChecked.
 	Status         string   `json:"record_status"`
@@ -92,7 +105,8 @@ type View struct {
 	ID          string   `json:"id"`
 	Hostname    string   `json:"hostname"`
 	Workspace   string   `json:"workspace"`
-	State       string   `json:"state"` // pending_dns, verified, failed
+	Purpose     string   `json:"purpose"` // PurposeTunnels or PurposePrivate
+	State       string   `json:"state"`   // pending_dns, verified, failed
 	Records     []Record `json:"records"`
 	Observed    []string `json:"observed_records"`
 	DNSHealth   string   `json:"dns_health"` // HealthHealthy, HealthWrongAddress, HealthMissing or HealthChecking
@@ -101,7 +115,7 @@ type View struct {
 	VerifiedAt  *string  `json:"verified_at,omitempty"`
 	DNSFailure  *Failure `json:"dns_failure,omitempty"`
 	Certificate struct {
-		State     string   `json:"state"` // pending, ready, failed
+		State     string   `json:"state"` // pending, ready, failed; not_applicable for a private domain
 		ExpiresAt *string  `json:"expires_at,omitempty"`
 		Failure   *Failure `json:"failure,omitempty"`
 	} `json:"certificate"`
@@ -170,13 +184,22 @@ func requireManager(ctx context.Context, tx *db.Tx, account string, ws workspace
 
 // Add claims hostname for the selected workspace. A hostname another workspace added but never verified is
 // taken over: only a verified domain blocks a claim, so nobody can squat a domain they do not control.
-func (s *Service) Add(ctx context.Context, account, actor, raw string) (View, error) {
+func (s *Service) Add(ctx context.Context, account, actor, raw, purpose string) (View, error) {
 	if s.cfg.ChallengeZone == "" || s.cfg.RoutingBase == "" {
 		return View{}, ErrUnavailable
 	}
 	hostname, err := NormalizeHostname(raw)
 	if err != nil {
 		return View{}, err
+	}
+	switch purpose {
+	case PurposeTunnels:
+	case PurposePrivate:
+		if err := s.checkPrivate(hostname); err != nil {
+			return View{}, err
+		}
+	default:
+		return View{}, ErrInvalidPurpose
 	}
 	ws := scopeOf(ctx)
 	if err := workspace.Validate(ctx, s.db, account, ws); err != nil {
@@ -206,10 +229,14 @@ func (s *Service) Add(ctx context.Context, account, actor, raw string) (View, er
 		case err == nil:
 			sameWorkspace := existing.OwnerTeamID == team && (team.Valid || existing.AccountID == account)
 			if sameWorkspace {
+				if existing.Purpose != purpose {
+					return ErrOtherPurpose
+				}
 				row = existing
 				return nil
 			}
-			if existing.OwnershipState == "verified" {
+			// A private domain is in use on computers while a lost record is checked again.
+			if existing.OwnershipState == "verified" || existing.Purpose == PurposePrivate && existing.VerifiedAt.Valid {
 				return ErrConflict
 			}
 			if _, err := q.DeleteWorkspaceDomain(ctx, existing.ID); err != nil {
@@ -218,8 +245,15 @@ func (s *Service) Add(ctx context.Context, account, actor, raw string) (View, er
 		case !errors.Is(err, pgx.ErrNoRows):
 			return err
 		}
+		if purpose == PurposePrivate {
+			if held, err := q.GetPrivateWorkspaceDomain(ctx, scopeKey(account, team)); err == nil {
+				return &PrivateExistsError{Hostname: held.Hostname}
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+		}
 		row, err = q.CreateWorkspaceDomain(ctx, dbsqlc.CreateWorkspaceDomainParams{ID: id, AccountID: account, OwnerTeamID: team,
-			Hostname: hostname, ChallengeReference: scopeKey(account, team), CreatedByActorID: actor, Now: s.now()})
+			Hostname: hostname, ChallengeReference: scopeKey(account, team), Purpose: purpose, CreatedByActorID: actor, Now: s.now()})
 		return err
 	})
 	if err != nil {
@@ -343,7 +377,7 @@ func Covering(ctx context.Context, tx *db.Tx, account string, team sql.NullStrin
 	if err != nil {
 		return row, err
 	}
-	if strings.HasPrefix(hostname, "*.") && row.Hostname != base {
+	if row.Purpose != PurposeTunnels || strings.HasPrefix(hostname, "*.") && row.Hostname != base {
 		return row, ErrNotCovered
 	}
 	// Lock, then read the state again: a lapse committed after the lookup must refuse the binding.
@@ -438,13 +472,15 @@ func (s *Service) views(ctx context.Context, account string, rows []dbsqlc.Works
 		}
 		v.UsedByOthers = hidden[r.ID]
 		out = append(out, v)
-		if slices.ContainsFunc(v.Records, func(r Record) bool { return r.Purpose == regionRouting && r.Status != RecordVerified }) {
+		if slices.ContainsFunc(v.Records, func(r Record) bool {
+			return (r.Purpose == regionRouting || r.Purpose == privateRouting) && r.Status != RecordVerified
+		}) {
 			waiting = append(waiting, r.ID)
 		}
 	}
 	if len(waiting) > 0 {
 		if err := s.db.Queries().WatchWorkspaceDomains(ctx, dbsqlc.WatchWorkspaceDomainsParams{Ids: waiting, Now: s.now(), RetrySeconds: dnsRetryMin.Seconds()}); err != nil {
-			slog.WarnContext(ctx, "domains lacking a region's record are not checked sooner", "error", err)
+			slog.WarnContext(ctx, "domains lacking a record are not checked sooner", "error", err)
 		}
 	}
 	return out, nil
@@ -454,11 +490,14 @@ func (s *Service) views(ctx context.Context, account string, rows []dbsqlc.Works
 // workspace's edges, for every name under the domain and for the domain itself, required only when a tunnel
 // or preview uses the domain itself (apexUsed).
 func (s *Service) Records(ctx context.Context, row dbsqlc.WorkspaceDomain, apexUsed bool) ([]Record, error) {
+	if row.Purpose == PurposePrivate {
+		return s.privateRecords(row)
+	}
 	challenge, err := tunnelcert.WorkspaceChallengeTarget(row.ChallengeReference, row.Hostname, s.cfg.ChallengeZone)
 	if err != nil {
 		return nil, err
 	}
-	records := []Record{{Name: "_acme-challenge." + row.Hostname, Type: "CNAME", Value: challenge, Purpose: "verification", Required: true}}
+	records := []Record{{Name: verificationName(row), Type: "CNAME", Value: challenge, Purpose: "verification", Required: true}}
 	targets, err := s.Targets(ctx, row)
 	if err != nil {
 		return nil, err
@@ -522,7 +561,7 @@ func RoutingTarget(base string) string {
 }
 
 func viewOf(r dbsqlc.WorkspaceDomain, records []Record) View {
-	v := View{ID: r.ID, Hostname: r.Hostname, Workspace: "personal", Records: records, UsedBy: []Use{}, CreatedAt: r.CreatedAt.UTC().Format(time.RFC3339)}
+	v := View{ID: r.ID, Hostname: r.Hostname, Workspace: "personal", Purpose: r.Purpose, Records: records, UsedBy: []Use{}, CreatedAt: r.CreatedAt.UTC().Format(time.RFC3339)}
 	if r.OwnerTeamID.Valid {
 		v.Workspace = r.OwnerTeamID.String
 	}
@@ -548,9 +587,12 @@ func viewOf(r dbsqlc.WorkspaceDomain, records []Record) View {
 	v.CheckedAt, v.VerifiedAt = stamp(r.DnsLastCheckedAt), stamp(r.VerifiedAt)
 	v.NextCheckAt = r.DnsNextCheckAt.UTC().Format(time.RFC3339)
 	if r.DnsFailureCode.Valid && r.OwnershipState != "verified" {
-		v.DNSFailure = &Failure{Code: r.DnsFailureCode.String, Message: dnsFailureMessage(r.DnsFailureCode.String, r.Hostname)}
+		v.DNSFailure = &Failure{Code: r.DnsFailureCode.String, Message: dnsFailureMessage(r.DnsFailureCode.String, verificationName(r))}
 	}
 	v.Certificate.State = r.CertificateState
+	if r.Purpose == PurposePrivate {
+		v.Certificate.State = "not_applicable" // each computer and phone has its own
+	}
 	v.Certificate.ExpiresAt = stamp(r.CertificateExpiresAt)
 	if r.CertificateFailureCode.Valid {
 		v.Certificate.Failure = &Failure{Code: r.CertificateFailureCode.String, Message: certificateFailureMessage(r.CertificateFailureCode.String)}
@@ -558,12 +600,12 @@ func viewOf(r dbsqlc.WorkspaceDomain, records []Record) View {
 	return v
 }
 
-func dnsFailureMessage(code, hostname string) string {
+func dnsFailureMessage(code, name string) string {
 	switch code {
 	case "dns_not_found":
-		return fmt.Sprintf("No CNAME at _acme-challenge.%s yet. Add the verification record; new records can take a few minutes to appear.", hostname)
+		return fmt.Sprintf("No CNAME at %s yet. Add the verification record; new records can take a few minutes to appear.", name)
 	case "wrong_record":
-		return fmt.Sprintf("_acme-challenge.%s points somewhere else. Change it to the verification value shown.", hostname)
+		return fmt.Sprintf("%s points somewhere else. Change it to the verification value shown.", name)
 	default:
 		return "DNS could not be checked. Paperboat checks again automatically."
 	}
