@@ -13237,6 +13237,7 @@ export interface components {
             os_boot_id: string;
             /** Format: int64 */
             rollback_count: number;
+            /** @description Why a failed or undone update failed, or what a waiting (deferred) one waits for: waiting_ssh, waiting_tunnel, waiting_transfer, automatic_off, below_minimum, version_withdrawn or version_unknown. None: it waits for the computer's nightly window. */
             error_code?: string;
             /** Format: date-time */
             observed_at: string;
@@ -15286,6 +15287,8 @@ export interface components {
             minimum_version: string;
             /** @description Public nonsecret support reason, bounded to 256 UTF-8 bytes. */
             reason: string;
+            /** @description The version of pb this server names: its own. Absent when the server is no release. */
+            server_version?: string;
             /** Format: date-time */
             enforce_at?: string;
         };

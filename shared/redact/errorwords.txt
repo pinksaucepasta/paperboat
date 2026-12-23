@@ -180,6 +180,7 @@ adapter
 add
 add-on
 add-selfhost
+add_again
 add_people
 add_workspace_domain
 added
@@ -587,6 +588,7 @@ auto-proxy
 automatic
 automatic_discovery_enabled
 automatic_max_batch_bytes
+automatic_off
 automatic_update_checks
 automatic_updates
 autoupdate
@@ -680,6 +682,7 @@ belong
 belongs
 belongs_to_another_person
 below
+below_minimum
 below_quic_floor
 benchmark
 beside
@@ -1330,6 +1333,7 @@ component_shutdown
 component_start
 composition
 computer
+computer_belongs_to
 computer_not_added
 concurrent
 concurrent_update
@@ -1721,6 +1725,7 @@ dashes
 data
 data-carrier
 data_dir
+data_format
 database
 database_busy
 database_disk_full
@@ -2425,6 +2430,7 @@ event_type
 events
 events_unavailable
 every
+everybody
 everyone
 evicted
 evidence
@@ -4591,6 +4597,7 @@ no_rule
 no_scope
 no_ssh_target
 no_update
+no_version
 nobody
 node
 node_capacity
@@ -4679,6 +4686,7 @@ not_served
 not_serving
 not_set
 not_set_up
+not_stable
 not_started
 not_tunnel
 not_upgrade
@@ -7172,11 +7180,14 @@ server_record_notice
 server_record_removed
 server_removed
 server_revocation
+server_silent
 server_stopping
 server_storage
 server_time
+server_too_old
 server_unreachable
 server_url
+server_version
 serverclock
 servercmd
 serverfeature
@@ -8090,6 +8101,7 @@ tls_verification
 tlscert
 tlscertwire
 to
+to-server-version
 to_sequence
 to_sshd
 together
@@ -8688,6 +8700,8 @@ verify_workspace_domain
 version
 version-file
 version_conflict
+version_unknown
+version_withdrawn
 versions
 versions_kept
 via
@@ -8737,6 +8751,9 @@ waiting_files
 waiting_for_dns
 waiting_for_parent
 waiting_on
+waiting_ssh
+waiting_transfer
+waiting_tunnel
 waits
 wake
 wake-on-lan

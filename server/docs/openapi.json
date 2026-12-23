@@ -7556,7 +7556,8 @@
           },
           "error_code": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9_]{0,63}$"
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "description": "Why a failed or undone update failed, or what a waiting (deferred) one waits for: waiting_ssh, waiting_tunnel, waiting_transfer, automatic_off, below_minimum, version_withdrawn or version_unknown. None: it waits for the computer's nightly window."
           },
           "observed_at": {
             "type": "string",
@@ -15084,6 +15085,11 @@
             "type": "string",
             "maxLength": 256,
             "description": "Public nonsecret support reason, bounded to 256 UTF-8 bytes."
+          },
+          "server_version": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The version of pb this server names: its own. Absent when the server is no release."
           },
           "enforce_at": {
             "type": "string",
