@@ -48,7 +48,7 @@ export const settingsIndex: SettingEntry[] = [
   },
   { title: "Storage", page: "Team", href: "/team?tab=storage", words: "bucket s3", team: true },
 
-  { title: "Policy file", page: "Access", href: "/access", words: "permissions rules acl grants ssh" },
+  { title: "Policy file", page: "Access", href: "/access", words: "permissions rules acl grants ssh default access who can open new tunnel" },
   { title: "Test access", page: "Access", href: "/access?tab=test", words: "policy try explain who can" },
   { title: "Policy history", page: "Access", href: "/access?tab=history", words: "versions restore" },
 

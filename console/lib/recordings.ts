@@ -3,7 +3,7 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query"
 import { api, ApiError } from "@/lib/api"
 import { vaultCrypto } from "@/lib/envvault/crypto"
-import { hasComments, parsePolicy, type PolicyRule } from "@/lib/policy"
+import { hasComments, parsePolicy, personName, type Policy, type PolicyRule } from "@/lib/policy"
 import type { components } from "@/lib/api-schema"
 
 // Session recordings (contract: shared/recording). Recordings stay on their machine, encrypted to a recording key
@@ -416,13 +416,14 @@ export function editRecordingRules(
   return JSON.stringify({ ...file, rules }, null, 2) + "\n"
 }
 
-/** "user:ana@example.test" → "ana@example.test", "tag:prod" → "prod", "*" → "Everyone". */
-export function subjectLabel(entry: string) {
+/** "user:ana@example.test" → their name, "tag:prod" → "prod", "*" → "Everyone". */
+export function subjectLabel(entry: string, names: Policy["names"]) {
+  if (entry.startsWith("user:")) return personName(names, entry)
   if (entry === "*") return "Everyone"
   if (entry === "machine:*") return "All machines"
   const [kind, name] = [entry.slice(0, entry.indexOf(":")), entry.slice(entry.indexOf(":") + 1)]
   if (kind === "role") return { owner: "Owners", admin: "Owners and admins", member: "Every member" }[name] ?? name
-  return kind === "user" || kind === "machine" || kind === "group" || kind === "tag" ? name : entry
+  return kind === "machine" || kind === "group" || kind === "tag" ? name : entry
 }
 
 // ---- Asciicast v2 (what a recording decrypts to) ----

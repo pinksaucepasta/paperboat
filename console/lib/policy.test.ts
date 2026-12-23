@@ -1,7 +1,7 @@
-import { describe, expect, test } from "bun:test"
-import { parsePolicy, reachableMachines, reachableTargets, savedBy, setDefaultAccess, type Policy } from "@/lib/policy"
+import { expect, test } from "bun:test"
+import { personName, reachableMachines, reachableTargets, savedBy, type Policy } from "@/lib/policy"
 
-const base = { workspace: "w", version: 1, policy: "{}", digest: "", updated_at: "", message: "", can_edit: "all", names: {} }
+const base = { workspace: "w", version: 1, policy: "{}", digest: "", updated_at: "", message: "", can_edit: "all", names: { user_names: {} } }
 
 test("a policy the server saved itself (no updated_by) has no author instead of crashing the editor", () => {
   expect(savedBy(base as unknown as Policy)).toBe("")
@@ -25,20 +25,10 @@ test("what a member can reach is one row per target, and the machines among them
   expect(reachableMachines(access)).toEqual(["db"])
 })
 
-describe("setDefaultAccess", () => {
-  test("adds the setting and keeps comments", () => {
-    const text = '// {"default_access": 1}\n{\n  // Who can use what.\n  "rules": [],\n}\n'
-    const out = setDefaultAccess(text, "previews", "private")!
-    expect(parsePolicy(out)).toEqual({ default_access: { previews: "private" }, rules: [] })
-    expect(out).toContain("// Who can use what.")
-  })
-  test("changes one kind and keeps the other", () => {
-    const text = '{"rules": [{"note": "default_access"}], "default_access": {"tunnels": "team"}, "tags": {}}'
-    const out = setDefaultAccess(text, "previews", "private")!
-    expect(parsePolicy(out)).toEqual({ rules: [{ note: "default_access" }], default_access: { tunnels: "team", previews: "private" }, tags: {} } as never)
-  })
-  test("works on an empty file and refuses a broken one", () => {
-    expect(JSON.parse(setDefaultAccess("{}", "tunnels", "public")!)).toEqual({ default_access: { tunnels: "public" } })
-    expect(setDefaultAccess('{"rules": [', "tunnels", "public")).toBeUndefined()
-  })
+test("a person is their name; the e-mail stands in for a missing name and tells apart two who share one", () => {
+  const user_names = { "a@b.c": "Ann", "b@b.c": "Bo", "c@b.c": "Bo", "d@b.c": "" }
+  expect(personName({ user_names }, "user:a@b.c")).toBe("Ann")
+  expect(personName({ user_names }, "user:b@b.c")).toBe("Bo (b@b.c)")
+  expect(personName({ user_names }, "user:d@b.c")).toBe("d@b.c")
+  expect(personName({ user_names }, "user:gone@b.c")).toBe("gone@b.c")
 })

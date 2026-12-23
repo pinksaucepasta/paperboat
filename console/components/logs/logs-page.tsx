@@ -5,7 +5,7 @@ import { useInfiniteQuery } from "@tanstack/react-query"
 import { useMemo, useState } from "react"
 import { ApiError, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { billingQuery } from "@/lib/billing"
-import { teamQuery } from "@/lib/teams"
+import { memberNames as memberNamesOf, teamQuery } from "@/lib/teams"
 import {
   activityQuery,
   flowsQuery,
@@ -53,7 +53,7 @@ export type LogPlace = {
   scope: LogScope
   /** Machine column and links: off when the place is narrowed to one machine. */
   showMachine: boolean
-  memberNames: ReadonlyMap<string, string | undefined>
+  memberNames: ReadonlyMap<string, string>
   /** Changes the filters; `machine` also narrows the place to that machine (not on a machine's tab). */
   go: (next: LogFilters, machine?: string) => void
 }
@@ -80,7 +80,7 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
   const team = workspace?.kind === "team"
   const { data: teamData } = useApiQuery({ ...teamQuery(workspace?.id ?? ""), enabled: team })
   const memberNames = useMemo(
-    () => new Map(teamData?.members?.map((member) => [member.account_id, member.display_name || member.email])),
+    () => (teamData ? memberNamesOf(teamData) : new Map<string, string>()),
     [teamData],
   )
   // Owners, admins and auditors of a team read its streams and export its logs (teams-business.md).
@@ -182,7 +182,7 @@ function useLogFilters({
   /** Days the plan keeps: a custom range starts no earlier. */
   retention?: number
   /** Undefined in a personal workspace, where everything is yours. */
-  memberNames?: ReadonlyMap<string, string | undefined>
+  memberNames?: ReadonlyMap<string, string>
   view: LogView
 }): ListFilter[] {
   const time = useTimeFormat()
@@ -221,7 +221,7 @@ function useLogFilters({
       label: "Member",
       value: filters.member,
       valueLabel: "One member",
-      options: Object.fromEntries([...(memberNames ?? [])].map(([id, name]) => [id, name ?? id])),
+      options: Object.fromEntries([...(memberNames ?? [])].map(([id, name]) => [id, name])),
       onChange: (member) => set({ member: member ?? "" }),
     },
     {

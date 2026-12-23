@@ -48,12 +48,12 @@ export function MachineAccess({
   team,
   admin,
   accountId,
-  emails,
+  names,
 }: {
   team: Team
   admin: boolean
   accountId: string | undefined
-  emails: Map<string, string>
+  names: Map<string, string>
 }) {
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState<string | null>(null)
@@ -120,7 +120,7 @@ export function MachineAccess({
               team={team}
               machineId={machine.machine_id}
               alias={machine.alias}
-              emails={emails}
+              names={names}
               onDone={() => setEditing(null)}
             />
           )}
@@ -134,13 +134,13 @@ export function AccessForm({
   team,
   machineId,
   alias,
-  emails,
+  names,
   onDone,
 }: {
   team: Team
   machineId: string
   alias: string
-  emails: Map<string, string>
+  names: Map<string, string>
   onDone: () => void
 }) {
   const queryClient = useQueryClient()
@@ -192,7 +192,7 @@ export function AccessForm({
           <option value="">Everyone in the team</option>
           {people.map((member) => (
             <option key={member.account_id} value={member.account_id}>
-              {emails.get(member.account_id) ?? member.display_name ?? member.account_id}
+              {names.get(member.account_id)}
             </option>
           ))}
         </NativeSelect>

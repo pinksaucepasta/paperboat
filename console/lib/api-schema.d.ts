@@ -14738,6 +14738,8 @@ export interface components {
             display_name: string;
             /** Format: email */
             created_by_email: string;
+            /** @description What they are called; empty when they gave no name. */
+            created_by_name: string;
             /** Format: date-time */
             created_at: string;
             /**
@@ -15356,6 +15358,10 @@ export interface components {
         };
         PolicyNames: {
             users: string[];
+            /** @description What each of users is called, by email; who has no name is left out. */
+            user_names: {
+                [key: string]: string;
+            };
             machines: string[];
             previews: string[];
             tunnels: string[];
@@ -15493,6 +15499,8 @@ export interface components {
             source: string;
             recipe: components["schemas"]["RecipeBody"];
             created_by: string;
+            /** @description What they are called; empty when they gave no name. */
+            created_by_name: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -15710,6 +15718,8 @@ export interface components {
             name: string;
             workspace: string;
             created_by: string;
+            /** @description What they are called; empty when they gave no name. */
+            created_by_name: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */

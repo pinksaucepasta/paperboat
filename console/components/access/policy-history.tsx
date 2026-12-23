@@ -3,7 +3,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { useApiQuery } from "@/lib/api"
-import { policyVersionQuery, policyVersionsQuery, restorePolicy, type Policy, type PolicyVersion } from "@/lib/policy"
+import { personName, policyVersionQuery, policyVersionsQuery, restorePolicy, type Policy, type PolicyVersion } from "@/lib/policy"
 import { ChangesDialog } from "@/components/access/changes-dialog"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
@@ -44,7 +44,7 @@ export function PolicyHistory({ workspace, policy }: { workspace: string; policy
             <span className="min-w-0 flex-1">
               <span>{version.message || kinds[version.kind]}</span>
               <span className="block text-muted-foreground">
-                <Time iso={version.created_at} relative /> · {version.author?.replace(/^user:/, "") ?? "Paperboat"}
+                <Time iso={version.created_at} relative /> · {version.author ? personName(policy.names, version.author) : "Paperboat"}
                 {version.api_token && ` with API token ${version.api_token}`}
                 {version.recipe && ` with recipe ${version.recipe}`}
                 {(version.gained > 0 || version.lost > 0) && ` · ${version.gained} gained, ${version.lost} lost`}
@@ -81,6 +81,7 @@ export function PolicyHistory({ workspace, policy }: { workspace: string; policy
       </div>
       {restoring !== null && (
         <ChangesDialog
+          names={policy.names}
           workspace={workspace}
           title={`Restore version ${restoring}`}
           verb="Restore"

@@ -1,7 +1,7 @@
 "use client"
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { actionLabels, PolicyError, type AccessChange, type Policy, type Validation } from "@/lib/policy"
+import { actionLabels, personName, PolicyError, type AccessChange, type Policy, type Validation } from "@/lib/policy"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -17,6 +17,7 @@ import { useShellState } from "@/lib/use-shell-state"
  */
 export function ChangesDialog({
   workspace,
+  names,
   title,
   verb,
   review,
@@ -25,6 +26,7 @@ export function ChangesDialog({
   onDone,
 }: {
   workspace: string
+  names: Policy["names"]
   title: string
   verb: string
   /** The changes known before running (the editor validates the draft); restore learns them from a 412. */
@@ -81,7 +83,7 @@ export function ChangesDialog({
             them in the editor first.
           </p>
         ) : changes ? (
-          <ChangeList changes={changes} />
+          <ChangeList changes={changes} names={names} />
         ) : (
           <p className="text-sm text-muted-foreground">Paperboat checks who gains or loses access before it saves.</p>
         )}
@@ -141,7 +143,8 @@ export function ChangesDialog({
   )
 }
 
-export function ChangeList({ changes }: { changes: AccessChange[] }) {
+/** Without `names` (not loaded yet) people are their e-mail. */
+export function ChangeList({ changes, names }: { changes: AccessChange[]; names?: Policy["names"] }) {
   if (!changes.length) return <p className="text-sm text-muted-foreground">Nobody gains or loses access.</p>
   return (
     <ul className="flex max-h-72 flex-col overflow-y-auto text-sm" data-access-changes>
@@ -151,7 +154,7 @@ export function ChangeList({ changes }: { changes: AccessChange[] }) {
             {change.change === "gained" ? "Gains" : "Loses"}
           </span>
           <span className="min-w-0 flex-1">
-            <span className="font-medium">{change.subject}</span>{" "}
+            <span className="font-medium">{names && change.subject.startsWith("user:") ? personName(names, change.subject) : change.subject}</span>{" "}
             <span className="text-muted-foreground">{actionLabels[change.action] ?? change.action} on</span>{" "}
             <span className="font-medium">{change.target}</span>
             {change.ports && (

@@ -7,7 +7,7 @@ import { useState, useSyncExternalStore } from "react"
 import { ApiError, useApiQuery } from "@/lib/api"
 import { subscribeVaultLock, vaultUnlocked } from "@/lib/envvault/crypto"
 import { toast } from "sonner"
-import { parsePolicy, policyHidden, policyQuery, savePolicy, validatePolicy, type Policy } from "@/lib/policy"
+import { parsePolicy, personName, policyHidden, policyQuery, savePolicy, validatePolicy, type Policy } from "@/lib/policy"
 import {
   editRecordingRules,
   ensureRecordingKey,
@@ -27,6 +27,7 @@ import {
 } from "@/lib/recordings"
 import type { Team } from "@/lib/teams"
 import { ChangesDialog } from "@/components/access/changes-dialog"
+import { NativeSelect } from "@/components/native-select"
 import { EnvUnlock } from "@/components/environment/env-unlock"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { RecordingAccess } from "@/components/recordings/recording-access"
@@ -48,12 +49,12 @@ import { useShellState } from "@/lib/use-shell-state"
  */
 export function RecordingSettings({
   team,
-  emails,
+  names,
   admin,
   owner,
 }: {
   team: Team
-  emails: Map<string, string>
+  names: Map<string, string>
   admin: boolean
   owner: boolean
 }) {
@@ -72,7 +73,7 @@ export function RecordingSettings({
   return (
     <div className="flex flex-col gap-10" data-recording-settings>
       <RecordingAccess teamId={team.team_id} />
-      <KeySection teamId={team.team_id} state={key.data} emails={emails} admin={admin} owner={owner} />
+      <KeySection teamId={team.team_id} state={key.data} names={names} admin={admin} owner={owner} />
       <ManualStartSection teamId={team.team_id} state={key.data} admin={admin} />
       {!policyHidden(policy.error) && <SharingSection policy={policy.data} />}
       {!policyHidden(policy.error) && <RulesSection policy={policy.data} admin={admin} />}
@@ -92,13 +93,13 @@ const viewerStatus = (viewer: RecordingViewer, hasKey: boolean) =>
 function KeySection({
   teamId,
   state,
-  emails,
+  names,
   admin,
   owner,
 }: {
   teamId: string
   state: RecordingKeyState | undefined
-  emails: Map<string, string>
+  names: Map<string, string>
   admin: boolean
   owner: boolean
 }) {
@@ -186,7 +187,7 @@ function KeySection({
         />
       )}
       {state?.viewers.map((viewer) => (
-        <Row key={viewer.account_id} label={emails.get(viewer.account_id) ?? viewer.account_id}>
+        <Row key={viewer.account_id} label={names.get(viewer.account_id) ?? viewer.account_id}>
           <span className="text-muted-foreground">{viewerStatus(viewer, Boolean(state.key))}</span>
         </Row>
       ))}
@@ -301,8 +302,8 @@ function RulesSection({ policy, admin }: { policy: Policy | undefined; admin: bo
           >
             <span className="w-24 shrink-0 text-muted-foreground">{actionTitles[rule.action]}</span>
             <span className="min-w-0 flex-1 wrap-break-word">
-              {rule.src.map(subjectLabel).join(", ")} <span className="text-muted-foreground">on</span>{" "}
-              {rule.dst.map(subjectLabel).join(", ")}
+              {rule.src.map((entry) => subjectLabel(entry, policy.names)).join(", ")} <span className="text-muted-foreground">on</span>{" "}
+              {rule.dst.map((entry) => subjectLabel(entry, policy.names)).join(", ")}
             </span>
             {editable && rewritable && (
               <Button
@@ -340,6 +341,7 @@ function RulesSection({ policy, admin }: { policy: Policy | undefined; admin: bo
       )}
       {saving && policy && (
         <ChangesDialog
+          names={policy.names}
           workspace={policy.workspace}
           title={saving.title}
           verb="Save"
@@ -417,7 +419,11 @@ function AddRuleDialog({
               <FieldLabel>Who</FieldLabel>
               <ToggleGroup
                 value={[who]}
-                onValueChange={(next) => next[0] && setWho(next[0] as Who)}
+                onValueChange={(next) => {
+                  if (!next[0]) return
+                  setWho(next[0] as Who)
+                  setWhoName("")
+                }}
                 variant="segmented"
               >
                 <ToggleGroupItem value="*">Everyone</ToggleGroupItem>
@@ -425,15 +431,23 @@ function AddRuleDialog({
                 <ToggleGroupItem value="group">Group</ToggleGroupItem>
                 <ToggleGroupItem value="user">Member</ToggleGroupItem>
               </ToggleGroup>
-              {(who === "group" || who === "user") && (
+              {who === "group" && (
                 <NameInput
-                  label={who === "group" ? "Group" : "Email"}
+                  label="Group"
                   value={whoName}
                   onChange={setWhoName}
-                  options={
-                    who === "group" ? options(policy.names.groups, "group:") : options(policy.names.users, "user:")
-                  }
+                  options={options(policy.names.groups, "group:")}
                 />
+              )}
+              {who === "user" && (
+                <NativeSelect aria-label="Member" value={whoName} onChange={(event) => setWhoName(event.target.value)}>
+                  <option value="">Choose a member</option>
+                  {options(policy.names.users, "user:").map((email) => (
+                    <option key={email} value={email}>
+                      {personName(policy.names, email)}
+                    </option>
+                  ))}
+                </NativeSelect>
               )}
             </Field>
             <Field className="gap-1.5">

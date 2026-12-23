@@ -66,6 +66,17 @@ export function memberEmails(team: Team, invitations: TeamInvitation[] | undefin
   return emails
 }
 
+/** Account ID → the member's name to show: their e-mail when they have none, and beside it when two members share the name. */
+export function memberNames(team: Team) {
+  const shared = (name: string) => team.members.filter((member) => member.display_name === name).length > 1
+  return new Map(
+    team.members.map(({ account_id, display_name, email }) => [
+      account_id,
+      display_name ? (email && shared(display_name) ? `${display_name} (${email})` : display_name) : (email ?? account_id),
+    ]),
+  )
+}
+
 const minute = 60_000
 const json = { "content-type": "application/json" }
 const teamPath = (team: string) => `teams/${encodeURIComponent(team)}`

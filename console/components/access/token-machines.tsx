@@ -3,7 +3,7 @@
 import { CheckIcon, XIcon } from "@phosphor-icons/react"
 import { useId } from "react"
 import { useApiQuery, useMachines, useWorkspace } from "@/lib/api"
-import { memberEmails, teamInvitationsQuery, teamQuery } from "@/lib/teams"
+import { memberEmails, memberNames, teamInvitationsQuery, teamQuery } from "@/lib/teams"
 import { machineOptions, targetName } from "@/lib/token-scope"
 import { cn } from "@/lib/utils"
 import { StatusDot } from "@/components/machine-status"
@@ -40,11 +40,12 @@ export function TokenMachines({
   const team = workspace?.kind === "team" ? workspace.id : ""
   const members = useApiQuery({ ...teamQuery(team), enabled: Boolean(team) })
   const invitations = useApiQuery({ ...teamInvitationsQuery(team), enabled: Boolean(team) })
-  const options = machineOptions(
-    names,
-    machines.data ?? [],
-    members.data ? memberEmails(members.data, invitations.data) : new Map(),
-  )
+  const emails = members.data ? memberEmails(members.data, invitations.data) : new Map<string, string>()
+  const people = members.data && memberNames(members.data)
+  // The policy names a machine by its owner's email; people read the owner's name.
+  const ownerName = (email: string) =>
+    people?.get([...emails].find(([, other]) => other.toLowerCase() === email.toLowerCase())?.[0] ?? "") ?? email
+  const options = machineOptions(names, machines.data ?? [], emails)
   const triggerId = useId()
   const [open, setOpen] = useShellState("access/token-machines.tsx:open", false)
   const [all, setAll] = useShellState("access/token-machines.tsx:all", false)
@@ -87,7 +88,7 @@ export function TokenMachines({
                       <span className="flex min-w-0 items-center gap-2">
                         <span className="truncate">{option.alias}</span>
                         {option.online !== undefined && <StatusDot online={option.online} letters="small" />}
-                        {option.owner && <span className="truncate text-xs text-muted-foreground">{option.owner}</span>}
+                        {option.owner && <span className="truncate text-xs text-muted-foreground">{ownerName(option.owner)}</span>}
                       </span>
                     </Option>
                   ))}

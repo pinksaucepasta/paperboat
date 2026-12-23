@@ -61,7 +61,7 @@ export function RecipePage({ name }: { name: string }) {
         <Row label="Expires">
           <Time iso={recipe.expires_at} relative />
         </Row>
-        <Row label="Created by">{recipe.created_by.replace(/^user:/, "")}</Row>
+        <Row label="Created by">{recipe.created_by_name || recipe.created_by.replace(/^user:/, "")}</Row>
       </Section>
       <section className="flex flex-col gap-3">
         <SectionHeading title="File" />

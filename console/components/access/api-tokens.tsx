@@ -209,7 +209,7 @@ function TokenTable({
               </td>
               {team && (
                 <td className="hidden truncate text-muted-foreground lg:table-cell">
-                  {token.created_by.replace(/^user:/, "")}
+                  {token.created_by_name || token.created_by.replace(/^user:/, "")}
                 </td>
               )}
               <td className="hidden text-muted-foreground sm:table-cell">

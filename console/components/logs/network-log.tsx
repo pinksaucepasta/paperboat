@@ -106,7 +106,7 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
 
 function source(flow: Flow, place: LogPlace) {
   const who =
-    flow.source.email || (flow.source.account_id && place.memberNames.get(flow.source.account_id)) || "Unknown user"
+    (flow.source.account_id && place.memberNames.get(flow.source.account_id)) || flow.source.email || "Unknown user"
   return flow.source.machine_name ? `${who} · ${flow.source.machine_name}` : who
 }
 

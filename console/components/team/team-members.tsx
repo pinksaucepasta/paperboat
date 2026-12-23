@@ -13,6 +13,7 @@ import {
   cancelInvitation,
   resendInvitation,
   memberEmails,
+  memberNames,
   roleDescriptions,
   roleLabels,
   roleOrder,
@@ -141,6 +142,7 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
 
   const emails = memberEmails(team.data, invitations.data)
   emails.set(me.data.id, me.data.email)
+  const names = memberNames(team.data)
   const actor = (team.data.members.find((m) => m.account_id === me.data!.id)?.role ?? "member") as TeamRole
   // Members and settings are managed by the owner and admins; billing admins and auditors only see them.
   const admin = actor === "owner" || actor === "admin"
@@ -197,9 +199,9 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
 
       <TeamTabs team={team.data.team_id} role={actor} tab={tab} />
       {shows("security") ? (
-        <TeamSecurity team={team.data} emails={emails} />
+        <TeamSecurity team={team.data} names={names} />
       ) : shows("recordings") ? (
-        <RecordingSettings team={team.data} emails={emails} admin={admin} owner={actor === "owner"} />
+        <RecordingSettings team={team.data} names={names} admin={admin} owner={actor === "owner"} />
       ) : shows("storage") ? (
         <TeamStorage team={team.data.team_id} admin={admin} />
       ) : (
@@ -224,12 +226,12 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
               ) : invitations.isError ? (
                 <LoadError what="invitations" error={invitations.error} retry={() => invitations.refetch()} />
               ) : (
-                <InvitationsTable team={team.data} invitations={shownInvites} emails={emails} me={me.data} />
+                <InvitationsTable team={team.data} invitations={shownInvites} names={names} me={me.data} />
               )}
             </div>
           </section>
 
-          <MachineAccess team={team.data} admin={admin} accountId={me.data.id} emails={emails} />
+          <MachineAccess team={team.data} admin={admin} accountId={me.data.id} names={names} />
 
           {admin && <TeamSettings team={team.data} owner={actor === "owner"} />}
           {admin && <TeamConfigDefault team={team.data.team_id} />}
@@ -555,12 +557,12 @@ function MemberRow({
 function InvitationsTable({
   team,
   invitations,
-  emails,
+  names,
   me,
 }: {
   team: Team
   invitations: TeamInvitation[]
-  emails: Map<string, string>
+  names: Map<string, string>
   me: Me
 }) {
   const refresh = useRefreshTeam(team.team_id)
@@ -597,7 +599,7 @@ function InvitationsTable({
           const by =
             invitation.created_by === me.id
               ? "You"
-              : (invitation.created_by_email ?? emails.get(invitation.created_by) ?? "—")
+              : (names.get(invitation.created_by) ?? invitation.created_by_email ?? "—")
           return (
             <tr key={invitation.invitation_id} className="hover:bg-surface [&>td]:h-14 [&>td]:px-3 [&>td]:py-2">
               <td>

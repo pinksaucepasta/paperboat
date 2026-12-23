@@ -15,7 +15,7 @@ import {
   type Recording,
   type RecordingKeys,
 } from "@/lib/recordings"
-import { teamQuery } from "@/lib/teams"
+import { memberNames, teamQuery } from "@/lib/teams"
 import { usePageParam } from "@/lib/use-page-param"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { cn } from "@/lib/utils"
@@ -53,7 +53,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
   const pages = usePageParam(`${teamId}|${scope ?? ""}|${kind ?? ""}`)
   const query = useApiQuery(recordingsQuery(teamId, scope ?? undefined, pages.page, kind))
   const team = useApiQuery({ ...teamQuery(teamId), enabled: Boolean(teamId) && !personal })
-  const emails = new Map(team.data?.members.map((member) => [member.account_id, member.email ?? member.account_id]))
+  const members = team.data ? memberNames(team.data) : new Map<string, string>()
 
   const unlocked = useVaultUnlocked()
   const [asked, setAsked] = useState(false)
@@ -157,7 +157,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
           ) : (
             <tbody className="divide-y divide-divider border-b border-divider">
               {rows.map((recording) => (
-                <Row key={recording.id} recording={recording} keys={query.data} showMachine={!scope} emails={personal ? undefined : emails} />
+                <Row key={recording.id} recording={recording} keys={query.data} showMachine={!scope} members={personal ? undefined : members} />
               ))}
             </tbody>
           )}
@@ -180,17 +180,17 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
   )
 }
 
-/** emails is undefined in the personal workspace, where every recording is yours. */
+/** members is undefined in the personal workspace, where every recording is yours. */
 function Row({
   recording,
   keys,
   showMachine,
-  emails,
+  members,
 }: {
   recording: Recording
   keys?: RecordingKeys
   showMachine: boolean
-  emails?: Map<string, string>
+  members?: Map<string, string>
 }) {
   const { relative, now } = useTimeFormat(60_000)
   const live = recording.state === "recording"
@@ -198,7 +198,7 @@ function Row({
   const ended = recording.ended_at ? Date.parse(recording.ended_at) : now
   // The person recorded: the one who started it by hand, else everyone attached while it ran.
   const people = recording.started_by ? [recording.started_by] : recording.accounts
-  const who = emails ? people.map((account) => emails.get(account) ?? account) : ["You"]
+  const who = members ? people.map((account) => members.get(account) ?? account) : ["You"]
   const href = `/recordings/${encodeURIComponent(recording.id)}`
   const person = who.join(", ") || "Unknown"
   const exec = recording.kind === "exec"
