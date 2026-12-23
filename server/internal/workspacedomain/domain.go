@@ -62,7 +62,7 @@ type Record struct {
 	Name     string `json:"name"`
 	Type     string `json:"type"`
 	Value    string `json:"value"`
-	Purpose  string `json:"purpose"` // verification, routing or apex_routing
+	Purpose  string `json:"purpose"` // verification, routing, region_routing or apex_routing
 	Required bool   `json:"required"`
 	// Status is RecordVerified, RecordWrongAddress, RecordMissing, RecordPending or RecordNotChecked.
 	Status         string   `json:"record_status"`
@@ -456,10 +456,33 @@ func (s *Service) Records(ctx context.Context, row dbsqlc.WorkspaceDomain, apexU
 	for _, target := range targets {
 		records = append(records, Record{Name: "*." + row.Hostname, Type: publicationdns.DomainRecordType(target, "*."+row.Hostname, "generic"), Value: target, Purpose: "routing", Required: true})
 	}
+	regions, err := s.regionRecords(ctx, row)
+	if err != nil {
+		return nil, err
+	}
+	records = append(records, regions...)
 	for _, target := range targets {
 		records = append(records, Record{Name: row.Hostname, Type: publicationdns.DomainRecordType(target, row.Hostname, "generic"), Value: target, Purpose: "apex_routing", Required: apexUsed})
 	}
 	return records, nil
+}
+
+// regionRecords send each region of the workspace's own edges its TCP and UDP visitors straight, at <region>.<domain>: the wildcard is
+// one answer for every region. Until DNS has one, that region's address is Paperboat's name for it (paperboat.tunnel_region_host_v1).
+func (s *Service) regionRecords(ctx context.Context, row dbsqlc.WorkspaceDomain) ([]Record, error) {
+	kind, id := "account", row.AccountID
+	if row.OwnerTeamID.Valid {
+		kind, id = "team", row.OwnerTeamID.String
+	}
+	rows, err := s.db.Pool().Query(ctx, `SELECT rtrim(replace(id,'_','-'),'-')||'.'||$3::text,paperboat.tunnel_region_label_v1($1,$2,id,true)||'.'||$4::text
+ FROM paperboat.own_tunnel_regions_v1($1,$2) ORDER BY rank`, kind, id, row.Hostname, s.cfg.RoutingBase)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Record, error) {
+		record := Record{Type: "CNAME", Purpose: regionRouting}
+		return record, r.Scan(&record.Name, &record.Value)
+	})
 }
 
 // Targets are where the domain's names point: RoutingTarget for managed edges, or the addresses of the

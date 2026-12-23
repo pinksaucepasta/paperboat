@@ -15198,8 +15198,11 @@ export interface components {
                 name: string;
                 type: string;
                 value: string;
-                /** @enum {string} */
-                purpose: "verification" | "routing" | "apex_routing";
+                /**
+                 * @description region_routing: one region of the workspace's own edges, for its TCP and UDP tunnels' address <region>.<domain>. Not required: until DNS has it, that address is a name of Paperboat's, and dns_health does not count it.
+                 * @enum {string}
+                 */
+                purpose: "verification" | "routing" | "region_routing" | "apex_routing";
                 required: boolean;
                 /**
                  * @description What DNS answers compared with this record. pending: not checked yet or the resolver failed. not_checked: an optional record nothing uses (the root-domain record without a tunnel or preview on the root domain).
@@ -20579,7 +20582,7 @@ export interface operations {
                                 /** @description The host of the region's tunnel addresses, hostname:port, formed as default_hostname. */
                                 hostname: string;
                             }[];
-                            /** @description The host of a new TCP or UDP tunnel's address when no region is named, on Paperboat's edges too. Empty when the workspace has no region. On its own edges it is <region>.<domain>, under the first verified domain of the workspace by name, unless a web tunnel or preview has that name; without one it is a name of Paperboat's. */
+                            /** @description The host of a new TCP or UDP tunnel's address when no region is named, on Paperboat's edges too. Empty when the workspace has no region. On its own edges it is <region>.<domain>, under the first verified domain by name whose record for the region is in DNS (region_routing on GET /v1/domains), unless a web tunnel or preview has that name; without one it is a name of Paperboat's. */
                             default_hostname: string;
                         };
                     };

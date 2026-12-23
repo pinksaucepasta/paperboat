@@ -1,7 +1,7 @@
 -- +goose Up
 -- A TCP or UDP tunnel with a name on its owner's domain is reached through the domain's wildcard record, which names the edges of
--- every region, so its number is claimed, and listened on, in all of them. On own edges that goes for every such tunnel: its
--- address is <region>.<the workspace's domain> as soon as there is a verified one (tunnel_region_host_v1).
+-- every region, so its number is claimed, and listened on, in all of them. Without such a name it stays in its entry region alone; on
+-- own edges that address is <region>.<the workspace's domain> while DNS has the region's record there (tunnel_region_host_v1).
 SET LOCAL lock_timeout = '5s';
 SELECT pg_advisory_xact_lock(1885686843); -- tunnel_domains and tunnel_routes triggers lock shared 443 names
 
@@ -9,9 +9,6 @@ SELECT pg_advisory_xact_lock(1885686843); -- tunnel_domains and tunnel_routes tr
 -- Whether a tunnel's numbers are its own in every region instead of its entry region alone.
 CREATE FUNCTION paperboat.tunnel_every_region_v1(wanted_tunnel text) RETURNS boolean LANGUAGE sql STABLE AS $$
 SELECT EXISTS (SELECT 1 FROM paperboat.tunnel_domains d WHERE d.tunnel_id=wanted_tunnel AND d.port_only AND d.deleted_at IS NULL)
- OR EXISTS (SELECT 1 FROM paperboat.tunnels t JOIN paperboat.selfhost_pool_policies p ON p.capability='tunnel' AND p.mode='self-hosted-only'
-  AND p.scope_kind=CASE WHEN t.owner_team_id IS NULL THEN 'account' ELSE 'team' END AND p.scope_id=coalesce(t.owner_team_id,t.account_id)
-  WHERE t.id=wanted_tunnel)
 $$;
 -- +goose StatementEnd
 
@@ -24,7 +21,7 @@ $$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
--- 772's function, for every region when every_region. On own edges that is always so.
+-- 772's function, for every region when every_region: Paperboat's, or all of the workspace's own.
 CREATE FUNCTION paperboat.tunnel_port_pools_v1(wanted_tunnel text, every_region boolean) RETURNS text[] LANGUAGE plpgsql AS $$
 DECLARE
  wanted record;
@@ -55,10 +52,10 @@ BEGIN
  END IF;
  IF own THEN
   pools := ARRAY(SELECT wanted.kind||':'||wanted.id||':'||coalesce(chosen,'')
-   UNION SELECT wanted.kind||':'||wanted.id||':'||r.id FROM paperboat.own_tunnel_regions_v1(wanted.kind,wanted.id) r
+   UNION SELECT wanted.kind||':'||wanted.id||':'||r.id FROM paperboat.own_tunnel_regions_v1(wanted.kind,wanted.id) r WHERE every_region
    UNION SELECT i.scope_kind||':'||i.scope_id||':'||n.region
   FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
-  WHERE i.id=ANY(policy.installation_ids) AND i.scope_kind<>'global' AND n.region IS NOT NULL ORDER BY 1); -- also those of a team they left: they may come back
+  WHERE i.id=ANY(policy.installation_ids) AND i.scope_kind<>'global' AND (n.region=chosen OR every_region AND n.region IS NOT NULL) ORDER BY 1); -- also those of a team they left: they may come back
  ELSIF every_region AND chosen IS NOT NULL THEN
   -- Against operator_region_label_v1: of a claim everywhere and a region made at the same moment, the second sees the first.
   PERFORM pg_advisory_xact_lock_shared(hashtextextended('tunnel-region-label',0));
@@ -190,14 +187,16 @@ END $$;
 CREATE TRIGGER operator_region_public_ports AFTER INSERT OR DELETE ON paperboat.operator_regions FOR EACH ROW EXECUTE FUNCTION paperboat.operator_region_public_ports_v1();
 
 -- +goose StatementBegin
--- The host of the TCP and UDP tunnels of a region: <region>.<base>, on own edges under the first verified domain of the workspace, as
--- the console lists them, unless a web tunnel or preview already has that name; else under Paperboat's with the workspace's mark.
+-- The host of the TCP and UDP tunnels of a region: <region>.<base>, on own edges with the workspace's mark. The Domains page asks for a
+-- CNAME from <region>.<domain> to that name (workspacedomain.regionRecords): the first verified domain by name whose record DNS has gives
+-- the host instead, unless a web tunnel or preview already has the name.
 CREATE FUNCTION paperboat.tunnel_region_host_v1(wanted_kind text, wanted_id text, region text, own boolean, base text) RETURNS text LANGUAGE sql STABLE AS $$
-SELECT coalesce((SELECT d.name FROM (SELECT rtrim(replace(region,'_','-'),'-')||'.'||w.hostname AS name FROM paperboat.workspace_domains w
-   WHERE own AND w.ownership_state='verified' AND CASE WHEN wanted_kind='team' THEN w.owner_team_id=wanted_id ELSE w.owner_team_id IS NULL AND w.account_id=wanted_id END
-   ORDER BY w.hostname LIMIT 1) d
-  WHERE NOT EXISTS (SELECT 1 FROM paperboat.tunnel_domains x WHERE x.hostname=d.name AND x.deleted_at IS NULL AND NOT x.port_only)
-   AND NOT EXISTS (SELECT 1 FROM paperboat.preview_domains x WHERE x.hostname=d.name AND x.deleted_at IS NULL)),
+SELECT coalesce((SELECT d.name FROM (SELECT rtrim(replace(region,'_','-'),'-')||'.'||w.hostname AS name,w.hostname,w.observed_records FROM paperboat.workspace_domains w
+   WHERE own AND w.ownership_state='verified' AND CASE WHEN wanted_kind='team' THEN w.owner_team_id=wanted_id ELSE w.owner_team_id IS NULL AND w.account_id=wanted_id END) d
+  WHERE d.observed_records @> to_jsonb(d.name||' CNAME '||paperboat.tunnel_region_label_v1(wanted_kind,wanted_id,region,own)||'.'||base)
+   AND NOT EXISTS (SELECT 1 FROM paperboat.tunnel_domains x WHERE x.hostname=d.name AND x.deleted_at IS NULL AND NOT x.port_only)
+   AND NOT EXISTS (SELECT 1 FROM paperboat.preview_domains x WHERE x.hostname=d.name AND x.deleted_at IS NULL)
+  ORDER BY d.hostname LIMIT 1),
  paperboat.tunnel_region_label_v1(wanted_kind,wanted_id,region,own)||'.'||base)
 $$;
 -- +goose StatementEnd
@@ -212,7 +211,7 @@ CREATE FUNCTION paperboat.tunnel_entry_v1(wanted_tunnel text) RETURNS TABLE(id t
  SELECT t.region,h.host,
   CASE WHEN t.own THEN coalesce((SELECT r.name FROM paperboat.own_tunnel_regions_v1(t.kind,t.id) r WHERE r.id=t.region),t.region)
    ELSE coalesce((SELECT o.display_name FROM paperboat.operator_regions o WHERE o.id=t.region),t.region) END,
-  EXISTS (SELECT 1 FROM paperboat.control_tunnel_nodes n WHERE (n.region=t.region OR t.named OR (t.own AND h.host NOT LIKE '%.'||t.base)) AND n.roles @> ARRAY['edge']::text[]
+  EXISTS (SELECT 1 FROM paperboat.control_tunnel_nodes n WHERE (n.region=t.region OR t.named) AND n.roles @> ARRAY['edge']::text[]
    AND n.state IN ('ready','draining') AND n.last_heartbeat_at>now()-interval '15 seconds' AND (n.drain_deadline IS NULL OR n.drain_deadline>now())
    AND CASE WHEN t.own THEN EXISTS (SELECT 1 FROM paperboat.selfhost_pool_policies p JOIN paperboat.selfhost_installations i ON i.id=ANY(p.installation_ids)
       WHERE p.capability='tunnel' AND p.scope_kind=t.kind AND p.scope_id=t.id AND i.node_id=n.id AND i.state='active'

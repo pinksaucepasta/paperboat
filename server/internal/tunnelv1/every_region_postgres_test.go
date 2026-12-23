@@ -110,41 +110,69 @@ func TestANameOnYourDomainTakesThePortInEveryRegionOnPostgres(t *testing.T) {
 	}
 }
 
-// On own edges with a verified domain a tunnel's address is <region>.<domain>, the first domain by name. The region's name is
-// for ports: a web tunnel cannot take it, and where one has it already the address is the one under Paperboat's domain.
+// On own edges a tunnel's address is <region>.<domain> while DNS has the region's record there, else the region's name under Paperboat's
+// domain; either way the number is its region's alone. The region's name is for ports: a web tunnel cannot take it, and where one has
+// it already the address is Paperboat's. Any other name under the domain takes the number in every own region.
 func TestOwnEdgesUseYourDomainOnPostgres(t *testing.T) {
 	p := newPortPools(t)
 	stamp := strings.ToLower(strings.ReplaceAll(p.suffix, "_", "-"))
 	first, later := "a-"+stamp+".example.net", "b-"+stamp+".example.net"
 	label := strings.ReplaceAll(p.own, "_", "-")
+	second, server := "ports-lab-"+p.suffix, "shi_ports_lab_"+p.suffix
+	p.server(server, "shn_ports_lab_"+p.suffix, second, "team", p.team)
 	p.must(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,preserve_host,created_by_actor_id,updated_by_actor_id)
  VALUES('rte_web_'||$2,$1,'web','http','managed','web.example.test','http','127.0.0.1:9000',false,'t','t')`, p.tteam, p.suffix)
-	if err := errors.Join(p.edges("team", p.team, "self-hosted-only", p.teamServer), p.add(p.tteam, 28801)); err != nil {
-		t.Fatal(err)
+	p.primary("team", p.team, "self-hosted-only", p.own, second)
+	other := "tun_pool_t2_" + p.suffix
+	p.must(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,desired_state,owner_team_id,entry_region)
+ SELECT $1,account_id,$1,'endpoint_'||gen_random_uuid()::text,'https://'||md5($1)||'.example.test',created_by_host_id,created_by_actor_id,'paused',owner_team_id,$3 FROM paperboat.tunnels WHERE id=$2`, other, p.tteam, second)
+	if err := errors.Join(p.edges("team", p.team, "self-hosted-only", p.teamServer, server), p.add(p.tteam, 28801), p.add(other, 28801)); err != nil {
+		t.Fatalf("one number in two own regions: %v", err)
 	}
 	host := func() string { return p.text(`SELECT host FROM paperboat.tunnel_entry_v1($1)`, p.tteam) }
-	if got := host(); !strings.HasPrefix(got, "own-") || !strings.HasSuffix(got, ".example.test") {
-		t.Fatalf("without a domain: %q", got)
+	ours := host()
+	if !strings.HasPrefix(ours, "own-") || !strings.HasSuffix(ours, ".example.test") {
+		t.Fatalf("without a domain: %q", ours)
 	}
-	p.domain(p.tteam, later)
-	if got := host(); got != label+"."+later {
-		t.Fatalf("with a domain: %q", got)
+	inDNS := func(base, target string) {
+		p.must(`UPDATE paperboat.workspace_domains SET observed_records=jsonb_build_array('*.'||$1||' A 192.0.2.1',$2||'.'||$1||' CNAME '||$3) WHERE hostname=$1`, base, label, target)
 	}
 	p.domain(p.tteam, first)
-	if got := host(); got != label+"."+first || p.text(`SELECT paperboat.tunnel_listen_region_v1($1)`, p.tteam) != "*" {
-		t.Fatalf("with two domains: %q", got)
+	p.domain(p.tteam, later)
+	inDNS(first, "elsewhere.example.net")
+	if got := host(); got != ours {
+		t.Fatalf("without the region's record in DNS: %q", got)
 	}
+	inDNS(later, ours)
+	if got := host(); got != label+"."+later {
+		t.Fatalf("with the record under one domain: %q", got)
+	}
+	inDNS(first, ours)
+	if got := host(); got != label+"."+first || p.text(`SELECT paperboat.tunnel_listen_region_v1($1)`, p.tteam) != p.own {
+		t.Fatalf("with the record under both: %q", got)
+	}
+
 	err := p.name(p.tteam, first, label+"."+first, false)
 	if !refusedBy(err, "custom_hostname_region") || !errors.Is(translate(err), ErrRegionHostname) {
 		t.Fatalf("a web name that is the region's: %v", err)
 	}
-	if err := errors.Join(p.name(p.tteam, first, "www."+first, false), p.name(p.tteam, first, label+"."+first, true)); err != nil {
-		t.Fatalf("another web name, and the region's for a port: %v", err)
+	if err := p.name(p.tteam, first, "play."+first, true); !refusedBy(err, "tunnel_public_ports_every_region") {
+		t.Fatalf("another name while the other region has the number: %v", err)
 	}
-	// One that had the name before there was such a region keeps it.
-	p.must(`UPDATE paperboat.tunnel_domains SET deleted_at=now() WHERE hostname=$1`, label+"."+first)
+	p.drop(other)
+	if err := errors.Join(p.name(p.tteam, first, "www."+first, false), p.name(p.tteam, first, "play."+first, true)); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := p.pools(p.tteam, 28801), "team:"+p.team+":"+second+",team:"+p.team+":"+p.own; got != want || p.text(`SELECT paperboat.tunnel_listen_region_v1($1)`, p.tteam) != "*" {
+		t.Fatalf("with a name of its own: claimed in %q, want %q", got, want)
+	}
+	p.must(`UPDATE paperboat.tunnel_domains SET deleted_at=now() WHERE hostname=$1`, "play."+first)
+	if got, want := p.pools(p.tteam, 28801), "team:"+p.team+":"+p.own; got != want {
+		t.Fatalf("after that name: claimed in %q, want %q", got, want)
+	}
+	// A web tunnel that had the region's name before there was such a region keeps it.
 	p.must(`UPDATE paperboat.tunnel_domains SET hostname=$2 WHERE hostname=$1`, "www."+first, label+"."+first)
-	if got := host(); !strings.HasPrefix(got, "own-") {
+	if got := host(); got != label+"."+later {
 		t.Fatalf("a web tunnel's name was given as the address of ports: %q", got)
 	}
 }

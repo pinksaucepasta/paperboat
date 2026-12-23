@@ -18290,8 +18290,10 @@
                   "enum": [
                     "verification",
                     "routing",
+                    "region_routing",
                     "apex_routing"
-                  ]
+                  ],
+                  "description": "region_routing: one region of the workspace's own edges, for its TCP and UDP tunnels' address <region>.<domain>. Not required: until DNS has it, that address is a name of Paperboat's, and dns_health does not count it."
                 },
                 "required": {
                   "type": "boolean"
@@ -30970,7 +30972,7 @@
                         },
                         "default_hostname": {
                           "type": "string",
-                          "description": "The host of a new TCP or UDP tunnel's address when no region is named, on Paperboat's edges too. Empty when the workspace has no region. On its own edges it is <region>.<domain>, under the first verified domain of the workspace by name, unless a web tunnel or preview has that name; without one it is a name of Paperboat's."
+                          "description": "The host of a new TCP or UDP tunnel's address when no region is named, on Paperboat's edges too. Empty when the workspace has no region. On its own edges it is <region>.<domain>, under the first verified domain by name whose record for the region is in DNS (region_routing on GET /v1/domains), unless a web tunnel or preview has that name; without one it is a name of Paperboat's."
                         }
                       }
                     }

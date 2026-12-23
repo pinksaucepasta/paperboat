@@ -200,7 +200,9 @@ func (w *Worker) checkDNS(ctx context.Context, row dbsqlc.WorkspaceDomain, now t
 	} else if records, err := (&Service{db: w.db, cfg: w.cfg}).Records(ctx, row, apexInUse(uses[row.ID], row.Hostname)); err != nil {
 		workers.IterationFailure(ctx, "workspace_domain_routing", "routing_records", err)
 	} else {
-		observed = append(observed, observeRouting(ctx, w.wc.Lookup, records)...)
+		var before []string
+		_ = json.Unmarshal(row.ObservedRecords, &before)
+		observed = append(observed, keepRegions(observeRouting(ctx, w.wc.Lookup, records), before, records)...)
 	}
 	raw, err := json.Marshal(observed)
 	if err != nil {

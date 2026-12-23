@@ -293,11 +293,8 @@ func TestTunnelEntryRegionOnPostgres(t *testing.T) {
 	other := "tun_pool_t2_" + p.suffix
 	p.must(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,desired_state,owner_team_id)
  SELECT $1,account_id,$1,'endpoint_'||gen_random_uuid()::text,'https://'||md5($1)||'.example.test',created_by_host_id,created_by_actor_id,'paused',owner_team_id FROM paperboat.tunnels WHERE id=$2`, other, p.tteam)
-	if err := errors.Join(choose(other, p.own), p.add(p.tteam, 28302), p.add(other, 28303)); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.add(other, 28302); !portRefused(err) {
-		t.Fatalf("one number in two regions of own edges, which a name on their domain leads to alike: %v", err)
+	if err := errors.Join(choose(other, p.own), p.add(p.tteam, 28302), p.add(other, 28302)); err != nil {
+		t.Fatalf("one number in two regions: %v", err)
 	}
 	var byDefault string
 	if err := p.database.SQL().QueryRowContext(t.Context(), `SELECT id FROM paperboat.default_tunnel_region_v1('team',$1)`, p.team).Scan(&byDefault); err != nil || byDefault != second {
@@ -403,8 +400,8 @@ func TestRegionNamesAndTunnelNamesNeverMeetOnPostgres(t *testing.T) {
 	}
 }
 
-// When the region a member's tunnel uses loses its last server, the tunnel takes all its numbers to another region: nobody has them
-// there, since on own edges a number is claimed in every region from the start.
+// When the region a member's tunnel uses loses its last server, the tunnel takes all its numbers to another region or stays refused:
+// never a new number there while an old one is served without a claim.
 func TestTunnelMovesRegionWithAllItsPortsOnPostgres(t *testing.T) {
 	p := newPortPools(t)
 	second, server := "ports-lab-"+p.suffix, "shi_ports_lab_"+p.suffix
@@ -413,17 +410,18 @@ func TestTunnelMovesRegionWithAllItsPortsOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.must(`UPDATE paperboat.tunnels SET entry_region=CASE id WHEN $1 THEN $2 ELSE $3 END WHERE id IN ($1,$4)`, p.ta, p.own, second, p.tteam)
-	if err := p.add(p.ta, 28601); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.add(p.tteam, 28601); !portRefused(err) {
-		t.Fatalf("the team took a member's number in another region of its edges: %v", err)
+	if err := errors.Join(p.add(p.ta, 28601), p.add(p.tteam, 28601)); err != nil {
+		t.Fatalf("one number in two regions: %v", err)
 	}
 	p.must(`UPDATE paperboat.selfhost_installations SET state='removed' WHERE id=$1`, p.teamServer)
+	if err := p.add(p.ta, 28602); !portRefused(err) || !strings.Contains(err.Error(), "Public port 28601") {
+		t.Fatalf("a tunnel moved onto a number another tunnel has: %v", err)
+	}
+	p.drop(p.tteam)
 	if err := p.add(p.ta, 28602); err != nil {
 		t.Fatal(err)
 	}
-	want := "account:" + p.a + ":" + second + ",team:" + p.team + ":" + second + ",team:" + p.team + ":" + p.own
+	want := "account:" + p.a + ":" + second + ",team:" + p.team + ":" + second
 	if one, two := p.pools(p.ta, 28601), p.pools(p.ta, 28602); one != want || two != want {
 		t.Fatalf("pools after the move: %q and %q, want %q", one, two, want)
 	}

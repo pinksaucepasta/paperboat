@@ -5412,7 +5412,6 @@ port_name
 port_names
 port_not_allowed
 port_probe_unavailable
-port_routing
 portable
 portal
 portmapping
@@ -6176,6 +6175,7 @@ region_name
 region_name_taken
 region_not_available
 region_not_found
+region_routing
 region_write
 regional
 regional_admission_denied

@@ -21,6 +21,13 @@ const (
 	RecordNotChecked   = "not_checked" // optional record nothing uses (the apex without a root-domain tunnel/preview)
 )
 
+// regionRouting is the purpose of the record of one region of the workspace's own edges. It is looked up like a required one, but the
+// domain is healthy without it.
+const regionRouting = "region_routing"
+
+// checked reports whether r's status comes from looking it up.
+func (r Record) checked() bool { return r.Required || r.Purpose == regionRouting }
+
 // DNS health of a whole domain over its required records: wrong_address outranks missing outranks checking.
 const (
 	HealthHealthy      = "healthy"
@@ -78,7 +85,7 @@ func observeRouting(ctx context.Context, lookup DNSLookup, records []Record) []s
 			observe(r.Value, "A", r.Value)
 			observe(r.Value, "AAAA", r.Value)
 		}
-		if r.Purpose == "verification" || !r.Required {
+		if r.Purpose == "verification" || !r.checked() {
 			continue
 		}
 		query := r.Name
@@ -91,6 +98,17 @@ func observeRouting(ctx context.Context, lookup DNSLookup, records []Record) []s
 		}
 	}
 	return out
+}
+
+// keepRegions gives a region's record its last answer back when its lookup failed: tunnel addresses follow it.
+func keepRegions(lines, before []string, records []Record) []string {
+	for _, r := range records {
+		key := r.Name + " CNAME "
+		if i := slices.Index(lines, key+observedUnavailable); i >= 0 && r.Purpose == regionRouting && slices.Contains(before, key+r.Value) {
+			lines[i] = key + r.Value
+		}
+	}
+	return lines
 }
 
 type observation struct {
@@ -146,7 +164,7 @@ func applyStatus(row dbsqlc.WorkspaceDomain, records []Record, observedLines []s
 				}
 			}
 		}
-		if r.Purpose == "verification" || !r.Required {
+		if r.Purpose == "verification" || !r.checked() {
 			continue
 		}
 		wants[i] = []string{normalizeValue(r.Value)}
@@ -171,7 +189,7 @@ func applyStatus(row dbsqlc.WorkspaceDomain, records []Record, observedLines []s
 		switch {
 		case r.Purpose == "verification":
 			r.Status = verificationStatus(row)
-		case !r.Required:
+		case !r.checked():
 			r.Status = RecordNotChecked
 		case o == nil || o.unavailable || pending[i]:
 			r.Status = RecordPending
