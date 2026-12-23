@@ -1,9 +1,7 @@
 ---
-import Icon from "../../components/Icon.astro"
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
-import Install from "../../components/Install.astro"
-import { selfhostInstallUrl, sourceUrl } from "../../site"
+import { sourceUrl } from "../../site"
 
 const faq = [
   {
@@ -24,7 +22,7 @@ const faq = [
   },
   {
     q: "How do I upgrade?",
-    a: "Run the install line again. It upgrades in place and keeps its data.",
+    a: "Press Update on the server in the console, or run pbh update on it. It keeps its data.",
   },
   {
     q: "Can I host the server and console myself?",
@@ -44,9 +42,9 @@ const uses = [
 ]
 
 const commands: [string, string][] = [
-  [`curl -fsSL ${selfhostInstallUrl} | sh -s -- --both`, "Install a relay and a tunnel server, or upgrade them"],
-  ["pbh selfhost code", "Get the address and code to paste into the console"],
+  ["pbh status", "See what runs on the server"],
   ["pbh doctor", "Check the server when something looks wrong"],
+  ["pbh update", "Install the newest version"],
   ["pb relay list", "See your relays next to ours"],
 ]
 ---
@@ -138,17 +136,16 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="setup-title" flip title="One line to set up" points={["Ubuntu 22.04 to 26.04, or Debian 12 or 13", "amd64 or arm64, with a public IP address", "Run the line again to upgrade in place"]}>
-    <p>One install line on your server, then paste its address and code into the console. Docker is added if it's missing.</p>
-    <div class="setup-install"><Install selfhost /></div>
+  <Row id="setup-title" flip title="One line to set up" points={["Ubuntu 22.04 to 26.04, or Debian 12 or 13", "amd64 or arm64, with a public IP address", "Update from the console or with pbh update"]}>
+    <p>Add a server in the console and run the one line it gives you. Docker is added if it's missing, and the console shows which ports still have to be opened.</p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float steps">
           <div class="fhead"><b>Setting up edge-1</b><span>your server</span></div>
           <ul>
-            <li><span>On the server</span><code class="d-mono">curl … | sh -s -- --both</code></li>
-            <li><span>Then</span><code class="d-mono">pbh selfhost code</code></li>
-            <li><span>In the console</span><em>Network <Icon name="arrow-right" class="link-arrow" /> Add self-hosted node</em></li>
+            <li><span>In the console</span><em>Add server</em></li>
+            <li><span>On the server</span><code class="d-mono">curl … | sh</code></li>
+            <li><span>In the console</span><em>Choose tunnels, relay or both</em></li>
             <li class="in-use"><span>Done</span><em>Your machines and visitors use it</em></li>
           </ul>
         </div>
@@ -178,10 +175,6 @@ const commands: [string, string][] = [
 </Feature>
 
 <style>
-  .setup-install {
-    margin-top: var(--s4);
-  }
-
   .hv {
     display: grid;
     gap: 20px;

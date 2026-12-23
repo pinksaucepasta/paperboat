@@ -338,11 +338,7 @@ export interface paths {
         get: operations["get_v1_selfhost_installation_id"];
         put?: never;
         post?: never;
-        /**
-         * Retire an owned personal or team installation
-         * @description Retires node/runtime authorization; requires owner/admin for a team. Does not stop the external process.
-         */
-        delete: operations["delete_v1_selfhost_installations_installation_id"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -6819,26 +6815,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/selfhost/enrollments": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Enroll installed capabilities into an authorized personal or team scope
-         * @description Authorize scope before probing the exact address. The code pins the bootstrap certificate, then signed inspection and claim receipt establish enrollment. Team writes require current owner/admin authority. Global enrollment uses separate operator authentication.
-         */
-        post: operations["post_v1_selfhost_enrollments"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/selfhost/regions": {
         parameters: {
             query?: never;
@@ -6887,24 +6863,55 @@ export interface paths {
         patch: operations["patch_v1_selfhost_regions_region_id"];
         trace?: never;
     };
-    "/v1/selfhost/installations/{installationID}/verify-ingress": {
+    "/v1/selfhost/servers": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List your own servers
+         * @description Every server of the workspace by name, with what it runs and what the last port check saw.
+         */
+        get: operations["get_v1_selfhost_servers"];
         put?: never;
-        /** Verify enrolled tunnel public ingress */
-        post: operations["post_v1_selfhost_installations_installation_id_verify_ingress"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/v1/selfhost/installations/{installationID}/drain": {
+    "/v1/selfhost/servers/{serverID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one of your own servers
+         * @description An unknown server and one of another workspace answer alike.
+         */
+        get: operations["get_v1_selfhost_servers_server_id"];
+        put?: never;
+        post?: never;
+        /**
+         * Remove one of your own servers
+         * @description Removes the server and both its roles from the workspace at once.
+         */
+        delete: operations["delete_v1_selfhost_servers_server_id"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename a server or change what it runs
+         * @description Turning a role off moves its work to other servers first; the server stops it at until. pbh follows at its next check-in.
+         */
+        patch: operations["patch_v1_selfhost_servers_server_id"];
+        trace?: never;
+    };
+    "/v1/selfhost/servers/{serverID}/update": {
         parameters: {
             query?: never;
             header?: never;
@@ -6914,17 +6921,17 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Drain one of your own servers
-         * @description Stops new connections to the installation's node. With move=true its machines are also woken to re-attach now and existing connections end after 90 seconds; otherwise they finish within 10 minutes. Servers of the same region keep serving.
+         * Update a server to the newest release
+         * @description pbh on the server starts it at its next check-in.
          */
-        post: operations["post_v1_selfhost_installations_installation_id_drain"];
+        post: operations["post_v1_selfhost_servers_server_id_update"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/v1/selfhost/installations/{installationID}/resume": {
+    "/v1/selfhost/servers/{serverID}/port-check": {
         parameters: {
             query?: never;
             header?: never;
@@ -6934,10 +6941,110 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Resume a drained server of your own
-         * @description Returns a drained node to service; it becomes ready again on its next heartbeat.
+         * Check a server's ports from outside
+         * @description Connects to the server's public address on the ports of what it runs and stores what it saw; pbh does its part (the tunnel port range and the server's own firewall) within about a minute (ports.checking).
          */
-        post: operations["post_v1_selfhost_installations_installation_id_resume"];
+        post: operations["post_v1_selfhost_servers_server_id_port_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/ports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a server's firewall must let in
+         * @description The ports of a server that runs tunnels and a relay, before there is a server.
+         */
+        get: operations["get_v1_selfhost_ports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/joins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make the install line for a new server
+         * @description The line installs pbh and adds the server to the region. It carries a token for one server that is good for one hour; only its hash is stored, so the line cannot be read again.
+         */
+        post: operations["post_v1_selfhost_joins"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/joins/{joinID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow a server that is being added
+         * @description server_id appears once it is added; failure says why the last try failed.
+         */
+        get: operations["get_v1_selfhost_joins_join_id"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * pbh: add this server with its install line's token
+         * @description Without an address: where the token's server goes, asked before anything is installed. With this machine's claim address and code: the control plane claims it at that address as whoever made the token, whose right is checked again. Refusals are join_unknown, join_used, join_expired, join_region_removed, join_not_allowed, join_unreachable (try again once the port is open) and join_refused; the message says what to do. Rate limited per address.
+         */
+        post: operations["selfhost_join"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/selfhost/port-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * pbh: this server's part of a port check
+         * @description Whether test connections from outside reached the tunnel port range, and the host firewall that lacks pbh's rules. The control plane then looks at the other ports.
+         */
+        post: operations["selfhost_port_report"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9911,23 +10018,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/selfhost/installations/{installationID}/update": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Ask the node to update to the newest self-host release at its next check-in */
-        post: operations["post_v1_selfhost_installations_installation_id_update"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/admin/selfhost/installations/{installationID}/update": {
         parameters: {
             query?: never;
@@ -9957,7 +10047,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** pbh check-in: report its release and learn a requested update */
+        /** pbh check-in: report its release, learn a requested update and what to run */
         post: operations["selfhost_update_check"];
         delete?: never;
         options?: never;
@@ -14247,13 +14337,6 @@ export interface components {
             /** @description Expiring one-use certificate-pinned code from pbh selfhost code; generated locally without ownership scope. */
             code: string;
             scope?: components["schemas"]["SelfhostScope"];
-            /** @description Refuse a machine that was not installed for this region (pbh install --region). Checked before anything is reserved; 400 invalid_request names the region the machine reports. On a retry the stored region must equal it too. */
-            expect_region?: string;
-            /**
-             * @description Refuse a machine that was not installed as this role (relay, or tunnel for an edge). When either expectation is given the machine must advertise exactly one component and it must match; a machine running both roles is refused with 400 invalid_request.
-             * @enum {string}
-             */
-            expect_capability?: "relay" | "tunnel";
         };
         SelfhostRegion: {
             /** @description The region's slug: what servers, pbh install --region, workspace pairs and pools carry. It never changes. */
@@ -16979,6 +17062,89 @@ export interface components {
             /** @description The key itself. Shown only in this answer. */
             secret: string;
         };
+        SelfhostServerRole: {
+            /** @description What the owner chose. */
+            on: boolean;
+            ready: boolean;
+            /**
+             * Format: date-time
+             * @description A role that was turned off keeps running until then, while its work moves to other servers.
+             */
+            until?: string;
+        };
+        SelfhostServerPort: {
+            /** @enum {string} */
+            protocol: "tcp" | "udp";
+            /** @description A port or a low-high range. */
+            ports: string;
+            /** @enum {string} */
+            use: "pairing" | "https" | "http3" | "http" | "carrier" | "tcp_tunnels" | "udp_tunnels" | "relay" | "relay_address" | "relay_web";
+            /** @description The server works without it. */
+            optional?: boolean;
+            /**
+             * @description What the last check from outside saw; absent while nobody looked.
+             * @enum {string}
+             */
+            state?: "open" | "closed";
+        };
+        SelfhostServerPorts: {
+            rules: components["schemas"]["SelfhostServerPort"][];
+            /** Format: date-time */
+            checked_at?: string;
+            /** @description pbh has not done its part of the check yet. */
+            checking: boolean;
+            /** @description The server's own firewall, when it lacks pbh's rules; absent: closed ports are closed in front of the server, at the cloud provider. */
+            firewall?: string;
+        };
+        SelfhostServer: {
+            /** @description Never changes. */
+            server_id: string;
+            /** @description The ID its owner typed; unique in the workspace, can change at any time. */
+            id: string;
+            name: string;
+            region: string;
+            address: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description false when adding it stopped half way. */
+            paired: boolean;
+            tunnels: components["schemas"]["SelfhostServerRole"];
+            relay: components["schemas"]["SelfhostServerRole"];
+            /** Format: date-time */
+            last_seen_at?: string;
+            version?: string;
+            update_available?: string;
+            update_required?: string;
+            update?: components["schemas"]["SelfhostUpdateStatus"];
+            ports: components["schemas"]["SelfhostServerPorts"];
+        };
+        SelfhostServerChange: {
+            id?: string;
+            name?: string;
+            tunnels?: boolean;
+            relay?: boolean;
+        };
+        SelfhostJoin: {
+            join_id: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** @description The server, once it is added. */
+            server_id?: string;
+            /** @description Why the last try failed; pbh keeps trying while it can. */
+            failure?: string;
+            /** @description The install line. Only in the answer that creates it. */
+            command?: string;
+        };
+        SelfhostJoinCreate: {
+            region: string;
+            id: string;
+            name: string;
+        };
+        SelfhostServerRun: {
+            tunnels: boolean;
+            relay: boolean;
+            check_ports: boolean;
+        };
     };
     responses: {
         /** @description Structured API error. */
@@ -18329,34 +18495,6 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-        };
-    };
-    delete_v1_selfhost_installations_installation_id: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                installationID: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Operation completed in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            410: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            502: components["responses"]["Error"];
-            503: components["responses"]["Error"];
         };
     };
     get_v1_selfhost_pools_capability: {
@@ -34027,38 +34165,6 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    post_v1_selfhost_enrollments: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SelfhostEnrollment"];
-            };
-        };
-        responses: {
-            /** @description Result in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SelfhostInventoryEnvelope"];
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            410: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            502: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
     get_v1_selfhost_regions: {
         parameters: {
             query?: {
@@ -34199,27 +34305,318 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    post_v1_selfhost_installations_installation_id_verify_ingress: {
+    get_v1_selfhost_servers: {
+        parameters: {
+            query?: {
+                /** @description Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority. */
+                scope_kind?: "account" | "team";
+                /** @description Required for team; account defaults to the signed-in actor. */
+                scope_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SelfhostServer"][];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_selfhost_servers_server_id: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                installationID: string;
+                serverID: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Operation completed in a data envelope. */
+            /** @description Result in a data envelope. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SelfhostServer"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_selfhost_servers_server_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serverID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: Record<string, never>;
+                    };
+                };
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    patch_v1_selfhost_servers_server_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serverID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelfhostServerChange"];
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SelfhostServer"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_selfhost_servers_server_id_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serverID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SelfhostServer"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_selfhost_servers_server_id_port_check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serverID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SelfhostServer"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_selfhost_ports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SelfhostServerPort"][];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_selfhost_joins: {
+        parameters: {
+            query?: {
+                /** @description Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority. */
+                scope_kind?: "account" | "team";
+                /** @description Required for team; account defaults to the signed-in actor. */
+                scope_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelfhostJoinCreate"];
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SelfhostJoin"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_selfhost_joins_join_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                joinID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SelfhostJoin"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    selfhost_join: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                    address?: string;
+                    code?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            region?: string;
+                            name?: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             410: components["responses"]["Error"];
             429: components["responses"]["Error"];
@@ -34227,71 +34624,34 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    post_v1_selfhost_installations_installation_id_drain: {
+    selfhost_port_report: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                installationID: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody: {
             content: {
                 "application/json": {
-                    move?: boolean;
+                    /** @enum {string} */
+                    tcp_range?: "" | "open" | "closed";
+                    /** @enum {string} */
+                    udp_range?: "" | "open" | "closed";
+                    firewall?: string;
                 };
             };
         };
         responses: {
-            /** @description The installation in a data envelope. */
-            200: {
+            /** @description Stored. */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["SelfhostInstallation"];
-                    };
-                };
+                content?: never;
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    post_v1_selfhost_installations_installation_id_resume: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                installationID: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": Record<string, never>;
-            };
-        };
-        responses: {
-            /** @description The installation in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["SelfhostInstallation"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };
@@ -41659,36 +42019,6 @@ export interface operations {
             };
         };
     };
-    post_v1_selfhost_installations_installation_id_update: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                installationID: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The update request in a data envelope. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["SelfhostUpdateStatus"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
     admin_post_selfhost_installation_update: {
         parameters: {
             query?: never;
@@ -41749,7 +42079,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The update request in a data envelope. */
+            /** @description The update request, and on a workspace's own server what to run, in a data envelope. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -41758,6 +42088,7 @@ export interface operations {
                     "application/json": {
                         data: {
                             update?: components["schemas"]["SelfhostUpdateStatus"];
+                            run?: components["schemas"]["SelfhostServerRun"];
                         };
                     };
                 };

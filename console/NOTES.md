@@ -441,36 +441,30 @@ listed first.
 
 ## Network (self-hosted relays and tunnel servers)
 
-`components/network/` (`network-page.tsx`: tabs Domains at `/network/domains`, which `/network` shows too (`default-domains` and
-the domain list), and Regions at `/network/regions` (`regions-section`, `routing-section`); `/network/regions/<region>` is `region-page`), `lib/network.ts`, on the `/v1/selfhost/...` API. **Your regions**
-replaces the old flat server table: the
-regions list (`GET /v1/selfhost/regions`, `POST`, `PATCH/DELETE /v1/selfhost/regions/{id}`; the slug is the id
-and never changes, the name is console-only) gives one row per region, empty ones too, that opens the region's page; the machines inside it (Edges and Relays
-sections, a machine running both is in both) come from the paged, searchable installations list, grouped by node (relay, edge or both) and by region slug.
-Add relay / Add edge (per region, role fixed): the installer command carries `--relay|--edge --region <slug>`,
-then the address and one-time code it prints are paired with `POST /v1/selfhost/enrollments` plus
-`expect_region` / `expect_capability` (400 `invalid_request` names the mismatch), then a live wait polls the
-installation until it is ready. Check public access (`verify-ingress`), Drain, Drain and move, Resume, Update and
-Remove machine stay per installation. The two pools: relays `mixed | self-hosted-only` (account scope always),
-edges `managed-only | self-hosted-only` (workspace scope). **Users see regions, never Paperboat's nodes:** the Network page lists none of Paperboat's regions, edges or relays.
-The workspace's pair (`GET/PUT /v1/edges/pair`, Routing > Tunnels and previews) is two regions, both Paperboat's or both
-your own (`kind`); choosing Paperboat's sends the first two ready regions of `GET /v1/edges`, unnamed.
-Both regions of a pair serve at once and every machine stays connected to both, so nothing is called primary or backup. Only the admin
-panel lists nodes. Gaps:
+`components/network/`: `network-page.tsx` has the tabs Domains (`/network/domains`, which `/network` shows too) and Regions
+(`/network/regions`: `regions-section`, `routing-section`); `/network/regions/<region>` is `region-page`. API calls are in
+`lib/network.ts`, on `/v1/selfhost/...`. **Users see regions, never Paperboat's nodes.**
 
-- Phase 2 (a one-command install carrying an enrollment secret, no pasted address and code) is not built: see
-  the operators' notes. The dialog's steps are command, pair, wait.
-- Team scope sends the workspace ID (the team slug) as `scope_id`; confirm the server's team scope
-  takes the slug, not an internal ID.
-- Installations carry no region-level health, so the list can't show it; `ready`
-  is the only health signal. Tunnel readiness doesn't say whether public access was verified.
-- Per-tunnel placement (`/v1/selfhost/placements/...`) isn't in the console yet; it belongs on
-  the tunnel's page once a workspace uses its own tunnel servers.
-- The server rejects switching tunnel servers while previews or tunnels run
-  (409 `previews_running`, `details.items` names them; browser terminals always use Paperboat's edges and never block it). Change edges lists them and, after a typed
-  confirmation, stops them (previews end, tunnels pause) and switches; then it shows
-  the workspace's tunnel hostnames with their DNS and certificate state, as the server points them at
-  the new edges. It lists the first ten tunnels' hostnames: there is no workspace-wide hostname list.
+- **Regions** have a name and an ID. The ID is typed at creation, never changes and is part of TCP and UDP tunnel
+  addresses; the name can be changed. Only a region with no servers that no workspace uses can be removed.
+- **Region page:** one Servers list (`server-table`); a row opens the server's Sheet (`server-panel`): address, what it
+  runs, ports, version and Update, name and ID, Remove.
+- **Add server** (`add-server-dialog`): `POST selfhost/joins` returns the install line once, `GET selfhost/joins/{id}` is
+  polled every 3 s until it has a `server_id`; then the same dialog shows what the server runs and its ports.
+- **Runs** (`server-runs`): `PATCH selfhost/servers/{id}` with `{tunnels}` or `{relay}`. Turning tunnels off moves them
+  first. The console asks before turning a role off (or removing) when nothing else takes over (`useOutage`).
+- **Ports** (`server-ports`): the rules come from the server (`shared/edgeports` `ServerPorts`), each open, closed or not
+  checked. `firewall` names the server's own firewall when it is the one blocking; otherwise it is the cloud provider's.
+  `POST .../port-check` checks again.
+- One own region is enough; a backup region is optional, and with two both serve at once, every machine stays connected to
+  both, and neither is called primary or backup.
+- The two pools: relays `mixed | self-hosted-only` (account scope always), edges `managed-only | self-hosted-only`
+  (workspace scope). The workspace's pair (`GET/PUT /v1/edges/pair`, Routing) is Paperboat's or your own (`kind`).
+- The server rejects switching tunnel servers while tunnels run (409 `previews_running`, `details.items` names them;
+  browser terminals always use Paperboat's and never block it). `switch-edges` lists them and, after a typed
+  confirmation, stops them and switches, then shows the tunnel hostnames with their DNS and certificate state (the first
+  ten tunnels': there is no workspace-wide hostname list).
+- Gap: per-tunnel placement (`/v1/selfhost/placements/...`) isn't in the console yet.
 
 ## Services
 

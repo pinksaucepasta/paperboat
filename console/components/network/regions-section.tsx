@@ -3,7 +3,7 @@
 import { CaretRightIcon, GlobeHemisphereWestIcon, PlusIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useApiQuery, type Workspace } from "@/lib/api"
-import { regionsQuery, regionState, regionStateLabel, regionWarns, scopeOf } from "@/lib/network"
+import { regionsQuery, regionState, regionStateLabel, scopeOf } from "@/lib/network"
 import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
 import { NewRegionDialog } from "@/components/network/region-dialogs"
@@ -14,10 +14,10 @@ import { TableRowsSkeleton } from "@/components/skeletons"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 
-const count = (machines: number) => (machines === 1 ? "1 machine" : `${machines} machines`)
+const count = (servers: number) => (servers === 1 ? "1 server" : `${servers} servers`)
 
 /**
- * Your own regions, one row each; a row opens the region, where its edges and relays are. Paperboat's regions
+ * Your own regions, one row each; a row opens the region, where its servers are. Paperboat's regions
  * are not listed here.
  */
 export function RegionsSection({ workspace }: { workspace: Workspace | undefined }) {
@@ -62,7 +62,7 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
             <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
               <th>Region</th>
               <th>Status</th>
-              <th className="hidden sm:table-cell">Machines</th>
+              <th className="hidden sm:table-cell">Servers</th>
               <th aria-label="Open" />
             </tr>
           </thead>
@@ -90,18 +90,16 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
                       className="flex min-w-0 flex-col outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
                     >
                       <span className="truncate font-medium">{region.name}</span>
-                      {region.name !== region.id && (
-                        <span className="truncate font-mono text-xs text-muted-foreground">{region.id}</span>
-                      )}
+                      <span className="truncate font-mono text-xs text-muted-foreground">{region.id}</span>
                     </Link>
                   </td>
                   <td>
                     <span className="flex items-center gap-2 text-muted-foreground">
                       <StatusDot
-                        online={regionState(region, []) === "ready"}
-                        warn={regionWarns(regionState(region, []))}
+                        online={regionState(region) === "ready"}
+                        warn={regionState(region) === "degraded"}
                       />
-                      <span data-region-status>{regionStateLabel[regionState(region, [])]}</span>
+                      <span data-region-status>{regionStateLabel[regionState(region)]}</span>
                     </span>
                   </td>
                   <td className="hidden text-muted-foreground sm:table-cell">{count(region.machines)}</td>
