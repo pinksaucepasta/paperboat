@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -91,6 +92,18 @@ func RequestReference(err error) string {
 type nodeClient struct {
 	url, credential, nodeID, capability string
 	http                                *http.Client
+}
+
+// NodeIDs are the ids of the edge and relay installed in dir; none when there is neither.
+func NodeIDs(dir string) []string {
+	var ids []string
+	for _, capability := range []string{"tunnel", "relay"} {
+		node, err := newNodeClient(capability, filepath.Join(dir, capability))
+		if err == nil && node.nodeID != "" && !slices.Contains(ids, node.nodeID) {
+			ids = append(ids, node.nodeID)
+		}
+	}
+	return ids
 }
 
 func newNodeClient(capability, dir string) (*nodeClient, error) {
