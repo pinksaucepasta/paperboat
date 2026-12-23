@@ -1,6 +1,6 @@
 "use client"
 
-import { CaretRightIcon } from "@phosphor-icons/react"
+import { ArrowRightIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
@@ -40,14 +40,14 @@ export function useExitNodes(live: boolean) {
 export const exitCommand = (machine: Machine, workspace: Workspace | undefined) =>
   `pb exit use ${machine.alias}${workspace?.kind === "team" ? ` --workspace ${workspace.id}` : ""}`
 
-/** What to choose, one after the other: a caret between them on screen, "then" for a screen reader. */
+/** What to choose, one after the other: an arrow icon between them on screen, "then" for a screen reader. */
 const Steps = ({ of }: { of: string[] }) => (
   <span className="flex flex-wrap items-center gap-x-1.5">
     {of.map((step, index) => (
       <span key={step} className="flex items-center gap-1.5">
         {index > 0 && (
           <>
-            <CaretRightIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+            <ArrowRightIcon aria-hidden className="size-[1em] shrink-0 text-muted-foreground" />
             <span className="sr-only">, then </span>
           </>
         )}

@@ -59,8 +59,8 @@ The brand guidelines live in the Paper file "Intuitive zephyr", page "Brand guid
 - A command people copy is a `CommandBlock` (in `add-machine-dialog.tsx`), never inline body text.
   Commands never wrap: one line per command, scrolling sideways under the copy icon. Copyable
   values (addresses, IDs) are a `CopyRow`, one line, truncated.
-- No text arrows (→ ← ▸ ›) on screen: steps are words with a small muted `CaretRightIcon` between them, `aria-hidden`, and
-  "then" for a screen reader.
+- No text arrows (→ ← ▸ ›) on screen: steps are words with Phosphor's `ArrowRightIcon` between them, as on the
+  marketing site: the text's size (`size-[1em]`), muted, `aria-hidden`, and "then" for a screen reader.
 - Icons: Phosphor. `regular` by default, `fill` for the selected item. Server-imported modules use
   `@phosphor-icons/react/dist/ssr`.
 
