@@ -257,6 +257,10 @@ func TestServerOnlyFindings(t *testing.T) {
 	for _, f := range Findings(w) {
 		got = append(got, string(f.Level)+" "+f.Title)
 	}
+	twice := Machine{ID: "m", Name: "box-1", Seen: testNow, Certificates: []Certificate{certificate("x.example.test", day, 90*day), certificate("x.example.test", day, 90*day)}}
+	if step := Advance(nil, Findings(World{Now: testNow, Machines: []Machine{twice}}), World{Now: testNow}); len(step.Insert) != 1 {
+		t.Errorf("one key twice makes %d problems", len(step.Insert))
+	}
 	want := []string{
 		"today The certificate of week.example.test runs out in 14 days",
 		"now The certificate of late.example.test runs out in 3 days",

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
@@ -62,6 +63,9 @@ func (s *Service) Report(ctx context.Context, req *http.Request, body []byte) (i
 	id, err := installation.MachineID(req)
 	if err != nil {
 		return answer, err
+	}
+	if !utf8.ValidString(id) { // the database would refuse it as a fault of its own
+		return answer, installation.ErrSignature
 	}
 	var key []byte
 	var parts []string

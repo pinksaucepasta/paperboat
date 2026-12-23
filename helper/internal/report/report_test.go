@@ -54,7 +54,7 @@ func TestAReportIsSignedAndHoldsCertificatesAndBackups(t *testing.T) {
 	writeCertificate(t, dir, "ca-two", "api.example.test", soon.Add(48*time.Hour)) // the other issuer's lasts longer and counts
 	writeCertificate(t, dir, "ca-one", "get.example.test", soon)
 	state := filepath.Join(dir, "state.json")
-	if err := os.WriteFile(state, []byte(`{"checked_at":"2026-12-24T01:00:00Z","problems":{"backup_fresh":"no backup"}}`), 0o600); err != nil {
+	if err := os.WriteFile(state, []byte(`{"checked_at":"2026-12-24T01:00:00Z","message":"`+strings.Repeat("é", 300)+`\nmore","problems":{"backup_fresh":"no backup"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	public, private, err := ed25519.GenerateKey(nil)

@@ -461,7 +461,12 @@ func Advance(open []Problem, found []Finding, w World) Step {
 	for _, p := range open {
 		byKey[p.Key] = p
 	}
+	seen := map[string]bool{}
 	for _, f := range found {
+		if seen[f.Key] { // two database machines, or a certificate named twice: one open problem a key
+			continue
+		}
+		seen[f.Key] = true
 		p, known := byKey[f.Key]
 		delete(byKey, f.Key)
 		next := p

@@ -232,6 +232,7 @@ github.com/pinksaucepasta/paperboat/edge/tools/loadctl
 github.com/pinksaucepasta/paperboat/edge/tools/metric-schema
 github.com/pinksaucepasta/paperboat/helper/cmd/pbh
 github.com/pinksaucepasta/paperboat/helper/internal/containers
+github.com/pinksaucepasta/paperboat/helper/internal/report
 github.com/pinksaucepasta/paperboat/helper/internal/selfupdate
 github.com/pinksaucepasta/paperboat/relay/cmd/paperboat-relay
 github.com/pinksaucepasta/paperboat/relay/derpquic

@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
@@ -182,7 +183,21 @@ func backup(path string) (*installation.Backup, error) {
 	if err = json.NewDecoder(io.LimitReader(file, answerLimit)).Decode(&out); err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
+	// A long error of the backup tool must not get the whole report refused.
+	out.Message = oneLine(out.Message, 400)
+	for check, problem := range out.Problems {
+		out.Problems[check] = oneLine(problem, 300)
+	}
 	return &out, nil
+}
+
+// oneLine is s without line breaks and at most limit bytes of whole characters.
+func oneLine(s string, limit int) string {
+	s = strings.Join(strings.FieldsFunc(s, unicode.IsControl), " ")
+	if len(s) > limit {
+		s = s[:limit]
+	}
+	return strings.ToValidUTF8(s, "")
 }
 
 // address is the address this machine reaches the server from; nothing is sent to find it.
