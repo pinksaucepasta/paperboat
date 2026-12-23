@@ -1,5 +1,6 @@
 "use client"
 
+import { CaretRightIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
@@ -38,6 +39,23 @@ export function useExitNodes(live: boolean) {
 /** What a computer runs to browse through the machine. */
 export const exitCommand = (machine: Machine, workspace: Workspace | undefined) =>
   `pb exit use ${machine.alias}${workspace?.kind === "team" ? ` --workspace ${workspace.id}` : ""}`
+
+/** What to choose, one after the other: a caret between them on screen, "then" for a screen reader. */
+const Steps = ({ of }: { of: string[] }) => (
+  <span className="flex flex-wrap items-center gap-x-1.5">
+    {of.map((step, index) => (
+      <span key={step} className="flex items-center gap-1.5">
+        {index > 0 && (
+          <>
+            <CaretRightIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+            <span className="sr-only">, then </span>
+          </>
+        )}
+        <span>{step}</span>
+      </span>
+    ))}
+  </span>
+)
 
 /** An exit node, opened from its row: how to use it, who may, and the way to stop offering it. */
 export function ExitNodePanel({ machine, onStopped }: { machine: Machine; onStopped: () => void }) {
@@ -85,14 +103,20 @@ export function ExitNodePanel({ machine, onStopped }: { machine: Machine; onStop
                 <CommandBlock command="pb exit off" label="Copy the command to stop using it" />
               </dd>
               <dt className="text-muted-foreground">Or</dt>
-              <dd>Exit Node → {machine.alias}, in the menu bar or tray</dd>
+              <dd>
+                <Steps of={["Menu bar or tray", "Exit Node", machine.alias]} />
+              </dd>
             </dl>
           ) : (
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">
               <dt className="text-muted-foreground">On</dt>
-              <dd>Paperboat app → VPN on → Exit node → {machine.alias}</dd>
+              <dd>
+                <Steps of={["Paperboat app", "VPN on", "Exit node", machine.alias]} />
+              </dd>
               <dt className="text-muted-foreground">Off</dt>
-              <dd>Exit node → None</dd>
+              <dd>
+                <Steps of={["Exit node", "None"]} />
+              </dd>
             </dl>
           )}
         </PanelSection>
