@@ -11,7 +11,7 @@ const faq = [
   },
   {
     q: "Is the free plan enough for a home lab?",
-    a: `Usually. Free covers ${plans[0].machines} machines, private names for your apps, terminals, SSH and files. Direct traffic between your machines is never counted, and traffic through our servers is never cut off: after ${plans[0].bandwidth} a month it is only slowed. Run your own relay on a small VPS and nothing is counted at all.`,
+    a: `Usually. Free covers ${plans[0].machines} machines, private names for your apps, terminals, SSH and files. Direct traffic between your machines is never counted, and traffic through our servers is never cut off: after ${plans[0].bandwidth} a month it is only slowed. Traffic through your own region on a small VPS is not counted at all.`,
   },
   {
     q: "Does it work with Coolify, Traefik or Caddy?",
@@ -19,7 +19,15 @@ const faq = [
   },
   {
     q: "Can my family use a service I host?",
-    a: "Publish it with a tunnel and they open a normal HTTPS link, with nothing to install.",
+    a: "Publish it with a tunnel and they open a normal HTTPS link, with nothing to install. On Free, add them by email and they sign in; on Pro the link can be open to everyone.",
+  },
+  {
+    q: "What about devices that can't run Paperboat?",
+    a: 'Publish your home network through one machine on it, and the NAS, printer and router page work from anywhere too. See <a href="/features/private-access/">private access</a>.',
+  },
+  {
+    q: "Can I host a game server?",
+    a: "Yes. <code>pb tunnel create minecraft --tcp 25565 --udp 25565</code> gives it an address and a port friends can join. That needs Pro, or a region of your own.",
   },
   {
     q: "Which machines can I install it on?",
@@ -175,8 +183,8 @@ $ pb tunnel create photos --port 2342 \
         </Fragment>
       </Row>
 
-      <Row id="config-title" title="The same config on every machine" flip points={["Your dotfiles from your own Git repository", "Kept in step on every machine", "Add a machine and it gets the same files"]}>
-        <p>Keep your dotfiles in a Git repository. Config sync puts them on every machine and keeps them in step.</p>
+      <Row id="config-title" title="The same config on every machine" flip points={["Your dotfiles from your own Git repository", "Kept in step on every machine", "See what changes before you apply it"]}>
+        <p>Keep your dotfiles in a Git repository. Config sync brings them to every machine, and you approve what changes.</p>
         <Fragment slot="stage">
           <div class="back dark">
             <div class="bar d-mono">laptop</div>
@@ -201,7 +209,7 @@ $ pb config status</pre>
           <div class="back dark">
             <div class="bar d-mono">laptop</div>
 <pre>$ pb send movie.mkv --to homelab
-<span class="ok">✓</span> movie.mkv delivered to homelab</pre>
+<span class="dim"># it waits in homelab's Inbox</span></pre>
           </div>
           <div class="front d-float">
             <div class="browser">
@@ -209,7 +217,7 @@ $ pb config status</pre>
               <span class="url d-mono"><Fragment set:html={lock} />console · homelab</span>
             </div>
             <div class="console-term d-mono">
-              <span>ana@homelab:~$ ls ~/inbox</span>
+              <span>ana@homelab:~$ ls ~/Paperboat/Inbox</span>
               <span>movie.mkv</span>
               <span>ana@homelab:~$ <i></i></span>
             </div>
@@ -217,8 +225,8 @@ $ pb config status</pre>
         </Fragment>
       </Row>
 
-      <Row id="selfhost-title" title="Run your own relay and tunnel server" flip points={["A relay and tunnel server on a small VPS", "Your traffic goes through servers you run", "None of it is counted"]}>
-        <p>Install the relay and the tunnel server on a server you own with <code>pbh</code>, and Paperboat's own servers leave your traffic path.</p>
+      <Row id="selfhost-title" title="Run your own region" flip points={["One small VPS is enough", "Tunnels come in on it, on your domain", "None of its traffic is counted"]}>
+        <p>Add a server you own with one line. It carries your tunnels, and the traffic of machines that can't connect directly.</p>
         <Fragment slot="stage">
           <div class="solo">
             <div class="d-float">
@@ -254,9 +262,9 @@ $ pb config status</pre>
         <span class="pill public">Public</span>
         <h3>Tunnels and your domain</h3>
         <ul>
-          <li>Anyone with the link can open them</li>
+          <li>Open to everyone, or to the people you name</li>
           <li>HTTPS ends at our edge, which reads each request and passes it to your server</li>
-          <li>Run your own edge to keep it on servers you control</li>
+          <li>Run your own region to keep it on servers you control</li>
         </ul>
       </div>
     </div>

@@ -14,7 +14,6 @@ const config = (await response.json()).data as {
   installer_base_url: string
   local_access_base_domain: string
   ssh_endings: string[]
-  preview_base_domain: string
   tunnel_base_domain: string
   abuse_mailbox?: string
 }
@@ -31,7 +30,6 @@ export const selfhostInstallUrl = `${config.installer_base_url}/selfhost`
 export const localDomain = config.local_access_base_domain
 /** The ending to show in a machine's SSH name: the first the server lists. Only for ssh; browser addresses use localDomain. */
 export const sshDomain = config.ssh_endings[0]
-export const previewDomain = config.preview_base_domain
 export const tunnelDomain = config.tunnel_base_domain
 
 /** The public source repository (PAPERBOAT_SOURCE_URL; LICENSE: MIT and AGPL-3.0): footer, nav, home page, security page, schemas. */
@@ -77,7 +75,7 @@ if (apk.status !== 302 && apk.status !== 404) throw new Error(`${apkUrl} failed 
 if (apk.status === 404) console.warn(`site: release ${releaseTag} has no app-release.apk; /apps/ shows no Android download`)
 export const androidUrl: string | undefined = apk.status === 302 ? apkUrl : undefined
 
-type InstallScript = "cli/tools/install.sh" | "cli/tools/install.ps1" | "helper/deploy/install.sh"
+type InstallScript = "cli/tools/install.sh" | "cli/tools/install.ps1"
 export const installScriptUrl = (path: InstallScript) => `${sourceUrl}/blob/${releaseTag}/${path}`
 
 /** A file's JSON Schema on the server, the same as `pb <name> schema` prints: public, so an agent can read it. */

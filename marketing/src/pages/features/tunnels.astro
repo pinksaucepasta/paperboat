@@ -1,98 +1,180 @@
 ---
-import Icon from "../../components/Icon.astro"
+import { Image } from "astro:assets"
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
-import { tunnelDomain, rawTunnels } from "../../site"
+import tunnels from "../../assets/console/tunnels.png"
+import { plans, rawTunnels, tunnelDomain } from "../../site"
 
 const faq = [
   {
-    q: "Are custom domains a paid feature?",
-    a: "No. Your own domains, with certificates issued and renewed for you, are on every plan including Free.",
+    q: "What does the address look like?",
+    a: `A web tunnel gets three words and four digits under ${tunnelDomain}, and nobody else is ever given the same name. Choose your own start with <code>--subdomain</code>, or use your own domain. A TCP or UDP tunnel gets a region and a port, like <code>eu-1.${tunnelDomain}:25565</code>.`,
   },
   {
-    q: "Does the address ever change?",
-    a: `Not by itself. A tunnel's address under ${tunnelDomain} is made when you create it and stays until you change it with <code>pb tunnel address</code> or delete the tunnel.`,
+    q: "How long does a tunnel last?",
+    a: "<code>pb 3000</code> lasts until you press Ctrl+C, or for the time you give with <code>--ttl</code>, up to 24 hours. A tunnel made with <code>pb tunnel create</code> stays until you delete it, and comes back after a reboot.",
   },
   {
-    q: "Can I put a database or another TCP service online?",
-    a: `Yes, with a tcp route, which gets its own public port. TCP and UDP tunnels need Pro: Pro includes ${rawTunnels[1]} and Team ${rawTunnels[2]}; on Free, use a private route through pb. On a tunnel server you host, there is no limit. If only your machines need it, use a private route.`,
+    q: "Which options do web, TCP and UDP share?",
+    a: "All three can stay or end by themselves, and all three can allow or refuse addresses. A sign-in, access keys, your own domain and the request list need a web app. A TCP tunnel can be for you alone. A UDP tunnel is always open to anyone, so limit the addresses with <code>pb tunnel ip-rules</code>.",
   },
   {
-    q: "Can I host a game server, WireGuard or another UDP service?",
-    a: `Yes. <code>pb tunnel create minecraft --udp 19132</code> gives it a name and a port that anyone can send to, without Paperboat on their side. Pro includes ${rawTunnels[1]} TCP and UDP tunnels and Team ${rawTunnels[2]}, and a tunnel with both counts once; on a tunnel server you host, there is no limit. You can allow or refuse addresses with <code>pb tunnel ip-rules</code>.`,
+    q: "Do I need Pro for TCP and UDP?",
+    a: `For public ones, yes. Pro includes ${rawTunnels[1]} and Team ${rawTunnels[2]}, and a tunnel with both counts once. In your own region there is no limit, on any plan. Between your own machines you don't need a tunnel at all: use <a href="/features/private-access/">private access</a>.`,
   },
   {
-    q: "Can I limit who reaches a tunnel?",
-    a: "Yes. A tunnel created with <code>--private</code> or <code>--team</code> answers only you, or the teammates you give access to, once they sign in. Add people by email with <code>--allow</code>, or later with <code>pb tunnel access</code>. A public tunnel is open to everyone on Pro and Team. On Free, it is open only to you and the people you add, who sign in. Scripts and webhooks use an access key.",
+    q: "What is different on Free?",
+    a: "A public link opens only for you and the people you add by email, who sign in. On Pro and Team it opens for everyone. Your own domains, access keys and the request list are on every plan.",
   },
   {
-    q: "Can I create a tunnel without a terminal?",
-    a: "Yes. New tunnel in the console asks for one of your online machines, a port and a name, and that machine creates it.",
+    q: "How many can I run?",
+    a: `${plans[0].publications} at once on Free, ${plans[1].publications} on Pro and no limit on Team.`,
+  },
+  {
+    q: "Can one tunnel serve several apps?",
+    a: "Yes. Add routes to send <code>/api</code> to one port and the rest to another, or each name to its own app.",
+  },
+  {
+    q: "My dev server refuses the public name. What now?",
+    a: 'Vite, Next.js, Django and most proxies check the host name. <a href="/docs/put-any-server-behind-paperboat/">Put any server behind Paperboat</a> has the one setting each needs.',
   },
   {
     q: "Where does HTTPS end?",
-    a: "At the tunnel server, which then sends the request to your machine over an encrypted connection. With a <code>tls</code> route your app keeps its own certificate and the bytes pass through unread. You can also run the tunnel server yourself.",
+    a: 'At the tunnel server, which sends the request to your machine over an encrypted connection. With a <code>tls</code> route your app keeps its own certificate and the bytes pass through unread. You can also <a href="/features/self-hosting/">run the tunnel server yourself</a>.',
   },
 ]
 
 const uses = [
-  { title: "A side project on your domain", text: "api.example.com, served from the box under your desk, with a certificate that renews itself." },
-  { title: "A webhook that stays put", text: "Give a payment provider an address once. It still works after every reboot." },
-  { title: "A home service", text: "Put one app from your home server online, and keep the rest of the network closed." },
-  { title: "Several apps, one name", text: "Send /api to one app and the rest of the site to another, under the same address." },
+  { title: "Show a client", text: "Send a link to the work in progress. It ends when you stop it." },
+  { title: "A webhook that stays put", text: "Give a payment provider one address. It still works after every reboot." },
+  { title: "A game server", text: "Friends join by address and port, with nothing to install." },
+  { title: "A side project on your domain", text: "api.example.com, served from the box under your desk." },
 ]
 
 const commands: [string, string][] = [
-  ["pb tunnel create api --port 8080", "Create a tunnel with a permanent address"],
+  ["pb 3000", "Share port 3000 until you press Ctrl+C"],
+  ["pb 3000 --private --ttl 2h", "Only you, for two hours"],
+  ["pb tunnel create api 8080", "An address that stays"],
+  ["pb tunnel create minecraft --tcp 25565 --udp 25565", "A game server on one address and port"],
+  ["pb tunnel create db --tcp 5432 --private", "A database only you can reach"],
+  ['pb tunnel key create api "deploy hook"', "Let a script or webhook in"],
   ["pb domain add dev.acme.com", "Add your own domain"],
-  ["pb domain verify dev.acme.com", "Check its DNS and get its certificate"],
-  ["pb tunnel domain add api api.dev.acme.com --route default", "Serve the tunnel on a name of yours"],
-  ["pb tunnel status api", "See whether it's healthy, and why not"],
+]
+
+// What each kind of tunnel lets you choose.
+const kinds: [string, string, string, string][] = [
+  ["Ends", "when you say, or never", "when you say, or never", "when you say, or never"],
+  ["Open to", "anyone, you, people you name, your team", "anyone, or only you", "anyone"],
+  ["Address", "a name, or your domain", "region and port", "region and port"],
+  ["IP rules", "yes", "yes", "yes"],
+  ["Requests", "see and send again", "–", "–"],
 ]
 ---
 
 <Feature
   slug="tunnels"
-  title="Permanent tunnels and custom domains | Paperboat"
-  description="A permanent public address for a service on your machine, on our domain or yours, that comes back after a reboot."
-  headline="A permanent address for your service"
+  title="Tunnels for web, TCP and UDP | Paperboat"
+  description="Put a web app, a database or a game server online in one command, for an hour or for good, on your own domain."
+  headline="Put anything on your machine online"
   faq={faq}
-  related={["previews", "self-hosting", "teams"]}
-  compare={["cloudflare-tunnel", "ngrok"]}
+  related={["private-access", "self-hosting", "teams"]}
+  compare={["ngrok", "cloudflare-tunnel", "pangolin"]}
   uses={uses}
   commands={commands}
 >
-  <p slot="lede">Give a service on your machine a public address that stays. It comes back by itself after a reboot, on our domain or your own.</p>
+  <p slot="lede">One command gives an app, a database or a game server a public address. It ends when you stop it, or stays for good.</p>
 
   <div slot="visual" class="stage hv">
-    <div class="path">
-      <div class="d-float node">
-        <span class="ic visit" aria-hidden="true">◎</span>
-        <div><b>Visitors</b><em class="d-mono">api.dev.acme.com</em></div>
-      </div>
-      <span class="wire" aria-hidden="true"><i>HTTPS</i></span>
-      <div class="d-float node">
-        <span class="ic edge" aria-hidden="true">◇</span>
-        <div><b>Tunnel server</b><em>certificate renewed for you</em></div>
-      </div>
-      <span class="wire" aria-hidden="true"><i>encrypted</i></span>
-      <div class="d-float node">
-        <span class="ic mach" aria-hidden="true">▣</span>
-        <div><b>studio</b><em class="d-mono">localhost:8080</em></div>
+    <div class="d-float site-win">
+      <div class="browser"><i></i><i></i><i></i><span class="url"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>quiet-river-lantern-4821.{tunnelDomain}</span></div>
+      <div class="app" aria-hidden="true">
+        <span class="app-nav"><b></b><i></i><i></i><i></i></span>
+        <span class="app-title"></span>
+        <span class="app-line"></span>
+        <span class="app-line short"></span>
+        <span class="app-cards"><i></i><i></i><i></i></span>
       </div>
     </div>
-    <div class="d-float card">
-      <div class="fhead"><b>api</b><span class="live">● live</span></div>
-      <ul class="kv">
-        <li><span>Address</span><code>api.dev.acme.com</code></li>
-        <li><span>Since</span><code>March 3</code></li>
-        <li><span>After a reboot</span><code>back by itself</code></li>
+    <div class="d-float reqs">
+      <div class="fhead"><b>Requests</b><span>live</span></div>
+      <ul class="log">
+        <li><span class="good">200</span><span class="what d-mono">GET /</span><span class="time">38 ms</span></li>
+        <li><span class="good">200</span><span class="what d-mono">GET /api/session</span><span class="time">61 ms</span></li>
+        <li><span class="bad">500</span><span class="what d-mono">POST /api/signup</span><span class="time">12 ms</span></li>
+        <li><span class="good">200</span><span class="what d-mono">GET /app.js</span><span class="time">9 ms</span></li>
       </ul>
     </div>
   </div>
 
-  <Row id="domain-title" title="On your own domain" points={["Certificates issued and renewed for you", "On every plan, Free included", `Or a permanent address under ${tunnelDomain}`]}>
-    <p>Add your domain once and every tunnel can use it. Nothing to renew by hand.</p>
+  <Row id="life-title" title="For an hour or for good" points={["Ends with Ctrl+C or after the time you set", "Or comes back by itself after a reboot", "Press t while it runs, and the same link stays"]}>
+    <p>Start with a link for today. If it turns out to matter, keep it, and nobody has to update a bookmark.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float">
+          <div class="fhead"><b>How long it stays</b><span>you choose</span></div>
+          <ul class="kv small">
+            <li><span>Until you stop it</span><code>pb 3000</code></li>
+            <li><span>For two hours</span><code>pb 3000 --ttl 2h</code></li>
+            <li><span>For good</span><code>pb tunnel create api 8080</code></li>
+          </ul>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="kinds-title" title="Web, TCP or UDP" flip points={["Websites and APIs, over HTTP/1.1, HTTP/2, HTTP/3 and WebSocket", "Databases, SSH, game servers, WireGuard, voice", `${rawTunnels[1]} TCP and UDP tunnels on Pro, ${rawTunnels[2]} on Team`]}>
+    <p>Visitors need nothing from us: a browser for a website, an address and port for the rest. TCP and UDP can share one tunnel and one port.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float scroll" tabindex="0" role="region" aria-label="What each kind of tunnel lets you choose">
+          <table class="kinds">
+            <thead><tr><th scope="col"><span class="visually-hidden">Choice</span></th><th scope="col">Web</th><th scope="col">TCP</th><th scope="col">UDP</th></tr></thead>
+            <tbody>
+              {kinds.map(([choice, ...cells]) => <tr><th scope="row">{choice}</th>{cells.map((cell) => <td>{cell}</td>)}</tr>)}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="who-title" title="Anyone, only you or your team" points={["Add people by email; they sign in to open it", "Access keys for scripts and webhooks", "Change it any time, the address stays"]}>
+    <p>Choose who can open a web tunnel when you start it. On Free, a public link opens for you and the people you add.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float">
+          <div class="fhead"><b class="d-mono">pb 3000</b><span>who can open it</span></div>
+          <ul class="kv small">
+            <li><span>Anyone with the link</span><code>--public</code></li>
+            <li><span>Only you, signed in</span><code>--private</code></li>
+            <li><span>People you name</span><code>--allow ana@acme.com</code></li>
+            <li><span>Teammates you choose</span><code>--team</code></li>
+            <li><span>A script, with a key</span><code>pb tunnel key create</code></li>
+          </ul>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="see-title" title="See every request" flip points={["Kept on your own machine, for up to 24 hours", "In pb and in the console", "Change a request before you send it again"]}>
+    <p>Turn on capture and look inside each request that reaches your web app. Fix the bug, then send the same one again.</p>
+    <Fragment slot="stage">
+      <div class="solo">
+        <div class="d-float">
+          <div class="fhead"><b class="d-mono">POST /api/signup</b><span class="bad">500</span></div>
+          <ul class="kv">
+            <li><span>content-type</span><code>application/json</code></li>
+            <li><span>user-agent</span><code>Mozilla/5.0 (iPhone)</code></li>
+            <li><span>origin</span><code>https://acme.com</code></li>
+          </ul>
+          <div class="replay"><span>Sent again after the fix</span><span class="good d-mono">200</span></div>
+        </div>
+      </div>
+    </Fragment>
+  </Row>
+
+  <Row id="domain-title" title="On your own domain" points={["Two DNS records, added once", "Certificates issued and renewed for you", "On every plan, Free included"]}>
+    <p>Add your domain once and every web tunnel can use it. Nothing to renew by hand.</p>
     <Fragment slot="stage">
       <div class="solo">
         <div class="d-float">
@@ -107,35 +189,12 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="routes-title" title="Many apps, one tunnel" flip points={["Route by path or by name", `TCP and UDP on public ports, ${rawTunnels[1]} tunnels on Pro`, "Private routes only your machines reach"]}>
-    <p>Send each path or name to a different app. Put a database online on a TCP port, or keep a route private to your machines.</p>
+  <Row id="all-title" title="Every tunnel in one place" flip points={["Who can open each one, and when it ends", "What is wrong, and what to do about it", "Pause one and bring it back on the same address"]}>
+    <p>The console lists what you have online across all your machines. Start a new one there too, without a terminal.</p>
     <Fragment slot="stage">
-      <div class="solo">
-        <div class="d-float">
-          <div class="fhead"><b>Routes · api</b><span>3</span></div>
-          <ul class="routes">
-            <li><code class="d-mono">/</code><span class="to"><Icon name="arrow-right" class="link-arrow" /></span><code class="d-mono">localhost:3000</code><em>http</em></li>
-            <li><code class="d-mono">/api</code><span class="to"><Icon name="arrow-right" class="link-arrow" /></span><code class="d-mono">localhost:8080</code><em>http</em></li>
-            <li><code class="d-mono">:41532</code><span class="to"><Icon name="arrow-right" class="link-arrow" /></span><code class="d-mono">localhost:5432</code><em>tcp</em></li>
-          </ul>
-        </div>
-      </div>
-    </Fragment>
-  </Row>
-
-  <Row id="status-title" title="Tells you what's wrong" points={["The reason, in plain words", "What to do about it", "Pause a tunnel and bring it back on the same address"]}>
-    <p>When your app stops answering, the tunnel says why, and what to run to fix it.</p>
-    <Fragment slot="stage">
-      <div class="solo">
-        <div class="d-float">
-          <div class="fhead"><b>api</b><span class="warn-t">● app not answering</span></div>
-          <div class="why">
-            <code class="d-mono">origin_refused</code>
-            <p>Nothing is listening on the app's port.</p>
-            <p class="fix">Start the app on the route's port.</p>
-          </div>
-        </div>
-      </div>
+      <figure class="solo shot">
+        <Image src={tunnels} alt="The console's Tunnels page: web, TCP and UDP tunnels on three machines, with who can open each one and its status." widths={[1136, 2272]} sizes="(min-width: 900px) 680px, 100vw" format="webp" />
+      </figure>
     </Fragment>
   </Row>
 </Feature>
@@ -151,87 +210,127 @@ const commands: [string, string][] = [
 
   @media (min-width: 860px) {
     .hv {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      justify-items: center;
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     }
   }
 
-  .path {
+  .app {
     display: grid;
-    gap: 0;
-    justify-items: start;
-  }
-
-  .node {
-    display: flex;
     gap: 12px;
+    padding: 20px 22px 26px;
+  }
+
+  .app span {
+    display: block;
+  }
+
+  .app-nav {
+    display: flex !important;
+    gap: 10px;
     align-items: center;
-    width: min(100%, 340px);
-    padding: 12px 14px;
-    font-size: var(--text-small);
+    margin-bottom: 8px;
   }
 
-  .node div,
-  .doms div {
-    display: grid;
-    min-width: 0;
+  .app-nav b {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background: var(--cobalt);
   }
 
-  .node em,
-  .doms em {
-    font-style: normal;
-    font-size: var(--text-tiny);
-    color: #8a8d94;
+  .app-nav i {
+    width: 42px;
+    height: 7px;
+    border-radius: 4px;
+    background: #e8e8e6;
   }
 
-  .wire {
-    position: relative;
-    height: 34px;
-    margin-left: 28px;
-    border-left: 0.5px dashed #b9bcc4;
+  .app-title {
+    width: 62%;
+    height: 18px;
+    border-radius: 5px;
+    background: #2a2a2a;
   }
 
-  .wire i {
-    position: absolute;
-    left: 12px;
-    top: 8px;
-    font-style: normal;
-    font-size: var(--text-tiny);
-    color: #8a8d94;
+  .app-line {
+    width: 84%;
+    height: 8px;
+    border-radius: 4px;
+    background: #e8e8e6;
   }
 
-  .ic {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 30px;
-    height: 30px;
+  .app-line.short {
+    width: 54%;
+  }
+
+  .app-cards {
+    display: grid !important;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-top: 8px;
+  }
+
+  .app-cards i {
+    height: 64px;
     border-radius: 8px;
+    background: #f1f3f9;
   }
 
-  .visit,
-  .edge {
-    background: var(--surface);
-    color: #6b6e76;
-  }
-
-  .mach {
-    background: var(--surface);
-    color: var(--cobalt);
-  }
-
-  .card {
-    width: 100%;
-    max-width: 380px;
+  .reqs {
     font-size: var(--text-small);
   }
 
-  .live {
-    color: #1f8a4c !important;
+  .reqs .log li {
+    gap: 12px;
   }
 
-  .doms li,
-  .routes li {
+  .replay {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 16px;
+    border-top: 0.5px solid var(--rule);
+    font-size: var(--text-small);
+    color: var(--fog);
+  }
+
+  .small {
+    font-size: var(--text-small);
+  }
+
+  .kinds {
+    width: 100%;
+    min-width: 440px;
+    border-collapse: collapse;
+    font-size: var(--text-tiny);
+    text-align: left;
+  }
+
+  .kinds th,
+  .kinds td {
+    padding: 11px 12px;
+    border-top: 0.5px solid var(--rule);
+    vertical-align: top;
+    font-weight: 400;
+    line-height: 1.45;
+    color: var(--ink);
+  }
+
+  .kinds thead th {
+    border-top: 0;
+    font-weight: 500;
+  }
+
+  .kinds tbody th {
+    white-space: nowrap;
+    color: var(--fog);
+  }
+
+  .scroll {
+    overflow-x: auto;
+  }
+
+  .doms li {
     display: flex;
     align-items: center;
     gap: 12px;
@@ -240,13 +339,20 @@ const commands: [string, string][] = [
     font-size: var(--text-small);
   }
 
-  .doms li:first-child,
-  .routes li:first-child {
+  .doms li:first-child {
     border: 0;
   }
 
   .doms div {
+    display: grid;
     flex: 1;
+    min-width: 0;
+  }
+
+  .doms em {
+    font-style: normal;
+    font-size: var(--text-tiny);
+    color: #8a8d94;
   }
 
   .ok-pill {
@@ -271,49 +377,27 @@ const commands: [string, string][] = [
     background: #1f8a4c;
   }
 
-  .routes code {
-    font-size: var(--text-tiny);
+  .solo.shot {
+    display: block;
+    inset: 24px;
+    border-radius: 9px;
+    overflow: hidden;
+    box-shadow:
+      0 0 0 0.5px rgb(20 20 20 / 0.08),
+      0 24px 48px -32px rgb(20 20 20 / 0.18);
   }
 
-  .routes code:first-child {
-    min-width: 52px;
+  .shot :global(img) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: left top;
   }
 
-  .to {
-    color: #9a9ca3;
-  }
-
-  .routes em {
-    margin-left: auto;
-    font-style: normal;
-    font-size: var(--text-tiny);
-    color: #8a8d94;
-  }
-
-  .warn-t {
-    color: #b45309 !important;
-  }
-
-  .why {
-    display: grid;
-    gap: 6px;
-    padding: 16px;
-    font-size: var(--text-small);
-  }
-
-  .why code {
-    font-size: var(--text-tiny);
-    color: #b45309;
-  }
-
-  .why p {
-    color: var(--fog);
-  }
-
-  .why .fix {
-    margin-top: 10px;
-    padding-top: 10px;
-    border-top: 0.5px solid var(--rule);
-    color: var(--ink);
+  @media (max-width: 620px) {
+    .solo.shot {
+      height: 260px;
+    }
   }
 </style>

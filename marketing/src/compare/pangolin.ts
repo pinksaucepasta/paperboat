@@ -26,6 +26,8 @@ const sources = {
   api: "https://docs.pangolin.net/manage/integration-api",
   blueprints: "https://docs.pangolin.net/manage/blueprints",
   requests: "https://docs.pangolin.net/manage/analytics/request",
+  exit: "https://docs.pangolin.net/manage/resources/private/exit-node",
+  mcp: "https://docs.pangolin.net/about/docs-mcp-server",
   hosting: "https://docs.pangolin.net/about/pangolin-cloud-vs-self-hosted",
 }
 
@@ -71,11 +73,11 @@ export const pangolin: Product = {
     {
       label: "Web apps behind a login",
       them: { text: "Yes, SSO, PINs, expiring links and rules", source: sources.http },
-      us: "Tunnels: public, just you, or your team",
+      us: "Tunnels: public, just you, people you name, or your team",
     },
     {
       label: "Tunnel protocols",
-      them: { text: "HTTP/S, SSH, RDP, VNC; raw TCP/UDP when self-hosted", source: sources.resources },
+      them: { text: "HTTP/S, SSH, RDP, VNC; raw TCP/UDP on your own node", source: sources.resources },
       us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, TCP and UDP",
     },
     {
@@ -86,7 +88,7 @@ export const pangolin: Product = {
     {
       label: "Self-hosting",
       them: { text: "The whole stack, under AGPLv3 in Community Edition", source: sources.hosting },
-      us: "Relays and tunnel servers; server and console in progress",
+      us: "Your own region: tunnels and relay",
     },
     {
       label: "Platforms",
@@ -114,7 +116,7 @@ export const pangolin: Product = {
     },
     {
       title: "Tunnels with a request inspector",
-      body: "pb preview 3000 gives a public link in one command. Inspect and replay requests in pb and the console.",
+      body: "pb 3000 gives a public link in one command. Inspect and replay requests in pb and the console.",
     },
     {
       title: "Your settings on every machine",
@@ -159,18 +161,20 @@ export const pangolin: Product = {
     env_secrets: ["No", "home"],
     env_where: ["n/a"],
     config_sync: ["Blueprints apply Pangolin resources from Git", "blueprints"],
-    preview_url: ["Dashboard or Blueprints, not one command", "resources"],
-    preview_inspect: ["Request logs with headers, no replay", "requests"],
-    preview_private: ["Yes, SSO, PINs or expiring links", "http"],
+    tunnel_quick: ["Dashboard or Blueprints, not one command", "resources"],
+    tunnel_inspect: ["Request logs with headers, no replay", "requests"],
+    tunnel_private: ["Yes, SSO, PINs or expiring links", "http"],
     tunnel_permanent: ["Yes, each resource keeps its domain", "http"],
     tunnel_domains: ["Yes, 5 domains on Cloud Basic", "pricing"],
-    tunnel_protocols: ["HTTP/S, SSH, RDP, VNC; raw TCP/UDP self-hosted", "raw"],
+    tunnel_protocols: ["HTTP/S, SSH, RDP, VNC; raw TCP/UDP on your own node", "raw"],
     tunnel_dns: ["A records self-hosted; NS or CNAME on Cloud", "domains"],
     private_network: ["Yes, clients reach hosts and whole ranges", "resources"],
     private_names: ["Yes, aliases and private HTTPS names", "privateHttp"],
+    network_subnet: ["Yes, as a private address range", "resources"],
+    network_exit: ["Yes, for every app, IPv4 only", "exit"],
     no_client: ["Public resources yes; private ones need a client", "resources"],
     containers: ["Sites yes; the client needs NET_ADMIN and a TUN device", "cli"],
-    setup_one_line: ["Provisioning keys bootstrap many sites", "provisioning"],
+    setup_one_line: ["Provisioning keys for many sites, from Business", "provisioning"],
     encryption_native: ["WireGuard, peer-to-peer when possible", "nat"],
     encryption_public: ["TLS ends at Pangolin's reverse proxy", "http"],
     teams: ["Yes, users and roles; several roles from Team", "pricing"],
@@ -185,6 +189,7 @@ export const pangolin: Product = {
     outage: ["Not documented", "home"],
     updates: ["Sites restart to update", "autoUpdate"],
     automation: ["REST API for most dashboard actions", "api"],
+    mcp: ["For its docs only", "mcp"],
     platforms: ["Windows, macOS, Linux, iOS, Android", "platforms"],
     pricing_model: ["Cloud per user; self-host free or licensed", "pricing"],
     free_tier: ["Cloud Basic: 5 users, 5 sites; Community free", "pricing"],
@@ -218,7 +223,7 @@ export const pangolin: Product = {
     },
     {
       q: "Can I self-host Paperboat like Pangolin?",
-      a: "You can run your own relays and tunnel servers today, on every plan, including Free. The server and console are open source under AGPL-3.0, and pbh will install them too; that is in progress.",
+      a: "In part. You can run your own region, which carries your tunnels and relayed traffic, on every plan. The rest is open source under AGPL-3.0, but we have no installer for it yet.",
     },
     {
       q: "Do I need a client on every machine?",

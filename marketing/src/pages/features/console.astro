@@ -3,7 +3,7 @@ import { Image } from "astro:assets"
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
 import machines from "../../assets/console/machines.png"
-import previews from "../../assets/console/previews.png"
+import tunnels from "../../assets/console/tunnels.png"
 import { plans } from "../../site"
 
 const faq = [
@@ -35,7 +35,7 @@ const uses = [
 const commands: [string, string][] = [
   ["pb machine add --name build-02", "Add a machine, like Add machine in the console"],
   ["pb connect studio --session build", "Attach to a shell you opened in the console"],
-  ["pb preview 3000", "Start a tunnel the console shows"],
+  ["pb 3000", "Start a tunnel the console shows"],
   ["pb env set STRIPE_KEY", "Set a secret, as in the ENV page"],
   ["pb team activity acme --since 1h", "Read the last hour of activity"],
 ]
@@ -47,7 +47,7 @@ const commands: [string, string][] = [
   description="Your machines in a browser tab: terminals, files, tunnels, secrets, your team and billing in one place."
   headline="All your machines in one tab"
   faq={faq}
-  related={["terminal", "previews", "teams"]}
+  related={["terminal", "tunnels", "teams"]}
   uses={uses}
   commands={commands}
 >
@@ -76,11 +76,11 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="previews-title" title="What's online right now" flip points={["Every tunnel, on every machine", "Who can open each one, and when it stops", "Captured requests, ready to replay"]}>
+  <Row id="tunnels-title" title="What's online right now" flip points={["Every tunnel, on every machine", "Who can open each one, and when it stops", "Captured requests, ready to replay"]}>
     <p>See at a glance what you've put on the internet, and close what you no longer need.</p>
     <Fragment slot="stage">
       <figure class="solo shot">
-        <Image src={previews} alt="The console's list of what is shared: three live links on macbook, studio and staging, one visible only to its owner." widths={[1136, 2272]} sizes="(min-width: 900px) 680px, 100vw" format="png" />
+        <Image src={tunnels} alt="The console's Tunnels page: web, TCP and UDP tunnels on three machines, with who can open each one and its status." widths={[1136, 2272]} sizes="(min-width: 900px) 680px, 100vw" format="webp" />
       </figure>
     </Fragment>
   </Row>
