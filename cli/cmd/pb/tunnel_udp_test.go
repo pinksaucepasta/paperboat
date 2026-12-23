@@ -104,10 +104,13 @@ func TestTunnelCreateTCPAndUDP(t *testing.T) {
 	if !slices.Equal(bound, []string{"route_tcp_1", "route_udp_1"}) {
 		t.Fatalf("the hostname is bound to %v", bound)
 	}
-	for _, want := range []string{udpAddress + " (TCP and UDP) -> tcp://127.0.0.1:25565", "Also at: play.example.test:24567", "play.example.test CNAME brave-blue-beacon-0421.tunnels.example.test"} {
+	for _, want := range []string{udpAddress + " (TCP and UDP) -> tcp://127.0.0.1:25565", "Also at: play.example.test:24567"} {
 		if strings.Count(out.String(), want) != 1 {
 			t.Errorf("%q is not there once in:\n%s", want, out)
 		}
+	}
+	if strings.Contains(out.String(), "CNAME") { // the domain's own records lead a port there too
+		t.Errorf("a DNS record is asked for in:\n%s", out)
 	}
 }
 
