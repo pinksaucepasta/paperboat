@@ -208,7 +208,9 @@ Change or remove a route with `pb tunnel route update api web ...` and
 Exact hosts beat one-label wildcards. Within one host, the longest path prefix
 then route priority wins. A public `tcp` route reserves a stable managed-hostname
 port and carries opaque bytes; the application supplies its own authentication and
-optional TLS. It has no HTTP path and does not use Paperboat's private-access helper.
+optional TLS. Public `tcp` and `udp` routes come in on one region, named in the address
+(`api.<region>.<domain>:<port>`): your workspace's primary region, for the tunnel's whole life. With your
+own edges, `--region <id or name>` picks another of your regions when the first such route is made. It has no HTTP path and does not use Paperboat's private-access helper.
 Public `tcp` and `udp` routes need Pro (Pro 10 of each, Team 10 of each per paid seat; a self-hosted tunnel
 edge is not limited). On Free, use a `tcp_private` route and `pb access tunnel` (see Private TCP).
 A `tls` route is TLS pass-through: the edge reads only the TLS ClientHello, picks the route by

@@ -37,6 +37,14 @@ FROM operator_regions WHERE id=$1 FOR UPDATE`, id).Scan(&out.ID, &out.DisplayNam
 		if err != nil {
 			return err
 		}
+		var tunnels RegionTunnelsError
+		if err = tx.QueryRow(ctx, `SELECT count(*),coalesce((array_agg(t.name ORDER BY t.name))[1:20],'{}') FROM tunnels t
+WHERE EXISTS (SELECT 1 FROM tunnel_public_ports c WHERE c.tunnel_id=t.id AND c.pool=$1 AND c.released_at IS NULL)`, id).Scan(&tunnels.Total, &tunnels.Names); err != nil {
+			return err
+		}
+		if tunnels.Total > 0 {
+			return &tunnels
+		}
 		var used bool
 		// Installations carry their region on the node row, even while the claim is pending.
 		err = tx.QueryRow(ctx, `SELECT
@@ -48,14 +56,6 @@ EXISTS (SELECT 1 FROM selfhost_regions WHERE slug=$1)`, id).Scan(&used)
 		}
 		if used {
 			return ErrRegionInUse
-		}
-		var tunnels RegionTunnelsError
-		if err = tx.QueryRow(ctx, `SELECT count(*),coalesce((array_agg(t.name ORDER BY t.name))[1:20],'{}') FROM tunnels t
-WHERE EXISTS (SELECT 1 FROM tunnel_public_ports c WHERE c.tunnel_id=t.id AND c.pool=$1 AND c.released_at IS NULL)`, id).Scan(&tunnels.Total, &tunnels.Names); err != nil {
-			return err
-		}
-		if tunnels.Total > 0 {
-			return &tunnels
 		}
 		_, err = tx.Exec(ctx, `DELETE FROM operator_regions WHERE id=$1`, id)
 		var pgerr *pgconn.PgError

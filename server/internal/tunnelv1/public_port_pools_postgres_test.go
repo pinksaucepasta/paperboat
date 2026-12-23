@@ -8,15 +8,19 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
-// portPools is three workspaces with one tunnel each: a and b can run their own edges, owner has a team server that a's
-// personal workspace may use too.
+// portPools is three workspaces with one tunnel each: a and b can run their own edges, owner has a team server (in its region
+// own) that a's personal workspace may use too. Paperboat serves in regions r1, both workspaces' primary one, and r2.
 type portPools struct {
 	*trk07PostgresFixture
 	t             *testing.T
 	a, b, team    string
 	teamServer    string
+	r1, r2, own   string
 	ta, tb, tteam string
 	n             int
 }
@@ -24,6 +28,7 @@ type portPools struct {
 func newPortPools(t *testing.T) *portPools {
 	f := newTRK07PostgresFixture(t)
 	p := &portPools{trk07PostgresFixture: f, t: t, a: f.accounts[0], team: "team-ports-" + f.suffix, teamServer: "shi_ports_" + f.suffix,
+		r1: "ports-one-" + f.suffix, r2: "ports-two-" + f.suffix, own: "ports-own-" + f.suffix,
 		ta: "tun_pool_a_" + f.suffix, tb: "tun_pool_b_" + f.suffix, tteam: "tun_pool_t_" + f.suffix}
 	hostA := "mch_trk07_primary_" + f.suffix
 	b, hostB := f.addAccount(t, "b")
@@ -32,17 +37,21 @@ func newPortPools(t *testing.T) *portPools {
 	node := "shn_ports_" + f.suffix
 	t.Cleanup(func() {
 		for _, q := range []string{`DELETE FROM paperboat.tunnel_routes WHERE tunnel_id LIKE 'tun_pool_%'||$1`, `DELETE FROM paperboat.tunnels WHERE id LIKE 'tun_pool_%'||$1`, `DELETE FROM paperboat.tunnel_public_ports WHERE tunnel_id LIKE 'tun_pool_%'||$1`,
-			`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_id LIKE '%'||$1`, `DELETE FROM paperboat.selfhost_installations WHERE id='shi_ports_'||$1`,
-			`DELETE FROM paperboat.control_tunnel_nodes WHERE id='shn_ports_'||$1`, `DELETE FROM paperboat.teams WHERE team_id='team-ports-'||$1`} {
+			`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_id LIKE '%'||$1`, `DELETE FROM paperboat.selfhost_installations WHERE id LIKE 'shi_ports_%'||$1`, `DELETE FROM paperboat.workspace_edge_sets WHERE scope_id LIKE '%'||$1`, `DELETE FROM paperboat.selfhost_regions WHERE scope_id LIKE '%'||$1`,
+			`DELETE FROM paperboat.control_tunnel_nodes WHERE id LIKE 'shn_ports_%'||$1`, `DELETE FROM paperboat.operator_regions WHERE id LIKE 'ports-%'||$1`, `DELETE FROM paperboat.teams WHERE team_id='team-ports-'||$1`} {
 			if _, err := f.database.SQL().ExecContext(context.Background(), q, f.suffix); err != nil {
 				t.Errorf("cleanup: %v: %s", err, q)
 			}
 		}
 	})
 	p.must(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, p.team, owner)
-	p.must(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch) VALUES($1,'test','1.0','')`, node)
-	p.must(`INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete)
- VALUES($1,$2,decode(repeat(md5($1),2),'hex'),decode(repeat(md5($2),2),'hex'),'\x00','ports','tunnel','team',$3,$1,true)`, p.teamServer, node, p.team)
+	for _, region := range []string{p.r1, p.r2} {
+		p.must(`INSERT INTO paperboat.operator_regions(id,display_name,enabled) VALUES($1,$1,true)`, region)
+		p.server("shi_"+region, "shn_ports_"+region, region, "global", "global")
+	}
+	p.server(p.teamServer, node, p.own, "team", p.team)
+	p.primary("account", p.a, "managed-only", p.r1)
+	p.primary("account", b, "managed-only", p.r1)
 	for _, row := range [][4]string{{p.ta, p.a, hostA, ""}, {p.tb, b, hostB, ""}, {p.tteam, owner, hostOwner, p.team}} {
 		p.must(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,desired_state,owner_team_id)
  VALUES($1,$2,$1,'endpoint_'||gen_random_uuid()::text,'https://'||md5($1)||'.example.test',$3,$2,'paused',NULLIF($4,''))`, row[0], row[1], row[2], row[3])
@@ -60,6 +69,22 @@ func (p *portPools) must(q string, args ...any) {
 	if err := p.exec(q, args...); err != nil {
 		p.t.Fatalf("%v: %s", err, q)
 	}
+}
+
+// server is an edge that serves in region.
+func (p *portPools) server(id, node, region, kind, scope string) {
+	p.t.Helper()
+	p.must(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,public_ingress_ipv4,public_ingress_verified_at)
+ VALUES($1,'default','1.0','epoch','ready',true,now()+interval '10 minutes',$2,$1,ARRAY['edge'],ARRAY['http2'],0,now(),now()+interval '1 hour','192.0.2.1',now())`, node, region)
+	p.must(`INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete)
+ VALUES($1,$2,decode(repeat(md5($1),2),'hex'),decode(repeat(md5($2),2),'hex'),'\x00',$1,'tunnel',$3,$4,$1,true)`, id, node, kind, scope)
+}
+
+// primary stores the regions a workspace chose, the primary one first.
+func (p *portPools) primary(kind, id, mode string, regions ...string) {
+	p.t.Helper()
+	p.must(`INSERT INTO paperboat.workspace_edge_sets(scope_kind,scope_id,mode,regions) VALUES($1,$2,$3,string_to_array($4,','))
+ ON CONFLICT(scope_kind,scope_id) DO UPDATE SET mode=excluded.mode,regions=excluded.regions`, kind, id, mode, strings.Join(regions, ","))
 }
 
 // edges sets a workspace's edge policy as selfhost does: its own servers plus the named installations, or Paperboat's.
@@ -112,7 +137,7 @@ func TestPublicPortPoolsOnPostgres(t *testing.T) {
 	ok("a's number", p.add(p.ta, port))
 	ok("the same number on Paperboat's edges", p.add(p.tb, port))
 	ok("the same number on a team's own edges", errors.Join(p.edges("team", p.team, "self-hosted-only", p.teamServer), p.add(p.tteam, port)))
-	if a, b, team := p.pools(p.ta, port), p.pools(p.tb, port), p.pools(p.tteam, port); a != "account:"+p.a || b != "paperboat-1" || team != "team:"+p.team {
+	if a, b, team := p.pools(p.ta, port), p.pools(p.tb, port), p.pools(p.tteam, port); a != "account:"+p.a+":" || b != p.r1 || team != "team:"+p.team+":"+p.own {
 		t.Fatalf("pools: a %q, b %q, team %q", a, b, team)
 	}
 
@@ -122,7 +147,7 @@ func TestPublicPortPoolsOnPostgres(t *testing.T) {
 			t.Fatalf("%s: %v", what, err)
 		}
 	}
-	if got := p.pools(p.ta, port); got != "account:"+p.a {
+	if got := p.pools(p.ta, port); got != "account:"+p.a+":" {
 		t.Fatalf("a refused change moved the claim: %q", got)
 	}
 
@@ -141,7 +166,7 @@ func TestPublicPortPoolsOnPostgres(t *testing.T) {
 	// Back to Paperboat's edges: the number moves whole, and the own pools let go of it (held for its owner).
 	p.drop(p.tb)
 	ok("to Paperboat's edges once the number is free there", p.edges("account", p.a, "managed-only"))
-	if got := p.pools(p.ta, port); got != "paperboat-1" {
+	if got := p.pools(p.ta, port); got != p.r1 {
 		t.Fatalf("pools after the change: %q", got)
 	}
 	if err := p.add(p.tb, port); !portRefused(err) {
@@ -162,7 +187,6 @@ func TestPublicPortPoolsOnPostgres(t *testing.T) {
 	if n := free(p.tb, port); n != nil {
 		t.Fatalf("Paperboat's pool gave out a held number: %d", *n)
 	}
-	ok("the team's servers", p.edges("team", p.team, "self-hosted-only"))
 	if n := free(p.tteam, port); n != nil {
 		t.Fatalf("a number its last owner still holds on the team's server was offered: %d", *n)
 	}
@@ -171,15 +195,20 @@ func TestPublicPortPoolsOnPostgres(t *testing.T) {
 		t.Fatalf("another pool's number is the only one left: %v", n)
 	}
 
-	// A second pool of Paperboat's: the same number again, and the tunnel is still in that pool after its own edges and back.
-	p.must(`UPDATE paperboat.tunnels SET public_port_pool='paperboat-2' WHERE id=$1`, p.tb)
-	if n := free(p.tb, port); n == nil || *n != port {
-		t.Fatalf("the second pool's number: %v", n)
+	// Another of Paperboat's regions: the same number again, for a tunnel of a workspace whose primary region that is. A tunnel
+	// keeps its region when the workspace chooses another.
+	p.primary("account", p.b, "managed-only", p.r2)
+	if n := free(p.tb, port); n != nil {
+		t.Fatalf("a tunnel moved to the workspace's new primary region: %d", *n)
 	}
-	ok("the number in the second pool", p.add(p.tb, port))
+	p.must(`UPDATE paperboat.tunnels SET entry_region=NULL WHERE id=$1`, p.tb)
+	if n := free(p.tb, port); n == nil || *n != port {
+		t.Fatalf("the second region's number: %v", n)
+	}
+	ok("the number in the second region", p.add(p.tb, port))
 	ok("to own edges and back", errors.Join(p.edges("account", p.b, "self-hosted-only"), p.edges("account", p.b, "managed-only")))
-	if a, b := p.pools(p.ta, port), p.pools(p.tb, port); a != "paperboat-1" || b != "paperboat-2" {
-		t.Fatalf("two of Paperboat's pools: a %q, b %q", a, b)
+	if a, b := p.pools(p.ta, port), p.pools(p.tb, port); a != p.r1 || b != p.r2 {
+		t.Fatalf("two of Paperboat's regions: a %q, b %q", a, b)
 	}
 }
 
@@ -216,5 +245,78 @@ func TestPublicPortPoolRacesOnPostgres(t *testing.T) {
 		if (claim == nil) == (move == nil) || !portRefused(errors.Join(claim, move)) {
 			t.Fatalf("round %d: a claim and a move onto the same number: %v / %v", round, claim, move)
 		}
+	}
+}
+
+// A tunnel comes in on its workspace's primary region or the one its creator named among the workspace's own, and keeps it.
+func TestTunnelEntryRegionOnPostgres(t *testing.T) {
+	p := newPortPools(t)
+	choose := func(tunnel, region string) error {
+		return p.database.InTx(t.Context(), func(ctx context.Context, tx *db.Tx) error { return chooseEntryRegionTx(ctx, tx, tunnel, region) })
+	}
+	entry := func(tunnel string) EntryRegion {
+		t.Helper()
+		regions, err := EntryRegions(t.Context(), p.database.Pool(), []string{tunnel})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return regions[tunnel]
+	}
+	refused := func(err error, words string) {
+		t.Helper()
+		if !errors.Is(err, ErrRegionChoice) || !strings.Contains(err.Error(), words) {
+			t.Fatalf("want a refusal with %q, got %v", words, err)
+		}
+	}
+	// Paperboat's edges: the primary region, never a chosen one.
+	refused(choose(p.ta, p.r2), "only among your own edges")
+	if got := entry(p.ta); got != (EntryRegion{}) {
+		t.Fatalf("a tunnel without public ports has a region: %+v", got)
+	}
+	if err := p.add(p.ta, 28301); err != nil {
+		t.Fatal(err)
+	}
+	if got := entry(p.ta); got.Region != (tunnelshared.Region{ID: p.r1, Name: p.r1, Online: true}) || got.hostname("api.tunnels.example.test") != "api."+p.r1+".tunnels.example.test" {
+		t.Fatalf("the primary region: %+v", got)
+	}
+
+	// Own edges in two regions, the second one primary.
+	second, secondServer := "ports-lab-"+p.suffix, "shi_ports_lab_"+p.suffix
+	p.server(secondServer, "shn_ports_lab_"+p.suffix, second, "team", p.team)
+	p.must(`INSERT INTO paperboat.selfhost_regions(scope_kind,scope_id,slug,display_name) VALUES('team',$1,$2,'Lab')`, p.team, second)
+	p.primary("team", p.team, "self-hosted-only", second, p.own)
+	if err := p.edges("team", p.team, "self-hosted-only", p.teamServer, secondServer); err != nil {
+		t.Fatal(err)
+	}
+	refused(choose(p.tteam, "Nowhere"), "Choose one of: Lab, "+p.own)
+	other := "tun_pool_t2_" + p.suffix
+	p.must(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,desired_state,owner_team_id)
+ SELECT $1,account_id,$1,'endpoint_'||gen_random_uuid()::text,'https://'||md5($1)||'.example.test',created_by_host_id,created_by_actor_id,'paused',owner_team_id FROM paperboat.tunnels WHERE id=$2`, other, p.tteam)
+	if err := errors.Join(choose(other, p.own), p.add(p.tteam, 28302), p.add(other, 28302)); err != nil {
+		t.Fatalf("one number in two regions: %v", err)
+	}
+	lab, garage := entry(p.tteam), entry(other)
+	if lab.Region != (tunnelshared.Region{ID: second, Name: "Lab", Online: true}) || garage.ID != p.own || lab.label == garage.label || !strings.HasPrefix(lab.label, "ports-lab-") {
+		t.Fatalf("own regions: %+v and %+v", lab, garage)
+	}
+	if err := choose(p.tteam, "Lab"); err != nil {
+		t.Fatalf("its own region named again: %v", err)
+	}
+	refused(choose(p.tteam, p.own), "ports are in Lab")
+
+	// The region is down only while no edge of it serves; a second edge keeps it up.
+	silent := func(node, heartbeat string) {
+		p.must(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at=now()+$2::interval WHERE id=$1`, node, heartbeat)
+	}
+	silent("shn_ports_lab_"+p.suffix, "-1 minute")
+	if got := entry(p.tteam); got.Online || got.ID != second {
+		t.Fatalf("no edge of the region serves: %+v", got)
+	}
+	p.server("shi_ports_lab2_"+p.suffix, "shn_ports_lab2_"+p.suffix, second, "team", p.team)
+	if err := p.edges("team", p.team, "self-hosted-only", p.teamServer, secondServer, "shi_ports_lab2_"+p.suffix); err != nil {
+		t.Fatal(err)
+	}
+	if got := entry(p.tteam); !got.Online || got.label != lab.label {
+		t.Fatalf("the second edge of the region serves: %+v", got)
 	}
 }

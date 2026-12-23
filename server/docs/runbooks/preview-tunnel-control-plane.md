@@ -105,6 +105,19 @@ refused with 409 `raw_tunnels_limit_reached` ("TCP and UDP tunnels need Pro. Or 
 check runs only on create, so TCP and UDP tunnels a Free workspace made before keep serving until stopped, and an
 operator override (`raw_tunnels`) still raises one workspace's limit.
 
+A TCP or UDP tunnel comes in on one region: its address is `<name>.<region>.<tunnel base domain>:<port>`, by default the
+workspace's primary region, and it keeps that region wherever its machine connects (the edges forward). Every edge of the
+region listens on the port, so one edge can fail or restart; when none serves, the tunnel's status is `region_down`. A port
+number is claimed once per region (50,000 each) and once per region of a workspace's own edges; a released number stays with
+its last owner for 24 hours. Users see regions, never servers. A workspace on its own edges can name one of its regions on
+create (`region`, `pb --region`; `GET /v1/regions/own` lists them).
+
+Nothing of this is set up by hand. The server's leader loop (every 10 s) writes `*.<region>.<tunnel base domain>` when a region's
+first edge serves, adds each further edge's addresses, takes out a down, draining or removed edge, keeps the last one listed
+while none serves (the wildcard above it would answer with other regions' edges, where the number can be another tunnel's),
+and deletes the record with the region. A down edge leaves DNS in about 25 s plus the record's TTL (60 s).
+Deleting a region in the admin is refused while tunnels come in on it and lists them.
+
 Raw TCP tunnels get a port from 10000-59999 (`shared/edgeports`, the one value the server allocator, the edge
 listener, pbh and `pbh doctor` all use) and the edge listens only on ports owned by a live public TCP tunnel; it
 refuses and reports any port outside the range. The host needs three things, and `pbh install` (and every `pbh serve`
@@ -139,7 +152,7 @@ node (DNS stays round-robin over every ready, non-draining managed node of every
   still-encrypted stream to it over a persistent link between the two nodes (mutual TLS, pinned to the carrier certificate
   each node registered). The holder terminates TLS and applies every policy, so a forwarding node never decrypts and never
   meters the visitor. A forwarded stream is never forwarded again (hop limit 1). Raw TCP tunnels are held under
-  `tcp:<port>` and forwarded the same way. HTTP/3 is not forwarded.
+  `tcp:<region>:<port>` and forwarded the same way; UDP under `udp:<region>:<port>`. HTTP/3 is not forwarded.
 - **Where the data comes from.** `POST /v1/edge/forward/peers` lists the other managed edge nodes (ready or draining,
   heartbeating, carrier certificate registered) with their pins; `POST /v1/edge/forward/holders` pages which nodes hold
   which names. Both answer only managed nodes, and a self-hosted node gets an empty answer and is never listed: the two
