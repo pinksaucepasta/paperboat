@@ -100,7 +100,7 @@ func (f *relayLoadFixture) candidates(regions ...string) []string {
 	f.service.nodes.mu.Lock()
 	f.service.nodes.entries = nil
 	f.service.nodes.mu.Unlock()
-	nodes, err := f.service.relayNodes(context.Background(), f.account, f.now)
+	nodes, err := f.service.relayNodes(context.Background(), f.service.store.SQL(), f.account, f.now)
 	if err != nil {
 		f.t.Fatal(err)
 	}

@@ -81,7 +81,7 @@ func (s *NetworkService) warmPolicy(ctx context.Context, user, endpoint string) 
 		return false
 	}
 	start, cacheable := s.cache.begin()
-	doc, err := s.buildPolicy(ctx, in, live, s.now().UTC())
+	doc, err := s.buildPolicy(ctx, s.store.SQL(), in, live, s.now().UTC())
 	if err != nil || !cacheable {
 		return false
 	}
