@@ -291,7 +291,7 @@ func TestCountedTerminalCountsWhatTheHostSends(t *testing.T) {
 		if _, data, err := browser.Read(ctx); err != nil || len(data) != 1001 { // the stream byte and the frame
 			t.Fatalf("counted %v: read %d bytes, %v", counted, len(data), err)
 		}
-		if got := billed.Load(); got != map[bool]int64{true: 1000}[counted] {
+		if got := billed.Load(); got != map[bool]int64{true: 1001}[counted] {
 			t.Fatalf("counted %v: %d bytes counted", counted, got)
 		}
 		browser.CloseNow()
