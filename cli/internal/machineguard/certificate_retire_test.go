@@ -5,12 +5,16 @@ package machineguard
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 )
 
 // Superseded roots are housekeeping on every platform: a keychain or browser database that will not
 // let one go must not stop the guard from preparing and trusting the active root.
 func TestPreparingTheLocalCAIgnoresAFailureToRetireOldRoots(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root-owned temporary guard state")
+	}
 	previous, previousTrust := retireHistoricalTrust, trustRoot
 	t.Cleanup(func() { retireHistoricalTrust, trustRoot = previous, previousTrust })
 	retired, trusted := 0, 0
@@ -22,10 +26,7 @@ func TestPreparingTheLocalCAIgnoresAFailureToRetireOldRoots(t *testing.T) {
 		retired++
 		return errors.New("the keychain refused to remove an old root")
 	}
-	guard := &guardServer{cfg: Config{StateDir: t.TempDir()}}
-	if err := recordDefaultBrowserDomain(guard.cfg.StateDir, testBrowserDomain); err != nil {
-		t.Fatal(err)
-	}
+	guard := &guardServer{cfg: Config{StateDir: testStateDir(t)}}
 	if err := guard.prepareLocalCA(t.Context()); err != nil {
 		t.Fatalf("a failed retirement stopped the guard: %v", err)
 	}
