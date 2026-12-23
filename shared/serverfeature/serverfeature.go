@@ -22,6 +22,9 @@ const (
 	ConfigSync   = "config_sync"   // a GitHub app for config sync
 	ErrorTracker = "error_tracker" // the admin panel reads an error tracker
 	Analytics    = "analytics"     // the admin panel reads PostHog
+
+	ServerStorage  = "server_storage"  // every workspace keeps its files on the server's storage unless it connects its own
+	PersonalBucket = "personal_bucket" // a person may connect their own S3 bucket
 )
 
 // MissingCode is the error code, with HTTP 404, of a request this server has no endpoint for: it is older, or lacks the

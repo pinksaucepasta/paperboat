@@ -143,6 +143,11 @@ func init() {
 			"personal.recording_share_changed":        "changed who can open a shared recording",
 			"personal.recording_share_stopped":        "stopped sharing a recording",
 			"personal.recording_share_opened":         "opened a shared recording",
+			"personal.bucket_configured":              "set up their own bucket",
+			"personal.bucket_removed":                 "removed their own bucket",
+			"personal.inbox_request":                  "sent files to their own offline machine",
+			"personal.inbox_decide":                   "answered a file request",
+			"personal.inbox_complete":                 "finished a file transfer",
 			"personal.recording_commands_listed":      "looked up the command lines of recordings",
 		},
 		"network": {

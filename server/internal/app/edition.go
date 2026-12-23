@@ -118,6 +118,9 @@ func connected(cfg config.Config, mail bool) []string {
 		serverfeature.ConfigSync:   cfg.GitHub.AppID != "",
 		serverfeature.ErrorTracker: cfg.Reporting.APIBaseURL != "" && cfg.Secrets.SentryAPIToken != "",
 		serverfeature.Analytics:    cfg.Analytics.PostHogProjectID != "" && cfg.Secrets.PostHogPersonalKey != "",
+		// Only a server without plans: the hosted service keeps a team's files in the team's own bucket alone.
+		serverfeature.PersonalBucket: cfg.Billing.Limits.NoPlans,
+		serverfeature.ServerStorage:  cfg.Billing.Limits.NoPlans && cfg.Diagnostics.ObjectEndpoint != "",
 	} {
 		if on {
 			features = append(features, name)

@@ -39,6 +39,8 @@ func (b *fakeBucket) PresignGet(_ context.Context, key string, _ time.Duration) 
 	}
 	return shared.Authority{URL: "https://bucket.example.test/" + key + "?get"}, nil
 }
+func (b *fakeBucket) DefaultStorage() bool { return false }
+
 func (b *fakeBucket) Delete(_ context.Context, key string) error {
 	if b.deleteErr != nil {
 		return b.deleteErr

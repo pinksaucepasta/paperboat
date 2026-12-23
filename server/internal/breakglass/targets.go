@@ -19,6 +19,7 @@ var sealedTargets = []struct{ table, column string }{
 	{"billing_workspace_operations", "request_ciphertext"},
 	{"billing_workspace_operations", "result_ciphertext"},
 	{"team_buckets", "secret"},
+	{"personal_buckets", "secret"},
 	{"control_server_node_acme_cache", "sealed"},
 	{"managed_ssh_user_cas", "private_key_ciphertext"},
 	{"selfhost_installations", "runtime_ciphertext"},

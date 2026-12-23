@@ -14,18 +14,20 @@ import (
 	shared "github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
 
-// ErrNoBucket means the team has no bucket.
-var ErrNoBucket = errors.New("the team has no bucket for recordings")
+// ErrNoBucket means the workspace has nowhere to keep recordings.
+var ErrNoBucket = errors.New("there is no bucket for recordings")
 
-// ErrPersonal means the recording is personal: it stays on its machine and never has a bucket.
+// ErrPersonal means the recording is personal and this server has plans: it stays on its machine and never has a bucket.
 var ErrPersonal = errors.New("a personal recording is not copied to a bucket")
 
 // ErrNotArchived means no segment of the recording is in the bucket.
 var ErrNotArchived = errors.New("the recording is not archived in the team bucket")
 
-// Buckets opens a team's bucket inside the caller's transaction (teambucket.Service).
+// Buckets opens where a workspace keeps its files inside the caller's transaction (teambucket.Service). DefaultStorage
+// reports that every workspace has a place.
 type Buckets interface {
-	StoreFor(ctx context.Context, tx *db.Tx, team string) (teambucket.ObjectStore, error)
+	StoreFor(ctx context.Context, tx *db.Tx, scope string) (teambucket.ObjectStore, error)
+	DefaultStorage() bool
 }
 
 // SetBuckets connects the service to the team buckets; without it the archive endpoints answer ErrNoBucket.
@@ -33,9 +35,15 @@ func (s *Service) SetBuckets(b Buckets) { s.buckets = b }
 
 func (s *Service) storeTx(ctx context.Context, tx *db.Tx, team string) (teambucket.ObjectStore, error) {
 	if s.buckets == nil {
+		if isPersonalScope(team) {
+			return nil, ErrPersonal
+		}
 		return nil, ErrNoBucket
 	}
 	store, err := s.buckets.StoreFor(ctx, tx, team)
+	if errors.Is(err, teambucket.ErrPersonal) {
+		return nil, ErrPersonal
+	}
 	if errors.Is(err, teambucket.ErrNotFound) {
 		return nil, ErrNoBucket
 	}
@@ -69,9 +77,6 @@ func (s *Service) UploadURLs(ctx context.Context, machineID, id string, in share
 		if state == recording.StateDeleted {
 			return ErrDeleted
 		}
-		if isPersonalScope(team) {
-			return ErrPersonal
-		}
 		store, err := s.storeTx(ctx, tx, team)
 		if err != nil {
 			return err
@@ -99,15 +104,19 @@ func (s *Service) Archived(ctx context.Context, machineID, id string, n int) err
 		return ErrInvalid
 	}
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE session_recordings r SET archived_segments = GREATEST(r.archived_segments, $3)
- FROM teams t WHERE r.id = $1 AND r.machine_id = $2 AND r.state <> 'deleted' AND t.team_id = r.team_id AND t.deleted_at IS NULL AND NOT t.suspended AND team_paid_entitled(t.team_id)`, id, machineID, n)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
+		var scope string
+		err := tx.QueryRow(ctx, `UPDATE session_recordings r SET archived_segments = GREATEST(r.archived_segments, $3)
+ WHERE r.id = $1 AND r.machine_id = $2 AND r.state <> 'deleted' AND (starts_with(r.team_id, $4) OR EXISTS(SELECT 1 FROM teams t
+ WHERE t.team_id = r.team_id AND t.deleted_at IS NULL AND NOT t.suspended AND team_paid_entitled(t.team_id))) RETURNING r.team_id`, id, machineID, n, personalPrefix).Scan(&scope)
+		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
-		return nil
+		if err != nil || !isPersonalScope(scope) {
+			return err
+		}
+		// A personal recording counts only where it has a place to be; the error undoes the update.
+		_, err = s.storeTx(ctx, tx, scope)
+		return err
 	})
 }
 
@@ -160,7 +169,7 @@ const pruneBudget = 1000
 
 // PruneArchive deletes, from the team bucket, the segments of recordings that started more than
 // config.Recordings.BucketRetentionDays ago, a bounded batch per call. An object that cannot be deleted keeps its
-// row for the next pass. A team with no bucket now is skipped (its objects are its own, and the row keeps pointing at
+// row for the next pass. A workspace with no bucket now is skipped (its objects are its own, and the row keeps pointing at
 // them until the index row's own retention removes it).
 func (s *Service) PruneArchive(ctx context.Context) error {
 	type expired struct {
@@ -173,8 +182,9 @@ func (s *Service) PruneArchive(ctx context.Context) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
 		batch = nil
 		rows, err := tx.Query(ctx, `SELECT id, team_id, archived_segments, segments, state FROM session_recordings
- WHERE archived_segments > 0 AND started_at < $1 AND team_id IN (SELECT team_id FROM team_buckets) ORDER BY started_at LIMIT 50`,
-			s.now().Add(-time.Duration(s.cfg.BucketRetentionDays)*24*time.Hour))
+ WHERE archived_segments > 0 AND started_at < $1 AND ($2 OR team_id IN (SELECT team_id FROM team_buckets)
+ OR team_id IN (SELECT $3 || account_id FROM personal_buckets)) ORDER BY started_at LIMIT 50`,
+			s.now().Add(-time.Duration(s.cfg.BucketRetentionDays)*24*time.Hour), s.buckets != nil && s.buckets.DefaultStorage(), personalPrefix)
 		if err != nil {
 			return err
 		}
