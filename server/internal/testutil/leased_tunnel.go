@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"cmp"
+	"context"
 	"database/sql"
 	"fmt"
 	"strings"
@@ -28,9 +29,16 @@ func (l LeasedTunnel) Route() string { return "rte_" + l.ID + "_default" }
 
 func (l LeasedTunnel) Insert(t testing.TB, store *sql.DB) {
 	t.Helper()
-	tx, err := store.BeginTx(t.Context(), nil)
+	if err := l.TryInsert(t.Context(), store); err != nil {
+		t.Fatalf("temporary tunnel %s: %v", l.ID, err)
+	}
+}
+
+// TryInsert is Insert for a tunnel the database may refuse.
+func (l LeasedTunnel) TryInsert(ctx context.Context, store *sql.DB) error {
+	tx, err := store.BeginTx(ctx, nil)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	defer func() { _ = tx.Rollback() }()
 	timestamp := func(value time.Time) sql.NullTime { return sql.NullTime{Time: value, Valid: !value.IsZero()} }
@@ -67,13 +75,11 @@ func (l LeasedTunnel) Insert(t testing.TB, store *sql.DB) {
  VALUES($1,$2,'default','http','managed',$3,$4::text,$5,CASE $4::text WHEN 'https' THEN 'system' ELSE 'not_applicable' END,$6,$7,$7,$8,$8,$9)`,
 			[]any{l.Route(), l.ID, l.Host, cmp.Or(l.Scheme, "http"), cmp.Or(l.Target, "127.0.0.1:3000"), state, l.Account, l.Created, timestamp(l.Ended)}},
 	} {
-		if _, err := tx.ExecContext(t.Context(), step.query, step.args...); err != nil {
-			t.Fatalf("temporary tunnel %s: %v", l.ID, err)
+		if _, err := tx.ExecContext(ctx, step.query, step.args...); err != nil {
+			return err
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		t.Fatalf("temporary tunnel %s: %v", l.ID, err)
-	}
+	return tx.Commit()
 }
 
 // ServedLease serves an existing temporary tunnel on its owner machine's runtime carrier to an edge: the agent's

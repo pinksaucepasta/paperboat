@@ -10,11 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
 type canceledLazyDispatch struct {
@@ -94,6 +96,20 @@ func TestActivationPostgres(t *testing.T) {
 	p, err := policies.Upsert(ctx, owner, UpsertRequest{MachineID: machine, Target: Target{Scheme: "http", Address: "127.0.0.1:3300"}, AccessMode: "private", ExpiresAt: time.Now().Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Only this machine's tunnel to exactly this service may have the machine's own name.
+	neighbour := machine + "_neighbour"
+	exec(`INSERT INTO user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$1,'linux','amd64','/workspace','online','occupied',true,1)`, neighbour, owner)
+	for what, wrong := range map[string]testutil.LeasedTunnel{
+		"another machine": {Machine: neighbour, Target: p.Target.Address},
+		"another service": {Machine: machine, Target: "127.0.0.1:3301"},
+	} {
+		wrong.ID, wrong.Host, wrong.Account, wrong.SessionKind, wrong.AccessMode = "wrong_"+suffix, p.Hostname, owner, "lazy_runtime", p.AccessMode
+		if err := wrong.TryInsert(ctx, database.SQL()); err == nil {
+			t.Fatalf("a tunnel of %s took the machine's own name", what)
+		} else if state := (*pgconn.PgError)(nil); !errors.As(err, &state) || state.Code != "23514" {
+			t.Fatalf("a tunnel of %s: %v", what, err)
+		}
 	}
 	// A long owner lease: the default 30 s can lapse mid-test on a loaded host, ending the activation with host_offline.
 	first, second := &Activator{DB: database, OwnerLease: 5 * time.Minute}, &Activator{DB: other, OwnerLease: 5 * time.Minute}

@@ -215,9 +215,11 @@ func TestFinalDeleteRemovesRowsThatBlockedTheCascade(t *testing.T) {
  NOT EXISTS(SELECT 1 FROM cli_client_sessions WHERE user_machine_id=$1)
  AND NOT EXISTS(SELECT 1 FROM device_token_redemptions WHERE grant_id=$2)
  AND NOT EXISTS(SELECT 1 FROM lazy_activations WHERE policy_id=$3)
- AND NOT EXISTS(SELECT 1 FROM tunnel_config_generations WHERE tunnel_id=$4),
+ AND NOT EXISTS(SELECT 1 FROM tunnel_config_generations WHERE tunnel_id=$4)
+ AND NOT EXISTS(SELECT 1 FROM tunnel_leases WHERE owner_machine_id=$1)
+ AND NOT EXISTS(SELECT 1 FROM tunnels t JOIN tunnel_routes r ON r.tunnel_id=t.id WHERE t.account_id=$5 AND t.desired_state='active' AND r.desired_state='active'),
  EXISTS(SELECT 1 FROM device_grants WHERE id=$2 AND state='consumed' AND cli_client_session_id IS NULL)`,
-		f.machine, "fk"+suffix+"_grant", "fk"+suffix+"_policy", "fk"+suffix+"_tunnel").Scan(&gone, &kept)
+		f.machine, "fk"+suffix+"_grant", "fk"+suffix+"_policy", "fk"+suffix+"_tunnel", owner).Scan(&gone, &kept)
 	if err != nil || !gone || !kept {
 		t.Fatalf("operational rows gone=%v consumed grant kept without session=%v: %v", gone, kept, err)
 	}
