@@ -375,42 +375,82 @@ func TestAccountDeletionWaitsOnlyForItsOwnAccount(t *testing.T) {
 func TestAccountDeletionReachesPackedAuditEvents(t *testing.T) {
 	f := newFixture(t)
 	u, other := f.user("erase_packed"), f.user("erase_packed_other")
-	team := f.seedTeam(other, "Packed team", u.ID)
-	for _, actor := range []string{u.ID, other.ID, u.ID} {
-		if err := f.writer.Write(t.Context(), audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "team.env.write", ResourceType: "team", ResourceID: team}); err != nil {
-			t.Fatal(err)
+	// A chunk holds one workspace: ten teams make more chunks than one run of the job takes.
+	teams := make([]string, 10)
+	for i := range teams {
+		teams[i] = f.seedTeam(other, "Packed team", u.ID)
+		for _, actor := range []string{u.ID, other.ID, u.ID} {
+			if err := f.writer.Write(t.Context(), audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "team.env.write", ResourceType: "team", ResourceID: teams[i]}); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	audittest.AgeAndPack(t, f.store)
-	if n := f.count(`SELECT count(*) FROM audit_events WHERE resource_id=$1`, team); n != 0 {
+	if n := f.count(`SELECT count(*) FROM audit_events WHERE resource_id=ANY($1)`, teams); n != 0 {
 		t.Fatalf("%d events were not packed", n)
 	}
-	read := func() (events []audit.Row) {
+	read := func(of string) (events []audit.Row) {
 		t.Helper()
-		if err := f.store.InReadOnlySnapshot(t.Context(), func(ctx context.Context, tx *db.Tx) (err error) {
-			r := audit.Read{OldestFirst: true, Until: time.Now().Add(-24 * time.Hour)}
-			r.InWorkspace("team:" + team)
-			events, err = r.PageTx(ctx, tx, 100)
-			return err
+		if err := f.store.InReadOnlySnapshot(t.Context(), func(ctx context.Context, tx *db.Tx) error {
+			events = nil
+			for _, team := range teams {
+				r := audit.Read{OldestFirst: true, Until: time.Now().Add(-24 * time.Hour)}
+				r.InWorkspace("team:" + team)
+				if of != "" {
+					r.Filter(`actor_user_id=?`, of, func(e *audit.Head) bool { return e.ActorUserID == of }, audit.Term(audit.TermActor, of))
+				}
+				page, err := r.PageTx(ctx, tx, 100)
+				if err != nil {
+					return err
+				}
+				events = append(events, page...)
+			}
+			return nil
 		}); err != nil {
 			t.Fatal(err)
 		}
 		return events
 	}
-	before := read()
+	want := read("")
+	if len(want) != 30 || want[0].ActorUserID != u.ID || want[1].ActorUserID != other.ID || len(read(u.ID)) != 20 {
+		t.Fatalf("packed events before the deletion:\n%+v", want)
+	}
 	if err := f.svc.Delete(t.Context(), u, time.Now(), u.PrimaryEmail); err != nil {
 		t.Fatal(err)
 	}
-	for i := range before {
-		if before[i].ActorUserID == u.ID {
-			before[i].ActorType, before[i].ActorUserID, before[i].ActorEmail = "deleted_user", "", ""
+	for i := range want {
+		if want[i].ActorUserID == u.ID {
+			want[i].ActorType, want[i].ActorUserID, want[i].ActorEmail = "deleted_user", "", ""
 		}
 	}
-	if after := read(); len(before) != 3 || before[1].ActorUserID != other.ID || before[0].ActorType != "deleted_user" || !slices.Equal(after, before) {
-		t.Fatalf("packed events after the deletion:\n%+v\nwant\n%+v", after, before)
+	// Whatever the job has done so far, nothing readable names the account.
+	check := func(state string, wantChunks int) {
+		t.Helper()
+		if got := read(""); !slices.Equal(got, want) {
+			t.Fatalf("events:\n%+v\nwant\n%+v", got, want)
+		}
+		if got := read(u.ID); len(got) != 0 {
+			t.Fatalf("%d events are still found by the account", len(got))
+		}
+		if n := f.count(`SELECT count(*) FROM audit_chunks WHERE terms && ARRAY[$1::int]`, audit.Term(audit.TermActor, u.ID)); n != wantChunks {
+			t.Fatalf("%d chunks name the account, want %d", n, wantChunks)
+		}
+		if n := f.jobs(u.ID)[audit.DeletedActorJob+":"+state]; n != 1 {
+			t.Fatalf("jobs = %v, want the chunks' one %s", f.jobs(u.ID), state)
+		}
 	}
-	if n := f.count(`SELECT count(*) FROM audit_chunks WHERE terms && ARRAY[$1::int]`, audit.Term(audit.TermActor, u.ID)); n != 0 {
-		t.Fatalf("%d chunks still name the account", n)
+	check("queued", 10)
+	// The job is run although it used up its attempts, and a new worker goes on where the first one stopped.
+	f.exec(`DELETE FROM account_deletion_jobs WHERE user_id<>$1 OR kind<>$2`, u.ID, audit.DeletedActorJob)
+	f.exec(`UPDATE account_deletion_jobs SET attempts=$1`, maxJobAttempts)
+	for _, step := range []struct {
+		state  string
+		chunks int
+	}{{"queued", 2}, {"done", 0}} {
+		if err := f.svc.Worker(nil, nil).Dispatch(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		check(step.state, step.chunks)
 	}
 	// The same change is refused outside a deletion.
 	if _, err := f.store.SQL().ExecContext(t.Context(), `UPDATE audit_chunks SET events=events`); err == nil {

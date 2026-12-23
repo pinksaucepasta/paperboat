@@ -390,7 +390,7 @@ func TestPackedLogAnswersLikeTheRowsOnPostgres(t *testing.T) {
 	}
 	check("half packed", 10)
 	audittest.PackAll(t, f.store)
-	if rows, chunks := f.count(`SELECT count(*) FROM audit_events WHERE created_at<now()-interval '15 days' AND event_type NOT IN ('user_machine.replaced','user_machine.final_deleted','selfhost.installation_removed')`),
+	if rows, chunks := f.count(`SELECT count(*) FROM audit_events WHERE created_at<now()-interval '15 days' AND event_type NOT IN ('user_machine.replaced','user_machine.final_deleted','selfhost.installation_removed','billing.bandwidth_throttled')`),
 		f.count(`SELECT count(*) FROM audit_chunks`); rows != 0 || chunks < 5 {
 		t.Fatalf("%d old rows are left beside %d chunks", rows, chunks)
 	}

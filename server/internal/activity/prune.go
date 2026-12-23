@@ -57,7 +57,7 @@ func (s *Service) Prune(ctx context.Context) (int64, error) {
 				}
 				deleted += tag.RowsAffected()
 			}
-			if err := audit.RewriteChunksTx(ctx, tx, func(e *audit.Row) bool { return !e.CreatedAt.Before(cutoff) },
+			if _, err := audit.RewriteChunksTx(ctx, tx, func(e *audit.Row) bool { return !e.CreatedAt.Before(cutoff) },
 				`first_at<$1 AND last_at>=$2 AND `+strings.ReplaceAll(step.workspaces, "{workspace}", "workspace_id")+` ORDER BY first_at LIMIT $3`,
 				cutoff.Add(-trimAfter), cutoff, trimBatch); err != nil {
 				return err

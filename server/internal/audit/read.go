@@ -96,6 +96,7 @@ type chunk struct {
 	id, first, last, events int64
 	whole                   bool
 	data                    []byte
+	deleted                 []string // accounts whose DeletedActorJob is queued
 }
 
 // chunks visits, in r's order, the chunks that can hold a selected event, until visit returns false. Chunks of one
@@ -135,13 +136,15 @@ func (r Read) chunks(ctx context.Context, tx *db.Tx, counting bool, visit func(c
 			}
 			page.where = append(page.where, `(`+edge+`,id)`+after+`(`+page.arg(at)+`,`+page.arg(last.id)+`)`)
 		}
-		rows, err := tx.Query(ctx, `SELECT id,first_sequence,last_sequence,event_count,`+all+`,CASE WHEN `+all+` THEN '' ELSE events END FROM audit_chunks`+
-			page.whereClause()+` ORDER BY `+edge+` `+order+`,id `+order+` LIMIT `+strconv.Itoa(limit), page.args...)
+		deleting := page.arg(DeletedActorJob)
+		rows, err := tx.Query(ctx, `SELECT id,first_sequence,last_sequence,event_count,`+all+`,CASE WHEN `+all+` THEN '' ELSE events END,
+ ARRAY(SELECT user_id FROM account_deletion_jobs WHERE state='queued' AND kind=`+deleting+`) FROM audit_chunks`+page.whereClause()+
+			` ORDER BY `+edge+` `+order+`,id `+order+` LIMIT `+strconv.Itoa(limit), page.args...)
 		if err != nil {
 			return err
 		}
 		found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (c chunk, err error) {
-			return c, row.Scan(&c.id, &c.first, &c.last, &c.events, &c.whole, &c.data)
+			return c, row.Scan(&c.id, &c.first, &c.last, &c.events, &c.whole, &c.data, &c.deleted)
 		})
 		if err != nil {
 			return err
@@ -160,9 +163,25 @@ func (r Read) chunks(ctx context.Context, tx *db.Tx, counting bool, visit func(c
 
 // unpack returns the events of c that r selects, in ascending sequence.
 func (r *Read) unpack(c chunk) ([]Row, error) {
-	events, err := decodeChunk(c.data, r.selects)
+	forget := func(e *Row) {
+		if e.ActorUserID != "" && slices.Contains(c.deleted, e.ActorUserID) {
+			e.forgetActor()
+		}
+	}
+	keep := r.selects
+	if len(c.deleted) > 0 {
+		keep = func(h *Head) bool {
+			e := Row{Head: *h}
+			forget(&e)
+			return r.selects(&e.Head)
+		}
+	}
+	events, err := decodeChunk(c.data, keep)
 	if err != nil {
 		return nil, fmt.Errorf("audit chunk %d: %w", c.id, err)
+	}
+	for i := range events {
+		forget(&events[i])
 	}
 	return events, nil
 }

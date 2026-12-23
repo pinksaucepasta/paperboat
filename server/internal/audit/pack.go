@@ -24,9 +24,10 @@ const (
 )
 
 // lookups are event types the server itself looks for as long as they are kept: a computer that was replaced
-// (usermachines.replaceMachineTx) or removed (usermachines.RemovedBy), and a removed self-hosted node (retention). They
-// are rare and stay rows.
-var lookups = []string{"user_machine.replaced", "user_machine.final_deleted", "selfhost.installation_removed"}
+// (usermachines.replaceMachineTx) or removed (usermachines.RemovedBy), a removed self-hosted node (retention), and
+// reduced traffic, which every later usage report of the month tries to write again (billing). They are rare and stay
+// rows.
+var lookups = []string{"user_machine.replaced", "user_machine.final_deleted", "selfhost.installation_removed", "billing.bandwidth_throttled"}
 
 // Pack moves the packable events of the workspace with the oldest ones from audit_events into audit_chunks and reports how
 // many; 0 means there is nothing to do or another server is packing. Each chunk is one transaction, so a server that
@@ -128,16 +129,16 @@ func span(events []Row) (first, last time.Time) {
 }
 
 // RewriteChunksTx passes every event of the chunks that where selects through edit, which may change it or drop it by
-// returning false, and stores what is left. The database allows it to retention and account deletion only, each under
-// its own setting (reject_audit_chunk_mutation).
-func RewriteChunksTx(ctx context.Context, tx *db.Tx, edit func(*Row) bool, where string, args ...any) error {
+// returning false, and stores what is left. It returns the ids of the chunks where selected. The database allows it to
+// retention and account deletion only, each under its own setting (reject_audit_chunk_mutation).
+func RewriteChunksTx(ctx context.Context, tx *db.Tx, edit func(*Row) bool, where string, args ...any) ([]int64, error) {
 	rows, err := tx.Query(ctx, `SELECT id FROM audit_chunks WHERE `+where, args...)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, id := range ids {
 		var data []byte
@@ -146,11 +147,11 @@ func RewriteChunksTx(ctx context.Context, tx *db.Tx, edit func(*Row) bool, where
 			continue // expired meanwhile
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
 		events, err := decodeChunk(data, nil)
 		if err != nil {
-			return fmt.Errorf("audit chunk %d: %w", id, err)
+			return nil, fmt.Errorf("audit chunk %d: %w", id, err)
 		}
 		kept := events[:0]
 		for _, e := range events {
@@ -159,16 +160,47 @@ func RewriteChunksTx(ctx context.Context, tx *db.Tx, edit func(*Row) bool, where
 			}
 		}
 		if len(kept) == 0 {
-			return fmt.Errorf("audit chunk %d: an edit may not drop every event", id)
+			return nil, fmt.Errorf("audit chunk %d: an edit may not drop every event", id)
 		}
 		if data, err = encodeChunk(kept); err != nil {
-			return err
+			return nil, err
 		}
 		first, last := span(kept)
 		if _, err := tx.Exec(ctx, `UPDATE audit_chunks SET first_sequence=$2,last_sequence=$3,first_at=$4,last_at=$5,event_count=$6,terms=$7,events=$8 WHERE id=$1`,
 			id, kept[0].Sequence, kept[len(kept)-1].Sequence, first, last, len(kept), terms(kept), data); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return ids, nil
+}
+
+// DeletedActorJob is the account deletion job that calls ForgetActorTx until it is done. While it is queued, Read shows
+// the events of its account as ForgetActorTx leaves them.
+const DeletedActorJob = "audit_chunks"
+
+// ForgetActorTx clears userID as the actor of the events in the next few chunks after the chunk id after, and returns
+// the last id it reached; done says there are no more. No chunk can start to name an account whose rows are cleared.
+func ForgetActorTx(ctx context.Context, tx *db.Tx, userID string, after int64) (reached int64, done bool, err error) {
+	const chunks = 8
+	if _, err := tx.Exec(ctx, `SELECT set_config('paperboat.audit_anonymize','on',true)`); err != nil {
+		return after, false, err
+	}
+	ids, err := RewriteChunksTx(ctx, tx, func(e *Row) bool {
+		if e.ActorUserID == userID {
+			e.forgetActor()
+		}
+		return true
+	}, `terms && ARRAY[$1::int] AND id>$2 ORDER BY id LIMIT $3`, Term(TermActor, userID), after, chunks)
+	if err != nil || len(ids) == 0 {
+		return after, err == nil, err
+	}
+	return ids[len(ids)-1], len(ids) < chunks, nil
+}
+
+// forgetActor leaves of the actor what account deletion leaves in a row (accountdeletion.anonymizeAuditTx).
+func (e *Row) forgetActor() {
+	if e.AccountID == e.ActorUserID {
+		e.AccountID = ""
+	}
+	e.ActorType, e.ActorUserID, e.ActorEmail, e.ActorID = "deleted_user", "", "", ""
 }

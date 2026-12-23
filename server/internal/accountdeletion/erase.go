@@ -16,7 +16,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
-// Outbox job kinds. The target is the WorkOS subject, the Stripe subscription, or the mail's fixed name.
+// Outbox job kinds, with audit.DeletedActorJob. The target is the WorkOS subject, the Stripe subscription, the mail's
+// fixed name, or the last audit chunk done.
 const (
 	jobWorkOSUser   = "workos_user"
 	jobStripeCancel = "stripe_subscription"
@@ -355,16 +356,9 @@ func anonymizeAuditTx(ctx context.Context, tx *db.Tx, userID string) error {
 		account_id=CASE WHEN account_id=$1 THEN NULL ELSE account_id END WHERE actor_user_id=$1`, userID); err != nil {
 		return fmt.Errorf("account deletion: anonymize audit events: %w", err)
 	}
-	if err := audit.RewriteChunksTx(ctx, tx, func(e *audit.Row) bool {
-		if e.ActorUserID == userID {
-			e.ActorType, e.ActorUserID, e.ActorEmail, e.ActorID = "deleted_user", "", "", ""
-			if e.AccountID == userID {
-				e.AccountID = ""
-			}
-		}
-		return true
-	}, `terms && ARRAY[$1::int]`, audit.Term(audit.TermActor, userID)); err != nil {
-		return fmt.Errorf("account deletion: anonymize packed audit events: %w", err)
+	// The events in chunks take longer than a request may: a job rewrites them, and until then audit.Read clears them.
+	if err := queueJobTx(ctx, tx, userID, audit.DeletedActorJob, "0", ""); err != nil {
+		return err
 	}
 	// Network flow rows in other workspaces name the account as their source: they stay, without it.
 	if _, err := tx.Exec(ctx, `UPDATE flow_events SET src_account_id=NULL, src_email=NULL, src_machine_id=NULL, src_machine_name=NULL WHERE src_account_id=$1`, userID); err != nil {
