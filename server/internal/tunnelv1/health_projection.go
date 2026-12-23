@@ -7,8 +7,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 )
+
+// RefreshHealth is the package's RefreshHealth for one account's tunnels, now.
+func (r *SQLRepository) RefreshHealth(ctx context.Context, accountID string, tunnelIDs []string) error {
+	return RefreshHealth(ctx, r.db.Pool(), accountID, tunnelIDs, r.now().UTC())
+}
 
 type healthExecutor interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
@@ -30,7 +34,7 @@ func RefreshHealth(ctx context.Context, executor healthExecutor, accountID strin
 	}
 	_, err := executor.Exec(ctx, `WITH locked AS MATERIALIZED (
  SELECT t.id,t.account_id,t.desired_state,t.expires_at FROM tunnels t
- WHERE t.account_id=$1 AND t.id=ANY($2::text[]) AND `+endpoints.LastingTunnel+` ORDER BY t.id FOR NO KEY UPDATE OF t
+ WHERE t.account_id=$1 AND t.id=ANY($2::text[]) ORDER BY t.id FOR NO KEY UPDATE OF t
  ), health AS (
  SELECT t.id,t.desired_state,CASE WHEN t.desired_state='deleted' THEN 'deleted'
  WHEN t.expires_at IS NOT NULL AND t.expires_at<=$3 THEN 'expired'
@@ -49,7 +53,7 @@ func RefreshHealth(ctx context.Context, executor healthExecutor, accountID strin
  FROM locked t LEFT JOIN tunnel_routes r ON r.tunnel_id=t.id AND r.desired_state='active' AND r.deleted_at IS NULL
  LEFT JOIN LATERAL (SELECT bool_and(paperboat.endpoint_route_ready(er.id,$3,false)) AS ready,
  bool_and(paperboat.endpoint_route_ready(er.id,$3,true)) AS all_ready, false AS failed
- FROM endpoint_routes er JOIN endpoints e ON e.id=er.endpoint_id AND e.kind='tunnel' AND e.tunnel_id=t.id AND e.desired_state='active'
+ FROM endpoint_routes er JOIN endpoints e ON e.id=er.endpoint_id AND e.tunnel_id=t.id AND e.desired_state='active'
  WHERE er.tunnel_route_id=r.id) probe ON true
  GROUP BY t.id,t.account_id,t.desired_state,t.expires_at
  ), updated AS (

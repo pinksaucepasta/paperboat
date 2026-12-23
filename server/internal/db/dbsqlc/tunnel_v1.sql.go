@@ -13,8 +13,8 @@ import (
 
 const countTunnelsV1 = `-- name: CountTunnelsV1 :one
 SELECT count(*) FROM tunnels AS c WHERE c.id IN (SELECT paperboat.listed_tunnel_ids($1::text, $2::boolean,
-  $3::text, $4::text, $5::text, 'lasting', $6::text, $7::text, NULL, NULL, NULL))
- AND ($8::text IS NULL OR paperboat.api_token_scope_sees_item($8::text, 'tunnel', c.id))
+  $3::text, $4::text, $5::text, $6::text, $7::text, $8::text, NULL, NULL, NULL))
+ AND ($9::text IS NULL OR paperboat.api_token_scope_sees_item($9::text, 'tunnel', c.id))
 `
 
 type CountTunnelsV1Params struct {
@@ -23,6 +23,7 @@ type CountTunnelsV1Params struct {
 	WorkspaceTeamID sql.NullString
 	Q               string
 	State           string
+	Lifetime        string
 	Owner           string
 	MachineID       string
 	ScopedToken     sql.NullString
@@ -36,6 +37,7 @@ func (q *Queries) CountTunnelsV1(ctx context.Context, arg CountTunnelsV1Params) 
 		arg.WorkspaceTeamID,
 		arg.Q,
 		arg.State,
+		arg.Lifetime,
 		arg.Owner,
 		arg.MachineID,
 		arg.ScopedToken,
@@ -112,7 +114,7 @@ func (q *Queries) HasActivePrivateTCPRouteV1(ctx context.Context, tunnelID strin
 const listExpiredTunnelsV1 = `-- name: ListExpiredTunnelsV1 :many
 SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
 FROM tunnels
-WHERE NOT EXISTS (SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id = tunnels.id AND l.converted_at IS NULL)
+WHERE NOT EXISTS (SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id = tunnels.id)
   AND expires_at IS NOT NULL
   AND expires_at <= $1
   AND desired_state <> 'deleted'
@@ -175,12 +177,12 @@ SELECT c.id, c.account_id, c.name, c.desired_state, c.access_mode, c.generation,
        c.updated_at, c.deleted_at, c.access_generation, c.owner_team_id, c.entry_region
 FROM tunnels AS c
 WHERE c.id IN (SELECT paperboat.listed_tunnel_ids($1::text, $2::boolean, $3::text,
-  $4::text, $5::text, 'lasting', $6::text, $7::text,
-  $8::timestamptz, $9::text,
-  CASE WHEN $10::text IS NULL THEN $11::integer END)) -- the page is cut after a token's scope
- AND ($10::text IS NULL OR paperboat.api_token_scope_sees_item($10::text, 'tunnel', c.id))
+  $4::text, $5::text, $6::text, $7::text, $8::text,
+  $9::timestamptz, $10::text,
+  CASE WHEN $11::text IS NULL THEN $12::integer END)) -- the page is cut after a token's scope
+ AND ($11::text IS NULL OR paperboat.api_token_scope_sees_item($11::text, 'tunnel', c.id))
 ORDER BY c.created_at DESC, c.id DESC
-LIMIT $11
+LIMIT $12
 `
 
 type ListTunnelsV1Params struct {
@@ -189,6 +191,7 @@ type ListTunnelsV1Params struct {
 	WorkspaceTeamID sql.NullString
 	Q               string
 	State           string
+	Lifetime        string
 	Owner           string
 	MachineID       string
 	AfterCreatedAt  sql.NullTime
@@ -199,7 +202,7 @@ type ListTunnelsV1Params struct {
 
 // Tunnel lifecycle queries are kept in their own sqlc input so tunnel API work
 // can evolve independently from the leases and the route API.
-// One page of the lasting tunnels the account may manage (listed_tunnel_ids, migration 837).
+// One page of the tunnels the account may manage, temporary ones too (listed_tunnel_ids, migration 837).
 func (q *Queries) ListTunnelsV1(ctx context.Context, arg ListTunnelsV1Params) ([]Tunnel, error) {
 	rows, err := q.db.Query(ctx, listTunnelsV1,
 		arg.AccountID,
@@ -207,6 +210,7 @@ func (q *Queries) ListTunnelsV1(ctx context.Context, arg ListTunnelsV1Params) ([
 		arg.WorkspaceTeamID,
 		arg.Q,
 		arg.State,
+		arg.Lifetime,
 		arg.Owner,
 		arg.MachineID,
 		arg.AfterCreatedAt,

@@ -25,13 +25,13 @@ import (
 
 var (
 	ErrHostnameModeConflict    = errors.New("hostname already uses TLS pass-through on port 443")
-	ErrConflict                = errors.New("temporary tunnel persistence conflict")
-	ErrConstraint              = errors.New("temporary tunnel persistence constraint violation")
-	ErrGenerationConflict      = errors.New("temporary tunnel generation conflict")
+	ErrConflict                = errors.New("tunnel persistence conflict")
+	ErrConstraint              = errors.New("tunnel persistence constraint violation")
+	ErrGenerationConflict      = errors.New("tunnel generation conflict")
 	ErrIdempotencyConflict     = errors.New("idempotency key reused with different input")
 	ErrInvalidInput            = errors.New("invalid tunnel input")
-	ErrNotFound                = errors.New("temporary tunnel resource not found")
-	ErrOperationNotCancellable = errors.New("temporary tunnel operation cannot be cancelled safely")
+	ErrNotFound                = errors.New("tunnel not found")
+	ErrOperationNotCancellable = errors.New("tunnel operation cannot be cancelled safely")
 )
 
 type Store struct {
@@ -139,21 +139,6 @@ func (s *Store) GetOperation(ctx context.Context, accountID, operationID string)
 			operation, err = s.db.Queries().GetTunnelOperation(ctx, dbsqlc.GetTunnelOperationParams{ID: operationID, AccountID: accountID})
 		}
 	}
-	return operation, translate(err)
-}
-
-// GetTunnelLeaseCreateOperationV1 returns the durable create operation for a
-// lease. Readiness callers supply the server-issued operation ID as their
-// idempotency key; resolving it from the lease prevents a valid machine
-// identity from replaying a different operation against this temporary tunnel.
-func (s *Store) GetTunnelLeaseCreateOperationV1(ctx context.Context, accountID, tunnelID string) (dbsqlc.Operation, error) {
-	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(tunnelID) == "" {
-		return dbsqlc.Operation{}, ErrInvalidInput
-	}
-	operation, err := s.db.Queries().GetTunnelLeaseCreateOperationV1(ctx, dbsqlc.GetTunnelLeaseCreateOperationV1Params{
-		AccountID:  accountID,
-		ResourceID: sql.NullString{String: tunnelID, Valid: true},
-	})
 	return operation, translate(err)
 }
 

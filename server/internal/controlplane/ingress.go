@@ -13,7 +13,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/accountingauthority"
 	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
-	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 
@@ -122,7 +121,7 @@ func (s *EdgeService) ingressProjection(ctx context.Context, nodeID, epoch strin
 	if ipRules, err = ownerIPRules(ctx, s.store, decisions); err != nil {
 		return nil, nil, nil, nil, nil, nil, err
 	}
-	offline, err = offlineOwners(ctx, s.store, nodeID)
+	offline, err = offlineTunnels(ctx, s.store, nodeID)
 	return decisions, throttled, blocked, ipRules, offline, unavailable, err
 }
 
@@ -219,62 +218,29 @@ func (s *EdgeService) assignThrottleRates(ctx context.Context, throttled []wire.
 	return nil
 }
 
-// offlineOwners lists the hostnames of the temporary foreground tunnels whose owner machine is offline or
-// asleep (not revoked or deleted), or that this edge holds no live route for (the carrier dropped, ~30 s, long
-// before the machine is marked offline at 90 s): their lease persists (it ends only when the command stops or
-// the machine is removed), so the edge answers their URL with the "machine offline" page instead of a 404. It
-// grants no authority. A background or on-demand one keeps its own rules and is not listed. The lasting tunnels follow.
-func offlineOwners(ctx context.Context, store *db.DB, nodeID string) ([]wire.IngressOffline, error) {
-	rows, err := store.Pool().Query(ctx, `SELECT publication.hostname FROM leased_tunnels p
-JOIN users owner ON owner.id=p.account_id AND owner.status='active'
-JOIN user_machines m ON m.id=p.owner_machine_id
-JOIN LATERAL (
- SELECT substring(p.endpoint from 9) hostname WHERE paperboat.workspace_edge_mode(p.account_id,p.owner_team_id)='managed-only'
- UNION ALL
- SELECT d.hostname FROM tunnel_domains d WHERE d.tunnel_id=p.id
- AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear'
- AND d.certificate_state IN ('ready','renewing') AND d.certificate_reference IS NOT NULL
-) publication ON true
-WHERE p.terminal_state='active' AND NOT p.converted
- AND (p.owner_session_kind='foreground' OR (p.owner_session_kind='local_lease' AND p.user_deadline IS NULL))
- AND m.revoked_at IS NULL AND m.deleted_at IS NULL
- AND (NOT (m.state='online' AND m.online) OR NOT EXISTS (SELECT 1 FROM endpoint_edge_assignments x
-  WHERE x.route_id=p.id AND x.edge_node_id=$1 AND x.edge_process_epoch=(SELECT process_epoch FROM control_tunnel_nodes WHERE id=$1) AND x.observed_ready))
- AND paperboat.node_route_eligible($1,p.account_id,p.tunnel_route_id)
-ORDER BY p.id,publication.hostname`, nodeID)
-	if err != nil {
-		return nil, err
-	}
-	offline := []wire.IngressOffline{}
-	for rows.Next() {
-		var o wire.IngressOffline
-		if err := rows.Scan(&o.Hostname); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		offline = append(offline, o)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	tunnels, err := offlineTunnels(ctx, store, nodeID)
-	return append(offline, tunnels...), err
-}
-
-// offlineTunnels lists the managed hostname of each active HTTP tunnel whose machine stopped serving it: every
+// offlineTunnels lists the hostnames of each active HTTP tunnel whose machine stopped serving it: every
 // runtime carrier of the machine ended after it was ready (the machine stopped or its daemon is restarting: seconds,
-// not the 90 s before it is swept offline), or the machine is offline. The edge answers it 502 upstream_unavailable on
+// not the 90 s before it is swept offline), or the machine is offline. The edge answers with the "machine offline" page on
 // every edge instead of 503 tunnel_starting where the route lingers until its admission lapses and 404 elsewhere
-// (G-17). A tunnel whose machine has a carrier admitted within its 45 s attach window and not ready yet is starting
+// (G-17). A temporary tunnel is one of them until its lease ends, however long its machine sleeps; a machine's own name
+// (private access) is not. A tunnel whose machine has a carrier admitted within its 45 s attach window and not ready yet is starting
 // (the window of migration 528), and one whose ended carrier's admission lapsed is left to the offline sweep. Prior art: cloudflared's
 // 1033 and ngrok's ERR_NGROK_3200 pages for a tunnel whose connector is gone. It grants no authority.
 func offlineTunnels(ctx context.Context, store *db.DB, nodeID string) ([]wire.IngressOffline, error) {
-	rows, err := store.Pool().Query(ctx, `SELECT DISTINCT substring(t.stable_endpoint from 9) FROM tunnels t
-JOIN endpoints e ON e.tunnel_id=t.id AND e.kind='tunnel' AND e.desired_state='active'
+	rows, err := store.Pool().Query(ctx, `SELECT DISTINCT publication.hostname FROM tunnels t
+LEFT JOIN tunnel_leases l ON l.tunnel_id=t.id
+JOIN endpoints e ON e.tunnel_id=t.id AND e.desired_state='active'
 JOIN users owner ON owner.id=t.account_id AND owner.status='active'
 JOIN user_machines m ON m.id=e.agent_machine_id
+JOIN LATERAL (
+ SELECT substring(t.stable_endpoint from 9) AS hostname WHERE paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='managed-only'
+ UNION ALL
+ SELECT d.hostname FROM tunnel_domains d WHERE d.tunnel_id=t.id AND d.match_type='exact'
+ AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear'
+ AND d.certificate_state IN ('ready','renewing') AND d.certificate_reference IS NOT NULL
+) publication ON true
 WHERE t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now())
+ AND (l.tunnel_id IS NULL OR (l.end_reason IS NULL AND l.owner_session_kind<>'lazy_runtime'))
  AND t.stable_endpoint LIKE 'https://%'
  AND EXISTS (SELECT 1 FROM tunnel_routes tr WHERE tr.tunnel_id=t.id AND tr.protocol='http' AND tr.desired_state='active')
  AND m.revoked_at IS NULL AND m.deleted_at IS NULL
@@ -282,7 +248,6 @@ WHERE t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NUL
   OR (EXISTS (SELECT 1 FROM runtime_carrier_attachments a WHERE a.machine_id=m.id AND a.ever_ready AND NOT a.ready AND a.expires_at>now())
    AND NOT EXISTS (SELECT 1 FROM runtime_carrier_attachments a WHERE a.machine_id=m.id
     AND (a.ready OR (NOT a.ever_ready AND a.attached_at>now()-interval '45 seconds')))))
- AND paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='managed-only'
  AND paperboat.node_workspace_edge_eligible($1,t.account_id,t.owner_team_id)
 ORDER BY 1`, nodeID)
 	if err != nil {
@@ -291,7 +256,7 @@ ORDER BY 1`, nodeID)
 	defer rows.Close()
 	offline := []wire.IngressOffline{}
 	for rows.Next() {
-		o := wire.IngressOffline{Tunnel: true}
+		var o wire.IngressOffline
 		if err := rows.Scan(&o.Hostname); err != nil {
 			return nil, err
 		}
@@ -430,7 +395,7 @@ var bannedOwnerHostnamesSQL = `SELECT DISTINCT hostname FROM (
   WHERE ` + bannedOwner("e") + `
  UNION ALL
  SELECT substring(t.stable_endpoint from 9) FROM tunnel_leases l JOIN tunnels t ON t.id=l.tunnel_id
-  WHERE l.end_reason IS NULL AND l.converted_at IS NULL AND ` + bannedOwner("t") + `
+  WHERE l.end_reason IS NULL AND ` + bannedOwner("t") + `
  UNION ALL
  SELECT d.hostname FROM tunnel_domains d JOIN tunnels t ON t.id=d.tunnel_id AND t.account_id=d.account_id
   WHERE d.deleted_at IS NULL AND ` + bannedOwner("t") + `
@@ -461,14 +426,6 @@ func bannedOwnerHostnames(ctx context.Context, store *db.DB) ([]string, error) {
 	return out, rows.Err()
 }
 
-// tunnelRoute is the tunnel route a decision is for: that of a temporary tunnel has the tunnel's id on the edge.
-func tunnelRoute(d wire.IngressDecision) string {
-	if d.Binding.Lifecycle == wire.TunnelEphemeral {
-		return tunnelv1.DefaultRouteID(d.Binding.PublicationID)
-	}
-	return d.Binding.RouteID
-}
-
 // ownerIPRules lists the owner's IP allow and deny lists (access_ip_rules) for the hostnames of this
 // edge's decisions. A decision's Binding.TunnelID is the runtime carrier's identity, not the tunnel's, so the tunnel is
 // found through the route the decision names.
@@ -479,7 +436,7 @@ func ownerIPRules(ctx context.Context, store *db.DB, decisions []wire.IngressDec
 	}
 	routes := make([]string, 0, len(decisions))
 	for _, d := range decisions {
-		routes = append(routes, tunnelRoute(d))
+		routes = append(routes, d.Binding.RouteID)
 	}
 	rows, err := store.Pool().Query(ctx, `SELECT r.id, a.allow_cidrs, a.deny_cidrs FROM tunnel_routes r
 JOIN access_ip_rules a ON a.resource_kind='tunnel' AND a.resource_id=r.tunnel_id
@@ -511,7 +468,7 @@ WHERE r.id = ANY($1::text[])`, routes)
 	}
 	seen := map[string]int{} // hostname -> index in rules: marks of every decision of a hostname add up
 	for _, d := range decisions {
-		key := tunnelRoute(d)
+		key := d.Binding.RouteID
 		l, ok := byRoute[key]
 		var listed []string
 		navigation := marks[key].gated && d.Binding.Audience == "public"

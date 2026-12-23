@@ -3349,7 +3349,7 @@ WITH valid_carrier AS MATERIALIZED (
  SELECT paperboat.runtime_carriers_valid($1, $2, false,
   ARRAY(SELECT DISTINCT e.agent_machine_id FROM endpoint_edge_assignments x JOIN endpoints e ON e.id = x.endpoint_id
    WHERE x.edge_node_id = $1 AND x.edge_process_epoch = $2
-     AND x.desired = 'active' AND e.kind = 'tunnel'))::text AS route_id
+     AND x.desired = 'active'))::text AS route_id
 ), managed_account AS MATERIALIZED (
  SELECT DISTINCT t.account_id, t.owner_team_id FROM endpoint_edge_assignments x
  JOIN endpoints e ON e.id = x.endpoint_id JOIN tunnels t ON t.id = e.tunnel_id
@@ -3418,11 +3418,12 @@ SELECT ('epa_' || x.route_id)::text AS assignment_id,
            WHERE h.tunnel_id = tr.tunnel_id AND h.kind = 'incoming' AND tr.protocol = 'http' AND tr.match_type = 'managed'
          ) AS b
        ), '[]'::jsonb)::text AS domain_bindings,
+       EXISTS(SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id = t.id) AS temporary,
        'active' AS state,
        CASE WHEN x.observed_ready THEN 'ready' ELSE 'pending' END AS observed_state,
        tr.desired_state AS route_desired_state
 FROM endpoint_edge_assignments AS x
-JOIN endpoints AS e ON e.id = x.endpoint_id AND e.kind = 'tunnel' AND e.desired_state = 'active'
+JOIN endpoints AS e ON e.id = x.endpoint_id AND e.desired_state = 'active'
 JOIN tunnels AS t ON t.id = e.tunnel_id
 JOIN endpoint_routes AS er ON er.id = x.route_id
 JOIN tunnel_routes AS tr ON tr.id = er.tunnel_route_id AND tr.tunnel_id = t.id
@@ -3446,16 +3447,17 @@ LEFT JOIN LATERAL (
 WHERE x.edge_node_id = $1
   AND x.edge_process_epoch = $2
   AND x.desired = 'active'
+  AND ($3::text[] IS NULL OR x.route_id = ANY($3::text[]))
   AND node.tunnel_endpoints_epoch = x.edge_process_epoch
   AND t.desired_state = 'active' AND t.deleted_at IS NULL
-  AND (t.expires_at IS NULL OR t.expires_at > $3)
+  AND (t.expires_at IS NULL OR t.expires_at > $4)
   AND tr.desired_state = 'active' AND tr.deleted_at IS NULL AND tr.protocol IN ('http', 'tcp', 'udp', 'tls', 'private_tcp')
   AND ra.route_id IN (SELECT route_id FROM valid_carrier)
   AND node.process_epoch = x.edge_process_epoch
-  AND ((node.ready AND node.state = 'ready') OR (node.state = 'draining' AND node.drain_deadline > $3))
-  AND node.registry_expires_at > $3
+  AND ((node.ready AND node.state = 'ready') OR (node.state = 'draining' AND node.drain_deadline > $4))
+  AND node.registry_expires_at > $4
   AND node.roles @> ARRAY['edge']::text[]
-  AND (node.drain_deadline IS NULL OR node.drain_deadline > $3)
+  AND (node.drain_deadline IS NULL OR node.drain_deadline > $4)
  -- A managed-only account eligible on this edge with a tunnel placed on no self-hosted node is node_route_eligible by
  -- its definition; anything else takes the full check.
  AND ((EXISTS(SELECT 1 FROM managed_account ma WHERE ma.account_id=t.account_id AND ma.owner_team_id IS NOT DISTINCT FROM t.owner_team_id)
@@ -3467,6 +3469,7 @@ ORDER BY x.route_id, x.generation
 type ListTunnelEdgeRouteAssignmentsForNodeV1Params struct {
 	EdgeNodeID       string
 	EdgeProcessEpoch string
+	RouteIds         []string
 	Now              sql.NullTime
 }
 
@@ -3512,6 +3515,7 @@ type ListTunnelEdgeRouteAssignmentsForNodeV1Row struct {
 	ScopedDomainHostname       string
 	ScopedDomainMatchType      string
 	DomainBindings             string
+	Temporary                  bool
 	State                      string
 	ObservedState              string
 	RouteDesiredState          string
@@ -3525,7 +3529,12 @@ type ListTunnelEdgeRouteAssignmentsForNodeV1Row struct {
 // runtime carrier's, exactly as the edge admitted it; the route id names the tunnel route. Only an
 // edge process that serves tunnel endpoints is told.
 func (q *Queries) ListTunnelEdgeRouteAssignmentsForNodeV1(ctx context.Context, arg ListTunnelEdgeRouteAssignmentsForNodeV1Params) ([]ListTunnelEdgeRouteAssignmentsForNodeV1Row, error) {
-	rows, err := q.db.Query(ctx, listTunnelEdgeRouteAssignmentsForNodeV1, arg.EdgeNodeID, arg.EdgeProcessEpoch, arg.Now)
+	rows, err := q.db.Query(ctx, listTunnelEdgeRouteAssignmentsForNodeV1,
+		arg.EdgeNodeID,
+		arg.EdgeProcessEpoch,
+		arg.RouteIds,
+		arg.Now,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -3575,6 +3584,7 @@ func (q *Queries) ListTunnelEdgeRouteAssignmentsForNodeV1(ctx context.Context, a
 			&i.ScopedDomainHostname,
 			&i.ScopedDomainMatchType,
 			&i.DomainBindings,
+			&i.Temporary,
 			&i.State,
 			&i.ObservedState,
 			&i.RouteDesiredState,

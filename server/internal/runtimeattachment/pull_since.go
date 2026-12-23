@@ -70,10 +70,6 @@ func (s *Service) heldPull(node string) *heldPull {
 // something changed about since the last answer: a resting edge's pull reads none. Prior art: Headscale answers a map
 // request from its node snapshot and the changes to it (~/ref/headscale hscontrol/state/node_store.go, mapper/batcher.go).
 func (s *Service) PullSince(ctx context.Context, edge carrierauth.LeaseEdgeIdentity, capabilities []string, since string) (runtimewire.Snapshot, error) {
-	if !runtimewire.HasCapability(capabilities, runtimewire.CapabilityEndpointDeltas) {
-		admissions, err := s.Pull(ctx, edge, capabilities)
-		return runtimewire.Snapshot{Schema: runtimewire.Schema, Complete: true, Admissions: &admissions}, err
-	}
 	draining, err := s.beginPull(ctx, edge, capabilities)
 	if err != nil {
 		return runtimewire.Snapshot{}, err

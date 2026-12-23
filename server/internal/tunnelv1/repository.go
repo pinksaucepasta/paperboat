@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 
@@ -31,17 +30,17 @@ import (
 )
 
 var (
-	ErrEndpointConflict     = errors.New("tunnel endpoint is already allocated")
-	ErrConflict             = errors.New("tunnel persistence conflict")
+	ErrEndpointConflict     = tunnelstore.ErrEndpointConflict
+	ErrConflict             = tunnelstore.ErrConflict
 	ErrNameConflict         = errors.New("tunnel name is already in use")
-	ErrGenerationConflict   = errors.New("tunnel generation conflict")
+	ErrGenerationConflict   = tunnelstore.ErrGenerationConflict
 	ErrIdempotencyConflict  = tunnelstore.ErrIdempotencyConflict
 	ErrInvalidInput         = tunnelstore.ErrInvalidInput
-	ErrNotFound             = errors.New("tunnel not found")
+	ErrNotFound             = tunnelstore.ErrNotFound
 	ErrHostNotFound         = errors.New("host is not owned by this account")
 	ErrTerminalState        = errors.New("tunnel is already deleted")
-	ErrOperationInProgress  = errors.New("tunnel operation is still in progress")
-	ErrHostnameModeConflict = errors.New("hostname already uses the other TLS mode on port 443")
+	ErrOperationInProgress  = tunnelstore.ErrTunnelLeaseOperationInProgress
+	ErrHostnameModeConflict = tunnelstore.ErrHostnameModeConflict
 	ErrRouteConflict        = errors.New("route conflicts with an existing route")
 	ErrDomainConflict       = errors.New("domain binding conflicts with an existing binding")
 	// ErrDomainQuarantined (always with ErrDomainConflict): the domain was removed recently and is held
@@ -65,6 +64,9 @@ type ViewFacts struct {
 	Targets      map[string]RouteTarget
 	// AllowedViewers is how many entries the viewer lists of each limited tunnel hold.
 	AllowedViewers map[string]int
+	// Leases is the lease of each temporary tunnel, LeaseDomains its custom hostnames.
+	Leases       map[string]leaseFacts
+	LeaseDomains map[string][]DomainView
 }
 
 // RouteTarget is where a tunnel's first route leads on its machine, and how many routes the tunnel has.
@@ -93,7 +95,6 @@ type TunnelRepository interface {
 	// ViewFacts returns, per tunnel id of the account, the address change, whether the Free plan's browser gate applies, the teams it is attached to and where it leads.
 	ViewFacts(ctx context.Context, accountID string, tunnelIDs []string) (ViewFacts, error)
 	MakeLasting(context.Context, LastingRecord) (MutationRecord, error)
-	SettleLasting(ctx context.Context, now time.Time) error
 	Transition(context.Context, StateRecord) (MutationRecord, error)
 	ReconcileExpired(context.Context, ExpiryRecord) ([]MutationRecord, error)
 	HealthFacts(ctx context.Context, accountID, tunnelID string, now time.Time) (HealthFacts, error)
@@ -272,7 +273,7 @@ func (r *SQLRepository) Get(ctx context.Context, accountID, tunnelID string) (db
 	return tunnel, translate(err)
 }
 
-// List pages the lasting tunnels; tunnelstore lists the temporary ones.
+// List pages the tunnels, temporary ones too.
 func (r *SQLRepository) List(ctx context.Context, accountID string, after *ListPosition, limit int) ([]dbsqlc.Tunnel, error) {
 	if strings.TrimSpace(accountID) == "" || limit < 1 || limit > tunnelapi.MaximumPageLimit+1 {
 		return nil, ErrInvalidInput
@@ -289,7 +290,7 @@ func (r *SQLRepository) List(ctx context.Context, accountID string, after *ListP
 	ws, selected := workspace.FromContext(ctx)
 	filters := workspace.InventoryFiltersFromContext(ctx)
 	params := dbsqlc.ListTunnelsV1Params{
-		AccountID: accountID, AfterCreatedAt: afterCreatedAt, AfterID: afterID, RowLimit: int32(limit), WorkspaceSet: selected, WorkspaceTeamID: nullableString(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID, ScopedToken: auth.ScopedToken(ctx),
+		AccountID: accountID, AfterCreatedAt: afterCreatedAt, AfterID: afterID, RowLimit: int32(limit), WorkspaceSet: selected, WorkspaceTeamID: nullableString(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID, Lifetime: filters.Lifetime, ScopedToken: auth.ScopedToken(ctx),
 	}
 	items, err := r.listTunnelPage(ctx, params)
 	if err != nil {
@@ -325,7 +326,7 @@ func (r *SQLRepository) Count(ctx context.Context, accountID string) (int, error
 	ws, selected := workspace.FromContext(ctx)
 	filters := workspace.InventoryFiltersFromContext(ctx)
 	total, err := r.db.Queries().CountTunnelsV1(ctx, dbsqlc.CountTunnelsV1Params{
-		AccountID: accountID, WorkspaceSet: selected, WorkspaceTeamID: nullableString(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID, ScopedToken: auth.ScopedToken(ctx),
+		AccountID: accountID, WorkspaceSet: selected, WorkspaceTeamID: nullableString(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID, Lifetime: filters.Lifetime, ScopedToken: auth.ScopedToken(ctx),
 	})
 	return int(total), translate(err)
 }
@@ -458,19 +459,15 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 		if err := chooseEntryRegionTx(ctx, tx, tunnel.ID, input.Region); err != nil {
 			return err
 		}
-		route, err := createInitialRoute(ctx, queries, input, tunnel, now)
-		if err != nil {
+		if _, err := createInitialRoute(ctx, queries, input, tunnel, now); err != nil {
 			return err
 		}
-		routes := []dbsqlc.TunnelRoute{route}
 		if input.UDPOrigin != nil {
-			udp, err := createSecondRoute(ctx, queries, input, tunnel, now)
-			if err != nil {
+			if _, err := createSecondRoute(ctx, queries, input, tunnel, now); err != nil {
 				return err
 			}
-			routes = append(routes, udp)
 		}
-		if err := createInitialConfigGeneration(ctx, queries, input, tunnel, routes, now); err != nil {
+		if err := translate(tunnelstore.CreateConfigGeneration(ctx, queries, tunnel, input.ActorID, now)); err != nil {
 			return err
 		}
 		if err := syncEngine(ctx, tx, tunnel); err != nil {
@@ -528,8 +525,10 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 			result = MutationRecord{Tunnel: tunnel, Operation: operation, Replayed: true, Changed: operation.Outcome == "changed"}
 			return nil
 		}
-		if err := refuseTemporaryTx(ctx, tx, input.AccountID, input.TunnelID); err != nil {
-			return err
+		if input.Name != nil || input.Subdomain != nil || input.ExpirySet { // these go with its lease
+			if err := refuseTemporaryTx(ctx, tx, input.AccountID, input.TunnelID); err != nil {
+				return err
+			}
 		}
 
 		current, err := queries.GetTunnel(ctx, dbsqlc.GetTunnelParams{ID: input.TunnelID, AccountID: input.AccountID})
@@ -550,7 +549,12 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 		}
 		// Changing audience must never silently convert a private TCP route into
 		// a publication (or hide a public listener behind private semantics).
-		if input.AccessMode != nil && *input.AccessMode != current.AccessMode {
+		previousAccess := current.AccessMode
+		accessChanged := input.AccessMode != nil && *input.AccessMode != current.AccessMode
+		if accessChanged {
+			if err := authorizeAccessTx(ctx, tx, current, *input.AccessMode); err != nil {
+				return err
+			}
 			hasTCPRoute, routeErr := queries.HasActivePrivateTCPRouteV1(ctx, current.ID)
 			if routeErr != nil {
 				return translate(routeErr)
@@ -611,6 +615,17 @@ func (r *SQLRepository) Patch(ctx context.Context, input PatchRecord) (MutationR
 				"generation": current.Generation, "desired_state": current.DesiredState,
 			}); err != nil {
 			return err
+		}
+		if accessChanged {
+			// Every sign-in the old mode admitted ends here, so a stricter mode holds at once.
+			if _, err := tx.Exec(ctx, `UPDATE browser_access_sessions SET revoked_at=$2 WHERE resource_kind='tunnel' AND resource_id=$1 AND revoked_at IS NULL`, current.ID, now); err != nil {
+				return translate(err)
+			}
+			if err := insertAudit(ctx, queries, input.AuditEventID+".access", input.AccountID, auditActorID(input.ActorID, input.AuditActorID), input.ActorType,
+				"tunnel.access_changed", "update", "changed", current.ID, input.IdempotencyKey, input.RequestID,
+				input.CorrelationID, input.SourceMachineID, now, map[string]any{"from": previousAccess, "access_mode": current.AccessMode}); err != nil {
+				return err
+			}
 		}
 		if moveAddress {
 			// A move that keeps the old address up until the edges serve the new one is completed (or undone) later by
@@ -1025,75 +1040,6 @@ func createSecondRoute(ctx context.Context, queries *dbsqlc.Queries, input Creat
 		return route, ErrPublicListenerCapacity
 	}
 	return route, translate(err)
-}
-
-const configGenerationRetention = 90 * 24 * time.Hour
-
-// createInitialConfigGeneration commits the first complete desired-state
-// snapshot with the tunnel and its routes. It remains pending until a connector
-// validates/applies it, so API persistence never masquerades as readiness.
-func createInitialConfigGeneration(ctx context.Context, queries *dbsqlc.Queries, input CreateRecord, tunnel dbsqlc.Tunnel, routes []dbsqlc.TunnelRoute, now time.Time) error {
-	snapshot, err := resourceConfigSnapshot(tunnel, routes)
-	if err != nil {
-		return err
-	}
-	hash := sha256.Sum256(snapshot)
-	_, err = queries.CreateTunnelConfigGeneration(ctx, dbsqlc.CreateTunnelConfigGenerationParams{
-		TunnelID: tunnel.ID, Generation: tunnel.Generation, ContentHash: hash[:], Snapshot: snapshot,
-		ActivationState: "pending", CreatedByActorID: input.ActorID, Now: now,
-		RetainedUntil: now.Add(configGenerationRetention),
-	})
-	return translate(err)
-}
-
-// canonicalConfigSnapshot mirrors connectorprotocol's compact JSON hashing
-// boundary. JSONB is a semantic storage type and may reorder object keys or
-// add whitespace, so generation hashes must always describe these canonical
-// bytes before they are persisted as bytea.
-func canonicalConfigSnapshot(payload []byte, tunnelID string, generation uint64) ([]byte, error) {
-	canonical, err := connectorprotocol.CanonicalConfigSnapshot(payload)
-	if err != nil {
-		return nil, fmt.Errorf("canonicalize tunnel configuration snapshot: %w", err)
-	}
-	// The producer validates as strictly as the machines and edges that will read the snapshot.
-	if _, err := connectorprotocol.ParseConfigSnapshot(canonical, tunnelID, generation); err != nil {
-		return nil, fmt.Errorf("tunnel configuration snapshot failed validation: %w", err)
-	}
-	return canonical, nil
-}
-
-func snapshotRoute(route dbsqlc.TunnelRoute) connectorprotocol.ConfigRoute {
-	var pathPrefix *string
-	if route.PathPrefix.Valid {
-		value := route.PathPrefix.String
-		pathPrefix = &value
-	}
-	var hostOverride *string
-	if route.HostOverride.Valid {
-		value := route.HostOverride.String
-		hostOverride = &value
-	}
-	var serverName, mtlsReference *string
-	if route.TlsServerName.Valid {
-		value := route.TlsServerName.String
-		serverName = &value
-	}
-	if route.MtlsCredentialReference.Valid {
-		value := route.MtlsCredentialReference.String
-		mtlsReference = &value
-	}
-	proxyProtocol := route.ProxyProtocol
-	if proxyProtocol == "off" {
-		proxyProtocol = ""
-	}
-	return connectorprotocol.ConfigRoute{
-		ID: route.ID, Name: route.Name, Protocol: wireProtocol(route.Protocol), MatchType: wireMatchType(route.MatchType),
-		MatchHostname: nullableStringValue(route.MatchHostname), WildcardSuffix: nullableStringValue(route.WildcardSuffix), PathPrefix: pathPrefix,
-		OriginScheme: route.OriginScheme, OriginAddress: route.OriginAddress, PreserveHost: route.PreserveHost, HostOverride: hostOverride,
-		TLSVerification: route.TlsVerification, TLSServerName: serverName, TLSCA: nullStringPointer(route.TlsCa), MTLSCredentialReference: mtlsReference,
-		TLSPin: nullStringPointer(route.TlsPin), ConnectTimeoutMs: route.ConnectTimeoutMs, IdleTimeoutMs: route.IdleTimeoutMs, MaxConcurrentStreams: route.MaxConcurrentStreams,
-		DesiredState: route.DesiredState, ProxyProtocol: proxyProtocol,
-	}
 }
 
 // inMachineTx orders tunnel writes against attaches and checks authority after taking the

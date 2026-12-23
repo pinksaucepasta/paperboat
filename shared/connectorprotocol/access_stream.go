@@ -36,8 +36,7 @@ type PrivateAccessRequest struct {
 	InstallationGeneration uint64    `json:"installation_generation"`
 	ExpiresAt              time.Time `json:"expires_at"`
 	Nonce                  string    `json:"nonce"`
-	OperationID            string    `json:"operation_id,omitempty"`
-	ConnectorID            string    `json:"connector_id,omitempty"`
+	ConnectorID            string    `json:"connector_id"`
 	CarrierSessionID       string    `json:"carrier_session_id"`
 	RouteGeneration        uint64    `json:"route_generation"`
 	ProcessGeneration      uint64    `json:"process_generation"`
@@ -55,10 +54,6 @@ type PrivateAccessRequest struct {
 	CorrelationID          string    `json:"correlation_id"`
 }
 
-// LeasedRoute reports whether a route is the one of a temporary tunnel: its owner's lease carries it instead of a
-// connector, and it is named by the tunnel itself.
-func LeasedRoute(tunnelID, routeID string) bool { return tunnelID != "" && tunnelID == routeID }
-
 func (r PrivateAccessRequest) Validate(now time.Time) error {
 	for _, value := range []string{r.AccountID, r.ResourceID, r.RouteID, r.Audience, r.MachineID, r.SessionID, r.Nonce, r.CarrierSessionID, r.EdgeNodeID, r.EdgeProcessEpoch, r.IdempotencyKey, r.RequestID, r.CorrelationID} {
 		if ValidateIdentifier(value) != nil {
@@ -71,11 +66,7 @@ func (r PrivateAccessRequest) Validate(now time.Time) error {
 	if len(r.RequestID) < 3 || len(r.CorrelationID) < 3 {
 		return ErrInvalidInput
 	}
-	if LeasedRoute(r.ResourceID, r.RouteID) {
-		if ValidateIdentifier(r.OperationID) != nil || r.ConnectorID != "" {
-			return ErrInvalidInput
-		}
-	} else if ValidateIdentifier(r.ConnectorID) != nil || r.OperationID != "" && ValidateIdentifier(r.OperationID) != nil {
+	if ValidateIdentifier(r.ConnectorID) != nil {
 		return ErrInvalidInput
 	}
 	wantAudience := "paperboat-tunnel-tcp"

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"sync"
 
@@ -35,30 +34,29 @@ type tunnelLeaseRenewalResult struct {
 
 // tunnelLeaseRenewBatch renews many leases owned by one authenticated machine. Each item is
 // exactly one single-lease renewal, so one stale lease never fails the others.
-func tunnelLeaseRenewBatch(service TunnelLeaseAPI, machineIdentities ...machineRequestVerifier) http.HandlerFunc {
+func tunnelLeaseRenewBatch(service TunnelLeaseAPI, identities machineRequestVerifier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		batchKey, err := tunnelapi.ParseIdempotencyKey(r.Header)
 		if err != nil {
-			writeTunnelLeaseError(w, r, err)
+			writeTunnelError(w, r, err)
 			return
 		}
-		raw, err := io.ReadAll(io.LimitReader(r.Body, 256<<10+1))
-		if err != nil || len(raw) > 256<<10 {
-			writeTunnelLeaseError(w, r, fmt.Errorf("%w: request body is too large or unreadable", tunnellease.ErrInvalidInput))
+		raw, ok := readTunnelRequestBody(w, r)
+		if !ok {
 			return
 		}
 		var body struct {
 			Renewals []tunnelLeaseRenewalItem `json:"renewals"`
 		}
-		if err := decodeTunnelLeaseBody(raw, &body); err != nil {
-			writeTunnelLeaseError(w, r, err)
+		if !decodeTunnelJSON(raw, &body) {
+			writeTunnelError(w, r, fmt.Errorf("%w: invalid renewals document", tunnellease.ErrInvalidInput))
 			return
 		}
 		if err := validateTunnelLeaseRenewals(body.Renewals); err != nil {
-			writeTunnelLeaseError(w, r, err)
+			writeTunnelError(w, r, err)
 			return
 		}
-		requestContext, ok := tunnelLeaseRequestContext(w, r, raw, batchKey, machineIdentities...)
+		requestContext, ok := tunnelMutationRequest(w, r, raw, batchKey, identities)
 		if !ok {
 			return
 		}
@@ -102,7 +100,7 @@ func validateTunnelLeaseRenewals(items []tunnelLeaseRenewalItem) error {
 func renewTunnelLeaseItem(r *http.Request, service TunnelLeaseAPI, requestContext tunnelapi.RequestContext, item tunnelLeaseRenewalItem) tunnelLeaseRenewalResult {
 	fail := func(err error) tunnelLeaseRenewalResult {
 		rec := &bufferedResponse{header: http.Header{}, status: http.StatusOK}
-		writeTunnelLeaseError(rec, r, err)
+		writeTunnelError(rec, r, err)
 		// The writer's body is the {"error":{...}} envelope; the item carries the inner object.
 		var envelope struct {
 			Error json.RawMessage `json:"error"`
@@ -117,7 +115,7 @@ func renewTunnelLeaseItem(r *http.Request, service TunnelLeaseAPI, requestContex
 	return tunnelLeaseRenewalResult{TunnelID: item.TunnelID, Status: http.StatusOK, ETag: result.ETag, Tunnel: result.Tunnel}
 }
 
-// bufferedResponse captures the error body writeTunnelLeaseError would send for one item.
+// bufferedResponse captures the error body writeTunnelError would send for one item.
 type bufferedResponse struct {
 	header http.Header
 	status int

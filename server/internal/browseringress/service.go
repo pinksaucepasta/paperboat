@@ -65,19 +65,14 @@ func (s *Service) Resolve(ctx context.Context, a browseraccess.Authorization, no
 		return d, refused(ctx, a, "resource_kind")
 	}
 	source := ingressprojection.SQLIngressSource{DB: s.DB}
-	leased := a.RouteID == a.ResourceID // the route of a temporary tunnel
-	viewerRules := policyGeneration == 0
-	if viewerRules {
+	lazy := policyGeneration > 0
+	if !lazy {
 		if a.ViewerPolicyGeneration < 1 {
 			return d, refused(ctx, a, "viewer_policy_missing")
 		}
 		policyGeneration = a.ViewerPolicyGeneration
 	}
 	switch {
-	case leased && a.NavigationGated:
-		d, err = source.Lease(ctx, node, epoch, "public", a.ResourceID, a.Hostname)
-	case leased:
-		d, err = source.Lease(ctx, node, epoch, a.AccessMode, a.ResourceID, a.Hostname)
 	case a.NavigationGated:
 		// Free plan: the route is public at the edge; this sign-in or key only lets the request through its gate. The
 		// public projection keeps its entitlement check but records no public accounting binding here (ReadOnly):
@@ -96,16 +91,16 @@ func (s *Service) Resolve(ctx context.Context, a browseraccess.Authorization, no
 		}
 		return d, failed(ctx, a, "edge_decision", err)
 	}
-	if viewerRules && d.PolicyGeneration != uint64(a.ViewerPolicyGeneration) {
+	if !lazy && d.PolicyGeneration != uint64(a.ViewerPolicyGeneration) {
 		return wire.IngressDecision{}, refused(ctx, a, "viewer_policy_generation")
 	}
 	b := &d.Binding
 	switch {
 	case b.AccountID != a.OwnerAccountID:
 		return wire.IngressDecision{}, refused(ctx, a, "owner")
-	case !leased && b.ResourceGeneration != uint64(a.ResourceGeneration): // a leased route has a revision of its own
+	case !lazy && b.ResourceGeneration != uint64(a.ResourceGeneration): // the policy's generation is not the tunnel's
 		return wire.IngressDecision{}, refused(ctx, a, "resource_generation")
-	case b.RouteID != a.RouteID, !leased && b.RouteGeneration != uint64(a.RouteGeneration):
+	case b.RouteID != a.RouteID, !lazy && b.RouteGeneration != uint64(a.RouteGeneration):
 		return wire.IngressDecision{}, refused(ctx, a, "route")
 	case b.Hostname != a.Hostname:
 		return wire.IngressDecision{}, refused(ctx, a, "hostname")

@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"maps"
 	"net/url"
 	"strings"
@@ -690,7 +689,7 @@ func routeTLSNullValues(origin RouteOriginRequest) (string, sql.NullString, sql.
 
 func routeAuditMetadata(route dbsqlc.TunnelRoute) map[string]any {
 	return map[string]any{
-		"generation": route.Generation, "protocol": wireProtocol(route.Protocol), "origin_scheme": route.OriginScheme,
+		"generation": route.Generation, "protocol": tunnelstore.WireProtocol(route.Protocol), "origin_scheme": route.OriginScheme,
 		"desired_state": route.DesiredState, "origin_tls_verification": route.TlsVerification,
 		"origin_tls_insecure": route.TlsVerification == "insecure",
 	}
@@ -711,45 +710,7 @@ func createResourceConfigGeneration(ctx context.Context, q *dbsqlc.Queries, tunn
 			return translate(err)
 		}
 	}
-	return createConfigGeneration(ctx, q, tunnel, actorID, now)
-}
-
-// createConfigGeneration records the configuration of a tunnel's current generation. For one just made lasting it is the
-// first: a temporary tunnel has none.
-func createConfigGeneration(ctx context.Context, q *dbsqlc.Queries, tunnel dbsqlc.Tunnel, actorID string, now time.Time) error {
-	routes, err := q.ListActiveTunnelRoutesForSnapshotV1(ctx, tunnel.ID)
-	if err != nil {
-		return translate(err)
-	}
-	snapshot, err := resourceConfigSnapshot(tunnel, routes)
-	if err != nil {
-		return err
-	}
-	hash := sha256.Sum256(snapshot)
-	previous := sql.NullInt64{Int64: tunnel.Generation - 1, Valid: tunnel.Generation > 1}
-	_, err = q.CreateTunnelConfigGeneration(ctx, dbsqlc.CreateTunnelConfigGenerationParams{
-		TunnelID: tunnel.ID, Generation: tunnel.Generation, PreviousGeneration: previous, ContentHash: hash[:], Snapshot: snapshot,
-		ActivationState: "pending", CreatedByActorID: actorID, Now: now, RetainedUntil: now.Add(configGenerationRetention),
-	})
-	return translate(err)
-}
-
-func resourceConfigSnapshot(tunnel dbsqlc.Tunnel, routes []dbsqlc.TunnelRoute) ([]byte, error) {
-	var expiresAt *time.Time
-	if tunnel.ExpiresAt.Valid {
-		value := tunnel.ExpiresAt.Time.UTC()
-		expiresAt = &value
-	}
-	items := make([]connectorprotocol.ConfigRoute, 0, len(routes))
-	for _, route := range routes {
-		items = append(items, snapshotRoute(route))
-	}
-	encoded, err := json.Marshal(connectorprotocol.ConfigSnapshot{Schema: Schema, Kind: "tunnel_config_snapshot", TunnelID: tunnel.ID, Generation: uint64(tunnel.Generation), Name: tunnel.Name, DesiredState: tunnel.DesiredState,
-		AccessMode: tunnel.AccessMode, StableEndpointID: tunnel.StableEndpointID, StableEndpoint: tunnel.StableEndpoint, ExpiresAt: expiresAt, Routes: items})
-	if err != nil {
-		return nil, err
-	}
-	return canonicalConfigSnapshot(encoded, tunnel.ID, uint64(tunnel.Generation))
+	return translate(tunnelstore.CreateConfigGeneration(ctx, q, tunnel, actorID, now))
 }
 
 type resourceOperationInput struct {

@@ -15,9 +15,11 @@ import (
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
@@ -119,7 +121,7 @@ func tunnelMachineRequestContext(w http.ResponseWriter, r *http.Request, body []
 	}
 	claims, err := identities.VerifyMachineRequest(r.Context(), identity, proof, r.Method, r.URL.Path, body)
 	if err != nil {
-		writeLeaseMachineProofFailure(w, r, err)
+		writeTunnelMachineProofFailure(w, r, err)
 		return tunnelapi.RequestContext{}, false
 	}
 	if claims.UserID == "" || claims.MachineID == "" || claims.InstallationGeneration <= 0 || claims.OperationID != idempotencyKey {
@@ -138,40 +140,6 @@ func tunnelMachineRequestContext(w http.ResponseWriter, r *http.Request, body []
 		},
 		RequestID: requestIDFromContext(r.Context()), CorrelationID: serverdiagnostics.CorrelationID(r.Context()),
 	}, true
-}
-
-func tunnelList(service tunnelv1.API) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		request, ok := tunnelRequestFromHTTP(w, r)
-		if !ok {
-			return
-		}
-		filters, valid := readCursorInventoryQuery(w, r, []string{tunnelv1.DesiredActive, tunnelv1.DesiredPaused, tunnelv1.DesiredDeleted}, "machine_id", "lifetime")
-		if !valid {
-			return
-		}
-		machineID, valid := readMachineIDFilter(w, r)
-		if !valid {
-			return
-		}
-		if r.URL.Query().Has("offset") {
-			writeError(w, r, 400, "invalid_inventory_query", "Use cursor for this collection.")
-			return
-		}
-		r = r.WithContext(workspace.WithInventoryFilters(r.Context(), workspace.InventoryFilters{Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: machineID}))
-		limit, err := tunnelapi.PageLimit(r.URL.Query().Get("limit"))
-		if err != nil {
-			writeTunnelError(w, r, fmt.Errorf("%w: %v", tunnelv1.ErrInvalidInput, err))
-			return
-		}
-		page, err := service.ListTunnels(r.Context(), request, r.URL.Query().Get("cursor"), limit)
-		if err != nil {
-			writeTunnelError(w, r, err)
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: page})
-	}
 }
 
 func tunnelGet(service tunnelv1.API) http.HandlerFunc {
@@ -567,11 +535,19 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 	if writeTunnelLimitReached(w, r, err) {
 		return
 	}
+	if expectedHTTPErrorOnly(err, tunnelv1.ErrDomainConflict, tunnelv1.ErrDomainQuarantined, workspacedomain.ErrNotCovered, workspacedomain.ErrNotVerified) {
+		writeTunnelResourceError(w, r, err) // a custom hostname
+		return
+	}
 	switch {
 	case expectedHTTPErrorOnly(err, tunnelstore.ErrTeamSubscriptionRequired):
 		writeTunnelAPIError(w, r, http.StatusForbidden, "team_subscription_required", "An active team subscription is required to publish in this workspace. Ask a team owner or admin to manage team billing, or select Personal and retry. No resource was created.", "unchanged", false, "manage_team_billing", err)
+	case expectedHTTPErrorOnly(err, tunnelstore.ErrSelfhostLeaseDomainRequired):
+		writeTunnelAPIError(w, r, http.StatusBadRequest, "tunnel_domain_required", "Self-hosted workspaces require a customer-owned tunnel domain. Configure a custom tunnel domain, or stop active publications and switch the workspace to managed edges.", "unchanged", false, "configure_tunnel_domain_or_pool", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrMachinePublicationDenied):
-		writeTunnelAPIError(w, r, http.StatusForbidden, "publication_not_granted", "Machine management permits existing private/team tunnels. Public publication and connector enrollment require an explicit target-local owner action.", "unchanged", false, "use_target_local_owner", err)
+		writeTunnelAPIError(w, r, http.StatusForbidden, "publication_not_granted", publicationNotGranted, "unchanged", false, "ask_owner", err)
+	case expectedHTTPErrorOnly(err, tunnellease.ErrPermanent):
+		writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_permanent", "The tunnel was made permanent: it stays open without this command.", "unchanged", false, "none", err)
 	case expectedHTTPErrorOnly(err, tunnelapi.ErrIfMatchRequired):
 		writeTunnelAPIError(w, r, http.StatusPreconditionRequired, "if_match_required", "If-Match is required for this tunnel mutation.", "unchanged", false, "fetch_current_tunnel", err)
 	case expectedHTTPErrorOnly(err, tunnelapi.ErrInvalidETag):
@@ -584,7 +560,7 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 		writeTunnelAPIError(w, r, http.StatusBadRequest, "invalid_idempotency_key", "Idempotency-Key is invalid.", "unchanged", false, "send_valid_idempotency_key", err)
 	case hostTeamOwned(err) != nil:
 		writeTunnelAPIError(w, r, http.StatusForbidden, "machine_team_owned", hostTeamOwnedMessage(hostTeamOwned(err).Team), "unchanged", false, "grant_machine_tunnel_access", err)
-	case expectedHTTPErrorOnly(err, tunnelapi.ErrHostActorRequired, tunnelapi.ErrForbidden, tunnelv1.ErrHostNotFound):
+	case expectedHTTPErrorOnly(err, tunnelapi.ErrHostActorRequired, tunnelapi.ErrForbidden, tunnelv1.ErrHostNotFound, tunnellease.ErrOwnerDenied, tunnelstore.ErrOwnerNotFound):
 		writeTunnelAPIError(w, r, http.StatusForbidden, "forbidden", "You are not allowed to perform this tunnel operation.", "unchanged", false, "authenticate_with_required_host", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrNotFound):
 		writeTunnelAPIError(w, r, http.StatusNotFound, "tunnel_not_found", "The tunnel was not found.", "unchanged", false, "refresh", err)
@@ -592,12 +568,14 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 		writeTunnelAPIError(w, r, http.StatusPreconditionFailed, "generation_conflict", "The tunnel changed before this update was applied.", "unchanged", false, "fetch_current_tunnel", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrIdempotencyConflict):
 		writeTunnelAPIError(w, r, http.StatusConflict, "idempotency_conflict", "The idempotency key was already used for different tunnel input.", "unchanged", false, "retry_with_new_idempotency_key", err)
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrHostnameModeConflict):
+		writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_conflict", "This hostname already uses TLS pass-through on port 443. Remove the conflicting publication or choose another hostname.", "unchanged", false, "choose_different_hostname", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrConflict):
 		writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_conflict", "The tunnel could not be changed because it conflicts with current state.", "unchanged", false, "refresh_and_retry", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrTemporary):
 		writeTemporaryTunnel(w, r, err)
-	case expectedHTTPErrorOnly(err, tunnelv1.ErrTemporaryEnded):
-		writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_ended", "This tunnel has ended, so it cannot be made permanent. Create a new one instead.", "unchanged", false, "create_new_tunnel", err)
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrTemporaryEnded, tunnelstore.ErrTunnelLeaseExpired, tunnelstore.ErrTunnelLeaseDeadlineExceeded):
+		writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_ended", "This tunnel has ended. Create a new one instead.", "unchanged", false, "create_new_tunnel", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrLastingOwnerOnly):
 		writeTunnelAPIError(w, r, http.StatusForbidden, "tunnel_owner_required", "Only the person who shared this tunnel can make it permanent.", "unchanged", false, "ask_tunnel_owner", err)
 	case errors.Is(err, tunnelv1.ErrCannotLast):
@@ -630,6 +608,9 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 		writeTunnelAPIError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.", "uncertain", true, "retry", err)
 	}
 }
+
+// publicationNotGranted answers somebody who may manage a machine or tunnel of another account.
+const publicationNotGranted = "You manage this through sharing, so you cannot open it to more people. Choose private access (a new tunnel can also use team access), or ask its owner."
 
 // writeTemporaryTunnel refuses what a temporary tunnel does not take: its settings and its one route are its command's.
 func writeTemporaryTunnel(w http.ResponseWriter, r *http.Request, err error) {

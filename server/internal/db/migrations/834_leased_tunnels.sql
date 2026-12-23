@@ -21,29 +21,19 @@ END $$;
 CREATE TRIGGER tunnel_stays_deleted BEFORE UPDATE OF desired_state ON paperboat.tunnels FOR EACH ROW
 WHEN (OLD.desired_state = 'deleted' AND NEW.desired_state <> 'deleted') EXECUTE FUNCTION paperboat.tunnel_stays_deleted();
 
--- A tunnel just made lasting still runs its temporary route next to the lasting one. Any change to the tunnel ends that at
--- once: the temporary route has the settings it started with. The transaction that made it lasting does not count.
--- Every writer of tunnel_routes also advances the tunnel's generation; people, teams and IP rules are the tunnel's own rows,
--- read by both routes.
+-- A temporary tunnel's command and its machine hear when the tunnel starts or stops being reachable; a lasting one is
+-- read when somebody looks.
 -- +goose StatementBegin
-CREATE FUNCTION paperboat.end_converted_tunnel_lease(wanted text) RETURNS void
-LANGUAGE sql SET search_path TO paperboat, pg_catalog AS $$
- WITH ended AS (DELETE FROM tunnel_leases WHERE tunnel_id = wanted AND converted_at IS NOT NULL
-  AND converted_xid <> pg_current_xact_id()::text::bigint RETURNING tunnel_id)
- UPDATE endpoints e SET desired_state = 'removed', updated_at = now() FROM ended WHERE e.tunnel_id = ended.tunnel_id AND e.kind = 'lease';
-$$;
--- +goose StatementEnd
--- +goose StatementBegin
-CREATE FUNCTION paperboat.tunnel_change_ends_converted_lease() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION paperboat.publish_leased_tunnel_health() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
- PERFORM paperboat.end_converted_tunnel_lease(NEW.id);
+ IF EXISTS (SELECT 1 FROM paperboat.tunnel_leases l WHERE l.tunnel_id = NEW.id AND l.end_reason IS NULL) THEN
+  PERFORM paperboat.publish_machine_topic(ARRAY[NEW.created_by_host_id], 'tunnels');
+ END IF;
  RETURN NULL;
 END $$;
 -- +goose StatementEnd
-CREATE TRIGGER tunnel_change_ends_converted_lease AFTER UPDATE ON paperboat.tunnels FOR EACH ROW
-WHEN ((OLD.generation, OLD.access_mode, OLD.desired_state, OLD.stable_endpoint, OLD.expires_at)
- IS DISTINCT FROM (NEW.generation, NEW.access_mode, NEW.desired_state, NEW.stable_endpoint, NEW.expires_at))
-EXECUTE FUNCTION paperboat.tunnel_change_ends_converted_lease();
+CREATE TRIGGER tunnels_publish_lease_health AFTER UPDATE OF summary_code ON paperboat.tunnels
+FOR EACH ROW WHEN (OLD.summary_code IS DISTINCT FROM NEW.summary_code) EXECUTE FUNCTION paperboat.publish_leased_tunnel_health();
 
 -- +goose Down
 -- Forward only.

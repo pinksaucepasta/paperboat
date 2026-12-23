@@ -2,13 +2,13 @@
 -- can evolve independently from the leases and the route API.
 
 -- name: ListTunnelsV1 :many
--- One page of the lasting tunnels the account may manage (listed_tunnel_ids, migration 837).
+-- One page of the tunnels the account may manage, temporary ones too (listed_tunnel_ids, migration 837).
 SELECT c.id, c.account_id, c.name, c.desired_state, c.access_mode, c.generation, c.stable_endpoint_id, c.stable_endpoint,
        c.created_by_host_id, c.created_by_actor_id, c.expires_at, c.summary_code, c.summary_transitioned_at, c.created_at,
        c.updated_at, c.deleted_at, c.access_generation, c.owner_team_id, c.entry_region
 FROM tunnels AS c
 WHERE c.id IN (SELECT paperboat.listed_tunnel_ids(sqlc.arg(account_id)::text, sqlc.arg(workspace_set)::boolean, sqlc.narg(workspace_team_id)::text,
-  sqlc.arg(q)::text, sqlc.arg(state)::text, 'lasting', sqlc.arg(owner)::text, sqlc.arg(machine_id)::text,
+  sqlc.arg(q)::text, sqlc.arg(state)::text, sqlc.arg(lifetime)::text, sqlc.arg(owner)::text, sqlc.arg(machine_id)::text,
   sqlc.narg(after_created_at)::timestamptz, sqlc.narg(after_id)::text,
   CASE WHEN sqlc.narg(scoped_token)::text IS NULL THEN sqlc.arg(row_limit)::integer END)) -- the page is cut after a token's scope
  AND (sqlc.narg(scoped_token)::text IS NULL OR paperboat.api_token_scope_sees_item(sqlc.narg(scoped_token)::text, 'tunnel', c.id))
@@ -18,7 +18,7 @@ LIMIT sqlc.arg(row_limit);
 -- name: CountTunnelsV1 :one
 -- Every tunnel ListTunnelsV1 can page through with the same filters.
 SELECT count(*) FROM tunnels AS c WHERE c.id IN (SELECT paperboat.listed_tunnel_ids(sqlc.arg(account_id)::text, sqlc.arg(workspace_set)::boolean,
-  sqlc.narg(workspace_team_id)::text, sqlc.arg(q)::text, sqlc.arg(state)::text, 'lasting', sqlc.arg(owner)::text, sqlc.arg(machine_id)::text, NULL, NULL, NULL))
+  sqlc.narg(workspace_team_id)::text, sqlc.arg(q)::text, sqlc.arg(state)::text, sqlc.arg(lifetime)::text, sqlc.arg(owner)::text, sqlc.arg(machine_id)::text, NULL, NULL, NULL))
  AND (sqlc.narg(scoped_token)::text IS NULL OR paperboat.api_token_scope_sees_item(sqlc.narg(scoped_token)::text, 'tunnel', c.id));
 
 -- name: UpdateTunnelFieldsV1 :one
@@ -88,7 +88,7 @@ WHERE id = sqlc.arg(host_id)
 -- A temporary tunnel ends with its lease instead.
 SELECT *
 FROM tunnels
-WHERE NOT EXISTS (SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id = tunnels.id AND l.converted_at IS NULL)
+WHERE NOT EXISTS (SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id = tunnels.id)
   AND expires_at IS NOT NULL
   AND expires_at <= sqlc.arg(now)
   AND desired_state <> 'deleted'

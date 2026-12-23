@@ -41,8 +41,3 @@ func (s *Service) MakeLasting(ctx context.Context, request tunnelapi.RequestCont
 	}
 	return s.mutationView(result, request.RequestID), nil
 }
-
-// SettleLasting ends the temporary routes of tunnels made lasting once those are served (repository_lasting.go).
-func (s *Service) SettleLasting(ctx context.Context) error {
-	return s.repository.SettleLasting(ctx, s.now().UTC())
-}

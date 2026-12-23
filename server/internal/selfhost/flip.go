@@ -34,7 +34,7 @@ func (e *LivePublicationsError) Unwrap() error { return ErrLiveEdgeModeChange }
 
 // liveEdgeSQL lists a workspace's running tunnels (args: account, team or NULL): everything a
 // change of edge ownership would strand.
-const liveEdgeSQL = `SELECT t.id,t.name,EXISTS(SELECT 1 FROM paperboat.tunnel_leases l WHERE l.tunnel_id=t.id AND l.converted_at IS NULL),count(*) OVER () FROM paperboat.tunnels t
+const liveEdgeSQL = `SELECT t.id,t.name,EXISTS(SELECT 1 FROM paperboat.tunnel_leases l WHERE l.tunnel_id=t.id),count(*) OVER () FROM paperboat.tunnels t
  WHERE ($2::text IS NOT NULL OR t.account_id=$1) AND paperboat.publication_workspace_team('tunnel',t.id) IS NOT DISTINCT FROM $2::text
  AND t.desired_state='active' AND t.deleted_at IS NULL AND ` + endpoints.UnlapsedTunnel + ` ORDER BY t.name,t.id LIMIT 50`
 

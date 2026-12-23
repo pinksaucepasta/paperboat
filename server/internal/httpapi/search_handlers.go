@@ -93,14 +93,6 @@ func searchSources(opts Options) []searchSource {
 		for _, t := range page.Items {
 			out = append(out, searchItem{ID: t.ID, Name: t.Name, Detail: hostOf(t.StableEndpoint), MachineID: t.CreatedByHostID, Address: t.StableEndpoint})
 		}
-		if err != nil || opts.TunnelLeases == nil || len(out) > s.limit {
-			return out, err
-		}
-		ctx = workspace.WithInventoryFilters(ctx, workspace.InventoryFilters{Q: s.q, State: "active"})
-		leased, err := opts.TunnelLeases.List(ctx, tunnelRequestContext(p, s.r), "", s.limit+1-len(out))
-		for _, v := range leased.Items {
-			out = append(out, searchItem{ID: v.ID, Name: hostOf(v.Endpoint), Detail: v.Target.Address, MachineID: v.OwnerMachineID, Address: v.Endpoint})
-		}
 		return out, err
 	})
 	add(opts.Domains != nil, "domain", func(ctx context.Context, s searchQuery) ([]searchItem, error) {

@@ -128,6 +128,7 @@ func tunnelEdgeRouteJSON(row dbsqlc.ListTunnelEdgeRouteAssignmentsForNodeV1Row) 
 		"wildcard_suffix":              nullableTunnelEdgeText(row.WildcardSuffix),
 		"path_prefix":                  nullableTunnelEdgeText(row.PathPrefix),
 		"priority":                     row.Priority,
+		"temporary":                    row.Temporary,
 		"protocol":                     row.Protocol,
 		"public_tcp_listener_id":       nullableTunnelEdgeText(row.PublicTcpListenerID),
 		"public_tcp_port":              nullableTunnelEdgeInt32(row.PublicTcpPort),

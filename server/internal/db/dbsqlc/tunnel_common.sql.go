@@ -578,6 +578,50 @@ func (q *Queries) GetTunnelOperationByIdempotency(ctx context.Context, arg GetTu
 	return i, err
 }
 
+const getTunnelsByIDV1 = `-- name: GetTunnelsByIDV1 :many
+SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region FROM tunnels WHERE id = ANY($1::text[])
+`
+
+func (q *Queries) GetTunnelsByIDV1(ctx context.Context, ids []string) ([]Tunnel, error) {
+	rows, err := q.db.Query(ctx, getTunnelsByIDV1, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Tunnel
+	for rows.Next() {
+		var i Tunnel
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.Name,
+			&i.DesiredState,
+			&i.AccessMode,
+			&i.Generation,
+			&i.StableEndpointID,
+			&i.StableEndpoint,
+			&i.CreatedByHostID,
+			&i.CreatedByActorID,
+			&i.ExpiresAt,
+			&i.SummaryCode,
+			&i.SummaryTransitionedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.AccessGeneration,
+			&i.OwnerTeamID,
+			&i.EntryRegion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertTunnelAuditEvent = `-- name: InsertTunnelAuditEvent :one
 INSERT INTO audit_events
   (id, account_id, actor_id, actor_user_id, actor_type, event_type, change_type, outcome,

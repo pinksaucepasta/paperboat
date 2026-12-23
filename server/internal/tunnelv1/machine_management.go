@@ -8,10 +8,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-var ErrMachinePublicationDenied = errors.New("shared machine management does not grant public publication or connector enrollment")
+// ErrMachinePublicationDenied refuses somebody who manages another account's machine or tunnel: they cannot open it to more people.
+var ErrMachinePublicationDenied = tunnelstore.ErrLeasePublicationDenied
 
 type tunnelManagementRepository interface {
 	ResolveManagementAccount(context.Context, string, string) (string, bool, error)

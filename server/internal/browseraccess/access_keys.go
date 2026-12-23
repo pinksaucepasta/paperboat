@@ -220,7 +220,7 @@ func (s *Service) authorizeAccessKey(ctx context.Context, host, kind, id, route,
 		if err := tx.QueryRow(ctx, `SELECT id,created_by FROM access_keys WHERE `+predicate+` AND resource_kind=$2 AND resource_id=$3`, key, kind, id).Scan(&grant, &creator); err != nil {
 			return mapMissing(err)
 		}
-		a, err := resolveResource(ctx, tx, host, kind, id, tunnelRoute(id, route), now)
+		a, err := resolveResource(ctx, tx, host, kind, id, route, now)
 		if err != nil {
 			return err
 		}

@@ -34,7 +34,7 @@ var tunnelEventMaxStream = 5 * time.Minute
 
 func tunnelOperationGet(service TunnelAPI) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		request, ok := tunnelAPIRequestContext(w, r)
+		request, ok := tunnelRequestFromHTTP(w, r)
 		if !ok {
 			return
 		}
@@ -50,7 +50,7 @@ func tunnelOperationGet(service TunnelAPI) http.HandlerFunc {
 
 func tunnelOperationCancel(service TunnelAPI) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		request, ok := tunnelAPIRequestContext(w, r)
+		request, ok := tunnelRequestFromHTTP(w, r)
 		if !ok {
 			return
 		}
@@ -66,7 +66,7 @@ func tunnelOperationCancel(service TunnelAPI) http.HandlerFunc {
 
 func tunnelEvents(service TunnelAPI, resourceKind, pathParameter string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		request, ok := tunnelAPIRequestContext(w, r)
+		request, ok := tunnelRequestFromHTTP(w, r)
 		if !ok {
 			return
 		}
@@ -175,23 +175,6 @@ func tunnelEventCursor(r *http.Request) (string, error) {
 		return queryCursor, nil
 	}
 	return lastEventID, nil
-}
-
-func tunnelAPIRequestContext(w http.ResponseWriter, r *http.Request) (tunnelapi.RequestContext, bool) {
-	p, ok := principalFromContext(r.Context())
-	if !ok {
-		writeTunnelAPIError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.", "unchanged", false, "authenticate")
-		return tunnelapi.RequestContext{}, false
-	}
-	actor := tunnelapi.Actor{AccountID: p.User.ID, ActorID: p.User.ID, Role: string(p.User.Role)}
-	if p.Client != nil {
-		actor.MachineID = p.Client.SessionID
-		actor.Scopes = append([]string(nil), p.Client.Scopes...)
-	}
-	return tunnelapi.RequestContext{
-		Actor: actor, RequestID: serverdiagnostics.RequestID(r.Context()),
-		CorrelationID: serverdiagnostics.CorrelationID(r.Context()),
-	}, true
 }
 
 func writeTunnelServiceError(w http.ResponseWriter, r *http.Request, err error) {

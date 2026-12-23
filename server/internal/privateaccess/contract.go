@@ -206,12 +206,8 @@ type Binding struct {
 	ResourceKind     string
 	ResourceID       string
 	RouteID          string
-	OperationID      string
 	ConnectorID      string
 	CarrierSessionID string
-
-	OwnerMachineID string
-	OwnerSessionID string
 
 	RouteGeneration      uint64
 	ProcessGeneration    uint64
@@ -240,11 +236,7 @@ func (b Binding) Validate(now time.Time) error {
 			return fmt.Errorf("%w: binding %s is invalid", ErrInvalid, name)
 		}
 	}
-	leased := connectorprotocol.LeasedRoute(b.ResourceID, b.RouteID)
-	if leased && (!validID(b.OperationID) || !validID(b.OwnerMachineID) || !validID(b.OwnerSessionID)) {
-		return fmt.Errorf("%w: temporary tunnel binding owner or operation is invalid", ErrInvalid)
-	}
-	if !leased && !validID(b.ConnectorID) {
+	if !validID(b.ConnectorID) {
 		return fmt.Errorf("%w: tunnel binding connector is invalid", ErrInvalid)
 	}
 	if b.Protocol != ProtocolHTTP && b.Protocol != ProtocolTCP {
@@ -324,7 +316,6 @@ type AuditRecord struct {
 	ResourceKind     string
 	ResourceID       string
 	RouteID          string
-	OperationID      string
 	ConnectorID      string
 	CarrierSessionID string
 	Protocol         string

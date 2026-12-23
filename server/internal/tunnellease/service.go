@@ -5,13 +5,10 @@
 package tunnellease
 
 import (
-	"bytes"
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/base64"
 
 	"github.com/google/uuid"
 
@@ -19,19 +16,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"reflect"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/naming"
-	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
-	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
-	"github.com/pinksaucepasta/paperboat/shared/leasedispatch"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
@@ -49,26 +41,15 @@ const (
 	// resumes its temporary tunnels with the same URL.
 	DefaultBackgroundOwnerGrace = 5 * time.Minute
 	ReconcileBatchSize          = 100
-	maxLeaseCursorPayload       = 1024
-	maxLeaseCursorEncoded       = 2048
 	maximumCreateTries          = 8
-	cursorKind                  = "temporary_tunnel" // its cursors are not the lasting tunnels'
 )
 
 var (
-	ErrInvalidInput       = tunnelstore.ErrInvalidInput
-	ErrOwnerDenied        = errors.New("tunnel lease ownership denied")
-	ErrAccessOwnerOnly    = tunnelstore.ErrLeaseAccessOwnerOnly
-	ErrAttachmentNotReady = errors.New("tunnel carrier attachment is not ready")
+	ErrInvalidInput = tunnelstore.ErrInvalidInput
+	ErrOwnerDenied  = errors.New("tunnel lease ownership denied")
+	// ErrPermanent: somebody made the tunnel lasting, so there is no lease to renew.
+	ErrPermanent = errors.New("the tunnel was made permanent")
 )
-
-// AttachmentReadiness is the server-authoritative gate between the carrier
-// attachment lifecycle and the public tunnel lease. Implementations must
-// require the exact operation, temporary tunnel, owner machine, and foreground session
-// to have both authenticated edge and origin readiness.
-type AttachmentReadiness interface {
-	RequireLeaseAttachmentReady(context.Context, string, string, string, string, string) error
-}
 
 // Repository is the narrow persistence boundary used by this service. All
 // mutations remain transactional in tunnelstore, while policy tests
@@ -79,28 +60,21 @@ type Repository interface {
 	VerifyTunnelLeaseRenewOwnerV1(context.Context, string, string, string) (bool, error)
 	ResolveTunnelLeaseMachineAccountV1(context.Context, string, string, string) (string, error)
 	TunnelTemporary(context.Context, string) (bool, error)
+	TunnelPermanent(ctx context.Context, machineID, id string) (bool, error)
 	GetTunnelLeaseV1(context.Context, string, string) (tunnelstore.TunnelLeaseRecord, error)
-	GetTunnelLeaseCreateOperationV1(context.Context, string, string) (dbsqlc.Operation, error)
-	ListTunnelLeasesV1(context.Context, tunnelstore.ListTunnelLeasesV1Input) ([]tunnelstore.TunnelLeaseRecord, error)
-	CountTunnelLeasesV1(context.Context, string) (int, error)
 	CreateTunnelLeaseV1(context.Context, tunnelstore.CreateTunnelLeaseV1Input) (tunnelstore.CreateTunnelLeaseV1Result, error)
 	RenewTunnelLeaseV1(context.Context, tunnelstore.RenewTunnelLeaseV1Input) (tunnelstore.RenewTunnelLeaseV1Result, error)
 	StopTunnelLeaseV1(context.Context, tunnelstore.StopTunnelLeaseV1Input) (tunnelstore.StopTunnelLeaseV1Result, error)
-	SetLeaseAccessV1(context.Context, tunnelstore.SetLeaseAccessV1Input) (tunnelstore.TunnelLeaseRecord, error)
-	MarkTunnelLeaseReadyV1(context.Context, tunnelstore.MarkTunnelLeaseReadyV1Input) (tunnelstore.TunnelLeaseRecord, error)
 	ReconcileTunnelLeasesV1(context.Context, tunnelstore.ReconcileTunnelLeasesV1Input) (tunnelstore.ReconcileTunnelLeasesV1Result, error)
 }
 
 type Config struct {
 	EndpointDomain       string
-	CursorKey            []byte
 	LeaseDuration        time.Duration
 	MaxLease             time.Duration
 	OwnerGrace           time.Duration
 	BackgroundOwnerGrace time.Duration
-	Dispatcher           Dispatcher
-	AttachmentReadiness  AttachmentReadiness
-	Domains              DomainReader
+	Tunnels              Tunnels
 	Now                  func() time.Time
 	NewID                func(prefix string) (string, error)
 	Random               io.Reader
@@ -109,25 +83,29 @@ type Config struct {
 type Service struct {
 	repository           Repository
 	endpointDomain       string
-	cursors              *cursorCodec
 	leaseDuration        time.Duration
 	maxLease             time.Duration
 	ownerGrace           time.Duration
 	backgroundOwnerGrace time.Duration
-	dispatcher           Dispatcher
-	attachmentReadiness  AttachmentReadiness
-	domains              DomainReader
+	tunnels              Tunnels
 	now                  func() time.Time
 	newID                func(prefix string) (string, error)
 	random               io.Reader
 }
 
-// DomainReader describes the custom hostnames of temporary tunnels, by tunnel id (tunnelv1.SQLRepository).
-type DomainReader interface {
-	LeaseDomains(context.Context, []string) (map[string][]tunnelv1.DomainView, error)
+// Tunnels describes tunnels as every other reader sees them (tunnelv1.SQLRepository), by id.
+type Tunnels interface {
+	Views(ctx context.Context, tunnelIDs []string) (map[string]tunnelv1.TunnelView, error)
 }
 
-type Target = leasedispatch.Target
+type Target = tunnelshared.Target
+
+// LazyBinding pins an on-demand tunnel to the policy and installation that allow it.
+type LazyBinding struct {
+	PolicyID               string
+	PolicyGeneration       int64
+	InstallationGeneration int64
+}
 
 // CreateRequest is the server-facing form of POST /v1/temporary tunnels. RequestHash
 // is computed from the original JSON at the HTTP boundary so duplicate-field
@@ -153,15 +131,8 @@ type MutationRequest struct {
 	RequestHash        [sha256.Size]byte
 }
 
-const (
-	EndpointReady                = "ready"
-	EndpointCustomDomainNotReady = "custom_domain_not_ready"
-	// EndpointEnded is a lease that ended (stopped, expired or its owner disconnected): it has no endpoint.
-	EndpointEnded = "ended"
-)
-
-// Temporary tunnel is a temporary tunnel; its JSON is the tunnel with its lease.
-type Tunnel = tunnelshared.Leased
+// Tunnel is a tunnel with its lease.
+type Tunnel = tunnelv1.TunnelView
 
 type LeaseResult struct {
 	Tunnel Tunnel
@@ -181,18 +152,6 @@ type StopResult struct {
 	Replayed bool
 }
 
-type LeasePage struct {
-	Items      []Tunnel `json:"items"`
-	NextCursor string   `json:"next_cursor,omitempty"`
-	Total      int      `json:"total"` // every temporary tunnel the cursor pages through with these filters
-}
-
-type ReconcileResult struct {
-	Expired   []Tunnel
-	OwnerLost []Tunnel
-	HasMore   bool
-}
-
 func NewService(repository Repository, config Config) (*Service, error) {
 	if repository == nil {
 		return nil, errors.New("tunnel lease repository is required")
@@ -201,9 +160,8 @@ func NewService(repository Repository, config Config) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	cursors, err := newCursorCodec(config.CursorKey)
-	if err != nil {
-		return nil, err
+	if config.Tunnels == nil {
+		return nil, errors.New("tunnel lease views are required")
 	}
 	now := config.Now
 	if now == nil {
@@ -240,10 +198,10 @@ func NewService(repository Repository, config Config) (*Service, error) {
 		idGenerator = func(prefix string) (string, error) { return randomID(randomSource, prefix) }
 	}
 	return &Service{
-		repository: repository, endpointDomain: domain, cursors: cursors,
+		repository: repository, endpointDomain: domain,
 		leaseDuration: leaseDuration, maxLease: maxLease, ownerGrace: ownerGrace, backgroundOwnerGrace: backgroundOwnerGrace,
-		dispatcher: config.Dispatcher, attachmentReadiness: config.AttachmentReadiness, domains: config.Domains,
-		now: now, newID: idGenerator, random: randomSource,
+		tunnels: config.Tunnels,
+		now:     now, newID: idGenerator, random: randomSource,
 	}, nil
 }
 
@@ -337,17 +295,12 @@ func (s *Service) Create(ctx context.Context, request tunnelapi.RequestContext, 
 			Domains: input.Domains,
 		})
 		if err == nil {
-			view, viewErr := s.leaseView(ctx, result.Lease)
+			view, viewErr := s.view(ctx, result.Lease.ID)
 			if viewErr != nil {
 				return CreateResult{}, viewErr
 			}
 			createResult := CreateResult{Tunnel: view, Operation: operationView(result.Operation, request.RequestID),
-				ETag: tunnelapi.ETag(Kind, result.Lease.ID, result.Lease.Generation), Replayed: result.Replayed}
-			if s.dispatcher != nil && createOperationNeedsDispatch(createResult.Operation, result.Replayed) {
-				if dispatchErr := s.dispatchCreatedLease(ctx, request, input.IdempotencyKey, createResult, input.Lazy, result.Lease.Endpoint); dispatchErr != nil {
-					return CreateResult{}, dispatchErr
-				}
-			}
+				ETag: view.ETag, Replayed: result.Replayed}
 			return createResult, nil
 		}
 		if !isEndpointConflict(err) {
@@ -372,277 +325,9 @@ func (s *Service) defaultAccessMode(ctx context.Context, account, scheme string)
 	return reader.DefaultLeaseAccessV1(ctx, account)
 }
 
-// ConfigureDispatcher installs the post-commit host dispatcher. Keeping this
-// separate from NewService lets app composition construct the signer and
-// route resolver after the persistence service without changing policy tests.
-func (s *Service) ConfigureDispatcher(dispatcher Dispatcher) {
-	if s != nil {
-		s.dispatcher = dispatcher
-	}
-}
-
-func createOperationNeedsDispatch(operation tunnelapi.Operation, replayed bool) bool {
-	switch operation.State {
-	case "pending", "running", "uncertain":
-		return true
-	}
-	// operationView intentionally exposes durable uncertainty as a failed
-	// operation to clients, while retaining a typed retry signal. An exact
-	// idempotent create replay must retry the same dispatch rather than leave
-	// the lease pending forever after an uncertain network outcome.
-	return replayed && operation.Error != nil && operation.Error.Retryable &&
-		(operation.Error.Code == "operation_outcome_uncertain" || operation.Error.Code == "tunnel_dispatch_uncertain" || operation.Error.Outcome == "uncertain")
-}
-
-func (s *Service) dispatchCreatedLease(ctx context.Context, request tunnelapi.RequestContext, idempotencyKey string, created CreateResult, lazy *LazyBinding, identityEndpoint string) error {
-	dispatch := DispatchRequest{Request: leasedispatch.Request{
-		Lazy:   lazy,
-		Schema: Schema, Kind: LeaseDispatchKind, TunnelID: created.Tunnel.ID, OperationID: created.Operation.ID,
-		AccountID: created.Tunnel.AccountID, ActorID: created.Tunnel.ActorID, OwnerMachineID: created.Tunnel.OwnerMachineID,
-		OwnerSessionID: created.Tunnel.OwnerSessionID, OwnerSessionKind: created.Tunnel.OwnerSessionKind, Target: created.Tunnel.Target, AccessMode: created.Tunnel.AccessMode,
-		Endpoint: identityEndpoint, LeaseDeadline: created.Tunnel.LeaseDeadline, UserDeadline: created.Tunnel.UserDeadline,
-		LeaseETag: created.ETag, State: created.Tunnel.State, AllocationState: created.Tunnel.AllocationState,
-		EdgeState: created.Tunnel.EdgeState, OriginState: created.Tunnel.OriginState, CreatedAt: created.Tunnel.CreatedAt,
-		LastRenewedAt: created.Tunnel.LastRenewedAt, ExpectedGeneration: generationFromETag(created.ETag),
-		IdempotencyKey: idempotencyKey, RequestID: request.RequestID, CorrelationID: request.CorrelationID,
-	}}
-	hash, err := dispatch.ComputeRequestHash()
-	if err != nil {
-		return s.recordDispatchFailure(ctx, request, created, err, false)
-	}
-	dispatch.RequestHash = hash
-	outcome, err := s.dispatcher.Dispatch(ctx, dispatch)
-	if err != nil {
-		return s.recordDispatchFailure(ctx, request, created, err, dispatchErrorUncertain(err))
-	}
-	if outcome.Schema != Schema || outcome.Kind != LeaseDispatchKind || outcome.TunnelID != dispatch.TunnelID || outcome.OperationID != dispatch.OperationID || (outcome.State != "accepted" && outcome.State != "ready" && outcome.State != "failed") || outcome.Generation < dispatch.ExpectedGeneration {
-		return s.recordDispatchFailure(ctx, request, created, fmt.Errorf("%w: response binding mismatch", ErrDispatchMismatch), false)
-	}
-	if outcome.State == "failed" {
-		return s.recordDispatchFailure(ctx, request, created, ErrDispatchFailed, false)
-	}
-	// accepted and ready are both transport acknowledgements. The host must
-	// call the machine-auth readiness endpoint after the actual edge/origin
-	// checks; only that CAS can complete the create operation.
-	return nil
-}
-
-var (
-	ErrDispatchFailed = errors.New("tunnel dispatch was rejected by the machine")
-)
-
-// A transport-owned outcome applies to its own unary cause chain. Joined
-// siblings must each prove a known outcome; unresolved chains are uncertain so
-// retries retain the committed operation identity instead of creating a second.
-func dispatchErrorUncertain(err error) (uncertain bool) {
-	uncertain = true
-	defer func() {
-		if recover() != nil {
-			uncertain = true
-		}
-	}()
-	remaining := 32
-	var visit func(error) bool
-	visit = func(current error) bool {
-		if current == nil || remaining == 0 {
-			return true
-		}
-		remaining--
-		value := reflect.ValueOf(current)
-		if value.Kind() == reflect.Pointer && value.IsNil() {
-			return true
-		}
-		if joined, ok := current.(interface{ Unwrap() []error }); ok {
-			children := joined.Unwrap()
-			if len(children) == 0 || len(children) > remaining {
-				return true
-			}
-			for _, child := range children {
-				if visit(child) {
-					return true
-				}
-			}
-			return false
-		}
-		if classified, ok := current.(interface{ UncertainOutcome() bool }); ok {
-			return classified.UncertainOutcome()
-		}
-		if current == ErrDispatchFailed || current == ErrDispatchRejected || current == ErrDispatchInvalid || current == ErrDispatchMismatch {
-			return false
-		}
-		if wrapper, ok := current.(interface{ Unwrap() error }); ok {
-			return visit(wrapper.Unwrap())
-		}
-		return true
-	}
-	return visit(err)
-}
-
-func generationFromETag(etag string) int64 {
-	parts := strings.Split(strings.Trim(etag, `"`), ":")
-	if len(parts) != 4 {
-		return 0
-	}
-	generation, err := strconv.ParseInt(parts[3], 10, 64)
-	if err != nil {
-		return 0
-	}
-	return generation
-}
-
-// dispatchRecordTimeout bounds storing a dispatch outcome. It is independent of the request: after a dispatch
-// timeout or a client hang-up the request context is already done.
-const dispatchRecordTimeout = 2 * time.Second
-
-// DispatchRecordError is an uncertain dispatch whose outcome could also not be stored. Dispatch stays the
-// failure the caller is told about; both causes remain traversable.
-type DispatchRecordError struct{ Dispatch, Record error }
-
-func (e *DispatchRecordError) Error() string   { return errors.Join(e.Dispatch, e.Record).Error() }
-func (e *DispatchRecordError) Unwrap() []error { return []error{e.Dispatch, e.Record} }
-
-type dispatchUncertainRecorder interface {
-	MarkTunnelLeaseDispatchUncertainV1(context.Context, tunnelstore.MarkTunnelLeaseDispatchUncertainV1Input) error
-}
-
-func (s *Service) recordDispatchFailure(ctx context.Context, request tunnelapi.RequestContext, created CreateResult, dispatchErr error, uncertain bool) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dispatchRecordTimeout)
-	defer cancel()
-	if uncertain {
-		if recorder, ok := s.repository.(dispatchUncertainRecorder); ok {
-			auditID, idErr := s.newID("event")
-			if idErr != nil {
-				return errors.Join(dispatchErr, idErr)
-			}
-			if markErr := recorder.MarkTunnelLeaseDispatchUncertainV1(ctx, tunnelstore.MarkTunnelLeaseDispatchUncertainV1Input{
-				AuditEventID: auditID, AccountID: created.Tunnel.AccountID, ActorID: created.Tunnel.ActorID, ActorType: actorType(request.Actor),
-				TunnelID: created.Tunnel.ID, ErrorCode: "tunnel_dispatch_uncertain", CorrelationID: request.CorrelationID,
-				RequestID: request.RequestID, SourceMachineID: request.Actor.MachineID, Now: s.now().UTC(),
-			}); markErr != nil {
-				return &DispatchRecordError{Dispatch: dispatchErr, Record: markErr}
-			}
-		}
-		// A repository that predates the optional uncertain-operation method
-		// still receives the typed transport error. No ready state is reported.
-		return dispatchErr
-	}
-	// Mark a known rejection as failed through the existing readiness CAS. It
-	// advances the same generation and fails the original create operation in
-	// one transaction, without fabricating readiness.
-	auditID, err := s.newID("event")
-	if err != nil {
-		return errors.Join(dispatchErr, err)
-	}
-	_, markErr := s.repository.MarkTunnelLeaseReadyV1(ctx, tunnelstore.MarkTunnelLeaseReadyV1Input{
-		AuditEventID: auditID, AccountID: created.Tunnel.AccountID, ActorID: created.Tunnel.ActorID, ActorType: actorType(request.Actor),
-		// "unavailable" is the public temporary tunnel projection. Persistence stores
-		// the internal origin state "down" and leaseView maps it back to
-		// "unavailable" for clients.
-		TunnelID: created.Tunnel.ID, ExpectedGeneration: generationFromETag(created.ETag), AllocationState: "failed", EdgeState: "down", OriginState: "down",
-		CorrelationID: request.CorrelationID, RequestID: request.RequestID, SourceMachineID: request.Actor.MachineID, Now: s.now().UTC(),
-	})
-	if markErr != nil {
-		return errors.Join(dispatchErr, markErr)
-	}
-	return dispatchErr
-}
-
-func (s *Service) Get(ctx context.Context, request tunnelapi.RequestContext, tunnelID string) (LeaseResult, error) {
-	if err := s.authorize(request, "read"); err != nil {
-		return LeaseResult{}, err
-	}
-	if strings.TrimSpace(tunnelID) == "" {
-		return LeaseResult{}, fmt.Errorf("%w: temporary tunnel ID is required", ErrInvalidInput)
-	}
-	viewer := request.Actor.AccountID
-	request, accountErr := s.managementLeaseRequest(ctx, request, tunnelID)
-	if accountErr != nil {
-		return LeaseResult{}, accountErr
-	}
-
-	lease, err := s.repository.GetTunnelLeaseV1(ctx, request.Actor.AccountID, tunnelID)
-	if err != nil {
-		return LeaseResult{}, err
-	}
-	view, err := s.leaseView(ctx, lease)
-	if err != nil {
-		return LeaseResult{}, err
-	}
-	if reader, ok := s.repository.(interface {
-		AttachedTeams(context.Context, string, string) ([]string, error)
-	}); ok && lease.AccountID == viewer {
-		if view.AttachedTeamIDs, err = reader.AttachedTeams(ctx, viewer, tunnelID); err != nil {
-			return LeaseResult{}, err
-		}
-	}
-	return LeaseResult{Tunnel: view, ETag: tunnelapi.ETag(Kind, lease.ID, lease.Generation)}, nil
-}
-
 // Temporary reports whether only a lease keeps this tunnel; false for one that does not exist.
 func (s *Service) Temporary(ctx context.Context, tunnelID string) (bool, error) {
 	return s.repository.TunnelTemporary(ctx, tunnelID)
-}
-
-func (s *Service) List(ctx context.Context, request tunnelapi.RequestContext, rawCursor string, limit int) (LeasePage, error) {
-	if _, selected := workspace.FromContext(ctx); !selected {
-		ctx = workspace.WithContext(ctx, workspace.Scope{ID: "personal"})
-	}
-	if err := s.authorize(request, "read"); err != nil {
-		return LeasePage{}, err
-	}
-	if limit < 1 || limit > tunnelapi.MaximumPageLimit {
-		return LeasePage{}, fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidInput, tunnelapi.MaximumPageLimit)
-	}
-	var after *leaseCursor
-	if strings.TrimSpace(rawCursor) != "" {
-		position, err := s.cursors.Decode(rawCursor, workspaceCursorPrincipal(ctx, request.Actor.AccountID))
-		if err != nil {
-			return LeasePage{}, err
-		}
-		after = &position
-	}
-	var afterCreatedAt sql.NullTime
-	var afterID sql.NullString
-	if after != nil {
-		afterCreatedAt = sql.NullTime{Time: after.CreatedAt, Valid: true}
-		afterID = sql.NullString{String: after.ID, Valid: true}
-	}
-	rows, err := s.repository.ListTunnelLeasesV1(ctx, tunnelstore.ListTunnelLeasesV1Input{
-		AccountID: request.Actor.AccountID, AfterCreatedAt: afterCreatedAt, AfterID: afterID, Limit: int32(limit + 1),
-	})
-	if err != nil {
-		return LeasePage{}, err
-	}
-	hasMore := len(rows) > limit
-	if hasMore {
-		rows = rows[:limit]
-	}
-	// A first page that is not full holds every temporary tunnel, so its length is the total: no second pass over the policy function.
-	total := len(rows)
-	if hasMore || after != nil {
-		if total, err = s.repository.CountTunnelLeasesV1(ctx, request.Actor.AccountID); err != nil {
-			return LeasePage{}, err
-		}
-	}
-	items, err := s.leaseViews(ctx, rows)
-	if err != nil {
-		return LeasePage{}, err
-	}
-	page := LeasePage{Items: items, Total: total}
-	if hasMore && len(rows) > 0 {
-		last := rows[len(rows)-1]
-		page.NextCursor, err = s.cursors.Encode(leaseCursor{AccountID: workspaceCursorPrincipal(ctx, request.Actor.AccountID), CreatedAt: last.CreatedAt.UTC(), ID: last.ID})
-		if err != nil {
-			return LeasePage{}, err
-		}
-	}
-	return page, nil
-}
-
-// CursorAfter is the List cursor of what comes after (createdAt, id) under ctx's workspace and filters. The position
-// need not be a temporary tunnel: the list of tunnels passes a tunnel's (httpapi publicationList).
-func (s *Service) CursorAfter(ctx context.Context, request tunnelapi.RequestContext, createdAt time.Time, id string) (string, error) {
-	return s.cursors.Encode(leaseCursor{AccountID: workspaceCursorPrincipal(ctx, request.Actor.AccountID), CreatedAt: createdAt.UTC(), ID: id})
 }
 
 // Renew keeps a temporary tunnel alive. Only its owner session may, and repeating it is harmless, so it needs neither a
@@ -656,6 +341,13 @@ func (s *Service) Renew(ctx context.Context, request tunnelapi.RequestContext, t
 		return LeaseResult{}, fmt.Errorf("%w: owner session is required for renewal", ErrInvalidInput)
 	}
 	request, err := s.machineLeaseRequest(ctx, request, tunnelID)
+	if errors.Is(err, ErrOwnerDenied) && request.Actor.HostID != "" {
+		if permanent, lookupErr := s.repository.TunnelPermanent(ctx, request.Actor.HostID, tunnelID); lookupErr != nil {
+			return LeaseResult{}, lookupErr
+		} else if permanent {
+			return LeaseResult{}, ErrPermanent
+		}
+	}
 	if err != nil {
 		return LeaseResult{}, err
 	}
@@ -688,70 +380,11 @@ func (s *Service) Renew(ctx context.Context, request tunnelapi.RequestContext, t
 	if err != nil {
 		return LeaseResult{}, err
 	}
-	view, err := s.leaseView(ctx, result.Lease)
+	view, err := s.view(ctx, result.Lease.ID)
 	if err != nil {
 		return LeaseResult{}, err
 	}
-	return LeaseResult{Tunnel: view, ETag: tunnelapi.ETag(Kind, result.Lease.ID, result.Lease.Generation)}, nil
-}
-
-// SetAccess changes who can open a running temporary tunnel. Only a person may ask, never the owner machine's own proof. Someone
-// who manages another person's temporary tunnel can close it to its owner, not open it to more people; public needs a machine
-// that may publish, the same check every later renewal repeats.
-func (s *Service) SetAccess(ctx context.Context, request tunnelapi.RequestContext, tunnelID, accessMode string) (LeaseResult, error) {
-	if err := s.authorize(request, "write"); err != nil {
-		return LeaseResult{}, err
-	}
-	if request.Actor.HostID != "" {
-		return LeaseResult{}, ErrOwnerDenied
-	}
-	if accessMode != "public" && accessMode != "private" && accessMode != "team" {
-		return LeaseResult{}, fmt.Errorf("%w: access_mode must be public, private or team", ErrInvalidInput)
-	}
-	request, err := s.normalizeRequest(request)
-	if err != nil {
-		return LeaseResult{}, err
-	}
-	asker := request.Actor.AccountID
-	request, err = s.managementLeaseRequest(ctx, request, tunnelID)
-	if err != nil {
-		return LeaseResult{}, err
-	}
-	current, err := s.repository.GetTunnelLeaseV1(ctx, request.Actor.AccountID, tunnelID)
-	if err != nil {
-		return LeaseResult{}, err
-	}
-	if current.OwnerSessionKind == "lazy_runtime" {
-		return LeaseResult{}, fmt.Errorf("%w: an on-demand temporary tunnel takes its access from its policy", ErrInvalidInput)
-	}
-	if !tunnelstore.ValidLeaseTargetV1(current.TargetScheme, current.TargetAddress, accessMode) {
-		return LeaseResult{}, fmt.Errorf("%w: target is not valid for its scheme and access mode", ErrInvalidInput)
-	}
-	if accessMode != current.AccessMode && accessMode != "private" {
-		if asker != current.AccountID {
-			return LeaseResult{}, ErrAccessOwnerOnly
-		}
-		if _, err := s.repository.VerifyTunnelLeaseRenewOwnerV1(ctx, current.AccountID, current.OwnerMachineID, accessMode); err != nil {
-			return LeaseResult{}, err
-		}
-	}
-	auditID, err := s.newID("event")
-	if err != nil {
-		return LeaseResult{}, err
-	}
-	lease, err := s.repository.SetLeaseAccessV1(ctx, tunnelstore.SetLeaseAccessV1Input{
-		ManagementAccountID: asker, AccountID: current.AccountID, TunnelID: tunnelID, AccessMode: accessMode,
-		AuditEventID: auditID, ActorID: request.Actor.ActorID, ActorType: actorType(request.Actor),
-		CorrelationID: request.CorrelationID, RequestID: request.RequestID, SourceMachineID: request.Actor.MachineID, Now: s.now().UTC(),
-	})
-	if err != nil {
-		return LeaseResult{}, err
-	}
-	view, err := s.leaseView(ctx, lease)
-	if err != nil {
-		return LeaseResult{}, err
-	}
-	return LeaseResult{Tunnel: view, ETag: tunnelapi.ETag(Kind, lease.ID, lease.Generation)}, nil
+	return LeaseResult{Tunnel: view, ETag: view.ETag}, nil
 }
 
 func (s *Service) Stop(ctx context.Context, request tunnelapi.RequestContext, tunnelID string, mutation MutationRequest) (StopResult, error) {
@@ -806,225 +439,36 @@ func (s *Service) Stop(ctx context.Context, request tunnelapi.RequestContext, tu
 	if err != nil {
 		return StopResult{}, err
 	}
-	view, err := s.leaseView(ctx, result.Lease)
+	view, err := s.view(ctx, result.Lease.ID)
 	if err != nil {
 		return StopResult{}, err
 	}
-	return StopResult{Tunnel: view, ETag: tunnelapi.ETag(Kind, result.Lease.ID, result.Lease.Generation), Replayed: result.Replayed}, nil
+	return StopResult{Tunnel: view, ETag: view.ETag, Replayed: result.Replayed}, nil
 }
 
 // Reconcile expires leases and releases owners that missed the reconnect
 // grace period. The worker supplies a system actor and this method performs no
 // user authorization because it is not an HTTP endpoint.
-func (s *Service) Reconcile(ctx context.Context, actorID, correlationID, requestID string) (ReconcileResult, error) {
+func (s *Service) Reconcile(ctx context.Context, actorID, correlationID, requestID string) (tunnelstore.ReconcileTunnelLeasesV1Result, error) {
 	if strings.TrimSpace(actorID) == "" || strings.TrimSpace(correlationID) == "" || strings.TrimSpace(requestID) == "" {
-		return ReconcileResult{}, fmt.Errorf("%w: reconciliation actor, request ID, and correlation ID are required", ErrInvalidInput)
+		return tunnelstore.ReconcileTunnelLeasesV1Result{}, fmt.Errorf("%w: reconciliation actor, request ID, and correlation ID are required", ErrInvalidInput)
 	}
-	now := s.now().UTC()
-	result, err := s.repository.ReconcileTunnelLeasesV1(ctx, tunnelstore.ReconcileTunnelLeasesV1Input{
+	return s.repository.ReconcileTunnelLeasesV1(ctx, tunnelstore.ReconcileTunnelLeasesV1Input{
 		ActorID: actorID, ActorType: "system", CorrelationID: correlationID, RequestID: requestID,
-		Now: now, OwnerGrace: s.ownerGrace, BackgroundOwnerGrace: s.backgroundOwnerGrace, Limit: ReconcileBatchSize,
+		Now: s.now().UTC(), OwnerGrace: s.ownerGrace, BackgroundOwnerGrace: s.backgroundOwnerGrace, Limit: ReconcileBatchSize,
 	})
-	if err != nil {
-		return ReconcileResult{}, err
-	}
-	expired, err := s.leaseViews(ctx, result.Expired)
-	if err != nil {
-		return ReconcileResult{}, err
-	}
-	ownerLost, err := s.leaseViews(ctx, result.OwnerLost)
-	if err != nil {
-		return ReconcileResult{}, err
-	}
-	return ReconcileResult{Expired: expired, OwnerLost: ownerLost, HasMore: result.HasMore}, nil
 }
 
-// ObserveReadiness applies a connector/edge observation with the same
-// generation CAS used by renew and stop. Once all three dimensions are ready,
-// the persistence layer also completes the original create operation.
-func (s *Service) ObserveReadiness(ctx context.Context, request tunnelapi.RequestContext, tunnelID string, expectedGeneration int64, allocationState, edgeState, originState string) (LeaseResult, error) {
-	if strings.TrimSpace(request.Actor.AccountID) == "" || strings.TrimSpace(request.Actor.ActorID) == "" {
-		return LeaseResult{}, tunnelapi.ErrForbidden
-	}
-	if request.Actor.Role != "system_worker" && request.Actor.Role != "admin" && request.Actor.Role != "edge" {
-		if err := s.authorize(request, "write"); err != nil {
-			return LeaseResult{}, err
-		}
-	}
-	request, err := s.normalizeRequest(request)
-	if err != nil {
-		return LeaseResult{}, err
-	}
-	auditID, err := s.newID("event")
-	if err != nil {
-		return LeaseResult{}, err
-	}
-	row, err := s.repository.MarkTunnelLeaseReadyV1(ctx, tunnelstore.MarkTunnelLeaseReadyV1Input{
-		AuditEventID: auditID, AccountID: request.Actor.AccountID, ActorID: request.Actor.ActorID,
-		ActorType: actorType(request.Actor), TunnelID: tunnelID, ExpectedGeneration: expectedGeneration,
-		AllocationState: allocationState, EdgeState: edgeState, OriginState: originState,
-		CorrelationID: request.CorrelationID, RequestID: request.RequestID, SourceMachineID: request.Actor.MachineID,
-		Now: s.now().UTC(),
-	})
-	if err != nil {
-		return LeaseResult{}, err
-	}
-	view, err := s.leaseView(ctx, row)
-	if err != nil {
-		return LeaseResult{}, err
-	}
-	return LeaseResult{Tunnel: view, ETag: tunnelapi.ETag(Kind, row.ID, row.Generation)}, nil
-}
-
-// ObserveMachineReadiness is the only external readiness mutation for a
-// dashboard-dispatched temporary tunnel. The caller must be a machine-authenticated
-// actor for the exact owner machine and foreground session, and must present
-// the current strong lease ETag. It intentionally reads the lease before the
-// transactional readiness CAS so owner identity checks cannot be supplied by
-// an untrusted request body alone.
-func (s *Service) ObserveMachineReadiness(ctx context.Context, request tunnelapi.RequestContext, tunnelID, operationID, ownerMachineID, ownerSessionID, leaseETag string, expectedGeneration int64, allocationState, edgeState, originState string) (LeaseResult, error) {
-	if strings.TrimSpace(request.Actor.AccountID) == "" || strings.TrimSpace(request.Actor.ActorID) == "" || (strings.TrimSpace(request.Actor.MachineID) == "" && strings.TrimSpace(request.Actor.HostID) == "") {
-		return LeaseResult{}, tunnelapi.ErrForbidden
-	}
-	if strings.TrimSpace(ownerMachineID) == "" || strings.TrimSpace(ownerSessionID) == "" || strings.TrimSpace(tunnelID) == "" || strings.TrimSpace(operationID) == "" || expectedGeneration < 1 {
-		return LeaseResult{}, fmt.Errorf("%w: readiness identity and generation are required", ErrInvalidInput)
-	}
-	// The host reports its local app going down and coming back; allocation and edge stay ready.
-	if allocationState != "ready" || edgeState != "ready" || (originState != "ready" && originState != "down") {
-		return LeaseResult{}, fmt.Errorf("%w: readiness requires ready allocation and edge and an origin that is ready or down", ErrInvalidInput)
-	}
-	ownerMachineID = strings.TrimSpace(ownerMachineID)
-	ownerSessionID = strings.TrimSpace(ownerSessionID)
-	if request.Actor.MachineID != ownerMachineID && request.Actor.HostID != ownerMachineID {
-		return LeaseResult{}, ErrOwnerDenied
-	}
-	expectedETag := tunnelapi.ETag(Kind, tunnelID, expectedGeneration)
-	if strings.TrimSpace(leaseETag) != expectedETag {
-		return LeaseResult{}, tunnelapi.ErrInvalidETag
-	}
-	if err := s.authorize(request, "write"); err != nil {
-		return LeaseResult{}, err
-	}
-	request, err := s.normalizeRequest(request)
-	if err != nil {
-		return LeaseResult{}, err
-	}
-	request, accountErr := s.machineLeaseRequest(ctx, request, tunnelID)
-	if accountErr != nil {
-		return LeaseResult{}, accountErr
-	}
-
-	current, err := s.repository.GetTunnelLeaseV1(ctx, request.Actor.AccountID, tunnelID)
-	if err != nil {
-		return LeaseResult{}, err
-	}
-	if _, authorityErr := s.verifyOwner(ctx, lazyLeaseRecordAuthority(current), current.AccessMode); authorityErr != nil {
-		return LeaseResult{}, authorityErr
-	}
-	operation, err := s.repository.GetTunnelLeaseCreateOperationV1(ctx, request.Actor.AccountID, tunnelID)
-	if err != nil {
-		return LeaseResult{}, err
-	}
-	if operation.ID != strings.TrimSpace(operationID) || operation.OperationType != "tunnel.create" || operation.ResourceKind != "tunnel" || !operation.ResourceID.Valid || operation.ResourceID.String != tunnelID {
-		return LeaseResult{}, ErrOwnerDenied
-	}
-	if current.OwnerMachineID != ownerMachineID || current.OwnerSessionID != ownerSessionID {
-		return LeaseResult{}, ErrOwnerDenied
-	}
-	if s.attachmentReadiness == nil {
-		return LeaseResult{}, ErrAttachmentNotReady
-	}
-	if err := s.attachmentReadiness.RequireLeaseAttachmentReady(ctx, request.Actor.AccountID, tunnelID, operationID, ownerMachineID, ownerSessionID); err != nil {
-		return LeaseResult{}, errors.Join(ErrAttachmentNotReady, err)
-	}
-	if current.TerminalState != "active" {
-		return LeaseResult{}, tunnelstore.ErrTunnelLeaseTerminal
-	}
-	if current.Generation != expectedGeneration {
-		// A host may not know whether its previous readiness response reached the
-		// server. An exact replay after the CAS is therefore successful when the
-		// current projection is already the requested ready state. A different
-		// owner, session, or lifecycle body remains a normal generation conflict.
-		if current.TerminalState == "active" && current.AllocationState == allocationState && current.EdgeState == edgeState && current.OriginState == originState {
-			view, viewErr := s.leaseView(ctx, current)
-			if viewErr != nil {
-				return LeaseResult{}, viewErr
-			}
-			return LeaseResult{Tunnel: view, ETag: tunnelapi.ETag(Kind, current.ID, current.Generation)}, nil
-		}
-		return LeaseResult{}, tunnelstore.ErrGenerationConflict
-	}
-	auditID, err := s.newID("event")
-	if err != nil {
-		return LeaseResult{}, err
-	}
-	row, err := s.repository.MarkTunnelLeaseReadyV1(ctx, tunnelstore.MarkTunnelLeaseReadyV1Input{
-		AuditEventID: auditID, AccountID: request.Actor.AccountID, ActorID: request.Actor.ActorID,
-		ActorType: actorType(request.Actor), TunnelID: tunnelID, ExpectedGeneration: expectedGeneration,
-		AllocationState: allocationState, EdgeState: edgeState, OriginState: originState,
-		CorrelationID: request.CorrelationID, RequestID: request.RequestID, SourceMachineID: ownerMachineID,
-		Now: s.now().UTC(),
-	})
-	if err != nil {
-		return LeaseResult{}, err
-	}
-	view, err := s.leaseView(ctx, row)
-	if err != nil {
-		return LeaseResult{}, err
-	}
-	return LeaseResult{Tunnel: view, ETag: tunnelapi.ETag(Kind, row.ID, row.Generation)}, nil
-}
-
-func (s *Service) leaseView(ctx context.Context, row tunnelstore.TunnelLeaseRecord) (Tunnel, error) {
-	views, err := s.leaseViews(ctx, []tunnelstore.TunnelLeaseRecord{row})
+func (s *Service) view(ctx context.Context, tunnelID string) (Tunnel, error) {
+	views, err := s.tunnels.Views(ctx, []string{tunnelID})
 	if err != nil {
 		return Tunnel{}, err
 	}
-	return views[0], nil
-}
-
-// leaseViews describes a page of temporary tunnels with one query for their domains (a list
-// ran two queries per temporary tunnel, 104 for a 50-tunnel page).
-func (s *Service) leaseViews(ctx context.Context, rows []tunnelstore.TunnelLeaseRecord) ([]Tunnel, error) {
-	ids := make([]string, 0, len(rows))
-	for _, row := range rows {
-		ids = append(ids, row.ID)
+	view, ok := views[tunnelID]
+	if !ok {
+		return Tunnel{}, tunnelstore.ErrNotFound
 	}
-	var domains map[string][]tunnelv1.DomainView
-	if s.domains != nil {
-		var err error
-		if domains, err = s.domains.LeaseDomains(ctx, ids); err != nil {
-			return nil, err
-		}
-	}
-	var viewers map[string]int
-	var gated map[string]bool // nil: the repository has no plan test (unit fakes), so the field is left out
-	if reader, ok := s.repository.(interface {
-		LeaseAccessFacts(context.Context, []string) (map[string]bool, map[string]int, error)
-	}); ok {
-		var err error
-		if gated, viewers, err = reader.LeaseAccessFacts(ctx, ids); err != nil {
-			return nil, err
-		}
-	}
-	out := make([]Tunnel, 0, len(rows))
-	for _, row := range rows {
-		view := leaseView(row)
-		if gated != nil {
-			view.EffectiveAccess = view.AccessMode
-		}
-		if count, ok := viewers[row.ID]; ok {
-			view.AllowedViewers = &count
-		}
-		if gated[row.ID] {
-			view.EffectiveAccess, view.UpgradeURL = tunnelshared.EffectiveAccessSignInFree, planlimits.BillingURL()
-		}
-		if found := domains[row.ID]; found != nil {
-			view.Domains = found
-		}
-		out = append(out, view)
-	}
-	return out, nil
+	return view, nil
 }
 
 func (s *Service) authorize(request tunnelapi.RequestContext, action string) error {
@@ -1071,74 +515,6 @@ func (s *Service) randomEndpoint() (string, error) {
 		return "", err
 	}
 	return "https://" + label + "." + s.endpointDomain, nil
-}
-
-func leaseView(row tunnelstore.TunnelLeaseRecord) Tunnel {
-	endpoint := row.Endpoint
-	mode := row.EdgeMode
-	if mode == "" {
-		mode = tunnelstore.EdgeModeManaged
-	}
-	if row.PublicEndpoint != nil {
-		endpoint = *row.PublicEndpoint
-	}
-	edgeState := row.EdgeState
-	if row.ManagedRoutePending && edgeState == "ready" {
-		edgeState = "pending"
-	}
-	if edgeState == "released" {
-		edgeState = "down"
-	}
-	originState := row.OriginState
-	if originState == "degraded" || originState == "down" {
-		originState = "unavailable"
-	}
-	endpointState := EndpointReady
-	if mode == tunnelstore.EdgeModeSelfhost && endpoint == "" {
-		endpointState = EndpointCustomDomainNotReady
-	}
-	allocationState := row.AllocationState
-	if mode == tunnelstore.EdgeModeSelfhost && endpoint == "" {
-		allocationState = "pending"
-	}
-	state := "connecting"
-	switch row.TerminalState {
-	case "owner_lost":
-		state = "owner_disconnected"
-	case "expired":
-		state = "expired"
-	case "stopped", "failed":
-		state = "stopped"
-	default:
-		switch {
-		case allocationState != "ready":
-			state = "allocating"
-		case edgeState == "ready" && originState == "unavailable":
-			// The temporary tunnel is attached and its edge works, but the local app is not running.
-			state = "origin_unavailable"
-		case edgeState != "ready" || originState != "ready":
-			state = "connecting"
-		default:
-			state = "ready"
-		}
-	}
-	if state == "owner_disconnected" || state == "expired" || state == "stopped" {
-		endpoint, endpointState = "", EndpointEnded
-	}
-	view := Tunnel{
-		ID: row.ID, Name: row.Name, AccountID: row.AccountID, ActorID: row.ActorID, Generation: row.Generation, ETag: tunnelapi.ETag(Kind, row.ID, row.Generation),
-		OwnerMachineID: row.OwnerMachineID, OwnerSessionID: row.OwnerSessionID, OwnerSessionKind: row.OwnerSessionKind,
-		Target: Target{Scheme: row.TargetScheme, Address: row.TargetAddress, HostHeader: row.HostHeader.String}, AccessMode: row.AccessMode,
-		Endpoint: endpoint, EndpointState: endpointState, LeaseDeadline: row.LeaseDeadline.UTC(), UserDeadline: nil,
-		State: state, AllocationState: allocationState, EdgeState: edgeState, OriginState: originState,
-		CreatedAt: row.CreatedAt.UTC(), LastRenewedAt: row.LastRenewedAt.UTC(), Domains: make([]tunnelv1.DomainView, 0),
-		RouteID: row.TunnelRouteID, Permanent: row.Converted,
-	}
-	if row.UserDeadline.Valid {
-		deadline := row.UserDeadline.Time.UTC()
-		view.UserDeadline = &deadline
-	}
-	return view
 }
 
 func operationView(row dbsqlc.Operation, requestID string) tunnelapi.Operation {
@@ -1330,77 +706,6 @@ func randomID(source io.Reader, prefix string) (string, error) {
 	return prefix + "_" + value.String(), nil
 }
 
-type leaseCursor struct {
-	Version   int       `json:"version"`
-	Kind      string    `json:"kind"`
-	AccountID string    `json:"account_id"`
-	CreatedAt time.Time `json:"created_at"`
-	ID        string    `json:"id"`
-}
-
-const leaseCursorVersion = 1
-
-type cursorCodec struct{ key []byte }
-
-func newCursorCodec(key []byte) (*cursorCodec, error) {
-	if len(key) < 32 {
-		return nil, errors.New("temporary tunnel cursor key must contain at least 32 bytes")
-	}
-	return &cursorCodec{key: append([]byte(nil), key...)}, nil
-}
-
-func (c *cursorCodec) Encode(value leaseCursor) (string, error) {
-	if value.AccountID == "" || value.ID == "" || value.CreatedAt.IsZero() {
-		return "", tunnelapi.ErrInvalidCursor
-	}
-	value.Version = leaseCursorVersion
-	value.Kind = cursorKind
-	payload, err := json.Marshal(value)
-	if err != nil {
-		return "", err
-	}
-	if len(payload) > maxLeaseCursorPayload {
-		return "", tunnelapi.ErrInvalidCursor
-	}
-	mac := hmac.New(sha256.New, c.key)
-	_, _ = mac.Write(payload)
-	raw := base64.RawURLEncoding.EncodeToString(payload) + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-	if len(raw) > maxLeaseCursorEncoded {
-		return "", tunnelapi.ErrInvalidCursor
-	}
-	return raw, nil
-}
-
-func (c *cursorCodec) Decode(raw, accountID string) (leaseCursor, error) {
-	if len(raw) == 0 || len(raw) > maxLeaseCursorEncoded {
-		return leaseCursor{}, tunnelapi.ErrInvalidCursor
-	}
-	parts := strings.Split(raw, ".")
-	if len(parts) != 2 {
-		return leaseCursor{}, tunnelapi.ErrInvalidCursor
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[0])
-	if err != nil || len(payload) == 0 || len(payload) > maxLeaseCursorPayload {
-		return leaseCursor{}, tunnelapi.ErrInvalidCursor
-	}
-	signature, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil || len(signature) != sha256.Size {
-		return leaseCursor{}, tunnelapi.ErrInvalidCursor
-	}
-	mac := hmac.New(sha256.New, c.key)
-	_, _ = mac.Write(payload)
-	if !hmac.Equal(signature, mac.Sum(nil)) {
-		return leaseCursor{}, tunnelapi.ErrInvalidCursor
-	}
-	var value leaseCursor
-	decoder := json.NewDecoder(bytes.NewReader(payload))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&value); err != nil || decoder.Decode(&struct{}{}) != io.EOF || value.Version != leaseCursorVersion || value.Kind != cursorKind || value.AccountID != accountID || value.ID == "" || value.CreatedAt.IsZero() {
-		return leaseCursor{}, tunnelapi.ErrInvalidCursor
-	}
-	return value, nil
-}
-
 // Management resolves the persisted owner from the authenticated actor's current
 // machine grant. Machine proofs instead identify the exact target for cleanup.
 func (s *Service) managementLeaseRequest(ctx context.Context, request tunnelapi.RequestContext, leased string) (tunnelapi.RequestContext, error) {
@@ -1467,13 +772,6 @@ func (s *Service) verifyOwner(ctx context.Context, b tunnelstore.LazyLeaseAuthor
 		return false, ErrOwnerDenied
 	}
 	return verifier.VerifyLazyTunnelLeaseV1(ctx, b)
-}
-
-func workspaceCursorPrincipal(ctx context.Context, account string) string {
-	if scope, ok := workspace.FromContext(ctx); ok {
-		return workspace.InventoryCursorPrincipal(ctx, account+"\x1f"+scope.ID)
-	}
-	return workspace.InventoryCursorPrincipal(ctx, account)
 }
 
 // unaryLeaseCause permits owned sentinel decisions only through a complete

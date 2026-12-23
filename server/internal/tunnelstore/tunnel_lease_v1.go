@@ -16,7 +16,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 
@@ -40,23 +40,11 @@ var (
 	ErrSelfhostLeaseDomainRequired    = fmt.Errorf("%w: self-hosted-only tunnel pools cannot serve a Paperboat-managed temporary tunnel URL; configure a custom tunnel domain, or select managed edge mode", ErrInvalidInput)
 )
 
-// EdgeMode selects managed or self-hosted publication edges.
-type EdgeMode string
-
-const (
-	EdgeModeManaged  EdgeMode = "managed-only"
-	EdgeModeSelfhost EdgeMode = "self-hosted-only"
-)
-
 // TunnelLeaseRecord combines the stable lease row with its lifecycle sidecar.
 // Generation is deliberately not exposed by the v1 resource schema, but is
 // required for strong HTTP ETags and all lease mutations.
 type TunnelLeaseRecord struct {
 	dbsqlc.LeasedTunnel
-	// PublicEndpoint is a presentation projection; Endpoint remains activation identity.
-	PublicEndpoint      *string
-	EdgeMode            EdgeMode
-	ManagedRoutePending bool
 }
 
 type CreateTunnelLeaseV1Input struct {
@@ -127,38 +115,6 @@ type StopTunnelLeaseV1Input struct {
 type StopTunnelLeaseV1Result struct {
 	Lease    TunnelLeaseRecord
 	Replayed bool
-}
-
-type MarkTunnelLeaseReadyV1Input struct {
-	AuditEventID       string
-	AccountID          string
-	ActorID            string
-	ActorType          string
-	TunnelID           string
-	ExpectedGeneration int64
-	AllocationState    string
-	EdgeState          string
-	OriginState        string
-	CorrelationID      string
-	RequestID          string
-	SourceMachineID    string
-	Now                time.Time
-}
-
-// MarkTunnelLeaseDispatchUncertainV1Input records that the server could not
-// determine whether the host received the one-shot dispatch. The lease stays
-// active and pending so a replay can reuse the same operation and lease.
-type MarkTunnelLeaseDispatchUncertainV1Input struct {
-	AuditEventID    string
-	AccountID       string
-	ActorID         string
-	ActorType       string
-	TunnelID        string
-	ErrorCode       string
-	CorrelationID   string
-	RequestID       string
-	SourceMachineID string
-	Now             time.Time
 }
 
 type ReconcileTunnelLeasesV1Input struct {
@@ -264,66 +220,7 @@ func (s *Store) GetTunnelLeaseV1(ctx context.Context, accountID, tunnelID string
 			}
 		}
 	}
-	records := []TunnelLeaseRecord{tunnelLeaseRecordFromRow(row)}
-	if err := s.decorateLeaseEndpoints(ctx, records); err != nil {
-		return TunnelLeaseRecord{}, err
-	}
-	return records[0], nil
-}
-
-type ListTunnelLeasesV1Input struct {
-	AccountID      string
-	AfterCreatedAt sql.NullTime
-	AfterID        sql.NullString
-	Limit          int32
-}
-
-// ListTunnelLeasesV1 lists temporary tunnels, ended ones too unless the state filter says otherwise.
-func (s *Store) ListTunnelLeasesV1(ctx context.Context, input ListTunnelLeasesV1Input) ([]TunnelLeaseRecord, error) {
-	if strings.TrimSpace(input.AccountID) == "" || input.Limit < 1 || input.Limit > 201 {
-		return nil, ErrInvalidInput
-	}
-	if input.AfterCreatedAt.Valid != input.AfterID.Valid {
-		return nil, fmt.Errorf("%w: list cursor must contain both timestamp and ID", ErrInvalidInput)
-	}
-	ws, selected := workspace.FromContext(ctx)
-	filters := leaseFilters(ctx)
-	rows, err := s.db.Queries().ListTunnelLeasesV1(ctx, dbsqlc.ListTunnelLeasesV1Params{
-		AccountID: input.AccountID, AfterCreatedAt: input.AfterCreatedAt, AfterID: input.AfterID, RowLimit: input.Limit, WorkspaceSet: selected, WorkspaceTeamID: nullableText(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID, ScopedToken: auth.ScopedToken(ctx),
-	})
-	if err != nil {
-		return nil, translate(err)
-	}
-	items := make([]TunnelLeaseRecord, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, tunnelLeaseRecordFromRow(row))
-	}
-	if err := s.decorateLeaseEndpoints(ctx, items); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-func leaseFilters(ctx context.Context) workspace.InventoryFilters {
-	filters := workspace.InventoryFiltersFromContext(ctx)
-	if filters.State == "" {
-		filters.State = "all"
-	}
-	return filters
-}
-
-// CountTunnelLeasesV1 is how many temporary tunnels ListTunnelLeasesV1 pages through for the account with the request's
-// workspace and filters.
-func (s *Store) CountTunnelLeasesV1(ctx context.Context, accountID string) (int, error) {
-	if strings.TrimSpace(accountID) == "" {
-		return 0, ErrInvalidInput
-	}
-	ws, selected := workspace.FromContext(ctx)
-	filters := leaseFilters(ctx)
-	total, err := s.db.Queries().CountTunnelLeasesV1(ctx, dbsqlc.CountTunnelLeasesV1Params{
-		AccountID: accountID, WorkspaceSet: selected, WorkspaceTeamID: nullableText(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID, ScopedToken: auth.ScopedToken(ctx),
-	})
-	return int(total), translate(err)
+	return tunnelLeaseRecordFromRow(row), nil
 }
 
 func (s *Store) CreateTunnelLeaseV1(ctx context.Context, input CreateTunnelLeaseV1Input) (CreateTunnelLeaseV1Result, error) {
@@ -431,7 +328,7 @@ func (s *Store) CreateTunnelLeaseV1(ctx context.Context, input CreateTunnelLease
 		if err := createLeasedTunnelTx(ctx, tx, input, ws.TeamID, now); err != nil {
 			return err
 		}
-		if err := endpoints.RegisterLeaseTx(ctx, tx, endpoints.Lease{TunnelID: input.LeaseID, AccountID: input.AccountID, OwnerTeamID: ws.TeamID, AgentMachineID: input.OwnerMachineID, AccessMode: input.AccessMode, Endpoint: input.Endpoint}); err != nil {
+		if err := endpoints.SyncAgentTunnelTx(ctx, tx, input.OwnerMachineID, input.LeaseID); err != nil {
 			return err
 		}
 		if selected && ws.TeamID != "" {
@@ -465,7 +362,7 @@ func (s *Store) CreateTunnelLeaseV1(ctx context.Context, input CreateTunnelLease
 			EventType: "tunnel.started", ChangeType: "create", Outcome: "changed", ResourceID: input.LeaseID,
 			IdempotencyKey: input.IdempotencyKey, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
 			SourceMachineID: input.SourceMachineID, Metadata: map[string]any{
-				"access_mode": input.AccessMode, "allocation_state": "pending", "persistent": false,
+				"access_mode": input.AccessMode, "persistent": false,
 			}, CreatedAt: now,
 		}); err != nil {
 			return err
@@ -473,11 +370,6 @@ func (s *Store) CreateTunnelLeaseV1(ctx context.Context, input CreateTunnelLease
 		result = CreateTunnelLeaseV1Result{Lease: tunnelLeaseRecordFromRow(lease), Operation: operation}
 		return nil
 	})
-	if err == nil {
-		records := []TunnelLeaseRecord{result.Lease}
-		err = s.decorateLeaseEndpoints(ctx, records)
-		result.Lease = records[0]
-	}
 	return result, err
 }
 
@@ -501,11 +393,12 @@ func createLeasedTunnelTx(ctx context.Context, tx *db.Tx, input CreateTunnelLeas
 	if taken {
 		name = input.LeaseID
 	}
-	if _, err := q.CreateTunnel(ctx, dbsqlc.CreateTunnelParams{
+	tunnel, err := q.CreateTunnel(ctx, dbsqlc.CreateTunnelParams{
 		ID: input.LeaseID, AccountID: input.AccountID, OwnerTeamID: nullableText(team), Name: name, DesiredState: "active", AccessMode: input.AccessMode,
 		StableEndpointID: "endpoint_" + uuid.NewString(), StableEndpoint: input.Endpoint, CreatedByHostID: input.OwnerMachineID, CreatedByActorID: input.ActorID,
 		ExpiresAt: input.UserDeadline, SummaryCode: "pending", Now: now,
-	}); err != nil {
+	})
+	if err != nil {
 		return translateTunnelLeaseCreateError(err)
 	}
 	route := dbsqlc.CreateTunnelRouteParams{
@@ -520,8 +413,10 @@ func createLeasedTunnelTx(ctx context.Context, tx *db.Tx, input CreateTunnelLeas
 	case "tcp": // private only (ValidLeaseTargetV1)
 		route.Protocol, route.MatchType, route.MatchHostname, route.PreserveHost = "private_tcp", "catch_all", sql.NullString{}, false
 	}
-	_, err := q.CreateTunnelRoute(ctx, route)
-	return translateTunnelLeaseCreateError(err)
+	if _, err := q.CreateTunnelRoute(ctx, route); err != nil {
+		return translateTunnelLeaseCreateError(err)
+	}
+	return translate(CreateConfigGeneration(ctx, q, tunnel, input.ActorID, now))
 }
 
 func (s *Store) RenewTunnelLeaseV1(ctx context.Context, input RenewTunnelLeaseV1Input) (RenewTunnelLeaseV1Result, error) {
@@ -566,9 +461,7 @@ func (s *Store) RenewTunnelLeaseV1(ctx context.Context, input RenewTunnelLeaseV1
 	if err != nil {
 		return RenewTunnelLeaseV1Result{}, err
 	}
-	records := []TunnelLeaseRecord{tunnelLeaseRecordFromRow(lease)}
-	err = s.decorateLeaseEndpoints(ctx, records)
-	return RenewTunnelLeaseV1Result{Lease: records[0]}, err
+	return RenewTunnelLeaseV1Result{Lease: tunnelLeaseRecordFromRow(lease)}, nil
 }
 
 // endLeaseTx ends a temporary tunnel and gives its domains and certificates up. It reports false when the lease had ended
@@ -699,116 +592,7 @@ func (s *Store) StopTunnelLeaseV1(ctx context.Context, input StopTunnelLeaseV1In
 		result = StopTunnelLeaseV1Result{Lease: tunnelLeaseRecordFromRow(stopped)}
 		return nil
 	})
-	if err == nil {
-		records := []TunnelLeaseRecord{result.Lease}
-		err = s.decorateLeaseEndpoints(ctx, records)
-		result.Lease = records[0]
-	}
 	return result, err
-}
-
-func (s *Store) MarkTunnelLeaseReadyV1(ctx context.Context, input MarkTunnelLeaseReadyV1Input) (TunnelLeaseRecord, error) {
-	if err := validateMarkTunnelLeaseReadyV1(input); err != nil {
-		return TunnelLeaseRecord{}, err
-	}
-	now := input.Now.UTC()
-	var result TunnelLeaseRecord
-	// Read committed: ObserveTunnelLeaseV1 checks the expected generation on the newest version of the tunnel row.
-	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		result = TunnelLeaseRecord{}
-		q := tx.Queries()
-		current, err := q.GetTunnelLeaseV1(ctx, dbsqlc.GetTunnelLeaseV1Params{ID: input.TunnelID, AccountID: input.AccountID})
-		if err != nil {
-			return translate(err)
-		}
-		if current.TerminalState != "active" {
-			result = tunnelLeaseRecordFromRow(current)
-			return nil
-		}
-		if current.Generation != input.ExpectedGeneration {
-			return ErrGenerationConflict
-		}
-		var updated dbsqlc.LeasedTunnel
-		if input.AllocationState == "failed" {
-			var ended bool
-			if updated, ended, err = endLeaseTx(ctx, tx, input.TunnelID, "failed", now); err != nil {
-				return err
-			}
-			if !ended {
-				return ErrGenerationConflict
-			}
-		} else {
-			observed, err := q.ObserveTunnelLeaseV1(ctx, dbsqlc.ObserveTunnelLeaseV1Params{
-				AllocationState: input.AllocationState, EdgeState: input.EdgeState, OriginState: input.OriginState,
-				Now: now, ID: input.TunnelID, ExpectedGeneration: input.ExpectedGeneration,
-			})
-			if err != nil {
-				return translate(err)
-			}
-			if !observed {
-				return ErrGenerationConflict
-			}
-			if updated, err = q.GetTunnelLeaseV1(ctx, dbsqlc.GetTunnelLeaseV1Params{ID: input.TunnelID, AccountID: input.AccountID}); err != nil {
-				return translate(err)
-			}
-		}
-		result = tunnelLeaseRecordFromRow(updated)
-		if updated.AllocationState == "failed" {
-			if err := failTunnelLeaseCreateOperation(ctx, q, input.AccountID, input.TunnelID, "tunnel_allocation_failed", now); err != nil {
-				return err
-			}
-			return insertTunnelLeaseAudit(ctx, q, tunnelLeaseAuditInput{
-				ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-				EventType: "tunnel.failed", ChangeType: "state", Outcome: "changed", ResourceID: input.TunnelID,
-				IdempotencyKey: "tunnel.failed:" + input.TunnelID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
-				SourceMachineID: input.SourceMachineID, Metadata: map[string]any{"allocation_state": "failed"}, CreatedAt: now,
-			})
-		}
-		if updated.AllocationState == "ready" && updated.EdgeState == "ready" && updated.OriginState == "ready" {
-			if err := completeTunnelLeaseCreateOperation(ctx, q, input.AccountID, input.TunnelID, now); err != nil {
-				return err
-			}
-			return insertTunnelLeaseAudit(ctx, q, tunnelLeaseAuditInput{
-				ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-				EventType: "tunnel.published", ChangeType: "state", Outcome: "changed", ResourceID: input.TunnelID,
-				IdempotencyKey: "tunnel.published:" + input.TunnelID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
-				SourceMachineID: input.SourceMachineID, Metadata: map[string]any{"allocation_state": "ready", "edge_state": "ready", "origin_state": "ready"}, CreatedAt: now,
-			})
-		}
-		return nil
-	})
-	if err == nil {
-		records := []TunnelLeaseRecord{result}
-		err = s.decorateLeaseEndpoints(ctx, records)
-		result = records[0]
-	}
-	return result, err
-}
-
-// MarkTunnelLeaseDispatchUncertainV1 is deliberately separate from
-// readiness. A transport timeout is not evidence of edge/origin readiness and
-// must never advance the lease generation or complete the create operation.
-func (s *Store) MarkTunnelLeaseDispatchUncertainV1(ctx context.Context, input MarkTunnelLeaseDispatchUncertainV1Input) error {
-	if strings.TrimSpace(input.AuditEventID) == "" || strings.TrimSpace(input.AccountID) == "" || strings.TrimSpace(input.ActorID) == "" || !validActorType(input.ActorType) || strings.TrimSpace(input.TunnelID) == "" || strings.TrimSpace(input.ErrorCode) == "" || strings.TrimSpace(input.CorrelationID) == "" || strings.TrimSpace(input.RequestID) == "" || input.Now.IsZero() {
-		return ErrInvalidInput
-	}
-	now := input.Now.UTC()
-	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if _, err := tx.Queries().MarkTunnelLeaseCreateOperationUncertainV1(ctx, dbsqlc.MarkTunnelLeaseCreateOperationUncertainV1Params{
-			ErrorCode: sql.NullString{String: input.ErrorCode, Valid: true}, UpdatedAt: now,
-			AccountID: input.AccountID, ResourceID: sql.NullString{String: input.TunnelID, Valid: true},
-		}); errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		} else if err != nil {
-			return translate(err)
-		}
-		return insertTunnelLeaseAudit(ctx, tx.Queries(), tunnelLeaseAuditInput{
-			ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-			EventType: "tunnel.unconfirmed", ChangeType: "dispatch", Outcome: "uncertain", ResourceID: input.TunnelID,
-			IdempotencyKey: "tunnel.unconfirmed:" + input.TunnelID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
-			SourceMachineID: input.SourceMachineID, Metadata: map[string]any{"error_code": input.ErrorCode}, CreatedAt: now,
-		})
-	})
 }
 
 func (s *Store) ReconcileTunnelLeasesV1(ctx context.Context, input ReconcileTunnelLeasesV1Input) (ReconcileTunnelLeasesV1Result, error) {
@@ -857,12 +641,6 @@ func (s *Store) ReconcileTunnelLeasesV1(ctx context.Context, input ReconcileTunn
 		}
 		return nil
 	})
-	if err == nil {
-		err = s.decorateLeaseEndpoints(ctx, result.Expired)
-	}
-	if err == nil {
-		err = s.decorateLeaseEndpoints(ctx, result.OwnerLost)
-	}
 	return result, err
 }
 
@@ -927,7 +705,7 @@ func insertTunnelLeaseAudit(ctx context.Context, q *dbsqlc.Queries, input tunnel
 	if err != nil {
 		return err
 	}
-	err = audit.WriteTunnelTx(ctx, dbsqlc.InsertTunnelAuditEventParams{
+	err = audit.WriteTunnelTx(ctx, q, dbsqlc.InsertTunnelAuditEventParams{
 		ID: input.ID, AccountID: nullString(input.AccountID), ActorID: nullString(input.ActorID),
 		ActorUserID: actorUserID(input.ActorType, input.ActorID), ActorType: input.ActorType, EventType: input.EventType,
 		ChangeType: input.ChangeType, Outcome: input.Outcome, ResourceType: "tunnel", ResourceID: input.ResourceID,
@@ -942,7 +720,7 @@ func insertTunnelLeaseAudit(ctx context.Context, q *dbsqlc.Queries, input tunnel
 }
 
 func tunnelLeaseRecordFromRow(row dbsqlc.LeasedTunnel) TunnelLeaseRecord {
-	return TunnelLeaseRecord{LeasedTunnel: row, EdgeMode: EdgeModeManaged}
+	return TunnelLeaseRecord{LeasedTunnel: row}
 }
 
 func validateCreateTunnelLeaseV1(input CreateTunnelLeaseV1Input) error {
@@ -1002,31 +780,6 @@ func validateStopTunnelLeaseV1(input StopTunnelLeaseV1Input) error {
 		}
 	}
 	if input.ExpectedGeneration < 1 || len(input.RequestHash) != 32 || input.Now.IsZero() || !validActorType(input.ActorType) {
-		return ErrInvalidInput
-	}
-	return nil
-}
-
-func validateMarkTunnelLeaseReadyV1(input MarkTunnelLeaseReadyV1Input) error {
-	for name, value := range map[string]string{
-		"audit_event_id": input.AuditEventID, "account_id": input.AccountID, "actor_id": input.ActorID,
-		"actor_type": input.ActorType, "tunnel_id": input.TunnelID, "request_id": input.RequestID, "correlation_id": input.CorrelationID,
-		"allocation_state": input.AllocationState, "edge_state": input.EdgeState, "origin_state": input.OriginState,
-	} {
-		if strings.TrimSpace(value) == "" {
-			return fmt.Errorf("%w: %s is required", ErrInvalidInput, name)
-		}
-	}
-	if input.ExpectedGeneration < 1 || input.Now.IsZero() || !validActorType(input.ActorType) {
-		return ErrInvalidInput
-	}
-	if input.AllocationState != "pending" && input.AllocationState != "ready" && input.AllocationState != "failed" && input.AllocationState != "released" {
-		return ErrInvalidInput
-	}
-	if input.EdgeState != "pending" && input.EdgeState != "ready" && input.EdgeState != "degraded" && input.EdgeState != "down" {
-		return ErrInvalidInput
-	}
-	if input.OriginState != "unknown" && input.OriginState != "ready" && input.OriginState != "degraded" && input.OriginState != "down" {
 		return ErrInvalidInput
 	}
 	return nil
@@ -1143,26 +896,6 @@ func validLeaseUnixPath(raw string) bool {
 	return path.IsAbs(raw) && path.Clean(raw) == raw
 }
 
-func completeTunnelLeaseCreateOperation(ctx context.Context, q *dbsqlc.Queries, accountID, tunnelID string, now time.Time) error {
-	operation, err := q.GetTunnelLeaseCreateOperationV1(ctx, dbsqlc.GetTunnelLeaseCreateOperationV1Params{AccountID: accountID, ResourceID: sql.NullString{String: tunnelID, Valid: true}})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return translate(err)
-	}
-	if operation.State != "pending" && operation.State != "running" {
-		return nil
-	}
-	_, err = q.CompleteTunnelLeaseCreateOperationV1(ctx, dbsqlc.CompleteTunnelLeaseCreateOperationV1Params{
-		UpdatedAt: now, CompletedAt: sql.NullTime{Time: now, Valid: true}, ID: operation.ID, AccountID: accountID,
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
-	return translate(err)
-}
-
 func failTunnelLeaseCreateOperation(ctx context.Context, q *dbsqlc.Queries, accountID, tunnelID, code string, now time.Time) error {
 	operation, err := q.GetTunnelLeaseCreateOperationV1(ctx, dbsqlc.GetTunnelLeaseCreateOperationV1Params{AccountID: accountID, ResourceID: sql.NullString{String: tunnelID, Valid: true}})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -1203,84 +936,13 @@ func ValidLeaseOwnerSessionKind(kind string) bool {
 
 // TunnelTemporary reports whether only a lease keeps this tunnel; false for one that does not exist.
 func (s *Store) TunnelTemporary(ctx context.Context, id string) (temporary bool, err error) {
-	err = s.db.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.tunnel_leases WHERE tunnel_id=$1 AND converted_at IS NULL)`, id).Scan(&temporary)
+	err = s.db.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.tunnel_leases WHERE tunnel_id=$1)`, id).Scan(&temporary)
 	return temporary, translate(err)
 }
 
-// LeaseAccessFacts reports, of the temporary tunnels, the public ones whose browser page loads must sign in on the Free plan (the
-// same test the edge snapshot uses), and how many people and email domains the list of each limited one lets in.
-func (s *Store) LeaseAccessFacts(ctx context.Context, ids []string) (gated map[string]bool, viewers map[string]int, err error) {
-	gated, viewers = map[string]bool{}, map[string]int{}
-	if len(ids) == 0 {
-		return gated, viewers, nil
-	}
-	rows, err := s.db.SQL().QueryContext(ctx, `SELECT p.id,-1 FROM paperboat.tunnels p
- WHERE p.id=ANY($1::text[]) AND p.access_mode='public' AND paperboat.workspace_navigation_gated('tunnel',p.id,p.account_id,p.owner_team_id)
-UNION ALL
-SELECT v.resource_id,CASE v.audience WHEN 'owner' THEN 0 WHEN 'specific_emails' THEN cardinality(v.allowed_emails) ELSE 1 END
-FROM paperboat.browser_viewer_policies v WHERE v.resource_kind='tunnel' AND v.resource_id=ANY($1::text[]) AND v.audience<>'public'`, ids)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		var count int
-		if err := rows.Scan(&id, &count); err != nil {
-			return nil, nil, err
-		}
-		if count < 0 {
-			gated[id] = true
-		} else {
-			viewers[id] = count
-		}
-	}
-	return gated, viewers, rows.Err()
-}
-
-// AttachedTeams lists the teams the owner attached this temporary tunnel to.
-func (s *Store) AttachedTeams(ctx context.Context, owner, tunnelID string) ([]string, error) {
-	rows, err := s.db.Pool().Query(ctx, `SELECT b.team_id FROM paperboat.team_resource_bindings b JOIN paperboat.teams t ON t.team_id=b.team_id AND t.deleted_at IS NULL
- WHERE b.resource_kind='tunnel' AND b.resource_id=$2 AND b.owner_account=$1 AND b.active ORDER BY b.team_id`, owner, tunnelID)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowTo[string])
-}
-
-// decorateLeaseEndpoints marks a managed temporary tunnel's route pending until every live managed edge serves it. A
-// managed name resolves through the platform wildcard to all of them and edges do not forward, so a visitor may land
-// on any live edge: the URL is "connecting" until each one holds the route. A drained or dead edge is not live and
-// is not waited for. A customer's own (self-hosted) edge never serves a managed tunnel and is not waited for either:
-// only edges eligible for the workspace count (paperboat.node_workspace_edge_eligible).
-func (s *Store) decorateLeaseEndpoints(ctx context.Context, records []TunnelLeaseRecord) error {
-	if len(records) == 0 {
-		return nil
-	}
-	ids := make([]string, len(records))
-	indices := make(map[string]int, len(records))
-	for i, record := range records {
-		ids[i] = record.ID
-		indices[record.ID] = i
-	}
-	rows, err := s.db.Pool().Query(ctx, `SELECT p.id,paperboat.workspace_edge_mode(p.account_id,p.owner_team_id),CASE WHEN paperboat.workspace_edge_mode(p.account_id,p.owner_team_id)='self-hosted-only' THEN coalesce((SELECT 'https://'||d.hostname FROM paperboat.tunnel_domains d WHERE d.tunnel_id=p.id AND d.account_id=p.account_id AND d.deleted_at IS NULL AND d.match_type='exact' AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND d.certificate_state='ready' AND d.certificate_reference IS NOT NULL ORDER BY d.hostname LIMIT 1),'') ELSE NULL END,
- paperboat.leased_tunnel_pending(p.id)
- FROM paperboat.tunnels p WHERE p.id=ANY($1::text[])`, ids)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		var endpoint *string
-		var mode EdgeMode
-		var routePending bool
-		if err := rows.Scan(&id, &mode, &endpoint, &routePending); err != nil {
-			return err
-		}
-		records[indices[id]].PublicEndpoint = endpoint
-		records[indices[id]].EdgeMode = mode
-		records[indices[id]].ManagedRoutePending = routePending
-	}
-	return rows.Err()
+// TunnelPermanent reports whether this is a running tunnel of the machine that no lease ends (any more).
+func (s *Store) TunnelPermanent(ctx context.Context, machineID, id string) (permanent bool, err error) {
+	err = s.db.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.tunnels t WHERE t.id=$1 AND t.created_by_host_id=$2 AND t.deleted_at IS NULL
+ AND NOT EXISTS(SELECT 1 FROM paperboat.tunnel_leases l WHERE l.tunnel_id=t.id))`, id, machineID).Scan(&permanent)
+	return permanent, translate(err)
 }

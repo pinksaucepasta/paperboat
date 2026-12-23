@@ -11,7 +11,7 @@ import (
 // ipRules serves GET and PUT of one tunnel's owner IP lists (edge abuse plan 3.5).
 func ipRules(store *accessrules.Store, write bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		request, ok := tunnelAPIRequestContext(w, r)
+		request, ok := tunnelRequestFromHTTP(w, r)
 		if !ok {
 			return
 		}

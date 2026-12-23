@@ -1068,7 +1068,7 @@ WITH valid_carrier AS MATERIALIZED (
  SELECT paperboat.runtime_carriers_valid(sqlc.arg(edge_node_id), sqlc.arg(edge_process_epoch), false,
   ARRAY(SELECT DISTINCT e.agent_machine_id FROM endpoint_edge_assignments x JOIN endpoints e ON e.id = x.endpoint_id
    WHERE x.edge_node_id = sqlc.arg(edge_node_id) AND x.edge_process_epoch = sqlc.arg(edge_process_epoch)
-     AND x.desired = 'active' AND e.kind = 'tunnel'))::text AS route_id
+     AND x.desired = 'active'))::text AS route_id
 ), managed_account AS MATERIALIZED (
  SELECT DISTINCT t.account_id, t.owner_team_id FROM endpoint_edge_assignments x
  JOIN endpoints e ON e.id = x.endpoint_id JOIN tunnels t ON t.id = e.tunnel_id
@@ -1137,11 +1137,12 @@ SELECT ('epa_' || x.route_id)::text AS assignment_id,
            WHERE h.tunnel_id = tr.tunnel_id AND h.kind = 'incoming' AND tr.protocol = 'http' AND tr.match_type = 'managed'
          ) AS b
        ), '[]'::jsonb)::text AS domain_bindings,
+       EXISTS(SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id = t.id) AS temporary,
        'active' AS state,
        CASE WHEN x.observed_ready THEN 'ready' ELSE 'pending' END AS observed_state,
        tr.desired_state AS route_desired_state
 FROM endpoint_edge_assignments AS x
-JOIN endpoints AS e ON e.id = x.endpoint_id AND e.kind = 'tunnel' AND e.desired_state = 'active'
+JOIN endpoints AS e ON e.id = x.endpoint_id AND e.desired_state = 'active'
 JOIN tunnels AS t ON t.id = e.tunnel_id
 JOIN endpoint_routes AS er ON er.id = x.route_id
 JOIN tunnel_routes AS tr ON tr.id = er.tunnel_route_id AND tr.tunnel_id = t.id
@@ -1165,6 +1166,7 @@ LEFT JOIN LATERAL (
 WHERE x.edge_node_id = sqlc.arg(edge_node_id)
   AND x.edge_process_epoch = sqlc.arg(edge_process_epoch)
   AND x.desired = 'active'
+  AND (sqlc.narg(route_ids)::text[] IS NULL OR x.route_id = ANY(sqlc.narg(route_ids)::text[]))
   AND node.tunnel_endpoints_epoch = x.edge_process_epoch
   AND t.desired_state = 'active' AND t.deleted_at IS NULL
   AND (t.expires_at IS NULL OR t.expires_at > sqlc.arg(now))

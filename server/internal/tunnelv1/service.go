@@ -52,7 +52,6 @@ type API interface {
 	CreateTunnel(context.Context, tunnelapi.RequestContext, CreateTunnelRequest) (MutationResult, error)
 	MakeLasting(ctx context.Context, request tunnelapi.RequestContext, tunnelID, name string, input MutationInput) (MutationResult, error)
 	ListTunnels(context.Context, tunnelapi.RequestContext, string, int) (TunnelPage, error)
-	CursorAfter(ctx context.Context, request tunnelapi.RequestContext, createdAt time.Time, id string) (string, error)
 	GetTunnel(context.Context, tunnelapi.RequestContext, string) (TunnelView, error)
 	PatchTunnel(context.Context, tunnelapi.RequestContext, string, PatchTunnelRequest) (MutationResult, error)
 	CheckSubdomain(ctx context.Context, request tunnelapi.RequestContext, tunnelID, label, protocol string) (SubdomainCheck, error)
@@ -264,8 +263,7 @@ func (s *Service) CreateTunnel(ctx context.Context, request tunnelapi.RequestCon
 		}
 		view := s.mutationView(result, request.RequestID)
 		// Best effort: the create is done; a failed read only leaves the field out (pb then says nothing extra).
-		views := []TunnelView{view.Tunnel}
-		if s.addViewFacts(ctx, "", views) == nil {
+		if views, err := tunnelViews(ctx, s.repository, "", []dbsqlc.Tunnel{result.Tunnel}); err == nil {
 			view.Tunnel.EffectiveAccess, view.Tunnel.UpgradeURL, view.Tunnel.Region = views[0].EffectiveAccess, views[0].UpgradeURL, views[0].Region
 		}
 		return view, nil
@@ -325,11 +323,8 @@ func (s *Service) ListTunnels(ctx context.Context, request tunnelapi.RequestCont
 			return TunnelPage{}, err
 		}
 	}
-	page := TunnelPage{Items: make([]TunnelView, 0, len(rows)), Total: total}
-	for _, row := range rows {
-		page.Items = append(page.Items, tunnelView(row))
-	}
-	if err := s.addViewFacts(ctx, "", page.Items); err != nil {
+	page := TunnelPage{Total: total}
+	if page.Items, err = tunnelViews(ctx, s.repository, "", rows); err != nil {
 		return TunnelPage{}, err
 	}
 	if hasMore && len(rows) > 0 {
@@ -341,12 +336,6 @@ func (s *Service) ListTunnels(ctx context.Context, request tunnelapi.RequestCont
 		page.NextCursor = cursor
 	}
 	return page, nil
-}
-
-// CursorAfter is the ListTunnels cursor of what comes after (createdAt, id) under ctx's workspace and filters. The
-// position need not be a tunnel: the list of all tunnels passes a temporary one's (httpapi publicationList).
-func (s *Service) CursorAfter(ctx context.Context, request tunnelapi.RequestContext, createdAt time.Time, id string) (string, error) {
-	return s.cursors.Encode(workspaceCursorPrincipal(ctx, request.Actor.AccountID), ListPosition{CreatedAt: createdAt, ID: id})
 }
 
 func (s *Service) GetTunnel(ctx context.Context, request tunnelapi.RequestContext, tunnelID string) (TunnelView, error) {
@@ -362,33 +351,47 @@ func (s *Service) GetTunnel(ctx context.Context, request tunnelapi.RequestContex
 	if err != nil {
 		return TunnelView{}, err
 	}
-	views := []TunnelView{tunnelView(tunnel)}
-	if err := s.addViewFacts(ctx, viewer, views); err != nil {
+	views, err := tunnelViews(ctx, s.repository, viewer, []dbsqlc.Tunnel{tunnel})
+	if err != nil {
 		return TunnelView{}, err
 	}
 	return views[0], nil
 }
 
-// addViewFacts sets, on the views, Target and RouteCount, AddressChange (tunnels that are moving to a new address or
+// viewFactsReader is the part of Repository a view needs beyond its row.
+type viewFactsReader interface {
+	ViewFacts(ctx context.Context, accountID string, tunnelIDs []string) (ViewFacts, error)
+}
+
+// tunnelViews describes the rows. It sets Target and RouteCount, AddressChange (tunnels that are moving to a new address or
 // whose last move failed) and EffectiveAccess with UpgradeURL: a public tunnel with an HTTP route on the Free plan is signin_required_free
 // (paperboat.workspace_navigation_gated, the edge snapshot's own test).
 // A page can hold tunnels of several owners (a team's, one shared with the viewer): each owner's are asked for together.
 //
 // Region is set on tunnels with public TCP or UDP ports.
 //
+// Lease and Domains are set on temporary tunnels.
+//
 // AttachedTeamIDs is set only on a tunnel the viewer owns; "" sets it on none.
-func (s *Service) addViewFacts(ctx context.Context, viewer string, views []TunnelView) error {
+func tunnelViews(ctx context.Context, repository viewFactsReader, viewer string, rows []dbsqlc.Tunnel) ([]TunnelView, error) {
+	views := make([]TunnelView, 0, len(rows))
+	for _, row := range rows {
+		views = append(views, tunnelView(row))
+	}
 	byOwner := map[string][]string{}
 	for i := range views {
 		byOwner[views[i].AccountID] = append(byOwner[views[i].AccountID], views[i].ID)
 	}
 	changes, gated, attached, targets := map[string]tunnelshared.AddressChange{}, map[string]bool{}, map[string][]string{}, map[string]RouteTarget{}
 	viewers, regions := map[string]int{}, map[string]EntryRegion{}
+	leases, domains := map[string]leaseFacts{}, map[string][]DomainView{}
 	for owner, ids := range byOwner {
-		found, err := s.repository.ViewFacts(ctx, owner, ids)
+		found, err := repository.ViewFacts(ctx, owner, ids)
 		if err != nil {
-			return err
+			return nil, err
 		}
+		maps.Copy(leases, found.Leases)
+		maps.Copy(domains, found.LeaseDomains)
 		maps.Copy(changes, found.AddressChanges)
 		maps.Copy(gated, found.NavigationGated)
 		maps.Copy(attached, found.AttachedTeams)
@@ -416,8 +419,11 @@ func (s *Service) addViewFacts(ctx context.Context, viewer string, views []Tunne
 		if views[i].AccountID == viewer {
 			views[i].AttachedTeamIDs = attached[views[i].ID]
 		}
+		if lease, ok := leases[views[i].ID]; ok {
+			lease.describe(&views[i], domains[views[i].ID])
+		}
 	}
-	return nil
+	return views, nil
 }
 
 func (s *Service) PatchTunnel(ctx context.Context, request tunnelapi.RequestContext, tunnelID string, input PatchTunnelRequest) (MutationResult, error) {
@@ -428,7 +434,8 @@ func (s *Service) PatchTunnel(ctx context.Context, request tunnelapi.RequestCont
 	if scopeErr != nil {
 		return MutationResult{}, scopeErr
 	}
-	if shared && input.AccessMode != nil && strings.TrimSpace(*input.AccessMode) == AccessPublic {
+	// Someone who manages another person's tunnel can close it, not open it to more people.
+	if shared && input.AccessMode != nil && strings.TrimSpace(*input.AccessMode) != AccessPrivate {
 		return MutationResult{}, ErrMachinePublicationDenied
 	}
 	if shared && input.Subdomain != nil {

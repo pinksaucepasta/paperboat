@@ -1896,40 +1896,11 @@ type LeasedTunnel struct {
 	LeaseDeadline    time.Time
 	UserDeadline     sql.NullTime
 	LastRenewedAt    time.Time
-	AllocationState  string
-	EdgeState        string
-	OriginState      string
-	ReadyAt          sql.NullTime
+	SummaryCode      string
 	TerminalState    string
 	CreatedAt        time.Time
 	StoppedAt        sql.NullTime
 	Generation       int64
-	Converted        bool
-}
-
-type LeasedTunnelRoute struct {
-	TunnelID                             sql.NullString
-	AccountID                            string
-	OwnerMachineID                       string
-	OwnerSessionID                       string
-	HostID                               string
-	CarrierTunnelID                      string
-	ConnectorID                          string
-	ConnectorSessionID                   string
-	ProcessGeneration                    int64
-	ConfigGeneration                     int64
-	RouteID                              string
-	RouteGeneration                      int64
-	ConfigContentHash                    string
-	EdgeNodeID                           string
-	EdgeProcessEpoch                     string
-	AttachmentGeneration                 int64
-	MachineIdentityPublicKey             string
-	EdgeEndpoints                        []string
-	EdgeCarrierServerSpkiSha256          string
-	EdgeCarrierServerCertificateChainPem string
-	OriginReady                          bool
-	ExpiresAt                            time.Time
 }
 
 type LiveUserMachine struct {
@@ -3616,14 +3587,7 @@ type TunnelLease struct {
 	OwnerSessionKind string
 	LeaseDeadline    time.Time
 	LastRenewedAt    time.Time
-	AllocationState  string
-	EdgeState        string
-	OriginState      string
-	ReadyAt          sql.NullTime
 	EndReason        sql.NullString
-	ConvertedAt      sql.NullTime
-	ConvertedXid     sql.NullInt64
-	ServesUntil      sql.NullTime
 }
 
 type TunnelLogEntry struct {

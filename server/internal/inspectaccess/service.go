@@ -176,7 +176,7 @@ func resolveResource(ctx context.Context, tx *db.Tx, kind, id, route string, now
 	var routeGen int64
 	var expiry time.Time
 	err := tx.QueryRow(ctx, `SELECT t.account_id,r.id,r.generation,LEAST(COALESCE(t.expires_at,$3::timestamptz+interval '100 years'),l.lease_deadline)
- FROM tunnels t JOIN tunnel_routes r ON r.tunnel_id=t.id LEFT JOIN tunnel_leases l ON l.tunnel_id=t.id AND l.converted_at IS NULL
+ FROM tunnels t JOIN tunnel_routes r ON r.tunnel_id=t.id LEFT JOIN tunnel_leases l ON l.tunnel_id=t.id
  WHERE t.id=$1 AND r.id=$2 AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>$3)
  AND (l.tunnel_id IS NULL OR (l.end_reason IS NULL AND l.lease_deadline>$3)) AND r.desired_state='active' AND r.deleted_at IS NULL`, id, route, now).Scan(&owner, &routeID, &routeGen, &expiry)
 	if err != nil {

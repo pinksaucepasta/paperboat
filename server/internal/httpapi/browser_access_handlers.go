@@ -329,13 +329,11 @@ func (h *BrowserAccessHandlers) MachineRequest(w http.ResponseWriter, r *http.Re
 		writeJSON(w, 200, SuccessResponse{Data: current})
 		return
 	}
-	id := d.Binding.PublicationID
-	if d.Binding.Lifecycle != connectorprotocol.TunnelEphemeral {
-		// The binding's tunnel_id can name the runtime carrier a tunnel rides; the grant is bound to the tunnel.
-		if id, err = h.Access.TunnelForRoute(r.Context(), d.Binding.RouteID); err != nil {
-			browserAccessError(w, r, err)
-			return
-		}
+	// The binding's tunnel_id can name the runtime carrier a tunnel rides; the grant is bound to the tunnel.
+	id, err := h.Access.TunnelForRoute(r.Context(), d.Binding.RouteID)
+	if err != nil {
+		browserAccessError(w, r, err)
+		return
 	}
 	a, err := h.Access.AuthorizeGrant(r.Context(), d.GrantID, d.Binding.Hostname, "tunnel", id, d.Binding.RouteID)
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
@@ -13,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/publicationdns"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
+	sharedtunnel "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 // NormalizeLeaseDomains is the canonical form of the hostnames a temporary tunnel is created with.
@@ -90,8 +92,8 @@ func (r *SQLRepository) CreateLeaseDomainsTx(ctx context.Context, tx *db.Tx, inp
 	return nil
 }
 
-// LeaseDomains describes the custom hostnames of temporary tunnels, by tunnel id.
-func (r *SQLRepository) LeaseDomains(ctx context.Context, tunnelIDs []string) (map[string][]DomainView, error) {
+// leaseDomains describes the custom hostnames of temporary tunnels, by tunnel id.
+func (r *SQLRepository) leaseDomains(ctx context.Context, tunnelIDs []string) (map[string][]DomainView, error) {
 	rows, err := r.db.Queries().ListLeaseDomainsV1(ctx, tunnelIDs)
 	if err != nil {
 		return nil, translate(err)
@@ -105,4 +107,61 @@ func (r *SQLRepository) LeaseDomains(ctx context.Context, tunnelIDs []string) (m
 		out[row.TunnelID] = append(out[row.TunnelID], DomainViewFromRow(row, verified[row.WorkspaceDomainID.String]))
 	}
 	return out, nil
+}
+
+// leaseFacts is what keeps a temporary tunnel, and whether it can be opened now.
+type leaseFacts struct {
+	OwnerSessionID   string    `json:"owner_session_id"`
+	OwnerSessionKind string    `json:"owner_session_kind"`
+	Deadline         time.Time `json:"deadline"`
+	LastRenewedAt    time.Time `json:"last_renewed_at"`
+	EndReason        string    `json:"end_reason"`
+	HostHeader       string    `json:"host_header"`
+	// Served: every edge a visitor may reach serves the route.
+	Served bool `json:"served"`
+}
+
+// describe adds the lease to the view of its tunnel, whose summary becomes the lease's state.
+func (l leaseFacts) describe(view *TunnelView, domains []DomainView) {
+	lease := &sharedtunnel.Lease{OwnerSessionID: l.OwnerSessionID, OwnerSessionKind: l.OwnerSessionKind, Deadline: l.Deadline.UTC(), LastRenewedAt: l.LastRenewedAt.UTC(),
+		State: "connecting", EndpointState: "ready", RouteID: newRouteID(view.ID)}
+	switch {
+	case l.EndReason != "":
+		lease.State, lease.EndpointState, view.StableEndpoint = "stopped", "ended", ""
+		if l.EndReason == "expired" {
+			lease.State = "expired"
+		} else if l.EndReason == "owner_lost" {
+			lease.State = "owner_disconnected"
+		}
+	case view.StableEndpoint == "":
+		lease.EndpointState = "custom_domain_not_ready"
+	case view.SummaryCode == "origin_unreachable": // the edges serve it, but the local app is not running
+		lease.State = "origin_unavailable"
+	case view.SummaryCode == "ready" && l.Served:
+		lease.State = "ready"
+	}
+	view.Lease, view.SummaryCode = lease, lease.State
+	if view.Target != nil {
+		view.Target.HostHeader = l.HostHeader
+	}
+	if view.Domains = domains; domains == nil {
+		view.Domains = []DomainView{}
+	}
+}
+
+// Views describes tunnels of any account by id, as a list does; one that is gone is left out.
+func (r *SQLRepository) Views(ctx context.Context, tunnelIDs []string) (map[string]TunnelView, error) {
+	rows, err := r.db.Queries().GetTunnelsByIDV1(ctx, tunnelIDs)
+	if err != nil {
+		return nil, translate(err)
+	}
+	if err := r.decoratePublicEndpoints(ctx, rows); err != nil {
+		return nil, translate(err)
+	}
+	views, err := tunnelViews(ctx, r, "", rows)
+	out := make(map[string]TunnelView, len(views))
+	for _, view := range views {
+		out[view.ID] = view
+	}
+	return out, err
 }

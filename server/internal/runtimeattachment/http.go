@@ -204,7 +204,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveHolders(w, r, raw)
 		return
 	}
-	if r.URL.Path != runtimewire.EdgePullPath && r.URL.Path != runtimewire.EdgeObservePath && r.URL.Path != runtimewire.EdgeEndpointPullPath {
+	if r.URL.Path != runtimewire.EdgePullPath && r.URL.Path != runtimewire.EdgeObservePath && r.URL.Path != runtimewire.EdgeTunnelChangesPath {
 		writeError(w, r, 404, "not_found")
 		return
 	}
@@ -233,17 +233,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, 401, "edge_identity_invalid")
 		return
 	}
-	if r.URL.Path == runtimewire.EdgeEndpointPullPath {
-		if len(request.Observations) != 0 || !runtimewire.HasCapability(request.Capabilities, runtimewire.CapabilityEndpoints) || !runtimewire.ValidEdgeCapabilities(request.Capabilities) || request.WaitMilliseconds < 0 || request.WaitMilliseconds > runtimewire.MaximumEndpointWaitMilliseconds {
+	if r.URL.Path == runtimewire.EdgeTunnelChangesPath {
+		if len(request.Observations) != 0 || !runtimewire.HasCapability(request.Capabilities, runtimewire.CapabilityEndpoints) || !runtimewire.ValidCapabilities(request.Capabilities) || request.WaitMilliseconds < 0 || request.WaitMilliseconds > runtimewire.MaximumChangeWaitMilliseconds {
 			writeError(w, r, 400, "invalid_request")
 			return
 		}
-		snapshot, err := h.Service.PullEndpoints(r.Context(), edge, request.Capabilities, request.Since, request.Page, time.Duration(request.WaitMilliseconds)*time.Millisecond)
+		changes, err := h.Service.TunnelChanges(r.Context(), edge, request.Capabilities, request.Since, time.Duration(request.WaitMilliseconds)*time.Millisecond)
 		if err != nil {
 			serviceError(w, r, err)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(snapshot)
+		_ = json.NewEncoder(w).Encode(changes)
 		return
 	}
 	if r.URL.Path == runtimewire.EdgePullPath {
@@ -298,7 +298,7 @@ func serviceError(w http.ResponseWriter, r *http.Request, err error) {
 			statusErr = supportreport.WithExpectedRetryableStatus(http.StatusServiceUnavailable, err)
 		}
 		operation := "http_other"
-		if r.URL.Path == runtimewire.EdgePullPath || r.URL.Path == runtimewire.EdgeObservePath || r.URL.Path == runtimewire.EdgeEndpointPullPath {
+		if r.URL.Path == runtimewire.EdgePullPath || r.URL.Path == runtimewire.EdgeObservePath || r.URL.Path == runtimewire.EdgeTunnelChangesPath {
 			operation = "http_edge"
 		}
 		// A caller that hung up (a replaced edge cancels its in-flight calls as it exits) met no outage.

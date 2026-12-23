@@ -10,13 +10,13 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
-	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
 )
 
 type tunnelLeaseReconciler interface {
-	Reconcile(context.Context, string, string, string) (tunnellease.ReconcileResult, error)
+	Reconcile(context.Context, string, string, string) (tunnelstore.ReconcileTunnelLeasesV1Result, error)
 }
 
 func certificateTelemetry(producer *telemetry.Producer) func(context.Context, tunnelv1.CertificateTelemetryEvent) {
@@ -47,7 +47,6 @@ func certificateTelemetry(producer *telemetry.Producer) func(context.Context, tu
 type tunnelExpiryReconciler interface {
 	ReconcileExpired(context.Context, tunnelv1.ExpiryReconcileRequest) ([]tunnelv1.MutationResult, error)
 	SettleAddressMoves(context.Context, tunnelv1.ExpiryReconcileRequest) error
-	SettleLasting(context.Context) error
 }
 
 func tunnelLeaseReconciliationWorker(service tunnelLeaseReconciler, interval time.Duration, producers ...*telemetry.Producer) workers.Worker {
@@ -95,9 +94,6 @@ func tunnelExpiryReconciliationWorker(service tunnelExpiryReconciler, interval t
 			RequestID: requestID, CorrelationID: correlationID,
 		}); err != nil {
 			return fmt.Errorf("settle tunnel address moves: %w", err)
-		}
-		if err := service.SettleLasting(ctx); err != nil {
-			return fmt.Errorf("settle tunnels made permanent: %w", err)
 		}
 		return nil
 	})

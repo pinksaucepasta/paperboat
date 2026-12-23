@@ -79,8 +79,6 @@ const (
 	// so both edges logged a control failure) and a slow answer beats a counted failure. The edge keeps serving the
 	// last decisions meanwhile.
 	IngressFetchTimeout = 10 * time.Second
-	TunnelEphemeral     = "ephemeral"
-	TunnelDurable       = "durable"
 )
 
 var ErrIngressDenied = errors.New("connector ingress authority denied")
@@ -110,13 +108,11 @@ type IngressBlock struct {
 	Legal    bool   `json:"legal,omitempty"`
 }
 
-// IngressOffline names the hostname of an active foreground temporary tunnel whose owner machine is offline or
-// asleep. Its lease persists and it comes back on the same URL, so the edge answers a request for it with the
-// "machine offline" page (503) instead of a 404. Tunnel marks an active tunnel whose machine stopped serving it: it
-// gets the 502 upstream_unavailable page on every edge, never a 404 or "starting". It grants no authority.
+// IngressOffline names a hostname of an active tunnel whose machine is offline or stopped serving it. It comes back on
+// the same URL, so every edge answers a request for it with the "machine offline" page (503), never a 404 or
+// "starting". It grants no authority.
 type IngressOffline struct {
 	Hostname string `json:"hostname"`
-	Tunnel   bool   `json:"tunnel,omitempty"`
 }
 
 // IngressUnavailable names a hostname whose decision the server withheld for its own failure (the route's usage
@@ -157,14 +153,12 @@ func (ingressReadFailure) Error() string { return ErrIngressDenied.Error() }
 
 func (e ingressReadFailure) Unwrap() []error { return []error{ErrIngressDenied, e.cause} }
 
-// IngressBinding is the single v1 tunnel route/target identity shared by both
-// lifecycle modes. It is issued by the server, never inferred from reachability
+// IngressBinding is the single v1 tunnel route/target identity. It is issued by the server, never inferred from reachability
 // or public request headers. Native private HTTP uses the same independently revalidated edge bindings.
 type IngressBinding struct {
 	EnvironmentID           string `json:"environment_id"`
 	AccountID               string `json:"account_id"`
 	TunnelID                string `json:"tunnel_id"`
-	Lifecycle               string `json:"lifecycle"`
 	ResourceGeneration      uint64 `json:"resource_generation"`
 	RouteID                 string `json:"route_id"`
 	RouteGeneration         uint64 `json:"route_generation"`
@@ -199,7 +193,7 @@ func (b IngressBinding) Validate() error {
 			return ErrIngressDenied
 		}
 	}
-	if (b.Lifecycle != TunnelEphemeral && b.Lifecycle != TunnelDurable) || b.ConnectionMethod != "edge" ||
+	if b.ConnectionMethod != "edge" ||
 		b.ResourceGeneration == 0 || b.RouteGeneration == 0 || b.TargetGeneration == 0 || b.InstallationGeneration == 0 || b.PublicationGeneration == 0 {
 		return ErrIngressDenied
 	}
@@ -371,7 +365,8 @@ func (d IngressDecision) authorize(authority IngressDecision, open StreamOpen, e
 }
 
 // ValidateNativeAuthorization binds the signed accessor authority to the exact
-// durable publisher assignment. Publisher identity is independently projected.
+// publisher assignment, whose route names the tunnel (the binding's tunnel id is the carrier's). Publisher identity is
+// independently projected.
 func (d IngressDecision) ValidateNativeAuthorization(now time.Time) error {
 	return d.validateNativeAuthorization(now, false)
 }
@@ -387,16 +382,7 @@ func (d IngressDecision) validateNativeAuthorization(now time.Time, admitted boo
 	}
 	q := a.Request
 	b := d.Binding
-	leased := LeasedRoute(q.ResourceID, q.RouteID)
-	resourceMatches := b.Lifecycle == TunnelDurable && !leased && q.ResourceID == b.TunnelID
-	if b.Lifecycle == TunnelEphemeral {
-		resourceMatches = leased && q.ResourceID == b.PublicationID && ValidateIdentifier(q.OperationID) == nil
-	}
-	connectorMatches := q.ConnectorID == d.ConnectorID
-	if b.Lifecycle == TunnelEphemeral {
-		connectorMatches = q.ConnectorID == ""
-	}
-	if q.ResourceKind != "tunnel" || q.Audience != "paperboat-tunnel-http" || !resourceMatches || !connectorMatches || b.Audience != "private" || b.Protocol != "http" || q.Protocol != "http" ||
+	if q.ResourceKind != "tunnel" || q.Audience != "paperboat-tunnel-http" || q.ConnectorID != d.ConnectorID || b.Audience != "private" || b.Protocol != "http" || q.Protocol != "http" ||
 		q.AccountID != b.AccountID || q.RouteID != b.RouteID || q.Host != b.Hostname || q.RouteGeneration != b.RouteGeneration ||
 		q.CarrierSessionID != d.SessionID || q.ProcessGeneration != d.ProcessGeneration || q.ConfigGeneration != d.ConfigGeneration || q.AssignmentGeneration != d.AssignmentGeneration ||
 		q.EdgeNodeID != d.EdgeNodeID || q.EdgeProcessEpoch != d.EdgeProcessEpoch || d.PrincipalID != q.MachineID || d.GrantID != q.Nonce || d.GrantGeneration != q.InstallationGeneration || d.MembershipGeneration != 0 || !admitted && d.ExpiresAt.After(q.ExpiresAt) {

@@ -73,7 +73,6 @@ func writeInboxDispatchError(w http.ResponseWriter, r *http.Request, err error) 
 	case errors.Is(err, inboxdispatch.ErrNoRoom):
 		writeError(w, r, http.StatusConflict, "machine_storage_full", "The machine cannot hold more files for now. Open Paperboat on that machine to receive what waits, or free some space there.")
 	case errors.Is(err, inboxdispatch.ErrRouteUnavailable):
-		// leasedispatch's code for the same missing route.
 		writeError(w, r, http.StatusServiceUnavailable, "machine_unavailable", "The machine is connected, but Paperboat has no route to it right now. Try again in a minute.", err)
 	case errors.Is(err, inboxdispatch.ErrMachineUnreachable):
 		writeError(w, r, http.StatusServiceUnavailable, "machine_unreachable", "The machine did not answer. Try again in a moment.", err)

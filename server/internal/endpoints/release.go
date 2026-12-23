@@ -18,11 +18,7 @@ func EndLeasesTx(ctx context.Context, tx *db.Tx, tunnels []string, reason string
 	if len(tunnels) == 0 {
 		return 0, nil
 	}
-	allocation := "released"
-	if reason == "failed" {
-		allocation = "failed"
-	}
-	ended, err := tx.Queries().EndTunnelLeasesV1(ctx, dbsqlc.EndTunnelLeasesV1Params{Ids: tunnels, EndReason: reason, AllocationState: allocation, Now: sql.NullTime{Time: now, Valid: true}})
+	ended, err := tx.Queries().EndTunnelLeasesV1(ctx, dbsqlc.EndTunnelLeasesV1Params{Ids: tunnels, EndReason: reason, Now: sql.NullTime{Time: now, Valid: true}})
 	if err != nil || len(ended) == 0 {
 		return 0, err
 	}

@@ -40,7 +40,7 @@ func (r *SQLRepository) RecordOriginHealth(ctx context.Context, accountID, machi
 		for _, route := range routes {
 			var active bool
 			err := tx.QueryRow(ctx, `SELECT true FROM tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id AND t.account_id=$1
-JOIN endpoints e ON e.tunnel_id=t.id AND e.kind='tunnel' AND e.agent_machine_id=$2 AND e.desired_state='active'
+JOIN endpoints e ON e.tunnel_id=t.id AND e.agent_machine_id=$2 AND e.desired_state='active'
 WHERE r.id=$3 AND r.tunnel_id=$4 AND r.desired_state='active' AND r.deleted_at IS NULL`,
 				accountID, machineID, route.RouteID, route.TunnelID).Scan(&active)
 			if errors.Is(err, pgx.ErrNoRows) {

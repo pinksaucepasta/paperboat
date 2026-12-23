@@ -21,18 +21,12 @@ type Lease struct {
 	OwnerSessionKind string    `json:"owner_session_kind"`
 	Deadline         time.Time `json:"deadline"`
 	LastRenewedAt    time.Time `json:"last_renewed_at"`
-	// State is allocating, connecting, ready, origin_unavailable, owner_disconnected, expired or stopped; the three after it
-	// are what it is made of.
-	State           string `json:"state"`
-	AllocationState string `json:"allocation_state"`
-	EdgeState       string `json:"edge_state"`
-	OriginState     string `json:"origin_state"`
+	// State is connecting, ready, origin_unavailable, owner_disconnected, expired or stopped.
+	State string `json:"state"`
 	// EndpointState is ready, custom_domain_not_ready or ended: the last two have no address.
 	EndpointState string `json:"endpoint_state"`
 	// RouteID is its one route.
 	RouteID string `json:"route_id"`
-	// Permanent: the tunnel was made lasting; the lease only serves until every edge serves the tunnel itself.
-	Permanent bool `json:"permanent,omitempty"`
 }
 
 // Leased is a temporary tunnel in one piece: the tunnel, the target of its one route and its lease. Its JSON is the
@@ -52,9 +46,6 @@ type Leased struct {
 	LeaseDeadline    time.Time
 	UserDeadline     *time.Time // the end its creator set
 	State            string
-	AllocationState  string
-	EdgeState        string
-	OriginState      string
 	CreatedAt        time.Time
 	LastRenewedAt    time.Time
 	Domains          []Domain
@@ -63,7 +54,6 @@ type Leased struct {
 	UpgradeURL       string
 	AllowedViewers   *int
 	AttachedTeamIDs  []string
-	Permanent        bool
 	Generation       int64
 	ETag             string
 	// CreateOperationID is the operation that made it. It is never part of the document.
@@ -86,8 +76,7 @@ func (l Leased) MarshalJSON() ([]byte, error) {
 		UpgradeURL: l.UpgradeURL, AllowedViewers: l.AllowedViewers, AttachedTeamIDs: l.AttachedTeamIDs, Target: &target, RouteCount: 1,
 		Protocols: []string{"http"}, Domains: domains,
 		Lease: &Lease{OwnerSessionID: l.OwnerSessionID, OwnerSessionKind: l.OwnerSessionKind, Deadline: l.LeaseDeadline, LastRenewedAt: l.LastRenewedAt,
-			State: l.State, AllocationState: l.AllocationState, EdgeState: l.EdgeState, OriginState: l.OriginState, EndpointState: l.EndpointState,
-			RouteID: l.RouteID, Permanent: l.Permanent},
+			State: l.State, EndpointState: l.EndpointState, RouteID: l.RouteID},
 	})
 }
 
@@ -115,9 +104,9 @@ func (t Tunnel) Leased() (Leased, error) {
 		ID: t.ID, Name: t.Name, AccountID: t.AccountID, ActorID: t.CreatedByActorID, OwnerMachineID: t.CreatedByHostID,
 		OwnerSessionID: t.Lease.OwnerSessionID, OwnerSessionKind: t.Lease.OwnerSessionKind, Target: *t.Target, AccessMode: t.AccessMode,
 		Endpoint: t.StableEndpoint, EndpointState: t.Lease.EndpointState, LeaseDeadline: t.Lease.Deadline, UserDeadline: t.ExpiresAt,
-		State: t.Lease.State, AllocationState: t.Lease.AllocationState, EdgeState: t.Lease.EdgeState, OriginState: t.Lease.OriginState,
+		State:     t.Lease.State,
 		CreatedAt: t.CreatedAt, LastRenewedAt: t.Lease.LastRenewedAt, Domains: t.Domains, RouteID: t.Lease.RouteID,
 		EffectiveAccess: t.EffectiveAccess, UpgradeURL: t.UpgradeURL, AllowedViewers: t.AllowedViewers, AttachedTeamIDs: t.AttachedTeamIDs,
-		Permanent: t.Lease.Permanent, Generation: t.Generation, ETag: t.ETag,
+		Generation: t.Generation, ETag: t.ETag,
 	}, nil
 }

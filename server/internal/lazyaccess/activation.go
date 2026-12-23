@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
@@ -121,6 +122,10 @@ func validRuntimeBoot(boot string) bool {
 type Activator struct {
 	DB     *db.DB
 	Leases *tunnellease.Service
+	// Tunnels reads the tunnel an activation started.
+	Tunnels interface {
+		GetTunnel(ctx context.Context, request tunnelapi.RequestContext, tunnelID string) (tunnelv1.TunnelView, error)
+	}
 	// OwnerLease is how long a runtime owner stays valid without a new observation (the server sets
 	// machineservices.LeaseFor: it must outlive a host's longest gap between reports; every use also requires the machine
 	// online). An unchanged observation renews it only once less than half is left. Zero means 30 s.
@@ -506,7 +511,7 @@ func (s *Activator) run(c activationClaim) {
 	if c.authorityDeadline.Before(end) {
 		end = c.authorityDeadline
 	}
-	result, err := s.Leases.Create(ctx, request, tunnellease.CreateRequest{OwnerMachineID: p.MachineID, OwnerSessionID: c.ownerSessionID, OwnerSessionKind: "lazy_runtime", Target: tunnellease.Target{Scheme: p.Target.Scheme, Address: p.Target.Address}, AccessMode: p.AccessMode, ExpiresAt: &end, IdempotencyKey: c.id, ReservedEndpoint: "https://" + p.Hostname, Lazy: &tunnellease.LazyBinding{PolicyID: p.ID, PolicyGeneration: p.Generation, InstallationGeneration: p.InstallationGeneration, BootID: c.boot}})
+	result, err := s.Leases.Create(ctx, request, tunnellease.CreateRequest{OwnerMachineID: p.MachineID, OwnerSessionID: c.ownerSessionID, OwnerSessionKind: "lazy_runtime", Target: tunnellease.Target{Scheme: p.Target.Scheme, Address: p.Target.Address}, AccessMode: p.AccessMode, ExpiresAt: &end, IdempotencyKey: c.id, ReservedEndpoint: "https://" + p.Hostname, Lazy: &tunnellease.LazyBinding{PolicyID: p.ID, PolicyGeneration: p.Generation, InstallationGeneration: p.InstallationGeneration}})
 	leased = result.Tunnel.ID
 	if err == nil {
 		updated, e := s.DB.Pool().Exec(ctx, `UPDATE lazy_activations SET tunnel_id=$2 WHERE activation_id=$1 AND state='running'`, c.id, leased)
@@ -519,21 +524,20 @@ func (s *Activator) run(c activationClaim) {
 		ticker := time.NewTicker(100 * time.Millisecond)
 		defer ticker.Stop()
 		for {
-			got, e := s.Leases.Get(ctx, request, leased)
+			got, e := s.Tunnels.GetTunnel(ctx, request, leased)
 			if e != nil {
 				err = e
 				break
 			}
-			if got.Tunnel.State == "ready" {
+			// A temporary tunnel's summary is its lease's state.
+			if got.SummaryCode == "ready" {
 				// The attachment and lease must be ready in the same SQL statement that
 				// publishes the activation; viewer authority is still checked separately.
-				// Readiness advances the immutable lease revision, so the admitted
-				// attachment can precede it but must never name a future revision.
 				updated, e := s.DB.Pool().Exec(ctx, `UPDATE lazy_activations SET state='ready'
 WHERE activation_id=$1 AND activation_id IN (`+currentActivationSQL+`)
- AND EXISTS(SELECT 1 FROM leased_tunnels v JOIN leased_tunnel_routes x ON x.tunnel_id=v.id
+ AND EXISTS(SELECT 1 FROM leased_tunnels v
  WHERE v.id=lazy_activations.tunnel_id AND v.terminal_state='active' AND v.lease_deadline>now()
- AND (v.user_deadline IS NULL OR v.user_deadline>now()) AND x.origin_ready AND x.expires_at>now())`, c.id)
+ AND (v.user_deadline IS NULL OR v.user_deadline>now()) AND v.summary_code='ready' AND paperboat.endpoint_route_ready(v.tunnel_route_id,now(),false))`, c.id)
 				if e != nil {
 					err = e
 					break
@@ -551,11 +555,11 @@ WHERE activation_id=$1 AND activation_id IN (`+currentActivationSQL+`)
 					break
 				}
 			}
-			if got.Tunnel.OriginState == "unavailable" {
+			if got.SummaryCode == "origin_unavailable" {
 				err = activationError("origin_unavailable")
 				break
 			}
-			if got.Tunnel.State == "stopped" || got.Tunnel.State == "expired" || got.Tunnel.State == "owner_disconnected" {
+			if got.SummaryCode == "stopped" || got.SummaryCode == "expired" || got.SummaryCode == "owner_disconnected" {
 				err = activationError("owner_replaced")
 				break
 			}
@@ -577,7 +581,7 @@ func activationRunCause(ctx context.Context, err error) error {
 		return nil
 	}
 	cause := context.Cause(ctx)
-	if cause == nil || !activationCauseOnly(err, tunnellease.ErrDispatchUncertain, context.Canceled, context.DeadlineExceeded) || !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+	if cause == nil || !activationCauseOnly(err, context.Canceled, context.DeadlineExceeded) || !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
 	return cause
@@ -588,15 +592,11 @@ func activationRunCause(ctx context.Context, err error) error {
 // to recover; it must not be reported as successful resource cleanup.
 func (s *Activator) stop(ctx context.Context, request tunnelapi.RequestContext, leased, key string) error {
 	for attempt := 0; attempt < 2; attempt++ {
-		got, err := s.Leases.Get(ctx, request, leased)
+		got, err := s.Tunnels.GetTunnel(ctx, request, leased)
 		if err != nil {
 			return err
 		}
-		generation, err := tunnelapi.ParseIfMatch(mapHeader(got.ETag), tunnellease.Kind, leased)
-		if err != nil {
-			return err
-		}
-		_, err = s.Leases.Stop(ctx, request, leased, tunnellease.MutationRequest{ExpectedGeneration: generation, IdempotencyKey: key + "_" + strconv.FormatInt(generation, 10)})
+		_, err = s.Leases.Stop(ctx, request, leased, tunnellease.MutationRequest{ExpectedGeneration: got.Generation, IdempotencyKey: key + "_" + strconv.FormatInt(got.Generation, 10)})
 		if !activationCauseIs(err, tunnelstore.ErrGenerationConflict) {
 			return err
 		}
@@ -606,7 +606,7 @@ func (s *Activator) stop(ctx context.Context, request tunnelapi.RequestContext, 
 
 func (s *Activator) fail(c activationClaim, request tunnelapi.RequestContext, leased string, cause error) {
 	cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	// A failed Create may have persisted a lease before dispatch failed.
+	// A failed Create may have persisted a lease.
 	if leased == "" {
 		err := s.DB.Pool().QueryRow(cleanup, `SELECT resource_id FROM operations WHERE account_id=$1 AND idempotency_key=$2`, c.policy.AccountID, c.id).Scan(&leased)
 		if err != nil && !activationNoRows(err) {
@@ -636,7 +636,7 @@ func activationFailureCode(cause error) string {
 	if stateError, ok := cause.(*ActivationError); ok && stateError != nil {
 		switch stateError.Code {
 		case "activation_timeout":
-			if stateError.Cause == nil || activationCauseOnly(stateError.Cause, context.DeadlineExceeded, context.Canceled, tunnellease.ErrDispatchUncertain) && (errors.Is(stateError.Cause, context.DeadlineExceeded) || errors.Is(stateError.Cause, context.Canceled)) {
+			if stateError.Cause == nil || activationCauseOnly(stateError.Cause, context.DeadlineExceeded, context.Canceled) && (errors.Is(stateError.Cause, context.DeadlineExceeded) || errors.Is(stateError.Cause, context.Canceled)) {
 				return stateError.Code
 			}
 		case "generation_conflict":
@@ -660,7 +660,7 @@ func activationFailureCode(cause error) string {
 		}
 		return "forwarding_failed"
 	}
-	if activationCauseOnly(cause, context.DeadlineExceeded, context.Canceled, tunnellease.ErrDispatchUncertain) && (errors.Is(cause, context.DeadlineExceeded) || errors.Is(cause, context.Canceled)) {
+	if activationCauseOnly(cause, context.DeadlineExceeded, context.Canceled) && (errors.Is(cause, context.DeadlineExceeded) || errors.Is(cause, context.Canceled)) {
 		return "activation_timeout"
 	}
 	if activationCauseIs(cause, tunnelstore.ErrOwnerNotFound) {

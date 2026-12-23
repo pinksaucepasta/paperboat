@@ -95,20 +95,10 @@ func captureSupportFailure(r *http.Request, status int, code string, stack *sent
 		return
 	}
 	httpaccess.MarkReported(r.Context())
-	captureSupportFault(r, status, code, stack, false, nil, causes...)
+	captureSupportFault(r, status, code, stack, causes...)
 }
 
-// captureSupportWarning records a non-5xx failure that still points at a
-// server-side fault (L41: a dispatch that reached no machine or edge), at
-// warn level, with extra non-secret log attributes.
-func captureSupportWarning(r *http.Request, status int, code string, stack *sentry.Stacktrace, attrs []any, causes ...error) {
-	if errors.Is(r.Context().Err(), context.Canceled) {
-		return
-	}
-	captureSupportFault(r, status, code, stack, true, attrs, causes...)
-}
-
-func captureSupportFault(r *http.Request, status int, code string, stack *sentry.Stacktrace, warn bool, attrs []any, causes ...error) {
+func captureSupportFault(r *http.Request, status int, code string, stack *sentry.Stacktrace, causes ...error) {
 	sc, _ := r.Context().Value(supportContextKey{}).(supportContext)
 	owner := ""
 	if sc.owner != nil {
@@ -138,12 +128,12 @@ func captureSupportFault(r *http.Request, status int, code string, stack *sentry
 	}
 	if sc.logger != nil {
 		level := slog.LevelError
-		if fault.Severity == "warning" || warn {
+		if fault.Severity == "warning" {
 			level = slog.LevelWarn
 		} else if fault.Severity == "info" {
 			level = slog.LevelInfo
 		}
-		requestLogger(r.Context(), sc.logger, fault.SupportReference).Log(fault.LogContext(r.Context()), level, "HTTP operation failed", append(fault.LogAttrs(), attrs...)...)
+		requestLogger(r.Context(), sc.logger, fault.SupportReference).Log(fault.LogContext(r.Context()), level, "HTTP operation failed", fault.LogAttrs()...)
 	}
 }
 

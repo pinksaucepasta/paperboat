@@ -47,6 +47,9 @@ VALUES
    sqlc.arg(summary_code), sqlc.arg(now), sqlc.arg(now), sqlc.arg(now))
 RETURNING *;
 
+-- name: GetTunnelsByIDV1 :many
+SELECT * FROM tunnels WHERE id = ANY(sqlc.arg(ids)::text[]);
+
 -- name: GetTunnel :one
 SELECT * FROM tunnels WHERE id = sqlc.arg(id) AND account_id = sqlc.arg(account_id);
 

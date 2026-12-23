@@ -21,6 +21,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 	"golang.org/x/net/idna"
 )
@@ -511,7 +512,7 @@ func (s *ResourceService) routeView(ctx context.Context, row dbsqlc.TunnelRoute)
 }
 
 func routeView(row dbsqlc.TunnelRoute) RouteView {
-	hostMatch := RouteHostMatch{Type: wireMatchType(row.MatchType), Hostname: nullStringValue(row.MatchHostname)}
+	hostMatch := RouteHostMatch{Type: tunnelstore.WireMatchType(row.MatchType), Hostname: nullStringValue(row.MatchHostname)}
 	if row.MatchType == "one_label_wildcard" {
 		hostMatch.Hostname = "*." + nullStringValue(row.WildcardSuffix)
 		labels := 1
@@ -521,7 +522,7 @@ func routeView(row dbsqlc.TunnelRoute) RouteView {
 	if row.OriginScheme == "https" {
 		origin.TLS = &RouteTLS{Verification: row.TlsVerification, ServerName: nullStringPointer(row.TlsServerName), CA: nullStringPointer(row.TlsCa), ClientCredentialReference: nullStringPointer(row.MtlsCredentialReference), Pin: nullStringPointer(row.TlsPin)}
 	}
-	view := RouteView{Schema: Schema, Kind: "route", ID: row.ID, TunnelID: row.TunnelID, Name: row.Name, Protocol: wireProtocol(row.Protocol), HostMatch: hostMatch,
+	view := RouteView{Schema: Schema, Kind: "route", ID: row.ID, TunnelID: row.TunnelID, Name: row.Name, Protocol: tunnelstore.WireProtocol(row.Protocol), HostMatch: hostMatch,
 		PathPrefix: nullStringPointer(row.PathPrefix), Origin: origin, Priority: row.Priority, ConnectTimeoutMS: row.ConnectTimeoutMs, IdleTimeoutMS: row.IdleTimeoutMs,
 		MaxConcurrentStreams: row.MaxConcurrentStreams, DesiredState: row.DesiredState, Generation: row.Generation,
 		ETag: tunnelapi.ETag("route", row.ID, row.Generation), PublicTCPListenerID: nullStringValue(row.PublicTcpListenerID), PublicTCPPort: row.PublicTcpPort.Int32,
@@ -943,13 +944,6 @@ func dbProtocol(value string) string {
 	}
 	return value
 }
-func wireProtocol(value string) string {
-	if value == "private_tcp" {
-		return "tcp_private"
-	}
-	return value
-}
-
 func normalizeRouteMatch(matchType, hostname, wildcardSuffix string) (string, sql.NullString, sql.NullString, error) {
 	matchType = strings.ToLower(strings.TrimSpace(matchType))
 	if matchType == "managed_exact" {
@@ -1140,13 +1134,6 @@ func normalizeIDNAHostname(value string) (string, error) {
 		return "", err
 	}
 	return ascii, nil
-}
-
-func wireMatchType(value string) string {
-	if value == "managed" {
-		return "managed_exact"
-	}
-	return value
 }
 
 func wireCertificateState(value string) string {

@@ -180,7 +180,7 @@ func (s *EdgeService) ObserveRoutes(ctx context.Context, nodeID string, observat
 		if len(tunnelRoutes) != 0 {
 			if _, err := tx.Exec(ctx, `SELECT id FROM tunnels WHERE id IN (
  SELECT e.tunnel_id FROM endpoint_routes r JOIN endpoints e ON e.id=r.endpoint_id
- WHERE r.id=ANY($1::text[]) AND e.kind='tunnel')
+ WHERE r.id=ANY($1::text[]))
  ORDER BY id FOR NO KEY UPDATE`, tunnelRoutes); err != nil {
 				return err
 			}
@@ -1051,7 +1051,7 @@ func observeEngineTunnelRoute(ctx context.Context, tx *db.Tx, nodeID string, obs
 		return err
 	}
 	var accountID, tunnelID string
-	if err := tx.QueryRow(ctx, `SELECT e.account_id,e.tunnel_id FROM endpoint_routes r JOIN endpoints e ON e.id=r.endpoint_id WHERE r.id=$1 AND e.kind='tunnel'`, observation.RouteID).Scan(&accountID, &tunnelID); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT e.account_id,e.tunnel_id FROM endpoint_routes r JOIN endpoints e ON e.id=r.endpoint_id WHERE r.id=$1`, observation.RouteID).Scan(&accountID, &tunnelID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) { // the route is no tunnel's any more: the edge's view is stale (409), not an outage
 			return ErrAssignmentConflict
 		}

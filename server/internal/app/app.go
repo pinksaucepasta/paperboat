@@ -42,7 +42,6 @@ import (
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/diagnosticuploads"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
-	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/favorites"
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
@@ -52,7 +51,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/inspectaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/jobmonitor"
 	"github.com/pinksaucepasta/paperboat/server/internal/lazyaccess"
-	"github.com/pinksaucepasta/paperboat/server/internal/leasedispatch"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinelatency"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
@@ -179,10 +177,8 @@ func New(opts Options) (*App, error) {
 	}
 	tunnelStore.ConfigureLeaseDomains(tunnelRepository)
 	tunnelLeaseService, err := tunnellease.NewService(tunnelStore, tunnellease.Config{
-		EndpointDomain:      opts.Config.Tunnel.BaseDomain,
-		CursorKey:           cursorKey[:],
-		AttachmentReadiness: endpoints.LeaseReadiness{DB: store},
-		Domains:             tunnelRepository,
+		EndpointDomain: opts.Config.Tunnel.BaseDomain,
+		Tunnels:        tunnelRepository,
 	})
 	if err != nil {
 		_ = store.Close()
@@ -253,21 +249,6 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, err
 	}
-	leaseClient, leaseDialer := helperHTTPClientWithDialer(store, opts.Config.HTTP.RequestTimeout)
-	leaseDispatcher, err := leasedispatch.New(leasedispatch.Config{
-		Resolver: leasedispatch.DBMachineRouteResolver{DB: store},
-		Signer:   mintKeys,
-		Issuer:   normalizeHelperIssuer(opts.Config.HTTP.PublicBaseURL),
-		Client:   leaseClient,
-		Prune:    leaseDialer.Prune,
-		Timeout:  opts.Config.HTTP.RequestTimeout,
-		Logger:   opts.Logger,
-	})
-	if err != nil {
-		_ = store.Close()
-		return nil, fmt.Errorf("configure temporary tunnel dispatcher: %w", err)
-	}
-	tunnelLeaseService.ConfigureDispatcher(leaseDispatcher)
 	inboxDispatcher, err := inboxdispatch.New(inboxdispatch.Config{
 		DB:     store,
 		Signer: mintKeys,
@@ -562,7 +543,7 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure tunnel carrier machine verifier: %w", err)
 	}
-	lazyActivator := &lazyaccess.Activator{DB: store, Leases: tunnelLeaseService, OwnerLease: machineservices.LeaseFor(opts.Config.UserMachines.OfflineAfter)}
+	lazyActivator := &lazyaccess.Activator{DB: store, Leases: tunnelLeaseService, Tunnels: tunnelService, OwnerLease: machineservices.LeaseFor(opts.Config.UserMachines.OfflineAfter)}
 	inspectorHandlers := &httpapi.InspectorHandlers{Access: inspectaccess.NewService(store), Machine: leaseAttachmentMachineVerifier}
 	var browserAccessHandlers *httpapi.BrowserAccessHandlers
 	var runtimeAttachmentHandler http.Handler

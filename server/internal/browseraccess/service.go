@@ -15,8 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
-
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
@@ -613,18 +611,9 @@ func resolveAuthority(ctx context.Context, tx *db.Tx, host, account string, now 
 // joinLease joins the lease l of a temporary tunnel t (null for a lasting one); leaseServes is true while it runs. A
 // machine's own name belongs to its lazy policy, never to the tunnel that serves it at the moment.
 const (
-	joinLease   = `LEFT JOIN tunnel_leases l ON l.tunnel_id=t.id AND l.converted_at IS NULL`
+	joinLease   = `LEFT JOIN tunnel_leases l ON l.tunnel_id=t.id`
 	leaseServes = `(l.tunnel_id IS NULL OR l.end_reason IS NULL AND l.owner_session_kind<>'lazy_runtime' AND l.lease_deadline>`
 )
-
-// tunnelRoute is the tunnel's own route behind the route id an edge or a machine names: the route of a temporary tunnel has
-// the tunnel's id there (endpoints.RegisterLeaseTx).
-func tunnelRoute(id, route string) string {
-	if route != "" && route == id {
-		return tunnelv1.DefaultRouteID(id)
-	}
-	return route
-}
 
 func resolveResource(ctx context.Context, tx *db.Tx, host, kind, id, route string, now time.Time) (authority, error) {
 	var a authority

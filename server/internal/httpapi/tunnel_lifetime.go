@@ -5,12 +5,10 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-
-	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 )
 
-// A tunnel is temporary while only its lease keeps it, and lasting otherwise. Both have the same routes here; the two
-// services behind them differ (tunnellease and tunnelv1).
+// A tunnel is temporary while only its lease keeps it, and lasting otherwise. Both have the same API; only what starts and
+// ends a lease is the lease service's (tunnellease).
 
 // tunnelCreateByLifetime creates a temporary tunnel when the document has a lease, and a lasting one otherwise.
 func tunnelCreateByLifetime(temporary, lasting http.Handler) http.HandlerFunc {
@@ -37,28 +35,11 @@ func tunnelByLifetime(leases TunnelLeaseAPI, temporary, lasting http.Handler) ht
 		is, err := leases.Temporary(r.Context(), tunnelIDFromPath(r))
 		switch {
 		case err != nil:
-			writeTunnelLeaseError(w, r, err)
+			writeTunnelError(w, r, err)
 		case is:
 			temporary.ServeHTTP(w, r)
 		default:
 			lasting.ServeHTTP(w, r)
 		}
 	})
-}
-
-// tunnelListByLifetime lists the temporary or the lasting tunnels, each with its own states, or both together.
-func tunnelListByLifetime(tunnels tunnelv1.API, leases TunnelLeaseAPI) http.HandlerFunc {
-	both, lasting, temporary := publicationList(tunnels, leases), tunnelList(tunnels), tunnelLeaseList(leases)
-	return func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Query().Get("lifetime") {
-		case "":
-			both(w, r)
-		case "lasting":
-			lasting(w, r)
-		case "temporary":
-			temporary(w, r)
-		default:
-			writeError(w, r, http.StatusBadRequest, "invalid_inventory_query", "lifetime must be temporary or lasting.")
-		}
-	}
 }

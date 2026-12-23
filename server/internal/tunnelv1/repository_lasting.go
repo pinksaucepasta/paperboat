@@ -9,14 +9,15 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 var (
 	// ErrTemporary refuses a change only a lasting tunnel takes: a temporary one has one route and lives with its lease.
 	ErrTemporary = errors.New("this tunnel is temporary")
-	// ErrTemporaryEnded: the tunnel ended, or somebody made it lasting already.
-	ErrTemporaryEnded = errors.New("the temporary tunnel has ended")
+	// ErrTemporaryEnded: the tunnel ended.
+	ErrTemporaryEnded = tunnelstore.ErrTunnelLeaseTerminal
 	// ErrCannotLast: its target or kind only exists while its command runs.
 	ErrCannotLast = errors.New("this tunnel cannot be made permanent")
 	// ErrLastingOwnerOnly: the tunnel belongs to the account that shared it, so only that account keeps it.
@@ -42,7 +43,7 @@ type temporaryTunnel struct {
 // temporaryTunnelSQL reads a temporary tunnel the account may manage. limited: it lists people who may open it.
 const temporaryTunnelSQL = `SELECT t.account_id,coalesce(t.owner_team_id,''),t.created_by_host_id,r.origin_scheme,t.stable_endpoint,l.owner_session_kind='lazy_runtime',
  EXISTS(SELECT 1 FROM browser_viewer_policies v WHERE v.resource_kind='tunnel' AND v.resource_id=t.id AND v.audience<>'owner'),
- l.converted_at IS NULL AND l.end_reason IS NULL AND l.lease_deadline>now() AND (t.expires_at IS NULL OR t.expires_at>now())
+ l.end_reason IS NULL AND l.lease_deadline>now() AND (t.expires_at IS NULL OR t.expires_at>now())
 FROM tunnel_leases l JOIN tunnels t ON t.id=l.tunnel_id JOIN tunnel_routes r ON r.id='rte_'||t.id||'_default'
 WHERE l.tunnel_id=$2 AND tunnel_management_allowed($1,t.id) `
 
@@ -70,8 +71,8 @@ func scanTemporary(row pgx.Row) (temporaryTunnel, error) {
 }
 
 // MakeLasting takes the time limit off a temporary tunnel. It keeps its id, address, access, allowed people, IP rules,
-// domains and team shares, and passes the checks of creating a lasting tunnel in the one transaction that changes
-// anything. Its lease keeps the temporary route up until every edge serves the lasting one (SettleLasting).
+// domains and team shares, and passes the checks of creating a lasting tunnel in the one transaction that ends
+// its lease.
 func (r *SQLRepository) MakeLasting(ctx context.Context, input LastingRecord) (MutationRecord, error) {
 	found, err := scanTemporary(r.db.Pool().QueryRow(ctx, temporaryTunnelSQL, input.Account, input.TunnelID))
 	if err != nil {
@@ -123,9 +124,8 @@ func makeLastingTx(ctx context.Context, tx *db.Tx, input LastingRecord, now time
 	if err := current.canLast(input.Account); err != nil {
 		return MutationRecord{}, err
 	}
-	// The lease ended with the time limit, so it gets the time its machine needs to renew it (every minute).
-	if _, err := tx.Exec(ctx, `UPDATE tunnel_leases SET converted_at=$2,converted_xid=pg_current_xact_id()::text::bigint,
-lease_deadline=GREATEST(lease_deadline,now()+interval '5 minutes') WHERE tunnel_id=$1`, input.TunnelID, now); err != nil {
+	// Nothing else about the tunnel changes: its route and edges go on serving, and open streams stay.
+	if _, err := tx.Exec(ctx, `DELETE FROM tunnel_leases WHERE tunnel_id=$1`, input.TunnelID); err != nil {
 		return MutationRecord{}, translate(err)
 	}
 	tunnel, err := queries.MakeTunnelLastingV1(ctx, dbsqlc.MakeTunnelLastingV1Params{ID: input.TunnelID, Name: input.Name, Now: now})
@@ -135,7 +135,7 @@ lease_deadline=GREATEST(lease_deadline,now()+interval '5 minutes') WHERE tunnel_
 	if err := authorizeHostTx(ctx, tx, input.Account, tunnel.CreatedByHostID, tunnel.AccessMode); err != nil {
 		return MutationRecord{}, err
 	}
-	if err := createConfigGeneration(ctx, queries, tunnel, input.ActorID, now); err != nil {
+	if err := createResourceConfigGeneration(ctx, queries, tunnel, input.ActorID, now); err != nil {
 		return MutationRecord{}, err
 	}
 	if err := syncEngine(ctx, tx, tunnel); err != nil {
@@ -153,32 +153,30 @@ lease_deadline=GREATEST(lease_deadline,now()+interval '5 minutes') WHERE tunnel_
 // refuseTemporaryTx fails for a tunnel that lives with its lease. It takes the lease row, so a tunnel made lasting at the
 // same moment is judged by what it is afterwards.
 func refuseTemporaryTx(ctx context.Context, tx *db.Tx, accountID, tunnelID string) error {
-	var temporary bool
-	err := tx.QueryRow(ctx, `SELECT l.converted_at IS NULL FROM tunnel_leases l JOIN tunnels t ON t.id=l.tunnel_id
-WHERE l.tunnel_id=$1 AND t.account_id=$2 FOR UPDATE OF l`, tunnelID, accountID).Scan(&temporary)
+	var id string
+	err := tx.QueryRow(ctx, `SELECT l.tunnel_id FROM tunnel_leases l JOIN tunnels t ON t.id=l.tunnel_id
+WHERE l.tunnel_id=$1 AND t.account_id=$2 FOR UPDATE OF l`, tunnelID, accountID).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
-	if err == nil && temporary {
-		return ErrTemporary
-	}
-	return translate(err)
-}
-
-// lastingDrain is how long streams already open on the temporary route may go on after every edge serves the lasting one
-// (new requests go to that).
-const lastingDrain = 15 * time.Minute
-
-// SettleLasting ends the temporary routes whose tunnel every edge serves, after lastingDrain for the streams still open on
-// them. One whose machine goes away, or whose tunnel changes, ends without this (its lease; migration 834).
-func (r *SQLRepository) SettleLasting(ctx context.Context, now time.Time) error {
-	if _, err := r.db.Pool().Exec(ctx, `UPDATE paperboat.tunnel_leases l SET serves_until=$1::timestamptz+make_interval(secs=>$2)
-WHERE l.converted_at IS NOT NULL AND l.serves_until IS NULL
- AND (SELECT bool_and(paperboat.endpoint_route_ready(er.id,$1,true)) FROM paperboat.tunnel_routes tr JOIN paperboat.endpoint_routes er ON er.tunnel_route_id=tr.id
-  WHERE tr.tunnel_id=l.tunnel_id AND tr.desired_state='active' AND tr.deleted_at IS NULL)`, now, lastingDrain.Seconds()); err != nil {
+	if err != nil {
 		return translate(err)
 	}
-	_, err := r.db.Pool().Exec(ctx, `SELECT paperboat.end_converted_tunnel_lease(tunnel_id) FROM paperboat.tunnel_leases
-WHERE converted_at IS NOT NULL AND (serves_until<=$1 OR lease_deadline<=$1)`, now)
-	return translate(err)
+	return ErrTemporary
+}
+
+// authorizeAccessTx allows a new access mode: opening a tunnel to more people passes the checks of creating one, since its
+// machine may have changed hands, and an on-demand tunnel takes its access from its policy.
+func authorizeAccessTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, mode string) error {
+	var lazy bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tunnel_leases WHERE tunnel_id=$1 AND owner_session_kind='lazy_runtime')`, tunnel.ID).Scan(&lazy); err != nil {
+		return translate(err)
+	}
+	if lazy {
+		return ErrTemporary
+	}
+	if mode == AccessPrivate {
+		return nil
+	}
+	return authorizeHostTx(ctx, tx, tunnel.AccountID, tunnel.CreatedByHostID, mode)
 }

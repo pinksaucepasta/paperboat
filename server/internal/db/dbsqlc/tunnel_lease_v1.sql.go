@@ -11,91 +11,6 @@ import (
 	"time"
 )
 
-const completeTunnelLeaseCreateOperationV1 = `-- name: CompleteTunnelLeaseCreateOperationV1 :one
-UPDATE operations
-SET phase = 'ready', state = 'succeeded', progress = 100,
-    retrying = false, outcome = 'changed', updated_at = $1,
-    completed_at = $2
-WHERE id = $3 AND account_id = $4
-  AND state IN ('pending','running')
-RETURNING id, account_id, idempotency_key, request_hash, operation_type, resource_kind, resource_id,
-          phase, state, progress, retrying, next_retry_at, error_code, outcome, result_reference,
-          correlation_id, created_at, updated_at, completed_at
-`
-
-type CompleteTunnelLeaseCreateOperationV1Params struct {
-	UpdatedAt   time.Time
-	CompletedAt sql.NullTime
-	ID          string
-	AccountID   string
-}
-
-func (q *Queries) CompleteTunnelLeaseCreateOperationV1(ctx context.Context, arg CompleteTunnelLeaseCreateOperationV1Params) (Operation, error) {
-	row := q.db.QueryRow(ctx, completeTunnelLeaseCreateOperationV1,
-		arg.UpdatedAt,
-		arg.CompletedAt,
-		arg.ID,
-		arg.AccountID,
-	)
-	var i Operation
-	err := row.Scan(
-		&i.ID,
-		&i.AccountID,
-		&i.IdempotencyKey,
-		&i.RequestHash,
-		&i.OperationType,
-		&i.ResourceKind,
-		&i.ResourceID,
-		&i.Phase,
-		&i.State,
-		&i.Progress,
-		&i.Retrying,
-		&i.NextRetryAt,
-		&i.ErrorCode,
-		&i.Outcome,
-		&i.ResultReference,
-		&i.CorrelationID,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.CompletedAt,
-	)
-	return i, err
-}
-
-const countTunnelLeasesV1 = `-- name: CountTunnelLeasesV1 :one
-SELECT count(*) FROM (SELECT paperboat.listed_tunnel_ids($1::text, $2::boolean,
-  $3::text, $4::text, $5::text, 'temporary', $6::text, $7::text, NULL, NULL, NULL) AS id) AS c
-WHERE $8::text IS NULL OR paperboat.api_token_scope_sees_item($8::text, 'tunnel', c.id)
-`
-
-type CountTunnelLeasesV1Params struct {
-	AccountID       string
-	WorkspaceSet    bool
-	WorkspaceTeamID sql.NullString
-	Q               string
-	State           string
-	Owner           string
-	MachineID       string
-	ScopedToken     sql.NullString
-}
-
-// Every temporary tunnel ListTunnelLeasesV1 can page through with the same filters.
-func (q *Queries) CountTunnelLeasesV1(ctx context.Context, arg CountTunnelLeasesV1Params) (int64, error) {
-	row := q.db.QueryRow(ctx, countTunnelLeasesV1,
-		arg.AccountID,
-		arg.WorkspaceSet,
-		arg.WorkspaceTeamID,
-		arg.Q,
-		arg.State,
-		arg.Owner,
-		arg.MachineID,
-		arg.ScopedToken,
-	)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createTunnelLeaseV1 = `-- name: CreateTunnelLeaseV1 :exec
 INSERT INTO tunnel_leases (tunnel_id, owner_machine_id, owner_session_id, owner_session_kind, lease_deadline, last_renewed_at)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -126,12 +41,12 @@ func (q *Queries) CreateTunnelLeaseV1(ctx context.Context, arg CreateTunnelLease
 const endTunnelLeasesV1 = `-- name: EndTunnelLeasesV1 :many
 WITH ended AS (
   UPDATE tunnel_leases l
-  SET end_reason = $2::text, allocation_state = $3::text, edge_state = 'released'
-  WHERE l.tunnel_id = ANY($4::text[]) AND l.end_reason IS NULL AND l.converted_at IS NULL
+  SET end_reason = $2::text
+  WHERE l.tunnel_id = ANY($3::text[]) AND l.end_reason IS NULL
   RETURNING l.tunnel_id
 ), dropped AS (
   UPDATE endpoints e SET desired_state = 'removed', updated_at = $1
-  FROM ended WHERE e.tunnel_id = ended.tunnel_id AND e.kind = 'lease'
+  FROM ended WHERE e.tunnel_id = ended.tunnel_id
 ), unrouted AS (
   UPDATE tunnel_routes r SET desired_state = 'deleted', deleted_at = $1, updated_at = $1, generation = r.generation + 1
   FROM ended WHERE r.tunnel_id = ended.tunnel_id AND r.desired_state <> 'deleted'
@@ -143,21 +58,15 @@ RETURNING t.id
 `
 
 type EndTunnelLeasesV1Params struct {
-	Now             sql.NullTime
-	EndReason       string
-	AllocationState string
-	Ids             []string
+	Now       sql.NullTime
+	EndReason string
+	Ids       []string
 }
 
 // Ends temporary tunnels: the lease keeps why, the tunnel is deleted (its row stays for the history) and the edges drop
-// its route. A tunnel made lasting is not temporary any more and is left alone.
+// its route. A tunnel made lasting has no lease any more and is left alone.
 func (q *Queries) EndTunnelLeasesV1(ctx context.Context, arg EndTunnelLeasesV1Params) ([]string, error) {
-	rows, err := q.db.Query(ctx, endTunnelLeasesV1,
-		arg.Now,
-		arg.EndReason,
-		arg.AllocationState,
-		arg.Ids,
-	)
+	rows, err := q.db.Query(ctx, endTunnelLeasesV1, arg.Now, arg.EndReason, arg.Ids)
 	if err != nil {
 		return nil, err
 	}
@@ -269,7 +178,7 @@ func (q *Queries) GetTunnelLeaseCreateOperationV1(ctx context.Context, arg GetTu
 
 const getTunnelLeaseV1 = `-- name: GetTunnelLeaseV1 :one
 
-SELECT p.id, p.name, p.endpoint, p.account_id, p.owner_team_id, p.actor_id, p.owner_machine_id, p.owner_session_id, p.owner_session_kind, p.tunnel_route_id, p.target_scheme, p.target_address, p.host_header, p.access_mode, p.lease_deadline, p.user_deadline, p.last_renewed_at, p.allocation_state, p.edge_state, p.origin_state, p.ready_at, p.terminal_state, p.created_at, p.stopped_at, p.generation, p.converted FROM leased_tunnels AS p
+SELECT p.id, p.name, p.endpoint, p.account_id, p.owner_team_id, p.actor_id, p.owner_machine_id, p.owner_session_id, p.owner_session_kind, p.tunnel_route_id, p.target_scheme, p.target_address, p.host_header, p.access_mode, p.lease_deadline, p.user_deadline, p.last_renewed_at, p.summary_code, p.terminal_state, p.created_at, p.stopped_at, p.generation FROM leased_tunnels AS p
 WHERE p.id = $1 AND p.account_id = $2
 `
 
@@ -301,15 +210,11 @@ func (q *Queries) GetTunnelLeaseV1(ctx context.Context, arg GetTunnelLeaseV1Para
 		&i.LeaseDeadline,
 		&i.UserDeadline,
 		&i.LastRenewedAt,
-		&i.AllocationState,
-		&i.EdgeState,
-		&i.OriginState,
-		&i.ReadyAt,
+		&i.SummaryCode,
 		&i.TerminalState,
 		&i.CreatedAt,
 		&i.StoppedAt,
 		&i.Generation,
-		&i.Converted,
 	)
 	return i, err
 }
@@ -317,7 +222,7 @@ func (q *Queries) GetTunnelLeaseV1(ctx context.Context, arg GetTunnelLeaseV1Para
 const listLapsedTunnelLeasesV1 = `-- name: ListLapsedTunnelLeasesV1 :many
 SELECT l.tunnel_id
 FROM tunnel_leases AS l JOIN tunnels AS t ON t.id = l.tunnel_id
-WHERE l.end_reason IS NULL AND l.converted_at IS NULL AND l.lease_deadline <= $1::timestamptz
+WHERE l.end_reason IS NULL AND l.lease_deadline <= $1::timestamptz
   -- A foreground tunnel lives as long as its command runs, however long the owner machine is offline or asleep: a lapsed
   -- lease_deadline only ends it once its owner has been online for a grace and still did not renew. An end time ends any.
   AND (t.expires_at <= $1::timestamptz OR NOT (l.owner_session_kind = 'foreground' OR (l.owner_session_kind = 'local_lease' AND t.expires_at IS NULL))
@@ -358,7 +263,7 @@ func (q *Queries) ListLapsedTunnelLeasesV1(ctx context.Context, arg ListLapsedTu
 const listLostTunnelLeasesV1 = `-- name: ListLostTunnelLeasesV1 :many
 SELECT l.tunnel_id
 FROM tunnel_leases AS l JOIN tunnels AS t ON t.id = l.tunnel_id
-WHERE l.end_reason IS NULL AND l.converted_at IS NULL
+WHERE l.end_reason IS NULL
   AND ((l.lease_deadline > $1::timestamptz AND (
       (l.owner_session_kind = 'lazy_runtime' AND l.last_renewed_at <= $2::timestamptz)
       -- A foreground tunnel is kept while its owner machine is offline or asleep (the machine goes offline 90 s after its
@@ -431,92 +336,6 @@ func (q *Queries) ListLostTunnelLeasesV1(ctx context.Context, arg ListLostTunnel
 	return items, nil
 }
 
-const listTunnelLeasesV1 = `-- name: ListTunnelLeasesV1 :many
-SELECT c.id, c.name, c.endpoint, c.account_id, c.owner_team_id, c.actor_id, c.owner_machine_id, c.owner_session_id, c.owner_session_kind, c.tunnel_route_id, c.target_scheme, c.target_address, c.host_header, c.access_mode, c.lease_deadline, c.user_deadline, c.last_renewed_at, c.allocation_state, c.edge_state, c.origin_state, c.ready_at, c.terminal_state, c.created_at, c.stopped_at, c.generation, c.converted FROM leased_tunnels AS c
-WHERE c.id IN (SELECT paperboat.listed_tunnel_ids($1::text, $2::boolean, $3::text,
-  $4::text, $5::text, 'temporary', $6::text, $7::text,
-  $8::timestamptz, $9::text,
-  CASE WHEN $10::text IS NULL THEN $11::integer END)) -- the page is cut after a token's scope
- AND ($10::text IS NULL OR paperboat.api_token_scope_sees_item($10::text, 'tunnel', c.id))
-ORDER BY c.created_at DESC, c.id DESC
-LIMIT $11
-`
-
-type ListTunnelLeasesV1Params struct {
-	AccountID       string
-	WorkspaceSet    bool
-	WorkspaceTeamID sql.NullString
-	Q               string
-	State           string
-	Owner           string
-	MachineID       string
-	AfterCreatedAt  sql.NullTime
-	AfterID         sql.NullString
-	ScopedToken     sql.NullString
-	RowLimit        int32
-}
-
-// One page of the temporary tunnels the account may manage, ended ones too when the state asks for them
-// (listed_tunnel_ids: each host check once per host, each row decided only until the page is full).
-func (q *Queries) ListTunnelLeasesV1(ctx context.Context, arg ListTunnelLeasesV1Params) ([]LeasedTunnel, error) {
-	rows, err := q.db.Query(ctx, listTunnelLeasesV1,
-		arg.AccountID,
-		arg.WorkspaceSet,
-		arg.WorkspaceTeamID,
-		arg.Q,
-		arg.State,
-		arg.Owner,
-		arg.MachineID,
-		arg.AfterCreatedAt,
-		arg.AfterID,
-		arg.ScopedToken,
-		arg.RowLimit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []LeasedTunnel
-	for rows.Next() {
-		var i LeasedTunnel
-		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.Endpoint,
-			&i.AccountID,
-			&i.OwnerTeamID,
-			&i.ActorID,
-			&i.OwnerMachineID,
-			&i.OwnerSessionID,
-			&i.OwnerSessionKind,
-			&i.TunnelRouteID,
-			&i.TargetScheme,
-			&i.TargetAddress,
-			&i.HostHeader,
-			&i.AccessMode,
-			&i.LeaseDeadline,
-			&i.UserDeadline,
-			&i.LastRenewedAt,
-			&i.AllocationState,
-			&i.EdgeState,
-			&i.OriginState,
-			&i.ReadyAt,
-			&i.TerminalState,
-			&i.CreatedAt,
-			&i.StoppedAt,
-			&i.Generation,
-			&i.Converted,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const lockTunnelLeaseV1 = `-- name: LockTunnelLeaseV1 :one
 SELECT tunnel_id FROM tunnel_leases WHERE tunnel_id = $1 FOR UPDATE
 `
@@ -526,111 +345,6 @@ func (q *Queries) LockTunnelLeaseV1(ctx context.Context, id string) (string, err
 	var tunnel_id string
 	err := row.Scan(&tunnel_id)
 	return tunnel_id, err
-}
-
-const markTunnelLeaseCreateOperationUncertainV1 = `-- name: MarkTunnelLeaseCreateOperationUncertainV1 :one
-UPDATE operations AS operation
-SET phase = 'dispatch', state = 'uncertain', progress = 60,
-    retrying = true, error_code = $1, outcome = 'uncertain',
-    updated_at = $2, completed_at = NULL
-WHERE operation.id = (
-	SELECT candidate.id FROM operations AS candidate
-	WHERE candidate.account_id = $3
-	  AND candidate.resource_kind = 'tunnel'
-	  AND candidate.resource_id = $4
-	  AND candidate.operation_type = 'tunnel.create'
-	ORDER BY candidate.created_at DESC, candidate.id LIMIT 1
-)
-AND operation.account_id = $3
-AND operation.state IN ('pending','running','uncertain')
-RETURNING id, account_id, idempotency_key, request_hash, operation_type, resource_kind, resource_id,
-          phase, state, progress, retrying, next_retry_at, error_code, outcome, result_reference,
-          correlation_id, created_at, updated_at, completed_at
-`
-
-type MarkTunnelLeaseCreateOperationUncertainV1Params struct {
-	ErrorCode  sql.NullString
-	UpdatedAt  time.Time
-	AccountID  string
-	ResourceID sql.NullString
-}
-
-// A dispatch timeout or connection loss is not proof that the host did not
-// accept the one-shot request. Keep the lease active and mark only the
-// original create operation uncertain so a later replay can retry the same
-// operation/lease without reporting readiness.
-func (q *Queries) MarkTunnelLeaseCreateOperationUncertainV1(ctx context.Context, arg MarkTunnelLeaseCreateOperationUncertainV1Params) (Operation, error) {
-	row := q.db.QueryRow(ctx, markTunnelLeaseCreateOperationUncertainV1,
-		arg.ErrorCode,
-		arg.UpdatedAt,
-		arg.AccountID,
-		arg.ResourceID,
-	)
-	var i Operation
-	err := row.Scan(
-		&i.ID,
-		&i.AccountID,
-		&i.IdempotencyKey,
-		&i.RequestHash,
-		&i.OperationType,
-		&i.ResourceKind,
-		&i.ResourceID,
-		&i.Phase,
-		&i.State,
-		&i.Progress,
-		&i.Retrying,
-		&i.NextRetryAt,
-		&i.ErrorCode,
-		&i.Outcome,
-		&i.ResultReference,
-		&i.CorrelationID,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.CompletedAt,
-	)
-	return i, err
-}
-
-const observeTunnelLeaseV1 = `-- name: ObserveTunnelLeaseV1 :one
-WITH observed AS (
-  UPDATE tunnel_leases
-  SET allocation_state = $1::text, edge_state = $2::text, origin_state = $3::text,
-      ready_at = CASE WHEN $1::text = 'ready' AND $2::text = 'ready' AND $3::text = 'ready'
-        THEN COALESCE(ready_at, $4::timestamptz) ELSE ready_at END
-  WHERE tunnel_id = $5 AND end_reason IS NULL
-  RETURNING tunnel_id, converted_at
-), moved AS (
-  UPDATE tunnels t SET generation = t.generation + 1
-  FROM observed WHERE t.id = observed.tunnel_id AND observed.converted_at IS NULL AND t.generation = $6
-  RETURNING t.id
-)
-SELECT (EXISTS(SELECT 1 FROM moved) OR EXISTS(SELECT 1 FROM observed WHERE converted_at IS NOT NULL))::boolean AS observed
-`
-
-type ObserveTunnelLeaseV1Params struct {
-	AllocationState    string
-	EdgeState          string
-	OriginState        string
-	Now                time.Time
-	ID                 string
-	ExpectedGeneration int64
-}
-
-// What the owner machine reports about the running tunnel; false when the tunnel changed meanwhile. It moves the
-// generation, except next to a lasting route: there the generation is the tunnel's configuration, and a change of it
-// deletes this lease, so the tunnel's row is not even locked (a change locks the tunnel before the lease).
-func (q *Queries) ObserveTunnelLeaseV1(ctx context.Context, arg ObserveTunnelLeaseV1Params) (bool, error) {
-	row := q.db.QueryRow(ctx, observeTunnelLeaseV1,
-		arg.AllocationState,
-		arg.EdgeState,
-		arg.OriginState,
-		arg.Now,
-		arg.ID,
-		arg.ExpectedGeneration,
-	)
-	var observed bool
-	err := row.Scan(&observed)
-	return observed, err
 }
 
 const renewTunnelLeaseV1 = `-- name: RenewTunnelLeaseV1 :execrows

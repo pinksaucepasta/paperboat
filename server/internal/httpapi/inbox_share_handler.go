@@ -22,26 +22,25 @@ func userMachineInboxShare(machines inboxAuthority, inbox InboxAPI, leases Tunne
 		ExpiresAt  *time.Time `json:"expires_at"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
-		raw, _, err := readTunnelLeaseJSON(r, true)
-		if err != nil {
-			writeTunnelLeaseError(w, r, err)
+		raw, ok := readTunnelRequestBody(w, r)
+		if !ok {
 			return
 		}
 		key, err := tunnelapi.ParseIdempotencyKey(r.Header)
 		if err != nil {
-			writeTunnelLeaseError(w, r, err)
+			writeTunnelError(w, r, err)
 			return
 		}
 		var body request
-		if err := decodeTunnelLeaseBody(raw, &body); err != nil {
-			writeTunnelLeaseError(w, r, err)
+		if !decodeTunnelJSON(raw, &body) {
+			writeTunnelError(w, r, fmt.Errorf("%w: invalid share document", tunnellease.ErrInvalidInput))
 			return
 		}
 		if body.ExpiresAt == nil {
-			writeTunnelLeaseError(w, r, fmt.Errorf("%w: expires_at is required", tunnellease.ErrInvalidInput))
+			writeTunnelError(w, r, fmt.Errorf("%w: expires_at is required", tunnellease.ErrInvalidInput))
 			return
 		}
-		requestContext, ok := tunnelAPIRequestContext(w, r)
+		requestContext, ok := tunnelRequestFromHTTP(w, r)
 		if !ok || !authorizeInbox(w, r, machines, requestContext.Actor.AccountID, true) {
 			return
 		}
@@ -68,7 +67,7 @@ func userMachineInboxShare(machines inboxAuthority, inbox InboxAPI, leases Tunne
 			Domains: []string{}, IdempotencyKey: key,
 		})
 		if err != nil {
-			writeTunnelLeaseError(w, r, err)
+			writeTunnelError(w, r, err)
 			return
 		}
 		writeLeaseCreateResult(w, result)

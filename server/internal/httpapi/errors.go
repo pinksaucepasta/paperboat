@@ -202,7 +202,7 @@ func pureMachineProofDenials(err error) (rejected bool) {
 	return rejected
 }
 
-func writeLeaseMachineProofFailure(w http.ResponseWriter, r *http.Request, err error) {
+func writeTunnelMachineProofFailure(w http.ResponseWriter, r *http.Request, err error) {
 	if writeClockSkew(w, r, err) {
 		return
 	}

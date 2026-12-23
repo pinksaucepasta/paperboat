@@ -124,8 +124,8 @@ func isStreamingRoute(r *http.Request) bool {
 		// representation is an ordinary request and keeps the request timeout.
 		return !strings.HasSuffix(r.URL.Path, "/events") || acceptsEventStream(r)
 	}
-	// The edge's endpoint pull is held up to runtimewire.MaximumEndpointWaitMilliseconds for a change.
-	return (r.Method == http.MethodPost && isMachineEventsWait(r.URL.Path)) || isReleaseDownload(r) || (r.Method == http.MethodPost && r.URL.Path == runtimewire.EdgeEndpointPullPath)
+	// The edge's tunnel-change pull is held up to its wait limit for a change.
+	return (r.Method == http.MethodPost && isMachineEventsWait(r.URL.Path)) || isReleaseDownload(r) || (r.Method == http.MethodPost && r.URL.Path == runtimewire.EdgeTunnelChangesPath)
 }
 
 // acceptsEventStream reports whether the client asked for a text/event-stream representation. It picks the

@@ -21,12 +21,7 @@ func (s *Service) AuthorizeIngress(ctx context.Context, input AuthorizeInput) (D
 		return Decision{}, ErrIdentityUnavailable
 	}
 	evidence := connectorprotocol.PrivateAccessOpen{Schema: connectorprotocol.PrivateAccessSchema, Kind: connectorprotocol.PrivateAccessKind, Grant: input.Grant, Request: connectorprotocol.PrivateAccessRequest(input.Request)}
-	var current connectorprotocol.IngressDecision
-	if connectorprotocol.LeasedRoute(input.Request.ResourceID, input.Request.RouteID) {
-		current, err = s.ingress.NativeLease(ctx, input.Edge.NodeID, input.Edge.ProcessEpoch, evidence)
-	} else {
-		current, err = s.ingress.RestrictedRoute(ctx, input.Edge.NodeID, input.Edge.ProcessEpoch, "private", input.Request.RouteID, input.Request.Host)
-	}
+	current, err := s.ingress.RestrictedRoute(ctx, input.Edge.NodeID, input.Edge.ProcessEpoch, "private", input.Request.RouteID, input.Request.Host)
 	if err != nil {
 		if pureExpectedPrivateAccessError(err, connectorprotocol.ErrIngressDenied) {
 			return s.deny(ctx, input, ReasonWrongRoute, s.clock().UTC(), "ingress")
