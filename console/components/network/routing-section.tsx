@@ -3,7 +3,7 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
-import { edgesQuery, useApiQuery, type Workspace } from "@/lib/api"
+import { managesWorkspace, edgesQuery, useApiQuery, type Workspace } from "@/lib/api"
 import {
   edgePairQuery,
   liveOf,
@@ -44,8 +44,7 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
   const scope = scopeOf(workspace)
   const id = workspace?.id ?? ""
   // Until the workspace is known the button is there (disabled), so it does not appear after the rows.
-  const manage =
-    !workspace || workspace.kind === "personal" || workspace?.role === "owner" || workspace?.role === "admin"
+  const manage = managesWorkspace(workspace)
   const [changing, setChanging] = useShellState("network/routing-section.tsx:changing", false)
   const regions = useApiQuery({ ...regionsQuery(scope), enabled: Boolean(workspace) })
   const pair = useApiQuery({ ...edgePairQuery(id), enabled: Boolean(workspace) })

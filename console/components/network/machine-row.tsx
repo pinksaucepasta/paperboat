@@ -28,6 +28,7 @@ import { useNow } from "@/lib/use-now"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { StatusDot } from "@/components/machine-status"
+import { managesWorkspace, useWorkspace } from "@/lib/api"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { Time } from "@/components/time"
 import { errorToast } from "@/components/error-reference"
@@ -85,6 +86,7 @@ function nodeState(
 /** One machine of a region: name and status dot, version, status, last seen, and its menu. */
 export function MachineRow({ node }: { node: Node }) {
   const queryClient = useQueryClient()
+  const manage = managesWorkspace(useWorkspace())
   const [removing, setRemoving] = useState(false)
   const [draining, setDraining] = useState<"drain" | "move">()
   const state = nodeState(node, useNow(), useTimeFormat())
@@ -125,7 +127,7 @@ export function MachineRow({ node }: { node: Node }) {
   })
   const entries: Entry[] = [
     { kind: "item", label: "Copy address", icon: CopyIcon, onSelect: () => void copyWithToast(node.host, "Address") },
-    ...(tunnel
+    ...(manage && tunnel
       ? ([
           {
             kind: "item",
@@ -136,7 +138,7 @@ export function MachineRow({ node }: { node: Node }) {
           },
         ] satisfies Entry[])
       : []),
-    ...(available && !node.installations.some(updating)
+    ...(manage && available && !node.installations.some(updating)
       ? ([
           {
             kind: "item",
@@ -147,8 +149,8 @@ export function MachineRow({ node }: { node: Node }) {
           },
         ] satisfies Entry[])
       : []),
-    { kind: "separator" },
-    ...(node.draining
+    ...(manage ? ([{ kind: "separator" }] satisfies Entry[]) : []),
+    ...(manage && node.draining
       ? ([
           {
             kind: "item",
@@ -159,9 +161,13 @@ export function MachineRow({ node }: { node: Node }) {
           },
         ] satisfies Entry[])
       : []),
-    { kind: "item", label: "Drain", icon: PauseIcon, onSelect: () => setDraining("drain") },
-    { kind: "item", label: "Drain and move", icon: ArrowsLeftRightIcon, onSelect: () => setDraining("move") },
-    { kind: "item", label: "Remove machine", icon: TrashIcon, destructive: true, onSelect: () => setRemoving(true) },
+    ...(manage
+      ? ([
+          { kind: "item", label: "Drain", icon: PauseIcon, onSelect: () => setDraining("drain") },
+          { kind: "item", label: "Drain and move", icon: ArrowsLeftRightIcon, onSelect: () => setDraining("move") },
+          { kind: "item", label: "Remove machine", icon: TrashIcon, destructive: true, onSelect: () => setRemoving(true) },
+        ] satisfies Entry[])
+      : []),
   ]
   return (
     <RowMenus

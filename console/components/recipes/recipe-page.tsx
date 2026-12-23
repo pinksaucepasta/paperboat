@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { meQuery, useApiQuery, useWorkspace } from "@/lib/api"
+import { managesWorkspace, meQuery, useApiQuery, useWorkspace } from "@/lib/api"
 import { madeBy } from "@/lib/policy"
 import { failedSections, recipeQuery, type RecipeMachine } from "@/lib/recipes"
 import { sections } from "@/lib/sections"
@@ -40,20 +40,23 @@ export function RecipePage({ name }: { name: string }) {
     )
   }
   const { recipe, machines } = query.data
+  const manage = managesWorkspace(workspace)
   const limit = recipe.max_machines ? ` of ${recipe.max_machines}` : ""
   return (
     <div className="flex flex-col gap-8">
       <Section
         title="Recipe"
         action={
-          <div className="flex gap-2">
-            <Button variant="outline" size="lg" onClick={() => setDialog("rotate")}>
-              Rotate token
-            </Button>
-            <Button size="lg" render={<Link href={`${base}/${encodeURIComponent(recipe.name)}/edit`} />}>
-              Edit
-            </Button>
-          </div>
+          manage && (
+            <div className="flex gap-2">
+              <Button variant="outline" size="lg" onClick={() => setDialog("rotate")}>
+                Rotate token
+              </Button>
+              <Button size="lg" render={<Link href={`${base}/${encodeURIComponent(recipe.name)}/edit`} />}>
+                Edit
+              </Button>
+            </div>
+          )
         }
       >
         <Row label="Revision">{recipe.revision}</Row>
@@ -83,12 +86,14 @@ export function RecipePage({ name }: { name: string }) {
           </ul>
         )}
       </section>
-      <DangerZone
-        title="Revoke this recipe"
-        description="Its token stops working and its machines are removed."
-        action="Revoke"
-        onAction={() => setDialog("revoke")}
-      />
+      {manage && (
+        <DangerZone
+          title="Revoke this recipe"
+          description="Its token stops working and its machines are removed."
+          action="Revoke"
+          onAction={() => setDialog("revoke")}
+        />
+      )}
       {dialog === "rotate" && (
         <RotateRecipe workspace={workspace.id} recipe={recipe} onClose={() => setDialog(undefined)} />
       )}

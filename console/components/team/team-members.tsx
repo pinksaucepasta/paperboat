@@ -195,7 +195,7 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
         )}
       </header>
 
-      {team.data.suspended && <SuspendedNotice owner={actor === "owner"} />}
+      {team.data.suspended && <SuspendedNotice billing={actor === "owner" || actor === "billing"} />}
 
       <TeamTabs team={team.data.team_id} role={actor} tab={tab} />
       {shows("security") ? (
@@ -250,18 +250,18 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
 }
 
 /** A suspended team keeps its members but nothing else works (409 team_suspended on changes). */
-function SuspendedNotice({ owner }: { owner: boolean }) {
+function SuspendedNotice({ billing }: { billing: boolean }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg bg-destructive/5 px-4 py-3 text-sm dark:bg-destructive/10">
       <span className="text-destructive">
-        This team is suspended: members, machines and sharing are paused until the owner restores it.
+        This team is suspended: members, machines and sharing are paused until it is restored.
       </span>
-      {owner ? (
+      {billing ? (
         <Button nativeButton={false} render={<Link href="/billing" />}>
           Restore billing
         </Button>
       ) : (
-        <span className="text-muted-foreground">Ask the team owner to restore the team.</span>
+        <span className="text-muted-foreground">Ask the team’s owner or a billing admin to restore it.</span>
       )}
     </div>
   )
