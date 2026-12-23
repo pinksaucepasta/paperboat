@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 
@@ -60,12 +61,18 @@ const (
 	// TopicLANRequests moves when the server queues LAN work for this machine: a discovery, a Wake-on-LAN or a
 	// common-port check of a published host (GET /v1/runtime-lan-requests).
 	TopicLANRequests Topic = "lan_requests"
+	// TopicPresence moves when a machine this account lists comes online or goes offline.
+	TopicPresence Topic = "presence"
+	// TopicEdges moves when Paperboat's edges changed: one started, came back or left. Every machine hears it.
+	TopicEdges Topic = "edges"
 )
 
 const (
-	// DefaultFallbackInterval is how often a subscriber still refreshes while the wait loop is healthy: only the
-	// safety net for a missed event (Tailscale pushes its netmap changes; PR-03 budget, 5 minutes).
-	DefaultFallbackInterval = 5 * time.Minute
+	// DefaultFallbackInterval is how often a subscriber still refreshes while the wait loop is healthy. A topic's
+	// generation is stored and every wait compares it, so no change is missed, not even one made while waits failed:
+	// this is only the net under a mistake in that (Tailscale and Headscale send no refresh at all while a map stream is
+	// up). A refresh that failed is repeated with Retry, not after this.
+	DefaultFallbackInterval = time.Hour
 	// requestTimeout exceeds the 55 s the server holds a request (machineevents.MaxWait), with room for the round trip.
 	requestTimeout = 70 * time.Second
 	// WaitTimeout bounds one wait made by a caller's own client; see requestTimeout.
@@ -73,6 +80,13 @@ const (
 	minBackoff    = time.Second
 	maxBackoff    = 30 * time.Second
 	responseLimit = 4 << 10
+	// A break in the stream this short (a server restart or a rollout) wakes only the consumers whose topics moved
+	// meanwhile; the others refresh once at a random time within recoverySpread, in case a request of theirs fell into
+	// it. Every machine of a restarted server refreshing everything at once was the largest load it ever saw. After a
+	// longer one (an outage, a laptop that slept) everybody refreshes at once.
+	shortBreak     = 20 * time.Second
+	shortSilence   = 2 * time.Minute
+	recoverySpread = 5 * time.Minute
 )
 
 // ErrInvalid reports a Hub configured without what it needs.
@@ -107,6 +121,8 @@ type Hub struct {
 	known         map[Topic]int64
 	healthy       bool
 	invalidations uint64        // wakes without a topic generation change (401 or recovery)
+	heard         time.Time     // wall clock of the last answer or healthy push: it also counts the time asleep
+	broke         time.Time     // when the healthy stream last failed
 	lastPush      time.Time     // nonzero for locally forwarded events; health expires if the worker stops
 	changed       chan struct{} // closed and replaced when a topic is first subscribed
 	// recovered gets one token each time the wait loop succeeds again after failing: the control plane is
@@ -239,6 +255,12 @@ func (h *Hub) Shutdown(ctx context.Context) error {
 func (h *Hub) run(ctx context.Context) {
 	backoff := time.Duration(0)
 	failing := false
+	var later *time.Timer // the refresh of everybody after a short break
+	defer func() {
+		if later != nil {
+			later.Stop()
+		}
+	}()
 	streak := errorreport.Streak{Component: "paperboat-daemon", Operation: "machine_events", Code: "control_request_failed"}
 	for ctx.Err() == nil {
 		topics, changed := h.snapshot()
@@ -284,16 +306,24 @@ func (h *Hub) run(ctx context.Context) {
 		recoveredNow := failing
 		failing, backoff = false, 0
 		streak.Succeed(ctx)
+		short := h.shortBreak()
+		h.deliver(moved) // first, so that nobody trusts what it holds between the recovery and the news
 		h.setHealthy(true)
-		if recoveredNow {
-			select {
-			case h.recovered <- struct{}{}:
-			default:
-			}
-			// A change made while the stream was down was never announced: every consumer renews once now.
-			h.wakeAll()
+		if !recoveredNow {
+			continue
 		}
-		h.deliver(moved)
+		select {
+		case h.recovered <- struct{}{}:
+		default:
+		}
+		if !short {
+			h.wakeAll()
+			continue
+		}
+		if later != nil {
+			later.Stop()
+		}
+		later = time.AfterFunc(time.Duration(jitterrand.Int64N(int64(recoverySpread))), h.wakeAll)
 	}
 }
 
@@ -333,10 +363,32 @@ func (h *Hub) wakeAll() {
 	}
 }
 
+// shortBreak reports whether the stream that is back was only briefly gone.
+func (h *Hub) shortBreak() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.shortBreakLocked()
+}
+
+func (h *Hub) shortBreakLocked() bool {
+	return !h.heard.IsZero() && time.Now().Round(0).Sub(h.heard) < shortSilence && time.Since(h.broke) < shortBreak
+}
+
+func (h *Hub) setHealthyLocked(value bool) (broke bool) {
+	broke = h.healthy && !value
+	h.healthy = value
+	if value {
+		h.heard = time.Now().Round(0)
+	}
+	if broke {
+		h.broke = time.Now()
+	}
+	return broke
+}
+
 func (h *Hub) setHealthy(value bool) {
 	h.mu.Lock()
-	broke := h.healthy && !value
-	h.healthy = value
+	broke := h.setHealthyLocked(value)
 	h.mu.Unlock()
 	if broke {
 		select {
@@ -452,8 +504,8 @@ func (s *Subscription) Wait(ctx context.Context, base time.Duration) bool {
 			return true
 		}
 	}
-	started := time.Now()
-	timer := time.NewTimer(base)
+	started, fallback := time.Now(), backoff.Spread(s.hub.fallback)
+	timer := time.NewTimer(min(base, fallback))
 	defer timer.Stop()
 	for {
 		select {
@@ -462,11 +514,26 @@ func (s *Subscription) Wait(ctx context.Context, base time.Duration) bool {
 		case <-s.wake:
 			return true
 		case <-timer.C:
-			if !s.hub.Healthy() || time.Since(started) >= s.hub.fallback {
+			if !s.hub.Healthy() || time.Since(started) >= fallback {
 				return true
 			}
-			timer.Reset(base)
+			timer.Reset(min(base, fallback-time.Since(started)))
 		}
+	}
+}
+
+// Retry is Wait for a consumer whose last refresh failed: it returns when the topic changed, or after the given time however
+// healthy the wait loop is. It reports false when ctx ended first.
+func (s *Subscription) Retry(ctx context.Context, after time.Duration) bool {
+	timer := time.NewTimer(after)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-s.Changed():
+		return true
+	case <-timer.C:
+		return true
 	}
 }
 

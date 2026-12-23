@@ -115,7 +115,7 @@ func TestPostgresAuditStreamFlows(t *testing.T) {
 	secret := d.SigningSecret
 	exec(`UPDATE paperboat.audit_stream_destinations SET url=$2 WHERE team_id=$1`, team, srv.URL)
 	flow("before", true, "1 minute")
-	audited("team.flows_exported")
+	audited("flow_log.exported")
 	reqs := take()
 	if len(reqs) != 1 || strings.Contains(reqs[0].body, `"log":"flow"`) || !strings.Contains(reqs[0].body, `"log":"audit","id":`) {
 		t.Fatalf("flows off delivered %+v", reqs)
@@ -188,11 +188,11 @@ func TestPostgresAuditStreamFlows(t *testing.T) {
 	failFlows = true
 	mu.Unlock()
 	_, flowBefore, _ := cursors()
-	audited("team.recording_commands_listed")
+	audited("recording.commands_listed")
 	flow("failing", true, "1 minute")
 	reqs = take()
 	auditAfter, flowAfter, attempts := cursors()
-	if len(reqs) != 1 || !strings.Contains(reqs[0].body, "team.recording_commands_listed") || auditAfter == auditBefore || flowAfter != flowBefore || attempts != 1 {
+	if len(reqs) != 1 || !strings.Contains(reqs[0].body, "recording.commands_listed") || auditAfter == auditBefore || flowAfter != flowBefore || attempts != 1 {
 		t.Fatalf("partial failure: reqs=%d audit %d->%d flow %d->%d attempts=%d", len(reqs), auditBefore, auditAfter, flowBefore, flowAfter, attempts)
 	}
 	if list, _ := s.List(ctx, owner, team); list[0].LastError == "" || list[0].FlowsPending != 1 {

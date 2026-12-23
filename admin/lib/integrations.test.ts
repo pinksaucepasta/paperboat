@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { integrationState, notConfiguredLine } from "@/lib/integrations"
+import { integrationState } from "@/lib/integrations"
 
 // Both states of every optional integration the panel reads: unset is not an error, down is a different one.
 const integrations = [
@@ -12,7 +12,6 @@ for (const i of integrations) {
   test(`${i.name}: unset and down are told apart`, () => {
     expect(integrationState(i.unset)).toEqual({ kind: "not_configured" })
     expect(integrationState(i.down)).toEqual({ kind: "down", provider: i.name })
-    expect(notConfiguredLine[i.unset]).toContain(i.name)
   })
 }
 

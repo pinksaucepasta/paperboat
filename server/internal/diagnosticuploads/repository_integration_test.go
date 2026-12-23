@@ -149,7 +149,7 @@ func TestSQLRepositoryDiagnosticUploadLifecycle(t *testing.T) {
 		t.Fatalf("an unlisted reference resolved: %v %v", found, err)
 	}
 	var completionAudits int
-	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_type='diagnostic_upload' AND resource_id=$1 AND event_type='diagnostic_upload.completed'`, intent.ID).Scan(&completionAudits); err != nil {
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_type='diagnostic_upload' AND resource_id=$1 AND event_type='diagnostics.uploaded'`, intent.ID).Scan(&completionAudits); err != nil {
 		t.Fatal(err)
 	}
 	if completionAudits != 1 {

@@ -221,7 +221,6 @@ func (c *Core) methods() map[string]handler {
 		"terminal.sessions":     c.terminalSessions,
 		"terminals.list":        c.terminalsList,
 		"terminals.details":     c.terminalsDetails,
-		"previews.list":         c.previewsList,
 		"tunnels.list":          c.tunnelsList,
 		"console.url":           c.consoleURL,
 		"usage.get":             c.usageGet, // usage.go
@@ -505,8 +504,6 @@ func stepName(area string) string {
 		return "Setting up the certificate"
 	case "terminals":
 		return "Listing terminals"
-	case "previews":
-		return "Listing previews"
 	case "tunnels":
 		return "Listing tunnels"
 	case "console":

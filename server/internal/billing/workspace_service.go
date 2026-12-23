@@ -71,7 +71,7 @@ type PlanFacts struct {
 	// RelayMbit is the relay speed, ThrottleMbit the speed once the included traffic is used up.
 	RelayMbit    float64 `json:"relay_mbit"`
 	ThrottleMbit float64 `json:"throttle_mbit"`
-	// Limits holds each count limit, nil where the plan has none; public_tcp and public_udp are per seat for a team.
+	// Limits holds each count limit, nil where the plan has none; raw_tunnels is per seat for a team.
 	Limits map[planlimits.Kind]*int `json:"limits"`
 }
 
@@ -108,27 +108,12 @@ func (s *WorkspaceService) Overview(ctx context.Context, account, team string) (
 		if err != nil {
 			return err
 		}
-		if out.Limits, out.BrowserSignInRequired, err = planlimits.OverviewTx(ctx, tx, planlimits.Scope{Account: account, Team: team}); err != nil {
+		overview, err := planlimits.OverviewTx(ctx, tx, planlimits.Scope{Account: account, Team: team})
+		if err != nil {
 			return err
 		}
+		out.Limits, out.BrowserSignInRequired, out.SeatsGranted, out.SSOAddon, out.SCIMAddon = overview.Usage, overview.Gated, overview.Seats, overview.SSO, overview.SCIM
 		addProductLimits(&out, team != "")
-		if team != "" {
-			if seats, overridden, err := planlimits.SeatsOverrideTx(ctx, tx, team); err != nil {
-				return err
-			} else if overridden {
-				out.SeatsGranted = &seats
-			}
-			var until sql.NullTime
-			if err = tx.QueryRow(ctx, `SELECT coalesce(addon,''),addon_until FROM billing_workspaces WHERE id=$1`, out.ID).Scan(&out.Addon, &until); err != nil {
-				return err
-			}
-			if until.Valid {
-				out.AddonUntil = &until.Time
-			}
-			if out.SSOAddon, out.SCIMAddon, err = planlimits.AddonsTx(ctx, tx, team); err != nil {
-				return err
-			}
-		}
 		return s.usageOverviewTx(ctx, tx, &out)
 	})
 	return out, err
@@ -177,14 +162,15 @@ func (s *WorkspaceService) Products(ctx context.Context, account, team string, l
 		if err != nil {
 			return err
 		}
-		catalog, addons := "personal_subscription", ""
+		// A personal workspace also sees what a team costs and gives; Checkout still sells a team plan only to a team.
+		catalog, also := "personal_subscription", "team_subscription"
 		if w.TeamID != "" {
-			catalog, addons = "team_subscription", AddonCatalog
+			catalog, also = "team_subscription", AddonCatalog
 		}
-		if err = tx.QueryRow(ctx, `SELECT count(*) FROM billing_products WHERE provider='stripe' AND active AND (catalog_type=$1 OR catalog_type='top_up' OR catalog_type=$2)`, catalog, addons).Scan(&out.Total); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT count(*) FROM billing_products WHERE provider='stripe' AND active AND (catalog_type=$1 OR catalog_type='top_up' OR catalog_type=$2)`, catalog, also).Scan(&out.Total); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT code,catalog_ref,verified_unit_amount,verified_currency,verified_interval,version,catalog_type FROM billing_products WHERE provider='stripe' AND active AND (catalog_type=$1 OR catalog_type='top_up' OR catalog_type=$4) ORDER BY code LIMIT $2 OFFSET $3`, catalog, limit, offset, addons)
+		rows, err := tx.Query(ctx, `SELECT code,catalog_ref,verified_unit_amount,verified_currency,verified_interval,version,catalog_type FROM billing_products WHERE provider='stripe' AND active AND (catalog_type=$1 OR catalog_type='top_up' OR catalog_type=$4) ORDER BY code LIMIT $2 OFFSET $3`, catalog, limit, offset, also)
 		if err != nil {
 			return err
 		}
@@ -197,12 +183,12 @@ func (s *WorkspaceService) Products(ctx context.Context, account, team string, l
 			switch p.CatalogType {
 			case "top_up":
 				p.MaxQuantity = &s.topupMaxQuantity
-			case catalog:
+			case "personal_subscription":
 				p.Plan = &PlanFacts{AllowanceBytes: p.allowanceBytes, RelayMbit: s.relayMbit(true), ThrottleMbit: s.throttleMbit(true),
-					Limits: planlimits.Advertised(planlimits.Scope{Account: account, Team: team}, p.Code)}
-				if team != "" {
-					p.Plan.AllowanceBytes = &s.throttle.TeamPerSeatBytes
-				}
+					Limits: planlimits.Advertised(planlimits.Scope{Account: account}, p.Code)}
+			case "team_subscription":
+				p.Plan = &PlanFacts{AllowanceBytes: &s.throttle.TeamPerSeatBytes, RelayMbit: s.relayMbit(true), ThrottleMbit: s.throttleMbit(true),
+					Limits: planlimits.Advertised(planlimits.Scope{Account: account, Team: "any"}, p.Code)}
 			}
 			out.Items = append(out.Items, p)
 		}
@@ -712,7 +698,7 @@ func (s *WorkspaceService) reconcileSubscriptionWith(ctx context.Context, known 
 		}
 		// A plan or state change is a product event (retention, revenue): record it so analytics and support can see it.
 		if productCode != previousProduct || current.Status != previousState {
-			if err = audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "billing.plan_changed", ResourceType: "billing_workspace", ResourceID: workspaceID,
+			if err = audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "plan.changed", ResourceType: "billing_workspace", ResourceID: workspaceID,
 				Metadata: map[string]any{"product_code": productCode, "state": current.Status, "previous_product_code": previousProduct, "previous_state": previousState}}); err != nil {
 				return err
 			}

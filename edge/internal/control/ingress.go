@@ -22,6 +22,8 @@ type IngressSnapshot struct {
 	// Unavailable names routes the server withheld for its own failure: answered 503, never 404.
 	Unavailable []connectorprotocol.IngressUnavailable
 	HTTP01      []connectorprotocol.HTTP01Response
+	// Entry is this edge's region, the one of the raw TCP and UDP tunnels it listens for.
+	Entry string
 	// Version identifies this answer. Unchanged marks an answer to a request that carried the
 	// current version: it holds only IssuedAt and Expiries (one per kept decision, in order).
 	Version   string
@@ -56,6 +58,7 @@ func (c *HTTPClient) IngressDecisions(ctx context.Context, nodeID, epoch, versio
 		Offline         []connectorprotocol.IngressOffline     `json:"offline"`
 		Unavailable     []connectorprotocol.IngressUnavailable `json:"unavailable"`
 		HTTP01Responses []connectorprotocol.HTTP01Response     `json:"http01_responses"`
+		Entry           string                                 `json:"entry"`
 	}
 	if err := c.postNodeWithMaximumAndIdentity(ctx, ingressDecisionsPath, nodeID, epoch, input, &output, connectorprotocol.MaximumSnapshotBytes); err != nil {
 		return IngressSnapshot{}, err
@@ -102,5 +105,5 @@ func (c *HTTPClient) IngressDecisions(ctx context.Context, nodeID, epoch, versio
 			return IngressSnapshot{}, ErrControlUnavailable
 		}
 	}
-	return IngressSnapshot{Decisions: valid, Throttled: output.Throttled, Blocked: output.Blocked, IPRules: output.IPRules, Offline: output.Offline, Unavailable: output.Unavailable, HTTP01: output.HTTP01Responses, Version: output.Version}, nil
+	return IngressSnapshot{Decisions: valid, Throttled: output.Throttled, Blocked: output.Blocked, IPRules: output.IPRules, Offline: output.Offline, Unavailable: output.Unavailable, HTTP01: output.HTTP01Responses, Entry: output.Entry, Version: output.Version}, nil
 }

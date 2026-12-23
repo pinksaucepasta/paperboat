@@ -47,7 +47,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/favorites"
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
-	"github.com/pinksaucepasta/paperboat/server/internal/hosthealth"
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/inboxdispatch"
 	"github.com/pinksaucepasta/paperboat/server/internal/inspectaccess"
@@ -66,7 +65,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorinfra"
-	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
 	"github.com/pinksaucepasta/paperboat/server/internal/peeridentity"
 	"github.com/pinksaucepasta/paperboat/server/internal/peersessions"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
@@ -84,7 +82,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/releaseauthority"
 	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/retention"
-	"github.com/pinksaucepasta/paperboat/server/internal/revenue"
 	"github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
@@ -240,7 +237,7 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	policyContext, cancelPolicy := context.WithTimeout(context.Background(), opts.Config.HTTP.RequestTimeout)
-	policyErr := workspaceBilling.InitializeAllowancePolicy(policyContext, opts.Config.Billing.PersonalAllowanceBytes, opts.Config.Billing.TeamAllowanceBytes)
+	policyErr := workspaceBilling.InitializeAllowancePolicy(policyContext, opts.Config.Billing.PersonalAllowanceBytes)
 	cancelPolicy()
 	if policyErr != nil {
 		_ = store.Close()
@@ -353,12 +350,15 @@ func New(opts Options) (*App, error) {
 	}
 	enrollmentService := controlplane.NewEnrollmentService(store, mintKeys, auditWriter, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL), opts.Config.Secrets.EncryptionKey)
 	machineEventHub := machineevents.NewHub(store.Pool(), store.Direct())
+	deviceAuthService.EndHeldPollsOn(machineEventHub.DrainSignal())
 	machineEventSigning, err := httpapi.NewMachineEventSigning(mintKeys, publicBaseURL)
 	if err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure machine event signing: %w", err)
 	}
 	runtimeRepository := metering.NewRuntimeRepository(store, opts.Config.UserMachines.OfflineAfter/2, opts.Config.ConfigSync.StaleHeartbeatAfter)
+	runtimeRepository.Events = machineEventHub
+	enrollmentService.RememberWaitIdentities(machineEventHub)
 	machineEventsHandler, err := httpapi.NewMachineEventsHandler(machineEventHub, enrollmentService, machineEventSigning, runtimeRepository)
 	if err != nil {
 		_ = store.Close()
@@ -528,7 +528,7 @@ func New(opts Options) (*App, error) {
 		if err != nil {
 			return nil, err
 		}
-		selfhostService.Names = newNodeNames(store, opts.Config, publisher)
+		selfhostService.Names = newNodeNames(store, opts.Config, publisher, nil)
 	}
 	trustService := controlplane.NewEdgeService(store, opts.Config.Secrets.EdgeControlCredential)
 	trustService.SetSigner(mintKeys)
@@ -558,7 +558,7 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure preview carrier machine verifier: %w", err)
 	}
-	lazyActivator := &lazyaccess.Activator{DB: store, Leases: previewLeaseService, OwnerLease: opts.Config.UserMachines.OfflineAfter}
+	lazyActivator := &lazyaccess.Activator{DB: store, Leases: previewLeaseService, OwnerLease: machineservices.LeaseFor(opts.Config.UserMachines.OfflineAfter)}
 	inspectorHandlers := &httpapi.InspectorHandlers{Access: inspectaccess.NewService(store), Machine: previewAttachmentMachineVerifier}
 	var browserAccessHandlers *httpapi.BrowserAccessHandlers
 	var runtimeAttachmentHandler http.Handler
@@ -716,11 +716,6 @@ func New(opts Options) (*App, error) {
 			return nil, err
 		}
 	}
-	reportingService, err := operatorreporting.New(store, auditWriter, operatorreporting.Config{BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken})
-	if err != nil {
-		_ = store.Close()
-		return nil, err
-	}
 	mailEnabled := opts.Config.Mail.Enabled(opts.Config.Secrets.ResendAPIKey)
 	if opts.Config.Mail.RecordOnly {
 		opts.Logger.Warn("mail record-only is on: transactional mail is queued and marked recorded, none is sent")
@@ -766,6 +761,9 @@ func New(opts Options) (*App, error) {
 			return resourceUsageService.RecordBrowserAdmission(ctx, attachment, machine, terminal, node, actor, expires)
 		},
 		RecordUsageAttached: resourceUsageService.RecordBrowserAttached,
+		RecordShareUsage: func(ctx context.Context, attachment, machine, node string, expires time.Time) error {
+			return userMachineService.AdmitBrowserTerminalIngress(ctx, attachment, machine, "", node, expires)
+		},
 		RecordUsageResumed: func(ctx context.Context, attachment, terminal, node string, since, until time.Time) error {
 			err := resourceUsageService.ResumeBrowserAttached(ctx, attachment, terminal, node, since, until)
 			if errors.Is(err, resourceusage.ErrDenied) {
@@ -835,10 +833,7 @@ func New(opts Options) (*App, error) {
 		OperatorInfrastructure:   infrastructureService,
 		ServerNodes:              newServerNodeEnroller(store, opts.Config),
 		Database:                 store,
-		HostHealth:               hosthealth.NewService(store),
 		TestFixtures:             fixturesService,
-		OperatorReporting:        reportingService,
-		OperatorMoney:            moneyService(stripeClient, store),
 		OperatorAnalytics:        posthogquery.New(posthogquery.Config{Host: opts.Config.Analytics.PostHogHost, ProjectID: opts.Config.Analytics.PostHogProjectID, Key: opts.Config.Secrets.PostHogPersonalKey}),
 		Operator:                 operatorService,
 		OperatorAuth:             operatorAuthService,
@@ -846,7 +841,7 @@ func New(opts Options) (*App, error) {
 		OperatorActions:          operatorActions,
 		AbuseReports:             abuseReports,
 		IPRules:                  accessrules.New(store),
-		OperatorBilling:          billing.NewOperatorService(store, priceReader, opts.Config.Business),
+		OperatorBilling:          billing.NewOperatorService(store, priceReader, opts.Config),
 		OperatorAudit:            auditWriter,
 		Selfhost:                 &httpapi.SelfhostHandlers{Service: selfhostService, Floors: map[string]httpapi.NodeUpdatePolicy{"pbh": nodeFloors["pbh"], "edge": nodeFloors["edge"], "relay": nodeFloors["relay"]}, PortProbeLimit: ratelimit.New(opts.Config.RateLimits.SelfhostPortProbePerMinute, opts.Config.RateLimits.SelfhostPortProbeBurst, opts.Config.RateLimits.MaxClients)},
 		Config:                   opts.Config,
@@ -872,7 +867,6 @@ func New(opts Options) (*App, error) {
 		EdgeControl:              edgeControlHandler,
 		EdgeControlAdmin:         edgeControlService,
 		StatusNodesToken:         opts.Config.Secrets.StatusNodesToken,
-		HealthReportToken:        opts.Config.Secrets.HealthReportToken,
 		Enrollment:               enrollmentService,
 		ConfigAssignments:        configAssignmentService,
 		ConfigCredentials:        configCredentialService,
@@ -957,7 +951,10 @@ func New(opts Options) (*App, error) {
 			return nil, fmt.Errorf("configure workspace domains: %w", err)
 		}
 	}
-	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_workspace_domains", workspaceDomainWorker.Worker(opts.Config.TerminalSessions.WorkerInterval, 50), progress))
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_workspace_domains", periodicPreviewTunnelWorker(opts.Config.TerminalSessions.WorkerInterval, func(ctx context.Context) error { return workspaceDomainWorker.CheckDNS(ctx, 50) }), progress),
+		observedWorker(supportService, "worker_domain_certificates", periodicPreviewTunnelWorker(opts.Config.TerminalSessions.WorkerInterval, func(ctx context.Context) error {
+			return workspaceDomainWorker.IssueCertificates(ctx, 50)
+		}), progress))
 	if analyticsCapture != nil {
 		serverWorkers = append(serverWorkers, analyticsCapture.Run, func(ctx context.Context) error { return posthogcapture.Tail(ctx, analyticsCapture, store.Pool()) })
 	}
@@ -971,13 +968,7 @@ func New(opts Options) (*App, error) {
 			return controlplane.NodeUpdateState(ctx, release, component, version, time.Now())
 		})
 	}), progress))
-	if opts.Config.ReleaseDirectory != "" {
-		releaseNotices := announcements.New(store)
-		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_release_expiry_notices", periodicPreviewTunnelWorker(10*time.Minute, func(ctx context.Context) error {
-			return releaseExpiryNotices(ctx, opts.Config.ReleaseDirectory, releaseNotices, time.Now())
-		}), progress))
-	}
-	// The Fleet page's rollout chart: today's version counts, rewritten every 10 minutes (fleet_version_daily).
+	// The Releases page's rollout chart: today's version counts, rewritten every 10 minutes (fleet_version_daily).
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_fleet_snapshot", periodicPreviewTunnelWorker(10*time.Minute, operatorService.SnapshotFleet), progress))
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_recipe_machines", periodicPreviewTunnelWorker(time.Minute, recipeService.CollectMachines), progress))
 	// The table policies find their rows by scanning past the ones still kept, so an idle pass costs the most on the largest
@@ -997,6 +988,13 @@ func New(opts Options) (*App, error) {
 			deleted, pruneErr := activityLog.Prune(pruneContext)
 			if pruneErr != nil || deleted < activity.PruneBatch {
 				err = pruneErr
+				break
+			}
+		}
+		// Then the ones past audit.PackAfter move into compressed chunks, a workspace a call.
+		for err == nil && time.Now().Before(activityDeadline) {
+			var packed int64
+			if packed, err = activityLog.Pack(pruneContext); packed == 0 {
 				break
 			}
 		}
@@ -1093,6 +1091,11 @@ func New(opts Options) (*App, error) {
 		probe, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		_ = selfhostService.ReconcileIngress(probe) // failures are reported inside, per installation
+		recheck, cancelRecheck := context.WithTimeout(ctx, 15*time.Second)
+		defer cancelRecheck()
+		if err := selfhostService.RecheckIngress(recheck); err != nil && ctx.Err() == nil {
+			slog.WarnContext(ctx, "selfhost_ingress_recheck_failed", "error", err)
+		}
 		return nil
 	}), progress))
 	// Managed edges are verified the same way, so a new or re-addressed node serves without an operator's click.
@@ -1122,7 +1125,7 @@ func New(opts Options) (*App, error) {
 		observedWorker(supportService, "worker_peer_policy", listenerWorker(24*time.Second, func(ctx context.Context) error {
 			return peerNetworkService.ListenPolicy(ctx, store.Direct(), 24*time.Second)
 		}), progress),
-		// Every process writes the presence touches of its own held waits, one statement per flush.
+		// Every process claims the machines whose waits it holds and lets go of those that went quiet.
 		observedWorker(supportService, "worker_presence", periodicPreviewTunnelWorker(metering.PresenceFlushEvery, runtimeRepository.FlushPresence), progress),
 		// Each server process records its own CPU and memory for the operator capacity page.
 		observedWorker(supportService, "worker_node_capacity", periodicPreviewTunnelWorker(30*time.Second, serverCapacityRecorder(store, opts.Config.Reporting.Instance)), progress),
@@ -1228,7 +1231,6 @@ func newServerNodeEnroller(store *db.DB, cfg config.Config) *servernodes.Enrolle
 	return e
 }
 
-// moneyService reads Stripe for the operator money page; with no Stripe key it is the unconfigured service.
 // newStripeClient is nil without a key. Only production may charge real cards: anywhere else a live key is refused.
 func newStripeClient(cfg config.Config) billing.StripeClient {
 	if cfg.Secrets.StripeAPIKey == "" {
@@ -1236,12 +1238,4 @@ func newStripeClient(cfg config.Config) billing.StripeClient {
 	}
 	return billing.HTTPStripeClient{BaseURL: cfg.Providers.Stripe.BaseURL, APIKey: cfg.Secrets.StripeAPIKey,
 		AutomaticTax: cfg.Business.StripeTax, AllowLive: cfg.Environment == config.EnvironmentProduction}
-}
-
-func moneyService(client billing.StripeClient, store *db.DB) *revenue.Service {
-	getter, ok := client.(revenue.Getter)
-	if !ok {
-		return revenue.New(nil, nil)
-	}
-	return revenue.New(getter, revenue.Records{Store: store})
 }

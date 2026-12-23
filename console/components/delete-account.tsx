@@ -53,9 +53,7 @@ function WhatGoes({ preview }: { preview: DeletionPreview }) {
     <Section title="What is deleted">
       <Row label="Machines">{count(preview.machines, "machine", "machines")} removed from Paperboat</Row>
       <Row label="Environment variables">{count(preview.env_vaults, "personal vault", "personal vaults")}</Row>
-      <Row label="Previews and tunnels">
-        {count(preview.previews, "preview", "previews")}, {count(preview.tunnels, "tunnel", "tunnels")}
-      </Row>
+      <Row label="Tunnels">{count(preview.tunnels + preview.previews, "tunnel", "tunnels")}</Row>
       <Row label="Config sync">{preview.config_sync ? "Your config sync setup" : "Not set up"}</Row>
       <Row label="Inbox">{count(preview.inbox_items, "item", "items")}</Row>
       <Row label="API tokens">{count(preview.api_tokens, "API token", "API tokens")}</Row>

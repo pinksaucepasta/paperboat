@@ -187,7 +187,7 @@ def address_for_curl(address):
 def pinned(device, host, address, body):
     """A probe: https://host/ from `device`, sent to exactly `address`, answers 200 with the origin's body."""
     def probe():
-        done = device.sh(f'curl -sS --max-time 10 --resolve {shlex.quote(f"{host}:443:{address_for_curl(address)}")} '
+        done = device.sh(f'curl -sS --max-time 10 -H {shlex.quote(f"{common.KEY_HEADER}: {common.key_of(host)}")} --resolve {shlex.quote(f"{host}:443:{address_for_curl(address)}")} '
                          f'-w {shlex.quote(chr(10) + "%{http_code}")} {shlex.quote(f"https://{host}/")}', timeout=40)
         answer, _, code = done.stdout.rstrip().rpartition('\n')
         assert done.code == 0 and code == '200' and answer.strip() == body, (
@@ -199,7 +199,7 @@ def pinned(device, host, address, body):
 def probe_script(hosts, address, body):
     """Requests every publication through `address` every 2 s until `stop` appears: one `<time> <kind> <code> <body
     matched>` line each, then `end`."""
-    pairs = ' '.join(shlex.quote(f'{kind} {host}') for kind, host in hosts.items())
+    pairs = ' '.join(shlex.quote(f'{kind} {host} {common.key_of(host)}') for kind, host in hosts.items())
     return '\n'.join([
         'cd "$(dirname "$0")" || exit 1',
         f'limit=$(( $(date +%s) + {PROBE_LIMIT} ))',
@@ -207,7 +207,7 @@ def probe_script(hosts, address, body):
         f'  for pair in {pairs}; do',
         '    set -- $pair',
         '    rm -f "body-$1"',
-        f'    code=$(curl -sS -o "body-$1" -w "%{{http_code}}" --max-time 10 --resolve "$2:443:'
+        f'    code=$(curl -sS -o "body-$1" -w "%{{http_code}}" --max-time 10 -H "{common.KEY_HEADER}: $3" --resolve "$2:443:'
         f'{address_for_curl(address)}" "https://$2/" 2>>errors) || code="$code-curl-failed"',
         f'    match=0; [ "$(cat "body-$1" 2>/dev/null)" = {shlex.quote(body)} ] && match=1',
         '    echo "$(date +%s) $1 $code $match" >> log',
@@ -518,8 +518,10 @@ def publish(t, origin, port):
     preview = common.pb_json(t, origin, 'preview', f'http://127.0.0.1:{port}', '--background', '--ttl', '30m',
                              '--json', timeout=240)
     t.cleanup(lambda: origin.pb('preview', 'stop', preview['id'], timeout=90).ok(), f'preview {preview["id"]}')
-    return {kind: url.split('://', 1)[1].split('/')[0]
-            for kind, url in (('tunnel', created['tunnel']['stable_endpoint']), ('preview', preview['endpoint']))}
+    urls = {'tunnel': (identity, created['tunnel']['stable_endpoint']), 'preview': (preview['id'], preview['endpoint'])}
+    for kind, (item, url) in urls.items():
+        common.access_key(t, origin, kind, item, url)
+    return {kind: url.split('://', 1)[1].split('/')[0] for kind, (_, url) in urls.items()}
 
 
 def edge_addresses(t, visitor, hosts, lost, survivor, addresses):

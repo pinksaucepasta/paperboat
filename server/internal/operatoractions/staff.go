@@ -17,7 +17,8 @@ func isStaffKind(kind string) bool { return strings.HasPrefix(kind, "operator_")
 
 // auditResource is what the audit event is about: for an invitation the new operator, otherwise the target.
 func auditResource(kind, target string, result Result) string {
-	if kind == "operator_create" || kind == "ip_block_add" {
+	// Made by the action, or a host name as it is stored, not as it was typed.
+	if kind == "operator_create" || kind == "ip_block_add" || strings.HasPrefix(kind, "publication_") {
 		return result.ResourceID
 	}
 	return target
@@ -34,6 +35,9 @@ func inputFits(kind string, in Input) bool {
 	case "ip_block_remove":
 		return reflect.DeepEqual(in, Input{})
 	}
+	if in.Note != "" && !events[kind].sent || in.ReportID != "" && kind != "publication_block" {
+		return false
+	}
 	if in.Legal && kind != "publication_block" && kind != "publication_unblock" {
 		return false // only a hostname takedown has a legal flag
 	}
@@ -46,6 +50,9 @@ func inputFits(kind string, in Input) bool {
 	if isEntitlementKind(kind) {
 		return in.Revision == 0 && !in.Legal && in.Email == "" && in.Role == "" && in.SessionID == "" && in.ProductCode == "" && in.Days == 0 && in.Quantity == 0 &&
 			(kind == "entitlement_grant") == (in.Entitlement != "") && (kind == "entitlement_grant" || (in.Amount == 0 && in.EndsAt == "")) && (kind == "entitlement_revoke") == (in.GrantID != "")
+	}
+	if kind == "account_sessions_revoke" && len(in.SessionID) <= 128 {
+		in.SessionID = "" // empty: every one
 	}
 	if !isStaffKind(kind) {
 		noOperatorFields := in.Email == "" && in.Role == "" && in.SessionID == "" && in.Entitlement == "" && in.Amount == 0 && in.EndsAt == "" && in.GrantID == ""

@@ -16,9 +16,6 @@ func (c Config) RedactedJSON() string {
 	if redacted.Secrets.ResendAPIKey != "" {
 		redacted.Secrets.ResendAPIKey = "[redacted]"
 	}
-	if redacted.Secrets.SentryAPIToken != "" {
-		redacted.Secrets.SentryAPIToken = "[redacted]"
-	}
 	if redacted.Secrets.PostHogPersonalKey != "" {
 		redacted.Secrets.PostHogPersonalKey = "[redacted]"
 	}
@@ -27,9 +24,6 @@ func (c Config) RedactedJSON() string {
 	}
 	if redacted.Secrets.StatusNodesToken != "" {
 		redacted.Secrets.StatusNodesToken = "[redacted]"
-	}
-	if redacted.Secrets.HealthReportToken != "" {
-		redacted.Secrets.HealthReportToken = "[redacted]"
 	}
 	if redacted.Database.DSN != "" {
 		redacted.Database.DSN = "[redacted]"

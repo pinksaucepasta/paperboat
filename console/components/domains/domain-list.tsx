@@ -33,6 +33,7 @@ import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
+import { ListHead, ListRow, ListTable } from "@/components/list-table"
 
 /*
  * Domains you add to the workspace once (ngrok reserved domains, Vercel team domains): verified by
@@ -63,11 +64,8 @@ export function State({ tone, label }: { tone: Tone; label: string }) {
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
 
 function usedBy(domain: WorkspaceDomain) {
-  const tunnels = domain.used_by.filter((use) => use.kind === "tunnel").length
-  const previews = domain.used_by.length - tunnels
   const uses = [
-    tunnels && plural(tunnels, "tunnel hostname", "tunnel hostnames"),
-    previews && plural(previews, "preview", "previews"),
+    domain.used_by.length && plural(domain.used_by.length, "tunnel hostname", "tunnel hostnames"),
     domain.used_by_others && plural(domain.used_by_others, "you can’t see", "you can’t see"),
   ]
   return uses.filter(Boolean).join(", ") || "Not used yet"
@@ -92,15 +90,13 @@ const columns = (
       <col className="w-[24%]" />
       <col className="w-12" />
     </colgroup>
-    <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-      <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+    <ListHead>
         <th>Domain</th>
         <th className="hidden sm:table-cell">Access</th>
         <th className="hidden md:table-cell">Used by</th>
         <th>Status</th>
         <th aria-label="Actions" />
-      </tr>
-    </thead>
+      </ListHead>
   </>
 )
 
@@ -127,7 +123,7 @@ export function DomainList() {
       />
 
       {(list.isPending || (list.data && list.data.length > 0)) && (
-        <table className="w-full table-fixed text-sm">
+        <ListTable>
           {columns}
           <tbody className="divide-y divide-divider border-b border-divider">
             {list.isPending ? (
@@ -147,12 +143,12 @@ export function DomainList() {
               ))
             )}
           </tbody>
-        </table>
+        </ListTable>
       )}
       {list.isError && <LoadError what="domains" error={list.error} retry={() => list.refetch()} />}
       {list.data?.length === 0 && (
         <p className="text-sm text-muted-foreground">
-          Add your own domain once, then use any name under it for your tunnels and previews.
+          Add your own domain once, then use any name under it for your tunnels.
         </p>
       )}
 
@@ -192,7 +188,7 @@ function DomainRow({ domain, onOpen }: { domain: WorkspaceDomain; onOpen: () => 
       label={`Actions for ${domain.hostname}`}
       entries={menu}
       row={(actions) => (
-        <tr className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3">
+        <ListRow>
           <td>
             <button
               type="button"
@@ -210,7 +206,7 @@ function DomainRow({ domain, onOpen }: { domain: WorkspaceDomain; onOpen: () => 
             <State tone={status.tone} label={status.label} />
           </td>
           <td className="text-right">{actions}</td>
-        </tr>
+        </ListRow>
       )}
       dialogs={<RemoveDomain domain={domain} open={removing} onOpenChange={setRemoving} />}
     />
@@ -235,7 +231,7 @@ function RemoveDomain({
       open={open}
       onOpenChange={onOpenChange}
       title={`Remove ${domain.hostname}?`}
-      description="Tunnels and previews can no longer use names under it. Your DNS records stay at your provider."
+      description="Tunnels can no longer use names under it. Your DNS records stay at your provider."
       action="Remove domain"
       pending="Removing…"
       mutation={{
@@ -322,8 +318,11 @@ function DomainPanel({ domain, onRemoved }: { domain: WorkspaceDomain; onRemoved
                       Tunnel {use.name}
                     </Link>
                   ) : (
-                    <Link href="/previews" className="truncate text-muted-foreground hover:text-foreground">
-                      Preview
+                    <Link
+                      href={`/previews/${encodeURIComponent(use.id)}`}
+                      className="truncate text-muted-foreground hover:text-foreground"
+                    >
+                      Temporary tunnel
                     </Link>
                   )}
                 </li>
@@ -340,10 +339,10 @@ function DomainPanel({ domain, onRemoved }: { domain: WorkspaceDomain; onRemoved
               {verified ? (
                 <>
                   Use names like <span className="font-mono text-code text-foreground">app.{domain.hostname}</span> in a
-                  tunnel’s Public hostnames or a new preview.
+                  tunnel’s address.
                 </>
               ) : (
-                "Tunnels and previews can use names under it once it’s verified."
+                "Tunnels can use names under it once it’s verified."
               )}
             </p>
           )}

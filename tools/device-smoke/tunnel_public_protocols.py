@@ -5,7 +5,8 @@ Runs on an enrolled Linux machine. The public TCP success path runs on the paid 
 from a host given by SMOKE_PAID_TCP_HOST (an ssh command prefix such as `ssh alias`, already signed into that workspace).
 Its origin is a throwaway echo listener this run starts on a free loopback port of that host, never a real service such
 as sshd, and the echo is checked through the public port. The same tunnel then gets a UDP route to a UDP echo on the same loopback
-port: it must get the same public number, and whole packets up to 1,472 bytes must come back. The Free refusal runs first on the local (Free) workspace and must give the upgrade
+port: it must get the same public number, and whole packets up to 1,472 bytes must come back. A second tunnel is made with both
+protocols in one command, and both must answer at one address and one number. The Free refusal runs first on the local (Free) workspace and must give the upgrade
 wording. An HTTP tunnel's default route is replaced by a TLS passthrough route to a TLS origin with its own self-signed
 certificate, and the certificate that comes back through the edge is that origin's. Every tunnel this run created is
 deleted on every exit path, the paid ones by their IDs only.
@@ -162,14 +163,14 @@ def main():
         origin = tls_origin(directory)
         origin_port = stack.enter_context(exposed(origin.getsockname()[1]))
         try:
-            # The Free workspace refuses a public TCP tunnel with the upgrade wording (the edge's own answer, not a plan-limit code).
+            # The Free workspace refuses a public TCP tunnel with the upgrade wording (raw_tunnels_limit_reached).
             refused = command_result(binary, 'tunnel', 'create', 'smoke-tcp-free-' + suffix, '--from',
                                      'tcp://127.0.0.1:%d' % echo_port, '--wait', '--timeout', '90s', '--json', timeout=120)
             if refused.returncode == 0:  # a Free workspace must not get one: remove what it made, then fail
                 created.append(json.loads(refused.stdout)['tunnel']['id'])
                 raise AssertionError('the Free workspace created a public TCP tunnel')
             text = refused.stdout + refused.stderr
-            for phrase in ('Public TCP tunnels need Pro', 'own edge', 'private address'):
+            for phrase in ('TCP and UDP tunnels need Pro', 'own edge', 'pb resolve'):
                 assert phrase in text, ('the Free refusal does not say %r: %s' % (phrase, text[-400:]))
 
             # The paid success path: on the host given by SMOKE_PAID_TCP_HOST, in the paid workspace (fails clearly when unset).
@@ -185,11 +186,11 @@ def main():
             assert route['protocol'] == 'tcp' and route['public_tcp_port'] >= 1024, route
             host = route['host_match']['hostname']
 
-            def through_tcp():
-                with socket.create_connection((host, route['public_tcp_port']), timeout=15) as connection:
+            def through_tcp(host, port):
+                with socket.create_connection((host, port), timeout=15) as connection:
                     connection.sendall(b'smoke')
                     return connection.recv(100)
-            assert retry(through_tcp) == b'echo:smoke'
+            assert retry(lambda: through_tcp(host, route['public_tcp_port'])) == b'echo:smoke'
 
             code, added = paid_pb(prefix, 'route', 'add', paid_created[-1], '--name', 'packets', '--protocol', 'udp',
                                   '--to', 'udp://127.0.0.1:%d' % paid_echo[1], '--wait', '--timeout', '90s')
@@ -199,14 +200,23 @@ def main():
             packets = next(r for r in listed['items'] if r['protocol'] == 'udp')
             assert packets['public_udp_port'] == route['public_tcp_port'], ('TCP and UDP got different numbers', packets, route)
 
-            def through_udp(size):
+            def through_udp(host, port, size):
                 payload = os.urandom(size)
                 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
                     client.settimeout(3)  # an unanswered packet raises TimeoutError, an OSError: retry sends another
-                    client.sendto(payload, (host, packets['public_udp_port']))
+                    client.sendto(payload, (host, port))
                     assert client.recv(65535) == b'echo:' + payload, ('a %d-byte UDP packet came back changed' % size)
             for size in (1, 512, 1200, 1467):  # the answer to the last one is 1,472 bytes, a 1500-byte link's largest
-                retry(lambda: through_udp(size))
+                retry(lambda: through_udp(host, packets['public_udp_port'], size))
+
+            # Both at once: one tunnel, one address, one number.
+            code, made = paid_pb(prefix, 'create', 'smoke-both-' + suffix, '--tcp', str(paid_echo[1]),
+                                 '--udp', str(paid_echo[1]), '--wait', '--timeout', '90s')
+            assert code == 0 and isinstance(made, dict), ('paid TCP + UDP tunnel create failed: %s' % str(made)[-400:])
+            paid_created.append(made['tunnel']['id'])
+            address, _, number = made['tunnel']['stable_endpoint'].rpartition(':')
+            assert retry(lambda: through_tcp(address, int(number))) == b'echo:smoke'
+            retry(lambda: through_udp(address, int(number), 1200))
 
             tls = call('create', 'smoke-tls-' + suffix, '--port', str(origin_port), '--wait', '--timeout', '90s')
             created.append(tls['tunnel']['id'])

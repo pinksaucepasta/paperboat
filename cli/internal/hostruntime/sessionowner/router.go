@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
 )
@@ -373,6 +374,7 @@ func (r *Router) create(ctx context.Context, body json.RawMessage) (json.RawMess
 	var args struct {
 		Request            session.CreateRequest
 		ManagedEnvironment []string
+		Record             *recordings.StartRequest
 	}
 	if err := decodeRemote(body, &args); err != nil {
 		return nil, session.ErrInvalidSession

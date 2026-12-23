@@ -1,107 +1,85 @@
 "use client"
 
-import { MagnifyingGlassIcon } from "@phosphor-icons/react"
 import { useRouter } from "next/navigation"
-import { useEffect, useState } from "react"
+import { useState } from "react"
+import { errorHref, machineHref, regionHref, teamHref, userHref } from "@/components/links"
+import { SearchButton } from "@/components/search-button"
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
-import { Kbd } from "@/components/ui/kbd"
 import { useDebounced } from "@/hooks/use-debounced"
 import { useApiQuery, useOperator, type Data } from "@/lib/api"
-import { isSupportReference } from "@/lib/error-reference"
-import { navigationFor } from "@/lib/sections"
+import { pagesFor } from "@/lib/sections"
 
-type Found = { group: string; items: { key: string; href: string; title: string; detail?: string }[] }
+type Found = Data<"/v1/admin/search">["results"][number]
 
-/**
- * Search from any page (⌘K / Ctrl+K): a user, team or machine by email, name or id, a support reference, or a
- * page. The lists are searched on the server.
- */
+const kinds: { kind: Found["kind"]; title: string; href: (found: Found) => string }[] = [
+  { kind: "user", title: "Users", href: (f) => userHref(f.id) },
+  { kind: "team", title: "Teams", href: (f) => teamHref(f.id) },
+  { kind: "machine", title: "Machines", href: (f) => machineHref(f.id) },
+  { kind: "tunnel", title: "Tunnels", href: (f) => machineHref(f.machine_id ?? "") },
+  { kind: "support_reference", title: "Errors", href: (f) => errorHref(f.id) },
+  { kind: "region", title: "Regions", href: (f) => regionHref(f.id) },
+]
+
+/** Search on every page (⌘K / Ctrl+K): it takes anything someone may have in hand and opens the record. */
 export function CommandSearch() {
   const [open, setOpen] = useState(false)
-  const [search, setSearch] = useState("")
-  const router = useRouter()
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
-        event.preventDefault()
-        setOpen((current) => !current)
-      }
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [])
-  const change = (next: boolean) => {
-    setOpen(next)
-    if (!next) setSearch("")
-  }
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label="Search"
-        data-search-open
-        className="flex size-10 shrink-0 items-center justify-center gap-2 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 md:h-8 md:w-64 md:justify-start md:bg-surface md:px-2.5"
-      >
-        <MagnifyingGlassIcon className="size-5 md:size-4" />
-        <span className="hidden flex-1 text-left md:block">Search</span>
-        <Kbd className="hidden md:inline-flex">⌘K</Kbd>
-      </button>
-      <CommandDialog open={open} onOpenChange={change} title="Search" description="A user, team, machine, support reference or page" className="top-[12vh] sm:max-w-lg">
-        {open && (
-          <Results
-            search={search}
-            onSearch={setSearch}
-            go={(href) => {
-              change(false)
-              router.push(href)
-            }}
-          />
-        )}
+      <SearchButton onOpen={() => setOpen(true)} onShortcut={() => setOpen((current) => !current)} />
+      <CommandDialog open={open} onOpenChange={setOpen} title="Search" description="Opens a user, team, machine, tunnel, error, region or page" className="top-[12vh] sm:max-w-lg">
+        {open && <Results close={() => setOpen(false)} />}
       </CommandDialog>
     </>
   )
 }
 
-function Results({ search, onSearch, go }: { search: string; onSearch: (v: string) => void; go: (href: string) => void }) {
+function Results({ close }: { close: () => void }) {
+  const router = useRouter()
   const role = useOperator()?.role
+  const [search, setSearch] = useState("")
   const typed = search.trim()
   const q = useDebounced(typed, 200)
-  const people = role === "admin" || role === "support" || role === "billing"
-  const path = (list: string) => `/v1/admin/${list}?q=${encodeURIComponent(q)}&limit=5`
-  const users = useApiQuery<Data<"/v1/admin/accounts">>(["search", "accounts", q], q && people ? path("accounts") : null)
-  const teams = useApiQuery<Data<"/v1/admin/teams">>(["search", "teams", q], q && people ? path("teams") : null)
-  const machines = useApiQuery<Data<"/v1/admin/machines">>(["search", "machines", q], q && role ? path("machines") : null)
-  const reference = isSupportReference(typed) ? typed : ""
-  const pages = (role ? navigationFor(role) : []).flatMap((group) => group.items).filter((p) => p.title.toLowerCase().includes(typed.toLowerCase()))
-  const groups: Found[] = [
-    { group: "Support reference", items: reference && people ? [{ key: reference, href: `/support?reference=${reference}`, title: "Look up this reference" }] : [] },
-    { group: "Users", items: (q ? (users.data?.accounts ?? []) : []).map((a) => ({ key: a.id, href: `/users/${encodeURIComponent(a.id)}`, title: a.primary_email, detail: a.status === "suspended" ? "Banned" : a.display_name })) },
-    { group: "Teams", items: (q ? (teams.data?.teams ?? []) : []).map((t) => ({ key: t.id, href: `/teams/${encodeURIComponent(t.id)}`, title: t.id, detail: t.suspended ? "Banned" : undefined })) },
-    { group: "Machines", items: (q ? (machines.data?.machines ?? []) : []).map((m) => ({ key: m.id, href: `/machines/${encodeURIComponent(m.id)}`, title: m.alias, detail: m.id })) },
-    { group: "Pages", items: pages.map((p) => ({ key: p.href, href: p.href, title: p.title })) },
+  // One letter finds everything, so the server answers from two.
+  const found = useApiQuery<Data<"/v1/admin/search">>(["search", q], q.length > 1 ? `/v1/admin/search?q=${encodeURIComponent(q)}` : null)
+  const results = q.length > 1 ? (found.data?.results ?? []) : []
+  const pages = role ? pagesFor(role).filter((page) => page.title.toLowerCase().includes(typed.toLowerCase())) : []
+  const groups = [
+    ...kinds.map(({ kind, title, href }) => ({
+      title,
+      items: results.filter((f) => f.kind === kind).map((f) => ({ key: f.id, href: href(f), title: f.title, detail: f.detail })),
+    })),
+    { title: "Pages", items: pages.map((page) => ({ key: page.href, href: page.href, title: page.title, detail: "" })) },
   ]
-  const searching = typed !== q || users.isFetching || teams.isFetching || machines.isFetching
-  const failed = users.isError || teams.isError || machines.isError
   return (
     <Command shouldFilter={false} loop>
-      <CommandInput autoFocus placeholder={people ? "Email, name, id or support reference" : "Machine name or id"} value={search} onValueChange={onSearch} />
+      <CommandInput autoFocus placeholder="Email, name, id, address or IP" value={search} onValueChange={setSearch} />
       <CommandList className="max-h-[60vh]">
-        <CommandEmpty>{searching ? "Searching…" : "No match."}</CommandEmpty>
+        <CommandEmpty>{typed !== q || found.isFetching ? "Searching…" : "No match."}</CommandEmpty>
         {groups.map(
-          ({ group, items }) =>
+          ({ title, items }) =>
             items.length > 0 && (
-              <CommandGroup key={group} heading={group}>
+              <CommandGroup key={title} heading={title}>
                 {items.map((item) => (
-                  <CommandItem key={item.key} value={`${group}:${item.key}`} onSelect={() => go(item.href)}>
+                  <CommandItem
+                    key={item.key}
+                    value={`${title}:${item.key}`}
+                    onSelect={() => {
+                      close()
+                      router.push(item.href)
+                    }}
+                  >
                     <span className="min-w-0 truncate">{item.title}</span>
-                    {item.detail && <span className="ml-auto max-w-[40%] truncate text-xs text-muted-foreground">{item.detail}</span>}
+                    {item.detail && item.detail !== item.title && <span className="ml-auto max-w-[50%] truncate text-xs text-muted-foreground">{item.detail}</span>}
                   </CommandItem>
                 ))}
               </CommandGroup>
             ),
         )}
-        {failed && <p role="alert" className="px-3 py-2 text-xs text-destructive">Some results couldn’t be loaded.</p>}
+        {found.isError && (
+          <p role="alert" className="px-3 py-2 text-xs text-destructive">
+            Couldn’t search. Try again.
+          </p>
+        )}
       </CommandList>
     </Command>
   )

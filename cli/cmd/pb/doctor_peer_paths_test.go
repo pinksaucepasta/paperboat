@@ -39,7 +39,7 @@ func TestDoctorReportsNoPathToAPeerAsUnhealthy(t *testing.T) {
 	}
 	var output bytes.Buffer
 	renderDoctorReport(&output, report, doctorRenderOptions{})
-	if !strings.Contains(output.String(), "✗ 1 problem needs your attention") || !strings.Contains(output.String(), "✗ Machines       No path to macl") || !strings.Contains(output.String(), "→ fix: pb doctor macl") {
+	if !strings.Contains(output.String(), "✗ 1 problem needs your attention") || !strings.Contains(output.String(), "✗ Machines       No path to macl") || !strings.Contains(output.String(), "fix: pb doctor macl") {
 		t.Fatalf("doctor output: %s", output.String())
 	}
 	// With a path, it is named and healthy.

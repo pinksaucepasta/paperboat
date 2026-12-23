@@ -16,11 +16,3 @@ export function integrationState(code: string): IntegrationState {
   const provider = down[code]
   return provider ? { kind: "down", provider } : { kind: "other" }
 }
-
-/** One line for a section that has nothing to show because its integration is not set up. */
-export const notConfiguredLine: Record<string, string> = {
-  money_not_configured: "Stripe isn’t set up on this server (PAPERBOAT_STRIPE_API_KEY).",
-  analytics_not_configured: "PostHog isn’t set up on this server (PAPERBOAT_POSTHOG_*).",
-  sentry_not_configured: "GlitchTip isn’t set up on this server (PAPERBOAT_SENTRY_*).",
-  release_authority_not_configured: "Release authority isn’t set up on this server.",
-}

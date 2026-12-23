@@ -7,12 +7,14 @@ import { useEffect } from "react"
 import { useApiQuery } from "@/lib/api"
 import { canMakePermanent, hostOf, isRouting, originLabel, previewPoll, previewQuery, type Preview } from "@/lib/tunnels"
 import { BindingDns } from "@/components/domains/dns-records"
-import { Detail } from "@/components/machine-overview"
+import { Detail } from "@/components/detail"
 import { CrumbLink, Crumb, PageHeader } from "@/components/page-header"
 import { Section, SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
+import { AccessKeys } from "@/components/tunnels/access-keys"
 import { AccessValue } from "@/components/tunnels/access-value"
-import { ended, PreviewStatus, StopPreview } from "@/components/tunnels/preview-list"
+import { StopPreview } from "@/components/tunnels/preview-actions"
+import { ended, endedAt, PreviewStatus } from "@/components/tunnels/tunnel-status"
 import { MakePermanentDialog } from "@/components/tunnels/make-permanent"
 import { IpRules } from "@/components/tunnels/ip-rules"
 import { ShareWithTeam } from "@/components/tunnels/share-with-team"
@@ -46,23 +48,22 @@ export function PreviewPage({ id }: { id: string }) {
     preview && {
       type: "preview",
       id: preview.id,
-      name: hostOf(preview.endpoint) || "Preview",
+      name: hostOf(preview.endpoint) || "Ended tunnel",
       href: `/previews/${preview.id}`,
     },
   )
   return (
     <>
-      <PageHeader lists={2}>
+      <PageHeader>
         <CrumbLink href="/tunnels">Tunnels</CrumbLink>
-        <CrumbLink href="/previews">Previews</CrumbLink>
-        {preview ? <Crumb>{hostOf(preview.endpoint) || "Preview"}</Crumb> : <Skeleton className="my-0.5 h-4 w-24" />}
+        {preview ? <Crumb>{hostOf(preview.endpoint) || "Ended tunnel"}</Crumb> : <Skeleton className="my-0.5 h-4 w-24" />}
       </PageHeader>
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-10 px-4 py-6 md:px-8 md:py-8">
         {query.isError ? (
           <div className="flex flex-col items-center gap-4 py-24 text-center text-sm text-muted-foreground">
             <ErrorMessage error={query.error} />
-            <Button variant="outline" size="sm" render={<Link href="/previews" />} nativeButton={false}>
-              All previews
+            <Button variant="outline" size="sm" render={<Link href="/tunnels" />} nativeButton={false}>
+              All tunnels
             </Button>
           </div>
         ) : !preview ? (
@@ -117,7 +118,7 @@ function Loaded({ preview }: { preview: Preview }) {
         link={
           <h1 className="text-xl font-semibold">
             {over || !host ? (
-              <span className="font-mono break-all text-muted-foreground">{host || "Preview"}</span>
+              <span className="font-mono break-all text-muted-foreground">{host || "Ended tunnel"}</span>
             ) : (
               <LinkAddress href={preview.endpoint} />
             )}
@@ -129,7 +130,7 @@ function Loaded({ preview }: { preview: Preview }) {
             <span aria-hidden>·</span>
             <span>
               <span className="font-mono text-code">{originLabel(preview.target)}</span>{" "}
-              <OnMachine id={preview.owner_machine_id} tab="previews" />
+              <OnMachine id={preview.owner_machine_id} />
             </span>
             {!over && (
               <>
@@ -192,6 +193,8 @@ function Loaded({ preview }: { preview: Preview }) {
         </Section>
       )}
 
+      {!over && <AccessKeys link={preview} />}
+
       {!over && <IpRules kind="preview" id={preview.id} />}
 
       {!over && <ShareWithTeam kind="preview" id={preview.id} ownerTeam={preview.owner_team_id} attached={preview.attached_team_ids} />}
@@ -205,7 +208,7 @@ function Loaded({ preview }: { preview: Preview }) {
           <Detail label="Created">{preview.created_at ? <Time iso={preview.created_at} /> : undefined}</Detail>
           <Detail label={over ? "Ended" : "Ends"}>
             {over ? (
-              <Time iso={preview.last_renewed_at ?? preview.user_deadline ?? preview.lease_deadline} />
+              <Time iso={endedAt(preview)} />
             ) : preview.user_deadline ? (
               <Time iso={preview.user_deadline} />
             ) : (

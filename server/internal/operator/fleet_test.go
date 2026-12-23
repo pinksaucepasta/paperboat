@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -50,14 +49,11 @@ func TestFleetVersionOrderAndOldestOnline(t *testing.T) {
 }
 
 func TestFleetKindsAreOperatorOnly(t *testing.T) {
-	for _, kind := range []string{"fleet_versions", "fleet_rollouts", "fleet_offline"} {
+	for _, kind := range []string{"fleet_versions", "fleet_rollouts"} {
 		for role, want := range map[string]bool{"admin": true, "operations": true, "support": false, "billing": false} {
 			if got := allowed(auth.Role(role), kind); got != want {
 				t.Errorf("%s may read %s: %v, want %v", role, kind, got, want)
 			}
-		}
-		if !pageKind(kind) {
-			t.Errorf("%s must accept an offset", kind)
 		}
 	}
 }
@@ -146,74 +142,6 @@ func fleetSeed(t *testing.T) (*Service, *db.DB, string) {
 }
 
 // Customer-installed relays and edges are counted by capability and readiness; the operator's own (global) are not.
-func TestFleetCountsCustomerSelfHostedNodesOnPostgres(t *testing.T) {
-	s, store, suffix := fleetSeed(t)
-	ctx := context.Background()
-	var before FleetVersions
-	read := func() FleetVersions {
-		var v FleetVersions
-		if err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) { v, err = s.readFleetVersions(ctx, tx); return }); err != nil {
-			t.Fatal(err)
-		}
-		return v
-	}
-	before = read()
-	exec := func(q string, args ...any) {
-		t.Helper()
-		if _, err := store.Pool().Exec(ctx, q, args...); err != nil {
-			t.Fatalf("%v\n%s", err, q)
-		}
-	}
-	var nodes, installs []string
-	t.Cleanup(func() {
-		bg := context.Background()
-		store.Pool().Exec(bg, `DELETE FROM selfhost_installations WHERE id=ANY($1)`, installs)
-		store.Pool().Exec(bg, `DELETE FROM node_capacity WHERE node_id=ANY($1)`, nodes)
-		store.Pool().Exec(bg, `DELETE FROM control_tunnel_nodes WHERE id=ANY($1)`, nodes)
-	})
-	team, account := "team_fleet_"+suffix, "usr_fleet_"+suffix
-	// capability, scope, scope id, ready, reporting
-	for i, n := range []struct {
-		capability, scope, scopeID string
-		ready, reporting           bool
-	}{
-		{"relay", "account", account, true, true},
-		{"tunnel", "team", team, true, true},
-		{"tunnel", "account", account, false, false},
-		{"relay", "global", "operator", true, true}, // ours: not counted
-	} {
-		node, install := fmt.Sprintf("node_fleet_%d_%s", i, suffix), fmt.Sprintf("inst_fleet_%d_%s", i, suffix)
-		nodes, installs = append(nodes, node), append(installs, install)
-		exec(`INSERT INTO control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,public_ingress_verified_at)
- VALUES($1,'test','1.0','epoch',CASE WHEN $2 THEN 'ready' ELSE 'registered' END,$2,now(),now())`, node, n.ready)
-		exec(`INSERT INTO selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete)
- VALUES($1,$2,$3,$3,'fixture','fleet fixture',$4,$5,$6,$1,true)`, install, node, []byte((fmt.Sprintf("fleetkey%d%s", i, suffix) + strings.Repeat("x", 32))[:32]), n.capability, n.scope, n.scopeID)
-		if n.reporting {
-			role := "edge"
-			if n.capability == "relay" {
-				role = "relay"
-			}
-			exec(`INSERT INTO node_capacity(node_id,role,process_epoch,reported_at) VALUES($1,$2,'epoch',now())`, node, role)
-		}
-	}
-	after := read()
-	if d := after.SelfHosted.Relays.Registered - before.SelfHosted.Relays.Registered; d != 1 {
-		t.Errorf("relays registered +%d, want +1 (the global one is not a customer's)", d)
-	}
-	if after.SelfHosted.Relays.Online-before.SelfHosted.Relays.Online != 1 || after.SelfHosted.Relays.Reporting-before.SelfHosted.Relays.Reporting != 1 {
-		t.Errorf("relay online/reporting: %+v -> %+v", before.SelfHosted.Relays, after.SelfHosted.Relays)
-	}
-	if after.SelfHosted.Edges.Registered-before.SelfHosted.Edges.Registered != 2 || after.SelfHosted.Edges.Online-before.SelfHosted.Edges.Online != 1 || after.SelfHosted.Edges.Reporting-before.SelfHosted.Edges.Reporting != 1 {
-		t.Errorf("edges: %+v -> %+v (two registered, one online, one reporting)", before.SelfHosted.Edges, after.SelfHosted.Edges)
-	}
-	if after.SelfHosted.Teams-before.SelfHosted.Teams != 1 || after.SelfHosted.Accounts-before.SelfHosted.Accounts != 1 {
-		t.Errorf("teams/accounts: %d/%d -> %d/%d", before.SelfHosted.Teams, before.SelfHosted.Accounts, after.SelfHosted.Teams, after.SelfHosted.Accounts)
-	}
-	if after.NonOfficial.Machines < 1 || after.NonOfficial.Versions < 1 || after.NonOfficial.Online > after.NonOfficial.Machines {
-		t.Errorf("non-official builds = %+v (the dev-abc1234 machine is one)", after.NonOfficial)
-	}
-}
-
 func TestFleetVersionsRolloutsAndOfflineOnPostgres(t *testing.T) {
 	s, store, suffix := fleetSeed(t)
 	ctx := context.Background()
@@ -289,39 +217,12 @@ func TestFleetVersionsRolloutsAndOfflineOnPostgres(t *testing.T) {
 			t.Errorf("today's point = %+v", last)
 		}
 
-		off, err := s.readFleetOffline(ctx, tx, "q="+suffix, "", 2)
-		if err != nil {
+		var failed MachinePage
+		if failed, err = s.readMachines(ctx, tx, "q="+suffix+"&update=failed", "", 50); err != nil {
 			return err
 		}
-		if off.Total != 5 || len(off.Items) != 2 || off.NextAfter != "2" || off.Items[0].Alias != "never-"+suffix || off.Items[0].Bucket != "never_seen" || off.Items[1].Bucket != "over_30_days" {
-			t.Errorf("first page = total %d next %q %+v (longest unseen first, the never-seen machine leading)", off.Total, off.NextAfter, off.Items)
-		}
-		page3, err := s.readFleetOffline(ctx, tx, "q="+suffix, "4", 2)
-		if err != nil {
-			return err
-		}
-		if len(page3.Items) != 1 || page3.NextAfter != "" || page3.Items[0].Alias != "hours-"+suffix || page3.Items[0].Version != "2098.1.1.1" || page3.Items[0].LastSeenAt == nil {
-			t.Errorf("last page = %+v next %q", page3.Items, page3.NextAfter)
-		}
-		linuxOld, err := s.readFleetOffline(ctx, tx, "q="+suffix+"&bucket=7_to_30_days&platform=linux", "", 50)
-		if err != nil {
-			return err
-		}
-		if linuxOld.Total != 1 || linuxOld.Items[0].Alias != "failed-"+suffix {
-			t.Errorf("bucket filter = %+v", linuxOld)
-		}
-		byBucket := map[string]int64{}
-		for _, b := range off.Buckets {
-			byBucket[b.Bucket] = b.Machines
-		}
-		if byBucket["under_1_day"] < 1 || byBucket["1_to_7_days"] < 1 || byBucket["7_to_30_days"] < 1 || byBucket["over_30_days"] < 1 || byBucket["never_seen"] < 1 || off.Offline < 5 || off.Machines < 6 {
-			t.Errorf("fleet buckets = %+v offline %d of %d", off.Buckets, off.Offline, off.Machines)
-		}
-		if _, err := s.readFleetOffline(ctx, tx, "bucket=bogus", "", 10); !errors.Is(err, ErrInvalid) {
-			t.Errorf("unknown bucket: %v", err)
-		}
-		if _, err := s.readFleetOffline(ctx, tx, "", "-1", 10); !errors.Is(err, ErrInvalid) {
-			t.Errorf("negative offset: %v", err)
+		if failed.Total < 1 || failed.Machines[0].UpdateState == "" {
+			t.Errorf("machines whose update failed = %+v", failed)
 		}
 		return nil
 	})

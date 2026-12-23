@@ -63,24 +63,6 @@ func (q *Queries) AcceptControlConfigConsent(ctx context.Context, arg AcceptCont
 	return i, err
 }
 
-const acknowledgeControlUsageReceipt = `-- name: AcknowledgeControlUsageReceipt :execrows
-UPDATE control_usage_receipts SET acknowledged_at = coalesce(acknowledged_at, $1)
-WHERE operation_id = $2
-`
-
-type AcknowledgeControlUsageReceiptParams struct {
-	Now         sql.NullTime
-	OperationID string
-}
-
-func (q *Queries) AcknowledgeControlUsageReceipt(ctx context.Context, arg AcknowledgeControlUsageReceiptParams) (int64, error) {
-	result, err := q.db.Exec(ctx, acknowledgeControlUsageReceipt, arg.Now, arg.OperationID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const activateControlHelper = `-- name: ActivateControlHelper :one
 UPDATE control_helpers
 SET state = 'active', key_thumbprint = $1, public_key = $2, last_seen_at = $3, updated_at = $3
@@ -1043,42 +1025,6 @@ func (q *Queries) CreateControlRoute(ctx context.Context, arg CreateControlRoute
 		&i.UpdatedAt,
 		&i.ConnectorID,
 		&i.ManagedPublicHost,
-	)
-	return i, err
-}
-
-const createControlUsageVerificationKey = `-- name: CreateControlUsageVerificationKey :one
-INSERT INTO control_usage_verification_keys (key_id, edge_node_id, public_key, not_before, expires_at)
-VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (key_id) DO NOTHING
-RETURNING key_id, edge_node_id, public_key, not_before, expires_at, revoked_at, created_at
-`
-
-type CreateControlUsageVerificationKeyParams struct {
-	KeyID      string
-	EdgeNodeID string
-	PublicKey  []byte
-	NotBefore  time.Time
-	ExpiresAt  time.Time
-}
-
-func (q *Queries) CreateControlUsageVerificationKey(ctx context.Context, arg CreateControlUsageVerificationKeyParams) (ControlUsageVerificationKey, error) {
-	row := q.db.QueryRow(ctx, createControlUsageVerificationKey,
-		arg.KeyID,
-		arg.EdgeNodeID,
-		arg.PublicKey,
-		arg.NotBefore,
-		arg.ExpiresAt,
-	)
-	var i ControlUsageVerificationKey
-	err := row.Scan(
-		&i.KeyID,
-		&i.EdgeNodeID,
-		&i.PublicKey,
-		&i.NotBefore,
-		&i.ExpiresAt,
-		&i.RevokedAt,
-		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -2157,54 +2103,6 @@ func (q *Queries) GetControlUsageCounterForUpdate(ctx context.Context, arg GetCo
 	return i, err
 }
 
-const getControlUsageReceipt = `-- name: GetControlUsageReceipt :one
-SELECT operation_id, edge_node_id, counter_epoch, environment_id, route_id, route_revision, direction, observed_bytes, delta_bytes, interval_start, interval_end, acknowledged_at, created_at, authority_id, workspace_id, disposition, actor_account_id FROM control_usage_receipts WHERE operation_id = $1
-`
-
-func (q *Queries) GetControlUsageReceipt(ctx context.Context, operationID string) (ControlUsageReceipt, error) {
-	row := q.db.QueryRow(ctx, getControlUsageReceipt, operationID)
-	var i ControlUsageReceipt
-	err := row.Scan(
-		&i.OperationID,
-		&i.EdgeNodeID,
-		&i.CounterEpoch,
-		&i.EnvironmentID,
-		&i.RouteID,
-		&i.RouteRevision,
-		&i.Direction,
-		&i.ObservedBytes,
-		&i.DeltaBytes,
-		&i.IntervalStart,
-		&i.IntervalEnd,
-		&i.AcknowledgedAt,
-		&i.CreatedAt,
-		&i.AuthorityID,
-		&i.WorkspaceID,
-		&i.Disposition,
-		&i.ActorAccountID,
-	)
-	return i, err
-}
-
-const getControlUsageVerificationKey = `-- name: GetControlUsageVerificationKey :one
-SELECT key_id, edge_node_id, public_key, not_before, expires_at, revoked_at, created_at FROM control_usage_verification_keys WHERE key_id = $1
-`
-
-func (q *Queries) GetControlUsageVerificationKey(ctx context.Context, keyID string) (ControlUsageVerificationKey, error) {
-	row := q.db.QueryRow(ctx, getControlUsageVerificationKey, keyID)
-	var i ControlUsageVerificationKey
-	err := row.Scan(
-		&i.KeyID,
-		&i.EdgeNodeID,
-		&i.PublicKey,
-		&i.NotBefore,
-		&i.ExpiresAt,
-		&i.RevokedAt,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
 const getEligibleControlConfigAssignment = `-- name: GetEligibleControlConfigAssignment :one
 SELECT a.id, a.environment_id, a.repository_id, a.mode, a.consent_state, a.warning_revision, a.accepted_at, a.revoked_at, a.version, a.created_at, a.updated_at, a.machine_id, a.push_repository_id, a.automatic_updates, a.adopted_team_id, a.adopted_default_version, a.approved_pull_revision, a.approved_at, a.path_rules, a.repository_bindings, a.configuration_revision, a.source FROM control_config_assignments a
 JOIN user_machines m ON m.id = a.machine_id
@@ -2737,71 +2635,6 @@ func (q *Queries) HeartbeatControlTunnelNode(ctx context.Context, arg HeartbeatC
 		&i.Ready,
 		&i.DrainDeadline,
 		&i.Version,
-	)
-	return i, err
-}
-
-const insertControlUsageReceipt = `-- name: InsertControlUsageReceipt :one
-INSERT INTO control_usage_receipts
-  (authority_id, operation_id, edge_node_id, counter_epoch, environment_id, route_id, route_revision, direction,
-   observed_bytes, delta_bytes, interval_start, interval_end)
-VALUES
-  ($1, $2, $3, $4, $5, $6,
-   $7, $8, $9, $10,
-   $11, $12)
-ON CONFLICT (operation_id) DO NOTHING
-RETURNING operation_id, edge_node_id, counter_epoch, environment_id, route_id, route_revision, direction, observed_bytes, delta_bytes, interval_start, interval_end, acknowledged_at, created_at, authority_id, workspace_id, disposition, actor_account_id
-`
-
-type InsertControlUsageReceiptParams struct {
-	AuthorityID   string
-	OperationID   string
-	EdgeNodeID    string
-	CounterEpoch  string
-	EnvironmentID string
-	RouteID       string
-	RouteRevision int64
-	Direction     string
-	ObservedBytes int64
-	DeltaBytes    int64
-	IntervalStart time.Time
-	IntervalEnd   time.Time
-}
-
-func (q *Queries) InsertControlUsageReceipt(ctx context.Context, arg InsertControlUsageReceiptParams) (ControlUsageReceipt, error) {
-	row := q.db.QueryRow(ctx, insertControlUsageReceipt,
-		arg.AuthorityID,
-		arg.OperationID,
-		arg.EdgeNodeID,
-		arg.CounterEpoch,
-		arg.EnvironmentID,
-		arg.RouteID,
-		arg.RouteRevision,
-		arg.Direction,
-		arg.ObservedBytes,
-		arg.DeltaBytes,
-		arg.IntervalStart,
-		arg.IntervalEnd,
-	)
-	var i ControlUsageReceipt
-	err := row.Scan(
-		&i.OperationID,
-		&i.EdgeNodeID,
-		&i.CounterEpoch,
-		&i.EnvironmentID,
-		&i.RouteID,
-		&i.RouteRevision,
-		&i.Direction,
-		&i.ObservedBytes,
-		&i.DeltaBytes,
-		&i.IntervalStart,
-		&i.IntervalEnd,
-		&i.AcknowledgedAt,
-		&i.CreatedAt,
-		&i.AuthorityID,
-		&i.WorkspaceID,
-		&i.Disposition,
-		&i.ActorAccountID,
 	)
 	return i, err
 }
@@ -3556,6 +3389,7 @@ SELECT ('epa_' || x.route_id)::text AS assignment_id,
        tr.protocol AS protocol,
        tr.public_tcp_listener_id AS public_tcp_listener_id,
        tr.public_tcp_port AS public_tcp_port,
+       (CASE WHEN tr.protocol IN ('tcp','udp') THEN COALESCE(t.entry_region, '') ELSE '' END)::text AS entry,
        tr.origin_scheme AS origin_scheme,
        tr.preserve_host AS preserve_host,
        tr.host_override AS host_override,
@@ -3665,6 +3499,7 @@ type ListTunnelEdgeRouteAssignmentsForNodeV1Row struct {
 	Protocol                   string
 	PublicTcpListenerID        sql.NullString
 	PublicTcpPort              sql.NullInt32
+	Entry                      string
 	OriginScheme               string
 	PreserveHost               bool
 	HostOverride               sql.NullString
@@ -3727,6 +3562,7 @@ func (q *Queries) ListTunnelEdgeRouteAssignmentsForNodeV1(ctx context.Context, a
 			&i.Protocol,
 			&i.PublicTcpListenerID,
 			&i.PublicTcpPort,
+			&i.Entry,
 			&i.OriginScheme,
 			&i.PreserveHost,
 			&i.HostOverride,
@@ -4871,24 +4707,6 @@ func (q *Queries) RevokeControlSigningKey(ctx context.Context, arg RevokeControl
 		&i.CreatedAt,
 	)
 	return i, err
-}
-
-const revokeControlUsageVerificationKey = `-- name: RevokeControlUsageVerificationKey :execrows
-UPDATE control_usage_verification_keys SET revoked_at = coalesce(revoked_at, $1)
-WHERE key_id = $2 AND revoked_at IS NULL
-`
-
-type RevokeControlUsageVerificationKeyParams struct {
-	RevokedAt sql.NullTime
-	KeyID     string
-}
-
-func (q *Queries) RevokeControlUsageVerificationKey(ctx context.Context, arg RevokeControlUsageVerificationKeyParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeControlUsageVerificationKey, arg.RevokedAt, arg.KeyID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }
 
 const revokeExpiredControlHelperEnrollments = `-- name: RevokeExpiredControlHelperEnrollments :execrows

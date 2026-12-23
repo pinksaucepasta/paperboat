@@ -1,6 +1,6 @@
 "use client"
 
-import { CaretDownIcon, CheckCircleIcon, CircleNotchIcon, PlusIcon } from "@phosphor-icons/react"
+import { CheckCircleIcon, CircleNotchIcon, PlusIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useEffect, useRef } from "react"
@@ -26,8 +26,7 @@ import {
   type Shell,
 } from "@/lib/enrollment"
 import { awaitPresence } from "@/lib/presence"
-import { CopyIcons, useCopy } from "@/components/copy-button"
-import { cn } from "@/lib/utils"
+import { CommandBlock } from "@/components/command-block"
 import { PickMachine } from "@/components/share-machine-dialog"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -35,6 +34,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { isLimitReached, LimitReached } from "@/components/limit-reached"
 import { useTrack } from "@/lib/analytics"
+import { fieldBox, FieldValue } from "@/components/crumb-picker"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { NewMachineAccess } from "@/components/team/new-machine-access"
@@ -171,13 +171,11 @@ function WorkspaceSelect({
   const selected = workspaces.find((workspace) => workspace.id === value)
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        aria-label="Workspace"
-        className="flex h-7 w-full items-center gap-2 rounded-md border border-input bg-input/20 px-2 text-left text-xs/relaxed outline-none hover:bg-accent focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 dark:bg-input/30"
-      >
-        <span className="min-w-0 flex-1 truncate">{selected?.name}</span>
-        {selected && note(selected) && <span className="shrink-0 text-xs text-muted-foreground">{note(selected)}</span>}
-        <CaretDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
+      <DropdownMenuTrigger render={fieldBox} aria-label="Workspace">
+        <FieldValue>
+          <span className="truncate">{selected?.name}</span>
+          {selected && note(selected) && <span className="shrink-0 text-muted-foreground">{note(selected)}</span>}
+        </FieldValue>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="max-h-72">
         <DropdownMenuRadioGroup value={value} onValueChange={(next) => onChange(String(next))}>
@@ -401,66 +399,5 @@ function EnrollmentStatus({
       <CircleNotchIcon className="size-3.5 animate-spin" />
       {label}
     </span>
-  )
-}
-
-/**
- * The command is the click target: clicking anywhere on it copies it. A command never wraps: it
- * stays one line (one per command when there are several) and scrolls sideways under the copy
- * icon, which fades the text out beneath it.
- */
-export function CommandBlock({
-  command,
-  label = "Copy command",
-  wrap,
-}: {
-  command: string
-  label?: string
-  /** Wrap a long value (a code shown once) or a text in `words` instead of scrolling it sideways. */
-  wrap?: boolean | "words"
-}) {
-  const { copied, copy } = useCopy(command)
-  // The text stays readable (screen readers read the command); only the copy icon is the labelled
-  // button. A click anywhere on the block copies too, for the mouse.
-  return (
-    <div
-      onClick={copy}
-      className="group/copy relative flex w-full cursor-pointer rounded-lg bg-muted text-left hover:bg-accent has-focus-visible:ring-2 has-focus-visible:ring-ring/30"
-    >
-      <code
-        className={cn(
-          "no-scrollbar min-w-0 flex-1 py-3 pr-12 pl-3.5 font-mono text-xs leading-relaxed",
-          wrap === "words"
-            ? "break-words whitespace-pre-wrap"
-            : wrap
-              ? "break-all whitespace-normal"
-              : "overflow-x-auto whitespace-pre",
-        )}
-      >
-        {command}
-      </code>
-      <span
-        className={cn(
-          "pointer-events-none absolute inset-y-0 right-0 flex items-start py-3 pr-3",
-          // A line that scrolls sideways fades out under the button; wrapped text ends before it.
-          !wrap && "rounded-r-lg bg-linear-to-l from-muted from-60% to-transparent pl-8 group-hover/copy:from-accent",
-        )}
-      >
-        <button
-          type="button"
-          aria-label={copied ? "Copied" : label}
-          onClick={(event) => {
-            event.stopPropagation()
-            copy()
-          }}
-          className="pointer-events-auto rounded-sm outline-none"
-        >
-          <CopyIcons
-            copied={copied}
-            className={copied ? undefined : "text-muted-foreground group-hover/copy:text-foreground"}
-          />
-        </button>
-      </span>
-    </div>
   )
 }

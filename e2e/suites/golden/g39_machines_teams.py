@@ -288,12 +288,12 @@ class SsoTeamRestore:
                  'one pb per computer (F23-01): the operator account and root use it; a second OS user without administrator '
                  'rights is refused with who to ask, with no second install, enrollment or machine record, no hang or crash',
                  'SSO sign-in works for the SSO user, and Require SSO refuses a non-SSO member until exempt or switched off',
-                 'SCIM status, setup and group-role mapping (one team.directory_group_role audit event per changed mapping, none '
+                 'SCIM status, setup and group-role mapping (one directory.group_role_changed audit event per changed mapping, none '
                  'when unchanged, owner refused with 400); audit log search and export; the audit stream reaches an HTTPS '
                  'receiver and an S3 store',
                  'F19-05/06 directory provisioning: a throwaway directory user in finance (mapped to billing) is held as an '
                  'invitation with that role within the sync bound (90 s: the 5 s WorkOS event poll plus event delivery and one '
-                 'reconcile, one team.directory_invited event); leaving the group drops the mapped role, suspending the user '
+                 'reconcile, one directory.member_invited event); leaving the group drops the mapped role, suspending the user '
                  'cancels it, the owner stays a member, and the map and directory are restored',
                  "a team's seats, invoices, cancel, yearly plan, top-up, purchase refund and failed renewal behave as billing_checks.py asserts",
                  'no smoke fixture is left changed: Require SSO off, nobody exempt'],

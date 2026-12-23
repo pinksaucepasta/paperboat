@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
@@ -297,7 +298,7 @@ func (s *Service) PortalLink(ctx context.Context, account, team, intent string) 
 	if err != nil {
 		return "", err
 	}
-	return link, s.record(ctx, account, team, "sso_portal_opened", map[string]any{"intent": intent})
+	return link, s.record(ctx, account, team, "sso.setup_opened", map[string]any{"intent": intent})
 }
 
 // SSOSettings changes Require SSO, the SSO session length and JIT provisioning. Turning Require
@@ -319,6 +320,7 @@ func (s *Service) UpdateSSO(ctx context.Context, account, team string, in SSOSet
 		if t.sessionSeconds != nil {
 			session = *t.sessionSeconds
 		}
+		sessionBefore := session
 		if in.SessionSeconds != nil {
 			if *in.SessionSeconds < int(s.cfg.SSOSessionMin.Seconds()) || *in.SessionSeconds > int(s.cfg.SSOSessionMax.Seconds()) {
 				return ErrInvalid
@@ -343,7 +345,9 @@ func (s *Service) UpdateSSO(ctx context.Context, account, team string, in SSOSet
 		if _, err = tx.Exec(ctx, `UPDATE teams SET sso_required=$2,sso_session_seconds=$3,sso_jit=$4,generation=generation+1 WHERE team_id=$1`, team, required, session, jit); err != nil {
 			return err
 		}
-		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "sso_settings", map[string]any{"required": required, "session_seconds": session, "jit": jit})
+		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "sso.settings_changed", nil,
+			audit.Change{Field: "required", Before: t.required, After: required}, audit.Change{Field: "session_seconds", Before: sessionBefore, After: session},
+			audit.Change{Field: "jit", Before: t.jit, After: jit})
 	})
 	if err != nil {
 		return Status{}, err
@@ -426,7 +430,7 @@ func (s *Service) SetExempt(ctx context.Context, account, team, member string, e
 		if _, err = tx.Exec(ctx, `UPDATE teams SET generation=generation+1 WHERE team_id=$1`, team); err != nil {
 			return err
 		}
-		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "sso_exempt", map[string]any{"target_account": member, "exempt": exempt})
+		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "sso.exemption_changed", map[string]any{"target_account": member}, audit.Change{Field: "exempt", Before: !exempt, After: exempt})
 	})
 	if err != nil {
 		return Status{}, err
@@ -468,7 +472,7 @@ func (s *Service) UpdateDirectory(ctx context.Context, account, team string, in 
 				return err
 			}
 			if previous != role {
-				if err := teams.AuditDirectoryChangeTx(ctx, tx, account, team, "directory_group_role", map[string]any{"group_id": group, "role": role}); err != nil {
+				if err := teams.AuditDirectoryChangeTx(ctx, tx, account, team, "directory.group_role_changed", map[string]any{"group_id": group}, audit.Change{Field: "role", Before: previous, After: role}); err != nil {
 					return err
 				}
 			}
@@ -488,7 +492,7 @@ func (s *Service) UpdateDirectory(ctx context.Context, account, team string, in 
 		if _, err = tx.Exec(ctx, `UPDATE team_identity_state SET dirty=true WHERE team_id=$1`, team); err != nil {
 			return err
 		}
-		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "directory_settings", map[string]any{"mapped_only": mappedOnly})
+		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "directory.settings_changed", nil, audit.Change{Field: "mapped_only", Before: t.mappedOnly, After: mappedOnly})
 	})
 	if err != nil {
 		return Status{}, err

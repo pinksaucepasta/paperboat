@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit/audittest"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
@@ -124,6 +125,15 @@ VALUES ($1, $2, $3, 'active')`, user, "workos_"+user, user+"@example.test"); err
 	page2, err := service.ListEvents(ctx, request, "tunnel", resourceID, page1.NextCursor, 2)
 	if err != nil || len(page2.Items) != 1 || page2.NextCursor != "" || page2.Items[0].ID == page1.Items[1].ID {
 		t.Fatalf("resumed event page = %#v, %v", page2, err)
+	}
+	// The same pages once the events are packed.
+	audittest.AgeAndPack(t, database)
+	if again, err := service.ListEvents(ctx, request, "tunnel", resourceID, "", 2); err != nil || len(again.Items) != 2 || again.NextCursor != page1.NextCursor ||
+		again.Items[0].ID != page1.Items[0].ID || again.Items[1].Cursor != page1.Items[1].Cursor {
+		t.Fatalf("first packed event page = %#v, %v; want %#v", again, err, page1)
+	}
+	if again, err := service.ListEvents(ctx, request, "tunnel", resourceID, page1.NextCursor, 2); err != nil || len(again.Items) != 1 || again.Items[0].ID != page2.Items[0].ID {
+		t.Fatalf("resumed packed event page = %#v, %v", again, err)
 	}
 	if _, err := service.ListEvents(ctx, request, "tunnel", "other", page1.NextCursor, 2); !errors.Is(err, ErrInvalidCursor) {
 		t.Fatalf("cross-resource cursor error = %v", err)

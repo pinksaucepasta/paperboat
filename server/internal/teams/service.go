@@ -8,6 +8,7 @@ import (
 
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 )
@@ -84,7 +85,7 @@ func (s *Service) Create(ctx context.Context, account string, r CreateRequest) (
 		if err != nil {
 			return err
 		}
-		if err = AuditTx(ctx, tx, account, r.TeamID, "create", r.OperationID, nil); err != nil {
+		if err = AuditTx(ctx, tx, account, r.TeamID, "team.created", r.OperationID, nil); err != nil {
 			return err
 		}
 		return save(ctx, tx, account, r.OperationID, digest, out)
@@ -154,9 +155,12 @@ func (s *Service) mutate(ctx context.Context, account, team, op, kind string, ex
 		if err != nil {
 			return err
 		}
-		metadata := map[string]any{"generation": out.Generation}
+		metadata, changes := map[string]any{"generation": out.Generation}, changedSettings(t, out)
 		switch r := request.(type) {
 		case MutationRequest:
+			if target, ok := member(t, r.AccountID); ok && r.Action == "role" {
+				changes = audit.Changed(audit.Change{Field: "role", Before: target.Role, After: r.Role})
+			}
 			metadata["target_account"] = r.AccountID
 			metadata["role"] = r.Role
 			if r.Action == "private_access" && r.AllowPrivateAccess != nil {
@@ -191,7 +195,7 @@ func (s *Service) mutate(ctx context.Context, account, team, op, kind string, ex
 			metadata["resource_id"] = r.ResourceID
 			metadata["active"] = r.Active
 		}
-		if err = AuditTx(ctx, tx, account, team, kind, op, metadata); err != nil {
+		if err = AuditTx(ctx, tx, account, team, mutationEvents[kind], op, metadata, changes...); err != nil {
 			return err
 		}
 		return save(ctx, tx, account, op, digest, out)
@@ -356,7 +360,9 @@ func DeleteTeamTx(ctx context.Context, tx *db.Tx, team string) error {
 	if err := revokeDepartingResourcesTx(ctx, tx, team, ""); err != nil {
 		return err
 	}
-	for _, q := range []string{`UPDATE team_terminal_session_grants SET active=false,generation=generation+1 WHERE team_id=$1 AND active`, `UPDATE teams SET deleted_at=now() WHERE team_id=$1`, `UPDATE team_members SET active=false,membership_generation=membership_generation+1 WHERE team_id=$1 AND active`, `UPDATE team_resource_grants SET active=false,generation=generation+1 WHERE team_id=$1 AND active`, `UPDATE team_resource_bindings SET active=false,generation=generation+1 WHERE team_id=$1 AND active`, `UPDATE team_invitations SET cancelled_at=now() WHERE team_id=$1 AND accepted_at IS NULL AND cancelled_at IS NULL`, `DELETE FROM environment_vault_team_grants WHERE team_id=$1`, `DELETE FROM environment_vault_team_members WHERE team_id=$1`, `DELETE FROM environment_vault_scopes WHERE owner_kind='team' AND owner_id=$1`, `DELETE FROM environment_vault_teams WHERE team_id=$1`, `DELETE FROM recording_keys WHERE team_id=$1`, `DELETE FROM session_recordings WHERE team_id=$1`} {
+	for _, q := range []string{`UPDATE team_terminal_session_grants SET active=false,generation=generation+1 WHERE team_id=$1 AND active`, `UPDATE teams SET deleted_at=now() WHERE team_id=$1`, `UPDATE team_members SET active=false,membership_generation=membership_generation+1 WHERE team_id=$1 AND active`, `UPDATE team_resource_grants SET active=false,generation=generation+1 WHERE team_id=$1 AND active`, `UPDATE team_resource_bindings SET active=false,generation=generation+1 WHERE team_id=$1 AND active`, `UPDATE team_invitations SET cancelled_at=now() WHERE team_id=$1 AND accepted_at IS NULL AND cancelled_at IS NULL`, `DELETE FROM environment_vault_team_grants WHERE team_id=$1`, `DELETE FROM environment_vault_team_members WHERE team_id=$1`, `DELETE FROM environment_vault_scopes WHERE owner_kind='team' AND owner_id=$1`, `DELETE FROM environment_vault_teams WHERE team_id=$1`, `DELETE FROM recording_keys WHERE team_id=$1`, `DELETE FROM session_recordings WHERE team_id=$1`,
+		// The usage page's names and what late reports are matched to; retention removes the sums (deletedUsageTables).
+		`DELETE FROM bandwidth_paths WHERE workspace_id='team:'||$1`, `DELETE FROM native_usage_authorities WHERE workspace_id='team:'||$1`} {
 		if _, err := tx.Exec(ctx, q, team); err != nil {
 			return err
 		}
@@ -460,7 +466,7 @@ func (s *Service) Invite(ctx context.Context, account, team string, r InviteRequ
 		if err = advance(ctx, tx, team); err != nil {
 			return err
 		}
-		if err = AuditTx(ctx, tx, account, team, "invite", r.OperationID, map[string]any{"recipient_account": r.AccountID}); err != nil {
+		if err = AuditTx(ctx, tx, account, team, "invitation.sent", r.OperationID, map[string]any{"recipient_account": r.AccountID}); err != nil {
 			return err
 		}
 		return save(ctx, tx, account, r.OperationID, digest, out)
@@ -544,7 +550,7 @@ func (s *Service) Accept(ctx context.Context, account, id string, r AcceptReques
 		if err != nil {
 			return err
 		}
-		if err = AuditTx(ctx, tx, account, team, "accept", r.OperationID, nil); err != nil {
+		if err = AuditTx(ctx, tx, account, team, "member.joined", r.OperationID, nil); err != nil {
 			return err
 		}
 		return save(ctx, tx, account, r.OperationID, digest, out)

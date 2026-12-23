@@ -7,11 +7,11 @@ import (
 
 // reserveProofNonce records signer's nonce until expires (db.ReserveProofNonce); a replay is ErrHelperProof and
 // a missing nonce is the same error with its own reason.
-func (s *EnrollmentService) reserveProofNonce(ctx context.Context, signer, nonce, method string, expires time.Time) error {
+func (s *EnrollmentService) reserveProofNonce(ctx context.Context, signer, nonce, method string, issued, expires time.Time) error {
 	if nonce == "" {
 		return proofRejected("proof_nonce_missing")
 	}
-	ok, err := s.store.ReserveProofNonce(ctx, signer, nonce, method, expires)
+	ok, err := s.store.ReserveProofNonce(ctx, signer, nonce, method, issued, expires)
 	if err != nil {
 		return err
 	}

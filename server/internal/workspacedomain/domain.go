@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"regexp"
 	"slices"
@@ -35,7 +36,7 @@ var (
 	ErrConflict        = errors.New("domain is verified in another workspace")
 	ErrNotFound        = errors.New("domain not found")
 	ErrForbidden       = errors.New("only team owners and admins add or remove team domains")
-	ErrInUse           = errors.New("domain is used by tunnels or previews")
+	ErrInUse           = errors.New("domain is used by tunnels")
 	ErrNotCovered      = errors.New("hostname is not under a domain of this workspace")
 	ErrNotVerified     = errors.New("domain is not verified yet")
 	ErrUnavailable     = errors.New("workspace domains are not configured on this server")
@@ -62,7 +63,7 @@ type Record struct {
 	Name     string `json:"name"`
 	Type     string `json:"type"`
 	Value    string `json:"value"`
-	Purpose  string `json:"purpose"` // verification, routing or apex_routing
+	Purpose  string `json:"purpose"` // verification, routing, region_routing or apex_routing
 	Required bool   `json:"required"`
 	// Status is RecordVerified, RecordWrongAddress, RecordMissing, RecordPending or RecordNotChecked.
 	Status         string   `json:"record_status"`
@@ -425,6 +426,7 @@ func (s *Service) views(ctx context.Context, account string, rows []dbsqlc.Works
 		return nil, err
 	}
 	out := make([]View, 0, len(rows))
+	waiting := []string{} // for a region's record: its owner may be adding it right now
 	for _, r := range rows {
 		records, err := s.Records(ctx, r, apex[r.ID])
 		if err != nil {
@@ -436,6 +438,14 @@ func (s *Service) views(ctx context.Context, account string, rows []dbsqlc.Works
 		}
 		v.UsedByOthers = hidden[r.ID]
 		out = append(out, v)
+		if slices.ContainsFunc(v.Records, func(r Record) bool { return r.Purpose == regionRouting && r.Status != RecordVerified }) {
+			waiting = append(waiting, r.ID)
+		}
+	}
+	if len(waiting) > 0 {
+		if err := s.db.Queries().WatchWorkspaceDomains(ctx, dbsqlc.WatchWorkspaceDomainsParams{Ids: waiting, Now: s.now(), RetrySeconds: dnsRetryMin.Seconds()}); err != nil {
+			slog.WarnContext(ctx, "domains lacking a region's record are not checked sooner", "error", err)
+		}
 	}
 	return out, nil
 }
@@ -456,10 +466,34 @@ func (s *Service) Records(ctx context.Context, row dbsqlc.WorkspaceDomain, apexU
 	for _, target := range targets {
 		records = append(records, Record{Name: "*." + row.Hostname, Type: publicationdns.DomainRecordType(target, "*."+row.Hostname, "generic"), Value: target, Purpose: "routing", Required: true})
 	}
+	regions, err := s.regionRecords(ctx, row)
+	if err != nil {
+		return nil, err
+	}
+	records = append(records, regions...)
 	for _, target := range targets {
 		records = append(records, Record{Name: row.Hostname, Type: publicationdns.DomainRecordType(target, row.Hostname, "generic"), Value: target, Purpose: "apex_routing", Required: apexUsed})
 	}
 	return records, nil
+}
+
+// regionRecords send each region of the workspace's own edges its TCP and UDP visitors straight, at <region>.<domain>: the wildcard is
+// one answer for every region. Until DNS has one, that region's address is a server's IP address (paperboat.tunnel_region_host_v1).
+// None for a name a web tunnel or preview has.
+func (s *Service) regionRecords(ctx context.Context, row dbsqlc.WorkspaceDomain) ([]Record, error) {
+	kind, id := "account", row.AccountID
+	if row.OwnerTeamID.Valid {
+		kind, id = "team", row.OwnerTeamID.String
+	}
+	rows, err := s.db.Pool().Query(ctx, `SELECT rtrim(replace(id,'_','-'),'-')||'.'||$3::text,paperboat.tunnel_region_label_v1($1,$2,id,true)||'.'||$4::text
+ FROM paperboat.own_tunnel_regions_v1($1,$2) WHERE NOT paperboat.tunnel_region_name_taken_v1(rtrim(replace(id,'_','-'),'-')||'.'||$3::text) ORDER BY rank`, kind, id, row.Hostname, s.cfg.RoutingBase)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Record, error) {
+		record := Record{Type: "CNAME", Purpose: regionRouting}
+		return record, r.Scan(&record.Name, &record.Value)
+	})
 }
 
 // Targets are where the domain's names point: RoutingTarget for managed edges, or the addresses of the

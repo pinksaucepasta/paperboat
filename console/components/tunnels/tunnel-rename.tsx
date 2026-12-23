@@ -9,6 +9,7 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
+import { PageTitle } from "@/components/page-main"
 
 /** The server's rule (tunnelv1 validateTunnelName): 1–63 of letters, digits, ".", "_", "-", not starting with punctuation. */
 const namePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/
@@ -55,7 +56,7 @@ export function TunnelTitle({ tunnel }: { tunnel: Tunnel }) {
   if (editing) return <TitleEditor tunnel={tunnel} onDone={() => setEditing(false)} />
   return (
     <div className="group/title flex min-w-0 items-center gap-1">
-      <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{tunnel.name}</h1>
+      <PageTitle>{tunnel.name}</PageTitle>
       <Button
         variant="ghost"
         size="icon-sm"

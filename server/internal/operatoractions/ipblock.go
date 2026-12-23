@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/ipblocks"
 )
@@ -22,7 +23,7 @@ func ipBlockAction(ctx context.Context, tx *db.Tx, actor, kind, target, reason s
 		if err != nil {
 			return mapIPBlockError(err)
 		}
-		*out = Result{ResourceID: b.ID, State: "lifted"}
+		*out = Result{ResourceID: b.ID, State: "lifted", name: b.CIDR}
 		return nil
 	}
 	prefix, err := ipblocks.Parse(in.CIDR)
@@ -42,7 +43,7 @@ func ipBlockAction(ctx context.Context, tx *db.Tx, actor, kind, target, reason s
 	if err != nil {
 		return mapIPBlockError(err)
 	}
-	*out = Result{ResourceID: b.ID, State: "blocked", ExpiresAt: endsAt}
+	*out = Result{ResourceID: b.ID, State: "blocked", ExpiresAt: endsAt, name: b.CIDR}
 	return nil
 }
 
@@ -59,15 +60,20 @@ func mapIPBlockError(err error) error {
 }
 
 // blockBanNetworks blocks the networks an operator chose to block along with a ban; one already blocked stays as it is.
-func blockBanNetworks(ctx context.Context, tx *db.Tx, actor, reason string, entries []string) error {
+func blockBanNetworks(ctx context.Context, tx *db.Tx, actor, reason string, entries []string, out *Result) error {
 	for _, entry := range entries {
 		prefix, err := ipblocks.Parse(entry)
 		if err != nil {
 			return ErrInvalid
 		}
-		if _, err = ipblocks.AddTx(ctx, tx, actor, prefix, reason, nil); err != nil && !errors.Is(err, ipblocks.ErrExists) {
+		b, err := ipblocks.AddTx(ctx, tx, actor, prefix, reason, nil)
+		if errors.Is(err, ipblocks.ErrExists) {
+			continue
+		}
+		if err != nil {
 			return mapIPBlockError(err)
 		}
+		out.targets = append(out.targets, audit.Target{Type: "ip_block", ID: b.ID, Name: b.CIDR})
 	}
 	return nil
 }
