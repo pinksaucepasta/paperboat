@@ -385,7 +385,8 @@ func TestOfflineSessionRightsEqualTheDescriptorDecisionOnPostgres(t *testing.T) 
 			t.Errorf("%s: the host's document allows %v, want %v", step.what, got, step.want)
 		}
 	}
-	moves("same SSO sign-in again", false, signIn)
+	requireSSO(true)()
+	moves("same SSO sign-in again, SSO required", false, signIn)
 	// An SSO session ends by time, with no write: the machine's next document after it lacks the member, stored or not.
 	exec(`UPDATE paperboat.team_members SET sso_verified_at=now()-interval '1 hour'+interval '3 seconds' WHERE team_id=$1 AND account_id=$2`, team, shellMember)
 	requireSSO(true)()
