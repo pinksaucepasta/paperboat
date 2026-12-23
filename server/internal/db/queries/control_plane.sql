@@ -508,7 +508,7 @@ SELECT
   status.last_successful_at,
   status.machine_updated_at,
   status.observed_at,
-  -- Who chose the repository (team default adoption, then the stored source, then a recipe whose
+  -- Who chose the repository (the team, then the stored source, then a recipe whose
   -- [config] names it, as recipes.Service.ReadsRepository matches); empty without a live assignment.
   CASE WHEN assignment.id IS NULL OR assignment.revoked_at IS NOT NULL OR assignment.repository_id IS NULL THEN ''
        WHEN assignment.adopted_team_id IS NOT NULL THEN 'team'
