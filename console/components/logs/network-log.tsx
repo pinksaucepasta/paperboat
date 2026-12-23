@@ -65,7 +65,7 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
           { title: "Path", className: "hidden w-24 lg:table-cell", bar: "w-12" },
           { title: "Bytes", className: "hidden w-44 text-right lg:table-cell", bar: "w-20" },
           { title: "Duration", className: "hidden w-24 text-right md:table-cell", bar: "w-10" },
-          { title: "Result", className: "w-[22%] md:w-36", bar: "w-16" },
+          { title: "Result", className: "w-[28%] md:w-36", bar: "w-16" },
         ]}
       >
         {flows.map((flow) => (
