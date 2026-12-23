@@ -1596,6 +1596,7 @@ created_by
 created_by_actor_id
 created_by_email
 created_by_host_id
+created_by_name
 created_on
 createengine
 createrestrictedtoken
@@ -8481,6 +8482,7 @@ user_machine_update_status_not_found
 user_machines
 user_machines_active_alias
 user_machines_owner_alias
+user_names
 user_registration_action_context
 user_registration_action_response
 user_revoked

@@ -502,7 +502,7 @@
     },
     "default_access": {
       "$ref": "#/$defs/defaultAccess",
-      "description": "Who can open a new tunnel when the person creating it does not choose: public is anyone with the address, private is its owner and who they let in, team is every member; previews is for tunnels with a time limit, tunnels for those without. An explicit choice wins, and it changes nothing that exists already.",
+      "description": "Who can open a new tunnel when the person creating it does not choose: previews is for tunnels with a time limit, tunnels for those without; an explicit choice wins, and it changes nothing that exists already.",
       "examples": [
         {
           "previews": "private",
