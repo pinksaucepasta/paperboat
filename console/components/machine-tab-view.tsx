@@ -11,6 +11,8 @@ import { MachineTerminals } from "@/components/terminal/terminal-list"
 import { MachineTunnels } from "@/components/tunnels/tunnel-list"
 import { MachineRecordings } from "@/components/recordings/recording-list"
 import { MachineServices } from "@/components/services/machine-services"
+import { NeedsFeature } from "@/components/needs-feature"
+import { machineTabs } from "@/lib/sections"
 
 const views: Record<string, () => React.ReactNode> = {
   "": MachineOverview,
@@ -31,6 +33,15 @@ const views: Record<string, () => React.ReactNode> = {
  */
 export function MachineTabView({ tab }: { tab?: string }) {
   const segment = useSelectedLayoutSegment()
-  const View = views[tab ?? segment ?? ""]
-  return View ? <View /> : null
+  const slug = tab ?? segment ?? ""
+  const View = views[slug]
+  if (!View) return null
+  const feature = machineTabs.find((entry) => entry.slug === slug)?.feature
+  return feature ? (
+    <NeedsFeature name={feature}>
+      <View />
+    </NeedsFeature>
+  ) : (
+    <View />
+  )
 }

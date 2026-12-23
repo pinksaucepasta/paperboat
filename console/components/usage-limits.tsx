@@ -10,8 +10,9 @@ import {
   type Icon,
 } from "@phosphor-icons/react"
 import Link from "next/link"
+import { useFeature } from "@/lib/features"
 import { useApiQuery, machineSummaryQuery, trafficBreakdown, useWorkspace, type MachineSummary, type Usage } from "@/lib/api"
-import { billingQuery, fairUse, formatSpeed, type BillingWorkspace } from "@/lib/billing"
+import { useBilling, fairUse, formatSpeed, type BillingWorkspace } from "@/lib/billing"
 import { formatBytes, formatCount } from "@/lib/format"
 import { filterKeys, parseQuery, withFilter, type FilterKey } from "@/lib/machine-filter"
 import { cn } from "@/lib/utils"
@@ -41,7 +42,8 @@ import { loadState } from "@/lib/load-state"
 export function UsageLimits() {
   const workspace = useWorkspace()
   const summary = useApiQuery({ ...machineSummaryQuery(workspace?.id ?? ""), enabled: Boolean(workspace) })
-  const billing = useApiQuery(billingQuery(workspace))
+  const billing = useBilling(workspace)
+  const sells = useFeature("billing")
   const [wanted, setWanted] = useShellState("usage-limits.tsx:period", "billing")
   const { period, periods, usage, waiting } = useTraffic(workspace, wanted)
 
@@ -49,6 +51,7 @@ export function UsageLimits() {
     <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Card
         label="Machines"
+        className={sells ? undefined : "col-span-2 lg:col-span-1"}
         what="machines"
         query={summary}
         ready={Boolean(workspace)}
@@ -56,18 +59,20 @@ export function UsageLimits() {
       >
         {summary.data && <Machines summary={summary.data} />}
       </Card>
-      <Card
-        label="Included traffic"
-        href="/usage"
-        what="the included traffic"
-        query={billing}
-        ready={Boolean(workspace)}
-        // As tall as its allowance form, which loads first: without a limit there is less to show.
-        className="min-h-37.5"
-        skeleton={<IncludedSkeleton />}
-      >
-        {billing.data && workspace && <Included billing={billing.data} workspace={workspace.id} />}
-      </Card>
+      {sells && (
+        <Card
+          label="Included traffic"
+          href="/usage"
+          what="the included traffic"
+          query={billing}
+          ready={Boolean(workspace)}
+          // As tall as its allowance form, which loads first: without a limit there is less to show.
+          className="min-h-37.5"
+          skeleton={<IncludedSkeleton />}
+        >
+          {billing.data && workspace && <Included billing={billing.data} workspace={workspace.id} />}
+        </Card>
+      )}
       <Card
         label="Bandwidth"
         href={period === "billing" ? "/usage" : `/usage?period=${period}`}
@@ -80,7 +85,7 @@ export function UsageLimits() {
         what="bandwidth"
         query={waiting}
         ready={Boolean(workspace)}
-        className="col-span-2"
+        className={sells ? "col-span-2" : "col-span-2 lg:col-span-3"}
         skeleton={<Bandwidth />}
       >
         {usage.data && <Bandwidth usage={usage.data} stale={usage.isPlaceholderData} />}

@@ -5,8 +5,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { useState } from "react"
+import { useFeature } from "@/lib/features"
 import { clientConfigQuery, meQuery, useApiQuery, useWorkspace, workspacesQuery, type Me, type Workspace } from "@/lib/api"
-import { billingKey, billingQuery, notLiveTitle, seatsUsedLabel } from "@/lib/billing"
+import { billingKey, useBilling, notLiveTitle, seatsUsedLabel } from "@/lib/billing"
 import {
   changeTeamMachine,
   assignableRoles,
@@ -64,9 +65,10 @@ import { PageTitle } from "@/components/page-main"
  * managed by the company directory changes role only through the directory, and can always leave.
  */
 function permissions(actor: TeamRole, target: TeamMember, you: boolean) {
+  const sells = useFeature("billing")
   const owner = actor === "owner"
   const managed = Boolean(target.directory_managed)
-  const roles = you || managed ? [] : assignableRoles(actor, target.role)
+  const roles = you || managed ? [] : assignableRoles(actor, target.role, sells)
   return {
     roles,
     transfer: owner && !you && !managed,
@@ -90,15 +92,15 @@ type TeamTab = "members" | "security" | "storage"
 const tabTitles = { members: "Members", security: "Security", storage: "Storage" }
 
 /** The tabs a role sees. Security (SSO, directory) is for the owner, admins and auditors; the bucket for owner and admins. */
-function teamTabs(role: TeamRole): TeamTab[] {
-  const security: TeamTab[] = teamLive.security ? ["security"] : []
+function teamTabs(role: TeamRole, sso: boolean): TeamTab[] {
+  const security: TeamTab[] = teamLive.security && sso ? ["security"] : []
   if (role === "owner" || role === "admin") return ["members", ...security, "storage"]
   if (role === "auditor") return ["members", ...security]
   return ["members"]
 }
 
 function TeamTabs({ team, role, tab }: { team: string; role: TeamRole; tab: TeamTab }) {
-  const tabs = teamTabs(role)
+  const tabs = teamTabs(role, useFeature("team_sso"))
   if (tabs.length < 2) return null
   return (
     <div className="-mb-4">
@@ -118,8 +120,9 @@ function TeamTabs({ team, role, tab }: { team: string; role: TeamRole; tab: Team
 export function TeamManage({ workspace }: { workspace: Workspace }) {
   const team = useApiQuery(teamQuery(workspace.id))
   const invitations = useApiQuery(teamInvitationsQuery(workspace.id))
-  const billing = useApiQuery(billingQuery(workspace))
+  const billing = useBilling(workspace)
   const me = useApiQuery(meQuery)
+  const sso = useFeature("team_sso")
   const [view, setView] = useShellState<"members" | "invitations">("team/team-members.tsx:view", "members")
   const [search, setSearch] = useShellState("team/team-members.tsx:search", "")
   const [inviting, setInviting] = useShellState("team/team-members.tsx:inviting", false)
@@ -161,7 +164,7 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
   const usedSeats = billing.data?.seats_used ?? members.length
   const freeSeats = billing.data ? Math.max(0, billing.data.seats_bought - billing.data.seats_used) : undefined
   const name = team.data.display_name || team.data.team_id
-  const tabs = teamTabs(actor)
+  const tabs = teamTabs(actor, sso)
   const shows = (id: TeamTab) => tab === id && tabs.includes(id)
 
   return (
