@@ -4,7 +4,7 @@
 //   PAPERBOAT_SERVER_URL=http://127.0.0.1:4171 WORKOS_REDIRECT_URI=http://127.0.0.1:3171/auth/callback bunx next dev -p 3171
 // The pb-dev-session cookie picks the scenario: "rows" (default), "empty" (a new account), "many" (long names, several
 // pages), "large" (1000 machines, terminals and the like), "failing" (every list answers 503), "slow" (reads never answer), "teams" (several teams: long name, needs approval, SSO, suspended,
-// at its limit), "noteam", "slowed" (past the included traffic), "own" (on its own edges), "member" (may not see the policy). Selecting the workspace works as in production
+// at its limit), "noteam", "slowed" (past the included traffic), "own" (on its own edges), "member" (may not see the policy; in Acme a member), "admin", "billing", "auditor" (that role in Acme). Selecting the workspace works as in production
 // (pb-workspace: "personal" or "acme").
 import { createServer } from "node:http"
 import { readFileSync } from "node:fs"
@@ -887,6 +887,28 @@ const policyView = (workspace, policy = defaultPolicy) =>
     },
   })
 
+/** What a role of Acme other than its owner is told differently (server/internal/app/roles_postgres_test.go says who is refused). */
+const teamRoles = ["admin", "billing", "auditor", "member"]
+const refusedReads = [
+  [/^workspaces\/acme\/policy/, ["billing", "member"]],
+  [/^teams\/acme\/(identity|audit-streams)$/, ["billing", "member"]],
+  [/^teams\/acme\/(invitations|bucket|receipt-smtp)$/, ["billing", "auditor", "member"]],
+  [/^billing\/workspaces\/teams\/acme\/(products|seats)/, ["admin", "auditor", "member"]],
+]
+function asRole(role, path, data) {
+  const admin = role === "admin"
+  if (refusedReads.some(([pattern, roles]) => pattern.test(path) && roles.includes(role))) return { refused: 403, code: "forbidden", message: "Your role in this team cannot see this." }
+  if (path === "workspaces") return { ...data, items: data.items.map((row) => (row.id === "acme" ? { ...row, role } : row)) }
+  if (path === "teams/acme") return { ...data, my_role: role, members: data.members.map((row) => ({ ...row, role: row.account_id === me.id ? role : row.account_id === "acc_1" ? "owner" : row.role })) }
+  if (path === "billing/workspaces/teams/acme") return { ...data, can_manage: role === "billing" }
+  if (path === "teams/acme/identity") return { ...data, can_manage: admin }
+  if (path === "workspaces/acme/policy") return { ...data, can_edit: admin ? "all" : "none" }
+  if (path === "workspaces/acme/tags") return { ...data, can_edit: admin ? "all" : "none" }
+  if (path === "machines" && !admin) return { ...data, items: data.items.map((row) => ({ ...row, can_manage: false })) }
+  if (/^machines\/[^/]+$/.test(path) && !admin) return { ...data, can_manage: false }
+  return data
+}
+
 function answer(path, url, scenario, wrote) {
   const empty = scenario === "empty"
   const many = scenario === "many"
@@ -1700,7 +1722,8 @@ export const server = createServer((request, response) => {
       if (changed) return send(200, complete(schemaOf(path, request.method.toLowerCase()), { data: changed }))
     }
     if (path === "stub/last-preview") return send(200, { data: state.lastPreview ?? null })
-    const data = answer(path, url, scenario, wrote)
+    const plain = answer(path, url, scenario, wrote)
+    const data = plain && !wrote && teamRoles.includes(scenario) && !/pb-workspace=personal/.test(request.headers.cookie ?? "") ? asRole(scenario, path, plain) : plain
     if (data?.refused)
       return send(data.refused, {
         error: { code: data.code ?? "expired", message: data.message ?? "This code expired." },
