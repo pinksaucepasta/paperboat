@@ -419,7 +419,7 @@ func TestCapacityRun(t *testing.T) {
 			name, peak, busyPeak, float64(queryInt(t, store, `SELECT (pg_current_wal_lsn()-'0/0')::bigint`)-wal)/1024/elapsed.Seconds(), capacityMemory(server), capacityMemory(postgres))
 		c.walReport(t, store, name, postgres, wal, elapsed)
 		// The database is what runs out first: its costliest statements of this phase, per second.
-		rows, err := store.SQL().Query(`SELECT format('%s cores %s/s %s ms  %s',round((total_exec_time/1000/$1)::numeric,3),round((calls/$1)::numeric,1),round(mean_exec_time::numeric,2),left(regexp_replace(query,'\s+',' ','g'),110)) FROM public.pg_stat_statements ORDER BY total_exec_time DESC LIMIT 14`, elapsed.Seconds())
+		rows, err := store.SQL().Query(`SELECT format('%s cores %s/s %s per machine-hour %s ms  %s',round((total_exec_time/1000/$1)::numeric,3),round((calls/$1)::numeric,1),round((calls/$1*3600/$2)::numeric,1),round(mean_exec_time::numeric,2),left(regexp_replace(query,'\s+',' ','g'),160)) FROM public.pg_stat_statements ORDER BY total_exec_time DESC LIMIT 40`, elapsed.Seconds(), float64(machines))
 		if err != nil {
 			t.Error(err)
 			return
