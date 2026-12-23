@@ -73,7 +73,7 @@ func recordingsShare(c *command.Context) error {
 	}
 	state, err := client.RecordingShareState(c.Context, id)
 	if err != nil {
-		return err
+		return shareFailure("its sharing could not be read", err)
 	}
 	if err := change.apply(state.Share); err != nil {
 		return err
@@ -81,16 +81,16 @@ func recordingsShare(c *command.Context) error {
 	// The key first: without it there is no link to print, so nothing is changed either.
 	key, err := openRecordingKey(c, parent, wire.Replay{TeamID: state.TeamID, KeyGeneration: state.KeyGeneration, ViewerKey: state.ViewerKey, Chain: state.Chain})
 	if err != nil {
-		return err
+		return shareFailure("the recording key could not be opened", err)
 	}
 	defer clear(key)
 	configuration, err := client.ClientConfiguration(c.Context)
 	if err != nil {
-		return err
+		return shareFailure("the console's address could not be read", err)
 	}
 	share, secret, err := saveShare(c, client, id, state, change, key)
 	if err != nil {
-		return err
+		return shareFailure("the link could not be saved", err)
 	}
 	out := sharedLink{RecordingID: id, Link: strings.TrimRight(configuration.ConsoleURL, "/") + wire.SharePath + share.ID + "#" + secret, AllowedEmails: share.AllowedEmails, ShareStatus: share.ShareStatus}
 	if c.Bool("json") {
@@ -98,6 +98,15 @@ func recordingsShare(c *command.Context) error {
 	}
 	_, err = fmt.Fprintln(c.Writer, out.text())
 	return err
+}
+
+// shareFailure names the step a share failed at, unless the failure already has its own message (an answer of Paperboat,
+// a usage error, no network, a cancellation).
+func shareFailure(step string, err error) error {
+	if classifyCommandFailure(err).kind != commandUnexpected {
+		return err
+	}
+	return &recordingFailure{step: "The recording could not be shared because " + step, cause: err}
 }
 
 // shareChange is what the flags ask of a share: who opens it ("" as it is) and until when (nil as it is).
