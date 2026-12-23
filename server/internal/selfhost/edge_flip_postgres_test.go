@@ -156,6 +156,24 @@ VALUES($1,'default','1.0','epoch','ready',true,now(),CASE WHEN $1=$2 THEN $3 ELS
 	if _, err = service.SetPlacement(ctx, owner, "tunnel", tunnel, &installation.InstallationID); err != nil {
 		t.Fatal(err)
 	}
+	// The stopped tunnel's public port is another tunnel's on Paperboat's edges: refused with the port and the tunnel named.
+	other, otherTunnel := "flip_other_"+stamp, "flip_ot_"+stamp
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, other)
+	otherMachine := testutil.PublicationMachine(t, store.SQL(), other)
+	otherEndpoint := testutil.EndpointID("flip-other:" + stamp)
+	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,desired_state,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,'other','paused',$3,$4,$5,'actor')`, otherTunnel, other, otherEndpoint, "https://"+testutil.EndpointLabel(otherEndpoint)+".example.test", otherMachine)
+	for _, id := range []string{tunnel, otherTunnel} {
+		exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,preserve_host,created_by_actor_id,updated_by_actor_id,public_tcp_listener_id,public_tcp_port) VALUES('tcp_'||$1,$1,'tcp','tcp','managed','managed.example.test','tcp','127.0.0.1:22',false,'actor','actor','listener_'||$1,29011)`, id)
+	}
+	var invalid *InvalidPairError
+	if _, err = service.SetEdgePair(ctx, owner, Scope{Kind: "account", ID: owner}, "managed", r1, r2); !errors.As(err, &invalid) || !strings.Contains(invalid.Message, `Public port 29011 of tunnel "api tunnel"`) {
+		t.Fatalf("flip onto a taken port: %v", err)
+	}
+	if _, err = service.SetPool(ctx, owner, "tunnel", Policy{Mode: "managed-only"}); !errors.As(err, &invalid) {
+		t.Fatalf("pool flip onto a taken port: %v", err)
+	}
+	exec(`DELETE FROM paperboat.tunnel_routes WHERE tunnel_id=$1`, otherTunnel)
+	exec(`DELETE FROM paperboat.tunnels WHERE id=$1`, otherTunnel)
 	if _, err = service.SetEdgePair(ctx, owner, Scope{Kind: "account", ID: owner}, "managed", r1, r2); err != nil {
 		t.Fatal(err)
 	}

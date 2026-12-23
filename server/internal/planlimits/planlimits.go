@@ -24,7 +24,7 @@ const (
 	Publications     Kind = "publications"
 	BrowserTerminals Kind = "browser_terminals"
 	// PublicTCP and PublicUDP are concurrent public TCP and public UDP tunnels, each with its own count (one port number may carry
-	// both); a workspace on a self-hosted edge is exempt.
+	// both); a workspace on a self-hosted edge has only SelfHostedCeiling.
 	PublicTCP Kind = "public_tcp"
 	PublicUDP Kind = "public_udp"
 )
@@ -163,7 +163,7 @@ func CheckTx(ctx context.Context, tx *db.Tx, scope Scope, kind Kind) error {
 			return err
 		}
 		if own {
-			return nil
+			return checkOwnPortsTx(ctx, tx, scope, kind, plan, set)
 		}
 		seats, err := paidSeatsTx(ctx, tx, scope)
 		if err != nil {
@@ -288,6 +288,20 @@ func ownEdgesTx(ctx context.Context, tx *db.Tx, scope Scope) (own bool, err erro
 	return own, err
 }
 
+// checkOwnPortsTx bounds the port numbers a workspace on its own edges holds, TCP and UDP together and stopped tunnels
+// included: no plan limit applies there, but a team's edges share their numbers with its members' personal workspaces.
+func checkOwnPortsTx(ctx context.Context, tx *db.Tx, scope Scope, kind Kind, plan Plan, set *settings) error {
+	var held int
+	if err := tx.QueryRow(ctx, `SELECT count(DISTINCT c.port) FROM paperboat.tunnel_public_ports c JOIN paperboat.tunnels t ON t.id=c.tunnel_id
+ WHERE ($2::text<>'' AND t.owner_team_id=$2) OR ($2::text='' AND t.account_id=$1 AND t.owner_team_id IS NULL)`, scope.Account, scope.Team).Scan(&held); err != nil {
+		return err
+	}
+	if held >= set.limits.SelfHostedCeiling {
+		return &LimitError{Kind: kind, Plan: plan, Limit: set.limits.SelfHostedCeiling, Used: held, BillingURL: set.billingURL}
+	}
+	return nil
+}
+
 // paidSeatsTx is how many seats a team pays for; 0 for a personal workspace.
 func paidSeatsTx(ctx context.Context, tx *db.Tx, scope Scope) (seats int, err error) {
 	if scope.Team == "" {
@@ -298,7 +312,7 @@ func paidSeatsTx(ctx context.Context, tx *db.Tx, scope Scope) (seats int, err er
 }
 
 // publicPortLimit is the limit of kind, PublicTCP or PublicUDP: per plan for a personal workspace, per paid seat (pooled)
-// for a team. A workspace whose tunnel edge is self-hosted has none, its listeners are its own.
+// for a team. A workspace on its own edges has only the internal ceiling (checkOwnPortsTx).
 func publicPortLimit(limits config.PlanLimits, kind Kind, plan Plan, seats int) int {
 	l := limits.PublicTCP
 	if kind == PublicUDP {

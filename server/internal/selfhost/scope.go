@@ -231,7 +231,7 @@ func (s *Service) SetPoolScoped(ctx context.Context, actor, capability string, p
 	flipped := false
 	err = s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		flipped, err = s.storePool(ctx, tx, actor, capability, p, scope)
-		return err
+		return portTaken(err)
 	})
 	if err != nil {
 		return p, err
@@ -405,7 +405,7 @@ FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON
 	}
 	// A removed server leaves the pool of the workspace it served.
 	if _, err = tx.ExecContext(ctx, syncTunnelPoolSQL, scope.Kind, scope.ID); err != nil {
-		return err
+		return portTaken(err)
 	}
 	return revokeIneligible(ctx, tx, scope)
 }

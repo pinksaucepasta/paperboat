@@ -450,7 +450,7 @@ func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, op
 	}
 	// A server enrolled into one of the workspace's pair regions serves it from now on.
 	if _, e = s.database.SQL().ExecContext(ctx, syncTunnelPoolSQL, scope.Kind, scope.ID); e != nil {
-		return nil, e
+		return nil, portTaken(e)
 	}
 	return s.ListScoped(ctx, actor, scope, operator)
 }

@@ -356,7 +356,7 @@ type PlanLimits struct {
 	// ViewersPerSharedTerminal caps one shared terminal's viewers (abuse protection; the shared
 	// terminal itself counts as one session, its viewers do not).
 	ViewersPerSharedTerminal int `json:"viewers_per_shared_terminal"`
-	// SelfHostedCeiling is the internal anti-abuse ceiling on live previews and tunnels of a workspace whose edges are all
+	// SelfHostedCeiling is the internal anti-abuse ceiling on live previews and tunnels, and on held public ports, of a workspace whose edges are all
 	// self-hosted (console browser terminals always go through Paperboat's edges and keep the plan limit). It protects the database and the projections, is never shown as a plan limit,
 	// and is the only limit such a workspace meets (user decision 2026-11-19).
 	SelfHostedCeiling int `json:"self_hosted_ceiling"`

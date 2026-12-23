@@ -185,7 +185,7 @@ func (s *Service) SetEdgePair(ctx context.Context, actor string, scope Scope, ki
 	var mode string
 	err = s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) (storeErr error) {
 		mode, storeErr = s.storePair(ctx, tx, actor, ws, kind, []string{primary, fallback})
-		return storeErr
+		return portTaken(storeErr)
 	})
 	if err != nil {
 		return EdgePair{}, err

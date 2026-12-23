@@ -362,6 +362,18 @@ func TestPublicTCPLimitsPostgres(t *testing.T) {
 	if err := check(t, store, personal, PublicTCP); err != nil {
 		t.Fatalf("a self-hosted workspace was limited: %v", err)
 	}
+	// Only the internal ceiling bounds the numbers it holds, and a stopped tunnel holds its number too.
+	exec(`UPDATE paperboat.tunnels SET desired_state='paused' WHERE account_id=$1`, user)
+	ceiling := config.Default().Billing.Limits
+	ceiling.SelfHostedCeiling = 1
+	Configure(ceiling, "")
+	for _, kind := range []Kind{PublicTCP, PublicUDP} {
+		if err := check(t, store, personal, kind); !errors.As(err, &refusal) || refusal.Limit != 1 || refusal.Used != 1 {
+			t.Fatalf("%s: the ceiling on held ports did not apply: %v", kind, err)
+		}
+	}
+	Configure(config.Default().Billing.Limits, "https://console.example.test/billing")
+	exec(`UPDATE paperboat.tunnels SET desired_state='active' WHERE account_id=$1`, user)
 	exec(`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_id=$1`, user)
 	// Pro: 10 per account.
 	exec(`INSERT INTO paperboat.billing_workspaces(id,user_id,provider_customer_id,provider_subscription_id,product_code,state,quantity,period_start,period_end) VALUES($1,$2,$3,$4,'pro-month','active',1,now()-interval '1 hour',now()+interval '1 hour')`, "bw_p_"+x, user, "cus_"+x, "sub_"+x)

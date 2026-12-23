@@ -66,7 +66,9 @@ SELECT names.key COLLATE "C", x.edge_node_id` + endpointCols + `
    AND pl.generation=pd.preview_generation WHERE e.kind='preview' AND pd.preview_id=e.preview_lease_id AND pd.deleted_at IS NULL
    AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=pd.workspace_domain_id AND wd.ownership_state='verified') AND pd.conflict_state='clear' AND pd.certificate_state='ready' AND pd.certificate_reference IS NOT NULL
    AND (pl.user_deadline IS NULL OR pl.user_deadline>now())) names
- WHERE x.desired='active' AND r.protocol<>'private_tcp' AND (r.protocol NOT IN ('tcp','udp') OR tr.public_tcp_port IS NOT NULL)` + endpointLive
+ WHERE x.desired='active' AND r.protocol<>'private_tcp' AND (r.protocol NOT IN ('tcp','udp')
+  -- the same number can be another tunnel's on a workspace's own edges: only a claim among Paperboat's edges is held here
+  OR EXISTS(SELECT 1 FROM tunnel_public_ports claim WHERE claim.port=tr.public_tcp_port AND claim.pool='global' AND claim.tunnel_id=tr.tunnel_id))` + endpointLive
 }
 
 // keyPage is the next limit+1 distinct keys after $1 of the superset: the page's keys, and whether more follow.
