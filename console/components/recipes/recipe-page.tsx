@@ -3,7 +3,8 @@
 import { useQuery } from "@tanstack/react-query"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useWorkspace } from "@/lib/api"
+import { meQuery, useApiQuery, useWorkspace } from "@/lib/api"
+import { madeBy } from "@/lib/policy"
 import { failedSections, recipeQuery, type RecipeMachine } from "@/lib/recipes"
 import { sections } from "@/lib/sections"
 import { LoadError } from "@/components/load-error"
@@ -21,6 +22,7 @@ const base = sections.recipes.href
 /** One recipe: its file, how it stands, its machines; rotate and revoke with the same impact text as the CLI. */
 export function RecipePage({ name }: { name: string }) {
   const workspace = useWorkspace()
+  const me = useApiQuery(meQuery).data
   const router = useRouter()
   const [dialog, setDialog] = useShellState<"rotate" | "revoke">("recipes/recipe-page.tsx:dialog")
   const query = useQuery(recipeQuery(workspace?.id ?? "", name))
@@ -61,7 +63,7 @@ export function RecipePage({ name }: { name: string }) {
         <Row label="Expires">
           <Time iso={recipe.expires_at} relative />
         </Row>
-        <Row label="Created by">{recipe.created_by_name || recipe.created_by.replace(/^user:/, "")}</Row>
+        {workspace?.kind === "team" && <Row label="Created by">{madeBy(recipe.created_by, recipe.created_by_name, me?.email)}</Row>}
       </Section>
       <section className="flex flex-col gap-3">
         <SectionHeading title="File" />

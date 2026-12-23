@@ -3,7 +3,7 @@
 import { DownloadSimpleIcon } from "@phosphor-icons/react"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { useMemo, useState } from "react"
-import { ApiError, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
+import { ApiError, meQuery, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { billingQuery } from "@/lib/billing"
 import { memberNames as memberNamesOf, teamQuery } from "@/lib/teams"
 import {
@@ -54,6 +54,8 @@ export type LogPlace = {
   /** Machine column and links: off when the place is narrowed to one machine. */
   showMachine: boolean
   memberNames: ReadonlyMap<string, string>
+  /** The personal workspace has one person: the lists name nobody. */
+  personal: boolean
   /** Changes the filters; `machine` also narrows the place to that machine (not on a machine's tab). */
   go: (next: LogFilters, machine?: string) => void
 }
@@ -79,9 +81,10 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
   const [filters, setFilters] = useUrlState(readLogFilters, writeLogFilters)
   const team = workspace?.kind === "team"
   const { data: teamData } = useApiQuery({ ...teamQuery(workspace?.id ?? ""), enabled: team })
+  const { data: me } = useApiQuery(meQuery)
   const memberNames = useMemo(
-    () => (teamData ? memberNamesOf(teamData) : new Map<string, string>()),
-    [teamData],
+    () => new Map([...(teamData ? memberNamesOf(teamData) : []), ...(me ? [[me.id, "You"] as const] : [])]),
+    [teamData, me],
   )
   // Owners, admins and auditors of a team read its streams and export its logs (teams-business.md).
   const auditor = team && ["owner", "admin", "auditor"].includes(workspace.role ?? "")
@@ -100,6 +103,7 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
     scope: { workspace: workspace?.id ?? "", machineId, filters: { ...filters, view }, ...range },
     showMachine: !machineId,
     memberNames,
+    personal: workspace?.kind === "personal",
     go: (next, machine) => {
       if (machine && !tabMachine) {
         const url = new URL(location.href)

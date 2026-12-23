@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
+import { meQuery, useApiQuery } from "@/lib/api"
 import {
   configSyncProblems,
   hasComments,
@@ -40,6 +41,7 @@ export function PolicyEditor({
   onSaved: () => void
 }) {
   const editable = policy.can_edit === "all"
+  const me = useApiQuery(meQuery).data
   const [checked, setChecked] = useState(text)
   const [reviewing, setReviewing] = useShellState("access/policy-editor.tsx:reviewing", false)
   useEffect(() => {
@@ -63,7 +65,7 @@ export function PolicyEditor({
       <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
         <span className="min-w-40 flex-1">
           Version {policy.version} · saved <Time iso={policy.updated_at} relative />
-          {savedBy(policy)}
+          {savedBy(policy, me?.email)}
         </span>
         {editable && (
           <>

@@ -166,7 +166,7 @@ function WorkspaceSelect({
   const note = (workspace: Workspace) =>
     workspace.kind !== "team"
       ? undefined
-      : workspace.approve_new_machines && workspace.role === "member"
+      : workspace.approve_new_machines && workspace.role !== "owner" && workspace.role !== "admin"
         ? "Needs an owner or admin to accept"
         : (roleLabels[workspace.role] ?? workspace.role)
   const selected = workspaces.find((workspace) => workspace.id === value)

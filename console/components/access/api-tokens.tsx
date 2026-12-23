@@ -3,8 +3,8 @@
 import { KeyIcon, PlusIcon } from "@phosphor-icons/react"
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
-import { useWorkspace } from "@/lib/api"
-import { actionLabels, apiTokensQuery, notOnServer, PolicyError, revokeApiToken, type APIToken } from "@/lib/policy"
+import { meQuery, useApiQuery, useWorkspace } from "@/lib/api"
+import { actionLabels, apiTokensQuery, madeBy, notOnServer, PolicyError, revokeApiToken, type APIToken } from "@/lib/policy"
 import { queryKeys } from "@/lib/query-keys"
 import { targetName } from "@/lib/token-scope"
 import { useDebounced } from "@/hooks/use-debounced"
@@ -152,11 +152,13 @@ function TokenTable({
   tokens?: APIToken[]
   state: State
   searching: boolean
-  /** A team lists every member's tokens, so whose they are matters. */
+  /** A team's owner and admins see every member's tokens, so whose they are matters. */
   team: boolean
   onRevoke: (token: APIToken) => void
 }) {
   const now = useNow(60_000)
+  const me = useApiQuery(meQuery).data
+  const ownerOf = (token: APIToken) => madeBy(token.created_by, token.created_by_name, me?.email)
   const active = state === "active"
   return (
     <>
@@ -173,7 +175,7 @@ function TokenTable({
           <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
             <th>Name</th>
             <th className="hidden md:table-cell">Access</th>
-            {team && <th className="hidden lg:table-cell">Created by</th>}
+            {team && <th className="hidden lg:table-cell">Owner</th>}
             <th className="hidden sm:table-cell">Last used</th>
             <th>{active ? "Expires" : "Ended"}</th>
             {active && <th aria-label="Actions" />}
@@ -199,9 +201,22 @@ function TokenTable({
                 <span className="block truncate font-medium" title={token.name}>
                   {token.name}
                 </span>
-                {/* On a phone the Access column folds under the name. */}
+                {/* On a narrow screen the other columns fold under the name. */}
                 <span className="block text-xs text-muted-foreground md:hidden">
                   <Access scope={token.scope} />
+                </span>
+                <span className="block text-xs text-muted-foreground lg:hidden">
+                  {team && ownerOf(token)}
+                  <span className="sm:hidden">
+                    {team && " · "}
+                    {token.last_used_at ? (
+                      <>
+                        used <Time iso={token.last_used_at} relative />
+                      </>
+                    ) : (
+                      "never used"
+                    )}
+                  </span>
                 </span>
               </td>
               <td className="hidden break-words md:table-cell">
@@ -209,7 +224,7 @@ function TokenTable({
               </td>
               {team && (
                 <td className="hidden truncate text-muted-foreground lg:table-cell">
-                  {token.created_by_name || token.created_by.replace(/^user:/, "")}
+                  {ownerOf(token)}
                 </td>
               )}
               <td className="hidden text-muted-foreground sm:table-cell">

@@ -140,12 +140,11 @@ export const flowsQuery = (scope: LogScope) =>
 /** Who did it, in words. */
 export function actorName(event: ActivityEvent, meId?: string, memberNames?: ReadonlyMap<string, string>) {
   const { actor } = event
-  if (actor.kind === "user" && actor.id === meId) return "You"
   if (actor.kind === "system") return event.action.endsWith(".recording_share_opened") ? "Someone with the link" : "Paperboat"
   if (actor.kind === "directory") return "Directory sync"
   if (actor.kind === "operator") return "Paperboat support"
   if (actor.kind === "deleted_user") return "Deleted user"
-  const person = memberNames?.get(actor.id) ?? actor.email
+  const person = actor.id === meId ? "You" : (memberNames?.get(actor.id) ?? actor.email)
   if (actor.kind === "api_token") return person ? `${person} (API token)` : "API token"
   if (actor.kind === "recipe") return person ? `${person} (recipe)` : "Recipe"
   return person ?? "Unknown user"

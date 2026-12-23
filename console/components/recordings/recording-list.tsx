@@ -3,7 +3,7 @@
 import { LockSimpleIcon, PencilSimpleIcon, PlayIcon, RecordIcon, ShareNetworkIcon, TerminalIcon, TerminalWindowIcon, UsersThreeIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useState } from "react"
-import { ApiError, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
+import { ApiError, meQuery, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
 import {
   formatDuration,
@@ -132,7 +132,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
             <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
               <th>Recording</th>
               {!scope && <th className="hidden md:table-cell">Machine</th>}
-              <th className="hidden xl:table-cell">Person</th>
+              {!personal && <th className="hidden xl:table-cell">Person</th>}
               <th className="hidden sm:table-cell">Started</th>
               <th className="hidden md:table-cell">Duration</th>
               <th className="hidden text-right xl:table-cell">Size</th>
@@ -146,7 +146,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
                 columns={[
                   { bar: "w-40", second: "w-24" },
                   !scope && { className: "hidden md:table-cell", bar: "w-24" },
-                  { className: "hidden xl:table-cell", bar: "w-32" },
+                  !personal && { className: "hidden xl:table-cell", bar: "w-32" },
                   { className: "hidden sm:table-cell", bar: "w-28" },
                   { className: "hidden md:table-cell", bar: "w-14" },
                   { className: "hidden xl:table-cell", bar: "w-12" },
@@ -180,7 +180,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
   )
 }
 
-/** members is undefined in the personal workspace, where every recording is yours. */
+/** members is undefined in the personal workspace, where every recording is yours and nobody is named. */
 function Row({
   recording,
   keys,
@@ -193,14 +193,15 @@ function Row({
   members?: Map<string, string>
 }) {
   const { relative, now } = useTimeFormat(60_000)
+  const me = useApiQuery(meQuery).data
   const live = recording.state === "recording"
   const deleted = recording.state === "deleted"
   const ended = recording.ended_at ? Date.parse(recording.ended_at) : now
   // The person recorded: the one who started it by hand, else everyone attached while it ran.
   const people = recording.started_by ? [recording.started_by] : recording.accounts
-  const who = members ? people.map((account) => members.get(account) ?? account) : ["You"]
+  const who = people.map((account) => (account === me?.id ? "You" : (members?.get(account) ?? account)))
   const href = `/recordings/${encodeURIComponent(recording.id)}`
-  const person = who.join(", ") || "Unknown"
+  const person = members && (who.join(", ") || "Unknown")
   const exec = recording.kind === "exec"
   const KindIcon = exec ? TerminalIcon : TerminalWindowIcon
   const names = useRecordingNames(recording, keys)
@@ -238,17 +239,20 @@ function Row({
             <span className="truncate text-xs text-muted-foreground">
               {/* What the hidden columns would say, on a phone. */}
               {showMachine && <span className="md:hidden">{recording.machine_name} · </span>}
-              <span className="xl:hidden">{person}</span>
-              <span className="sm:hidden"> · {relative(recording.started_at)}</span>
+              {person && <span className="xl:hidden">{person}</span>}
+              <span className="sm:hidden">
+                {person && " · "}
+                {relative(recording.started_at)}
+              </span>
               {detail.length > 0 && (
                 <>
-                  <span className="xl:hidden"> · </span>
+                  <span className={person ? "xl:hidden" : "sm:hidden"}> · </span>
                   {detail.join(" · ")}
                 </>
               )}
               {ran && (
                 <>
-                  <span className={detail.length > 0 ? undefined : "xl:hidden"}> · </span>
+                  <span className={detail.length > 0 ? undefined : person ? "xl:hidden" : "sm:hidden"}> · </span>
                   <span className="font-mono" title={ran} data-recording-ran>
                     {ran}
                   </span>
@@ -276,7 +280,7 @@ function Row({
         </div>
       </td>
       {showMachine && <td className="hidden truncate md:table-cell">{recording.machine_name}</td>}
-      <td className="hidden truncate text-muted-foreground xl:table-cell">{person}</td>
+      {person && <td className="hidden truncate text-muted-foreground xl:table-cell">{person}</td>}
       <td className="hidden text-muted-foreground sm:table-cell">
         <Time iso={recording.started_at} relative />
       </td>
