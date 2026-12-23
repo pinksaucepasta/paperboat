@@ -4,7 +4,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
 import { ApiError, useApiQuery } from "@/lib/api"
-import { bucketMessage, removeTeamBucket, saveTeamBucket, teamBucketQuery, type TeamBucket } from "@/lib/team-bucket"
+import { bucketMessage, bucketQuery, removeBucket, saveBucket, type TeamBucket } from "@/lib/team-bucket"
+import { useFeature } from "@/lib/features"
 import { sameHost } from "@/lib/same-host"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { ConfirmAction } from "@/components/list-toolbar"
@@ -24,7 +25,18 @@ import { useShellState } from "@/lib/use-shell-state"
  * change it. The access key is stored encrypted and never shown; saving checks the bucket and names the step that fails.
  */
 export function TeamStorage({ team, admin }: { team: string; admin: boolean }) {
-  const bucket = useApiQuery(teamBucketQuery(team))
+  return <Bucket team={team} admin={admin} title="Bucket" />
+}
+
+/** Account → Storage: the same for your personal workspace, on a server that offers it. */
+export function PersonalStorage() {
+  return <Bucket admin title="Storage" />
+}
+
+function Bucket({ team, admin, title }: { team?: string; admin: boolean; title: string }) {
+  const bucket = useApiQuery(bucketQuery(team))
+  // On such a server files go to the server's storage until a bucket is connected.
+  const serverStorage = useFeature("server_storage")
   const [editing, setEditing] = useShellState("team/team-storage.tsx:editing", false)
   const [removing, setRemoving] = useState(false)
   const queryClient = useQueryClient()
@@ -41,7 +53,7 @@ export function TeamStorage({ team, admin }: { team: string; admin: boolean }) {
   return (
     <div className="flex flex-col gap-10" data-team-storage>
       <Section
-        title="Bucket"
+        title={title}
         action={
           admin && bucket.data !== undefined ? (
             <Button size="lg" variant={bucket.data ? "outline" : "default"} onClick={() => setEditing(true)}>
@@ -56,7 +68,7 @@ export function TeamStorage({ team, admin }: { team: string; admin: boolean }) {
           </Row>
         ) : bucket.data === null ? (
           <p className="border-b border-divider py-3 text-sm text-muted-foreground" data-storage-empty>
-            No bucket connected.
+            No bucket connected.{serverStorage && " Files go to the server’s storage."}
           </p>
         ) : (
           <BucketRows bucket={bucket.data} />
@@ -76,8 +88,8 @@ export function TeamStorage({ team, admin }: { team: string; admin: boolean }) {
         action="Disconnect"
         pending="Disconnecting…"
         mutation={{
-          mutationFn: () => removeTeamBucket(team),
-          onSuccess: () => queryClient.invalidateQueries({ queryKey: teamBucketQuery(team).queryKey }),
+          mutationFn: () => removeBucket(team),
+          onSuccess: () => queryClient.invalidateQueries({ queryKey: bucketQuery(team).queryKey }),
         }}
       />
     </div>
@@ -105,7 +117,7 @@ function BucketRows({ bucket }: { bucket: TeamBucket }) {
   )
 }
 
-function BucketDialog({ team, bucket, onClose }: { team: string; bucket?: TeamBucket; onClose: () => void }) {
+function BucketDialog({ team, bucket, onClose }: { team?: string; bucket?: TeamBucket; onClose: () => void }) {
   const queryClient = useQueryClient()
   const [draft, setDraft] = useShellState("team/team-storage.tsx:draft", {
     endpoint: bucket?.endpoint ?? "",
@@ -120,7 +132,7 @@ function BucketDialog({ team, bucket, onClose }: { team: string; bucket?: TeamBu
   const [pathStyle, setPathStyle] = useShellState("team/team-storage.tsx:pathStyle", bucket?.path_style ?? false)
   const save = useMutation({
     mutationFn: () =>
-      saveTeamBucket(team, {
+      saveBucket(team, {
         endpoint: draft.endpoint.trim(),
         region: draft.region.trim(),
         bucket: draft.bucket.trim(),
@@ -130,7 +142,7 @@ function BucketDialog({ team, bucket, onClose }: { team: string; bucket?: TeamBu
         path_style: pathStyle,
       }),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: teamBucketQuery(team).queryKey })
+      await queryClient.invalidateQueries({ queryKey: bucketQuery(team).queryKey })
       onClose()
     },
   })

@@ -78,6 +78,8 @@ export const settingsIndex: SettingEntry[] = [
   { title: "Regions", page: "Network", href: "/network/regions", words: "edges relays self-host" },
   { title: "Routing", page: "Network", href: "/network/regions#routing", words: "relay edge primary backup" },
 
+  { title: "Sign-in", page: "Account", href: "/account#sign-in", words: "password second factor 2fa recovery codes provider", feature: "own_accounts" },
+  { title: "Storage", page: "Account", href: "/account#storage", words: "bucket s3 recordings files", feature: "personal_bucket" },
   { title: "Plan", page: "Billing", href: "/billing#plan", words: "subscription upgrade invoice card payment", feature: "billing" },
   { title: "Seats", page: "Billing", href: "/billing#seats", words: "members", team: true, feature: "billing" },
   { title: "Add bandwidth", page: "Billing", href: "/billing#add-bandwidth", words: "top up traffic data", feature: "billing" },

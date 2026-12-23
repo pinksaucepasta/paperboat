@@ -1,0 +1,317 @@
+"use client"
+
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useState } from "react"
+import {
+  accountCall,
+  signInMethodsQuery,
+  signInOptionsQuery,
+  signInSessionsQuery,
+  startProvider,
+  type RecoveryCodes as Codes,
+  type SignInMethods,
+  type SignInSession,
+} from "@/lib/accounts"
+import { useApiQuery } from "@/lib/api"
+import { Failed, NewPassword, TextInput } from "@/components/accounts/parts"
+import { SecondFactorSetup } from "@/components/accounts/second-factor"
+import { ConfirmAction } from "@/components/list-toolbar"
+import { LoadError } from "@/components/load-error"
+import { RecoveryCodes } from "@/components/recovery-codes"
+import { Section, SettingRow } from "@/components/section"
+import { Time } from "@/components/time"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Skeleton } from "@/components/ui/skeleton"
+
+type Open = "password" | "setup" | "off" | "codes" | { disconnect: { id: string; name: string } }
+
+/** How you sign in to a server with its own accounts: password, second factor and connected providers. */
+export function SignInMethodsSection() {
+  const methods = useApiQuery(signInMethodsQuery)
+  const options = useApiQuery(signInOptionsQuery)
+  const queryClient = useQueryClient()
+  const [open, setOpen] = useState<Open>()
+  const connect = useMutation({ mutationFn: (id: string) => startProvider(id, "connect", "/account") })
+  const close = () => {
+    setOpen(undefined)
+    void queryClient.invalidateQueries({ queryKey: signInMethodsQuery.queryKey })
+  }
+  const data = methods.data
+  const connected = new Map(data?.providers.map((each) => [each.provider_id, each]))
+  // Also those an admin has since switched off, so that they can still be disconnected.
+  const providers = new Map([...(options.data?.providers ?? []), ...(data?.providers ?? [])].map((each) => [each.provider_id, each.name]))
+  return (
+    <Section title="Sign-in">
+      {!data && methods.isError ? (
+        <LoadError what="how you sign in" error={methods.error} retry={() => methods.refetch()} />
+      ) : !data ? (
+        <>
+          <SettingRow label="Password">
+            <Skeleton className="h-7 w-20" />
+          </SettingRow>
+          <SettingRow label="Second factor">
+            <Skeleton className="h-7 w-20" />
+          </SettingRow>
+        </>
+      ) : (
+        <>
+          {data.password && (
+            <SettingRow label="Password">
+              <Button variant="outline" onClick={() => setOpen("password")}>
+                Change
+              </Button>
+            </SettingRow>
+          )}
+          <SettingRow label="Second factor" description={data.second_factor.on ? "On" : "Off"}>
+            {data.second_factor.on ? (
+              !data.second_factor.required && (
+                <Button variant="outline" onClick={() => setOpen("off")}>
+                  Turn off
+                </Button>
+              )
+            ) : (
+              <Button variant="outline" onClick={() => setOpen("setup")}>
+                Set up
+              </Button>
+            )}
+          </SettingRow>
+          {data.second_factor.on && (
+            <SettingRow label="Recovery codes" description={`${data.second_factor.recovery_codes_left} of 10 left`}>
+              <Button variant="outline" onClick={() => setOpen("codes")}>
+                Make new ones
+              </Button>
+            </SettingRow>
+          )}
+          {[...providers].map(([id, name]) => (
+            <SettingRow key={id} label={name} description={connected.has(id) ? (connected.get(id)!.email ?? "Connected") : "Not connected"}>
+              {connected.has(id) ? (
+                <Button variant="outline" onClick={() => setOpen({ disconnect: { id, name } })}>
+                  Disconnect
+                </Button>
+              ) : (
+                <Button variant="outline" disabled={connect.isPending} onClick={() => connect.mutate(id)}>
+                  Connect
+                </Button>
+              )}
+            </SettingRow>
+          ))}
+          <Failed error={connect.error} />
+        </>
+      )}
+      {open === "password" && <PasswordDialog close={close} />}
+      {(open === "off" || open === "codes") && <CodeDialog what={open} close={close} />}
+      {open === "setup" && (
+        <Dialog open onOpenChange={(next) => !next && close()}>
+          <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-sm">
+            <DialogHeader>
+              <DialogTitle>Set up a second factor</DialogTitle>
+            </DialogHeader>
+            <SecondFactorSetup onDone={close} />
+          </DialogContent>
+        </Dialog>
+      )}
+      {typeof open === "object" && (
+        <ConfirmAction
+          open
+          onOpenChange={(next) => !next && close()}
+          title={`Disconnect ${open.disconnect.name}?`}
+          description="You can no longer sign in with it."
+          action="Disconnect"
+          pending="Disconnecting…"
+          mutation={{
+            mutationFn: () => accountCall("DELETE", `methods/${encodeURIComponent(open.disconnect.id)}`),
+            onSuccess: close,
+          }}
+        />
+      )}
+    </Section>
+  )
+}
+
+function FormDialog({
+  title,
+  action,
+  run,
+  close,
+  valid,
+  destructive,
+  children,
+}: {
+  title: string
+  action: string
+  run: () => Promise<unknown>
+  close: () => void
+  valid: boolean
+  destructive?: boolean
+  children: React.ReactNode
+}) {
+  const submit = useMutation({ mutationFn: run })
+  return (
+    <Dialog open onOpenChange={(next) => !next && !submit.isPending && close()}>
+      <DialogContent className="gap-4 sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+        </DialogHeader>
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(event) => {
+            event.preventDefault()
+            submit.mutate(undefined, { onSuccess: close })
+          }}
+        >
+          {children}
+          <Failed error={submit.error} />
+          <DialogFooter>
+            <Button type="button" size="lg" variant="outline" disabled={submit.isPending} onClick={close}>
+              Cancel
+            </Button>
+            <Button type="submit" size="lg" variant={destructive ? "destructive" : "default"} disabled={!valid || submit.isPending}>
+              {action}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function PasswordDialog({ close }: { close: () => void }) {
+  const [current, setCurrent] = useState("")
+  const [next, setNext] = useState("")
+  return (
+    <FormDialog
+      title="Change password"
+      action="Change password"
+      close={close}
+      valid={current !== "" && next !== ""}
+      run={() => accountCall("PUT", "password", { current_password: current, password: next })}
+    >
+      <TextInput label="Present password" type="password" autoComplete="current-password" required value={current} onChange={setCurrent} />
+      <NewPassword label="New password" value={next} onChange={setNext} />
+    </FormDialog>
+  )
+}
+
+/** Turning the second factor off, or new recovery codes: both ask for a code first. */
+function CodeDialog({ what, close }: { what: "off" | "codes"; close: () => void }) {
+  const [code, setCode] = useState("")
+  const make = useMutation({ mutationFn: () => accountCall<Codes>("POST", "second-factor/recovery-codes", { code }) })
+  const field = <TextInput label="Code from your app" autoComplete="one-time-code" required value={code} onChange={setCode} />
+  if (what === "off")
+    return (
+      <FormDialog title="Turn off the second factor" action="Turn off" destructive close={close} valid={code !== ""} run={() => accountCall("POST", "second-factor/turn-off", { code })}>
+        {field}
+      </FormDialog>
+    )
+  return (
+    <Dialog open onOpenChange={(next) => !next && close()}>
+      <DialogContent className="gap-4 sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>New recovery codes</DialogTitle>
+        </DialogHeader>
+        {make.data ? (
+          <>
+            <p className="text-sm text-muted-foreground">The old ones no longer work. These are not shown again.</p>
+            <RecoveryCodes codes={make.data.recovery_codes} />
+            <DialogFooter>
+              <Button size="lg" onClick={close}>
+                I saved them
+              </Button>
+            </DialogFooter>
+          </>
+        ) : (
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault()
+              make.mutate()
+            }}
+          >
+            {field}
+            <Failed error={make.error} />
+            <DialogFooter>
+              <Button type="button" size="lg" variant="outline" onClick={close}>
+                Cancel
+              </Button>
+              <Button type="submit" size="lg" disabled={!code || make.isPending}>
+                Make new ones
+              </Button>
+            </DialogFooter>
+          </form>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** Every sign-in of the account, in the browser, pb and the phone app. */
+export function SignInSessionsSection() {
+  const sessions = useApiQuery(signInSessionsQuery)
+  const queryClient = useQueryClient()
+  const [ending, setEnding] = useState<SignInSession | "others">()
+  const rows = sessions.data
+  return (
+    <Section
+      title="Where you’re signed in"
+      action={
+        rows && rows.length > 1 ? (
+          <Button variant="outline" size="lg" onClick={() => setEnding("others")}>
+            Sign out everywhere else
+          </Button>
+        ) : undefined
+      }
+    >
+      {!rows && sessions.isError ? (
+        <LoadError what="your sign-ins" error={sessions.error} retry={() => sessions.refetch()} />
+      ) : !rows ? (
+        <div className="flex min-h-14 flex-col justify-center gap-1 border-b border-divider">
+          <Skeleton className="my-0.5 h-4 w-32" />
+          <Skeleton className="my-0.5 h-4 w-48" />
+        </div>
+      ) : (
+        rows.map((session) => (
+          <div key={session.session_id} className="flex min-h-14 items-center justify-between gap-4 border-b border-divider text-sm">
+            <div className="flex min-w-0 flex-col">
+              <span className="truncate font-medium">{session.current ? `${session.client} (this one)` : session.client}</span>
+              <span className="text-muted-foreground sm:truncate">
+                {session.address && `${session.address} · `}
+                {session.last_seen_at ? "used " : "since "}
+                <Time iso={session.last_seen_at ?? session.created_at} relative />
+              </span>
+            </div>
+            {session.current ? (
+              <form action="/auth/sign-out" method="post">
+                <Button type="submit" variant="outline">
+                  Sign out
+                </Button>
+              </form>
+            ) : (
+              <Button variant="outline" onClick={() => setEnding(session)}>
+                Sign out
+              </Button>
+            )}
+          </div>
+        ))
+      )}
+      {ending && (
+        <ConfirmAction
+          open
+          onOpenChange={(next) => !next && setEnding(undefined)}
+          title={ending === "others" ? "Sign out everywhere else?" : `Sign out ${ending.client}?`}
+          description="It has to sign in again."
+          action="Sign out"
+          pending="Signing out…"
+          mutation={{
+            mutationFn: () =>
+              ending === "others" ? accountCall("POST", "sessions/revoke-others") : accountCall("DELETE", `sessions/${encodeURIComponent(ending.session_id)}`),
+            onSuccess: () => {
+              setEnding(undefined)
+              void queryClient.invalidateQueries({ queryKey: signInSessionsQuery.queryKey })
+            },
+          }}
+        />
+      )}
+    </Section>
+  )
+}

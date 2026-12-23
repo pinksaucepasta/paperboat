@@ -3,6 +3,7 @@ import {
   controlPlaneFetch,
   cookieAttributes,
   maintenancePage,
+  readCookie,
   redirectUri,
   relayCookies,
 } from "@/lib/server/control-plane"
@@ -16,10 +17,11 @@ import { maintenanceFrom } from "@/lib/maintenance"
 export async function GET(request: Request): Promise<Response> {
   // Every sign-in needs a fresh WorkOS state; never prerender this redirect.
   await connection()
-  const clientId = process.env.WORKOS_CLIENT_ID
-  if (!clientId) return failed()
   const returnTo = safeReturnPath(new URL(request.url).searchParams.get("return_to"))
   try {
+    if (await hasOwnAccounts()) return ownSignIn(request, returnTo)
+    const clientId = process.env.WORKOS_CLIENT_ID
+    if (!clientId) return failed()
     const stateResponse = await controlPlaneFetch("/v1/auth/workos/state", { headers: consoleClientIpHeaders(request.headers) })
     if (await maintenanceFrom(stateResponse)) return maintenancePage(returnTo)
     const body = stateResponse.ok ? ((await stateResponse.json()) as { data?: { state?: string } }) : undefined
@@ -51,6 +53,26 @@ export async function GET(request: Request): Promise<Response> {
     reportOutage("auth-sign-in", error)
     return failed()
   }
+}
+
+/** Whether this server signs people in itself (features of the client configuration); any other answer means it does not. */
+async function hasOwnAccounts(): Promise<boolean> {
+  const response = await controlPlaneFetch("/v1/client-configuration")
+  if (!response.ok) return false
+  const body = (await response.json()) as { data?: { features?: string[] } }
+  return body.data?.features?.includes("own_accounts") ?? false
+}
+
+/** On to the console's own sign-in page. A sign-out that asked to come back somewhere left the pb-return cookie. */
+function ownSignIn(request: Request, returnTo: string | undefined): Response {
+  const stored = readCookie(request.headers.get("cookie"), "pb-return")
+  const url = new URL("/login", consoleOrigin())
+  const back = returnTo ?? (stored ? safeReturnPath(decodeURIComponent(stored)) : undefined)
+  if (back) url.searchParams.set("return_to", back)
+  if (new URL(request.url).searchParams.get("reauth") === "1") url.searchParams.set("reauth", "1")
+  const response = new Response(null, { status: 302, headers: { location: url.toString(), "cache-control": "no-store" } })
+  if (stored) response.headers.append("set-cookie", `pb-return=; ${cookieAttributes("/auth", 0)}`)
+  return response
 }
 
 function failed(reference?: string): Response {

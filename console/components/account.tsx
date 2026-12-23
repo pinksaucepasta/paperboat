@@ -6,7 +6,10 @@ import { useState } from "react"
 import { api, meQuery, useApiQuery, type Me } from "@/lib/api"
 import { accountDeletionLive } from "@/lib/account-deletion"
 import { setAnalyticsOff, setHideEmail, useAnalyticsOff, useHideEmail } from "@/lib/privacy"
+import { SignInMethodsSection, SignInSessionsSection } from "@/components/accounts/account-sign-in"
+import { PersonalStorage } from "@/components/team/team-storage"
 import { CliSessions } from "@/components/cli-sessions"
+import { useFeature } from "@/lib/features"
 import { Email } from "@/components/email"
 import { ErrorMessage } from "@/components/error-reference"
 import { LoadError } from "@/components/load-error"
@@ -23,6 +26,8 @@ export function Account() {
   const me = profile.data
   const hideEmail = useHideEmail()
   const analyticsOff = useAnalyticsOff()
+  const ownAccounts = useFeature("own_accounts")
+  const ownBucket = useFeature("personal_bucket")
   return (
     <>
       <Section title="Profile">
@@ -69,8 +74,10 @@ export function Account() {
           <Switch id="usage-statistics" checked={!analyticsOff} onCheckedChange={(on) => setAnalyticsOff(!on)} />
         </SettingRow>
       </Section>
+      {ownAccounts && <SignInMethodsSection />}
+      {ownBucket && <PersonalStorage />}
       <TransferModeSection />
-      <CliSessions />
+      {ownAccounts ? <SignInSessionsSection /> : <CliSessions />}
       {accountDeletionLive && (
         <DangerZone
           title="Delete account"

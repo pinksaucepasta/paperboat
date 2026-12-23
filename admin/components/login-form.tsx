@@ -159,7 +159,7 @@ export function LoginForm() {
       {step === "enroll" && enrollment && (
         <div className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground">Scan this with an authenticator app, or type the key.</p>
-          <AuthenticatorCode enrollment={enrollment} />
+          <AuthenticatorCode secret={enrollment.secret} uri={enrollment.otpauth_uri} />
         </div>
       )}
       {(step === "verify" || step === "enroll") && (

@@ -5,8 +5,8 @@ import { isIP } from "node:net"
  * G-02: the API limits sign-ins per client network, but it only sees the console host. The console
  * forwards the visitor's IP with an HMAC over "ip|unix-seconds" keyed by PAPERBOAT_CONSOLE_CLIENT_IP_KEY
  * (the same key the API holds); the API ignores the header without a valid, fresh signature.
- * The console sits behind its own Caddy, which replaces any X-Forwarded-For a browser sends with the
- * real peer, so the first entry is the visitor.
+ * The console and the admin panel (the same key) each sit behind their own Caddy, which replaces any X-Forwarded-For a
+ * browser sends with the real peer, so the first entry is the visitor.
  */
 export function consoleClientIpHeaders(
   headers: Headers,
