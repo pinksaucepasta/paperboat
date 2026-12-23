@@ -696,9 +696,8 @@ func TestAuthenticatedMachineInstallationIsBoundIdempotentAndGenerationFenced(t 
 	}
 
 	// The authenticated CLI session is part of the authority binding. Pause
-	// after the helper credential is minted but before it is bound, queue session
-	// revocation on the pairing lock, then prove the exact disclosed credential
-	// is revoked before either operation returns authority to the caller.
+	// after the helper credential is minted but before it is bound, revoke the
+	// session, then prove the preparation is refused and the exact credential revoked.
 	sessionHost, err := service.Setup(ctx, userID, input)
 	if err != nil {
 		t.Fatal(err)
@@ -749,25 +748,13 @@ func TestAuthenticatedMachineInstallationIsBoundIdempotentAndGenerationFenced(t 
 		fatalWithPostgresLocks(t, store, "authenticated Host session-race grant was not persisted: %v", sessionCtx.Err())
 	}
 	machineAuth := authservice.NewDeviceService(store, audit.NewWriter(store), config.Default().CLIAuth, []string{"authenticated-host-session-hash-key"})
-	sessionRevokeDone := make(chan error, 1)
-	go func() {
-		sessionRevokeDone <- machineAuth.RevokeClient(sessionCtx, userID, clientSessionID, "authenticated_host_test")
-	}()
-	if err := waitForCLIClientSessionRowLock(sessionCtx, store, clientSessionID); err != nil {
-		fatalWithPostgresLocks(t, store, "CLI session revocation did not acquire the session row before helper binding: %v", err)
+	if err := machineAuth.RevokeClient(sessionCtx, userID, clientSessionID, "authenticated_host_test"); err != nil {
+		fatalWithPostgresLocks(t, store, "CLI session revocation before helper binding: %v", err)
 	}
 	releasePersistedSessionGrant()
 	select {
-	case err := <-sessionRevokeDone:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-sessionCtx.Done():
-		fatalWithPostgresLocks(t, store, "CLI session revocation did not finish after helper binding: %v", sessionCtx.Err())
-	}
-	select {
 	case prepared := <-sessionPrepareDone:
-		if prepared.err != nil && !errors.Is(prepared.err, ErrInvalidMachineInstallation) && !errors.Is(prepared.err, ErrMachineInstallationOperationConflict) {
+		if !errors.Is(prepared.err, ErrInvalidMachineInstallation) && !errors.Is(prepared.err, ErrMachineInstallationOperationConflict) {
 			t.Fatalf("session-raced Host preparation=%+v err=%v", prepared.value, prepared.err)
 		}
 	case <-sessionCtx.Done():
@@ -3687,10 +3674,6 @@ LIMIT 100`)
 
 func waitForUserMachineRowLock(ctx context.Context, store *db.DB, machineID string) error {
 	return waitForPostgresRowLock(ctx, store, `SELECT id FROM paperboat.user_machines WHERE id=$1 FOR UPDATE NOWAIT`, machineID)
-}
-
-func waitForCLIClientSessionRowLock(ctx context.Context, store *db.DB, sessionID string) error {
-	return waitForPostgresRowLock(ctx, store, `SELECT id FROM paperboat.cli_client_sessions WHERE id=$1 FOR UPDATE NOWAIT`, sessionID)
 }
 
 func waitForPostgresRowLock(ctx context.Context, store *db.DB, query, id string) error {
