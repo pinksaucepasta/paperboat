@@ -326,7 +326,8 @@ class Release:
             ended = self.state["steps"].get(step, "did not run")
             if ended != "ok":
                 result = "rolled_back" if ended.endswith("; rolled back") else "not_rolled_back"
-                return host_report.report_deploy(self.c, result, f"{what}, step {step}", ended)
+                code = re.search(r"\(exit -?\d+\)", ended)  # fixed words only: `ended` can hold host names and raw command output
+                return host_report.report_deploy(self.c, result, what, f"the step {step} failed{f' {code[0]}' if code else ''}; the output is in the terminal it ran in")
         host_report.report_deploy(self.c, "kept", what)
 
 

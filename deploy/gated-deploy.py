@@ -221,13 +221,15 @@ class Gate:
                                "(pbh update --server-image, pbh install) or keep.")
                     self.say(message)
                     self.alert(message)
-                    self.report("held", self.a.what, unreadable)
+                    self.report("held", self.a.what, "the revision label of a switched image could not be read")
                     return 9
+            # `told` goes to the Problems page and into mail: fixed words, because `reason` can hold host names and raw command output.
             if code != 0:
-                reason = f"the deploy command failed (exit {code})"
+                reason = told = f"the deploy command failed (exit {code})"
             elif stray:
-                reason = stray
+                reason, told = stray, "a switched image was not built from this deploy's commit"
             else:
+                told = "a check was red after the switch"
                 reason = self.hold_green(since)
                 if not reason:
                     self.report("kept", self.a.what)
@@ -241,9 +243,9 @@ class Gate:
             try:
                 ok, kept = self.rollback(before)
             except Exception:
-                self.report("not_rolled_back", self.a.what, reason)
+                self.report("not_rolled_back", self.a.what, told)
                 raise
-            self.report("rolled_back" if ok and not kept else "not_rolled_back", self.a.what, reason)
+            self.report("rolled_back" if ok and not kept else "not_rolled_back", self.a.what, told)
             red = self.checks()
             green = not red
             self.say(f"after rollback: {'green' if green else 'still red: ' + '; '.join(f'{check}: {why}' for check, why in red.items())}"

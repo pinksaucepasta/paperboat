@@ -580,20 +580,21 @@ test("alerts: one vantage may add 120 new lines an hour; resending known lines i
 test("alerts: the pull endpoint needs its own token, is absent without one, pages by seq, and the log stays bounded", async () => {
   await db.prepare("DELETE FROM alerts").run()
   const e = { ...MAILENV(), ALERT_MAIL_TO: undefined } as Env
-  await postAlert([aline(1), aline(2), aline(3)], e)
+  await postAlert([aline(1)], e) // a probe's own line is not handed out: its text comes from outside; the hub's lines are
+  await db.batch([1, 2, 3].map((n) => db.prepare("INSERT INTO alerts (vantage, id, kind, step, text, at, received) VALUES ('status', ?, 'red', 's', 't', 'a', ?)").bind(`hub-00000${n}`, Date.now())))
   const pull = (query: string, token = "read-secret", ev = e) => call(new Request(`https://status.test/api/alerts${query}`, { headers: { authorization: `Bearer ${token}` } }), ev, ctx)
   assert.equal((await pull("", "read-secret", { ...e, ALERTS_TOKEN: undefined } as Env)).status, 404)
   assert.equal((await pull("", "wrong")).status, 401)
   assert.equal((await pull("", "admin-secret")).status, 401) // the admin token is not a read key
   assert.equal((await call(new Request("https://status.test/api/alerts"), e, ctx)).status, 401)
   const all = (await (await pull("")).json()) as { alerts: { seq: number; id: string; vantage: string; kind: string; step: string; text: string; at: string; received: number }[]; next: number }
-  assert.deepEqual(all.alerts.map((a) => a.id), ["alert-000001", "alert-000002", "alert-000003"])
+  assert.deepEqual(all.alerts.map((a) => a.id), ["hub-000001", "hub-000002", "hub-000003"])
   assert.equal(all.next, all.alerts[2].seq)
   assert.deepEqual(Object.keys(all.alerts[0]).sort(), ["at", "id", "kind", "received", "seq", "step", "text", "vantage"])
   assert.equal((await pull("?after=Infinity&limit=NaN")).status, 200) // junk query values fall back to the defaults
   assert.equal((await call(new Request("https://status.test/api/alerts", { headers: { authorization: "read-secret" } }), e, ctx)).status, 401) // the Bearer scheme is required
   const rest = (await (await pull(`?after=${all.alerts[0].seq}&limit=1`)).json()) as { alerts: { id: string }[]; next: number }
-  assert.deepEqual(rest.alerts.map((a) => a.id), ["alert-000002"])
+  assert.deepEqual(rest.alerts.map((a) => a.id), ["hub-000002"])
   const none = (await (await pull(`?after=${all.next}`)).json()) as { alerts: unknown[]; next: number }
   assert.deepEqual([none.alerts.length, none.next], [0, all.next])
   // bounded: more than 1000 rows are cut to the newest 1000 by the next hourly prune

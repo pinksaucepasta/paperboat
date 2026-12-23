@@ -26,7 +26,7 @@ export async function verifySigned(env: Env, request: Request, body: string, now
   const cat = await loadCatalog(env.DB), sig = request.headers.get("x-status-signature") ?? ""
   if (!/^[0-9a-f]{64}$/.test(sig)) return "bad signature" // not one of ours: not worth a write
   const known = typeof vantage === "string" && cat.vantages.includes(vantage) && Boolean(keys[vantage])
-  const no = async (why: string) => { await refused(env, vantage, why, known, now); return why }
+  const no = async (why: string) => { await refused(env, known ? (vantage as string) : null, why, now); return why }
   if (!known || typeof vantage !== "string") return no("unknown vantage")
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(keys[vantage]), { name: "HMAC", hash: "SHA-256" }, false, ["verify"])
   if (!(await crypto.subtle.verify("HMAC", key, hex(sig), new TextEncoder().encode(`${vantage}\n${data.ts}\n${body}`)))) return no("bad signature")

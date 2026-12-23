@@ -50,15 +50,14 @@ async function hmacIs(key: string, message: string, signature: string): Promise<
   return crypto.subtle.verify("HMAC", k, hex(signature), new TextEncoder().encode(message))
 }
 
-/** A signed report that was turned away is itself a problem, so a reporter can never fail unseen. At most one write in five minutes for a name, five unknown names at a time. */
-export async function refused(env: Env, name: unknown, why: string, known: boolean, now: number): Promise<void> {
-  const id = typeof name === "string" && /^[\w-]{1,32}$/.test(name) ? name : "an unknown name"
+/** A signed report that was turned away is itself a problem on the page, never a mail: a stranger can cause one. `name`: one of ours, else null (all others share one entry). At most one write in five minutes for each. */
+export async function refused(env: Env, name: string | null, why: string, now: number): Promise<void> {
+  const id = name ?? "an unknown name"
   const row = await env.DB.prepare("SELECT state FROM sources WHERE id = 'refused'").first<{ state: string }>()
   const state = parse<RefusedState>(row?.state)
   if (state[id] && now - state[id].at < REFUSED_EVERY) return
   for (const [k, r] of Object.entries(state)) if (now - r.at > 3_600_000) delete state[k]
-  if (!known && Object.values(state).filter((r) => !r.known).length >= 5) return
-  await putSource(env.DB, "refused", now, { ...state, [id]: { why: oneLine(why, 80), at: now, known } }).run()
+  await putSource(env.DB, "refused", now, { ...state, [id]: { why: oneLine(why, 80), at: now } }).run()
 }
 
 function hostKeys(env: Env): Record<string, string> {
@@ -89,11 +88,11 @@ function hostState(host: string, data: Record<string, unknown>, now: number): Ho
 export async function postReport(env: Env, request: Request, body: string, now: number): Promise<Answer> {
   if (!env.HOST_KEYS) return { status: 404, body: { error: "not found" } }
   if (body.length > REPORT_MAX) return { status: 413, body: { error: "too large" } }
-  const data = parse<Record<string, unknown>>(body), host = data.host, keys = hostKeys(env)
-  const no = async (status: number, error: string): Promise<Answer> => { await refused(env, host, error, typeof host === "string" && host in keys, now); return { status, body: { error } } }
+  const data = parse<Record<string, unknown>>(body), keys = hostKeys(env), host = typeof data.host === "string" && Object.hasOwn(keys, data.host) ? data.host : null
+  const no = async (status: number, error: string): Promise<Answer> => { await refused(env, host, error, now); return { status, body: { error } } }
   const signature = request.headers.get("x-status-signature") ?? ""
   if (!/^[0-9a-f]{64}$/.test(signature)) return { status: 401, body: { error: "bad signature" } } // not one of ours: not worth a write
-  if (typeof host !== "string" || !Object.hasOwn(keys, host)) return no(401, "unknown name")
+  if (host === null) return no(401, "unknown name")
   if (!(await hmacIs(keys[host], `${host}\n${data.ts}\n${body}`, signature))) return no(401, "bad signature")
   if (typeof data.ts !== "number" || Math.abs(now - data.ts) > SKEW_MS) return no(401, "its clock is wrong")
   const state = hostState(host, data, now)
@@ -110,7 +109,7 @@ export async function postGitHub(env: Env, request: Request, body: string, now: 
   if (body.length > WEBHOOK_MAX) return { status: 413, body: { error: "too large" } }
   const header = request.headers.get("x-hub-signature-256") ?? ""
   if (!/^sha256=[0-9a-f]{64}$/.test(header)) return { status: 401, body: { error: "bad signature" } }
-  if (!(await hmacIs(env.GITHUB_WEBHOOK_SECRET, body, header.slice(7)))) { await refused(env, "GitHub", "bad signature", true, now); return { status: 401, body: { error: "bad signature" } } }
+  if (!(await hmacIs(env.GITHUB_WEBHOOK_SECRET, body, header.slice(7)))) { await refused(env, "GitHub", "bad signature", now); return { status: 401, body: { error: "bad signature" } } }
   const event = request.headers.get("x-github-event"), data = parse<Record<string, any>>(body)
   const db = env.DB, first = db.prepare("INSERT INTO sources (id, seen, state) VALUES ('github', ?1, '{}') ON CONFLICT(id) DO UPDATE SET seen = ?1 WHERE seen < ?1 - 300000").bind(now)
   const run = event === "workflow_run" && data.action === "completed" ? data.workflow_run : null
@@ -219,16 +218,19 @@ export async function runHub(env: Env, cat: Catalog, decided: Decided, heard: Ma
   const w = world(cat, decided, rows, open, disks, heard, Boolean(env.NET_CHECK_URL), now)
   const step = advance(open, findings(w), w)
   const at = new Date(now).toISOString()
-  const log = (kind: "red" | "recovered", key: string, text: string) => db.prepare("INSERT OR IGNORE INTO alerts (vantage, id, kind, step, text, at, received) VALUES ('status', ?, ?, ?, ?, ?, ?)").bind(`${kind}-${now}-${key}`.slice(0, 120), kind, key.slice(0, 64), text.slice(0, 300), at, now)
+  // What wakes an agent (tools/probe/alerts_relay.py): our own key, source, level and link, never a title, which strangers can write. GitHub's
+  // problems are not in it: the relay reads the issues our CI opens itself.
+  const loud = (p: { shown: number | boolean; level: Problem["level"]; source: string }) => Boolean(p.shown) && p.level !== "later" && p.source !== "github"
+  const log = (kind: "red" | "recovered", p: { key: string; source: string; level: string; link?: string }) => db.prepare("INSERT OR IGNORE INTO alerts (vantage, id, kind, step, text, at, received) VALUES ('status', ?, ?, ?, ?, ?, ?)").bind(`${kind}-${now}-${p.key}`.slice(0, 120), kind, p.key.slice(0, 64), `${kind === "red" ? "open" : "solved"}: ${p.key} (${p.source}, ${p.level})${p.link ? ` ${p.link}` : ""}`.slice(0, 500), at, now)
   for (const f of step.insert) {
     writes.push(db.prepare("INSERT OR IGNORE INTO problems (key, source, title, detail, link, level, since, shown) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(f.key, f.source, f.title, f.detail, f.link ?? "", f.level, f.since, f.shown))
-    if (f.shown) writes.push(log("red", f.key, f.title))
+    if (loud(f)) writes.push(log("red", f))
   }
   for (const u of step.update) {
     writes.push(db.prepare("UPDATE problems SET title = ?, detail = ?, link = ?, level = ?, shown = ? WHERE seq = ?").bind(u.title, u.detail, u.link, u.level, u.shown, u.seq))
-    if (u.shown && !open.find((p) => p.seq === u.seq)!.shown) writes.push(log("red", u.key, u.title))
+    if (loud(u) && !loud(open.find((p) => p.seq === u.seq)!)) writes.push(log("red", u))
   }
-  for (const p of step.end) writes.push(db.prepare("UPDATE problems SET ended = ? WHERE seq = ? AND ended IS NULL").bind(now, p.seq), log("recovered", p.key, `Solved: ${p.title}`))
+  for (const p of step.end) writes.push(db.prepare("UPDATE problems SET ended = ? WHERE seq = ? AND ended IS NULL").bind(now, p.seq), ...(loud(p) ? [log("recovered", p)] : []))
   for (const p of step.drop) writes.push(db.prepare("DELETE FROM problems WHERE seq = ?").bind(p.seq))
   if (step.end.length) writes.push(db.prepare("DELETE FROM problems WHERE ended < ?").bind(now - KEEP_FIXED))
   if (writes.length) await db.batch(writes)

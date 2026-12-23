@@ -184,7 +184,8 @@ class ReleaseTest(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertEqual(list(state["steps"])[-1], step)
                 self.assertTrue(state["steps"][step].endswith("rolled back"), state["steps"][step])
-                self.assertEqual([r[:2] for r in fake.reports], [("rolled_back", f"release {COMMIT[:12]}, step {step}")])
+                self.assertEqual([r[:2] for r in fake.reports], [("rolled_back", f"release {COMMIT[:12]}")])
+                self.assertRegex(fake.reports[0][2], rf"^the step {step} failed \(exit 1\); the output is in the terminal it ran in$")
                 self.assertEqual(any("update --abort" in s for _, s in fake.calls), upgraded)
                 later = release.STEPS[release.STEPS.index(step) + 1:]
                 self.assertFalse(set(later) & set(state["steps"]))

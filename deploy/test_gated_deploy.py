@@ -172,7 +172,8 @@ class GatedDeployTest(unittest.TestCase):
         self.assertEqual(len(rollback), 2)
         (result, what, reason), = fake.reports
         self.assertEqual((result, what), ('rolled_back', 'W4 server 2'))
-        self.assertIn('relay:eu: connection refused', reason)
+        self.assertEqual(reason, 'a check was red after the switch')  # not the check's own text: it can name hosts
+        self.assertTrue(any('relay:eu: connection refused' in line for line in out))
         # server first, through pbh, replaced outright (no traffic steps for a rollback)
         self.assertIn('pbh update --server-image paperboat-server:1 --force', rollback[0])
         self.assertIsNone(fake.lock)

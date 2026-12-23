@@ -1,6 +1,6 @@
 import { listAlerts, postAlerts, type Answer } from "./alerts.ts"
 import { accessUser, problemsPage } from "./access.ts"
-import { muteProblem, postGitHub, postReport, viewProblems } from "./hub.ts"
+import { muteProblem, postGitHub, postReport, viewProblems, WEBHOOK_MAX } from "./hub.ts"
 import { esc, mailEnabled, sendConfirmation, sendIncident } from "./mail.ts"
 import { loadNodes } from "./nodes.ts"
 import { armReporting, reportFailure } from "./report.ts"
@@ -228,6 +228,7 @@ async function route(request: Request, env: Env, ctx: Ctx): Promise<Response> {
 /** The whole API: one entry for the Pages Function (functions/api/[[path]].ts) and the local dev Worker. */
 export async function handle(request: Request, env: Env, ctx: Ctx): Promise<Response> {
   armReporting(env)
+  if (Number(request.headers.get("content-length")) > WEBHOOK_MAX) return fail(413, "too large") // before reading it; each route has its own smaller limit
   try { return await route(request, env, ctx) } catch (e) {
     console.error("status api", e instanceof Error ? e.message : e)
     ctx.waitUntil(reportFailure("status-api", e, { rearmMs: 10 * 60_000 })) // no success to observe here: at most one event per 10 minutes

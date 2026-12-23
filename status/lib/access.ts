@@ -55,5 +55,6 @@ span{font-size:13px;white-space:nowrap;display:flex;gap:10px;align-items:center}
 ${v.open.length ? `<h2>Open now</h2><ul>${v.open.map((p) => row(p.level === "now" ? "red" : "amber", name(p), esc(p.detail), `${ago(v.now - p.since)} ${mute(p)}`)).join("")}</ul>` : ""}
 <h2>Everything we watch</h2><ul>${v.watched.map((g) => row(g.open ? "red" : "green", esc(g.title), g.rows.map((r) => `${esc(r.name)}: ${esc([r.note, r.seen === null ? "never" : ago(v.now - r.seen) + (v.now - r.seen < 60_000 ? "" : " ago")].filter(Boolean).join(", "))}`).join("<br>"), esc(g.note))).join("")}</ul>
 ${v.fixed.length ? `<h2>Fixed today</h2><ul>${v.fixed.map((p) => row("green", name(p), esc(p.detail), `lasted ${ago(p.ended! - p.since)}`)).join("")}</ul>` : ""}`
-  return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" } })
+  // same-origin, not no-referrer: with that one a browser sends "Origin: null" on the form below, which the route refuses.
+  return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY", "referrer-policy": "same-origin", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" } })
 }

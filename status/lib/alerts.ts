@@ -45,11 +45,11 @@ export async function postAlerts(env: Env, request: Request, body: string, now: 
   return { status: 200, body: { accepted, rejected } }
 }
 
-/** GET /api/alerts?after=<seq>&limit=<n>: the bounded log, for a reader that holds ALERTS_TOKEN (checked by the caller). */
+/** GET /api/alerts?after=<seq>&limit=<n>: the hub's own lines of the bounded log (never the text of a probe's line), for a reader that holds ALERTS_TOKEN (checked by the caller). */
 export async function listAlerts(env: Env, url: URL): Promise<Answer> {
   const num = (v: string | null, fallback: number) => { const n = Math.floor(Number(v ?? fallback)); return Number.isSafeInteger(n) ? n : fallback }
   const after = Math.max(0, num(url.searchParams.get("after"), 0))
   const limit = Math.min(100, Math.max(1, num(url.searchParams.get("limit"), 100)))
-  const rows = (await env.DB.prepare("SELECT seq, vantage, id, kind, step, text, at, received FROM alerts WHERE seq > ? ORDER BY seq LIMIT ?").bind(after, limit).all<{ seq: number }>()).results
+  const rows = (await env.DB.prepare("SELECT seq, vantage, id, kind, step, text, at, received FROM alerts WHERE vantage = 'status' AND seq > ? ORDER BY seq LIMIT ?").bind(after, limit).all<{ seq: number }>()).results
   return { status: 200, body: { alerts: rows, next: rows.length ? rows[rows.length - 1].seq : after } }
 }

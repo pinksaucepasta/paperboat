@@ -20,7 +20,7 @@ export const RULES = {
   error_often: { level: "today", after: 0 },
   deploy: { level: "today", after: 0 },
   probe_failed: { level: "today", after: 0 },
-  refused: { level: "today", after: 0 },
+  refused: { level: "later", after: 0 }, // anyone can cause one; a reporter of ours that is refused also goes silent, and that is mailed
   site_slow: { level: "later", after: 0 },
   memory_high: { level: "later", after: 10 * MIN },
   cpu_high: { level: "later", after: 10 * MIN },
@@ -52,7 +52,7 @@ export interface ErrorIssue { title: string; url: string; first: number; last: n
 export interface ErrorsState { issues?: Record<string, ErrorIssue>; resolved?: string[]; since?: number }
 export interface DeployState { ts?: number; what?: string; result?: "kept" | "rolled_back" | "not_rolled_back" | "held"; reason?: string; at?: number }
 export type ProbeState = Record<string, { text: string; at: number }>
-export type RefusedState = Record<string, { why: string; at: number; known: boolean }>
+export type RefusedState = Record<string, { why: string; at: number }>
 export interface DrillState { until?: number; problems?: { title: string; detail: string; level: Level }[] }
 
 export interface Unit { id: string; name: string; state: UnitState; since: number; component: string; component_name: string; role?: "edge" | "relay"; region?: string; region_name?: string; device?: string; line?: boolean }
@@ -213,9 +213,7 @@ export function findings(w: World): Finding[] {
   seen("errors", "Error tracking", "Errors. It does not answer.", SILENT.errors)
   const deploy = at<DeployState>("deploy")
   if (deploy.result && deploy.result !== "kept") out.push({ key: "deploy", source: "deploy", title: DEPLOYS[deploy.result][0], detail: `Release. ${deploy.what ?? ""}. ${DEPLOYS[deploy.result][1]}${deploy.reason ? ` Cause: ${deploy.reason}` : ""}`, since: deploy.at, ...RULES.deploy })
-  // A stranger can sign badly under a known name: while that machine is still heard, it is not our reporter that is refused.
-  const heard = (name: string) => name in HOSTS && w.now - (w.sources.get(name)?.seen ?? 0) <= SILENT.machine
-  for (const [name, r] of Object.entries(at<RefusedState>("refused"))) if (w.now - r.at <= REFUSED_FOR) out.push({ key: `refused:${name}`, source: "refused", title: `Reports from ${name} are refused`, detail: `Reports. ${r.why}.`, ...RULES.refused, ...(r.known && !heard(name) ? {} : { level: "later" as const }) })
+  for (const [name, r] of Object.entries(at<RefusedState>("refused"))) if (w.now - r.at <= REFUSED_FOR) out.push({ key: `refused:${name}`, source: "refused", title: `Reports from ${name} are refused`, detail: `Reports. ${r.why}.`, ...RULES.refused })
   const drill = at<DrillState>("drill")
   if ((drill.until ?? 0) > w.now) for (const [i, p] of (drill.problems ?? []).entries()) out.push({ key: `drill:${i}`, source: "drill", title: p.title, detail: p.detail, level: p.level, after: 0 })
   return out
@@ -232,7 +230,7 @@ export function held(p: Pick<Problem, "key" | "source">, w: World): boolean {
   return s !== undefined && w.now - s.seen > limit
 }
 
-export interface Step { insert: (Finding & { since: number; shown: number })[]; update: (Pick<Problem, "seq" | "title" | "detail" | "link" | "level" | "shown" | "mailed"> & { key: string })[]; end: Problem[]; drop: Problem[] }
+export interface Step { insert: (Finding & { since: number; shown: number })[]; update: (Pick<Problem, "seq" | "source" | "title" | "detail" | "link" | "level" | "shown" | "mailed"> & { key: string })[]; end: Problem[]; drop: Problem[] }
 
 /** What changes in the problem list. A finding that has not lasted long enough is kept but not shown; if it goes away first, it never was a problem. */
 export function advance(open: Problem[], found: Finding[], w: World): Step {
@@ -244,7 +242,7 @@ export function advance(open: Problem[], found: Finding[], w: World): Step {
     const since = p?.since ?? Math.min(f.since ?? w.now, w.now), shown = p?.shown || w.now - since >= f.after ? 1 : 0
     if (!p) { step.insert.push({ ...f, since, shown }); continue }
     if (p.title !== f.title || p.detail !== f.detail || p.link !== (f.link ?? "") || p.level !== f.level || p.shown !== shown)
-      step.update.push({ seq: p.seq, key: p.key, title: f.title, detail: f.detail, link: f.link ?? "", level: f.level, shown, mailed: p.mailed })
+      step.update.push({ seq: p.seq, key: p.key, source: p.source, title: f.title, detail: f.detail, link: f.link ?? "", level: f.level, shown, mailed: p.mailed })
   }
   for (const p of byKey.values()) if (!held(p, w)) step[p.shown ? "end" : "drop"].push(p)
   return step

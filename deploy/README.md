@@ -712,7 +712,7 @@ core and the skip audit; its `gate` job) and the macOS and Windows jobs passed o
 `tools/ci-job.sh`. They run on every push to main, to a `batch/**` lane branch and to a `ci/**` branch (`tools/ci-test.sh` pushes one for a worktree's commit). Before this
 PR and merge-queue path is switched on (at launch, on the new repository) both need `pull_request` and `merge_group` triggers: today a pull request
 would wait forever for `CI`. A red run of test.yml (so also of CircleCI) or nightly.yml on main, and a failed tuf-refresh.yml run, open a
-`main is red: <workflow>` issue that `tools/probe/alerts_relay.py` sends to the alert watcher.
+`main is red: <workflow>` issue whose link `tools/probe/alerts_relay.py` sends to the alert watcher.
 PostgreSQL and race checks run on CircleCI, never on build-host. `PB_PUSH_BASE` selects a
 protected throwaway target for testing the same submission path.
 

@@ -64,14 +64,9 @@ test("GitHub, errors, deploys, probe lines, refused reporters and the server's o
     github: [NOW, { runs: { "1": { ok: false, name: "Test", at: NOW, url: "" }, "2": { ok: true, name: "Nightly", at: NOW, url: "" } }, issues: { "7": { title: "Broken", url: "", at: NOW } } }],
     errors: [NOW, { issues: { "1": issue({ often: true }), "2": issue(), "3": issue({ back: NOW }), "4": issue({ opened: undefined }), "5": issue({ last: NOW - 25 * 3_600_000 }) } }],
     deploy: [NOW, { result: "rolled_back", what: "server 2" }], "probe:box": [NOW, { exec: { text: "timeout", at: NOW - 60 * MIN } }],
-    refused: [NOW, { db: { why: "bad signature", at: NOW, known: true }, zz: { why: "unknown name", at: NOW, known: false }, old: { why: "x", at: NOW - 16 * MIN, known: true } }],
+    refused: [NOW, { db: { why: "bad signature", at: NOW }, zz: { why: "unknown name", at: NOW }, old: { why: "x", at: NOW - 16 * MIN } }],
     nodes: [NOW, { machines: [], counts: { stuck_operations: 1, unsent_mail: 0, other: 5 } }],
-  } })), ["later count:stuck_operations", "today probe:box:exec", "today tests", "later issue:7", "today error:1", "later error:2", "later error:3", "today deploy", "today refused:db", "later refused:zz"])
-})
-
-test("a bad signature under the name of a machine we still hear is a stranger's: never a mail", () => {
-  const refused = [NOW, { db: { why: "bad signature", at: NOW, known: true } }] as [number, object]
-  assert.deepEqual(keys(world({ sources: { db: host({}), refused } })), ["later refused:db"])
+  } })), ["later count:stuck_operations", "today probe:box:exec", "today tests", "later issue:7", "today error:1", "later error:2", "later error:3", "today deploy", "later refused:db", "later refused:zz"])
 })
 
 test("a finding is shown once it has lasted; what goes away before that never was a problem; a quiet source keeps its problems", () => {

@@ -48,10 +48,14 @@ Solved problems are not mailed. The failed mail of a provider outage is tried ag
 | Probe devices, if any | `POST /api/probe` and its canary's alert lines, `POST /api/probe/alert` (≤20 lines, 120 new lines an hour, stored once by `(vantage, id)`) | 3 min |
 
 A silent machine that still answers from outside "stopped reporting" (morning); one that does not is down (now). A signed post that is refused (wrong key, wrong clock,
-unknown name) is itself a problem, so a reporter can never fail unseen. While a source is silent its own problems stay as they were.
+unknown name) is listed on the page and never mailed, because anyone can send one; a reporter of ours that is refused also goes silent, which is mailed. While a source is silent its own problems stay as they were.
 
-`GET /api/alerts?after=<seq>&limit=<n>` (bearer `ALERTS_TOKEN`; no such route without it) is the log of opened and solved problems and of canary lines, newest 1000 rows and 30 days,
-for `tools/probe/alerts_relay.py`.
+`GET /api/alerts?after=<seq>&limit=<n>` (bearer `ALERTS_TOKEN`; no such route without it) is what `tools/probe/alerts_relay.py` reads to wake an agent: one line for each
+opened or solved problem of `now` or `today`, newest 1000 rows and 30 days. A line is our own key, the source, the level and the link, never a title or a probe's text: strangers can
+write those. GitHub's problems are not in it; the relay reads the issues our own CI opens.
+
+**When this Worker is dead or out of its daily quota**, `.github/workflows/status-alive.yml` notices: once an hour it reads `page.updated_at` of `/api/v2/status.json` and keeps one GitHub
+issue open while that is older than an hour or missing (`tools/status_alive.py`). It is on where the repository variable `STATUS_URL` is set.
 
 **Prove a mail** (one real mail of each kind, nothing has to break): with the environment of `cloudflare.env`,
 ```sh
