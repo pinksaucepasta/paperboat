@@ -103,7 +103,8 @@ func TestRealPythonServersGetNoForgedNames(t *testing.T) {
 		checkRealServer(t, startServer(t, python, script, "wsgiref"), "no such method", "CR as a separator")
 	})
 	t.Run("http.server", func(t *testing.T) {
-		checkRealServer(t, startServer(t, python, script, "http.server"), "no such method", "kept by an old line")
+		// "kept by an old line" fools Python 3.12.3 too, but not the newer Python of CI, so it is not asked for here.
+		checkRealServer(t, startServer(t, python, script, "http.server"), "no such method")
 	})
 }
 
