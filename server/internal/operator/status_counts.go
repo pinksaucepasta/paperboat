@@ -3,10 +3,14 @@ package operator
 import (
 	"context"
 	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 )
 
 // StatusCounts is work stuck on the server that nobody else would notice, for the operators' problems page
-// (status/lib/problems.ts names each key).
+// (status/lib/problems.ts names each key), and "ports:<region>": how many percent of a region's public port numbers are taken,
+// once that is 65 or more (a problem from 70, over below 65). The numbers on self-hosted edges are their owners' matter.
 func (s *Service) StatusCounts(ctx context.Context) (map[string]int64, error) {
 	var operations, mail, billing, traffic int64
 	err := s.store.Pool().QueryRow(ctx, `SELECT
@@ -19,5 +23,17 @@ func (s *Service) StatusCounts(ctx context.Context) (map[string]int64, error) {
 	if err != nil {
 		return nil, fmt.Errorf("count stuck work: %w", err)
 	}
-	return map[string]int64{"stuck_operations": operations, "unsent_mail": mail, "uncertain_billing": billing, "nodes_near_traffic_limit": traffic}, nil
+	counts := map[string]int64{"stuck_operations": operations, "unsent_mail": mail, "uncertain_billing": billing, "nodes_near_traffic_limit": traffic}
+	rows, err := s.store.Pool().Query(ctx, `SELECT pool,count(*)*100/$1::bigint FROM paperboat.tunnel_public_ports
+WHERE pool NOT LIKE '%:%' AND pool<>'-' AND (released_at IS NULL OR released_at>now()-paperboat.public_port_hold_v1())
+GROUP BY pool HAVING count(*)*100>=65*$1::bigint`, edgeports.PublicTCPMax-edgeports.PublicTCPMin+1)
+	if err != nil {
+		return nil, fmt.Errorf("count public port numbers: %w", err)
+	}
+	var region string
+	var percent int64
+	if _, err = pgx.ForEachRow(rows, []any{&region, &percent}, func() error { counts["ports:"+region] = percent; return nil }); err != nil {
+		return nil, fmt.Errorf("count public port numbers: %w", err)
+	}
+	return counts, nil
 }

@@ -624,15 +624,13 @@ const proPlan = plan(100 * GB, {
   machines: 1000,
   publications: 100,
   browser_terminals: 100,
-  public_tcp: 10,
-  public_udp: 10,
+  raw_tunnels: 10,
 })
 const teamPlan = plan(100 * GB, {
   machines: null,
   publications: null,
   browser_terminals: null,
-  public_tcp: 10,
-  public_udp: 10,
+  raw_tunnels: 10,
 })
 const personalProducts = [
   product("pro-month", "Paperboat Pro (month)", "personal_subscription", 800, "month", proPlan),
@@ -664,13 +662,12 @@ const billing = (over) =>
       machines: { used: 4, limit: 100 },
       publications: { used: 7, limit: 100 },
       browser_terminals: { used: 2, limit: 10 },
-      public_tcp: { used: 0, limit: 1 },
-      public_udp: { used: 0, limit: 1 },
+      raw_tunnels: { used: 0, limit: 1 },
     },
     ...over,
   })
 const freeBilling = billing({ id: "personal:acc_0", state: "active", browser_sign_in_required: true })
-Object.assign(freeBilling.limits, { public_tcp: { used: 0, limit: 0 }, public_udp: { used: 0, limit: 0 } })
+Object.assign(freeBilling.limits, { raw_tunnels: { used: 0, limit: 0 } })
 const teamBilling = billing({
   id: "team:acme",
   product_code: "team-month",
@@ -688,8 +685,7 @@ const teamBilling = billing({
     machines: { used: 4, limit: null },
     publications: { used: 7, limit: null },
     browser_terminals: { used: 2, limit: null },
-    public_tcp: { used: 0, limit: null },
-    public_udp: { used: 0, limit: null },
+    raw_tunnels: { used: 0, limit: null },
   },
 })
 
@@ -1166,7 +1162,7 @@ function answer(path, url, scenario, wrote) {
                 : hostedOf(usageOf(new URL(`http://stub/?start=${freeBilling.allowance_period_start}`), { empty })),
             ...(scenario === "slowed" && { throttled: true }),
             ...(scenario === "own" && {
-              limits: { ...freeBilling.limits, publications: { used: 7, limit: null, self_hosted: true }, public_tcp: { used: 1, limit: null, self_hosted: true }, public_udp: { used: 1, limit: null, self_hosted: true } },
+              limits: { ...freeBilling.limits, publications: { used: 7, limit: null, self_hosted: true }, raw_tunnels: { used: 1, limit: null, self_hosted: true } },
             }),
           }
     case "billing/workspaces/personal/products":
@@ -1372,6 +1368,7 @@ function answer(path, url, scenario, wrote) {
   if (path.endsWith("/policy/validate")) return named("PolicyValidation", { valid: true })
   if (path.endsWith("/content")) return {}
   if (path.endsWith("/ip-rules")) return state.rules[path] ?? { allow: [], deny: [], notes: [] }
+  if (path.endsWith("/access-keys")) return { items: state.keys }
   if (path.startsWith("browser-access/policies/"))
     return named("BrowserViewerPolicy", {
       configured: false,
@@ -1430,6 +1427,10 @@ function answer(path, url, scenario, wrote) {
 const state = {
   /** Names on your domain that a TCP or UDP tunnel took. */ portNames: ["play.example.test"],
   previews: [...previews],
+  keys: [
+    { id: "accesskey_1", name: "GitHub webhook", created_at: "2026-12-01T09:00:00Z", last_used_at: new Date(Date.now() - 4 * 60_000).toISOString() },
+    { id: "accesskey_2", name: "Nightly report", created_at: "2026-12-18T09:00:00Z" },
+  ],
   /** Those made into tunnels: read by ID, in no list. */ permanent: [],
   rules: {},
   manualStart: "anyone",
@@ -1496,6 +1497,8 @@ function change(method, path, body) {
     state.permanent.push({ ...row, tunnel_id: made.id })
     return made
   }
+  if (method === "DELETE" && (m = path.match(/^tunnels\/[^/]+\/domains\/([^/]+)$/)))
+    return routeDomains.splice(routeDomains.findIndex((row) => row.id === m[1]), 1)[0]
   if (method === "POST" && (m = path.match(/^tunnels\/([^/]+)\/domains$/))) {
     if (body.hostname.startsWith("taken."))
       return { refused: 409, code: "domain_conflict", message: `${body.hostname} is used by another tunnel.` }
@@ -1610,6 +1613,16 @@ function change(method, path, body) {
     }
     if (method === "PATCH") return Object.assign(routes[at], body)
     if (method === "DELETE") return routes.splice(at, 1)[0]
+  }
+  if (method === "POST" && path.endsWith("/access-keys")) {
+    if (state.keys.some((key) => key.name === body.name)) return { refused: 409, code: "access_key_name_taken", message: "This tunnel already has an access key with this name." }
+    const key = { id: `accesskey_${Date.now()}`, name: body.name, created_at: new Date().toISOString() }
+    state.keys.push(key)
+    return { ...key, secret: "pbk_" + "fixture".repeat(6) }
+  }
+  if (method === "DELETE" && (m = path.match(/\/access-keys\/([^/]+)$/))) {
+    state.keys = state.keys.filter((key) => key.id !== m[1])
+    return {}
   }
   if (method === "PUT" && path.endsWith("/ip-rules")) {
     const bad = [...body.allow, ...body.deny].find((entry) => !/^[\d.]+(\/\d+)?$/.test(entry))

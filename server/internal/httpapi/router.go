@@ -452,6 +452,7 @@ func NewRouter(opts Options) http.Handler {
 			write := requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, account)))
 			if opts.Selfhost.Service != nil {
 				mux.Handle("GET /v1/edges/pair", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("tunnels:read", requireWorkspaceSelection(opts.Workspaces, edgePairGet(opts.Selfhost.Service)))))
+				mux.Handle("GET /v1/regions/own", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("tunnels:read", requireWorkspaceSelection(opts.Workspaces, ownTunnelRegionsGet(opts.Selfhost.Service, opts.Config.Tunnel.BaseDomain)))))
 				mux.Handle("PUT /v1/edges/pair", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, edgePairPut(opts.Selfhost.Service))))))
 			}
 			mux.Handle("POST /v1/selfhost/enrollments", write)
@@ -1045,7 +1046,7 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		viewerPolicyPath := "/v1/browser-access/policies/{resource_kind}/{resource_id}/{route_id}"
 		mux.Handle("GET "+viewerPolicyPath, viewerPolicyAuth(opts.Auth, opts.DeviceAuth, "read", http.HandlerFunc(opts.BrowserAccess.ViewerPolicyGet)))
 		mux.Handle("PUT "+viewerPolicyPath, viewerPolicyAuth(opts.Auth, opts.DeviceAuth, "write", requireCSRF(opts.Auth, http.HandlerFunc(opts.BrowserAccess.ViewerPolicyPut))))
-		mux.Handle("POST /v1/browser-access/machine-credentials", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, http.HandlerFunc(opts.BrowserAccess.MachineCredential)))))
+		registerAccessKeyRoutes(mux, opts)
 		mux.Handle("POST /v1/browser-access/issue", requireAuth(opts.Auth, requireCSRF(opts.Auth, http.HandlerFunc(opts.BrowserAccess.Issue))))
 		mux.HandleFunc("POST /v1/edge/browser-access/{operation}", opts.BrowserAccess.EdgeRequest)
 		mux.HandleFunc("POST /v1/browser-access/ingress/authorize", opts.BrowserAccess.MachineRequest)

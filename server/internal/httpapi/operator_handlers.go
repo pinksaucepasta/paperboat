@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/operator"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
+	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/releases"
 )
 
@@ -569,7 +570,10 @@ func operatorMutationError(w http.ResponseWriter, r *http.Request, err error) bo
 	if err == nil {
 		return false
 	}
+	var limit *planlimits.LimitError // enabling a tunnel again past its workspace's plan
 	switch {
+	case errors.As(err, &limit):
+		writeError(w, r, 409, limit.Code(), planLimitMessage(limit))
 	case expectedHTTPErrorOnly(err, operatoractions.ErrForbidden, billing.ErrOperatorBillingForbidden):
 		writeError(w, r, 403, "forbidden", "This staff role cannot perform this action.")
 	case expectedHTTPErrorOnly(err, operatoractions.ErrInvalid, billing.ErrOperatorBillingInvalid):

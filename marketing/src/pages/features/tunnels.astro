@@ -2,7 +2,7 @@
 import Icon from "../../components/Icon.astro"
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
-import { tunnelDomain, publicTcp, publicUdp } from "../../site"
+import { tunnelDomain, rawTunnels } from "../../site"
 
 const faq = [
   {
@@ -15,15 +15,15 @@ const faq = [
   },
   {
     q: "Can I put a database or another TCP service online?",
-    a: `Yes, with a tcp route, which gets its own public port. Public TCP addresses need Pro: Pro includes ${publicTcp[1]} and Team ${publicTcp[2]}; on Free, use a private route through pb. On a tunnel server you host, there is no limit. If only your machines need it, use a private route.`,
+    a: `Yes, with a tcp route, which gets its own public port. TCP and UDP tunnels need Pro: Pro includes ${rawTunnels[1]} and Team ${rawTunnels[2]}; on Free, use a private route through pb. On a tunnel server you host, there is no limit. If only your machines need it, use a private route.`,
   },
   {
     q: "Can I host a game server, WireGuard or another UDP service?",
-    a: `Yes. <code>pb tunnel create minecraft --udp 19132</code> gives it a name and a port that anyone can send to, without Paperboat on their side. Pro includes ${publicUdp[1]} and Team ${publicUdp[2]}, besides the TCP ones; on a tunnel server you host, there is no limit. You can allow or refuse addresses with <code>pb tunnel ip-rules</code>.`,
+    a: `Yes. <code>pb tunnel create minecraft --udp 19132</code> gives it a name and a port that anyone can send to, without Paperboat on their side. Pro includes ${rawTunnels[1]} TCP and UDP tunnels and Team ${rawTunnels[2]}, and a tunnel with both counts once; on a tunnel server you host, there is no limit. You can allow or refuse addresses with <code>pb tunnel ip-rules</code>.`,
   },
   {
     q: "Can I limit who reaches a tunnel?",
-    a: "Yes. A tunnel created with <code>--private</code> or <code>--team</code> answers only you, or the teammates you give access to, once they sign in. Add people by email with <code>--allow</code>, or later with <code>pb tunnel access</code>. A public tunnel is open to everyone on Pro and Team. On Free, it is open only to you and the people you add, who sign in.",
+    a: "Yes. A tunnel created with <code>--private</code> or <code>--team</code> answers only you, or the teammates you give access to, once they sign in. Add people by email with <code>--allow</code>, or later with <code>pb tunnel access</code>. A public tunnel is open to everyone on Pro and Team. On Free, it is open only to you and the people you add, who sign in. Scripts and webhooks use an access key.",
   },
   {
     q: "Can I create a tunnel without a terminal?",
@@ -107,7 +107,7 @@ const commands: [string, string][] = [
     </Fragment>
   </Row>
 
-  <Row id="routes-title" title="Many apps, one tunnel" flip points={["Route by path or by name", `Raw TCP and UDP on public ports, ${publicTcp[1]} of each on Pro`, "Private routes only your machines reach"]}>
+  <Row id="routes-title" title="Many apps, one tunnel" flip points={["Route by path or by name", `TCP and UDP on public ports, ${rawTunnels[1]} tunnels on Pro`, "Private routes only your machines reach"]}>
     <p>Send each path or name to a different app. Put a database online on a TCP port, or keep a route private to your machines.</p>
     <Fragment slot="stage">
       <div class="solo">

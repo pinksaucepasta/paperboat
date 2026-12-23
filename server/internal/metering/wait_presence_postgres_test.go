@@ -45,7 +45,7 @@ func newPresenceFixture(t *testing.T) *presenceFixture {
 	t.Cleanup(func() { _ = store.Close() })
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
-	if err := db.Migrate(ctx, store); err != nil {
+	if err := db.Migrate(context.Background(), store); err != nil {
 		t.Fatal(err)
 	}
 	f := &presenceFixture{store: store, ctx: ctx, stamp: fmt.Sprint(time.Now().UnixNano())}

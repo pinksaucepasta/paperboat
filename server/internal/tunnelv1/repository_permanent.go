@@ -133,6 +133,7 @@ WHERE v.resource_kind='preview' AND v.resource_id=$1 AND v.route_id=$1 AND $4='h
 		{`UPDATE preview_handovers SET tunnel_policy_generation=(SELECT viewer_policy_generation FROM current_tunnel_route_viewer_policy WHERE route_id=$2) WHERE preview_id=$1`, []any{previewID, route.ID}},
 		{`INSERT INTO access_ip_rules(resource_kind,resource_id,allow_cidrs,deny_cidrs,updated_by)
 SELECT 'tunnel',$2,allow_cidrs,deny_cidrs,updated_by FROM access_ip_rules WHERE resource_kind='preview' AND resource_id=$1`, []any{previewID, tunnel.ID}},
+		{`UPDATE access_keys SET resource_kind='tunnel',resource_id=$2 WHERE resource_kind='preview' AND resource_id=$1`, []any{previewID, tunnel.ID}},
 		{`INSERT INTO selfhost_placements(resource_kind,resource_id,installation_id)
 SELECT 'tunnel',$2,installation_id FROM selfhost_placements WHERE resource_kind='preview' AND resource_id=$1`, []any{previewID, tunnel.ID}},
 		// The domain keeps its id (an edge refuses another domain's certificate for a name it serves); the higher

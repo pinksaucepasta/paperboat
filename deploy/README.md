@@ -510,11 +510,11 @@ failure. Unit environment: `ACCOUNT_RUN` (command prefix running its arguments a
 `ACCOUNT_ORIGIN`, `ACCOUNT_EMAIL`, `ACCOUNT_PASSWORD_FILE` (read by the browser script, never printed), `PW_MODULE`, `PW_CHROMIUM`.
 
 **Browser canary** (`tools/probe/browser_canary.py`, CHECKLIST F9-10): the access canary fetches with curl, which the
-Free plan sign-in gate never meets, so a link that failed for its own owner in a browser stayed green. A user unit on the
+sign-in of a closed link never meets, so a link that failed for its own owner in a browser stayed green. A user unit on the
 browser host (`deploy/paperboat-browser-canary.{service,timer}`, every 5 minutes; a host with Docker and the canary
 machine `pb-canary-b`, never the build host) opens the canary tunnel and a fresh preview in Chromium and WebKit through
 each `CANARY_EDGES` address (one container per edge, its hosts file pinning the link hosts), signed out (must end on the
-sign-in page) and as the owner (must end on the app), then checks that the console API does not call a link "Live" or
+app: the canary account's links are open to anyone) and as the owner (must end on the app), then checks that the console API does not call a link "Live" or
 "Healthy" while its visitors got a 5xx, including the canary machines' other previews. Steps `browser_*`; a failed visit
 keeps its hop chain, status, support reference and a screenshot (`shots/`, the newest 60). The owner's session is kept
 between runs; a password sign-in happens only when it is gone, at most one in 30 minutes.
@@ -522,7 +522,8 @@ Install on the browser host, under `~/paperboat-browser-canary`: `tools/probe/{b
 and `pw/node_modules/playwright-core` (the version of the image in `browser_canary.py`); the two
 units in `~/.config/systemd/user/`; and, in `~/.config/paperboat-browser-canary/` (mode 700), the files `email` and
 `password` (mode 600: the canary account's, `ACCOUNT_EMAIL`/`ACCOUNT_PASSWORD_FILE` above) and `env` with
-`CANARY_TUNNEL_URL`, `CANARY_EDGES`, `CANARY_STATE`, `BROWSER_CANARY_CONSOLE` (the console links sign visitors in at),
+`CANARY_TUNNEL_URL`, `CANARY_EDGES`, `CANARY_STATE`, `BROWSER_CANARY_SIGNED_OUT=content` (the canary account's links are open
+to anyone: `tools/device-smoke/operator_fixture.py public-links`), `BROWSER_CANARY_CONSOLE` (the console links sign visitors in at),
 `BROWSER_CANARY_SECRETS`, `BROWSER_CANARY_RUN` (like `RUN_B`, without ssh; no `XDG_RUNTIME_DIR`) and `BROWSER_CANARY_PW`; then
 `systemctl --user enable --now paperboat-browser-canary.timer` (user lingering on). `pb-canary-b` is upgraded with the
 other canary containers; after a change to these files, copy them again.

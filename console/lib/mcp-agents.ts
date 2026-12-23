@@ -137,6 +137,7 @@ const toolTitles: Record<string, string> = {
   preview_create: "Share a local app",
   access_get: "Show who can open a link",
   access_set: "Change who can open a link",
+  access_key_delete: "Delete an access key",
   service_list: "List services",
   service_publish: "Publish a service",
   service_unpublish: "Unpublish a service",

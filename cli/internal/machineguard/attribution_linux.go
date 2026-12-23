@@ -27,6 +27,12 @@ var inetDiagSequence atomic.Uint32
 // platformLookupOwners answers which sockets have a tuple: INET_DIAG on Linux.
 var platformLookupOwners lookupOwners = lookupOwnersINETDiag
 
+func socketOpen(fd uintptr) (bool, error) {
+	const tcpClose = 7 // include/net/tcp_states.h
+	info, err := unix.GetsockoptTCPInfo(int(fd), unix.IPPROTO_TCP, unix.TCP_INFO)
+	return err == nil && info.State != tcpClose, err
+}
+
 func socketpairCloexec() ([2]int, error) {
 	return unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
 }

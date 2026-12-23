@@ -12,8 +12,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
-// maxGatewayAttributions bounds the connections being attributed at once; more are closed.
-const maxGatewayAttributions = 64
+// maxGatewayAttributions bounds the connections being attributed at once; more are closed. They mostly wait for a shared
+// scan, all answered together, so a Windows route queues as many for its daemon.
+const maxGatewayAttributions = 512
 
 // handedOver marks a listener whose descriptor is the daemon's end of a socket pair (response.Handoff).
 type handedOver interface{ handedOver() }

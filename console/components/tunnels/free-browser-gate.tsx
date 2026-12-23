@@ -43,7 +43,8 @@ export const audienceOf = (mode: Mode, gated: boolean): Audience =>
 /** A resource the server marked signin_required_free (effective_access on read and list). */
 export const isGated = (resource: { effective_access?: string }) => resource.effective_access === "signin_required_free"
 
-const isPort = (link: Preview | Tunnel) => link.target?.scheme === "tcp" || link.target?.scheme === "udp"
+/** Its first service is a TCP or UDP port. */
+export const isPort = (link: Preview | Tunnel) => link.target?.scheme === "tcp" || link.target?.scheme === "udp"
 
 /** Who can open a link now. `allowed_viewers` is how many people its lists let in; without a list it is absent. */
 export const linkAudience = (link: Preview | Tunnel): Audience => {

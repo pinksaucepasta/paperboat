@@ -59,6 +59,9 @@ It also sets every pb on the device to the next route (`pb config set route next
 is optional; make its machine with `canary-setup.sh`, transfer it to the team (`pb team machine transfer-to-team <team> <machine-id> --confirm <machine-id>
 --generation N`) and grant it to the canary account (`pb team machine grant <team> <machine-id> --member <member> --capability exec --generation N`).
 
+The canary account's public links must be open to anyone, because the probes fetch them with plain requests and a Free account's links are closed to code.
+Once per account: `python3 tools/device-smoke/operator_fixture.py public-links --account <account.id of pb auth status --json> --api <API origin>`.
+
 ### Host files (written by `install.sh`)
 
 ```

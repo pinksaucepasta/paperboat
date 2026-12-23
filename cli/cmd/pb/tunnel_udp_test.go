@@ -94,11 +94,11 @@ func TestTunnelCreateTCPAndUDP(t *testing.T) {
 	command, out := tunnelCobraCommandV1(), &strings.Builder{}
 	command.SetOut(out)
 	command.SetErr(io.Discard)
-	command.SetArgs([]string{"create", "game", "--tcp", "25565", "--udp", "25565", "--subdomain", "my-game", "--domain", "play.example.test"})
+	command.SetArgs([]string{"create", "game", "--tcp", "25565", "--udp", "25565", "--domain", "play.example.test"})
 	if err := command.ExecuteContext(deps.context(t.Context())); err != nil {
 		t.Fatal(err)
 	}
-	if sent.Origin.Scheme != "tcp" || sent.UDPOrigin == nil || sent.UDPOrigin.Address != "127.0.0.1:25565" || sent.Subdomain != "my-game" || sent.AccessMode != "public" {
+	if sent.Origin.Scheme != "tcp" || sent.UDPOrigin == nil || sent.UDPOrigin.Address != "127.0.0.1:25565" || sent.AccessMode != "public" {
 		t.Fatalf("sent %+v", sent)
 	}
 	if !slices.Equal(bound, []string{"route_tcp_1", "route_udp_1"}) {

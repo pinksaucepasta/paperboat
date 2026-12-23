@@ -172,6 +172,10 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb preview delete](pb_preview_delete.md) | Delete a temporary tunnel |
 | [pb preview inspect](pb_preview_inspect.md) | Show daemon-local HTTP captures |
 | [pb preview ip-rules](pb_preview_ip-rules.md) | Show or set which client addresses may open this preview |
+| [pb preview key](pb_preview_key.md) | Manage access keys, for scripts and webhooks that can't sign in |
+| [pb preview key create](pb_preview_key_create.md) | Create an access key and show it once |
+| [pb preview key delete](pb_preview_key_delete.md) | Delete an access key, by name or ID |
+| [pb preview key list](pb_preview_key_list.md) | List access keys |
 | [pb preview list](pb_preview_list.md) | List tunnels that end by themselves |
 | [pb preview make-permanent](pb_preview_make-permanent.md) | Keep a temporary tunnel: same link, no time limit |
 | [pb preview replay](pb_preview_replay.md) | Send one captured HTTP request again, as it was or edited |
@@ -296,6 +300,10 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb tunnel extend](pb_tunnel_extend.md) | Move a tunnel's time limit to now plus --ttl |
 | [pb tunnel inspect](pb_tunnel_inspect.md) | Show daemon-local HTTP captures |
 | [pb tunnel ip-rules](pb_tunnel_ip-rules.md) | Show or set which client addresses may open this tunnel |
+| [pb tunnel key](pb_tunnel_key.md) | Manage access keys, for scripts and webhooks that can't sign in |
+| [pb tunnel key create](pb_tunnel_key_create.md) | Create an access key and show it once |
+| [pb tunnel key delete](pb_tunnel_key_delete.md) | Delete an access key, by name or ID |
+| [pb tunnel key list](pb_tunnel_key_list.md) | List access keys |
 | [pb tunnel list](pb_tunnel_list.md) | List tunnels |
 | [pb tunnel logs](pb_tunnel_logs.md) | Show tunnel logs |
 | [pb tunnel pause](pb_tunnel_pause.md) | Pause new traffic while preserving tunnel identity and configuration |

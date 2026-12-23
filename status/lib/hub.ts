@@ -39,7 +39,7 @@ export function parseSummary(body: unknown, now: number): NodesState {
     if (!id || !name || !Number.isFinite(age) || age < 0) return []
     return [{ id, name, nodes: (Array.isArray(m.nodes) ? m.nodes : []).filter((n): n is string => typeof n === "string" && n.length <= 128).slice(0, 8), seen: now - age * 1000, usage: parseUsage(m.usage) }]
   })
-  const counts = Object.fromEntries(Object.entries((data?.counts ?? {}) as object).filter(([k, n]) => /^[a-z_]{1,40}$/.test(k) && Number.isSafeInteger(n) && (n as number) >= 0).slice(0, 20)) as Record<string, number>
+  const counts = Object.fromEntries(Object.entries((data?.counts ?? {}) as object).filter(([k, n]) => /^([a-z_]{1,40}|ports:[a-z0-9_-]{1,64})$/.test(k) && Number.isSafeInteger(n) && (n as number) >= 0).slice(0, 100)) as Record<string, number>
   return { machines, counts }
 }
 

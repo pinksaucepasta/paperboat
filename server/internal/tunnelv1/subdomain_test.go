@@ -161,19 +161,24 @@ func TestDefaultReservedSubdomainsAreValidLabels(t *testing.T) {
 func TestCreateTunnelAtAChosenSubdomain(t *testing.T) {
 	repository := &fakeTunnelRepository{}
 	service := testService(t, repository, sequentialID())
-	if got, err := service.CheckSubdomain(context.Background(), testRequest(false), "", "my-app", "tcp"); err != nil || !got.Available || !strings.HasPrefix(repository.checkedLabel, "my-app.") {
+	if got, err := service.CheckSubdomain(context.Background(), testRequest(false), "", "my-app", "http"); err != nil || !got.Available || !strings.HasPrefix(repository.checkedLabel, "my-app.") {
 		t.Fatalf("new address %q = %+v, %v", repository.checkedLabel, got, err)
 	}
 	host := repository.checkedLabel
-	if got, err := service.CheckSubdomain(context.Background(), testRequest(false), "", "", "tcp"); err != nil || !got.Available || "my-app."+got.Domain != host {
+	if got, err := service.CheckSubdomain(context.Background(), testRequest(false), "", "", "http"); err != nil || !got.Available || "my-app."+got.Domain != host {
 		t.Fatalf("the domain alone = %+v, %v; want the one of %q", got, err, host)
 	}
 	if _, err := service.CheckSubdomain(context.Background(), testRequest(false), "", "my-app", ""); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("without a protocol: %v", err)
 	}
+	// A TCP or UDP tunnel has no name of its own: its address is its region and port.
+	if got, err := service.CheckSubdomain(context.Background(), testRequest(false), "", "my-app", "tcp"); err != nil || got.Available || got.Domain != "" || got.Message != FixedAddressMessage {
+		t.Fatalf("a name for a port = %+v, %v", got, err)
+	}
+	scheme := "http"
 	create := func(label string) error {
 		_, err := service.CreateTunnel(context.Background(), testRequest(true), CreateTunnelRequest{Name: "my-app", Subdomain: label,
-			Origin: OriginRequest{Scheme: "http", Address: "127.0.0.1:3000"}, MutationInput: MutationInput{IdempotencyKey: "op_create_1", RequestHash: testHash()}})
+			Origin: OriginRequest{Scheme: scheme, Address: "127.0.0.1:3000"}, MutationInput: MutationInput{IdempotencyKey: "op_create_1", RequestHash: testHash()}})
 		return err
 	}
 	if err := create("my-app"); err != nil || repository.create.StableEndpoint != "https://"+host || !repository.create.ChosenAddress {
@@ -186,5 +191,9 @@ func TestCreateTunnelAtAChosenSubdomain(t *testing.T) {
 	repository.createInputs = nil
 	if err := create("www"); !errors.Is(err, ErrSubdomainReserved) || len(repository.createInputs) != 0 {
 		t.Fatalf("reserved: %v", err)
+	}
+	scheme = "udp"
+	if err := create("my-app"); !errors.Is(err, ErrAddressUnavailable) || len(repository.createInputs) != 0 {
+		t.Fatalf("a port at a chosen name: %v", err)
 	}
 }

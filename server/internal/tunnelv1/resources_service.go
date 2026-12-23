@@ -90,7 +90,11 @@ func (s *ResourceService) ListRoutes(ctx context.Context, request previewtunnela
 	}
 	page := RoutePage{Items: make([]RouteView, 0, len(rows))}
 	for _, row := range rows {
-		page.Items = append(page.Items, routeView(row))
+		view, err := s.routeView(ctx, row)
+		if err != nil {
+			return RoutePage{}, err
+		}
+		page.Items = append(page.Items, view)
 	}
 	if hasMore && len(rows) > 0 {
 		last := rows[len(rows)-1]
@@ -114,7 +118,7 @@ func (s *ResourceService) GetRoute(ctx context.Context, request previewtunnelapi
 	if err != nil {
 		return RouteView{}, err
 	}
-	return routeView(row), nil
+	return s.routeView(ctx, row)
 }
 
 func (s *ResourceService) CreateRoute(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID string, input RouteCreateRequest) (RouteMutationResult, error) {
@@ -133,6 +137,9 @@ func (s *ResourceService) CreateRoute(ctx context.Context, request previewtunnel
 	if err != nil {
 		return RouteMutationResult{}, err
 	}
+	if err := checkRegionProtocol(input.Region, normalized.Protocol); err != nil {
+		return RouteMutationResult{}, err
+	}
 	opID, auditID, parentAuditID, err := s.mutationIDs()
 	if err != nil {
 		return RouteMutationResult{}, err
@@ -147,7 +154,7 @@ func (s *ResourceService) CreateRoute(ctx context.Context, request previewtunnel
 		Priority: normalized.Priority, ConnectTimeoutMS: normalized.ConnectTimeoutMS, IdleTimeoutMS: normalized.IdleTimeoutMS, MaxConcurrentStreams: normalized.MaxConcurrentStreams,
 		DesiredState: "active", IdempotencyKey: input.Mutation.IdempotencyKey, RequestHash: input.Mutation.RequestHash,
 		ActorID: request.Actor.ActorID, AuditActorID: auditActorIDForActor(request.Actor), ActorType: auditActorType(request.Actor), RequestID: request.RequestID,
-		CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID, Now: s.now().UTC(), RewriteRules: normalized.RewriteRules, ProxyProtocol: normalized.ProxyProtocol}
+		CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID, Now: s.now().UTC(), RewriteRules: normalized.RewriteRules, ProxyProtocol: normalized.ProxyProtocol, Region: input.Region}
 	if record.Protocol == "tcp" || record.Protocol == "udp" {
 		record.PublicTCPListenerID, err = s.newID("listener")
 		if err != nil {
@@ -162,7 +169,11 @@ func (s *ResourceService) CreateRoute(ctx context.Context, request previewtunnel
 	if err != nil {
 		return RouteMutationResult{}, err
 	}
-	return RouteMutationResult{Route: routeView(result.Route), Operation: previewtunnelapi.OperationView(result.Operation, request.RequestID), Replayed: result.Replayed, Changed: result.Changed}, nil
+	view, err := s.routeView(ctx, result.Route)
+	if err != nil {
+		return RouteMutationResult{}, err
+	}
+	return RouteMutationResult{Route: view, Operation: previewtunnelapi.OperationView(result.Operation, request.RequestID), Replayed: result.Replayed, Changed: result.Changed}, nil
 }
 
 func (s *ResourceService) PatchRoute(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, routeID string, input RoutePatchRequest) (RouteMutationResult, error) {
@@ -200,7 +211,11 @@ func (s *ResourceService) PatchRoute(ctx context.Context, request previewtunnela
 	if err != nil {
 		return RouteMutationResult{}, err
 	}
-	return RouteMutationResult{Route: routeView(result.Route), Operation: previewtunnelapi.OperationView(result.Operation, request.RequestID), Replayed: result.Replayed, Changed: result.Changed}, nil
+	view, err := s.routeView(ctx, result.Route)
+	if err != nil {
+		return RouteMutationResult{}, err
+	}
+	return RouteMutationResult{Route: view, Operation: previewtunnelapi.OperationView(result.Operation, request.RequestID), Replayed: result.Replayed, Changed: result.Changed}, nil
 }
 
 func (s *ResourceService) DeleteRoute(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, routeID string, input ResourceMutationInput) (RouteMutationResult, error) {
@@ -226,7 +241,11 @@ func (s *ResourceService) DeleteRoute(ctx context.Context, request previewtunnel
 	if err != nil {
 		return RouteMutationResult{}, err
 	}
-	return RouteMutationResult{Route: routeView(result.Route), Operation: previewtunnelapi.OperationView(result.Operation, request.RequestID), Replayed: result.Replayed, Changed: result.Changed}, nil
+	view, err := s.routeView(ctx, result.Route)
+	if err != nil {
+		return RouteMutationResult{}, err
+	}
+	return RouteMutationResult{Route: view, Operation: previewtunnelapi.OperationView(result.Operation, request.RequestID), Replayed: result.Replayed, Changed: result.Changed}, nil
 }
 
 func (s *ResourceService) ListDomains(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, rawCursor string, limit int) (DomainPage, error) {
@@ -524,6 +543,20 @@ func (s *ResourceService) mutationIDs() (string, string, string, error) {
 		return "", "", "", err
 	}
 	return op, audit, parent, nil
+}
+
+// routeView is the wire view of a route. The stored hostname is the tunnel's identity; visitors of a public TCP or UDP port use
+// the name in the tunnel's entry region.
+func (s *ResourceService) routeView(ctx context.Context, row dbsqlc.TunnelRoute) (RouteView, error) {
+	view := routeView(row)
+	if !publicPortProtocol(row.Protocol) {
+		return view, nil
+	}
+	region, err := s.repository.EntryRegion(ctx, row.TunnelID)
+	if view.HostMatch.Hostname = region.hostname(view.HostMatch.Hostname); region.ID == "" {
+		view.HostMatch.Hostname = "" // no region, no address
+	}
+	return view, err
 }
 
 func routeView(row dbsqlc.TunnelRoute) RouteView {

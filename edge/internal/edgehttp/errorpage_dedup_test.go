@@ -100,7 +100,7 @@ func TestLazyActivationFailureIsOneEvent(t *testing.T) {
 	reported := 0
 	access := &BrowserAccess{OnFailure: func(context.Context, error) { reported++ }}
 	request := httptest.NewRequest(http.MethodGet, "https://name.example.test/", nil)
-	err := access.activateLazy(context.Background(), "name.example.test", "token", false)
+	err := access.activateLazy(context.Background(), "name.example.test", "token")
 	if reported != 1 || !errors.Is(err, control.ErrControlUnavailable) {
 		t.Fatalf("activateLazy: reported %d, err %v", reported, err)
 	}

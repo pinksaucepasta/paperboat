@@ -100,6 +100,12 @@ test("mail: things that start together are one mail, at most one in ten minutes,
   assert.deepEqual([morningOf(Date.UTC(2026, 11, 23, 2, 29)), morningOf(Date.UTC(2026, 11, 23, 2, 30))], ["2026-12-22", "2026-12-23"]) // 08:00 in India
 })
 
+test("a region that runs out of public port numbers is in the morning mail from 70%, and over below 65%", () => {
+  const at = (n: number, open: [string, "today"][] = []) => findings(world({ units: [edge("e1", "eu")], open: new Map(open), sources: { nodes: [NOW, { machines: [], counts: { "ports:eu": n } }] } })).map((f) => `${f.level} ${f.title}`)
+  assert.deepEqual([at(69), at(70)], [[], ["today EU has 70% of its public port numbers in use"]])
+  assert.deepEqual([at(65, [["count:ports:eu", "today"]]).length, at(64, [["count:ports:eu", "today"]]).length], [1, 0])
+})
+
 test("errors: what is there at first is not new; later ones are; ten in the last hour is often; a solved one that shows up again came back", () => {
   const e = (id: string, count: number, first = NOW, last = NOW) => ({ id, title: `E${id}`, count: String(count), firstSeen: new Date(first).toISOString(), lastSeen: new Date(last).toISOString() })
   let s: ErrorsState = nextErrors(null, [e("1", 500, NOW - 9e8)], [e("9", 3, NOW - 9e8)], NOW, "https://errors.example.test")
@@ -116,6 +122,6 @@ test("errors: what is there at first is not new; later ones are; ten in the last
 test("only well-formed numbers and short names are kept from a report", () => {
   assert.deepEqual(parseUsage({ cpu: 12.4, memory: 900, files: "x", disks: { "/": 81.6, "../x": 5, "/data": -1 }, extra: 1 }), { cpu: 12, memory: undefined, files: undefined, disks: { "/": 82 } })
   assert.deepEqual(parseUsage(null), { cpu: undefined, memory: undefined, files: undefined, disks: {} })
-  const s = parseSummary({ data: { machines: [{ id: "a", name: "A\nB", age_seconds: 30, nodes: ["n", 5], usage: {} }, { id: "b", name: "", age_seconds: 1 }, { id: "c", name: "C" }, null], counts: { ok: 2, "BAD": 1, neg: -1 } } }, NOW)
-  assert.deepEqual([s.machines.map((m) => [m.id, m.name, m.nodes, m.seen]), s.counts], [[["a", "A B", ["n"], NOW - 30_000]], { ok: 2 }])
+  const s = parseSummary({ data: { machines: [{ id: "a", name: "A\nB", age_seconds: 30, nodes: ["n", 5], usage: {} }, { id: "b", name: "", age_seconds: 1 }, { id: "c", name: "C" }, null], counts: { ok: 2, "BAD": 1, neg: -1, "ports:eu-1": 66, "ports:<b>": 80 } } }, NOW)
+  assert.deepEqual([s.machines.map((m) => [m.id, m.name, m.nodes, m.seen]), s.counts], [[["a", "A B", ["n"], NOW - 30_000]], { ok: 2, "ports:eu-1": 66 }])
 })
