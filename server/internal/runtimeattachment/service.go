@@ -150,17 +150,18 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 		var activeNode, activeEpoch string
 		// This route's own carrier row; Attach holds endpoints.LockMachine, so a second attach waits instead of failing
 		// here with 40001 (prod 2026-11-20: 10 in 30 min).
-		previousRows, err := tx.Query(ctx, `SELECT edge_node_id,admission,process_id,generation,active,preview_session_id,agent_capabilities FROM runtime_carrier_attachments WHERE route_id=$1 FOR UPDATE`, route)
+		previousRows, err := tx.Query(ctx, `SELECT edge_node_id,admission,expires_at,process_id,generation,active,preview_session_id,agent_capabilities FROM runtime_carrier_attachments WHERE route_id=$1 FOR UPDATE`, route)
 		if err != nil {
 			return err
 		}
 		for previousRows.Next() {
 			var nodeID, processID, previewSessionID string
 			var raw []byte
+			var expiresAt time.Time
 			var priorGeneration uint64
 			var active bool
 			var priorCapabilities []string
-			if err = previousRows.Scan(&nodeID, &raw, &processID, &priorGeneration, &active, &previewSessionID, &priorCapabilities); err != nil {
+			if err = previousRows.Scan(&nodeID, &raw, &expiresAt, &processID, &priorGeneration, &active, &previewSessionID, &priorCapabilities); err != nil {
 				break
 			}
 			var a runtimewire.Admission
@@ -171,6 +172,7 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 				err = ErrStale
 				break
 			}
+			a.ExpiresAt = expiresAt.UTC() // a renewal moves only the column
 			previous[nodeID] = a
 			previousCapabilities[nodeID] = priorCapabilities
 			previewSessions[nodeID] = previewSessionID
@@ -317,14 +319,21 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 			if err != nil {
 				return err
 			}
-			// While the stored admission is the same apart from its deadline
-			// and has more than half its lifetime left, return it and write nothing.
-			if same && slices.Equal(previousCapabilities[edge.node], capabilities) && prior.ExpiresAt.After(time.Now().Add(s.admissionLifetime()/2)) {
+			// While the stored admission is the same apart from its deadline, return it: with more than half its
+			// lifetime left nothing is written, else only the deadline (the whole row is 3 KB, half of it certificates,
+			// and every machine renews one for each edge). Every reader sets its own deadline on the stored admission.
+			if same && slices.Equal(previousCapabilities[edge.node], capabilities) {
 				kept := admission
 				kept.ExpiresAt = prior.ExpiresAt
 				keptJSON, keptErr := json.Marshal(kept)
 				priorJSON, priorErr := json.Marshal(prior)
 				if keptErr == nil && priorErr == nil && bytes.Equal(keptJSON, priorJSON) {
+					if !prior.ExpiresAt.After(time.Now().Add(s.admissionLifetime() / 2)) {
+						if _, err = tx.Exec(ctx, `UPDATE runtime_carrier_attachments SET expires_at=$3 WHERE route_id=$1 AND edge_node_id=$2`, route, edge.node, admission.ExpiresAt); err != nil {
+							return err
+						}
+						prior = admission
+					}
 					out.Place(i, prior)
 					continue
 				}
