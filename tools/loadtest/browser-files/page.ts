@@ -161,8 +161,8 @@ const pages = {
   async pipe(size: number, limit: number) {
     const { id } = await get(`/file?size=${size}`)
     const browser = await loadBrowserTerminal()
-    const [from, own] = [channels(), await terminal()]
-    const stop = typing(await terminal())
+    const [from, own, other] = [channels(), await terminal(), await terminal()]
+    const stop = typing(other)
     let fraction = 0
     let begun = 0
     let memory = 0
@@ -195,7 +195,9 @@ const pages = {
     const failed = await send.done.then(() => undefined, String)
     clearTimeout(timer)
     const took = (performance.now() - started) / 1000
-    return { seconds: rate ? (begun - started) / 1000 + size / rate / 1000 : took, extrapolated: rate > 0, failed: rate ? undefined : failed, heapMB: Math.round(memory / 1e6), otherTerminalEcho: summary(await stop()) }
+    const echo = summary(await stop())
+    for (const { id } of [own, other]) browser.leave(id) // a page has room for 16 connections
+    return { seconds: rate ? (begun - started) / 1000 + size / rate / 1000 : took, extrapolated: rate > 0, failed: rate ? undefined : failed, heapMB: Math.round(memory / 1e6), otherTerminalEcho: echo }
   },
   async download(size: number, limit: number) {
     const { id } = await get(`/file?size=${size}`)
