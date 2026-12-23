@@ -203,21 +203,31 @@ func optionalTime(t time.Time) any {
 	return t
 }
 
-// flowsSQL selects one workspace's flows newest first. $1 workspace, $2 retention seconds, $3 cursor
-// started_at (NULL = first page), $4 cursor id, $5 machine, $6 source account, $7 consumer, $8 outcome,
-// $9 since, $10 until, $11 row limit, $12 the account a limited reader is held to (NULL = everything) with $13 its own
-// machines and $14 since when each is theirs (audit.Own). The retention cutoff is the prune rule's (coalesce(ended_at,last_seen)).
-const flowsSQL = `SELECT ` + Columns + ` FROM flow_events
- WHERE workspace_id=$1 AND coalesce(ended_at,last_seen)>=now()-make_interval(secs=>$2)
+// flowsWhere picks a workspace's flows: $1 workspace, $2 retention seconds, $3 cursor started_at (NULL = first page),
+// $4 cursor id, $5 machine, $6 source account, $7 consumer, $8 outcome, $9 since, $10 until, and $11 is the row limit.
+// The retention cutoff is the prune rule's (coalesce(ended_at,last_seen)).
+const flowsWhere = ` WHERE workspace_id=$1 AND coalesce(ended_at,last_seen)>=now()-make_interval(secs=>$2)
   AND ($3::timestamptz IS NULL OR started_at<$3 OR (started_at=$3 AND id>$4))
   AND ($5='' OR dst_machine_id=$5)
   AND ($6='' OR src_account_id=$6)
   AND ($7='' OR consumer=$7)
   AND ($8='' OR outcome=$8)
   AND ($9::timestamptz IS NULL OR started_at>=$9)
-  AND ($10::timestamptz IS NULL OR started_at<$10)
-  AND ($12::text IS NULL OR src_account_id=$12 OR dst_machine_id=ANY($13::text[]) AND started_at>=($14::timestamptz[])[array_position($13::text[],dst_machine_id)])
- ORDER BY started_at DESC, id ASC LIMIT $11`
+  AND ($10::timestamptz IS NULL OR started_at<$10)`
+
+const newestFlows = ` ORDER BY started_at DESC, id ASC LIMIT $11`
+
+const flowsSQL = `SELECT ` + Columns + ` FROM flow_events` + flowsWhere + newestFlows
+
+// ownFlowsSQL is flowsSQL for a limited reader (audit.Own): $12 the account, $13 its own machines, $14 since when each
+// is theirs. The newest of the account and of each machine come from an index each; one condition over all of them read
+// the whole workspace (435 ms at a million flows).
+const ownFlowsSQL = `SELECT ` + Columns + ` FROM (
+ (SELECT * FROM flow_events` + flowsWhere + ` AND src_account_id=$12` + newestFlows + `)
+ UNION ALL
+ (SELECT f.* FROM unnest($13::text[],$14::timestamptz[]) AS mine(machine,theirs_since) CROSS JOIN LATERAL (
+  SELECT * FROM flow_events` + flowsWhere + ` AND dst_machine_id=mine.machine AND started_at>=mine.theirs_since AND src_account_id IS DISTINCT FROM $12` + newestFlows + `) f)
+) own` + newestFlows
 
 // limits are own as query arguments.
 func limits(own *audit.Own) (account any, machines []string, since []time.Time) {
@@ -234,8 +244,11 @@ func scan(ctx context.Context, tx *db.Tx, ws string, own *audit.Own, retention t
 	if p.id != 0 {
 		at = p.at
 	}
-	account, machines, since := limits(own)
-	rows, err := tx.Query(ctx, flowsSQL, ws, retention.Seconds(), at, p.id, q.MachineID, q.SrcAccountID, q.Consumer, q.Outcome, optionalTime(q.Since), optionalTime(q.Until), rowLimit, account, machines, since)
+	query, args := flowsSQL, []any{ws, retention.Seconds(), at, p.id, q.MachineID, q.SrcAccountID, q.Consumer, q.Outcome, optionalTime(q.Since), optionalTime(q.Until), rowLimit}
+	if own != nil {
+		query, args = ownFlowsSQL, append(args, own.Account, own.Machines, own.Since)
+	}
+	rows, err := tx.Query(ctx, query, args...)
 	if err != nil {
 		return p, err
 	}
@@ -254,7 +267,7 @@ func scan(ctx context.Context, tx *db.Tx, ws string, own *audit.Own, retention t
 }
 
 // droppedSQL sums the hourly counters' dropped of the workspace (or of its one filtered machine) in the window.
-// $1 workspace, $2 retention seconds, $3 machine, $4 since, $5 until; $6 to $8 are flowsSQL's $12 to $14.
+// $1 workspace, $2 retention seconds, $3 machine, $4 since, $5 until; $6 to $8 are ownFlowsSQL's $12 to $14, or NULL.
 const droppedSQL = `SELECT coalesce(sum(h.dropped),0)::bigint FROM flow_ingest_hours h
  WHERE h.workspace_id=$1 AND ($3='' OR h.machine_id=$3)
   AND h.hour>=date_trunc('hour',now()-make_interval(secs=>$2))

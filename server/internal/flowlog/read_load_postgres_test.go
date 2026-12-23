@@ -47,8 +47,7 @@ func TestLoadOwnFlowsOnPostgres(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			limited, machines, since := limits(own)
-			rows, err := tx.Query(ctx, `EXPLAIN (ANALYZE,BUFFERS) `+flowsSQL, ws, (90 * 24 * time.Hour).Seconds(), nil, 0, "", "", "", "", nil, nil, 51, limited, machines, since)
+			rows, err := tx.Query(ctx, `EXPLAIN (ANALYZE,BUFFERS) `+ownFlowsSQL, ws, (90 * 24 * time.Hour).Seconds(), nil, 0, "", "", "", "", nil, nil, 51, own.Account, own.Machines, own.Since)
 			if err != nil {
 				return err
 			}
