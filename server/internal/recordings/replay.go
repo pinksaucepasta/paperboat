@@ -67,7 +67,7 @@ func (s *Service) List(ctx context.Context, account, workspace string, f Filter)
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM session_recordings WHERE `+where, args...).Scan(&out.Total); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id, machine_id, machine_name, session_id, kind, name_sealed, command_sealed, run_as, exit_code, key_generation, trigger, coalesce(started_by, ''), accounts, started_at, ended_at, bytes, segments, archived_segments, state
+		rows, err := tx.Query(ctx, `SELECT id, machine_id, machine_name, session_id, kind, name_sealed, command_sealed, run_as, exit_code, key_generation, trigger, coalesce(started_by, ''), accounts, started_at, ended_at, bytes, segments, archived_segments, state, key_sealed IS NOT NULL
  FROM session_recordings WHERE `+where+` ORDER BY started_at DESC, id LIMIT $8 OFFSET $9`, append(args, f.Limit, f.Offset)...)
 		if err != nil {
 			return err
@@ -75,12 +75,14 @@ func (s *Service) List(ctx context.Context, account, workspace string, f Filter)
 		defer rows.Close()
 		for rows.Next() {
 			var r recording.Recording
-			if err := rows.Scan(&r.ID, &r.MachineID, &r.MachineName, &r.SessionID, &r.Kind, &r.NameSealed, &r.CommandSealed, &r.RunAs, &r.ExitCode, &r.KeyGeneration, &r.Trigger, &r.StartedBy, &r.Accounts, &r.StartedAt, &r.EndedAt, &r.Bytes, &r.Segments, &r.ArchivedSegments, &r.State); err != nil {
+			if err := rows.Scan(&r.ID, &r.MachineID, &r.MachineName, &r.SessionID, &r.Kind, &r.NameSealed, &r.CommandSealed, &r.RunAs, &r.ExitCode, &r.KeyGeneration, &r.Trigger, &r.StartedBy, &r.Accounts, &r.StartedAt, &r.EndedAt, &r.Bytes, &r.Segments, &r.ArchivedSegments, &r.State, &r.Shareable); err != nil {
 				return err
 			}
 			// Owners and admins list every recording but open its name and command only where they may replay
 			// (authorizeTx). A deleted recording is replayable only from its archive, so are they.
-			if f.WithoutCommands || !isPersonalScope(team) && !slices.Contains(viewable, r.MachineID) || r.State == recording.StateDeleted && r.ArchivedSegments == 0 {
+			mayReplay := isPersonalScope(team) || slices.Contains(viewable, r.MachineID)
+			r.Shareable = r.Shareable && mayReplay && r.State == stateEnded
+			if f.WithoutCommands || !mayReplay || r.State == recording.StateDeleted && r.ArchivedSegments == 0 {
 				r.NameSealed, r.CommandSealed = nil, nil
 			}
 			out.Recordings = append(out.Recordings, r)
@@ -89,6 +91,9 @@ func (s *Service) List(ctx context.Context, account, workspace string, f Filter)
 			return err
 		}
 		rows.Close()
+		if err := s.shareStatusTx(ctx, tx, team, out.Recordings); err != nil {
+			return err
+		}
 		return s.commandKeysTx(ctx, tx, account, team, &out)
 	})
 	return out, err
@@ -164,18 +169,40 @@ type target struct {
 	nameSealed, commandSealed, keySealed []byte
 	runAs                                *string
 	exitCode                             *int32
+	state                                string
+	started                              time.Time
+	ended                                *time.Time
+	archived                             int64
 }
 
 // authorizeTx checks, in order: the recording exists, the account is the owner of its personal scope or a member of its team on
 // the Teams plan with a recording_view rule covering its machine, it is not deleted and its machine still exists.
 func authorizeTx(ctx context.Context, tx *db.Tx, account, id string, archive bool) (target, error) {
+	t, err := replayableTx(ctx, tx, account, id, archive)
+	if err == nil && !isPersonalScope(t.team) {
+		err = teams.SSOGuardTx(ctx, tx, t.team, account)
+	}
+	return t, err
+}
+
+// authorizeReadTx is authorizeTx in a read-only transaction: it records nothing.
+func authorizeReadTx(ctx context.Context, tx *db.Tx, account, id string) (target, error) {
+	t, err := replayableTx(ctx, tx, account, id, false)
+	if err == nil && !isPersonalScope(t.team) {
+		_, err = teams.SSOCheckTx(ctx, tx, t.team, account)
+	}
+	return t, err
+}
+
+// replayableTx is authorizeTx without the team's SSO session, which only the account's own request needs: a share
+// outlives its creator's sign-in.
+func replayableTx(ctx context.Context, tx *db.Tx, account, id string, archive bool) (target, error) {
 	var t target
-	var state string
 	if !recording.ValidRecordingID(id) {
 		return t, ErrNotFound
 	}
-	err := tx.QueryRow(ctx, `SELECT team_id, machine_id, session_id, key_generation, state, kind, name_sealed, command_sealed, key_sealed, run_as, exit_code FROM session_recordings WHERE id = $1`, id).
-		Scan(&t.team, &t.machine, &t.session, &t.keyGeneration, &state, &t.kind, &t.nameSealed, &t.commandSealed, &t.keySealed, &t.runAs, &t.exitCode)
+	err := tx.QueryRow(ctx, `SELECT team_id, machine_id, session_id, key_generation, state, kind, name_sealed, command_sealed, key_sealed, run_as, exit_code, started_at, ended_at, archived_segments FROM session_recordings WHERE id = $1`, id).
+		Scan(&t.team, &t.machine, &t.session, &t.keyGeneration, &t.state, &t.kind, &t.nameSealed, &t.commandSealed, &t.keySealed, &t.runAs, &t.exitCode, &t.started, &t.ended, &t.archived)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -187,7 +214,7 @@ func authorizeTx(ctx context.Context, tx *db.Tx, account, id string, archive boo
 			return t, ErrNotFound
 		}
 	} else {
-		if _, err := memberTx(ctx, tx, account, t.team, teams.PermissionTeamRead); err != nil {
+		if _, err := membershipTx(ctx, tx, account, t.team, teams.PermissionTeamRead); err != nil {
 			if errors.Is(err, ErrForbidden) {
 				return t, ErrNotFound
 			}
@@ -201,7 +228,7 @@ func authorizeTx(ctx context.Context, tx *db.Tx, account, id string, archive boo
 			return t, ErrForbidden
 		}
 	}
-	if state == recording.StateDeleted && !archive {
+	if t.state == recording.StateDeleted && !archive {
 		return t, ErrDeleted
 	}
 	err = tx.QueryRow(ctx, `SELECT environment_id, user_id FROM user_machines WHERE id = $1 AND deleted_at IS NULL AND revoked_at IS NULL`, t.machine).Scan(&t.environment, &t.owner)
@@ -218,7 +245,7 @@ func authorizeTx(ctx context.Context, tx *db.Tx, account, id string, archive boo
 func (s *Service) ResolveReplay(ctx context.Context, account, id string) (team, machine, owner string, err error) {
 	var t target
 	err = s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
-		t, err = authorizeTx(ctx, tx, account, id, false)
+		t, err = authorizeReadTx(ctx, tx, account, id)
 		return err
 	})
 	return recording.WorkspaceOf(t.team), t.machine, t.owner, err
@@ -285,7 +312,7 @@ func (s *Service) Replay(ctx context.Context, account, id string, in recording.R
 
 // Rename is PUT /v1/recordings/{id}/name: whoever may replay a recording, and so holds its key, may name it.
 func (s *Service) Rename(ctx context.Context, account, id string, in recording.Name) error {
-	if !recording.ValidNameSealed(in.NameSealed) {
+	if !recording.ValidNameSealed(in.NameSealed) || in.ShareNameSealed != nil && !recording.ValidNameSealed(in.ShareNameSealed) {
 		return ErrInvalid
 	}
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
@@ -295,6 +322,11 @@ func (s *Service) Rename(ctx context.Context, account, id string, in recording.N
 		}
 		if _, err := tx.Exec(ctx, `UPDATE session_recordings SET name_sealed = $2 WHERE id = $1`, id, in.NameSealed); err != nil {
 			return err
+		}
+		if in.ShareNameSealed != nil {
+			if _, err := tx.Exec(ctx, `UPDATE recording_shares SET name_sealed = $2, updated_at = now() WHERE recording_id = $1`, id, in.ShareNameSealed); err != nil {
+				return err
+			}
 		}
 		return auditTx(ctx, tx, account, t.team, "recording_renamed", "recording-name:"+uuid.NewString(), map[string]any{"recording_id": id, "machine_id": t.machine})
 	})

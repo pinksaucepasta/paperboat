@@ -264,6 +264,9 @@ type Recording struct {
 	// ArchivedSegments of the recording's leading segments are in the team bucket (0 without one).
 	ArchivedSegments int64  `json:"archived_segments"`
 	State            string `json:"state"`
+	// Shareable: the caller may share it (it ended, they may replay it, and its machine reported its data key).
+	Shareable bool         `json:"shareable"`
+	Share     *ShareStatus `json:"share"` // the live share, null when there is none
 }
 
 // List is GET /v1/teams/{team}/recordings?machine=&session=&kind=&limit=&offset=.
@@ -349,6 +352,8 @@ type Replay struct {
 // replay it.
 type Name struct {
 	NameSealed []byte `json:"name_sealed"`
+	// ShareNameSealed is the same name for the recording's share page (ShareKeys.NameSealed), when it is shared.
+	ShareNameSealed []byte `json:"share_name_sealed,omitempty"`
 }
 
 // ValidNameSealed bounds a sealed name.

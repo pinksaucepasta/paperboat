@@ -70,6 +70,9 @@ type request struct {
 	File           string           `json:"file"`           // recording-segment: one segment file
 	NameSealed     string           `json:"name_sealed"`    // recording-names-open: what the recording is called, and
 	CommandSealed  string           `json:"command_sealed"` // what ran in it (either may be empty)
+	KeySealed      string           `json:"key_sealed"`     // recording-share-create, -open: the recording's data key
+	SecretSealed   string           `json:"secret_sealed"`  // recording-share-secret, recording-name-seal: a share's secret
+	Secret         string           `json:"secret"`         // recording-share-open: the secret behind the link's "#"
 
 	// Named vaults (PLAN F26), byte fields standard base64 as the server sends them.
 	VaultWraps      []env.NamedVaultWrap `json:"vault_wraps"`
@@ -375,7 +378,8 @@ func (e *engine) run(ctx context.Context, r request) (any, error) {
 		return e.hostLayer(ctx, r)
 	case "team-create", "team-grant", "team-accept", "team-rotate":
 		return e.teamOperation(ctx, r)
-	case "recording-key-create", "recording-key-grant", "recording-key-rotate", "recording-key-reset", "recording-open", "recording-segment", "recording-close", "recording-names-open", "recording-name-seal":
+	case "recording-key-create", "recording-key-grant", "recording-key-rotate", "recording-key-reset", "recording-open", "recording-segment", "recording-close", "recording-names-open", "recording-name-seal",
+		"recording-share-create", "recording-share-secret", "recording-share-open":
 		return e.recordingOperation(r)
 	case "stored-names":
 		return e.storedNames(ctx, r)

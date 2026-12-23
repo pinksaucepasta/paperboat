@@ -3,10 +3,15 @@ package edgehttp
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
@@ -239,6 +244,61 @@ func TestTerminalFileTransferCountsAndIsSlowedPastTheAllowanceTypingIsNot(t *tes
 	elapsed, counted = run(typing)
 	if counted != 0 || elapsed > 500*time.Millisecond {
 		t.Fatalf("typing and output: %d bytes counted in %v, want none counted and no slowdown", counted, elapsed)
+	}
+}
+
+// A shared recording's visitor: the edge counts every byte the machine sends them, marked or not.
+func TestCountedTerminalCountsWhatTheHostSends(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	accept := func(w http.ResponseWriter, r *http.Request) *websocket.Conn {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			t.Error(err)
+		}
+		return c
+	}
+	dial := func(ctx context.Context, server *httptest.Server) *websocket.Conn {
+		c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+		if err != nil {
+			t.Error(err)
+		}
+		return c
+	}
+	for _, counted := range []bool{true, false} {
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			conn := accept(w, r)
+			defer conn.CloseNow()
+			_ = conn.Write(r.Context(), websocket.MessageBinary, make([]byte, 1000))
+			_, _, _ = conn.Read(r.Context())
+		}))
+		hub := NewBrowserTerminalHub()
+		identity := testEdgePreviewIdentity(1, 1)
+		fence := BrowserTerminalRouteFence{Identity: identity, Revision: 1, AttachmentGeneration: 1}
+		if err := hub.ActivateRoute("route_counted", fence); err != nil {
+			t.Fatal(err)
+		}
+		sub, err := hub.Subscribe(BrowserTerminalSessionKey{RouteID: "route_counted", TerminalSessionID: "term_counted", ProcessGeneration: identity.ProcessGeneration}, fence, "browser_counted")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var billed atomic.Int64
+		edge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			host := dial(r.Context(), upstream)
+			_ = bridgeBrowserTerminal(r.Context(), accept(w, r), host, sub, nil, nil, terminalPacing{fileBytes: func(n int) { billed.Add(int64(n)) }, counted: counted})
+		}))
+		browser := dial(ctx, edge)
+		if _, data, err := browser.Read(ctx); err != nil || len(data) != 1000 {
+			t.Fatalf("counted %v: read %d bytes, %v", counted, len(data), err)
+		}
+		if got := billed.Load(); got != map[bool]int64{true: 1000}[counted] {
+			t.Fatalf("counted %v: %d bytes counted", counted, got)
+		}
+		browser.CloseNow()
+		sub.Close()
+		hub.Close()
+		edge.Close()
+		upstream.Close()
 	}
 }
 

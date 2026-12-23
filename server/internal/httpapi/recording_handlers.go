@@ -28,6 +28,10 @@ func registerRecordingRoutes(mux *http.ServeMux, s *recordings.Service, gateway 
 	mux.Handle("PUT /v1/teams/{team_id}/recording-settings", write(recordingHandler(s, "settings")))
 	mux.Handle("POST /v1/recordings/{recording_id}/replay", write(recordingReplay(s, gateway, signer)))
 	mux.Handle("PUT /v1/recordings/{recording_id}/name", write(recordingHandler(s, "rename")))
+	mux.Handle("GET /v1/recordings/{recording_id}/share", read(recordingShareHandler(s, "state")))
+	mux.Handle("POST /v1/recordings/{recording_id}/share", write(recordingShareHandler(s, "create")))
+	mux.Handle("PATCH /v1/recordings/{recording_id}/share", write(recordingShareHandler(s, "update")))
+	mux.Handle("DELETE /v1/recordings/{recording_id}/share", write(recordingShareHandler(s, "stop")))
 }
 
 // recordingReplay is POST /v1/recordings/{id}/replay. The service writes the replay audit event first; the browser

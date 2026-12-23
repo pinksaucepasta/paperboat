@@ -38,6 +38,7 @@ var eraseSteps = []struct{ name, query string }{
 	{"recipes", `UPDATE recipes SET revoked_at=now(), revoked_by='account_deleted' WHERE account_id=$1 AND revoked_at IS NULL`},
 	{"device grants", `DELETE FROM device_grants WHERE user_id=$1`},
 	{"managed SSH keys", `UPDATE managed_ssh_client_keys SET revoked_at=coalesce(revoked_at,now()) WHERE user_id=$1 AND revoked_at IS NULL`},
+	{"recording shares", `DELETE FROM recording_shares WHERE created_by=$1`},
 	{"browser terminal tickets", `DELETE FROM browser_terminal_tickets WHERE user_id=$1`},
 
 	{"peer enrollment requests", `DELETE FROM peer_endpoint_enrollment_requests WHERE user_id=$1`},

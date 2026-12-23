@@ -552,6 +552,7 @@ type BrowserTerminalTicket struct {
 	EdgeAttachmentID       sql.NullString
 	RecordingID            sql.NullString
 	MachineID              sql.NullString
+	RecordingShareID       sql.NullString
 }
 
 type BrowserViewerPolicy struct {
@@ -2676,6 +2677,21 @@ type RecordingNativeAdmission struct {
 	MachineID          string
 	ExpiresAt          time.Time
 	CreatedAt          time.Time
+}
+
+type RecordingShare struct {
+	ID            string
+	RecordingID   string
+	MachineID     string
+	CreatedBy     string
+	Audience      string
+	AllowedEmails []string
+	ExpiresAt     sql.NullTime
+	SecretSealed  []byte
+	KeySealed     []byte
+	NameSealed    []byte
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 type RelayPoolHandover struct {
