@@ -31,11 +31,6 @@ func (p *portPools) text(q string, args ...any) (out string) {
 	return out
 }
 
-func refusedBy(err error, constraint string) bool {
-	var refused *pgconn.PgError
-	return errors.As(err, &refused) && refused.ConstraintName == constraint
-}
-
 // webName binds hostname, under the verified domain base of the tunnel's workspace, to the tunnel's website.
 func (p *portPools) webName(tunnel, base, hostname string) error {
 	return p.exec(`INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,workspace_domain_id)
