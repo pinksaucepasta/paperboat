@@ -11,8 +11,6 @@ CREATE TABLE paperboat.billing_plan_limits (
 ALTER TABLE paperboat.billing_workspace_usage_periods ADD COLUMN seat_bytes bigint;
 -- What an operator's change is called is written in one place (server/ee/billing, recordOperatorResult).
 ALTER TABLE paperboat.billing_operator_operations DROP CONSTRAINT billing_operator_operations_operation_type_check;
--- correlation_id has a unique index already.
-DROP INDEX IF EXISTS paperboat.diagnostic_upload_intents_correlation;
 
 -- +goose Down
 SET LOCAL lock_timeout = '5s';
