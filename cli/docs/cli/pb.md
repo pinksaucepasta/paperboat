@@ -60,7 +60,7 @@ pb [environment] [new] [flags]
 * [pb discover](pb_discover.md)	 - Find hosts on a machine's network to publish
 * [pb doctor](pb_doctor.md)	 - Find out what is wrong and repair it
 * [pb domain](pb_domain.md)	 - Add your own domains to the workspace
-* [pb edge](pb_edge.md)	 - Inspect the regions tunnels and previews are served from
+* [pb edge](pb_edge.md)	 - Inspect the regions tunnels are served from
 * [pb env](pb_env.md)	 - Set environment variables for your machines or your team
 * [pb environments](pb_environments.md)	 - List enrolled machines available to this account
 * [pb exec](pb_exec.md)	 - Run one command on a machine
@@ -77,7 +77,7 @@ pb [environment] [new] [flags]
 * [pb ping](pb_ping.md)	 - Measure authenticated connectivity to a machine
 * [pb policy](pb_policy.md)	 - Read, test and change the workspace access policy
 * [pb port](pb_port.md)	 - Set a machine's front desk
-* [pb preview](pb_preview.md)	 - Expose a local target through a temporary preview
+* [pb preview](pb_preview.md)	 - Share a local app with a tunnel that ends by itself
 * [pb recipe](pb_recipe.md)	 - Create and manage recipes that pair and set up machines
 * [pb recordings](pb_recordings.md)	 - List and replay terminal recordings
 * [pb relay](pb_relay.md)	 - List the relays your connections may use

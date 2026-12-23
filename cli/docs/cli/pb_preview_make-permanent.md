@@ -1,12 +1,12 @@
 ## pb preview make-permanent
 
-Make a preview permanent: same link, no time limit
+Keep a temporary tunnel: same link, no time limit
 
 ### Synopsis
 
-Turn a running preview into a durable tunnel in place. The link stays the same, and so do who can
-open it, the people you allowed, its IP rules, custom domains and team sharing; only the time limit
-goes, and it keeps working after a restart. --name names the tunnel (1 to 63 letters, digits, ".",
+Take the time limit off a running temporary tunnel. The link stays the same, and so do who can
+open it, the people you allowed, its IP rules, custom domains and team sharing; it keeps working after
+a restart. --name names the tunnel (1 to 63 letters, digits, ".",
 "_" or "-"); without it the tunnel is named after the first part of the address. A shared file cannot be made permanent. Afterwards manage it with pb tunnel.
 
 JSON output is supported with --json.
@@ -41,5 +41,5 @@ pb preview make-permanent <preview> [flags]
 
 ### SEE ALSO
 
-* [pb preview](pb_preview.md)	 - Expose a local target through a temporary preview
+* [pb preview](pb_preview.md)	 - Share a local app with a tunnel that ends by itself
 
