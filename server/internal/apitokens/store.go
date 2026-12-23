@@ -20,7 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
-const tokenColumns = `t.id, t.account_id, coalesce(t.team_id,''), t.name, 'user:'||u.primary_email,
+const tokenColumns = `t.id, t.account_id, coalesce(t.team_id,''), t.name, 'user:'||u.primary_email, u.display_name,
  t.created_at, t.expires_at, t.last_used_at, t.revoked_at, t.scope`
 
 // Create issues a token for actor in ws and returns it with its secret, which is only stored as
@@ -341,7 +341,7 @@ func scanToken(row pgx.Row) (Token, error) {
 	var teamID string
 	var lastUsed, revoked sql.NullTime
 	var scopeJSON []byte
-	if err := row.Scan(&t.ID, &t.AccountID, &teamID, &t.Name, &t.CreatedBy, &t.CreatedAt, &t.ExpiresAt, &lastUsed, &revoked, &scopeJSON); err != nil {
+	if err := row.Scan(&t.ID, &t.AccountID, &teamID, &t.Name, &t.CreatedBy, &t.CreatedByName, &t.CreatedAt, &t.ExpiresAt, &lastUsed, &revoked, &scopeJSON); err != nil {
 		return Token{}, err
 	}
 	t.Workspace = scopeFor(teamID)

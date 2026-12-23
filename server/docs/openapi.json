@@ -16520,6 +16520,10 @@
             "type": "string",
             "format": "email"
           },
+          "created_by_name": {
+            "type": "string",
+            "description": "What they are called; empty when they gave no name."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -16555,6 +16559,7 @@
           "email",
           "display_name",
           "created_by_email",
+          "created_by_name",
           "created_at",
           "last_sent_at",
           "delivery_state"
@@ -18730,6 +18735,13 @@
               "type": "string"
             }
           },
+          "user_names": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What each of users is called, by email; who has no name is left out."
+          },
           "machines": {
             "type": "array",
             "items": {
@@ -18763,6 +18775,7 @@
         },
         "required": [
           "users",
+          "user_names",
           "machines",
           "previews",
           "tunnels",
@@ -19282,6 +19295,10 @@
           "created_by": {
             "type": "string"
           },
+          "created_by_name": {
+            "type": "string",
+            "description": "What they are called; empty when they gave no name."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -19329,6 +19346,7 @@
           "source",
           "recipe",
           "created_by",
+          "created_by_name",
           "created_at",
           "updated_at",
           "expires_at",
@@ -20050,6 +20068,10 @@
           "created_by": {
             "type": "string"
           },
+          "created_by_name": {
+            "type": "string",
+            "description": "What they are called; empty when they gave no name."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -20078,6 +20100,7 @@
           "name",
           "workspace",
           "created_by",
+          "created_by_name",
           "created_at",
           "expires_at"
         ]

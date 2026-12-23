@@ -84,19 +84,20 @@ func apiTokenPrincipal(r *http.Request) (principal, bool) {
 }
 
 type apiTokenJSON struct {
-	ID         string              `json:"id"`
-	Name       string              `json:"name"`
-	Workspace  string              `json:"workspace"`
-	CreatedBy  string              `json:"created_by"`
-	CreatedAt  time.Time           `json:"created_at"`
-	ExpiresAt  time.Time           `json:"expires_at"`
-	LastUsedAt *time.Time          `json:"last_used_at,omitempty"`
-	RevokedAt  *time.Time          `json:"revoked_at,omitempty"`
-	Scope      []policy.ScopeEntry `json:"scope,omitempty"`
+	ID            string              `json:"id"`
+	Name          string              `json:"name"`
+	Workspace     string              `json:"workspace"`
+	CreatedBy     string              `json:"created_by"`
+	CreatedByName string              `json:"created_by_name"`
+	CreatedAt     time.Time           `json:"created_at"`
+	ExpiresAt     time.Time           `json:"expires_at"`
+	LastUsedAt    *time.Time          `json:"last_used_at,omitempty"`
+	RevokedAt     *time.Time          `json:"revoked_at,omitempty"`
+	Scope         []policy.ScopeEntry `json:"scope,omitempty"`
 }
 
 func apiTokenView(t apitokens.Token) apiTokenJSON {
-	return apiTokenJSON{ID: t.ID, Name: t.Name, Workspace: t.Workspace.ID, CreatedBy: t.CreatedBy, CreatedAt: t.CreatedAt,
+	return apiTokenJSON{ID: t.ID, Name: t.Name, Workspace: t.Workspace.ID, CreatedBy: t.CreatedBy, CreatedByName: t.CreatedByName, CreatedAt: t.CreatedAt,
 		ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt, RevokedAt: t.RevokedAt, Scope: t.Scope}
 }
 

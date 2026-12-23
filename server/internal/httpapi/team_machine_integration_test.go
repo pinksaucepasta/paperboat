@@ -146,7 +146,7 @@ func TestTeamMachineAuthenticatedHTTPLifecycle(t *testing.T) {
 	call(ownerToken, http.MethodPost, "/v1/teams/"+teamID+"/invitations", teams.InviteRequest{OperationID: "invite", ExpectedGeneration: team.Generation, Email: memberEmail, Role: "admin"}, 200, &invite)
 	var invitation map[string]any
 	call(ownerToken, http.MethodGet, "/v1/team-invitations/"+invite.InvitationID, nil, 200, &invitation)
-	if invitation["email"] != memberEmail || invitation["display_name"] != "Member" || invitation["created_by_email"] != ownerEmail || invitation["role"] != "admin" {
+	if invitation["email"] != memberEmail || invitation["display_name"] != "Member" || invitation["created_by_email"] != ownerEmail || invitation["created_by_name"] != "Owner" || invitation["role"] != "admin" {
 		t.Fatal("invitation identity contract missing")
 	}
 	if _, err := time.Parse(time.RFC3339Nano, invitation["created_at"].(string)); err != nil {

@@ -48,18 +48,19 @@ type ScopeError struct{ Errors policy.Errors }
 
 func (e *ScopeError) Error() string { return "invalid api token scope: " + e.Errors.Error() }
 
-// Token is one stored token as the API shows it. CreatedBy is "user:<email>".
+// Token is one stored token as the API shows it. CreatedBy is "user:<email>", CreatedByName what they are called.
 type Token struct {
-	ID         string
-	AccountID  string
-	Workspace  workspace.Scope
-	Name       string
-	CreatedBy  string
-	CreatedAt  time.Time
-	ExpiresAt  time.Time
-	LastUsedAt *time.Time
-	RevokedAt  *time.Time
-	Scope      []policy.ScopeEntry
+	ID            string
+	AccountID     string
+	Workspace     workspace.Scope
+	Name          string
+	CreatedBy     string
+	CreatedByName string
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
+	LastUsedAt    *time.Time
+	RevokedAt     *time.Time
+	Scope         []policy.ScopeEntry
 }
 
 // Principal is an authenticated token: requests act as User in Workspace only. Scope nil
