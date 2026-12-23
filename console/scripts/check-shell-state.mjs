@@ -68,6 +68,7 @@ function route(url) {
   if (p === "/v1/machines")
     return { items: [machineFixture], pagination: { limit: 50, offset: 0, total: 1, next_offset: null } }
   if (p.startsWith("/v1/workspaces/") && p.endsWith("/tags")) return { tags: [], can_edit: "x", policy_version: 1 }
+  if (p === "/v1/tunnels/subdomain-availability") return { available: true, domain: "tunnel.example.test", subdomain: "x" }
   if (p === "/v1/publications") return { items: [previewFixture], total: 1, counts: { live: 1, paused: 0, ended: 0 } }
   return empty
 }
