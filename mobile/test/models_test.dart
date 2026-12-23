@@ -271,7 +271,6 @@ void main() {
       expect(row.shared, isTrue);
       expect(TerminalRow.fromJson({}).shared, isFalse);
     });
-
   });
 
   group('opening a machine in the browser', () {

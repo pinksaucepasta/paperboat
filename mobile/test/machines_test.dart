@@ -1071,7 +1071,8 @@ void main() {
     });
 
     testWidgets('each empty list says so', (tester) async {
-      await openDetails(tester, FakeCore());
+      final core = FakeCore();
+      await openDetails(tester, core);
       await tab(tester, 'Tunnels');
       expect(find.text('This machine has no tunnels.'), findsOneWidget);
       await tester.tap(find.widgetWithText(ChoiceChip, 'Ended'));
