@@ -276,7 +276,8 @@ status_tests() { # the status Worker's own tests and type check (status/lib/deci
   step "status: bun install, test, check"; check bun install --frozen-lockfile; in_dir status bun run test; in_dir status bun run check
   [ -n "${CIRCLECI:-}" ] || return 0 # the browser step: the machine image has none
   step "status: the problems page in a browser"
-  npm install --prefix /tmp/pw playwright-core@1.65.1 >/dev/null && node /tmp/pw/node_modules/playwright-core/cli.js install --with-deps chromium >/tmp/pw-install.log 2>&1 || tail -n 20 /tmp/pw-install.log
+  check npm install --prefix /tmp/pw playwright-core@1.65.1
+  node /tmp/pw/node_modules/playwright-core/cli.js install --with-deps chromium >/tmp/pw-install.log 2>&1 || tail -n 20 /tmp/pw-install.log
   PW_MODULE=/tmp/pw/node_modules/playwright-core/index.mjs in_dir status node dev/check-problems.mjs /tmp/ci-output/shots
 }
 
