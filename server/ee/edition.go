@@ -1,5 +1,5 @@
 // Package ee is the paid part of the server: company sign-in and directory sync, plans and payments, audit log
-// streaming, and the WorkOS and Stripe clients behind them. It plugs into the core through app.Edition; the core
+// streaming, several server machines for one installation, and the WorkOS and Stripe clients behind them. It plugs into the core through app.Edition; the core
 // builds and runs without this folder. Its licence is server/ee/LICENSE.
 package ee
 
@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/ee/billing"
 	"github.com/pinksaucepasta/paperboat/server/ee/legalconsent"
 	"github.com/pinksaucepasta/paperboat/server/ee/routes"
+	"github.com/pinksaucepasta/paperboat/server/ee/servernodes"
 	"github.com/pinksaucepasta/paperboat/server/ee/settings"
 	"github.com/pinksaucepasta/paperboat/server/ee/teamidentity"
 	"github.com/pinksaucepasta/paperboat/server/ee/workos"
@@ -37,6 +38,7 @@ func Edition() app.Edition {
 		Settings:   func() config.Extension { return settings.New() },
 		CheckServe: checkServe,
 		Parts:      parts,
+		Commands:   []app.Command{{Name: "enroll-node", Usage: "enroll-node -region R -instance slot-NN -host H -config-out PATH", Run: servernodes.Command}},
 	}
 }
 
@@ -84,6 +86,7 @@ func parts(core app.Core) (app.Parts, error) {
 		OperatorBilling:     billing.NewOperatorService(store, catalogue),
 		TeamIdentity:        teamIdentity,
 		AuditStreams:        auditStreams,
+		ServerNodes:         servernodes.NewEnroller(store, cfg),
 		StripeWebhookSecret: own.Secrets.StripeWebhookSecret,
 		WorkOSActionsSecret: own.Secrets.WorkOSActionsSecret,
 	}
@@ -118,6 +121,17 @@ func parts(core app.Core) (app.Parts, error) {
 			Every: own.Business.WorkOSEventPoll, Timeout: 2 * time.Minute, Run: teamIdentity.Sync})
 	}
 
+	regional := servernodes.Regional{Domain: own.RegionalDomain, DNSZoneID: own.RegionalDNSZoneID, HTTPSAddress: own.RegionalHTTPSAddress}
+	names, err := servernodes.NewRegionalDNS(store, cfg, regional)
+	if err != nil {
+		return app.Parts{}, err
+	}
+	if names != nil {
+		// One certificate issuance can take minutes; each publication is bounded inside.
+		workers = append(workers, app.Worker{Name: "worker_server_names", Job: "edge_dns_publication", Code: "edge_dns_reconcile_failed",
+			Every: 10 * time.Second, Timeout: 15 * time.Minute, Run: names.Sync})
+	}
+
 	signIn := newSignIn(cfg)
 	out := app.Parts{
 		SignIn:       signIn,
@@ -139,6 +153,11 @@ func parts(core app.Core) (app.Parts, error) {
 			{Name: "Stripe", What: "API key and webhook signing secret", Where: "Stripe dashboard, Developers, API keys and Webhooks", Link: "https://dashboard.stripe.com/apikeys"},
 		},
 		Workers: workers,
+		Serve:   servernodes.Serve(cfg, store, regional),
+	}
+	if regional.Domain != "" {
+		// Servers in other regions read their local database copy: a client's own writes are waited for.
+		out.Middleware = func(next http.Handler) http.Handler { return servernodes.CommitPosition(store, next) }
 	}
 	out.Features = []string{serverfeature.AuditStreams, serverfeature.ServerNodes}
 	for _, optional := range []struct {

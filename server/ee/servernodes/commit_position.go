@@ -1,4 +1,4 @@
-package httpapi
+package servernodes
 
 import (
 	"context"
@@ -17,19 +17,17 @@ var lsnPattern = regexp.MustCompile(`^[0-9A-F]{1,8}/[0-9A-F]{1,8}$`)
 
 type commitPositionKey struct{}
 
-// commitPosition records the client's position for replica reads and, on a successful write, answers with the
+// The middleware records the client's position for replica reads and, on a successful write, answers with the
 // primary's position. A malformed position is treated as unknown, so that client's reads go to the primary.
-func commitPosition(d *db.DB, enabled bool, next http.Handler) http.Handler {
-	if d == nil || !enabled {
-		return next
-	}
+// CommitPosition wraps the server's routes while regional names are on.
+func CommitPosition(d *db.DB, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		position := r.Header.Get(commitPositionHeader)
 		if position != "" && !lsnPattern.MatchString(position) {
 			position = "FFFFFFFF/FFFFFFFF" // no replica reaches it, so the primary answers
 		}
 		r = r.WithContext(context.WithValue(r.Context(), commitPositionKey{}, position))
-		if !unsafeMethod(r.Method) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -67,8 +65,8 @@ func (w *commitPositionWriter) Write(b []byte) (int, error) {
 
 func (w *commitPositionWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// replicaRead is the pool for a replica-safe read in this request (see db.ReadPool for what may use it).
-func replicaRead(r *http.Request, d *db.DB) *db.Pool {
+// ReplicaRead is the pool for a replica-safe read in this request (see db.ReadPool for what may use it).
+func ReplicaRead(r *http.Request, d *db.DB) *db.Pool {
 	position, _ := r.Context().Value(commitPositionKey{}).(string)
 	return d.ReadPool(r.Context(), position)
 }
