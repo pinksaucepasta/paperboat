@@ -55,12 +55,15 @@ func TestTCPAndUDPTunnelOnPostgres(t *testing.T) {
 		_, err := f.repository.CreateResourceDomain(ctx, DomainRecord{OperationID: "op_" + key + f.suffix, AuditEventID: "aud_" + key + f.suffix, AccountID: account, TunnelID: game, DomainID: "dom_" + key + f.suffix, RouteID: route, Hostname: "play." + base, MatchType: "exact", ChallengeReference: "dns-challenge://" + key, DNSTarget: "target.example.test", IdempotencyKey: key + f.suffix, RequestHash: sha256.Sum256([]byte(key)), ActorID: account, AuditActorID: host, ActorType: "host", RequestID: "req_" + key, CorrelationID: "corr_" + key, SourceMachineID: host, Now: f.now})
 		return err
 	}
+	if _, err := f.database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnels SET entry_region='raw-one' WHERE id=$1`, game); err != nil {
+		t.Fatal(err)
+	}
 	for _, protocol := range []string{"tcp", "udp"} {
 		var port string
 		if err := f.database.SQL().QueryRowContext(ctx, `SELECT id FROM paperboat.tunnel_routes WHERE tunnel_id=$1 AND protocol=$2`, game, protocol).Scan(&port); err != nil {
 			t.Fatal(err)
 		}
-		if err := name(port, "name_"+protocol); !errors.Is(err, ErrPortHostname) || !strings.Contains(err.Error(), fmt.Sprintf(":%d.", number)) {
+		if err := name(port, "name_"+protocol); !errors.Is(err, ErrPortHostname) || !strings.Contains(err.Error(), fmt.Sprintf("raw-one.tunnels.example.test:%d.", number)) {
 			t.Errorf("a name for a %s port: %v", protocol, err)
 		}
 	}

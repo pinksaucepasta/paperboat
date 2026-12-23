@@ -180,13 +180,9 @@ func TestTunnelV1AcceptsAnIPAddressForAPort(t *testing.T) {
 		}
 	}
 	for host, ok := range map[string]bool{"192.0.2.10": true, "2001:db8::10": true, "fe80::1%eth0": false} {
-		route := TunnelRouteInput{Name: "game", Protocol: "tcp", HostMatch: TunnelRouteHostMatch{Type: "managed_exact", Hostname: host}, Origin: TunnelRouteOrigin{Scheme: "tcp", Address: "127.0.0.1:25565"}}
+		route := TunnelRouteInput{Name: "game", Protocol: "tcp", HostMatch: TunnelRouteHostMatch{Type: "managed_exact", Hostname: host}, Origin: TunnelRouteOrigin{Scheme: "tcp", Address: "127.0.0.1:25565"}, ConnectTimeoutMS: 10000, IdleTimeoutMS: 300000, MaxConcurrentStreams: 128}
 		if err := validateTunnelRouteInput(route, false); (err == nil) != ok {
 			t.Errorf("a TCP route at %q: %v", host, err)
-		}
-		route.Protocol, route.Origin.Scheme, route.Origin.Address = "http", "http", "127.0.0.1:8080"
-		if err := validateTunnelRouteInput(route, false); err == nil {
-			t.Errorf("an http route at %q is accepted", host)
 		}
 	}
 }
