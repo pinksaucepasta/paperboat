@@ -37,8 +37,7 @@ export const queryKeys = {
   publications: (workspace: string, options: PublicationFilters) => ["tunnels", workspace, "all", options],
   /** A config-sync status page; `options` as configStatusQuery takes them (lib/config-sync.ts). */
   configStatus: (options: { workspace: string; q?: string; state?: string; machine?: string; page?: number }) => ["config-sync", options],
-  configRepositories: (page: number, workspace: string) => ["config-sync", "repositories", page, workspace] as const,
-  teamConfigDefault: (team: string) => ["config-sync", "team-default", team] as const,
+  configRepositories: (page: number) => ["config-sync", "repositories", page] as const,
   /** `params`: the activity filter as its query string (lib/logs.ts activityParams). */
   activity: (params: string) => ["activity", params],
   machineOverview: ["machines", "overview"],

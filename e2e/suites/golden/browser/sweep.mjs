@@ -41,6 +41,7 @@ export const NOT_SWEPT = {
   "/recordings/[id]": "needs a recording",
   "/r/[id]": "needs a recording shared by link",
   "/auth/switch": "signs the account out",
+  "/auth/maintenance": "only during maintenance (console/scripts tests cover it); without one it goes on to the sign-in",
   "/terminal/[id]": "a live terminal session (G-10, G-23)",
   "/terminals/[id]": "a live terminal session (G-10, G-23)",
   "/terminals/new": "starts a terminal session (G-10, G-23)",
@@ -82,8 +83,8 @@ export const POLLS = [
   poll("previews/:id", 1, "components/tunnels/starting.tsx", []), // the create dialog, until routing
   poll("tunnels/:id", 1, "components/tunnels/new-tunnel.tsx", []), // the same for a tunnel
   poll("selfhost/installations", 10, "lib/network.ts", ["/network/regions"]), // pool servers, once there is a region
-  poll("selfhost/installations", 5, "components/network/region-page.tsx", ["/network/regions/[region]"]),
-  poll("selfhost/installations", 3, "components/network/add-machine-to-region-dialog.tsx", []),
+  poll("selfhost/servers", 3, "lib/network.ts", ["/network/regions/[region]"]),
+  poll("selfhost/joins", 3, "lib/network.ts", []),
   poll("selfhost/regions", 10, "lib/network.ts", ["/network/regions", "/network/regions/[region]"]),
   poll("edges/pair", 30, "lib/network.ts", ["/network/regions"]),
   poll("domains", 5, "lib/workspace-domains.ts", ["/network/domains", "/tunnels/[id]"]), // 60 s unless one is settling

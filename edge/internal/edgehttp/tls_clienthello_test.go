@@ -15,12 +15,12 @@ import (
 // inspectTLSClientHello and inspectTLSInfrastructureClientHello were deleted
 // as dead wrappers; these test-local forms call the live inspectClientHello.
 func inspectTLSClientHello(ctx context.Context, connection net.Conn) (net.Conn, string, error) {
-	replay, info, err := inspectClientHello(ctx, connection, "", false)
+	replay, info, err := inspectClientHello(ctx, connection, "")
 	return replay, info.host, err
 }
 
 func inspectTLSInfrastructureClientHello(ctx context.Context, connection net.Conn, infrastructureHost string) (net.Conn, string, error) {
-	replay, info, err := inspectClientHello(ctx, connection, infrastructureHost, false)
+	replay, info, err := inspectClientHello(ctx, connection, infrastructureHost)
 	return replay, info.host, err
 }
 

@@ -14,7 +14,7 @@ import (
 )
 
 // AddonCatalog is the catalog type of a team's SSO and SCIM add-ons, a second item on its Stripe subscription. Their prices
-// are billing_products of this type with the code AddonProductCode; PutProduct accepts one only at the price in config.Business.
+// are billing_products of this type with the code AddonProductCode; CatalogueService takes one only at the price in config.Business.
 const AddonCatalog = "team_addon"
 
 // Addons are the add-ons a team can have; the empty string is none.
@@ -37,16 +37,6 @@ func addonOfCode(code string) string {
 		}
 	}
 	return ""
-}
-
-func (s *OperatorService) addonPriceMatches(code string, p StripePrice) bool {
-	for _, a := range Addons {
-		if code == AddonProductCode(a, p.Interval) {
-			cents, ok := s.business.AddonPriceCents(a, p.Interval)
-			return ok && p.Recurring && p.UnitAmount == cents && p.Currency == "usd"
-		}
-	}
-	return false
 }
 
 // AddonProvider changes the add-on item of a subscription.

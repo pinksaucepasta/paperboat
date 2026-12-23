@@ -148,7 +148,7 @@ try {
         const send = page.getByRole("dialog")
         await send.locator("[data-destination=mach_9]").waitFor()
         const words = async () => (await send.innerText()).replace(/\s+/g, " ")
-        check(`${tag}: the row's Send files has the phone chosen and says what happens to files for a closed one`, /To Pixel 6a/.test(await words()) && /Held on until Pixel 6a collects them\s+apple/.test(await words()) && /Files wait up to 7 days/.test(await words()), await words())
+        check(`${tag}: the row's Send files has the phone chosen and says what happens to files for a closed one`, /To Pixel 6a/.test(await words()) && /Machine that keeps the files until then\s+apple/.test(await words()) && /Pixel 6a is offline\. apple keeps the files for up to 7 days and hands them over when you open Paperboat there\. apple must be on at that time/.test(await words()), await words())
         await send.getByRole("button", { name: "Add machine" }).click()
         const option = (name) => page.getByRole("option", { name: new RegExp(name) })
         await option("victus").waitFor()
@@ -159,7 +159,14 @@ try {
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/send-files-${tag}.png` })
         await page.keyboard.press("Escape")
         await send.waitFor({ state: "detached" })
-        check(`${tag}: a machine's row has New terminal in the same place, off while it is offline`, (await page.getByRole("button", { name: "New terminal on apple" }).isEnabled()) && (await page.getByRole("button", { name: "New terminal on old-laptop" }).isDisabled()))
+        const terminalOf = async (name) => {
+          await page.getByRole("button", { name: `Actions for ${name}` }).filter({ visible: true }).click()
+          const off = await page.getByRole("menuitem", { name: "New terminal" }).getAttribute("aria-disabled")
+          await page.keyboard.press("Escape")
+          await page.getByRole("menu").waitFor({ state: "detached" })
+          return off !== "true"
+        }
+        check(`${tag}: a machine's New terminal is in its menu, not on its row, and off while it is offline`, (await page.getByRole("button", { name: /^New terminal on / }).count()) === 0 && (await terminalOf("apple")) && !(await terminalOf("old-laptop")))
 
         await phone.getByRole("link", { name: "Pixel 6a" }).click()
         await page.waitForURL(/\/machines\/mach_9/)
@@ -199,7 +206,7 @@ try {
         await page.getByRole("option", { name: /Pixel 6a/ }).click()
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/send-inbox-file-${tag}.png` })
         await sendTo.getByRole("button", { name: "Send", exact: true }).click()
-        await sendTo.getByText("1 file waiting on apple. Open Paperboat on Pixel 6a to receive it.").waitFor()
+        await sendTo.getByText("apple has 1 file for Pixel 6a. Open Paperboat there to get it. apple must be on at that time.").waitFor()
         check(`${tag}: the machine is asked to hold the file for that phone`, sends.at(-1) === "mach_9")
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/send-inbox-done-${tag}.png` })
         await sendTo.getByRole("button", { name: "Done" }).click()

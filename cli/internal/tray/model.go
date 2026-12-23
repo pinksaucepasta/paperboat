@@ -12,6 +12,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 )
 
 // Service is how far the local Paperboat service answers.
@@ -232,6 +233,9 @@ func headline(s State) (string, Icon) {
 	if s.Snapshot.OfflineOnly() {
 		status, icon = "Reconnecting…", IconConnecting
 	}
+	if _, on := maintenanceTitle(s.Snapshot); on { // expected and nothing to do: not an error
+		status, icon = underMaintenance, IconConnecting
+	}
 	// Blocked web browsing comes first; an exit node in use hides only news the menu itself tells, so the user always
 	// knows where their browsing goes.
 	switch {
@@ -247,6 +251,19 @@ func headline(s State) (string, Icon) {
 		icon = IconInbox
 	}
 	return status, icon
+}
+
+// underMaintenance is the sentence without its end; the end has a row of its own, so the menu stays narrow.
+var underMaintenance = maintenance.Notice{}.Sentence(time.Time{})
+
+// maintenanceTitle is the service's sentence while the server is in maintenance.
+func maintenanceTitle(snapshot localapi.Snapshot) (string, bool) {
+	for _, item := range snapshot.Health {
+		if item.Code == maintenance.Code {
+			return item.Title, true
+		}
+	}
+	return "", false
 }
 
 func hasError(snapshot localapi.Snapshot) bool {
@@ -266,7 +283,16 @@ const maxHealthLine = 52
 
 // healthLines are the daemon's own health titles (at most three, the rest counted), shown under the headline.
 func healthLines(s State) []string {
-	if s.Service != ServiceReady || !s.SignedIn || s.Snapshot.OfflineOnly() {
+	if s.Service != ServiceReady || !s.SignedIn {
+		return nil
+	}
+	if title, on := maintenanceTitle(s.Snapshot); on {
+		if end := strings.TrimSpace(strings.TrimPrefix(title, underMaintenance)); end != "" {
+			return []string{end}
+		}
+		return nil
+	}
+	if s.Snapshot.OfflineOnly() {
 		return nil
 	}
 	var lines []string

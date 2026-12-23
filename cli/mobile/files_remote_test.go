@@ -770,7 +770,7 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/machines/mch_1/inbox/0123456789abcdef/share":
 			if code := refusal.Load().(string); code != "" {
-				status := map[string]int{"file_too_large": 413, "machine_offline": 409, "insufficient_scope": 403, "inbox_file_not_found": 404}[code]
+				status := map[string]int{"file_too_large": 413, "machine_offline": 409, "insufficient_scope": 403, "inbox_file_not_found": 404, "not_on_this_server": 404}[code]
 				refuse(w, status, code)
 				return
 			}
@@ -805,6 +805,7 @@ func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 		"machine_offline":      {"machine_offline", "offline"},
 		"insufficient_scope":   {"forbidden", "sign in again"}, // an app signed in before inbox:share
 		"inbox_file_not_found": {"not_found", "removed"},
+		"not_on_this_server":   {"not_on_this_server", "does not have this"},
 	} {
 		refusal.Store(code)
 		_, err := c.Call("machines.inboxShare", `{"machineId":"mch_1","fileId":"0123456789abcdef","accessMode":"public","lifetimeHours":1}`)

@@ -12,6 +12,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/ee/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 )
 
 func TestRenewalGraceSuspendsAndRecoversWithoutRetryExtension(t *testing.T) {
@@ -42,7 +43,7 @@ func TestRenewalGraceSuspendsAndRecoversWithoutRetryExtension(t *testing.T) {
 				exec(`DELETE FROM paperboat.teams WHERE team_id=$1`, team)
 				exec(`DELETE FROM paperboat.users WHERE id=$1`, user)
 			})
-			exec(`INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref,active) VALUES($1,$1,'stripe',$1,$1,$2,'{"allowance_bytes":100}',true)`, code, scope+"_subscription")
+			exec(`INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref,active) VALUES($1,$1,'stripe',$1,$1,$2,'{}',true)`, code, scope+"_subscription")
 			now := time.Now().UTC().Truncate(time.Second)
 			start := now.Add(-time.Hour)
 			end := start.AddDate(0, 1, 0)
@@ -160,7 +161,7 @@ func TestPaymentAfterLapsedGraceRestoresPaidAllowanceAtOnce(t *testing.T) {
 		exec(`DELETE FROM paperboat.billing_products WHERE code=$1`, code)
 		exec(`DELETE FROM paperboat.users WHERE id=$1`, user)
 	})
-	exec(`INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref,active) VALUES($1,$1,'stripe',$1,$1,'personal_subscription','{"allowance_bytes":987654321}',true)`, code)
+	exec(`INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref,active) VALUES($1,$1,'stripe',$1,$1,'personal_subscription','{}',true)`, code)
 	now := time.Now().UTC().Truncate(time.Second)
 	start := now.Add(-10 * 24 * time.Hour) // the renewal period began ten days ago; its grace lapsed three days ago
 	end := start.AddDate(0, 1, 0)
@@ -176,6 +177,7 @@ func TestPaymentAfterLapsedGraceRestoresPaidAllowanceAtOnce(t *testing.T) {
 	}))
 	defer stripe.Close()
 	service := billing.NewWorkspaceService(store, billing.HTTPStripeClient{BaseURL: stripe.URL, APIKey: "sk_test_fixture", Client: stripe.Client()}, "")
+	includes(t, limits.Pro, 987654321)
 	window := func(at time.Time) (paid bool, included int64, from time.Time) {
 		t.Helper()
 		if err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
@@ -266,7 +268,7 @@ func TestDelayedFailureStillGetsGrace(t *testing.T) {
 		exec(`DELETE FROM paperboat.billing_products WHERE code=$1`, code)
 		exec(`DELETE FROM paperboat.users WHERE id=$1`, user)
 	})
-	exec(`INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref,active) VALUES($1,$1,'stripe',$1,$1,'personal_subscription','{"allowance_bytes":100}',true)`, code)
+	exec(`INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref,active) VALUES($1,$1,'stripe',$1,$1,'personal_subscription','{}',true)`, code)
 	now := time.Now().UTC().Truncate(time.Second)
 	start := now.Add(-10 * 24 * time.Hour) // finalized ten days ago; the debit failure is reported only now
 	end := start.AddDate(0, 1, 0)

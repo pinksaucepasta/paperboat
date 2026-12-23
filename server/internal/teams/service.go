@@ -253,12 +253,6 @@ func (s *Service) Mutate(ctx context.Context, account, team string, r MutationRe
 			}
 			_, err := tx.Exec(ctx, `UPDATE teams SET display_name=$2 WHERE team_id=$1`, team, r.Name)
 			return err
-		case "machine_approval":
-			if !Allowed(actor.Role, PermissionSettingsManage) || r.ApproveNewMachines == nil {
-				return ErrForbidden
-			}
-			_, err := tx.Exec(ctx, `UPDATE teams SET approve_new_machines=$2 WHERE team_id=$1`, team, *r.ApproveNewMachines)
-			return err
 		case "env_names":
 			if !Allowed(actor.Role, PermissionSettingsManage) || r.ENVNamesListable == nil {
 				return ErrForbidden

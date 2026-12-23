@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/accessrules"
-	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
@@ -95,10 +95,12 @@ SELECT 'certificate_'||$1,$1,$2,$2,$4,1,4,'delegated_dns01','active','reference'
 	// Refused: the preview stays exactly as it was.
 	before := f.text(`SELECT md5(to_jsonb(p)::text) FROM paperboat.preview_leases p WHERE id=$1`, id)
 	taken, _, _ := f.tunnel("taken", "private")
-	limits := config.Default().Billing.Limits
-	limits.Publications = config.PlanLimit{Free: 1, Pro: 1, TeamCeiling: 1}
-	planlimits.Configure(limits, "")
-	t.Cleanup(func() { planlimits.Configure(config.Default().Billing.Limits, "") })
+	allow := func(publications int) {
+		for _, plan := range []limits.Plan{limits.Free, limits.Pro, limits.Team} {
+			limits.SetForTest(t, plan, func(l *limits.Limits) { l.Publications = publications })
+		}
+	}
+	allow(1)
 	if _, err := f.makePermanent(f.owner, id, "", "limit"); !errors.Is(err, planlimits.ErrLimitReached) {
 		t.Fatalf("over the plan limit: %v", err)
 	}
@@ -108,8 +110,7 @@ SELECT 'certificate_'||$1,$1,$2,$2,$4,1,4,'delegated_dns01','active','reference'
 		_, _ = f.store.SQL().ExecContext(f.ctx, `DELETE FROM paperboat.teams WHERE team_id=$1`, team)
 	})
 	f.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) VALUES($1,'preview',$2,$4,true,1),($1,'tunnel',$3,$4,true,1)`, team, id, taken, f.owner)
-	limits.Publications = config.PlanLimit{Free: 2, Pro: 2, TeamCeiling: 2} // full, the team too: the preview's own place passes on
-	planlimits.Configure(limits, "")
+	allow(2) // full, the team too: the preview's own place passes on
 	if _, err := f.makePermanent(f.owner, id, taken, "name"); !errors.Is(err, tunnelv1.ErrNameConflict) {
 		t.Fatalf("a name in use: %v", err)
 	}

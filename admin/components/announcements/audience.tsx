@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button"
 import { useDebounced } from "@/hooks/use-debounced"
 import { useApiQuery, useFeature, type Data, type Schemas } from "@/lib/api"
 import { planName } from "@/lib/customers"
-import { useAllPages } from "@/lib/paging"
 
 export type Audience = { kind: string; value: string }
 
@@ -24,7 +23,6 @@ export function AudienceName({ kind, value }: Audience) {
 /** Who gets it: everyone, a plan, or one team or user found by search. */
 export function AudienceField({ audience, onChange, paid }: { audience: Audience; onChange: (audience: Audience) => void; /** Also offers "Paying customers". */ paid?: boolean }) {
   const { kind, value } = audience
-  const plans = useAllPages<Schemas["AdminBillingProduct"]>(kind === "plan" ? "/v1/admin/billing/products" : null, "products")
   const { all, paid: paying, plan, ...rest } = names
   const sells = useFeature("billing")
   return (
@@ -35,11 +33,7 @@ export function AudienceField({ audience, onChange, paid }: { audience: Audience
           label="Plan"
           value={value}
           onChange={(next) => onChange({ kind, value: next })}
-          options={[
-            ...(value ? [] : [{ value: "", label: plans.isPending ? "Loading…" : "Pick a plan", disabled: true }]),
-            { value: "free", label: "Free" },
-            ...(plans.data ?? []).filter((p) => p.active && p.catalog_type.endsWith("_subscription")).map((p) => ({ value: p.code, label: p.display_name })),
-          ]}
+          options={[...(value ? [] : [{ value: "", label: "Pick a plan", disabled: true }]), ...optionsOf({ free: "Free", pro: "Pro", team: "Team" })]}
         />
       )}
       {picked(kind) && <PersonField key={kind} kind={kind} value={value} onChange={(next) => onChange({ kind, value: next })} />}

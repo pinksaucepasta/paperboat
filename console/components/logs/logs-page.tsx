@@ -3,9 +3,9 @@
 import { DownloadSimpleIcon } from "@phosphor-icons/react"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { useMemo, useState } from "react"
-import { ApiError, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
+import { ApiError, meQuery, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { billingQuery } from "@/lib/billing"
-import { teamQuery } from "@/lib/teams"
+import { memberNames as memberNamesOf, teamQuery } from "@/lib/teams"
 import {
   activityQuery,
   flowsQuery,
@@ -54,7 +54,9 @@ export type LogPlace = {
   scope: LogScope
   /** Machine column and links: off when the place is narrowed to one machine. */
   showMachine: boolean
-  memberNames: ReadonlyMap<string, string | undefined>
+  memberNames: ReadonlyMap<string, string>
+  /** The personal workspace has one person: the lists name nobody. */
+  personal: boolean
   /** Changes the filters; `machine` also narrows the place to that machine (not on a machine's tab). */
   go: (next: LogFilters, machine?: string) => void
 }
@@ -80,12 +82,15 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
   const [filters, setFilters] = useUrlState(readLogFilters, writeLogFilters)
   const team = workspace?.kind === "team"
   const { data: teamData } = useApiQuery({ ...teamQuery(workspace?.id ?? ""), enabled: team })
+  const { data: me } = useApiQuery(meQuery)
   const memberNames = useMemo(
-    () => new Map(teamData?.members?.map((member) => [member.account_id, member.display_name || member.email])),
-    [teamData],
+    () => new Map([...(teamData ? memberNamesOf(teamData) : []), ...(me ? [[me.id, "You"] as const] : [])]),
+    [teamData, me],
   )
-  // Owners, admins and auditors of a team read its streams and export its logs (teams-business.md).
+  // Owners, admins and auditors of a team read its streams and all of its logs (teams-business.md).
   const auditor = team && ["owner", "admin", "auditor"].includes(workspace.role ?? "")
+  // The server gives everyone else what they did and what happened on their own machines.
+  const ownOnly = team && !auditor
   const streaming = auditor && !tabMachine
   const view: LogView = filters.view === "streaming" && !streaming ? "activity" : filters.view
 
@@ -101,6 +106,7 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
     scope: { workspace: workspace?.id ?? "", machineId, filters: { ...filters, view }, ...range },
     showMachine: !machineId,
     memberNames,
+    personal: workspace?.kind === "personal",
     go: (next, machine) => {
       if (machine && !tabMachine) {
         const url = new URL(location.href)
@@ -128,6 +134,11 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
 
   return (
     <section className="flex flex-col gap-6" data-logs-view={view}>
+      {ownOnly && (
+        <p className="text-sm text-muted-foreground">
+          You see what you did and what happened on your own machines. Owners, admins and auditors see everything.
+        </p>
+      )}
       <PageTabs label="Logs" tabs={tabs} value={view} onChange={(next) => setFilters(switchView(filters, next))} />
       <div {...tabPanelProps(view)} className="flex flex-col gap-3">
         {view !== "streaming" && !noFlowPlan && (
@@ -139,7 +150,7 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
             }
             filters={chips}
           >
-            {auditor && (
+            {team && (
               <DropdownMenu>
                 <DropdownMenuTrigger render={<Button variant="outline" size="lg" />}>
                   <DownloadSimpleIcon data-icon="inline-start" />
@@ -183,7 +194,7 @@ function useLogFilters({
   /** Days the plan keeps: a custom range starts no earlier. */
   retention?: number
   /** Undefined in a personal workspace, where everything is yours. */
-  memberNames?: ReadonlyMap<string, string | undefined>
+  memberNames?: ReadonlyMap<string, string>
   view: LogView
 }): ListFilter[] {
   const time = useTimeFormat()
@@ -222,7 +233,7 @@ function useLogFilters({
       label: "Member",
       value: filters.member,
       valueLabel: "One member",
-      options: Object.fromEntries([...(memberNames ?? [])].map(([id, name]) => [id, name ?? id])),
+      options: Object.fromEntries([...(memberNames ?? [])].map(([id, name]) => [id, name])),
       onChange: (member) => set({ member: member ?? "" }),
     },
     {

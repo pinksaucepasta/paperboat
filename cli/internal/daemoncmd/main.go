@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -293,7 +294,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 	// Every control-plane call shares one backoff, so a computer the account no longer accepts asks
 	// about it rarely instead of once per loop iteration.
 	controlTransport := &controlbackoff.Transport{Base: errorreport.ReferenceTransport(peerHTTPTransport, cfg.ServerURL), Host: controlHost(cfg.ServerURL)}
-	source.HTTPClient = &http.Client{Transport: controlTransport}
+	source.HTTPClient, source.Maintenance = &http.Client{Transport: controlTransport}, controlTransport.Maintenance
 	// Without the daemon's own backoff: what a person asks for is sent at once, as it is without the daemon.
 	serverRelay, err := localapi.NewServerRelay(cfg.ServerURL, peerHTTPTransport)
 	if err != nil {
@@ -504,7 +505,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			OwnerUID: os.Geteuid(), OwnerGID: os.Getegid(),
 			SharedSSHMachines: teamShared.sshMachines,
 			ReconcileMachines: reconciler.reconcile, ApplyWorkspace: reconciler.applyWorkspace,
-			OpenPeerStream: localdaemon.TunnelPeerStreamOpener(ctx, peerTunnel), ProbePeer: localdaemon.TunnelPeerProbe(peerTunnel), InspectorRequest: localdaemon.TunnelInspectorRequest(peerTunnel), FileTransfers: fileTransfers, InvalidatePeerAuthority: peerTunnel.InvalidateMachine, WarmPeerMetadata: peerTunnel.WarmMachines, NativeTransport: peerTunnel.NativeTransport,
+			OpenPeerStream: refuseOfflineInMaintenance(controlTransport.Maintenance, localdaemon.TunnelPeerStreamOpener(ctx, peerTunnel)), ProbePeer: localdaemon.TunnelPeerProbe(peerTunnel), InspectorRequest: localdaemon.TunnelInspectorRequest(peerTunnel), FileTransfers: fileTransfers, InvalidatePeerAuthority: peerTunnel.InvalidateMachine, WarmPeerMetadata: peerTunnel.WarmMachines, NativeTransport: peerTunnel.NativeTransport,
 			RelayInventory: func(ctx context.Context) (localapi.RelayInventory, error) {
 				nodes, err := peerTunnel.NativeRelayCandidates(ctx)
 				if err != nil {
@@ -644,4 +645,17 @@ func enrolledConfig(load func() (*config.Config, error), machineID func() (strin
 func menuBarAppInstalled() bool {
 	_, err := os.Stat(hostinstall.TrayExecutable())
 	return err == nil
+}
+
+// refuseOfflineInMaintenance keeps a command from starting a session by the host's own rules while the server is under
+// maintenance. An open terminal that attaches again goes on.
+func refuseOfflineInMaintenance(maintenance func(context.Context) error, open func(context.Context, localapi.Peer, localapi.PeerStreamRequest) (net.Conn, error)) func(context.Context, localapi.Peer, localapi.PeerStreamRequest) (net.Conn, error) {
+	return func(ctx context.Context, peer localapi.Peer, request localapi.PeerStreamRequest) (net.Conn, error) {
+		if request.Offline {
+			if err := maintenance(ctx); err != nil {
+				return nil, err
+			}
+		}
+		return open(ctx, peer, request)
+	}
 }

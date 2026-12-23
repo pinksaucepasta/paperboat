@@ -101,28 +101,38 @@ WHERE i.runtime_hash=$1 AND i.state='active' AND i.claim_complete AND (i.expires
 	return node, err
 }
 
-// UpdateCheck is a node's check-in: the update it should run, or nil. The usage a machine reports is kept only when
+// NodeCheck answers a node's check-in: the update it should run, and on a workspace's own server what to run (nil on Paperboat's).
+type NodeCheck struct {
+	Update *UpdateStatus `json:"update"`
+	Run    *ServerRun    `json:"run,omitempty"`
+}
+
+// UpdateCheck is a node's check-in. The usage a machine reports is kept only when
 // Paperboat runs it; usage that is invalid or cannot be stored is logged and never holds back an update.
-func (s *Service) UpdateCheck(ctx context.Context, credential string, usage *nodemetrics.HostUsage) (*UpdateStatus, error) {
+func (s *Service) UpdateCheck(ctx context.Context, credential string, usage *nodemetrics.HostUsage) (NodeCheck, error) {
+	var out NodeCheck
 	node, err := s.runtimeNode(ctx, credential)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
 	if usage != nil {
 		if err := s.recordHostUsage(ctx, node, *usage); err != nil {
 			slog.Warn("managed_host_usage_not_recorded", "node", node, "error", err)
 		}
 	}
-	var out UpdateStatus
+	if out.Run, err = s.serverRun(ctx, node); err != nil {
+		return out, err
+	}
+	var update UpdateStatus
 	err = s.database.SQL().QueryRowContext(ctx, `SELECT id,target_version,state,updated_at FROM paperboat.selfhost_update_requests
-WHERE node_id=$1 AND state NOT IN `+finishedUpdateStates, node).Scan(&out.ID, &out.TargetVersion, &out.State, &out.UpdatedAt)
+WHERE node_id=$1 AND state NOT IN `+finishedUpdateStates, node).Scan(&update.ID, &update.TargetVersion, &update.State, &update.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return out, nil
 	}
-	if err != nil {
-		return nil, err
+	if err == nil {
+		out.Update = &update
 	}
-	return &out, nil
+	return out, err
 }
 
 func (s *Service) recordHostUsage(ctx context.Context, node string, usage nodemetrics.HostUsage) error {

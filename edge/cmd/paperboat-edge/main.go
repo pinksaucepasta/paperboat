@@ -40,6 +40,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/edgehttp"
 	"github.com/pinksaucepasta/paperboat/edge/internal/forward"
 	"github.com/pinksaucepasta/paperboat/edge/internal/handover"
+	"github.com/pinksaucepasta/paperboat/edge/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/edge/internal/node"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	edgeruntime "github.com/pinksaucepasta/paperboat/edge/internal/runtime"
@@ -218,7 +219,11 @@ func runContext(processCtx context.Context, args []string, reporters ...*reporti
 		inheritance.Certificates = nil
 		fmt.Fprintf(os.Stderr, "handover certificates imported=%d dropped=%v\n", report.Imported, report.Dropped)
 	}
-	if err := service.Start(serving); err != nil {
+	// A signal ends a start that waits for the server (awaitServer).
+	stopWaiting := context.AfterFunc(root, endServing)
+	err = service.Start(serving)
+	stopWaiting()
+	if err != nil {
 		if inheritance != nil {
 			inheritance.Abort()
 		}
@@ -336,7 +341,11 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	nodeReady := make(chan struct{})
 	// Empty when this node has no tunnel name (an address as its host, or no runtime domain): no tunnel then.
 	tunnelHost, _ := carrierTunnelHost(deployment.ConnectorAdvertiseHost, deployment.RuntimeBaseDomain)
-	client, err := control.NewHTTPClient(control.HTTPConfig{CarrierTunnelHost: tunnelHost, NodeReady: nodeReady, BaseURL: deployment.ControlURL, Credential: credential, Timeout: deployment.ControlTimeout, TLS: tlsConfig, ControlTrace: controlTrace, ControlFailure: reporter.ControlFailure, ControlRecovered: reporter.ControlRecovered})
+	maintenanceMode, err := maintenance.Open(filepath.Join(filepath.Dir(cfg.StatePath), "maintenance"))
+	if err != nil {
+		return nil, err
+	}
+	client, err := control.NewHTTPClient(control.HTTPConfig{Maintenance: maintenanceMode, CarrierTunnelHost: tunnelHost, NodeReady: nodeReady, BaseURL: deployment.ControlURL, Credential: credential, Timeout: deployment.ControlTimeout, TLS: tlsConfig, ControlTrace: controlTrace, ControlFailure: reporter.ControlFailure, ControlRecovered: reporter.ControlRecovered})
 	if err != nil {
 		return nil, fmt.Errorf("create control client: %w", err)
 	}
@@ -560,14 +569,21 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		}
 		return false
 	}
-	publicTCP, err := edgehttp.NewPublicTCPListeners(edgehttp.PublicTCPListenerConfig{Entry: ingressAuthority.Entry, RouteGrace: routeGrace, HoldableName: holdableName, Moved: func(host string) bool {
+	publicTCP, err := edgehttp.NewPublicTCPListeners(edgehttp.PublicTCPListenerConfig{Maintenance: maintenanceMode, Entry: ingressAuthority.Entry, RouteGrace: routeGrace, HoldableName: holdableName, Moved: func(host string) bool {
 		return previewRoutes.Moved(host) || runtimeRoutes.Moved(host) || durableRoutes.Moved(host, canonicalRoutes)
 	}, OnFailure: reportPublicTCPFailure(reporter), PreviewHTTPSAuthority: func(ctx context.Context, host string) error {
 		return previewHTTPSMatcher.AuthorizePublicHTTPS(ctx, host, publicPreviewAuthority)
-	}, UnknownNameTLS: certificateSelector.WildcardTLSConfig(), ListenHost: publicListenHost, InfrastructureHostname: deployment.ConnectorAdvertiseHost, CarrierTunnelHostname: tunnelHost, Authority: ingressAuthority, Routes: durableRoutes, Interval: deployment.ControlInterval, StateDir: filepath.Dir(cfg.StatePath)})
+	}, UnknownNameTLS: certificateSelector.WildcardTLSConfig(), ListenHost: publicListenHost, InfrastructureHostname: deployment.ConnectorAdvertiseHost, CarrierTunnelHostname: tunnelHost, Relay: ownRelay(deployment.SelfHosted, typedMetrics), Authority: ingressAuthority, Routes: durableRoutes, Interval: deployment.ControlInterval, StateDir: filepath.Dir(cfg.StatePath)})
 	if err != nil {
 		return nil, fmt.Errorf("configure public TCP listeners: %w", err)
 	}
+	maintenanceMode.OnChange(func() {
+		if !maintenanceMode.On() {
+			client.RoutesChanged()
+			ingressAuthority.RetryNow()
+		}
+		publicTCP.Wake()
+	})
 	persistence := edgeruntime.Persistence{Path: cfg.StatePath, Restore: func(store.State) error { return nil }, Snapshot: snapshotState}
 	carrierEndpoint, err := carrierEndpointFromDeployment(deployment)
 	if err != nil {
@@ -753,6 +769,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		return nil, fmt.Errorf("create edge gateway: %w", err)
 	}
 	privateAccessBridge, err := edgehttp.NewPrivateAccessStreamBridge(edgehttp.PrivateAccessStreamBridgeConfig{
+		Maintenance: maintenanceMode,
 		IdleTimeout: deployment.PublicTCPIdle(),
 		OnFailure: func(ctx context.Context, phase string, cause error) {
 			if reporting.SupportReference(ctx) == "" {
@@ -789,7 +806,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	if err != nil {
 		return nil, fmt.Errorf("create gateway request telemetry: %w", err)
 	}
-	gatewayHandler := gatewayRequestTelemetry.Handler(publicIngressHandler(deployment.ConnectorAdvertiseHost, cfg.HealthAddress, gateway, reporter))
+	gatewayHandler := gatewayRequestTelemetry.Handler(publicIngressHandler(deployment.ConnectorAdvertiseHost, cfg.HealthAddress, edgehttp.Maintenance(maintenanceMode, gateway), reporter))
 	carrierComponent := carrier
 	var carrierService *datacarrier.HTTPService // nil when a test injects the component; the tunnel then refuses to=edge
 	if carrierComponent == nil {
@@ -828,7 +845,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	if forwarding != nil {
 		peerDatagrams = forwarding.mesh
 	}
-	assembly, err := edgeruntime.NewAssembly(edgeruntime.AssemblySpec{HTTP3Datagrams: peerDatagrams, Reporter: reporter, Persistence: persistence, Control: controlDependency, Carrier: carrierComponent, Certificates: certificateWorker, Runtime: runtimeWorker, Node: nodeWorker, Routes: componentPair{first: ingressAuthority, second: routeWorker}, PublicTCP: publicTCP, Usage: usageComponent, GatewayAddress: deployment.PublicHTTPSListenAddress, GatewayHandler: publicHandler, GatewayTLS: publicTLS, HTTP3Admit: publicTCP.AdmitHTTP3, GatewayWrapListener: func(listener net.Listener) (net.Listener, error) {
+	assembly, err := edgeruntime.NewAssembly(edgeruntime.AssemblySpec{HTTP3Datagrams: peerDatagrams, Reporter: reporter, Persistence: persistence, Control: componentPair{first: awaitServer{client: client, interval: deployment.ControlInterval}, second: controlDependency}, Carrier: carrierComponent, Certificates: certificateWorker, Runtime: runtimeWorker, Node: nodeWorker, Routes: componentPair{first: ingressAuthority, second: routeWorker}, PublicTCP: publicTCP, Usage: usageComponent, GatewayAddress: deployment.PublicHTTPSListenAddress, GatewayHandler: publicHandler, GatewayTLS: publicTLS, HTTP3Admit: publicTCP.AdmitHTTP3, GatewayWrapListener: func(listener net.Listener) (net.Listener, error) {
 		return publicTCP.WrapTLSListener(listener, func(host string) bool {
 			if host == deployment.ConnectorAdvertiseHost {
 				return true
@@ -1431,6 +1448,15 @@ func serviceEvent(ctx context.Context, reporter *reporting.Reporter, code string
 }
 
 // componentPair starts first then second and shuts them down in reverse order.
+// awaitServer holds the start while the server is in maintenance. The public listeners are open already.
+type awaitServer struct {
+	client   *control.HTTPClient
+	interval time.Duration
+}
+
+func (a awaitServer) Start(ctx context.Context) error { return a.client.AwaitServer(ctx, a.interval) }
+func (a awaitServer) Shutdown(context.Context) error  { return nil }
+
 type componentPair struct{ first, second edgeruntime.Component }
 
 func (p componentPair) Start(ctx context.Context) error {

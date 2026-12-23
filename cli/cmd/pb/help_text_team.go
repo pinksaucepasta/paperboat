@@ -138,7 +138,7 @@ invitations. This only displays it; use accept, decline or cancel-invite to act 
 	"pb team machine share": {
 		Long: `Share your personal machine with the team. You keep ownership; sharing alone lets nobody
 use the machine, so add a grant with pb team machine grant. If the team requires approval for
-new machines (pb team machine approval), the machine waits until an owner or admin accepts it.
+new machines (approve_new_machines in its access policy), the machine waits until an owner or admin accepts it.
 ` + teamGenerationNote,
 		Example: `
   pb team machine share acme m_abc123`},
@@ -188,10 +188,4 @@ name, state and who asked. Prints "No machines are waiting." when there are none
 		Example: `
   pb team machine requests acme
   pb team machine requests acme --json`},
-	"pb team machine approval": {
-		Long: `Choose whether machines members add to the team wait for an owner or admin. With on, a new
-machine waits until pb team machine approve; with off, it joins right away.`,
-		Example: `
-  pb team machine approval acme on
-  pb team machine approval acme off`},
 }
