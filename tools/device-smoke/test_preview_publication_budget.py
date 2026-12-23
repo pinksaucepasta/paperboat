@@ -23,7 +23,7 @@ class PreviewPublicationBudget(unittest.TestCase):
                 if ttl == '60s':
                     raise RuntimeError('user TTL expired while publication was pending')
                 identity = 'prv_fixture_' + str(len(leases))
-                leases[identity] = {'schema': 'paperboat.preview-tunnel/v1',
+                leases[identity] = {'schema': 'paperboat.tunnel/v1',
                                     'kind': 'preview_lease', 'id': identity,
                                     'state': 'ready', 'endpoint': 'https://preview.example.test'}
                 return dict(leases[identity])

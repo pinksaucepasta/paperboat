@@ -24,7 +24,7 @@ def receipt_timestamp(value):
 
 
 def receipt_value(receipt, field, expected_id=None):
-    if not isinstance(receipt, dict) or receipt.get('schema') != 'paperboat.preview-tunnel/v1' or receipt.get('kind') != 'preview_lease':
+    if not isinstance(receipt, dict) or receipt.get('schema') != 'paperboat.tunnel/v1' or receipt.get('kind') != 'preview_lease':
         raise ValueError('missing canonical preview resource')
     identity = receipt.get('id')
     if not isinstance(identity, str) or not re.fullmatch(r'[A-Za-z0-9_-]{3,128}', identity):

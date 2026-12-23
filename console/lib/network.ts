@@ -274,12 +274,12 @@ export const saveEdgePair = (workspace: string, choice: PairChoice) =>
     fallback_region: choice.fallbackRegion,
   })
 
-/** A preview or tunnel still running on the current edges: what blocks a switch (409 previews_running). */
+/** A preview or tunnel still running on the current edges: what blocks a switch (409 tunnels_running). */
 export type LiveItem = { kind: "preview" | "tunnel"; id: string; name: string }
 
-/** What the server refused a switch for, from its 409 `previews_running` error; undefined for any other error. */
+/** What the server refused a switch for, from its 409 `tunnels_running` error; undefined for any other error. */
 export function liveOf(error: unknown): { count: number; items: LiveItem[] } | undefined {
-  if (!(error instanceof ApiError) || error.code !== "previews_running") return undefined
+  if (!(error instanceof ApiError) || error.code !== "tunnels_running") return undefined
   const details = (error.details ?? {}) as { count?: number; items?: LiveItem[] }
   const items = Array.isArray(details.items) ? details.items : []
   return { count: Number(details.count ?? items.length), items }

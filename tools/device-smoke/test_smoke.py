@@ -415,10 +415,10 @@ on() {
   case "$*" in
     *'preview stop '*)
       printf '%s' "$*" > "$STOP_COMMAND"
-      printf '{"schema":"paperboat.preview-tunnel/v1","kind":"preview_lease","id":"%s","state":"%s"}\n' "$STOP_ID" "$STOP_STATE"
+      printf '{"schema":"paperboat.tunnel/v1","kind":"preview_lease","id":"%s","state":"%s"}\n' "$STOP_ID" "$STOP_STATE"
       return "$STOP_EXIT" ;;
     *'--background'*)
-      printf '%s\n' '{"schema":"paperboat.preview-tunnel/v1","kind":"preview_lease","id":"preview_owned","endpoint":"https://preview.example.test","state":"ready"}'
+      printf '%s\n' '{"schema":"paperboat.tunnel/v1","kind":"preview_lease","id":"preview_owned","endpoint":"https://preview.example.test","state":"ready"}'
       return "$CREATE_EXIT" ;;
     *) return 0 ;;
   esac

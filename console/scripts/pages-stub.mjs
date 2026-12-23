@@ -1455,7 +1455,7 @@ function change(method, path, body) {
     if (body.name === "over-limit")
       return {
         refused: 409,
-        code: "preview_limit_reached",
+        code: "tunnel_limit_reached",
         message:
           "This workspace has reached its plan's limit of 5 active tunnels. Stop one you no longer need, or upgrade your plan.",
       }

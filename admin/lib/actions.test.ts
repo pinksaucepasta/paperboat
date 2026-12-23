@@ -56,8 +56,8 @@ test("the install command is the installer one-liner with the node's name, regio
 })
 
 test("an edge or both gets the server's route domains and a relay does not", () => {
-  const flags = ["--preview-domain", "p.example.test", "--tunnel-domain", "t.example.test", "--runtime-domain", "r.example.test", "--browser-access"]
-  const tail = " --preview-domain p.example.test --tunnel-domain t.example.test --runtime-domain r.example.test --browser-access"
+  const flags = ["--tunnel-domain", "t.example.test", "--runtime-domain", "r.example.test", "--browser-access"]
+  const tail = " --tunnel-domain t.example.test --runtime-domain r.example.test --browser-access"
   const head = "curl -fsSL https://get.example.test/selfhost | sh -s -- "
   expect(installCommand(installer, "tunnel", "asia-sin-1.example.test", "asia", "sin-1", flags)).toBe(head + "--edge --endpoint-host asia-sin-1.example.test --region asia --name sin-1" + tail)
   expect(installCommand(installer, "both", "asia-sin-1.example.test", "asia", "sin-1", flags)).toBe(head + "--both --endpoint-host asia-sin-1.example.test --region asia --name sin-1" + tail)

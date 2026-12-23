@@ -1516,7 +1516,7 @@ export interface paths {
         get: operations["get_v1_edges_pair"];
         /**
          * Choose a workspace's primary and backup region
-         * @description Pass kind managed with two region ids from GET /v1/edges, or kind self_hosted with two regions of your own servers (the region you named when enrolling them). The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again; every own server of the two regions joins the pool. Switching between Paperboat's regions and your own servers is refused with 409 previews_running (details.count, and details.items: the first 50 running things as {kind: preview|tunnel, id, name}) while the workspace has running previews or tunnels. A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.
+         * @description Pass kind managed with two region ids from GET /v1/edges, or kind self_hosted with two regions of your own servers (the region you named when enrolling them). The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again; every own server of the two regions joins the pool. Switching between Paperboat's regions and your own servers is refused with 409 tunnels_running (details.count, and details.items: the first 50 running things as {kind: preview|tunnel, id, name}) while the workspace has running previews or tunnels. A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.
          */
         put: operations["put_v1_edges_pair"];
         post?: never;
@@ -11374,7 +11374,7 @@ export interface components {
         };
         PreviewTunnelOperation: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "operation";
             id: string;
@@ -11425,7 +11425,7 @@ export interface components {
         };
         TunnelRoute: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "route";
             id: string;
@@ -11541,7 +11541,7 @@ export interface components {
         };
         TunnelDomain: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "domain_binding";
             id: string;
@@ -11591,7 +11591,7 @@ export interface components {
         };
         TunnelLogEntry: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "log_entry";
             id: string;
@@ -11620,7 +11620,7 @@ export interface components {
         };
         PreviewTunnelError: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "error";
             code: string;
@@ -11645,7 +11645,7 @@ export interface components {
         };
         PreviewLease: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "preview_lease";
             id: string;
@@ -11747,7 +11747,7 @@ export interface components {
         };
         Tunnel: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "tunnel";
             id: string;
@@ -11876,7 +11876,7 @@ export interface components {
         };
         PreviewTunnelEvent: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "event";
             id: string;
@@ -11905,7 +11905,7 @@ export interface components {
         };
         PreviewTunnelHealth: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "health";
             /** @enum {string} */
@@ -12417,7 +12417,7 @@ export interface components {
         };
         privateAccessCarrierAdmission: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "private_access_carrier_admission";
             account_id: string;
@@ -12461,7 +12461,7 @@ export interface components {
         };
         privateAccessCarrierSnapshot: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "private_access_carrier_snapshot";
             /** @constant */
@@ -12499,7 +12499,7 @@ export interface components {
         };
         privateAccessGrantResponse: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "private_access_authorization";
             grant: string;
@@ -12544,7 +12544,7 @@ export interface components {
         };
         privateAccessDecision: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "private_access_authorization";
             decision_id: string;
@@ -12676,7 +12676,7 @@ export interface components {
         };
         PreviewDomain: {
             /** @constant */
-            schema: "paperboat.preview-tunnel/v1";
+            schema: "paperboat.tunnel/v1";
             /** @constant */
             kind: "domain_binding";
             id: string;
@@ -20576,7 +20576,7 @@ export interface operations {
             };
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
-            /** @description previews_running: the switch would strand running previews or tunnels; details.count says how many and details.items names them. */
+            /** @description tunnels_running: the switch would strand running previews or tunnels; details.count says how many and details.items names them. */
             409: {
                 headers: {
                     [name: string]: unknown;

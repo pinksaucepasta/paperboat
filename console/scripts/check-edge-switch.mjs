@@ -1,7 +1,7 @@
 // Browser check for Network > Regions > Routing > Tunnels and previews > Change: switching between Paperboat's regions and your own regions while
 // previews and tunnels run, plus the Drain / Drain and move / Resume menu of your own machines (each row sits on its
 // region's page, under Edges, and draining is the installation's explicit `draining` flag). The server API is stubbed (no account or server needed), so the
-// check shows what the dialog does with the 409 `previews_running` answer and the three follow-ups: the refusal
+// check shows what the dialog does with the 409 `tunnels_running` answer and the three follow-ups: the refusal
 // lists what runs by name, "Stop these and switch" stays disabled until "switch regions" is typed, confirming
 // stops each (preview ended, tunnel paused) before asking again, and the dialog then shows the
 // cutover view with each tunnel hostname's DNS state. Users see regions only: no operator column, host or node.
@@ -42,7 +42,7 @@ const state = {
   posts: [],
 }
 const tunnel = (desired) => ({
-  schema: "paperboat.preview-tunnel/v1", kind: "tunnel", id: "tn1", account_id: "user", name: "api tunnel", desired_state: desired,
+  schema: "paperboat.tunnel/v1", kind: "tunnel", id: "tn1", account_id: "user", name: "api tunnel", desired_state: desired,
   access_mode: "public", etag: '"1"', generation: 1, stable_endpoint: "https://api.example.test", stable_endpoint_id: "e1",
   created_by_host_id: "m1", created_by_actor_id: "u", summary_code: "pending", created_at: now, updated_at: now,
 })
@@ -67,7 +67,7 @@ await context.route("**/api/v1/**", async (route) => {
     if (state.stopped.length < state.live.length)
       return route.fulfill({
         status: 409, contentType: "application/json",
-        body: JSON.stringify({ error: { code: "previews_running", message: "Stop this workspace's running previews and tunnels first.", details: { count: state.live.length, items: state.live } } }),
+        body: JSON.stringify({ error: { code: "tunnels_running", message: "Stop this workspace's running previews and tunnels first.", details: { count: state.live.length, items: state.live } } }),
       })
     state.kind = "self_hosted"
     return ok(route, { kind: "self_hosted", primary: region("home", "home"), fallback: region("lab", "lab") })
@@ -93,7 +93,7 @@ await context.route("**/api/v1/**", async (route) => {
   if (path === "tunnels/tn1/pause") { state.stopped.push("tunnel"); return ok(route, tunnel("paused")) }
   if (path === "tunnels") return ok(route, { items: [tunnel("paused")], total: 1 })
   if (path === "tunnels/tn1/domains")
-    return ok(route, { items: [{ schema: "paperboat.preview-tunnel/v1", kind: "domain_binding", id: "d1", account_id: "user", tunnel_id: "tn1", hostname: "api.myapp.example.test", route_id: "r1", state: state.kind === "managed" ? "ready" : "waiting_dns", match_type: "exact", dns: { target: "198.51.100.7" }, certificate: { state: "pending" }, generation: 2, etag: '"2"' }], total: 1 })
+    return ok(route, { items: [{ schema: "paperboat.tunnel/v1", kind: "domain_binding", id: "d1", account_id: "user", tunnel_id: "tn1", hostname: "api.myapp.example.test", route_id: "r1", state: state.kind === "managed" ? "ready" : "waiting_dns", match_type: "exact", dns: { target: "198.51.100.7" }, certificate: { state: "pending" }, generation: 2, etag: '"2"' }], total: 1 })
   reads.push(`${method} ${path}`)
   return ok(route, { items: [], total: 0 })
 })

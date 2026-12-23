@@ -12,16 +12,16 @@ const choice = { kind: "self_hosted" as const, primaryRegion: "r1", fallbackRegi
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } })
 const tunnel = (desired: string) => ({
-  schema: "paperboat.preview-tunnel/v1", kind: "tunnel", id: "t1", account_id: "u", name: "n", desired_state: desired,
+  schema: "paperboat.tunnel/v1", kind: "tunnel", id: "t1", account_id: "u", name: "n", desired_state: desired,
   access_mode: "public", etag: '"1"', generation: 1, stable_endpoint_id: "e", stable_endpoint: "https://t.example.test",
   created_by_host_id: "m", created_by_actor_id: "u", summary_code: "pending", created_at: "2026-11-18T12:00:00Z", updated_at: "2026-11-18T12:00:00Z",
 })
 const refusal = (items: unknown[], count = items.length) =>
-  json(409, { error: { code: "previews_running", message: "m", details: { count, items } } })
+  json(409, { error: { code: "tunnels_running", message: "m", details: { count, items } } })
 
 test("a refusal names what runs; any other error does not", () => {
   const items = [{ kind: "preview" as const, id: "p1", name: "https://a.example.test" }]
-  const error = new ApiError(409, "previews_running", "m", { count: 1, items })
+  const error = new ApiError(409, "tunnels_running", "m", { count: 1, items })
   expect(liveOf(error)).toEqual({ count: 1, items })
   expect(liveOf(new ApiError(409, "other", "m", { count: 1, items }))).toBeUndefined()
   expect(liveOf(new Error("x"))).toBeUndefined()
@@ -56,7 +56,7 @@ test("switching stops what the server names, each its own way, and asks again un
 
 test("a refusal that names nothing stops nothing and is shown as it is", async () => {
   globalThis.fetch = (async () => refusal([], 2)) as unknown as typeof fetch
-  await expect(switchEdgesStoppingLive("personal", choice)).rejects.toMatchObject({ code: "previews_running" })
+  await expect(switchEdgesStoppingLive("personal", choice)).rejects.toMatchObject({ code: "tunnels_running" })
 })
 
 test("the pair is saved as regions, and drain and resume name the installation and the move", async () => {

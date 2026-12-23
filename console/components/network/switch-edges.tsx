@@ -13,7 +13,7 @@ import { useShellState } from "@/lib/use-shell-state"
 
 /*
  * Changing between Paperboat's regions and your own strands what runs on the old ones, so the
- * server refuses while previews or tunnels run (409 previews_running) and names them. These are the dialog's two follow-ups: list what is running and stop it after a typed
+ * server refuses while previews or tunnels run (409 tunnels_running) and names them. These are the dialog's two follow-ups: list what is running and stop it after a typed
  * confirmation, then, once the regions changed, say what to start again and how the domains are doing.
  */
 

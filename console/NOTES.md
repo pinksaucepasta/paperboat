@@ -303,7 +303,7 @@ Server gaps the UI works around:
 
 ## Previews and tunnels
 
-One server resource (`paperboat.preview-tunnel/v1`) with two lifecycles. The console lists,
+One server resource (`paperboat.tunnel/v1`) with two lifecycles. The console lists,
 inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps:
 
 - **One New tunnel dialog.** On your own machine it makes a tunnel (with `expires_at` when it is for a while); on a machine
@@ -465,7 +465,7 @@ panel lists nodes. Gaps:
 - Per-tunnel placement (`/v1/selfhost/placements/...`) isn't in the console yet; it belongs on
   the tunnel's page once a workspace uses its own tunnel servers.
 - The server rejects switching tunnel servers while previews or tunnels run
-  (409 `previews_running`, `details.items` names them; browser terminals always use Paperboat's edges and never block it). Change edges lists them and, after a typed
+  (409 `tunnels_running`, `details.items` names them; browser terminals always use Paperboat's edges and never block it). Change edges lists them and, after a typed
   confirmation, stops them (previews end, tunnels pause) and switches; then it shows
   the workspace's tunnel hostnames with their DNS and certificate state, as the server points them at
   the new edges. It lists the first ten tunnels' hostnames: there is no workspace-wide hostname list.
