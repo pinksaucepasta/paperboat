@@ -24,7 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorinfra"
-	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
+	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
@@ -247,13 +247,9 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	cfg := config.Default()
 	cfg.HTTP.AllowedOrigins = []string{"http://localhost:3000"}
 	cfg.HTTP.BrowserLoginOrigin = "http://localhost:3000"
-	reportingService, err := operatorreporting.New(store, audit.NewWriter(store), operatorreporting.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
 	infrastructureService := operatorinfra.NewService(store, strings.Repeat("infra-test-key", 3))
 	serverNodes := &servernodes.Enroller{DB: store, Config: cfg, Dial: func(_ context.Context, a string) (string, error) { return a, nil }}
-	router := NewRouter(Options{ServerNodes: serverNodes, OperatorInfrastructure: infrastructureService, OperatorReporting: reportingService, Config: cfg, Auth: service, OperatorAuth: operatorService, Operator: operator.NewService(store), OperatorActions: operatoractions.NewService(store), OperatorAudit: audit.NewWriter(store), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	router := NewRouter(Options{ServerNodes: serverNodes, OperatorInfrastructure: infrastructureService, Config: cfg, Auth: service, OperatorAuth: operatorService, Operator: operator.NewService(store), OperatorActions: operatoractions.NewService(store), OperatorAudit: audit.NewWriter(store), Selfhost: &SelfhostHandlers{Service: selfhost.New(store, strings.Repeat("k", 32))}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	request := func(method, path, body string, csrf bool, extra ...map[string]string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Header.Set("Origin", "http://localhost:3000")
@@ -285,7 +281,7 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 			t.Fatalf("non-operator reached %s %s: %d %s", c[0], c[1], r.Code, r.Body.String())
 		}
 	}
-	withoutToken, _ := json.Marshal(map[string]string{"email": operatorEmail, "password": operatorPassword})
+	withoutToken, _ := json.Marshal(map[string]string{"email": operatorEmail, "password": operatorPassword, "name": "Root"})
 	if r := request("POST", "/v1/operator/setup", string(withoutToken), false); r.Code != 400 {
 		t.Fatalf("operator setup with only the configured email: %d %s", r.Code, r.Body.String())
 	}
@@ -293,7 +289,7 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	credentials, _ := json.Marshal(map[string]string{"email": operatorEmail, "token": setupToken, "password": operatorPassword})
+	credentials, _ := json.Marshal(map[string]string{"email": operatorEmail, "token": setupToken, "password": operatorPassword, "name": "Root"})
 	if r := request("POST", "/v1/operator/setup", string(credentials), false); r.Code != 200 {
 		t.Fatalf("operator setup: %d %s", r.Code, r.Body.String())
 	} else {
@@ -340,17 +336,17 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	if r := request("POST", "/v1/operator/logout", "{}", false); r.Code != 403 {
 		t.Fatalf("operator logout accepted without CSRF: %d", r.Code)
 	}
+	if r := request("GET", "/v1/operator/me", "", false); r.Code != 200 || !strings.Contains(r.Body.String(), `"features":[]`) {
+		t.Fatalf("a server someone runs themselves offers what only ours has: %d %s", r.Code, r.Body.String())
+	}
 	if r := request("GET", path, "", false); r.Code != 200 || !strings.Contains(r.Body.String(), "staff@example.test") {
 		t.Fatalf("audited read: %d %s", r.Code, r.Body.String())
 	}
 
-	for _, path := range []string{"/v1/admin/support"} {
+	for _, path := range []string{"/v1/admin/support?account=" + user.ID, "/v1/admin/overview", "/v1/admin/search?q=nobody", "/v1/admin/blocks", "/v1/admin/teams"} {
 		if response := request("GET", path, "", false); response.Code != 200 {
 			t.Fatalf("connected operator evidence %s: %d %s", path, response.Code, response.Body.String())
 		}
-	}
-	if response := request("GET", "/v1/admin/sentry/issues", "", false); response.Code != 503 || !strings.Contains(response.Body.String(), "sentry_not_configured") {
-		t.Fatalf("Sentry disabled state %d", response.Code)
 	}
 	if response := request("GET", "/v1/admin/release-authority/requests", "", false); response.Code != 503 || !strings.Contains(response.Body.String(), "release_authority_not_configured") {
 		t.Fatalf("release authority disabled state %d %s", response.Code, response.Body.String())
@@ -378,6 +374,14 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	}
 	if _, err = store.Pool().Exec(ctx, `INSERT INTO selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete) VALUES($1,$1,decode(md5($1)||md5($1),'hex'),decode(md5($1)||md5($1),'hex'),'\x00','managed fixture','relay','global','global',$1,true)`, nodeID); err != nil {
 		t.Fatal(err)
+	}
+	// Ours are one list, a customer's are part of their record: the first cannot be asked for the second.
+	for path, want := range map[string]int{"/v1/admin/selfhost/installations": 200, "/v1/admin/selfhost/installations?scope_kind=account&scope_id=" + user.ID: 400,
+		"/v1/admin/accounts/" + user.ID + "/servers?limit=5": 200, "/v1/admin/teams/team_none/servers": 200} {
+		listed := request("GET", path, "", false)
+		if ours := strings.Contains(listed.Body.String(), nodeID); listed.Code != want || ours != (path == "/v1/admin/selfhost/installations") {
+			t.Fatalf("%s: %d %s", path, listed.Code, listed.Body.String())
+		}
 	}
 	if listed := request("GET", "/v1/admin/nodes", "", false); listed.Code != 200 || !strings.Contains(listed.Body.String(), nodeID) || strings.Contains(listed.Body.String(), "credential") {
 		t.Fatal("node list", listed.Code, listed.Body.String())
@@ -434,7 +438,7 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 		t.Fatalf("connected unban: %d %s", r.Code, r.Body.String())
 	}
 	var n int
-	if err = store.Pool().QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE actor_user_id=$1 AND event_type='operator.read'`, operatorID).Scan(&n); err != nil || n != 1 {
+	if err = store.Pool().QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE actor_user_id=$1 AND event_type='customer_record.opened' AND resource_id=$2`, operatorID, user.ID).Scan(&n); err != nil || n != 1 {
 		t.Fatal("read audit missing", err, n)
 	}
 	checkServerNodeRoutes(t, ctx, store, request)

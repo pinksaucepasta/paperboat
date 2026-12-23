@@ -43,10 +43,7 @@ WHERE w.id=$1 FOR UPDATE OF w`, id, at).Scan(&team, &start, &end, &anchor, &cata
 	if err != nil {
 		return out, err
 	}
-	out.included = policy.PersonalAllowanceBytes
-	if team.Valid {
-		out.included = policy.TeamAllowanceBytes
-	}
+	out.included = policy.PersonalAllowanceBytes // Free's, also for a team whose plan ended
 	out.start = time.Date(at.UTC().Year(), at.UTC().Month(), 1, 0, 0, 0, 0, time.UTC)
 	out.end = out.start.AddDate(0, 1, 0)
 	out.providerEnd = end

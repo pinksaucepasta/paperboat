@@ -163,7 +163,7 @@ export function formatPlatform(platform: string): string {
 }
 
 /** "1 variable", "3 variables". */
-export const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+export const count = (n: number, one: string, many: string) => `${formatCount(n)} ${n === 1 ? one : many}`
 
 /** "12,480". */
 export const formatCount = (n: number) => n.toLocaleString("en-US")

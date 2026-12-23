@@ -4,15 +4,15 @@ Every `pb`, edge and relay checks for updates against signed metadata. Each role
 metadata past it, so a lapsed role stops all updates until it is re-signed. The server only serves the files; it
 holds no signing key.
 
-| Role | Lifetime | Re-signed by | Alert (admin bell + Overview "release_metadata") |
+| Role | Lifetime | Re-signed by | Shown on Problems in admin |
 |---|---|---|---|
 | timestamp | 24 h | the `TUF metadata refresh` workflow, every 6 h | under 12 h left |
 | snapshot | 7 d | the same refresh | under 3 d left |
 | targets | 90 d | every publish, rollout change, or `refresh-targets` | under 14 d left |
 | root | about 2 years (v1 expires 2028-10-13) | offline root key ceremony | under 90 d left |
 
-The limits live in `releases.ExpiryWarnBefore` (`server/internal/releases/expiry.go`). A warning is "degraded" on
-Overview, "failed" once a role has expired; the bell shows one notice per role and expiry.
+The limits live in `releases.ExpiryWarnBefore` (`server/internal/releases/expiry.go`). Problems in admin
+shows it under "Waiting for you" until the role is signed again.
 
 ## Check
 
@@ -20,7 +20,7 @@ Overview, "failed" once a role has expired; the bell shows one notice per role a
 cd cli && PAPERBOAT_TUF_CI=1 go run ./tools/tuf-repository status -repository DIR
 ```
 
-prints version and expiry of all four roles. Or open Overview in admin and read the `release_metadata` row.
+prints version and expiry of all four roles. Or read `release_metadata` in `GET /v1/admin/status`.
 
 ## Timestamp or snapshot is close to expiry
 

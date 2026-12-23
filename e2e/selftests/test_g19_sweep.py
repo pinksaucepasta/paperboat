@@ -11,6 +11,7 @@ import unittest
 from e2e.core import config
 
 CONSOLE = config.REPO / 'console'
+SHARED = config.REPO / 'packages/ui'
 BROWSER = config.REPO / 'e2e' / 'suites' / 'golden' / 'browser'
 SWEEP = BROWSER / 'sweep.mjs'
 NODE = shutil.which('node')
@@ -48,15 +49,20 @@ def app_routes(root):
     return found
 
 
+def source_of(name):
+    """A console source by its path: the console's own file, else the one it shares (packages/ui, imported as @/…)."""
+    return next(root / name for root in (CONSOLE, SHARED) if (root / name).is_file())
+
+
 def refetch_files():
-    """console source files that poll: path relative to console/ -> their refetchInterval lines (`false` turns a poll off)."""
+    """console source files that poll: path as the console imports it -> their refetchInterval lines (`false` turns a poll off)."""
     found = {}
-    for path in list(CONSOLE.glob('lib/**/*.ts*')) + list(CONSOLE.glob('components/**/*.ts*')):
+    for root, path in [(root, path) for root in (CONSOLE, SHARED) for part in ('lib', 'components') for path in root.glob(part + '/**/*.ts*')]:
         if path.name.endswith(('.test.ts', '.test.tsx')) or 'node_modules' in path.parts:
             continue
         lines = [line for line in path.read_text(encoding='utf-8').splitlines() if re.search(r'refetchInterval:(?!\s*false\b)|window\.setInterval|\bsetInterval\(', line)]
         if lines:
-            found[str(path.relative_to(CONSOLE))] = lines
+            found[str(path.relative_to(root))] = lines
     return found
 
 
@@ -169,7 +175,7 @@ class Polls(unittest.TestCase):
     def test_each_table_interval_is_in_its_source(self):
         constants = {'terminalRefreshMs': 60000}  # intervals the source names, not spells
         for poll in node('s.POLLS'):
-            text = (CONSOLE / poll['source']).read_text(encoding='utf-8')
+            text = source_of(poll['source']).read_text(encoding='utf-8')
             wanted = poll['every'] * 1000
             numbers = {int(n.replace('_', '')) for n in re.findall(r'\b(\d[\d_]*)\b', text)}
             by_name = any(name in text and value == wanted for name, value in constants.items())

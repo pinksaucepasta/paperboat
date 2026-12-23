@@ -285,8 +285,7 @@ both), whether a team can also lock a feature on, and how it sits next to the ex
 Today the panel changes the Free monthly allowance and a product's allowance, and overrides counts for one workspace. Plan-wide speed
 caps (slow speed after the allowance, relay speed, terminal cap), count limits (machines, previews and tunnels, browser terminals,
 public TCP, viewers) and the team per-seat allowance are server configuration and need a restart. Make all of them editable per plan
-in the panel, audited, and picked up by servers, edges and relays without a restart. Check first whether the panel's team allowance
-field changes a paid team's pool at all (the pool is TeamPerSeatBytes times seats).
+in the panel, audited, and picked up by servers, edges and relays without a restart.
 
 ### Regions per plan (user 2026-11-24)
 

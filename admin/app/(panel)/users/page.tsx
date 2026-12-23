@@ -1,45 +1,71 @@
 "use client"
 
-import { useMemo } from "react"
-import { BanState } from "@/components/ban-state"
-import { DataTable } from "@/components/data-table"
-import { RecordLink, userHref } from "@/components/links"
+import { ProhibitIcon } from "@phosphor-icons/react"
+import { BanDialog, UnbanDialog } from "@/components/customers/ban"
+import { DataTable, Name } from "@/components/data-table"
+import { userHref } from "@/components/links"
 import { ListToolbar } from "@/components/list-toolbar"
 import { Page } from "@/components/page"
+import { copyAction, type RowAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
-import { Mono } from "@/components/values"
-import type { Data } from "@/lib/api"
+import { useCan, useFeature, type Data, type Schemas } from "@/lib/api"
+import { paymentFailed, planName } from "@/lib/customers"
+import { formatCount } from "@/lib/format"
 import { useCursorList } from "@/lib/paging"
 import { useUrlParam, useUrlSearch } from "@/lib/url-state"
 
-type Accounts = Data<"/v1/admin/accounts">
+const banAction = (a: Schemas["OperatorAccount"]): RowAction[] => {
+  const customer = { kind: "accounts", id: a.id, name: a.display_name || a.primary_email, confirm: a.primary_email, revision: a.version } as const
+  if (a.status === "deleted") return []
+  return a.status === "suspended"
+    ? [{ key: "unban", label: "Lift ban", dialog: (c) => <UnbanDialog {...c} customer={customer} /> }]
+    : [{ key: "ban", label: "Ban", icon: ProhibitIcon, destructive: true, dialog: (c) => <BanDialog {...c} customer={customer} /> }]
+}
 
 export default function UsersPage() {
+  const admin = useCan("admin")
+  const sells = useFeature("billing")
   const [typed, setQ, q] = useUrlSearch("q")
-  const [status, setStatus] = useUrlParam("status")
-  const filters = useMemo(() => ({ q, status }), [q, status])
-  const list = useCursorList<Accounts>("/v1/admin/accounts", filters)
+  const [plan, setPlan] = useUrlParam("plan")
+  const [state, setState] = useUrlParam("state")
+  const list = useCursorList<Data<"/v1/admin/accounts">>("/v1/admin/accounts", { q, plan, state })
+  const filtered = Boolean(q || plan || state)
   return (
     <Page title="Users">
       <div className="flex flex-col gap-3">
         <ListToolbar
-          search={{ placeholder: "Email, name or id", value: typed, onChange: setQ }}
-          filters={[{ key: "status", label: "Status", value: status, onChange: (v) => setStatus(v ?? ""), options: { active: "Active", suspended: "Banned" } }]}
+          search={{ value: typed, onChange: setQ, placeholder: "Search by name or email" }}
+          filters={[
+            { key: "state", label: "State", value: state || undefined, onChange: (v) => setState(v ?? ""), options: { active: "Active", ...(sells && { unpaid: "Payment failed" }), banned: "Banned", deleted: "Deleted" } },
+            ...(sells ? [{ key: "plan", label: "Plan", value: plan || undefined, onChange: (v?: string) => setPlan(v ?? ""), options: { free: "Free", pro: "Paid or given" } }] : []),
+          ]}
+          summary={list.data && `${formatCount(list.data.total)}${list.data.total_capped ? "+" : ""} users`}
         />
         <DataTable
-          what="users"
+          what="the users"
           list={list}
           rows={(d) => d.accounts}
           rowKey={(a) => a.id}
-          rowHref={(a) => userHref(a.id)}
-          empty="No users match."
+          empty={filtered ? "No users match." : "No users yet."}
           columns={[
-            { header: "Email", cell: (a) => <RecordLink href={userHref(a.id)}>{a.primary_email}</RecordLink> },
-            { header: "Name", className: "hidden max-w-56 md:table-cell", cell: (a) => a.display_name },
-            { header: "Status", cell: (a) => <BanState banned={a.status === "suspended"} state={a.status} reason={a.ban_reason} /> },
-            { header: "ID", className: "hidden lg:table-cell", cell: (a) => <Mono>{a.id}</Mono> },
-            { header: "Joined", className: "hidden md:table-cell", cell: (a) => <Time iso={a.created_at} relative /> },
+            {
+              header: "User",
+              cell: (a) => (
+                <Name
+                  href={userHref(a.id)}
+                  title={a.display_name || a.primary_email || "Deleted user"}
+                  below={a.display_name ? a.primary_email : undefined}
+                  wrong={a.status === "suspended" ? "down" : undefined}
+                  mark={a.status === "suspended" && <span className="trim-cap text-xs text-destructive">Banned</span>}
+                />
+              ),
+            },
+            ...(sells ? [{ header: "Plan", className: "hidden w-36 sm:table-cell", cell: (a: Schemas["OperatorAccount"]) => (paymentFailed(a.billing_state) ? <span className="text-destructive">Payment failed</span> : planName(a.plan)) }] : []),
+            { header: "Machines", className: "hidden w-28 md:table-cell", cell: (a) => a.machines },
+            { header: "Last seen", className: "w-36", cell: (a) => <Time iso={a.last_seen_at} relative /> },
+            { header: "Joined", className: "hidden w-36 lg:table-cell", cell: (a) => <Time iso={a.created_at} relative /> },
           ]}
+          actions={(a) => [copyAction("email", a.primary_email), copyAction("user ID", a.id), ...(admin ? banAction(a) : [])]}
         />
       </div>
     </Page>

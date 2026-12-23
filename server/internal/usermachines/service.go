@@ -19,7 +19,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
-	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -359,7 +358,7 @@ func (s *Service) FailInstallation(ctx context.Context, enrollmentID, environmen
 		if result.FailedCount != 1 || result.ReleasedCount != 1 || result.RevokedHelperCount != 1 || result.RevokedGrantCount < 1 {
 			return ErrEnrollmentState
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "user_machine.installation_failed", ResourceType: "pairing", ResourceID: enrollmentID, IdempotencyKey: "user_machine.installation_failed:" + enrollmentID + ":" + stage, Metadata: map[string]any{"environment_id": environmentID, "helper_id": helperID, "stage": stage}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "machine.installation_failed", ResourceType: "pairing", ResourceID: enrollmentID, IdempotencyKey: "machine.installation_failed:" + enrollmentID + ":" + stage, Metadata: map[string]any{"environment_id": environmentID, "helper_id": helperID, "stage": stage}})
 	})
 }
 
@@ -605,10 +604,17 @@ func (s *Service) StartEnrollmentWithOptions(ctx context.Context, userID, idempo
 		return EnrollmentStart{}, err
 	}
 	expires := s.now().UTC().Add(s.policy.PairingLifetime)
-	row, err := s.db.Queries().CreateBootstrapPairing(ctx, dbsqlc.CreateBootstrapPairingParams{
-		ID: newID("pairing"), UserID: sql.NullString{String: userID, Valid: true}, OperationID: sql.NullString{String: newID("operation"), Valid: true}, IdempotencyKey: sql.NullString{String: idempotencyKey, Valid: true},
-		BootstrapTokenHash: hash[:], BootstrapTokenCiphertext: ciphertext, ExpiresAt: expires,
-		WorkspaceTeamID: sql.NullString{String: options.WorkspaceTeamID, Valid: options.WorkspaceTeamID != ""},
+	var row dbsqlc.UserMachinePairing
+	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		row, err = tx.Queries().CreateBootstrapPairing(ctx, dbsqlc.CreateBootstrapPairingParams{
+			ID: newID("pairing"), UserID: sql.NullString{String: userID, Valid: true}, OperationID: sql.NullString{String: newID("operation"), Valid: true}, IdempotencyKey: sql.NullString{String: idempotencyKey, Valid: true},
+			BootstrapTokenHash: hash[:], BootstrapTokenCiphertext: ciphertext, ExpiresAt: expires,
+			WorkspaceTeamID: sql.NullString{String: options.WorkspaceTeamID, Valid: options.WorkspaceTeamID != ""},
+		})
+		if err != nil {
+			return err
+		}
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.enrollment_started", ResourceType: "pairing", ResourceID: row.ID, IdempotencyKey: "machine.enrollment_started:" + row.ID, Metadata: map[string]any{"operation_id": row.OperationID, "generation": row.Generation}})
 	})
 	if err != nil {
 		return EnrollmentStart{}, err
@@ -619,20 +625,7 @@ func (s *Service) StartEnrollmentWithOptions(ctx context.Context, userID, idempo
 			return EnrollmentStart{}, err
 		}
 	}
-	result := s.enrollmentStart(row, token)
-	_ = recordEnrollmentStartedAudit(ctx, s.audit, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.enrollment_started", ResourceType: "pairing", ResourceID: row.ID, IdempotencyKey: "user_machine.enrollment_started:" + row.ID, Metadata: map[string]any{"operation_id": row.OperationID, "generation": row.Generation}})
-	return result, nil
-}
-
-// recordEnrollmentStartedAudit is best-effort because the pairing is already
-// committed. A failed audit write is reported once without changing the
-// successful enrollment response.
-func recordEnrollmentStartedAudit(ctx context.Context, writer *audit.Writer, event audit.Event) error {
-	err := writer.Write(ctx, event)
-	if err != nil {
-		supportreport.CaptureFromContext(ctx, "paperboat-server", "http_machines", "service_error", "user_machine_enrollment_audit_failed", err)
-	}
-	return err
+	return s.enrollmentStart(row, token), nil
 }
 
 func (s *Service) Enrollment(ctx context.Context, userID, enrollmentID string) (Enrollment, error) {
@@ -652,14 +645,16 @@ func (s *Service) Enrollment(ctx context.Context, userID, enrollmentID string) (
 }
 
 func (s *Service) CancelEnrollment(ctx context.Context, userID, enrollmentID string) error {
-	n, err := s.db.Queries().CancelBootstrapPairing(ctx, dbsqlc.CancelBootstrapPairingParams{ID: strings.TrimSpace(enrollmentID), UserID: sql.NullString{String: strings.TrimSpace(userID), Valid: true}})
-	if err != nil {
-		return err
-	}
-	if n != 1 {
-		return ErrEnrollmentState
-	}
-	return s.audit.Write(ctx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user_machine.enrollment_cancelled", ResourceType: "pairing", ResourceID: enrollmentID, IdempotencyKey: "user_machine.enrollment_cancelled:" + enrollmentID})
+	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		n, err := tx.Queries().CancelBootstrapPairing(ctx, dbsqlc.CancelBootstrapPairingParams{ID: strings.TrimSpace(enrollmentID), UserID: sql.NullString{String: strings.TrimSpace(userID), Valid: true}})
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return ErrEnrollmentState
+		}
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.enrollment_cancelled", ResourceType: "pairing", ResourceID: enrollmentID, IdempotencyKey: "machine.enrollment_cancelled:" + enrollmentID})
+	})
 }
 
 func (s *Service) RetryEnrollment(ctx context.Context, userID, enrollmentID string) (EnrollmentStart, error) {
@@ -807,7 +802,7 @@ func (s *Service) PrepareAuthenticatedMachineInstallation(ctx context.Context, u
 				default:
 					return ErrMachineInstallationOperationConflict
 				}
-				return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.machine_installation_prepared", ResourceType: "machine", ResourceID: machine.ID, IdempotencyKey: "machine.machine_installation_prepared:" + cliClientSessionID + ":" + in.OperationID, Metadata: map[string]any{"installation_generation": in.InstallationGeneration}})
+				return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.installation_prepared", ResourceType: "machine", ResourceID: machine.ID, IdempotencyKey: "machine.installation_prepared:" + cliClientSessionID + ":" + in.OperationID, Metadata: map[string]any{"installation_generation": in.InstallationGeneration}})
 			}
 		}
 		if !errors.Is(existingErr, sql.ErrNoRows) {
@@ -904,7 +899,7 @@ func (s *Service) PrepareAuthenticatedMachineInstallation(ctx context.Context, u
 			return ErrMachineInstallationOperationConflict
 		}
 		pairing = current
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.machine_installation_prepared", ResourceType: "machine", ResourceID: currentMachine.ID, IdempotencyKey: "machine.machine_installation_prepared:" + cliClientSessionID + ":" + in.OperationID, Metadata: map[string]any{"installation_generation": in.InstallationGeneration}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.installation_prepared", ResourceType: "machine", ResourceID: currentMachine.ID, IdempotencyKey: "machine.installation_prepared:" + cliClientSessionID + ":" + in.OperationID, Metadata: map[string]any{"installation_generation": in.InstallationGeneration}})
 	})
 	if err != nil {
 		return AuthenticatedMachineInstallation{}, err

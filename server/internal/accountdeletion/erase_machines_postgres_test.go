@@ -61,7 +61,7 @@ func TestAccountDeletionErasesManyMachinesSetBasedPostgres(t *testing.T) {
 			t.Errorf("%s: %d, want 0", name, got)
 		}
 	}
-	if got := f.count(`SELECT count(*) FROM audit_events WHERE event_type='user_machine.deleted' AND resource_id LIKE $1`, "many_"+u.ID+"_%"); got != large {
-		t.Errorf("user_machine.deleted audit events = %d, want %d", got, large)
+	if got := f.count(`SELECT count(*) FROM audit_events WHERE event_type='machine.removed' AND resource_id LIKE $1`, "many_"+u.ID+"_%"); got != large {
+		t.Errorf("machine.removed audit events = %d, want %d", got, large)
 	}
 }

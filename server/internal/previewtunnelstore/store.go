@@ -246,9 +246,9 @@ func (s *Store) CancelOperation(ctx context.Context, input CancelOperationInput)
 		if err != nil {
 			return err
 		}
-		_, err = queries.InsertPreviewTunnelAuditEvent(ctx, dbsqlc.InsertPreviewTunnelAuditEventParams{
+		err = audit.WriteTunnelTx(ctx, queries, dbsqlc.InsertPreviewTunnelAuditEventParams{
 			ID: input.AuditEventID, AccountID: nullString(input.AccountID), ActorID: nullString(input.ActorID),
-			ActorUserID: actorUserID(input.ActorType, input.ActorID), ActorType: input.ActorType, EventType: "operation.cancelled",
+			ActorUserID: actorUserID(input.ActorType, input.ActorID), ActorType: input.ActorType, EventType: "tunnel.operation_cancelled",
 			ChangeType: "cancel", Outcome: operation.Outcome, ResourceType: "operation", ResourceID: operation.ID,
 			IdempotencyKey: nullString("operation.cancel:" + operation.ID), RequestID: nullString(input.RequestID),
 			CorrelationID: nullString(input.CorrelationID), SourceMachineID: nullString(input.SourceMachineID),
@@ -372,7 +372,7 @@ func (s *Store) CreateTunnel(ctx context.Context, input CreateTunnelInput) (Crea
 		if err != nil {
 			return err
 		}
-		_, err = queries.InsertPreviewTunnelAuditEvent(ctx, dbsqlc.InsertPreviewTunnelAuditEventParams{
+		err = audit.WriteTunnelTx(ctx, queries, dbsqlc.InsertPreviewTunnelAuditEventParams{
 			ID: input.AuditEventID, AccountID: nullString(input.AccountID), ActorID: nullString(input.ActorID),
 			ActorUserID: actorUserID(input.ActorType, input.ActorID), ActorType: input.ActorType, EventType: "tunnel.created",
 			ChangeType: "create", Outcome: "changed", ResourceType: "tunnel", ResourceID: tunnel.ID,

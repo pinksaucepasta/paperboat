@@ -1,6 +1,6 @@
 "use client"
 
-import { DotsThreeIcon, type Icon } from "@phosphor-icons/react"
+import { DotsThreeVerticalIcon, type Icon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import {
@@ -118,7 +118,7 @@ export function RowMenuButton({ label, entries }: { label: string; entries: Entr
           />
         }
       >
-        <DotsThreeIcon weight="bold" className="size-4" />
+        <DotsThreeVerticalIcon weight="bold" className="size-4" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
         <MenuEntries entries={entries} parts={dropdownParts} />

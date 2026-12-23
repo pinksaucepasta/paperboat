@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"hash/fnv"
 	"io"
@@ -22,6 +23,7 @@ type Row struct {
 	Head
 	ActorType, ActorID, Workspace, MachineName, SourceMachineID, ChangeType, Reason string
 	IP, UserAgent, RequestID, CorrelationID, IdempotencyKey, Metadata, ID           string
+	Note, Changes                                                                   string
 }
 
 // Head is what filters read of an event. A chunk holds it apart, so a search opens the rest only where something matches.
@@ -31,6 +33,8 @@ type Head struct {
 
 	EventType, ResourceType, ResourceID, TargetName, MachineID, Outcome, Result string
 	ActorUserID, ActorEmail, ActorTokenID, AccountID                            string
+	Targets                                                                     string // JSON: []Target
+	ActorKind                                                                   string // the ActorType, for a filter to read
 }
 
 type column struct {
@@ -53,6 +57,8 @@ var (
 		{"activity_target_name", func(r *Row) *string { return &r.TargetName }},
 		{"outcome", func(r *Row) *string { return &r.Outcome }},
 		{"result", func(r *Row) *string { return &r.Result }},
+		{"targets", func(r *Row) *string { return &r.Targets }},
+		{"actor_type", func(r *Row) *string { return &r.ActorKind }},
 	}
 	tailColumns = []column{
 		{"activity_workspace_id", func(r *Row) *string { return &r.Workspace }},
@@ -69,6 +75,8 @@ var (
 		{"idempotency_key", func(r *Row) *string { return &r.IdempotencyKey }},
 		{"metadata", func(r *Row) *string { return &r.Metadata }},
 		{"id", func(r *Row) *string { return &r.ID }},
+		{"note", func(r *Row) *string { return &r.Note }},
+		{"changes", func(r *Row) *string { return &r.Changes }},
 	}
 )
 
@@ -103,7 +111,8 @@ func Term(kind, value string) int32 {
 	return int32((sum ^ sum>>18) & (1<<18 - 1))
 }
 
-// Kinds of Term. TermType also names every dotted prefix of the event type, TermActor the actor's account, e-mail and token.
+// Kinds of Term. TermType also names every dotted prefix of the event type, TermActor the actor's account, e-mail and token,
+// TermResource every target. TermStaff is the term of what operators did.
 const (
 	TermActor        = "actor"
 	TermMachine      = "machine"
@@ -112,6 +121,24 @@ const (
 	TermType         = "type"
 	TermResult       = "result"
 )
+
+var TermStaff = Term(TermActor, "staff")
+
+// About reports whether id is the event's resource or one of its targets.
+func (h *Head) About(id string) bool {
+	return h.ResourceID == id || slices.ContainsFunc(h.ParseTargets(), func(t Target) bool { return t.ID == id })
+}
+
+// ParseTargets reads the stored Targets.
+func (h *Head) ParseTargets() (out []Target) {
+	if h.Targets != "" {
+		_ = json.Unmarshal([]byte(h.Targets), &out)
+	}
+	return out
+}
+
+// Staff reports whether an operator did it.
+func (h *Head) Staff() bool { return h.ActorKind == string(ActorAdmin) }
 
 func terms(rows []Row) []int32 {
 	seen := map[int32]bool{}
@@ -125,6 +152,12 @@ func terms(rows []Row) []int32 {
 		add(TermActor, r.ActorUserID)
 		add(TermActor, r.ActorEmail)
 		add(TermActor, r.ActorTokenID)
+		if r.Staff() {
+			seen[TermStaff] = true
+		}
+		for _, t := range r.ParseTargets() {
+			add(TermResource, t.ID)
+		}
 		add(TermMachine, r.MachineID)
 		add(TermResource, r.ResourceID)
 		add(TermResourceType, r.ResourceType)

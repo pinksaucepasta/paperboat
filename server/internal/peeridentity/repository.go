@@ -76,7 +76,7 @@ func (r *SQLRepository) Bootstrap(ctx context.Context, operationID, userID strin
 		}
 		if created {
 			rootOperation := sha256.Sum256([]byte("account-e2ee-root\x00" + operationID))
-			return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "account_e2ee.root_created", ResourceType: "account_e2ee_root", ResourceID: hex.EncodeToString(rootFingerprint[:]), IdempotencyKey: "root_" + hex.EncodeToString(rootOperation[:]), Metadata: map[string]any{"generation": 1}})
+			return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user.encryption_keys_created", ResourceType: "account_e2ee_root", ResourceID: hex.EncodeToString(rootFingerprint[:]), IdempotencyKey: "root_" + hex.EncodeToString(rootOperation[:]), Metadata: map[string]any{"generation": 1}})
 		}
 		return nil
 	})
@@ -236,7 +236,7 @@ func (r *SQLRepository) RequestMachineEndpoint(ctx context.Context, request Mach
 				if renewErr != nil {
 					return renewErr
 				}
-				return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.UserID, ActorType: audit.ActorSystem, EventType: "peer_endpoint.enrollment_renewed", ResourceType: "peer_endpoint_enrollment", ResourceID: renewed.ID, IdempotencyKey: request.OperationID + ":renew:" + request.Now.UTC().Format(time.RFC3339Nano), Metadata: map[string]any{"endpoint_id": request.EndpointID, "generation": request.Generation}})
+				return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.UserID, ActorType: audit.ActorSystem, EventType: "network_identity.renewed", ResourceType: "peer_endpoint_enrollment", ResourceID: renewed.ID, IdempotencyKey: request.OperationID + ":renew:" + request.Now.UTC().Format(time.RFC3339Nano), Metadata: map[string]any{"endpoint_id": request.EndpointID, "generation": request.Generation}})
 			}
 			if matches && existing.State == "fulfilled" {
 				// The certificate is already durably registered. Return only the
@@ -266,7 +266,7 @@ func (r *SQLRepository) RequestMachineEndpoint(ctx context.Context, request Mach
 		if err != nil {
 			return err
 		}
-		return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.UserID, ActorType: audit.ActorSystem, EventType: "peer_endpoint.enrollment_requested", ResourceType: "peer_endpoint_enrollment", ResourceID: row.ID, IdempotencyKey: request.OperationID, Metadata: map[string]any{"endpoint_id": request.EndpointID, "generation": request.Generation}})
+		return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.UserID, ActorType: audit.ActorSystem, EventType: "network_identity.requested", ResourceType: "peer_endpoint_enrollment", ResourceID: row.ID, IdempotencyKey: request.OperationID, Metadata: map[string]any{"endpoint_id": request.EndpointID, "generation": request.Generation}})
 	})
 	return result, err
 }
@@ -302,7 +302,7 @@ func (r *SQLRepository) RequestCLIEndpoint(ctx context.Context, request CLIEndpo
 				if renewErr != nil {
 					return renewErr
 				}
-				return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.UserID, ActorType: audit.ActorSystem, EventType: "peer_endpoint.cli_enrollment_renewed", ResourceType: "peer_endpoint_enrollment", ResourceID: renewed.ID, IdempotencyKey: request.OperationID + ":renew", Metadata: map[string]any{"endpoint_id": request.EndpointID, "generation": request.Generation, "role": "cli"}})
+				return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.UserID, ActorType: audit.ActorSystem, EventType: "cli_identity.renewed", ResourceType: "peer_endpoint_enrollment", ResourceID: renewed.ID, IdempotencyKey: request.OperationID + ":renew", Metadata: map[string]any{"endpoint_id": request.EndpointID, "generation": request.Generation, "role": "cli"}})
 			}
 			if existing.State == "fulfilled" {
 				// The certificate is already durably registered. Return the same
@@ -354,7 +354,7 @@ func (r *SQLRepository) RequestCLIEndpoint(ctx context.Context, request CLIEndpo
 					if renewErr != nil {
 						return renewErr
 					}
-					return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.UserID, ActorType: audit.ActorSystem, EventType: "peer_endpoint.cli_enrollment_renewed", ResourceType: "peer_endpoint_enrollment", ResourceID: renewed.ID, IdempotencyKey: request.OperationID + ":renew", Metadata: map[string]any{"endpoint_id": request.EndpointID, "generation": request.Generation, "role": "cli"}})
+					return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.UserID, ActorType: audit.ActorSystem, EventType: "cli_identity.renewed", ResourceType: "peer_endpoint_enrollment", ResourceID: renewed.ID, IdempotencyKey: request.OperationID + ":renew", Metadata: map[string]any{"endpoint_id": request.EndpointID, "generation": request.Generation, "role": "cli"}})
 				default:
 					return ErrConflict
 				}
@@ -380,7 +380,7 @@ func (r *SQLRepository) RequestCLIEndpoint(ctx context.Context, request CLIEndpo
 		if err != nil {
 			return err
 		}
-		return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.UserID, ActorType: audit.ActorSystem, EventType: "peer_endpoint.cli_enrollment_requested", ResourceType: "peer_endpoint_enrollment", ResourceID: row.ID, IdempotencyKey: request.OperationID, Metadata: map[string]any{"endpoint_id": request.EndpointID, "generation": request.Generation, "role": "cli"}})
+		return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.UserID, ActorType: audit.ActorSystem, EventType: "cli_identity.requested", ResourceType: "peer_endpoint_enrollment", ResourceID: row.ID, IdempotencyKey: request.OperationID, Metadata: map[string]any{"endpoint_id": request.EndpointID, "generation": request.Generation, "role": "cli"}})
 	})
 	return result, err
 }
@@ -561,7 +561,7 @@ func (r *SQLRepository) registerTx(ctx context.Context, tx *db.Tx, operationID, 
 		return wire.Certificate{}, err
 	}
 	if err := r.audit.WriteTx(ctx, tx, audit.Event{
-		ActorUserID: userID, ActorType: audit.ActorUser, EventType: "peer_endpoint.certificate_registered",
+		ActorUserID: userID, ActorType: audit.ActorUser, EventType: "network_certificate.registered",
 		ResourceType: "peer_endpoint_certificate", ResourceID: hex.EncodeToString(proposed.Fingerprint[:]),
 		IdempotencyKey: operationID, Metadata: map[string]any{"endpoint_id": proposed.EndpointID, "role": proposed.Role.String(), "generation": proposed.Generation, "serial": proposed.Serial},
 	}); err != nil {
@@ -650,7 +650,7 @@ func (r *SQLRepository) Revoke(ctx context.Context, operationID, userID, endpoin
 		if err != nil {
 			return err
 		}
-		return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "peer_endpoint.certificate_revoked", ResourceType: "peer_endpoint_certificate", ResourceID: hex.EncodeToString(row.Fingerprint), IdempotencyKey: operationID, Metadata: map[string]any{"endpoint_id": endpointID, "generation": generation, "serial": serial, "reason": reason}})
+		return r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "network_certificate.revoked", ResourceType: "peer_endpoint_certificate", ResourceID: hex.EncodeToString(row.Fingerprint), IdempotencyKey: operationID, Metadata: map[string]any{"endpoint_id": endpointID, "generation": generation, "serial": serial, "reason": reason}})
 	})
 	return result, err
 }

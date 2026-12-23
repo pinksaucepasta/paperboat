@@ -19,13 +19,7 @@ export function ErrorBlock({ what, error, retry }: { what: string; error: Error;
         error={error}
         retry={retry}
         final={api?.status === 403 || state.kind === "not_configured"}
-        sentence={
-          state.kind === "down"
-            ? `${state.provider} isn’t answering.`
-            : state.kind === "rate_limited"
-              ? `${state.provider} is rate limiting; try again in a minute.`
-              : undefined
-        }
+        sentence={state.kind === "down" ? `${state.provider} isn’t answering.` : undefined}
       />
     </div>
   )

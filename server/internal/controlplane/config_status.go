@@ -425,7 +425,7 @@ func (s *ConfigStatusService) Record(ctx context.Context, identityToken string, 
 		if !member {
 			return nil
 		}
-		return teams.AuditTx(ctx, tx, identity.UserID, currentAssignment.AdoptedTeamID.String, "config_published",
+		return teams.AuditTx(ctx, tx, identity.UserID, currentAssignment.AdoptedTeamID.String, "config.published",
 			"config-published:"+report.AssignmentID+":"+publishedRevision,
 			map[string]any{"repository_id": report.RepositoryID, "assignment_id": report.AssignmentID, "machine_id": report.MachineID, "published_revision": publishedRevision})
 	})

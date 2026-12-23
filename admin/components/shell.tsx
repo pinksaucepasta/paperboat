@@ -1,6 +1,6 @@
 "use client"
 
-import { ShieldCheckIcon } from "@phosphor-icons/react"
+import { UserGearIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
@@ -8,10 +8,11 @@ import { useEffect } from "react"
 import { AccountMenu, accountText, initials } from "@/components/account-menu"
 import { AppSidebar, NavigationGroups } from "@/components/app-sidebar"
 import { ErrorBlock } from "@/components/error-block"
+import { operatorName } from "@/components/links"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
-import { ApiError, operatorQuery, post, useApiQuery, type Operator } from "@/lib/api"
+import { ApiError, operatorQuery, post, useApiQuery, type Operator, type Role } from "@/lib/api"
 import { useProblems } from "@/lib/problems"
 import { navigationFor } from "@/lib/sections"
 
@@ -38,7 +39,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   return (
     <SidebarProvider>
       <AppSidebar
-        navigation={<PanelNavigation operator={me.data} />}
+        navigation={<Navigation role={me.data.role} pathname={pathname} />}
         userMenu={<OperatorMenu operator={me.data} />}
       />
       <SidebarInset className="min-w-0">{children}</SidebarInset>
@@ -46,39 +47,38 @@ export function Shell({ children }: { children: React.ReactNode }) {
   )
 }
 
-/** The pages this operator may open, and how many problems are open. */
-function PanelNavigation({ operator }: { operator: Operator }) {
-  const pathname = usePathname()
+/** The menu; Overview says how many problems are open. */
+function Navigation({ role, pathname }: { role: Role; pathname: string }) {
   const problems = useProblems().data
   const open = problems?.configured ? problems.open.length : 0
-  const badge = open > 0 && <span className="ml-auto rounded-full bg-primary px-1.5 text-xs text-primary-foreground tabular-nums" data-open-problems={open}>{open}</span>
   return (
     <NavigationGroups
-      groups={navigationFor(operator.role).map((group) => ({ ...group, items: group.items.map((item) => (item.href === "/problems" ? { ...item, badge } : item)) }))}
+      groups={navigationFor(role)}
       isActive={(href) => pathname === href || pathname.startsWith(`${href}/`)}
+      badge={(href) => (href === "/overview" && open > 0 ? open : undefined)}
     />
   )
 }
 
-/** The account menu: who is signed in, Security, the theme and Sign out. */
+/** The account menu: who is signed in, their own sign-in settings, the theme and Sign out. */
 function OperatorMenu({ operator }: { operator: Operator }) {
   const { setOpenMobile } = useSidebar()
   const router = useRouter()
   const client = useQueryClient()
   return (
     <AccountMenu
-      initials={initials(operator.email)}
+      initials={initials(operatorName(operator))}
       who={
         <span className={accountText}>
-          <span className="truncate font-medium" data-operator-email>
-            {operator.email}
+          <span className="truncate font-medium" data-operator-name>
+            {operatorName(operator)}
           </span>
           <span className="truncate text-xs text-muted-foreground capitalize">{operator.role}</span>
         </span>
       }
       items={
-        <DropdownMenuItem render={<Link href="/security" onClick={() => setOpenMobile(false)} />}>
-          <ShieldCheckIcon /> Security
+        <DropdownMenuItem render={<Link href="/settings?tab=me" onClick={() => setOpenMobile(false)} />}>
+          <UserGearIcon /> My sign-in
         </DropdownMenuItem>
       }
       onSignOut={async () => {

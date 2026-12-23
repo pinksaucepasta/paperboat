@@ -30,7 +30,8 @@ import { useTimeFormat } from "@/lib/use-time-format"
 import { useShellState } from "@/lib/use-shell-state"
 import { StripedPanel } from "@/components/striped-panel"
 import { AllowanceBar, AllowanceLegend, allowanceLoading, useHostedSplit } from "@/components/usage/allowance"
-import { bucketsOf, namedPaths, PathName, TrafficChart, TrafficChartFrame, useTraffic } from "@/components/usage/traffic"
+import { BarChartFrame } from "@/components/bar-chart"
+import { bucketsOf, namedPaths, PathName, TrafficChart, useTraffic } from "@/components/usage/traffic"
 import { LoadError } from "@/components/load-error"
 import { loadState } from "@/lib/load-state"
 
@@ -292,7 +293,7 @@ function Bandwidth({ usage, stale }: { usage?: Usage; stale?: boolean }) {
         {usage ? (
           <TrafficChart buckets={bucketsOf(usage, "all")} className="h-17" />
         ) : (
-          <TrafficChartFrame className="h-17" />
+          <BarChartFrame className="h-17" />
         )}
       </div>
     </div>

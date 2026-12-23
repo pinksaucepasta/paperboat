@@ -87,7 +87,7 @@ func TestPostgresRecordingKinds(t *testing.T) {
 	countListed := func(account string) (n int, metadataOK bool) {
 		t.Helper()
 		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*), coalesce(bool_and(metadata->'count' = '1' AND metadata->'recording_ids' = $3::jsonb), false)
- FROM paperboat.audit_events WHERE event_type = 'team.recording_commands_listed' AND resource_id = $1 AND actor_user_id = $2`,
+ FROM paperboat.audit_events WHERE event_type = 'recording.commands_listed' AND resource_id = $1 AND actor_user_id = $2`,
 			f.team, account, `["`+execID+`"]`).Scan(&n, &metadataOK); err != nil {
 			t.Fatal(err)
 		}
@@ -135,7 +135,7 @@ func TestPostgresRecordingKinds(t *testing.T) {
 	refuse := "refuse_listed_" + strconv.FormatInt(time.Now().UnixNano(), 10)
 	for _, q := range []string{
 		`CREATE FUNCTION paperboat.` + refuse + `() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'audit refused'; END $$`,
-		`CREATE TRIGGER ` + refuse + ` BEFORE INSERT ON paperboat.audit_events FOR EACH ROW WHEN (NEW.event_type = 'team.recording_commands_listed' AND NEW.resource_id = '` + f.team + `') EXECUTE FUNCTION paperboat.` + refuse + `()`,
+		`CREATE TRIGGER ` + refuse + ` BEFORE INSERT ON paperboat.audit_events FOR EACH ROW WHEN (NEW.event_type = 'recording.commands_listed' AND NEW.resource_id = '` + f.team + `') EXECUTE FUNCTION paperboat.` + refuse + `()`,
 	} {
 		if _, err := f.store.SQL().ExecContext(f.ctx, q); err != nil {
 			t.Fatal(err)

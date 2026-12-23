@@ -16,6 +16,8 @@ export function useUrlParam(key: string, initial = ""): [string, (value: string)
       const url = new URL(window.location.href)
       if (next === initial) url.searchParams.delete(key)
       else url.searchParams.set(key, next)
+      // Another filter is another list: it starts at its first page.
+      url.searchParams.delete("after")
       window.history.replaceState(null, "", url)
     },
     [key, initial],

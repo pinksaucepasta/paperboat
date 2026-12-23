@@ -647,7 +647,7 @@ outage takes both; the fallback needs a host at a second provider to close it.
 Abuse and takedowns (edge abuse plan 3.6): anyone reports a link with `POST /v1/abuse-reports` (no account;
 the marketing form posts there; the abuse mailbox is server config `mail.abuse_mailbox`, served as
 `abuse_mailbox` in `GET /v1/client-configuration` for the marketing page and named in takedown mail); operators read `GET /v1/admin/abuse-reports`
-and take a hostname down with `POST /v1/admin/publications/{hostname}/block` (`Operator-Reason` = the report id,
+and take a hostname down with `POST /v1/admin/publications/{hostname}/block` (`Operator-Reason` = what the owner is told, `report_id` = the report,
 body `{"revision":1,"legal":false}`). The server withholds the name's ingress decisions, every edge answers
 the fixed takedown page (451 when legal, else 403) within one snapshot poll without contacting the origin, and
 the owning account is emailed. `.../unblock` restores it; the row stays as evidence. Target: phishing down
