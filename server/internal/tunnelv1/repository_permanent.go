@@ -93,8 +93,9 @@ SELECT r.id,$2,coalesce((SELECT generation FROM browser_viewer_policies WHERE re
 	if moved.RowsAffected() != 1 {
 		return fmt.Errorf("%w: the preview does not hold its address", ErrConflict)
 	}
-	// The time limit goes: the preview only waits for the edges to serve the tunnel now.
-	_, err = tx.Exec(ctx, `UPDATE preview_leases SET user_deadline=NULL WHERE id=$1`, now.ID)
+	// The time limit goes: the preview only waits for the edges to serve the tunnel now. Its lease ended with the limit,
+	// so it gets the time its machine needs to renew it (every minute).
+	_, err = tx.Exec(ctx, `UPDATE preview_leases SET user_deadline=NULL,lease_deadline=GREATEST(lease_deadline,now()+interval '5 minutes') WHERE id=$1`, now.ID)
 	return translate(err)
 }
 

@@ -2,7 +2,7 @@
 
 import { CaretUpDownIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { ApiError, clientConfigQuery, useApiQuery, useMachine, useMachines, useWorkspace, type Machine } from "@/lib/api"
+import { ApiError, useMachine, useMachines, useWorkspace, type Machine } from "@/lib/api"
 import {
   canonicalPorts,
   defaultAppName,
@@ -18,6 +18,7 @@ import {
   type Service,
   type ServiceScope,
 } from "@/lib/services"
+import { useMachineDomains } from "@/lib/machine-domains"
 import { useShellState } from "@/lib/use-shell-state"
 import { cn } from "@/lib/utils"
 import { ErrorMessage } from "@/components/error-reference"
@@ -73,7 +74,7 @@ export function PublishDialog({
   const workspace = useWorkspace()
   // Owners and admins (everyone in a personal workspace) publish names that cover more than one machine.
   const wide = workspace?.kind === "personal" || workspace?.role === "owner" || workspace?.role === "admin"
-  const domain = useApiQuery(clientConfigQuery).data?.local_access_base_domain
+  const [domain] = useMachineDomains()
   const [kind, setKind] = useShellState<ServiceType>("services/publish-dialog.tsx:kind", draft?.kind ?? "port")
   const [scope, setScope] = useShellState<ServiceScope>("services/publish-dialog.tsx:scope", "machine")
   const [picked, setPicked] = useShellState<string | null>("services/publish-dialog.tsx:machineId", draft?.machineId ?? null)

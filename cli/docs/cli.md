@@ -72,16 +72,22 @@ literal argument templates. Account synchronization is deferred.
 
 ## Local browser URLs
 
-The local browser domain is set by your Paperboat server (`ppr.boats` on the hosted
-service; `pb config local-access show` prints yours). Changing it affects
-browser URLs only and leaves Paperboat's native machine names unchanged. Set a
-custom domain with `pb config local-access domain set example.com`. Before using
-one, configure a DNS-only wildcard record `*.example.com` that resolves to
-`127.100.0.1`; Paperboat does not run a DNS server or edit DNS, resolver, hosts or VPN settings.
-The command applies local certificate trust and helper configuration before
-reporting success. These commands apply to the installed user's active config;
-check its path with `pb config path`. Applying an alternate `--config` file is
-rejected because the installed helper reads the active config. Use `pb config local-access show` to inspect the effective domain.
+Your machines and their ports open at `https://<machine>.<domain>` and
+`https://<port>.<machine>.<domain>` on your own computers and phones, and nowhere else. The domain
+is set by your Paperboat server (`ppr.boats` on the hosted service).
+
+A workspace can add a domain of its own for this: `pb domain add home.example.com --for private`
+prints the two DNS records to create once (a CNAME that proves you control the domain, and
+`*.home.example.com` to `127.100.0.1`, which is every computer's own Paperboat). When the domain
+is verified, every computer and phone of the workspace uses it by itself and shows it first; the
+names under the server's domain keep working. Nothing has to be set up on a computer, and HTTPS
+needs no second approval. The domain itself (`home.example.com`) and every other name under it with
+a DNS record of its own stay yours. It works for the workspace chosen with `pb switch`.
+
+`pb config local-access show` prints the domains and whether the workspace's own one works on this
+computer. A computer checks the domain itself before it uses it, over HTTPS at `1.1.1.1` and
+`8.8.8.8`; a network that blocks both keeps the names under the server's domain only. A router or
+Pi-hole with DNS rebinding protection must allow the domain (`pb doctor` says so).
 
 Readable names for ports are Services: `pb service publish <machine> <port> --name <name>`
 (add `--scope all-machines`, or `--scope top-level` for `<name>.<domain>`). They are stored

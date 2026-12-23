@@ -68,7 +68,6 @@ def checks(args):
     table = {
         'account-inventory': (['account_inventory.py'], []),
         'command-rows': (['command_rows.py', args.machine, '--peer', args.peer], ['--machine', '--peer']),
-        'local-access-settings': (['local_access_settings.py'], []),
         'team-commands': (['team_commands.py', '--team', team, '--mail-domain', urlsplit(os.environ.get('SMOKE_MAIL_URL', '')).hostname or ''], ['--team', 'SMOKE_MAIL_URL']),
         'team-machines': (['team_machines.py', team], ['--team']),
         'team-lifecycle': (['team_lifecycle.py', '--team', team], ['--team']),
