@@ -259,7 +259,7 @@ func New(opts Options) (*App, error) {
 	deviceAuthService.ConfigureAuthorizationEncryptionKey(opts.Config.Secrets.EncryptionKey)
 	githubService := pbgithub.NewService(store, auditWriter, githubClient(opts.Config), opts.Config)
 	if opts.Config.Secrets.GitHubAppPrivateKey != "" {
-		appTokens, err := pbgithub.NewAppTokens(opts.Config.Providers.GitHub.BaseURL, opts.Config.GitHub.AppID, opts.Config.Secrets.GitHubAppPrivateKey, providerHTTPClient("github", opts.Config.HTTP.RequestTimeout))
+		appTokens, err := pbgithub.NewAppTokens(opts.Config.Providers.GitHub.BaseURL, opts.Config.GitHub.AppID, opts.Config.Secrets.GitHubAppPrivateKey, ProviderHTTPClient("github", opts.Config.HTTP.RequestTimeout))
 		if err != nil {
 			_ = store.Close()
 			return nil, err
