@@ -1,4 +1,5 @@
 -- +goose Up
+SET LOCAL lock_timeout = '5s';
 -- A self-hosted installation. installation_settings holds what an admin sets in the admin panel, one row per setting (the settings
 -- file of pbh holds the rest, never the same thing); a setting without a row has its default, which the code that reads it knows.
 CREATE TABLE paperboat.installation_settings (
