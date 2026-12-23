@@ -51,6 +51,15 @@ export function startMaintenance(found: Maintenance): void {
   set(found)
 }
 
+let returned = -Infinity
+
+/** The tab has the focus or is visible again: asks, but not more than once in 5 seconds however often that happens. */
+export function askOnReturn(): void {
+  if (performance.now() - returned < 5_000) return
+  returned = performance.now()
+  void askNow()
+}
+
 /** Asks whether it is over: after the server's Retry-After, when the tab gets the focus, and on "Try again". */
 export function askNow(): Promise<void> {
   asking ??= ask().finally(() => (asking = undefined))
@@ -62,8 +71,8 @@ async function ask() {
   // Any path would do; this one needs no account and is the same small answer for everybody.
   const response = await fetch("/api/v1/client-configuration", { cache: "no-store", signal: AbortSignal.timeout(30_000) }).catch(() => undefined)
   const still = response && (await maintenanceFrom(response))
-  // A server that is silent or failing meanwhile (being restarted) has not said that it is over.
-  if (!still && response && response.status < 500) return set(undefined)
+  // Only the server's own answer says that it is over: not silence, nor a refusal of something in between.
+  if (response?.status === 200) return set(undefined)
   if (still) set(still)
   askIn(still?.retryMs ?? defaultRetryMs)
 }

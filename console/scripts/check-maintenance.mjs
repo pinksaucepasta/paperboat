@@ -23,7 +23,7 @@ const stub = createServer((request, response) => {
     response.writeHead(status, { "content-type": "application/json", ...headers })
     response.end(JSON.stringify(body))
   }
-  if (state.on) {
+  if (state.on || (state.onlySignIn && request.url === "/v1/auth/workos/state")) {
     state.refused.push(`${request.method} ${request.url.split("?")[0]}`)
     const details = { text: state.text, expected_end: state.end }
     return json(503, { error: { code: "maintenance", message: "Paperboat is under maintenance.", request_id: "req_1", details } }, { "retry-after": String(state.wait) })
@@ -185,6 +185,18 @@ await step("a sign-in shows the same and goes on by itself, to where the person 
   await visitor.goto(`${ORIGIN}/auth/callback?code=c&state=s`)
   await cover(visitor).waitFor()
   expect(new URL(visitor.url()).searchParams.get("return_to") === "/tunnels", visitor.url())
+  await visitor.context().close()
+})
+await step("servers that disagree: the sign-in and this page do not send each other round", async () => {
+  Object.assign(state, { on: false, onlySignIn: true })
+  const visitor = await open("/tunnels", { signedIn: false })
+  let asks = 0
+  visitor.on("request", (r) => r.url().includes("/auth/sign-in") && asks++)
+  await cover(visitor).waitFor()
+  await sleep(12_000)
+  expect(asks <= 3, `${asks} sign-ins in 12 s`)
+  state.onlySignIn = false
+  await visitor.waitForFunction(() => document.title === "Provider", null, { timeout: 15_000 })
   await visitor.context().close()
 })
 await step("signing out while it is on signs nobody out and shows the same page", async () => {

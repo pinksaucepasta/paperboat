@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
 
 const { api, apiAction, resetSigningInForTests } = await import("@/lib/api")
-const { askNow, maintenance } = await import("@/lib/maintenance")
+const { askNow, askOnReturn, maintenance } = await import("@/lib/maintenance")
 const { sampleFor } = await import("@/lib/api-sample")
 
 const realFetch = globalThis.fetch
@@ -91,4 +91,23 @@ test("a silent or failing server does not end it, and an ordinary 503 does not s
   answer = () => Promise.reject(new TypeError("Failed to fetch"))
   await askNow()
   expect(maintenance()).toBeDefined()
+})
+
+test("only a 200 says it is over", async () => {
+  await expect(apiAction("a", { method: "POST" })).rejects.toThrow()
+  for (const status of [403, 404, 429]) {
+    answer = () => new Response("{}", { status })
+    await askNow()
+    expect(maintenance()).toBeDefined()
+  }
+})
+
+test("coming back to the tab asks at most once in 5 seconds", async () => {
+  await expect(apiAction("a", { method: "POST" })).rejects.toThrow()
+  asked = []
+  for (let i = 0; i < 3; i++) {
+    askOnReturn()
+    await settle()
+  }
+  expect(asked).toEqual(["client-configuration"])
 })

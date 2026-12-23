@@ -1,5 +1,4 @@
 import type { Metadata } from "next"
-import { redirect } from "next/navigation"
 import { Suspense } from "react"
 import { BrandScreen } from "@/components/brand-screen"
 import { MaintenanceFound } from "@/components/maintenance"
@@ -24,7 +23,8 @@ async function Wait({ searchParams }: Pick<PageProps<"/auth/maintenance">, "sear
   const returnTo = safeReturnPath([(await searchParams).return_to].flat()[0])
   const signIn = returnTo ? `/auth/sign-in?return_to=${encodeURIComponent(returnTo)}` : "/auth/sign-in"
   const response = await controlPlaneFetch("/v1/client-configuration").catch(() => undefined)
-  const maintenance = response && (await maintenanceFrom(response))
-  if (!maintenance) redirect(signIn)
+  // Never a redirect from here: with servers that disagree it and the sign-in would send each other round without end.
+  // The page's own question goes on to the sign-in.
+  const maintenance = (response && (await maintenanceFrom(response))) || { text: "", retryMs: 5_000 }
   return <MaintenanceFound maintenance={maintenance} next={signIn} />
 }

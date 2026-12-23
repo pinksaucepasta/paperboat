@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { BrandScreen, brandPrimary } from "@/components/brand-screen"
 import { Button } from "@/components/ui/button"
 import { expectedBack, underMaintenance } from "@/lib/maintenance-text"
-import { askNow, maintenance, maintenanceOver, startMaintenance, watchMaintenance, type Maintenance } from "@/lib/maintenance"
+import { askNow, askOnReturn, maintenance, maintenanceOver, startMaintenance, watchMaintenance, type Maintenance } from "@/lib/maintenance"
 import { useHydrated } from "@/lib/use-hydrated"
 import { useNow } from "@/lib/use-now"
 
@@ -33,7 +33,7 @@ function Cover({ maintenance }: { maintenance: Maintenance }) {
       setAsking(true)
       void askNow().finally(() => setAsking(false))
     }
-    const back = () => document.visibilityState === "visible" && void askNow()
+    const back = () => document.visibilityState === "visible" && askOnReturn()
     for (const type of events) window.addEventListener(type, guard, true)
     window.addEventListener("focus", back)
     document.addEventListener("visibilitychange", back)
