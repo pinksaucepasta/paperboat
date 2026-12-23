@@ -342,9 +342,9 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
           <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{workspace.name}</h1>
           <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
             {/* Members, then seats: two lines on a phone, like the loaded header. */}
-            <Skeleton className="my-1 h-3 w-20" />
+            <Skeleton className="my-1 h-3.5 w-20" />
             <span aria-hidden className="max-sm:hidden">·</span>
-            <Skeleton className="my-1 h-3 w-28" />
+            <Skeleton className="my-1 h-3.5 w-28" />
             <span aria-hidden className="max-sm:hidden">·</span>
             <span>Your role: {roleLabels[role]}</span>
           </p>
