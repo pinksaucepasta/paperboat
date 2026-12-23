@@ -6735,6 +6735,7 @@ runtime_api_min
 runtime_attachment
 runtime_base_domain
 runtime_carrier_ended
+runtime_carrier_moved
 runtime_carrier_stale
 runtime_carrier_unavailable
 runtime_ciphertext

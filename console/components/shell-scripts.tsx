@@ -4,16 +4,16 @@ import { useShellHtml } from "@/lib/use-shell-state"
 
 /**
  * Inside the static shell's `<tbody>`, after its placeholder rows: draws as many as the list had last time
- * (`useLastCount`), before anything is painted. In `list`, that hook's key, the script fills in `{workspace}`, `{q}` and
- * `{page}`, which the prerendered shell doesn't know.
+ * (`useLastCount`), before anything is painted; a group drawn without rows copies its table's first one. In `list`, that hook's key, the script fills in `{workspace}`,
+ * `{machine}`, `{q}` and `{page}`, which the prerendered shell doesn't know.
  */
 export function ShellRowCount({ list }: { list: string }) {
   if (!useShellHtml()) return null
   const script =
-    `try{var p=new URLSearchParams(location.search),v={workspace:(document.cookie.match(/(?:^|; )pb-workspace=([a-z0-9-]+)/)||[,"personal"])[1],q:p.get("q")||"",page:p.get("page")||1};` +
+    `try{var p=new URLSearchParams(location.search),v={workspace:(document.cookie.match(/(?:^|; )pb-workspace=([a-z0-9-]+)/)||[,"personal"])[1],machine:p.get("machine")||(location.pathname.match(/^\\/machines\\/([^/]+)/)||[])[1]||"",q:p.get("q")||"",page:p.get("page")||1};` +
     `var n=localStorage.getItem(${JSON.stringify(`pb-rows:${list}`)}.replace(/\\{(\\w+)\\}/g,function(_,k){return v[k]}));` +
     `var s=document.currentScript,b=s.parentNode,r=b.rows;if(n!==null){n=Math.min(n,50);` +
-    `while(r.length>n)r[r.length-1].remove();while(r.length&&r.length<n)b.insertBefore(r[0].cloneNode(true),s)}}catch(e){}`
+    `var f=r[0]||b.parentNode.querySelector("tbody tr");while(r.length>n)r[r.length-1].remove();while(f&&r.length<n)b.insertBefore(f.cloneNode(true),s)}}catch(e){}`
   return <script dangerouslySetInnerHTML={{ __html: script }} />
 }
 

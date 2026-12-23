@@ -2,6 +2,7 @@
 
 import {
   ArrowsOutIcon,
+  CircleNotchIcon,
   ListIcon,
   LockSimpleIcon,
   PowerIcon,
@@ -249,6 +250,33 @@ export function TerminalRoom({
   })
   const { data: me } = useApiQuery({ ...meQuery, enabled: !guest })
   const recordingWorkspace = recordingWorkspaceFor(target, me?.id)
+  // One request at a time: the button waits, and stays waiting for a moment after a start, so an impatient second click
+  // cannot land on the Stop that takes its place.
+  const record = useMutation({
+    mutationFn: async (want: "start" | "stop") => {
+      const code =
+        want === "stop"
+          ? await connection.controlRecording("record-stop")
+          : await startRecording(connection.controlRecording, recordingWorkspace)
+      if (want === "start" && !code) await new Promise((resolve) => setTimeout(resolve, 1000))
+      return code
+    },
+    onSuccess: (code) => {
+      if (code) toast.error(recordingSentences[code] ?? code)
+    },
+    onError: (error) => {
+      // No ENV vault yet: the recording can't be encrypted, so the message links to the page that sets it up.
+      // Nobody may replay: it links to the team's recording rules.
+      const rules = `/team?team=${encodeURIComponent(recordingWorkspace ?? "")}&tab=recordings`
+      const fix =
+        error.message === recordingNeedsEnv
+          ? { label: "Set up ENV", onClick: () => router.push("/environment") }
+          : error.message === recordingNeedsViewer
+            ? { label: "Allow replay", onClick: () => router.push(rules) }
+            : undefined
+      toast.error(recordingMessage(error), fix && { action: fix })
+    },
+  })
   const isOwner = session.role === "owner"
   const attached = connection.details?.participants
   useNames(session, starting, attached)
@@ -279,35 +307,15 @@ export function TerminalRoom({
             {/* Recording by hand is for the terminal's owner; the machine applies the team's rules, or your own key. */}
             {isOwner && !over && (
               <Action
-                label={connection.recording ? "Stop recording" : "Start recording"}
-                disabled={connection.phase !== "attached"}
+                label={record.isPending ? (record.variables === "start" ? "Starting recording…" : "Stopping recording…") : connection.recording ? "Stop recording" : "Start recording"}
+                disabled={connection.phase !== "attached" || record.isPending}
                 onClick={() => {
                   // Focus stays on this button after a click, so the next Space or Enter typed into the shell would toggle recording.
                   connection.focus()
-                  void (
-                    connection.recording
-                      ? connection.controlRecording("record-stop")
-                      : startRecording(connection.controlRecording, recordingWorkspace)
-                  )
-                    .then((code) => {
-                      if (code) toast.error(recordingSentences[code] ?? code)
-                    })
-                    .catch((error: unknown) => {
-                      // No ENV vault yet: the recording can't be encrypted, so the message links to the page that sets it up.
-                      // Nobody may replay: it links to the team's recording rules.
-                      const why = error instanceof Error ? error.message : ""
-                      const rules = `/team?team=${encodeURIComponent(recordingWorkspace ?? "")}&tab=recordings`
-                      const fix =
-                        why === recordingNeedsEnv
-                          ? { label: "Set up ENV", onClick: () => router.push("/environment") }
-                          : why === recordingNeedsViewer
-                            ? { label: "Allow replay", onClick: () => router.push(rules) }
-                            : undefined
-                      toast.error(recordingMessage(error), fix && { action: fix })
-                    })
+                  record.mutate(connection.recording ? "stop" : "start")
                 }}
               >
-                {connection.recording ? <StopIcon /> : <RecordIcon />}
+                {record.isPending ? <CircleNotchIcon className="animate-spin" /> : connection.recording ? <StopIcon /> : <RecordIcon />}
               </Action>
             )}
             {/* Terminal tools, then who's here, then Share: the primary action sits last. */}
