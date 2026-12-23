@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react"
 import { useWorkspace, type Machine } from "@/lib/api"
 import type { PhoneMachine } from "@/lib/phones"
 import { InboxUploadFailed, uploadToInbox } from "@/lib/terminal/inbox-upload"
-import { fileKeys, readInboxFile, sendInboxFileToPhone, type InboxFile } from "@/lib/files"
+import { fileKeys, sendInboxFile, sendInboxFileToPhone, type InboxFile, type InboxSendUpdate } from "@/lib/files"
 import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { Choice } from "@/components/choice"
@@ -19,7 +19,14 @@ import { useShellState } from "@/lib/use-shell-state"
 /** What a row shows of a file: one from this browser, or one already in a machine's Inbox. */
 type Item = { name: string; size: number }
 type Upload = { file: Item; progress: number; state: "waiting" | "sending" | "sent" | "failed"; error?: string }
-type Run = { destination: Destination; /** The machine that holds the files for a phone. */ holder?: string; uploads: Upload[] }
+type Run = {
+  destination: Destination
+  /** The machine that holds the files for a phone. */
+  holder?: string
+  /** Who carries an Inbox file, once it is known. */
+  by?: InboxSendUpdate["by"]
+  uploads: Upload[]
+}
 
 /** `choose`: no machine is in context (the Choose machine page), so none is picked until the person picks. */
 export function SendFilesButton({
@@ -78,7 +85,9 @@ function UploadRow({ entry }: { entry: Upload }) {
 const files = (count: number) => `${count} ${count === 1 ? "file" : "files"}`
 
 /** Sent files and failures across the runs, in the status line's words. */
-function statusLine(runs: Run[], busy: boolean) {
+function statusLine(runs: Run[], busy: boolean, from?: string) {
+  if (busy && runs.some((run) => run.by === "page")) return "Keep this page open until it is done."
+  if (busy && from && runs.some((run) => run.by === "machine")) return `${from} is sending it. You can close this.`
   if (runs.length > 1) {
     if (busy) return `Sending to ${runs.length} machines…`
     const failed = runs.filter((run) => run.uploads.some((entry) => entry.state === "failed")).length
@@ -169,9 +178,9 @@ function FileDropZone({
  * files over its encrypted terminal connection. A phone never listens: a machine holds its files ("Held on homelab ▾")
  * until Paperboat is open on it.
  *
- * With `inbox` the file is already in a machine's Inbox ("Send to…" on its row): that machine holds its own copy for
- * a phone, so nothing passes through the browser; another machine gets it through this browser, as a download followed
- * by an upload would.
+ * With `inbox` the file is already in a machine's Inbox ("Send to…" on its row): that machine sends it to another machine
+ * itself, or holds its own copy for a phone, and the page may close meanwhile. Only a machine that isn't signed in as this
+ * person can't: then the page carries the file to the other machine.
  */
 export function SendFilesDialog({
   machine,
@@ -220,14 +229,20 @@ export function SendFilesDialog({
     )
 
   /** One destination's send; it never rejects, so one failing destination never stops the others. */
-  const sendTo = async (run: number, target: Destination, sources: () => Promise<File[]>, count: number) => {
+  const sendTo = async (run: number, target: Destination, chosen: File[], count: number) => {
     const each = (change: Partial<Upload>) => Array.from({ length: count }, () => change)
     update(run, each({ state: "sending" }))
     try {
       if (inbox && target.kind === "phone") {
         await sendInboxFileToPhone(inbox.machine.id, inbox.file.id, target.id, workspace?.id ?? "personal")
+      } else if (inbox) {
+        const send = sendInboxFile(inbox.machine, workspace?.id ?? "personal", inbox.file, target, ({ by, fraction }) => {
+          update(run, [{ progress: fraction }])
+          setRuns((current) => current.map((entry, at) => (at === run ? { ...entry, by } : entry)))
+        })
+        cancels.current.push(send.cancel)
+        await send.done
       } else {
-        const chosen = await sources()
         // One connection per machine; it takes the files in batches, one after another, shown as one list.
         const upload = uploadToInbox(
           target.kind === "phone" ? holder! : target.machine,
@@ -252,7 +267,7 @@ export function SendFilesDialog({
     }
   }
 
-  const start = async (items: Item[], sources: () => Promise<File[]>) => {
+  const start = async (items: Item[], chosen: File[]) => {
     if (!selected.length || !items.length) return
     const targets = selected
     setRuns(
@@ -262,22 +277,15 @@ export function SendFilesDialog({
         uploads: items.map((file) => ({ file, progress: 0, state: "waiting" })),
       })),
     )
-    await Promise.all(targets.map((entry, run) => sendTo(run, entry, sources, items.length)))
+    await Promise.all(targets.map((entry, run) => sendTo(run, entry, chosen, items.length)))
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: fileKeys.inboxes }),
       // A phone's row and page say what waits for it.
       phones.length > 0 && queryClient.invalidateQueries({ queryKey: ["machines"] }),
     ])
   }
-  const startFiles = (chosen: File[]) => start(chosen, () => Promise.resolve(chosen))
-  const startInbox = () => {
-    if (!inbox) return
-    // Read once, and only when another machine needs it.
-    let read: ReturnType<typeof readInboxFile> | undefined
-    cancels.current.push(() => read?.cancel())
-    const source = () => (read ??= readInboxFile(inbox.machine, workspace?.id ?? "personal", inbox.file)).file.then((file) => [file])
-    void start([inbox.file], source).finally(() => read?.discard())
-  }
+  const startFiles = (chosen: File[]) => start(chosen, chosen)
+  const startInbox = () => void (inbox && start([inbox.file], []))
 
   // Files dropped on the page start as soon as there's a machine to take them.
   const started = useRef(false)
@@ -324,7 +332,7 @@ export function SendFilesDialog({
               ))}
             </div>
             <p className="text-xs text-muted-foreground" role="status">
-              {statusLine(runs, busy)}
+              {statusLine(runs, busy, inbox?.machine.alias)}
             </p>
             {!busy && (
               <DialogFooter>

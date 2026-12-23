@@ -15,7 +15,7 @@ import (
 )
 
 // Like apt, curl and rsync: on a terminal one line is redrawn in place every second; otherwise (a pipe, a log, CI)
-// a plain line every transferProgressInterval; with --json one transfer_progress event per interval.
+// a plain line every transferProgressInterval; with --json one transfer_progress event per second.
 const (
 	sendTerminalInterval = time.Second
 	sendSpeedWindow      = 10 * time.Second
@@ -107,7 +107,7 @@ func (p *sendTransferOutput) start(ctx context.Context, lookup func(context.Cont
 	interval := p.interval
 	if interval == 0 {
 		interval = transferProgressInterval
-		if p.tty {
+		if p.tty || p.json {
 			interval = sendTerminalInterval
 		}
 	}
