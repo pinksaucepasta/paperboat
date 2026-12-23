@@ -103,8 +103,12 @@ func TestOpenAPIMatchesRegisteredRoutes(t *testing.T) {
 			continue
 		}
 		for method := range methods {
-			if operations[method] == nil {
+			operation, _ := operations[method].(map[string]any)
+			if operation == nil {
 				t.Errorf("openapi missing registered operation %s %s", strings.ToUpper(method), path)
+			}
+			if operation["x-planned"] != nil {
+				t.Errorf("%s %s is registered: delete its x-planned from docs/openapi.json", strings.ToUpper(method), path)
 			}
 		}
 	}
@@ -159,12 +163,21 @@ func TestEveryOpenAPIPathHasARoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	code := source.String()
-	for path := range doc.Paths {
+	for path, item := range doc.Paths {
+		if planned(item) {
+			continue
+		}
 		parent := path[:strings.LastIndex(path, "/")]
 		if !strings.Contains(code, path) && !strings.Contains(code, parent+`/"+`) {
 			t.Errorf("openapi documents %s but no server code registers it; delete it from docs/openapi.json or add the route", path)
 		}
 	}
+}
+
+// planned reports a documented path that no code serves yet: x-planned names the work that brings it, so that the pages can be
+// written against it now. The server answers it like any endpoint it lacks (NotOnThisServer).
+func planned(item json.RawMessage) bool {
+	return bytes.Contains(item, []byte(`"x-planned"`))
 }
 
 func rejectDuplicateJSONKeys(raw []byte) error {

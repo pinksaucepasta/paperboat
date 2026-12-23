@@ -59,7 +59,7 @@ func clientConfiguration(cfg config.Config, features []string) http.HandlerFunc 
 		MachinesURL:           cfg.CLIAuth.MachinesURL,
 		AbuseMailbox:          cfg.Mail.AbuseMailbox,
 		PrivacyURL:            privacyURL(cfg.Mail.SiteURL),
-		Features:              append([]string{}, features...), // never null
+		Features:              features,
 		PurchaseConsent:       purchaseConsent{Version: legalconsent.Version, Text: legalconsent.Text},
 	}
 	configurationErr := cfg.ValidateClientDiscovery()
