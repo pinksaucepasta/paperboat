@@ -205,14 +205,13 @@ func TestSendsTheSameHTMLAndTextMailOnBothTLSModes(t *testing.T) {
 				t.Fatalf("part %v = %q, %v", part.Header, body, err)
 			}
 		}
-		close(s.commands)
-		seen := slices.Collect(func(yield func(string) bool) {
-			for line := range s.commands {
-				if !yield(line) {
-					return
-				}
+		var seen []string
+		for goodbyes := 0; goodbyes < 2; { // Send does not wait for the server to read its goodbye
+			line := <-s.commands
+			if seen = append(seen, line); line == "QUIT" {
+				goodbyes++
 			}
-		})
+		}
 		auth := "AUTH PLAIN " + base64.StdEncoding.EncodeToString([]byte("\x00test-user\x00"+testPassword))
 		if !slices.Contains(seen, auth) || !slices.ContainsFunc(seen, func(line string) bool { return strings.HasPrefix(line, "MAIL FROM:<sender@example.test>") }) || !slices.Contains(seen, "RCPT TO:<recipient@example.test>") {
 			t.Fatalf("commands: %q", seen)
@@ -220,28 +219,28 @@ func TestSendsTheSameHTMLAndTextMailOnBothTLSModes(t *testing.T) {
 	}
 }
 
-func TestOnlyA5xxAboutTheMailIsFinal(t *testing.T) {
+func TestOnlyA5xxToTheRecipientIsFinal(t *testing.T) {
 	for _, tc := range []struct {
 		verb, reply, step string
 		code              int
-		final             bool
+		final, untold     bool
 	}{
-		{"greeting", "554 go away", "connection", 554, false},
-		{"AUTH", "535 5.7.8 bad user@example.test", "sign-in", 535, false},
-		{"MAIL", "550 unknown sender", "sender", 550, true},
-		{"MAIL", "451 later", "sender", 451, false},
-		{"RCPT", "550 no such user recipient@example.test", "recipient", 550, true},
-		{"RCPT", "450 busy", "recipient", 450, false},
-		{"DATA", "554 no", "content", 554, true},
-		{"DATA.", "552 too big", "content", 552, true},
-		{"DATA.", "421 closing", "content", 421, false},
-		{"DATA.", "", "content", 0, false},
+		{"greeting", "554 go away", "connection", 554, false, true},
+		{"AUTH", "535 5.7.8 bad user@example.test", "sign-in", 535, false, true},
+		{"MAIL", "550 unknown sender", "sender", 550, false, true},
+		{"MAIL", "451 later", "sender", 451, false, true},
+		{"RCPT", "550 no such user recipient@example.test", "recipient", 550, true, false},
+		{"RCPT", "450 busy", "recipient", 450, false, false},
+		{"DATA", "554 no", "content", 554, false, false},
+		{"DATA.", "550 the domain is not verified", "content", 550, false, false},
+		{"DATA.", "421 closing", "content", 421, false, false},
+		{"DATA.", "", "content", 0, false, false},
 	} {
 		t.Run(tc.verb+" "+tc.reply, func(t *testing.T) {
 			s := startServer(t, true, func(s *fakeServer) { s.replies = map[string]string{tc.verb: tc.reply} })
 			id, err := s.Send(t.Context(), testMessage())
 			var failure *Error
-			if id != "" || !errors.As(err, &failure) || failure.Step != tc.step || failure.Code != tc.code || Refused(err) != tc.final {
+			if id != "" || !errors.As(err, &failure) || failure.Step != tc.step || failure.Code != tc.code || Refused(err) != tc.final || Untold(err) != tc.untold {
 				t.Fatalf("id=%q err=%#v", id, err)
 			}
 			if tc.code != 0 && strings.Contains(err.Error(), "example.test") {

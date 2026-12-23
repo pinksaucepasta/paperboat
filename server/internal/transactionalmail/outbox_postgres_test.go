@@ -44,7 +44,7 @@ func TestMailLeaseRetryHorizonPostgres(t *testing.T) {
 		defer done()
 		_, _ = store.SQL().ExecContext(clean, `DELETE FROM transactional_mail_outbox WHERE mail_id LIKE $1||'%'`, id)
 	}()
-	message := Message{From: "sender@example.test", To: []string{"recipient@example.test"}, Subject: "Product notice", HTML: "<p>Notice</p>"}
+	message := Message{To: []string{"recipient@example.test"}, Subject: "Product notice", HTML: "<p>Notice</p>"}
 	stop := errors.New("rollback product mutation")
 	e = store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if e := EnqueueTx(ctx, tx, id+"_rollback", nil, message); e != nil {
@@ -123,6 +123,43 @@ func TestMailLeaseRetryHorizonPostgres(t *testing.T) {
 	if e = store.SQL().QueryRowContext(ctx, `SELECT state FROM transactional_mail_outbox WHERE mail_id=$1`, id+"_expired").Scan(&state); e != nil || state != "failed" {
 		t.Fatal("exhausted retention not terminal")
 	}
+	// While the mail server cannot be used at all, the mail stays as it was: no try is lost, and the round fails.
+	dispatch := func(name string, send mailerFunc) (dispatched error, tries int, first *time.Time) {
+		t.Helper()
+		if e := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return EnqueueTx(ctx, tx, id+name, nil, message) }); e != nil {
+			t.Fatal(e)
+		}
+		stopping, stop := context.WithCancel(ctx)
+		defer stop()
+		service.Mailer = mailerFunc(func(callCtx context.Context, m smtpmail.Message) (string, error) {
+			defer stop() // the server is told to stop while the mail goes out: the answer is noted all the same
+			return send(callCtx, m)
+		})
+		dispatched = service.Dispatch(stopping)
+		if e := store.SQL().QueryRowContext(ctx, `SELECT state,attempts,first_attempt_at FROM transactional_mail_outbox WHERE mail_id=$1 AND lease_until IS NULL`, id+name).Scan(&state, &tries, &first); e != nil {
+			t.Fatal(e)
+		}
+		return dispatched, tries, first
+	}
+	away := &smtpmail.Error{Step: "sender", Code: 550, Untold: true}
+	if e, tries, first := dispatch("_away", func(context.Context, smtpmail.Message) (string, error) { return "", away }); !errors.Is(e, away) || state != "queued" || tries != 0 || first != nil {
+		t.Fatalf("mail server away: %v, state %q, %d tries, first %v", e, state, tries, first)
+	}
+	service.From = "right@example.test"
+	if e, _, _ := dispatch("_away2", func(_ context.Context, m smtpmail.Message) (string, error) {
+		if m.ID != id+"_away" || m.From != service.From {
+			t.Errorf("sent %s from %s", m.ID, m.From)
+		}
+		return "<ok>", nil
+	}); e != nil {
+		t.Fatal(e)
+	}
+	if e = store.SQL().QueryRowContext(ctx, `SELECT state FROM transactional_mail_outbox WHERE mail_id=$1`, id+"_away").Scan(&state); e != nil || state != "sent" {
+		t.Fatalf("the kept mail is %q, %v", state, e)
+	}
+	if _, e = store.SQL().ExecContext(ctx, `DELETE FROM transactional_mail_outbox WHERE mail_id=$1`, id+"_away2"); e != nil {
+		t.Fatal(e)
+	}
 	// A final no from the mail server ends the mail at once for the operator; anything else waits for its next try.
 	for name, tc := range map[string]struct {
 		err  error
@@ -130,6 +167,7 @@ func TestMailLeaseRetryHorizonPostgres(t *testing.T) {
 	}{
 		"_refused": {&smtpmail.Error{Step: "recipient", Code: 550, Final: true}, "failed"},
 		"_later":   {&smtpmail.Error{Step: "recipient", Code: 450}, "queued"},
+		"_content": {&smtpmail.Error{Step: "content", Code: 550}, "queued"},
 	} {
 		if e = store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return EnqueueTx(ctx, tx, id+name, nil, message) }); e != nil {
 			t.Fatal(e)

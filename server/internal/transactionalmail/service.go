@@ -15,13 +15,13 @@ import (
 )
 
 const (
-	maxAttempts  = 8
+	maxAttempts  = 12 // with maxDelay about 20 hours, inside the horizon
+	maxDelay     = 4 * time.Hour
 	retryHorizon = 23 * time.Hour
 	payloadLimit = 64 << 10
 )
 
 type Message struct {
-	From    string   `json:"from"`
 	To      []string `json:"to"`
 	Subject string   `json:"subject"`
 	HTML    string   `json:"html"`
@@ -30,6 +30,8 @@ type Message struct {
 
 type Service struct {
 	DB *db.DB
+	// From is the sender of every mail: a mail queued under a wrong setting goes out with the right one.
+	From string
 	// Mailer hands a mail to the mail server. Nil is mail off: queued mail waits.
 	Mailer interface {
 		Send(context.Context, smtpmail.Message) (messageID string, err error)
@@ -80,7 +82,7 @@ func (s *Service) Dispatch(ctx context.Context) error {
 	var attempts int
 	var queuedAt time.Time
 	// Suppress obsolete invitation messages, including earlier resend generations.
-	_, err := s.DB.SQL().ExecContext(ctx, `UPDATE transactional_mail_outbox o SET state='cancelled' WHERE state='queued' AND invitation_id IS NOT NULL AND EXISTS(SELECT 1 FROM team_invitations i JOIN teams t USING(team_id) WHERE i.invitation_id=o.invitation_id AND (i.accepted_at IS NOT NULL OR i.cancelled_at IS NOT NULL OR i.expires_at<=now() OR t.deleted_at IS NOT NULL OR t.suspended OR i.latest_mail_id IS DISTINCT FROM o.mail_id))`)
+	_, err := s.DB.SQL().ExecContext(ctx, `UPDATE transactional_mail_outbox o SET state='cancelled',payload='{}' WHERE state='queued' AND invitation_id IS NOT NULL AND EXISTS(SELECT 1 FROM team_invitations i JOIN teams t USING(team_id) WHERE i.invitation_id=o.invitation_id AND (i.accepted_at IS NOT NULL OR i.cancelled_at IS NOT NULL OR i.expires_at<=now() OR t.deleted_at IS NOT NULL OR t.suspended OR i.latest_mail_id IS DISTINCT FROM o.mail_id))`)
 	if err != nil {
 		return err
 	}
@@ -100,17 +102,29 @@ func (s *Service) Dispatch(ctx context.Context) error {
 	if err = json.Unmarshal(payload, &message); err != nil {
 		return err
 	}
-	messageID, sendErr := s.Mailer.Send(ctx, smtpmail.Message{ID: id, Date: queuedAt, From: message.From, To: message.To, Subject: message.Subject, Text: message.Text, HTML: message.HTML})
-	if sendErr == nil {
+	messageID, sendErr := s.Mailer.Send(ctx, smtpmail.Message{ID: id, Date: queuedAt, From: s.From, To: message.To, Subject: message.Subject, Text: message.Text, HTML: message.HTML})
+	// The answer is noted even when the server is told to stop meanwhile: a mail noted as unsent goes out twice.
+	ctx, cancelNote := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancelNote()
+	switch {
+	case sendErr == nil:
 		_, err = s.DB.SQL().ExecContext(ctx, `UPDATE transactional_mail_outbox SET state='sent',accepted_at=now(),provider_id=$2,lease_until=NULL,payload='{}' WHERE mail_id=$1`, id, messageID)
-	} else {
+	case smtpmail.Untold(sendErr):
+		// Every mail would fail like this one, so the queue waits for the mail server and no mail loses a try. The
+		// error makes it one problem of this worker, not one per mail.
+		_, err = s.DB.SQL().ExecContext(ctx, `UPDATE transactional_mail_outbox SET lease_until=NULL,attempts=attempts-1,first_attempt_at=CASE WHEN attempts>1 THEN first_attempt_at END WHERE mail_id=$1`, id)
+		return errors.Join(sendErr, err)
+	default:
 		state := "failed"
 		if !smtpmail.Refused(sendErr) && attempts < maxAttempts {
 			state = "queued"
 		}
-		delay := time.Duration(1<<uint(attempts)) * time.Minute
+		delay := min(time.Duration(1<<uint(attempts))*time.Minute, maxDelay)
 		slog.WarnContext(ctx, "mail not sent", "mail_id", id, "attempt", attempts, "state", state, "error", sendErr)
 		_, err = s.DB.SQL().ExecContext(ctx, `UPDATE transactional_mail_outbox SET state=$2,lease_until=NULL,next_attempt_at=now()+$3*interval '1 second' WHERE mail_id=$1`, id, state, int64(delay/time.Second))
+		if !smtpmail.Refused(sendErr) { // an address that does not exist is nobody's problem here
+			workers.IterationFailure(ctx, "worker_iteration", "worker_iteration_failed", sendErr)
+		}
 	}
 	return err
 }

@@ -272,6 +272,17 @@ func TestPostgresExactApprovalRevocationAndReceiptDelivery(t *testing.T) {
 	if senderAfterDelete, senderErr := service.teamSMTPSender(ctx, team); senderErr != nil || senderAfterDelete != nil {
 		t.Fatalf("team SMTP removal did not restore fallback: sender=%T err=%v", senderAfterDelete, senderErr)
 	}
+	// Without any mail server the receipt ends at the first look.
+	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.team_inbox_receipt_outbox SET status='pending',attempts=0,next_attempt_at=now() WHERE request_id=$1`, request.RequestID); err != nil {
+		t.Fatal(err)
+	}
+	mailOff, _ := NewReceiptWorker(service, nil, time.Millisecond)
+	if err = mailOff.DeliverOne(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = mailOff.DeliverOne(ctx); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a receipt is tried again with mail off: %v", err)
+	}
 
 	declined, err := service.Create(ctx, RequestInput{RequestID: "tir_decline_" + suffix, OperationID: "op_decline_" + suffix, SenderAccount: sender, SourceMachineID: source, DestinationMachineID: destination, BatchID: "fb_decline_" + suffix, SealedManifest: sealedList(), FileCount: 1, TotalBytes: 5, ExpiresAt: time.Now().UTC().Add(time.Hour)})
 	if err != nil {

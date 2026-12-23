@@ -55,10 +55,11 @@ type Message struct {
 
 // Error names the step that failed. The server's own words can hold an address, so only its code is in the text.
 type Error struct {
-	Step  string
-	Code  int  // the server's reply code, 0 when there was no reply
-	Final bool // the mail itself was refused, see Refused
-	cause error
+	Step   string
+	Code   int  // the server's reply code, 0 when there was no reply
+	Final  bool // see Refused
+	Untold bool // see Untold
+	cause  error
 }
 
 func (e *Error) Error() string {
@@ -70,12 +71,19 @@ func (e *Error) Error() string {
 
 func (e *Error) Unwrap() error { return e.cause }
 
-// Refused reports whether err is a final no to the mail itself, so sending it again cannot help: the server answered
-// 5xx to its sender, recipient or content, or the mail cannot be written. A refused connection or sign-in says nothing
-// about the mail and is worth another try.
+// Refused reports whether err is a final no to this one mail, so sending it again cannot help: the server answered 5xx
+// to its recipient, or the mail cannot be written. A 5xx to the content is not final: mail services answer it to every
+// mail while the sender's domain is not verified yet.
 func Refused(err error) bool {
 	var failure *Error
 	return errors.As(err, &failure) && failure.Final
+}
+
+// Untold reports whether the server failed before it heard of this mail's recipient or content: no connection, a refused
+// sign-in or a refused sender. The next mail would fail the same way, and this one was surely not taken.
+func Untold(err error) bool {
+	var failure *Error
+	return errors.As(err, &failure) && failure.Untold
 }
 
 // Send returns the mail's Message-ID once the server has taken it. After an error the server may still have taken it
@@ -87,16 +95,16 @@ func (s Server) Send(ctx context.Context, message Message) (messageID string, re
 	}
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
-	step, aboutMail := "connection", false
+	step, untold := "connection", true
 	defer func() {
 		if resultErr == nil {
 			return
 		}
 		messageID = ""
-		failure := &Error{Step: step, cause: resultErr}
+		failure := &Error{Step: step, Untold: untold, cause: resultErr}
 		var reply *textproto.Error
 		if errors.As(resultErr, &reply) {
-			failure.Code, failure.Final = reply.Code, aboutMail && reply.Code >= 500 && reply.Code <= 599
+			failure.Code, failure.Final = reply.Code, step == "recipient" && reply.Code >= 500 && reply.Code <= 599
 		} else if ctx.Err() != nil {
 			failure.cause = errors.Join(context.Cause(ctx), resultErr)
 		}
@@ -122,11 +130,11 @@ func (s Server) Send(ctx context.Context, message Message) (messageID string, re
 	if err = client.Auth(smtp.PlainAuth("", s.Username, s.Password, s.Host)); err != nil {
 		return "", err
 	}
-	step, aboutMail = "sender", true
+	step = "sender"
 	if err = client.Mail(from); err != nil {
 		return "", err
 	}
-	step = "recipient"
+	step, untold = "recipient", false
 	for _, address := range to {
 		if err = client.Rcpt(address); err != nil {
 			return "", err
@@ -143,10 +151,9 @@ func (s Server) Send(ctx context.Context, message Message) (messageID string, re
 	if err = body.Close(); err != nil {
 		return "", err
 	}
-	// The server has the mail. A goodbye that fails changes nothing and must not send it twice.
-	stop()
-	_ = connection.SetDeadline(time.Now().Add(2 * time.Second))
-	_ = client.Quit()
+	// The server has the mail. The goodbye is not waited for: until the caller has noted the mail as sent, a stop of this
+	// process sends it twice.
+	_, _ = client.Text.Cmd("QUIT")
 	return messageID, nil
 }
 

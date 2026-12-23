@@ -167,7 +167,7 @@ func TestInvitationMailPostgresHTTP(t *testing.T) {
 	policy.From = "Paperboat <sender@example.test>"
 	policy.ConsoleOrigin = "https://console.example.test"
 	service.ConfigureMail(policy, true)
-	worker := transactionalmail.Service{DB: store, Mailer: mails}
+	worker := transactionalmail.Service{DB: store, From: policy.From, Mailer: mails}
 	second := invite("mail-invite", "mail-recipient-"+suffix+"@example.test", "member")
 	call("owner", "GET", "/v1/team-invitations/"+second.InvitationID, nil, 200, &summary)
 	if summary.DeliveryState != "queued" || summary.LastSentAt != nil {

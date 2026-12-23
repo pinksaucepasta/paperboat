@@ -65,6 +65,9 @@ func (w *ReceiptWorker) Run(ctx context.Context) error {
 	}
 }
 
+// The waits before a receipt's second to fifth try: a mail server that says "later" or is away for some hours loses none.
+var receiptDelays = [...]time.Duration{5 * time.Minute, 30 * time.Minute, 3 * time.Hour, 12 * time.Hour}
+
 func (w *ReceiptWorker) DeliverOne(ctx context.Context) error {
 	now := w.service.now().UTC()
 	var requestID, recipient, team, email string
@@ -86,26 +89,27 @@ func (w *ReceiptWorker) DeliverOne(ctx context.Context) error {
 		sender = w.sender
 	}
 	var providerID string
-	if sendErr == nil && sender == nil {
-		sendErr = errors.New("receipt email delivery is not configured")
-	}
-	if sendErr == nil {
+	mailOff := sendErr == nil && sender == nil // a normal state, not a failure: the files are in the inbox
+	if sender != nil {
 		providerID, sendErr = sender.SendReceipt(ctx, message)
 	}
+	// The answer is noted even when the server is told to stop meanwhile: a receipt noted as unsent goes out twice.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
 	if providerID != "" {
 		_, persistErr := w.service.db.SQL().ExecContext(ctx, `UPDATE paperboat.team_inbox_receipt_outbox SET status='delivered',provider_message_id=$2,last_error_code=NULL,updated_at=$3 WHERE request_id=$1 AND status='delivering'`, requestID, providerID, w.service.now().UTC())
 		return persistErr
 	}
-	if sendErr == nil && providerID == "" {
+	if sendErr == nil && !mailOff {
 		sendErr = errors.New("email provider returned no message ID")
 	}
 	status := "failed"
-	if smtpmail.Refused(sendErr) {
-		attempts = 5 // a final no: the later tries are not made
+	if mailOff || smtpmail.Refused(sendErr) {
+		attempts = 5 // the later tries are not made
 	}
-	next := now.Add(time.Duration(1<<min(attempts, 5)) * time.Second)
-	if attempts >= 5 {
-		next = now.Add(100 * 365 * 24 * time.Hour)
+	next := now.Add(100 * 365 * 24 * time.Hour)
+	if attempts <= len(receiptDelays) {
+		next = now.Add(receiptDelays[attempts-1])
 	}
 	_, err = w.service.db.SQL().ExecContext(ctx, `UPDATE paperboat.team_inbox_receipt_outbox SET status=$2,last_error_code='delivery_failed',next_attempt_at=$3,updated_at=$4,attempts=$5 WHERE request_id=$1 AND status='delivering'`, requestID, status, next, w.service.now().UTC(), attempts)
 	if err != nil {

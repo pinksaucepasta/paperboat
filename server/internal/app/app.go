@@ -309,7 +309,7 @@ func New(opts Options) (*App, error) {
 	teamInboxService.ConfigureEncryptionKey(opts.Config.Secrets.EncryptionKey)
 	teamInboxService.ConfigureVaultIssuer(config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL))
 	userMachineService.ConfigureTeamInbox(teamInboxService)
-	mailService := &transactionalmail.Service{DB: store}
+	mailService := &transactionalmail.Service{DB: store, From: opts.Config.Mail.From}
 	var receiptSender teaminbox.ReceiptSender // for teams without a mail server of their own
 	if mail := opts.Config.Mail; !mail.Enabled() {
 		opts.Logger.Warn("mail is off: no mail server is set (PAPERBOAT_SMTP_HOST), so no invitation, notice or receipt is mailed")
