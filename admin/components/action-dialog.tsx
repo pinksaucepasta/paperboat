@@ -8,7 +8,7 @@ import { TextField } from "@/components/fields"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { ApiError, type ActionHeaders } from "@/lib/api"
+import { ApiError, useApiQuery, type ActionHeaders, type Data } from "@/lib/api"
 
 /** A value the server shows once (an invitation, recovery codes): shown with a copy button until it is ticked as saved. */
 export type OneTimeSecret = { label: string; value: string }
@@ -76,6 +76,7 @@ function Body<R>({ busy, setBusy, close, ...props }: BodyProps<R>) {
   const [error, setError] = useState<Error>()
   const [once, setOnce] = useState<{ result: R; secrets: OneTimeSecret[] }>()
   const why = reason.trim()
+  const mailOff = useApiQuery<Data<"/v1/admin/status">>(["server-status"], props.mail ? "/v1/admin/status" : null).data?.configuration?.mail_mode === "off"
   const ready = (!props.reason || why !== "") && (!props.confirmName || typed.trim() === props.confirmName) && props.valid !== false && !busy
 
   async function submit(event: React.FormEvent) {
@@ -125,9 +126,10 @@ function Body<R>({ busy, setBusy, close, ...props }: BodyProps<R>) {
         data-action-dialog
       >
         {props.children}
-        {props.reason && <TextField label={props.reason === "sent" ? "Reason (sent to them)" : "Reason"} value={reason} onChange={setReason} maxLength={500} hint={props.reason === "sent" ? undefined : "Kept in the audit log."} />}
+        {props.reason && <TextField label={props.reason === "sent" ? (mailOff ? "Reason (shown to them)" : "Reason (sent to them)") : "Reason"} value={reason} onChange={setReason} maxLength={500} hint={props.reason === "sent" ? undefined : "Kept in the audit log."} />}
         {props.reason === "sent" && <TextField label="Internal note" optional value={note} onChange={setNote} maxLength={500} hint="Only operators see it, in the audit log." />}
-        {mail && (
+        {mail && mailOff && <p className="text-sm">This server sends no mail, so tell them yourself.</p>}
+        {mail && !mailOff && (
           <div className="flex flex-col gap-2 rounded-lg bg-surface p-3 text-xs" data-mail-preview>
             <span className="font-medium">{mail.subject}</span>
             {mail.paragraphs.map((text) => (

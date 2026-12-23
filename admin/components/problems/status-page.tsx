@@ -95,13 +95,8 @@ function Affected({ page, value, onChange }: { page: Shown | undefined; value: s
   )
 }
 
-type Sent = { mail?: { failed: number; truncated?: boolean } } | undefined
-
-/** What was published is public at once; a mail that failed does not undo it. */
-function published(result: Sent) {
-  if (result?.mail?.failed || result?.mail?.truncated) toast.warning(`Published. ${result.mail.failed || "Some"} subscribers could not be mailed.`)
-  else toast.success("Published")
-}
+/** What was published is public at once; the status service mails it afterwards. */
+const published = () => void toast.success("Published")
 
 /** Report an incident on the status page; `about` fills it in from an open problem. */
 export function IncidentDialog({ about, ...control }: { about?: Problem } & DialogControl) {
@@ -114,7 +109,7 @@ export function IncidentDialog({ about, ...control }: { about?: Problem } & Dial
   const [picked, setPicked] = useState<string[]>()
   const affected = picked ?? page?.public.components.filter((c) => about?.title.toLowerCase().includes(c.name.toLowerCase())).map((c) => c.id) ?? []
   return (
-    <ActionDialog<Sent>
+    <ActionDialog
       {...control}
       title="Report an incident"
       description={page && `Shown on the status page at once and mailed to ${page.admin.subscribers} subscribers.`}
@@ -140,7 +135,7 @@ function UpdateDialog({ incident, ...control }: { incident: Incident } & DialogC
   const [impact, setImpact] = useState(incident.impact)
   const [body, setBody] = useState("")
   return (
-    <ActionDialog<Sent>
+    <ActionDialog
       {...control}
       title={`Update “${incident.title}”`}
       target={incident.id}

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -22,7 +21,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/mintwithdrawal"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
-	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -285,18 +283,10 @@ func runServe(args []string, stdout, stderr io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	var receiptSender teaminbox.ReceiptSender
-	if cfg.Notifications.ReceiptEmailEndpoint != "" {
-		receiptSender, err = teaminbox.NewHTTPReceiptSender(cfg.Notifications.ReceiptEmailEndpoint, cfg.Secrets.ReceiptEmailToken, cfg.Notifications.ReceiptEmailFrom, &http.Client{Timeout: cfg.HTTP.RequestTimeout})
-		if err != nil {
-			return fmt.Errorf("configure receipt email delivery: %w", err)
-		}
-	}
 	server, err := app.New(app.Options{
-		Config:             cfg,
-		Edition:            edition,
-		Logger:             logger,
-		ReceiptEmailSender: receiptSender,
+		Config:  cfg,
+		Edition: edition,
+		Logger:  logger,
 	})
 	if err != nil {
 		return err

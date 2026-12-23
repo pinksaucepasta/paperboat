@@ -130,7 +130,6 @@ type Config struct {
 	Retention            Retention        `json:"retention"`
 	NodeCapacity         NodeCapacity     `json:"node_capacity"`
 	Recordings           Recordings       `json:"recordings"`
-	Notifications        Notifications    `json:"notifications"`
 	Providers            Providers        `json:"providers"`
 	MCP                  MCP              `json:"mcp"`
 	Secrets              Secrets          `json:"secrets"`
@@ -633,11 +632,6 @@ type Diagnostics struct {
 	Retention      time.Duration `json:"retention"`
 }
 
-type Notifications struct {
-	ReceiptEmailEndpoint string `json:"receipt_email_endpoint"`
-	ReceiptEmailFrom     string `json:"receipt_email_from"`
-}
-
 // ReleaseAuthority holds only public verification material. The independent
 // release authority keeps the threshold private signing keys outside this
 // service and submits already signed policy bundles for audit and visibility.
@@ -647,7 +641,7 @@ type ReleaseAuthority struct {
 }
 
 type Secrets struct {
-	ResendAPIKey       string   `json:"resend_api_key"`
+	SMTPPassword       string   `json:"smtp_password"`
 	SentryAPIToken     string   `json:"sentry_api_token"`
 	PostHogPersonalKey string   `json:"posthog_personal_api_key"`
 	StatusNodesToken   string   `json:"status_nodes_token"`
@@ -671,7 +665,6 @@ type Secrets struct {
 	MintSigningKeys       []string          `json:"mint_signing_keys"`
 	DiagnosticsAccessKey  string            `json:"diagnostics_access_key"`
 	DiagnosticsSecretKey  string            `json:"diagnostics_secret_key"`
-	ReceiptEmailToken     string            `json:"receipt_email_token"`
 }
 
 type LoadOptions struct {
@@ -749,7 +742,7 @@ func Default() Config {
 			PollInterval: 10 * time.Second, MaxAttempts: 5, RetryBase: time.Minute, RetryMax: 2 * time.Minute,
 		},
 		EdgeIngressLimits: limits.EdgeIngress(),
-		Mail:              TransactionalMail{Endpoint: "https://api.resend.com/emails", InvitationLifetimeSeconds: 2592000, InvitationMailDedupSeconds: 86400},
+		Mail:              TransactionalMail{SMTPPort: 587, InvitationLifetimeSeconds: 2592000, InvitationMailDedupSeconds: 86400},
 		Reporting: Reporting{
 			Enabled: reportingEnabled,
 			Release: DefaultSentryRelease,
@@ -870,7 +863,7 @@ func (c Config) Validate() error {
 	if c.ServerInstances > 1 && len(c.Secrets.MintSigningKeys) == 0 {
 		errs = append(errs, errors.New("server_instances above 1 requires shared mint signing keys (secrets.mint_signing_keys); generated keys differ per instance"))
 	}
-	if err := c.Mail.Validate(c.Secrets.ResendAPIKey); err != nil {
+	if err := c.Mail.Validate(c.Secrets.SMTPPassword); err != nil {
 		errs = append(errs, err)
 	}
 	if c.Reporting.WorkerStallTimeout != 0 && (c.Reporting.WorkerStallTimeout < time.Minute || c.Reporting.WorkerStallTimeout > 24*time.Hour) {
@@ -1134,13 +1127,6 @@ func (c Config) Validate() error {
 		}
 	} else if c.Environment == EnvironmentProduction {
 		errs = append(errs, fmt.Errorf("diagnostics object storage is required in production"))
-	}
-	receiptEmailConfigured := strings.TrimSpace(c.Notifications.ReceiptEmailEndpoint) != "" || strings.TrimSpace(c.Notifications.ReceiptEmailFrom) != "" || strings.TrimSpace(c.Secrets.ReceiptEmailToken) != ""
-	if receiptEmailConfigured {
-		endpoint, err := url.Parse(c.Notifications.ReceiptEmailEndpoint)
-		if err != nil || endpoint.Host == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || endpoint.Scheme != "https" && !(c.Environment != EnvironmentProduction && endpoint.Scheme == "http") || strings.TrimSpace(c.Notifications.ReceiptEmailFrom) == "" || strings.ContainsAny(c.Notifications.ReceiptEmailFrom, "\r\n\x00") || len(c.Secrets.ReceiptEmailToken) < 8 {
-			errs = append(errs, fmt.Errorf("receipt email delivery configuration is incomplete or invalid"))
-		}
 	}
 	if strings.TrimSpace(c.GitHub.OAuthAuthorizeURL) == "" || strings.TrimSpace(c.GitHub.OAuthTokenURL) == "" {
 		errs = append(errs, fmt.Errorf("github oauth urls are required"))

@@ -43,7 +43,7 @@ func checkServe(cfg config.Config) error {
 
 func parts(core app.Core) (app.Parts, error) {
 	cfg, own, store := core.Config, settings.Of(core.Config), core.Store
-	mailEnabled := cfg.Mail.Enabled(cfg.Secrets.ResendAPIKey)
+	mailEnabled := cfg.Mail.Enabled()
 
 	stripeClient := newStripeClient(cfg)
 	workspaceBilling := billing.NewWorkspaceService(store, stripeClient, cfg.Secrets.EncryptionKey, billing.PortalConfigurations{Personal: own.Billing.PersonalPortalConfigurationID, Team: own.Billing.TeamPortalConfigurationID})
