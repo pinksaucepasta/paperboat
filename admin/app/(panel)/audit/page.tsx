@@ -1,96 +1,105 @@
 "use client"
 
-import { useMemo } from "react"
-import { DataTable } from "@/components/data-table"
-import { machineHref, RecordLink, teamHref, userHref } from "@/components/links"
-import { ListToolbar, SearchBox } from "@/components/list-toolbar"
+import { DownloadSimpleIcon } from "@phosphor-icons/react"
+import { AuditList } from "@/components/audit-list"
+import { ListToolbar } from "@/components/list-toolbar"
 import { Page } from "@/components/page"
-import { Time } from "@/components/time"
+import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
-import { Mono, StatusBadge } from "@/components/values"
-import { useApiQuery, type Data } from "@/lib/api"
-import { useCursorList } from "@/lib/paging"
-import { useUrlParam } from "@/lib/url-state"
+import type { Schemas } from "@/lib/api"
+import { useAllPages } from "@/lib/paging"
+import { useUrlParam, useUrlSearch } from "@/lib/url-state"
+import { useNow } from "@/lib/use-now"
 
-type Event = Data<"/v1/admin/audit">["events"][number]
-
-/** An <input type=datetime-local> value to RFC 3339 UTC, or "" when empty or unparsable. */
-function toRfc3339(local: string): string {
-  const parsed = Date.parse(local)
-  return Number.isNaN(parsed) ? "" : new Date(parsed).toISOString()
+/** The words before the dot of the actions each choice covers (server/internal/audit/catalog.go). */
+const what: Record<string, string> = {
+  "user,team,member,invitation": "Users and teams",
+  "customer_record.opened": "Customer records opened",
+  "machine,ssh,file,terminal,recording": "Machines",
+  "tunnel,domain": "Tunnels and domains",
+  "plan,allowance,bandwidth,payment,plan_price,plan_allowances": "Plans and payments",
+  "hostname,ip,abuse_report": "Abuse",
+  "region,node,server": "Regions and servers",
+  "release,oldest_version": "Releases",
+  "announcement,notice,mail": "Announcements",
+  "operator,emergency,signing_key": "Operators and emergency",
 }
+const spans: Record<string, number> = { day: 1, week: 7, month: 30 }
 
-/** The record a resource id names, when the panel has a page for it. */
-function resourceHref(id: string): string | undefined {
-  if (id.startsWith("usr_")) return userHref(id)
-  if (id.startsWith("team_")) return teamHref(id)
-  if (id.startsWith("host")) return machineHref(id)
-}
-
-function Resource({ event: e }: { event: Event }) {
-  const href = e.resource_id ? resourceHref(e.resource_id) : undefined
-  return (
-    <span className="flex min-w-0 flex-col">
-      <span className="truncate text-xs text-muted-foreground">{e.resource_type.replaceAll("_", " ")}</span>
-      {e.resource_id && (href ? <RecordLink mono href={href}>{e.resource_id}</RecordLink> : <Mono>{e.resource_id}</Mono>)}
-    </span>
-  )
+/** A day picked in the viewer's zone as a time; `end` is the end of that day. */
+const dayTime = (day: string, end = false) => {
+  const at = Date.parse(`${day}T00:00`)
+  return Number.isNaN(at) ? "" : new Date(at + (end ? 86_400_000 : 0)).toISOString()
 }
 
 export default function AuditPage() {
-  const [actor, setActor] = useUrlParam("actor")
-  const [eventType, setEventType] = useUrlParam("event_type")
-  const [resourceType, setResourceType] = useUrlParam("resource_type")
-  const [resourceId, setResourceId] = useUrlParam("resource_id")
-  const [outcome, setOutcome] = useUrlParam("outcome")
-  const [since, setSince] = useUrlParam("since")
-  const [until, setUntil] = useUrlParam("until")
-  const filters = useMemo(
-    () => ({ actor, event_type: eventType, resource_type: resourceType, resource_id: resourceId, outcome, since: toRfc3339(since), until: toRfc3339(until) }),
-    [actor, eventType, resourceType, resourceId, outcome, since, until],
-  )
-  const list = useCursorList<Data<"/v1/admin/audit">>("/v1/admin/audit", filters)
-  const operators = useApiQuery<Data<"/v1/admin/operators">>(["operators", "names"], "/v1/admin/operators?limit=100")
-  const emails = new Map((operators.data?.operators ?? []).map((o) => [o.id, o.email]))
+  const [typed, setTyped, about] = useUrlSearch("q")
+  const [who, setWho] = useUrlParam("who")
+  const [action, setAction] = useUrlParam("what")
+  const [when, setWhen] = useUrlParam("when")
+  const [from, setFrom] = useUrlParam("from")
+  const [to, setTo] = useUrlParam("to")
+  const [result, setResult] = useUrlParam("result")
+  // To the hour, so the list's address stays the same while it is open.
+  const hour = Math.floor(useNow(60_000) / 3_600_000) * 3_600_000
+  const operators = useAllPages<Schemas["OperatorSummary"]>("/v1/admin/operators", "operators")
+  const names: Record<string, string> = { staff: "Any operator", ...Object.fromEntries((operators.data ?? []).map((o) => [o.email, o.name ? `${o.name} (${o.email})` : o.email])) }
+  const filters = {
+    about,
+    by: who === "staff" ? "staff" : "",
+    actor: who === "staff" ? "" : who,
+    action,
+    result,
+    since: when === "custom" ? dayTime(from) : when && hour ? new Date(hour - spans[when] * 86_400_000).toISOString() : "",
+    until: when === "custom" ? dayTime(to, true) : "",
+  }
+  const exported = (format: string) => `/api/v1/admin/audit/export?${new URLSearchParams(Object.entries({ ...filters, format }).filter(([, value]) => value))}`
   return (
     <Page title="Audit log">
       <div className="flex flex-col gap-3">
         <ListToolbar
-          search={{ label: "Resource id", placeholder: "User, team, machine or other id", value: resourceId, onChange: setResourceId }}
-          filters={[{ label: "Outcome", value: outcome, onChange: setOutcome, options: [["changed", "Changed"], ["unchanged", "Unchanged"], ["uncertain", "Uncertain"]] }]}
-        />
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-          <Field label="Actor"><SearchBox label="Actor id" placeholder="Actor id" value={actor} onChange={setActor} /></Field>
-          <Field label="Event"><SearchBox label="Event type" placeholder="Exact event type" value={eventType} onChange={setEventType} /></Field>
-          <Field label="Resource type"><SearchBox label="Resource type" placeholder="Exact type" value={resourceType} onChange={setResourceType} /></Field>
-          <Field label="From"><Input aria-label="From date" type="datetime-local" className="h-8" value={since} onChange={(e) => setSince(e.target.value)} /></Field>
-          <Field label="Until"><Input aria-label="Until date" type="datetime-local" className="h-8" value={until} onChange={(e) => setUntil(e.target.value)} /></Field>
-        </div>
-        <DataTable
-          what="audit events"
-          list={list}
-          rows={(d) => d.events}
-          rowKey={(e) => e.id}
-          empty="No events match."
-          columns={[
-            { header: "When", cell: (e) => <Time iso={e.created_at} /> },
-            { header: "Actor", className: "hidden md:table-cell", cell: (e) => (e.actor_user_id ? (emails.get(e.actor_user_id) ?? <Mono>{e.actor_user_id}</Mono>) : <span className="inline-block first-letter:uppercase">{e.actor_type}</span>) },
-            { header: "Event", cell: (e) => <Mono>{e.event_type}</Mono> },
-            { header: "Resource", className: "hidden md:table-cell", cell: (e) => <Resource event={e} /> },
-            { header: "Outcome", className: "hidden sm:table-cell", cell: (e) => (e.outcome ? <StatusBadge state={e.outcome} /> : "—") },
-            { header: "Request", className: "hidden xl:table-cell", cell: (e) => (e.request_id ? <Mono>{e.request_id}</Mono> : "—") },
+          search={{ value: typed, onChange: setTyped, placeholder: "Search by person, team, machine or address" }}
+          filters={[
+            {
+              key: "who",
+              label: "Who",
+              value: who || undefined,
+              valueLabel: names[who] ?? who,
+              onChange: (v) => setWho(v ?? ""),
+              options: names,
+            },
+            { key: "what", label: "What", value: action || undefined, onChange: (v) => setAction(v ?? ""), options: what },
+            {
+              key: "when",
+              label: "When",
+              value: when || undefined,
+              onChange: (v) => setWhen(v ?? ""),
+              options: { day: "Last 24 hours", week: "Last 7 days", month: "Last 30 days", custom: "Pick days" },
+              extra: when === "custom" && (
+                <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                  <Input type="date" aria-label="First day" className="h-8 w-36" value={from} onChange={(e) => setFrom(e.target.value)} />
+                  to
+                  <Input type="date" aria-label="Last day" className="h-8 w-36" value={to} onChange={(e) => setTo(e.target.value)} />
+                </span>
+              ),
+            },
+            { key: "result", label: "Result", value: result || undefined, onChange: (v) => setResult(v ?? ""), options: { success: "Done", denied: "Refused", failed: "Failed" } },
           ]}
-        />
+        >
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button variant="outline" size="lg" />}>
+              <DownloadSimpleIcon />
+              Export
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem render={<a href={exported("csv")} download />}>CSV, for a spreadsheet</DropdownMenuItem>
+              <DropdownMenuItem render={<a href={exported("jsonl")} download />}>JSON lines, for a program</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </ListToolbar>
+        <AuditList filters={filters} empty={Object.values(filters).some(Boolean) ? "Nothing matches." : "Nothing yet."} />
       </div>
     </Page>
-  )
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <span className="text-xs text-muted-foreground" aria-hidden>{label}</span>
-      {children}
-    </div>
   )
 }

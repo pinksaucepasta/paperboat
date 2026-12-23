@@ -1,6 +1,9 @@
 // The status page's logic, free of the DOM so it can be tested: what the banner says, how a day reads, how incidents group.
 import { uptimeBar, type DayKind } from "../../lib/uptime.ts"
 
+/** The title of a window the Worker opened itself while the server named no end: its `ends` only says how long it is kept without news, so the page shows none. */
+export const NO_END_TITLE = "Paperboat is under maintenance, end not known yet"
+
 export type State = "operational" | "degraded" | "major" | "delayed" | "maintenance" | "new"
 export interface Day { day: string; up: number; degraded: number; down: number; delayed: number }
 export interface Unit { id: string; name: string; state: State }
@@ -34,7 +37,7 @@ export const BANNER: Record<Overall, { title: string; detail?: string }> = {
   incident: { title: "We're aware of an issue", detail: "Details below." },
   degraded: { title: "Some systems are degraded", detail: "We are looking into it." },
   major: { title: "We're having a major outage", detail: "We are working on it." },
-  maintenance: { title: "Scheduled maintenance in progress" },
+  maintenance: { title: "Maintenance in progress" },
   delayed: { title: "Status data delayed", detail: "No fresh checks for over 3 minutes. Services may be fine, but we can't confirm." },
   unavailable: { title: "Status unavailable", detail: "Couldn't load the status. Retrying." },
 }

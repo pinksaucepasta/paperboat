@@ -5,6 +5,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -27,9 +28,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/process"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordingcontrol"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
+	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
@@ -887,5 +891,69 @@ func TestExecStreamBindingDeliversCompressedInput(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(root, "got")); err != nil || !bytes.Equal(got, stdin) {
 		t.Fatalf("process got %d bytes, want %d: %v", len(got), len(stdin), err)
+	}
+}
+
+// terminalStarts keeps the recording request of each launch.
+type terminalStarts struct {
+	SessionLauncher
+	records []*recordings.StartRequest
+}
+
+func (l *terminalStarts) Launch(ctx context.Context, request process.LaunchRequest) (session.Snapshot, error) {
+	l.records = append(l.records, recordings.RequestFrom(ctx))
+	return l.SessionLauncher.Launch(context.Background(), request)
+}
+
+// pb connect --record: a refused recording starts no shell, a granted one travels with the launch, and a terminal that
+// already runs is recorded from here once.
+func TestTerminalCreateRecordsOrStartsNothing(t *testing.T) {
+	root := t.TempDir()
+	adapter, err := pty.NewAdapter(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions, err := session.NewManager(session.ManagerConfig{Launch: func(command pty.Command) (session.PTYProcess, error) { return adapter.Start(command) }, MaxSessions: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = sessions.Shutdown(ctx)
+	})
+	starts := &terminalStarts{SessionLauncher: testSessionLauncher{sessions: sessions, args: []string{"-c", "read line"}}}
+	control := &fakeRecordingControl{execRefusal: recordingcontrol.ErrNoKey}
+	dispatcher, err := NewDispatcher(DispatcherConfig{Sessions: sessions, Health: health.New("test", []string{"terminal.v1"}, nil), SessionLauncher: starts, WorkspaceRoot: root, Random: rand.Reader, Recordings: control})
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := func() (outcome operation.Outcome, created struct {
+		Existing         bool              `json:"existing"`
+		RecordingStarted bool              `json:"recording_started"`
+		Recording        *recordings.State `json:"recording"`
+	}) {
+		payload, _ := json.Marshal(map[string]any{"action": "create", "session_id": "ses_rec", "name": "rec", "cwd": root, "columns": 80, "rows": 24, "existing_snapshot": true, "record": true})
+		outcome = dispatcher.Handle(context.Background(), Authorization{ClientID: "cli_1", AccountID: "acct_1", SessionID: "ses_rec"}, "terminal.v1", payload)
+		_ = json.Unmarshal(outcome.Result, &created)
+		return outcome, created
+	}
+	if outcome, _ := create(); outcome.ErrorCode != wire.ErrorKeyUnavailable || len(starts.records) != 0 {
+		t.Fatalf("refused: %+v, %d launches", outcome, len(starts.records))
+	}
+	control.execRefusal, control.execRequest = nil, &recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_1"}
+	if outcome, created := create(); outcome.ErrorCode != "" || created.Existing || len(starts.records) != 1 || starts.records[0] != control.execRequest {
+		t.Fatalf("fresh: %+v, launches %+v", outcome, starts.records)
+	}
+	if outcome, created := create(); outcome.ErrorCode != "" || !created.Existing || !created.RecordingStarted || created.Recording == nil || control.actor != "acct_1" {
+		t.Fatalf("running: %+v", outcome)
+	}
+	control.refusal = recordings.ErrRecording // someone else started it meanwhile: recorded, not from here
+	if outcome, created := create(); outcome.ErrorCode != "" || created.RecordingStarted {
+		t.Fatalf("already recorded: %+v", outcome)
+	}
+	control.refusal = recordings.ErrStorage
+	if outcome, _ := create(); outcome.ErrorCode != wire.ErrorStorage {
+		t.Fatalf("a running terminal that cannot be recorded: %+v", outcome)
 	}
 }

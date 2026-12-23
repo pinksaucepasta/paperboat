@@ -131,7 +131,7 @@ if (existsSync(join(repo, "cli/cmd/pb"))) {
 }
 
 // Numbers that have a source in the code are compared with it, when this build runs inside the repository.
-//   Checked here: machine, preview/tunnel, browser-terminal and public-TCP limits and shared-terminal viewers
+//   Checked here: machine, preview/tunnel, browser-terminal and TCP-and-UDP tunnel limits and shared-terminal viewers
 //   (server/internal/limits/limits.go); the free bandwidth
 //   allowance (server/internal/config/config.go); audit log
 //   retention and the SSO and SCIM add-on prices (config/business.go); the top-up size (billing/workspace_topups.go);
@@ -151,18 +151,16 @@ if (serverConfig) {
     if (wanted.includes("NaN") || !pageText(page).includes(wanted)) fail(page, `${what} differs from the server's (expected "${wanted}")`)
   }
   // Plan counts live in server/internal/limits (defaults), one assignment line per plan (after any comments).
-  const planLine = (plan) => (limitsSource.match(new RegExp(`case ${plan}:\\n(?:\\s*//.*\\n)*\\s*l\\.Machines, l\\.Publications, l\\.BrowserTerminals, l\\.PublicTCP, l\\.PublicUDP = ([\\d, ]+)`)) ?? [])[1]?.split(", ").map(Number) ?? []
-  const fields = ["Machines", "Publications", "BrowserTerminals", "PublicTCP", "PublicUDP"]
+  const planLine = (plan) => (limitsSource.match(new RegExp(`case ${plan}:\\n(?:\\s*//.*\\n)*\\s*l\\.Machines, l\\.Publications, l\\.BrowserTerminals, l\\.RawTunnels = ([\\d, ]+)`)) ?? [])[1]?.split(", ").map(Number) ?? []
+  const fields = ["Machines", "Publications", "BrowserTerminals", "RawTunnels"]
   const limit = (name) => ["Free", "Pro", "Team"].map((plan) => planLine(plan)[fields.indexOf(name)] ?? NaN)
   for (const [row, name] of [["Machines", "Machines"], ["Previews and tunnels running at once", "Publications"], ["Terminals open in the web console at once", "BrowserTerminals"]]) {
     const [free, pro] = limit(name)
     expect("/pricing/", `${row} ${shown(free)} ${shown(pro)} Unlimited`, `${name} limits`)
   }
   // Free has none, so the page shows a dash there.
-  for (const protocol of ["TCP", "UDP"]) {
-    const [free, pro, team] = limit(`Public${protocol}`)
-    expect("/pricing/", `Public ${protocol} tunnel addresses ${free == 0 ? "– Not included" : free} ${pro} ${team} per seat`, `public ${protocol} limits`)
-  }
+  const [freeRaw, proRaw, teamRaw] = limit("RawTunnels")
+  expect("/pricing/", `TCP and UDP tunnels ${freeRaw == 0 ? "– Not included" : freeRaw} ${proRaw} ${teamRaw} per seat`, "TCP and UDP tunnel limits")
   expect("/pricing/", `${number(serverConfig, /PersonalAllowanceBytes: new\(int64\(([\d_]+)/) / 1e9} GB`, "free bandwidth")
   expect("/pricing/", `${number(limitsSource, /ViewersPerSharedTerminal: +(\d+)/)} possible viewers`, "shared terminal viewers")
   const days = (plan) => number(business, new RegExp(`AuditRetention${plan}: +(\\d+) \\* day`))
@@ -173,7 +171,7 @@ if (serverConfig) {
   const dollars = (name) => number(business, new RegExp(`${name}: (\\d+)`)) / 100
   expect("/pricing/", `SSO $${dollars("SSOAddonCents")}/mo, SCIM $${dollars("SCIMAddonCents")}/mo, both $${dollars("SSOSCIMAddonCents")}/mo`, "add-on prices")
   expect("/pricing/", `costs ${number(business, /AddonYearlyMonths: (\d+)/)} months`, "add-on yearly price")
-  expect("/pricing/", `per ${number(source("server/internal/billing/workspace_topups.go"), /TopupUnitBytes int64 = ([\d_]+)/) / 1e9} GB`, "top-up size")
+  expect("/pricing/", `per ${number(source("server/ee/billing/workspace_topups.go"), /TopupUnitBytes int64 = ([\d_]+)/) / 1e9} GB`, "top-up size")
   expect("/features/files/", `Up to ${number(serverConfig, /AutomaticMaxBatchBytes: ([\d_]+)/) / 1e9} GB per send`, "file size limit")
   expect("/features/files/", `Up to ${number(serverConfig, /MaxBatchFiles: (\d+)/)} per send`, "files per send")
 }

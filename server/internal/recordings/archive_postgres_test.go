@@ -121,7 +121,7 @@ func TestPostgresRecordingsArchive(t *testing.T) {
 		t.Fatalf("segment urls = %+v", out.Segments)
 	}
 	var audited int
-	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='team.recording_replayed' AND resource_id=$1 AND actor_user_id=$2 AND metadata->>'source'='bucket'`, f.team, f.member).Scan(&audited); err != nil || audited != 1 {
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='recording.replayed' AND resource_id=$1 AND actor_user_id=$2 AND metadata->>'source'='bucket'`, f.team, f.member).Scan(&audited); err != nil || audited != 1 {
 		t.Fatalf("bucket replay audit events = %d, %v", audited, err)
 	}
 	if err := f.s.Archived(f.ctx, f.prod, recID, 3); err != nil {

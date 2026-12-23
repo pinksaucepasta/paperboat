@@ -46,7 +46,7 @@ func (s *missSource) EndpointAdmissions(context.Context, string, string, string,
 	return control.EndpointUpdate{Complete: true, Cursor: "cursor"}, nil
 }
 
-func (s *missSource) ObserveRuntimeCarriers(ctx context.Context, _, _ string, _ []runtimewire.Observation) error {
+func (s *missSource) ObserveRuntimeCarriers(ctx context.Context, _, _ string, _ []runtimewire.Observation) ([]string, error) {
 	s.mu.Lock()
 	delay := s.observeDelay
 	s.mu.Unlock()
@@ -54,7 +54,7 @@ func (s *missSource) ObserveRuntimeCarriers(ctx context.Context, _, _ string, _ 
 	case <-time.After(delay):
 	case <-ctx.Done():
 	}
-	return nil
+	return nil, nil
 }
 
 // Prod 2026-11-05 12:05:53: after an edge restart the server handed 21 hosts their admission for the

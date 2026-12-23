@@ -16,7 +16,7 @@ import (
 
 type linkInput struct {
 	Workspace
-	Link  string `json:"link" jsonschema:"tunnel name, ID or address, or preview ID"`
+	Link  string `json:"link" jsonschema:"tunnel name, ID or address, or the ID of a temporary one"`
 	Route string `json:"route,omitempty" jsonschema:"route name or ID, for a tunnel with several HTTP routes: each has its own list"`
 }
 
@@ -61,19 +61,17 @@ func (a linkAccess) show() row {
 	switch {
 	case a.mode == "team":
 		out["who"] = "teammates with access"
-	case a.mode == "private" && len(people) == 0:
-		out["who"] = "only the owner"
-	case a.mode == "private":
+	case len(people) > 0:
 		out["who"] = "the owner and the people listed, after signing in"
-	case len(people) > 0 || a.signIn || a.limited():
-		out["who"] = "in a browser the owner and the people listed, after signing in; apps and webhooks without signing in"
+	case a.mode == "private" || a.signIn || a.limited():
+		out["who"] = "only the owner"
 	default:
 		out["who"] = "anyone with the link"
 	}
 	return out
 }
 
-// limited: a public link whose browser visitors are held to a list.
+// limited: a public link held to a list.
 func (a linkAccess) limited() bool { return a.policy.Configured && a.policy.Audience != "public" }
 
 // access reads a link and the list of the one HTTP route meant.
@@ -83,7 +81,7 @@ func (c *Caller) access(ctx context.Context, in linkInput) (linkAccess, error) {
 	if errors.As(err, &missing) {
 		preview, previewErr := c.preview(ctx, in.Link)
 		if previewErr != nil {
-			return linkAccess{}, errors.New("there is no tunnel or preview " + in.Link + " in this workspace; tunnel_list and preview_list show them")
+			return linkAccess{}, errors.New("there is no tunnel " + in.Link + " in this workspace; tunnel_list and preview_list show them")
 		}
 		a := linkAccess{kind: "preview", id: text(preview, "id"), mode: text(preview, "access_mode"), route: text(preview, "route_id"), signIn: text(preview, "effective_access") == signInFree}
 		if text(sub(preview, "target"), "scheme") == "tcp" {
@@ -131,6 +129,46 @@ func (c *Caller) routes(ctx context.Context, tunnel string) ([]row, error) {
 		query.Set("cursor", page.NextCursor)
 	}
 	return nil, errors.New("this tunnel has too many routes to check here; ask the person to change it in the console")
+}
+
+// accessKeys lists the keys scripts open the link with, never their secrets. A link that takes none has no list.
+func (c *Caller) accessKeys(ctx context.Context, a linkAccess) ([]row, error) {
+	var page struct {
+		Items []row `json:"items"`
+	}
+	err := c.get(ctx, &page, nil, a.kind+"s", a.id, "access-keys")
+	var refused *Error
+	if errors.As(err, &refused) && refused.Status == http.StatusNotFound {
+		return nil, nil
+	}
+	keys := make([]row, 0, len(page.Items))
+	for _, key := range page.Items {
+		keys = append(keys, pick(key, "id", "name", "last_used_at", "stopped"))
+	}
+	return keys, err
+}
+
+type accessKeyInput struct {
+	linkInput
+	Key string `json:"key" jsonschema:"access key name or ID, from access_get"`
+}
+
+func deleteAccessKey(ctx context.Context, c *Caller, in accessKeyInput) (any, error) {
+	a, err := c.access(ctx, in.linkInput)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := c.accessKeys(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range keys {
+		if text(key, "id") == in.Key || text(key, "name") == in.Key {
+			err := c.send(ctx, Request{Method: http.MethodDelete, Path: Path(a.kind+"s", a.id, "access-keys", text(key, "id"))}, nil)
+			return row{"id": text(key, "id"), "name": text(key, "name"), "state": "deleted"}, err
+		}
+	}
+	return nil, errors.New("this link has no access key " + in.Key + "; access_get shows them")
 }
 
 func (a linkAccess) policyPath() string {

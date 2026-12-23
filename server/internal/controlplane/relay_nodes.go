@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/bandwidthgate"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
@@ -135,8 +136,11 @@ func relayServingPin(pin string) (canonical string, ok bool) {
 
 // relayStoredObservation is the fragment a relay report merges into the node's stored observation: the mesh counters (nil
 // leaves none) and the serving pin (empty leaves the stored pin as it is).
-func relayStoredObservation(mesh *nodemesh.Stats, servingPin string) ([]byte, error) {
+func relayStoredObservation(mesh *nodemesh.Stats, servingPin, reportedIP string) ([]byte, error) {
 	fragment := map[string]any{}
+	if reportedIP != "" {
+		fragment["reported_ip"] = reportedIP // as an edge's (Heartbeat)
+	}
 	if mesh != nil {
 		fragment["mesh"] = mesh
 	}
@@ -157,7 +161,7 @@ func (s *EdgeService) StartRelayNode(ctx context.Context, in relayNodeStart) (re
 	if !ok {
 		return out, invalidUsage("relay_nodes.go:serving_spki_sha256")
 	}
-	fragment, err := relayStoredObservation(nil, servingPin)
+	fragment, err := relayStoredObservation(nil, servingPin, "")
 	if err != nil {
 		return out, err
 	}
@@ -284,6 +288,9 @@ func (s *EdgeService) ObserveRelayNode(ctx context.Context, in relayNodeObservat
 // split among them is max-min fair as in Doorman's FairShare (github.com/youtube/doorman); a central bucket would put the control plane on every
 // packet's path.
 func (s *EdgeService) relayFairUse(ctx context.Context, nodeID string, demand map[string]relayshare.Demand, set relaySubjectSet, now time.Time, out *relayNodeLeaseDocument) error {
+	if s.fairUse.RelayMbitPaid == 0 { // no plans (config.WithoutPlans): the relay's own ceiling
+		return nil
+	}
 	if customerOwned, err := s.customerOwnedNode(ctx, nodeID); err != nil || customerOwned {
 		return err // a customer-owned relay is never limited, and its accounts' demand is not Paperboat's to divide
 	}
@@ -399,7 +406,7 @@ func (s *EdgeService) observeRelayNodeTx(ctx context.Context, in relayNodeObserv
 	// below tells it to drain. Refusing it killed the relay at once and fenced every restart (a 409 loop until undrain).
 	// The mesh counters ride in the node's stored observation (operatorinfra.Node.Forward reads them); a relay that sends none clears them.
 	// The serving pin stays unless the relay reports another: the update below only replaces the mesh counters.
-	observation, err := relayStoredObservation(in.Mesh, in.ServingSPKISHA256)
+	observation, err := relayStoredObservation(in.Mesh, in.ServingSPKISHA256, audit.ClientFrom(ctx).IP)
 	if err != nil {
 		return out, set, required, err
 	}

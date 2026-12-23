@@ -36,6 +36,7 @@ class AppModels {
     files = FilesModel(core, haptics, settings);
     machines = MachinesModel(core, () => workspace.current?.id);
     cert = CertModel(core);
+    machines.addListener(_domainChanged);
     terminals = TerminalHub(core);
     workspace = WorkspaceModel(core)..onSwitched = _switched;
     _events = core.events.listen(_onEvent);
@@ -131,6 +132,16 @@ class AppModels {
       // Not the answer for an account that is no longer the one in use.
       if (starts == session.starts) session.setDeviceName(name);
     } catch (_) {}
+  }
+
+  /// Each domain has its own certificate: another one's state says nothing about the names shown now.
+  String? _certDomain;
+  void _domainChanged() {
+    final domain = machines.localDomain;
+    if (domain == null || domain == _certDomain) return;
+    _certDomain = domain;
+    cert.savedAs = null;
+    unawaited(cert.refresh());
   }
 
   /// Everything a workspace holds: loaded on sign-in and again after a switch.
@@ -235,12 +246,14 @@ class AppModels {
         session.setUpdateRequired(true);
       case final NetworkEvent e:
         session.setOnline(e.online);
+      case final MaintenanceEvent e:
+        session.setMaintenance(e);
       case final DataChangedEvent e:
         if (e.kinds.contains('machines')) {
           unawaited(machines.load(silent: true));
         }
         if (e.kinds.contains('files')) unawaited(files.loadShared());
-        if (e.kinds.any(const {'terminals', 'previews', 'tunnels'}.contains)) {
+        if (e.kinds.any(const {'terminals', 'tunnels'}.contains)) {
           lists.refresh(e.kinds);
         }
       case final WorkspaceEvent e:

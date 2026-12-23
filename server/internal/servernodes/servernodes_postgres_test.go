@@ -136,10 +136,10 @@ func TestServerNodeResumeOnPostgres(t *testing.T) {
 	if err := Heartbeat(ctx, store, n); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Resume(ctx, store, n.ID); !errors.Is(err, ErrState) {
+	if _, err := Resume(ctx, store, "", n.ID); !errors.Is(err, ErrState) {
 		t.Fatalf("resuming an active node: %v", err)
 	}
-	if _, err := Drain(ctx, store, n.ID); err != nil {
+	if _, err := Drain(ctx, store, "", n.ID); err != nil {
 		t.Fatal(err)
 	}
 	var before, after time.Time
@@ -152,29 +152,29 @@ func TestServerNodeResumeOnPostgres(t *testing.T) {
 	if err := store.Pool().QueryRow(ctx, `SELECT last_seen_at FROM paperboat.control_server_nodes WHERE id=$1`, n.ID).Scan(&after); err != nil || !after.Equal(before) {
 		t.Fatalf("a draining beat moved last_seen_at from %v to %v (%v)", before, after, err)
 	}
-	got, err := Resume(ctx, store, n.ID)
+	got, err := Resume(ctx, store, "", n.ID)
 	if err != nil || got.State != "active" {
 		t.Fatalf("resume a draining node: %+v %v", got, err)
 	}
 	if err := Heartbeat(ctx, store, n); err != nil {
 		t.Fatalf("a resumed node's beat still reports the drain: %v", err)
 	}
-	if _, err := Drain(ctx, store, n.ID); err != nil {
+	if _, err := Drain(ctx, store, "", n.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Pool().Exec(ctx, `UPDATE paperboat.control_server_nodes SET last_seen_at=now()-interval '9 seconds' WHERE id=$1`, n.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Resume(ctx, store, n.ID); !errors.Is(err, ErrStale) {
+	if _, err := Resume(ctx, store, "", n.ID); !errors.Is(err, ErrStale) {
 		t.Fatalf("resuming a drained node that stopped beating: %v", err)
 	}
-	if _, err := Remove(ctx, store, n.ID); err != nil {
+	if _, err := Remove(ctx, store, "", n.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Resume(ctx, store, n.ID); !errors.Is(err, ErrState) {
+	if _, err := Resume(ctx, store, "", n.ID); !errors.Is(err, ErrState) {
 		t.Fatalf("resuming a removed node: %v", err)
 	}
-	if _, err := Resume(ctx, store, n.ID+"-nope"); !errors.Is(err, ErrNotFound) {
+	if _, err := Resume(ctx, store, "", n.ID+"-nope"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("resuming an unknown node: %v", err)
 	}
 }

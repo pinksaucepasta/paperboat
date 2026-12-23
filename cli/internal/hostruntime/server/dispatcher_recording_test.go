@@ -32,7 +32,7 @@ type fakeRecordingControl struct {
 	execAsked   []string
 }
 
-func (f *fakeRecordingControl) StartRecording(sessionID, actor string) (recordings.State, error) {
+func (f *fakeRecordingControl) StartRecording(sessionID, name, actor string) (recordings.State, error) {
 	f.actor = actor
 	return recordings.State{ID: "rec_1", Trigger: recordings.TriggerManual, StartedBy: actor, StartedAt: time.Unix(1, 0)}, f.refusal
 }
@@ -40,7 +40,7 @@ func (f *fakeRecordingControl) StopRecording(sessionID, actor string) (recording
 	f.actor = actor
 	return recordings.Meta{}, f.refusal
 }
-func (f *fakeRecordingControl) Attached(string, string) bool { return false }
+func (f *fakeRecordingControl) Attached(string, string, string) bool { return false }
 func (f *fakeRecordingControl) ExecRecording(account string, manual bool) (*recordings.StartRequest, error) {
 	f.execAsked = append(f.execAsked, fmt.Sprintf("%s %v", account, manual))
 	return f.execRequest, f.execRefusal
@@ -78,12 +78,12 @@ func TestExecStartCarriesTheRecordingDecisionBesideTheRequest(t *testing.T) {
 	}
 	control.execRefusal, control.execRequest = nil, &recordings.StartRequest{Trigger: recordings.TriggerRule}
 	start(false)
-	if len(exec.starts) != 1 || execprocess.RecordingRequest(exec.starts[0]) != control.execRequest {
+	if len(exec.starts) != 1 || recordings.RequestFrom(exec.starts[0]) != control.execRequest {
 		t.Fatal("the recording request did not reach the start")
 	}
 	control.execRequest = nil
 	start(false)
-	if len(exec.starts) != 2 || execprocess.RecordingRequest(exec.starts[1]) != nil {
+	if len(exec.starts) != 2 || recordings.RequestFrom(exec.starts[1]) != nil {
 		t.Fatal("an unrecorded run carried a recording request")
 	}
 	if want := []string{"acct_1 true", "acct_1 false", "acct_1 false"}; fmt.Sprint(control.execAsked[:3]) != fmt.Sprint(want) {
@@ -92,7 +92,7 @@ func TestExecStartCarriesTheRecordingDecisionBesideTheRequest(t *testing.T) {
 	// A retry of a run that already started replays it although --record is refused now.
 	control.execRefusal, exec.running = recordingcontrol.ErrForbidden, true
 	start(true)
-	if len(exec.starts) != 3 || execprocess.RecordingRequest(exec.starts[2]) != nil {
+	if len(exec.starts) != 3 || recordings.RequestFrom(exec.starts[2]) != nil {
 		t.Fatal("a retried start of a running command was refused")
 	}
 	exec.running = false

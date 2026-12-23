@@ -169,19 +169,19 @@ func (s *revocationRefreshService) Start(context.Context) error {
 			attemptCtx, attemptCancel := context.WithTimeout(ctx, 10*time.Second)
 			err := s.refresh(attemptCtx)
 			attemptCancel()
-			wait := s.interval
+			wait, next := s.interval, s.events.Wait
 			if err != nil {
 				if ctx.Err() == nil {
 					streak.Fail(ctx, "control_request", err)
 				}
 				// A failing server is not asked again at the steady interval by every host at once.
 				failures++
-				wait = backoff.Retry(failures, s.interval, revocationMaximumRetry)
+				wait, next = backoff.Retry(failures, s.interval, revocationMaximumRetry), s.events.Retry
 			} else {
 				failures = 0
 				streak.Succeed(ctx)
 			}
-			if !s.events.Wait(ctx, wait) {
+			if !next(ctx, wait) {
 				return
 			}
 		}

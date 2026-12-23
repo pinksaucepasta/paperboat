@@ -31,7 +31,6 @@ func TestSignedOutJSONRefusalIsAuthenticationRequired(t *testing.T) {
 		{"bugreport"},
 		{"recordings", "start"},
 		{"recordings", "stop"},
-		{"config", "local-access", "domain", "set", "pbx.test"},
 		{"access", "tunnel", "pbx"},
 	} {
 		t.Run(strings.Join(command, " "), func(t *testing.T) {

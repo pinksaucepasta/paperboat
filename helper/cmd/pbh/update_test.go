@@ -4,11 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 )
 
 type updateRecord struct {
@@ -101,6 +105,22 @@ func TestCheckFailuresPrintOncePerKindPerHour(t *testing.T) {
 	} {
 		if got := f.due(step.err, now.Add(step.after)); got != step.want {
 			t.Fatalf("after %v, %v: due = %v, want %v", step.after, step.err, got, step.want)
+		}
+	}
+}
+
+// Only a machine Paperboat runs says how full it is; a self-hosted one is its owner's business.
+func TestOnlyManagedMachinesReportUsage(t *testing.T) {
+	for scope, want := range map[string]bool{"global": true, "customer": false, "": false} {
+		dir := t.TempDir()
+		if scope != "" {
+			state := `{"version":1,"claim":{"scope_type":"` + scope + `"}}`
+			if err := os.WriteFile(filepath.Join(dir, "selfhost.json"), []byte(state), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if usage := managedUsage(dir, &nodemetrics.HostSampler{}, io.Discard); (usage != nil) != want {
+			t.Errorf("scope %q: usage %+v", scope, usage)
 		}
 	}
 }

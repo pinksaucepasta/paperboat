@@ -182,7 +182,7 @@ def put_directory(token, team, group_roles, opener=urllib.request.urlopen):
 
 def directory_group_audit(t, admin, token, team, put=put_directory):
     """F19-14 audit of the group-role map, on the SSO team under its lock: one PUT that changes a group's role writes
-    exactly one team.directory_group_role event {group_id, role}, the same PUT again writes none, and `owner` is HTTP 400.
+    exactly one directory.group_role_changed event {group_id, role}, the same PUT again writes none, and `owner` is HTTP 400.
     The group is put back as found."""
     groups = (admin.json('team', 'scim', 'status', team, timeout=90).get('directory') or {}).get('groups') or []
     t.check(groups, f'the directory of {team} has no group to map')
@@ -191,7 +191,7 @@ def directory_group_audit(t, admin, token, team, put=put_directory):
     target = 'auditor' if original != 'auditor' else 'member'
 
     def events():
-        page = admin.json('team', 'activity', team, '--action', 'team.directory_group_role', '--limit', '200', timeout=90)
+        page = admin.json('team', 'activity', team, '--action', 'directory.group_role_changed', '--limit', '200', timeout=90)
         return {e['id']: e for e in page.get('items') or []}
 
     def put_and_new(role):
@@ -202,12 +202,12 @@ def directory_group_audit(t, admin, token, team, put=put_directory):
         return [e for key, e in after.items() if key not in before]
     try:
         made = put_and_new(target)
-        t.equal(len(made), 1, f'one team.directory_group_role event for a changed mapping, got {len(made)}')
+        t.equal(len(made), 1, f'one directory.group_role_changed event for a changed mapping, got {len(made)}')
         details = made[0].get('details') or {}
         t.check(details.get('group_id') == group['id'] and details.get('role') == target,
                 f'the event names the group and role: {details}')
         again = put_and_new(target)
-        t.equal(len(again), 0, f'an unchanged mapping wrote {len(again)} team.directory_group_role events')
+        t.equal(len(again), 0, f'an unchanged mapping wrote {len(again)} directory.group_role_changed events')
         t.equal(put(token, team, {group['id']: 'owner'}), 400, 'mapping a group to owner (HTTP status)')
     finally:
         put(token, team, {group['id']: original})
@@ -246,7 +246,7 @@ def _scim_ok(t, domain, *args, runner=None):
 def directory_provisioning(t, admin, team, clear_map=False, scim=None, bound=DIRECTORY_SYNC_BOUND):
     """F19-05/06 on the SSO team under its lock, with a throwaway directory user that has no Paperboat account:
     eng -> member and finance -> billing (`pb team scim map`, as found restored after), the user joins finance and
-    is held as an invitation with role billing (one team.directory_invited event); leaving finance drops the
+    is held as an invitation with role billing (one directory.member_invited event); leaving finance drops the
     mapped role (member by default, or no invitation when only mapped groups provision), rejoining restores it;
     suspending the directory user cancels the held invitation within the sync bound, owner still a member.
     `clear_map` is the sabotage: finance is left unmapped, so the user must not get billing and the first wait fails."""
@@ -294,7 +294,7 @@ def directory_provisioning(t, admin, team, clear_map=False, scim=None, bound=DIR
         return item.get('role') if item else None
 
     def invited_events():
-        page = admin.json('team', 'activity', team, '--action', 'team.directory_invited', '--limit', '200', timeout=90)
+        page = admin.json('team', 'activity', team, '--action', 'directory.member_invited', '--limit', '200', timeout=90)
         return {e['id']: e for e in page.get('items') or []}
 
     set_map('eng', 'member')
@@ -304,8 +304,8 @@ def directory_provisioning(t, admin, team, clear_map=False, scim=None, bound=DIR
     t.wait_until(lambda: held_role() == 'billing', bound,
                  f'a finance directory user held as an invitation with role billing on {team}')
     made = [e for key, e in invited_events().items() if key not in before]
-    t.equal(len(made), 1, f'one team.directory_invited event for the directory user, got {len(made)}')
-    t.equal((made[0].get('details') or {}).get('role'), 'billing', 'the team.directory_invited event role')
+    t.equal(len(made), 1, f'one directory.member_invited event for the directory user, got {len(made)}')
+    t.equal((made[0].get('details') or {}).get('role'), 'billing', 'the directory.member_invited event role')
     _scim_ok(t, domain, 'group-remove', username, 'finance', runner=scim)
     if mapped_only:
         t.wait_until(lambda: held() is None, bound,

@@ -16,9 +16,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/edge/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/shared/capver"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/shared/strictjson"
@@ -28,19 +30,22 @@ import (
 const maxControlDocument = 1 << 20
 
 var (
-	ErrControlInvalid       = errors.New("private control configuration is invalid")
-	ErrControlUnavailable   = errors.New("private control is unavailable")
+	ErrControlInvalid     = errors.New("private control configuration is invalid")
+	ErrControlUnavailable = errors.New("private control is unavailable")
+	// ErrRouteSnapshotMoved comes with ErrControlUnavailable when only the snapshot changed between its pages.
+	ErrRouteSnapshotMoved   = errors.New("route snapshot changed between pages")
 	ErrNodeObservationStale = errors.New("node observation is stale")
 	// ErrNodeRefused: register got 409. The server holds this node out (retired, its region disabled, or an endpoint
 	// other than the enrolled one); registering again changes nothing until an operator acts.
 	ErrNodeRefused = errors.New("the control plane refused this edge node: it is retired, its region is disabled, or its endpoint differs from its enrolment; re-enrol the node (pbh install) or enable its region, then restart it")
+	// ErrCredentialRefused: register or heartbeat got 401. The server does not accept this node's credential, whatever
+	// the request; it is the cause of an ErrControlUnavailable failure, so the edge keeps serving what it holds.
+	ErrCredentialRefused = errors.New("the control plane refused this edge node's credential; re-enrol the node (pbh install), or restart it if its credential was just replaced")
+	// ErrMaintenance: the server is in maintenance mode, for everybody. It is the cause of an ErrControlUnavailable failure.
+	ErrMaintenance = errors.New("the server is under maintenance")
 	// ErrUpdateRequired: the server answered 426, this release is below the minimum supported version. The edge
 	// keeps serving; the response excerpt carries the server's reason.
 	ErrUpdateRequired = errors.New("this Paperboat edge release is below the minimum supported version: press Update for this node in the console (self-hosted) or admin (Paperboat-managed), or run the pbh install command on the host again")
-	// ErrRuntimeCarrierStale: the server stored the current carrier observations and some
-	// reported carriers were already replaced (409 runtime_carrier_stale); the next pull
-	// replaces them here, so it is an expected answer, not a control failure.
-	ErrRuntimeCarrierStale = errors.New("runtime carrier observation is stale")
 	// ErrCertificateNotIssuedYet: the on-demand certificate request got 409. The server has no
 	// leaf to give for that host now: not one it issues (a stray name, a revoked or changed domain),
 	// or one still being issued, not ready, or waiting for DNS. The handshake falls back to the
@@ -54,7 +59,7 @@ var (
 // malformed request (401 on node identity, 400) still is, because it is an edge bug.
 func expectedAnswer(err error) bool {
 	var refused *BrowserTerminalRefused
-	for _, answer := range []error{context.Canceled, ErrNodeObservationStale, ErrRuntimeCarrierStale, ErrCertificateNotIssuedYet,
+	for _, answer := range []error{context.Canceled, ErrMaintenance, ErrNodeObservationStale, ErrCertificateNotIssuedYet,
 		ErrBrowserUnauthenticated, ErrBrowserDenied, ErrBrowserRouteUnavailable, ErrBrowserCapacity, ErrLazyHostOffline, ErrLazyOriginUnavailable, ErrLazyGenerationConflict,
 		ErrLazyCooldown, ErrLazyCapacity, ErrPrivateAccessGrantUnauthorized, ErrPrivateAccessGrantForbidden, ErrInspectorAccessDenied} {
 		if errors.Is(err, answer) {
@@ -86,6 +91,8 @@ type HTTPConfig struct {
 	// CarrierTunnelHost is this node's HTTPS carrier tunnel name ("" when it serves none): runtime and endpoint
 	// admissions may list that tunnel after h2 and h3 (ExpectedRuntimeAdmissionOnNode).
 	CarrierTunnelHost string
+	// Maintenance learns from the answers to register and heartbeat whether the server is in maintenance.
+	Maintenance *maintenance.State
 }
 
 type HTTPClient struct {
@@ -105,6 +112,7 @@ type HTTPClient struct {
 	controlTrace     func(context.Context, string) (string, string, func(string, string))
 	nodeReady        <-chan struct{}
 	tunnelHost       string
+	maintenance      *maintenance.State
 	signerMu         sync.RWMutex
 	signer           DistributionRequestSigner
 	// routesVersion and routesHeld are the last canonical route answer; the server answers
@@ -119,6 +127,8 @@ type HTTPClient struct {
 	// process epoch: the old one reports until it releases, the new one from then on, so the
 	// server never sees a re-registration (which resets the node to not ready) or two views.
 	silent atomic.Bool
+	// credentialRefused is set while the last register or heartbeat got 401 (heldRequest).
+	credentialRefused atomic.Bool
 }
 
 // SetSilent turns this process's node state reports off or on. Pulls and usage are unaffected.
@@ -178,7 +188,7 @@ func NewHTTPClient(config HTTPConfig) (*HTTPClient, error) {
 	ingress.Timeout = max(config.Timeout, connectorprotocol.IngressFetchTimeout)
 	longPoll := *client
 	longPoll.Timeout = 0
-	return &HTTPClient{base: base, credential: config.Credential, client: client, onDemand: &onDemand, ingress: &ingress, longPoll: &longPoll, controlTrace: config.ControlTrace, controlFailure: config.ControlFailure, controlRecovered: config.ControlRecovered, nodeReady: config.NodeReady, tunnelHost: config.CarrierTunnelHost}, nil
+	return &HTTPClient{base: base, credential: config.Credential, client: client, onDemand: &onDemand, ingress: &ingress, longPoll: &longPoll, controlTrace: config.ControlTrace, controlFailure: config.ControlFailure, controlRecovered: config.ControlRecovered, nodeReady: config.NodeReady, tunnelHost: config.CarrierTunnelHost, maintenance: config.Maintenance}, nil
 }
 
 // controlIdleConnsPerHost keeps a burst's connections to control for the next burst. The zero http.Transport kept 2
@@ -195,6 +205,7 @@ const controlIdleConnTimeout = 90 * time.Second
 // controlTransport is the transport of every control request: HTTP/1.1 as before, with idle connections kept warm.
 func controlTransport(tlsConfig *tls.Config) *http.Transport {
 	return &http.Transport{
+		DialContext:         httptransport.DialIPv4First,
 		TLSClientConfig:     tlsConfig,
 		MaxIdleConns:        controlIdleConnsPerHost,
 		MaxIdleConnsPerHost: controlIdleConnsPerHost,
@@ -322,6 +333,7 @@ type routeAssignmentWire struct {
 	Protocol                   string                  `json:"protocol"`
 	PublicTCPListenerID        string                  `json:"public_tcp_listener_id"`
 	PublicTCPPort              uint16                  `json:"public_tcp_port"`
+	Entry                      string                  `json:"entry"`
 	OriginScheme               string                  `json:"origin_scheme"`
 	AccessMode                 string                  `json:"access_mode"`
 	ViewerPolicyGeneration     uint64                  `json:"viewer_policy_generation"`
@@ -396,7 +408,7 @@ func (c *HTTPClient) DesiredRouteSnapshot(ctx context.Context, nodeID, processEp
 		if page == 0 {
 			firstVersion = result.Version
 		} else if result.Unchanged || result.Version != firstVersion {
-			return RouteSnapshot{}, ErrControlUnavailable
+			return RouteSnapshot{}, errors.Join(ErrControlUnavailable, ErrRouteSnapshotMoved)
 		}
 		if result.Unchanged {
 			break
@@ -462,7 +474,7 @@ func (c *HTTPClient) DesiredRouteSnapshot(ctx context.Context, nodeID, processEp
 			NodeID: wire.NodeID, Kind: wire.Kind, PublicHost: wire.PublicHost, MatchType: matchType,
 			MatchHostname: wire.MatchHostname, WildcardSuffix: wire.WildcardSuffix, PathPrefix: wire.PathPrefix,
 			Priority: wire.Priority, Protocol: wire.Protocol, OriginScheme: wire.OriginScheme, AccessMode: wire.AccessMode,
-			PublicTCPListenerID: wire.PublicTCPListenerID, PublicTCPPort: wire.PublicTCPPort,
+			PublicTCPListenerID: wire.PublicTCPListenerID, PublicTCPPort: wire.PublicTCPPort, Entry: wire.Entry,
 			ViewerPolicyGeneration: wire.ViewerPolicyGeneration, OriginAddress: originAddress,
 			PreserveHost: wire.PreserveHost, HostOverride: wire.HostOverride, RewriteRules: wire.RewriteRules, DomainBindings: append([]DomainBinding(nil), wire.DomainBindings...), State: wire.State,
 			DesiredState: wire.DesiredState, ObservedState: wire.ObservedState, TargetHost: wire.Target.Host,
@@ -499,7 +511,30 @@ func (c *HTTPClient) JWKS(ctx context.Context) ([]byte, error) {
 	return c.trustDocument(ctx, "/v1/trust/jwks", maxControlDocument)
 }
 
+// heldRequest answers a background request here while the server refuses this node's credential: each would only be
+// refused too, and every loop asked every interval for as long as that lasted. The heartbeat (and the registration it
+// may need) keeps asking on the node worker's backoff and ends it; the ingress decisions have a backoff of their own.
+// Maintenance holds every one of them the same way.
+func (c *HTTPClient) heldRequest(path string) error {
+	if c.maintenance.On() && !nodeStatePath(path) {
+		return &RequestFailure{Path: path, Status: http.StatusServiceUnavailable, Category: "http_status", Err: ErrControlUnavailable, Cause: ErrMaintenance}
+	}
+	if !c.credentialRefused.Load() || nodeStatePath(path) || path == ingressDecisionsPath {
+		return nil
+	}
+	return &RequestFailure{Path: path, Status: http.StatusUnauthorized, Category: "http_status", Err: ErrControlUnavailable, Cause: ErrCredentialRefused}
+}
+
+// nodeStatePath: the server refuses these with 401 only for the credential itself. Other paths also answer 401 to a
+// process it has not recorded as registered or ready.
+func nodeStatePath(path string) bool {
+	return path == "/v1/nodes/register" || path == "/v1/nodes/heartbeat"
+}
+
 func (c *HTTPClient) trustDocument(ctx context.Context, path string, maximum int64) (data []byte, resultErr error) {
+	if err := c.heldRequest(path); err != nil {
+		return nil, err
+	}
 	ctx, finish := c.startRequest(ctx, "dependency_health", path)
 	defer func() { finish(resultErr) }()
 	endpoint := c.base.ResolveReference(&url.URL{Path: path})
@@ -618,6 +653,9 @@ func (c *HTTPClient) postNodeWithMaximumAndIdentity(ctx context.Context, path, n
 	} else if strings.Contains(path, "/nodes/") || strings.Contains(path, "/trust/") {
 		operation = "dependency_health"
 	}
+	if err := c.heldRequest(path); err != nil {
+		return err
+	}
 	ctx, finish := c.startRequest(ctx, operation, path)
 	defer func() { finish(resultErr) }()
 	if maximum <= 0 || maximum > connectorprotocol.MaximumSnapshotBytes {
@@ -654,17 +692,26 @@ func (c *HTTPClient) postNodeWithMaximumAndIdentity(ctx context.Context, path, n
 		return &RequestFailure{Path: path, Category: "transport", SupportReference: controlReference(ctx), Err: ErrControlUnavailable, Cause: err}
 	}
 	defer response.Body.Close()
+	maintenanceOn := false
+	if nodeStatePath(path) {
+		c.credentialRefused.Store(response.StatusCode == http.StatusUnauthorized)
+		if maintenanceOn, err = c.answered(response); err != nil {
+			return &RequestFailure{Path: path, Category: "transport", SupportReference: controlReference(ctx), Err: ErrControlUnavailable, Cause: err}
+		}
+	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		failure := responseFailure(ctx, path, response, int64(maximum))
 		switch {
+		case maintenanceOn:
+			failure.Cause = ErrMaintenance
+		case nodeStatePath(path) && response.StatusCode == http.StatusUnauthorized:
+			failure.Cause = ErrCredentialRefused
 		case response.StatusCode == http.StatusUpgradeRequired:
 			failure.Err = ErrUpdateRequired
 		case path == "/v1/nodes/heartbeat" && response.StatusCode == http.StatusConflict:
 			failure.Err = ErrNodeObservationStale
 		case path == "/v1/nodes/register" && response.StatusCode == http.StatusConflict:
 			failure.Err = ErrNodeRefused
-		case path == runtimewire.EdgeObservePath && response.StatusCode == http.StatusConflict:
-			failure.Err = ErrRuntimeCarrierStale
 		case path == CertificateDistributionRequestPath && response.StatusCode == http.StatusConflict:
 			failure.Err = ErrCertificateNotIssuedYet
 		case path == InspectorAccessPath && response.StatusCode == http.StatusForbidden:
@@ -689,6 +736,44 @@ func (c *HTTPClient) postNodeWithMaximumAndIdentity(ctx context.Context, path, n
 		return &RequestFailure{Path: path, Status: response.StatusCode, Category: "response_invalid", SupportReference: controlReference(ctx), Err: ErrControlUnavailable, Cause: err}
 	}
 	return nil
+}
+
+// answered tells the maintenance state what the server answered. Only a 503 is read for it; its body stays readable.
+func (c *HTTPClient) answered(response *http.Response) (maintenanceOn bool, err error) {
+	var body []byte
+	if response.StatusCode == http.StatusServiceUnavailable {
+		if body, err = io.ReadAll(io.LimitReader(response.Body, 16<<10)); err != nil {
+			return false, err
+		}
+		_ = response.Body.Close()
+		response.Body = io.NopCloser(bytes.NewReader(body))
+	}
+	c.maintenance.Answered(response.StatusCode, body)
+	return c.maintenance.On() && response.StatusCode == http.StatusServiceUnavailable, nil
+}
+
+// AwaitServer returns at once unless the server is in maintenance, or was when it last answered; it then asks every interval
+// until a server answers normally. The edge serves the maintenance page meanwhile.
+func (c *HTTPClient) AwaitServer(ctx context.Context, interval time.Duration) error {
+	for {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base.ResolveReference(&url.URL{Path: "/v1/trust/jwks"}).String(), nil)
+		if err != nil {
+			return ErrControlInvalid
+		}
+		request.Header.Set("Authorization", "Bearer "+c.credential)
+		if response, requestErr := c.client.Do(request); requestErr == nil {
+			_, _ = c.answered(response)
+			_ = response.Body.Close()
+		}
+		if !c.maintenance.On() {
+			return nil // also when nobody answers: the start then fails on its own first request, as in any outage
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(interval):
+		}
+	}
 }
 
 // nodeRequest builds one attempt of a node request. A distribution request is signed per attempt,

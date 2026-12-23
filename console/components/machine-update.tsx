@@ -16,7 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { CommandBlock } from "@/components/add-machine-dialog"
+import { CommandBlock } from "@/components/command-block"
 import { ErrorMessage } from "@/components/error-reference"
 
 /** An interrupted update the machine could not finish or undo (withdrawn version, stuck attempt, unreachable updater); the API does not say which. */
@@ -77,7 +77,7 @@ export function MachineUpdate({ machine }: { machine: Machine }) {
           <DialogHeader>
             <DialogTitle>Update {machine.alias}</DialogTitle>
             <DialogDescription>
-              {update.current_version} → {target}. Paperboat restarts on the machine; open sessions reconnect.
+              From {update.current_version} to {target}. Paperboat restarts on the machine; open sessions reconnect.
             </DialogDescription>
           </DialogHeader>
           {approve.isError && (

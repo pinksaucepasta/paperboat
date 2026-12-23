@@ -120,9 +120,9 @@ func grantAction(ctx context.Context, tx *db.Tx, kind, target string, in Input, 
 	return nil
 }
 
-// auditMetadata is what the audit event records: the reason and outcome, and for a plan grant what was granted.
-func auditMetadata(kind, reason string, in Input, result Result) map[string]any {
-	metadata := map[string]any{"reason": reason, "state": result.State, "version": result.Version}
+// auditMetadata is what the audit event says besides who, what and why.
+func auditMetadata(kind string, in Input, result Result) map[string]any {
+	metadata := map[string]any{"state": result.State, "version": result.Version}
 	if kind == "entitlement_grant" {
 		metadata["entitlement"], metadata["amount"], metadata["ends_at"], metadata["grant_id"] = in.Entitlement, in.Amount, in.EndsAt, result.GrantID
 	}
@@ -130,10 +130,10 @@ func auditMetadata(kind, reason string, in Input, result Result) map[string]any 
 		metadata["grant_id"] = result.GrantID
 	}
 	if kind == "ip_block_add" {
-		metadata["cidr"], metadata["ends_at"] = in.CIDR, in.EndsAt
+		metadata["ends_at"] = in.EndsAt
 	}
-	if kind == "account_ban" {
-		metadata["subscriptions"], metadata["block_ips"] = in.Subscriptions, in.BlockIPs
+	if kind == "account_ban" || kind == "team_ban" {
+		metadata["subscriptions"] = subscriptionsMode(in)
 	}
 	if kind == "plan_grant" {
 		metadata["product_code"], metadata["days"], metadata["quantity"], metadata["expires_at"] = in.ProductCode, in.Days, in.Quantity, result.ExpiresAt

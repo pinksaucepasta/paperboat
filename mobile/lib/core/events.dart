@@ -27,6 +27,11 @@ sealed class CoreEvent {
       'session' => SessionEvent(asText(j['message']) ?? ''),
       'update' => UpdateEvent(asText(j['message']) ?? ''),
       'network' => NetworkEvent(j['online'] != false),
+      'maintenance' => MaintenanceEvent(
+        on: j['on'] == true,
+        text: asText(j['text']) ?? '',
+        expectedEnd: DateTime.tryParse(asText(j['expectedEnd']) ?? ''),
+      ),
       'data.changed' => DataChangedEvent({
         if (j['kinds'] case final List<Object?> kinds)
           for (final k in kinds)
@@ -98,6 +103,14 @@ final class UpdateEvent extends CoreEvent {
   final String message;
 }
 
+/// The server is under maintenance ([on]), with what the operator says about it, or it is over.
+final class MaintenanceEvent extends CoreEvent {
+  const MaintenanceEvent({required this.on, this.text = '', this.expectedEnd});
+  final bool on;
+  final String text;
+  final DateTime? expectedEnd;
+}
+
 /// The workspace in use changed (a switch finished, or the saved one was gone); everything the app shows is another's.
 final class WorkspaceEvent extends CoreEvent {
   const WorkspaceEvent({
@@ -121,7 +134,7 @@ final class NetworkEvent extends CoreEvent {
   final bool online;
 }
 
-/// The server says some of the account's data moved: [kinds] names it ('machines', 'terminals', 'previews',
+/// The server says some of the account's data moved: [kinds] names it ('machines', 'terminals',
 /// 'tunnels'); the app reads those again.
 final class DataChangedEvent extends CoreEvent {
   const DataChangedEvent(this.kinds);

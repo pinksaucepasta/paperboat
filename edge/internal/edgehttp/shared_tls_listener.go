@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
+	"github.com/pinksaucepasta/paperboat/edge/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -30,7 +31,8 @@ type SharedTLSListener struct {
 	admittedHTTPSHostname  func(string) bool
 	previewHTTPSAuthority  func(context.Context, string) error
 	infrastructureHostname string
-	carrierTunnelHostname  string // set before Accept runs (WrapTLSListener)
+	maintenance            *maintenance.State // PublicTCPListenerConfig.Maintenance
+	carrierTunnelHostname  string             // set before Accept runs (WrapTLSListener)
 	ctx                    context.Context
 	cancel                 context.CancelFunc
 	// hello bounds reading a ClientHello; Close ends it at once, so a client that sent nothing is not waited for.
@@ -61,6 +63,7 @@ type SharedTLSListener struct {
 	// our preview, tunnel or runtime domain; or one the authority snapshot names), and held bounds how many.
 	routeGrace   func() time.Duration
 	holdableName func(string) bool
+	moved        func(string) bool // PublicTCPListenerConfig.Moved
 	held         *holdSet
 	http3Held    *holdSet
 	// handshakes is the per-address TLS handshake rate. A name has no connection limit: floods are bounded per
@@ -212,6 +215,12 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 		return
 	}
 	host := info.host
+	if l.maintenance.On() {
+		// Every name, also one this node knows nothing about since it restarted: the HTTP layer answers with the page.
+		owned = false
+		l.handOver(replay)
+		return
+	}
 	began := time.Now()
 	adm, ok := l.resolveHost(host)
 	if !ok {
@@ -219,6 +228,12 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 		return
 	}
 	decisions, https, infrastructureHTTPS, authorizedHTTPS, selected := adm.decisions, adm.https, adm.infrastructureHTTPS, adm.authorizedHTTPS, adm.selected
+	// The machine moved: a new visitor goes to the edge it is on now. Until that one serves the name, this one does.
+	if !forwarded && hooks != nil && hooks.Forwarder != nil && len(hooks.Forwarder.Holders(host)) != 0 &&
+		(l.moved != nil && l.moved(host) || selected != nil && l.routes.serverFor(*selected).Moved()) && l.forwardVisitor(hooks, conn, replay, host, true) {
+		owned = false
+		return
+	}
 	if selected != nil {
 		owned = false
 		decision := *selected
@@ -228,12 +243,14 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 			defer safego.Report()
 			defer l.workers.Done()
 			defer conn.Close()
-			l.observe("public_tcp_stream", l.forward(l.ctx, replay, decision, l.authority.ResolveDecision))
+			ctx, cancel := l.maintenance.Serving(l.ctx)
+			defer cancel()
+			l.observe("public_tcp_stream", l.forward(ctx, replay, decision, l.authority.ResolveDecision))
 		}()
 		return
 	}
 	// A name served here only by a cached decision has no carrier here: its carrier moved to a peer, which serves it.
-	if (!authorizedHTTPS || adm.decisionOnly) && !infrastructureHTTPS && !https && !forwarded && l.forwardVisitor(hooks, conn, replay, host) {
+	if (!authorizedHTTPS || adm.decisionOnly) && !infrastructureHTTPS && !https && !forwarded && l.forwardVisitor(hooks, conn, replay, host, false) {
 		owned = false
 		return
 	}
@@ -262,10 +279,15 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 		}
 	}
 	owned = false
+	l.handOver(replay)
+}
+
+// handOver gives the connection to the HTTPS server.
+func (l *SharedTLSListener) handOver(conn net.Conn) {
 	select {
-	case l.ready <- replay:
+	case l.ready <- conn:
 	case <-l.ctx.Done():
-		_ = replay.Close()
+		_ = conn.Close()
 	}
 }
 

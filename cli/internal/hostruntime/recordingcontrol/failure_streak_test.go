@@ -30,8 +30,12 @@ func TestRecordingPolicyFailuresAreReportedOncePerStreak(t *testing.T) {
 	controller.config.Fetch = func(context.Context) (wire.Policy, error) { return answer() }
 
 	answer = func() (wire.Policy, error) { return wire.Policy{}, errors.New("policy unavailable") }
+	controller.config.Events = fakeEvents{healthy: true}
 	for range 1000 {
 		controller.refreshPolicy(t.Context())
+	}
+	if !controller.pollDue() {
+		t.Fatal("a failed fetch is not repeated while events are healthy: no event announces it again")
 	}
 	if failed != 1 || recovered != 0 {
 		t.Fatalf("1000 failed fetches: %d failures, %d recoveries reported; want 1 and 0", failed, recovered)
@@ -39,6 +43,9 @@ func TestRecordingPolicyFailuresAreReportedOncePerStreak(t *testing.T) {
 	answer = func() (wire.Policy, error) { return policyWith(2, first.key), nil }
 	controller.refreshPolicy(t.Context())
 	controller.refreshPolicy(t.Context())
+	if controller.pollDue() {
+		t.Fatal("the policy is polled although it is current and events are healthy")
+	}
 	if failed != 1 || recovered != 1 {
 		t.Fatalf("after a fetch got through: %d failures, %d recoveries; want 1 and 1", failed, recovered)
 	}

@@ -36,8 +36,8 @@ type ViewerPolicy struct {
 	Configured       bool     `json:"configured"`
 	NativeAccessMode string   `json:"native_access_mode"`
 	ServingState     string   `json:"serving_state"`
-	// BrowserSignInRequired is a public route on the Free plan: browser page loads need sign-in by the owner or the
-	// listed emails/domain; APIs, webhooks, WebSockets and subresources still pass unauthenticated.
+	// BrowserSignInRequired is a public route on the Free plan: it needs a sign-in by the owner or the listed
+	// emails/domain, or an access key.
 	BrowserSignInRequired bool      `json:"browser_sign_in_required,omitempty"`
 	UpdatedAt             time.Time `json:"updated_at,omitempty"`
 }
@@ -172,7 +172,7 @@ func setViewerPolicyServingState(ctx context.Context, tx *db.Tx, policy *ViewerP
 SELECT current.effective_access_mode,current.viewer_policy_generation,
        count(x.route_id) FILTER (WHERE x.desired='active' AND x.observed_ready),
        -- Tunnels ride the endpoint engine (PLAN 3a): an edge's public decision lives at most 10 s, so a served route
-       -- made private or team, or whose page loads a saved list limits, is fenced for 10 s after the change.
+       -- made private or team, or that a saved list limits, is fenced for 10 s after the change.
        count(x.route_id) FILTER (WHERE x.desired='active' AND (current.effective_access_mode IN ('private','team') OR viewer.audience<>'public')
          AND COALESCE(viewer.updated_at,t.updated_at)+interval '10 seconds' > $4)
 FROM tunnels t
@@ -309,8 +309,8 @@ func requireBoundPolicyTeam(ctx context.Context, tx *db.Tx, actor, kind, id, own
 
 func ensurePolicyEdgeMode(kind, nativeMode, audience string, gated bool) error {
 	if gated {
-		// Free plan on a Paperboat-managed edge: the route stays public at the edge and only browser page loads sign
-		// in, so a policy names who may sign in (owner, emails, domain), never "public".
+		// Free plan on a Paperboat-managed edge: the route stays public at the edge, which gates it, so a policy names who
+		// may sign in (owner, emails, domain), never "public".
 		if audience == AudiencePublic {
 			return ErrPlanBrowserPublic
 		}
@@ -320,7 +320,7 @@ func ensurePolicyEdgeMode(kind, nativeMode, audience string, gated bool) error {
 		return ErrInvalid
 	}
 	if kind == "preview" && nativeMode == "public" {
-		// A live public preview takes, changes and clears a list in place: while a list is saved its page loads sign in.
+		// A live public preview takes, changes and clears a list in place: while a list is saved it is closed to anyone else.
 		if !publicPreviewAudience(audience) {
 			return ErrPolicyEdgeTransition
 		}
@@ -333,7 +333,7 @@ func ensurePolicyEdgeMode(kind, nativeMode, audience string, gated bool) error {
 }
 
 // audienceWithinNativeMode reports whether a viewer policy audience may be configured on, and admit viewers to, a
-// resource of this native access mode. A public HTTP tunnel route takes every audience, for its page loads. A private resource takes its owner, or a
+// resource of this native access mode. A public HTTP tunnel route takes every audience. A private resource takes its owner, or a
 // list of the people who may sign in; it is never made public or opened to a team. A team resource takes only its
 // owner: nothing intersects a browser selector with its team grants. A public preview is not restricted by a policy.
 // publicPreviewAudience reports whether a public preview may carry this audience: everyone, or a list of the
@@ -369,23 +369,6 @@ func privateGoverningTeam(ctx context.Context, tx *db.Tx, a authority) (string, 
 		return "", nil
 	}
 	return *team, nil
-}
-
-// requireWithinViewerPolicy refuses an account that a configured viewer policy does not admit. It only narrows: the
-// caller has already authorized the account by the resource's own rules, and keeps that authority.
-func requireWithinViewerPolicy(ctx context.Context, tx *db.Tx, a authority, account string) error {
-	if a.kind != "preview" && a.kind != "tunnel" {
-		return nil
-	}
-	p := ViewerPolicy{ResourceKind: a.kind, ResourceID: a.id, RouteID: a.route, OwnerAccountID: a.owner}
-	if err := readViewerPolicy(ctx, tx, &p); err != nil {
-		return err
-	}
-	if !p.Configured {
-		return nil
-	}
-	_, err := applyViewerPolicy(ctx, tx, a, account)
-	return err
 }
 
 func readViewerPolicy(ctx context.Context, tx *db.Tx, out *ViewerPolicy) error {
@@ -430,7 +413,7 @@ func applyViewerPolicy(ctx context.Context, tx *db.Tx, a authority, account stri
 		return a, ErrNotAuthorized
 	}
 	if a.gated {
-		// A sign-in for the page loads of a public link (applyNavigationGate). A "public" policy left from before the Free
+		// A sign-in at a public link that is not open to anyone (applyNavigationGate). A "public" policy left from before the Free
 		// gate means the owner only, and so does a team audience a preview kept from Free: a public preview takes none.
 		if p.Audience == AudiencePublic || a.kind == "preview" && p.Audience == AudienceTeam && !a.planGated {
 			p.Audience, p.TeamID = AudienceOwner, ""

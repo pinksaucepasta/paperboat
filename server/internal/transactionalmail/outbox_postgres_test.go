@@ -4,17 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
-	"sync"
+	"reflect"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/smtpmail"
 )
+
+type mailerFunc func(context.Context, smtpmail.Message) (string, error)
+
+func (f mailerFunc) Send(ctx context.Context, m smtpmail.Message) (string, error) { return f(ctx, m) }
 
 // The durable boundary owns rollback, lost provider acknowledgement, lease
 // recovery and the 24-hour provider idempotency limit; no production test seam.
@@ -40,9 +42,9 @@ func TestMailLeaseRetryHorizonPostgres(t *testing.T) {
 	defer func() {
 		clean, done := context.WithTimeout(context.Background(), time.Second*10)
 		defer done()
-		_, _ = store.SQL().ExecContext(clean, `DELETE FROM transactional_mail_outbox WHERE mail_id=$1 OR mail_id=$2 OR mail_id=$3`, id, id+"_rollback", id+"_expired")
+		_, _ = store.SQL().ExecContext(clean, `DELETE FROM transactional_mail_outbox WHERE mail_id LIKE $1||'%'`, id)
 	}()
-	message := Message{From: "sender@example.test", To: []string{"recipient@example.test"}, Subject: "Product notice", HTML: "<p>Notice</p>"}
+	message := Message{To: []string{"recipient@example.test"}, Subject: "Product notice", HTML: "<p>Notice</p>"}
 	stop := errors.New("rollback product mutation")
 	e = store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if e := EnqueueTx(ctx, tx, id+"_rollback", nil, message); e != nil {
@@ -61,36 +63,30 @@ func TestMailLeaseRetryHorizonPostgres(t *testing.T) {
 		t.Fatal(e)
 	}
 	sendCtx, lostAck := context.WithCancel(ctx)
-	var mu sync.Mutex
-	keys := []string{}
-	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
-		// The provider must be able to lock the claimed row: its claim transaction
-		// was committed before the external HTTP request started.
+	var calls []smtpmail.Message
+	service := Service{DB: store, Mailer: mailerFunc(func(callCtx context.Context, m smtpmail.Message) (string, error) {
+		// The mail server must be able to lock the claimed row: its claim transaction
+		// was committed before the mail server was called.
 		tx, e := store.SQL().BeginTx(ctx, nil)
 		if e != nil {
-			t.Error("provider could not inspect committed claim")
+			t.Error("mail server could not inspect committed claim")
 		} else {
 			var locked string
 			e = tx.QueryRowContext(ctx, `SELECT mail_id FROM transactional_mail_outbox WHERE mail_id=$1 FOR UPDATE NOWAIT`, id).Scan(&locked)
 			_ = tx.Rollback()
 			if e != nil || locked != id {
-				t.Error("database transaction held over provider HTTP")
+				t.Error("database transaction held over the mail server")
 			}
 		}
-		mu.Lock()
-		keys = append(keys, r.Header.Get("Idempotency-Key"))
-		first := len(keys) == 1
-		mu.Unlock()
-		// The external provider has accepted the request, but the caller disconnects
+		calls = append(calls, m)
+		// The mail server has accepted the mail, but the caller disconnects
 		// before local confirmation. The production claim must remain recoverable.
-		if first {
+		if len(calls) == 1 {
 			lostAck()
+			return "", callCtx.Err()
 		}
-		_, _ = io.WriteString(w, `{"id":"accepted-external"}`)
-	}))
-	defer provider.Close()
-	service := Service{DB: store, Endpoint: provider.URL, Key: "private-fixture-key"}
+		return "<accepted-external>", nil
+	})}
 	_ = service.Dispatch(sendCtx)
 	var state string
 	var accepted *time.Time
@@ -104,14 +100,12 @@ func TestMailLeaseRetryHorizonPostgres(t *testing.T) {
 	if e = service.Dispatch(ctx); e != nil {
 		t.Fatal(e)
 	}
-	mu.Lock()
-	same := len(keys) == 2 && keys[0] == keys[1] && keys[0] == id
-	mu.Unlock()
-	if !same {
-		t.Fatal("lease recovery changed provider idempotency key")
+	if len(calls) != 2 || !reflect.DeepEqual(calls[0], calls[1]) || calls[0].ID != id || calls[0].Date.IsZero() || calls[0].HTML != message.HTML {
+		t.Fatalf("lease recovery changed the mail: %+v", calls)
 	}
-	if e = store.SQL().QueryRowContext(ctx, `SELECT state,accepted_at FROM transactional_mail_outbox WHERE mail_id=$1`, id).Scan(&state, &accepted); e != nil || state != "sent" || accepted == nil {
-		t.Fatal("reconciled acceptance missing")
+	var messageID, payload string
+	if e = store.SQL().QueryRowContext(ctx, `SELECT state,accepted_at,provider_id,payload::text FROM transactional_mail_outbox WHERE mail_id=$1`, id).Scan(&state, &accepted, &messageID, &payload); e != nil || state != "sent" || accepted == nil || messageID != "<accepted-external>" || payload != "{}" {
+		t.Fatalf("reconciled acceptance missing or the mail was kept: %s %q %s, %v", state, messageID, payload, e)
 	}
 	// A real pending request beyond provider retention must never be sent again.
 	if e = store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return EnqueueTx(ctx, tx, id+"_expired", nil, message) }); e != nil {
@@ -123,13 +117,68 @@ func TestMailLeaseRetryHorizonPostgres(t *testing.T) {
 	if e = service.Dispatch(ctx); e != nil {
 		t.Fatal(e)
 	}
-	mu.Lock()
-	n := len(keys)
-	mu.Unlock()
-	if n != 2 {
+	if len(calls) != 2 {
 		t.Fatal("request retried beyond provider idempotency retention")
 	}
 	if e = store.SQL().QueryRowContext(ctx, `SELECT state FROM transactional_mail_outbox WHERE mail_id=$1`, id+"_expired").Scan(&state); e != nil || state != "failed" {
 		t.Fatal("exhausted retention not terminal")
+	}
+	// While the mail server cannot be used at all, the mail stays as it was: no try is lost, and the round fails.
+	dispatch := func(name string, send mailerFunc) (tries int, first *time.Time, dispatched error) {
+		t.Helper()
+		if e := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return EnqueueTx(ctx, tx, id+name, nil, message) }); e != nil {
+			t.Fatal(e)
+		}
+		stopping, stop := context.WithCancel(ctx)
+		defer stop()
+		service.Mailer = mailerFunc(func(callCtx context.Context, m smtpmail.Message) (string, error) {
+			defer stop() // the server is told to stop while the mail goes out: the answer is noted all the same
+			return send(callCtx, m)
+		})
+		dispatched = service.Dispatch(stopping)
+		if e := store.SQL().QueryRowContext(ctx, `SELECT state,attempts,first_attempt_at FROM transactional_mail_outbox WHERE mail_id=$1 AND lease_until IS NULL`, id+name).Scan(&state, &tries, &first); e != nil {
+			t.Fatal(e)
+		}
+		return tries, first, dispatched
+	}
+	away := &smtpmail.Error{Step: "sender", Code: 550, Untold: true}
+	if tries, first, e := dispatch("_away", func(context.Context, smtpmail.Message) (string, error) { return "", away }); !errors.Is(e, away) || state != "queued" || tries != 0 || first != nil {
+		t.Fatalf("mail server away: %v, state %q, %d tries, first %v", e, state, tries, first)
+	}
+	service.From = "right@example.test"
+	if _, _, e := dispatch("_away2", func(_ context.Context, m smtpmail.Message) (string, error) {
+		if m.ID != id+"_away" || m.From != service.From {
+			t.Errorf("sent %s from %s", m.ID, m.From)
+		}
+		return "<ok>", nil
+	}); e != nil {
+		t.Fatal(e)
+	}
+	if e = store.SQL().QueryRowContext(ctx, `SELECT state FROM transactional_mail_outbox WHERE mail_id=$1`, id+"_away").Scan(&state); e != nil || state != "sent" {
+		t.Fatalf("the kept mail is %q, %v", state, e)
+	}
+	if _, e = store.SQL().ExecContext(ctx, `DELETE FROM transactional_mail_outbox WHERE mail_id=$1`, id+"_away2"); e != nil {
+		t.Fatal(e)
+	}
+	// A final no from the mail server ends the mail at once for the operator; anything else waits for its next try.
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"_refused": {&smtpmail.Error{Step: "recipient", Code: 550, Final: true}, "failed"},
+		"_later":   {&smtpmail.Error{Step: "recipient", Code: 450}, "queued"},
+		"_content": {&smtpmail.Error{Step: "content", Code: 550}, "queued"},
+	} {
+		if e = store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return EnqueueTx(ctx, tx, id+name, nil, message) }); e != nil {
+			t.Fatal(e)
+		}
+		service.Mailer = mailerFunc(func(context.Context, smtpmail.Message) (string, error) { return "", tc.err })
+		if e = service.Dispatch(ctx); e != nil {
+			t.Fatal(e)
+		}
+		var due bool
+		if e = store.SQL().QueryRowContext(ctx, `SELECT state,next_attempt_at<=now() FROM transactional_mail_outbox WHERE mail_id=$1`, id+name).Scan(&state, &due); e != nil || state != tc.want || due {
+			t.Fatalf("%s: state %q, due %v, %v", name, state, due, e)
+		}
 	}
 }

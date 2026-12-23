@@ -767,5 +767,5 @@ func confirmRemoval(command *cobra.Command, question, name string) error {
 
 // keptOpenSSHMessage is the one line pb uninstall prints when Paperboat had installed Microsoft OpenSSH: it stays.
 func keptOpenSSHMessage(root string) string {
-	return "Kept OpenSSH (" + root + "): other programs may use it. Remove it from Settings → Apps if you don't need it."
+	return "Kept OpenSSH (" + root + "): other programs may use it. Remove it from Settings > Apps if you don't need it."
 }

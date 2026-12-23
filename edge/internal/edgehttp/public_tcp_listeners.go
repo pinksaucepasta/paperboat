@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/handover"
+	"github.com/pinksaucepasta/paperboat/edge/internal/maintenance"
 )
 
 type PublicTCPAuthority interface {
@@ -39,6 +40,11 @@ type PublicTCPListenerConfig struct {
 	// HoldableName says whether a name can be ours (under the edge's preview, tunnel or runtime domain); only such
 	// names, and names the authority snapshot knows, wait for the grace. Nil holds none.
 	HoldableName func(string) bool
+	// Moved says whether a name's carrier here only finishes what it serves, its machine having moved to other edges.
+	Moved func(string) bool
+	// Entry is this edge's region, as the control plane last said: it listens on the ports of the tunnels that come in there. A
+	// tunnel of another region is served here only to visitors that region's edges forward. Nil listens for every region.
+	Entry func() string
 	// UnknownNameTLS answers names with no live decision with the branded not-found page (wildcard fallback).
 	UnknownNameTLS         *tls.Config
 	ListenHost             string
@@ -50,6 +56,8 @@ type PublicTCPListenerConfig struct {
 	Routes                *DataCarrierRouteRegistry
 	Interval              time.Duration
 	Listen                func(string, string) (net.Listener, error)
+	// Maintenance, while on, closes every public port, and every name on 443 gets the maintenance page.
+	Maintenance *maintenance.State
 	// StateDir keeps what a replacing process needs of the UDP ports (empty: nothing is kept).
 	StateDir string
 }
@@ -114,9 +122,14 @@ type publicTCPListener struct {
 	cancel        context.CancelFunc
 	done          chan struct{}
 	preparedUntil time.Time
-	// forwardPort is non-zero for a port this node listens on only to forward its visitors to the node holding the
-	// tunnel (the peer directory names the port); a local decision for the port takes the socket over.
-	forwardPort uint16
+	// forward has a port when this node listens on it only to forward its visitors to the node holding the tunnel (the
+	// peer directory names the port); a local decision for the port takes the socket over.
+	forward nodemesh.EntryPort
+}
+
+// entry reports whether this edge listens on the public ports of tunnels that come in on region.
+func (p *PublicTCPListeners) entry(region string) bool {
+	return p.cfg.Entry == nil || p.cfg.Entry() == region
 }
 
 // forwardBindBatch bounds the directory ports bound in one reconcile tick: a node that learns 50,000 ports at
@@ -155,12 +168,18 @@ func (p *PublicTCPListeners) PrepareTCPRoutes(ctx context.Context, rules []route
 	if p.ctx == nil || p.ctx.Err() != nil {
 		return errors.New("public listeners are not running")
 	}
+	if p.cfg.Maintenance.On() {
+		return nil // reconcile binds them afterwards
+	}
 	for _, rule := range rules {
 		if rule.Kind == route.TunnelTLS {
 			if rule.PublicTCPPort != 443 || rule.PublicTCPListenerID != "listener_tls_443" || p.sharedTLS == nil || p.sharedTLS.ctx.Err() != nil {
 				return errors.New("TLS routing requires the ready shared HTTPS listener on TCP 443")
 			}
 			continue
+		}
+		if !p.entry(rule.Entry) {
+			continue // its visitors come in on other edges
 		}
 		if rule.Kind == route.TunnelUDP {
 			if err := p.udp.prepare(rule); err != nil {
@@ -187,7 +206,7 @@ func (p *PublicTCPListeners) PrepareTCPRoutes(ctx context.Context, rules []route
 		}
 		listenerCtx, cancel := context.WithCancel(p.ctx)
 		protocol := "tcp"
-		decision := connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{ListenerID: rule.PublicTCPListenerID, PublicPort: rule.PublicTCPPort, Protocol: protocol, Audience: "public"}}
+		decision := connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{ListenerID: rule.PublicTCPListenerID, PublicPort: rule.PublicTCPPort, Entry: rule.Entry, Protocol: protocol, Audience: "public"}}
 		live := &publicTCPListener{listener: listener, decision: decision, cancel: cancel, done: make(chan struct{}), preparedUntil: time.Now().Add(2 * p.cfg.Interval)}
 		p.listeners[rule.PublicTCPListenerID] = live
 		p.streams.Add(1)
@@ -247,6 +266,11 @@ func (p *PublicTCPListeners) run(done chan struct{}) {
 }
 
 func (p *PublicTCPListeners) reconcile(ctx context.Context) error {
+	if p.cfg.Maintenance.On() {
+		p.withdrawAll()
+		p.udp.dropAll()
+		return nil
+	}
 	decisions, err := p.cfg.Authority.Snapshot(ctx)
 	if err != nil {
 		p.withdrawDecisionListeners()
@@ -257,7 +281,7 @@ func (p *PublicTCPListeners) reconcile(ctx context.Context) error {
 	desired := make(map[string]connectorprotocol.IngressDecision)
 	ports := make(map[uint16]string)
 	for _, d := range decisions {
-		if d.Binding.Protocol != "tcp" || d.Binding.Audience != "public" || d.Validate(time.Now().UTC()) != nil {
+		if d.Binding.Protocol != "tcp" || d.Binding.Audience != "public" || d.Validate(time.Now().UTC()) != nil || !p.entry(d.Binding.Entry) {
 			continue
 		}
 		if !edgeports.PublicTCP(int(d.Binding.PublicPort)) {
@@ -285,7 +309,7 @@ func (p *PublicTCPListeners) reconcile(ctx context.Context) error {
 	defer p.mu.Unlock()
 	p.adoptForwardListeners(desired, ports, wanted)
 	for id, live := range p.listeners {
-		if live.forwardPort != 0 {
+		if live.forward.Port != 0 {
 			continue
 		}
 		next, ok := desired[id]
@@ -316,22 +340,22 @@ func (p *PublicTCPListeners) reconcile(ctx context.Context) error {
 	return errors.Join(udpErr, p.bindForwardPorts(wanted))
 }
 
-// forwardedPorts are the public ports to listen on only to forward: the ones the peer directory has a holder for and
-// no local decision covers.
-func (p *PublicTCPListeners) forwardedPorts(local map[uint16]string) []uint16 {
+// forwardedPorts are the public ports to listen on only to forward: the ones of this edge's region that the peer directory
+// has a holder for and no local decision covers.
+func (p *PublicTCPListeners) forwardedPorts(local map[uint16]string) []nodemesh.EntryPort {
 	p.mu.Lock()
 	hooks := p.forwarding
 	p.mu.Unlock()
 	if hooks == nil {
 		return nil
 	}
-	directory, ok := hooks.Forwarder.(interface{ TCPPorts() []uint16 })
+	directory, ok := hooks.Forwarder.(interface{ TCPPorts() []nodemesh.EntryPort })
 	if !ok {
 		return nil
 	}
-	var wanted []uint16
+	var wanted []nodemesh.EntryPort
 	for _, port := range directory.TCPPorts() {
-		if _, covered := local[port]; !covered && edgeports.PublicTCP(int(port)) {
+		if _, covered := local[port.Port]; !covered && edgeports.PublicTCP(int(port.Port)) && p.entry(port.Entry) {
 			wanted = append(wanted, port)
 		}
 	}
@@ -341,23 +365,23 @@ func (p *PublicTCPListeners) forwardedPorts(local map[uint16]string) []uint16 {
 // adoptForwardListeners settles the sockets that only forward: a port a local decision now covers keeps its socket
 // under the decision (a local decision wins, the accept path becomes the holder's), a port no longer wanted closes,
 // and a wanted port that is already bound leaves wanted. Caller holds p.mu.
-func (p *PublicTCPListeners) adoptForwardListeners(desired map[string]connectorprotocol.IngressDecision, local map[uint16]string, wanted []uint16) {
-	keep := make(map[uint16]bool, len(wanted))
+func (p *PublicTCPListeners) adoptForwardListeners(desired map[string]connectorprotocol.IngressDecision, local map[uint16]string, wanted []nodemesh.EntryPort) {
+	keep := make(map[nodemesh.EntryPort]bool, len(wanted))
 	for _, port := range wanted {
 		keep[port] = true
 	}
 	for id, live := range p.listeners {
-		if live.forwardPort == 0 {
+		if live.forward.Port == 0 {
 			continue
 		}
-		if listenerID, covered := local[live.forwardPort]; covered {
+		if listenerID, covered := local[live.forward.Port]; covered {
 			if _, bound := p.listeners[listenerID]; !bound {
 				delete(p.listeners, id)
-				live.forwardPort, live.decision = 0, desired[listenerID]
+				live.forward, live.decision = nodemesh.EntryPort{}, desired[listenerID]
 				p.listeners[listenerID] = live // the reconcile below adopts the decision like any bound listener's
 				continue
 			}
-		} else if keep[live.forwardPort] {
+		} else if keep[live.forward] {
 			continue
 		}
 		live.cancel()
@@ -368,11 +392,11 @@ func (p *PublicTCPListeners) adoptForwardListeners(desired map[string]connectorp
 
 // bindForwardPorts binds the wanted ports that are not bound yet, at most forwardBindBatch per call. A port another
 // process holds is skipped, not fatal: the first such error is returned after the rest were tried. Caller holds p.mu.
-func (p *PublicTCPListeners) bindForwardPorts(wanted []uint16) error {
+func (p *PublicTCPListeners) bindForwardPorts(wanted []nodemesh.EntryPort) error {
 	bound := make(map[uint16]bool, len(p.listeners))
 	for _, live := range p.listeners {
-		if live.forwardPort != 0 {
-			bound[live.forwardPort] = true
+		if live.forward.Port != 0 {
+			bound[live.forward.Port] = true
 		} else {
 			bound[live.decision.Binding.PublicPort] = true
 		}
@@ -380,23 +404,24 @@ func (p *PublicTCPListeners) bindForwardPorts(wanted []uint16) error {
 	var first error
 	batch := 0
 	for _, port := range wanted {
-		if bound[port] {
+		if bound[port.Port] {
 			continue
 		}
 		if batch == forwardBindBatch {
 			break
 		}
 		batch++
-		listener, err := p.cfg.Listen("tcp", net.JoinHostPort(p.cfg.ListenHost, strconv.Itoa(int(port))))
+		listener, err := p.cfg.Listen("tcp", net.JoinHostPort(p.cfg.ListenHost, strconv.Itoa(int(port.Port))))
 		if err != nil {
 			if first == nil {
-				first = fmt.Errorf("bind forwarded public TCP port %d: %w", port, err)
+				first = fmt.Errorf("bind forwarded public TCP port %d: %w", port.Port, err)
 			}
 			continue
 		}
 		listenerCtx, cancel := context.WithCancel(p.ctx)
-		live := &publicTCPListener{listener: listener, cancel: cancel, done: make(chan struct{}), forwardPort: port}
+		live := &publicTCPListener{listener: listener, cancel: cancel, done: make(chan struct{}), forward: port}
 		p.listeners[nodemesh.TCPKey(port)] = live
+		bound[port.Port] = true
 		p.streams.Add(1)
 		go p.accept(listenerCtx, live)
 	}
@@ -428,7 +453,7 @@ func (p *PublicTCPListeners) accept(ctx context.Context, live *publicTCPListener
 			return
 		}
 		p.mu.Lock()
-		decision, forwardPort, hooks := live.decision, live.forwardPort, p.forwarding
+		decision, forwardPort, hooks := live.decision, live.forward, p.forwarding
 		p.mu.Unlock()
 		releaseSource, ok := p.admit(connection)
 		if !ok {
@@ -442,11 +467,20 @@ func (p *PublicTCPListeners) accept(ctx context.Context, live *publicTCPListener
 			defer safego.Report()
 			defer p.streams.Done()
 			defer releaseSource()
-			if forwardPort != 0 {
+			if forwardPort.Port != 0 {
 				p.forwardTCP(ctx, connection, forwardPort, hooks)
 				return
 			}
-			p.observe(ctx, "public_tcp_stream", p.forward(ctx, connection, p.currentDecision(ctx, decision), p.cfg.Authority.ResolveDecision))
+			current := p.currentDecision(ctx, decision)
+			// The machine moved: a new visitor goes to the edge it is on now, or stays here when that one does not take them.
+			if key := nodemesh.TCPKey(nodemesh.EntryPort{Entry: current.Binding.Entry, Port: current.Binding.PublicPort}); hooks != nil && hooks.Forwarder != nil && p.cfg.Routes.serverFor(current).Moved() && len(hooks.Forwarder.Holders(key)) != 0 {
+				keepPublicTCPAlive(connection)
+				if hooks.Forwarder.Forward(ctx, connection, key) == nil {
+					_ = connection.Close()
+					return
+				}
+			}
+			p.observe(ctx, "public_tcp_stream", p.forward(ctx, connection, current, p.cfg.Authority.ResolveDecision))
 		}()
 	}
 }
@@ -524,7 +558,7 @@ func (p *PublicTCPListeners) withdrawDecisionListeners() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for id, live := range p.listeners {
-		if live.forwardPort == 0 {
+		if live.forward.Port == 0 {
 			live.cancel()
 			_ = live.listener.Close()
 			delete(p.listeners, id)
@@ -606,6 +640,8 @@ func (p *PublicTCPListeners) WrapTLSListener(listener net.Listener, httpsHostnam
 	shared.browser = p.browser
 	shared.routeGrace = p.cfg.RouteGrace
 	shared.holdableName = p.cfg.HoldableName
+	shared.moved = p.cfg.Moved
+	shared.maintenance = p.cfg.Maintenance
 	shared.carrierTunnelHostname = p.cfg.CarrierTunnelHostname
 	if p.forwarding != nil {
 		shared.SetForwarding(*p.forwarding)

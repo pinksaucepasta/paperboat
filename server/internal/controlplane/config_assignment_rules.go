@@ -58,7 +58,7 @@ ORDER BY p.team_id IS NULL, p.team_id`, userID, machineID)
 			view = ConfigMachineRuleView{Matched: true, TeamID: teamID, Target: target, Repository: rule.Repository, Branch: rule.Branch, State: "connect_on_apply"}
 		}
 	}
-	if err := rows.Err(); err != nil {
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return ConfigMachineRuleView{}, err
 	}
 	if !view.Matched {
