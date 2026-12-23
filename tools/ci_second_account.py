@@ -120,6 +120,8 @@ def verdicts(text, jobs, results):
     """{job id of test.yml: 'success'} for the ids with a job GitHub gave no machine, once every job of that id passed here or there."""
     states = {}
     for job in jobs:
+        if job.get("conclusion") == "skipped":  # a reused group: its matrix was never filled in, so its name is still the template
+            continue
         states.setdefault(job_spec(text, job)[0], {})[job["name"]] = results.get(job["name"], job.get("conclusion"))
     return {job_id: "success" for job_id, found in states.items() if found.keys() & results.keys() and set(found.values()) == {"success"}}
 
