@@ -237,7 +237,7 @@ func TestHoldersPagesAcrossMoreThan4096Names(t *testing.T) {
 	}
 }
 
-// A public raw TCP route is held under tcp:<port>, a TLS-passthrough route under its hostname and custom domains like any name, a private TCP route
+// A public raw TCP route is held under its region and port, a TLS-passthrough route under its hostname and custom domains like any name, a private TCP route
 // under nothing; the keys of both kinds come in one ascending order.
 func TestHoldersIncludeTCPKeysAndPassthroughNames(t *testing.T) {
 	f := newAgentFixture(t, "holdtcp")
@@ -276,7 +276,11 @@ VALUES($1,$2,$3,5,$4,`+extra+`,'tcp','127.0.0.1:1','not_applicable',1,'active',$
 			t.Fatalf("holder %+v", h)
 		}
 	}
-	want := []string{nodemesh.TCPKey(24022), custom, stable}
+	var region string
+	if err = f.database.SQL().QueryRowContext(f.ctx, `SELECT entry_region FROM tunnels WHERE id=$1`, tunnel).Scan(&region); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{nodemesh.TCPKey(nodemesh.EntryPort{Entry: region, Port: 24022}), custom, stable}
 	sort.Strings(want) // key order is byte order, whatever the kind
 	if fmt.Sprint(names) != fmt.Sprint(want) {
 		t.Fatalf("keys %v, want %v: the tcp port key, the passthrough route's custom domain and its hostname, no key for the private route", names, want)
