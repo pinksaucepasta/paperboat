@@ -91,7 +91,7 @@ func newMCPFixture(t *testing.T, tune func(*config.Config)) *mcpFixture {
 	f.tokens = apitokens.New(store, writer, f.cfg.APITokens, "test-encryption-key-0123456789abcdef")
 	const sessionKey = "test-mcp-session-key"
 	router := NewRouter(Options{Config: f.cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Auth:       auth.NewService(store, writer, testauth.FakeWorkOSVerifier{}, []string{"test-mcp-key"}, true, "https://login.example.test"),
+		Auth:       auth.NewService(store, writer, testauth.FakeSignInVerifier{}, []string{"test-mcp-key"}, true, "https://login.example.test"),
 		DeviceAuth: auth.NewDeviceService(store, writer, f.cfg.CLIAuth, []string{sessionKey}),
 		Workspaces: workspace.New(store), Machines: usermachines.New(store, writer, usermachines.Policy{}, nil), APITokens: f.tokens,
 		MCPVerifier: mcpauth.NewVerifier(f.issuer.URL, f.resource, nil), MCPAuthorizer: f.authorizer, MCPAgents: f.authorizer})

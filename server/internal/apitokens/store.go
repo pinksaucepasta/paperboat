@@ -309,7 +309,7 @@ func (s *Service) Authenticate(ctx context.Context, secret string) (Principal, e
 		 u.id, u.workos_subject, u.primary_email, u.email_verified, u.display_name, u.status, u.role, u.created_at
 		 FROM api_tokens t JOIN users u ON u.id=t.account_id
 		 WHERE t.secret_hash=$1 AND t.revoked_at IS NULL AND t.expires_at>now() AND u.status='active'`, hashSecret(secret)).Scan(
-			&p.TokenID, &p.Name, &p.Workspace.TeamID, &scopeJSON, &permissionsJSON, &lastUsed, &p.User.ID, &p.User.WorkOSSubject, &p.User.PrimaryEmail,
+			&p.TokenID, &p.Name, &p.Workspace.TeamID, &scopeJSON, &permissionsJSON, &lastUsed, &p.User.ID, &p.User.ProviderSubject, &p.User.PrimaryEmail,
 			&p.User.EmailVerified, &p.User.DisplayName, &p.User.Status, (*string)(&p.User.Role), &p.User.CreatedAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrInvalid

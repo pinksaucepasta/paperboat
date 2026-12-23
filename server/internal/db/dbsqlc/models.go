@@ -1817,6 +1817,11 @@ type InspectorNativeAdmission struct {
 	ExpiresAt          time.Time
 }
 
+type InstallationEdition struct {
+	Singleton bool
+	Edition   string
+}
+
 type IpBlock struct {
 	ID        string
 	Seq       sql.NullInt64

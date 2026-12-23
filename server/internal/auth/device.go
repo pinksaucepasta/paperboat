@@ -657,7 +657,7 @@ func (s *DeviceService) Authenticate(ctx context.Context, token string) (ClientP
 	if err != nil {
 		return ClientPrincipal{}, fmt.Errorf("stored api token permissions: %w", err)
 	}
-	p := ClientPrincipal{SessionID: row.ID, APITokenPermissions: permissions, APITokenID: row.ApiTokenID, APITokenScoped: row.ApiTokenScoped, APITokenTeamID: row.ApiTokenTeamID, RecipeID: row.RecipeID, RecipeTeamID: row.RecipeTeamID, MachineID: row.UserMachineID, Scopes: strings.Fields(row.Scopes), User: User{ID: row.UserID, WorkOSSubject: row.WorkosSubject, PrimaryEmail: row.PrimaryEmail, DisplayName: row.DisplayName, Status: row.Status, Role: Role(row.Role), CreatedAt: row.CreatedAt}}
+	p := ClientPrincipal{SessionID: row.ID, APITokenPermissions: permissions, APITokenID: row.ApiTokenID, APITokenScoped: row.ApiTokenScoped, APITokenTeamID: row.ApiTokenTeamID, RecipeID: row.RecipeID, RecipeTeamID: row.RecipeTeamID, MachineID: row.UserMachineID, Scopes: strings.Fields(row.Scopes), User: User{ID: row.UserID, ProviderSubject: row.WorkosSubject, PrimaryEmail: row.PrimaryEmail, DisplayName: row.DisplayName, Status: row.Status, Role: Role(row.Role), CreatedAt: row.CreatedAt}}
 	touchInterval := int32(s.cfg.ClientSessionTouchInterval / time.Second)
 	if touchInterval < 1 {
 		touchInterval = 1

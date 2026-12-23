@@ -21,7 +21,7 @@ func TestSessionStateUsesDirectPoolNotPooledHandle(t *testing.T) {
 	fset := token.NewFileSet()
 	var violations []string
 	sites := 0
-	err := filepath.WalkDir("..", func(path string, entry fs.DirEntry, err error) error {
+	err := filepath.WalkDir("../..", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return err
 		}

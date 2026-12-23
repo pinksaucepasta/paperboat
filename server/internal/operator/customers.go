@@ -235,9 +235,9 @@ type Billing struct {
 	// Addon is the team's paid SSO/SCIM add-on (sso, scim or sso_scim), empty without one.
 	Addon string `json:"addon,omitempty"`
 	// Granted is a support comp: an active plan with no Stripe subscription behind it.
-	Granted          bool   `json:"granted"`
-	Revision         int64  `json:"revision"`
-	StripeCustomerID string `json:"stripe_customer_id,omitempty"`
+	Granted            bool   `json:"granted"`
+	Revision           int64  `json:"revision"`
+	ProviderCustomerID string `json:"provider_customer_id,omitempty"`
 }
 
 // grantedSQL is a support grant that is still running (reconcileSubscription protects it while it does). It must never be
@@ -248,7 +248,7 @@ const grantedSQL = `(grant_until IS NOT NULL AND grant_until>now() AND state='ac
 func readBilling(ctx context.Context, tx *db.Tx, owner, id string) (*Billing, error) {
 	var v Billing
 	err := tx.QueryRow(ctx, `SELECT id,coalesce(product_code,''),state,quantity,period_start,period_end,cancel_at_period_end,coalesce(addon,''),`+grantedSQL+`,revision,coalesce(provider_customer_id,'')
- FROM billing_workspaces WHERE `+owner+`=$1`, id).Scan(&v.WorkspaceID, &v.ProductCode, &v.State, &v.Quantity, &v.PeriodStart, &v.PeriodEnd, &v.CancelAtPeriodEnd, &v.Addon, &v.Granted, &v.Revision, &v.StripeCustomerID)
+ FROM billing_workspaces WHERE `+owner+`=$1`, id).Scan(&v.WorkspaceID, &v.ProductCode, &v.State, &v.Quantity, &v.PeriodStart, &v.PeriodEnd, &v.CancelAtPeriodEnd, &v.Addon, &v.Granted, &v.Revision, &v.ProviderCustomerID)
 	if directNoRows(err) {
 		return nil, nil
 	}

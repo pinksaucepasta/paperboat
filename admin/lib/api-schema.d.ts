@@ -192,26 +192,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/teams/{team_id}/recording-settings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Set team recording settings
-         * @description Owner or admin. Machines receive the change through their recording policy.
-         */
-        put: operations["team_recording_settings"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/recordings/{recording_id}/name": {
         parameters: {
             query?: never;
@@ -1296,44 +1276,6 @@ export interface paths {
         /** Approve the exact currently observed config pull revision */
         post: operations["post_v1_machines_machine_id_config_assignment_approve"];
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/teams/{team_id}/config-default": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read a team default pull repository */
-        get: operations["get_v1_teams_team_id_config_default"];
-        /** Set a team default pull repository */
-        put: operations["put_v1_teams_team_id_config_default"];
-        post?: never;
-        /** Delete a team default pull repository */
-        delete: operations["delete_v1_teams_team_id_config_default"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/config-sync/team-default-adoption": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read the authenticated account's adopted team default */
-        get: operations["get_v1_config_sync_team_default_adoption"];
-        /** Explicitly adopt one team default using personal provider access */
-        put: operations["put_v1_config_sync_team_default_adoption"];
-        post?: never;
-        /** Unadopt the current team default without changing personal targets */
-        delete: operations["delete_v1_config_sync_team_default_adoption"];
         options?: never;
         head?: never;
         patch?: never;
@@ -10159,6 +10101,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/teams/{team_id}/config-repositories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the GitHub repositories the team connected (owners and admins) */
+        get: operations["get_v1_teams_team_id_config_repositories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/config-repositories/{repository_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Connect a GitHub repository for the team, or repair its connection
+         * @description The person must be an owner or admin of the team and an admin of the repository on GitHub, which their own GitHub connection proves. From then on the team's machines read it with the GitHub App's installation.
+         */
+        put: operations["put_v1_teams_team_id_config_repositories_repository_id"];
+        post?: never;
+        /** Remove a GitHub repository from the team */
+        delete: operations["delete_v1_teams_team_id_config_repositories_repository_id"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -10250,8 +10230,6 @@ export interface components {
         RecordingKeyState: {
             /** @description The current generation; null until an admin sets the key up. */
             key: components["schemas"]["RecordingKey"] | null;
-            /** @enum {string} */
-            manual_start: "anyone" | "admins";
             viewers: components["schemas"]["RecordingViewer"][];
             /** @description The caller may make the first key (a team owner or admin; always in the personal workspace). */
             can_create: boolean;
@@ -10273,11 +10251,6 @@ export interface components {
         RecordingGrantsResult: {
             /** @constant */
             granted: true;
-        };
-        /** @description Who may start a recording by hand. */
-        RecordingSettings: {
-            /** @enum {string} */
-            manual_start: "anyone" | "admins";
         };
         /** @description One recording index row. Content stays encrypted on its machine. */
         Recording: {
@@ -12061,12 +12034,11 @@ export interface components {
                 automatic_updates: boolean;
                 approved_pull_revision?: string;
                 adopted_team_id?: string;
-                adopted_default_version?: number;
                 /**
                  * @description Who chose the repository: machine (the owner, for this machine), tag_rule (a policy config_sync rule), recipe (the machine's recipe [config]) or team_default (the adopted team default). Absent without an assignment.
                  * @enum {string}
                  */
-                source?: "machine" | "tag_rule" | "recipe" | "team_default";
+                source?: "machine" | "tag_rule" | "recipe" | "team";
                 consent_state?: string;
                 warning_revision?: string;
                 installation_generation?: number;
@@ -12832,13 +12804,11 @@ export interface components {
             operation_id: string;
             expected_generation: number;
             /** @enum {string} */
-            action: "role" | "remove" | "leave" | "transfer" | "delete" | "rename" | "machine_approval" | "private_access" | "env_names";
+            action: "role" | "remove" | "leave" | "transfer" | "delete" | "rename" | "private_access" | "env_names";
             account_id?: string;
             role?: string;
             confirmation?: string;
             name?: string;
-            /** @description With action machine_approval: whether machines members add need an owner or admin to accept them. */
-            approve_new_machines?: boolean;
             /** @description With action private_access: whether members may reach the ports of machines shared into the team (needs a private_access grant too). */
             allow_private_access?: boolean;
             /** @description With action env_names: whether commands on the team's machines may list the names (never values) of the team workspace's ENV. */
@@ -13554,7 +13524,7 @@ export interface components {
             /** @description Granted is a support comp: an active plan with no Stripe subscription behind it. */
             granted: boolean;
             revision: number;
-            stripe_customer_id?: string;
+            provider_customer_id?: string;
         };
         OperatorControlOperation: {
             id: string;
@@ -14246,8 +14216,8 @@ export interface components {
             state: string;
             /** @description Machines whose live config assignment pulls from or pushes to this repository (listed repositories). */
             machine_count?: number;
-            /** @description In a team workspace, whether this repository is the team's config default. */
-            team_default?: boolean;
+            /** @description The team whose GitHub connection reads this repository; absent for the owner's own. */
+            team_id?: string;
         };
         ConfigCompareBinding: {
             assignment_id: string;
@@ -14465,6 +14435,8 @@ export interface components {
             display_name: string;
             /** Format: email */
             created_by_email: string;
+            /** @description What they are called; empty when they gave no name. */
+            created_by_name: string;
             /** Format: date-time */
             created_at: string;
             /**
@@ -15112,6 +15084,10 @@ export interface components {
         };
         PolicyNames: {
             users: string[];
+            /** @description What each of users is called, by email; who has no name is left out. */
+            user_names: {
+                [key: string]: string;
+            };
             machines: string[];
             previews: string[];
             tunnels: string[];
@@ -15249,6 +15225,8 @@ export interface components {
             source: string;
             recipe: components["schemas"]["RecipeBody"];
             created_by: string;
+            /** @description What they are called; empty when they gave no name. */
+            created_by_name: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -15308,25 +15286,6 @@ export interface components {
             external_id: string;
             display_name: string;
             default_branch: string;
-        };
-        ConfigTeamDefault: {
-            team_id: string;
-            provider: string;
-            external_repository_id: string;
-            display_name: string;
-            branch: string;
-            version: number;
-        };
-        ConfigTeamDefaultAdoption: {
-            team_id: string;
-            provider: string;
-            external_repository_id: string;
-            display_name: string;
-            branch: string;
-            version: number;
-            repository_id: string;
-            adopted_version: number;
-            update_pending: boolean;
         };
         GitHubStatus: {
             connected: boolean;
@@ -15461,11 +15420,14 @@ export interface components {
             allow: string[];
             ports?: unknown[];
         };
+        /** @description A token with neither scope nor permissions may do what its person may, except buying, sign-in settings, making tokens, and deleting, leaving or giving away a team. */
         ApiToken: {
             id: string;
             name: string;
             workspace: string;
             created_by: string;
+            /** @description What they are called; empty when they gave no name. */
+            created_by_name: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -15475,6 +15437,7 @@ export interface components {
             /** Format: date-time */
             revoked_at?: string;
             scope?: components["schemas"]["ApiTokenScopeEntry"][];
+            permissions?: components["schemas"]["ApiTokenPermissions"];
         };
         EnvVaultWrap: {
             /** @enum {string} */
@@ -15525,13 +15488,17 @@ export interface components {
             /** @description Repository URL or absolute path from the rule. */
             repository?: string;
             branch?: string;
-            /** @description The owner's connected repository with this URL and branch. */
+            /** @description The repository the team connected at this address, or the owner's connected repository with this URL and branch. */
             repository_id?: string;
             /**
              * @description connect_on_apply: pb config sync apply connects the repository for the owner.
              * @enum {string}
              */
             state: "none" | "connected" | "connect_on_apply";
+            /** @description False: the server refuses another repository for this machine. */
+            allow_other_repository: boolean;
+            /** @description The team's GitHub connection reads the repository; nothing is written to it. */
+            read_only: boolean;
         };
         OperatorMachine: {
             id: string;
@@ -16782,6 +16749,45 @@ export interface components {
             issues: components["schemas"]["SentryIssue"][];
             next_cursor?: string;
         };
+        /** @description What a limited token may do by area. change includes read; an area left out is closed. The token's person must have the right too, at each request. */
+        ApiTokenPermissions: {
+            /** @enum {string} */
+            machines?: "read" | "change";
+            /** @enum {string} */
+            tunnels?: "read" | "change";
+            /** @enum {string} */
+            recipes?: "read" | "change";
+            /** @enum {string} */
+            config_sync?: "read" | "change";
+            /** @enum {string} */
+            env?: "read" | "change";
+            /** @enum {string} */
+            access_policy?: "read" | "change";
+            /** @enum {string} */
+            members?: "read" | "change";
+            /** @enum {string} */
+            logs?: "read";
+            /** @enum {string} */
+            regions_domains?: "read" | "change";
+        };
+        TeamConfigRepository: {
+            /** @description GitHub's id of the repository. */
+            repository_id: string;
+            display_name: string;
+            /** @description The address a config_sync rule names it by. */
+            url: string;
+            default_branch: string;
+            /** @description The name of the person who connected it. */
+            connected_by?: string;
+            /** Format: date-time */
+            connected_at: string;
+            /**
+             * @description ended: GitHub no longer gives Paperboat access; connecting it again repairs it.
+             * @enum {string}
+             */
+            state: "connected" | "ended";
+            machine_count: number;
+        };
     };
     responses: {
         /** @description Structured API error. */
@@ -17350,88 +17356,6 @@ export interface operations {
                 };
             };
             /** @description team_plan_required: the team is not on the Teams plan (the workspace `personal` needs no plan). recording_key_unavailable: no key yet. recording_key_conflict: the generation is not current or a viewer's vault changed; reload and retry. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description recordings_unavailable: retry. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    team_recording_settings: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                team_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RecordingSettings"];
-            };
-        };
-        responses: {
-            /** @description The stored settings. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["RecordingSettings"];
-                    };
-                };
-            };
-            /** @description validation_failed: the body does not match the schema; invalid_request: a value is out of bounds. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description unauthenticated. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description recording_forbidden: the team's policy does not allow this; team_sso_required: sign in through the team's SSO. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description recording_not_found: the recording or team is unavailable. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description team_plan_required: the team is not on the Teams plan (the workspace `personal` needs no plan). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -19704,144 +19628,6 @@ export interface operations {
                 content?: never;
             };
             409: components["responses"]["Error"];
-        };
-    };
-    get_v1_teams_team_id_config_default: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["ConfigTeamDefault"];
-                    };
-                };
-            };
-            404: components["responses"]["Error"];
-        };
-    };
-    put_v1_teams_team_id_config_default: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["ConfigTeamDefault"];
-                    };
-                };
-            };
-            409: components["responses"]["Error"];
-        };
-    };
-    delete_v1_teams_team_id_config_default: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Team configuration default deleted. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            409: components["responses"]["Error"];
-        };
-    };
-    get_v1_config_sync_team_default_adoption: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["ConfigTeamDefaultAdoption"];
-                    };
-                };
-            };
-            404: components["responses"]["Error"];
-        };
-    };
-    put_v1_config_sync_team_default_adoption: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["ConfigTeamDefaultAdoption"];
-                    };
-                };
-            };
-            409: components["responses"]["Error"];
-        };
-    };
-    delete_v1_config_sync_team_default_adoption: {
-        parameters: {
-            query?: {
-                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
-                workspace?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Team default unadopted. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
         };
     };
     get_v1_machines_machine_id_config_assignment_warning: {
@@ -36421,7 +36207,13 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    name: string;
+                    expires_in_days?: number;
+                    /** @description Machine actions the token may use, and where. */
+                    scope?: components["schemas"]["ApiTokenScopeEntry"][];
+                    permissions?: components["schemas"]["ApiTokenPermissions"];
+                };
             };
         };
         responses: {
@@ -42140,6 +41932,79 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    get_v1_teams_team_id_config_repositories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["TeamConfigRepository"][];
+                        };
+                    };
+                };
+            };
+            403: components["responses"]["Error"];
+        };
+    };
+    put_v1_teams_team_id_config_repositories_repository_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                repository_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connected. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_teams_team_id_config_repositories_repository_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                repository_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed; machines that used it stop syncing. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Error"];
         };
     };
 }

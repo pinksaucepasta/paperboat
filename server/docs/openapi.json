@@ -12729,7 +12729,7 @@
           "revision": {
             "type": "integer"
           },
-          "stripe_customer_id": {
+          "provider_customer_id": {
             "type": "string"
           }
         }

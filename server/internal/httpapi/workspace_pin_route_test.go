@@ -13,16 +13,13 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
-	"github.com/pinksaucepasta/paperboat/server/internal/auditstream"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
-	"github.com/pinksaucepasta/paperboat/server/internal/teamidentity"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
@@ -42,7 +39,9 @@ func workspacePaths(t *testing.T) []string {
 	for _, line := range routerSource(t) {
 		m := routePathPattern.FindStringSubmatch(line.text)
 		// The areas of an API token (api_token_permissions.go) name whole groups of routes by a prefix, not a route.
-		if m == nil || strings.HasPrefix(m[2], "/v1/admin/") || strings.HasSuffix(m[2], "/") && strings.HasSuffix(line.file, "api_token_permissions.go") {
+		// The routes of server/ee are not on this test's router: TestEveryWorkspaceInAPathIsHeldToThePin there.
+		if m == nil || strings.HasPrefix(m[2], "/v1/admin/") || strings.HasPrefix(line.file, "../../ee/") ||
+			strings.HasSuffix(m[2], "/") && strings.HasSuffix(line.file, "api_token_permissions.go") {
 			continue
 		}
 		names := false
@@ -69,8 +68,8 @@ func TestEveryWorkspaceInAPathIsHeldToThePin(t *testing.T) {
 			teamAPI
 			teamInvitationAPI
 		}{}, TeamInbox: &teaminbox.Service{}, Policy: struct{ policyAPI }{}, APITokens: &apitokens.Service{}, Recipes: &recipes.Service{},
-		AuditStreams: &auditstream.Service{}, Recordings: &recordings.Service{}, TeamBuckets: &teambucket.Service{}, TeamIdentity: &teamidentity.Service{},
-		ConfigAssignments: &controlplane.ConfigAssignmentService{}, EnvironmentVariables: &environment.Service{}, WorkspaceBilling: &billing.WorkspaceService{},
+		Recordings: &recordings.Service{}, TeamBuckets: &teambucket.Service{},
+		ConfigAssignments: &controlplane.ConfigAssignmentService{}, EnvironmentVariables: &environment.Service{},
 	})
 	answer := func(route, id string, pin workspace.Scope) (out string) {
 		defer func() {
@@ -116,7 +115,7 @@ func TestEveryWorkspaceInAPathIsHeldToThePin(t *testing.T) {
 			t.Errorf("%s with a token of another workspace = %q, want workspace_unavailable: pathWorkspace must read the id", route, got)
 		}
 	}
-	for _, route := range []string{"GET /v1/billing/workspaces/personal", "POST /v1/billing/workspaces/personal/portal", "GET /v1/workspaces/{ws}/policy"} {
+	for _, route := range []string{"GET /v1/workspaces/{ws}/policy"} {
 		if got := answer(route, "personal", own); got != "workspace_unavailable" && got != "browser_session_required" {
 			t.Errorf("%s with a team's token = %q", route, got)
 		}

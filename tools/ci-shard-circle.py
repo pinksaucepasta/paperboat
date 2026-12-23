@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT = 2  # seconds of a package not in the weights file
 
-# The cells of server/internal/app/e2e_update_matrix_test.go updateMatrix() (update-matrix/<id>_<name>_<path>; paths default to P1,P2, S1
+# The cells of server/ee/e2e/e2e_update_matrix_test.go updateMatrix() (update-matrix/<id>_<name>_<path>; paths default to P1,P2, S1
 # runs P3 only) and the seconds each took in CircleCI (the mean of the e2e shards of three main runs, 2026-12-15 and 2026-12-17). A shard
 # takes about 560 s of setup before its cells; S11_offline_P3 is the longest cell and fills a shard alone, so no shard but that one is the
 # long pole. tools/test_ci_shards.py fails when this table and the Go test's states differ.

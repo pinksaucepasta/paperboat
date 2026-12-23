@@ -118,7 +118,7 @@ func terminalBrowserSession(service *usermachines.Service, authentication *auth.
 				writeTerminalCodeError(w, r, err)
 				return
 			}
-		} else if !errors.Is(authErr, auth.ErrUnauthenticated) && !errors.Is(authErr, auth.ErrWorkOSTemporarilyUnavailable) {
+		} else if !errors.Is(authErr, auth.ErrUnauthenticated) && !errors.Is(authErr, auth.ErrSignInUnavailable) {
 			writeTerminalCodeError(w, r, authErr)
 			return
 		}

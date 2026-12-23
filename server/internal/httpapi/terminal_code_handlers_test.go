@@ -43,7 +43,7 @@ func TestTerminalCodeBrowserAuthorizationPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	writer := audit.NewWriter(store)
-	accounts := auth.NewService(store, writer, testauth.FakeWorkOSVerifier{}, []string{"terminal-code-session"}, true, "https://login.example.test")
+	accounts := auth.NewService(store, writer, testauth.FakeSignInVerifier{}, []string{"terminal-code-session"}, true, "https://login.example.test")
 	machines := usermachines.New(store, writer, usermachines.Policy{}, nil)
 	machines.ConfigureInstallationEncryption("test-encryption-key")
 	gateway := &browserterminal.Gateway{Tickets: browserterminal.TicketStore{DB: store}, Authorizer: browserterminal.MachineAuthorizer{Service: machines}, AllowedOrigins: []string{"https://login.example.test"}}

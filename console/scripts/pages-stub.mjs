@@ -908,7 +908,7 @@ const policyView = (workspace, policy = defaultPolicy) =>
     },
   })
 
-/** What a role of Acme other than its owner is told differently (server/internal/app/roles_postgres_test.go says who is refused). */
+/** What a role of Acme other than its owner is told differently (server/ee/roles_postgres_test.go says who is refused). */
 const teamRoles = ["admin", "billing", "auditor", "member"]
 const refusedReads = [
   [/^workspaces\/acme\/policy/, ["billing", "member"]],

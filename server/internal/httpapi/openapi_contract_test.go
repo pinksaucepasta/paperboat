@@ -39,6 +39,11 @@ func TestOpenAPIMatchesRegisteredRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	extension, err := filepath.Glob("../../ee/routes/*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files = append(files, extension...)
 	var lines []string
 	for _, name := range files {
 		if strings.HasSuffix(name, "_test.go") {
@@ -142,18 +147,16 @@ func TestEveryOpenAPIPathHasARoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	var source strings.Builder
-	for _, root := range []string{"..", "../../cmd"} {
-		err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-			if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-				return err
-			}
-			data, err := os.ReadFile(path)
-			source.Write(data)
+	err = filepath.WalkDir("../..", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return err
-		})
-		if err != nil {
-			t.Fatal(err)
 		}
+		data, err := os.ReadFile(path)
+		source.Write(data)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 	code := source.String()
 	for path := range doc.Paths {
