@@ -467,7 +467,7 @@ func (q *Queries) ListVerifiedWorkspaceDomainIDs(ctx context.Context, ids []stri
 const listWorkspaceDomainUses = `-- name: ListWorkspaceDomainUses :many
 SELECT 'tunnel'::text AS kind, d.workspace_domain_id::text AS workspace_domain_id, d.id AS domain_id, d.hostname,
        t.id AS resource_id, t.name AS resource_name, d.certificate_state,
-       (CASE WHEN d.port_only THEN t.stable_endpoint ELSE '' END)::text AS port_endpoint, d.created_at
+       (CASE WHEN d.port_only THEN coalesce(paperboat.tunnel_region_host_v1(t.id), '') ELSE '' END)::text AS port_host, d.created_at
 FROM tunnel_domains d JOIN tunnels t ON t.id = d.tunnel_id
 WHERE d.workspace_domain_id = ANY($1::text[]) AND d.deleted_at IS NULL AND t.desired_state <> 'deleted'
 UNION ALL
@@ -485,12 +485,12 @@ type ListWorkspaceDomainUsesRow struct {
 	ResourceID        string
 	ResourceName      string
 	CertificateState  string
-	PortEndpoint      string
+	PortHost          string
 	CreatedAt         time.Time
 }
 
-// The tunnels and previews that use a workspace domain's hostnames. port_endpoint is set for a TCP or UDP one: the
-// tunnel's own address, whose edges are the only ones that serve its port.
+// The tunnels and previews that use a workspace domain's hostnames. port_host is set for a TCP or UDP one: the
+// name of the tunnel's region, whose edges are the only ones that serve its port.
 func (q *Queries) ListWorkspaceDomainUses(ctx context.Context, ids []string) ([]ListWorkspaceDomainUsesRow, error) {
 	rows, err := q.db.Query(ctx, listWorkspaceDomainUses, ids)
 	if err != nil {
@@ -508,7 +508,7 @@ func (q *Queries) ListWorkspaceDomainUses(ctx context.Context, ids []string) ([]
 			&i.ResourceID,
 			&i.ResourceName,
 			&i.CertificateState,
-			&i.PortEndpoint,
+			&i.PortHost,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err

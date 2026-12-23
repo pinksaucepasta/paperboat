@@ -355,7 +355,7 @@ never replaces exact-resource authorization, revocation or readiness.
 
 - `POST /v1/tunnels` and `POST /v1/machines/{machine_id}/tunnels` take an optional `subdomain`: the label the address starts
   with. It is refused with `subdomain_taken`, `subdomain_reserved` or `invalid_subdomain`, and with `address_not_available`
-  where the workspace serves tunnels on its own edges.
+  where the workspace serves tunnels on its own edges and for a TCP or UDP tunnel, whose address is `<region>.<base>:<port>`.
 - Both take an optional `udp_origin` beside a public `tcp` origin: one tunnel with a TCP and a UDP route at one address and one
   public port number. Both routes are created, or neither.
 - `GET /v1/tunnels/subdomain-availability` (`subdomain`, `protocol=http|tcp|udp`, `workspace`) says whether a new tunnel can

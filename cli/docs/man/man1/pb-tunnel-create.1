@@ -30,7 +30,7 @@ Free plan a public tunnel is open only to you and the people you add, who sign i
 --private (only you) and --team (teammates you grant) choose for this
 tunnel, --allow adds people by email, and pb tunnel access changes it later. --ttl sets how long the
 link stays up; without it the tunnel stays until you delete it, and pb tunnel extend moves the end later.
---subdomain chooses the name its address starts with; without it the address is random. --domain
+--subdomain chooses the name a web address starts with; without it the address is random. --domain
 serves it at a name under your own verified domain too, web, TCP and UDP alike.
 --host-header sends a different Host to the app, for servers that allow-list one (a bare name without a
 port).
@@ -85,12 +85,16 @@ JSON output is supported with --json.
 	local UDP port to serve, such as a game server's; with --tcp, both at one address and port
 
 .PP
+\fB--region\fP=""
+	your own edges only: the region (id or exact name) a public TCP or UDP tunnel comes in on (default: the workspace's primary region)
+
+.PP
 \fB--from\fP=""
 	origin URL: http, https, h2c, tcp, udp or unix (instead of --port)
 
 .PP
 \fB--subdomain\fP=""
-	the name its address starts with, instead of a random one
+	web apps: the name the address starts with, instead of a random one
 
 .PP
 \fB--yes\fP[=false]

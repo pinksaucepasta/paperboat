@@ -83,11 +83,14 @@ export function AccessValue({ link }: { link: Preview | Tunnel }) {
   const save = useMutation({
     mutationFn: async (to: Audience) => {
       const access_mode = modeFor[to]
+      // Closing starts with the list and opening ends with it: cut off halfway, the link lets in too few, never too many.
+      if (to === "me") await setLists(queryClient, link, "owner")
       if (access_mode !== link.access_mode)
         await (link.kind === "tunnel" ? patchTunnel(link, { access_mode }) : patchPreview(link.id, access_mode))
-      if (to === "me") await setLists(queryClient, link, "owner")
       if (to === "anyone") await setLists(queryClient, link, "public")
     },
+    // The list of people opens only once the link is closed to others: until then it says who can really open it.
+    onSuccess: (_, to) => setInviting(to === "people"),
     // Also after an error: the mode may have changed before the list was refused.
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: [kind, link.id] })
@@ -96,8 +99,9 @@ export function AccessValue({ link }: { link: Preview | Tunnel }) {
     onError: (error) => errorToast("Couldn’t change who can open it", error),
   })
   const choose = (to: Audience) => {
-    setInviting(to === "people")
-    if (to === audience || (to === "people" && link.access_mode === "private")) return
+    if (to === audience) return
+    if (to === "people" && link.access_mode === "private") return setInviting(true)
+    if (to === "me" && current === "me" && link.access_mode === "private") return setInviting(false)
     if (warning(to, link)) setAsked(to)
     else save.mutate(to)
   }
@@ -109,6 +113,7 @@ export function AccessValue({ link }: { link: Preview | Tunnel }) {
     <>
       <AudienceRow
         {...(audience === current ? whoOpens(link) : audiences[audience])}
+        {...(save.isPending && { detail: "Saving…" })}
         choice={
           fixed ? undefined : (
             <AudienceChoice

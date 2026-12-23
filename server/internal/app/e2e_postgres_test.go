@@ -154,8 +154,8 @@ func TestE2EServe(t *testing.T) {
 	// TestE2ECore's team: usr_e2e owns the paid team e2e-team (machine e2e-t); usr_e2e2 is a member with a personal machine (e2e-d).
 	for _, statement := range []string{
 		`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES('usr_e2e2','workos_e2e2','e2e2@example.test','active')`,
-		// assertUDP's tunnel: the account is on Free, which has no public UDP tunnels.
-		`INSERT INTO paperboat.billing_workspace_grants(id,workspace_id,kind,amount,reason,created_by) VALUES('grant_e2e_udp','personal:usr_e2e','public_udp',1,'e2e','e2e')`,
+		// assertUDP's tunnel: the account is on Free, which has no TCP or UDP tunnels.
+		`INSERT INTO paperboat.billing_workspace_grants(id,workspace_id,kind,amount,reason,created_by) VALUES('grant_e2e_udp','personal:usr_e2e','raw_tunnels',1,'e2e','e2e')`,
 		// Its public previews are fetched by code with no key, and on Free a link is open to its people only.
 		`INSERT INTO paperboat.billing_workspace_grants(id,workspace_id,kind,amount,reason,created_by) VALUES('grant_e2e_open','personal:usr_e2e','public_browser',1,'e2e','e2e')`,
 		// The upgrade matrix's own account (e2e_update_matrix_test.go): 22 short-lived machines never touch the seats of the others.

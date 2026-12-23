@@ -31,12 +31,13 @@ import { CrumbLink, Crumb, PageHeader } from "@/components/page-header"
 import { Time } from "@/components/time"
 import { AccessKeys } from "@/components/tunnels/access-keys"
 import { AccessValue } from "@/components/tunnels/access-value"
+import { isPort } from "@/components/tunnels/free-browser-gate"
 import { useTunnelActions } from "@/components/tunnels/tunnel-actions"
 import { ChangeAddress } from "@/components/tunnels/tunnel-address"
 import { TunnelTitle } from "@/components/tunnels/tunnel-rename"
 import { IpRules } from "@/components/tunnels/ip-rules"
 import { ShareWithTeam } from "@/components/tunnels/share-with-team"
-import { TunnelHostnames } from "@/components/tunnels/tunnel-hostnames"
+import { addressRows, bothLabel, TunnelHostnames } from "@/components/tunnels/tunnel-hostnames"
 import { TunnelStatus, tunnelState } from "@/components/tunnels/tunnel-status"
 import { TunnelViewers } from "@/components/tunnels/viewer-access"
 import { Button } from "@/components/ui/button"
@@ -134,10 +135,13 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
 
       <TunnelHostnames tunnel={tunnel} />
 
-      <Section title="Who can open it">
-        <AccessValue link={tunnel} />
-        <TunnelViewers tunnel={tunnel} />
-      </Section>
+      {/* Nobody signs in to a TCP or UDP address: only a web hostname has people to choose. */}
+      {(!isPort(tunnel) || routes.data?.some((route) => route.protocol === "http")) && (
+        <Section title="Who can open it">
+          <AccessValue link={tunnel} />
+          <TunnelViewers tunnel={tunnel} />
+        </Section>
+      )}
 
       <AccessKeys link={tunnel} />
 
@@ -158,7 +162,7 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
               <Skeleton className="h-4 w-32 max-w-full" />
             ) : (
               // One per service: hostnames of a tunnel can lead to several.
-              [...new Set(routes.data?.map((route) => originLabel(route.origin)))].join(", ")
+              [...new Set(addressRows(routes.data ?? []).map(({ route, udp }) => (udp ? bothLabel(route) : originLabel(route.origin))))].join(", ")
             )}
           </Detail>
           {tunnel.region && <Detail label="Region">{tunnel.region.name}</Detail>}

@@ -323,7 +323,7 @@ Documented public codes currently emitted by the handlers include:
 - `provider_unavailable`
 - `provider_outcome_unknown`
 - `version_conflict`
-- `machine_limit_reached`, `preview_limit_reached`, `browser_terminal_limit_reached` (409)
+- `machine_limit_reached`, `preview_limit_reached`, `browser_terminal_limit_reached`, `raw_tunnels_limit_reached` (409)
 - `internal_error`
 
 Adding, removing, or renaming public error codes requires contract approval.

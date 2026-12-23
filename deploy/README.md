@@ -236,13 +236,8 @@ The deploy command (see "Building and deploying images" for the images):
 
 ```sh
 python3 deploy/release.py --config ~/.config/paperboat-release/release.json --commit <sha> \
-  --server-image paperboat-server:<version> --relay-image <relay ref> --edge-image <edge ref> --pb-dir <dir>
+  --server-image paperboat-server:<version> --relay-image <relay ref> --edge-image <edge ref>
 ```
-
-`--pb-dir` holds the release's Linux pb for both arches, `pb-linux-amd64` and `pb-linux-arm64`: the tag-push run's
-candidate artifacts (`gh run download <run> -n paperboat-candidate-product-linux-<arch> -D <dir>`, once per arch: one name per
-call puts the file directly in `<dir>`), the files `release-publication` later signs into SHA256SUMS unchanged. Their sha256s are kept in the release state;
-compare them with the published SHA256SUMS after the CLI publish.
 
 It takes the deploy lock, then runs these steps in order. A red step rolls back that step and stops; nothing goes further.
 The state (each step's result, the restore point, each region's previous images) is kept in
@@ -252,13 +247,21 @@ The state (each step's result, the restore point, each region's previous images)
 |---|---|---|
 | backup | the `pgbackrest` command on the database host: `check` (WAL archiving reaches the off-site repository now), then `info`: the stanza is ok and its newest backup ended under 48 h ago, so the restore point can be restored | stop, nothing changed |
 | migrations | `migration_check.py <serving commit> <release commit>` on the migrations new since the serving server's commit | stop, nothing changed |
-| clients | on every `canary_machines` container (`{"host": <ssh target or local>, "container": <name>}`), `pb-linux-<arch>` from `--pb-dir` by the container's `uname -m` (x86_64, aarch64; any other is red), checked by sha256 after the copy, `./pb install` as `pbt` (as `tools/probe/canary-setup.sh`), then `/usr/local/bin/pb version --json` must name the release commit; every machine is tried and every failure named. Before the switch: builds are not compatible, so a canary left on the old pb fails against the new server (2026.12.05.2: the account canary's pair, right after promote). Prior art: Teleport keeps clients on the server's own version (`lib/automaticupgrades/channel.go` GetVersion) | nothing else changed; machines already upgraded stay on the new pb and run red against the serving server until the next release or a manual reinstall |
-| server | the server image is pulled on `server_host` and its revision label must be the release commit, then `pbh update --server-image <image> --hold <upgrade_hold_seconds>s --steps <upgrade_steps>` (helper/README.md "Upgrades": restore point logged, pre-deploy migrations, the new server beside the serving one, `Paperboat-Route: next` requests to it, then each share of users for one hold with zero new-server 5xx, then 100 %, the old one drained and stopped, then the post-deploy migrations). While pbh runs, every vantage and the server 5xx count since the step started are checked each `interval` | `pbh update --abort`: every request back to the serving server, the new one stopped; red after pbh's switch (the new server serves) stops the release, fix forward |
-| regions | India, then EU, then US: the node's Sentry DSN and environment files (region key `sentry_environment`: `production` or `canary`; skipped for a region with an `install` override), then both images must carry the release commit as their revision label, then `pbh install` of the new relay and edge, then the other regions' vantages (`status_report.py --check`) are retried until one round is green (`settle_seconds`: a new node reaches the canaries' signed relay sets and resolvers late), then stay green for `region_seconds` | that region gets its previous images back; later regions are untouched |
+| server | the direct checks (below) must be green, then the server image is pulled on `server_host` and its revision label must be the release commit, then `pbh update --server-image <image> --hold <upgrade_hold_seconds>s --steps <upgrade_steps>` (helper/README.md "Upgrades": restore point logged, pre-deploy migrations, the new server beside the serving one, `Paperboat-Route: next` requests to it, then each share of users for one hold with zero new-server 5xx, then 100 %, the old one drained and stopped, then the post-deploy migrations). While pbh runs, the direct checks and the server 5xx count since the step started run each `interval` | `pbh update --abort`: every request back to the serving server, the new one stopped; red after pbh's switch (the new server serves) stops the release, fix forward |
+| regions | India, then EU, then US: the node's Sentry DSN and environment files (region key `sentry_environment`: `production` or `canary`; skipped for a region with an `install` override), then both images must carry the release commit as their revision label, then `pbh install` of the new relay and edge, then the direct checks stay green for `region_seconds` | that region gets its previous images back; later regions are untouched |
 | console | `PB_CONSOLE_COMMIT=<sha> tools/console-prod.sh`: the new slot starts beside the old one and takes over once it answers; else the old one stays | reported; the old slot serves |
 
 Exit 0 done, 1 red and rolled back, 2 a rollback or a post-deploy migration failed (act by hand), 3 refused before any
-change. The config (`release.example.json` lists every key; keep the real one outside the checkout) names the hosts,
+change.
+
+**Direct checks** (`direct_checks.py`): the only thing besides the server 5xx count that stops or rolls back a deploy. The machine that
+deploys runs them itself; no canary and no probe device takes part. They ask the pages in `direct_checks.checks`, and every managed
+relay and edge from the database at its own address: a relay must show the key the database names for it and answer, an edge must
+show a public certificate and its own "Page not found" page for `edge_check_url`, a link name nobody has published. A check is red
+only when it fails in each of 4 rounds over about a minute. Not covered: a page of a live tunnel through each edge, because every
+standing tunnel needs a canary machine behind it; `check-edges.sh` and the E2E suite open those.
+
+The config (`release.example.json` lists every key; keep the real one outside the checkout) names the hosts,
 the API host name, the commands, the upgrade steps and the hold times. Nothing in code names a host.
 
 **Migrations: pre-deploy and post-deploy.** During pbh's upgrade the new and the previous server share one database, so a
@@ -284,8 +287,7 @@ previous server's own).
    DNS record or Compose file is needed; self-hosters upgrade with the same `pbh update`.
 2. **Database host.** pgBackRest set up and its restore test green ([pgbackrest/README.md](pgbackrest/README.md)); the
    release config's `pgbackrest` command runs it as postgres.
-3. **Probes.** Each vantage's status probe config already holds HTTP checks of the API host; `status_report.py --check`
-   runs every check of that vantage without posting to the status page. The release config's `vantages` hold the ssh target and that command per vantage.
+3. **Direct checks.** `python3 deploy/direct_checks.py ~/.config/paperboat-release/release.json` on the build host exits 0.
 4. **Release config.** Copy `release.example.json` to `~/.config/paperboat-release/release.json` on the build host and
    fill it in (no secrets in it; `sql` is the read-only psql command of `check-edges.sh`).
 
@@ -385,25 +387,23 @@ managed node `curl -s 127.0.0.1:7278/metrics` and `curl -s 127.0.0.1:7280/metric
 `paperboat_reporting_enabled 1`; `check-edges.sh` checks the same and fails on 0. Fix: install the DSN file
 (mode 0600), then recreate the containers (next image, or remove them one node at a time; never the only node of a role).
 
-**Canary gate (required for every server or edge switch).** Run the step 6 command through
+**Gate (required for every server or edge switch).** Run the step 6 command through
 `deploy/gated-deploy.py` on build-host, which holds the deploy lock from before the switch until the verdict:
 
 ```sh
 python3 deploy/gated-deploy.py --what 'W4 server 2026.11.11.10 + build-host edge' \
   --commit $C --server-host tester@deployment-host --edge local --edge tester@database-test-host \
-  --canary-host root@node-1 --canary-host root@node-2 --canary-host root@node-3 \
   --deploy "PROBE='...' SQL='...' deploy/check-edges.sh --deploy '<the step 3 or 4 command>' local=<ip> database-test-host=<ip>"
 ```
 
 Name with `--commit` (full sha, repeatable) every commit whose images the command switches to: it refuses (exit 8,
 nothing touched, `--force` does not override) unless each is on `origin/main`, and after the command it reads the
 revision label of every server, relay or edge image that changed on the listed hosts; one that is not a `--commit`
-is rolled back like a failed deploy. It refuses (exit 3) when the production canary is red before the deploy (`--canary-host`: every host that runs a canary controller (today the one probe device), tools/probe/device/README.md; red if any is red, and the post-deploy run is one run on each, `deploy/canary_nodes.py`); `--force '<reason>'` overrides
+is rolled back like a failed deploy. It refuses (exit 3) when a direct check is red before the deploy ("Direct checks" above; `--config` names another release.json); `--force '<reason>'` overrides
 and writes the reason into the lock. It notes the serving server image and both edges' relay/edge images,
-runs the command (check-edges.sh keeps the 5xx, preview and offline checks), then triggers canary runs
-until one that started after the switch passes, for up to `--wait` (420) seconds. A failed command or no
-green run rolls back every image that changed, server first (`pbh update --server-image <noted> --force`), then each edge with
-`pbh install` of the noted images, runs the canary again and reports (exit 1 green again, 2 still red or a
+runs the command (check-edges.sh keeps the 5xx, preview and offline checks), then runs the direct checks and the server 5xx
+count since the deploy began for 5 minutes. A failed command or a red check rolls back every image that changed, server first (`pbh update --server-image <noted> --force`), then each edge with
+`pbh install` of the noted images, runs the direct checks again and reports (exit 1 green again, 2 still red or a
 rollback step failed; 0 kept). After a roll passes its readiness gate, pbh removes every relay/edge image except the running one and
 the previous one (rollback), never one a container uses and never another repository's image, then runs
 `docker builder prune -f`; do not prune edge hosts by hand. Canary images are still built on the region
@@ -491,9 +491,7 @@ all four canary containers (`canary-a`, `canary-b`, `canary-t` and the account p
 `/home/pbt/pb` in the container, `chmod 0755`, `./pb install` as `pbt`; that copy is only the installer's source, pb itself runs from `/usr/local/bin/pb` as system services behind the operator gate, and after recreating a machine follow `tools/probe/device/README.md`): there is no compatibility between builds, so a
 host left on an older build refuses the newer client's streams (canary-t on dev-6e1e23255 refused dev-65dddfdfe's
 workspace header, team_exec red 2026-11-16 18:36-18:50 UTC).
-**Every server ship upgrades the canary with it**: `deploy/release.py`'s `clients` step installs the release's pb on every
-container in the release config's `canary_machines` just before the server switch. A server deployed without release.py
-does the same by hand: a `pb` built from the server image's own commit (`~/bin/pb-build.sh <commit>`) on all canary
+**Every server ship upgrades the canary with it**, by hand: a `pb` built from the server image's own commit (`~/bin/pb-build.sh <commit>`) on all canary
 containers together, then switch the server. pb-canary-pair left on dev-261b23966 failed the account probe's fresh
 pair against server .49 ("installing system services", 2026-11-16 23:30 UTC).
 A canary on an older client is an old consumer the new server does not serve: server .49 (8200fbeb1 relay membership
@@ -533,9 +531,8 @@ On the probe device the access canary, the browser canary, the account probe and
 containers instead of these units: `tools/probe/device/README.md`.
 **Alerting:** set `BROWSER_CANARY_SSH=<browser host ssh target>` in the build host's `~/.config/paperboat-canary.env`. Each
 access run then collects the newest browser run into the canary state (`browser-history.jsonl`, `status.json`,
-`alerts.log`, the alert thread, the admin panel, the progress page); a `browser_*` step alerts on one failure, and no run
-for 20 minutes alerts as step `browser`. Browser failures set `browser_red`, not `red`: the deploy gate reads only `red`,
-because a browser result that is minutes old would refuse or roll back the deploy that fixes it.
+`alerts.log`, the alert thread, the admin panel); a `browser_*` step alerts on one failure, and no run
+for 20 minutes alerts as step `browser`. Browser failures set `browser_red`, not `red`; no deploy reads either.
 A canary report the admin panel refuses or drops three runs in a row alerts once and sets `health_push_red`, also never `red`.
 
 Not covered yet: the browser terminal attach (needs a signed-in browser), a machine behind NAT or forced
@@ -770,9 +767,8 @@ full health jobs run on main. Queue checks have a 60-minute response timeout (ho
 the switch to every worktree, then apply the rules. Never enable protection ahead of the tooling.
 
 Canary state has one serialized writer transaction shared by the access and account units.
-Each probe clears only its own failing steps; the deploy gate requires aggregate green and a
-new access run. Account results live in `account-history.jsonl` and `account_last`, preserving
-one-minute access history and the access timestamp used by the deploy gate. Prior art:
+Each probe clears only its own failing steps. Account results live in `account-history.jsonl` and `account_last`,
+preserving one-minute access history and the access timestamp. Prior art:
 Tailscale `ipn/store/stores.go` serializes read/modify/write with a lock and writes through
 `atomicfile/atomicfile.go`; the two Python processes use a bounded `flock` for the same ownership.
 

@@ -800,7 +800,7 @@ func waitForPeerEnrollment(ctx context.Context, enrollment peerEnrollmentEnsurer
 // newInspectorService creates the daemon's one shared inspector capture
 // store, replay registry and loopback HTTP service. Captures stay in memory;
 // a restart deletes them, but the capture switches the owner set survive it
-// for every preview that resumes. Every operation re-verifies the caller's grant
+// for every tunnel and for every preview that resumes. Every operation re-verifies the caller's grant
 // against live server authority over the host's machine identity; there is no
 // local-owner substitution.
 func newInspectorService(controlURL, stateRoot string, transport http.RoundTripper) (*inspectorapi.Service, *inspector.Store, *inspector.Registry, error) {
@@ -819,7 +819,10 @@ func newInspectorService(controlURL, stateRoot string, transport http.RoundTripp
 	for _, record := range resumable {
 		resumes[record.Request.PreviewID] = true
 	}
-	if err := store.RestorePolicies(filepath.Join(stateRoot, "preview", "inspector-policies.json"), func(id string) bool { return resumes[id] }); err != nil {
+	// A tunnel's setting is kept under its route id; which routes exist is known only once the server answers.
+	// shortcut: a deleted tunnel's setting stays in the file (2000 fit), upgrade when the server names deleted routes
+	keep := func(id string) bool { return resumes[id] || !strings.HasPrefix(id, "preview_") }
+	if err := store.RestorePolicies(filepath.Join(stateRoot, "preview", "inspector-policies.json"), keep); err != nil {
 		return nil, nil, nil, err
 	}
 	registry := inspector.NewRegistry()
@@ -844,7 +847,7 @@ func writeLocalControlToken(stateRoot string) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(directory, "local-control-token")
-	if err := atomicfile.Write(path, []byte(token), atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1}); err != nil {
+	if err := atomicfile.Write(path, []byte(token), atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true}); err != nil {
 		return "", err
 	}
 	return token, nil
@@ -863,7 +866,7 @@ func writeWorkerLocal(stateRoot, listenAddress string) error {
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return err
 	}
-	return atomicfile.Write(path, body, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
+	return atomicfile.Write(path, body, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true})
 }
 
 func validatedMachineShellUnix(path string) (string, error) {

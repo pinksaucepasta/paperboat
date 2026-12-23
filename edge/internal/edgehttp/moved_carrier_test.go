@@ -95,7 +95,7 @@ func TestPublicTCPNewVisitorOfMovedMachineGoesToItsNewEdge(t *testing.T) {
 				if held := old.routes.HeldFromDecisions([]connectorprotocol.IngressDecision{decision}); len(held) != 0 {
 					t.Fatalf("held after the move: %v", held)
 				}
-				old.p.SetForwarding(ForwardHooks{Forwarder: &directory{t: t, holders: map[string][]*tcpNode{nodemesh.TCPKey(port): {next}}}})
+				old.p.SetForwarding(ForwardHooks{Forwarder: &directory{t: t, holders: map[string][]*tcpNode{nodemesh.TCPKey(testPort(port)): {next}}}})
 				return old.reconcileOrClose(t.Context())
 			})
 			visitor, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))), 5*time.Second)

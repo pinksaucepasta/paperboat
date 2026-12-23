@@ -281,13 +281,14 @@ func TestHoldersRequestBounds(t *testing.T) {
 }
 
 func TestTCPKeys(t *testing.T) {
-	if got := TCPKey(10001); got != "tcp:10001" {
+	eu := EntryPort{Entry: "eu-west", Port: 10001}
+	if got := TCPKey(eu); got != "tcp:eu-west:10001" {
 		t.Fatalf("TCPKey: %q", got)
 	}
-	if port, ok := ParseTCPKey("tcp:10001"); !ok || port != 10001 {
-		t.Fatalf("ParseTCPKey: %d %v", port, ok)
+	if port, ok := ParseTCPKey("tcp:eu-west:10001"); !ok || port != eu {
+		t.Fatalf("ParseTCPKey: %v %v", port, ok)
 	}
-	for _, bad := range []string{"tcp:", "tcp:0", "tcp:01", "tcp:65536", "tcp:1x", "tcp:-1", "tcp:123456", "TCP:80"} {
+	for _, bad := range []string{"tcp:", "tcp:10001", "tcp::10001", "tcp:EU:10001", "tcp:eu:0", "tcp:eu:01", "tcp:eu:65536", "tcp:eu:1x", "tcp:eu:-1", "tcp:eu:123456", "TCP:eu:80"} {
 		if _, ok := ParseTCPKey(bad); ok {
 			t.Errorf("%q parsed", bad)
 		}
@@ -295,11 +296,11 @@ func TestTCPKeys(t *testing.T) {
 			t.Errorf("%q accepted as a key", bad)
 		}
 	}
-	if ValidKey("tcp:10001") != nil || ValidKey("a.example.test") != nil {
+	if ValidKey("tcp:eu-west:10001") != nil || ValidKey("a.example.test") != nil {
 		t.Fatal("valid key refused")
 	}
-	open := Open{V: 1, Name: TCPKey(10001), Visitor: "192.0.2.1:5000", From: "n1", Hop: ForwardHop}
-	if open.Validate() != nil || (Watch{Kind: WatchAdd, Names: []string{TCPKey(10001)}}).Validate() != nil || (Holder{Name: TCPKey(10001), NodeIDs: []string{"n1"}}).Validate() != nil {
+	open := Open{V: 1, Name: TCPKey(eu), Visitor: "192.0.2.1:5000", From: "n1", Hop: ForwardHop}
+	if open.Validate() != nil || (Watch{Kind: WatchAdd, Names: []string{TCPKey(eu)}}).Validate() != nil || (Holder{Name: TCPKey(eu), NodeIDs: []string{"n1"}}).Validate() != nil {
 		t.Fatal("tcp key refused in a message")
 	}
 }
