@@ -238,6 +238,10 @@ where it stopped (a finished phase is not repeated; after the server was promote
 not done). Dispatching the publish run by hand is always safe too. Secrets of the chain: the environment `production`
 secrets of the CircleCI checks (`CIRCLECI_TOKEN`, `CIRCLECI_PROJECT`, `CIRCLECI_DEFINITION`) and the variable `PAPERBOAT_FLEET`.
 
+The console and admin panel are part of the skew check: an update moves them after the server, so the previous ones must work
+with the new server's API. `tools/api_compat.py` compares the two releases' `server/docs/openapi.json`. To remove an operation
+or a field, stop using it and mark it `deprecated` in one release, and drop it in the next.
+
 The skew check before the CLI publishes (`paperboat/skew-check`, see `release.yml`) is on by default. Pre-launch only,
 the repository variable `PAPERBOAT_SKEW_GATE=off` skips it and the job logs `skew gate off: pre-launch zero-compat`;
 delete the variable at launch (CHECKLIST.md "R. Release safety").
