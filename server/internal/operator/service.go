@@ -80,8 +80,6 @@ var kinds = map[string]rule{
 	"control_operations": {[]auth.Role{operations}, true},
 	"mail_failures":      {[]auth.Role{operations}, true},
 	"capacity":           {[]auth.Role{operations}, true},
-	"traffic":            {[]auth.Role{operations}, false},
-	"traffic_nodes":      {[]auth.Role{operations}, true},
 	"fleet_versions":     {[]auth.Role{operations}, true},
 	"fleet_rollouts":     {[]auth.Role{operations}, true},
 	"entitlements":       {nil, false},
@@ -194,11 +192,6 @@ func (s *Service) readTx(ctx context.Context, tx *db.Tx, role auth.Role, kind, t
 		return readMailFailures(ctx, tx, target, after, limit)
 	case "capacity":
 		return s.readCapacity(ctx, tx, after, limit)
-	case "traffic":
-		return s.readTraffic(ctx, tx, target)
-	case "traffic_nodes":
-		period, nodeKind, _ := strings.Cut(target, ":")
-		return s.readTrafficNodes(ctx, tx, period, nodeKind, after, limit)
 	case "fleet_versions":
 		return s.readFleetVersions(ctx, tx)
 	case "fleet_rollouts":

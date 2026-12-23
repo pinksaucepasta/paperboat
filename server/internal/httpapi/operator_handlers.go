@@ -131,8 +131,6 @@ var operatorPolicies = map[string]operatorPolicy{
 	"GET /v1/admin/accounts/{account_id}":                                           {"support", "account_id", "", "customer_record.opened", false},
 	"GET /v1/admin/teams/{team_id}":                                                 {"support", "team_id", "", "customer_record.opened", false},
 	"GET /v1/admin/infrastructure/capacity":                                         {"operations", "", "node-capacity", "", false},
-	"GET /v1/admin/traffic":                                                         {"operations", "", "traffic", "", false},
-	"GET /v1/admin/traffic/nodes":                                                   {"operations", "", "traffic-nodes", "", false},
 	"GET /v1/admin/fleet/versions":                                                  {"operations", "", "fleet", "", false},
 	"GET /v1/admin/fleet/rollouts":                                                  {"operations", "", "fleet", "", false},
 	"GET /v1/admin/audit/export":                                                    {"admin", "", "audit-search", "", false},
@@ -375,8 +373,6 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 		{"GET /v1/admin/billing/workspaces/{workspace_id}/entitlements", "entitlements", "workspace_id"},
 		{"GET /v1/admin/accounts/{account_id}/ips", "account_ips", "account_id"},
 		{"GET /v1/admin/infrastructure/capacity", "capacity", ""},
-		{"GET /v1/admin/traffic", "traffic", ""},
-		{"GET /v1/admin/traffic/nodes", "traffic_nodes", ""},
 		{"GET /v1/admin/fleet/versions", "fleet_versions", ""},
 		{"GET /v1/admin/fleet/rollouts", "fleet_rollouts", ""},
 	} {
@@ -400,12 +396,6 @@ func operatorRead(service *operator.Service, kind, param string) http.Handler {
 		target := r.PathValue(param)
 		if keys, ok := operatorListFilters[kind]; ok {
 			target = operatorFilterTarget(r.URL.Query(), keys)
-		}
-		if kind == "traffic" || kind == "traffic_nodes" {
-			target = r.URL.Query().Get("period")
-			if kind == "traffic_nodes" {
-				target += ":" + r.URL.Query().Get("kind")
-			}
 		}
 		result, err := service.Read(r.Context(), p.User, kind, target, r.URL.Query().Get("after"), limit)
 		if err != nil {
