@@ -35,6 +35,9 @@ func TestInventoryWaitHearsATeamMachinePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Before the first answer: a machine's first last_seen_at moves the topic by itself.
+	exec(`UPDATE paperboat.user_machines SET last_seen_at=now()-interval '91 seconds' WHERE id=$1`, f.machine)
+
 	hub := machineevents.NewHub(f.store.Pool(), f.store.Direct())
 	ctx, stop := context.WithCancel(f.ctx)
 	defer stop()
@@ -73,6 +76,9 @@ func TestInventoryWaitHearsATeamMachinePostgres(t *testing.T) {
 			}()
 		}
 		for !hub.Watching("account:"+member) || !hub.Watching("account:"+stranger) {
+			if ctx.Err() != nil {
+				t.Fatalf("%s: a wait ended before the change", what)
+			}
 			time.Sleep(time.Millisecond)
 		}
 		if err := run(); err != nil {
@@ -104,7 +110,6 @@ func TestInventoryWaitHearsATeamMachinePostgres(t *testing.T) {
 	}
 	update.TargetVersion = "2026.08.18.2"
 	change("silent machine swept offline", true, func() error {
-		exec(`UPDATE paperboat.user_machines SET last_seen_at=now()-interval '91 seconds' WHERE id=$1`, f.machine)
 		return service.sweepStaleMachines(ctx)
 	})
 	change("back online", true, observe)
@@ -122,9 +127,9 @@ func TestInventoryWaitHearsATeamMachinePostgres(t *testing.T) {
 		return generation
 	}
 	before := inventory()
-	change("first update report", true, report("iw-op-1", "deferred"))
-	change("same update state rewritten", false, report("iw-op-2", "deferred"))
-	change("update started", true, report("iw-op-3", "activating"))
+	change("first update report", true, report("iw-update-op-1", "deferred"))
+	change("same update state rewritten", false, report("iw-update-op-2", "deferred"))
+	change("update started", true, report("iw-update-op-3", "activating"))
 	if after := inventory(); after != before {
 		t.Fatalf("update reports moved the inventory topic every daemon re-lists on: %d -> %d", before, after)
 	}

@@ -901,7 +901,7 @@ func (p *unixPlatform) started(ctx context.Context, record statedir.Install) []b
 	return enrollmentFromEnvironment(os.Getenv)
 }
 
-// PairingFollowsEnv=1 tells `pb daemon --foreground` that the pb which started it is about to pair or reset this machine
+// PairingFollowsEnv set to 1 tells `pb daemon --foreground` that the pb which started it is about to pair or reset this machine
 // (daemoncmd.StartContainerSupervisor), so not being enrolled yet is no reason to refuse.
 const PairingFollowsEnv = "PAPERBOAT_PAIRING_FOLLOWS"
 

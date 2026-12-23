@@ -46,6 +46,18 @@ func (e *InstallRecordUnreadableError) Error() string {
 	return text
 }
 
+// HomeCleanupError is an uninstall that could not take Paperboat's part out of the login user's home; returned alone,
+// everything else is removed. The install record is gone, so a second uninstall cannot finish it: ByHand says what to do.
+type HomeCleanupError struct {
+	ByHand string
+	Err    error
+}
+
+func (e *HomeCleanupError) Error() string {
+	return "cleaning the login user's home: " + e.Err.Error() + "; by hand: " + e.ByHand
+}
+func (e *HomeCleanupError) Unwrap() error { return e.Err }
+
 // installFailure keeps diagnostics available to the existing final caller while
 // excluding paths, process output, identities and parser input from presentation.
 type installFailure struct {

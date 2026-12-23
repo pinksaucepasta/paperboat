@@ -25,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	helperconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
@@ -149,12 +150,14 @@ func uninstallCommand() *cobra.Command {
 				}},
 				{name: uninstallSystemRuntimeStep, privileged: true, run: func() error {
 					err := rootUninstall(command)
-					if err == nil {
+					_, homeOnly := err.(*hostinstall.HomeCleanupError) // the runtime is gone: the steps below finish the rest
+					if err == nil || homeOnly {
 						// Without systemd: the detached user supervisor's definition, and what a unit-less one left. After
 						// the purge, which reads the install record this would remove.
-						err = hostruntimecmd.RemoveUserSupervisor(command.Context())
+						supervisorErr := hostruntimecmd.RemoveUserSupervisor(command.Context())
+						runtimePurged = supervisorErr == nil
+						err = errors.Join(err, supervisorErr)
 					}
-					runtimePurged = err == nil
 					return err
 				}},
 				{name: "remove installed Paperboat product", privileged: true, run: func() error {

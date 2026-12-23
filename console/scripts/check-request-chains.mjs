@@ -270,7 +270,8 @@ async function idle(spec, probe) {
       window.dispatchEvent(new Event(state === "hidden" ? "blur" : "focus"))
     }, state)
   try {
-    await page.goto(origin + spec.path)
+    // Every page is quiet once: the held presence request starts after it, or checks that wait for this would hang.
+    await page.goto(origin + spec.path, { waitUntil: "networkidle", timeout: 30_000 })
     await spec.ready(page).filter({ visible: true }).first().waitFor({ timeout: 30_000 })
     await sleep(10_000)
     let since = now()

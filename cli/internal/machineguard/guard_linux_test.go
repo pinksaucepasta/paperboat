@@ -270,7 +270,7 @@ func TestLinuxMachineGuardNamespace(t *testing.T) {
 		t.Fatal("unauthorized traffic reached accept")
 	}
 	checkUDPLease(t, client, "office.local.example.test", address, port, func(udp string) {
-		cmd := exec.Command(probe, "-test.run=^TestGuardUDPForeignProbe$", "-test.v")
+		cmd := exec.Command(probe, "-test.run=^TestMachineGuardOtherUserProbe$")
 		cmd.Env = append(os.Environ(), "PAPERBOAT_GUARD_UDP_PROBE="+udp)
 		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: 65534, Gid: 65534}}
 		if output, err := cmd.CombinedOutput(); err != nil {
@@ -389,12 +389,18 @@ func TestLinuxMachineGuardNamespace(t *testing.T) {
 	listener.Close()
 }
 func TestMachineGuardOtherUserProbe(t *testing.T) {
-	destination := os.Getenv("PAPERBOAT_GUARD_PROBE")
-	if destination == "" {
+	destination, udp := os.Getenv("PAPERBOAT_GUARD_PROBE"), os.Getenv("PAPERBOAT_GUARD_UDP_PROBE")
+	if destination == "" && udp == "" {
 		t.Skip("subprocess fixture")
 	}
 	if os.Geteuid() != 65534 {
 		t.Fatal("probe did not drop UID")
+	}
+	if udp != "" {
+		if answer, err := askUDP(udp, "foreign"); err == nil {
+			t.Fatalf("another OS user got %q", answer)
+		}
+		return
 	}
 	_, portText, err := net.SplitHostPort(destination)
 	if err != nil {
