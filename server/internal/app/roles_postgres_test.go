@@ -19,6 +19,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
+const rolesOrigin = "https://console.example.test"
+
 // What the console asks for, asked by a signed-in person of every team role: allowed names the roles that are answered
 // (O owner, A admin, B billing admin, U auditor, M member); the others are refused (403, or 404 for what they may not know
 // of). A write is a harmless one, so an allowed role may also hear that its details are wrong (4xx), but never a refusal.
@@ -105,7 +107,7 @@ func TestTeamRolesOverConsoleRoutes(t *testing.T) {
 	ctx := context.Background()
 	cfg := config.Default()
 	cfg.Database = config.Database{Driver: "postgres", DSN: dsn}
-	cfg.HTTP.BrowserLoginOrigin = loadOrigin
+	cfg.HTTP.BrowserLoginOrigin = rolesOrigin
 	seed, err := db.Open(cfg.Database)
 	if err != nil {
 		t.Fatal(err)
@@ -161,7 +163,7 @@ func TestTeamRolesOverConsoleRoutes(t *testing.T) {
 				request.AddCookie(&http.Cookie{Name: name, Value: role.account + "-csrf"})
 			}
 			request.Header.Set(auth.CSRFHeaderName, role.account+"-csrf")
-			request.Header.Set("Origin", loadOrigin)
+			request.Header.Set("Origin", rolesOrigin)
 			request.Header.Set("Idempotency-Key", operation)
 			if body != "" {
 				request.Header.Set("Content-Type", "application/json")
