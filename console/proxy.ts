@@ -4,7 +4,7 @@ import { consoleOrigin, sessionCookieNames } from "@/lib/server/control-plane"
 
 /**
  * Optimistic gate: a visitor without any session cookie goes straight to sign-in instead of
- * seeing an empty console. The control plane still validates the session on every API call.
+ * seeing an empty console (a shared recording's page, /r/, asks only when its share does). The control plane still validates the session on every API call.
  */
 export function proxy(request: NextRequest) {
   if (sessionCookieNames.some((name) => request.cookies.has(name))) {
@@ -25,5 +25,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!api/|auth/|_next/|patterns/|terminal/|environment-vault/|icon.svg).*)"],
+  matcher: ["/((?!api/|auth/|r/|_next/|patterns/|terminal/|environment-vault/|icon.svg).*)"],
 }

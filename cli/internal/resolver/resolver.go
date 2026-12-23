@@ -311,6 +311,7 @@ type TerminalTarget struct {
 	EnvironmentID string
 	Auth          AuthTarget
 	SessionID     string
+	SessionName   string // what its person calls the terminal; the host names a recording of it by this
 	CWD           string
 	// Debug requests connection-scoped runtime diagnostics for the local
 	// status bar. It is never sent to the control plane or remote shell.

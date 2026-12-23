@@ -70,6 +70,8 @@ type StartRequest struct {
 	Accounts       []string
 	Key            Key
 	QuotaBytes     int64
+	// Name and Title are the terminal's, sealed to Key: what the person attached calls it and its window title now.
+	Name, Title string
 }
 
 // State is what attached clients show: the REC indicator and who may stop it (the shared contract).
@@ -91,7 +93,9 @@ type Meta struct {
 	Segments      uint32     `json:"segments"`
 	// Kind is wire.KindExec for a pb exec run, whose SessionID is its operation id; empty for a terminal session.
 	Kind          string `json:"kind,omitempty"`
-	CommandSealed []byte `json:"command_sealed,omitempty"` // exec: recording.SealCommand of its command line
+	NameSealed    []byte `json:"name_sealed,omitempty"`    // recording.SealName of the terminal's name
+	CommandSealed []byte `json:"command_sealed,omitempty"` // recording.SealCommand: an exec's command line, a terminal's window title
+	KeySealed     []byte `json:"key_sealed,omitempty"`     // the data key as every segment carries it
 	RunAs         string `json:"run_as,omitempty"`         // exec: the OS user it runs as
 	ExitCode      *int   `json:"exit_code,omitempty"`      // exec: its exit code, once it ended
 }
@@ -206,6 +210,8 @@ type Prepared struct {
 	exec    *Exec
 	dataKey []byte
 	sealed  recording.SealedKey
+	team    Key
+	title   string
 	quota   int64
 }
 
@@ -240,16 +246,26 @@ func (s *Service) prepare(meta Meta, exec *Exec, request StartRequest) (*Prepare
 	}
 	meta.ID, meta.Trigger, meta.StartedBy = "rec_"+id.String(), request.Trigger, request.ActorAccountID
 	meta.KeyGeneration, meta.StartedAt = request.Key.Generation, s.config.Now().UTC()
-	p := &Prepared{dataKey: dataKey, quota: request.QuotaBytes, meta: meta, exec: exec}
+	p := &Prepared{dataKey: dataKey, team: request.Key, title: request.Title, quota: request.QuotaBytes, meta: meta, exec: exec}
 	for _, account := range request.Accounts {
 		p.meta.Accounts = addAccount(p.meta.Accounts, account)
 	}
 	if p.sealed, err = recording.SealDataKey(request.Key.Public, p.meta.ID, request.Key.Generation, dataKey); err != nil {
 		return nil, fmt.Errorf("seal the recording key: %w", err)
 	}
+	p.meta.KeySealed = p.sealed.Bytes()
+	ran := request.Title
 	if exec != nil {
-		if p.meta.CommandSealed, err = recording.SealCommand(request.Key.Public, p.meta.ID, request.Key.Generation, recording.CommandLine(exec.Argv)); err != nil {
-			return nil, fmt.Errorf("seal the recorded command: %w", err)
+		ran = recording.CommandLine(exec.Argv)
+	}
+	if ran != "" {
+		if p.meta.CommandSealed, err = recording.SealCommand(request.Key.Public, p.meta.ID, request.Key.Generation, ran); err != nil {
+			return nil, fmt.Errorf("seal what the recording ran: %w", err)
+		}
+	}
+	if recording.ValidName(request.Name) { // a client sends it; a bad one leaves the recording unnamed
+		if p.meta.NameSealed, err = recording.SealName(request.Key.Public, p.meta.ID, request.Key.Generation, request.Name); err != nil {
+			return nil, fmt.Errorf("seal the recording's name: %w", err)
 		}
 	}
 	if err := store.EnsurePrivateDirectory(s.dir(p.meta.ID)); err != nil {
@@ -323,6 +339,15 @@ func (s *Service) Output(sessionID string, at time.Time, data []byte) {
 func (s *Service) Resize(sessionID string, at time.Time, columns, rows uint16) {
 	if r := s.lookup(sessionID); r != nil {
 		r.enqueue(event{at: at, code: recording.CodeResize, data: []byte(recording.ResizeData(columns, rows))})
+	}
+}
+
+// Title notes a recorded session's window title; the last one is sealed when the recording ends.
+func (s *Service) Title(sessionID, title string) {
+	if r := s.lookup(sessionID); r != nil && title != "" {
+		r.mu.Lock()
+		r.title = title
+		r.mu.Unlock()
 	}
 }
 

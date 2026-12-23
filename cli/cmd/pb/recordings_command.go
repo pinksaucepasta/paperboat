@@ -70,7 +70,7 @@ func recordingsCobraCommand() *cobra.Command {
 	status.Flags().String("team", "", "team to show; defaults to the active workspace")
 	status.Flags().Bool("json", false, "print JSON")
 	keyGroup.AddCommand(status, replace, reset)
-	group.AddCommand(list, play, export, keyGroup)
+	group.AddCommand(list, play, export, recordingsShareCommand(), keyGroup)
 	return group
 }
 
@@ -272,14 +272,12 @@ func recordingsList(c *command.Context) error {
 	if err != nil {
 		return err
 	}
-	commands := openRecordingCommands(c, page)
+	names := openRecordingNames(c, page)
 	if c.Bool("json") {
 		listed := make([]listedRecording, len(page.Recordings))
 		for i, r := range page.Recordings {
 			listed[i].Recording = r
-			if command, ok := commands[r.ID]; ok {
-				listed[i].Command = &command
-			}
+			listed[i].openedNames = names[r.ID]
 		}
 		return writeCLIJSON(c.Writer, struct {
 			Recordings []listedRecording `json:"recordings"`
@@ -295,11 +293,15 @@ func recordingsList(c *command.Context) error {
 		if r.EndedAt != nil {
 			ended = r.EndedAt.Sub(r.StartedAt).Round(time.Second).String()
 		}
-		line := fmt.Sprintf("%s  %s  %s  %s  %s  %s  %s", r.ID, r.MachineName, r.StartedAt.Local().Format("2006-01-02 15:04 MST"), ended, r.Kind, r.Trigger, r.State)
-		if r.Kind == wire.KindExec {
-			command, opened := commands[r.ID]
-			line += "  " + execColumns(r, command, opened)
+		state := r.State
+		if r.Share != nil {
+			state += ", shared"
 		}
+		line := fmt.Sprintf("%s  %s  %s  %s  %s  %s  %s", r.ID, r.MachineName, r.StartedAt.Local().Format("2006-01-02 15:04 MST"), ended, r.Kind, r.Trigger, state)
+		if r.Kind == wire.KindExec {
+			line += "  " + execColumns(r)
+		}
+		line += "  " + nameColumns(r, names[r.ID])
 		if _, err := fmt.Fprintln(c.Writer, line); err != nil {
 			return err
 		}
@@ -308,51 +310,69 @@ func recordingsList(c *command.Context) error {
 	return nil
 }
 
-// listedRecording is one recording of pb recordings list --json, with its command line when this computer opened it.
-type listedRecording struct {
-	wire.Recording
+// openedNames is what this computer opened of a recording's sealed names: what it is called, and what ran in it (a
+// command line, a terminal's title).
+type openedNames struct {
+	Name    *string `json:"name,omitempty"`
 	Command *string `json:"command,omitempty"`
 }
 
-// commandColumn is how many cells of a command line the table shows.
+// listedRecording is one recording of pb recordings list --json, with its names when this computer opened them.
+type listedRecording struct {
+	wire.Recording
+	openedNames
+}
+
+// commandColumn is how many cells of a name or a command line the table shows.
 const commandColumn = 60
 
-// execColumns is an exec recording's OS user, exit code and command line (cut to one column, control characters
-// shown as spaces), or "(locked)" for a command this computer could not open.
-func execColumns(r wire.Recording, command string, opened bool) string {
-	printable := func(s string) string {
-		return strings.Map(func(c rune) rune {
-			if wire.Unprintable(c) {
-				return ' '
-			}
-			return c
-		}, s)
-	}
+// printableCell shows control characters as spaces.
+func printableCell(s string) string {
+	return strings.Map(func(c rune) rune {
+		if wire.Unprintable(c) {
+			return ' '
+		}
+		return c
+	}, s)
+}
+
+// execColumns is an exec recording's OS user and exit code.
+func execColumns(r wire.Recording) string {
 	runAs, exit := "-", "running"
 	if r.RunAs != nil {
-		runAs = printable(*r.RunAs)
+		runAs = printableCell(*r.RunAs)
 	}
 	if r.ExitCode != nil {
 		exit = "exit " + strconv.FormatUint(uint64(uint32(*r.ExitCode)), 10) // a Windows code past MaxInt32 is its uint32
 	} else if r.EndedAt != nil {
 		exit = "-"
 	}
-	switch {
-	case opened:
-		command = ansi.Truncate(printable(command), commandColumn, "…")
-	case r.CommandSealed != nil:
-		command = "(locked)"
-	default:
-		command = "-"
-	}
-	return runAs + "  " + exit + "  " + command
+	return runAs + "  " + exit
 }
 
-// openRecordingCommands opens the listed exec recordings' command lines as a replay opens its recording: with the
-// list's key copy and chain and this account's unlocked vault, once per key generation. A command it cannot open
-// (vault locked, no copy of the key) is missing from the map.
-func openRecordingCommands(c *command.Context, list wire.List) map[string]string {
-	out := map[string]string{}
+// nameColumns is what a recording is called and what ran in it, each cut to one column; "(locked)" when this computer
+// could not open them.
+func nameColumns(r wire.Recording, names openedNames) string {
+	var shown []string
+	for _, value := range []*string{names.Name, names.Command} {
+		if value != nil {
+			shown = append(shown, ansi.Truncate(printableCell(*value), commandColumn, "…"))
+		}
+	}
+	switch {
+	case len(shown) > 0:
+		return strings.Join(shown, "  ")
+	case r.NameSealed != nil || r.CommandSealed != nil:
+		return "(locked)"
+	}
+	return "-"
+}
+
+// openRecordingNames opens the listed recordings' names and command lines as a replay opens its recording: with the
+// list's key copy and chain and this account's unlocked vault, once per key generation. What it cannot open (vault
+// locked, no copy of the key) is missing.
+func openRecordingNames(c *command.Context, list wire.List) map[string]openedNames {
+	out := map[string]openedNames{}
 	parent, ok := c.Context.Value(confirmationCommandKey{}).(*cobra.Command)
 	if list.ViewerKey == nil || !ok {
 		return out
@@ -364,7 +384,7 @@ func openRecordingCommands(c *command.Context, list wire.List) map[string]string
 		}
 	}()
 	for _, r := range list.Recordings {
-		if r.CommandSealed == nil {
+		if r.NameSealed == nil && r.CommandSealed == nil {
 			continue
 		}
 		key, tried := keys[r.KeyGeneration]
@@ -375,9 +395,14 @@ func openRecordingCommands(c *command.Context, list wire.List) map[string]string
 		if key == nil {
 			continue
 		}
-		if command, err := recording.OpenCommand(key, r.ID, r.KeyGeneration, r.CommandSealed); err == nil {
-			out[r.ID] = command
+		var names openedNames
+		if name, err := recording.OpenName(key, r.ID, r.KeyGeneration, r.NameSealed); err == nil {
+			names.Name = &name
 		}
+		if command, err := recording.OpenCommand(key, r.ID, r.KeyGeneration, r.CommandSealed); err == nil {
+			names.Command = &command
+		}
+		out[r.ID] = names
 	}
 	return out
 }

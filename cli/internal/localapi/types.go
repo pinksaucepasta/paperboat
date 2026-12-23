@@ -128,6 +128,7 @@ type PeerTerminalPayload struct {
 	Protocol            string            `json:"protocol"`
 	Debug               bool              `json:"debug,omitempty"`
 	SessionID           string            `json:"session_id,omitempty"`
+	SessionName         string            `json:"session_name,omitempty"`
 	CWD                 string            `json:"cwd,omitempty"`
 	Environment         map[string]string `json:"environment,omitempty"`
 	Columns             uint16            `json:"columns,omitempty"`

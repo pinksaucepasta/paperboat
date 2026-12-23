@@ -173,8 +173,8 @@ func TestWhoMayStartAndStop(t *testing.T) {
 	sessions := &fakeSessions{snapshots: map[string]session.Snapshot{"s1": running("dev"), "s2": running("watched")}}
 	policy := policyWith(1, first.key)
 	controller, _ := testController(t, policy, sessions)
-	state, err := controller.StartRecording("s1", "dev")
-	if err != nil || state.Trigger != recordings.TriggerManual || sessions.started[0].QuotaBytes != 64<<20 || sessions.started[0].Key.Generation != 1 {
+	state, err := controller.StartRecording("s1", "api server", "dev")
+	if err != nil || sessions.started[0].Name != "api server" || state.Trigger != recordings.TriggerManual || sessions.started[0].QuotaBytes != 64<<20 || sessions.started[0].Key.Generation != 1 {
 		t.Fatalf("manual start %+v %v", state, err)
 	}
 	if _, err := controller.StopRecording("s1", "someone_else"); !errors.Is(err, ErrForbidden) {
@@ -183,7 +183,7 @@ func TestWhoMayStartAndStop(t *testing.T) {
 	if _, err := controller.StopRecording("s1", "dev"); err != nil {
 		t.Fatalf("the starter could not stop: %v", err)
 	}
-	if !controller.Attached("s2", "watched") || controller.Attached("s1", "dev") {
+	if !controller.Attached("s2", "", "watched") || controller.Attached("s1", "", "dev") {
 		t.Fatal("rule recordings start only for recorded accounts")
 	}
 	if _, err := controller.StopRecording("s2", "watched"); !errors.Is(err, ErrForbidden) {
@@ -196,10 +196,10 @@ func TestWhoMayStartAndStop(t *testing.T) {
 	if _, err := controller.config.Policies.Replace(policy); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := controller.StartRecording("s1", "dev"); !errors.Is(err, ErrForbidden) {
+	if _, err := controller.StartRecording("s1", "", "dev"); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("admins-only start allowed a member: %v", err)
 	}
-	if _, err := controller.StartRecording("s1", "admin"); err != nil {
+	if _, err := controller.StartRecording("s1", "", "admin"); err != nil {
 		t.Fatal(err)
 	}
 	policy.Version, policy.Enabled = 3, false
@@ -208,7 +208,7 @@ func TestWhoMayStartAndStop(t *testing.T) {
 	if sessions.snapshots["s1"].Recording != nil || sessions.stopped[len(sessions.stopped)-1] != "s1:"+recordings.ReasonPolicy {
 		t.Fatalf("a team that stopped recording did not stop the recordings: %v", sessions.stopped)
 	}
-	if _, err := controller.StartRecording("s1", "admin"); !errors.Is(err, ErrOff) {
+	if _, err := controller.StartRecording("s1", "", "admin"); !errors.Is(err, ErrOff) {
 		t.Fatalf("start without the plan: %v", err)
 	}
 }
@@ -219,10 +219,10 @@ func TestRemovingARuleStopsTheRecordingsItStarted(t *testing.T) {
 	policy := policyWith(1, first.key)
 	policy.RecordAccounts = []string{"watched", "other"}
 	controller, _ := testController(t, policy, sessions)
-	if !controller.Attached("watched", "watched") || !controller.Attached("left", "watched") || !controller.Attached("both", "other") {
+	if !controller.Attached("watched", "", "watched") || !controller.Attached("left", "", "watched") || !controller.Attached("both", "", "other") {
 		t.Fatal("the rule did not start its recordings")
 	}
-	if _, err := controller.StartRecording("manual", "dev"); err != nil {
+	if _, err := controller.StartRecording("manual", "", "dev"); err != nil {
 		t.Fatal(err)
 	}
 	// "watched" is no longer recorded: its session stops; "both" still holds a recorded account; "left" has nobody attached

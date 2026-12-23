@@ -34,6 +34,7 @@ func parseTerminalConfig(value js.Value) (terminalConfig, error) {
 		RootPublicKey:     stringProperty(value, "root_public_key"),
 		RootFingerprint:   stringProperty(value, "root_fingerprint"),
 		TerminalSessionID: stringProperty(value, "terminal_session_id"),
+		TerminalName:      stringProperty(value, "terminal_name"),
 		Role:              stringProperty(value, "role"),
 		FromSequence:      0,
 		AtLiveBoundary:    value.Get("at_live_boundary").Type() == js.TypeBoolean && value.Get("at_live_boundary").Bool(),
@@ -333,7 +334,7 @@ func (connection *browserTerminal) sendAttach(writer io.Writer, fromSequence uin
 	if err != nil {
 		return "", err
 	}
-	payload, err := json.Marshal(map[string]any{"action": "attach", "session_id": connection.config.TerminalSessionID, "from_sequence": fromSequence, "at_live_boundary": atLiveBoundary})
+	payload, err := json.Marshal(map[string]any{"action": "attach", "session_id": connection.config.TerminalSessionID, "name": connection.config.TerminalName, "from_sequence": fromSequence, "at_live_boundary": atLiveBoundary})
 	if err != nil {
 		return "", err
 	}
