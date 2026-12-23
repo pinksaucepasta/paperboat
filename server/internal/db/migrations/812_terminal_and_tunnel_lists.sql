@@ -84,9 +84,68 @@ BEGIN
 END;
 $$;
 -- +goose StatementEnd
+-- 745's function with its plan kept, like runtime_carrier_valid beside it: finding a machine's pending terminal operations
+-- planned this join of six tables on every call, the second largest load of a busy hour.
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION paperboat.runtime_carrier_current(wanted_route text, require_ready boolean)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO 'paperboat', 'pg_catalog'
+SET plan_cache_mode TO 'force_generic_plan'
+AS $function$
+BEGIN
+ RETURN EXISTS (
+ SELECT 1 FROM runtime_carrier_attachments a
+ JOIN user_machines m ON m.id=a.machine_id
+ JOIN control_routes r ON r.id=a.route_id
+ JOIN control_environments e ON e.id=r.environment_id
+ JOIN control_tunnel_nodes n ON n.id=a.edge_node_id
+ JOIN users u ON u.id=a.account_id
+ WHERE a.route_id=wanted_route AND (a.ready OR a.expires_at>now()) AND (a.drain_until IS NULL OR (a.ready AND a.drain_until>now()))
+ AND m.user_id=a.account_id AND u.status='active'
+ AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.seat_state='occupied'
+ AND m.installation_generation=a.installation_generation AND m.worker_generation>=a.worker_generation
+ AND m.public_identity_key=a.public_identity_key
+ AND r.environment_id=m.environment_id AND r.desired_revision=a.route_revision
+ AND r.kind='runtime_https_wss' AND r.desired_state IN ('attached','replacing') AND e.desired_state='active'
+ AND n.process_epoch=a.edge_process_epoch AND paperboat.node_serves_runtime_carrier(n.id,a.account_id,m.owner_team_id)
+ AND r.public_host=r.managed_public_host
+ AND (NOT require_ready OR (a.ready AND n.carriers_reported_at>now()-interval '2 minutes'))
+ );
+END
+$function$;
+-- +goose StatementEnd
 
 -- +goose Down
 SET lock_timeout = '5s';
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION paperboat.runtime_carrier_current(wanted_route text, require_ready boolean)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'paperboat', 'pg_catalog'
+AS $function$
+ SELECT EXISTS (
+ SELECT 1 FROM runtime_carrier_attachments a
+ JOIN user_machines m ON m.id=a.machine_id
+ JOIN control_routes r ON r.id=a.route_id
+ JOIN control_environments e ON e.id=r.environment_id
+ JOIN control_tunnel_nodes n ON n.id=a.edge_node_id
+ JOIN users u ON u.id=a.account_id
+ WHERE a.route_id=wanted_route AND (a.ready OR a.expires_at>now()) AND (a.drain_until IS NULL OR (a.ready AND a.drain_until>now()))
+ AND m.user_id=a.account_id AND u.status='active'
+ AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.seat_state='occupied'
+ AND m.installation_generation=a.installation_generation AND m.worker_generation>=a.worker_generation
+ AND m.public_identity_key=a.public_identity_key
+ AND r.environment_id=m.environment_id AND r.desired_revision=a.route_revision
+ AND r.kind='runtime_https_wss' AND r.desired_state IN ('attached','replacing') AND e.desired_state='active'
+ AND n.process_epoch=a.edge_process_epoch AND paperboat.node_serves_runtime_carrier(n.id,a.account_id,m.owner_team_id)
+ AND r.public_host=r.managed_public_host
+ AND (NOT require_ready OR (a.ready AND n.carriers_reported_at>now()-interval '2 minutes'))
+ );
+$function$;
+-- +goose StatementEnd
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.manageable_tunnel_ids(actor text, workspace_set boolean, workspace_team text, q text, state text, owner text, machine text, after_created_at timestamp with time zone, after_id text, row_limit integer)
  RETURNS SETOF text
