@@ -293,7 +293,7 @@ func ownEdgesTx(ctx context.Context, tx *db.Tx, scope Scope) (own bool, err erro
 func checkOwnPortsTx(ctx context.Context, tx *db.Tx, scope Scope, kind Kind, plan Plan, set *settings) error {
 	var held int
 	if err := tx.QueryRow(ctx, `SELECT count(DISTINCT c.port) FROM paperboat.tunnel_public_ports c JOIN paperboat.tunnels t ON t.id=c.tunnel_id
- WHERE ($2::text<>'' AND t.owner_team_id=$2) OR ($2::text='' AND t.account_id=$1 AND t.owner_team_id IS NULL)`, scope.Account, scope.Team).Scan(&held); err != nil {
+ WHERE c.released_at IS NULL AND (($2::text<>'' AND t.owner_team_id=$2) OR ($2::text='' AND t.account_id=$1 AND t.owner_team_id IS NULL))`, scope.Account, scope.Team).Scan(&held); err != nil {
 		return err
 	}
 	if held >= set.limits.SelfHostedCeiling {

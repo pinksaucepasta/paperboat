@@ -173,7 +173,14 @@ VALUES($1,'default','1.0','epoch','ready',true,now(),CASE WHEN $1=$2 THEN $3 ELS
 		t.Fatalf("pool flip onto a taken port: %v", err)
 	}
 	exec(`DELETE FROM paperboat.tunnel_routes WHERE tunnel_id=$1`, otherTunnel)
+	if _, err = service.SetEdgePair(ctx, owner, Scope{Kind: "account", ID: owner}, "managed", r1, r2); !errors.As(err, &invalid) {
+		t.Fatalf("flip onto a port released a moment ago: %v", err)
+	}
+	exec(`UPDATE paperboat.tunnel_public_ports SET released_at=now()-interval '25 hours' WHERE tunnel_id=$1`, otherTunnel)
 	exec(`DELETE FROM paperboat.tunnels WHERE id=$1`, otherTunnel)
+	t.Cleanup(func() {
+		store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.tunnel_public_ports WHERE owner='account:'||$1`, owner)
+	})
 	if _, err = service.SetEdgePair(ctx, owner, Scope{Kind: "account", ID: owner}, "managed", r1, r2); err != nil {
 		t.Fatal(err)
 	}

@@ -31,7 +31,7 @@ func newPortPools(t *testing.T) *portPools {
 	p.b = b
 	node := "shn_ports_" + f.suffix
 	t.Cleanup(func() {
-		for _, q := range []string{`DELETE FROM paperboat.tunnel_routes WHERE tunnel_id LIKE 'tun_pool_%'||$1`, `DELETE FROM paperboat.tunnels WHERE id LIKE 'tun_pool_%'||$1`,
+		for _, q := range []string{`DELETE FROM paperboat.tunnel_routes WHERE tunnel_id LIKE 'tun_pool_%'||$1`, `DELETE FROM paperboat.tunnels WHERE id LIKE 'tun_pool_%'||$1`, `DELETE FROM paperboat.tunnel_public_ports WHERE tunnel_id LIKE 'tun_pool_%'||$1`,
 			`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_id LIKE '%'||$1`, `DELETE FROM paperboat.selfhost_installations WHERE id='shi_ports_'||$1`,
 			`DELETE FROM paperboat.control_tunnel_nodes WHERE id='shn_ports_'||$1`, `DELETE FROM paperboat.teams WHERE team_id='team-ports-'||$1`} {
 			if _, err := f.database.SQL().ExecContext(context.Background(), q, f.suffix); err != nil {
@@ -81,10 +81,17 @@ func (p *portPools) add(tunnel string, port int) error {
 
 func (p *portPools) pools(tunnel string, port int) (pools string) {
 	p.t.Helper()
-	if err := p.database.SQL().QueryRowContext(context.Background(), `SELECT coalesce(string_agg(pool,',' ORDER BY pool),'') FROM paperboat.tunnel_public_ports WHERE tunnel_id=$1 AND port=$2`, tunnel, port).Scan(&pools); err != nil {
+	if err := p.database.SQL().QueryRowContext(context.Background(), `SELECT coalesce(string_agg(pool,',' ORDER BY pool),'') FROM paperboat.tunnel_public_ports WHERE tunnel_id=$1 AND port=$2 AND released_at IS NULL`, tunnel, port).Scan(&pools); err != nil {
 		p.t.Fatal(err)
 	}
 	return pools
+}
+
+// drop deletes a tunnel's routes and lets the day pass in which its numbers stay with their last owner.
+func (p *portPools) drop(tunnel string) {
+	p.t.Helper()
+	p.must(`DELETE FROM paperboat.tunnel_routes WHERE tunnel_id=$1`, tunnel)
+	p.must(`UPDATE paperboat.tunnel_public_ports SET released_at=now()-interval '25 hours' WHERE tunnel_id=$1`, tunnel)
 }
 
 func portRefused(err error) bool {
@@ -120,19 +127,19 @@ func TestPublicPortPoolsOnPostgres(t *testing.T) {
 	}
 
 	// A member's personal workspace on the team's server and the team never share a number.
-	p.must(`DELETE FROM paperboat.tunnel_routes WHERE tunnel_id=$1`, p.tteam)
+	p.drop(p.tteam)
 	ok("onto the team's server once the number is free there", p.edges("account", p.a, "self-hosted-only", p.teamServer))
 	if err := p.add(p.tteam, port); !portRefused(err) {
 		t.Fatalf("the team took a member's number on its own server: %v", err)
 	}
-	// Leaving that server keeps the number there: the old edge may still be finishing with the tunnel.
+	// Leaving that server keeps the number there for a day: the old edge may still be finishing with the tunnel.
 	ok("off the team's server", p.edges("account", p.a, "self-hosted-only"))
 	if err := p.add(p.tteam, port); !portRefused(err) {
 		t.Fatalf("a number was given away while its tunnel may still be served there: %v", err)
 	}
 
-	// Back to Paperboat's edges: the number moves whole, and the own pools let go of it.
-	p.must(`DELETE FROM paperboat.tunnel_routes WHERE tunnel_id=$1`, p.tb)
+	// Back to Paperboat's edges: the number moves whole, and the own pools let go of it (held for its owner).
+	p.drop(p.tb)
 	ok("to Paperboat's edges once the number is free there", p.edges("account", p.a, "managed-only"))
 	if got := p.pools(p.ta, port); got != "global" {
 		t.Fatalf("pools after the change: %q", got)
@@ -156,6 +163,10 @@ func TestPublicPortPoolsOnPostgres(t *testing.T) {
 		t.Fatalf("Paperboat's pool gave out a held number: %d", *n)
 	}
 	ok("the team's servers", p.edges("team", p.team, "self-hosted-only"))
+	if n := free(p.tteam, port); n != nil {
+		t.Fatalf("a number its last owner still holds on the team's server was offered: %d", *n)
+	}
+	p.must(`UPDATE paperboat.tunnel_public_ports SET released_at=now()-interval '25 hours' WHERE tunnel_id=$1 AND released_at IS NOT NULL`, p.ta)
 	if n := free(p.tteam, port); n == nil || *n != port {
 		t.Fatalf("another pool's number is the only one left: %v", n)
 	}
@@ -183,7 +194,9 @@ func TestPublicPortPoolRacesOnPostgres(t *testing.T) {
 		}
 	}
 	for round := range 30 {
-		p.must(`DELETE FROM paperboat.tunnel_routes WHERE tunnel_id=ANY(ARRAY[$1,$2,$3])`, p.ta, p.tb, p.tteam)
+		p.drop(p.ta)
+		p.drop(p.tb)
+		p.drop(p.tteam)
 		if err := errors.Join(p.edges("account", p.a, "self-hosted-only"), p.add(p.tb, 28200)); err != nil {
 			t.Fatal(err)
 		}

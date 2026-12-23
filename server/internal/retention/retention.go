@@ -87,6 +87,9 @@ var policies = []policy{
 	// A CLI recording replay's peer network admission, after its ticket expired.
 	{"recording_native_admissions", batchOf("recording_native_admissions", `expires_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
+	// A released public port number past its hold: the allocator already treats it as free.
+	{"tunnel_public_ports", batchOf("tunnel_public_ports", `released_at < now()-paperboat.public_port_hold_v1()-make_interval(secs=>$2)`),
+		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
 	// A recording's index row (the bytes live, and are deleted, on its machine).
 	{"session_recordings", batchOf("session_recordings", `started_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.Recordings })},

@@ -3557,9 +3557,11 @@ type TunnelPlatformCertificateTarget struct {
 }
 
 type TunnelPublicPort struct {
-	Port     int32
-	TunnelID string
-	Pool     string
+	Port       int32
+	TunnelID   string
+	Pool       string
+	Owner      string
+	ReleasedAt sql.NullTime
 }
 
 type TunnelRoute struct {

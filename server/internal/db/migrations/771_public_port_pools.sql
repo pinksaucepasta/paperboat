@@ -2,12 +2,19 @@
 -- A public port number is claimed once per pool of edges that can meet: 'global' is Paperboat's own edges, and
 -- '<scope kind>:<scope id>' the self-hosted edges one account or team owns. A workspace on its own edges claims a number
 -- in the pool of every owner whose servers it uses (a team's servers also serve its members' personal workspaces), so two
--- tunnels on one edge never share a number, and self-hosters take none of Paperboat's numbers.
+-- tunnels on one edge never share a number, and self-hosters take none of Paperboat's numbers. A released number stays with
+-- its last owner for a day: clients and resolvers keep old addresses far longer than a DNS answer lives.
 SET LOCAL lock_timeout = '5s';
 SELECT pg_advisory_xact_lock(1885686843); -- tunnel_routes triggers lock shared 443 names
-ALTER TABLE paperboat.tunnel_public_ports ADD COLUMN pool text NOT NULL DEFAULT 'global';
-ALTER TABLE paperboat.tunnel_public_ports ALTER COLUMN pool DROP DEFAULT,
+-- No foreign key: the hold outlives the tunnel's row. Deleting a tunnel deletes its routes, whose trigger releases.
+ALTER TABLE paperboat.tunnel_public_ports ADD COLUMN pool text NOT NULL DEFAULT 'global', ADD COLUMN owner text NOT NULL DEFAULT '',
+ ADD COLUMN released_at timestamptz, DROP CONSTRAINT tunnel_public_ports_tunnel_id_fkey;
+ALTER TABLE paperboat.tunnel_public_ports ALTER COLUMN pool DROP DEFAULT, ALTER COLUMN owner DROP DEFAULT,
  DROP CONSTRAINT tunnel_public_ports_pkey, ADD PRIMARY KEY (port, pool);
+
+-- +goose StatementBegin
+CREATE FUNCTION paperboat.public_port_hold_v1() RETURNS interval LANGUAGE sql IMMUTABLE AS $$ SELECT interval '24 hours' $$;
+-- +goose StatementEnd
 
 -- +goose StatementBegin
 -- The pools a workspace claims in, in lock order. The policy row is share-locked: a change of the workspace's edges
@@ -27,40 +34,60 @@ END $$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
-CREATE FUNCTION paperboat.tunnel_public_port_pools_v1(wanted_tunnel text) RETURNS text[] LANGUAGE sql AS $$
- SELECT paperboat.public_port_pools_v1(CASE WHEN owner_team_id IS NULL THEN 'account' ELSE 'team' END,coalesce(owner_team_id,account_id))
- FROM paperboat.tunnels WHERE id=wanted_tunnel;
-$$;
+-- Claims one number for one tunnel in every pool; false when another tunnel has it in one of them (the caller then fails
+-- the transaction). A released number goes back to its last owner at once, to anyone else after the hold.
+CREATE FUNCTION paperboat.claim_public_port_v1(wanted_port integer, wanted_tunnel text, wanted_owner text, pools text[]) RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE
+ refused boolean;
+BEGIN
+ -- The update takes the row's lock, so a release of the other protocol at the same time waits or is waited for.
+ WITH claimed AS (
+  INSERT INTO paperboat.tunnel_public_ports AS claim(port,tunnel_id,owner,pool)
+  SELECT wanted_port,wanted_tunnel,wanted_owner,p.name FROM unnest(pools) p(name) ORDER BY p.name
+  ON CONFLICT (port,pool) DO UPDATE SET (tunnel_id,owner,released_at) = (
+   SELECT CASE WHEN takes THEN EXCLUDED.tunnel_id ELSE claim.tunnel_id END, CASE WHEN takes THEN EXCLUDED.owner ELSE claim.owner END,
+    CASE WHEN takes THEN NULL ELSE claim.released_at END
+   FROM (SELECT claim.tunnel_id=EXCLUDED.tunnel_id OR (claim.released_at IS NOT NULL
+    AND (claim.owner=EXCLUDED.owner OR claim.released_at<=now()-paperboat.public_port_hold_v1())) AS takes) rule)
+  RETURNING claim.tunnel_id,claim.released_at)
+ SELECT EXISTS(SELECT 1 FROM claimed WHERE claimed.tunnel_id<>wanted_tunnel OR claimed.released_at IS NOT NULL) INTO refused;
+ RETURN NOT refused;
+END $$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
--- The number a tunnel gets: the lowest nobody holds in any pool, so a workspace that changes its edges keeps its numbers;
--- once every number is held somewhere, the lowest free in the tunnel's own pools. NULL when there is none.
+-- The number a tunnel's next public route gets: the lowest nobody holds in any pool, so a workspace that changes its edges
+-- keeps its numbers; once every number is held somewhere, the lowest free in the tunnel's own pools. NULL when there is none.
 CREATE FUNCTION paperboat.free_public_port_v1(wanted_tunnel text, lowest integer, highest integer) RETURNS integer LANGUAGE plpgsql AS $$
 DECLARE
- pools text[] := paperboat.tunnel_public_port_pools_v1(wanted_tunnel);
+ scope record;
+ pools text[];
+ found_port integer;
 BEGIN
- RETURN coalesce(
-  (SELECT n FROM generate_series(lowest,highest) n
-   WHERE NOT EXISTS (SELECT 1 FROM paperboat.tunnel_public_ports p WHERE p.port=n) ORDER BY n LIMIT 1),
-  (SELECT n FROM generate_series(lowest,highest) n
-   WHERE NOT EXISTS (SELECT 1 FROM paperboat.tunnel_public_ports p WHERE p.port=n AND p.pool=ANY(pools)) ORDER BY n LIMIT 1));
+ SELECT CASE WHEN owner_team_id IS NULL THEN 'account' ELSE 'team' END AS kind,coalesce(owner_team_id,account_id) AS id
+  INTO scope FROM paperboat.tunnels WHERE id=wanted_tunnel;
+ pools := paperboat.public_port_pools_v1(scope.kind,scope.id);
+ SELECT n INTO found_port FROM generate_series(lowest,highest) n
+  WHERE NOT EXISTS (SELECT 1 FROM paperboat.tunnel_public_ports p WHERE p.port=n
+   AND (p.released_at IS NULL OR (p.owner<>scope.kind||':'||scope.id AND p.released_at>now()-paperboat.public_port_hold_v1()))) ORDER BY n LIMIT 1;
+ IF found_port IS NULL THEN
+  SELECT n INTO found_port FROM generate_series(lowest,highest) n
+   WHERE NOT EXISTS (SELECT 1 FROM paperboat.tunnel_public_ports p WHERE p.port=n AND p.pool=ANY(pools)
+    AND (p.released_at IS NULL OR (p.owner<>scope.kind||':'||scope.id AND p.released_at>now()-paperboat.public_port_hold_v1()))) ORDER BY n LIMIT 1;
+ END IF;
+ RETURN found_port;
 END $$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.tunnel_public_port_claim_v1() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
- holder text;
+ scope record;
 BEGIN
  IF TG_OP <> 'DELETE' AND NEW.protocol IN ('tcp','udp') AND NEW.desired_state <> 'deleted' THEN
-  -- The update takes the row's lock, so a release of the other protocol at the same time waits or is waited for.
-  WITH claimed AS (
-   INSERT INTO paperboat.tunnel_public_ports AS claim(port,tunnel_id,pool)
-   SELECT NEW.public_tcp_port,NEW.tunnel_id,p.name FROM unnest(paperboat.tunnel_public_port_pools_v1(NEW.tunnel_id)) p(name) ORDER BY p.name
-   ON CONFLICT (port,pool) DO UPDATE SET port=claim.port RETURNING claim.tunnel_id)
-  SELECT claimed.tunnel_id INTO holder FROM claimed WHERE claimed.tunnel_id <> NEW.tunnel_id LIMIT 1;
-  IF FOUND THEN
+  SELECT CASE WHEN owner_team_id IS NULL THEN 'account' ELSE 'team' END AS kind,coalesce(owner_team_id,account_id) AS id
+   INTO scope FROM paperboat.tunnels WHERE id=NEW.tunnel_id;
+  IF NOT paperboat.claim_public_port_v1(NEW.public_tcp_port,NEW.tunnel_id,scope.kind||':'||scope.id,paperboat.public_port_pools_v1(scope.kind,scope.id)) THEN
    RAISE EXCEPTION 'public port % belongs to another tunnel', NEW.public_tcp_port
     USING ERRCODE='23505',CONSTRAINT='tunnel_public_ports_owner';
   END IF;
@@ -68,55 +95,46 @@ BEGIN
  IF TG_OP <> 'INSERT' AND OLD.protocol IN ('tcp','udp') AND OLD.desired_state <> 'deleted' THEN
   -- Two statements: the second one's snapshot is taken after the lock, so it sees a route committed meanwhile.
   PERFORM 1 FROM paperboat.tunnel_public_ports WHERE port=OLD.public_tcp_port AND tunnel_id=OLD.tunnel_id ORDER BY pool FOR UPDATE;
-  DELETE FROM paperboat.tunnel_public_ports claim WHERE claim.port=OLD.public_tcp_port AND claim.tunnel_id=OLD.tunnel_id
-   AND NOT EXISTS (SELECT 1 FROM paperboat.tunnel_routes r WHERE r.tunnel_id=OLD.tunnel_id AND r.public_tcp_port=OLD.public_tcp_port
-    AND r.protocol IN ('tcp','udp') AND r.desired_state <> 'deleted');
+  UPDATE paperboat.tunnel_public_ports claim SET released_at=now() WHERE claim.port=OLD.public_tcp_port AND claim.tunnel_id=OLD.tunnel_id
+   AND claim.released_at IS NULL AND NOT EXISTS (SELECT 1 FROM paperboat.tunnel_routes r WHERE r.tunnel_id=OLD.tunnel_id
+    AND r.public_tcp_port=OLD.public_tcp_port AND r.protocol IN ('tcp','udp') AND r.desired_state <> 'deleted');
  END IF;
  RETURN NULL;
 END $$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
--- Claims every number of a workspace in the pools it now uses, or refuses when another tunnel holds one there.
-CREATE FUNCTION paperboat.reclaim_public_ports_v1(wanted_kind text, wanted_id text, release_others boolean) RETURNS void LANGUAGE plpgsql AS $$
+-- Claims every number of a workspace in the pools it now uses and releases it (with the hold) everywhere else; refuses
+-- when another tunnel has one of them there.
+CREATE FUNCTION paperboat.reclaim_public_ports_v1(wanted_kind text, wanted_id text) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
  pools text[] := paperboat.public_port_pools_v1(wanted_kind,wanted_id);
  mine text[] := ARRAY(SELECT t.id FROM paperboat.tunnels t WHERE (wanted_kind='team' AND t.owner_team_id=wanted_id)
   OR (wanted_kind='account' AND t.account_id=wanted_id AND t.owner_team_id IS NULL));
- taken record;
+ held record;
 BEGIN
- WITH claimed AS (
-  INSERT INTO paperboat.tunnel_public_ports AS claim(port,tunnel_id,pool)
-  SELECT DISTINCT r.public_tcp_port,r.tunnel_id,p.name FROM paperboat.tunnel_routes r CROSS JOIN unnest(pools) p(name)
+ FOR held IN SELECT DISTINCT r.public_tcp_port AS port,r.tunnel_id,t.name FROM paperboat.tunnel_routes r JOIN paperboat.tunnels t ON t.id=r.tunnel_id
   WHERE r.tunnel_id=ANY(mine) AND r.protocol IN ('tcp','udp') AND r.desired_state <> 'deleted'
-   AND NOT EXISTS (SELECT 1 FROM paperboat.tunnel_public_ports held WHERE held.port=r.public_tcp_port AND held.pool=p.name AND held.tunnel_id=r.tunnel_id)
-  ORDER BY p.name,r.public_tcp_port
-  ON CONFLICT (port,pool) DO UPDATE SET port=claim.port RETURNING claim.port,claim.tunnel_id)
- SELECT c.port,t.name INTO taken FROM claimed c
-  JOIN paperboat.tunnel_routes r ON r.tunnel_id=ANY(mine) AND r.public_tcp_port=c.port AND r.protocol IN ('tcp','udp') AND r.desired_state <> 'deleted'
-  JOIN paperboat.tunnels t ON t.id=r.tunnel_id WHERE c.tunnel_id <> ALL(mine) ORDER BY c.port LIMIT 1;
- IF FOUND THEN
-  -- Shown to the user as it is (selfhost.portTaken).
-  RAISE EXCEPTION 'Public port % of tunnel "%" is already used by another tunnel on the servers you are choosing. Delete that TCP or UDP route, make this change, then add the route again to get a new port.', taken.port, taken.name
-   USING ERRCODE='23505',CONSTRAINT='tunnel_public_ports_owner';
- END IF;
- IF release_others THEN
-  DELETE FROM paperboat.tunnel_public_ports WHERE tunnel_id=ANY(mine) AND pool <> ALL(pools);
- END IF;
+   AND EXISTS (SELECT 1 FROM unnest(pools) p(name) WHERE NOT EXISTS (SELECT 1 FROM paperboat.tunnel_public_ports c
+    WHERE c.port=r.public_tcp_port AND c.pool=p.name AND c.tunnel_id=r.tunnel_id AND c.released_at IS NULL))
+  ORDER BY 1 LOOP
+  IF NOT paperboat.claim_public_port_v1(held.port,held.tunnel_id,wanted_kind||':'||wanted_id,pools) THEN
+   -- Shown to the user as it is (selfhost.portTaken).
+   RAISE EXCEPTION 'Public port % of tunnel "%" is already used by another tunnel on the servers you are choosing. Delete that TCP or UDP route, make this change, then add the route again to get a new port.', held.port, held.name
+    USING ERRCODE='23505',CONSTRAINT='tunnel_public_ports_owner';
+  END IF;
+ END LOOP;
+ UPDATE paperboat.tunnel_public_ports SET released_at=now() WHERE tunnel_id=ANY(mine) AND pool <> ALL(pools) AND released_at IS NULL;
 END $$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
--- A change between Paperboat's edges and own ones happens only while the workspace's tunnels are stopped
--- (selfhost.refuseLiveEdgeChange), so the numbers of the old side are free at once. A server that only leaves the pool may
--- still be finishing with a running tunnel: that tunnel keeps its number there until its route is deleted.
 CREATE FUNCTION paperboat.selfhost_policy_public_ports_v1() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE
- policy paperboat.selfhost_pool_policies;
 BEGIN
- IF TG_OP='DELETE' THEN policy := OLD; ELSE policy := NEW; END IF;
- IF policy.capability='tunnel' THEN
-  PERFORM paperboat.reclaim_public_ports_v1(policy.scope_kind,policy.scope_id,TG_OP <> 'UPDATE' OR OLD.mode <> NEW.mode);
+ IF TG_OP='DELETE' THEN
+  PERFORM paperboat.reclaim_public_ports_v1(OLD.scope_kind,OLD.scope_id);
+ ELSE
+  PERFORM paperboat.reclaim_public_ports_v1(NEW.scope_kind,NEW.scope_id);
  END IF;
  RETURN NULL;
 END $$;

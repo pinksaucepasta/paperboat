@@ -105,7 +105,7 @@ WITH public_port AS MATERIALIZED (
   -- The other protocol's number of this tunnel first (one owner per number), else a free one (free_public_port_v1).
   SELECT coalesce((
     SELECT claim.port FROM tunnel_public_ports claim
-    WHERE claim.tunnel_id = sqlc.arg(tunnel_id) AND NOT EXISTS (
+    WHERE claim.tunnel_id = sqlc.arg(tunnel_id) AND claim.released_at IS NULL AND NOT EXISTS (
       SELECT 1 FROM tunnel_routes r WHERE r.tunnel_id = claim.tunnel_id AND r.public_tcp_port = claim.port AND r.protocol = sqlc.arg(protocol)::text AND r.desired_state <> 'deleted')
     ORDER BY EXISTS (SELECT 1 FROM tunnel_routes r WHERE r.public_tcp_port = claim.port AND r.tunnel_id = claim.tunnel_id AND r.desired_state = 'active') DESC, claim.port
     LIMIT 1
