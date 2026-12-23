@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit/audittest"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -366,5 +368,52 @@ func TestAccountDeletionWaitsOnlyForItsOwnAccount(t *testing.T) {
 	release()
 	if err := <-deleted; err != nil {
 		t.Fatalf("deletion after its account's ENV transaction ended: %v", err)
+	}
+}
+
+// A deleted account leaves packed events as it leaves rows: they stay, without the actor, and nobody else's change.
+func TestAccountDeletionReachesPackedAuditEvents(t *testing.T) {
+	f := newFixture(t)
+	u, other := f.user("erase_packed"), f.user("erase_packed_other")
+	team := f.seedTeam(other, "Packed team", u.ID)
+	for _, actor := range []string{u.ID, other.ID, u.ID} {
+		if err := f.writer.Write(t.Context(), audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "team.env.write", ResourceType: "team", ResourceID: team}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	audittest.AgeAndPack(t, f.store)
+	if n := f.count(`SELECT count(*) FROM audit_events WHERE resource_id=$1`, team); n != 0 {
+		t.Fatalf("%d events were not packed", n)
+	}
+	read := func() (events []audit.Row) {
+		t.Helper()
+		if err := f.store.InReadOnlySnapshot(t.Context(), func(ctx context.Context, tx *db.Tx) (err error) {
+			r := audit.Read{OldestFirst: true, Until: time.Now().Add(-24 * time.Hour)}
+			r.InWorkspace("team:" + team)
+			events, err = r.PageTx(ctx, tx, 100)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return events
+	}
+	before := read()
+	if err := f.svc.Delete(t.Context(), u, time.Now(), u.PrimaryEmail); err != nil {
+		t.Fatal(err)
+	}
+	for i := range before {
+		if before[i].ActorUserID == u.ID {
+			before[i].ActorType, before[i].ActorUserID, before[i].ActorEmail = "deleted_user", "", ""
+		}
+	}
+	if after := read(); len(before) != 3 || before[1].ActorUserID != other.ID || before[0].ActorType != "deleted_user" || !slices.Equal(after, before) {
+		t.Fatalf("packed events after the deletion:\n%+v\nwant\n%+v", after, before)
+	}
+	if n := f.count(`SELECT count(*) FROM audit_chunks WHERE terms && ARRAY[$1::int]`, audit.Term(audit.TermActor, u.ID)); n != 0 {
+		t.Fatalf("%d chunks still name the account", n)
+	}
+	// The same change is refused outside a deletion.
+	if _, err := f.store.SQL().ExecContext(t.Context(), `UPDATE audit_chunks SET events=events`); err == nil {
+		t.Fatal("a chunk was changed")
 	}
 }

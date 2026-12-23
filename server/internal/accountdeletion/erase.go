@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
@@ -346,6 +347,17 @@ func anonymizeAuditTx(ctx context.Context, tx *db.Tx, userID string) error {
 	if _, err := tx.Exec(ctx, `UPDATE audit_events SET actor_type='deleted_user', actor_user_id=NULL, actor_email=NULL, actor_id=NULL,
 		account_id=CASE WHEN account_id=$1 THEN NULL ELSE account_id END WHERE actor_user_id=$1`, userID); err != nil {
 		return fmt.Errorf("account deletion: anonymize audit events: %w", err)
+	}
+	if err := audit.RewriteChunksTx(ctx, tx, func(e *audit.Row) bool {
+		if e.ActorUserID == userID {
+			e.ActorType, e.ActorUserID, e.ActorEmail, e.ActorID = "deleted_user", "", "", ""
+			if e.AccountID == userID {
+				e.AccountID = ""
+			}
+		}
+		return true
+	}, `terms && ARRAY[$1::int]`, audit.Term(audit.TermActor, userID)); err != nil {
+		return fmt.Errorf("account deletion: anonymize packed audit events: %w", err)
 	}
 	// Network flow rows in other workspaces name the account as their source: they stay, without it.
 	if _, err := tx.Exec(ctx, `UPDATE flow_events SET src_account_id=NULL, src_email=NULL, src_machine_id=NULL, src_machine_name=NULL WHERE src_account_id=$1`, userID); err != nil {

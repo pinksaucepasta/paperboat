@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/canonicaljson"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
@@ -246,7 +247,7 @@ type ListEventsInput struct {
 	Limit                               int32
 }
 
-func (s *Store) ListEvents(ctx context.Context, input ListEventsInput) ([]dbsqlc.AuditEvent, error) {
+func (s *Store) ListEvents(ctx context.Context, input ListEventsInput) (events []audit.Row, err error) {
 	if input.AccountID == "" || input.ResourceType == "" || input.ResourceID == "" || input.AfterSequence < 0 || input.Limit < 1 || input.Limit > 201 {
 		return nil, ErrInvalidInput
 	}
@@ -254,10 +255,13 @@ func (s *Store) ListEvents(ctx context.Context, input ListEventsInput) ([]dbsqlc
 	if scopeErr != nil {
 		return nil, scopeErr
 	}
-	input.AccountID = owner
-	events, err := s.db.Queries().ListPreviewTunnelEvents(ctx, dbsqlc.ListPreviewTunnelEventsParams{
-		AccountID: sql.NullString{String: input.AccountID, Valid: true}, ResourceType: input.ResourceType,
-		ResourceID: input.ResourceID, AfterSequence: sql.NullInt64{Int64: input.AfterSequence, Valid: true}, RowLimit: input.Limit,
+	read := audit.Read{Above: input.AfterSequence, OldestFirst: true}
+	read.Filter(`account_id=?`, owner, func(e *audit.Head) bool { return e.AccountID == owner })
+	read.Filter(`resource_type=?`, input.ResourceType, func(e *audit.Head) bool { return e.ResourceType == input.ResourceType })
+	read.Filter(`resource_id=?`, input.ResourceID, func(e *audit.Head) bool { return e.ResourceID == input.ResourceID }, audit.Term(audit.TermResource, input.ResourceID))
+	err = s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
+		events, err = read.PageTx(ctx, tx, int(input.Limit))
+		return err
 	})
 	return events, translate(err)
 }
