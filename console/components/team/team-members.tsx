@@ -64,8 +64,7 @@ import { PageTitle } from "@/components/page-main"
  * Who can do what, from the server's rules (teams/service.go Mutate, teams-business.md). A member
  * managed by the company directory changes role only through the directory, and can always leave.
  */
-function permissions(actor: TeamRole, target: TeamMember, you: boolean) {
-  const sells = useFeature("billing")
+function permissions(actor: TeamRole, target: TeamMember, you: boolean, sells: boolean) {
   const owner = actor === "owner"
   const managed = Boolean(target.directory_managed)
   const roles = you || managed ? [] : assignableRoles(actor, target.role, sells)
@@ -503,7 +502,7 @@ function MemberRow({
     null,
   )
   const refresh = useRefreshTeam(team.team_id)
-  const can = permissions(actor, member, you)
+  const can = permissions(actor, member, you, useFeature("billing"))
   const role = useMutation({
     mutationFn: (next: string) => teamAction(team, "role", { account_id: member.account_id, role: next }),
     onSuccess: refresh,
