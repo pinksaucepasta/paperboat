@@ -119,7 +119,7 @@ func (s *fakeServer) serve(connection net.Conn, config *tls.Config, secure bool)
 			ok = say(verb, offer)
 		case "STARTTLS":
 			if s.noStartTLS {
-				ok = say(verb, "502 no")
+				_ = say(verb, "502 no")
 				continue
 			}
 			ok = say(verb, "220 go")

@@ -124,7 +124,7 @@ func TestMailLeaseRetryHorizonPostgres(t *testing.T) {
 		t.Fatal("exhausted retention not terminal")
 	}
 	// While the mail server cannot be used at all, the mail stays as it was: no try is lost, and the round fails.
-	dispatch := func(name string, send mailerFunc) (dispatched error, tries int, first *time.Time) {
+	dispatch := func(name string, send mailerFunc) (tries int, first *time.Time, dispatched error) {
 		t.Helper()
 		if e := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return EnqueueTx(ctx, tx, id+name, nil, message) }); e != nil {
 			t.Fatal(e)
@@ -139,14 +139,14 @@ func TestMailLeaseRetryHorizonPostgres(t *testing.T) {
 		if e := store.SQL().QueryRowContext(ctx, `SELECT state,attempts,first_attempt_at FROM transactional_mail_outbox WHERE mail_id=$1 AND lease_until IS NULL`, id+name).Scan(&state, &tries, &first); e != nil {
 			t.Fatal(e)
 		}
-		return dispatched, tries, first
+		return tries, first, dispatched
 	}
 	away := &smtpmail.Error{Step: "sender", Code: 550, Untold: true}
-	if e, tries, first := dispatch("_away", func(context.Context, smtpmail.Message) (string, error) { return "", away }); !errors.Is(e, away) || state != "queued" || tries != 0 || first != nil {
+	if tries, first, e := dispatch("_away", func(context.Context, smtpmail.Message) (string, error) { return "", away }); !errors.Is(e, away) || state != "queued" || tries != 0 || first != nil {
 		t.Fatalf("mail server away: %v, state %q, %d tries, first %v", e, state, tries, first)
 	}
 	service.From = "right@example.test"
-	if e, _, _ := dispatch("_away2", func(_ context.Context, m smtpmail.Message) (string, error) {
+	if _, _, e := dispatch("_away2", func(_ context.Context, m smtpmail.Message) (string, error) {
 		if m.ID != id+"_away" || m.From != service.From {
 			t.Errorf("sent %s from %s", m.ID, m.From)
 		}
