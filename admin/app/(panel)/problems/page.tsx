@@ -122,7 +122,7 @@ function Watch({ w, now }: { w: Watched; now: number }) {
               {r.name}
               {r.note && <span className="text-xs text-muted-foreground">{r.note}</span>}
             </span>
-            <span className="shrink-0 text-xs text-muted-foreground">{r.seen === null ? "never" : now ? `${formatUnseen(iso(r.seen), now)} ago` : ""}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">{r.seen === null ? "never" : !now ? "" : now - r.seen < 60_000 ? "now" : `${formatUnseen(iso(r.seen), now)} ago`}</span>
           </li>
         ))}
       </ul>
