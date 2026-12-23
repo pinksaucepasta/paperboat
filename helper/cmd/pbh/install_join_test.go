@@ -82,12 +82,16 @@ func joinerFor(t *testing.T, fs *flag.FlagSet) *containers.Joiner {
 	return joiner
 }
 
-func initialize(t *testing.T, dir, region, name string) {
+func initialize(t *testing.T, fs *flag.FlagSet, dir, region, name string) {
 	t.Helper()
-	if err := selfhost.Initialize(dir, selfhost.Config{Name: name, EndpointHost: "203.0.113.10", Listen: "127.0.0.1:38443", Components: []selfhost.Component{
+	config, err := stageInstallFiles(dir, fs, selfhost.Config{Name: name, EndpointHost: "203.0.113.10", Listen: "127.0.0.1:38443", Components: []selfhost.Component{
 		{Capability: "relay", TCPPort: 7274, QUICPort: 7275, Region: region, FailureDomain: "d"},
 		{Capability: "tunnel", TCPPort: 7272, QUICPort: 7273, Region: region, FailureDomain: "d"},
-	}}); err != nil {
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := selfhost.Initialize(dir, config); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -109,7 +113,7 @@ func TestInstallLineDecidesWhereTheServerGoes(t *testing.T) {
 		t.Fatalf("asked %v", s.asked)
 	}
 
-	initialize(t, dir, "europe", "Frankfurt")
+	initialize(t, fs, dir, "europe", "Frankfurt")
 	key, err := os.ReadFile(filepath.Join(dir, "tls.key"))
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +132,7 @@ func TestInstallLineDecidesWhereTheServerGoes(t *testing.T) {
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatal(err)
 	}
-	initialize(t, dir, "asia", "Tokyo")
+	initialize(t, fs, dir, "asia", "Tokyo")
 	fs = joinFlags(t, s)
 	if err := prepareJoin(t.Context(), joinerFor(t, fs), fs, dir); err != nil {
 		t.Fatal(err)
@@ -155,7 +159,7 @@ func TestCompleteJoinTriesUntilThePortIsOpen(t *testing.T) {
 	joinRetry = 0
 	s := newJoinServer(t)
 	dir := filepath.Join(t.TempDir(), "state")
-	initialize(t, dir, "europe", "Frankfurt")
+	initialize(t, joinFlags(t, s), dir, "europe", "Frankfurt")
 	state := filepath.Join(dir, "selfhost.json")
 	s.refusals = []string{"join_unreachable", "join_unreachable"}
 	s.added = func() { // the control plane's claim arrived

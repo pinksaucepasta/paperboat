@@ -258,15 +258,15 @@ func TestRelayWithoutATunnelAnswersOnThePublicPort(t *testing.T) {
 	cert := certificate(t)
 	g := f.grant(key.NewNode().Public(), cert, "own")
 	direct, directAttempts := refusingDirect(t)
-	connect := func(mismatch bool) error {
-		wss := NewWSSClient(WSSClientConfig{URL: "wss://localhost:7274/derp", DialAddress: direct, PublicPort: public.Addr().(*net.TCPAddr).Port,
+	connect := func(mismatch bool, proxy func(*http.Request) (*url.URL, error)) error {
+		wss := NewWSSClient(WSSClientConfig{URL: "wss://localhost:7274/derp", DialAddress: direct, PublicPort: public.Addr().(*net.TCPAddr).Port, Proxy: proxy,
 			TLS: pinnedRelayTLS(t, f, cert, mismatch), Credential: func(context.Context) (string, error) { return f.token(g), nil }})
 		defer wss.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), waitBound)
 		defer cancel()
 		return wss.Connect(ctx)
 	}
-	if err := connect(false); err != nil {
+	if err := connect(false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if directAttempts.Load() != 1 {
@@ -275,8 +275,17 @@ func TestRelayWithoutATunnelAnswersOnThePublicPort(t *testing.T) {
 	if protocols := <-offered; len(protocols) != 1 || protocols[0] != nodemesh.RelayWSSALPN {
 		t.Fatalf("offered %q", protocols)
 	}
-	if err := connect(true); !errors.Is(err, nodetls.ErrIdentity) {
+	if err := connect(true, nil); !errors.Is(err, nodetls.ErrIdentity) {
 		t.Fatalf("a relay with another key on the public port: %v", err)
+	}
+	<-offered
+	attempts := directAttempts.Load()
+	via, connects := connectProxy(t)
+	if err := connect(false, func(*http.Request) (*url.URL, error) { return via, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if protocols := <-offered; connects.Load() != 1 || directAttempts.Load() != attempts || len(protocols) != 1 || protocols[0] != nodemesh.RelayWSSALPN {
+		t.Fatalf("through a proxy: %d CONNECTs, %d direct attempts, offered %q", connects.Load(), directAttempts.Load()-attempts, protocols)
 	}
 }
 

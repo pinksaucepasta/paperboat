@@ -295,9 +295,12 @@ func (c *WSSClient) dialPublic(ctx context.Context, relay *url.URL, proxy func(*
 	} else {
 		port := strconv.Itoa(c.config.PublicPort)
 		target.Host = net.JoinHostPort(relay.Hostname(), port)
-		tunnel.Proxy, tunnel.TLSClientConfig.NextProtos = proxy, []string{nodemesh.RelayWSSALPN}
+		dial := target.Host
 		if host, _, err := net.SplitHostPort(c.config.DialAddress); err == nil {
-			tunnel.DialContext = dialInstead(target.Host, net.JoinHostPort(host, port))
+			dial = net.JoinHostPort(host, port)
+		}
+		tunnel.DialTLSContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return dialPublicTLS(ctx, c.config.TLS, target.Host, dial, proxy)
 		}
 	}
 	defer tunnel.CloseIdleConnections()

@@ -618,7 +618,7 @@ func (p *PublicTCPListeners) WrapTLSListener(listener net.Listener, httpsHostnam
 	if listener == nil || httpsHostname == nil || p.cfg.InfrastructureHostname != "" && !validSNIHostname(p.cfg.InfrastructureHostname) && net.ParseIP(p.cfg.InfrastructureHostname) == nil {
 		return nil, errors.New("shared TLS listener configuration is invalid")
 	}
-	shared := newSharedTLSListener(listener, p.cfg.Authority, p.cfg.Routes, httpsHostname, p.cfg.InfrastructureHostname, admittedHTTPSHostname, p.cfg.PreviewHTTPSAuthority, func(_ context.Context, phase string, cause error) {
+	shared := prepareSharedTLSListener(listener, p.cfg.Authority, p.cfg.Routes, httpsHostname, p.cfg.InfrastructureHostname, admittedHTTPSHostname, p.cfg.PreviewHTTPSAuthority, func(_ context.Context, phase string, cause error) {
 		p.mu.Lock()
 		ctx := p.ctx
 		p.mu.Unlock()
@@ -638,6 +638,7 @@ func (p *PublicTCPListeners) WrapTLSListener(listener net.Listener, httpsHostnam
 		shared.SetForwarding(*p.forwarding)
 	}
 	p.sharedTLS = shared
+	go shared.run()
 	return shared, nil
 }
 
