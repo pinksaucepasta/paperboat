@@ -291,6 +291,7 @@ func readAccountSessions(ctx context.Context, tx *db.Tx, account, after string, 
 
 // SupportReference is an error a customer was shown, with the reference they can quote.
 type SupportReference struct {
+	id        string    // of its newest occurrence
 	Reference string    `json:"support_reference"`
 	Owner     Person    `json:"owner"` // empty when nobody was signed in
 	LastSeen  time.Time `json:"last_seen"`
@@ -307,38 +308,38 @@ type SupportReferencePage struct {
 	NextAfter  string             `json:"next_after,omitempty"`
 }
 
-// relatedErrors are the occurrences that belong to those of reference ?: of the same request or operation, or shown to the
-// same person within ten minutes.
-const relatedErrors = `support_reference<>? AND id IN (WITH e AS (SELECT owner_id,request_id,correlation_id,created_at FROM support_report_occurrences WHERE support_reference=? AND expires_at>now())
- SELECT o.id FROM e JOIN support_report_occurrences o ON o.request_id=e.request_id AND o.request_id<>''
- UNION SELECT o.id FROM e JOIN support_report_occurrences o ON o.correlation_id=e.correlation_id AND o.correlation_id<>''
- UNION SELECT o.id FROM e JOIN support_report_occurrences o ON o.owner_id=e.owner_id AND o.owner_id<>'' AND o.created_at BETWEEN e.created_at-interval '10 minutes' AND e.created_at+interval '10 minutes')`
+// relatedErrors are the references of what belongs to the occurrences of reference ?: of the same request or operation, or
+// shown to the same person within ten minutes.
+const relatedErrors = `o.support_reference<>? AND o.support_reference IN (WITH e AS (SELECT owner_id,request_id,correlation_id,created_at FROM support_report_occurrences WHERE support_reference=? AND expires_at>now())
+ SELECT r.support_reference FROM e JOIN support_report_occurrences r ON r.request_id=e.request_id AND r.request_id<>'' AND r.expires_at>now()
+ UNION SELECT r.support_reference FROM e JOIN support_report_occurrences r ON r.correlation_id=e.correlation_id AND r.correlation_id<>'' AND r.expires_at>now()
+ UNION SELECT r.support_reference FROM e JOIN support_report_occurrences r ON r.owner_id=e.owner_id AND r.owner_id<>'' AND r.expires_at>now() AND r.created_at BETWEEN e.created_at-interval '10 minutes' AND e.created_at+interval '10 minutes')`
 
 // readSupportReferences lists the errors customers were shown (kept for seven days): everyone's, or by account, by q (a
-// whole reference or request id) or those related to one reference.
+// whole reference or request id) or those related to one reference. A row is the newest occurrence of its reference, so
+// the index on the time ends a page early.
 func readSupportReferences(ctx context.Context, tx *db.Tx, target, after string, limit int) (p SupportReferencePage, err error) {
 	f, err := parseFilter(target, "account", "q", "related")
 	if err != nil {
 		return p, ErrInvalid
 	}
-	rows := rowSet{from: ` (SELECT support_reference AS id,max(created_at) AS at FROM support_report_occurrences WHERE expires_at>now()`, args: []any{f["account"]}}
+	rows, same := rowSet{from: ` support_report_occurrences o WHERE o.expires_at>now()`}, `n.support_reference=o.support_reference AND n.expires_at>now()`
 	if f["account"] != "" {
-		rows.from += ` AND owner_id=$1`
-	} else {
-		rows.from += ` AND $1::text=''`
+		rows.and(`o.owner_id=?`, f["account"])
+		same += ` AND n.owner_id=o.owner_id`
 	}
 	if f["q"] != "" {
-		rows.and(`support_reference=? OR request_id=? AND request_id<>''`, f["q"])
+		rows.and(`o.support_reference=? OR o.support_reference IN (SELECT r.support_reference FROM support_report_occurrences r WHERE r.request_id=? AND r.request_id<>'' AND r.expires_at>now())`, f["q"])
 	}
 	if f["related"] != "" {
 		rows.and(relatedErrors, f["related"])
 	}
-	rows.from += ` GROUP BY 1) r WHERE true`
-	p.Counted, p.References, p.NextAfter, err = newest(ctx, tx, rows, "r.at", "r.id", `p.at,l.owner_id,coalesce(u.display_name,''),coalesce(u.primary_email,''),l.reports,l.component,l.operation,l.code,l.release FROM p CROSS JOIN LATERAL (
- SELECT count(*) OVER () AS reports,o.owner_id,g.component,g.operation,g.code,o.release FROM support_report_occurrences o JOIN support_report_groups g ON g.owner_id=o.owner_id AND g.fingerprint=o.fingerprint
- WHERE o.support_reference=p.id AND ($1::text='' OR o.owner_id=$1) AND o.expires_at>now() ORDER BY o.created_at DESC,o.id DESC LIMIT 1) l LEFT JOIN users u ON u.id=l.owner_id`, after, limit,
+	rows.from += ` AND NOT EXISTS(SELECT 1 FROM support_report_occurrences n WHERE ` + same + ` AND (n.created_at,n.id)>(o.created_at,o.id))`
+	p.Counted, p.References, p.NextAfter, err = newest(ctx, tx, rows, "o.created_at", "o.id", `o.support_reference,o.created_at,o.owner_id,coalesce(u.display_name,''),coalesce(u.primary_email,''),
+ (SELECT count(*) FROM support_report_occurrences n WHERE `+same+`),g.component,g.operation,g.code,o.release
+ FROM p JOIN support_report_occurrences o ON o.id=p.id JOIN support_report_groups g ON g.owner_id=o.owner_id AND g.fingerprint=o.fingerprint LEFT JOIN users u ON u.id=o.owner_id`, after, limit,
 		func(v *SupportReference) []any {
-			return []any{&v.Reference, &v.LastSeen, &v.Owner.ID, &v.Owner.Name, &v.Owner.Email, &v.Reports, &v.Component, &v.Operation, &v.Code, &v.Release}
+			return []any{&v.id, &v.Reference, &v.LastSeen, &v.Owner.ID, &v.Owner.Name, &v.Owner.Email, &v.Reports, &v.Component, &v.Operation, &v.Code, &v.Release}
 		})
 	return p, err
 }

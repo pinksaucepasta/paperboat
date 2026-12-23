@@ -37,7 +37,7 @@ export default function UsersPage() {
           search={{ value: typed, onChange: setQ, placeholder: "Search by name or email" }}
           filters={[
             { key: "state", label: "State", value: state || undefined, onChange: (v) => setState(v ?? ""), options: { active: "Active", ...(sells && { unpaid: "Payment failed" }), banned: "Banned", deleted: "Deleted" } },
-            { key: "plan", label: "Plan", value: plan || undefined, onChange: (v) => setPlan(v ?? ""), options: { free: "Free", pro: "Paid or given" } },
+            ...(sells ? [{ key: "plan", label: "Plan", value: plan || undefined, onChange: (v?: string) => setPlan(v ?? ""), options: { free: "Free", pro: "Paid or given" } }] : []),
           ]}
           summary={list.data && `${formatCount(list.data.total)}${list.data.total_capped ? "+" : ""} users`}
         />
@@ -60,7 +60,7 @@ export default function UsersPage() {
                 />
               ),
             },
-            { header: "Plan", className: "hidden w-36 sm:table-cell", cell: (a) => (paymentFailed(a.billing_state) ? <span className="text-destructive">Payment failed</span> : planName(a.plan)) },
+            ...(sells ? [{ header: "Plan", className: "hidden w-36 sm:table-cell", cell: (a: Schemas["OperatorAccount"]) => (paymentFailed(a.billing_state) ? <span className="text-destructive">Payment failed</span> : planName(a.plan)) }] : []),
             { header: "Machines", className: "hidden w-28 md:table-cell", cell: (a) => a.machines },
             { header: "Last seen", className: "w-36", cell: (a) => <Time iso={a.last_seen_at} relative /> },
             { header: "Joined", className: "hidden w-36 lg:table-cell", cell: (a) => <Time iso={a.created_at} relative /> },

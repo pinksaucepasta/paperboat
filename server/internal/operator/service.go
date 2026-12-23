@@ -100,7 +100,7 @@ func (s *Service) Read(ctx context.Context, actor auth.User, kind, target, after
 	}
 	var value any
 	var readErr error
-	err := s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+	err := s.store.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var role auth.Role
 		var status string
 		if err := tx.QueryRow(ctx, `SELECT role,status FROM operator_accounts WHERE id=$1`, actor.ID).Scan(&role, &status); err != nil {

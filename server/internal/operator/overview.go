@@ -34,7 +34,7 @@ type Overview struct {
 	Machines   OverviewMachines   `json:"machines"`
 	Users      *OverviewCustomers `json:"users,omitempty"`
 	Teams      *OverviewCustomers `json:"teams,omitempty"`
-	// TrafficMonthBytes is what our own servers, also those removed since, carried since the first UTC day of this month.
+	// TrafficMonthBytes is what our own servers, as Regions lists them, carried since the first UTC day of this month.
 	TrafficMonthBytes *int64           `json:"traffic_month_bytes,omitempty"`
 	Release           *OverviewRelease `json:"release,omitempty"`
 }
@@ -68,11 +68,14 @@ func (s *Service) readOverview(ctx context.Context, tx *db.Tx, role auth.Role) (
  WHERE d.node_id IN (SELECT node_id FROM selfhost_installations WHERE scope_kind='global') AND d.day>=date_trunc('month',$1::timestamptz AT TIME ZONE 'UTC')::date`, s.now()).Scan(out.TrafficMonthBytes); err != nil {
 		return out, err
 	}
-	rollouts, err := s.readFleetRollouts(ctx, tx)
-	if err != nil || len(rollouts.Rollouts) == 0 {
+	releases, err := readReleases(ctx, tx)
+	if err != nil || len(releases) == 0 {
 		return out, err
 	}
-	r := rollouts.Rollouts[0]
+	r := releases[0]
+	if err := s.countMachines(ctx, tx, &r); err != nil {
+		return out, err
+	}
 	out.Release = &OverviewRelease{Version: r.Version, Updated: r.Updated, Machines: r.Updated + r.Older + r.Other}
 	return out, nil
 }
