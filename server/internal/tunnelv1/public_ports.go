@@ -18,15 +18,12 @@ import (
 // publicPortProtocol reports whether a route of protocol has a public port of its own.
 func publicPortProtocol(protocol string) bool { return protocol == "tcp" || protocol == "udp" }
 
-// checkPublicPortLimit refuses one more public TCP, or public UDP, tunnel over the plan.
-func checkPublicPortLimit(ctx context.Context, tx *db.Tx, scope planlimits.Scope, protocol string) error {
-	switch protocol {
-	case "tcp":
-		return planlimits.CheckTx(ctx, tx, scope, planlimits.PublicTCP)
-	case "udp":
-		return planlimits.CheckTx(ctx, tx, scope, planlimits.PublicUDP)
+// checkPublicPortLimit refuses a route of protocol that makes one more tunnel with public TCP or UDP than the plan has.
+func checkPublicPortLimit(ctx context.Context, tx *db.Tx, scope planlimits.Scope, tunnelID, protocol string) error {
+	if !publicPortProtocol(protocol) {
+		return nil
 	}
-	return nil
+	return planlimits.CheckRawTunnelTx(ctx, tx, scope, tunnelID)
 }
 
 // EntryRegion is where visitors of a tunnel's public TCP and UDP ports come in.

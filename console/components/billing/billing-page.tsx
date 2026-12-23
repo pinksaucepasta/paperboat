@@ -215,8 +215,7 @@ function Plan({
           <Row label="Machines">{formatLimit(billing.limits.machines)}</Row>
           <Row label="Previews & tunnels">{formatLimit(billing.limits.publications)}</Row>
           <Row label="Browser terminals">{formatLimit(billing.limits.browser_terminals)}</Row>
-          <Row label="Public TCP tunnels">{formatLimit(billing.limits.public_tcp)}</Row>
-          <Row label="Public UDP tunnels">{formatLimit(billing.limits.public_udp)}</Row>
+          <Row label="TCP and UDP tunnels">{formatLimit(billing.limits.raw_tunnels)}</Row>
         </>
       )}
       {!ended && <PlanActions workspace={workspace} billing={billing} />}

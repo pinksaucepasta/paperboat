@@ -6,7 +6,7 @@ import { queryKeys } from "@/lib/query-keys"
 import { api, idempotencyKey, type Data, type Schemas, type Workspace } from "@/lib/api"
 import type { components } from "@/lib/api-schema"
 
-/** `limit` is null where the plan is unlimited (public_tcp and public_udp: only on your own tunnel edge). */
+/** `limit` is null where the plan is unlimited (raw_tunnels: only on your own tunnel edge). */
 type Limit = { used: number; limit: number | null; granted?: boolean; self_hosted?: boolean }
 /** The server's product caps. `seats` is a range (`min` to `limit`); it, `team_members` and `invitations` are on teams only. */
 type ProductLimitKind =
@@ -191,14 +191,13 @@ export function formatPrice(product: BillingProduct) {
 }
 
 /** The rows of a plan card, the same on every card. */
-const planRow = (traffic: string, relayMbit: number, limit: (kind: "machines" | "publications" | "browser_terminals" | "public_tcp" | "public_udp") => string) => [
+const planRow = (traffic: string, relayMbit: number, limit: (kind: "machines" | "publications" | "browser_terminals" | "raw_tunnels") => string) => [
   { label: "Traffic included", value: traffic },
   { label: "Relay speed", value: formatSpeed(relayMbit) },
   { label: "Machines", value: limit("machines") },
   { label: "Previews & tunnels", value: limit("publications") },
   { label: "Browser terminals", value: limit("browser_terminals") },
-  { label: "Public TCP tunnels", value: limit("public_tcp") },
-  { label: "Public UDP tunnels", value: limit("public_udp") },
+  { label: "TCP and UDP tunnels", value: limit("raw_tunnels") },
 ]
 
 export const planLabels = planRow("", 0, () => "").map(({ label }) => label)

@@ -105,7 +105,7 @@ export const tailscale: Product = {
     },
     {
       title: "Public links on your own domains",
-      body: "Previews and permanent tunnels use your domain on every plan, with HTTP/1–3, gRPC, TLS passthrough and raw TCP and UDP, and a request inspector.",
+      body: "Previews and permanent tunnels use your domain on every plan, with HTTP/1–3, gRPC, TLS passthrough, TCP and UDP, and a request inspector.",
     },
     {
       title: "Recordings on every plan",

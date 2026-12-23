@@ -5914,7 +5914,7 @@ export interface paths {
         put?: never;
         /**
          * Operator grant bandwidth or override a limit
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Operator-Target is the workspace id (`personal:<account>` or `team:<team>`). `entitlement` is `bandwidth` (amount in bytes, added to the allowance together with other running bandwidth grants), `throttle_lift` (amount 1: lifts the workspace's bandwidth throttle while it runs) or one of machines, publications, browser_terminals, public_tcp, seats (teams), viewers_per_terminal (amount is the limit; it replaces the plan's value and an earlier override of that kind). `ends_at` (RFC 3339, in the future) ends it by itself; without it the grant runs until revoked. Enforcement reads the grants table: no other change is needed.
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Operator-Target is the workspace id (`personal:<account>` or `team:<team>`). `entitlement` is `bandwidth` (amount in bytes, added to the allowance together with other running bandwidth grants), `throttle_lift` (amount 1: lifts the workspace's bandwidth throttle while it runs) or one of machines, publications, browser_terminals, raw_tunnels, seats (teams), viewers_per_terminal (amount is the limit; it replaces the plan's value and an earlier override of that kind). `ends_at` (RFC 3339, in the future) ends it by itself; without it the grant runs until revoked. Enforcement reads the grants table: no other change is needed.
          */
         post: operations["post_v1_admin_billing_workspaces_workspace_id_entitlements"];
         delete?: never;
@@ -12838,7 +12838,7 @@ export interface components {
             carrier: components["schemas"]["InspectorCarrierRoute"];
         };
         BillingWorkspace: {
-            /** @description Per-plan count limits with current use. machines: live machines; publications: active previews and tunnels together; browser_terminals: console terminals open through the edge. public_tcp and public_udp: concurrent public TCP and public UDP tunnels, counted apart. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace. */
+            /** @description Per-plan count limits with current use. machines: live machines; publications: active previews and tunnels together; browser_terminals: console terminals open through the edge. raw_tunnels: concurrent tunnels with a public TCP or UDP route, each counted once. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace. */
             limits: {
                 machines: {
                     used: number;
@@ -12867,18 +12867,9 @@ export interface components {
                     /** @description The workspace runs its own edges, so what goes through them is not limited (limit is null). */
                     self_hosted?: boolean;
                 };
-                public_tcp: {
+                raw_tunnels: {
                     used: number;
-                    /** @description Plan limit on concurrent public TCP tunnels (per seat, pooled, for a team); null when the workspace's tunnel edge is self-hosted (not limited). */
-                    limit: number | null;
-                    /** @description The limit is an operator's override, not the plan's. */
-                    granted?: boolean;
-                    /** @description The workspace runs its own edges, so what goes through them is not limited (limit is null). */
-                    self_hosted?: boolean;
-                };
-                public_udp: {
-                    used: number;
-                    /** @description Plan limit on concurrent public UDP tunnels (per seat, pooled, for a team); null when the workspace's tunnel edge is self-hosted (not limited). */
+                    /** @description Plan limit on concurrent TCP and UDP tunnels (per seat, pooled, for a team); null when the workspace's tunnel edge is self-hosted (not limited). */
                     limit: number | null;
                     /** @description The limit is an operator's override, not the plan's. */
                     granted?: boolean;
@@ -13061,13 +13052,12 @@ export interface components {
                 relay_mbit: number;
                 /** @description Speed in Mbit/s once the included traffic is used up. */
                 throttle_mbit: number;
-                /** @description Count limits; null is unlimited. public_tcp and public_udp are per seat for a team. */
+                /** @description Count limits; null is unlimited. raw_tunnels is per seat for a team. */
                 limits: {
                     machines: number | null;
                     publications: number | null;
                     browser_terminals: number | null;
-                    public_tcp: number | null;
-                    public_udp: number | null;
+                    raw_tunnels: number | null;
                 };
             };
         };
@@ -15882,7 +15872,7 @@ export interface components {
              * @description grant only.
              * @enum {string}
              */
-            entitlement?: "bandwidth" | "throttle_lift" | "machines" | "publications" | "browser_terminals" | "public_tcp" | "public_udp" | "seats" | "viewers_per_terminal" | "sso" | "scim";
+            entitlement?: "bandwidth" | "throttle_lift" | "machines" | "publications" | "browser_terminals" | "raw_tunnels" | "seats" | "viewers_per_terminal" | "sso" | "scim";
             /**
              * Format: int64
              * @description grant only: bytes for bandwidth, else the limit; at least 1, and seats at most 128 (the most a team can hold).

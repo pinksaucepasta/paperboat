@@ -419,7 +419,7 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 			return err
 		}
 		if input.AccessMode == AccessPublic {
-			if err := checkPublicPortLimit(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, input.Origin.Scheme); err != nil {
+			if err := checkPublicPortLimit(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, input.TunnelID, input.Origin.Scheme); err != nil {
 				return err
 			}
 		}

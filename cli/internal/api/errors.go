@@ -73,7 +73,7 @@ func apiErrorMessageFor(code string, status int, details map[string]any) string 
 	}
 	billing := billingURL(details)
 	switch code {
-	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached", "public_udp_limit_reached":
+	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached":
 		return planLimitMessage(code, details, billing)
 	case "update_required":
 		// The server's own refusal names the floor like the CLI's cached-policy check does (cmd/pb/update_policy.go):
@@ -117,11 +117,10 @@ func transferBytes(bytes int64) string {
 	return strings.TrimSuffix(value, ".0") + " GB"
 }
 
-// PublicTCPNeedsPro, PublicUDPNeedsPro and BrowserPublicNeedsPro are the server's Free-plan refusals (server httpapi, same text): each
+// RawTunnelsNeedPro and BrowserPublicNeedsPro are the server's Free-plan refusals (server httpapi, same text): each
 // names Pro, the self-hosted edge that lifts the limit, and the private way.
 const (
-	PublicTCPNeedsPro     = "Public TCP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`). To reach the port privately from your own machines, use the machine's private address (`pb resolve <machine>` shows its 127.100.x.y address)."
-	PublicUDPNeedsPro     = "Public UDP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`)."
+	RawTunnelsNeedPro     = "TCP and UDP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`). To reach the port privately from your own machines, use the machine's private address (`pb resolve <machine>` shows its 127.100.x.y address)."
 	BrowserPublicNeedsPro = "On the free plan, browser visitors must sign in; APIs and webhooks still pass. Upgrade to Pro for fully public. Or run it on your own edge: self-hosted edges have no plan limits (`pb edge --help`)."
 )
 
@@ -130,7 +129,7 @@ const (
 // package that decode the server's error envelope themselves (machine bootstrap). Other codes: nil.
 func PlanLimitRefusal(status int, code string, details map[string]any) *APIError {
 	switch code {
-	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "public_tcp_limit_reached", "public_udp_limit_reached":
+	case "machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached":
 		return &APIError{Status: status, Code: code, Message: apiErrorMessageFor(code, status, details), Details: details}
 	}
 	return nil
@@ -141,10 +140,8 @@ func planLimitMessage(code string, details map[string]any, billing string) strin
 	limit, _ := details["limit"].(float64)
 	message := apiErrorMessage(code, http.StatusConflict)
 	if plan, _ := details["plan"].(string); plan == "free" && limit == 0 {
-		if _, ok := details["limit"]; ok && code == "public_tcp_limit_reached" {
-			message = PublicTCPNeedsPro
-		} else if ok && code == "public_udp_limit_reached" {
-			message = PublicUDPNeedsPro
+		if _, ok := details["limit"]; ok && code == "raw_tunnels_limit_reached" {
+			message = RawTunnelsNeedPro
 		}
 	}
 	if limit >= 1 && limit == float64(int64(limit)) {
@@ -153,10 +150,8 @@ func planLimitMessage(code string, details map[string]any, billing string) strin
 			message = fmt.Sprintf("This workspace's plan allows %d machines. Remove machines you no longer use (`pb machine revoke <machine>`) or upgrade.", int64(limit))
 		case "preview_limit_reached":
 			message = fmt.Sprintf("This workspace's plan allows %d running previews and tunnels. Stop one you no longer need, or upgrade.", int64(limit))
-		case "public_tcp_limit_reached":
-			message = fmt.Sprintf("This workspace's plan allows %d public TCP tunnels. Stop one you no longer need, upgrade, or run your own tunnel edge (self-hosted tunnels are not limited).", int64(limit))
-		case "public_udp_limit_reached":
-			message = fmt.Sprintf("This workspace's plan allows %d public UDP tunnels. Stop one you no longer need, upgrade, or run your own tunnel edge (self-hosted tunnels are not limited).", int64(limit))
+		case "raw_tunnels_limit_reached":
+			message = fmt.Sprintf("This workspace's plan allows %d TCP and UDP tunnels. Stop one you no longer need, upgrade, or run your own tunnel edge (self-hosted tunnels are not limited).", int64(limit))
 		default:
 			message = fmt.Sprintf("This workspace's plan allows %d open browser terminals. Close one you no longer need, or upgrade.", int64(limit))
 		}
@@ -232,8 +227,7 @@ var publicAPIMessages = map[string]string{
 	"team_limit":                      "Team capacity reached. Remove an entry the team no longer uses, then retry.",
 	"machine_limit_reached":           "This workspace's plan machine limit is reached. Remove machines you no longer use (`pb machine revoke <machine>`) or upgrade under Billing in the Paperboat console.",
 	"browser_terminal_limit_reached":  "This workspace's plan limit for open browser terminals is reached. Close one you no longer need, or upgrade under Billing in the Paperboat console.",
-	"public_tcp_limit_reached":        "This workspace's plan limit for public TCP tunnels is reached. Stop one you no longer need, upgrade under Billing in the Paperboat console, or run your own tunnel edge (self-hosted tunnels are not limited).",
-	"public_udp_limit_reached":        "This workspace's plan limit for public UDP tunnels is reached. Stop one you no longer need, upgrade under Billing in the Paperboat console, or run your own tunnel edge (self-hosted tunnels are not limited).",
+	"raw_tunnels_limit_reached":       "This workspace's plan limit for TCP and UDP tunnels is reached. Stop one you no longer need, upgrade under Billing in the Paperboat console, or run your own tunnel edge (self-hosted tunnels are not limited).",
 	"preview_limit_reached":           "This workspace's plan limit for running previews and tunnels is reached. Stop one you no longer need, or upgrade under Billing in the Paperboat console.",
 	"preview_ended":                   "This preview has ended or is already permanent (`pb tunnel list`). Share the app again with `pb preview`, or make a tunnel with `pb tunnel create`.",
 	"preview_not_permanent":           "This preview cannot be made permanent: a tunnel does not serve a shared file, and a TCP tunnel has no list of people. Share the app itself with `pb tunnel create`.",

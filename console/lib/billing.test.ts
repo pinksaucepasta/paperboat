@@ -15,7 +15,7 @@ const plan = (over: object, limits: object) =>
       allowance_bytes: 70e9,
       relay_mbit: 50,
       throttle_mbit: 0.512,
-      limits: { machines: 1200, publications: 30, browser_terminals: 40, public_tcp: 5, public_udp: 6, ...limits },
+      limits: { machines: 1200, publications: 30, browser_terminals: 40, raw_tunnels: 5, ...limits },
     },
     ...over,
   }) as unknown as BillingProduct
@@ -28,8 +28,7 @@ const free = {
     machines: { used: 2, limit: 100 },
     publications: { used: 0, limit: 3 },
     browser_terminals: { used: 0, limit: 4 },
-    public_tcp: { used: 0, limit: 0 },
-    public_udp: { used: 0, limit: 0 },
+    raw_tunnels: { used: 0, limit: 0 },
   },
 } as unknown as BillingWorkspace
 const values = (rows: { label: string; value: string }[]) => rows.map(({ value }) => value)

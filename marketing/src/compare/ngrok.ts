@@ -56,7 +56,7 @@ export const ngrok: Product = {
     {
       label: "Protocols",
       them: { text: "HTTP, TCP and TLS; TLS endpoints from Hobbyist", source: sources.pricing },
-      us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, raw TCP and UDP",
+      us: "HTTP/1–3, WebSocket, gRPC, TLS passthrough, TCP and UDP",
     },
     {
       label: "Links just for you or your team",
@@ -196,7 +196,7 @@ export const ngrok: Product = {
       a: "A Paperboat link can be public, just for you, or for your team. For visitors who sign in through an identity provider you choose, ngrok's OAuth action is built for that.",
     },
     {
-      q: "Does Paperboat have raw TCP endpoints?",
+      q: "Does Paperboat have TCP endpoints?",
       a: "Yes. A tunnel can have a tcp or udp route with its own public port, and a tls route that passes your app's own TLS through.",
     },
     {

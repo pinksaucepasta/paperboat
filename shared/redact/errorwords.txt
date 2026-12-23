@@ -5765,9 +5765,7 @@ public_key_sha256
 public_keys
 public_listener_capacity
 public_port
-public_tcp
 public_tcp_idle_timeout
-public_tcp_limit_reached
 public_tcp_listener
 public_tcp_listener_failed
 public_tcp_listener_id
@@ -5777,10 +5775,8 @@ public_tcp_reconcile
 public_tcp_reconcile_failed
 public_tcp_stream
 public_tcp_stream_failed
-public_udp
 public_udp_channel
 public_udp_clients
-public_udp_limit_reached
 public_udp_packets_refused
 public_wildcard
 publication
@@ -5900,6 +5896,8 @@ raw_frames
 raw_missing
 raw_too_large
 raw_truncated
+raw_tunnels
+raw_tunnels_limit_reached
 rcode
 re-authentication
 re-enrol
