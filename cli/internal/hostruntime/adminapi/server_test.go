@@ -106,6 +106,10 @@ func validArgs(op Op) json.RawMessage {
 	switch op {
 	case OpSetUser:
 		return json.RawMessage(`{"user":"bob"}`)
+	case OpJoinVersion:
+		return json.RawMessage(`{"version":"2026.12.10.1"}`)
+	case OpToServerVersion:
+		return json.RawMessage(`{"agreed":"2026.12.10.1"}`)
 	case OpRecipeBind:
 		return json.RawMessage(`{"token":"pbr_abc"}`)
 	case OpKeepAwake:

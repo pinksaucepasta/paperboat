@@ -48,7 +48,7 @@ func newTestTUFRepositoryForMetadataVersion(t *testing.T, body []byte, version s
 }
 
 // testChannelRelease is one signed pb target: version's body in a release channel. indexChannel, when set, is a
-// wrong channel signed into its release index (an invalid target).
+// wrong channel signed into its release index (an invalid target). Without a channel, body is a version's own signed file.
 type testChannelRelease struct {
 	channel, version string
 	body             []byte
@@ -89,6 +89,18 @@ func newTestTUFRepositoryChannels(t *testing.T, releases []testChannelRelease, e
 	files := map[string][]byte{}
 	for _, release := range releases {
 		version, body := release.version, release.body
+		if release.channel == "" {
+			path := releaseindex.VersionTargetPath(version)
+			info, err := metadata.TargetFile().FromBytes(path, body, "sha256")
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw := json.RawMessage(`{"repository":"example/paperboat"}`)
+			info.Custom, info.Path = &raw, path
+			targets.Signed.Targets[path] = info
+			files["/example/paperboat/releases/download/selfhost-"+version+"/"+releaseindex.VersionFile] = body
+			continue
+		}
 		assetName := releaseindex.AssetName(platform, architecture)
 		targetPath := releaseindex.TargetPath(release.channel, platform, architecture)
 		info, err := metadata.TargetFile().FromBytes(targetPath, body, "sha256")

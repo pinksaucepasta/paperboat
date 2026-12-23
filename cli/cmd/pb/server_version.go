@@ -40,13 +40,14 @@ const (
 
 // The parts of a join a test replaces.
 var (
-	adminCall     = adminapi.Call
-	runElevated   = adminclient.RunElevated
-	restartJoined = startInstalledPB
+	registeredServer = readRegisteredServer
+	adminCall        = adminapi.Call
+	runElevated      = adminclient.RunElevated
+	restartJoined    = startInstalledPB
 )
 
-// registeredServer is the server this computer belongs to, "" when it belongs nowhere.
-func registeredServer() (string, error) {
+// readRegisteredServer is the server this computer belongs to, "" when it belongs nowhere.
+func readRegisteredServer() (string, error) {
 	store, err := runtimeIdentityStore()
 	if err != nil {
 		return "", err
