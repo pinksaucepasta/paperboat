@@ -131,7 +131,7 @@ func TestTeamRolesOverConsoleRoutes(t *testing.T) {
 	roles := []struct{ letter, account, stored string }{{"O", "roles_owner", "admin"}, {"A", "roles_admin", "admin"}, {"B", "roles_billing", "billing"}, {"U", "roles_auditor", "auditor"}, {"M", "roles_member", "member"}}
 	for _, account := range []string{"roles_owner", "roles_admin", "roles_billing", "roles_auditor", "roles_member", "roles_extra"} {
 		exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,display_name,email_verified,status) VALUES($1,$1,$1||'@example.test',$1,true,'active')`, account)
-		exec(`INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,expires_at,workos_session_id,workos_access_expires_at) VALUES('session_'||$1,$1,$2,$3,now()+interval '1 day','session_'||$1,now()+interval '1 day')`, account, hash(account), hash(account+"-csrf"))
+		exec(`INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,expires_at,workos_session_id,workos_access_expires_at) VALUES('session_'||$1,$1,$2,$3,now()+interval '1 day','session_'||replace($1,'_',''),now()+interval '1 day')`, account, hash(account), hash(account+"-csrf"))
 	}
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES('roles-team','roles_owner',1)`)
 	for _, role := range roles {
