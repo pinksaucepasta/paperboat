@@ -239,6 +239,45 @@ type Ban struct {
 	LiftedBy       sql.NullString
 }
 
+type BandwidthEvent struct {
+	Operation     pgtype.UUID
+	PathID        pgtype.UUID
+	WorkspaceHash int64
+	MachineHash   int64
+	UploadBytes   int64
+	DownloadBytes int64
+	IntervalStart time.Time
+	IntervalEnd   time.Time
+}
+
+type BandwidthHourly struct {
+	WorkspaceHash int64
+	BucketStart   time.Time
+	PathID        pgtype.UUID
+	UploadBytes   int64
+	DownloadBytes int64
+	LastEnd       time.Time
+	Events        int32
+	IsDay         bool
+}
+
+type BandwidthPath struct {
+	ID              pgtype.UUID
+	LastSeen        time.Time
+	WorkspaceID     string
+	ResourceKind    string
+	ResourceID      string
+	ResourceRouteID string
+	MachineID       string
+	Mode            string
+	Hosting         string
+	NodeID          string
+	ActorAccountID  string
+	ResourceName    string
+	MachineName     string
+	NodeName        string
+}
+
 type BillingCheckoutReservation struct {
 	ID                 string
 	UserID             string

@@ -8,8 +8,8 @@ import (
 // ResourceBandwidthWindow is how long workspace usage history is kept.
 const ResourceBandwidthWindow = 90 * 24 * time.Hour
 
-// ResourceBandwidthExactWindow is how long it is kept as the reports arrived. Older history is merged into one row per
-// hour, resource and path. A day more than the 7-day delivery window of an edge or native report, so a late replay of a
+// ResourceBandwidthExactWindow is how long it is kept as the reports arrived; older history is one row per hour
+// and path. A day more than the 7-day delivery window of an edge or native report, so a late replay of a
 // report finds its row and adds nothing.
 const ResourceBandwidthExactWindow = 8 * 24 * time.Hour
 

@@ -43,7 +43,7 @@ func TestNativeRelayBytesAreRecordedAndChargedOncePostgres(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		for _, q := range []string{
-			`DELETE FROM resource_bandwidth_events WHERE machine_id=$1`,
+			`DELETE FROM bandwidth_events WHERE machine_hash=hashtextextended($1,0)`,
 			`DELETE FROM native_usage_reporting_status WHERE machine_id=$1`,
 			`DELETE FROM native_usage_authorities WHERE machine_id=$1`,
 			`DELETE FROM user_machine_access_sessions WHERE user_machine_id=$1`,
@@ -81,7 +81,7 @@ func TestNativeRelayBytesAreRecordedAndChargedOncePostgres(t *testing.T) {
 	want := func(up, down int64, why string) {
 		t.Helper()
 		var gotUp, gotDown int64
-		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(sum(upload_bytes),0),coalesce(sum(download_bytes),0) FROM resource_bandwidth_events WHERE machine_id=$1`, machine).Scan(&gotUp, &gotDown); err != nil {
+		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(sum(upload_bytes),0),coalesce(sum(download_bytes),0) FROM bandwidth_events JOIN bandwidth_paths ON id=path_id WHERE machine_id=$1`, machine).Scan(&gotUp, &gotDown); err != nil {
 			t.Fatal(err)
 		}
 		if gotUp != up || gotDown != down {

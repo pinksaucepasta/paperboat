@@ -588,6 +588,9 @@ bad_refresh_token
 bad_request
 balance_and_payouts
 bandwidth
+bandwidth_events
+bandwidth_hourly
+bandwidth_paths
 bandwidth_quota_exhausted
 bandwidth_throttled
 bandwidthgate
@@ -6434,9 +6437,6 @@ resolving
 resource
 resource_absolute_lifetime
 resource_authorize
-resource_bandwidth_events
-resource_bandwidth_hourly
-resource_bandwidth_rollup
 resource_conflict
 resource_deleted
 resource_denied

@@ -51,7 +51,7 @@ func TestPostgresBandwidthHistory(t *testing.T) {
 	exec(`INSERT INTO control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready) VALUES($1,'test','1.0','usage-epoch','ready',true)`, node)
 	exec(`INSERT INTO selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete) VALUES($1,$2,decode(repeat('aa',32),'hex'),decode(repeat('bb',32),'hex'),decode('01','hex'),'Student relay','relay','account',$3,$1,true)`, "installation_"+suffix, node, a)
 	defer func() {
-		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM resource_bandwidth_events WHERE workspace_id IN ($1,$2)`, "personal:"+a, "personal:"+b)
+		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM bandwidth_events WHERE workspace_hash IN (hashtextextended($1,0),hashtextextended($2,0))`, "personal:"+a, "personal:"+b)
 		for _, query := range []string{`DELETE FROM native_usage_authorities WHERE machine_id=$1`, `DELETE FROM native_usage_reporting_status WHERE machine_id=$1 OR machine_id=$1||'_retired'`, `DELETE FROM user_machine_access_sessions WHERE user_machine_id=$1`, `DELETE FROM user_machines WHERE id=$1`} {
 			_, _ = store.SQL().ExecContext(ctx, query, machine)
 		}
@@ -270,7 +270,7 @@ func TestPostgresBandwidthHistory(t *testing.T) {
 		t.Fatal("retired owned relay's historical identity lost")
 	}
 	t.Run("resource and path continuation", func(t *testing.T) {
-		insert := `INSERT INTO resource_bandwidth_events(operation_id,workspace_id,resource_kind,resource_id,resource_name,machine_id,machine_name,mode,hosting,node_id,node_name,upload_bytes,download_bytes,interval_start,interval_end) VALUES($1,$2,'paging',$3,$3,$4,'Machine','relay','managed',$5,$5,1,2,$6,$7)`
+		insert := `SELECT record_bandwidth($1,$2,'paging',$3,$3,'',$4,'Machine','relay','managed',$5,$5,1,2,$6,$7,NULL)`
 		for i := 0; i < 201; i++ {
 			id := fmt.Sprintf("page_%03d", i)
 			exec(insert, "paging_"+suffix+id, "personal:"+a, id, machine, "node", now, now.Add(30*time.Second))
@@ -286,7 +286,7 @@ func TestPostgresBandwidthHistory(t *testing.T) {
 		}{
 			{"direct", "none", 7, 11}, {"edge", "self_hosted", 13, 17}, {"relay", "self_hosted", 19, 23},
 		} {
-			exec(`INSERT INTO resource_bandwidth_events(operation_id,workspace_id,resource_kind,resource_id,resource_name,machine_id,machine_name,mode,hosting,node_id,node_name,upload_bytes,download_bytes,interval_start,interval_end) VALUES($1,$2,'paging','page_200','page_200',$3,'Machine',$4,$5,'','',$6,$7,$8,$9)`, fmt.Sprintf("aggregate_%s_%d", suffix, i), "personal:"+a, machine, path.mode, path.hosting, path.upload, path.download, now, now.Add(30*time.Second))
+			exec(`SELECT record_bandwidth($1,$2,'paging','page_200','page_200','',$3,'Machine',$4,$5,'','',$6,$7,$8,$9,NULL)`, fmt.Sprintf("aggregate_%s_%d", suffix, i), "personal:"+a, machine, path.mode, path.hosting, path.upload, path.download, now, now.Add(30*time.Second))
 		}
 		query := Query{Start: now, End: now.Add(time.Minute), ResourceKind: "paging", Limit: 200}
 		first, err := service.Get(ctx, a, scope, query)
