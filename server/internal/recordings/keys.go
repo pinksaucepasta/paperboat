@@ -18,6 +18,15 @@ import (
 // memberTx returns account's role in team, refusing non-members, deleted or suspended teams, and teams without the
 // paid entitlement when paid is required.
 func memberTx(ctx context.Context, tx *db.Tx, account, team string, permission teams.Permission) (string, error) {
+	role, err := membershipTx(ctx, tx, account, team, permission)
+	if err != nil {
+		return "", err
+	}
+	return role, teams.SSOGuardTx(ctx, tx, team, account)
+}
+
+// membershipTx is memberTx without the team's SSO session check.
+func membershipTx(ctx context.Context, tx *db.Tx, account, team string, permission teams.Permission) (string, error) {
 	var role *string
 	var paid bool
 	err := tx.QueryRow(ctx, `SELECT (SELECT CASE WHEN t.owner_account = $2 THEN 'owner' ELSE m.role END FROM team_members m WHERE m.team_id = t.team_id AND m.account_id = $2 AND m.active), team_paid_entitled(t.team_id)
@@ -34,7 +43,7 @@ func memberTx(ctx context.Context, tx *db.Tx, account, team string, permission t
 	if !paid {
 		return "", ErrNeedsTeam
 	}
-	return *role, teams.SSOGuardTx(ctx, tx, team, account)
+	return *role, nil
 }
 
 func (s *Service) sharingKeyTx(ctx context.Context, tx *db.Tx, account string) ([]byte, error) {
@@ -81,10 +90,11 @@ func (s *Service) KeyState(ctx context.Context, account, workspace string) (reco
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
 		out = start
-		team, _, err := scopeTx(ctx, tx, account, workspace, teams.PermissionTeamRead)
+		team, role, err := scopeTx(ctx, tx, account, workspace, teams.PermissionTeamRead)
 		if err != nil {
 			return err
 		}
+		out.CanCreate = teams.Allowed(role, teams.PermissionSecurityManage)
 		// Only the owner starts a recording on a personal machine.
 		adminsOnly := isPersonalScope(team)
 		if !adminsOnly {
@@ -208,12 +218,12 @@ func (s *Service) CreateKey(ctx context.Context, account, workspace string, in r
 		if err := s.grantTx(ctx, tx, account, team, k.Generation, in.Grants, true); err != nil {
 			return err
 		}
-		action := "recording_key_rotated"
+		action := "recording.key_rotated"
 		switch {
 		case k.Generation == 1:
-			action = "recording_key_created"
+			action = "recording.key_created"
 		case reset:
-			action = "recording_key_reset"
+			action = "recording.key_reset"
 		}
 		if err := auditTx(ctx, tx, account, team, action, "recording-key-"+strconv.FormatInt(k.Generation, 10), map[string]any{"generation": k.Generation, "rows": len(in.Grants)}); err != nil {
 			return err
@@ -261,7 +271,7 @@ func (s *Service) PutGrants(ctx context.Context, account, workspace string, in r
 		if err := s.grantTx(ctx, tx, account, team, in.Generation, in.Grants, false); err != nil {
 			return err
 		}
-		return auditTx(ctx, tx, account, team, "recording_key_granted", "recording-grants-"+strconv.FormatInt(s.now().UnixNano(), 10), map[string]any{"generation": in.Generation, "rows": len(in.Grants)})
+		return auditTx(ctx, tx, account, team, "recording.access_granted", "recording-grants-"+strconv.FormatInt(s.now().UnixNano(), 10), map[string]any{"generation": in.Generation, "rows": len(in.Grants)})
 	})
 }
 
@@ -318,7 +328,7 @@ func (s *Service) PutSettings(ctx context.Context, account, workspace string, in
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
-		if err := auditTx(ctx, tx, account, team, "recording_settings_changed", "recording-settings-"+strconv.FormatInt(s.now().UnixNano(), 10), map[string]any{"manual_start": in.ManualStart}); err != nil {
+		if err := auditTx(ctx, tx, account, team, "recording.settings_changed", "recording-settings-"+strconv.FormatInt(s.now().UnixNano(), 10), map[string]any{"manual_start": in.ManualStart}); err != nil {
 			return err
 		}
 		return publishPolicyTx(ctx, tx, team)

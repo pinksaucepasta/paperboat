@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 )
@@ -38,6 +39,8 @@ type EnrollmentService struct {
 	issuer        string
 	encryptionKey string
 	clock         func() time.Time
+	// waits remembers the identities of machines that hold an events wait (VerifyMachineWait); nil reads them each time.
+	waits *machineevents.Cache[waitIdentity]
 }
 
 type EnrollmentGrant struct {
@@ -191,7 +194,7 @@ func (s *EnrollmentService) Issue(ctx context.Context, actorID, operationKey, en
 		if err != nil {
 			return err
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actorID, ActorType: audit.ActorUser, EventType: "helper.enrollment_issued", ResourceType: "helper", ResourceID: helperID, IdempotencyKey: "helper.enrollment_issued:" + enrollmentID, Metadata: map[string]any{"environment_id": environmentID, "expires_at": expiresAt}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actorID, ActorType: audit.ActorUser, EventType: "server.enrollment_issued", ResourceType: "helper", ResourceID: helperID, IdempotencyKey: "server.enrollment_issued:" + enrollmentID, Metadata: map[string]any{"environment_id": environmentID, "expires_at": expiresAt}})
 	})
 	if errors.Is(err, errEnrollmentReplay) {
 		existing, getErr := s.store.Queries().GetControlHelperEnrollmentByOperationKey(ctx, storedOperationKey)
@@ -320,7 +323,7 @@ func (s *EnrollmentService) Exchange(ctx context.Context, credential string, pub
 		if err != nil {
 			return err
 		}
-		if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "helper.enrollment_consumed", ResourceType: "helper", ResourceID: helper.ID, IdempotencyKey: "helper.enrollment_consumed:" + enrollment.ID, Metadata: map[string]any{"environment_id": helper.EnvironmentID}}); err != nil {
+		if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "server.enrolled", ResourceType: "helper", ResourceID: helper.ID, IdempotencyKey: "server.enrolled:" + enrollment.ID, Metadata: map[string]any{"environment_id": helper.EnvironmentID}}); err != nil {
 			return errors.Join(err, errEnrollmentPersist)
 		}
 		result = HelperIdentity{HelperID: helper.ID, MachineID: machine.ID, EnvironmentID: helper.EnvironmentID, Credential: token, ExpiresAt: expiresAt}
@@ -474,7 +477,7 @@ func (s *EnrollmentService) ReplaceHelper(ctx context.Context, actorID, operatio
 		if _, err := tx.Queries().SetControlHelperReplacementGeneration(ctx, dbsqlc.SetControlHelperReplacementGenerationParams{ID: helperID, OperationKey: sql.NullString{String: replacementOperationKey, Valid: true}, ConnectorGeneration: sql.NullInt64{Int64: generation.Generation, Valid: true}, UpdatedAt: now}); err != nil {
 			return err
 		}
-		if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actorID, ActorType: audit.ActorUser, EventType: "helper.replaced", ResourceType: "helper", ResourceID: helperID, IdempotencyKey: "helper.replaced:" + operationKey, Metadata: map[string]any{"environment_id": environmentID, "connector_generation": generation.Generation}}); err != nil {
+		if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actorID, ActorType: audit.ActorUser, EventType: "server.replaced", ResourceType: "helper", ResourceID: helperID, IdempotencyKey: "server.replaced:" + operationKey, Metadata: map[string]any{"environment_id": environmentID, "connector_generation": generation.Generation}}); err != nil {
 			return err
 		}
 		result = HelperReplacement{EnvironmentID: environmentID, HelperID: helper.ID, ConnectorGeneration: generation.Generation}

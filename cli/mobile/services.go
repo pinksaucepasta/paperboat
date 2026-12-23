@@ -113,7 +113,7 @@ func (i *inventory) lanRows() map[string][]map[string]any {
 	row := func(name, address, target, ports string) map[string]any {
 		out := map[string]any{"name": name, "target": target, "ports": ports}
 		if addr, ok := serviceAddress(address); ok {
-			out["address"], out["host"] = addr.String(), i.lanHosts[addr].name
+			out["address"], out["host"] = addr.String(), i.names.OwnHost(i.lanHosts[addr].name)
 		}
 		return out
 	}

@@ -22,7 +22,7 @@ import {
 import { useShellState } from "@/lib/use-shell-state"
 import { cn } from "@/lib/utils"
 import { InfoTip } from "@/components/info-tip"
-import { StatusDot } from "@/components/machine-status"
+import { StatusDot } from "@/components/status-dot"
 import { Section, SettingRow } from "@/components/section"
 import { StopAndSwitch, SwitchedEdges } from "@/components/network/switch-edges"
 import { Button } from "@/components/ui/button"
@@ -85,7 +85,7 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
     <>
       <Section title="Routing">
         <SettingRow
-          label="Tunnels and previews"
+          label="Tunnels"
           description={
             loading ? (
               <Skeleton className="my-0.5 h-4 w-40" />
@@ -203,7 +203,6 @@ function ChangeServingDialog({
   // Changing who serves strands domains and what runs, so it ends on the cutover view; other regions of the same kind just close it.
   const changed = (pair: EdgePair, stopped: LiveItem[]) => {
     queryClient.setQueryData(edgePairQuery(workspace).queryKey, pair)
-    queryClient.invalidateQueries({ queryKey: ["previews"] })
     queryClient.invalidateQueries({ queryKey: ["tunnels"] })
     if (choice().kind === current?.kind) {
       toast.success("Regions changed")
@@ -247,7 +246,7 @@ function ChangeServingDialog({
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="gap-4 sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Tunnels and previews</DialogTitle>
+          <DialogTitle>Tunnels</DialogTitle>
         </DialogHeader>
         <Field className="gap-1.5">
           <FieldLabel>Served from</FieldLabel>
@@ -274,7 +273,7 @@ function ChangeServingDialog({
             <FieldLabel className="flex items-center gap-1.5">
               Choose two regions
               <InfoTip label="About serving regions">
-                Every machine stays connected to both, and both serve your tunnels and previews.
+                Every machine stays connected to both, and both serve your tunnels.
               </InfoTip>
             </FieldLabel>
             <RegionPair
@@ -296,7 +295,7 @@ function ChangeServingDialog({
             onConfirm={() => stopAndSwitch.mutate()}
           />
         ) : (
-          live && <p className="text-sm text-destructive">Stop running previews and tunnels first.</p>
+          live && <p className="text-sm text-destructive">Stop running tunnels first.</p>
         )}
         <DialogFooter>
           <Button variant="ghost" size="lg" disabled={busy} onClick={onClose}>

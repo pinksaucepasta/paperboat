@@ -68,7 +68,7 @@ choose_component() {
   fi
   say "What should this host run?"
   say "  1) Relay - carries your machines' connections when they cannot connect directly"
-  say "  2) Edge  - serves your previews and tunnels"
+  say "  2) Edge  - serves your tunnels"
   say "  3) Both"
   printf 'Choose 1-3 [3]: ' >&2
   read -r answer </dev/tty || answer=''

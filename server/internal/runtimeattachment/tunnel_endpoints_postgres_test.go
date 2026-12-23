@@ -476,7 +476,7 @@ VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'conn
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first, second := wire.IngressVersion(decisions, nil, nil, nil, nil, nil, nil), wire.IngressVersion(again, nil, nil, nil, nil, nil, nil); len(decisions) == 0 || first != second {
+	if first, second := wire.IngressVersion(decisions, nil, nil, nil, nil, nil, nil, ""), wire.IngressVersion(again, nil, nil, nil, nil, nil, nil, ""); len(decisions) == 0 || first != second {
 		t.Fatalf("ingress version moved between idle pulls: %d decisions, %s then %s", len(decisions), first, second)
 	}
 	// F1: a drained edge keeps the routes it holds until its drain deadline (a plain drain and a drain-move's
@@ -688,6 +688,40 @@ VALUES ($1,$2,$3,decode(repeat('42',32),'hex'),'route.create','route',$4,'connec
 	if operation, err := routeStore.GetOperation(f.ctx, f.account, routeOperation); err != nil || operation.State != "succeeded" {
 		t.Fatalf("engine route operation = %+v, %v; want succeeded once its engine edges serve it", operation, err)
 	}
+	// A tunnel whose second edge never connects: that edge stops counting once its carrier had its time, and the waiting
+	// client's own question settles the operation, not the edges' next full report minutes later.
+	routeStore.ConfigureTunnelHealth(func(ctx context.Context, account, tunnel string) error {
+		return tunnelv1.RefreshHealth(ctx, f.database.Pool(), account, []string{tunnel}, time.Now().UTC())
+	})
+	tunnelOperation := "op_tunnel_" + f.prefix
+	f.exec(t, `INSERT INTO operations (id,account_id,idempotency_key,request_hash,operation_type,resource_kind,resource_id,phase,state,progress,outcome,correlation_id,created_at,updated_at)
+VALUES ($1,$2,$3,decode(repeat('45',32),'hex'),'tunnel.create','tunnel',$4,'connecting','running',50,'changed',$5,now(),now())`, tunnelOperation, f.account, "idem_"+tunnelOperation, tunnel, "cor_"+tunnelOperation)
+	f.exec(t, `UPDATE control_tunnel_nodes SET last_heartbeat_at=now(),registry_expires_at=now()+interval '1 hour',carriers_reported_at=now() WHERE id IN ($1,$2)`, f.node, f.backupNode)
+	f.exec(t, `UPDATE endpoint_edge_assignments SET observed_ready=false WHERE edge_node_id=$1`, f.backupNode)
+	f.exec(t, `UPDATE runtime_carrier_attachments SET ready=false,ever_ready=false,attached_at=now() WHERE edge_node_id=$1`, f.backupNode)
+	if operation, err := routeStore.GetOperation(f.ctx, f.account, tunnelOperation); err != nil || operation.State != "running" {
+		t.Fatalf("tunnel.create while the second edge connects = %+v, %v; want running", operation, err)
+	}
+	f.exec(t, `UPDATE runtime_carrier_attachments SET attached_at=now()-interval '1 minute' WHERE edge_node_id=$1`, f.backupNode)
+	if operation, err := routeStore.GetOperation(f.ctx, f.account, tunnelOperation); err != nil || operation.State != "succeeded" {
+		t.Fatalf("tunnel.create with a second edge that never connected = %+v, %v; want succeeded", operation, err)
+	}
+	f.exec(t, `UPDATE runtime_carrier_attachments SET ready=true,ever_ready=true WHERE edge_node_id=$1`, f.backupNode)
+	f.exec(t, `UPDATE endpoint_edge_assignments SET observed_ready=true,observed_at=now() WHERE edge_node_id=$1`, f.backupNode)
+	// Deleting a route that never became ready waits for the other routes to read ready: they are unchanged, so no edge
+	// reports them, and the summary the deleted route held back is projected by the question too.
+	gone, deleteOperation := "route_gone_"+f.prefix, "op_delete_"+f.prefix
+	f.exec(t, `INSERT INTO tunnel_routes(id,tunnel_id,name,priority,protocol,match_type,origin_scheme,origin_address,tls_verification,generation,desired_state,deleted_at,created_by_actor_id,updated_by_actor_id,created_at,updated_at) VALUES($1,$2,'gone',4,'private_tcp','catch_all','tcp','127.0.0.1:5433','not_applicable',1,'deleted',now()-interval '1 day',$3,$3,now()-interval '2 days',now()-interval '1 day')`, gone, tunnel, f.account)
+	f.exec(t, `INSERT INTO operations (id,account_id,idempotency_key,request_hash,operation_type,resource_kind,resource_id,phase,state,progress,outcome,correlation_id,created_at,updated_at)
+VALUES ($1,$2,$3,decode(repeat('46',32),'hex'),'route.delete','route',$4,'connecting','running',50,'changed',$5,now(),now())`, deleteOperation, f.account, "idem_"+deleteOperation, gone, "cor_"+deleteOperation)
+	f.exec(t, `UPDATE tunnels SET summary_code='pending' WHERE id=$1`, tunnel)
+	// Another route's local service that is down holds nothing back: the edges serve that route.
+	f.exec(t, `INSERT INTO tunnel_route_origin_health(route_id,machine_id,tunnel_id,state,code,observed_at) VALUES($1,$2,$3,'unreachable','refused',now())
+ ON CONFLICT(route_id,machine_id) DO UPDATE SET state='unreachable',code='refused',observed_at=now()`, route, f.machine, tunnel)
+	if operation, err := routeStore.GetOperation(f.ctx, f.account, deleteOperation); err != nil || operation.State != "succeeded" {
+		t.Fatalf("route.delete once the other routes serve = %+v, %v; want succeeded", operation, err)
+	}
+	f.exec(t, `DELETE FROM tunnel_route_origin_health WHERE route_id=$1`, route)
 	// An operator edge's usage report for an engine route is bound to the route the edge serves, at the
 	// tunnel route generation and agent environment its ingress decision carried: the usage endpoint read
 	// only connector, preview and carrier paths and refused every engine report (staging, 4/s).

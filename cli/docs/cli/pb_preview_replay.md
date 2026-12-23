@@ -4,9 +4,9 @@ Send one captured HTTP request again, as it was or edited
 
 ### Synopsis
 
-Send one captured HTTP request again to the preview's origin, by capture ID (from
+Send one captured HTTP request again to the tunnel's origin, by capture ID (from
 pb preview inspect). This repeats whatever the request did, including side effects. Pass
---idempotency-key when the origin supports one, to retry safely. A preview has one origin, so
+--idempotency-key when the origin supports one, to retry safely. It has one origin, so
 unlike pb tunnel replay there is no --route.
 
 --request, --path, --header and --data change the request first; the rest is sent as captured.
@@ -49,5 +49,5 @@ pb preview replay <preview> <capture-id> [flags]
 
 ### SEE ALSO
 
-* [pb preview](pb_preview.md)	 - Expose a local target through a temporary preview
+* [pb preview](pb_preview.md)	 - Share a local app with a tunnel that ends by itself
 

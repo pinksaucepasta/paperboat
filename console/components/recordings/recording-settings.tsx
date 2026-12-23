@@ -7,7 +7,7 @@ import { useState, useSyncExternalStore } from "react"
 import { ApiError, useApiQuery } from "@/lib/api"
 import { subscribeVaultLock, vaultUnlocked } from "@/lib/envvault/crypto"
 import { toast } from "sonner"
-import { policyHidden, policyQuery, savePolicy, validatePolicy, type Policy } from "@/lib/policy"
+import { parsePolicy, policyHidden, policyQuery, savePolicy, validatePolicy, type Policy } from "@/lib/policy"
 import {
   editRecordingRules,
   ensureRecordingKey,
@@ -74,6 +74,7 @@ export function RecordingSettings({
       <RecordingAccess teamId={team.team_id} />
       <KeySection teamId={team.team_id} state={key.data} emails={emails} admin={admin} owner={owner} />
       <ManualStartSection teamId={team.team_id} state={key.data} admin={admin} />
+      {!policyHidden(policy.error) && <SharingSection policy={policy.data} />}
       {!policyHidden(policy.error) && <RulesSection policy={policy.data} admin={admin} />}
     </div>
   )
@@ -227,6 +228,33 @@ function ManualStartSection({
           {<ErrorMessage error={change.error} message={recordingMessage(change.error)} />}
         </p>
       )}
+    </Section>
+  )
+}
+
+/** Who recordings may be shared with is a line of the policy file, whose editors change it there. */
+function SharingSection({ policy }: { policy: Policy | undefined }) {
+  const allowed = policy && (parsePolicy(policy.policy)?.recording_sharing ?? "anyone")
+  return (
+    <Section
+      title="Sharing by link"
+      action={
+        policy?.can_edit === "all" && (
+          <Button size="lg" variant="outline" nativeButton={false} render={<Link href="/access" />}>
+            Change in policy
+          </Button>
+        )
+      }
+    >
+      <Row label="Recordings can be opened by">
+        {allowed ? (
+          <span data-recording-sharing={allowed}>
+            {{ anyone: "Anyone with the link", emails: "People you choose, by email", off: "Nobody outside the team" }[allowed]}
+          </span>
+        ) : (
+          <Skeleton className="my-0.5 h-4 w-32" />
+        )}
+      </Row>
     </Section>
   )
 }

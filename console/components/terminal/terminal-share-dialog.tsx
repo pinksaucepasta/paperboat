@@ -50,10 +50,12 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { Field, FieldLabel } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { copyText } from "@/lib/clipboard"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
+import { Choice } from "@/components/choice"
 import { AccessList } from "@/components/access-list"
 import { LoadError } from "@/components/load-error"
 
@@ -379,7 +381,7 @@ function JoiningInfo({
   const hours = live ? Math.round((Date.parse(access.expires_at!) - now) / 3_600_000) : 0
   return (
     <div className="flex min-w-0 flex-col gap-1 rounded-lg bg-surface px-4 py-3">
-      <Field
+      <CopyField
         label="Link"
         value={terminalLink(session.id, true)}
         copied={copied === "link"}
@@ -411,31 +413,35 @@ function JoiningInfo({
           <Skeleton className="h-5 w-28" />
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
-        Guests
-        <RoleMenu value={access.role} disabled={change.isPending} onChange={(role) => rotate({ role })} />· new people
-        can join for
-        <DropdownMenu>
-          <DropdownMenuTrigger
+      <div className="grid grid-cols-2 gap-3">
+        <Field className="min-w-0 gap-1.5">
+          <FieldLabel>Guests</FieldLabel>
+          <Choice
+            field
+            name="guest-role"
+            title="Guests"
+            value={access.role}
             disabled={change.isPending}
-            className="inline-flex items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
-          >
-            {hours > 0 ? (hours === 1 ? "about an hour" : `${hours} more hours`) : expiryLabels[expiresIn]}
-            <CaretDownIcon className="size-3" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-36">
-            <DropdownMenuRadioGroup
-              value={String(expiresIn)}
-              onValueChange={(value) => rotate({ expiresIn: Number(value) as Expiry })}
-            >
-              {([3600, 28800, 86400] as const).map((value) => (
-                <DropdownMenuRadioItem key={value} value={String(value)}>
-                  {expiryLabels[value]}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+            options={[
+              { value: "viewer", label: "Can watch" },
+              { value: "interactive", label: "Can type" },
+            ]}
+            onChange={(role) => rotate({ role: role as CodeAccess["role"] })}
+          />
+        </Field>
+        <Field className="min-w-0 gap-1.5">
+          <FieldLabel>New people can join for</FieldLabel>
+          <Choice
+            field
+            name="guest-expiry"
+            title="New people can join for"
+            value={String(expiresIn)}
+            label={hours > 0 ? (hours === 1 ? "About an hour" : `${hours} more hours`) : expiryLabels[expiresIn]}
+            disabled={change.isPending}
+            options={([3600, 28800, 86400] as const).map((value) => ({ value: String(value), label: expiryLabels[value] }))}
+            onChange={(value) => rotate({ expiresIn: Number(value) as Expiry })}
+          />
+        </Field>
       </div>
       {guests > 0 && (
         <p className="text-xs wrap-anywhere text-muted-foreground">
@@ -447,7 +453,7 @@ function JoiningInfo({
   )
 }
 
-function Field({
+function CopyField({
   label,
   value,
   copied,

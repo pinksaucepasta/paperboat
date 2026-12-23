@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"math"
 	"net"
 	"net/url"
 	"regexp"
@@ -142,7 +143,7 @@ func (s *Service) List(ctx context.Context, account, team string) ([]Destination
 		if err := authorizeTx(ctx, tx, account, team, teams.PermissionAuditRead); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT `+destinationColumns+`,(SELECT count(*) FROM audit_events e WHERE e.activity_workspace_id='team:'||d.team_id AND e.cursor_sequence>d.cursor_sequence),
+		rows, err := tx.Query(ctx, `SELECT `+destinationColumns+`,
  CASE WHEN d.include_flows THEN (SELECT count(*) FROM flow_events f WHERE f.workspace_id='team:'||d.team_id AND f.final_sequence>d.flow_cursor) ELSE 0 END
  FROM audit_stream_destinations d WHERE team_id=$1 ORDER BY kind`, team)
 		if err != nil {
@@ -151,12 +152,24 @@ func (s *Service) List(ctx context.Context, account, team string) ([]Destination
 		defer rows.Close()
 		for rows.Next() {
 			var d Destination
-			if err := rows.Scan(&d.Kind, &d.URL, &d.HeaderName, &d.Region, &d.Bucket, &d.Prefix, &d.AccessKeyID, &d.LastDeliveredAt, &d.LastError, &d.FailingSince, &d.cursor, &d.attempts, &d.TeamID, &d.IncludeFlows, &d.flowCursor, &d.Pending, &d.FlowsPending); err != nil {
+			if err := rows.Scan(&d.Kind, &d.URL, &d.HeaderName, &d.Region, &d.Bucket, &d.Prefix, &d.AccessKeyID, &d.LastDeliveredAt, &d.LastError, &d.FailingSince, &d.cursor, &d.attempts, &d.TeamID, &d.IncludeFlows, &d.flowCursor, &d.FlowsPending); err != nil {
 				return err
 			}
 			out = append(out, d)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for i := range out {
+			waiting := audit.Read{Above: out[i].cursor}
+			waiting.InWorkspace("team:" + team)
+			n, err := waiting.CountTx(ctx, tx, math.MaxInt64)
+			if err != nil {
+				return err
+			}
+			out[i].Pending = int(n)
+		}
+		return nil
 	})
 	return out, err
 }
@@ -284,7 +297,7 @@ func (s *Service) Configure(ctx context.Context, account, team, kind string, in 
 			return err
 		}
 		out.SigningSecret = secret
-		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "activity_stream_configured", map[string]any{"resource_kind": kind})
+		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "audit_stream.configured", map[string]any{"resource_kind": kind})
 	})
 	return out, err
 }
@@ -302,7 +315,7 @@ func (s *Service) Remove(ctx context.Context, account, team, kind string) error 
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "activity_stream_removed", map[string]any{"resource_kind": kind})
+		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "audit_stream.removed", map[string]any{"resource_kind": kind})
 	})
 }
 
@@ -323,7 +336,7 @@ func (s *Service) Test(ctx context.Context, account, team, kind string) error {
 	}
 	now := s.now()
 	event := map[string]any{"log": logAudit, "id": "test_" + now.UTC().Format("20060102T150405"), "occurred_at": now.UTC(), "workspace": "team:" + team,
-		"action": "team.activity_stream_test", "actor": map[string]any{"kind": "user", "id": account}, "target": map[string]any{"kind": "team", "id": team},
+		"action": "audit_stream.test", "actor": map[string]any{"kind": "user", "id": account}, "target": map[string]any{"kind": "team", "id": team},
 		"result": "success", "details": map[string]any{}}
 	line, _ := json.Marshal(event)
 	return s.send(ctx, d, sec, append(line, '\n'), logAudit, 0, 0, now)
@@ -368,5 +381,5 @@ func (s *Service) send(ctx context.Context, d Destination, sec Secrets, body []b
 
 // record writes a streaming event to the team audit log as the system.
 func record(ctx context.Context, tx *db.Tx, team, action string, metadata map[string]any) error {
-	return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "team." + action, ResourceType: "team", ResourceID: team, Metadata: metadata})
+	return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: action, ResourceType: "team", ResourceID: team, Metadata: metadata})
 }

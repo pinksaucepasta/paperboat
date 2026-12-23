@@ -14,7 +14,7 @@ import { DeviceIcon } from "@/components/device-icon"
 import { ErrorMessage } from "@/components/error-reference"
 import { SendFilesDialog } from "@/components/files/file-dialogs"
 import { ConfirmAction } from "@/components/list-toolbar"
-import { StatusDot, type Letters } from "@/components/machine-status"
+import { StatusDot, type Letters } from "@/components/status-dot"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
@@ -22,6 +22,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { ListRow } from "@/components/list-table"
 
 /**
  * A phone's actions: "Send files" where a computer offers a terminal, then what a machine's menu has that applies to
@@ -59,7 +60,7 @@ export function PhoneRow({ phone }: { phone: PhoneMachine }) {
       entries={entries}
       dialogs={dialogs}
       row={(actions) => (
-        <tr className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3">
+        <ListRow>
           <td>
             <div className="flex h-[1lh] min-w-0 items-center gap-2">
               <DeviceIcon type={phone.device_type} />
@@ -82,7 +83,7 @@ export function PhoneRow({ phone }: { phone: PhoneMachine }) {
             <span className="text-xs text-muted-foreground">{phoneSystem(phone)}</span>
           </td>
           <td className="text-right">{actions}</td>
-        </tr>
+        </ListRow>
       )}
     />
   )

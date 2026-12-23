@@ -208,7 +208,7 @@ function Permissions({ client, onClose }: { client: McpClient; onClose: () => vo
               ))}
             </fieldset>
             <div className="flex flex-col gap-2 border-t border-divider pt-4 text-sm text-muted-foreground">
-              <p>Reading your machines, tunnels, previews and teams needs no permission here. Commands, terminals, files and ENV values are never available to a hosted agent.</p>
+              <p>Reading your machines, tunnels and teams needs no permission here. Commands, terminals, files and ENV values are never available to a hosted agent.</p>
               <CopyText value={client.client_id} className="font-mono text-code" />
             </div>
             {error}

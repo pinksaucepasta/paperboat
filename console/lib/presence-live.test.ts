@@ -12,6 +12,7 @@ Object.defineProperties(page, { visibilityState: { get: () => visible }, readySt
 const real = { window: globalThis.window, document: globalThis.document, fetch: globalThis.fetch }
 Object.assign(globalThis, { window: Object.assign(new EventTarget(), { location: { pathname: "/", search: "" } }), document: page })
 afterAll(() => void Object.assign(globalThis, real))
+const random = Math.random
 
 let generation = 1
 let reads = 0
@@ -29,6 +30,7 @@ function change() {
 
 beforeEach(() => {
   jest.useFakeTimers()
+  Math.random = () => 0.5 // the waits are spread at random: a draw near either end moved a read into the next minute
   visible = "visible"
   working = true
   reads = 0
@@ -65,6 +67,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const end of cleanups.reverse()) end()
   jest.useRealTimers()
+  Math.random = random
 })
 
 async function advance(seconds: number) {

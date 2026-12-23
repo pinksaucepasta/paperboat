@@ -271,7 +271,7 @@ func TestOnlineMachinePairingPreservesIdentity(t *testing.T) {
 		t.Fatalf("pairing keep-awake mode=%q, want keep_awake", upgraded.Availability.DesiredMode)
 	}
 	var auditCount int
-	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type IN ('machine.setup','user_machine.enrollment_approved','machine.installation_resumed')`, machine.ID).Scan(&auditCount); err != nil || auditCount < 2 {
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type IN ('machine.set_up','machine.added','machine.installation_resumed')`, machine.ID).Scan(&auditCount); err != nil || auditCount < 2 {
 		t.Fatalf("pairing audit keyed by machine: %d %v", auditCount, err)
 	}
 
@@ -1156,8 +1156,8 @@ func TestWorkerMarksStaleMachineOfflineAndHeartbeatRestoresIt(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if eligible, err := store.Queries().MarkUserMachineOnlineFromHelper(ctx, dbsqlc.MarkUserMachineOnlineFromHelperParams{ID: userMachineID, EnvironmentID: environmentID}); err != nil || !eligible {
-		t.Fatalf("restore heartbeat eligible=%v err=%v", eligible, err)
+	if present, err := store.Queries().MarkUserMachineOnlineFromHelper(ctx, dbsqlc.MarkUserMachineOnlineFromHelperParams{ID: userMachineID, EnvironmentID: environmentID}); err != nil || !present.Eligible {
+		t.Fatalf("restore heartbeat %+v err=%v", present, err)
 	}
 	var state string
 	var online bool
@@ -1169,9 +1169,9 @@ func TestWorkerMarksStaleMachineOfflineAndHeartbeatRestoresIt(t *testing.T) {
 	}
 }
 
-// A machine whose only traffic is its held machine-events wait (a touch each wait start) stays online past the offline
-// cutoff, and goes offline once the waits stop: presence is the long-poll, not the observation posts.
-func TestMachineKeptOnlineByWaitTouchesGoesOfflineWhenTheyStop(t *testing.T) {
+// A machine whose only traffic is its held machine-events wait stays online past the offline cutoff while the server that
+// holds the wait runs, and goes offline when that server is gone and no other holds it.
+func TestMachineHeldByAServerGoesOfflineWithIt(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
@@ -1198,9 +1198,16 @@ func TestMachineKeptOnlineByWaitTouchesGoesOfflineWhenTheyStop(t *testing.T) {
 		}
 		return state
 	}
-	// Touch every 100 ms (a wait start, gate 0.05 s) for twice the cutoff: never offline.
+	// Its server vouches for it, and says every 100 ms that it is there itself, for twice the cutoff: never offline.
+	const server = "wait_touches"
+	if err := store.Queries().BeatPresenceServer(ctx, server); err != nil {
+		t.Fatal(err)
+	}
+	if held, err := store.Queries().ClaimUserMachinesPresence(ctx, dbsqlc.ClaimUserMachinesPresenceParams{Ids: []string{machineID}, Server: server}); err != nil || len(held) != 1 || !held[0].Held {
+		t.Fatalf("claim: %+v %v", held, err)
+	}
 	for end := time.Now().Add(2 * offlineAfter); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
-		if _, err := store.Queries().TouchUserMachinesPresence(ctx, dbsqlc.TouchUserMachinesPresenceParams{Ids: []string{machineID}, GateSeconds: 0.05}); err != nil {
+		if err := store.Queries().BeatPresenceServer(ctx, server); err != nil {
 			t.Fatal(err)
 		}
 		if got := state(); got != "online" {
@@ -1210,7 +1217,7 @@ func TestMachineKeptOnlineByWaitTouchesGoesOfflineWhenTheyStop(t *testing.T) {
 	deadline := time.Now().Add(3 * time.Second)
 	for state() != "offline" {
 		if time.Now().After(deadline) {
-			t.Fatal("a machine whose waits stopped never went offline")
+			t.Fatal("a machine whose server is gone never went offline")
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -4141,7 +4148,7 @@ func TestSecondWindowsOSUserPairsWithAManagedSSHTarget(t *testing.T) {
 }
 
 // After a failed first pair the computer keeps its machine key, so the next enrollment matches the same record.
-// A typed --name renames it (one record, audited as user_machine.renamed); the name is checked in the record's own
+// A typed --name renames it (one record, audited as machine.renamed); the name is checked in the record's own
 // scope, team or personal, the way the alias trigger enforces it.
 func TestReenrollmentWithSameKeyTakesTheNewTypedName(t *testing.T) {
 	for _, team := range []bool{false, true} {
@@ -4207,7 +4214,7 @@ func testReenrollmentRename(t *testing.T, team bool) {
 	}
 	var alias string
 	var others, renamed int
-	if err := store.SQL().QueryRowContext(ctx, `SELECT (SELECT alias FROM paperboat.user_machines WHERE id=$2), (SELECT count(*) FROM paperboat.user_machines WHERE user_id=$1 AND public_identity_key=$3), (SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$2 AND event_type='user_machine.renamed')`, userID, machineID, key).Scan(&alias, &others, &renamed); err != nil {
+	if err := store.SQL().QueryRowContext(ctx, `SELECT (SELECT alias FROM paperboat.user_machines WHERE id=$2), (SELECT count(*) FROM paperboat.user_machines WHERE user_id=$1 AND public_identity_key=$3), (SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$2 AND event_type='machine.renamed')`, userID, machineID, key).Scan(&alias, &others, &renamed); err != nil {
 		t.Fatal(err)
 	}
 	if alias != free || others != 1 || renamed != 1 {
@@ -4239,7 +4246,7 @@ func TestSetupRenameIsAudited(t *testing.T) {
 	}
 	count := func() (n int) {
 		t.Helper()
-		if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='user_machine.renamed'`, first.ID).Scan(&n); err != nil {
+		if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='machine.renamed'`, first.ID).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n

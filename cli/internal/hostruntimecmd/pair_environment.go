@@ -16,6 +16,16 @@ func reportPairEnvironment(output io.Writer, environmentErr error, readyMessage 
 	return err
 }
 
+// finishPairEnvironment is the ENV setup's result once the machine is online. early is the attempt made beside the
+// host's start; what it met may have settled since (the vault delivers to an online machine), so a failure is asked
+// again once.
+func finishPairEnvironment(early <-chan error, again func() error) error {
+	if <-early == nil {
+		return nil
+	}
+	return again()
+}
+
 // pairedReadyMessage is the settled pairing message; bootstrap names the machine and its next step in it.
 const pairedReadyMessage = "Paperboat machine runtime is ready."
 

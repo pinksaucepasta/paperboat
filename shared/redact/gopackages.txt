@@ -281,7 +281,6 @@ github.com/pinksaucepasta/paperboat/server/internal/favorites
 github.com/pinksaucepasta/paperboat/server/internal/flowlog
 github.com/pinksaucepasta/paperboat/server/internal/github
 github.com/pinksaucepasta/paperboat/server/internal/helperruntime
-github.com/pinksaucepasta/paperboat/server/internal/hosthealth
 github.com/pinksaucepasta/paperboat/server/internal/httpapi
 github.com/pinksaucepasta/paperboat/server/internal/inboxdispatch
 github.com/pinksaucepasta/paperboat/server/internal/ingressprojection
@@ -333,7 +332,6 @@ github.com/pinksaucepasta/paperboat/server/internal/releaseauthority
 github.com/pinksaucepasta/paperboat/server/internal/releases
 github.com/pinksaucepasta/paperboat/server/internal/resourceusage
 github.com/pinksaucepasta/paperboat/server/internal/retention
-github.com/pinksaucepasta/paperboat/server/internal/revenue
 github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment
 github.com/pinksaucepasta/paperboat/server/internal/secrets
 github.com/pinksaucepasta/paperboat/server/internal/selfhost

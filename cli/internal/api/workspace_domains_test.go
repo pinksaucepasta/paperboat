@@ -38,7 +38,7 @@ func TestWorkspaceDomainCallsUseTheDomainsAPI(t *testing.T) {
 	if items, err := client.ListWorkspaceDomains(ctx); err != nil || len(items) != 1 || items[0].Hostname != domain.Hostname {
 		t.Fatalf("list = %+v %v", items, err)
 	}
-	if _, err := client.AddWorkspaceDomain(ctx, "dev.example.com"); err != nil {
+	if _, err := client.AddWorkspaceDomain(ctx, "dev.example.com", DomainForPrivate); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.GetWorkspaceDomain(ctx, domain.ID); err != nil {

@@ -21,7 +21,7 @@ import (
 
 // BandwidthThrottledEvent is the Activity action shown to the workspace's owner and admins when its fair-use
 // bandwidth is used up and its edge and relay traffic slows down.
-const BandwidthThrottledEvent = "billing.bandwidth_throttled"
+const BandwidthThrottledEvent = "bandwidth.limit_reached"
 
 // ConfigureNotificationMail supplies the deployment's mail policy. Without it (no mail
 // provider key) the Activity event is still recorded and no mail is queued.

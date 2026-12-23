@@ -59,6 +59,7 @@ type PrivateAccessAdmission struct {
 	MatchType                            string    `json:"match_type"`
 	WildcardSuffix                       string    `json:"wildcard_suffix,omitempty"`
 	EdgeEndpoints                        []string  `json:"edge_endpoints"`
+	EdgeAddress                          string    `json:"edge_address,omitempty"` // as runtimeattachment.Admission.EdgeAddress
 	ExpiresAt                            time.Time `json:"expires_at"`
 	TunnelID                             string    `json:"tunnel_id"`
 	CarrierConnectorID                   string    `json:"carrier_connector_id"`

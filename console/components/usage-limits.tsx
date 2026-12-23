@@ -13,8 +13,8 @@ import {
 } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useApiQuery, machineSummaryQuery, trafficBreakdown, useWorkspace, type MachineSummary, type Usage } from "@/lib/api"
-import { billingQuery, fairUse, formatCount, formatSpeed, type BillingWorkspace } from "@/lib/billing"
-import { formatBytes } from "@/lib/format"
+import { billingQuery, fairUse, formatSpeed, type BillingWorkspace } from "@/lib/billing"
+import { formatBytes, formatCount } from "@/lib/format"
 import { filterKeys, parseQuery, withFilter, type FilterKey } from "@/lib/machine-filter"
 import { cn } from "@/lib/utils"
 import {
@@ -30,7 +30,8 @@ import { useTimeFormat } from "@/lib/use-time-format"
 import { useShellState } from "@/lib/use-shell-state"
 import { StripedPanel } from "@/components/striped-panel"
 import { AllowanceBar, AllowanceLegend, allowanceLoading, useHostedSplit } from "@/components/usage/allowance"
-import { bucketsOf, namedPaths, PathName, TrafficChart, TrafficChartFrame, useTraffic } from "@/components/usage/traffic"
+import { BarChartFrame } from "@/components/bar-chart"
+import { bucketsOf, namedPaths, PathName, TrafficChart, useTraffic } from "@/components/usage/traffic"
 import { LoadError } from "@/components/load-error"
 import { loadState } from "@/lib/load-state"
 
@@ -292,7 +293,7 @@ function Bandwidth({ usage, stale }: { usage?: Usage; stale?: boolean }) {
         {usage ? (
           <TrafficChart buckets={bucketsOf(usage, "all")} className="h-17" />
         ) : (
-          <TrafficChartFrame className="h-17" />
+          <BarChartFrame className="h-17" />
         )}
       </div>
     </div>

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsbuild"
@@ -115,7 +116,8 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 	defer endPrepare(false)
 	return loginInProgressFailure(store.WithBrowserLogin(issuer, func(state *config.BrowserLoginState, save func() error) error {
 		switchedNotice := ""
-		approvedHere := "" // the account this process's own poll got the approval for, as AccountID below
+		var approvedMe *api.Me // the account this process's own poll read with the approved session
+		approvedHere := ""     // the account this process's own poll got the approval for, as AccountID below
 		if resume != nil {
 			*state = *resume
 			if err := save(); err != nil {
@@ -221,14 +223,16 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 			if !c.Bool("json") {
 				endWait = hostruntimecmd.StartWaitStep(c.ErrWriter, "Waiting for approval...")
 			}
-			defer endWait(false) // early returns; a no-op once the wait ended below
+			defer endWait(false)  // early returns; a no-op once the wait ended below
+			var lastFailure error // of a poll that got no answer; the approval stays valid until it expires
 			for state.Credential == nil {
 				if err := c.Context.Err(); err != nil {
 					return abortBrowserLogin(c.Context, issuer, state, save, err)
 				}
 				if !serverclock.Now().Before(state.ExpiresAt) {
-					return abortBrowserLogin(c.Context, issuer, state, save, browserLoginFailure{message: "The sign-in link expired before it was approved. Run `pb login` again (or rerun the install command) to get a new link.", cause: errors.New("login link expired")})
+					return abortBrowserLogin(c.Context, issuer, state, save, browserLoginFailure{message: "The sign-in link expired before it was approved. Run `pb login` again (or rerun the install command) to get a new link.", cause: errors.Join(errors.New("login link expired"), lastFailure)})
 				}
+				asked := time.Now()
 				t, err := api.PollDeviceLogin(c.Context, issuer, state.DeviceCode, deps.httpClient())
 				if err == nil {
 					if t.TokenType != "Bearer" || t.AccessToken == "" || t.RefreshToken == "" || t.CLIClientSessionID == "" || t.ExpiresIn <= 0 || t.ExpiresIn > 86400 {
@@ -266,18 +270,31 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 						state.Enrollment = &config.LoginEnrollment{BootstrapToken: joined.BootstrapToken, WorkspaceID: joined.WorkspaceID, Admission: joined.Admission, ExpiresAt: joined.ExpiresAt, AccountID: me.ID}
 					}
 					state.Profile = &config.Profile{Issuer: issuer, Account: config.Account{ID: me.ID, Email: me.Email, DisplayName: me.DisplayName}, CLIClientSessionID: t.CLIClientSessionID, AccessExpiresAt: expires}
-					approvedHere = me.ID
+					approvedHere, approvedMe = me.ID, &me
 					if err = save(); err != nil {
 						return fmt.Errorf("retain approved session; retry `pb login`: %w", err)
 					}
 					break
 				}
+				delay := api.DeviceLoginDelay(time.Duration(state.Interval)*time.Second, time.Since(asked))
 				var aerr *api.APIError
-				if errors.As(err, &aerr) {
+				var syntax *json.SyntaxError
+				var wrongType *json.UnmarshalTypeError
+				if c.Context.Err() != nil {
+					return abortBrowserLogin(c.Context, issuer, state, save, errors.Join(err, c.Context.Err(), context.Cause(c.Context)))
+				} else if !errors.As(err, &aerr) && (errors.As(err, &syntax) || errors.As(err, &wrongType)) {
+					// A complete answer that makes no sense (a captive portal's page) is not an interruption.
+					return browserLoginFailure{message: "the server's answer could not be read; run `pb login` to resume the same approval", cause: err}
+				} else if aerr == nil || aerr.Retryable() {
+					// A held poll is open nearly all the time, so a dropped connection, a proxy restart or a 5xx meets it:
+					// ask again after the interval, as the phone app does.
+					lastFailure, delay = err, time.Duration(state.Interval)*time.Second
+				} else {
 					switch aerr.Code {
 					case "authorization_pending":
 					case "slow_down":
 						state.Interval = min(60, state.Interval+5)
+						delay = time.Duration(state.Interval) * time.Second
 						if err = save(); err != nil {
 							return err
 						}
@@ -286,12 +303,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 					default:
 						return fmt.Errorf("login is pending; retry `pb login`: %w", friendlyCommandError(err))
 					}
-				} else if c.Context.Err() != nil {
-					return abortBrowserLogin(c.Context, issuer, state, save, errors.Join(err, c.Context.Err(), context.Cause(c.Context)))
-				} else {
-					return browserLoginFailure{message: "login connection interrupted; run `pb login` to resume the same approval", cause: err}
 				}
-				delay := time.Duration(state.Interval) * time.Second
 				if remaining := serverclock.Until(state.ExpiresAt); remaining < delay {
 					delay = remaining
 				}
@@ -336,7 +348,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 					return readd
 				}
 			}
-			if _, err = auth.CompleteLogin(c.Context, auth.LoginCompletion{Store: store, Client: api.New(issuer, *state.Credential, deps.httpClient()), Issuer: issuer, Credential: *state.Credential, SessionID: state.Profile.CLIClientSessionID, ExpectedAccountID: state.Profile.Account.ID, PreviousSessionID: &state.PreviousSessionID, AllowAccountChange: true}); err != nil {
+			if _, err = auth.CompleteLogin(c.Context, auth.LoginCompletion{Store: store, Client: api.New(issuer, *state.Credential, deps.httpClient()), Issuer: issuer, Credential: *state.Credential, SessionID: state.Profile.CLIClientSessionID, ExpectedAccountID: state.Profile.Account.ID, PreviousSessionID: &state.PreviousSessionID, AllowAccountChange: true, Me: approvedMe}); err != nil {
 				return fmt.Errorf("sign-in not activated; retry `pb login`: %w", err)
 			}
 			state.Activated = true
