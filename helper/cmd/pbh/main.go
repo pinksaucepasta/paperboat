@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -452,9 +453,67 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 // serve runs the installation. A claim address already in use is reported by
 // name, because the service journal is the only place the operator will look.
 func serve(ctx context.Context, dir string, out io.Writer, observe func(context.Context, string, error)) error {
-	if containers.ServerInstalled(dir) {
-		return containers.ServeServer(ctx, dir, out)
+	server := func() error { return containers.ServeServer(ctx, dir, out) }
+	node := func() error { return serveNode(ctx, dir, out, observe) }
+	switch {
+	case !containers.ServerInstalled(dir):
+		return node()
+	case !nodeInstalled(dir):
+		return server()
 	}
+	return serveBoth(ctx, dir, out, observe, server, node)
+}
+
+func nodeInstalled(dir string) bool {
+	_, err := selfhost.ReadConfig(dir)
+	return !errors.Is(err, os.ErrNotExist)
+}
+
+// partRetry is how long a part that stopped waits before it starts again, as RestartSec for a service with one part.
+var partRetry = 3 * time.Second
+
+// serveBoth runs the server and the node of one machine. Each is started again on its own when it stops, so a server that
+// fails does not cut the tunnels, nor the other way round. The node starts once the server has: its edge asks the server first.
+func serveBoth(ctx context.Context, dir string, out io.Writer, observe func(context.Context, string, error), server, node func() error) error {
+	began := time.Now()
+	keep := func(name string, run func() error) {
+		defer safego.Report()
+		for ctx.Err() == nil {
+			if err := run(); err != nil && ctx.Err() == nil {
+				fmt.Fprintf(out, "the %s stopped and is started again: %s\n", name, shown(err))
+				if observe != nil {
+					observe(ctx, "selfhost_command", err)
+				}
+			}
+			pause(ctx, partRetry)
+		}
+	}
+	var parts sync.WaitGroup
+	parts.Go(func() { keep("server", server) })
+	parts.Go(func() {
+		for ctx.Err() == nil {
+			status, err := containers.ReadServerStatus(dir)
+			if err == nil && !status.At.Before(began) && status.State != "starting" {
+				break
+			}
+			pause(ctx, partRetry/3)
+		}
+		keep("node", node)
+	})
+	parts.Wait()
+	return nil
+}
+
+func pause(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
+}
+
+func serveNode(ctx context.Context, dir string, out io.Writer, observe func(context.Context, string, error)) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	reapplyHostFirewall(ctx, execCommander, defaultHostPaths(dir), out)
 	roles := make(chan struct{}, 1)
 	go updateLoop(ctx, dir, out, roles)
@@ -524,9 +583,28 @@ var (
 	systemctlCommand commander = systemctlCommander
 )
 
+// restartService starts the service with what is installed now. The relay and the edge of a claimed node on this machine keep
+// running meanwhile and the next service adopts them: through the edge people reach the console.
+func restartService(ctx context.Context, dir string) error {
+	if ready, _ := selfhost.RuntimeReady(dir); ready {
+		images, err := containers.LoadImages(dir)
+		if err != nil {
+			return err
+		}
+		if _, err := containers.PrepareHandoff(ctx, dir, images); err != nil {
+			return err
+		}
+	}
+	err := installService(ctx)
+	if err != nil {
+		err = errors.Join(err, containers.ClearHandoff(dir))
+	}
+	return err
+}
+
 func installService(ctx context.Context) error {
 	service := `[Unit]
-Description=Paperboat self-hosted node
+Description=Paperboat
 After=network-online.target
 Wants=network-online.target
 

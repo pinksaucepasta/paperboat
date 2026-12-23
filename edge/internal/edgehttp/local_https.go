@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/proxyprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
@@ -53,6 +54,15 @@ func ParseLocalHTTPS(value string) (*LocalHTTPS, error) {
 }
 
 func (l *LocalHTTPS) serves(host string) bool { return l != nil && l.names[host] }
+
+// Dial is how this edge reaches its control plane: a name of this rule is dialed at the proxy itself, not through port 443,
+// which this edge opens only after it asked the control plane. Any other address is dialed as it is.
+func (l *LocalHTTPS) Dial(ctx context.Context, network, address string) (net.Conn, error) {
+	if host, _, err := net.SplitHostPort(address); err == nil && l.serves(host) {
+		return (&net.Dialer{Timeout: localHTTPSDialTimeout}).DialContext(ctx, "tcp", l.address)
+	}
+	return httptransport.DialIPv4First(ctx, network, address)
+}
 
 // pass carries visitor, whose ClientHello it replays, until either side ends. It owns visitor, which track counted.
 func (l *LocalHTTPS) pass(ctx context.Context, visitor net.Conn) error {

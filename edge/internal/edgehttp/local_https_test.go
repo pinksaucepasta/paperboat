@@ -114,6 +114,16 @@ func TestLocalNamesGoEncryptedToTheProxyOnThisMachine(t *testing.T) {
 	default:
 	}
 
+	// The edge itself reaches its control plane without port 443, which it opens later.
+	direct, err := local.Dial(t.Context(), "tcp", net.JoinHostPort(host, "443"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := direct.RemoteAddr().String(); got != address {
+		t.Fatalf("the edge dialed %s, the proxy is at %s", got, address)
+	}
+	direct.Close()
+
 	// An edge update closes the listener first; the open connection goes on.
 	_ = listener.Close()
 	if err := echo(t, conn, "after the listener"); err != nil {
