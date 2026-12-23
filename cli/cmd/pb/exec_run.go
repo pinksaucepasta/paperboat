@@ -332,7 +332,8 @@ func execConnectInfo(machine api.UserMachine, descriptor api.ExecDescriptor, sel
 	}
 }
 
-// execRecording names a recorded run's recording in --json output (only there: a line on stderr would break scripts).
+// execRecording names a recorded run's recording in --json output. Without --json only a run that asked with --record
+// is told, after it ends: a line on stderr nobody asked for would break scripts.
 type execRecording struct {
 	ID      string `json:"id"`
 	Trigger string `json:"trigger"`

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	xterm "github.com/gitpod-io/xterm-go"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 )
 
@@ -55,6 +56,37 @@ func (m *Manager) StartRecording(sessionID string, request recordings.StartReque
 		return recordings.State{}, err
 	}
 	return result, nil
+}
+
+// prepareShellRecording readies the recording recordings.WithRequest asked for, before its shell starts: a refusal
+// starts nothing. nil without one.
+func (m *Manager) prepareShellRecording(ctx context.Context, sessionID string) (*recordings.Prepared, error) {
+	request := recordings.RequestFrom(ctx)
+	if request == nil {
+		return nil, nil
+	}
+	if m.config.Recordings == nil {
+		return nil, ErrRecordingUnavailable
+	}
+	return m.config.Recordings.Prepare(sessionID, *request)
+}
+
+// activateShellRecording starts a prepared recording; the caller has not yet begun to read the shell's output.
+func (m *Manager) activateShellRecording(prepared *recordings.Prepared, dimensions pty.Dimensions) error {
+	if prepared == nil {
+		return nil
+	}
+	_, err := m.config.Recordings.Activate(prepared, dimensions.Columns, dimensions.Rows, nil)
+	if err != nil {
+		m.abortShellRecording(prepared)
+	}
+	return err
+}
+
+func (m *Manager) abortShellRecording(prepared *recordings.Prepared) {
+	if prepared != nil {
+		m.config.Recordings.Abort(prepared)
+	}
 }
 
 // StopRecording ends a session's recording; the caller has decided that the actor may stop it.

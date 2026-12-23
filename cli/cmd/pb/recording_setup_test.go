@@ -173,3 +173,57 @@ func TestEveryRecordingRefusalHasItsOwnWords(t *testing.T) {
 		}
 	}
 }
+
+// pb connect --record: the first recording sets the key up and opens again in a new session; a refusal the setup cannot
+// lift opens nothing and exits 125; without a refusal nothing happens.
+func TestConnectRecordOpensRecordedOrNotAtAll(t *testing.T) {
+	refusal := func(code string) error { return &localapi.RemoteError{StatusCode: 409, Code: code} }
+	failed := errors.New("no route")
+	for name, c := range map[string]struct {
+		first   error
+		retries []error
+		dropped int
+		want    string // the refusal shown
+		wantErr error
+	}{
+		"recorded at once":      {},
+		"not a refusal":         {first: failed, wantErr: failed},
+		"key set up":            {first: refusal(wire.ErrorKeyUnavailable), retries: []error{refusal(wire.ErrorPolicyPending), nil}, dropped: 1},
+		"owner only":            {first: refusal(wire.ErrorOwnerOnly), want: wire.ErrorOwnerOnly},
+		"refused after setup":   {first: refusal(wire.ErrorPolicyPending), retries: []error{refusal(wire.ErrorForbidden)}, dropped: 1, want: wire.ErrorForbidden},
+		"lost while setting up": {first: refusal(wire.ErrorPolicyPending), retries: []error{failed}, dropped: 1, wantErr: failed},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			command, _ := recordingSetupCommand(t.Context())
+			keys := &fakeRecordingKeys{machine: teamMachine, state: func() (wire.KeyState, error) { return wire.KeyState{Key: &wire.Key{Generation: 1}}, nil }}
+			dropped, opened := 0, 0
+			err := openRecorded(command, keys, "m1", c.first, func() { dropped++ }, func() error { opened++; return c.retries[opened-1] })
+			if dropped != c.dropped || opened != len(c.retries) {
+				t.Errorf("%s: dropped %d, opened %d", name, dropped, opened)
+			}
+			if c.want == "" {
+				if err != c.wantErr {
+					t.Errorf("%s: %v", name, err)
+				}
+				return
+			}
+			var refused *localapi.RemoteError
+			failure, ok := err.(execCommandFailure)
+			if !ok || failure.code != 125 || !errors.As(err, &refused) || refused.Code != c.want {
+				t.Errorf("%s: %#v", name, err)
+			}
+			if message := commandFailureMessage(err, classifyCommandFailure(err)); message != recordingRefusals[c.want] {
+				t.Errorf("%s: shown as %q", name, message)
+			}
+		})
+	}
+}
+
+func TestRecordedLineNamesThePlayCommand(t *testing.T) {
+	var stderr bytes.Buffer
+	printRecorded(&stderr, "")
+	printRecorded(&stderr, "rec_1")
+	if stderr.String() != "Recorded. Play it: pb recordings play rec_1\n" {
+		t.Fatalf("%q", stderr.String())
+	}
+}

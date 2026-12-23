@@ -26,7 +26,8 @@ paperboat.exec-event/v1 events, one JSON object per line.
 first recording sets up its encryption key, and asks for a vault password if you have none. A
 refusal says why and stops the command before it runs. On a team machine, a team rule can also
 record the runs of the people it names. A recording holds the output, never the input,
-and plays with pb recordings play. With --json the started event names it ("recording").
+and plays with pb recordings play. pb prints how to
+play it when the command ends; with --json the started event names it ("recording").
 
 .PP
 Ctrl-C cancels the remote command; a second Ctrl-C stops waiting and exits at once. A short

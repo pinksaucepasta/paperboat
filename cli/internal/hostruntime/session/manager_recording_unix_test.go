@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/ecdh"
 	"crypto/rand"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -195,5 +196,69 @@ func TestCloseInterruptedRecordingEndsARecorderOfAGoneSession(t *testing.T) {
 	}
 	if manager.config.Recordings.State(created.ID) != nil {
 		t.Fatal("the recorder is still active")
+	}
+}
+
+// A shell started with a recording request is recorded from its first output, a restarted one too, and one that cannot
+// be recorded never starts.
+func TestShellStartsRecordedOrNotAtAll(t *testing.T) {
+	manager, root, shell, team := recordingManager(t)
+	request := &recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_1", Key: recordings.Key{Generation: 1, Public: team.PublicKey().Bytes()}, QuotaBytes: 1 << 20}
+	ctx := recordings.WithRequest(context.Background(), request)
+	ended := func(want int) []recordings.Meta {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			metas, err := manager.Recordings()
+			if err != nil {
+				t.Fatal(err)
+			}
+			open := 0
+			for _, meta := range metas {
+				if meta.EndedAt == nil {
+					open++
+				}
+			}
+			if len(metas) == want && open == 0 {
+				return metas
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("recordings %+v, want %d ended", metas, want)
+			}
+		}
+	}
+	created, err := manager.Create(ctx, CreateRequest{ID: "ses_rec", Name: "rec", Command: shellCommand(shell, root, "printf first-output; exit 3")})
+	if err != nil || created.Recording == nil || created.Recording.StartedBy != "acct_1" {
+		t.Fatalf("created %+v %v", created.Recording, err)
+	}
+	ended(1)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if snapshot, err := manager.Snapshot("ses_rec"); err != nil || snapshot.State == Exited {
+			break
+		} else if time.Now().After(deadline) {
+			t.Fatalf("state %s", snapshot.State)
+		}
+	}
+	restarted, err := manager.RestartContext(ctx, "ses_rec")
+	if err != nil || restarted.Recording == nil || restarted.Recording.ID == created.Recording.ID {
+		t.Fatalf("restarted %+v %v", restarted.Recording, err)
+	}
+	for _, meta := range ended(2) {
+		if text := decryptRecording(t, manager, team, meta); !strings.Contains(text, "first-output") {
+			t.Fatalf("recording lacks the first output:\n%s", text)
+		}
+	}
+	launch, launched := manager.config.Launch, 0
+	manager.config.Launch = func(command pty.Command) (PTYProcess, error) { launched++; return launch(command) }
+	bad := *request
+	bad.QuotaBytes = 0 // refused by the recordings store
+	if _, err := manager.Create(recordings.WithRequest(context.Background(), &bad), CreateRequest{Name: "refused", Command: shellCommand(shell, root, "exit")}); !errors.Is(err, recordings.ErrInvalid) {
+		t.Fatalf("refused create: %v", err)
+	}
+	manager.config.Recordings = nil
+	if _, err := manager.Create(ctx, CreateRequest{Name: "refused", Command: shellCommand(shell, root, "exit")}); !errors.Is(err, ErrRecordingUnavailable) {
+		t.Fatalf("create on a host without recordings: %v", err)
+	}
+	if launched != 0 || len(manager.List()) != 1 {
+		t.Fatalf("%d shells started, %d sessions", launched, len(manager.List()))
 	}
 }
