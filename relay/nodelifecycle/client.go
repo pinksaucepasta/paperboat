@@ -170,8 +170,7 @@ func New(cfg Config) (*Client, error) {
 		return nil, ErrControl
 	}
 	if cfg.HTTP == nil {
-		transport := http.DefaultTransport.(*http.Transport).Clone()
-		transport.DialContext = httptransport.DialIPv4First
+		transport := &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: httptransport.DialIPv4First, ForceAttemptHTTP2: true, IdleConnTimeout: 90 * time.Second}
 		cfg.HTTP = &http.Client{Timeout: 5 * time.Second, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	} else {
 		copy := *cfg.HTTP
