@@ -144,6 +144,7 @@ func (s *Service) rotateProviderSession(ctx context.Context, refresh func(contex
 	if n, err := result.RowsAffected(); err != nil {
 		return err
 	} else if n == 0 {
+		_ = tx.Rollback() // the read below takes its own connection
 		return s.afterLostRefreshRace(ctx, sessionHash, subject, sessionID)
 	}
 	// The verified email is an authorization input for shared browser resources.

@@ -51,7 +51,7 @@ type relayNodeCache struct {
 // uses the first relay the server lists in it. A managed relay the load rule holds out (paperboat.node_load_out,
 // decided by the worker leader: at or above the load-out percent, back below the load-in percent, never the last of a
 // region) is left out of the list. At most maximumRelayNodeRows; the cache TTL bounds how fast the list reacts.
-func (s *NetworkService) relayNodes(ctx context.Context, account string, now time.Time) ([]relayNodeRow, error) {
+func (s *NetworkService) relayNodes(ctx context.Context, conn dbConn, account string, now time.Time) ([]relayNodeRow, error) {
 	s.nodes.mu.Lock()
 	e, ok := s.nodes.entries[account]
 	s.nodes.mu.Unlock()
@@ -59,7 +59,7 @@ func (s *NetworkService) relayNodes(ctx context.Context, account string, now tim
 		return e.rows, nil
 	}
 	seq, _ := s.cache.begin()
-	rows, err := s.store.SQL().QueryContext(ctx, `SELECT id,node_generation,process_epoch,region,failure_domain,array_to_json(roles),array_to_json(transports),coalesce(endpoint_host,''),coalesce(endpoint_tcp_port,0),coalesce(endpoint_quic_port,0),state,last_heartbeat_at,registry_expires_at,capacity_used,capacity_observed_at,drain_deadline,tls_spki_sha256,
+	rows, err := conn.QueryContext(ctx, `SELECT id,node_generation,process_epoch,region,failure_domain,array_to_json(roles),array_to_json(transports),coalesce(endpoint_host,''),coalesce(endpoint_tcp_port,0),coalesce(endpoint_quic_port,0),state,last_heartbeat_at,registry_expires_at,capacity_used,capacity_observed_at,drain_deadline,tls_spki_sha256,
  EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.node_id=control_tunnel_nodes.id AND i.scope_kind IN ('account','team')),
  roles @> ARRAY['relay']::text[] AND transports @> ARRAY['derp_quic']::text[],
  CASE WHEN public_ingress_verified_at IS NOT NULL THEN host(public_ingress_ipv4) END,CASE WHEN public_ingress_verified_at IS NOT NULL THEN host(public_ingress_ipv6) END,`+selfhost.TunnelHostSQL("control_tunnel_nodes")+`
