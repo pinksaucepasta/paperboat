@@ -46,10 +46,8 @@ type Limits struct {
 	Publications             int `json:"publications"`
 	BrowserTerminals         int `json:"browser_terminals"`
 	ViewersPerSharedTerminal int `json:"viewers_per_shared_terminal"`
-	// PublicTCP is per personal workspace on free/pro and per paid seat (pooled) on team.
-	PublicTCP int `json:"public_tcp"`
-	// PublicUDP is counted like PublicTCP, on its own.
-	PublicUDP int `json:"public_udp"`
+	// RawTunnels (tunnels with public TCP or UDP) is per personal workspace on free/pro and per paid seat (pooled) on team.
+	RawTunnels int `json:"raw_tunnels"`
 
 	// Teams.
 	TeamMembers       int   `json:"team_members"`
@@ -64,7 +62,8 @@ type Limits struct {
 
 	// Workspace objects.
 	Favorites              int `json:"favorites"`
-	IPRuleEntries          int `json:"ip_rule_entries"` // per allow list and per deny list
+	IPRuleEntries          int `json:"ip_rule_entries"`        // per allow list and per deny list
+	AccessKeysPerTunnel    int `json:"access_keys_per_tunnel"` // access keys of one web tunnel or preview
 	DomainsPerPreview      int `json:"domains_per_preview"`
 	MachinesPerService     int `json:"machines_per_service"`
 	ServiceBrowserPolicies int `json:"service_browser_policies"`
@@ -82,6 +81,7 @@ func defaults(p Plan) Limits {
 		ActiveCredentials:        128,
 		Favorites:                5,
 		IPRuleEntries:            256,
+		AccessKeysPerTunnel:      10,
 		DomainsPerPreview:        8,
 		MachinesPerService:       128,
 		ServiceBrowserPolicies:   32,
@@ -89,12 +89,12 @@ func defaults(p Plan) Limits {
 	}
 	switch p {
 	case Free:
-		l.Machines, l.Publications, l.BrowserTerminals, l.PublicTCP, l.PublicUDP = 100, 10, 10, 0, 0
+		l.Machines, l.Publications, l.BrowserTerminals, l.RawTunnels = 100, 10, 10, 0
 	case Pro:
-		l.Machines, l.Publications, l.BrowserTerminals, l.PublicTCP, l.PublicUDP = 1000, 100, 100, 10, 10
+		l.Machines, l.Publications, l.BrowserTerminals, l.RawTunnels = 1000, 100, 100, 10
 	case Team:
 		// Team machine/publication/terminal values are hidden safety ceilings (teams are advertised unlimited).
-		l.Machines, l.Publications, l.BrowserTerminals, l.PublicTCP, l.PublicUDP = 10000, 10000, 1000, 10, 10
+		l.Machines, l.Publications, l.BrowserTerminals, l.RawTunnels = 10000, 10000, 1000, 10
 		l.TeamMembers, l.Invitations, l.Seats = 10000, 10000, Range{Min: 1, Max: 10000}
 	}
 	return l

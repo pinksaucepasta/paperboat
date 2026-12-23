@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/shared/admission"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
@@ -41,12 +42,19 @@ func NewBrowserIngressAuthority(controlURL string, auth IngressMachineAuth, tran
 	endpoint.Path = strings.TrimRight(base.Path, "/") + "/v1/browser-access/ingress/authorize"
 	endpoint.RawPath = ""
 	client := &http.Client{Transport: errorreport.TransportOperation(transport, base.String(), "browser_authorization"), Timeout: connectorprotocol.IngressAuthorityLifetime, CheckRedirect: func(*http.Request, []*http.Request) error { return ErrInvalidConfig }}
+	// A script sends many requests with one access key: the server's answer serves them for its own life (10 s), as at the
+	// edge, which also ends a deleted key's open streams. People's grants are asked about each time.
+	var keyAnswers admission.Kept[connectorprotocol.IngressDecision]
 	return func(ctx context.Context, open connectorprotocol.StreamOpen, decision connectorprotocol.IngressDecision) (current connectorprotocol.IngressDecision, resultErr error) {
 		denied := connectorprotocol.IngressDecision{}
 		// The original claim may have expired while an active stream refreshes.
 		// Only the independently returned authority can extend that stream's life.
 		if ctx == nil || open.Validate() != nil || decision.ValidateAdmitted(serverclock.Now().UTC()) != nil || decision.Binding.Audience == "public" {
 			return denied, connectorprotocol.ErrIngressDenied
+		}
+		withKey, answer := strings.HasPrefix(decision.GrantID, connectorprotocol.AccessKeyGrantPrefix), decision.GrantID+" "+decision.Binding.RouteID+" "+decision.EdgeNodeID
+		if kept, ok := keyAnswers.Get(answer); withKey && ok && decision.Revalidate(kept, open, decision.EdgeNodeID, decision.EdgeProcessEpoch, serverclock.Now().UTC()) == nil {
+			return kept, nil
 		}
 		body, err := json.Marshal(struct {
 			Decision connectorprotocol.IngressDecision `json:"decision"`
@@ -156,6 +164,9 @@ func NewBrowserIngressAuthority(controlURL string, auth IngressMachineAuth, tran
 
 		if decision.Revalidate(current, open, decision.EdgeNodeID, decision.EdgeProcessEpoch, serverclock.Now().UTC()) != nil {
 			return denied, connectorprotocol.ErrIngressDenied
+		}
+		if withKey {
+			keyAnswers.Put(answer, current, current.ExpiresAt)
 		}
 		return current, nil
 	}, nil

@@ -42,7 +42,7 @@ func apiRecordingControl(_ js.Value, args []js.Value) any {
 	if connection == nil || connection.config.Mode != connectionModeTerminal {
 		return errorObject("connection_closed", "The terminal connection is closed. Reconnect to continue.")
 	}
-	payload, _ := json.Marshal(map[string]string{"action": args[1].String(), "session_id": connection.config.TerminalSessionID})
+	payload, _ := json.Marshal(map[string]string{"action": args[1].String(), "session_id": connection.config.TerminalSessionID, "name": connection.config.TerminalName})
 	return browserPromise(func() any {
 		return connection.call("terminal.v1", payload, true, browserRecordingFailure, nil)
 	})

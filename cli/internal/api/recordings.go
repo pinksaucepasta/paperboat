@@ -109,3 +109,47 @@ func (c *Client) ReplaceRecordingKey(ctx context.Context, team string, request r
 	}
 	return out, nil
 }
+
+func recordingSharePath(recordingID string) string {
+	return "/v1/recordings/" + url.PathEscape(recordingID) + "/share"
+}
+
+// RecordingShareState reads a recording's live share, if there is one, and what making or reading its link needs.
+func (c *Client) RecordingShareState(ctx context.Context, recordingID string) (recording.ShareState, error) {
+	var out recording.ShareState
+	if err := c.do(ctx, http.MethodGet, recordingSharePath(recordingID), nil, &out); err != nil {
+		return recording.ShareState{}, err
+	}
+	if out.TeamID == "" || out.KeyGeneration < 1 || out.ViewerKey.Generation < out.KeyGeneration || !recording.ValidSealed(out.ViewerKey.Sealed) || out.Share != nil && !recording.ValidShareID(out.Share.ID) {
+		return recording.ShareState{}, errInvalidShare
+	}
+	return out, nil
+}
+
+var errInvalidShare = errors.New("paperboat-server returned an invalid recording share")
+
+// CreateRecordingShare shares a recording that is not shared.
+func (c *Client) CreateRecordingShare(ctx context.Context, recordingID string, request recording.ShareCreate) (recording.Share, error) {
+	return c.recordingShare(ctx, http.MethodPost, recordingID, request)
+}
+
+// UpdateRecordingShare changes who opens a live share, or until when; its link stays the same.
+func (c *Client) UpdateRecordingShare(ctx context.Context, recordingID string, request recording.ShareUpdate) (recording.Share, error) {
+	return c.recordingShare(ctx, http.MethodPatch, recordingID, request)
+}
+
+func (c *Client) recordingShare(ctx context.Context, method, recordingID string, request any) (recording.Share, error) {
+	var out recording.Share
+	if err := c.do(ctx, method, recordingSharePath(recordingID), request, &out); err != nil {
+		return recording.Share{}, err
+	}
+	if !recording.ValidShareID(out.ID) {
+		return recording.Share{}, errInvalidShare
+	}
+	return out, nil
+}
+
+// StopRecordingShare ends a recording's share at once; one that is not shared stays so.
+func (c *Client) StopRecordingShare(ctx context.Context, recordingID string) error {
+	return c.do(ctx, http.MethodDelete, recordingSharePath(recordingID), nil, nil)
+}

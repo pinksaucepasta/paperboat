@@ -90,7 +90,7 @@ const WS = [
 const cap = { configured: true, observed: true }
 const machine = (id, alias, platform) =>
   Object.assign(synth({ $ref: "Machine" }), {
-    phone: undefined, // a computer: synth fills every optional field
+    phone: undefined, reach: undefined, // your own computer: synth fills every optional field
     ownership: "personal", id, owner_account: "acct-flow", environment_id: "env-flow", alias, platform,
     architecture: "arm64", workspace_root: "/home/flow", state: "online", seat_state: "active",
     public_identity_key: "mock-key", can_manage: true, shared: false, online: true,
@@ -125,7 +125,7 @@ const server = http.createServer((req, res) => {
     if (method === "GET" && path === "auth/csrf") return send(200, { data: { csrf_token: "mock-csrf" } }, { "set-cookie": "pb-dev-csrf=mock-csrf; Path=/; HttpOnly" })
     if (method === "GET" && path === "me") return send(200, { data: ME })
     if (method === "GET" && path === "workspaces") return send(200, { data: { items: WS } })
-    if (method === "GET" && path === "client-configuration") return send(200, { data: { installer_base_url: "https://example.test", local_access_base_domain: "example.test" } })
+    if (method === "GET" && path === "client-configuration") return send(200, { data: { installer_base_url: "https://example.test", local_access_base_domain: "example.test", purchase_consent: { version: "1", text: "No refunds." } } })
     if (method === "GET" && path === "machines/overview") return send(200, { data: { machine_count: 2, machine_limit: 100, available_machines: 2, bootstrap_command: "curl -fsSL https://example.test/install.sh | sh" } })
     if (method === "GET" && path === "machines/summary") return send(200, { data: synth(opFor("GET", path).schema) })
     // Single-segment reads must precede the :id match below.

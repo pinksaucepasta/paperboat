@@ -13,7 +13,7 @@ const (
 	// Capability is the frame capability of every request on the channel.
 	Capability = "machine.v1"
 
-	// ScopeOpen opens the channel. ScopeInbox adds the machine's Inbox: list, read and delete.
+	// ScopeOpen opens the channel. ScopeInbox adds the machine's Inbox: list, read, delete and send on.
 	ScopeOpen  = "machine:open"
 	ScopeInbox = "inbox:manage"
 )
@@ -24,6 +24,9 @@ const (
 	ActionInboxList   = "inbox-list"
 	ActionInboxRead   = "inbox-read"
 	ActionInboxDelete = "inbox-delete"
+	// ActionInboxSend has the machine itself send the file to MachineID, as pb send there does, and answers InboxSend. The
+	// first request with a SendID starts the send; the same request again says how far it is.
+	ActionInboxSend = "inbox-send"
 
 	EventInboxRangeEnd = "inbox_range_end"
 )
@@ -46,6 +49,9 @@ type Request struct {
 	Length int64  `json:"length,omitempty"`
 	// Etag names the file's content as an earlier InboxRange did; a read continues only that content.
 	Etag string `json:"etag,omitempty"`
+	// SendID and MachineID (the destination) are ActionInboxSend's.
+	SendID    string `json:"send_id,omitempty"`
+	MachineID string `json:"machine_id,omitempty"`
 	// SessionIDs or Lists, and Grant, ask what shared/terminaldetails answers (Action); any open channel may.
 	SessionIDs []string                     `json:"session_ids,omitempty"`
 	Lists      []terminaldetails.SealedList `json:"lists,omitempty"`
@@ -59,6 +65,28 @@ type InboxRange struct {
 	Etag   string `json:"etag"`
 	Offset int64  `json:"offset"`
 	Length int64  `json:"length"`
+}
+
+// The states of an InboxSend.
+const (
+	InboxSendStarting = "starting" // whether the machine can send for the asker is not known yet
+	InboxSendSending  = "sending"
+	InboxSendSent     = "sent"
+	InboxSendFailed   = "failed"
+	// InboxSendNotSignedIn: the machine is signed in as somebody else or not at all, so it sent nothing and will not. The
+	// asker's browser may carry the file with the asker's own rights; Etag and SHA256 name the content.
+	InboxSendNotSignedIn = "not_signed_in"
+)
+
+// InboxSend answers ActionInboxSend.
+type InboxSend struct {
+	State string `json:"state"`
+	Sent  int64  `json:"sent"`
+	Size  int64  `json:"size"`
+	Error string `json:"error,omitempty"` // pb send's error code
+	// Etag and SHA256 (hex) come with InboxSendNotSignedIn.
+	Etag   string `json:"etag,omitempty"`
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 // Scopes are the credential scopes of a channel.

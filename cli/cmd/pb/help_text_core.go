@@ -45,7 +45,8 @@ access of its own. agent-skill off removes it and keeps it away. A copy you chan
   pb session delete Studio --all --yes`},
 	"pb new": {Example: `
   pb new
-  pb new --name demo`},
+  pb new --name demo
+  pb new --record`},
 	"pb setup": {
 		Long: `Enroll this machine in the signed-in account and set it up: create its Inbox, install the
 running executable as the Paperboat service, and register its managed SSH target. Sign in with

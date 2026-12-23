@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/operator"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
+	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/releases"
 )
 
@@ -65,7 +66,6 @@ var operatorPolicies = map[string]operatorPolicy{
 	"GET /v1/admin/breakglass/runs/{run_id}":                          {"admin", "run_id", ""},
 	"POST /v1/admin/breakglass/runs/{run_id}/cancel":                  {"admin", "run_id", ""},
 
-	"GET /v1/admin/host-health":                                                     {"operations", "", "host-health"},
 	"GET /v1/admin/support":                                                         {"support", "", "support-references"},
 	"GET /v1/admin/sentry/issues":                                                   {"support", "", "sentry-issues"},
 	"GET /v1/admin/sentry/issues/{issue_id}":                                        {"support", "issue_id", ""},
@@ -320,10 +320,9 @@ func (w *operatorResponse) Write(b []byte) (int, error) {
 }
 
 func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
-	if opts.EdgeControlAdmin != nil {
-		registerStatusNodesRoute(mux, opts.StatusNodesToken, opts.EdgeControlAdmin)
+	if opts.EdgeControlAdmin != nil && opts.Operator != nil {
+		registerStatusNodesRoute(mux, opts.StatusNodesToken, opts.EdgeControlAdmin, opts.Operator)
 	}
-	registerHostHealthRoutes(mux, opts)
 	registerTestFixtureRoutes(mux, opts)
 	if opts.OperatorAuth == nil {
 		return
@@ -571,7 +570,10 @@ func operatorMutationError(w http.ResponseWriter, r *http.Request, err error) bo
 	if err == nil {
 		return false
 	}
+	var limit *planlimits.LimitError // enabling a tunnel again past its workspace's plan
 	switch {
+	case errors.As(err, &limit):
+		writeError(w, r, 409, limit.Code(), planLimitMessage(limit))
 	case expectedHTTPErrorOnly(err, operatoractions.ErrForbidden, billing.ErrOperatorBillingForbidden):
 		writeError(w, r, 403, "forbidden", "This staff role cannot perform this action.")
 	case expectedHTTPErrorOnly(err, operatoractions.ErrInvalid, billing.ErrOperatorBillingInvalid):

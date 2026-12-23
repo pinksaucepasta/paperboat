@@ -133,7 +133,7 @@ func browserAccessNotice(c selfhost.Config) string {
 	if !edge || len(missing) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("Browser access is on, but this edge has no %s: browsers cannot sign in to private previews or tunnels until it does. Reinstall with %s set (or --browser-access=false to turn browser access off).", strings.Join(missing, " or "), strings.Join(missing, " and "))
+	return fmt.Sprintf("Browser access is on, but this edge has no %s: browsers cannot sign in to private tunnels until it does. Reinstall with %s set (or --browser-access=false to turn browser access off).", strings.Join(missing, " or "), strings.Join(missing, " and "))
 }
 
 // regionName is the rule the server enforces at enrol (selfhost.validRegion).

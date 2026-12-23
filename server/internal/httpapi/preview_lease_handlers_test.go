@@ -58,6 +58,10 @@ func (f *fakePreviewLeaseAPI) List(context.Context, previewtunnelapi.RequestCont
 	return f.list, f.err
 }
 
+func (f *fakePreviewLeaseAPI) CursorAfter(context.Context, previewtunnelapi.RequestContext, time.Time, string) (string, error) {
+	return "", f.err
+}
+
 func (f *fakePreviewLeaseAPI) Renew(_ context.Context, _ previewtunnelapi.RequestContext, _ string, mutation previewv1.MutationRequest) (previewv1.RenewResult, error) {
 	f.mutation = mutation
 	return f.renew, f.err

@@ -577,9 +577,9 @@ func tcpPair(t *testing.T) (server, client net.Conn) {
 }
 
 // echoTCP is a holder's raw TCP injector: it echoes the visitor and records the port it was asked for.
-type echoTCP struct{ ports chan uint16 }
+type echoTCP struct{ ports chan nodemesh.EntryPort }
 
-func (e *echoTCP) InjectTCP(conn net.Conn, port uint16) error {
+func (e *echoTCP) InjectTCP(conn net.Conn, port nodemesh.EntryPort) error {
 	e.ports <- port
 	go func() {
 		defer conn.Close()
@@ -593,13 +593,14 @@ func (e *echoTCP) InjectTCP(conn net.Conn, port uint16) error {
 func TestForwardTCPKeyReachesTCPInjector(t *testing.T) {
 	c := newTrio(t)
 	a, b := c.node(t, "edge-a"), c.node(t, "edge-b")
-	key := nodemesh.TCPKey(24567)
+	want := nodemesh.EntryPort{Entry: "eu", Port: 24567}
+	key := nodemesh.TCPKey(want)
 	b.held.put(key)
-	echo := &echoTCP{ports: make(chan uint16, 4)}
+	echo := &echoTCP{ports: make(chan nodemesh.EntryPort, 4)}
 	b.cfg = func(cfg *forward.Config) { cfg.TCPInjector = echo }
 	cluster(a, b)
 	eventually(t, "a to learn the port", func() bool { return holdersOf(a, key) == "edge-b" && len(a.mesh.TCPPorts()) == 1 })
-	if ports := a.mesh.TCPPorts(); ports[0] != 24567 {
+	if ports := a.mesh.TCPPorts(); ports[0] != want {
 		t.Fatalf("directory ports %v", ports)
 	}
 	server, client := tcpPair(t)
@@ -609,8 +610,8 @@ func TestForwardTCPKeyReachesTCPInjector(t *testing.T) {
 	if err := echoOnce(client, "ping"); err != nil {
 		t.Fatal(err)
 	}
-	if port := <-echo.ports; port != 24567 {
-		t.Fatalf("injector asked for port %d", port)
+	if port := <-echo.ports; port != want {
+		t.Fatalf("injector asked for port %v", port)
 	}
 	_ = client.Close()
 	if err := <-done; err != nil {

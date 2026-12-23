@@ -37,9 +37,12 @@ type terminalPacing struct {
 	// workspace is past its included traffic); fileBytes, when set, counts every file-marked frame toward the allowance.
 	fileHost  string
 	fileBytes func(n int)
+	// counted: what the host sends counts and is slowed as a file transfer is (an Inbox download, a shared recording's visitor).
+	counted bool
 }
 
-// terminalFrame is one frame of a direction; file is set on the browser's file-transfer records (browserTerminalFileDiscriminator).
+// terminalFrame is one frame of a direction; file is set on the browser's file-transfer records (browserTerminalFileDiscriminator)
+// and on everything the host sends a counted terminal.
 type terminalFrame struct {
 	payload []byte
 	file    bool
@@ -51,27 +54,19 @@ func (f terminalFrame) interactive() bool {
 	return len(f.payload) <= terminalInteractiveBytes && !f.file
 }
 
-// charge takes the frame's bytes without waiting: from the terminal cap, and for a file frame also from the allowance bucket (counted).
-func (p terminalPacing) charge(f terminalFrame) {
-	p.throttles.Charge(p.host, len(f.payload))
-	if f.file {
-		p.throttles.Charge(p.fileHost, len(f.payload))
-		if p.fileBytes != nil {
-			p.fileBytes(len(f.payload))
-		}
-	}
-}
+// charge takes the frame's bytes without waiting (reserve).
+func (p terminalPacing) charge(f terminalFrame) { _ = p.reserve(f) }
 
-// reserve takes the frame's bytes and returns how long to wait: the longer of the cap's and, for a file frame, the allowance's.
+// reserve takes the frame's bytes and returns how long to wait. A file frame counts toward the allowance and is slowed by its bucket
+// alone: the terminal cap is for typing and output, a file goes as fast as the line until the included traffic is used up.
 func (p terminalPacing) reserve(f terminalFrame) time.Duration {
-	delay := p.throttles.Reserve(p.host, len(f.payload))
-	if f.file {
-		delay = max(delay, p.throttles.Reserve(p.fileHost, len(f.payload)))
-		if p.fileBytes != nil {
-			p.fileBytes(len(f.payload))
-		}
+	if !f.file {
+		return p.throttles.Reserve(p.host, len(f.payload))
 	}
-	return delay
+	if p.fileBytes != nil {
+		p.fileBytes(len(f.payload))
+	}
+	return p.throttles.Reserve(p.fileHost, len(f.payload))
 }
 
 // start runs one direction: frames sent on the returned channel are forwarded in order, paced. Close the channel when the source ends;

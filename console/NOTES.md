@@ -63,17 +63,16 @@ owns it.
   says "Showing 200 of N" and typing searches the whole workspace on the server (`?q=`).
 - **Machine hostname.** The payload carries no hostname; the console builds `<alias>.<domain>` from
   `local_access_base_domain` in `GET /v1/client-configuration` (`clientConfigQuery`, no domain is
-  hardcoded). The same response gives `installer_base_url` for the self-host install command.
+  hardcoded) and, first, from the workspace's own domain (see "Machine domains"). The same response gives `installer_base_url` for the self-host install command.
 - **Updates are personal only.** `GET /v1/machines/update-summary` uses the personal workspace,
   so team machines show no update state. Update = request + approve a maintenance approval; if
   the approve call fails, the pending request remains until it expires.
-- **Custom machine domain.** Not yet: see "Machine domains".
 - **Hide my email.** Replaces the address with random letters of the same shape. A per-browser preference (`lib/privacy.ts`) until the control plane stores
   it so the CLI and other clients can honor it too.
-- **Previews and tunnels.** One tunnel resource underneath, but two products for users: Previews (temporary, ngrok-like) and Tunnels
-  (durable, Cloudflare-Tunnel-like). The console shows them as two tabs of Tunnels (`TunnelTabs`), and "Make permanent"
-  turns a preview into a tunnel. The API still has separate `/v1/previews` and
-  `/v1/tunnels`.
+- **Tunnels.** One word for users; the server keeps two lifecycles, `/v1/tunnels` and `/v1/previews` (those that end by
+  themselves), and changes go to either. The console shows one list (`TunnelList`), read page by page from
+  `GET /v1/publications`, which merges the two on the server; `/previews` leads to it. "Make permanent" turns a preview
+  into a tunnel.
 - **Install commands.** `/v1/machine-enrollments` returns a token and a POSIX template; the
   console extracts the installer address from `bootstrap_command` (`curl -fsSL <installer> | sh`) and builds both
   shells' commands (`lib/enrollment.ts`): one address for both (it serves `install.sh` to curl and `install.ps1` to
@@ -129,12 +128,13 @@ The sidebar has these sections; each needs the listed control-plane support.
 
 ## Machine domains
 
-Machines answer on `<name>.<local_access_base_domain>` only (`lib/machine-domains.ts`). Machine
-addresses on your own domains need, in order: the server delivering a workspace's verified domains
-to its machines (machine policy or heartbeat); `pb` accepting several browser domains and asking
-once per machine for administrator approval of each domain's local HTTPS certificate authority,
-reporting per domain whether it is approved. Until then the Domains page lists your domains for
-tunnels and previews only.
+Machines and services answer on `<name>.<local_access_base_domain>` and, when the workspace has a domain added for private
+access whose DNS leads there (`private_domain`, `private_domain_ready` in `GET /v1/workspaces`), on `<name>.<own domain>` too.
+`lib/machine-domains.ts` gives every address, the own domain first; the machine's Address menu and the service panel list
+both, so there is always one that works on a computer that has not picked the domain up yet. A name with a DNS record of its
+own (www) leads elsewhere, so each shown name is asked about once an hour (`GET /v1/private-names/{name}`) and such a
+machine keeps its Paperboat name. The browser never tries a private address itself: that would raise Chrome's prompt for
+devices on the local network.
 
 ## Bandwidth card
 
@@ -306,6 +306,16 @@ Server gaps the UI works around:
 One server resource (`paperboat.preview-tunnel/v1`) with two lifecycles. The console lists,
 inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps:
 
+- **One New tunnel dialog.** On your own machine it makes a tunnel (with `expires_at` when it is for a while); on a machine
+  somebody shares with you, where only the owner's machine could make one, a web app becomes a preview.
+- **Its Address field**, for a web app, is the subdomain (or the name under your domain) and the tunnel's name in one. The suffix shown is the
+  `domain` of `GET …/subdomain-availability`, which also says whether the name is free; the console builds no address itself.
+- **TCP / UDP**: "Both" is one tunnel with `udp_origin` beside its TCP `origin`, on one public port. Its address is
+  the region's name and the port, given by the server when it is created, so many tunnels share the host name
+  (`default_hostname` of `GET /v1/regions/own`). Address is asked only where the workspace has a domain that can stand in front. Anyone with the address can connect: private use needs no tunnel. Where the plan has no public
+  ports, the tab shows the machine's private address (`assigned_ip`, and the same x.y as 100.127.x.y on a phone) instead of a form.
+- **"Only me"** covers a private link and a Free workspace's public one, which is closed to everyone else too (`linkAudience`).
+  Choosing it always asks for `private`, so the link stays closed after an upgrade.
 - **Previews are created from the console**: `POST /v1/previews` with the browser session and a
   `foreground` owner (a fresh `console_<random>` session ID), which the server dispatches to the machine's
   daemon (`preview_launch`); the dialog polls `GET /v1/previews/{id}` until `ready`. `local_lease` sessions are only for
@@ -314,11 +324,11 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
   person's own, online and allowed to publish in the workspace, then asks it with a single-use credential; the machine
   makes the tunnel with its own signed `POST /v1/tunnels`, as `pb tunnel create` on it does. A machine of someone else is
   listed as "Not yours".
-- **Tunnel address is not editable.** The server patches only `name`, `access_mode` and `expires_at`
-  (`TunnelPatchRequest`); the address is generated, so the console renames the tunnel only.
+- **Tunnel address is not editable** once made. The server patches only `name`, `access_mode` and `expires_at`
+  (`TunnelPatchRequest`), so the console renames the tunnel only.
 - **Share a file (drop.new-style) lives on the Files page.**
   Files has "Share a file" next to Send files and "Share link…" in each Inbox row's menu (`components/files/share-dialog.tsx`,
-  one dialog for both); the links are previews, so Previews keeps listing them. The server stays out of the file's
+  one dialog for both); the links are previews, so Tunnels keeps listing them. The server stays out of the file's
   path: a new file is uploaded into the chosen machine's Inbox over the terminal's encrypted connection
   (`uploadToInbox`, the same as Send files; the machine must host terminals, receive files and serve previews), the
   Inbox file is found by the name the machine published, then `POST /v1/machines/{id}/inbox/{file_id}/share`
@@ -335,8 +345,7 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
   "Ended". Add `stopped_at`/`ended_at`.
 - **`team` access.** The server accepts `access_mode: team` and the CLI has `--team`, but the
   OpenAPI enum is `public | private`, so the console offers only those two.
-- **Tunnel list filters.** `GET /v1/tunnels` ignores `state` and returns deleted tombstones; the
-  console drops `deleted`. `summary_code` values (`ready`, `pending`, `route_unavailable`,
+- **Tunnel states.** `summary_code` values (`ready`, `pending`, `route_unavailable`,
   `custom_domain_required`, `expired`) aren't enumerated in the OpenAPI document.
 - **Route and domain endpoints** are registered only when the server has `TunnelResources`
   configured; elsewhere they 404 and the sections show the error.
@@ -352,8 +361,9 @@ end-to-end encrypted channel (`lib/terminal/machine-channel.ts`; the contract is
 - `POST /v1/machines/{id}/browser-ticket?workspace=` checks access and issues a single-use ticket for the page's key: 404
   `user_machine_not_found` for machines whose Inbox you may not manage (owner, or team owner/admin only), 409 `machine_offline`.
   One connection per machine for the whole page, closed 45 s after its last use.
-- `inbox-list` → `{ total, items: [{ id, name, size, received_at }] }`, newest 200; `inbox-delete`; `inbox-read` gives one range of
-  at most 1 MiB. `lib/inbox-download.ts` reads ranges in parallel, writes files of 32 MiB and more to the browser's private storage
+- `inbox-list` → `{ total, items: [{ id, name, size, received_at }] }`, newest 200; `inbox-delete`; `inbox-send` starts a send to
+  another machine and, asked again with the same `send_id`, says how far it is; `inbox-read` gives one range of
+  at most 1 MiB. `lib/inbox-download.ts` reads about a second of the line in parallel, writes files of 32 MiB and more to the browser's private storage
   instead of memory, and after a lost connection goes on where it stopped if the file is unchanged.
 - Browser checks on a stub answer in the machine's place with `scripts/machine-stub.mjs`.
 
@@ -367,8 +377,10 @@ through `FilePasteUploader` and closes the session (it counts toward the plan's 
 machine holds its files until the app collects them: the page's machine or the first that can, changeable as "Held on". The phone
 may be closed. The upload ends with `POST /v1/apps/{app_id}/deliveries/{id}/held`, which makes the delivery last as long as
 machines keep transfers (7 days) instead of 30 minutes. A file already in an Inbox is held by its own machine
-(`POST /v1/machines/{id}/inbox/{file_id}/send`), so its bytes pass through neither the browser nor the server; to another machine it
-is read into the browser and uploaded.
+(`POST /v1/machines/{id}/inbox/{file_id}/send`); to another machine that machine sends it itself (`inbox-send` on the machine
+channel runs `pb send` there) and the page may close meanwhile. A machine that is signed in as somebody else or not at all answers
+`not_signed_in` before anything is sent; then the page pipes the file (`pipedInboxFile` into `uploadToInbox`, a few MiB in memory)
+with the viewer's own rights and must stay open. A send that has started never changes its way.
 Machines record no sender, so there is no From column.
 Team Inbox requests use the existing `GET /v1/team-inbox/requests` and `POST …/{id}/approve|decline`
 (`expected_generation`); they carry account IDs only, so a request reads "A teammate wants to send…".
@@ -417,16 +429,18 @@ the current default from `team_default`), any connected repository including a G
 ## Domains page
 
 Workspace domains (`lib/workspace-domains.ts`, `components/domains/`), on `GET/POST /v1/domains`,
-`GET/DELETE /v1/domains/{id}` and `POST /v1/domains/{id}/check`. A domain is added once; its panel
+`GET/DELETE /v1/domains/{id}` and `POST /v1/domains/{id}/check`. Adding one asks what it is for, tunnels or private access
+(`purpose`, at most one private per workspace). Record names are shown relative to the DNS zone they go in, which
+`/api/dns-zone` finds by the nearest SOA record. A domain is added once; a tunnels domain's panel
 shows the DNS records (the `_acme-challenge` CNAME that proves control, the `*.domain` record that
 routes names to Paperboat through the one `domains.<tunnel base>` target, an optional apex ALIAS/ANAME
 record with an A/AAAA fallback note), live verification (polled every 5 s while DNS or
 the certificate is pending), the one wildcard certificate, and the tunnel and preview hostnames that
 use it. Removing is refused while anything uses it. Tunnels ("Add a public hostname") and new
 previews pick a name under a verified domain (`HostnameInput`); there is no DNS step per hostname.
-Paperboat's own machine domain (`local_access_base_domain`) is listed first for machine addresses
-only. Custom machine-address domains were a browser-only stand-in and are gone until the server
-delivers domains to machines (see "Machine domains").
+A private domain has two records (the `_paperboat` CNAME that proves control and `*.domain` to the address every computer
+answers itself), no certificate of ours and no users to list. Paperboat's own machine domain (`local_access_base_domain`) is
+listed first.
 
 ## Network (self-hosted relays and tunnel servers)
 
@@ -548,8 +562,8 @@ transfer and ssh ones when a host reports usage; `PAPERBOAT_POSTHOG_CAPTURE_HOST
 Analytics page (Website / Console) reads these through `server/internal/posthogquery`.
 
 Verified end to end on 2026-11-16: `scripts/check-analytics.mjs` pairs a machine through the Add machine dialog and creates a
-preview through the New preview dialog on the live console, and records that the browser sent `add_machine_started`,
-`machine_paired` and `preview_created` and that the analytics host answered each with HTTP 200
+tunnel through the New tunnel dialog on the live console, and records that the browser sent `add_machine_started`,
+`machine_paired` and `tunnel_created` and that the analytics host answered each with HTTP 200
 (`private smoke receipt console-analytics-20261116.txt`). The check cannot read PostHog's own event list (no personal
 API key is kept here), so "arrived" means accepted by its capture endpoint.
 

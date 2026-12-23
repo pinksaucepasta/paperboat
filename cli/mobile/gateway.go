@@ -32,7 +32,7 @@ import (
 // splitdns.Proxy (routes, pages, connection pools, certificate checks; cli/internal/splitdns/proxy.go), fed the same
 // published services (inventory.browserRoutes). Only three things are the device's: connections come from the VPN
 // stack, a service is dialed by its machine's 100.127.x.y address over the peer connection, and TLS leaves come from
-// the device's local CA constrained to the deployment's domain (splitdns.LoadOrCreateConstrainedCA, ca.go:41). The
+// the device's local CA of the name's domain, constrained to it (splitdns.LoadOrCreateConstrainedCA, ca.go:41). The
 // server still authorizes each connection's exact port when it issues the grant.
 type gateway struct {
 	core        *Core
@@ -52,10 +52,9 @@ type gateway struct {
 	domain   string    // the proxy's local domain
 	routesAt time.Time // the inventory listing the proxy's routes came from
 
-	certMu   sync.Mutex
-	certs    map[string]*tls.Certificate
-	ca       *splitdns.CA
-	caDomain string
+	certMu sync.Mutex
+	certs  map[string]*tls.Certificate
+	cas    map[string]*splitdns.CA // by domain
 }
 
 const (
@@ -67,7 +66,7 @@ var errNotLoaded = errors.New("the local machine domain is not known yet")
 
 func newGateway(c *Core, s *session, guard *flowGuard) *gateway {
 	g := &gateway{core: c, guard: guard, dialMachine: s.private.DialMachine, openPackets: s.private.OpenMachinePackets, conns: make(chan net.Conn),
-		closed: make(chan struct{}), certs: map[string]*tls.Certificate{}}
+		closed: make(chan struct{}), certs: map[string]*tls.Certificate{}, cas: map[string]*splitdns.CA{}}
 	lan := lanroute.NewRouter(s.private.DialLAN).WithPackets(s.private.OpenLANPackets)
 	// The device's own network is outside the TUN's routes (directRanges), so the rule has no networks to leave out.
 	exit := exitnode.NewRule(c.exitPath(), func() ([]netip.Prefix, bool) { return nil, true }, nil)
@@ -115,7 +114,7 @@ func (g *gateway) currentProxy() (*splitdns.Proxy, error) {
 		}
 		// HTTPListenAddr is the address http://… pages are opened at (g.Addr); the proxy maps it, and each machine's
 		// address, to the bare domain's and the machine's page, as on a laptop.
-		p, err := splitdns.NewProxy(splitdns.ProxyConfig{Domain: domain, Routes: routes, DialContext: g.dial, HTTPListenAddr: g.Addr().String(),
+		p, err := splitdns.NewProxy(splitdns.ProxyConfig{Domain: domain, OwnDomain: g.core.inventory.ownDomain, Routes: routes, DialContext: g.dial, HTTPListenAddr: g.Addr().String(),
 			IssueCertificate: g.issueCertificate, AwaitRoute: g.awaitRoute})
 		if err != nil {
 			return nil, err
@@ -252,7 +251,7 @@ func (g *gateway) serveNamedTLS(ctx context.Context, conn net.Conn, ours func(se
 
 // isMachineName says whether serverName is the machine's <alias>.<domain>.
 func (g *gateway) isMachineName(machineID, serverName string) bool {
-	alias, found := strings.CutSuffix(serverName, "."+g.core.inventory.localDomain())
+	alias, found := strings.CutSuffix(g.core.inventory.canonical(serverName), "."+g.core.inventory.localDomain())
 	m, ok := g.core.inventory.machineNamed(alias)
 	return found && ok && m.ID == machineID
 }
@@ -304,19 +303,23 @@ func (c *replayConn) CloseWrite() error {
 // issueCertificate signs (and caches) a leaf for a name the proxy already checked it serves (Proxy.GetCertificate).
 func (g *gateway) issueCertificate(_ context.Context, name string) (tls.Certificate, error) {
 	domain := g.core.inventory.localDomain()
+	if own := g.core.inventory.ownDomain(); own != "" && strings.HasSuffix(name, "."+own) {
+		domain = own
+	}
 	g.certMu.Lock()
 	defer g.certMu.Unlock()
 	if cert, ok := g.certs[name]; ok && cert.Leaf != nil && time.Until(cert.Leaf.NotAfter) > 24*time.Hour {
 		return *cert, nil
 	}
-	if g.ca == nil || g.caDomain != domain {
-		ca, err := g.core.localCA(domain)
-		if err != nil {
+	ca := g.cas[domain]
+	if ca == nil {
+		var err error
+		if ca, err = g.core.localCA(domain); err != nil {
 			return tls.Certificate{}, err
 		}
-		g.ca, g.caDomain = ca, domain
+		g.cas[domain] = ca
 	}
-	certPEM, keyPEM, err := g.ca.IssueCertificate([]string{name})
+	certPEM, keyPEM, err := ca.IssueCertificate([]string{name})
 	if err != nil {
 		return tls.Certificate{}, err
 	}
@@ -331,7 +334,7 @@ func (g *gateway) issueCertificate(_ context.Context, name string) (tls.Certific
 	return cert, nil
 }
 
-// localCA is this device's own root for the local domain: created on first use, kept in the app's private storage,
+// localCA is this device's own root for one domain, the deployment's or a workspace's own: created on first use, kept in the app's private storage,
 // and installed by the user from the certificate tutorial. It can sign only names under the domain.
 func (c *Core) localCA(domain string) (*splitdns.CA, error) {
 	if domain == "" {
@@ -340,14 +343,14 @@ func (c *Core) localCA(domain string) (*splitdns.CA, error) {
 	return splitdns.LoadOrCreateConstrainedCA(filepath.Join(c.dataDir, "ca", domain), domain)
 }
 
-// CACertificatePEM returns the root to install, creating it if needed.
+// CACertificatePEM returns the root to install, creating it if needed: the one for the domain the app shows names under.
 func (c *Core) CACertificatePEM() (string, error) {
-	if c.inventory.localDomain() == "" {
+	if c.inventory.shownDomain() == "" {
 		if _, _, err := c.refreshInventory(c.lifetime); err != nil {
 			return "", c.encode("ca", err)
 		}
 	}
-	ca, err := c.localCA(c.inventory.localDomain())
+	ca, err := c.localCA(c.inventory.shownDomain())
 	if err != nil {
 		return "", c.encode("ca", failure("ca", "Paperboat could not create this phone's certificate. Try again.", err))
 	}
@@ -356,14 +359,12 @@ func (c *Core) CACertificatePEM() (string, error) {
 }
 
 func (c *Core) caInfo(arguments) (any, error) {
-	domain := c.inventory.localDomain()
-	if domain == "" {
-		if _, d, err := c.refreshInventory(c.lifetime); err != nil {
+	if c.inventory.shownDomain() == "" {
+		if _, _, err := c.refreshInventory(c.lifetime); err != nil {
 			return nil, err
-		} else {
-			domain = d
 		}
 	}
+	domain := c.inventory.shownDomain()
 	out := map[string]any{"domain": domain, "fingerprint": "", "created": false}
 	if _, err := os.Stat(filepath.Join(c.dataDir, "ca", domain)); err != nil {
 		return out, nil

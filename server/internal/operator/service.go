@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -516,7 +517,7 @@ func (s *Service) readInfrastructure(ctx context.Context, tx *db.Tx, target, aft
 	var query string
 	switch target {
 	case "host":
-		query = `SELECT id,state,(online AND state='online' AND last_seen_at>now()-($3*interval '1 microsecond')),last_seen_at,(last_seen_at IS NULL OR last_seen_at<=now()-($3*interval '1 microsecond')),version FROM user_machines WHERE id>$1 AND deleted_at IS NULL ORDER BY id LIMIT $2`
+		query = `SELECT id,state,(online AND state='online' AND last_seen_at>now()-($3*interval '1 microsecond')),least(last_seen_at,now()),(last_seen_at IS NULL OR last_seen_at<=now()-($3*interval '1 microsecond')),version FROM user_machines WHERE id>$1 AND deleted_at IS NULL ORDER BY id LIMIT $2`
 	case "relay":
 		query = `SELECT id,state,(ready AND state='ready' AND last_heartbeat_at>now()-($3*interval '1 microsecond') AND registry_expires_at>now()),last_heartbeat_at,(last_heartbeat_at IS NULL OR last_heartbeat_at<=now()-($3*interval '1 microsecond') OR registry_expires_at IS NULL OR registry_expires_at<=now()),version FROM control_tunnel_nodes WHERE id>$1 AND roles @> ARRAY['relay']::text[] ORDER BY id LIMIT $2`
 	case "tunnel":
@@ -847,29 +848,37 @@ func readTunnelStatus(ctx context.Context, tx *db.Tx, id string) (TunnelStatus, 
 	return out, nil
 }
 
-func readAudit(ctx context.Context, tx *db.Tx, target, after string, limit int) (_ AuditPage, resultErr error) {
+func readAudit(ctx context.Context, tx *db.Tx, target, after string, limit int) (AuditPage, error) {
 	resourceType, resourceID, ok := strings.Cut(target, ":")
 	if !ok || !safeID(resourceType) || !safeID(resourceID) {
 		return AuditPage{}, ErrInvalid
 	}
-	rows, err := tx.Query(ctx, `SELECT id,coalesce(actor_user_id,''),actor_type,event_type,resource_type,resource_id,created_at FROM audit_events WHERE resource_type=$1 AND resource_id=$2 AND id>$3 ORDER BY id LIMIT $4`, resourceType, resourceID, after, limit+1)
+	rows, err := tx.Query(ctx, `SELECT id,coalesce(actor_user_id,''),actor_type,event_type,resource_type,resource_id,created_at FROM audit_events WHERE resource_type=$1 AND resource_id=$2 AND id COLLATE "C">$3 ORDER BY id COLLATE "C" LIMIT $4`, resourceType, resourceID, after, limit+1)
 	if err != nil {
 		return AuditPage{}, err
 	}
-	defer func() { resultErr = closeRowsError(rows, resultErr) }()
-	page := AuditPage{Events: make([]AuditEvent, 0, limit)}
-	for rows.Next() {
-		var v AuditEvent
-		if err := rows.Scan(&v.ID, &v.ActorUserID, &v.ActorType, &v.EventType, &v.ResourceType, &v.ResourceID, &v.CreatedAt); err != nil {
-			return page, err
-		}
-		if len(page.Events) == limit {
-			page.NextAfter = page.Events[len(page.Events)-1].ID
-			break
-		}
-		page.Events = append(page.Events, v)
+	events, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (v AuditEvent, err error) {
+		return v, row.Scan(&v.ID, &v.ActorUserID, &v.ActorType, &v.EventType, &v.ResourceType, &v.ResourceID, &v.CreatedAt)
+	})
+	if err != nil {
+		return AuditPage{}, err
 	}
-	return page, rows.Err()
+	var packed audit.Read
+	packed.Filter(`resource_type=?`, resourceType, func(e *audit.Head) bool { return e.ResourceType == resourceType })
+	packed.Filter(`resource_id=?`, resourceID, func(e *audit.Head) bool { return e.ResourceID == resourceID }, audit.Term(audit.TermResource, resourceID))
+	if err := packed.PackedTx(ctx, tx, func(e audit.Row) {
+		if e.ID > after {
+			events = append(events, AuditEvent{ID: e.ID, ActorUserID: e.ActorUserID, ActorType: e.ActorType, EventType: e.EventType, ResourceType: e.ResourceType, ResourceID: e.ResourceID, CreatedAt: e.CreatedAt})
+		}
+	}); err != nil {
+		return AuditPage{}, err
+	}
+	slices.SortFunc(events, func(a, b AuditEvent) int { return strings.Compare(a.ID, b.ID) })
+	page := AuditPage{Events: events[:min(len(events), limit)]}
+	if len(events) > limit {
+		page.NextAfter = events[limit-1].ID
+	}
+	return page, nil
 }
 
 func scanErr(err error) error {

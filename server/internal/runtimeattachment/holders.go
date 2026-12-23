@@ -27,7 +27,7 @@ AND (e.kind<>'tunnel' OR EXISTS(SELECT 1 FROM tunnels t WHERE t.id=e.tunnel_id A
 
 // heldKeys are (holder key, node id) pairs over the managed edge nodes, from the rows Service.Pull (the runtime route of each
 // carrier: its hostname) and PullEndpoints (the preview and tunnel routes riding on carriers) read for one node, here for
-// all of them (a tunnel route's custom domains too). A key is a hostname, nodemesh.TCPKey(port) for a public raw TCP tunnel
+// all of them (a tunnel route's custom domains too). A key is a hostname, nodemesh.TCPKey for a public raw TCP tunnel
 // route, or nodemesh.WildcardKey(suffix) for a one-label wildcard route or domain; a private TCP route has none. strict adds what those pulls apply short of carrier validity (the carrier, the
 // assignment observed ready, the endpoint live) and the carrier's identity as route and epoch columns, for the caller to check
 // runtime_carrier_valid once per carrier; without it the pairs are the cheap superset the key page is cut from.
@@ -36,19 +36,19 @@ func heldKeys(strict bool) string {
 	if strict {
 		runtimeCols, endpointCols = ", a.route_id AS route, a.edge_process_epoch AS epoch", ", a.route_id, a.edge_process_epoch"
 		carrier = `JOIN runtime_carrier_attachments a ON a.machine_id=e.agent_machine_id AND a.edge_node_id=x.edge_node_id
- AND a.edge_process_epoch=x.edge_process_epoch AND a.session_id=x.carrier_session_id`
+ AND a.edge_process_epoch=x.edge_process_epoch AND a.session_id=x.carrier_session_id AND a.drain_until IS NULL`
 		endpointLive = ` AND x.observed_ready AND ` + liveEndpoint + ` AND (e.kind<>'preview' OR a.agent_capabilities @> ARRAY['endpoints']::text[])`
 	}
 	return `SELECT lower(a.admission->>'hostname') COLLATE "C" AS key, a.edge_node_id AS node` + runtimeCols + `
  FROM runtime_carrier_attachments a JOIN nodes n ON n.id=a.edge_node_id AND n.process_epoch=a.edge_process_epoch
- WHERE a.admission->>'hostname' IS NOT NULL
+ WHERE a.admission->>'hostname' IS NOT NULL AND a.drain_until IS NULL
 UNION ALL
 SELECT names.key COLLATE "C", x.edge_node_id` + endpointCols + `
  FROM endpoint_edge_assignments x JOIN nodes n ON n.id=x.edge_node_id AND n.process_epoch=x.edge_process_epoch
  JOIN endpoint_routes r ON r.id=x.route_id JOIN endpoints e ON e.id=x.endpoint_id
  LEFT JOIN tunnel_routes tr ON tr.id=r.tunnel_route_id ` + carrier + `
  CROSS JOIN LATERAL (
-  SELECT CASE WHEN r.protocol IN ('tcp','udp') THEN r.protocol||':'||tr.public_tcp_port::text ELSE r.hostname END AS key
+  SELECT CASE WHEN r.protocol IN ('tcp','udp') THEN r.protocol||':'||(SELECT t.entry_region FROM tunnels t WHERE t.id=tr.tunnel_id)||':'||tr.public_tcp_port::text ELSE r.hostname END AS key
   UNION ALL
   -- a one-label wildcard route is held under its wildcard key (wildcard_suffix holds the suffix without "*.")
   SELECT '*.'||tr.wildcard_suffix WHERE tr.match_type='one_label_wildcard' AND r.protocol NOT IN ('tcp','udp')
@@ -66,7 +66,9 @@ SELECT names.key COLLATE "C", x.edge_node_id` + endpointCols + `
    AND pl.generation=pd.preview_generation WHERE e.kind='preview' AND pd.preview_id=e.preview_lease_id AND pd.deleted_at IS NULL
    AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=pd.workspace_domain_id AND wd.ownership_state='verified') AND pd.conflict_state='clear' AND pd.certificate_state='ready' AND pd.certificate_reference IS NOT NULL
    AND (pl.user_deadline IS NULL OR pl.user_deadline>now())) names
- WHERE x.desired='active' AND r.protocol<>'private_tcp' AND (r.protocol NOT IN ('tcp','udp') OR tr.public_tcp_port IS NOT NULL)` + endpointLive
+ WHERE x.desired='active' AND r.protocol<>'private_tcp' AND (r.protocol NOT IN ('tcp','udp')
+  -- a tunnel on its workspace's own edges is not held here: it has no number in one of Paperboat's regions
+  OR EXISTS(SELECT 1 FROM tunnel_public_ports claim WHERE claim.port=tr.public_tcp_port AND claim.pool=(SELECT t.entry_region FROM tunnels t WHERE t.id=tr.tunnel_id) AND claim.released_at IS NULL AND claim.tunnel_id=tr.tunnel_id))` + endpointLive
 }
 
 // keyPage is the next limit+1 distinct keys after $1 of the superset: the page's keys, and whether more follow.

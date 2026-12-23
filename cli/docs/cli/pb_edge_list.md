@@ -1,10 +1,10 @@
 ## pb edge list
 
-List the regions tunnels and previews are served from
+List the regions tunnels are served from
 
 ### Synopsis
 
-List the regions tunnels and previews are served from for the active
+List the regions tunnels are served from for the active
 workspace. Managed-only mode lists Paperboat's regions. Self-hosted-only mode
 lists only your own servers, one row per server under the region you gave it,
 including ones that are currently unavailable. It never falls back to
@@ -50,5 +50,5 @@ pb edge list [flags]
 
 ### SEE ALSO
 
-* [pb edge](pb_edge.md)	 - Inspect the regions tunnels and previews are served from
+* [pb edge](pb_edge.md)	 - Inspect the regions tunnels are served from
 

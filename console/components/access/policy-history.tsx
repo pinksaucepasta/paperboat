@@ -122,7 +122,7 @@ function VersionDiff({ workspace, version, current }: { workspace: string; versi
     <div className="mb-3 overflow-hidden surface rounded-lg" data-policy-diff>
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-2 px-3 py-1 text-xs text-muted-foreground">
         <span>
-          v{version} → v{current.version} (current)
+          v{version} compared with v{current.version} (current)
         </span>
         {!phone && (
           <ToggleGroup

@@ -6,11 +6,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -76,16 +77,74 @@ func browserTransferCreate(t *testing.T, d *Dispatcher, a Authorization, batch s
 	}
 	return result.Transfers[0]
 }
-func browserTransferChunk(t *testing.T, d *Dispatcher, a Authorization, id string, offset int64, data []byte, hash string) operation.Outcome {
-	return browserTransferCall(t, d, a, map[string]any{"action": "chunk", "transfer_id": id, "offset": offset, "data": base64.StdEncoding.EncodeToString(data), "sha256": hash})
+
+// browserTransferStream sends data from offset as a browser does (the request, then the stream's input frames) and
+// returns the code that refused or ended it. Data that does not reach the file's end is cut off once it was written.
+func browserTransferStream(t *testing.T, d *Dispatcher, a Authorization, id string, offset int64, data []byte) string {
+	t.Helper()
+	upload, code := browserTransferOpen(t, d, a, id, offset)
+	if code != "" {
+		return code
+	}
+	defer upload.Close()
+	if err := upload.receive(offset, data); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		event := browserTransferEvent(t, upload)
+		if event.Event == eventUploadEnd {
+			return event.Error
+		}
+		if event.Written == offset+int64(len(data)) && event.Written < upload.size {
+			return ""
+		}
+	}
+}
+
+func browserTransferOpen(t *testing.T, d *Dispatcher, a Authorization, id string, offset int64) (*browserUpload, string) {
+	t.Helper()
+	request := map[string]any{"action": "stream", "transfer_id": id, "offset": offset}
+	out := browserTransferCall(t, d, a, request)
+	if out.ErrorCode != "" {
+		return nil, out.ErrorCode
+	}
+	payload, _ := json.Marshal(request)
+	stream, opened, err := d.OpenStream(t.Context(), a, "file-transfer.v1", payload, out, false)
+	if err != nil || !opened {
+		t.Fatalf("stream opened %t: %v", opened, err)
+	}
+	return stream.(*browserUpload), ""
+}
+
+func browserTransferEvent(t *testing.T, upload *browserUpload) browserUploadEvent {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	_, err := upload.Next(ctx)
+	var payload json.RawMessage
+	var progress *StreamEvent
+	var end *StreamEnd
+	switch {
+	case errors.As(err, &progress):
+		payload = progress.Payload
+	case errors.As(err, &end):
+		payload = end.Payload
+	default:
+		t.Fatalf("no event: %v", err)
+	}
+	var event browserUploadEvent
+	if err := json.Unmarshal(payload, &event); err != nil {
+		t.Fatal(err)
+	}
+	return event
 }
 
 func TestBrowserFileTransferResumesAndPublishesVerifiedBatch(t *testing.T) {
 	d, a := browserTransferFixture(t)
 	data := []byte("browser encrypted file content")
 	original := browserTransferCreate(t, d, a, "browser_batch_1", data)
-	if out := browserTransferChunk(t, d, a, original.ID, 0, data[:7], browserTransferHash(data[:7])); out.ErrorCode != "" {
-		t.Fatal(out.ErrorCode)
+	if code := browserTransferStream(t, d, a, original.ID, 0, data[:7]); code != "" {
+		t.Fatal(code)
 	}
 	if out := browserTransferCall(t, d, a, map[string]any{"action": "complete", "transfer_id": original.ID}); out.ErrorCode != "invalid_size" {
 		t.Fatalf("partial complete %s", out.ErrorCode)
@@ -102,8 +161,8 @@ func TestBrowserFileTransferResumesAndPublishesVerifiedBatch(t *testing.T) {
 	if resumed.ID != original.ID || resumed.CommittedOffset != 7 {
 		t.Fatalf("resume changed id or offset %#v", resumed)
 	}
-	if out := browserTransferChunk(t, d, fresh, original.ID, 7, data[7:], browserTransferHash(data[7:])); out.ErrorCode != "" {
-		t.Fatal(out.ErrorCode)
+	if code := browserTransferStream(t, d, fresh, original.ID, 7, data[7:]); code != "" {
+		t.Fatal(code)
 	}
 	out := browserTransferCall(t, d, fresh, map[string]any{"action": "complete", "transfer_id": original.ID})
 	if out.ErrorCode != "" {
@@ -135,7 +194,7 @@ func TestBrowserFileTransferResumesAndPublishesVerifiedBatch(t *testing.T) {
 	}
 }
 
-func TestBrowserFileTransferRejectsAuthorityAndMalformedChunks(t *testing.T) {
+func TestBrowserFileTransferRejectsAuthorityAndMalformedStreams(t *testing.T) {
 	d, a := browserTransferFixture(t)
 	data := []byte("verified")
 	transfer := browserTransferCreate(t, d, a, "browser_batch_security", data)
@@ -171,18 +230,10 @@ func TestBrowserFileTransferRejectsAuthorityAndMalformedChunks(t *testing.T) {
 			}
 		})
 	}
-	for _, test := range []struct {
-		name string
-		data []byte
-		hash string
-		code string
-	}{{"digest mismatch", data, browserTransferHash([]byte("wrong")), "digest_mismatch"}, {"oversized", make([]byte, BrowserFileTransferChunkBytes+1), browserTransferHash(nil), "invalid_request"}, {"uppercase", data, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "invalid_request"}} {
-		t.Run(test.name, func(t *testing.T) {
-			out := browserTransferChunk(t, d, a, transfer.ID, 0, test.data, test.hash)
-			if out.ErrorCode != test.code {
-				t.Fatalf("got %s expected %s", out.ErrorCode, test.code)
-			}
-		})
+	for _, offset := range []int64{-1, 3, int64(len(data)), 1 << 40} {
+		if code := browserTransferStream(t, d, a, transfer.ID, offset, data); code != "offset_conflict" {
+			t.Fatalf("stream from %d: %q", offset, code)
+		}
 	}
 	if out := browserTransferCall(t, d, a, map[string]any{"action": "get", "transfer_id": transfer.ID, "offset": 0}); out.ErrorCode != "invalid_request" {
 		t.Fatal("unused field accepted")
@@ -195,8 +246,8 @@ func TestBrowserFileTransferRejectsAuthorityAndMalformedChunks(t *testing.T) {
 	if out.ErrorCode != "" {
 		t.Fatal(out.ErrorCode)
 	}
-	if out := browserTransferChunk(t, d, a, transfer.ID, 0, data, browserTransferHash(data)); out.ErrorCode != "canceled" {
-		t.Fatalf("canceled write %s", out.ErrorCode)
+	if code := browserTransferStream(t, d, a, transfer.ID, 0, data); code != "canceled" {
+		t.Fatalf("canceled write %s", code)
 	}
 }
 
@@ -235,8 +286,8 @@ func TestBrowserFileTransferWholeFileIntegrityAndConcurrentResume(t *testing.T) 
 		}
 	}
 	tampered := []byte("tampered")
-	if out := browserTransferChunk(t, d, a, original.ID, 0, tampered, browserTransferHash(tampered)); out.ErrorCode != "" {
-		t.Fatal(out.ErrorCode)
+	if code := browserTransferStream(t, d, a, original.ID, 0, tampered); code != "" {
+		t.Fatal(code)
 	}
 	if out := browserTransferCall(t, d, a, map[string]any{"action": "complete", "transfer_id": original.ID}); out.ErrorCode != "digest_mismatch" {
 		t.Fatalf("whole digest %s", out.ErrorCode)
@@ -265,8 +316,8 @@ func TestBrowserFileTransferBatchResumeAndAtomicPublication(t *testing.T) {
 		return result.Transfers
 	}
 	original := create()
-	if out := browserTransferChunk(t, d, a, original[0].ID, 0, data[0], browserTransferHash(data[0])); out.ErrorCode != "" {
-		t.Fatal(out.ErrorCode)
+	if code := browserTransferStream(t, d, a, original[0].ID, 0, data[0]); code != "" {
+		t.Fatal(code)
 	}
 	if out := browserTransferCall(t, d, a, map[string]any{"action": "complete", "transfer_id": original[0].ID}); out.ErrorCode != "invalid_size" {
 		t.Fatalf("partial batch %s", out.ErrorCode)
@@ -282,8 +333,8 @@ func TestBrowserFileTransferBatchResumeAndAtomicPublication(t *testing.T) {
 			t.Fatal("batch resume order or identity changed")
 		}
 	}
-	if out := browserTransferChunk(t, d, a, original[1].ID, 0, data[1], browserTransferHash(data[1])); out.ErrorCode != "" {
-		t.Fatal(out.ErrorCode)
+	if code := browserTransferStream(t, d, a, original[1].ID, 0, data[1]); code != "" {
+		t.Fatal(code)
 	}
 	for _, transfer := range original {
 		if out := browserTransferCall(t, d, a, map[string]any{"action": "complete", "transfer_id": transfer.ID}); out.ErrorCode != "" {
@@ -350,8 +401,8 @@ func TestBrowserFileTransferHoldsUploadForAnApp(t *testing.T) {
 	if out := create("app_other"); out.ErrorCode != "not_found_or_forbidden" {
 		t.Fatalf("resumed another app's batch: %q", out.ErrorCode)
 	}
-	if out := browserTransferChunk(t, d, a, id, 0, data, browserTransferHash(data)); out.ErrorCode != "" {
-		t.Fatal(out.ErrorCode)
+	if code := browserTransferStream(t, d, a, id, 0, data); code != "" {
+		t.Fatal(code)
 	}
 	out = browserTransferCall(t, d, a, map[string]any{"action": "complete", "transfer_id": id})
 	if out.ErrorCode != "" {
@@ -397,5 +448,92 @@ func TestBrowserFileTransferBatchKeepsItsPath(t *testing.T) {
 	}
 	if code := create("browser_app_path", ""); code != "not_found_or_forbidden" {
 		t.Fatalf("an app's batch resumed as the Inbox's: %q", code)
+	}
+}
+
+// The browser holds itself to the window and sends in order; bytes that break either end the connection, and an upload whose
+// browser goes quiet, is canceled or loses its access ends with what arrived kept, so it never holds a transfer slot.
+func TestBrowserUploadStreamIsBoundedAndEnds(t *testing.T) {
+	idle, check := browserUploadIdle, browserUploadCheck
+	t.Cleanup(func() { browserUploadIdle, browserUploadCheck = idle, check })
+	d, a := browserTransferFixture(t)
+	data := bytes.Repeat([]byte("0123456789abcdef"), 1<<16+1) // over 1 MiB
+	n := 0
+	open := func() (string, *browserUpload) {
+		t.Helper()
+		n++
+		transfer := browserTransferCreate(t, d, a, "browser_stream_"+strconv.Itoa(n), data)
+		upload, code := browserTransferOpen(t, d, a, transfer.ID, 0)
+		if code != "" {
+			t.Fatal(code)
+		}
+		t.Cleanup(func() { _ = upload.Close() })
+		return transfer.ID, upload
+	}
+	end := func(upload *browserUpload) browserUploadEvent {
+		t.Helper()
+		for {
+			if event := browserTransferEvent(t, upload); event.Event == eventUploadEnd {
+				return event
+			}
+		}
+	}
+
+	id, upload := open()
+	for offset := 0; offset < len(data); offset += 60000 {
+		if err := upload.receive(int64(offset), data[offset:min(offset+60000, len(data))]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if event := end(upload); event.Error != "" || event.Written != int64(len(data)) {
+		t.Fatalf("end %+v", event)
+	}
+	if out := browserTransferCall(t, d, a, map[string]any{"action": "complete", "transfer_id": id}); out.ErrorCode != "" {
+		t.Fatal(out.ErrorCode)
+	}
+
+	_, upload = open()
+	for name, frame := range map[string]struct {
+		offset int64
+		data   []byte
+	}{"a gap": {5, data[:3]}, "beyond the file": {0, append(data[:len(data):len(data)], 'x')}, "beyond the window": {0, make([]byte, BrowserUploadWindow+1)}} {
+		if err := upload.receive(frame.offset, frame.data); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+	if out := browserTransferCall(t, d, a, map[string]any{"action": "cancel", "transfer_id": upload.id}); out.ErrorCode != "" {
+		t.Fatal(out.ErrorCode)
+	}
+	if event := end(upload); event.Error != "canceled" {
+		t.Fatalf("canceled upload ended %+v", event)
+	}
+
+	browserUploadIdle = 50 * time.Millisecond
+	id, upload = open()
+	if err := upload.receive(0, data[:9]); err != nil {
+		t.Fatal(err)
+	}
+	if event := end(upload); event.Error != "delivery_timeout" {
+		t.Fatalf("quiet upload ended %+v", event)
+	}
+	browserUploadIdle = idle
+	if code := browserTransferStream(t, d, a, id, 9, data[9:]); code != "" {
+		t.Fatalf("resume after a quiet spell: %q", code)
+	}
+
+	browserUploadCheck = 10 * time.Millisecond
+	_, upload = open()
+	if err := d.config.Sessions.Detach(a.SessionID, a.BrowserAttachmentID); err != nil {
+		t.Fatal(err)
+	}
+	if event := end(upload); event.Error != "not_found_or_forbidden" {
+		t.Fatalf("an upload outlived its attachment: %+v", event)
+	}
+	if d.browserUploads.Load() != 0 {
+		for deadline := time.Now().Add(5 * time.Second); d.browserUploads.Load() != 0; time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%d uploads still counted", d.browserUploads.Load())
+			}
+		}
 	}
 }

@@ -43,8 +43,8 @@ const kindLabels: Record<string, string> = {
   machine: "Machine",
   terminal_session: "Terminal",
   tunnel: "Tunnel",
-  preview: "Preview",
-  preview_lease: "Preview",
+  preview: "Tunnel",
+  preview_lease: "Tunnel",
   file_transfer: "Files",
   // Native consumers (server/internal/resourceusage/native.go).
   terminal: "Terminal",

@@ -71,7 +71,7 @@ server publishes metadata only; installers and runtime updates download executab
 the immutable GitHub release URLs recorded in the signed metadata.
 
 General incident procedures are maintained in [runbooks.md](runbooks.md).
-The complete v1 preview and tunnel workflow is in
+The complete v1 tunnel workflow is in
 [preview-tunnels.md](preview-tunnels.md), with focused recovery procedures in
 [runbooks-preview-tunnels.md](runbooks-preview-tunnels.md).
 
@@ -137,7 +137,9 @@ names, and allocates deterministic `-2`, `-3`, and later suffixes under account-
 transaction serialization. Local inventory rejects absent or malformed aliases.
 
 Managed SSH uses the canonical OpenSSH host `<machine>.<local access domain>` (the local access
-domain is the one your Paperboat server publishes, `ppr.boats` on the hosted service; `pb config local-access show` prints it). SSH aliases are
+domain is the one your Paperboat server publishes, `ppr.boats` on the hosted service; `pb config local-access show` prints it).
+A workspace's own private domain is a second name for the same machine: the configuration lists each machine under it by name and
+has no rule for the whole domain, so other hosts of the domain stay yours. SSH aliases are
 handled by the installed Paperboat `ProxyCommand`; they do not depend on local DNS or the
 browser gateway. `pb ssh <machine>` delegates to the system OpenSSH client as
 `<setup-user>@<machine>.<local access domain>`, where the setup user is the operating-system account that
@@ -314,7 +316,7 @@ copy a runtime state directory to another machine.
 Any Linux container can run Paperboat without systemd. `pb daemon --foreground` is the
 container's main command, like `tailscaled`: one supervisor that checks the state tree, enrolls
 the machine on its first start and runs `hostd` (which owns terminals, managed SSH, file
-transfers, previews and tunnels) as the user that started it: root in a stock container, uid N
+transfers, tunnels) as the user that started it: root in a stock container, uid N
 with `--user N`. There is no separate service account. It runs what the installed service runs:
 the host child (`pb daemon __host`, with hostd) and the sessions process (`pb daemon __sessions`,
 which owns the terminal PTYs) as its children. It never installs or changes a service; `SIGTERM`

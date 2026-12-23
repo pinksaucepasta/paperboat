@@ -553,7 +553,7 @@ func (s *Service) readFleetOffline(ctx context.Context, tx *db.Tx, target, after
 	if out.Counted, err = countRows(ctx, tx, strings.TrimPrefix(where, " FROM "), args...); err != nil {
 		return out, err
 	}
-	rows, err := tx.Query(ctx, `SELECT m.id,m.alias,m.platform,m.architecture,`+fleetVersion+`,m.state,m.user_id,coalesce(m.owner_team_id,''),m.last_seen_at,`+bucketCase+where+
+	rows, err := tx.Query(ctx, `SELECT m.id,m.alias,m.platform,m.architecture,`+fleetVersion+`,m.state,m.user_id,coalesce(m.owner_team_id,''),least(m.last_seen_at,now()),`+bucketCase+where+
 		` ORDER BY m.last_seen_at ASC NULLS FIRST,m.id LIMIT $5 OFFSET $6`, append(args, limit, offset)...)
 	if err != nil {
 		return out, err
