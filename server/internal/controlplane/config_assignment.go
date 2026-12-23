@@ -219,24 +219,7 @@ func (s *ConfigAssignmentService) DisconnectRepository(ctx context.Context, user
 		if err != nil {
 			return err
 		}
-		if _, err = tx.Queries().RevokeControlConfigCredentialsForRepository(ctx, dbsqlc.RevokeControlConfigCredentialsForRepositoryParams{
-			Now: sql.NullTime{Time: now, Valid: true}, RepositoryID: sql.NullString{String: repositoryID, Valid: true},
-		}); err != nil {
-			return err
-		}
-		if _, err = tx.Queries().RevokeControlConfigRepositoryAccessForRepository(ctx, dbsqlc.RevokeControlConfigRepositoryAccessForRepositoryParams{
-			Now: now, RepositoryID: repositoryID,
-		}); err != nil {
-			return err
-		}
-		if _, err = tx.Queries().RevokeControlConfigRepositoryLease(ctx, dbsqlc.RevokeControlConfigRepositoryLeaseParams{
-			Now: sql.NullTime{Time: now, Valid: true}, RepositoryID: repositoryID,
-		}); err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		if _, err = tx.Queries().DisableControlConfigAssignmentsForRepository(ctx, dbsqlc.DisableControlConfigAssignmentsForRepositoryParams{
-			Now: sql.NullTime{Time: now, Valid: true}, RepositoryID: sql.NullString{String: repositoryID, Valid: true},
-		}); err != nil {
+		if err := endRepositoryUseTx(ctx, tx, repositoryID, now); err != nil {
 			return err
 		}
 		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "config.repository_disconnected",
@@ -247,6 +230,31 @@ func (s *ConfigAssignmentService) DisconnectRepository(ctx context.Context, user
 		return ErrAssignmentForbidden
 	}
 	return err
+}
+
+// endRepositoryUseTx revokes what machines hold for a repository that is no longer theirs to use.
+func endRepositoryUseTx(ctx context.Context, tx *db.Tx, repositoryID string, now time.Time) error {
+	if _, err := tx.Queries().RevokeControlConfigCredentialsForRepository(ctx, dbsqlc.RevokeControlConfigCredentialsForRepositoryParams{
+		Now: sql.NullTime{Time: now, Valid: true}, RepositoryID: sql.NullString{String: repositoryID, Valid: true},
+	}); err != nil {
+		return err
+	}
+	if _, err := tx.Queries().RevokeControlConfigRepositoryAccessForRepository(ctx, dbsqlc.RevokeControlConfigRepositoryAccessForRepositoryParams{
+		Now: now, RepositoryID: repositoryID,
+	}); err != nil {
+		return err
+	}
+	if _, err := tx.Queries().RevokeControlConfigRepositoryLease(ctx, dbsqlc.RevokeControlConfigRepositoryLeaseParams{
+		Now: sql.NullTime{Time: now, Valid: true}, RepositoryID: repositoryID,
+	}); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if _, err := tx.Queries().DisableControlConfigAssignmentsForRepository(ctx, dbsqlc.DisableControlConfigAssignmentsForRepositoryParams{
+		Now: sql.NullTime{Time: now, Valid: true}, RepositoryID: sql.NullString{String: repositoryID, Valid: true},
+	}); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (s *ConfigAssignmentService) Assignment(ctx context.Context, userID, machineID string) (dbsqlc.ControlConfigAssignment, error) {

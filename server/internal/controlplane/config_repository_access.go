@@ -125,13 +125,6 @@ func (s *ConfigRepositoryAccessService) Issue(ctx context.Context, identityToken
 	}
 	requestHash := repositoryAccessRequestHash(operationID, holder, capability)
 	now := s.clock().UTC()
-	existing, err := s.store.Queries().GetControlConfigRepositoryAccessOperation(ctx, operationID)
-	if err == nil {
-		return s.replay(existing, requestHash, capability, now)
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return ConfigRepositoryAccess{}, err
-	}
 	repository, err := s.store.Queries().GetActiveControlConfigRepository(ctx, holder.RepositoryID)
 	environment, envErr := s.store.Queries().GetControlEnvironment(ctx, holder.EnvironmentID)
 	if err != nil {
@@ -165,7 +158,7 @@ func (s *ConfigRepositoryAccessService) Issue(ctx context.Context, identityToken
 	if !ok || !publishOK || transport != publishTransport {
 		return ConfigRepositoryAccess{}, ErrConfigRepositoryAccessInvalid
 	}
-	// The policy decides now, not only when the owner applied it.
+	// The policy decides now, not only when the owner applied it; also over a credential made a moment ago.
 	rule, err := machineRule(ctx, s.store, environment.OwnerUserID.String, holder.MachineID)
 	if err != nil {
 		return ConfigRepositoryAccess{}, err
@@ -175,6 +168,13 @@ func (s *ConfigRepositoryAccessService) Issue(ctx context.Context, identityToken
 	}
 	if ConfigRepositoryTeam(repository) != "" && contentsPermission != "read" {
 		return ConfigRepositoryAccess{}, ErrConfigRepositoryAccessInvalid
+	}
+	existing, err := s.store.Queries().GetControlConfigRepositoryAccessOperation(ctx, operationID)
+	if err == nil {
+		return s.replay(existing, requestHash, capability, now)
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return ConfigRepositoryAccess{}, err
 	}
 	err = s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		current, authErr := tx.Queries().GetEligibleControlConfigAssignment(ctx, dbsqlc.GetEligibleControlConfigAssignmentParams{EnvironmentID: holder.EnvironmentID, MachineID: holder.MachineID, InstallationGeneration: holder.InstallationGeneration})

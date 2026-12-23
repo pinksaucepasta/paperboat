@@ -45,10 +45,9 @@ func machineRule(ctx context.Context, store *db.DB, userID, machineID string) (C
 SELECT coalesce(p.team_id,''), p.source,
        coalesce((SELECT string_agg(t.tag,' ') FROM workspace_policy_tags t WHERE t.policy_id=p.id AND t.machine_id=$2),'')
 FROM workspace_policies p
-LEFT JOIN teams team ON team.team_id=p.team_id AND team.deleted_at IS NULL
 WHERE p.owner_account=$1
-   OR (team.team_id IS NOT NULL AND EXISTS(SELECT 1 FROM team_resource_bindings b
-       WHERE b.team_id=p.team_id AND b.resource_kind='machine' AND b.resource_id=$2 AND b.active))
+   OR p.team_id=ANY(ARRAY(SELECT b.team_id FROM team_resource_bindings b
+       WHERE b.resource_kind='machine' AND b.resource_id=$2 AND b.active AND paperboat.team_machine_bound_for($1,b.team_id,$2)))
 ORDER BY p.team_id IS NULL, p.team_id`, userID, machineID)
 	if err != nil {
 		return ConfigMachineRuleView{}, err

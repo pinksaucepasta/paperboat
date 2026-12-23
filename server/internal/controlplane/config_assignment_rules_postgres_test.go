@@ -51,6 +51,7 @@ func TestConfigMachineRuleTeamBeforePersonalAndOwnerRepository(t *testing.T) {
 	}
 
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, user)
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, team, user)
 	teamPolicy := policy("team_id", team, `{"tags":{"tag:prod":["machine:#`+machine+`"]},"config_sync":[
 		{"dst":["tag:ci"],"repository":"https://git.example.test/acme/ci.git"},
 		{"dst":["tag:prod"],"repository":"https://git.example.test/acme/prod.git","branch":"live"}]}`)

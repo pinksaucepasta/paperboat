@@ -11,7 +11,8 @@ import (
 // "change" both lists. A route in no list is open to such a token only through its scope (scopedTokenRoute), so a new
 // route is refused until it is added. What the person may do is still decided by the route itself, on every request.
 //
-// Not here on purpose: what hands out another credential (recipe creation and rotation, access keys, own-server
+// Not here on purpose: what hands out another credential or widens one that outlives the token (making, changing or
+// rotating a recipe, access keys, own-server
 // enrollment), and the team's bucket, mail server and log streams, which hold secrets. The console does those.
 var tokenAreas = map[string]struct{ Read, Change []string }{
 	"machines": {
@@ -51,7 +52,7 @@ var tokenAreas = map[string]struct{ Read, Change []string }{
 	},
 	"recipes": {
 		Read:   []string{"GET /v1/workspaces/{ws}/recipes", "GET /v1/workspaces/{ws}/recipes/{name}"},
-		Change: []string{"PUT /v1/workspaces/{ws}/recipes/{name}", "POST /v1/workspaces/{ws}/recipes/{name}/revoke"},
+		Change: []string{"POST /v1/workspaces/{ws}/recipes/{name}/revoke"},
 	},
 	"config_sync": {
 		Read: []string{

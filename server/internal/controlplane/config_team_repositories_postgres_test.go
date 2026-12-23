@@ -268,6 +268,25 @@ func TestTeamConfigRepositoryFromConnectingToRemoving(t *testing.T) {
 	exec(`DELETE FROM paperboat.users WHERE id=$1`, admin)
 	works("after the person who connected it left")
 
+	// A credential made a moment ago is not handed out again once the policy says no.
+	credential, err := credentials.Issue(ctx, identity.Credential, proofFor("replay-credential-"+suffix, "/v1/config/credentials"), body, "POST", "/v1/config/credentials")
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay := func() (ConfigRepositoryAccess, error) {
+		id := "team-replay-" + suffix
+		return access.Issue(ctx, identity.Credential, credential.Credential, proofFor(id, "/v1/config/repository-access"), body, "POST", "/v1/config/repository-access", id, "")
+	}
+	for range 2 {
+		if got, err := replay(); err != nil || got.Password == "" {
+			t.Fatalf("replay: %v", err)
+		}
+	}
+	giveTeamConfigRepository(t, store, team, owner, member, "https://git.example.test/acme/other.git", "", machine)
+	if got, err := replay(); !errors.Is(err, ErrAssignmentRepositoryRefused) || got.Password != "" {
+		t.Fatalf("replay after the policy changed: %v", err)
+	}
+
 	// The rule, the machine's place in the team and the connection each end it at the next request.
 	giveTeamConfigRepository(t, store, team, owner, member, "https://git.example.test/acme/other.git", "", machine)
 	refused("the rule names another repository", ErrAssignmentRepositoryRefused)
@@ -295,6 +314,11 @@ func TestTeamConfigRepositoryFromConnectingToRemoving(t *testing.T) {
 	refused("removed", nil)
 	if current := mustAssignment(t, service, member, machine); !current.RevokedAt.Valid {
 		t.Fatalf("assignment after removal: %+v", current)
+	}
+	var live int
+	if err := store.SQL().QueryRowContext(ctx, `SELECT (SELECT count(*) FROM paperboat.control_config_credentials WHERE environment_id=$1 AND revoked_at IS NULL)
+ +(SELECT count(*) FROM paperboat.control_config_repository_access_operations WHERE environment_id=$1 AND state='issued')`, environment).Scan(&live); err != nil || live != 0 {
+		t.Fatalf("credentials left after removal=%d err=%v", live, err)
 	}
 	var events int
 	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type IN ('team.config_repository_connected','team.config_repository_disconnected')`, team).Scan(&events); err != nil || events != 3 {

@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -81,7 +82,10 @@ func TestNoTokenBuysOrChangesSignIn(t *testing.T) {
 
 // A limited token, and a pb session made from it, does what its permissions name and its person may do at that moment.
 func TestTokenPermissionsPostgres(t *testing.T) {
-	f := newTokenWorkspaceFixture(t, func(store *db.DB, o *Options) { o.Activity = activity.New(store, o.Config.Business) })
+	f := newTokenWorkspaceFixture(t, func(store *db.DB, o *Options) {
+		o.Activity = activity.New(store, o.Config.Business)
+		o.EnvironmentVariables = environment.NewService(store, nil, nil, "http://127.0.0.1:8080")
+	})
 	team, other := f.teams[0], f.teams[1]
 	scope := workspace.Scope{ID: team, TeamID: team}
 	f.exec(t, `INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, "boss_"+f.user)
@@ -119,7 +123,7 @@ func TestTokenPermissionsPostgres(t *testing.T) {
 		call{"PATCH", "/v1/machines/mch_1", `{}`, 403, outside}, call{"GET", policy, "", 403, outside}, call{"PUT", policy, `{}`, 403, outside},
 		call{"GET", "/v1/environment/scopes", "", 403, outside}, call{"GET", "/v1/workspaces/" + team + "/recipes", "", 403, outside},
 		call{"POST", action, `{"action":"remove","account_id":"nobody"}`, 0, ""},
-		call{"POST", action, `{"action":"rename","display_name":"x"}`, 403, outside}, call{"POST", action, `{"action":"private_access"}`, 403, outside},
+		call{"POST", action, `{"operation_id":"op","expected_generation":1,"action":"rename","name":"x"}`, 403, outside}, call{"POST", action, `{"action":"private_access"}`, 403, outside},
 		call{"POST", action, `{"action":"delete"}`, 403, never}, call{"POST", action, `{"action":"transfer"}`, 403, never}, call{"POST", action, `{"action":"leave"}`, 403, never},
 		call{"GET", "/v1/teams/" + other + "/members", "", 403, elsewhere}, call{"GET", "/v1/activity?workspace=" + other, "", 403, elsewhere})
 	// Areas give no machine actions, and a full token no more than that.
@@ -131,10 +135,13 @@ func TestTokenPermissionsPostgres(t *testing.T) {
 	check(f.credentials(t, scope), call{"POST", action, `{"action":"delete"}`, 403, never}, call{"POST", action, `{"action":"transfer"}`, 403, never}, call{"GET", policy, "", 200, ""})
 	// An env token of the team writes neither its person's own ENV nor another team's.
 	check(issue(`{"env":"change"}`), call{"PUT", "/v1/environment/scopes/personal/" + f.user, `{}`, 403, elsewhere},
-		call{"PUT", "/v1/environment/scopes/team/" + other, `{}`, 403, elsewhere}, call{"PUT", "/v1/environment/layers/mch_elsewhere", `{}`, 403, elsewhere})
+		call{"PUT", "/v1/environment/scopes/team/" + other, `{}`, 403, elsewhere}, call{"PUT", "/v1/environment/layers/mch_elsewhere", `{}`, 403, elsewhere},
+		call{"GET", "/v1/environment/layers/mch_elsewhere", "", 403, elsewhere})
+	// A recipe outlives the token, so its permission revokes one and changes none.
+	check(issue(`{"recipes":"change"}`), call{"PUT", "/v1/workspaces/" + team + "/recipes/ci", `{}`, 403, outside}, call{"POST", "/v1/workspaces/" + team + "/recipes/ci/revoke", `{}`, 0, ""})
 	// The person's own rights decide on every request: once a member, their token reads no policy either.
 	reads := issue(`{"access_policy":"change"}`)
-	check(reads, call{"GET", policy, "", 200, ""}, call{"POST", action, `{"action":"rename","display_name":"x"}`, 403, outside})
+	check(reads, call{"GET", policy, "", 200, ""}, call{"POST", action, `{"operation_id":"op","expected_generation":1,"action":"rename","name":"x"}`, 403, outside})
 	f.exec(t, `UPDATE teams SET owner_account=$2 WHERE team_id=$1`, team, "boss_"+f.user)
 	for name, bearer := range reads {
 		if status, code, body := f.do(t, "GET", policy, bearer, ""); status != http.StatusForbidden || code == outside {

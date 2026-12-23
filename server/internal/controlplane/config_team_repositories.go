@@ -164,13 +164,19 @@ func (s *ConfigAssignmentService) DisconnectTeamRepository(ctx context.Context, 
 		if err != nil || tag.RowsAffected() == 0 { // already gone is what was asked
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE control_config_assignments a SET consent_state='revoked',revoked_at=now(),approved_pull_revision=NULL,approved_at=NULL,version=a.version+1,updated_at=now()
- FROM control_config_repositories r WHERE r.id=a.repository_id AND a.adopted_team_id=$1 AND a.revoked_at IS NULL AND r.external_repository_id=$2`, teamID, repositoryID); err != nil {
+		rows, err := tx.Query(ctx, `UPDATE control_config_repositories SET state='disconnected',disconnected_at=now(),version=version+1,updated_at=now()
+ WHERE credential_capability=$3 AND authorization_ref=$1 AND external_repository_id=$2 AND state='active' RETURNING id`, teamID, repositoryID, teamRepositoryCapability)
+		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE control_config_repositories SET state='disconnected',disconnected_at=now(),version=version+1,updated_at=now()
- WHERE credential_capability=$3 AND authorization_ref=$1 AND external_repository_id=$2 AND state='active'`, teamID, repositoryID, teamRepositoryCapability); err != nil {
+		used, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
 			return err
+		}
+		for _, id := range used { // one per member and branch
+			if err := endRepositoryUseTx(ctx, tx, id, s.clock().UTC()); err != nil {
+				return err
+			}
 		}
 		return s.auditTeamRepositoryTx(ctx, tx, userID, teamID, "config_repository_disconnected", repositoryID)
 	})
@@ -266,7 +272,8 @@ func (s *ConfigRepositoryAccessService) issueTeam(ctx context.Context, repositor
 	team, external := ConfigRepositoryTeam(repository), repository.ExternalRepositoryID.String
 	var installation int64
 	var ended bool
-	err := s.store.SQL().QueryRowContext(ctx, `SELECT installation_id,ended_at IS NOT NULL FROM paperboat.team_config_repositories WHERE team_id=$1 AND external_repository_id=$2`, team, external).Scan(&installation, &ended)
+	var connectedAt time.Time
+	err := s.store.SQL().QueryRowContext(ctx, `SELECT installation_id,ended_at IS NOT NULL,connected_at FROM paperboat.team_config_repositories WHERE team_id=$1 AND external_repository_id=$2`, team, external).Scan(&installation, &ended, &connectedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ScopedRepositoryCredential{}, ErrConfigRepositoryUnreachable
 	}
@@ -275,8 +282,8 @@ func (s *ConfigRepositoryAccessService) issueTeam(ctx context.Context, repositor
 	}
 	issued, issueErr := s.issuer.IssueTeamRepositoryAccess(ctx, installation, external)
 	if gone := errors.Is(issueErr, ErrConfigRepositoryUnreachable); gone != ended && (gone || issueErr == nil) {
-		// installation_id: not over a connection made again meanwhile.
-		_, err = s.store.SQL().ExecContext(ctx, `UPDATE paperboat.team_config_repositories SET ended_at=CASE WHEN $4 THEN now() END WHERE team_id=$1 AND external_repository_id=$2 AND installation_id=$3`, team, external, installation, gone)
+		// connected_at: not over a connection made again meanwhile.
+		_, err = s.store.SQL().ExecContext(ctx, `UPDATE paperboat.team_config_repositories SET ended_at=CASE WHEN $4 THEN now() END WHERE team_id=$1 AND external_repository_id=$2 AND connected_at=$3`, team, external, connectedAt, gone)
 	}
 	return issued, errors.Join(issueErr, err)
 }

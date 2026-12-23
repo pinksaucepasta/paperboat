@@ -362,12 +362,12 @@ func holdToCredential(w http.ResponseWriter, r *http.Request, account string, re
 		return sees, err == nil
 	}
 	path := r.URL.Path
-	// A team's token never writes its person's own ENV, nor a token that of a machine outside its workspace.
+	// A team's token never writes its person's own ENV, nor a token reaches that of a machine outside its workspace.
 	if kind := r.PathValue("owner_kind") + r.PathValue("kind"); pin.TeamID != "" && unsafeMethod(r.Method) && strings.HasPrefix(path, "/v1/environment/scopes/") && kind != "team" {
 		writeOtherWorkspace(w, r, pin)
 		return false
 	}
-	if id := r.PathValue("machine_id"); id != "" && unsafeMethod(r.Method) && strings.HasPrefix(path, "/v1/environment/layers/") && !slices.Contains(own, id) {
+	if id := r.PathValue("machine_id"); id != "" && strings.HasPrefix(path, "/v1/environment/layers/") && !slices.Contains(own, id) {
 		covered, ok := sees("machine", id)
 		if ok && !covered {
 			writeOtherWorkspace(w, r, pin)
