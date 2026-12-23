@@ -1372,6 +1372,7 @@ function answer(path, url, scenario, wrote) {
   if (path.endsWith("/policy/validate")) return named("PolicyValidation", { valid: true })
   if (path.endsWith("/content")) return {}
   if (path.endsWith("/ip-rules")) return state.rules[path] ?? { allow: [], deny: [], notes: [] }
+  if (path.endsWith("/access-keys")) return { items: state.keys }
   if (path.startsWith("browser-access/policies/"))
     return named("BrowserViewerPolicy", {
       configured: false,
@@ -1430,6 +1431,10 @@ function answer(path, url, scenario, wrote) {
 const state = {
   /** Names on your domain that a TCP or UDP tunnel took. */ portNames: ["play.example.test"],
   previews: [...previews],
+  keys: [
+    { id: "accesskey_1", name: "GitHub webhook", created_at: "2026-12-01T09:00:00Z", last_used_at: new Date(Date.now() - 4 * 60_000).toISOString() },
+    { id: "accesskey_2", name: "Nightly report", created_at: "2026-12-18T09:00:00Z" },
+  ],
   /** Those made into tunnels: read by ID, in no list. */ permanent: [],
   rules: {},
   manualStart: "anyone",
@@ -1610,6 +1615,16 @@ function change(method, path, body) {
     }
     if (method === "PATCH") return Object.assign(routes[at], body)
     if (method === "DELETE") return routes.splice(at, 1)[0]
+  }
+  if (method === "POST" && path.endsWith("/access-keys")) {
+    if (state.keys.some((key) => key.name === body.name)) return { refused: 409, code: "access_key_name_taken", message: "This tunnel already has an access key with this name." }
+    const key = { id: `accesskey_${Date.now()}`, name: body.name, created_at: new Date().toISOString() }
+    state.keys.push(key)
+    return { ...key, secret: "pbk_" + "fixture".repeat(6) }
+  }
+  if (method === "DELETE" && (m = path.match(/\/access-keys\/([^/]+)$/))) {
+    state.keys = state.keys.filter((key) => key.id !== m[1])
+    return {}
   }
   if (method === "PUT" && path.endsWith("/ip-rules")) {
     const bad = [...body.allow, ...body.deny].find((entry) => !/^[\d.]+(\/\d+)?$/.test(entry))

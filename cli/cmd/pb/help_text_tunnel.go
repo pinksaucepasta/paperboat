@@ -313,11 +313,14 @@ Send it in the header Paperboat-Access-Token. A sender that cannot set headers t
   pb tunnel key create web "deploy hook"
   pb tunnel key list web
   pb tunnel key delete web "deploy hook"`},
-	"pb tunnel key list": {Example: `
+	"pb tunnel key list": {Long: `Lists the access keys of this tunnel: their name, ID, when they were made and when they were last
+used. The keys themselves are never shown again; if one is lost, delete it and create another.`, Example: `
   pb tunnel key list web`},
-	"pb tunnel key create": {Example: `
+	"pb tunnel key create": {Long: `Creates an access key for this tunnel and prints it once, with a ready curl line and a webhook link that
+carries the key. Copy it now: only a hash is stored. The key works until you delete it.`, Example: `
   pb tunnel key create web "deploy hook"`},
-	"pb tunnel key delete": {Example: `
+	"pb tunnel key delete": {Long: `Deletes an access key of this tunnel, by its name or ID, after asking. Requests and WebSockets that
+use the key end within seconds, and scripts and webhooks that still send it are refused.`, Example: `
   pb tunnel key delete web "deploy hook"`},
 	"pb tunnel ip-rules": {Example: `
   pb tunnel ip-rules web
@@ -434,11 +437,14 @@ Send it in the header Paperboat-Access-Token. A sender that cannot set headers t
   pb preview key create preview_abc123 "deploy hook"
   pb preview key list preview_abc123
   pb preview key delete preview_abc123 "deploy hook"`},
-	"pb preview key list": {Example: `
+	"pb preview key list": {Long: `Lists the access keys of this preview: their name, ID, when they were made and when they were last
+used. The keys themselves are never shown again; if one is lost, delete it and create another.`, Example: `
   pb preview key list preview_abc123`},
-	"pb preview key create": {Example: `
+	"pb preview key create": {Long: `Creates an access key for this preview and prints it once, with a ready curl line and a webhook link that
+carries the key. Copy it now: only a hash is stored. The key works until you delete it.`, Example: `
   pb preview key create preview_abc123 "deploy hook"`},
-	"pb preview key delete": {Example: `
+	"pb preview key delete": {Long: `Deletes an access key of this preview, by its name or ID, after asking. Requests and WebSockets that
+use the key end within seconds, and scripts and webhooks that still send it are refused.`, Example: `
   pb preview key delete preview_abc123 "deploy hook"`},
 	"pb preview ip-rules": {Example: `
   pb preview ip-rules preview_abc123

@@ -53,6 +53,7 @@ pb tunnel [flags]
 * [pb tunnel extend](pb_tunnel_extend.md)	 - Move a tunnel's time limit to now plus --ttl
 * [pb tunnel inspect](pb_tunnel_inspect.md)	 - Show daemon-local HTTP captures
 * [pb tunnel ip-rules](pb_tunnel_ip-rules.md)	 - Show or set which client addresses may open this tunnel
+* [pb tunnel key](pb_tunnel_key.md)	 - Manage access keys, for scripts and webhooks that can't sign in
 * [pb tunnel list](pb_tunnel_list.md)	 - List tunnels
 * [pb tunnel logs](pb_tunnel_logs.md)	 - Show tunnel logs
 * [pb tunnel pause](pb_tunnel_pause.md)	 - Pause new traffic while preserving tunnel identity and configuration

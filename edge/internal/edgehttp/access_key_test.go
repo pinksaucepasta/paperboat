@@ -93,9 +93,9 @@ func TestAccessKeyOpensAPIsAndNeverAPage(t *testing.T) {
 			policy.ServeHTTP(recorder, request)
 			return recorder
 		}
-		noKey := http.StatusNotFound
+		noKey, wrongKey := http.StatusNotFound, http.StatusNotFound // a private name is never confirmed
 		if mode == "public" {
-			noKey = http.StatusUnauthorized
+			noKey, wrongKey = http.StatusUnauthorized, http.StatusForbidden
 		}
 		const inLink = "/hook?a=%2F&paperboat-access-token=pbk_good&b"
 		key := func(extra ...string) map[string]string {
@@ -117,7 +117,7 @@ func TestAccessKeyOpensAPIsAndNeverAPage(t *testing.T) {
 			{"Java's webhook, which accepts HTML", "POST", inLink, map[string]string{"Accept": "text/html, */*; q=.2"}, http.StatusOK, "/hook?a=%2F&b"},
 			{"fetch from another site", "GET", inLink, map[string]string{"Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty", "Sec-Fetch-Site": "cross-site", "Origin": "https://other.example.test"}, http.StatusOK, "/hook?a=%2F&b"},
 			{"preflight with the key in the link", "OPTIONS", inLink, map[string]string{"Origin": "https://other.example.test", "Access-Control-Request-Method": "POST"}, http.StatusOK, "/hook?a=%2F&b"},
-			{"wrong key", "GET", "/hook", map[string]string{"Paperboat-Access-Token": "pbk_bad"}, http.StatusForbidden, ""},
+			{"wrong key", "GET", "/hook", map[string]string{"Paperboat-Access-Token": "pbk_bad"}, wrongKey, ""},
 			{"a key twice", "GET", inLink, key(), http.StatusUnauthorized, ""},
 			{"an empty key", "GET", "/hook?paperboat-access-token=", nil, http.StatusUnauthorized, ""},
 			// a page load never uses the key

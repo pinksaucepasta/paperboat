@@ -542,7 +542,9 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 	// User decision 2026-12-02: a visitor a live route does not admit (signed out, another account, removed from its
 	// list) gets the no-access page with a sign-in, never "not found": that is how an owner opens it on another device.
 	if errors.Is(err, control.ErrBrowserDenied) || errors.Is(err, control.ErrBrowserUnauthenticated) {
-		if withKey || !browserNavigation(r) {
+		if withKey && refusal == "" { // a wrong key must not tell which private names exist
+			writeErrorPage(w, http.StatusNotFound, "")
+		} else if withKey || !browserNavigation(r) {
 			writeErrorPage(w, http.StatusForbidden, refusal)
 		} else {
 			b.noAccessPage(r.Context(), w, m.Host, b.NavigationGated != nil && b.NavigationGated(m.Host))
