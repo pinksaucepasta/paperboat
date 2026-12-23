@@ -309,11 +309,9 @@ func New(opts Options) (*App, error) {
 	teamInboxService.ConfigureEncryptionKey(opts.Config.Secrets.EncryptionKey)
 	teamInboxService.ConfigureVaultIssuer(config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL))
 	userMachineService.ConfigureTeamInbox(teamInboxService)
-	mailService := &transactionalmail.Service{DB: store, RecordOnly: opts.Config.Mail.RecordOnly}
+	mailService := &transactionalmail.Service{DB: store}
 	var receiptSender teaminbox.ReceiptSender // for teams without a mail server of their own
-	if mail := opts.Config.Mail; mail.RecordOnly {
-		opts.Logger.Warn("mail record-only is on: transactional mail is queued and marked recorded, none is sent")
-	} else if !mail.Enabled() {
+	if mail := opts.Config.Mail; !mail.Enabled() {
 		opts.Logger.Warn("mail is off: no mail server is set (PAPERBOAT_SMTP_HOST), so no invitation, notice or receipt is mailed")
 	} else {
 		mailServer := smtpmail.Server{Host: mail.SMTPHost, Port: mail.SMTPPort, ImplicitTLS: mail.SMTPPort == 465,

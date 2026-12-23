@@ -9,9 +9,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 )
 
-// A launch check reads mail_mode to find a server that sends no mail: record-only, or without a mail server.
+// A launch check reads mail_mode to find a server that sends no mail because it has no mail server.
 func TestOperatorStatusReportsMailMode(t *testing.T) {
-	for want, mail := range map[string]config.TransactionalMail{"off": {}, "normal": {SMTPHost: "smtp.example.test"}, "record_only": {SMTPHost: "smtp.example.test", RecordOnly: true}} {
+	for want, mail := range map[string]config.TransactionalMail{"off": {}, "normal": {SMTPHost: "smtp.example.test"}} {
 		cfg := config.Default()
 		cfg.Mail = mail
 		rec := httptest.NewRecorder()

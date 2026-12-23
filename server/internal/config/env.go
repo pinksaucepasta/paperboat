@@ -52,13 +52,6 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	setDerived("PAPERBOAT_MAIL_FROM", &c.Mail.From)
 	setDerived("PAPERBOAT_MAIL_SITE_URL", &c.Mail.SiteURL)
 	setString("PAPERBOAT_MAIL_ABUSE_MAILBOX", &c.Mail.AbuseMailbox)
-	if v, ok := lookup("PAPERBOAT_MAIL_RECORD_ONLY"); ok && strings.TrimSpace(v) != "" {
-		parsed, err := strconv.ParseBool(v)
-		if err != nil {
-			return errors.New("PAPERBOAT_MAIL_RECORD_ONLY must be boolean")
-		}
-		c.Mail.RecordOnly = parsed
-	}
 
 	if v, ok := lookup("PAPERBOAT_LOG_LEVEL"); ok && strings.TrimSpace(v) != "" {
 		if err := c.LogLevel.UnmarshalText([]byte(v)); err != nil {

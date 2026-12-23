@@ -70,7 +70,6 @@ func productionEnv() (map[string]string, map[string]string) {
 		"PAPERBOAT_MAIL_ABUSE_MAILBOX":                             "abuse@mail.example-site.test",
 		"PAPERBOAT_MAIL_CONSOLE_ORIGIN":                            "https://app.example-site.test",
 		"PAPERBOAT_MAIL_FROM":                                      "Paperboat <noreply@mail.example-site.test>",
-		"PAPERBOAT_MAIL_RECORD_ONLY":                               "1",
 		"PAPERBOAT_MAIL_SITE_URL":                                  "https://example-site.test",
 		"PAPERBOAT_MINT_ACTIVE_KEY_ID":                             "current",
 		"PAPERBOAT_MINT_SIGNING_KEYS_FILE":                         "/run/secrets/paperboat_mint_signing_keys",

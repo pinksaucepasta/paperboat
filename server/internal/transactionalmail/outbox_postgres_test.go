@@ -103,8 +103,9 @@ func TestMailLeaseRetryHorizonPostgres(t *testing.T) {
 	if len(calls) != 2 || !reflect.DeepEqual(calls[0], calls[1]) || calls[0].ID != id || calls[0].Date.IsZero() || calls[0].HTML != message.HTML {
 		t.Fatalf("lease recovery changed the mail: %+v", calls)
 	}
-	if e = store.SQL().QueryRowContext(ctx, `SELECT state,accepted_at FROM transactional_mail_outbox WHERE mail_id=$1`, id).Scan(&state, &accepted); e != nil || state != "sent" || accepted == nil {
-		t.Fatal("reconciled acceptance missing")
+	var messageID, payload string
+	if e = store.SQL().QueryRowContext(ctx, `SELECT state,accepted_at,provider_id,payload::text FROM transactional_mail_outbox WHERE mail_id=$1`, id).Scan(&state, &accepted, &messageID, &payload); e != nil || state != "sent" || accepted == nil || messageID != "<accepted-external>" || payload != "{}" {
+		t.Fatalf("reconciled acceptance missing or the mail was kept: %s %q %s, %v", state, messageID, payload, e)
 	}
 	// A real pending request beyond provider retention must never be sent again.
 	if e = store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return EnqueueTx(ctx, tx, id+"_expired", nil, message) }); e != nil {
