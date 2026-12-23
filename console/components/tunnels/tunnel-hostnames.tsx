@@ -84,6 +84,44 @@ const withPort = (hostname: string, route: TunnelRoute) => {
   return `${hostname}${port ? `:${port}` : ""}`
 }
 
+/** What a service that takes both protocols at one port leads to. */
+export const bothLabel = (route: TunnelRoute) => originLabel(route.origin).replace(/^tcp:\/\//, "TCP + UDP ")
+
+/** One address of the tunnel: a hostname on a route. */
+type AddressRow = {
+  route: TunnelRoute
+  domain?: TunnelDomain
+  /** The row is one more hostname on the route: removing it removes only that hostname. */
+  alias?: boolean
+  /** The same address and service over UDP: the row is both, and what is done to it is done to both. */
+  udp?: { route: TunnelRoute; domain?: TunnelDomain }
+}
+
+/** Every address once: TCP and UDP at one port that lead to one service are one row. */
+export function addressRows(routes: TunnelRoute[], domains: TunnelDomain[] = []): AddressRow[] {
+  const rows = [...routes]
+    .sort((a, b) => a.priority - b.priority)
+    .flatMap((route): AddressRow[] => {
+      const bound = domains.filter((domain) => domain.route_id === route.id)
+      const own = bound.find((domain) => domain.hostname === route.host_match.hostname)
+      // Hostnames bound to this route besides its own match (pb tunnel create --domain adds them to the default route).
+      return [{ route, domain: own }, ...bound.filter((domain) => domain !== own).map((domain) => ({ route, domain, alias: true }))]
+    })
+  const twin = (tcp: AddressRow, udp: AddressRow) =>
+    tcp.route.protocol === "tcp" &&
+    udp.route.protocol === "udp" &&
+    addressOf(tcp) === addressOf(udp) &&
+    Boolean(tcp.alias) === Boolean(udp.alias) &&
+    tcp.route.origin.address === udp.route.origin.address &&
+    tcp.route.desired_state === udp.route.desired_state
+  return rows
+    .filter((row) => !rows.some((tcp) => twin(tcp, row)))
+    .map((row) => ({ ...row, udp: rows.find((udp) => twin(row, udp)) }))
+}
+
+const addressOf = ({ route, domain, alias }: AddressRow) =>
+  alias && domain ? withPort(domain.hostname, route) : routeHost(route)
+
 /** How many header, path and redirect rules the route carries. */
 function ruleCount(route: TunnelRoute) {
   const rules = route.rewrite_rules
@@ -118,8 +156,6 @@ export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
   const managed =
     routes.data?.find((route) => route.host_match.type === "managed_exact")?.host_match.hostname ??
     hostOf(tunnel.stable_endpoint).replace(/:\d+$/, "")
-  const bindingFor = (route: TunnelRoute) =>
-    domains.data?.find((domain) => domain.route_id === route.id && domain.hostname === route.host_match.hostname)
 
   // A port's name needs a record of its own, one for its TCP and UDP together: the domain's wildcard leads to every edge.
   const ports = new Set(routes.data?.filter(publicPort).map((route) => route.id))
@@ -146,15 +182,9 @@ export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
       ) : routes.data.length === 0 ? (
         <p className="border-b border-divider py-3 text-sm text-muted-foreground">No hostnames yet.</p>
       ) : (
-        [...routes.data]
-          .sort((a, b) => a.priority - b.priority)
-          .flatMap((route) => [
-            <HostnameRow key={route.id} route={route} domain={bindingFor(route)} tunnel={tunnel} managed={managed} />,
-            // Hostnames bound to this route besides its own match (pb tunnel create --domain adds them to the default route).
-            ...(domains.data ?? [])
-              .filter((domain) => domain.route_id === route.id && domain.hostname !== route.host_match.hostname)
-              .map((domain) => <HostnameRow key={domain.id} route={route} domain={domain} tunnel={tunnel} managed={managed} alias />),
-          ])
+        addressRows(routes.data, domains.data).map((row) => (
+          <HostnameRow key={row.alias ? row.domain!.id : row.route.id} {...row} tunnel={tunnel} managed={managed} />
+        ))
       )}
       <div className="flex flex-col gap-2 pt-3 empty:hidden">
         {[...portNames].map((hostname) => (
@@ -169,30 +199,27 @@ export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
 function HostnameRow({
   route,
   domain,
+  alias,
+  udp,
   tunnel,
   managed,
-  alias,
-}: {
-  route: TunnelRoute
-  domain?: TunnelDomain
-  tunnel: Tunnel
-  managed: string
-  /** The row is one more hostname on the route: removing it removes only that hostname. */
-  alias?: boolean
-}) {
+}: AddressRow & { tunnel: Tunnel; managed: string }) {
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [ruling, setRuling] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const off = route.desired_state === "disabled"
-  const host = alias && domain ? withPort(domain.hostname, route) : routeHost(route)
+  const host = addressOf({ route, domain, alias })
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: tunnelKeys.routes(tunnel.id) })
     await queryClient.invalidateQueries({ queryKey: tunnelKeys.domains(tunnel.id) })
   }
   const toggle = useMutation({
-    mutationFn: () => patchRoute(route, { desired_state: off ? "active" : "disabled" }),
-    onSuccess: refresh,
+    mutationFn: async () => {
+      for (const each of udp ? [route, udp.route] : [route]) await patchRoute(each, { desired_state: off ? "active" : "disabled" })
+    },
+    // Also after an error: one of the two may have changed.
+    onSettled: refresh,
     onError: (error) => errorToast("Couldn’t change the hostname", error),
   })
   const state = domain && domainStates[domain.state]
@@ -239,7 +266,7 @@ function HostnameRow({
             </span>
             <ArrowRightIcon aria-hidden className="hidden size-3.5 justify-self-center text-muted-foreground sm:block" />
             <span className="hidden truncate-x min-w-0 font-mono text-code text-muted-foreground trim-cap sm:block">
-              {originLabel(route.origin)}
+              {udp ? bothLabel(route) : originLabel(route.origin)}
             </span>
             <span className="flex items-center justify-end gap-3">
               {/* One status: a ready hostname shows its DNS alone; the certificate speaks up only while it is not ready. */}
@@ -263,7 +290,7 @@ function HostnameRow({
       dialogs={
         <>
           {editing && (
-            <HostnameDialog tunnel={tunnel} managed={managed} route={route} domain={domain} onClose={() => setEditing(false)} />
+            <HostnameDialog tunnel={tunnel} managed={managed} route={route} udp={udp?.route} domain={domain} onClose={() => setEditing(false)} />
           )}
           {ruling && <RouteRulesDialog tunnel={tunnel} route={route} onClose={() => setRuling(false)} />}
           <ConfirmAction
@@ -273,16 +300,18 @@ function HostnameRow({
             description={
               domain
                 ? "This hostname stops reaching the tunnel. The name stays free to use again under its domain."
-                : `This route stops sending traffic to ${originLabel(route.origin)}.`
+                : `This route stops sending traffic to ${udp ? bothLabel(route) : originLabel(route.origin)}.`
             }
             action="Remove hostname"
             pending="Removing…"
             mutation={{
               mutationFn: async () => {
-                if (domain) await removeDomain(domain)
-                if (!alias) await deleteRoute(route)
+                for (const each of udp ? [udp, { route, domain }] : [{ route, domain }]) {
+                  if (each.domain) await removeDomain(each.domain)
+                  if (!alias) await deleteRoute(each.route)
+                }
               },
-              onSuccess: refresh,
+              onSettled: refresh,
             }}
           />
         </>
@@ -324,12 +353,15 @@ function HostnameDialog({
   tunnel,
   managed,
   route,
+  udp,
   domain: binding,
   onClose,
 }: {
   tunnel: Tunnel
   managed: string
   route?: TunnelRoute
+  /** The UDP route at the same address: it goes where the TCP one goes. */
+  udp?: TunnelRoute
   domain?: TunnelDomain
   onClose: () => void
 }) {
@@ -337,7 +369,7 @@ function HostnameDialog({
   const [wantsWeb, setWeb] = useShellState("tunnels/tunnel-hostnames.tsx:web", !route || route.protocol === "http")
   const [protocol, setProtocol] = useShellState<Service | undefined>(
     "tunnels/tunnel-hostnames.tsx:protocol",
-    route?.origin.scheme === "udp" || route?.origin.scheme === "tcp" ? route.origin.scheme : undefined,
+    udp ? "both" : route?.origin.scheme === "udp" || route?.origin.scheme === "tcp" ? route.origin.scheme : undefined,
   )
   const ours = managed.slice(managed.indexOf(".") + 1)
   const [address, setAddress] = useShellState<Address>(
@@ -349,7 +381,7 @@ function HostnameDialog({
   const [path, setPath] = useShellState("tunnels/tunnel-hostnames.tsx:path", route?.path_prefix ?? "")
   const [service, setService] = useShellState(
     "tunnels/tunnel-hostnames.tsx:service",
-    route ? serviceText(route.origin) : "",
+    udp ? udp.origin.address : route ? serviceText(route.origin) : "",
   )
 
   const ports = tunnel.access_mode === "public" // anyone reaches a TCP or UDP address
@@ -407,6 +439,8 @@ function HostnameDialog({
       })
       // Your own hostname is bound to the tunnel; its domain's verification and certificate cover it.
       if (route) {
+        // UDP first: it is the one the server may ask about or refuse, and then nothing has changed.
+        if (udp) await patchRoute(udp, { origin: input("udp").origin })
         const { name, host_match, path_prefix, origin } = input(route.protocol)
         // A port's hostname, protocol and number stay as they are.
         await patchRoute(route, web ? { name, host_match, path_prefix, origin } : { origin })
@@ -427,10 +461,11 @@ function HostnameDialog({
         throw error
       }
     },
-    onSuccess: async () => {
+    onSuccess: onClose,
+    // Also after an error: one of the two protocols may have changed.
+    onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: tunnelKeys.routes(tunnel.id) })
       await queryClient.invalidateQueries({ queryKey: tunnelKeys.domains(tunnel.id) })
-      onClose()
     },
   })
 
