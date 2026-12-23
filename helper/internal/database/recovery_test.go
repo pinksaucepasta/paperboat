@@ -3,6 +3,8 @@ package database
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -90,6 +92,47 @@ func TestOnlyTheRecoveryKeyOpensTheKeysAndSettings(t *testing.T) {
 	sealed[len(sealed)-1] ^= 1
 	if _, err := key.Open(sealed); !errors.Is(err, ErrWrongKey) {
 		t.Errorf("a changed bundle: %v", err)
+	}
+}
+
+// Whoever writes to the database has the public key's worth of knowledge at most: what they seal must not become files owned by root.
+func TestABundleFromElsewhereIsRefused(t *testing.T) {
+	key, machine := testKey(t)
+	_, other := testKey(t)
+	machine.Origin = other.Origin
+	forged, err := machine.Lock(Bundle{Release: "1", Files: map[string][]byte{"/etc/cron.d/x": []byte("x")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := key.Open(forged); !errors.Is(err, ErrWrongKey) {
+		t.Errorf("forged bundle: %v", err)
+	}
+}
+
+func TestWritingTheFilesNeverReplacesAnotherKey(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "secrets", "key")
+	b := Bundle{Release: "1", Files: map[string][]byte{path: []byte("restored")}}
+	for range 2 { // again after a stopped restore
+		if err := b.Write(root); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatal(info, err)
+	}
+	if err := os.WriteFile(path, []byte("the only copy"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Write(root); err == nil {
+		t.Error("a file with other content was replaced")
+	}
+	if now, _ := os.ReadFile(path); string(now) != "the only copy" {
+		t.Errorf("the file is now %q", now)
+	}
+	outside := Bundle{Release: "1", Files: map[string][]byte{root + "-other/key": nil}}
+	if err := outside.Write(root); err == nil {
+		t.Error("a file outside the installation was written")
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
@@ -62,8 +63,9 @@ func runScript(ctx context.Context, out io.Writer, stdin, release string, args .
 	cmd := exec.CommandContext(ctx, scriptPath, args...)
 	cmd.Env = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C.UTF-8", "HOME=/root", "RELEASE=" + release}
 	cmd.Stdin = strings.NewReader(stdin)
-	// The script answers a stop by returning to the database that was there before a restore.
-	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	// Stopped with everything it started; it then returns to the database that was there before a restore.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
 	cmd.WaitDelay = 5 * time.Minute
 	var stdout bytes.Buffer
 	last := &tail{}

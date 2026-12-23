@@ -10,10 +10,15 @@ last ~4 weeks. The schedule is cron, as in the pgBackRest user guide ("Schedule 
 An env file on the operator machine, mode 600, `KEY=VALUE` lines (read by `setup` on stdin, never sourced):
 
     PG_VERSION=17
-    REPO_HOST=<sub-account>.your-storagebox.de
-    REPO_PORT=23
-    REPO_USER=<sub-account>
-    REPO_PATH=/home            # the sub-account home inside its SFTP chroot; "/" is not writable
+    repo1-type=sftp
+    repo1-path=/home            # the sub-account home inside its SFTP chroot; "/" is not writable
+    repo1-sftp-host=<sub-account>.your-storagebox.de
+    repo1-sftp-host-port=23
+    repo1-sftp-host-user=<sub-account>
+    repo1-sftp-private-key-file=/var/lib/postgresql/.ssh/storagebox_ed25519
+    repo1-sftp-host-key-check-type=strict
+    repo1-sftp-known-host=/var/lib/postgresql/.ssh/known_hosts
+    repo1-sftp-host-key-hash-type=sha256
     PASSPHRASE=<openssl rand -base64 48>
 
 Keep the passphrase in the operator password store too: it lives only there and in `/etc/pgbackrest/pgbackrest.conf`

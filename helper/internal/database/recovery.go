@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"crypto/ecdh"
 	"crypto/hkdf"
+	"crypto/hmac"
 	"crypto/hpke"
 	"crypto/rand"
 	"crypto/sha256"
@@ -16,8 +17,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 )
 
 // RecoveryKey opens the backups and the keys and settings inside them. It is shown once and never stored: the machine keeps only
@@ -85,11 +90,14 @@ func (k RecoveryKey) Text() string {
 func (k RecoveryKey) String() string   { return "(recovery key)" }
 func (k RecoveryKey) GoString() string { return k.String() }
 
-// MachineKeys is what stays on the machine: the passphrase pgBackRest encrypts with, and the public half that locks the keys and
-// settings. Neither gives the recovery key.
+// MachineKeys is what stays on the machine, for root only: the passphrase pgBackRest encrypts with, the public half that locks the
+// keys and settings, and the key that proves they come from this machine. Together they do not give the recovery key.
 type MachineKeys struct {
 	BackupPassphrase string `json:"backup_passphrase"`
 	LockPublic       []byte `json:"lock_public"`
+	// Origin keeps a forged bundle out: anyone who can write to the database could seal one with a public key alone, and a restore
+	// writes its files as root.
+	Origin []byte `json:"origin"`
 }
 
 func (k RecoveryKey) derive(purpose string) ([]byte, error) {
@@ -114,7 +122,17 @@ func (k RecoveryKey) MachineKeys() (MachineKeys, error) {
 	if err != nil {
 		return MachineKeys{}, err
 	}
-	return MachineKeys{BackupPassphrase: hex.EncodeToString(pass), LockPublic: private.PublicKey().Bytes()}, nil
+	origin, err := k.derive("origin")
+	if err != nil {
+		return MachineKeys{}, err
+	}
+	return MachineKeys{BackupPassphrase: hex.EncodeToString(pass), LockPublic: private.PublicKey().Bytes(), Origin: origin}, nil
+}
+
+func originTag(key, sealed []byte) []byte {
+	mac := hmac.New(sha256.New, key)
+	mac.Write(sealed)
+	return mac.Sum(nil)
 }
 
 // Bundle is what a restore needs beside the database: the settings file and the secrets of the installation.
@@ -161,11 +179,26 @@ func (m MachineKeys) Lock(b Bundle) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return hpke.Seal(public, hpke.HKDFSHA256(), hpke.AES256GCM(), []byte(bundleInfo), packed.Bytes())
+	if len(m.Origin) != sha256.Size {
+		return nil, errors.New("the machine's backup keys are damaged")
+	}
+	sealed, err := hpke.Seal(public, hpke.HKDFSHA256(), hpke.AES256GCM(), []byte(bundleInfo), packed.Bytes())
+	if err != nil {
+		return nil, fmt.Errorf("lock the keys and settings: %w", err)
+	}
+	return append(originTag(m.Origin, sealed), sealed...), nil
 }
 
-// Open reads what Lock sealed; ErrWrongKey when it was sealed for another key or was changed.
-func (k RecoveryKey) Open(sealed []byte) (Bundle, error) {
+// Open reads what Lock sealed; ErrWrongKey when it was sealed for another key, by someone else, or was changed.
+func (k RecoveryKey) Open(locked []byte) (Bundle, error) {
+	origin, err := k.derive("origin")
+	if err != nil {
+		return Bundle{}, err
+	}
+	if len(locked) < sha256.Size || !hmac.Equal(locked[:sha256.Size], originTag(origin, locked[sha256.Size:])) {
+		return Bundle{}, ErrWrongKey
+	}
+	sealed := locked[sha256.Size:]
 	private, err := k.lock()
 	if err != nil {
 		return Bundle{}, err
@@ -190,4 +223,28 @@ func (k RecoveryKey) Open(sealed []byte) (Bundle, error) {
 		return Bundle{}, fmt.Errorf("read the keys and settings: %w", err)
 	}
 	return b, b.validate()
+}
+
+// Write puts the files of b back, owner-only, all below one of roots. A file that is there with other content is never replaced:
+// it may be the only copy of a key.
+func (b Bundle) Write(roots ...string) error {
+	if err := b.validate(); err != nil {
+		return err
+	}
+	for path, content := range b.Files {
+		if !slices.ContainsFunc(roots, func(root string) bool { return strings.HasPrefix(path, strings.TrimSuffix(root, "/")+"/") }) {
+			return fmt.Errorf("the backup holds a file outside the installation: %q", path)
+		}
+		if now, err := os.ReadFile(path); err == nil && !bytes.Equal(now, content) {
+			return fmt.Errorf("%s is there already with other content; move it away and restore again", path)
+		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	for path, content := range b.Files {
+		if err := containers.WritePrivateFile(path, content); err != nil {
+			return fmt.Errorf("write %s: %w", path, err)
+		}
+	}
+	return nil
 }
