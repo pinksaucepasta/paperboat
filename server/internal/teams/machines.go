@@ -342,7 +342,7 @@ func transferToPersonalTx(ctx context.Context, tx *db.Tx, t Team, team, owner, o
 		return err
 	}
 	// The owner change comes first so the inventory topic still reaches the team's members.
-	_, err := tx.Exec(ctx, `UPDATE user_machines SET owner_team_id=NULL,version=version+1,updated_at=now() WHERE id=$1`, r.MachineID)
+	_, err := tx.Exec(ctx, `UPDATE user_machines SET owner_team_id=NULL,owned_since=now(),version=version+1,updated_at=now() WHERE id=$1`, r.MachineID)
 	var conflict *pgconn.PgError
 	if errors.As(err, &conflict) && conflict.Code == "23505" && conflict.ConstraintName == "user_machines_owner_alias" {
 		return ErrMachineAliasConflict

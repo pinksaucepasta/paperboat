@@ -240,8 +240,8 @@ func requireAnyAuth(service *auth.Service, machines *auth.DeviceService, next ht
 				writeDeviceAuthenticationError(w, r, err)
 				return
 			}
-			if client.APITokenScoped && !scopedTokenRoute(r) {
-				writeOutsideTokenScope(w, r)
+			r, ok = clientMayCall(w, r, &client)
+			if !ok {
 				return
 			}
 			if client.RecipeID != "" && !recipeRoute(r, client.MachineID) {
@@ -275,8 +275,8 @@ func requireBearerAuth(machines *auth.DeviceService, next http.Handler) http.Han
 			writeDeviceAuthenticationError(w, r, err)
 			return
 		}
-		if client.APITokenScoped && !scopedTokenRoute(r) {
-			writeOutsideTokenScope(w, r)
+		r, ok = clientMayCall(w, r, &client)
+		if !ok {
 			return
 		}
 		if client.RecipeID != "" && !recipeRoute(r, client.MachineID) {

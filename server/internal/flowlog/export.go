@@ -45,7 +45,7 @@ func (s *Reader) Export(ctx context.Context, account string, scope workspace.Sco
 		var next position
 		if err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 			page = page[:0]
-			retention, err := s.authorizeTx(ctx, tx, account, scope)
+			retention, own, err := s.authorizeTx(ctx, tx, account, scope)
 			if err != nil {
 				return err
 			}
@@ -58,7 +58,7 @@ func (s *Reader) Export(ctx context.Context, account string, scope workspace.Sco
 					return err
 				}
 			}
-			next, err = scan(ctx, tx, ws, retention, after, q, want, func(f Flow) bool {
+			next, err = scan(ctx, tx, ws, own, retention, after, q, want, func(f Flow) bool {
 				page = append(page, f)
 				return true
 			})

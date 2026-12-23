@@ -8,6 +8,11 @@ Create an API token in the active workspace that acts as you until it
 expires. --expires sets its lifetime in days (default 90d). --scope or
 --scope-file narrows it to a JSON list of {"dst", "allow", "ports"} entries
 using the policy's names: the token then sees and uses only what they cover.
+--permission opens an area of the workspace, and may be repeated: machines,
+tunnels, recipes, config_sync, env, access_policy, members or regions_domains
+with =read or =change, and logs=read. A token with neither may do what you may,
+except buying, sign-in settings, making tokens, and deleting or giving away a
+team.
 The secret is printed once; store it right away.
 
 JSON output is supported with --json.
@@ -21,17 +26,19 @@ pb api-token create <name> [flags]
 ```
   pb api-token create deploy
   pb api-token create ci --expires 30d --scope '[{"dst":["tag:ci"],"allow":["exec"]}]'
+  pb api-token create audit --permission logs=read --permission machines=read
   pb api-token create ci --json
 ```
 
 ### Options
 
 ```
-      --expires string      lifetime in days, such as 30d (default "90d")
-  -h, --help                help for create
-      --json                print JSON, including the secret
-      --scope string        JSON list of {dst, allow, ports} entries that narrow the token
-      --scope-file string   read the scope from a JSON file
+      --expires string              lifetime in days, such as 30d (default "90d")
+  -h, --help                        help for create
+      --json                        print JSON, including the secret
+      --permission stringToString   an area and level the token gets, such as logs=read (default [])
+      --scope string                JSON list of {dst, allow, ports} entries that narrow the token
+      --scope-file string           read the scope from a JSON file
 ```
 
 ### Options inherited from parent commands

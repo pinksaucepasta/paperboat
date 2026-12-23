@@ -20092,6 +20092,9 @@
             "items": {
               "$ref": "#/components/schemas/ApiTokenScopeEntry"
             }
+          },
+          "permissions": {
+            "$ref": "#/components/schemas/ApiTokenPermissions"
           }
         },
         "required": [
@@ -20102,7 +20105,8 @@
           "created_by_name",
           "created_at",
           "expires_at"
-        ]
+        ],
+        "description": "A token with neither scope nor permissions may do what its person may, except buying, sign-in settings, making tokens, and deleting, leaving or giving away a team."
       },
       "EnvVaultWrap": {
         "type": "object",
@@ -24278,6 +24282,75 @@
             "type": "string",
             "pattern": "^pbk_[A-Za-z0-9_-]{43}$",
             "description": "The key itself. Shown only in this answer."
+          }
+        }
+      },
+      "ApiTokenPermissions": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "What a limited token may do by area. change includes read; an area left out is closed. The token's person must have the right too, at each request.",
+        "properties": {
+          "machines": {
+            "type": "string",
+            "enum": [
+              "read",
+              "change"
+            ]
+          },
+          "tunnels": {
+            "type": "string",
+            "enum": [
+              "read",
+              "change"
+            ]
+          },
+          "recipes": {
+            "type": "string",
+            "enum": [
+              "read",
+              "change"
+            ]
+          },
+          "config_sync": {
+            "type": "string",
+            "enum": [
+              "read",
+              "change"
+            ]
+          },
+          "env": {
+            "type": "string",
+            "enum": [
+              "read",
+              "change"
+            ]
+          },
+          "access_policy": {
+            "type": "string",
+            "enum": [
+              "read",
+              "change"
+            ]
+          },
+          "members": {
+            "type": "string",
+            "enum": [
+              "read",
+              "change"
+            ]
+          },
+          "logs": {
+            "type": "string",
+            "enum": [
+              "read"
+            ]
+          },
+          "regions_domains": {
+            "type": "string",
+            "enum": [
+              "read",
+              "change"
+            ]
           }
         }
       }
@@ -63893,7 +63966,28 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "description": "{name, expires_in_days, scope?}"
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "expires_in_days": {
+                    "type": "integer"
+                  },
+                  "scope": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ApiTokenScopeEntry"
+                    },
+                    "description": "Machine actions the token may use, and where."
+                  },
+                  "permissions": {
+                    "$ref": "#/components/schemas/ApiTokenPermissions"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
               }
             }
           }

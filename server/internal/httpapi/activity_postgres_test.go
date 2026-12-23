@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -176,7 +177,8 @@ func (f *activityFixture) raw(user, path string) (int, string, http.Header) {
 }
 
 // PLAN F19-07..09: the audit log carries result, reason and client, filters by them, exports
-// as CSV and JSON for team workspaces, records the export, and only audit.read roles see it.
+// as CSV and JSON for team workspaces, records the export, and only audit.read roles see all of it: a member and a billing
+// admin see what they did and what happened on machines they own, since each is theirs.
 func TestActivityAuditLogFiltersExportAndRoles(t *testing.T) {
 	f := newActivityFixture(t)
 	f.exec(`INSERT INTO teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'Audit team')`, f.team, f.owner)
@@ -222,11 +224,49 @@ func TestActivityAuditLogFiltersExportAndRoles(t *testing.T) {
 			t.Fatalf("invalid export accepted: %s", q)
 		}
 	}
-	f.exec(`UPDATE team_members SET role='billing' WHERE team_id=$1 AND account_id=$2`, f.team, f.other)
-	if code, _, _ := f.get(f.other, "/v1/activity?workspace="+f.team); code != 403 {
-		t.Fatalf("billing admin read the audit log: %d", code)
+	// The machine is other's, shared into the team since an hour. The owner used it now and three hours ago.
+	f.exec(`UPDATE user_machines SET user_id=$2,owned_since=now()-interval '1 hour' WHERE id=$1`, f.machine, f.other)
+	f.exec(`INSERT INTO audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id,metadata,created_at)
+ SELECT 'event_'||gen_random_uuid(),$1,'user','machine.access_started','machine_access',$2,jsonb_build_object('capability','terminal','scope_set',true,'scope_team',$3::text),now()-make_interval(hours=>h) FROM unnest(ARRAY[0,3]) h`, f.owner, f.machine, f.team)
+	f.exec(`INSERT INTO audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id,metadata) VALUES('event_'||gen_random_uuid(),$1,'user','team.leave','team',$2,'{}')`, f.other, f.team)
+	list := func(query string) []string {
+		t.Helper()
+		code, p, _ := f.get(f.other, "/v1/activity?workspace="+f.team+query)
+		if code != 200 {
+			t.Fatalf("%q = %d", query, code)
+		}
+		out := []string{}
+		for _, e := range p.Items {
+			out = append(out, e.Action+" "+e.Actor.ID)
+		}
+		return out
 	}
-	if code, _, _ := f.raw(f.other, "/v1/activity/export?workspace="+f.team+"&format=csv"); code != 403 {
-		t.Fatalf("billing admin exported the audit log: %d", code)
+	did, export, onMine := "team.leave "+f.other, "team.activity_exported "+f.other, "machine.access_started "+f.owner
+	for _, role := range []string{"member", "billing"} {
+		f.exec(`UPDATE team_members SET role=$3 WHERE team_id=$1 AND account_id=$2`, f.team, f.other, role)
+		for query, want := range map[string][]string{
+			"&action=team.leave,machine,team.rename,team.accept": {did, onMine},
+			"&actor=" + f.other + "&action=team.leave":           {did},
+			"&actor=" + f.owner:                                  {onMine},
+			"&actor=" + f.owner + "&action=team":                 {},
+			"&actor=" + f.owner + "@example.test&q=rename":       {},
+			"&machine_id=" + f.machine:                           {onMine},
+			"&machine_id=nothing":                                {},
+			"&target=" + f.team + "&action=team.rename":          {},
+			"&result=denied":                                     {},
+			"&action=team.activity_exported":                     {export, export},
+		} {
+			if got := list(query); !slices.Equal(got, want) {
+				t.Errorf("%s %q = %v, want %v", role, query, got, want)
+			}
+		}
+	}
+	code, body, _ = f.raw(f.other, "/v1/activity/export?workspace="+f.team+"&format=csv&action=team.rename,team.leave,machine")
+	if code != 200 || strings.Count(body, "\n") != 3 || strings.Contains(body, "team.rename") {
+		t.Fatalf("billing admin's export = %d %q", code, body)
+	}
+	f.exec(`UPDATE user_machines SET owner_team_id=$2 WHERE id=$1`, f.machine, f.team)
+	if got := list("&machine_id=" + f.machine); len(got) != 0 {
+		t.Fatalf("a machine of the team is shown to a member: %v", got)
 	}
 }

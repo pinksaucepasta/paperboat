@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -142,34 +143,62 @@ func WorkspaceID(account string, scope workspace.Scope) string {
 	return "personal:" + account
 }
 
-// AuthorizeReadTx checks that account may read this workspace's logs (audit and network flows): the
-// owner of a personal workspace, or a team member holding audit.read. It returns the workspace's
-// retention class (free, pro or team).
-func AuthorizeReadTx(ctx context.Context, tx *db.Tx, account string, scope workspace.Scope) (string, error) {
+// Reader is what a person may read of a workspace's logs, audit and network flows alike.
+type Reader struct {
+	// Class is the workspace's retention class: free, pro or team.
+	Class string
+	// Own limits the reader; nil reads everything.
+	Own *audit.Own
+}
+
+// AuthorizeReadTx says what account may read of this workspace's logs (audit and network flows). The owner of a
+// personal workspace and a team member holding audit.read read everything; any other member reads what they did and
+// what happened on machines they own.
+func AuthorizeReadTx(ctx context.Context, tx *db.Tx, account string, scope workspace.Scope) (Reader, error) {
+	var out Reader
 	if err := workspace.ValidateTx(ctx, tx, account, scope); err != nil {
-		return "", err
+		return out, err
 	}
 	if scope.TeamID != "" {
-		var allowed bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM teams t JOIN team_members m USING(team_id) WHERE t.team_id=$1 AND m.account_id=$2 AND m.active AND team_role_allows(CASE WHEN t.owner_account=$2 THEN 'owner' ELSE m.role END,'audit.read'))`, scope.TeamID, account).Scan(&allowed); err != nil {
-			return "", err
+		var everything bool
+		err := tx.QueryRow(ctx, `SELECT team_role_allows(CASE WHEN t.owner_account=$2 THEN 'owner' ELSE m.role END,'audit.read')
+ FROM teams t JOIN team_members m USING(team_id) WHERE t.team_id=$1 AND m.account_id=$2 AND m.active`, scope.TeamID, account).Scan(&everything)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return out, workspace.ErrForbidden
 		}
-		if !allowed {
-			return "", workspace.ErrForbidden
+		if err != nil {
+			return out, err
+		}
+		if !everything {
+			if out.Own, err = ownTx(ctx, tx, account); err != nil {
+				return out, err
+			}
 		}
 	}
-	var class string
-	err := tx.QueryRow(ctx, `SELECT audit_retention_class($1)`, WorkspaceID(account, scope)).Scan(&class)
-	return class, err
+	err := tx.QueryRow(ctx, `SELECT audit_retention_class($1)`, WorkspaceID(account, scope)).Scan(&out.Class)
+	return out, err
+}
+
+// ownTx is account with the machines that are its own. A machine moved to a team is the team's.
+func ownTx(ctx context.Context, tx *db.Tx, account string) (*audit.Own, error) {
+	own := &audit.Own{Account: account, Machines: []string{}, Since: []time.Time{}}
+	rows, err := tx.Query(ctx, `SELECT id,coalesce(owned_since,'epoch') FROM user_machines WHERE user_id=$1 AND owner_team_id IS NULL`, account)
+	if err != nil {
+		return nil, err
+	}
+	var id string
+	var since time.Time
+	_, err = pgx.ForEachRow(rows, []any{&id, &since}, func() error {
+		own.Machines, own.Since = append(own.Machines, id), append(own.Since, since)
+		return nil
+	})
+	return own, err
 }
 
 // authorizeTx is AuthorizeReadTx returning the audit log's retention.
-func (s *Service) authorizeTx(ctx context.Context, tx *db.Tx, account string, scope workspace.Scope) (time.Duration, error) {
-	class, err := AuthorizeReadTx(ctx, tx, account, scope)
-	if err != nil {
-		return 0, err
-	}
-	return s.retention(class), nil
+func (s *Service) authorizeTx(ctx context.Context, tx *db.Tx, account string, scope workspace.Scope) (time.Duration, *audit.Own, error) {
+	reader, err := AuthorizeReadTx(ctx, tx, account, scope)
+	return s.retention(reader.Class), reader.Own, err
 }
 
 func (s *Service) retention(class string) time.Duration {
@@ -182,13 +211,16 @@ func (s *Service) retention(class string) time.Duration {
 	return s.cfg.AuditRetentionFree
 }
 
-// read selects q's events of one workspace, those before the cursor sequence.
-func (q Query) read(ws string, retention time.Duration, before int64) audit.Read {
+// read selects q's events of one workspace, those before the cursor sequence and, for a limited reader, only own ones.
+func (q Query) read(ws string, own *audit.Own, retention time.Duration, before int64) audit.Read {
 	r := audit.Read{Below: before, Since: time.Now().Add(-retention), Until: q.Until}
 	if q.Since.After(r.Since) {
 		r.Since = q.Since
 	}
 	r.InWorkspace(ws)
+	if own != nil {
+		r.OnlyOwn(*own)
+	}
 	if q.MachineID != "" {
 		r.Filter(`activity_machine_id=?`, q.MachineID, func(e *audit.Head) bool { return e.MachineID == q.MachineID }, audit.Term(audit.TermMachine, q.MachineID))
 	}
@@ -305,12 +337,12 @@ func (s *Service) List(ctx context.Context, account string, scope workspace.Scop
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
 		out = Page{Items: []Event{}}
-		retention, err := s.authorizeTx(ctx, tx, account, scope)
+		retention, own, err := s.authorizeTx(ctx, tx, account, scope)
 		if err != nil {
 			return err
 		}
 		out.RetentionDays = int(retention / (24 * time.Hour))
-		events, err := q.read(ws, retention, before).PageTx(ctx, tx, limit+1)
+		events, err := q.read(ws, own, retention, before).PageTx(ctx, tx, limit+1)
 		if len(events) > limit {
 			events = events[:limit]
 			out.NextCursor = cursor(ws, events[limit-1].Sequence)

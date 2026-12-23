@@ -135,17 +135,18 @@ type AnnouncementReceipt struct {
 }
 
 type ApiToken struct {
-	ID         string
-	AccountID  string
-	TeamID     sql.NullString
-	Name       string
-	SecretHash []byte
-	Scope      []byte
-	CreatedAt  time.Time
-	ExpiresAt  time.Time
-	LastUsedAt sql.NullTime
-	RevokedAt  sql.NullTime
-	RevokedBy  sql.NullString
+	ID          string
+	AccountID   string
+	TeamID      sql.NullString
+	Name        string
+	SecretHash  []byte
+	Scope       []byte
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
+	LastUsedAt  sql.NullTime
+	RevokedAt   sql.NullTime
+	RevokedBy   sql.NullString
+	Permissions []byte
 }
 
 type ApiTokenCreateRequest struct {
@@ -3863,6 +3864,7 @@ type UserMachine struct {
 	DeviceTypeOverride             sql.NullString
 	ExitNodeOffered                bool
 	PresenceServer                 sql.NullString
+	OwnedSince                     sql.NullTime
 }
 
 type UserMachineAccessSession struct {

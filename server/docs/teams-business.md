@@ -39,7 +39,8 @@ Access), never by a role. Every role takes a seat.
   without `members.manage` and never make someone an admin; only the owner makes or removes admins.
 - `settings.manage`: team name, machine approval, private access, team machines, resource grants.
 - `security.manage`: SSO, verified domains, Require SSO, SSO exemptions, directory sync.
-- `audit.read`: search and export the audit log, see streaming status.
+- `audit.read`: search and export the whole audit log, see streaming status. Every other member searches and exports
+  what they did themselves and what happened on machines they own, since each machine is theirs.
 - `audit.stream`: configure audit log streaming.
 - `billing.manage`: plan, seats, top-ups, Manage billing (Stripe portal).
 - `team.own`: delete the team, transfer ownership.
@@ -157,7 +158,7 @@ use the names of `pb policy explain`, checked in this order:
 
 | Reason | Why |
 |---|---|
-| `outside_token_scope` | The API token used is limited to other machines or capabilities. |
+| `outside_token_scope` | The API token used is limited to other machines, capabilities or areas. |
 | `outside_recipe_reach` | The machine was paired from a recipe whose `[[reach]]` does not cover the target or action. |
 | `team_sso_required` | The team requires SSO and the member has no recent SSO sign-in. |
 | `machine_not_in_workspace` | Not a member, the team is suspended or unpaid, or the machine is not in the workspace. |

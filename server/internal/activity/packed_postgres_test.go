@@ -218,13 +218,13 @@ func (f *packedFixture) sameLog() {
 
 // pages reads q a page at a time. Read-only: thousands of serializable lists beside the other packages' tests exhaust the
 // predicate locks of a small test server.
-func (f *packedFixture) pages(ws string, retention time.Duration, q Query, limit int) []Event {
+func (f *packedFixture) pages(ws string, own *audit.Own, retention time.Duration, q Query, limit int) []Event {
 	f.t.Helper()
 	out := []Event{}
 	for before := int64(0); ; {
 		var page []audit.Row
 		if err := f.store.InReadOnlySnapshot(f.t.Context(), func(ctx context.Context, tx *db.Tx) (err error) {
-			page, err = q.read(ws, retention, before).PageTx(ctx, tx, limit)
+			page, err = q.read(ws, own, retention, before).PageTx(ctx, tx, limit)
 			return err
 		}); err != nil {
 			f.t.Fatal(err)
@@ -323,7 +323,15 @@ func TestPackedLogAnswersLikeTheRowsOnPostgres(t *testing.T) {
 			for _, q := range f.queries(random) {
 				want := f.old(ws, retention, 0, q, 1_000_000)
 				limit := 1 + len(want)/20 + r.Intn(100)
-				got := f.pages(ws, retention, q, limit)
+				got := f.pages(ws, nil, retention, q, limit)
+				// A reader held to their own sees of it what they did and what happened on their machines.
+				own := &audit.Own{Account: "pk_guest", Machines: []string{audittest.Machine(2), audittest.Machine(4)}, Since: []time.Time{time.Unix(0, 0), time.Now().Add(-time.Duration(w.days/3) * 24 * time.Hour)}}
+				theirs := slices.DeleteFunc(slices.Clone(want), func(e Event) bool {
+					return e.Actor.ID != own.Account && (e.Machine == nil || e.Machine.ID != own.Machines[0] && (e.Machine.ID != own.Machines[1] || e.OccurredAt.Before(own.Since[1])))
+				})
+				if limited := f.pages(ws, own, retention, q, limit); asJSON(t, limited) != asJSON(t, theirs) {
+					t.Fatalf("%s: %s %+v: a limited reader gets %d events, want %d", stage, ws, q, len(limited), len(theirs))
+				}
 				if q == (Query{}) {
 					got = f.lists(w.account, w.scope, limit)
 				}
