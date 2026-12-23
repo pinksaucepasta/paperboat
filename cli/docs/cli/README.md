@@ -193,6 +193,8 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb recordings key status](pb_recordings_key_status.md) | Show the team's recording key generation, whether you hold a copy and who is waiting for one |
 | [pb recordings list](pb_recordings_list.md) | List the recordings you may see |
 | [pb recordings play](pb_recordings_play.md) | Replay a recording in this terminal |
+| [pb recordings share](pb_recordings_share.md) | Share a recording by link, or show and change its link |
+| [pb recordings share stop](pb_recordings_share_stop.md) | Stop sharing a recording |
 | [pb recordings start](pb_recordings_start.md) | Start recording the terminal session you are attached to |
 | [pb recordings stop](pb_recordings_stop.md) | Stop the recording of the terminal session you are attached to |
 | [pb relay](pb_relay.md) | List the relays your connections may use |

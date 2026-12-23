@@ -451,6 +451,6 @@ func (selfhostTestKeys) Resolve(context.Context, string) ([]byte, error) {
 
 type selfhostTestNonces struct{}
 
-func (selfhostTestNonces) ReserveProofNonce(context.Context, string, string, string, time.Time) (bool, error) {
+func (selfhostTestNonces) ReserveProofNonce(context.Context, string, string, string, time.Time, time.Time) (bool, error) {
 	return true, nil
 }

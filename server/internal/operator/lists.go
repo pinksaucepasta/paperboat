@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
@@ -26,11 +27,10 @@ func countRows(ctx context.Context, tx *db.Tx, from string, args ...any) (Counte
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM `+from+` LIMIT `+strconv.Itoa(totalCap+1)+`) c`, args...).Scan(&n); err != nil {
 		return Counted{}, err
 	}
-	if n > totalCap {
-		return Counted{Total: totalCap, TotalCapped: true}, nil
-	}
-	return Counted{Total: n}, nil
+	return counted(n), nil
 }
+
+func counted(n int64) Counted { return Counted{Total: min(n, totalCap), TotalCapped: n > totalCap} }
 
 // parseFilter reads the url-encoded filter target the handler builds from the query string. Unknown keys and
 // oversized or control-character values are refused, so a filter never reaches SQL unchecked.
@@ -104,7 +104,7 @@ type MachinePage struct {
 const machineColumns = `m.id,m.alias,m.user_id,coalesce(m.owner_team_id,''),m.platform,m.architecture,m.state,
  (m.online AND m.state='online' AND m.last_seen_at>now()-($1*interval '1 microsecond')),
  (m.last_seen_at IS NULL OR m.last_seen_at<=now()-($1*interval '1 microsecond')),
- m.last_seen_at,m.enrolled_at,m.revoked_at,m.deleted_at,m.created_at,coalesce(m.host_service_version,''),m.connector_state,m.update_health,m.observed_capabilities,m.installation_generation`
+ least(m.last_seen_at,now()),m.enrolled_at,m.revoked_at,m.deleted_at,m.created_at,coalesce(m.host_service_version,''),m.connector_state,m.update_health,m.observed_capabilities,m.installation_generation`
 
 type rowScanner interface{ Scan(...any) error }
 
@@ -177,7 +177,7 @@ type AuditSearchPage struct {
 
 // readAuditEvents searches the whole audit log, newest first. Filters: actor, event_type, resource_type,
 // resource_id, outcome, since, until (RFC3339). The cursor is the event's sequence number.
-func readAuditEvents(ctx context.Context, tx *db.Tx, target, after string, limit int) (_ AuditSearchPage, resultErr error) {
+func readAuditEvents(ctx context.Context, tx *db.Tx, target, after string, limit int) (AuditSearchPage, error) {
 	f, err := parseFilter(target, "actor", "event_type", "resource_type", "resource_id", "outcome", "since", "until")
 	if err != nil || !oneOf(f["outcome"], "unchanged", "changed", "uncertain") {
 		return AuditSearchPage{}, ErrInvalid
@@ -191,39 +191,40 @@ func readAuditEvents(ctx context.Context, tx *db.Tx, target, after string, limit
 			return AuditSearchPage{}, ErrInvalid
 		}
 	}
-	cursor := int64(1<<62 - 1)
+	var cursor int64
 	if after != "" {
 		if cursor, err = strconv.ParseInt(after, 10, 64); err != nil || cursor < 1 {
 			return AuditSearchPage{}, ErrInvalid
 		}
 	}
-	where := ` audit_events WHERE ($1='' OR actor_user_id=$1) AND ($2='' OR event_type=$2) AND ($3='' OR resource_type=$3)
- AND ($4='' OR resource_id=$4) AND ($5='' OR outcome=$5) AND ($6::timestamptz IS NULL OR created_at>=$6) AND ($7::timestamptz IS NULL OR created_at<$7)`
-	args := []any{f["actor"], f["event_type"], f["resource_type"], f["resource_id"], f["outcome"], nullTime(times[0]), nullTime(times[1])}
-	page := AuditSearchPage{Events: make([]AuditEvent, 0, limit)}
-	if page.Counted, err = countRows(ctx, tx, where, args...); err != nil {
-		return page, err
+	read := audit.Read{Since: times[0], Until: times[1]}
+	filter := func(column, value string, field func(*audit.Head) string, terms ...int32) {
+		if value != "" {
+			read.Filter(column+`=?`, value, func(e *audit.Head) bool { return field(e) == value }, terms...)
+		}
 	}
-	rows, err := tx.Query(ctx, `SELECT id,coalesce(actor_user_id,''),actor_type,event_type,resource_type,resource_id,outcome,coalesce(request_id,''),created_at,cursor_sequence FROM`+where+` AND cursor_sequence<$8 ORDER BY cursor_sequence DESC LIMIT $9`, append(args, cursor, limit+1)...)
+	filter("actor_user_id", f["actor"], func(e *audit.Head) string { return e.ActorUserID }, audit.Term(audit.TermActor, f["actor"]))
+	filter("event_type", f["event_type"], func(e *audit.Head) string { return e.EventType }, audit.Term(audit.TermType, f["event_type"]))
+	filter("resource_type", f["resource_type"], func(e *audit.Head) string { return e.ResourceType }, audit.Term(audit.TermResourceType, f["resource_type"]))
+	filter("resource_id", f["resource_id"], func(e *audit.Head) string { return e.ResourceID }, audit.Term(audit.TermResource, f["resource_id"]))
+	filter("outcome", f["outcome"], func(e *audit.Head) string { return e.Outcome })
+	page := AuditSearchPage{Events: make([]AuditEvent, 0, limit)}
+	total, err := read.CountTx(ctx, tx, totalCap+1)
 	if err != nil {
 		return page, err
 	}
-	defer func() { resultErr = closeRowsError(rows, resultErr) }()
-	var last int64
-	for rows.Next() {
-		var v AuditEvent
-		var seq int64
-		if err := rows.Scan(&v.ID, &v.ActorUserID, &v.ActorType, &v.EventType, &v.ResourceType, &v.ResourceID, &v.Outcome, &v.RequestID, &v.CreatedAt, &seq); err != nil {
-			return page, err
-		}
-		if len(page.Events) == limit {
-			page.NextAfter = strconv.FormatInt(last, 10)
-			break
-		}
-		last = seq
-		page.Events = append(page.Events, v)
+	page.Counted = counted(total)
+	read.Below = cursor
+	events, err := read.PageTx(ctx, tx, limit+1)
+	if len(events) > limit {
+		events = events[:limit]
+		page.NextAfter = strconv.FormatInt(events[limit-1].Sequence, 10)
 	}
-	return page, rows.Err()
+	for _, e := range events {
+		page.Events = append(page.Events, AuditEvent{ID: e.ID, ActorUserID: e.ActorUserID, ActorType: e.ActorType, EventType: e.EventType, ResourceType: e.ResourceType,
+			ResourceID: e.ResourceID, Outcome: e.Outcome, RequestID: e.RequestID, CreatedAt: e.CreatedAt})
+	}
+	return page, err
 }
 
 func nullTime(t time.Time) any {

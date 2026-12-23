@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
@@ -278,13 +279,7 @@ func serveLocalPeerConn(ctx context.Context, local net.Conn, remote Conn, includ
 		})
 	}
 	if observed, ok := remote.(RecordingObserver); ok && !isExec {
-		observed.ObserveRecording(func(recording bool) {
-			state := byte(0)
-			if recording {
-				state = 1
-			}
-			_ = writer.write(localPeerRecording, []byte{state})
-		})
+		observed.ObserveRecording(func(id string) { _ = writer.write(localPeerRecording, []byte(id)) })
 	}
 	if isExec {
 		workers.Add(1)
@@ -678,11 +673,11 @@ func (c *localBasicPeerConn) ObserveLinkState(observer func(stalled bool)) {
 	c.inner.ObserveLinkState(observer)
 }
 
-func (c *localPeerConn) ObserveRecording(observer func(recording bool)) {
+func (c *localPeerConn) ObserveRecording(observer func(recordingID string)) {
 	c.recordingState.observe(observer)
 }
 
-func (c *localBasicPeerConn) ObserveRecording(observer func(recording bool)) {
+func (c *localBasicPeerConn) ObserveRecording(observer func(recordingID string)) {
 	c.inner.ObserveRecording(observer)
 }
 
@@ -740,11 +735,11 @@ func (c *localPeerConn) readLoop() {
 				return
 			}
 		case localPeerRecording:
-			if c.exec || len(payload) != 1 {
+			if c.exec || len(payload) > 0 && !wire.ValidRecordingID(string(payload)) {
 				c.publishResult(localPeerWaitResult{err: ErrPeerTerminalInvalid})
 				return
 			}
-			c.recordingState.report(payload[0] == 1)
+			c.recordingState.report(string(payload))
 		case localPeerLinkState:
 			if c.exec || len(payload) != 1 {
 				c.publishResult(localPeerWaitResult{err: ErrPeerTerminalInvalid})

@@ -338,23 +338,66 @@ func (s *Service) updatePolicyAttempt(ctx context.Context, actor, machine string
 	}
 	return p, tx.Commit()
 }
+
+// RuntimePolicy projects the machine's discovery policy. Every observation and snapshot of a machine asks for it, so
+// the usual answer, the stored policy, is only read; a changed one is projected again under the machine's row lock,
+// which orders the writes: an older projection never becomes the newest generation.
 func (s *Service) RuntimePolicy(ctx context.Context, environment, machine string) (policy wire.RuntimePolicy, resultErr error) {
-	p := wire.RuntimePolicy{ExplicitPorts: []wire.Port{}}
-	// Serialize projection for this machine. Audience and explicit-route changes
-	// have their own authority generations, independent of the machine toggle.
+	p, e := projectRuntimePolicy(ctx, s.DB, environment, machine, "")
+	if e != nil {
+		return p, e
+	}
+	encoded, e := json.Marshal(p.ExplicitPorts)
+	if e != nil {
+		return p, e
+	}
+	e = s.DB.QueryRowContext(ctx, `SELECT generation FROM paperboat.machine_service_discovery_policies
+ WHERE machine_id=$1 AND automatic_discovery_enabled=$2 AND explicit_ports=$3`, machine, p.AutomaticDiscoveryEnabled, encoded).Scan(&p.Generation)
+	if !errors.Is(e, sql.ErrNoRows) {
+		return p, e
+	}
 	tx, e := s.DB.BeginTx(ctx, nil)
 	if e != nil {
 		return p, e
 	}
 	defer captureServiceRollback(tx, &resultErr)
-	e = tx.QueryRowContext(ctx, `SELECT NOT paperboat.machine_policy_denies('',m.id,'private_access') AND ((owner_team_id IS NULL AND personal_auto_enabled) OR EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b JOIN paperboat.team_members member ON member.team_id=b.team_id AND member.active WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND paperboat.team_machine_capability_allowed(member.account_id,b.team_id,m.id,'private_access'))) FROM paperboat.user_machines m WHERE id=$1 AND environment_id=$2 AND deleted_at IS NULL AND revoked_at IS NULL FOR UPDATE`, machine, environment).Scan(&p.AutomaticDiscoveryEnabled)
+	if p, e = projectRuntimePolicy(ctx, tx, environment, machine, " FOR UPDATE"); e != nil {
+		return p, e
+	}
+	if encoded, e = json.Marshal(p.ExplicitPorts); e != nil {
+		return p, e
+	}
+	// Another projection may have written it meanwhile: only a changed policy bumps the generation.
+	e = tx.QueryRowContext(ctx, `INSERT INTO paperboat.machine_service_discovery_policies(machine_id,generation,automatic_discovery_enabled,explicit_ports) VALUES($1,1,$2,$3)
+ ON CONFLICT(machine_id) DO UPDATE SET
+ generation=machine_service_discovery_policies.generation+1,
+ automatic_discovery_enabled=EXCLUDED.automatic_discovery_enabled,explicit_ports=EXCLUDED.explicit_ports
+ WHERE machine_service_discovery_policies.automatic_discovery_enabled IS DISTINCT FROM EXCLUDED.automatic_discovery_enabled OR machine_service_discovery_policies.explicit_ports IS DISTINCT FROM EXCLUDED.explicit_ports
+ RETURNING generation`, machine, p.AutomaticDiscoveryEnabled, encoded).Scan(&p.Generation)
+	if errors.Is(e, sql.ErrNoRows) {
+		e = tx.QueryRowContext(ctx, `SELECT generation FROM paperboat.machine_service_discovery_policies WHERE machine_id=$1`, machine).Scan(&p.Generation)
+	}
+	if e != nil {
+		return p, e
+	}
+	return p, tx.Commit()
+}
+
+// projectRuntimePolicy computes the policy from the machine, its audience and its explicit routes. lock is the row lock
+// the machine is read with.
+func projectRuntimePolicy(ctx context.Context, q interface {
+	rowQuerier
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}, environment, machine, lock string) (p wire.RuntimePolicy, resultErr error) {
+	p.ExplicitPorts = []wire.Port{}
+	e := q.QueryRowContext(ctx, `SELECT NOT paperboat.machine_policy_denies('',m.id,'private_access') AND ((owner_team_id IS NULL AND personal_auto_enabled) OR EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b JOIN paperboat.team_members member ON member.team_id=b.team_id AND member.active WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND paperboat.team_machine_capability_allowed(member.account_id,b.team_id,m.id,'private_access'))) FROM paperboat.user_machines m WHERE id=$1 AND environment_id=$2 AND deleted_at IS NULL AND revoked_at IS NULL`+lock, machine, environment).Scan(&p.AutomaticDiscoveryEnabled)
 	if machineServiceRowMissing(e) {
 		return p, ErrDenied
 	}
 	if e != nil {
 		return p, e
 	}
-	rows, e := tx.QueryContext(ctx, `SELECT target_address FROM paperboat.lazy_access_policies WHERE machine_id=$1 AND environment_id=$2 AND authorization_source='explicit' AND deleted_at IS NULL AND expires_at>now() UNION SELECT r.origin_address FROM paperboat.tunnels t JOIN paperboat.tunnel_routes r ON r.tunnel_id=t.id WHERE t.created_by_host_id=$1 AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()) AND r.protocol='private_tcp' AND r.desired_state='active' AND r.deleted_at IS NULL`, machine, environment)
+	rows, e := q.QueryContext(ctx, `SELECT target_address FROM paperboat.lazy_access_policies WHERE machine_id=$1 AND environment_id=$2 AND authorization_source='explicit' AND deleted_at IS NULL AND expires_at>now() UNION SELECT r.origin_address FROM paperboat.tunnels t JOIN paperboat.tunnel_routes r ON r.tunnel_id=t.id WHERE t.created_by_host_id=$1 AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()) AND r.protocol='private_tcp' AND r.desired_state='active' AND r.deleted_at IS NULL`, machine, environment)
 	if e != nil {
 		return p, e
 	}
@@ -404,26 +447,9 @@ func (s *Service) RuntimePolicy(ctx context.Context, environment, machine string
 		return p, e
 	}
 	rowsClosed = true
-	encoded, e := json.Marshal(p.ExplicitPorts)
-	if e != nil {
-		return p, e
-	}
-	// Every machine-services poll and snapshot projects the policy; only a changed policy is written (and bumps
-	// the generation), an unchanged one is read back.
-	e = tx.QueryRowContext(ctx, `INSERT INTO paperboat.machine_service_discovery_policies(machine_id,generation,automatic_discovery_enabled,explicit_ports) VALUES($1,1,$2,$3)
- ON CONFLICT(machine_id) DO UPDATE SET
- generation=machine_service_discovery_policies.generation+1,
- automatic_discovery_enabled=EXCLUDED.automatic_discovery_enabled,explicit_ports=EXCLUDED.explicit_ports
- WHERE machine_service_discovery_policies.automatic_discovery_enabled IS DISTINCT FROM EXCLUDED.automatic_discovery_enabled OR machine_service_discovery_policies.explicit_ports IS DISTINCT FROM EXCLUDED.explicit_ports
- RETURNING generation`, machine, p.AutomaticDiscoveryEnabled, encoded).Scan(&p.Generation)
-	if errors.Is(e, sql.ErrNoRows) {
-		e = tx.QueryRowContext(ctx, `SELECT generation FROM paperboat.machine_service_discovery_policies WHERE machine_id=$1`, machine).Scan(&p.Generation)
-	}
-	if e != nil {
-		return p, e
-	}
-	return p, tx.Commit()
+	return p, nil
 }
+
 func (s *Service) RecordMachineServices(ctx context.Context, environment, machine string, in wire.Snapshot, observedAt time.Time) (policy wire.RuntimePolicy, resultErr error) {
 	now := s.now()
 	if observedAt.IsZero() || observedAt.After(now.Add(serverclock.Threshold)) || !observedAt.Add(SnapshotLifetime).After(now) {

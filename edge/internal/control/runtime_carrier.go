@@ -64,7 +64,7 @@ func ExpectedRuntimeAdmissionOnNode(a runtimewire.Admission, nodeID, epoch, tunn
 		RouteID: b.RouteID, RouteKind: a.RouteKind, Hostname: a.Hostname, RouteRevision: a.RouteRevision, AttachmentGeneration: a.AttachmentGeneration,
 		Endpoint: "https://" + a.Hostname, ExpiresAt: a.ExpiresAt,
 		EdgeCarrierServerSPKISHA256: b.EdgeCarrierServerSPKISHA256, EdgeCarrierServerCertificateChainPEM: b.EdgeCarrierServerCertificateChainPEM,
-		MachineIdentityPublicKey: b.MachineIdentityPublicKey, MachineIdentityThumbprint: b.MachineIdentityThumbprint, Admitted: true,
+		MachineIdentityPublicKey: b.MachineIdentityPublicKey, MachineIdentityThumbprint: b.MachineIdentityThumbprint, Admitted: true, Draining: a.Draining,
 	}
 	if endpoint {
 		value.PreviewID, value.OperationID, value.AccessMode = a.EndpointID, b.RouteID, a.AccessMode
@@ -81,7 +81,9 @@ type RuntimeCarrierSource interface {
 	// EndpointAdmissions returns the full endpoint set when since is empty, otherwise what changed
 	// since that cursor.
 	EndpointAdmissions(ctx context.Context, nodeID, epoch, since string, wait time.Duration) (EndpointUpdate, error)
-	ObserveRuntimeCarriers(context.Context, string, string, []runtimewire.Observation) error
+	// ObserveRuntimeCarriers reports carrier and endpoint route states and returns the routes whose state the server did not
+	// store, which must be reported again.
+	ObserveRuntimeCarriers(context.Context, string, string, []runtimewire.Observation) ([]string, error)
 }
 
 func (c *HTTPClient) RuntimeCarrierAdmissions(ctx context.Context, nodeID, epoch, since string) (EndpointUpdate, error) {
@@ -194,30 +196,39 @@ func (c *HTTPClient) EndpointAdmissions(ctx context.Context, nodeID, epoch, sinc
 // edgeRuntimeCapabilities is what this edge advertises on its runtime and endpoint pulls.
 var edgeRuntimeCapabilities = []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints, runtimewire.CapabilityEndpointDeltas}
 
-func (c *HTTPClient) ObserveRuntimeCarriers(ctx context.Context, nodeID, epoch string, observations []runtimewire.Observation) error {
+func (c *HTTPClient) ObserveRuntimeCarriers(ctx context.Context, nodeID, epoch string, observations []runtimewire.Observation) ([]string, error) {
+	unsaved := func(rest []runtimewire.Observation) []string {
+		ids := make([]string, 0, len(rest))
+		for _, o := range rest {
+			ids = append(ids, o.RouteID)
+		}
+		return ids
+	}
 	if connectorprotocol.ValidateIdentifier(nodeID) != nil || connectorprotocol.ValidateOpaqueEpoch(epoch) != nil {
-		return ErrControlInvalid
+		return unsaved(observations), ErrControlInvalid
 	}
 	for _, o := range observations {
 		if connectorprotocol.ValidateIdentifier(o.RouteID) != nil || connectorprotocol.ValidateIdentifier(o.SessionID) != nil || o.AttachmentGeneration == 0 {
-			return ErrControlInvalid
+			return unsaved(observations), ErrControlInvalid
 		}
 	}
 	if c.silent.Load() {
-		return nil
+		return unsaved(observations), nil
 	}
-	if len(observations) == 0 {
-		return nil
-	}
-	// Batches, so a node with any number of carriers reports within one request's size.
-	for len(observations) > 0 {
+	// Batches, so a node with any number of carriers reports within one request's size. An empty report is one too: it says
+	// that this edge still reports.
+	stale := []string{}
+	for {
 		batch := observations[:min(len(observations), observationBatch)]
-		observations = observations[len(batch):]
-		if err := c.postNodeWithMaximumAndIdentity(ctx, runtimewire.EdgeObservePath, nodeID, epoch, runtimewire.EdgeRequest{NodeID: nodeID, ProcessEpoch: epoch, Observations: batch}, nil, connectorprotocol.MaximumSnapshotBytes); err != nil {
-			return err
+		var answer runtimewire.ObservationAnswer
+		if err := c.postNodeWithMaximumAndIdentity(ctx, runtimewire.EdgeObservePath, nodeID, epoch, runtimewire.EdgeRequest{NodeID: nodeID, ProcessEpoch: epoch, Observations: batch}, &answer, connectorprotocol.MaximumSnapshotBytes); err != nil {
+			return append(stale, unsaved(observations)...), err
+		}
+		stale = append(stale, answer.StaleRouteIDs...)
+		if observations = observations[len(batch):]; len(observations) == 0 {
+			return stale, nil
 		}
 	}
-	return nil
 }
 
 // observationBatch is how many carrier observations one report request holds.

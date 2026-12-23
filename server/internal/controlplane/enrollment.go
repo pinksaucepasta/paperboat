@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 )
@@ -38,6 +39,8 @@ type EnrollmentService struct {
 	issuer        string
 	encryptionKey string
 	clock         func() time.Time
+	// waits remembers the identities of machines that hold an events wait (VerifyMachineWait); nil reads them each time.
+	waits *machineevents.Cache[waitIdentity]
 }
 
 type EnrollmentGrant struct {

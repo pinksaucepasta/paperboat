@@ -119,7 +119,7 @@ func onlyRecording(t *testing.T, service *recordings.Service) recordings.Meta {
 func TestRecordedExecHoldsOutputAndExitNeverInput(t *testing.T) {
 	manager, service, team, root := recordedManager(t)
 	request := Request{OperationID: "operation_recorded", Argv: stdinOutputExitArgv(), CWD: root}
-	ctx := WithRecording(context.Background(), recordRequest(team))
+	ctx := recordings.WithRequest(context.Background(), recordRequest(team))
 	execution, replay, err := manager.Start(ctx, request)
 	if err != nil || replay {
 		t.Fatalf("start: replay=%v %v", replay, err)
@@ -179,7 +179,7 @@ func TestAskedRecordingThatCannotStartDoesNotRunTheCommand(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		argv = []string{filepath.Join(os.Getenv("WINDIR"), "System32", "cmd.exe"), "/c", "type nul > " + marker}
 	}
-	execution, _, err := manager.Start(WithRecording(context.Background(), request), Request{OperationID: "operation_bad", Argv: argv, CWD: root})
+	execution, _, err := manager.Start(recordings.WithRequest(context.Background(), request), Request{OperationID: "operation_bad", Argv: argv, CWD: root})
 	if err != nil {
 		t.Fatal(err)
 	}

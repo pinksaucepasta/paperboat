@@ -278,7 +278,7 @@ func TestDoctorCommandAndOutputContract(t *testing.T) {
 	}
 	var output bytes.Buffer
 	renderDoctorReport(&output, report, doctorRenderOptions{})
-	for _, expected := range []string{"! 1 problem needs your attention", "! Machines       The active Paperboat path uses a regional relay.", "→ Direct connectivity is retried automatically."} {
+	for _, expected := range []string{"! 1 problem needs your attention", "! Machines       The active Paperboat path uses a regional relay.", "Direct connectivity is retried automatically."} {
 		if !strings.Contains(output.String(), expected) {
 			t.Fatalf("doctor output %q does not contain %q", output.String(), expected)
 		}

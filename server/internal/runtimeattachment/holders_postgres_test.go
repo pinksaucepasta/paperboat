@@ -152,8 +152,8 @@ func TestHoldersMovedCarrierShowsNewNode(t *testing.T) {
 	if got, _ := allHolders(t, f, f.backupNode, 0); fmt.Sprint(got) != fmt.Sprint(map[string][]string{host: {f.node}}) {
 		t.Fatalf("before the move: %v", got)
 	}
-	f.exec(t, `DELETE FROM endpoint_edge_assignments WHERE edge_node_id=$1`, f.node)
-	f.exec(t, `DELETE FROM runtime_carrier_attachments WHERE edge_node_id=$1`, f.node)
+	// The old carrier stays for what is open on it, and is not where a new visitor goes.
+	f.exec(t, `UPDATE runtime_carrier_attachments SET active=false,drain_until=now()+interval '1 hour' WHERE edge_node_id=$1`, f.node)
 	sessionB := f.carrier(t, f.backupNode, "epoch_backup", true, "")
 	f.serve(t, f.prefix+"_mv", 1, f.backupNode, "epoch_backup", sessionB, true)
 	if got, _ := allHolders(t, f, f.node, 0); fmt.Sprint(got) != fmt.Sprint(map[string][]string{host: {f.backupNode}}) {

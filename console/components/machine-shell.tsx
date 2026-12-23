@@ -203,7 +203,10 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
   // A machine the list already has shows its name at once, so the list row's name moves into it.
   const routeId = useParams<{ machineId?: string }>().machineId
   const id = machineId ?? routeId
-  const alias = useMachine(id).data?.alias
+  const known = useMachine(id).data
+  const alias = known?.alias
+  // A phone the list already has opens as its own page, never under a computer's buttons and tabs.
+  if (known && isPhone(known)) return <PhonePage phone={known} />
   return (
     <>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pt-6 md:px-8 md:pt-8">

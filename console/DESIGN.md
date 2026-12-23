@@ -8,7 +8,8 @@ fast, obvious. These rules come from product review; follow them for every new s
 - The product object is a **machine** (as in the API and the Go code), never "device", and a phone or TV signed in with the
   Paperboat app is one too: one **Machines** list, one Machine ID. Each row offers only what that machine can do. A row's
   main action is a button beside its "…" menu, in the same place for every kind: "New terminal" on a computer, "Send
-  files" on a phone that receives files. "Device" stays only for the sign-in device code and other products' own words.
+  files" on a phone that receives files. "Device" stays only for the sign-in device code, other products' own words, and
+  a **device on a machine's network** (a NAS, a printer) that has no Paperboat: in Services it is never called a host.
 - No filler: no taglines, no explanatory paragraphs, no decorative badges or pills. A shadcn
   `Badge` (`variant="outline"`, muted text, normal weight) is fine for a short state label on a
   list item, like "Default". A short hint under a field
@@ -58,6 +59,8 @@ The brand guidelines live in the Paper file "Intuitive zephyr", page "Brand guid
 - A command people copy is a `CommandBlock` (in `add-machine-dialog.tsx`), never inline body text.
   Commands never wrap: one line per command, scrolling sideways under the copy icon. Copyable
   values (addresses, IDs) are a `CopyRow`, one line, truncated.
+- No text arrows (→ ← ▸ ›) on screen: steps are words with Phosphor's `ArrowRightIcon` between them, as on the
+  marketing site: the text's size (`size-[1em]`), muted, `aria-hidden`, and "then" for a screen reader.
 - Icons: Phosphor. `regular` by default, `fill` for the selected item. Server-imported modules use
   `@phosphor-icons/react/dist/ssr`.
 
@@ -142,8 +145,11 @@ Model every dialog on **Add machine** (`components/add-machine-dialog.tsx`):
 - **Sharing** reads the same everywhere: "Share <name>" as the title, one main button in the footer, "Shared with" and
   "Stop sharing" for what is shared, a toast that names the team. Never a button that only opens another page, except
   "Create a team" for someone who has none. A machine is shared from either side in `components/share-machine-dialog.tsx`.
+- **What can be found is offered, not asked for.** New service lists what listens on the machine and what its scan saw,
+  as rows that fill in the fields; the scan's button is beside them. A name shows as the address it makes, live.
 - Footer buttons (`DialogFooter`, Cancel + primary, `size="lg"`) only for forms that commit on
-  submit. Destructive confirmations use `AlertDialog` with a `destructive` action.
+  submit. A "New" dialog always is one: nothing in it saves on a switch. Destructive confirmations use `AlertDialog`
+  with a `destructive` action.
 - Mount dialog bodies only while open, so each opening starts from current data.
 - **Leaving a page ends its flows.** Next keeps visited pages mounted but hidden, so a dialog's
   `open`, a wizard's step and a draft would return with the page. Every route directory with two or
@@ -174,6 +180,9 @@ object's name.
   the row, a tab or an inline control does not belong in it. Exception: copying the row's
   identifiers (hostname, IP), so right-clicking anywhere on the row reaches them.
 - Anything copyable copies when its value is clicked; the copy icon shows the result.
+
+- Kinds of the same thing share one table with a Type column (icon and word) and a Type filter: apps, devices, networks
+  and exit nodes are all Services. No section, empty state or button of its own per kind.
 
 ## Tabs and filters
 
@@ -216,7 +225,7 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
 
 ## Navigation
 
-- Help (Docs, Support, Status) is the "?" beside the account menu at the foot of the sidebar, and in ⌘K.
+- Docs, Support and Status are in the account menu at the foot of the sidebar, and in ⌘K. No button of their own there.
 - The sidebar is global ("All machines"). A machine page has tabs for the same sections scoped to
   that machine; each tab is a route under `/machines/<id>`.
 - Tunnels holds two lists as tabs, Tunnels | Previews, there and on a machine's page: a preview is a temporary tunnel. What

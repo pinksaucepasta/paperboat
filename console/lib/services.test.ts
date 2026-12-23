@@ -1,17 +1,22 @@
 import { expect, test } from "bun:test"
+import { QueryClient } from "@tanstack/react-query"
 import { readFileSync } from "node:fs"
 import { withAllowRule } from "@/lib/policy-rule"
 import { connectLines, hasPort, portEntries, portsText, serviceClients, webServicePorts } from "@/lib/service-commands"
 import {
   browserUrl,
   canonicalPorts,
+  defaultAppName,
   defaultName,
+  exitNodeChanged,
   foundSubnets,
   hostName,
+  listeningPorts,
   neighborName,
   neighborPorts,
   openPortUrl,
   policyTarget,
+  serviceAddress,
   serviceNamePattern,
   targetProblem,
   type Neighbor,
@@ -112,6 +117,34 @@ test("something published without a name gets the one pb gives it", () => {
   expect(defaultName("host", "db.example.test")).toBe("db")
   expect(defaultName("subnet", "192.168.1.0/24")).toBe("net-192-168-1-0-24")
   expect(defaultName("subnet", "fd00:1234::/48")).toBe("net-fd00-1234-48")
+})
+
+test("listening ports are offered once each, the known apps first, with a name for every one", () => {
+  expect(listeningPorts([{ port: 3000 }, { port: 8096 }, { port: 3000 }, { port: 49152 }, { port: 5432 }])).toEqual([5432, 8096, 3000, 49152])
+  expect([8096, 3000].map(defaultAppName)).toEqual(["jellyfin", "app-3000"])
+  for (const port of [22, 443, 3000, 8123]) expect(serviceNamePattern.test(defaultAppName(port))).toBe(true)
+})
+
+test("the address is written out for each choice before it is published", () => {
+  expect(serviceAddress("jellyfin", "machine", "apple", "example.test")).toBe("jellyfin.apple.example.test")
+  expect(serviceAddress("jellyfin", "top_level", "apple", "example.test")).toBe("jellyfin.example.test")
+  expect(serviceAddress("jellyfin", "all_machines", "apple", "example.test")).toBe("jellyfin.<any machine>.example.test")
+})
+
+test("an exit node offered or stopped shows in every machine list at once", () => {
+  const client = new QueryClient()
+  const machines = [{ id: "m1", exit_node_offered: false }, { id: "m2", exit_node_offered: false }]
+  client.setQueryData(["machines", "personal"], { items: machines, total: 2 })
+  client.setQueryData(["machines", "personal", "list", ""], { items: machines, page: 1 })
+  client.setQueryData(["machines", "personal", "summary"], { total: 2 })
+  client.setQueryData(["machines", "one", "m1"], machines[0])
+  client.setQueryData(["machines", "events"], "7")
+  exitNodeChanged(client, "m1", true)
+  const lists = [["machines", "personal"], ["machines", "personal", "list", ""]]
+  for (const key of lists)
+    expect(client.getQueryData<{ items: typeof machines }>(key)?.items.map((machine) => machine.exit_node_offered)).toEqual([true, false])
+  expect(client.getQueryData<{ exit_node_offered: boolean }>(["machines", "one", "m1"])?.exit_node_offered).toBe(true)
+  expect([client.getQueryData<unknown>(["machines", "personal", "summary"]), client.getQueryData<unknown>(["machines", "events"])]).toEqual([{ total: 2 }, "7"])
 })
 
 test("a found host is called by its own name, else its maker", () => {

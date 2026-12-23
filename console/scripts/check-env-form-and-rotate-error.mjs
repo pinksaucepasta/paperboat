@@ -31,7 +31,7 @@ const page = await context.newPage()
 const button = (name) => page.getByRole("button", { name, exact: true })
 /** Opens one of the page's tabs without a page load, which would lock the variables. */
 const tab = (name) => page.locator("main").getByRole("link", { name, exact: true }).click()
-const notFound = { status: 404, json: { error: { code: "not_found", message: "none" } } }
+const noVault = { json: { data: { issuer: "https://issuer.example.test", vault: null } } }
 
 try {
   await step("the setup form keeps typed text while the vault answer is late and every refetch fails (429)", async () => {
@@ -41,7 +41,7 @@ try {
       answers++
       if (answers === 1) {
         await new Promise((resolve) => setTimeout(resolve, 3000))
-        return route.fulfill(notFound)
+        return route.fulfill(noVault)
       }
       return route.fulfill({ status: 429, json: { error: { code: "rate_limited", message: "stub: too many requests" } } })
     })

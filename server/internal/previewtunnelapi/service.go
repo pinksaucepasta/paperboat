@@ -1,7 +1,6 @@
 package previewtunnelapi
 
 import (
-	"bytes"
 	"context"
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
@@ -11,7 +10,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -117,7 +118,7 @@ func (s *Service) ListEvents(ctx context.Context, request RequestContext, resour
 			return EventPage{}, err
 		}
 		if _, selected := workspace.FromContext(ctx); selected {
-			event.Cursor, err = s.cursors.Encode(EventPosition{AccountID: workspaceCursorPrincipal(ctx, request.Actor.AccountID), ResourceKind: row.ResourceType, ResourceID: row.ResourceID, Sequence: row.CursorSequence.Int64})
+			event.Cursor, err = s.cursors.Encode(EventPosition{AccountID: workspaceCursorPrincipal(ctx, request.Actor.AccountID), ResourceKind: row.ResourceType, ResourceID: row.ResourceID, Sequence: row.Sequence})
 			if err != nil {
 				return EventPage{}, err
 			}
@@ -167,12 +168,12 @@ func OperationView(row dbsqlc.Operation, requestID string) Operation {
 	return operationView(row, requestID)
 }
 
-func (s *Service) eventView(row dbsqlc.AuditEvent) (Event, error) {
-	if !row.CursorSequence.Valid || !row.AccountID.Valid || !row.ActorID.Valid || !row.CorrelationID.Valid {
+func (s *Service) eventView(row audit.Row) (Event, error) {
+	if row.AccountID == "" || row.ActorID == "" || row.CorrelationID == "" {
 		return Event{}, fmt.Errorf("invalid v1 event row %q", row.ID)
 	}
 	var metadata map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(row.Metadata))
+	decoder := json.NewDecoder(strings.NewReader(row.Metadata))
 	decoder.UseNumber()
 	if err := decoder.Decode(&metadata); err != nil {
 		return Event{}, fmt.Errorf("decode event metadata: %w", err)
@@ -182,8 +183,8 @@ func (s *Service) eventView(row dbsqlc.AuditEvent) (Event, error) {
 		return Event{}, err
 	}
 	cursor, err := s.cursors.Encode(EventPosition{
-		AccountID: row.AccountID.String, ResourceKind: row.ResourceType,
-		ResourceID: row.ResourceID, Sequence: row.CursorSequence.Int64,
+		AccountID: row.AccountID, ResourceKind: row.ResourceType,
+		ResourceID: row.ResourceID, Sequence: row.Sequence,
 	})
 	if err != nil {
 		return Event{}, err
@@ -191,8 +192,8 @@ func (s *Service) eventView(row dbsqlc.AuditEvent) (Event, error) {
 	return Event{
 		Schema: schemaID, Kind: "event", ID: row.ID, Cursor: cursor, EventType: row.EventType,
 		ResourceKind: row.ResourceType, ResourceID: row.ResourceID, OccurredAt: row.CreatedAt.UTC(),
-		Actor:         EventActor{Type: eventActorType(row.ActorType), ID: row.ActorID.String},
-		CorrelationID: row.CorrelationID.String, SafeMetadata: safe,
+		Actor:         EventActor{Type: eventActorType(row.ActorType), ID: row.ActorID},
+		CorrelationID: row.CorrelationID, SafeMetadata: safe,
 	}, nil
 }
 

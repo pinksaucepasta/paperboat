@@ -74,6 +74,8 @@ type DaemonConfig struct {
 	InventoryEvents *machineevents.Subscription
 	// AccessEvents wakes it at once for an access change (see InventoryConfig.AccessEvents).
 	AccessEvents *machineevents.Subscription
+	// PresenceEvents: see InventoryConfig.PresenceEvents.
+	PresenceEvents *machineevents.Subscription
 	// InboxEvents reads the Team Inbox counts again (see InventoryConfig.InboxEvents).
 	InboxEvents *machineevents.Subscription
 	// LocalAccessChanged wakes it when a local access step clears or fails (see InventoryConfig.Nudge).

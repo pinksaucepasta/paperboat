@@ -25,16 +25,6 @@ SET state = 'cancelled', retrying = false, next_retry_at = NULL,
 WHERE id = sqlc.arg(id) AND account_id = sqlc.arg(account_id) AND state = 'pending'
 RETURNING *;
 
--- name: ListPreviewTunnelEvents :many
-SELECT *
-FROM audit_events
-WHERE account_id = sqlc.arg(account_id)
-  AND resource_type = sqlc.arg(resource_type)
-  AND resource_id = sqlc.arg(resource_id)
-  AND cursor_sequence > sqlc.arg(after_sequence)
-ORDER BY cursor_sequence ASC
-LIMIT sqlc.arg(row_limit);
-
 -- name: CompletePreviewTunnelOperation :one
 UPDATE operations
 SET resource_id = sqlc.arg(resource_id), phase = sqlc.arg(phase), state = sqlc.arg(state),

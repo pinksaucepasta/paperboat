@@ -45,26 +45,19 @@ const query = (scope: EnvScope, extra: Record<string, string> = {}) =>
 const scopePath = (scope: EnvScope) => `environment/scopes/${scope.kind}/${encodeURIComponent(scope.owner)}`
 const notFound = (error: unknown) => error instanceof ApiError && error.status === 404
 
+const vaultState = (signal?: AbortSignal) =>
+  api<Data<"/v1/environment-vault">>("environment-vault?workspace=personal", { signal })
+
 /** The account's encrypted vault, or null before `pb env init` has created one. */
 export async function readVault(signal?: AbortSignal): Promise<Vault | null> {
-  try {
-    return await api<Vault>("environment-vault?workspace=personal", { signal })
-  } catch (error) {
-    if (notFound(error)) return null
-    throw error
-  }
+  return (await vaultState(signal)).vault
 }
 
 /** The vault's issuer, which a new vault must carry: the server names it when none exists yet. */
 export async function vaultIssuer(): Promise<string> {
-  try {
-    await api<Vault>("environment-vault?workspace=personal")
-  } catch (error) {
-    const issuer = (error as { details?: { issuer?: unknown } }).details?.issuer
-    if (notFound(error) && typeof issuer === "string") return issuer
-    throw error
-  }
-  throw new Error("Your variables are already set up.")
+  const { issuer, vault } = await vaultState()
+  if (vault) throw new Error("Your variables are already set up.")
+  return issuer
 }
 
 /**
