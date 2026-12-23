@@ -1,7 +1,6 @@
 package execprocess
 
 import (
-	"context"
 	"strconv"
 	"time"
 
@@ -9,22 +8,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 )
-
-type recordingContextKey struct{}
-
-// WithRecording asks the owner to record the command this context starts, as the recording controller decided. It
-// travels beside the Request, never in it: a start is idempotent on its request, and a replayed start records nothing.
-func WithRecording(ctx context.Context, request *recordings.StartRequest) context.Context {
-	if request == nil {
-		return ctx
-	}
-	return context.WithValue(ctx, recordingContextKey{}, request)
-}
-
-func RecordingRequest(ctx context.Context) *recordings.StartRequest {
-	request, _ := ctx.Value(recordingContextKey{}).(*recordings.StartRequest)
-	return request
-}
 
 // startRecording opens a new execution's recording before its process starts, so it holds the first output.
 func (e *Execution) startRecording(request recordings.StartRequest) error {

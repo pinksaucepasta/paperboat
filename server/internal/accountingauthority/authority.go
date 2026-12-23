@@ -17,6 +17,10 @@ import (
 // day bound in paperboat-edge/internal/usage/policy.go.
 const DeliveryWindow = 7 * 24 * time.Hour
 
+// retention keeps an admission after it expired: a report ends at most a day later (a stream that outlives its admission)
+// and may then be delivered for DeliveryWindow.
+const retention = DeliveryWindow + 24*time.Hour
+
 // ErrThrottled is the answer for a binding whose workspace used its fair-use bandwidth: the binding is admitted
 // and recorded (its bytes are still counted), but the edge carries its traffic at the throttled rate until the
 // allowance period ends. Nothing is ever refused for bandwidth.

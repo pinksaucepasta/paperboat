@@ -97,8 +97,8 @@ type Config struct {
 	EncryptionKey string
 	SessionKeys   []string
 	// PickupThreshold is the share of online machines that must hold the pending CAs; PickupTimeout ends the wait
-	// anyway (machines that are offline pick the keys up when they reconnect); OnlineWindow is how recently a
-	// machine fetched its CA set to count as online.
+	// anyway (machines that are offline pick the keys up when they reconnect); an online machine
+	// counts when it fetched its CA set within OnlineWindow (it does so hourly and when told of a change).
 	PickupThreshold float64
 	PickupTimeout   time.Duration
 	OnlineWindow    time.Duration
@@ -194,7 +194,7 @@ func (s *Service) Preview(ctx context.Context, keepSessionHash []byte) (Preview,
 	if p.Machines, err = count(`SELECT count(*) FROM paperboat.user_machines WHERE revoked_at IS NULL AND deleted_at IS NULL`); err != nil {
 		return p, err
 	}
-	if p.MachinesOnline, err = count(`SELECT count(*) FROM paperboat.managed_ssh_ca_fetches WHERE fetched_at >= $1`, s.now().Add(-s.cfg.OnlineWindow)); err != nil {
+	if p.MachinesOnline, err = count(`SELECT count(*) FROM paperboat.managed_ssh_ca_fetches f JOIN paperboat.user_machines m ON m.id=f.machine_id AND m.online WHERE f.fetched_at >= $1`, s.now().Add(-s.cfg.OnlineWindow)); err != nil {
 		return p, err
 	}
 	for _, statement := range revocations {

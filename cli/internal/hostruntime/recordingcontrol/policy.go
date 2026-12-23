@@ -127,6 +127,35 @@ func (p Policy) Usable() bool {
 	return p.Enabled && p.Key != nil && p.RetentionDays > 0 && p.DiskQuotaMB > 0
 }
 
+// manualStart is why accountID may not start a recording by hand here, nil when they may. Who may start comes before the
+// key: someone who may not record is never told to set it up.
+func (p Policy) manualStart(accountID string) error {
+	switch {
+	case p.Version == 0:
+		return ErrPolicyPending
+	case !p.Enabled && p.Disabled == wire.ErrorTeamPlanRequired:
+		return ErrPlanRequired
+	case !p.Enabled:
+		return ErrOff
+	case accountID == "" || p.ManualStart != wire.ManualStartAnyone && !p.Admin(accountID):
+		return p.forbidden()
+	case len(p.Keys) == 0:
+		return ErrNoKey
+	case p.Key == nil:
+		return ErrKeyUnverified
+	case !p.Usable():
+		return ErrPolicyPending // a policy without a retention or quota is not a whole one
+	}
+	return nil
+}
+
+func (p Policy) forbidden() error {
+	if wire.IsPersonalScope(p.TeamID) {
+		return ErrOwnerOnly
+	}
+	return ErrForbidden
+}
+
 func contains(values []string, value string) bool {
 	for _, candidate := range values {
 		if value != "" && candidate == value {

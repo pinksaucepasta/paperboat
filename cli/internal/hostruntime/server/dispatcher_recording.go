@@ -17,11 +17,11 @@ import (
 
 // RecordingControl decides and carries out recording starts and stops (recordingcontrol.Controller).
 type RecordingControl interface {
-	StartRecording(sessionID, actorAccountID string) (recordings.State, error)
+	StartRecording(sessionID, name, actorAccountID string) (recordings.State, error)
 	StopRecording(sessionID, actorAccountID string) (recordings.Meta, error)
 	// Attached starts a rule recording when the attached person is recorded; it reports whether
 	// one started.
-	Attached(sessionID, accountID string) bool
+	Attached(sessionID, name, accountID string) bool
 	// ExecRecording decides whether a pb exec run by accountID is recorded (manual: --record).
 	ExecRecording(accountID string, manual bool) (*recordings.StartRequest, error)
 }
@@ -36,7 +36,7 @@ func (d *Dispatcher) recordingAction(authorization Authorization, request termin
 		return failure(recording.ErrorForbidden)
 	}
 	if request.Action == recording.ActionStart {
-		state, err := d.config.Recordings.StartRecording(request.SessionID, authorization.AccountID)
+		state, err := d.config.Recordings.StartRecording(request.SessionID, request.Name, authorization.AccountID)
 		if err != nil {
 			return failure(recordingcontrol.Code(err))
 		}
@@ -52,8 +52,8 @@ func (d *Dispatcher) recordingAction(authorization Authorization, request termin
 
 // attachedRecording starts a rule recording for the person who just attached, and shows it in their
 // attach response, so REC is up before their first output.
-func (d *Dispatcher) attachedRecording(authorization Authorization, sessionID string, response *terminalAttachResponse) {
-	if d.config.Recordings == nil || !d.config.Recordings.Attached(sessionID, authorization.AccountID) {
+func (d *Dispatcher) attachedRecording(authorization Authorization, sessionID, name string, response *terminalAttachResponse) {
+	if d.config.Recordings == nil || !d.config.Recordings.Attached(sessionID, name, authorization.AccountID) {
 		return
 	}
 	if snapshot, err := d.config.Sessions.Snapshot(sessionID); err == nil {

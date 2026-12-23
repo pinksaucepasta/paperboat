@@ -95,10 +95,12 @@ each once). --timeout bounds the whole run, including its start (at most 24h). -
 a remote terminal sized like this one (80x24 when unknown). --json prints
 paperboat.exec-event/v1 events, one JSON object per line.
 
-On a team machine that records, a team rule records the runs of the people it names. --record asks
-the machine to record this run, when the team lets you start recordings (pb recordings start's
-rule); a refusal stops the command before it runs. A recording holds the output, never the input,
-and plays with pb recordings play. With --json the started event names it ("recording").
+--record records this run, on your own machine or where your team lets you start recordings. The
+first recording sets up its encryption key, and asks for a vault password if you have none. A
+refusal says why and stops the command before it runs. On a team machine, a team rule can also
+record the runs of the people it names. A recording holds the output, never the input,
+and plays with pb recordings play. pb prints how to
+play it when the command ends; with --json the started event names it ("recording").
 
 Ctrl-C cancels the remote command; a second Ctrl-C stops waiting and exits at once. A short
 network break is reattached automatically.
@@ -122,11 +124,17 @@ new is accepted and means the same as leaving --session out; it cannot be combin
 The status bar shows connection and recording state: --status-bar auto, on or off,
 --status-bar-fullscreen hide or show, --status-bar-theme terminal, dark, light or mono.
 --debug shows the pb versions in use. If the connection drops, pb reconnects; at the start of a
-line, Enter ~ r reconnects now, Enter ~ . disconnects, and ~~ sends a literal ~.`,
+line, Enter ~ r reconnects now, Enter ~ . disconnects, and ~~ sends a literal ~.
+
+--record records the terminal from its first output, or says why it cannot and opens nothing
+(exit status 125). With --session on a terminal that already runs, the recording starts there.
+Everyone attached sees REC. The first recording sets up its encryption key and asks for a vault
+password if you have none. pb prints how to play it when you leave.`,
 		Example: `
   pb connect homelab
   pb connect homelab --name deploy
   pb connect homelab --session deploy
+  pb connect homelab --record
   pb connect homelab --status-bar off`},
 	"pb recipe list": {Example: "\n  pb recipe list\n  pb recipe list --json"},
 	"pb recipe show": {Example: "\n  pb recipe show ci\n  pb recipe show ci --json"},

@@ -1,6 +1,6 @@
 "use client"
 
-import { PlusIcon, TrashIcon } from "@phosphor-icons/react"
+import { ArrowRightIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import {
   patchRoute,
@@ -261,7 +261,7 @@ export function RouteRulesDialog({
                 autoComplete="off"
                 spellCheck={false}
               />
-              <span className="text-muted-foreground">→</span>
+              <ArrowRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
               <Input
                 aria-label="Path to use instead"
                 placeholder="/v1"

@@ -319,6 +319,8 @@ export type PolicyFile = {
   allow_private_access?: boolean
   /** Who can open a new preview or tunnel when nobody chooses; what is unset is public. */
   default_access?: Partial<DefaultAccess>
+  /** Whom a recording may be shared with by link; unset is anyone. */
+  recording_sharing?: "anyone" | "emails" | "off"
   groups?: Record<string, string[]>
   tags?: Record<string, string[]>
   rules?: PolicyRule[]

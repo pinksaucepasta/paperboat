@@ -26,6 +26,8 @@ type runtimeSourceFake struct {
 	err          error
 	endpointErr  error
 	observations []runtimewire.Observation
+	reports      [][]runtimewire.Observation
+	unsaved      []string // the answer to every report
 	// endpointUpdate, when set, answers endpoint pulls; endpointPulls records each since sent.
 	endpointUpdate func(since string) control.EndpointUpdate
 	endpointPulls  []string
@@ -68,11 +70,12 @@ func (s *runtimeSourceFake) EndpointAdmissions(_ context.Context, _, _, since st
 	}
 	return control.EndpointUpdate{Complete: true, Admissions: out, Cursor: "cursor"}, s.endpointErr
 }
-func (s *runtimeSourceFake) ObserveRuntimeCarriers(_ context.Context, _, _ string, o []runtimewire.Observation) error {
+func (s *runtimeSourceFake) ObserveRuntimeCarriers(_ context.Context, _, _ string, o []runtimewire.Observation) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.observations = append(s.observations, o...)
-	return nil
+	s.reports = append(s.reports, o)
+	return s.unsaved, nil
 }
 func runtimeAdmission(t *testing.T) runtimewire.Admission {
 	t.Helper()
@@ -439,4 +442,49 @@ func TestAttachFailureOfAClosingRegistryIsNotARefusal(t *testing.T) {
 	if !attachFailureIsRefusal(errors.New("route conflict")) {
 		t.Fatal("a real refusal is no longer logged")
 	}
+}
+
+// An edge reports a carrier once, again when it changes or the server did not store it, and nothing in between.
+func TestRuntimeCarrierReportsOnlyChanges(t *testing.T) {
+	a := runtimeAdmission(t)
+	source := &runtimeSourceFake{admissions: []runtimewire.Admission{a}, unsaved: []string{a.Binding.RouteID}}
+	expected, err := datacarrier.NewExpectedAdmissionRegistry(datacarrier.ExpectedAdmissionRegistryConfig{NodeID: a.Binding.EdgeNodeID, ProcessEpoch: a.Binding.EdgeProcessEpoch})
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: a.Binding.EdgeProcessEpoch})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &RuntimeCarrierWorker{Source: source, Expected: expected, Routes: routes, Endpoints: endpointRegistry(t, a.Binding.EdgeProcessEpoch), Interval: time.Minute, Timeout: time.Second}
+	tick := func(want int, why string) {
+		t.Helper()
+		source.reports = nil
+		if err := w.reconcile(context.Background(), nil); err != nil {
+			t.Fatal(err)
+		}
+		got := -1 // no request
+		if len(source.reports) == 1 {
+			got = len(source.reports[0])
+		}
+		if len(source.reports) > 1 || got != want {
+			t.Fatalf("%s: reports %v, want %d observations (-1: no request)", why, source.reports, want)
+		}
+	}
+	tick(1, "first report")
+	source.unsaved = nil
+	tick(1, "the server did not store it")
+	tick(-1, "nothing changed")
+	w.reportedAt = w.reportedAt.Add(-reportEvery)
+	tick(0, "still reporting")
+	a.AttachmentGeneration++
+	source.admissions = []runtimewire.Admission{a}
+	tick(1, "a new attachment")
+	tick(-1, "stored")
+	w.fullReportAt = w.fullReportAt.Add(-fullReportEvery)
+	tick(1, "everything again")
+	source.err = errors.New("control unavailable")
+	_ = w.reconcile(context.Background(), nil)
+	source.err = nil
+	tick(1, "after an outage")
 }

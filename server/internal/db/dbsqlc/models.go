@@ -166,6 +166,18 @@ type AppDelivery struct {
 	ExpiresAt       time.Time
 }
 
+type AuditChunk struct {
+	ID            int64
+	WorkspaceID   string
+	FirstSequence int64
+	LastSequence  int64
+	FirstAt       time.Time
+	LastAt        time.Time
+	EventCount    int32
+	Terms         []int32
+	Events        []byte
+}
+
 type AuditEvent struct {
 	ID                  string
 	ActorUserID         sql.NullString
@@ -237,6 +249,69 @@ type Ban struct {
 	CauseBanID     sql.NullString
 	LiftedAt       sql.NullTime
 	LiftedBy       sql.NullString
+}
+
+type BandwidthEvent struct {
+	Operation     pgtype.UUID
+	PathID        pgtype.UUID
+	WorkspaceHash int64
+	MachineHash   int64
+	UploadBytes   int64
+	DownloadBytes int64
+	IntervalStart time.Time
+	IntervalEnd   time.Time
+}
+
+type BandwidthHourly struct {
+	WorkspaceHash int64
+	BucketStart   time.Time
+	PathID        pgtype.UUID
+	UploadBytes   int64
+	DownloadBytes int64
+	LastEnd       time.Time
+	Events        int32
+	IsDay         bool
+}
+
+type BandwidthPacked struct {
+	WorkspaceHash int64
+	BucketStart   time.Time
+	PathID        pgtype.UUID
+	MachineHash   int64
+	Operations    []pgtype.UUID
+	Uploads       []int64
+	Downloads     []int64
+	Starts        []time.Time
+	Ends          []time.Time
+}
+
+type BandwidthPath struct {
+	ID              pgtype.UUID
+	LastSeen        time.Time
+	WorkspaceID     string
+	ResourceKind    string
+	ResourceID      string
+	ResourceRouteID string
+	MachineID       string
+	Mode            string
+	Hosting         string
+	NodeID          string
+	ActorAccountID  string
+	ResourceName    string
+	MachineName     string
+	NodeName        string
+}
+
+type BandwidthReport struct {
+	Operation     pgtype.UUID
+	PathID        pgtype.UUID
+	WorkspaceHash int64
+	MachineHash   int64
+	UploadBytes   int64
+	DownloadBytes int64
+	IntervalStart time.Time
+	IntervalEnd   time.Time
+	BucketStart   interface{}
 }
 
 type BillingCheckoutReservation struct {
@@ -552,6 +627,7 @@ type BrowserTerminalTicket struct {
 	EdgeAttachmentID       sql.NullString
 	RecordingID            sql.NullString
 	MachineID              sql.NullString
+	RecordingShareID       sql.NullString
 }
 
 type BrowserViewerPolicy struct {
@@ -1844,6 +1920,7 @@ type LiveUserMachine struct {
 	DeviceTypeDetected             sql.NullString
 	DeviceTypeOverride             sql.NullString
 	ExitNodeOffered                bool
+	PresenceServer                 sql.NullString
 }
 
 type MachineControlRenewal struct {
@@ -2437,6 +2514,11 @@ type PolicyMigration struct {
 	Rule         int32
 }
 
+type PresenceServer struct {
+	ID     string
+	SeenAt time.Time
+}
+
 type PreviewDomain struct {
 	ID                            string
 	AccountID                     string
@@ -2558,6 +2640,11 @@ type ProofNonce struct {
 	ExpiresAt time.Time
 }
 
+type ProofNoncesSince struct {
+	OnlyRow bool
+	Since   time.Time
+}
+
 type ProviderEvent struct {
 	ID              string
 	Provider        string
@@ -2671,6 +2758,21 @@ type RecordingNativeAdmission struct {
 	MachineID          string
 	ExpiresAt          time.Time
 	CreatedAt          time.Time
+}
+
+type RecordingShare struct {
+	ID            string
+	RecordingID   string
+	MachineID     string
+	CreatedBy     string
+	Audience      string
+	AllowedEmails []string
+	ExpiresAt     sql.NullTime
+	SecretSealed  []byte
+	KeySealed     []byte
+	NameSealed    []byte
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 type RelayPoolHandover struct {
@@ -2805,6 +2907,7 @@ type RuntimeCarrierAttachment struct {
 	PreviousUntil          sql.NullTime
 	AttachedAt             time.Time
 	EverReady              bool
+	DrainUntil             sql.NullTime
 }
 
 type SelfhostInstallation struct {
@@ -2872,6 +2975,13 @@ type ServiceAddressCounter struct {
 	Last      int32
 }
 
+type ServingEdge struct {
+	ScopeKind  string
+	ScopeID    string
+	Processes  string
+	Generation int64
+}
+
 type Session struct {
 	ID                           string
 	UserID                       string
@@ -2914,6 +3024,8 @@ type SessionRecording struct {
 	CommandSealed    []byte
 	RunAs            sql.NullString
 	ExitCode         sql.NullInt32
+	NameSealed       []byte
+	KeySealed        []byte
 }
 
 type Shared443NamesV1 struct {
@@ -3716,6 +3828,7 @@ type UserMachine struct {
 	DeviceTypeDetected             sql.NullString
 	DeviceTypeOverride             sql.NullString
 	ExitNodeOffered                bool
+	PresenceServer                 sql.NullString
 }
 
 type UserMachineAccessSession struct {
