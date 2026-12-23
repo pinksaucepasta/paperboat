@@ -1,20 +1,22 @@
 "use client"
 
 import { CheckCircleIcon, WarningCircleIcon } from "@phosphor-icons/react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
-import { api, ApiError } from "@/lib/api"
+import { api, ApiError, clientConfigQuery } from "@/lib/api"
 import { billingKey, notLiveTitle } from "@/lib/billing"
 import {
   inviteMember,
   teamInvitationsQuery,
   teamLive,
+  teamPageLink,
   teamQuery,
   type Team,
   type TeamRole,
   type TeamSummary,
 } from "@/lib/teams"
+import { CopyText } from "@/components/copy-button"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -85,6 +87,7 @@ function InviteForm({
   const [text, setText] = useShellState("team/invite-dialog.tsx:text", "")
   const [role, setRole] = useShellState<TeamRole>("team/invite-dialog.tsx:role", "member")
   const [outcomes, setOutcomes] = useState<Outcome[]>([])
+  const mailOff = useQuery(clientConfigQuery).data?.mail_enabled === false
   const emails = parseEmails(text)
   const invalid = emails.filter((email) => !emailPattern.test(email))
   const send = useMutation({
@@ -164,6 +167,11 @@ function InviteForm({
             : "Members use the machines, ENV and config the team gives them."}
         </span>
       </Field>
+      {mailOff && (
+        <p className="text-sm">
+          This server sends no email. After inviting, send them this link yourself: <CopyText value={teamPageLink()} />
+        </p>
+      )}
       {freeSeats !== undefined && (
         <p className={seatShort ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
           {seatShort
@@ -203,7 +211,9 @@ function InviteForm({
           size="lg"
           disabled={!emails.length || invalid.length > 0 || emails.length > maxInvites || send.isPending}
         >
-          {send.isPending ? "Sending…" : emails.length > 1 ? `Send ${emails.length} invitations` : "Send invitation"}
+          {send.isPending
+            ? mailOff ? "Inviting…" : "Sending…"
+            : `${mailOff ? "Create" : "Send"} ${emails.length > 1 ? `${emails.length} invitations` : "invitation"}`}
         </Button>
       </DialogFooter>
     </form>

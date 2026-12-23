@@ -29,7 +29,7 @@ export default function OverviewPage() {
       {overview.isError ? (
         <ErrorBlock what="the overview" error={overview.error} retry={() => overview.refetch()} />
       ) : (
-        <OverviewStats data={overview.data} />
+        <OverviewStats data={overview.data} mailOff={status.data?.configuration?.mail_mode === "off"} />
       )}
       <Panel title="Control plane">
         {status.isError ? (
@@ -57,7 +57,7 @@ export default function OverviewPage() {
   )
 }
 
-function OverviewStats({ data }: { data?: Overview }) {
+function OverviewStats({ data, mailOff }: { data?: Overview; mailOff: boolean }) {
   const v = (value: (d: Overview) => React.ReactNode) => (data ? value(data) : <Skeleton className="my-1.5 h-5 w-12" />)
   const n = (value: (d: Overview) => string) => (data ? value(data) : <Skeleton className="my-0.5 h-3 w-24" />)
   const problems = useProblems()
@@ -72,7 +72,7 @@ function OverviewStats({ data }: { data?: Overview }) {
       <Stat label="Relays" href="/infrastructure?tab=relays" value={v((d) => d.relays)} note={n((d) => `${d.relays_ready} ready · ${d.relays_stale} stale`)} />
       <Stat label="Billing workspaces" href="/billing" value={v((d) => sum(d.billing_workspaces))} note={n((d) => states(d.billing_workspaces))} />
       <Stat label="Control operations" href="/health?tab=queues" value={v((d) => sum(d.control_operations))} note={n((d) => states(d.control_operations))} />
-      <Stat label="Failed mail" href="/health?tab=queues" value={v((d) => sum(d.transactional_mail.filter((r) => r.state === "failed")))} note={n((d) => states(d.transactional_mail))} />
+      <Stat label="Failed mail" href="/health?tab=queues" value={v((d) => sum(d.transactional_mail.filter((r) => r.state === "failed")))} note={mailOff ? "mail is off: no mail server is set" : n((d) => states(d.transactional_mail))} />
     </div>
   )
 }

@@ -1,11 +1,11 @@
 "use client"
 
 import { CaretDownIcon, CrownSimpleIcon, SignOutIcon, UserMinusIcon } from "@phosphor-icons/react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { useState } from "react"
-import { meQuery, useApiQuery, useWorkspace, workspacesQuery, type Me, type Workspace } from "@/lib/api"
+import { clientConfigQuery, meQuery, useApiQuery, useWorkspace, workspacesQuery, type Me, type Workspace } from "@/lib/api"
 import { billingKey, billingQuery, notLiveTitle, seatsUsedLabel } from "@/lib/billing"
 import {
   changeTeamMachine,
@@ -19,6 +19,7 @@ import {
   teamAction,
   teamInvitationsQuery,
   teamLive,
+  teamPageLink,
   teamQuery,
   type Team,
   type TeamInvitation,
@@ -27,7 +28,7 @@ import {
 } from "@/lib/teams"
 import { setWorkspace } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
-import { CopyButton } from "@/components/copy-button"
+import { CopyButton, CopyText } from "@/components/copy-button"
 import { InviteDialog } from "@/components/team/invite-dialog"
 import { TeamConfigDefault } from "@/components/team/team-config-default"
 import { TeamSecurity } from "@/components/team/team-security"
@@ -574,6 +575,7 @@ function InvitationsTable({
     onSuccess: refresh,
     onError: (error) => errorToast("The invitation wasn’t sent again", error),
   })
+  const mailOff = useQuery(clientConfigQuery).data?.mail_enabled === false
   return (
     <table className="w-full table-fixed text-sm">
       <colgroup>
@@ -617,8 +619,14 @@ function InvitationsTable({
               <td className="text-right">
                 <Button
                   variant="ghost"
-                  disabled={!teamLive.mail || resend.isPending}
-                  title={teamLive.mail ? "Send the email again; the invitation gets 30 more days" : notLiveTitle}
+                  disabled={!teamLive.mail || mailOff || resend.isPending}
+                  title={
+                    mailOff
+                      ? "This server sends no email. Send them the link yourself."
+                      : teamLive.mail
+                        ? "Send the email again; the invitation gets 30 more days"
+                        : notLiveTitle
+                  }
                   onClick={() => resend.mutate(invitation.invitation_id)}
                 >
                   Resend
@@ -646,7 +654,7 @@ const deliveryLabels = {
   queued: "Sending email…",
   sent: "Email sent",
   failed: "Email failed, resend it",
-  unconfigured: "Email not set up, share the link",
+  unconfigured: "No email here, copy the link for them",
 } as const
 
 /** Whether the invitation email went out, under the address (Resend via the server's outbox). */
@@ -659,7 +667,11 @@ function Delivery({ invitation }: { invitation: TeamInvitation }) {
         invitation.delivery_state === "failed" ? "text-destructive" : "text-muted-foreground",
       )}
     >
-      {deliveryLabels[invitation.delivery_state]}
+      {invitation.delivery_state === "unconfigured" ? (
+        <CopyText value={teamPageLink()}>{deliveryLabels.unconfigured}</CopyText>
+      ) : (
+        deliveryLabels[invitation.delivery_state]
+      )}
       {invitation.delivery_state === "sent" && invitation.last_sent_at && (
         <>
           {" "}
