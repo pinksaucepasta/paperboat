@@ -56,6 +56,8 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
+import { ListHead, ListRow, ListTable } from "@/components/list-table"
+import { PageTitle } from "@/components/page-main"
 
 /**
  * Who can do what, from the server's rules (teams/service.go Mutate, teams-business.md). A member
@@ -169,7 +171,7 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
       <header className="flex flex-wrap items-center gap-4">
         <TeamAvatar name={name} />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{name}</h1>
+          <PageTitle>{name}</PageTitle>
           <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
             <span>
               {members.length} {members.length === 1 ? "member" : "members"}
@@ -274,7 +276,7 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
       <header className="flex flex-wrap items-center gap-4">
         <TeamAvatar name={workspace.name} />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{workspace.name}</h1>
+          <PageTitle>{workspace.name}</PageTitle>
           <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
             {/* Members, then seats: two lines on a phone, like the loaded header. */}
             <Skeleton className="my-1 h-3 w-20" />
@@ -303,7 +305,7 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
           />
           <div className="flex flex-col gap-3">
             <ListToolbar search={{ value: "", onChange: () => {}, placeholder: "Search by name or email" }} />
-            <table className="w-full table-fixed text-sm">
+            <ListTable>
               {membersHead}
               <tbody className="divide-y divide-divider">
                 <TableRowsSkeleton
@@ -316,7 +318,7 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
                   ]}
                 />
               </tbody>
-            </table>
+            </ListTable>
           </div>
         </section>
       ) : (
@@ -369,14 +371,12 @@ const membersHead = (
         <col className="hidden w-36 md:table-column" />
         <col className="w-12" />
       </colgroup>
-      <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-        <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+      <ListHead>
           <th>Member</th>
           <th>Role</th>
           <th className="hidden md:table-cell">Joined</th>
           <th aria-label="Actions" />
-        </tr>
-      </thead>
+        </ListHead>
   </>
 )
 
@@ -394,7 +394,7 @@ function MembersTable({
   actor: TeamRole
 }) {
   return (
-    <table className="w-full table-fixed text-sm">
+    <ListTable>
       {membersHead}
       <tbody className="divide-y divide-divider">
         {members.map((member) => (
@@ -411,7 +411,7 @@ function MembersTable({
       {members.length === 0 && (
         <caption className="caption-bottom py-12 text-sm text-muted-foreground">No members match</caption>
       )}
-    </table>
+    </ListTable>
   )
 }
 
@@ -504,7 +504,7 @@ function MemberRow({
     </>
   )
   const row = (actions: React.ReactNode) => (
-    <tr className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3">
+    <ListRow>
       <td>
         <Person email={email} name={member.display_name} you={you} />
       </td>
@@ -546,7 +546,7 @@ function MemberRow({
         {member.joined_at ? <Time iso={member.joined_at} relative /> : "—"}
       </td>
       <td className="text-right">{actions}</td>
-    </tr>
+    </ListRow>
   )
   if (!entries.length) return row(null)
   return <RowMenus label={`Actions for ${who}`} entries={entries} dialogs={dialogs} row={row} />
@@ -575,7 +575,7 @@ function InvitationsTable({
     onError: (error) => errorToast("The invitation wasn’t sent again", error),
   })
   return (
-    <table className="w-full table-fixed text-sm">
+    <ListTable>
       <colgroup>
         <col />
         <col className="hidden w-28 sm:table-column" />
@@ -583,15 +583,13 @@ function InvitationsTable({
         <col className="hidden w-28 md:table-column" />
         <col className="w-40" />
       </colgroup>
-      <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-        <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+      <ListHead>
           <th>Email</th>
           <th className="hidden sm:table-cell">Role</th>
           <th className="hidden md:table-cell">Invited by</th>
           <th className="hidden md:table-cell">Expires</th>
           <th aria-label="Actions" />
-        </tr>
-      </thead>
+        </ListHead>
       <tbody className="divide-y divide-divider">
         {invitations.map((invitation) => {
           const by =
@@ -638,7 +636,7 @@ function InvitationsTable({
       {invitations.length === 0 && (
         <caption className="caption-bottom py-12 text-sm text-muted-foreground">No pending invitations</caption>
       )}
-    </table>
+    </ListTable>
   )
 }
 

@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Paperboat's blue: the console's `--brand` (console/app/globals.css, oklch(0.513 0.236 264.4)) in sRGB.
+/// Paperboat's blue: the console's `--brand` (packages/ui/styles/globals.css, oklch(0.513 0.236 264.4)) in sRGB.
 /// The default colour scheme is generated from it, and the logo uses it.
 const brandBlue = Color(0xFF1D52EB);
 

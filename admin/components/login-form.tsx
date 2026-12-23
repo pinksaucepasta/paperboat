@@ -6,7 +6,7 @@ import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { CopyReference } from "@/components/copy-reference"
+import { ErrorReference } from "@/components/error-reference"
 import { RecoveryCodes } from "@/components/recovery-codes"
 import { ApiError, api, post, type MfaState, type Operator } from "@/lib/api"
 import { Logo } from "@/components/logo"
@@ -160,7 +160,7 @@ export function LoginForm() {
       {error && (
         <div role="alert" className="flex flex-col gap-1 text-sm text-destructive" data-login-error>
           <span>{error instanceof ApiError && error.status === 401 && credentials ? "Sign-in failed. Check the email and password." : error.message}</span>
-          {error instanceof ApiError && error.reference && <CopyReference reference={error.reference} />}
+          {error instanceof ApiError && error.reference && <ErrorReference reference={error.reference} />}
         </div>
       )}
       {(step === "email" || step === "setup_invited") && (

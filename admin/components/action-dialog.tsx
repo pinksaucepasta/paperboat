@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { CopyIcon } from "@phosphor-icons/react"
 import { useId, useState } from "react"
-import { CopyReference } from "@/components/copy-reference"
+import { ErrorReference } from "@/components/error-reference"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -161,7 +161,7 @@ export function ActionDialog<R>(props: Props<R>) {
               {error && (
                 <div role="alert" className="flex flex-col gap-1 text-sm text-destructive" data-action-error>
                   <span>{error.message}</span>
-                  {error instanceof ApiError && error.reference && <CopyReference reference={error.reference} />}
+                  {error instanceof ApiError && error.reference && <ErrorReference reference={error.reference} />}
                   {error instanceof ApiError && error.status === 409 && <span className="text-xs text-muted-foreground">Reload and check the current state first.</span>}
                   {error instanceof ApiError && (error.status === 0 || error.status >= 500) && <span className="text-xs text-muted-foreground">Check the current state, then retry. A retry applies once.</span>}
                 </div>

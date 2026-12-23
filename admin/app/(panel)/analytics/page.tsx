@@ -2,9 +2,8 @@
 
 import { Failures, Headline, Observed, TopList, Trend, countryName, sourceName } from "@/components/analytics"
 import { FilterChip } from "@/components/filters"
-import { Tabbed } from "@/components/page-tabs"
 import { ErrorBlock } from "@/components/error-block"
-import { Page, Panel } from "@/components/page"
+import { Page, Panel, Tabbed } from "@/components/page"
 import { Skeleton } from "@/components/ui/skeleton"
 import { dropoff } from "@/lib/analytics"
 import { ApiError, useApiQuery, type Data } from "@/lib/api"
@@ -26,7 +25,7 @@ export default function AnalyticsPage() {
     <Page title="Analytics">
       <Tabbed label="Analytics" value={app} onChange={setApp} tabs={[["site", "Website"], ["console", "Console"]]}>
         <div className="flex justify-end">
-          <FilterChip filter={{ label: "Period", value: days, onChange: setDays, required: true, options: [["7", "7 days"], ["30", "30 days"], ["90", "90 days"]] }} />
+          <FilterChip filter={{ key: "period", label: "Period", value: days, onChange: (v) => setDays(v ?? ""), required: true, options: { "7": "7 days", "30": "30 days", "90": "90 days" } }} />
         </div>
         {app === "site" ? <SiteView days={days} /> : <ConsoleView days={days} />}
       </Tabbed>

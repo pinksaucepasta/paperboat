@@ -50,6 +50,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Sheet, SheetContent } from "@/components/ui/sheet"
+import { ListHead, ListRow, ListTable } from "@/components/list-table"
 
 /**
  * Everything published in the workspace (the Machines page's Services tab) or through one machine (its own Services
@@ -120,7 +121,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
   )
 
   const table = (
-    <table className="w-full table-fixed text-sm">
+    <ListTable>
       <colgroup>
         <col />
         <col className="hidden w-30 lg:table-column" />
@@ -130,8 +131,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
         {team && <col className="hidden w-[12%] xl:table-column" />}
         <col className="w-12" />
       </colgroup>
-      <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-        <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+      <ListHead>
           <th>
             <span className="inline-flex items-center gap-1">
               <span className="trim-cap">Service</span>
@@ -154,8 +154,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
           {!machine && <th className="hidden xl:table-cell">Machine</th>}
           {team && <th className="hidden xl:table-cell">Published by</th>}
           <th aria-label="Actions" />
-        </tr>
-      </thead>
+        </ListHead>
       <tbody className="divide-y divide-divider border-b border-divider">
         {!items && (
           <TableRowsSkeleton
@@ -192,7 +191,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
           />
         ))}
       </tbody>
-    </table>
+    </ListTable>
   )
   const form = (empty: boolean) => (
     <div className="flex flex-col gap-3">
@@ -340,7 +339,7 @@ function Row({
       : []),
   ]
   const row = (actions: React.ReactNode) => (
-    <tr className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3">
+    <ListRow>
       <td>
         <div className="flex min-w-0 flex-col items-start">
           <span className="flex h-[1lh] max-w-full items-center gap-2">
@@ -400,7 +399,7 @@ function Row({
       )}
       {team && <td className="hidden truncate text-muted-foreground xl:table-cell">{service.created_by.display_name}</td>}
       <td className="text-right">{actions}</td>
-    </tr>
+    </ListRow>
   )
   if (!entries.length) return row(null)
   return (
@@ -480,7 +479,7 @@ function ExitRow({
       label={`Actions for exit node ${machine.alias}`}
       entries={entries}
       row={(actions) => (
-        <tr className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3">
+        <ListRow>
           <td>
             <div className="flex min-w-0 flex-col items-start">
               <span className="flex h-[1lh] max-w-full items-center gap-2">
@@ -509,7 +508,7 @@ function ExitRow({
           )}
           {workspace?.kind === "team" && <td className="hidden xl:table-cell" />}
           <td className="text-right">{actions}</td>
-        </tr>
+        </ListRow>
       )}
       dialogs={<StopOffering machine={machine} open={stopping} onOpenChange={setStopping} />}
     />

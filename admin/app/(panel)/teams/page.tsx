@@ -9,10 +9,10 @@ import { Page } from "@/components/page"
 import { StatusBadge } from "@/components/values"
 import type { Data } from "@/lib/api"
 import { useCursorList } from "@/lib/paging"
-import { useUrlParam } from "@/lib/url-state"
+import { useUrlParam, useUrlSearch } from "@/lib/url-state"
 
 export default function TeamsPage() {
-  const [q, setQ] = useUrlParam("q")
+  const [typed, setQ, q] = useUrlSearch("q")
   const [suspended, setSuspended] = useUrlParam("suspended")
   const filters = useMemo(() => ({ q, suspended }), [q, suspended])
   const list = useCursorList<Data<"/v1/admin/teams">>("/v1/admin/teams", filters)
@@ -20,8 +20,8 @@ export default function TeamsPage() {
     <Page title="Teams">
       <div className="flex flex-col gap-3">
         <ListToolbar
-          search={{ label: "Search teams", placeholder: "Team or owner id", value: q, onChange: setQ }}
-          filters={[{ label: "Ban", value: suspended, onChange: setSuspended, options: [["false", "Not banned"], ["true", "Banned"]] }]}
+          search={{ placeholder: "Team or owner id", value: typed, onChange: setQ }}
+          filters={[{ key: "ban", label: "Ban", value: suspended, onChange: (v) => setSuspended(v ?? ""), options: { false: "Not banned", true: "Banned" } }]}
         />
         <DataTable
           what="teams"

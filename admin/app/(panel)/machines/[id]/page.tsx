@@ -1,12 +1,13 @@
 "use client"
 
+import { CopyText } from "@/components/copy-button"
 import { use } from "react"
 import { ErrorBlock } from "@/components/error-block"
 import { AuditLink, RecordLink, teamHref, userHref } from "@/components/links"
 import { Facts, ObjectTitle, Page } from "@/components/page"
 import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Copyable, StatusBadge } from "@/components/values"
+import { StatusBadge } from "@/components/values"
 import { useApiQuery, useOperator, type Data } from "@/lib/api"
 import { formatPlatform } from "@/lib/format"
 
@@ -47,7 +48,7 @@ export default function MachinePage({ params }: { params: Promise<{ id: string }
           </ObjectTitle>
           <Facts
             rows={[
-              ["Machine id", <Copyable key="i" value={m.id} />],
+              ["Machine id", <CopyText key="i" className="font-mono text-code" value={m.id} />],
               ["Owner", owner.data ? <RecordLink key="a" href={userHref(m.account_id)}>{owner.data.primary_email}</RecordLink> : link(userHref(m.account_id), m.account_id)],
               ["Team", m.team_id ? link(teamHref(m.team_id), m.team_id) : "—"],
               ["Ready", m.ready ? "Yes" : "No"],

@@ -2,7 +2,7 @@
 
 import { CheckCircleIcon, CircleNotchIcon, WarningCircleIcon, WarningIcon } from "@phosphor-icons/react"
 import Link from "next/link"
-import { CommandBlock } from "@/components/add-machine-dialog"
+import { CommandBlock } from "@/components/command-block"
 import { useApiQuery, useWorkspace } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { workspaceDomainsQuery, type WorkspaceDomain } from "@/lib/workspace-domains"

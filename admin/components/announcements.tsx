@@ -8,7 +8,8 @@ import { ActionDialog } from "@/components/action-dialog"
 import { BannerPreview, NoticePreview } from "@/components/announcement-preview"
 import { SelectField, TextField } from "@/components/fields"
 import { Mono, StatusBadge } from "@/components/values"
-import { ListToolbar, SearchBox } from "@/components/list-toolbar"
+import { ListToolbar, SearchField } from "@/components/list-toolbar"
+import { useDebounced } from "@/hooks/use-debounced"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
@@ -41,7 +42,8 @@ const localOf = (iso?: string) => {
 
 /** Who gets it: everyone, a plan, or one team or user found by search. */
 export function AudiencePicker({ kind, value, onKind, onValue, options = audiences }: { kind: string; value: string; onKind: (k: string) => void; onValue: (v: string) => void; options?: [string, string][] }) {
-  const [q, setQ] = useState("")
+  const [typed, setTyped] = useState("")
+  const q = useDebounced(typed, 300)
   const products = useAllPages<Products["products"][number]>(kind === "plan" ? "/v1/admin/billing/products" : null, (page) => (page as unknown as Products).products)
   const path = kind === "team" ? "teams" : "accounts"
   const found = useApiQuery<{ teams?: { id: string; owner_account: string }[]; accounts?: { id: string; primary_email: string }[] }>(["announcement-audience", kind, q], (kind === "team" || kind === "user") && q ? `/v1/admin/${path}?q=${encodeURIComponent(q)}&limit=6` : null)
@@ -49,7 +51,7 @@ export function AudiencePicker({ kind, value, onKind, onValue, options = audienc
   const plans: [string, string][] = [["free", "Free (no paid personal plan)"], ...(products.data?.items ?? []).filter((p) => p.active).map((p): [string, string] => [p.code, `${p.display_name} (${p.code})`])]
   return (
     <div className="flex flex-col gap-3" data-audience-picker>
-      <SelectField label="Who gets it" value={kind} onChange={(k) => { onKind(k); onValue(""); setQ("") }} options={options} />
+      <SelectField label="Who gets it" value={kind} onChange={(k) => { onKind(k); onValue(""); setTyped("") }} options={options} />
       {kind === "plan" && <SelectField label="Plan" value={value} onChange={onValue} options={[["", products.isPending ? "Loading…" : "Choose a plan"], ...plans]} />}
       {(kind === "team" || kind === "user") && (
         <div className="flex flex-col gap-1.5">
@@ -61,7 +63,7 @@ export function AudiencePicker({ kind, value, onKind, onValue, options = audienc
             </div>
           ) : (
             <>
-              <SearchBox label={`Search ${kind}s`} placeholder={kind === "team" ? "Team id" : "Email, name or id"} value={q} onChange={setQ} />
+              <SearchField placeholder={kind === "team" ? "Team id" : "Email, name or id"} value={typed} onChange={setTyped} />
               {q && (
                 <ul className="flex flex-col" aria-label="Matches">
                   {rows.map(([id, label]) => (
@@ -182,7 +184,7 @@ export function AnnouncementList() {
   const list = useCursorList<Data<"/v1/admin/announcements">>("/v1/admin/announcements", filters)
   return (
     <div className="flex flex-col gap-3">
-      <ListToolbar filters={[{ label: "State", value: state, onChange: setState, options: [["scheduled", "Scheduled"], ["live", "Live"], ["ended", "Ended"], ["retracted", "Retracted"]] }]}>
+      <ListToolbar filters={[{ key: "state", label: "State", value: state, onChange: (v) => setState(v ?? ""), options: { scheduled: "Scheduled", live: "Live", ended: "Ended", retracted: "Retracted" } }]}>
         {admin && <AnnouncementDialog />}
       </ListToolbar>
       <DataTable

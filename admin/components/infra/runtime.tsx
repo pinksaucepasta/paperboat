@@ -139,7 +139,7 @@ function PublicationList() {
   const list = useCursorList<Blocks>("/v1/admin/publications", filters)
   return (
     <div className="flex flex-col gap-3" data-publications>
-      <ListToolbar filters={[{ label: "State", value: blocked, onChange: setBlocked, options: [["true", "Blocked"], ["false", "Unblocked"]] }]}>
+      <ListToolbar filters={[{ key: "state", label: "State", value: blocked, onChange: (v) => setBlocked(v ?? ""), options: { true: "Blocked", false: "Unblocked" } }]}>
         <BlockHostname />
       </ListToolbar>
       <DataTable
@@ -171,7 +171,7 @@ export function ControlOperations() {
   return (
     <div className="flex flex-col gap-3">
       <h2 className="text-sm font-medium">Control operations</h2>
-      <ListToolbar filters={[{ label: "State", value: state, onChange: setState, options: [["pending", "Pending"], ["running", "Running"], ["succeeded", "Succeeded"], ["failed", "Failed"], ["uncertain", "Uncertain"], ["dead_letter", "Dead-lettered"]] }]} />
+      <ListToolbar filters={[{ key: "state", label: "State", value: state, onChange: (v) => setState(v ?? ""), options: { pending: "Pending", running: "Running", succeeded: "Succeeded", failed: "Failed", uncertain: "Uncertain", dead_letter: "Dead-lettered" } }]} />
       <DataTable
         what="control operations"
         list={list}

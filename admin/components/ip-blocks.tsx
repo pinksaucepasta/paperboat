@@ -87,7 +87,7 @@ export function IPBlockList() {
   const list = useCursorList<Data<"/v1/admin/ip-blocks">>("/v1/admin/ip-blocks", filters)
   return (
     <div className="flex flex-col gap-3">
-      <ListToolbar filters={[{ label: "State", value: state, onChange: setState, options: [["running", "Running"], ["ended", "Lifted or expired"]] }]}>
+      <ListToolbar filters={[{ key: "state", label: "State", value: state, onChange: (v) => setState(v ?? ""), options: { running: "Running", ended: "Lifted or expired" } }]}>
         {admin && <BlockNetwork />}
       </ListToolbar>
       <DataTable

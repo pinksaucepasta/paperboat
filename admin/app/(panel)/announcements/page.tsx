@@ -2,8 +2,7 @@
 
 import { AnnouncementList } from "@/components/announcements"
 import { NoticeList } from "@/components/notices"
-import { Page } from "@/components/page"
-import { Tabbed } from "@/components/page-tabs"
+import { Page, Tabbed } from "@/components/page"
 import { useTab } from "@/lib/url-state"
 
 export default function AnnouncementsPage() {

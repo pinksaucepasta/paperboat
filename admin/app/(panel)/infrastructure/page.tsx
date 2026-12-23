@@ -6,8 +6,7 @@ import { NodeNotices } from "@/components/node-notices"
 import { Health } from "@/components/infra/runtime"
 import { SelfhostTab } from "@/components/infra/selfhost"
 import { ServerNodesTab } from "@/components/infra/server-nodes"
-import { Page } from "@/components/page"
-import { Tabbed } from "@/components/page-tabs"
+import { Page, Tabbed } from "@/components/page"
 import { useTab } from "@/lib/url-state"
 
 export default function NodesPage() {

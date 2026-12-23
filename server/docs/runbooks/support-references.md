@@ -165,7 +165,7 @@ every component**; each component has one sampling value, and the numbers below 
 | pb (every machine) | `PB_SENTRY_TRACES_SAMPLE_RATE` (`errorreport.DefaultTracesSampleRate`) | 0 (off) | see below |
 
 The console and admin also drop everything past 10 error events and 60 transactions a minute per process
-(`console/lib/sentry-options.ts` `budget`, `admin/lib/sentry-options.ts`), and their transactions carry the route pattern, ids,
+(`packages/ui/lib/sentry-options.ts` `budget`), and their transactions carry the route pattern, ids,
 operation names and timings only (`maskTransaction`): no span descriptions, URLs, queries or headers, no outgoing-request
 spans, no trace headers to the control plane. Relay and edge send a transaction only for an `Observe` or `ControlTrace` call (an admission, a stream close, a control POST),
 never per packet, and the per-process cap of 128 a minute bounds them whatever the traffic; the rate only picks how many of those

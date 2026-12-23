@@ -3,8 +3,7 @@
 import { Capacity } from "@/components/infra/capacity"
 import { ControlOperations, FailedMail } from "@/components/infra/runtime"
 import { Traffic } from "@/components/infra/traffic"
-import { Page } from "@/components/page"
-import { Tabbed } from "@/components/page-tabs"
+import { Page, Tabbed } from "@/components/page"
 import { useTab } from "@/lib/url-state"
 
 export default function HealthPage() {

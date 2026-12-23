@@ -10,7 +10,6 @@ import { addDomain, createPreview, createTunnel, routesQuery, tunnelQuery, type 
 import { queryKeys } from "@/lib/query-keys"
 import { useTrack } from "@/lib/analytics"
 import { useNow } from "@/lib/use-now"
-import { useShellState } from "@/lib/use-shell-state"
 import { alsoAt, LinkSettings, madeUpName, useLinkSettings } from "@/components/tunnels/link-settings"
 import { LinkLive } from "@/components/tunnels/link-live"
 import { Starting } from "@/components/tunnels/starting"

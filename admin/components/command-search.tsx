@@ -1,10 +1,9 @@
 "use client"
 
-import { MagnifyingGlassIcon } from "@phosphor-icons/react"
 import { useRouter } from "next/navigation"
-import { useEffect, useState } from "react"
+import { useState } from "react"
+import { SearchButton } from "@/components/search-button"
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
-import { Kbd } from "@/components/ui/kbd"
 import { useDebounced } from "@/hooks/use-debounced"
 import { useApiQuery, useOperator, type Data } from "@/lib/api"
 import { isSupportReference } from "@/lib/error-reference"
@@ -20,33 +19,13 @@ export function CommandSearch() {
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState("")
   const router = useRouter()
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
-        event.preventDefault()
-        setOpen((current) => !current)
-      }
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [])
   const change = (next: boolean) => {
     setOpen(next)
     if (!next) setSearch("")
   }
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label="Search"
-        data-search-open
-        className="flex size-10 shrink-0 items-center justify-center gap-2 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 md:h-8 md:w-64 md:justify-start md:bg-surface md:px-2.5"
-      >
-        <MagnifyingGlassIcon className="size-5 md:size-4" />
-        <span className="hidden flex-1 text-left md:block">Search</span>
-        <Kbd className="hidden md:inline-flex">⌘K</Kbd>
-      </button>
+      <SearchButton onOpen={() => setOpen(true)} onShortcut={() => setOpen((current) => !current)} />
       <CommandDialog open={open} onOpenChange={change} title="Search" description="A user, team, machine, support reference or page" className="top-[12vh] sm:max-w-lg">
         {open && (
           <Results

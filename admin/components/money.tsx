@@ -11,7 +11,7 @@ import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import type { Data } from "@/lib/api"
-import { formatMoney } from "@/lib/format"
+import { formatMoney } from "@/lib/figures"
 import { useCursorList } from "@/lib/paging"
 
 export type MoneyReport = Data<"/v1/admin/money">

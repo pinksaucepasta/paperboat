@@ -4,7 +4,7 @@ import { ArrowSquareOutIcon, PlugsIcon, PlusIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useDeferredValue } from "react"
 import { useApiQuery, useWorkspace, type Machine } from "@/lib/api"
-import { formatCount } from "@/lib/billing"
+import { formatCount } from "@/lib/format"
 import { cursorPageSize } from "@/lib/cursor-pages"
 import { addressParts, hostOf, isWebAddress, originLabel, publicationsQuery, tunnelAddress, type Preview, type Tunnel } from "@/lib/tunnels"
 import { usePageParam } from "@/lib/use-page-param"
@@ -14,7 +14,8 @@ import { useShellState } from "@/lib/use-shell-state"
 import { useWorkspaceId } from "@/lib/workspace"
 import { CopyText } from "@/components/copy-button"
 import { ListPager } from "@/components/list-pager"
-import { ListToolbar, UrlScope, useListScope, useMachineAlias, useUrlFilter } from "@/components/list-toolbar"
+import { useListScope, useMachineAlias } from "@/components/list-scope"
+import { ListToolbar, UrlScope, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { RememberedEmpty } from "@/components/remembered-empty"
@@ -28,6 +29,7 @@ import { ended, EndedStatus, endsLabel, PreviewStatus, TunnelStatus } from "@/co
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { ListHead, ListTable } from "@/components/list-table"
 
 const states = { live: "Live", paused: "Paused", ended: "Ended" }
 type State = keyof typeof states
@@ -145,7 +147,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
         {newButton}
       </ListToolbar>
       <div>
-        <table className="w-full table-fixed text-sm">
+        <ListTable>
           <colgroup>
             <col />
             <col className="hidden w-36 lg:table-column" />
@@ -154,16 +156,14 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
             <col className="hidden w-44 sm:table-column" />
             <col className="w-20" />
           </colgroup>
-          <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-            <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+          <ListHead>
               <th>Address</th>
               <th className="hidden lg:table-cell">Type</th>
               <th className="hidden xl:table-cell">{scope ? "Forwards to" : "Machine"}</th>
               <th className="hidden min-[1400px]:table-cell">Who can open it</th>
               <th className="hidden sm:table-cell">Status</th>
               <th aria-label="Actions" />
-            </tr>
-          </thead>
+            </ListHead>
           <tbody className="divide-y divide-divider border-b border-divider">
             {query.isPending ? (
               <TableRowsSkeleton
@@ -190,7 +190,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
               })
             )}
           </tbody>
-        </table>
+        </ListTable>
         {query.data && (
           <ListPager page={query.data.page} size={cursorPageSize} total={query.data.total} go={pages.go} />
         )}

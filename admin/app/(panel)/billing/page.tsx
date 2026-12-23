@@ -5,12 +5,11 @@ import { BillingPolicy, OperationActions, ProductEditor } from "@/components/bil
 import { DataTable } from "@/components/data-table"
 import { RecordLink, teamHref, userHref, workspaceHref } from "@/components/links"
 import { ListToolbar } from "@/components/list-toolbar"
-import { Page, Panel } from "@/components/page"
-import { Tabbed } from "@/components/page-tabs"
+import { Page, Panel, Tabbed } from "@/components/page"
 import { Time } from "@/components/time"
 import { Mono, StatusBadge } from "@/components/values"
 import { useOperator, type Data } from "@/lib/api"
-import { formatMoney } from "@/lib/format"
+import { formatMoney } from "@/lib/figures"
 import { useCursorList } from "@/lib/paging"
 import { useTab, useUrlParam } from "@/lib/url-state"
 
@@ -37,7 +36,7 @@ function Workspaces() {
   const ownerHref = (w: { scope: string; scope_id: string }) => (w.scope === "team" ? teamHref(w.scope_id) : userHref(w.scope_id))
   return (
     <div className="flex flex-col gap-3">
-      <ListToolbar filters={[{ label: "State", value: state, onChange: setState, options: billingStates }]} />
+      <ListToolbar filters={[{ key: "state", label: "State", value: state, onChange: (v) => setState(v ?? ""), options: Object.fromEntries(billingStates) }]} />
       <DataTable
         what="billing workspaces"
         list={list}
@@ -73,7 +72,7 @@ function Operations() {
   const list = useCursorList<Data<"/v1/admin/billing/workspace-operations">>("/v1/admin/billing/workspace-operations", filters)
   return (
     <div className="flex flex-col gap-3">
-      <ListToolbar filters={[{ label: "State", value: state, onChange: setState, options: [["pending", "Pending"], ["succeeded", "Succeeded"], ["failed", "Failed"], ["uncertain", "Uncertain"]] }]} />
+      <ListToolbar filters={[{ key: "state", label: "State", value: state, onChange: (v) => setState(v ?? ""), options: { pending: "Pending", succeeded: "Succeeded", failed: "Failed", uncertain: "Uncertain" } }]} />
       <DataTable
         what="billing operations"
         list={list}

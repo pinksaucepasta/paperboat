@@ -2,8 +2,7 @@
 
 import { BreakGlass } from "@/components/breakglass"
 import { Keys } from "@/components/infra/keys"
-import { Page } from "@/components/page"
-import { Tabbed } from "@/components/page-tabs"
+import { Page, Tabbed } from "@/components/page"
 import { useOperator } from "@/lib/api"
 import { useTab } from "@/lib/url-state"
 

@@ -1,9 +1,8 @@
 "use client"
 
 import { FleetOffline, FleetRollouts, FleetVersions } from "@/components/fleet"
-import { Page } from "@/components/page"
+import { Page, Tabbed } from "@/components/page"
 import { ClientFloor, ReleaseAuthority } from "@/components/releases"
-import { Tabbed } from "@/components/page-tabs"
 import { useOperator } from "@/lib/api"
 import { fleetTabs } from "@/lib/sections"
 import { useTab } from "@/lib/url-state"
