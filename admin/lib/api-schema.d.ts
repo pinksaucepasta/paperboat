@@ -11163,7 +11163,7 @@ export interface components {
              */
             privacy_url?: string;
             /** @description The no-refund wording a buyer accepts before any purchase, and its version; clients show text and send version as terms_version. */
-            purchase_consent: {
+            purchase_consent?: {
                 version: string;
                 text: string;
             };

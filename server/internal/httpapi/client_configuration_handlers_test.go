@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"encoding/json"
-	"github.com/pinksaucepasta/paperboat/server/internal/legalconsent"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -21,7 +20,7 @@ func TestClientConfigurationPublishesDashboardURLs(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/v1/client-configuration", nil)
 	recorder := httptest.NewRecorder()
 
-	clientConfiguration(cfg).ServeHTTP(recorder, request)
+	clientConfiguration(Options{Config: cfg}).ServeHTTP(recorder, request)
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
@@ -64,7 +63,8 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 			cfg.Mail.SMTPHost = "smtp." + base
 			cfg.Mail.SiteURL = "https://www." + base
 			w := httptest.NewRecorder()
-			clientConfiguration(cfg).ServeHTTP(w, httptest.NewRequest("GET", "/v1/client-configuration", nil))
+			consent := &PurchaseConsent{Version: "2026-01-01", Text: "No refunds."}
+			clientConfiguration(Options{Config: cfg, PurchaseConsent: consent}).ServeHTTP(w, httptest.NewRequest("GET", "/v1/client-configuration", nil))
 			var response struct {
 				Data map[string]any `json:"data"`
 			}
@@ -89,8 +89,13 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 			if endings, _ := json.Marshal(response.Data["ssh_endings"]); string(endings) != `["box.`+base+`","local.`+base+`"]` {
 				t.Errorf("ssh_endings=%s", endings)
 			}
-			if c, _ := response.Data["purchase_consent"].(map[string]any); c["version"] != legalconsent.Version || c["text"] != legalconsent.Text {
+			if c, _ := response.Data["purchase_consent"].(map[string]any); c["version"] != consent.Version || c["text"] != consent.Text {
 				t.Errorf("purchase_consent=%v", response.Data["purchase_consent"])
+			}
+			w = httptest.NewRecorder()
+			clientConfiguration(Options{Config: cfg}).ServeHTTP(w, httptest.NewRequest("GET", "/v1/client-configuration", nil))
+			if w.Code != 200 || strings.Contains(w.Body.String(), "purchase_consent") {
+				t.Errorf("without terms to sell under: %d %s", w.Code, w.Body)
 			}
 		})
 	}
@@ -125,7 +130,7 @@ func TestClientConfigurationRejectsMissingOrInvalidDeployment(t *testing.T) {
 			c.HTTP.BrowserLoginOrigin = "https://console.example.test"
 			mutate(&c)
 			w := httptest.NewRecorder()
-			clientConfiguration(c).ServeHTTP(w, httptest.NewRequest("GET", "/v1/client-configuration", nil))
+			clientConfiguration(Options{Config: c}).ServeHTTP(w, httptest.NewRequest("GET", "/v1/client-configuration", nil))
 			var response ErrorResponse
 			if json.Unmarshal(w.Body.Bytes(), &response) != nil || w.Code != 503 || response.Error.Code != "client_configuration_unavailable" {
 				t.Fatalf("status=%d code=%s", w.Code, response.Error.Code)

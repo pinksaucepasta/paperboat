@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
-	"github.com/pinksaucepasta/paperboat/server/internal/bandwidthgate"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
 )
@@ -304,13 +303,16 @@ func (s *EdgeService) relayFairUse(ctx context.Context, nodeID string, demand ma
 		}
 	}
 	var slow []string
-	if s.relayPool != nil {
-		slow = s.relayPool.DeniedAmong(ctx, accounts, now, relayPoolFreshLookups)
+	if s.speeds.RelayPool != nil {
+		slow = s.speeds.RelayPool.DeniedAmong(ctx, accounts, now, relayPoolFreshLookups)
 	}
 	// One plan lookup for every listed account: paid ones run at the paid speed, or the paid slow speed once their pool is used up.
-	paid, err := bandwidthgate.PaidAccounts(ctx, s.store, accounts)
-	if err != nil {
-		paid, slow = nil, nil // fail-safe: a failed plan lookup leaves the accounts at the Free speed this round
+	var paid map[string]bool
+	if s.speeds.Paid != nil {
+		var err error
+		if paid, err = s.speeds.Paid(ctx, accounts); err != nil {
+			paid, slow = nil, nil // fail-safe: a failed plan lookup leaves the accounts at the Free speed this round
+		}
 	}
 	isSlow := make(map[string]bool, len(slow))
 	for _, account := range slow {

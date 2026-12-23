@@ -3270,8 +3270,7 @@
           "preview_base_domain",
           "tunnel_base_domain",
           "runtime_base_domain",
-          "mail_enabled",
-          "purchase_consent"
+          "mail_enabled"
         ],
         "properties": {
           "version": {

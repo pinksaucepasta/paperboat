@@ -62,7 +62,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
-	"github.com/pinksaucepasta/paperboat/server/internal/testfixtures"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
@@ -83,6 +82,8 @@ type Options struct {
 	Extend func(*http.ServeMux, Options)
 	// SellsPlans is set by an edition that sells plans; the admin panel shows them only then.
 	SellsPlans bool
+	// PurchaseConsent is what a buyer agrees to before paying; nil where the edition sells nothing.
+	PurchaseConsent *PurchaseConsent
 	// Providers are the edition's third-party services on the operator status page: configured or not.
 	Providers          map[string]bool
 	Activity           *activity.Service
@@ -96,7 +97,6 @@ type Options struct {
 	ServerNodes            *servernodes.Enroller
 	// Database serves replica-safe reads and the commit position of writes (commit_position.go).
 	Database          *db.DB
-	TestFixtures      *testfixtures.Service
 	OperatorAnalytics *posthogquery.Service
 	OperatorReporting *operatorreporting.Service // nil without an error tracker
 	OperatorHealth    *health.HealthTracker
@@ -254,7 +254,7 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("GET /helper-releases/tuf/{path...}", tufRepository("/helper-releases/tuf", opts.ReleaseFiles))
 		}
 		mux.HandleFunc("GET /readyz", ready(opts.ReadinessChecker))
-		mux.HandleFunc("GET /v1/client-configuration", clientConfiguration(opts.Config))
+		mux.HandleFunc("GET /v1/client-configuration", clientConfiguration(opts))
 		mux.HandleFunc("GET /v1/schemas/{name}", fileSchema)
 		mux.Handle("GET /metrics", metrics(opts.ControlDiagnostics, opts.TelemetryMetrics, opts.TelemetryRouteMetrics))
 		mux.Handle(telemetryDiagnosticsPath, telemetryDiagnostics(opts.TelemetryDiagnostics))

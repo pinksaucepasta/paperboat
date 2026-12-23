@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/pinksaucepasta/paperboat/server/ee/billing"
+	"github.com/pinksaucepasta/paperboat/server/ee/operatorbilling"
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
 )
 
@@ -59,4 +60,27 @@ func registerOperatorBilling(mux *http.ServeMux, opts httpapi.Options, service *
 		}
 		writeJSON(w, 200, SuccessResponse{Data: result})
 	})))
+}
+
+// registerOperatorRecords adds the plans and allowances operators give away, and the payment actions, to the core's
+// operator actions and reads, and serves them.
+func registerOperatorRecords(mux *http.ServeMux, opts httpapi.Options) {
+	operatorbilling.Register(opts.OperatorActions, opts.Operator)
+	if opts.OperatorAuth == nil {
+		return
+	}
+	if opts.OperatorActions != nil {
+		for _, route := range []struct{ pattern, kind string }{
+			{"POST /v1/admin/billing/workspaces/{workspace_id}/grant", "plan_grant"},
+			{"POST /v1/admin/billing/workspaces/{workspace_id}/revoke", "plan_revoke"},
+			{"POST /v1/admin/billing/workspaces/{workspace_id}/entitlements", "entitlement_grant"},
+			{"POST /v1/admin/billing/workspaces/{workspace_id}/entitlements/revoke", "entitlement_revoke"},
+		} {
+			mux.Handle(route.pattern, operatorRoute(opts, operatorMutation(opts.OperatorActions, route.kind, "workspace_id")))
+		}
+	}
+	if opts.Operator != nil {
+		mux.Handle("GET /v1/admin/billing/workspace-operations", operatorRoute(opts, operatorRead(opts.Operator, "billing_operations", "")))
+		mux.Handle("GET /v1/admin/billing/workspaces/{workspace_id}/entitlements", operatorRoute(opts, operatorRead(opts.Operator, "entitlements", "workspace_id")))
+	}
 }

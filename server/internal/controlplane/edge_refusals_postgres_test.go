@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/bandwidthgate"
 	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
 )
@@ -315,9 +314,7 @@ func TestHostedLimitsReachPaperboatEdgesAndNeverCustomerOwnedOnesPostgres(t *tes
  VALUES($1,$2,1,'personal:'||$3,'terminal','term','t','hl',ARRAY['terminal'],now(),now()+interval '5 minutes',now()+interval '7 days',$4,now()+interval '1 minute')`, "hl_att_"+kind+x, machine, user, node)
 	}
 	service := NewEdgeService(store, "hosted-limits-test-credential-0123456789")
-	gate := bandwidthgate.New(store)
-	gate.SetLookupTimeout(5 * time.Second) // this test database is slower than production
-	service.workspaceGate = gate
+	service.SetPlanSpeeds(PlanSpeeds{Workspace: spent{"personal:" + user}})
 	for kind, node := range nodes {
 		customerOwned := kind == "account" || kind == "team"
 		limits := service.ingressLimitsFor(ctx, node)
