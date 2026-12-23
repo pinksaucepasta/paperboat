@@ -86,7 +86,7 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
     () => new Map([...(teamData ? memberNamesOf(teamData) : []), ...(me ? [[me.id, "You"] as const] : [])]),
     [teamData, me],
   )
-  // Owners, admins and auditors of a team read its streams and export its logs (teams-business.md).
+  // Owners, admins and auditors of a team read its streams and all of its logs (teams-business.md).
   const auditor = team && ["owner", "admin", "auditor"].includes(workspace.role ?? "")
   // The server gives everyone else what they did and what happened on their own machines.
   const ownOnly = team && !auditor
@@ -149,7 +149,7 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
             }
             filters={chips}
           >
-            {auditor && (
+            {team && (
               <DropdownMenu>
                 <DropdownMenuTrigger render={<Button variant="outline" size="lg" />}>
                   <DownloadSimpleIcon data-icon="inline-start" />
