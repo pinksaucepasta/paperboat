@@ -46,7 +46,7 @@ const removedSelfhostNodes = `WITH gone AS MATERIALIZED (
  AND EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.node_id=n.id)
  AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.node_id=n.id AND i.state<>'removed')
  AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.node_id=n.id AND NOT EXISTS(SELECT 1 FROM paperboat.audit_events e
-  WHERE e.event_type='selfhost.installation_removed' AND e.resource_type='selfhost_installation' AND e.resource_id=i.id))
+  WHERE e.event_type='server.removed' AND e.resource_type='selfhost_installation' AND e.resource_id=i.id))
  AND NOT EXISTS(SELECT 1 FROM paperboat.edge_dns_publications p WHERE p.owner_id LIKE 'selfhost\_node:%' AND p.hostname=n.endpoint_host
   AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_installations x JOIN paperboat.control_tunnel_nodes m ON m.id=x.node_id
    WHERE x.state='active' AND m.endpoint_host=p.hostname))
@@ -304,18 +304,6 @@ var policies = []policy{
 		seconds(func(c config.Retention) time.Duration { return c.NodeCapacityDaily })},
 	{"node_capacity", batchOf("node_capacity", `reported_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.NodeCapacityDaily })},
-	// Hour totals of the traffic dashboard move into day totals (one statement: a crash cannot lose or repeat them);
-	// the statement returns one row per hour row moved, so a pass knows when it has caught up.
-	{"traffic_hourly_to_daily", `WITH moved AS (DELETE FROM paperboat.traffic_hourly WHERE ctid = ANY(ARRAY(
-  SELECT ctid FROM paperboat.traffic_hourly WHERE hour < now()-make_interval(secs=>$2) LIMIT $1 FOR UPDATE SKIP LOCKED))
-  RETURNING hour,category,node_id,upload_bytes,download_bytes),
- days AS (INSERT INTO paperboat.traffic_daily(day,category,node_id,upload_bytes,download_bytes)
-  SELECT (hour AT TIME ZONE 'UTC')::date,category,node_id,sum(upload_bytes),sum(download_bytes) FROM moved GROUP BY 1,2,3
-  ON CONFLICT(day,category,node_id) DO UPDATE SET upload_bytes=traffic_daily.upload_bytes+EXCLUDED.upload_bytes,download_bytes=traffic_daily.download_bytes+EXCLUDED.download_bytes)
- SELECT 1 FROM moved`,
-		seconds(func(c config.Retention) time.Duration { return c.TrafficHourly })},
-	{"traffic_daily", batchOf("traffic_daily", `day < (now()-make_interval(secs=>$2))::date`),
-		seconds(func(c config.Retention) time.Duration { return c.TrafficDaily })},
 	// The Fleet page's per-day version counts.
 	{"fleet_version_daily", batchOf("fleet_version_daily", `day < (now()-make_interval(secs=>$2))::date`),
 		seconds(func(c config.Retention) time.Duration { return c.FleetDaily })},

@@ -1,0 +1,42 @@
+"use client"
+
+import { DataTable, Name, type Column } from "@/components/data-table"
+import { errorHref, Owner } from "@/components/links"
+import { copyAction } from "@/components/row-menu"
+import { Time } from "@/components/time"
+import type { Data, Schemas } from "@/lib/api"
+import { useCursorList } from "@/lib/paging"
+
+type Shown = Schemas["OperatorSupportReference"]
+
+export const errorWords = (code: string) => {
+  const text = code.replaceAll(/[._]/g, " ").replace(/^http\b/, "HTTP")
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+/** The columns of a list of errors; `owned` leaves out who was shown them, on their own page. */
+export const errorColumns = (owned?: boolean): Column<Shown>[] => [
+  { header: "Error", cell: (r) => <Name href={errorHref(r.support_reference)} title={errorWords(r.code)} below={`${errorWords(r.operation)}, in ${r.component}`} /> },
+  ...(owned ? [] : [{ header: "User", className: "hidden w-52 sm:table-cell", cell: (r: Shown) => (r.owner.id ? <Owner person={r.owner} /> : "Nobody signed in") }]),
+  { header: "Version", className: "hidden w-40 md:table-cell", cell: (r) => r.release },
+  { header: "Times", className: "hidden w-20 sm:table-cell", cell: (r) => r.reports },
+  { header: "Last seen", className: "w-36", cell: (r) => <Time iso={r.last_seen} relative /> },
+]
+
+export const errorActions = (r: Shown) => [copyAction("reference", r.support_reference)]
+
+/** The errors users were shown, with the reference they can quote: one user's, or everyone's. Kept for seven days. */
+export function ErrorsList({ account = "", q = "" }: { account?: string; q?: string }) {
+  const list = useCursorList<Data<"/v1/admin/support">>("/v1/admin/support", { account, q })
+  return (
+    <DataTable
+      what="the errors"
+      list={list}
+      rows={(d) => d.references}
+      rowKey={(r) => r.support_reference}
+      empty={q ? "Nothing is recorded under it. Errors are kept for seven days." : "No errors in the last seven days."}
+      actions={errorActions}
+      columns={errorColumns(Boolean(account))}
+    />
+  )
+}

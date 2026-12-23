@@ -339,7 +339,7 @@ func (s *Service) Put(ctx context.Context, actor, key, evidence string, in Input
 		if s.audit == nil {
 			return errors.New("policy mutation audit unavailable")
 		}
-		if e = s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "client_update_policy.changed", ResourceType: "client_update_policy", ResourceID: "client-update-policy", Metadata: map[string]any{"component": s.component, "revision": out.Revision, "minimum_version": out.MinimumVersion, "reason": out.Reason, "enforce_at": out.EnforceAt, "evidence_reference": evidence, "idempotency_digest": keyDigest}}); e != nil {
+		if e = s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "oldest_version.changed", ResourceType: "oldest_version", ResourceID: s.component, TargetName: s.component, Changes: audit.Changed(audit.Change{Field: "minimum_version", Before: p.MinimumVersion, After: out.MinimumVersion}, audit.Change{Field: "enforce_at", Before: p.EnforceAt, After: out.EnforceAt}), Reason: out.Reason, Metadata: map[string]any{"component": s.component, "revision": out.Revision, "evidence_reference": evidence, "idempotency_digest": keyDigest}}); e != nil {
 			return e
 		}
 		response, e = json.Marshal(out)

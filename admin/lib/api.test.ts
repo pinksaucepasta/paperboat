@@ -1,6 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
 import { ApiError, api, post } from "@/lib/api"
-import { sectionsFor } from "@/lib/sections"
 
 /** The ApiError a request is expected to fail with. */
 const failure = (request: Promise<unknown>) =>
@@ -65,15 +64,6 @@ test("only a support reference is shown as one: a request id or any other text i
   expect((await failure(post("/v1/admin/x"))).reference).toBeUndefined()
   globalThis.fetch = (async () => new Response("<html>", { status: 502, headers: { "request-id": "req_header" } })) as unknown as typeof fetch
   expect((await failure(api("/v1/admin/overview"))).reference).toBeUndefined()
-})
-
-test("each role sees only the pages it may read", () => {
-  const titles = (role: "admin" | "support" | "billing" | "operations") => sectionsFor(role).map((s) => s.href)
-  expect(titles("admin")).toContain("/audit")
-  expect(titles("support")).not.toContain("/audit")
-  expect(titles("support")).not.toContain("/infrastructure")
-  expect(titles("operations")).toEqual(["/problems", "/machines", "/abuse", "/health", "/infrastructure", "/fleet", "/status"])
-  expect(titles("billing")).toContain("/billing")
 })
 
 test("the server's support-reference header beats the body's request id", async () => {

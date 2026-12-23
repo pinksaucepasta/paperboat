@@ -91,6 +91,8 @@ func breakGlassError(w http.ResponseWriter, r *http.Request, err error) bool {
 		writeError(w, r, http.StatusBadRequest, "validation_failed", err.Error())
 	case errors.Is(err, operatorauth.ErrMFAInvalid):
 		writeError(w, r, http.StatusForbidden, "mfa_invalid", "The authenticator code is wrong, expired or already used. Wait for the next code and try again.")
+	case errors.Is(err, operatorauth.ErrLocked):
+		writeError(w, r, http.StatusTooManyRequests, "operator_locked", operatorLockedMessage)
 	case errors.As(err, &notReady):
 		writeError(w, r, http.StatusConflict, "breakglass_not_ready", err.Error())
 	case errors.Is(err, breakglass.ErrRunning), errors.Is(err, breakglass.ErrNotRunning):

@@ -59,7 +59,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
 	"github.com/pinksaucepasta/paperboat/server/internal/releaseauthority"
 	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
-	"github.com/pinksaucepasta/paperboat/server/internal/revenue"
 	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
@@ -97,9 +96,8 @@ type Options struct {
 	// Database serves replica-safe reads and the commit position of writes (commit_position.go).
 	Database          *db.DB
 	TestFixtures      *testfixtures.Service
-	OperatorReporting *operatorreporting.Service
 	OperatorAnalytics *posthogquery.Service
-	OperatorMoney     *revenue.Service
+	OperatorReporting *operatorreporting.Service // nil without an error tracker
 	OperatorHealth    *health.HealthTracker
 	OperatorActions   *operatoractions.Service
 	AbuseReports      *abusereports.Service
@@ -481,6 +479,8 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("POST /v1/admin/selfhost/enrollments", operatorRoute(opts, global))
 			mux.Handle("POST /v1/admin/selfhost/port-checks", operatorRoute(opts, global))
 			mux.Handle("GET /v1/admin/selfhost/installations", operatorRoute(opts, global))
+			mux.Handle("GET /v1/admin/accounts/{account_id}/servers", operatorRoute(opts, global))
+			mux.Handle("GET /v1/admin/teams/{team_id}/servers", operatorRoute(opts, global))
 			mux.Handle("GET /v1/admin/selfhost/installations/{installationID}", operatorRoute(opts, global))
 			mux.Handle("DELETE /v1/admin/selfhost/installations/{installationID}", operatorRoute(opts, global))
 			mux.Handle("POST /v1/admin/selfhost/installations/{installationID}/update", operatorRoute(opts, global))
@@ -1130,10 +1130,7 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		mux.Handle("DELETE /v1/auth/cli-client-sessions/{cli_client_session_id}", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireCSRF(opts.Auth, requireScope("clients:revoke", cliClientSessionDelete(opts.DeviceAuth)))))
 	}
 	if opts.EdgeControlAdmin != nil {
-		mux.Handle("GET /v1/admin/edge/usage-keys", operatorRoute(opts, adminListUsageKeys(opts.EdgeControlAdmin)))
 		mux.Handle("GET /v1/admin/mint/signing-keys", operatorRoute(opts, adminListSigningKeys(opts.EdgeControlAdmin)))
-		mux.Handle("POST /v1/admin/edge/usage-keys", operatorRoute(opts, adminProvisionUsageKey(opts.EdgeControlAdmin)))
-		mux.Handle("POST /v1/admin/edge/usage-keys/{key_id}/revoke", operatorRoute(opts, adminRevokeUsageKey(opts.EdgeControlAdmin)))
 		mux.Handle("POST /v1/admin/mint/signing-keys/{key_id}/revoke", operatorRoute(opts, adminRevokeSigningKey(opts.EdgeControlAdmin)))
 	}
 	if opts.OperationRecovery != nil {

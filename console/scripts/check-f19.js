@@ -2,7 +2,7 @@
 // Paste into a signed-in tab of the console whose account owns the team in window.__team (default
 // paperboat-smoke-paid). It switches the workspace cookie to the team (and back to what it was),
 // reads Team and Activity, opens menus without choosing anything, and downloads one audit
-// export (which the server records as team.activity_exported; the audit log is append-only, so the check
+// export (which the server records as audit_log.exported; the audit log is append-only, so the check
 // counts those events relative to its own start and expects exactly one more). Changes nothing else. Prints steps.
 ;(async () => {
   const steps = []
@@ -139,7 +139,7 @@
       if (exportButton) {
         // Ids, not a count: the list is capped at one page, so a count stops growing on a busy team.
         const exported = async () =>
-          (await get(`activity?workspace=${teamId}&action=team.activity_exported&limit=200`)).data?.items?.map((e) => e.id) ?? []
+          (await get(`activity?workspace=${teamId}&action=audit_log.exported&limit=200`)).data?.items?.map((e) => e.id) ?? []
         const exportedBefore = await exported()
         // The menu opens on a click; open it again if it did not (a click that lands while the page re-renders is lost).
         let csv = null
@@ -157,7 +157,7 @@
           pass("the CSV downloads with the documented columns", response.ok && head.startsWith("id,occurred_at,workspace,action,result"), `${response.status} ${head.slice(0, 60)}`)
           const added = async () => (await exported()).filter((id) => !exportedBefore.includes(id))
           const recorded = await until(async () => (await added()).length >= 1, 8000)
-          pass("the export is recorded once as team.activity_exported", Boolean(recorded) && (await added()).length === 1, `${(await added()).length} new`)
+          pass("the export is recorded once as audit_log.exported", Boolean(recorded) && (await added()).length === 1, `${(await added()).length} new`)
         }
         document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
       }
@@ -166,7 +166,7 @@
     }
 
     // Personal workspaces have no export (the server refuses it).
-    const personal = await realFetchless(`/api/v1/activity/export?workspace=personal&format=json`)
+    const personal = await realFetchless(`/api/v1/activity/export?workspace=personal&format=jsonl`)
     pass("personal export is refused with activity_export_team_only", personal === "activity_export_team_only", personal)
   } finally {
     await useWorkspace(before)

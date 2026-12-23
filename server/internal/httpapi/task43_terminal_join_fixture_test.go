@@ -184,7 +184,7 @@ func TestTask43ServeTerminalJoinLifecycle(t *testing.T) {
 		_, _ = database.SQL().ExecContext(context.Background(), `DROP TRIGGER IF EXISTS `+triggerName+` ON paperboat.audit_events`)
 		_, _ = database.SQL().ExecContext(context.Background(), `DROP FUNCTION IF EXISTS paperboat.`+functionName+`()`)
 	}()
-	if _, err := database.SQL().ExecContext(ctx, `CREATE TRIGGER `+triggerName+` BEFORE INSERT ON paperboat.audit_events FOR EACH ROW WHEN (NEW.resource_id='`+teamID+`' AND NEW.event_type='team.terminal_session_joined') EXECUTE FUNCTION paperboat.`+functionName+`()`); err != nil {
+	if _, err := database.SQL().ExecContext(ctx, `CREATE TRIGGER `+triggerName+` BEFORE INSERT ON paperboat.audit_events FOR EACH ROW WHEN (NEW.resource_id='`+teamID+`' AND NEW.event_type='terminal.joined') EXECUTE FUNCTION paperboat.`+functionName+`()`); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(directory, "fail"), []byte{}, 0o600); err != nil {
@@ -221,7 +221,7 @@ func assertTask43JoinAudit(t *testing.T, database *db.DB, teamID, actor string, 
 	t.Helper()
 	var count int
 	var gotActor string
-	if err := database.SQL().QueryRow(`SELECT count(*),coalesce(min(actor_user_id),'') FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='team.terminal_session_joined'`, teamID).Scan(&count, &gotActor); err != nil || count != want || gotActor != actor {
+	if err := database.SQL().QueryRow(`SELECT count(*),coalesce(min(actor_user_id),'') FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='terminal.joined'`, teamID).Scan(&count, &gotActor); err != nil || count != want || gotActor != actor {
 		t.Fatalf("join audit count=%d actor=%q error=%v", count, gotActor, err)
 	}
 }

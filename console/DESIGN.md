@@ -40,8 +40,8 @@ The brand guidelines live in the Paper file "Intuitive zephyr", page "Brand guid
 ## Theme and components
 
 - Use shadcn/ui (Base UI, `base-mira`) components as the registry ships them. Change look through
-  the tokens in `app/globals.css`, not by restyling components. Check with
-  `bunx shadcn add <name> --diff` before editing a component in `components/ui`.
+  the tokens in `packages/ui/styles/globals.css`, not by restyling components. Check with
+  `bunx shadcn add <name> --diff` before editing a component in `packages/ui/components/ui`.
 - Neutrals are pure greys; blue (the logo's mid blue, `--brand`) is only for primary actions and
   focus. No gradients on controls. The one gradient is the sidebar's brand bar (the logo
   gradient, with the boat animation on page load; `.brand-bar` in globals.css).
@@ -81,7 +81,7 @@ The brand guidelines live in the Paper file "Intuitive zephyr", page "Brand guid
   height overrides.
 - **Empty states.** A list that has never had items uses `Empty` (`className="py-16"`, icon, title,
   one line, the action). A search or filter with no matches is one muted centered line in the table.
-- **Load errors.** A list or page that couldn't load shows `LoadError` (`components/load-error.tsx`):
+- **Load errors.** A list or page that couldn't load shows `LoadError` (`packages/ui/components/load-error.tsx`):
   "Couldn't load X." with Retry, or the server's sentence for a refusal. Errors from an action sit
   under the control that failed, in `text-destructive`.
 
@@ -96,7 +96,7 @@ The brand guidelines live in the Paper file "Intuitive zephyr", page "Brand guid
   text is its line height: a `Skeleton` of the text's cap height with `my-*` making up the rest
   (`my-0.5 h-4` for `text-sm`). Text that depends on data ("No tags" against a list of tags) is a
   value.
-- Reuse `components/skeletons.tsx` (`SectionSkeleton`, `ListSkeleton`, `EmptySkeleton`,
+- Reuse `packages/ui/components/skeletons.tsx` (`SectionSkeleton`, `ListSkeleton`, `EmptySkeleton`,
   `TableRowsSkeleton`: one cell per column with the header cell's responsive classes) or render
   the real component with an empty body; never a generic grey box.
 - What every page needs (user, workspaces, billing) is read on the server in the layout
@@ -189,16 +189,16 @@ object's name.
 One tab bar, one toolbar, one filter control, in one order on every page: **object title → tabs → toolbar
 (search, Filter, actions on the right) → applied filters as chips → the list**.
 
-- **Tabs** are `PageTabs` (`components/page-tabs.tsx`), the first thing above the content they switch, never
+- **Tabs** are `PageTabs` (`packages/ui/components/page-tabs.tsx`), the first thing above the content they switch, never
   inside or after the search row. Use them for views of a page, including views of one list (Open / Closed)
   with their `count` (pass `count: undefined` while it loads). Tabs that are routes take `href`;
   the others take `onChange`, and their content gets `{...tabPanelProps(tab)}`. The space under a tab bar is
   `gap-6`. `ToggleGroup` is only for a choice inside a form or a player, never for views or filters.
   In a form or dialog it is `variant="segmented"`: the full width, equal parts, the inputs' height. Beside other
   controls (a section's heading, a player, a row of inputs) it is `variant="outline" spacing={0}`.
-- **Toolbar** is `ListToolbar` (`components/list-toolbar.tsx`): `search`, `filters`, and the list's actions
+- **Toolbar** is `ListToolbar` (`packages/ui/components/list-toolbar.tsx`): `search`, `filters`, and the list's actions
   as children. Every list uses it, also when it only has a search.
-- **Filters** are a `ListFilter[]` (`components/filters.tsx`): label, value (undefined when off), options and
+- **Filters** are a `ListFilter[]` (`packages/ui/components/filters.tsx`): label, value (undefined when off), options and
   `onChange` (undefined removes it). They open from one Filter button and show as chips under the toolbar only while
   applied, so there is no "All …" option. What a list leaves out until it is filtered for (ended tunnels) is counted in its
   toolbar. A setting that always has a value (a period) is a `FilterChip` with `required`.
@@ -218,7 +218,7 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
 </section>
 ```
 
-- **Explanations** the page can do without go in an `InfoTip` (`components/info-tip.tsx`, the ⓘ of a
+- **Explanations** the page can do without go in an `InfoTip` (`packages/ui/components/info-tip.tsx`, the ⓘ of a
   `SectionHeading` too): it opens on hover, tap and keyboard. No sentence above a list.
 - **Times** in a table are `<Time relative>`; it never wraps, so give its column at least `w-36`.
 
@@ -234,7 +234,7 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
   `<MachinePicker field>`, `fieldBox`), all of one height. A value with a caret and no box is for a page's own line.
 - Pickers that can grow (machines) show a short smart list and search the server when typing.
 - Every breadcrumb picker (workspace, machine) is built the same way: `CrumbPickerTrigger`
-  (`components/crumb-picker.tsx`; the crumb brightens on hover and while open, no box), a
+  (`packages/ui/components/crumb-picker.tsx`; the crumb brightens on hover and while open, no box), a
   popover with a search field, rows with the name on the left and one muted detail on the right
   (IP, role), and the current item in bold instead of a check. In a form or dialog the machine picker is
   a field (`<MachinePicker field>`): full width, bordered, the inputs' height.

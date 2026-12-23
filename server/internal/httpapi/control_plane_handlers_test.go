@@ -14,10 +14,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
 
-func TestAdminUsageMutationErrorsKeepValidationAndCaptureUnexpectedCause(t *testing.T) {
+func TestAdminKeyMutationErrorsKeepValidationAndCaptureUnexpectedCause(t *testing.T) {
 	invalidResponse := httptest.NewRecorder()
-	invalidRequest := httptest.NewRequest(http.MethodPost, "/v1/admin/edge/usage-keys", nil)
-	writeAdminUsageKeyMutationError(invalidResponse, invalidRequest, controlplane.ErrInvalidUsageReport,
+	invalidRequest := httptest.NewRequest(http.MethodPost, "/v1/admin/mint/signing-keys/kid/revoke", nil)
+	writeAdminKeyError(invalidResponse, invalidRequest, controlplane.ErrInvalidUsageReport,
 		"invalid key", "conflicting key", "unavailable")
 	if invalidResponse.Code != http.StatusBadRequest || !strings.Contains(invalidResponse.Body.String(), `"code":"validation_failed"`) {
 		t.Fatalf("typed validation error = %d %s", invalidResponse.Code, invalidResponse.Body.String())
@@ -34,10 +34,10 @@ func TestAdminUsageMutationErrorsKeepValidationAndCaptureUnexpectedCause(t *test
 	var logs strings.Builder
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
 	handler := supportMiddleware(reports, logger, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeAdminUsageKeyMutationError(w, r, errors.New("SECRET_DATABASE_DETAIL"),
+		writeAdminKeyError(w, r, errors.New("SECRET_DATABASE_DETAIL"),
 			"invalid key", "conflicting key", "operation unavailable")
 	}))
-	request := httptest.NewRequest(http.MethodPost, "/v1/admin/edge/usage-keys", nil)
+	request := httptest.NewRequest(http.MethodPost, "/v1/admin/mint/signing-keys/kid/revoke", nil)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), `"code":"control_unavailable"`) {
@@ -68,7 +68,7 @@ func TestAdminUsageMutationErrorsKeepValidationAndCaptureUnexpectedCause(t *test
 	}
 }
 
-func TestAdminUsageMutationForbiddenAndConflictRemainExpected(t *testing.T) {
+func TestAdminKeyMutationForbiddenAndConflictRemainExpected(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		err  error
@@ -80,8 +80,8 @@ func TestAdminUsageMutationForbiddenAndConflictRemainExpected(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			response := httptest.NewRecorder()
-			request := httptest.NewRequest(http.MethodPost, "/v1/admin/edge/usage-keys", nil)
-			writeAdminUsageKeyMutationError(response, request, tc.err, "invalid", "conflict", "unavailable")
+			request := httptest.NewRequest(http.MethodPost, "/v1/admin/mint/signing-keys/kid/revoke", nil)
+			writeAdminKeyError(response, request, tc.err, "invalid", "conflict", "unavailable")
 			if response.Code != tc.code || !strings.Contains(response.Body.String(), tc.body) {
 				t.Fatalf("response = %d %s", response.Code, response.Body.String())
 			}

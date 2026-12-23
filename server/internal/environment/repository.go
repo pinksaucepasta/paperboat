@@ -778,8 +778,8 @@ func (s *Service) auditManifestTx(ctx context.Context, tx *db.Tx, accountID stri
 	if s.audit == nil {
 		return nil
 	}
-	action := map[int]string{1: "set", 2: "unset", 3: "reauthorize", 4: "rotate", 5: "reset"}[m.MutationKind]
-	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: accountID, ActorType: audit.ActorUser, EventType: "environment_manifest." + action, ResourceType: "environment_manifest", ResourceID: m.ID, IdempotencyKey: "environment-manifest:" + m.OperationID, Metadata: map[string]any{"scope": m.Scope, "machine_id": m.MachineID, "changed_names": m.ChangedNames, "version": m.Version, "key_epoch": m.KeyEpoch, "signer": m.SignerKeyID, "manifest_id": m.ID}})
+	action := map[int]string{1: "environment.changed", 2: "environment.removed", 3: "environment.reauthorized", 4: "environment.key_rotated", 5: "environment.reset"}[m.MutationKind]
+	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: accountID, ActorType: audit.ActorUser, EventType: action, ResourceType: "environment_manifest", ResourceID: m.ID, IdempotencyKey: "environment-manifest:" + m.OperationID, Metadata: map[string]any{"scope": m.Scope, "machine_id": m.MachineID, "changed_names": m.ChangedNames, "version": m.Version, "key_epoch": m.KeyEpoch, "signer": m.SignerKeyID, "manifest_id": m.ID}})
 }
 
 func normalizeNoRows(err error) error {
