@@ -53,7 +53,13 @@ func TestBrowserFilesMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.configure = func(config *server.DispatcherConfig) { config.FileTransfers, config.InboxPath = transfers, root }
+	m.configure = func(config *server.DispatcherConfig) {
+		config.FileTransfers, config.InboxPath = transfers, root
+		// Signed in as nobody: files sent on go through the page.
+		config.SendInboxFile = func(context.Context, string, string, string, func(int64)) error {
+			return server.ErrInboxSendNotSignedIn
+		}
+	}
 	m.capabilities = []string{"file-transfer.v1", machinechannel.Capability}
 	m.start(t, ctx, 1)
 

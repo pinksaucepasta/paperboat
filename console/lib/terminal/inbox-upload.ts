@@ -1,7 +1,7 @@
 import { api, apiAction, ApiError } from "@/lib/api"
 import { connectConfig, identityMatchesPin, verifyTicketKey, type RootPin } from "@/lib/terminal/browser-root-key"
 import { validTicketSubprotocols } from "@/lib/terminal/browser-ticket"
-import { loadBrowserTerminal, type BrowserTerminalAPI, type BrowserTerminalEvent } from "@/lib/terminal/browser-terminal-wasm"
+import { loadBrowserTerminal, type BrowserTerminalAPI, type BrowserTerminalEvent, type UploadSource } from "@/lib/terminal/browser-terminal-wasm"
 import { terminalCloseCodes, ticketCloseCode, workerCloseCode } from "@/lib/terminal/close-codes"
 import {
   FILE_TRANSFER_MAX_BATCH_FILES,
@@ -288,7 +288,7 @@ export class InboxUploadFailed extends Error {
  * Tells the server that the files about to go up the terminal session's connection are for this app: the server
  * checks the app, the session and its machine, and holds the delivery the app collects, whenever it is next opened.
  */
-export const holdAppDelivery = (appId: string, sessionId: string, workspace: string, files: File[]) =>
+export const holdAppDelivery = (appId: string, sessionId: string, workspace: string, files: { size: number }[]) =>
   api<{ delivery_id: string; machine_id: string }>(`apps/${encodeURIComponent(appId)}/deliveries?workspace=${encodeURIComponent(workspace)}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -324,7 +324,7 @@ export const splitBatches = <T>(files: T[], size = FILE_TRANSFER_MAX_BATCH_FILES
 export function uploadToInbox(
   machine: { id: string },
   workspace: string,
-  files: File[],
+  files: UploadSource[],
   onProgress: (progress: InboxUploadProgress) => void,
   app?: { id: string },
 ): { done: Promise<string[]>; cancel: () => void } {

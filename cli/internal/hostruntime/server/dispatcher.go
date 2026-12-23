@@ -64,7 +64,8 @@ type DispatcherConfig struct {
 	Inspector          BrowserInspector
 	// InboxPath is the machine's Inbox folder, read by the console's machine channel; nil: no Inbox.
 	InboxPath func() (string, error)
-	// SendInboxFile sends the file at path to a machine as user, saying how many bytes arrived; a refusal is InboxSendFailed.
+	// SendInboxFile sends the file at path to a machine as user, saying how many bytes arrived (0 once it starts). It fails
+	// with ErrInboxSendNotSignedIn before anything is sent, or InboxSendFailed.
 	SendInboxFile func(ctx context.Context, user, machine, path string, sent func(int64)) error
 	// Grants verifies the signed grant inside a machine channel's terminal details request, as a native stream's credential is.
 	Grants AuthorizerFactory

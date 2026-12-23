@@ -378,8 +378,9 @@ machine holds its files until the app collects them: the page's machine or the f
 may be closed. The upload ends with `POST /v1/apps/{app_id}/deliveries/{id}/held`, which makes the delivery last as long as
 machines keep transfers (7 days) instead of 30 minutes. A file already in an Inbox is held by its own machine
 (`POST /v1/machines/{id}/inbox/{file_id}/send`); to another machine that machine sends it itself (`inbox-send` on the machine
-channel runs `pb send` there, only when it is signed in as the asker). The bytes pass through neither the browser nor the server,
-and the page may close meanwhile.
+channel runs `pb send` there) and the page may close meanwhile. A machine that is signed in as somebody else or not at all answers
+`not_signed_in` before anything is sent; then the page pipes the file (`pipedInboxFile` into `uploadToInbox`, a few MiB in memory)
+with the viewer's own rights and must stay open. A send that has started never changes its way.
 Machines record no sender, so there is no From column.
 Team Inbox requests use the existing `GET /v1/team-inbox/requests` and `POST …/{id}/approve|decline`
 (`expected_generation`); they carry account IDs only, so a request reads "A teammate wants to send…".

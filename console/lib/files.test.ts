@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { displayRequestFiles, liveNames, pickHost, sendInboxFileToMachine, shareNewFile, storedNames, type InboxFile, type InboxRequest } from "@/lib/files"
+import { displayRequestFiles, liveNames, pickHost, sendInboxFile, shareNewFile, storedNames, type InboxFile, type InboxRequest } from "@/lib/files"
 import { inboxBasename } from "@/lib/terminal/inbox-upload"
 import type { MachineChannels } from "@/lib/terminal/machine-channel"
 
@@ -60,33 +60,68 @@ test("canceling cancels the upload", () => {
   expect(calls.canceled).toBe(1)
 })
 
-test("the machine sends its own file; the page starts it once, follows it through a lost connection and words a failure", async () => {
-  const run = async (answers: unknown[]) => {
-    const asked: { send_id?: string }[] = []
-    const progress: number[] = []
-    const request = async (machine: string, workspace: string, ask: { send_id?: string }) => {
-      asked.push(ask)
+const homelab = { id: "machine_1", alias: "homelab" }
+const laptop = { id: "machine_2", label: "laptop" }
+/** Runs one send against the machine's answers in turn (the last one repeats) and says what the page did. */
+async function sendTo(answers: unknown[], upload: { fails?: Error; sourceFails?: boolean } = {}) {
+  const log = { asked: [] as { send_id?: string }[], updates: [] as unknown[], piped: [] as unknown[], uploads: [] as unknown[], released: 0 }
+  const steps = {
+    request: async (_machine: string, _workspace: string, ask: { send_id?: string }) => {
+      log.asked.push(ask)
       const answer = answers.length > 1 ? answers.shift() : answers[0]
       if (answer instanceof Error) throw answer
       return answer
-    }
-    const steps = { request, wait: async () => undefined } as unknown as Parameters<typeof sendInboxFileToMachine>[5]
-    const from = { id: "machine_1", alias: "homelab" }
-    const failed = await sendInboxFileToMachine(from, "personal", { id: "file_1" }, { id: "machine_2", label: "laptop" }, (at) => progress.push(at), steps).then(
-      () => undefined,
-      (error: Error) => error.message,
-    )
-    return { asked, progress, failed }
-  }
-  const sending = { state: "sending", sent: 50, size: 100 }
-  const sent = await run([sending, new Error("lost"), sending, { state: "sent", sent: 100, size: 100 }])
+    },
+    piped: (source: unknown) => {
+      log.piped.push(source)
+      return { failure: () => (upload.sourceFails ? new Error("gone") : undefined), cancel: () => void log.released++ }
+    },
+    upload: (...[to, workspace, files, onProgress]: [{ id: string }, string, unknown[], (progress: object) => void]) => {
+      log.uploads.push([to.id, workspace, files.length])
+      onProgress({ transferredBytes: 1, totalBytes: 4 })
+      return { done: upload.fails ? Promise.reject(upload.fails) : Promise.resolve([]), cancel: () => undefined }
+    },
+    wait: async () => undefined,
+  } as unknown as Parameters<typeof sendInboxFile>[5]
+  const failed = await sendInboxFile(homelab, "personal", item("file_1", "report.pdf"), laptop, (update) => log.updates.push(update), steps).done.then(
+    () => undefined,
+    (error: Error) => error.message,
+  )
+  return { ...log, failed }
+}
+const starting = { state: "starting", sent: 0, size: 100 }
+const sending = { state: "sending", sent: 50, size: 100 }
+
+test("a machine signed in as the person sends its own file; the page starts it once and only follows it", async () => {
+  const sent = await sendTo([starting, sending, new Error("lost"), { state: "sent", sent: 100, size: 100 }])
   expect(sent.failed).toBeUndefined()
-  expect(sent.progress).toEqual([0.5, 0.5, 0.5])
+  expect(sent.updates).toEqual([{ fraction: 0 }, { by: "machine", fraction: 0.5 }, { by: "machine", fraction: 0.5 }])
   expect(new Set(sent.asked.map((ask) => ask.send_id)).size).toBe(1)
   expect(sent.asked[0]).toMatchObject({ action: "inbox-send", file_id: "file_1", machine_id: "machine_2" })
-  expect((await run([{ state: "failed", sent: 0, size: 1, error: "authentication_required" }])).failed).toMatch(/homelab isn’t signed in to Paperboat as you/)
-  expect((await run([new Error("refused")])).failed).toBe("refused")
-  expect((await run([sending, new Error("lost")])).failed).toMatch(/goes on sending; look in laptop’s Inbox/)
+  expect(sent.uploads).toEqual([])
+  expect((await sendTo([sending, new Error("lost")])).failed).toMatch(/look in laptop’s Inbox/)
+})
+
+test("a machine signed in as somebody else or not at all leaves the file to the page, which pipes the named content", async () => {
+  const sent = await sendTo([starting, { state: "not_signed_in", sent: 0, size: 7, etag: "e1", sha256: "s1" }])
+  expect(sent.failed).toBeUndefined()
+  expect(sent.piped).toEqual([{ machineId: "machine_1", workspace: "personal", file: { ...item("file_1", "report.pdf"), size: 7 }, etag: "e1", sha256: "s1" }])
+  expect(sent.uploads).toEqual([["machine_2", "personal", 1]])
+  expect(sent.updates.slice(-2)).toEqual([{ by: "page", fraction: 0 }, { by: "page", fraction: 0.25 }])
+  expect(sent.released).toBe(1)
+})
+
+test("a refusal or a failure never changes the way of a send", async () => {
+  for (const error of ["machine_offline", "authentication_required", undefined]) {
+    const failed = await sendTo([sending, { state: "failed", sent: 50, size: 100, error }])
+    expect(failed.failed).toBeTruthy()
+    expect(failed.uploads).toEqual([])
+  }
+  const refused = await sendTo([new Error("You do not have access to this machine's files.")])
+  expect([refused.failed, refused.uploads]).toEqual(["You do not have access to this machine's files.", []])
+  const notSignedIn = { state: "not_signed_in", sent: 0, size: 7, etag: "e1", sha256: "s1" }
+  expect((await sendTo([notSignedIn], { fails: new Error("laptop is offline.") })).failed).toBe("laptop is offline.")
+  expect((await sendTo([notSignedIn], { fails: new Error("x"), sourceFails: true })).failed).toMatch(/report.pdf couldn’t be read from homelab/)
 })
 
 test("Inbox paths of either kind give the file name", () => {

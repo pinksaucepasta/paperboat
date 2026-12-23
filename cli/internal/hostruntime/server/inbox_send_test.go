@@ -63,6 +63,19 @@ func TestInboxSendRunsOnceAndOutlivesItsAsker(t *testing.T) {
 	finish <- InboxSendFailed{Code: "machine_offline"}
 	ends(machinechannel.InboxSend{State: machinechannel.InboxSendFailed, Sent: 3, Size: 5, Error: "machine_offline"})
 
+	ask.SendID = "signed-out-0123456789"
+	state()
+	<-starts
+	finish <- ErrInboxSendNotSignedIn
+	deadline := time.Now().Add(10 * time.Second)
+	got := state()
+	for ; got.SHA256 == "" && time.Now().Before(deadline); got = state() {
+		time.Sleep(time.Millisecond)
+	}
+	if got.State != machinechannel.InboxSendNotSignedIn || got.Size != 5 || got.Etag == "" || got.SHA256 != "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824" {
+		t.Fatalf("not signed in: %+v", got)
+	}
+
 	other := ask
 	other.MachineID = "machine_3"
 	stranger := asker

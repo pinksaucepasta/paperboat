@@ -52,8 +52,17 @@ export type MachineRequest = {
   grant?: string
 }
 /** How far the machine is with the send `send_id` names; `error` is pb send's code. */
-export type InboxSend = { state: "sending" | "sent" | "failed"; sent: number; size: number; error?: string }
+export type InboxSend = { size: number; sent: number } & (
+  | { state: "starting" | "sending" | "sent" }
+  | { state: "failed"; error?: string }
+  /** The machine is signed in as somebody else or not at all: it sent nothing and will not. */
+  | { state: "not_signed_in"; etag: string; sha256: string }
+)
 export type InboxRange = { name: string; size: number; etag: string; offset: number; length: number }
+
+/** A file another machine holds, read as it is sent: each read continues the last one, or starts over at its offset. */
+export type PipedFile = { name: string; size: number; sha256: string; read(from: number): Promise<Uint8Array<ArrayBuffer>> }
+export type UploadSource = File | PipedFile
 
 export type BrowserTerminalAPI = {
   createIdentity(): Promise<{ id: string; public_key_sha256: string } | { error: string; message: string }>
@@ -81,7 +90,7 @@ export type BrowserTerminalAPI = {
   uploadFile(
     id: string,
     upload: { transfer_id: string; offset: number },
-    file: File,
+    file: UploadSource,
   ): Promise<{ result?: { offset: number; done: boolean }; error?: string; message?: string }>
   /** Inspector channels only (`mode: "inspector"`): one daemon inspector API call. */
   inspectorRequest(
@@ -143,6 +152,22 @@ export type WorkerStopTrigger = "worker-error" | "message-error" | "fatal" | "ca
 // When the page last woke from a freeze (Page Lifecycle `resume`).
 let resumedAt = 0
 if (typeof document !== "undefined") document.addEventListener("resume", () => (resumedAt = performance.now()))
+
+/** A piped file as the worker takes it: it asks the port for the bytes from an offset; no answer in bytes is a failed read. */
+class PortFile {
+  readonly size: number
+  readonly port: MessagePort
+  constructor(file: PipedFile) {
+    const { port1, port2 } = new MessageChannel()
+    port1.onmessage = ({ data }) =>
+      void file.read(data as number).then(
+        (bytes) => port1.postMessage(bytes, [bytes.buffer]),
+        () => port1.postMessage(null),
+      )
+    this.size = file.size
+    this.port = port2
+  }
+}
 
 function nextTask(run: () => void) {
   const { port1, port2 } = new MessageChannel()
@@ -224,9 +249,9 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
       pending.set(id, { resolve: (value) => resolve(value as T), reject, timer, bytes, method })
       pendingBytes += bytes
       try {
-        const transfer = args
-          .filter((arg): arg is Uint8Array => arg instanceof Uint8Array)
-          .map((arg) => arg.buffer as ArrayBuffer)
+        const transfer = args.flatMap((arg): Transferable[] =>
+          arg instanceof Uint8Array ? [arg.buffer as ArrayBuffer] : arg instanceof PortFile ? [arg.port] : [],
+        )
         worker.postMessage({ type: "call", id, method, args, callbackID }, transfer)
       } catch {
         fail("post-failed", method)
@@ -319,7 +344,7 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
         return Promise.resolve({ error: "file_limit", message: "The file request exceeds the upload limit." })
       return call("fileRequest", [id, request], bytes)
     },
-    uploadFile: (id, upload, file) => call("uploadFile", [id, upload, file]),
+    uploadFile: (id, upload, file) => call("uploadFile", [id, upload, file instanceof Blob ? file : new PortFile(file)]),
     inspectorRequest: (id, payload) => {
       const bytes = new TextEncoder().encode(JSON.stringify(payload)).byteLength
       if (bytes > 48 << 10)

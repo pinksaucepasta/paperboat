@@ -56,7 +56,7 @@ for (const [name, delay, mbit] of scenarios) {
     console.log(`RESULT ${JSON.stringify({ label, line: name, what, size: what === "idle" ? undefined : size / MB, ...result })}`)
   }
   await run("idle", 6000)
-  for (const size of [5.7 * MB, 50 * MB, 500 * MB]) for (const what of ["upload", "download"]) await run(what, size)
+  for (const size of [5.7 * MB, 50 * MB, 500 * MB]) for (const what of ["upload", "download", ...(label === "new" ? ["pipe"] : [])]) await run(what, size)
   if (mbit && label === "new") {
     // The way from the browser to the edge is gone for 5 seconds, and every connection on it with it.
     const cut = ["INPUT", "-p", "tcp", "--dport", new URL(browser_url.replace("wss:", "https:")).port, "-j", "REJECT", "--reject-with", "tcp-reset"]

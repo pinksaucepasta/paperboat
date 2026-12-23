@@ -2,6 +2,10 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
 	"path/filepath"
 	"sync"
 	"time"
@@ -24,6 +28,9 @@ const (
 type InboxSendFailed struct{ Code string }
 
 func (e InboxSendFailed) Error() string { return "inbox send failed: " + e.Code }
+
+// ErrInboxSendNotSignedIn: the machine is not signed in as the asker, and nothing was sent.
+var ErrInboxSendNotSignedIn = errors.New("this machine is not signed in as the asker")
 
 // inboxSends are the Inbox files this machine sends on to other machines because a browser asked it to. They belong to
 // the machine, not to the browser's connection, so they go on when the page closes.
@@ -72,7 +79,7 @@ func (d *Dispatcher) sendInboxFile(authorization Authorization, root string, req
 	if s.sends == nil {
 		s.sends, s.running = map[string]*inboxSend{}, make(chan struct{}, maxRunningInboxSends)
 	}
-	send := &inboxSend{user: authorization.UserID, file: request.FileID, machine: request.MachineID, state: machinechannel.InboxSend{State: machinechannel.InboxSendSending, Size: file.Size}}
+	send := &inboxSend{user: authorization.UserID, file: request.FileID, machine: request.MachineID, state: machinechannel.InboxSend{State: machinechannel.InboxSendStarting, Size: file.Size}}
 	s.sends[request.SendID] = send
 	go func() {
 		defer safego.Report()
@@ -80,12 +87,20 @@ func (d *Dispatcher) sendInboxFile(authorization Authorization, root string, req
 		defer func() { <-s.running }()
 		err := d.config.SendInboxFile(context.Background(), send.user, send.machine, filepath.Join(root, file.Name), func(sent int64) {
 			s.mu.Lock()
-			send.state.Sent = min(max(send.state.Sent, sent), send.state.Size)
+			send.state.State, send.state.Sent = machinechannel.InboxSendSending, min(max(send.state.Sent, sent), send.state.Size)
 			s.mu.Unlock()
 		})
+		var content machinechannel.InboxSend
+		if errors.Is(err, ErrInboxSendNotSignedIn) {
+			content, err = inboxContent(root, send.file)
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		send.ended = time.Now()
+		if content.State != "" {
+			send.state = content
+			return
+		}
 		if err == nil {
 			send.state.State, send.state.Sent = machinechannel.InboxSendSent, send.state.Size
 			return
@@ -96,4 +111,18 @@ func (d *Dispatcher) sendInboxFile(authorization Authorization, root string, req
 		}
 	}()
 	return result(send.state)
+}
+
+// inboxContent names the file's content for a browser that carries it instead.
+func inboxContent(root, id string) (machinechannel.InboxSend, error) {
+	handle, file, err := inbox.Open(root, id)
+	if err != nil {
+		return machinechannel.InboxSend{}, err
+	}
+	defer handle.Close()
+	digest := sha256.New()
+	if n, err := io.Copy(digest, handle); err != nil || n != file.Size {
+		return machinechannel.InboxSend{}, errors.Join(errInboxFileChanged, err)
+	}
+	return machinechannel.InboxSend{State: machinechannel.InboxSendNotSignedIn, Size: file.Size, Etag: inboxEtag(file), SHA256: hex.EncodeToString(digest.Sum(nil))}, nil
 }

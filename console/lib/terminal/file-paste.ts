@@ -1,4 +1,4 @@
-import type { BrowserTerminalAPI } from "./browser-terminal-wasm"
+import type { BrowserTerminalAPI, UploadSource } from "./browser-terminal-wasm"
 
 export const FILE_TRANSFER_MAX_BATCH_FILES = 10
 const FILE_TRANSFER_RECONNECT_MS = 30_000
@@ -42,7 +42,7 @@ type TransferManifest = {
 }
 
 type PreparedFile = {
-  file: File
+  file: UploadSource
   sha256: string
   transferID?: string
 }
@@ -318,7 +318,7 @@ export class FilePasteUploader {
    * machine for that app to collect (a delivery the server holds under this terminal session): nothing is published,
    * the paths are empty, and the upload is done once the machine has them all.
    */
-  async upload(files: File[], appId?: string): Promise<string> {
+  async upload(files: UploadSource[], appId?: string): Promise<string> {
     if (this.active) throw new FilePasteError("busy")
     if (!files.length) throw new FilePasteError("invalid_request")
     let settle!: () => void
@@ -347,6 +347,10 @@ export class FilePasteUploader {
 
       for (let index = 0; index < chosen.length; index++) {
         const file = chosen[index]
+        if ("sha256" in file) {
+          operation.prepared.push({ file, sha256: file.sha256 })
+          continue
+        }
         this.onProgress({
           phase: "hashing",
           fileNumber: index + 1,
@@ -655,7 +659,7 @@ export class FilePasteUploader {
   }
 }
 
-export function validateBatch(files: File[], policy: FilePastePolicy): void {
+export function validateBatch(files: { size: number }[], policy: FilePastePolicy): void {
   if (files.length > policy.max_batch_files) throw new FilePasteError("batch_limit")
   let total = 0
   for (const file of files) {

@@ -234,6 +234,10 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 		}
 		return friendlyCommandError(forTransferMachine(ctx.Context, client, sessionID, destination.Alias, err))
 	}
+	if jsonOutput {
+		// The first event says the send was accepted: a refused sign-in or destination ends before it.
+		newSendTransferOutput(cobraCommand.ErrOrStderr(), true, batchTotal(prepared.Sources)).writeProgress(false)
+	}
 	if acceptance.Stored {
 		return sendStoredFiles(ctx.Context, cobraCommand, client, acceptance, prepared.Sources, list.key, destination.Alias, jsonOutput)
 	}

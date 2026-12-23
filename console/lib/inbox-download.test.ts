@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { ApiError } from "@/lib/api"
-import { inboxDownload, rangesInFlight, type Sink } from "@/lib/inbox-download"
+import { inboxDownload, pipedInboxFile, rangesInFlight, type Sink } from "@/lib/inbox-download"
 import type { BrowserTerminalAPI, MachineRequest } from "@/lib/terminal/browser-terminal-wasm"
 import { ChannelClosed, machineChannels } from "@/lib/terminal/machine-channel"
 
@@ -31,7 +31,7 @@ function fixture(size: number, fail: (offset: number) => Error | undefined | voi
   }
   const progress: number[] = []
   const download = inboxDownload({ machineId: "machine_1", workspace: "personal", file: { id: "0123456789abcdef", name: "report.pdf", size } }, (bytes) => progress.push(bytes), steps)
-  return { state, progress, download }
+  return { state, progress, download, steps }
 }
 
 const intact = async (blob: Blob, size: number) => {
@@ -56,6 +56,30 @@ test("about a second of the line is in flight, whatever its speed and length", (
   expect(rangesInFlight(16 * MiB, 350)).toBe(16)
   expect(rangesInFlight(2 * MiB, 16_000)).toBe(2) // 1 Mbit/s
   expect(rangesInFlight(MiB, 0)).toBe(16)
+})
+
+test("a piped file is read as it is sent on: in order, only a few ranges ahead, again from where the receiver stands", async () => {
+  const size = 40 * MiB + 5
+  const { state, steps } = fixture(size)
+  const file = pipedInboxFile({ machineId: "m", workspace: "personal", file: { id: "f", name: "report.pdf", size }, etag: "v1", sha256: "s" }, steps)
+  const check = (data: Uint8Array, from: number) => data[0] === from % 251 && data.at(-1) === (from + data.length - 1) % 251
+  let at = 0
+  for (; at < 3 * MiB; at += MiB) expect(check(await file.read(at), at)).toBe(true)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(state.asks.length).toBeLessThanOrEqual(3 + 17) // the receiver stands still: 16 ranges and one handed over, not the file
+  // The receiver kept less than it was given.
+  for (at = MiB + 100; at < size; ) {
+    const data = await file.read(at)
+    expect(data.length).toBe(Math.min(MiB, size - at))
+    expect(check(data, at)).toBe(true)
+    at += data.length
+  }
+  expect(at).toBe(size)
+  file.cancel()
+
+  state.etag = "v2"
+  await expect(file.read(0)).rejects.toMatchObject({ code: "inbox_file_changed" })
+  expect(file.failure()).toBeInstanceOf(ApiError)
 })
 
 test("an empty file is a file", async () => {

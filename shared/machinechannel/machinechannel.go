@@ -69,9 +69,13 @@ type InboxRange struct {
 
 // The states of an InboxSend.
 const (
-	InboxSendSending = "sending"
-	InboxSendSent    = "sent"
-	InboxSendFailed  = "failed"
+	InboxSendStarting = "starting" // whether the machine can send for the asker is not known yet
+	InboxSendSending  = "sending"
+	InboxSendSent     = "sent"
+	InboxSendFailed   = "failed"
+	// InboxSendNotSignedIn: the machine is signed in as somebody else or not at all, so it sent nothing and will not. The
+	// asker's browser may carry the file with the asker's own rights; Etag and SHA256 name the content.
+	InboxSendNotSignedIn = "not_signed_in"
 )
 
 // InboxSend answers ActionInboxSend.
@@ -80,6 +84,9 @@ type InboxSend struct {
 	Sent  int64  `json:"sent"`
 	Size  int64  `json:"size"`
 	Error string `json:"error,omitempty"` // pb send's error code
+	// Etag and SHA256 (hex) come with InboxSendNotSignedIn.
+	Etag   string `json:"etag,omitempty"`
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 // Scopes are the credential scopes of a channel.

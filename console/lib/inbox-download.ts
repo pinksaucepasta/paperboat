@@ -1,5 +1,6 @@
 import type { InboxFile } from "@/lib/files"
 import { ApiError } from "@/lib/api"
+import type { PipedFile } from "@/lib/terminal/browser-terminal-wasm"
 import { ChannelClosed, machines, type MachineChannels } from "@/lib/terminal/machine-channel"
 
 /**
@@ -81,7 +82,8 @@ export type InboxDownload = {
 const canceled = () => new DOMException("Canceled.", "AbortError")
 
 export function inboxDownload(
-  source: { machineId: string; workspace: string; file: Pick<InboxFile, "id" | "name" | "size"> },
+  /** `from` and `etag`: only the rest of that content, from there. */
+  source: { machineId: string; workspace: string; file: Pick<InboxFile, "id" | "name" | "size">; from?: number; etag?: string },
   onProgress: (receivedBytes: number, totalBytes: number) => void,
   steps: { read: MachineChannels["read"]; sink: (size: number) => Promise<Sink>; wait: (ms: number) => Promise<unknown> } = {
     read: machines.read,
@@ -91,10 +93,10 @@ export function inboxDownload(
 ): InboxDownload {
   let sink: Sink | undefined
   let stopped = false
-  let written = 0
+  let written = source.from ?? 0
   let inFlight = 4
   let size = source.file.size
-  let etag: string | undefined
+  let etag = source.etag
   let name = source.file.name
 
   const read = async (offset: number) => {
@@ -121,6 +123,7 @@ export function inboxDownload(
         if (stopped) throw canceled()
         if (etag === undefined) ({ etag, size, name } = range)
         await sink.write(data)
+        if (stopped) throw canceled()
         written += data.byteLength
         onProgress(written, size)
       } while (written < size)
@@ -164,5 +167,73 @@ export function inboxDownload(
       discard()
     },
     discard,
+  }
+}
+
+/**
+ * An Inbox file for `uploadToInbox` to send on while it arrives: the download above, handed over range by range, so the
+ * page holds only the ranges in flight. The machine named its content (`etag`, `sha256`), which the receiver checks.
+ */
+export function pipedInboxFile(
+  source: { machineId: string; workspace: string; file: Pick<InboxFile, "id" | "name" | "size">; etag: string; sha256: string },
+  steps?: { read: MachineChannels["read"]; wait: (ms: number) => Promise<unknown> },
+): PipedFile & { /** Why the machine's side ended, if it did. */ failure: () => Error | undefined; cancel: () => void } {
+  let download: InboxDownload | undefined
+  let next = -1
+  let failure: Error | undefined
+  let reader: { resolve: (data: Uint8Array<ArrayBuffer>) => void; reject: (error: Error) => void } | undefined
+  let held: { data: Uint8Array<ArrayBuffer>; taken: () => void } | undefined
+
+  const handOver = () => {
+    if (!reader || !held) return
+    next += held.data.byteLength
+    reader.resolve(held.data)
+    held.taken()
+    reader = held = undefined
+  }
+  const stop = () => {
+    download?.cancel()
+    held?.taken()
+    reader?.reject(canceled())
+    download = reader = held = undefined
+  }
+  const start = (from: number) => {
+    stop()
+    next = from
+    failure = undefined
+    const sink: Sink = {
+      write: (data) =>
+        new Promise((taken) => {
+          held = { data, taken }
+          handOver()
+        }),
+      finish: async () => new Blob(),
+      discard: async () => undefined,
+    }
+    const current = (download = inboxDownload({ ...source, from }, () => undefined, {
+      read: steps?.read ?? machines.read,
+      wait: steps?.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+      sink: async () => sink,
+    }))
+    current.run().catch((error: Error) => {
+      if (download !== current) return
+      failure = error
+      reader?.reject(error)
+      reader = undefined
+    })
+  }
+  return {
+    name: source.file.name,
+    size: source.file.size,
+    sha256: source.sha256,
+    read(from) {
+      if (from !== next || failure || !download) start(from)
+      return new Promise((resolve, reject) => {
+        reader = { resolve, reject }
+        handOver()
+      })
+    },
+    failure: () => failure,
+    cancel: stop,
   }
 }

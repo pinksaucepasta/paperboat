@@ -20,15 +20,40 @@ func TestInboxSendChild(t *testing.T) {
 	if !ok {
 		t.Skip("run by TestInboxSendReadsProgressAndRefusal")
 	}
+	category := "conflict"
+	if strings.HasSuffix(code, "authentication_required") {
+		category = "authentication"
+	}
+	refuse := func(code string) {
+		fmt.Fprintf(os.Stdout, `{"ok":false,"error":{"code":%q,"category":%q}}`, code, category)
+		os.Exit(1)
+	}
+	if early, ok := strings.CutPrefix(code, "early "); ok {
+		refuse(early)
+	}
 	fmt.Fprintln(os.Stderr, `{"event":"transfer_progress","bytes_sent":3}`)
 	fmt.Fprintln(os.Stderr, "not json")
 	fmt.Fprintln(os.Stderr, `{"event":"transfer_progress","bytes_sent":5}`)
 	fmt.Fprintln(os.Stderr, strings.Repeat("x", 1<<20))
 	if code != "" {
-		fmt.Fprintf(os.Stdout, `{"ok":false,"error":{"code":%q}}`, code)
-		os.Exit(1)
+		refuse(code)
 	}
 	os.Exit(0)
+}
+
+// Only a refusal before the first byte says the machine is not signed in as the asker; the same code later is a failure.
+func TestInboxSendNotSignedInIsKnownBeforeAnythingIsSent(t *testing.T) {
+	for code, want := range map[string]error{
+		"early authentication_required": server.ErrInboxSendNotSignedIn,
+		"authentication_required":       server.InboxSendFailed{Code: "authentication_required"},
+		"early machine_offline":         server.InboxSendFailed{Code: "machine_offline"},
+	} {
+		command := exec.Command(os.Args[0], "-test.run=^TestInboxSendChild$")
+		command.Env = append(os.Environ(), "PAPERBOAT_TEST_INBOX_SEND="+code)
+		if err := runInboxSend(command, func(int64) {}); !errors.Is(err, want) {
+			t.Errorf("%s: %v, want %v", code, err, want)
+		}
+	}
 }
 
 func TestInboxSendReadsProgressAndRefusal(t *testing.T) {

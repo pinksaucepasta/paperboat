@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react"
 import { useWorkspace, type Machine } from "@/lib/api"
 import type { PhoneMachine } from "@/lib/phones"
 import { InboxUploadFailed, uploadToInbox } from "@/lib/terminal/inbox-upload"
-import { fileKeys, sendInboxFileToMachine, sendInboxFileToPhone, type InboxFile } from "@/lib/files"
+import { fileKeys, sendInboxFile, sendInboxFileToPhone, type InboxFile, type InboxSendUpdate } from "@/lib/files"
 import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { Choice } from "@/components/choice"
@@ -19,7 +19,14 @@ import { useShellState } from "@/lib/use-shell-state"
 /** What a row shows of a file: one from this browser, or one already in a machine's Inbox. */
 type Item = { name: string; size: number }
 type Upload = { file: Item; progress: number; state: "waiting" | "sending" | "sent" | "failed"; error?: string }
-type Run = { destination: Destination; /** The machine that holds the files for a phone. */ holder?: string; uploads: Upload[] }
+type Run = {
+  destination: Destination
+  /** The machine that holds the files for a phone. */
+  holder?: string
+  /** Who carries an Inbox file, once it is known. */
+  by?: InboxSendUpdate["by"]
+  uploads: Upload[]
+}
 
 /** `choose`: no machine is in context (the Choose machine page), so none is picked until the person picks. */
 export function SendFilesButton({
@@ -79,7 +86,8 @@ const files = (count: number) => `${count} ${count === 1 ? "file" : "files"}`
 
 /** Sent files and failures across the runs, in the status line's words. */
 function statusLine(runs: Run[], busy: boolean, from?: string) {
-  if (busy && from) return `${from} is sending it. You can close this.`
+  if (busy && runs.some((run) => run.by === "page")) return "Keep this page open until it is done."
+  if (busy && from && runs.some((run) => run.by === "machine")) return `${from} is sending it. You can close this.`
   if (runs.length > 1) {
     if (busy) return `Sending to ${runs.length} machines…`
     const failed = runs.filter((run) => run.uploads.some((entry) => entry.state === "failed")).length
@@ -171,7 +179,8 @@ function FileDropZone({
  * until Paperboat is open on it.
  *
  * With `inbox` the file is already in a machine's Inbox ("Send to…" on its row): that machine sends it to another machine
- * itself, or holds its own copy for a phone. Nothing passes through the browser, which may close meanwhile.
+ * itself, or holds its own copy for a phone, and the page may close meanwhile. Only a machine that isn't signed in as this
+ * person can't: then the page carries the file to the other machine.
  */
 export function SendFilesDialog({
   machine,
@@ -227,9 +236,12 @@ export function SendFilesDialog({
       if (inbox && target.kind === "phone") {
         await sendInboxFileToPhone(inbox.machine.id, inbox.file.id, target.id, workspace?.id ?? "personal")
       } else if (inbox) {
-        await sendInboxFileToMachine(inbox.machine, workspace?.id ?? "personal", inbox.file, target, (progress) =>
-          update(run, [{ progress }]),
-        )
+        const send = sendInboxFile(inbox.machine, workspace?.id ?? "personal", inbox.file, target, ({ by, fraction }) => {
+          update(run, [{ progress: fraction }])
+          setRuns((current) => current.map((entry, at) => (at === run ? { ...entry, by } : entry)))
+        })
+        cancels.current.push(send.cancel)
+        await send.done
       } else {
         // One connection per machine; it takes the files in batches, one after another, shown as one list.
         const upload = uploadToInbox(
