@@ -207,6 +207,17 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 			return fmt.Errorf("%w: %w", commandError("unsupported self-host operating system"), err)
 		}
 		fmt.Fprintln(out, "Supported self-host operating system and architecture.")
+		api, token, err := joinLine(fs)
+		if err != nil {
+			return err
+		}
+		if strings.HasPrefix(token, containers.MainCodePrefix) {
+			parts, err := containers.CodeParts(ctx, api, "", token)
+			if err != nil {
+				return joinError(err)
+			}
+			return runnable(parts, false)
+		}
 		joiner, err := joinerFromFlags(fs)
 		if err != nil || joiner == nil {
 			return err
@@ -334,6 +345,14 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 			return err
 		}
 	}
+	if api, token, err := joinLine(fs); err != nil {
+		return err
+	} else if strings.HasPrefix(token, containers.MainCodePrefix) {
+		return installMachine(ctx, fs, *dir, api, token, containers.Images{Relay: *relayImage, Edge: *edgeImage}, *noService, out)
+	}
+	if _, err := containers.LoadMachine(*dir); !errors.Is(err, os.ErrNotExist) {
+		return commandError("this machine runs Paperboat from " + settingsPath + ": change the file and run pbh apply")
+	}
 	sentry, err := sentryFromFlags(fs)
 	if err != nil {
 		return err
@@ -444,7 +463,7 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 		return nil
 	}
 	if joiner != nil {
-		return completeJoin(ctx, joiner, *dir, out)
+		return completeJoin(ctx, joiner.Add, *dir, "This server is added. The console shows it, and there you choose what it runs.", out)
 	}
 	fmt.Fprintln(out, "Paperboat self-host installed. No account or workspace is assigned yet.")
 	return run(ctx, []string{"selfhost", "code", "--state-dir", *dir}, out)

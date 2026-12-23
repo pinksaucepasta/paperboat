@@ -51,6 +51,9 @@ func machinesOnPostgres(t *testing.T) (context.Context, *Machines) {
 	}
 	clean()
 	t.Cleanup(clean)
+	if _, err := store.Pool().Exec(ctx, `INSERT INTO paperboat.operator_accounts(id,email,password_hash,status,role) VALUES('operator_1','operator_1@example.test','x','active','admin') ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
 	return ctx, &Machines{Store: store, Nodes: selfhost.New(store, "0123456789abcdef0123456789abcdef"), Audit: audit.NewWriter(store), Now: time.Now, PreviewDomain: "preview.example.test"}
 }
 

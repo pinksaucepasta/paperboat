@@ -58,6 +58,9 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	images := containers.ServerImages{}
 	fs.StringVar(&images.Server, "server-image", "", "server container image (default: the one this pbh release lists)")
 	fs.StringVar(&images.Proxy, "proxy-image", "", "Caddy container image (default: the one this pbh release lists)")
+	node := containers.Images{}
+	fs.StringVar(&node.Relay, "relay-image", "", "relay container image (default: the one this pbh release lists)")
+	fs.StringVar(&node.Edge, "edge-image", "", "edge container image (default: the one this pbh release lists)")
 	if done, err := parseFlags(fs, args, out); done {
 		return err
 	}
@@ -85,6 +88,18 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	here, err := partsHere(file)
 	if err != nil {
 		return err
+	}
+	if err := runnable(here, true); err != nil {
+		return err
+	}
+	if err := releaseImages(map[string]*string{"relay": &node.Relay, "edge": &node.Edge}); err != nil {
+		return err
+	}
+	if !slices.Contains(here, installation.Server) {
+		if containers.ServerInstalled(*dir) {
+			return commandError("the server runs on this machine and pbh cannot take a single part away: put it back into " + installation.PartsHere + ", or run pbh uninstall")
+		}
+		return applyOtherMachine(ctx, *dir, file, here, node, *check, *noService, out)
 	}
 	upgrade, err := upgradeFromFlags(fs, file.Get)
 	if err != nil {
@@ -115,10 +130,9 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if existing && c.Domain != previous.Domain {
 		return commandError(fmt.Sprintf("PAPERBOAT_DOMAIN is %s on this installation and cannot change", previous.Domain))
 	}
-	for _, part := range here {
-		if part != installation.Server {
-			return commandError(fmt.Sprintf("this pbh cannot run the %s here yet; take it out of %s", part, installation.PartsHere))
-		}
+	api := "https://" + c.APIHost()
+	if _, err := joinedMachine(*dir, api, here); err != nil {
+		return err
 	}
 	if !*noService {
 		if err := ensureServerImages(ctx, c, file, out); err != nil {
@@ -136,8 +150,37 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if *check {
 		return checkSettings(ctx, *dir, c, env, out)
 	}
-	return applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, envFile: env,
-		upgrade: upgrade, schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out)
+	c.BehindEdge = slices.Contains(here, installation.Node)
+	if err := applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, envFile: env,
+		upgrade: upgrade, schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out); err != nil {
+		return err
+	}
+	if err := containers.WriteShownSettings(*dir, shownSettings(file, known)); err != nil || *noService {
+		return err
+	}
+	machine := machineInstall{dir: *dir, server: api, address: file.Get(installation.Address), parts: here, images: node}
+	if c.TLS == containers.TLSInternal {
+		machine.controlCA = containers.ProxyCAFile(*dir)
+	}
+	return applyMachine(ctx, machine, out)
+}
+
+// shownSettings is the file for the admin panel. A value is shown only when it is known to be no secret.
+func shownSettings(file *settings.File, known containers.ServerSettingNames) []installation.ShownSetting {
+	shown := []installation.ShownSetting{}
+	for _, s := range file.All() {
+		name, isFile := strings.CutSuffix(s.Name, "_FILE")
+		hidden := isFile || slices.Contains(known.Secrets, name) || !installation.PbhReads(name) && !slices.Contains(known.Plain, name) || name == installation.RegistryToken ||
+			strings.HasSuffix(name, "_PROXY") && strings.Contains(s.Value, "@")
+		for _, prefix := range []string{installation.DNSPrefix, installation.BackupToPrefix, installation.BackupAlsoPrefix, installation.StorageToS3Prefix} {
+			hidden = hidden || strings.HasPrefix(name, prefix) && name != installation.DNSProvider
+		}
+		if hidden {
+			s.Value = ""
+		}
+		shown = append(shown, installation.ShownSetting{Name: name, Value: s.Value, Secret: hidden})
+	}
+	return shown
 }
 
 // checkSettings is pbh apply --check: the new server checks the settings itself, on a copy.

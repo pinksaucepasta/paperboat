@@ -28,20 +28,30 @@ printf 'FROM debian:bookworm-slim\nRUN apt-get update && apt-get install -y --no
 docker run --rm --entrypoint htpasswd httpd:2 -Bbn reader registry-token >"$work/htpasswd"
 docker run -d --name pb-test-registry -p 127.0.0.1:5000:5000 -v "$work/htpasswd:/htpasswd:ro" -e REGISTRY_AUTH=htpasswd \
   -e REGISTRY_AUTH_HTPASSWD_REALM=test -e REGISTRY_AUTH_HTPASSWD_PATH=/htpasswd registry:2 >/dev/null
-image=127.0.0.1:5000/pb-test/server
+registry=127.0.0.1:5000/pb-test image=$registry/server
+for role in relay edge; do
+  mkdir -p "$work/$role"
+  (cd "$root/$role" && CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=2026.12.24.1 -X main.commit=$(git rev-parse HEAD)" -o "$work/$role/paperboat-$role" "./cmd/paperboat-$role")
+  # the published image's last stage around the binary that was just built
+  sed -n '/ AS runtime$/,$p' "$root/$role/deploy/Dockerfile" | sed -E '/tailscale.LICENSE/d; s#^COPY --from=[a-z-]+ /out/#COPY #' >"$work/$role/Dockerfile"
+  docker build -q -t "$registry/$role:1" --build-arg PAPERBOAT_VERSION=2026.12.24.1 --build-arg PAPERBOAT_COMMIT="$(git rev-parse HEAD)" "$work/$role" >/dev/null
+done
+command -v nft >/dev/null || sudo apt-get install -y -q nftables >/dev/null
 docker build -q -t "$image:1" "$work" >/dev/null
 docker tag "$image:1" "$image:2"
 for _ in $(seq 30); do curl -fsS -u reader:registry-token -o /dev/null http://127.0.0.1:5000/v2/ && break; sleep 1; done
 docker login -u reader --password-stdin 127.0.0.1:5000 <<<registry-token >/dev/null 2>&1
 docker push -q "$image:1" >/dev/null
 docker push -q "$image:2" >/dev/null
+docker push -q "$registry/relay:1" >/dev/null
+docker push -q "$registry/edge:1" >/dev/null
 docker logout 127.0.0.1:5000 >/dev/null
-digest=$(docker image inspect -f '{{index .RepoDigests 0}}' "$image:1")
-docker rmi -f "$image:1" "$image:2" >/dev/null # so pbh has to fetch them
+listed() { echo "$registry/$1:1@$(docker image inspect -f '{{index .RepoDigests 0}}' "$registry/$1:1" | sed 's/.*@//')"; }
+printf '{"version":"development","images":{"server":"%s","relay":"%s","edge":"%s","caddy":"%s"}}\n' "$(listed server)" "$(listed relay)" "$(listed edge)" "$proxy" >"$work/images.json"
+docker rmi -f "$image:1" "$image:2" >/dev/null # so pbh has to fetch them; relay and edge are public images, which need no login
 (cd "$root/helper" && CGO_ENABLED=0 go build -trimpath -o "$work/pbh" ./cmd/pbh)
 sudo install -D -m 0755 "$work/pbh" /usr/local/lib/paperboat-selfhost/pbh
-printf '{"version":"development","images":{"server":"%s:1@%s","caddy":"%s"}}\n' "$image" "${digest#*@}" "$proxy" |
-  sudo install -m 0644 /dev/stdin /usr/local/lib/paperboat-selfhost/images.json
+sudo install -m 0644 "$work/images.json" /usr/local/lib/paperboat-selfhost/images.json
 sudo install -m 0755 "$work/pbh" /usr/local/bin/pbh
 
 step "a database"
@@ -101,6 +111,18 @@ echo "PAPERBOAT_TYPO=1" | sudo tee -a "$settings" >/dev/null
 if pbh apply 2>"$work/refused"; then fail "a name nobody knows was accepted"; fi
 grep -q PAPERBOAT_TYPO "$work/refused" || fail "the refusal does not name it: $(cat "$work/refused")"
 answers || fail "a refused apply stopped the server"
+
+step "a node beside the server"
+sudo sed -i '/PAPERBOAT_TYPO/d; s/^PAPERBOAT_PARTS=.*/PAPERBOAT_PARTS=server,node/' "$settings"
+echo "PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)" | sudo tee -a "$settings" >/dev/null # a private one
+pbh apply --force --server-image "$image:2"
+answers || fail "the server does not answer behind the edge"
+[ -n "$(sudo ss -Hltnp 'sport = :443' | grep paperboat-edge)" ] || fail "port 443 is not the edge's: $(sudo ss -ltnp 'sport = :443')"
+running() { docker ps -q --filter ancestor="$registry/relay:1" --filter ancestor="$registry/edge:1" | sort; }
+nodes=$(running)
+[ "$(echo "$nodes" | wc -w)" = 2 ] || fail "relay and edge do not both run"
+pbh apply --server-image "$image:2"
+[ "$(running)" = "$nodes" ] || fail "an apply without a change replaced the node"
 
 step "uninstall leaves nothing"
 pbh uninstall --remove-data --confirm-remove-data

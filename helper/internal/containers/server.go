@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
@@ -104,6 +105,15 @@ func ServerSecretsDir(dir string) string { return filepath.Join(dir, "server", "
 
 // serverDataDir is the server's own writable state (the keys it generates on first start).
 func serverDataDir(dir string) string { return filepath.Join(dir, "server", "data") }
+
+// WriteShownSettings leaves the settings where the server reads them for the admin panel.
+func WriteShownSettings(dir string, shown []installation.ShownSetting) error {
+	data, err := json.Marshal(shown)
+	if err != nil {
+		return err
+	}
+	return WritePrivateFile(filepath.Join(serverDataDir(dir), installation.ShownSettingsFile), data)
+}
 
 func caddyfilePath(dir string) string { return filepath.Join(dir, "server", "Caddyfile") }
 

@@ -197,7 +197,7 @@ func TestServerUninstallRemovesTheInstallationAndKeepsItWhenDataStays(t *testing
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatal("stopping the containers removed the data")
 	}
-	if err := removeServerLocal(dir); err != nil {
+	if err := removeMainLocal(dir); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
