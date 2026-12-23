@@ -72,7 +72,7 @@ before=$(started)
 [ "$(q 'select count(*) from paperboat.users')" = 50 ] || fail "data lost"
 [ "$(on a pg_lsclusters -h | awk '{ print $2 }')" = paperboat ] || fail "another cluster appeared"
 [ "$(q 'show data_checksums')" = on ] || fail "no data checksums"
-[ "$(q "select datlocprovider || datlocale from pg_database where datname = 'paperboat'")" = bC.UTF-8 ] || fail "not the built-in locale"
+[ "$(q "select datlocprovider::text || datlocale from pg_database where datname = 'paperboat'")" = bC.UTF-8 ] || fail "not the built-in locale"
 on a pg_ctlcluster 17 paperboat stop
 [ "$(it a install)" = "$dsn" ] || fail "install over a stopped database"
 
