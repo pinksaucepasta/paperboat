@@ -1,17 +1,6 @@
-"use client"
+import { redirect } from "next/navigation"
 
-import { useRouter } from "next/navigation"
-import { useEffect } from "react"
-import { operatorQuery, useApiQuery, type Operator } from "@/lib/api"
-import { pagesFor } from "@/lib/sections"
-
-/** The panel opens on the first page this role may read. */
+/** The panel opens on the Overview. */
 export default function Home() {
-  const router = useRouter()
-  const me = useApiQuery<Operator>(operatorQuery.key, operatorQuery.path)
-  useEffect(() => {
-    const first = me.data ? pagesFor(me.data.role)[0] : undefined
-    if (first) router.replace(first.href)
-  }, [me.data, router])
-  return null
+  redirect("/overview")
 }

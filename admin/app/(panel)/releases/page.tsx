@@ -9,7 +9,7 @@ import { OldestAllowed } from "@/components/releases/oldest"
 import { CurrentRelease, RollOutDialog, SignedFileDialog, targetName } from "@/components/releases/rollout"
 import { CopyButton } from "@/components/copy-button"
 import { Button } from "@/components/ui/button"
-import { useApiQuery, useCan, type Data, type Schemas } from "@/lib/api"
+import { useApiQuery, useCan, useFeature, type Data, type Schemas } from "@/lib/api"
 import { formatCount, formatPlatform } from "@/lib/format"
 import { byVersion, type Request, type SignedDecision } from "@/lib/releases"
 
@@ -22,10 +22,12 @@ const asked = (r: Request) => {
 }
 
 export default function ReleasesPage() {
-  const admin = useCan("admin")
+  // A server someone runs themselves gets its releases from us: it has only versions and updates to show.
+  const publishes = useFeature("releases")
+  const admin = useCan("admin") && publishes
   const [dialog, setDialog] = useState<"sign" | "roll-out">()
   const versions = useApiQuery<Data<"/v1/admin/fleet/versions">>(["fleet-versions"], "/v1/admin/fleet/versions", 60_000)
-  const rollouts = useApiQuery<Data<"/v1/admin/fleet/rollouts">>(["fleet-rollouts"], "/v1/admin/fleet/rollouts", 60_000)
+  const rollouts = useApiQuery<Data<"/v1/admin/fleet/rollouts">>(["fleet-rollouts"], publishes ? "/v1/admin/fleet/rollouts" : null, 60_000)
   const newest = useApiQuery<Schemas["AdminClientUpdatePolicy"]>(["oldest", "pb"], admin ? "/v1/admin/client-update-policy" : null)
   // Signing is optional: a server without it answers that it is not set up, and the page leaves it out.
   const requests = useApiQuery<{ requests: Request[] }>(["signing", "requests"], admin ? "/v1/admin/release-authority/requests?limit=200" : null, 60_000)
@@ -52,7 +54,12 @@ export default function ReleasesPage() {
             ),
           }))}
       />
-      {rollouts.isError && !rollouts.data ? <ErrorBlock what="the current release" error={rollouts.error} retry={() => rollouts.refetch()} /> : <CurrentRelease rollout={current} latest={newest.data?.latest_version} signed={signed} />}
+      {publishes &&
+        (rollouts.isError && !rollouts.data ? (
+          <ErrorBlock what="the current release" error={rollouts.error} retry={() => rollouts.refetch()} />
+        ) : (
+          <CurrentRelease rollout={current} latest={newest.data?.latest_version} signed={signed} />
+        ))}
       <Panel
         title="Who runs what"
         action={
@@ -72,7 +79,7 @@ export default function ReleasesPage() {
             rowKey={(r) => `${r.official}/${r.version}`}
             empty="No machine has said its version yet."
             columns={[
-              { header: "Version", cell: (r) => <Name href={r.version ? `/machines?version=${encodeURIComponent(r.version)}` : undefined} title={r.version || "Unknown"} below={r.official ? (r.version === current?.version ? "Current release" : undefined) : "Not one of our releases"} /> },
+              { header: "Version", cell: (r) => <Name href={r.version ? `/machines?version=${encodeURIComponent(r.version)}` : undefined} title={r.version || "Unknown"} below={!publishes ? undefined : !r.official ? "Not one of our releases" : r.version === current?.version ? "Current release" : undefined} /> },
               {
                 header: "Share",
                 className: "w-40 sm:w-56",

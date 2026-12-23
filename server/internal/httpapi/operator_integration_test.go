@@ -331,14 +331,14 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	if r := request("POST", "/v1/operator/logout", "{}", false); r.Code != 403 {
 		t.Fatalf("operator logout accepted without CSRF: %d", r.Code)
 	}
-	if r := request("GET", "/v1/operator/me", "", false); r.Code != 200 || !strings.Contains(r.Body.String(), `"billing":false`) {
-		t.Fatalf("a server without Stripe says it sells plans: %d %s", r.Code, r.Body.String())
+	if r := request("GET", "/v1/operator/me", "", false); r.Code != 200 || !strings.Contains(r.Body.String(), `"features":[]`) {
+		t.Fatalf("a server someone runs themselves offers what only ours has: %d %s", r.Code, r.Body.String())
 	}
 	if r := request("GET", path, "", false); r.Code != 200 || !strings.Contains(r.Body.String(), "staff@example.test") {
 		t.Fatalf("audited read: %d %s", r.Code, r.Body.String())
 	}
 
-	for _, path := range []string{"/v1/admin/support?account=" + user.ID, "/v1/admin/search?q=nobody", "/v1/admin/blocks", "/v1/admin/teams"} {
+	for _, path := range []string{"/v1/admin/support?account=" + user.ID, "/v1/admin/overview", "/v1/admin/search?q=nobody", "/v1/admin/blocks", "/v1/admin/teams"} {
 		if response := request("GET", path, "", false); response.Code != 200 {
 			t.Fatalf("connected operator evidence %s: %d %s", path, response.Code, response.Body.String())
 		}

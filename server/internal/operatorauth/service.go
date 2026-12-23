@@ -23,10 +23,10 @@ import (
 
 var ErrInvalid = errors.New("invalid operator credentials")
 
-// ErrPassword: the new password is shorter than 12 or longer than 1024 characters.
+// ErrPassword says the new password is shorter than 12 or longer than 1024 characters.
 var ErrPassword = errors.New("operator password does not fit the rules")
 
-// ErrName: an operator needs a name of 1 to 80 characters.
+// ErrName says an operator needs a name of 1 to 80 characters.
 var ErrName = errors.New("operator name is missing or too long")
 var ErrLocked = errors.New("operator account temporarily locked")
 var ErrBootstrapConsumed = errors.New("operator bootstrap already consumed")

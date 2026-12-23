@@ -63,6 +63,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorinfra"
+	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
 	"github.com/pinksaucepasta/paperboat/server/internal/peeridentity"
 	"github.com/pinksaucepasta/paperboat/server/internal/peersessions"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
@@ -167,6 +168,9 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure preview domain service: %w", err)
 	}
+	previewTunnelStore.ConfigureTunnelHealth(func(ctx context.Context, accountID, tunnelID string) error {
+		return tunnelv1.RefreshHealth(ctx, store.Pool(), accountID, []string{tunnelID}, time.Now().UTC())
+	})
 	previewTunnelAPI, err := previewtunnelapi.NewService(previewTunnelStore, cursorKey[:])
 	if err != nil {
 		_ = store.Close()
@@ -815,6 +819,7 @@ func New(opts Options) (*App, error) {
 		Database:                 store,
 		TestFixtures:             fixturesService,
 		OperatorAnalytics:        posthogquery.New(posthogquery.Config{Host: opts.Config.Analytics.PostHogHost, ProjectID: opts.Config.Analytics.PostHogProjectID, Key: opts.Config.Secrets.PostHogPersonalKey}),
+		OperatorReporting:        operatorreporting.New(operatorreporting.Config{BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken}),
 		Operator:                 operatorService,
 		OperatorAuth:             operatorAuthService,
 		OperatorHealth:           telemetryHealth,

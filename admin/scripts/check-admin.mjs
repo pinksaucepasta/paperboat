@@ -133,17 +133,17 @@ try {
     await p.getByRole("button", { name: "Confirm and finish" }).click()
     await p.locator("[data-recovery-codes]").waitFor()
     await p.getByRole("button", { name: "I saved them, open the panel" }).click()
-    await p.waitForURL(/\/(machines|users)/)
+    await p.waitForURL(/\/overview/)
   })
 
   // ---- every page
   p = await signedIn("admin")
-  await step("the first page is Problems, and the menu opens every page", async () => {
+  await step("the first page is the Overview, and the menu opens every page", async () => {
     await p.goto(ORIGIN)
-    await p.waitForURL(`${ORIGIN}/problems`)
+    await p.waitForURL(`${ORIGIN}/overview`)
     await has("Server in Frankfurt is not answering")
     const titles = await p.locator("nav a, [data-sidebar] a").evaluateAll((links) => [...new Set(links.map((a) => new URL(a.href).pathname))].filter((path) => path !== "/"))
-    const wanted = ["problems", "users", "teams", "machines", "abuse", "regions", "releases", "announcements", "analytics", "audit", "settings"].map((x) => `/${x}`)
+    const wanted = ["overview", "errors", "users", "teams", "machines", "abuse", "regions", "releases", "announcements", "analytics", "audit", "settings"].map((x) => `/${x}`)
     expect(wanted.every((x) => titles.includes(x)), `the menu has ${titles}`)
     for (const path of wanted) {
       await p.locator(`a[href="${path}"]`).first().click()
@@ -152,10 +152,64 @@ try {
       expect((await p.locator("[data-error-block]").count()) === 0, `${path} shows an error`)
     }
   })
+  await step("Overview: the parts of the service, and numbers that open their lists", async () => {
+    await open("/overview")
+    await has("3 open problems")
+    await main().locator("[data-service] li").filter({ hasText: "Europe" }).getByText("1 of 3 not answering").waitFor()
+    for (const [figure, value, path] of [["Users", "120", "/users"], ["Machines", "120", "/machines"], ["Current release", "2026.12.20.1", "/releases"], ["Failed payments", "", "/users?state=unpaid"]]) {
+      await open("/overview")
+      const item = main().locator("[data-figures] li").filter({ hasText: figure })
+      if (value) await item.getByText(value, { exact: true }).waitFor()
+      await item.getByRole("link", { name: figure }).click()
+      await p.waitForURL(ORIGIN + path)
+    }
+    await ready()
+    await row("jonas.lindqvist@studio.example.net").getByText("Payment failed").waitFor()
+  })
+  await step("Errors: a pasted reference opens its error, a request lists what it hit, and the tracker’s issues are there", async () => {
+    await open("/errors")
+    const all = await rows()
+    const field = main().getByPlaceholder(/Paste a reference/)
+    const request = `request_${reference("req0").slice(8)}`
+    await field.fill(request)
+    await p.waitForURL(/q=request_/)
+    await p.waitForFunction((n) => { const rows = document.querySelectorAll("main main tbody tr").length; return rows > 0 && rows < n }, all)
+    await field.fill("not one")
+    await has("Not a reference.")
+    await field.fill(`It said ${reference("err")}.`)
+    await p.waitForURL(`${ORIGIN}/errors/${reference("err")}`)
+    for (const said of ["net.OpError: i/o timeout", "2026.12.20.1", "Mira Okonkwo", "mira-macbook", request, "gateway.go:214"]) await has(said)
+    await main().locator("section").filter({ hasText: "Related errors" }).locator("tbody tr").first().waitFor()
+    await open(`/errors/${reference("bundle")}`)
+    await has("They sent a diagnostic bundle")
+    await has("Jonas Lindqvist")
+    await open("/errors")
+    await p.getByRole("tab", { name: "Error tracker" }).click()
+    await has("PAPERBOAT-SERVER-41")
+  })
+  await step("a server someone runs themselves shows nothing that only ours has", async () => {
+    const ours = p
+    p = await signedIn("admin-none")
+    try {
+      await open("/overview")
+      expect((await p.getByRole("tab", { name: "Status page" }).count()) === 0, "a status page")
+      expect((await main().getByText(/Failed payments|Current release|Problems/).count()) === 1, "payments, a release or problems nobody watches")
+      await open("/overview?tab=problems")
+      await has("Nothing waits for you.")
+      await open("/releases")
+      await has("Who runs what")
+      expect((await main().getByText(/Oldest|Roll out/).count()) === 0, "release controls")
+      await open("/errors")
+      expect((await p.getByRole("tab").count()) === 0, "an error tracker")
+    } finally {
+      await p.context().close()
+      p = ours
+    }
+  })
   await step("nothing yet: every list says so", async () => {
     const full = p
     p = await signedIn("admin-none")
-    const lists = [["/users", "No users yet."], ["/teams", "No teams yet."], ["/machines", "No machines yet."], ["/abuse", "No open reports."], ["/abuse?tab=blocked", "Nothing is blocked."], ["/regions", "No regions yet."], ["/announcements", "Nothing announced yet."], ["/releases", "None yet"], ["/audit", "Nothing yet."]]
+    const lists = [["/users", "No users yet."], ["/teams", "No teams yet."], ["/machines", "No machines yet."], ["/abuse", "No open reports."], ["/abuse?tab=blocked", "Nothing is blocked."], ["/regions", "No regions yet."], ["/announcements", "Nothing announced yet."], ["/releases", "No machine has said its version yet."], ["/errors", "No errors in the last seven days."], ["/audit", "Nothing yet."]]
     try {
       for (const [path, said] of lists) {
         await open(path)
@@ -291,7 +345,7 @@ try {
     await row("New region: Oslo").waitFor()
   })
   await step("problems: retry a mail, and tell users", async () => {
-    await open("/problems")
+    await open("/overview?tab=problems")
     await Promise.all([p.waitForResponse((r) => r.url().endsWith("/mail_1/redrive")), main().locator("[data-retry=mail_1]").getByRole("button", { name: "Retry" }).click()])
     expect(fixture.writes.at(-1).path === "/v1/admin/transactional-mails/mail_1/redrive", fixture.writes.at(-1).path)
     await main().getByRole("button", { name: "Tell users" }).first().click()
@@ -358,7 +412,7 @@ try {
 
   // ---- roles
   await step("text sits in the middle of its box on every page, desktop and phone", async () => {
-    const paths = ["problems", "problems?tab=status", "users", "users/usr_1000", "teams", "teams/team_200", "machines", "machines/host_303", "abuse", "abuse?tab=blocked", "regions", "regions/eu", "releases", "announcements", "analytics", "audit", "settings", "settings?tab=plans", "settings?tab=me", "settings?tab=emergency"]
+    const paths = ["overview", "overview?tab=problems", "overview?tab=status", "errors", "errors?tab=tracker", `errors/${reference("err")}`, "users", "users/usr_1000", "teams", "teams/team_200", "machines", "machines/host_303", "abuse", "abuse?tab=blocked", "regions", "regions/eu", "releases", "announcements", "analytics", "audit", "settings", "settings?tab=plans", "settings?tab=me", "settings?tab=emergency"]
     const off = []
     let texts = 0
     const context = p.context()
@@ -385,9 +439,12 @@ try {
   await step("support sees customers only, without what they may not do", async () => {
     p = await signedIn("support")
     await p.goto(ORIGIN)
-    await p.waitForURL(/\/users/)
+    await p.waitForURL(/\/overview/)
+    await has("Machines")
+    expect((await p.getByRole("tab").count()) === 0 && (await main().getByText(/Traffic this month|Service|Current release/).count()) === 0, "the overview shows what they can't open")
+    await open("/users")
     await has("Mira Okonkwo")
-    expect((await p.locator('a[href="/regions"], a[href="/audit"], a[href="/analytics"], a[href="/problems"]').count()) === 0, "the menu shows pages they can't open")
+    expect((await p.locator('a[href="/regions"], a[href="/audit"], a[href="/analytics"], a[href="/releases"]').count()) === 0, "the menu shows pages they can't open")
     await row("Mira Okonkwo").getByRole("button", { name: "Actions" }).click()
     expect((await p.getByRole("menuitem", { name: "Ban" }).count()) === 0, "support may ban")
     await p.goto(`${ORIGIN}/audit`)

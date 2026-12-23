@@ -12,7 +12,7 @@ import { copyAction, type DialogControl, type RowAction } from "@/components/row
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { operatorAction, useOperator, type Data, type Schemas } from "@/lib/api"
+import { operatorAction, useOperator, useFeature, type Data, type Schemas } from "@/lib/api"
 import { useAllPages, useCursorList } from "@/lib/paging"
 import { useTimeFormat } from "@/lib/use-time-format"
 
@@ -35,7 +35,7 @@ function InviteDialog({ again, ...control }: { again?: Operator } & DialogContro
   const [email, setEmail] = useState(again?.email ?? "")
   const [role, setRole] = useState<string>(again?.role ?? "support")
   const to = email.trim()
-  const sells = useOperator()?.billing
+  const sells = useFeature("billing")
   return (
     <ActionDialog<{ setup_token?: string }>
       {...control}

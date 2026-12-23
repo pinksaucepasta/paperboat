@@ -28,7 +28,7 @@ Public status for Paperboat, built to never show a wrong status.
 
 ## Problems: the one list of what is wrong with our own production
 Our tooling only: nothing of it is in the product or in what self-hosters install. Every source reports here, the cron turns the reports into
-problems once a minute, and the same list is shown in the admin panel (**Problems**) and, for when the server or the panel is down, at `/problems` on this
+problems once a minute, and the same list is shown in the admin panel (**Overview**, tab **Problems**) and, for when the server or the panel is down, at `/problems` on this
 site behind Cloudflare Access.
 
 `lib/problems.ts` holds the rules as pure functions; its `RULES` table is the one place that says what is mailed and after how long:

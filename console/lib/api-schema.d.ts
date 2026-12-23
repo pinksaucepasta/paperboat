@@ -647,6 +647,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/private-names/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check a private name for a computer
+         * @description A computer's machine guard asks before it serves https for a name under a workspace's private domain. A name that is not one label under a private domain verified here is not looked up.
+         */
+        get: operations["get_v1_private_names_name"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tuf/{path...}": {
         parameters: {
             query?: never;
@@ -6001,6 +6021,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How many there are of everything now
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         */
+        get: operations["get_v1_admin_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/sentry/issues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The issues of the error tracker, newest first
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         */
+        get: operations["get_v1_admin_sentry_issues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/support": {
         parameters: {
             query?: never;
@@ -6009,7 +6069,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The errors one account was shown, newest first
+         * The errors customers were shown, newest first
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_support"];
@@ -13317,6 +13377,8 @@ export interface components {
                 sentry_search_url: string;
                 dropped_records: number;
                 message: string;
+                /** @description Someone (owner_id) sent a diagnostic bundle that holds this reference. */
+                diagnostic_bundle_uploaded: boolean;
             };
         };
         SupportStatusResponse: {
@@ -14056,6 +14118,10 @@ export interface components {
             sso_required?: boolean;
             /** @description With sso_required: whether the viewer's SSO sign-in currently satisfies the team. */
             sso_signed_in?: boolean;
+            /** @description The workspace's own domain for private access: its machines are also <machine>.<private_domain> on its computers and phones. */
+            private_domain?: string;
+            /** @description With private_domain: public DNS sends its names to a computer's own Paperboat, so they open there. */
+            private_domain_ready?: boolean;
             /** @description Who can open a new preview or tunnel that is created without an access_mode: the workspace policy file's default_access, public when it sets none. */
             default_access: {
                 /** @enum {string} */
@@ -14881,6 +14947,11 @@ export interface components {
             hostname: string;
             /** @description personal or the team slug */
             workspace: string;
+            /**
+             * @description tunnels: public names of tunnels and previews. private: private names of the workspace's machines, answered only by its own computers and phones.
+             * @enum {string}
+             */
+            purpose: "tunnels" | "private";
             /** @enum {string} */
             state: "pending_dns" | "verified" | "failed";
             records: {
@@ -14888,10 +14959,10 @@ export interface components {
                 type: string;
                 value: string;
                 /**
-                 * @description region_routing: one region of the workspace's own edges, for its TCP and UDP tunnels' address <region>.<domain>. Not required: until DNS has it, that address is the IP address of an edge there, and dns_health does not count it. Left out while a web tunnel or preview has the name.
+                 * @description private_access: a private domain's names, answered by each computer itself. region_routing: one region of the workspace's own edges, for its TCP and UDP tunnels' address <region>.<domain>. Not required: until DNS has it, that address is the IP address of an edge there, and dns_health does not count it. Left out while a web tunnel or preview has the name.
                  * @enum {string}
                  */
-                purpose: "verification" | "routing" | "region_routing" | "apex_routing";
+                purpose: "verification" | "routing" | "region_routing" | "apex_routing" | "private_access";
                 required: boolean;
                 /**
                  * @description What DNS answers compared with this record. pending: not checked yet or the resolver failed. not_checked: an optional record nothing uses (the root-domain record without a tunnel or preview on the root domain).
@@ -14920,8 +14991,11 @@ export interface components {
                 message: string;
             };
             certificate: {
-                /** @enum {string} */
-                state: "pending" | "ready" | "failed";
+                /**
+                 * @description not_applicable: a private domain; each computer and phone makes its own certificate.
+                 * @enum {string}
+                 */
+                state: "pending" | "ready" | "failed" | "not_applicable";
                 /** Format: date-time */
                 expires_at?: string;
                 failure?: {
@@ -15009,6 +15083,12 @@ export interface components {
         WorkspaceDomainCreateRequest: {
             /** @description An apex or subdomain you control, such as example.com or dev.example.com. */
             hostname: string;
+            /**
+             * @description What the domain is for. It cannot be changed later; a workspace has at most one private domain.
+             * @default tunnels
+             * @enum {string}
+             */
+            purpose: "tunnels" | "private";
         };
         WorkspaceDomainResponse: {
             data: components["schemas"]["WorkspaceDomain"];
@@ -15504,8 +15584,8 @@ export interface components {
             /** @enum {string} */
             role: "admin" | "support" | "billing" | "operations";
             mfa: components["schemas"]["OperatorMfaState"];
-            /** @description Whether this server sells plans. Without it the panel shows no plans, no billing role and nothing to give. */
-            billing: boolean;
+            /** @description The parts of the panel this server has something for: plans to sell, a status page, releases it publishes, an error tracker. The panel leaves out the others. */
+            features: ("billing" | "status_page" | "releases" | "error_tracker")[];
         };
         OperatorStatus: {
             /** Format: date-time */
@@ -16515,6 +16595,7 @@ export interface components {
         };
         OperatorSupportReference: {
             support_reference: string;
+            owner: components["schemas"]["OperatorPerson"];
             /** Format: date-time */
             last_seen: string;
             reports: number;
@@ -16640,6 +16721,64 @@ export interface components {
             active: number;
             /** Format: int64 */
             paid: number;
+        };
+        OperatorOverviewCustomers: {
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            new_week: number;
+            /**
+             * Format: int64
+             * @description Their last payment failed.
+             */
+            unpaid: number;
+        };
+        /** @description A part the role may not read is absent. */
+        OperatorOverview: {
+            /** Format: date-time */
+            observed_at: string;
+            machines: {
+                /** Format: int64 */
+                total: number;
+                /** Format: int64 */
+                online: number;
+                /** Format: int64 */
+                new_week: number;
+            };
+            users?: components["schemas"]["OperatorOverviewCustomers"];
+            teams?: components["schemas"]["OperatorOverviewCustomers"];
+            /**
+             * Format: int64
+             * @description What our own servers carried since the first UTC day of this month.
+             */
+            traffic_month_bytes?: number;
+            /** @description The current release, and how many of its machines run it or a newer one. */
+            release?: {
+                version: string;
+                /** Format: int64 */
+                machines: number;
+                /** Format: int64 */
+                updated: number;
+            };
+        };
+        SentryIssue: {
+            project: string;
+            id: string;
+            short_id?: string;
+            /** @description The issue in the error tracker. */
+            url: string;
+            level?: string;
+            status: string;
+            /** Format: int64 */
+            count: number;
+            /** Format: date-time */
+            first_seen: string;
+            /** Format: date-time */
+            last_seen: string;
+        };
+        SentryIssuePage: {
+            issues: components["schemas"]["SentryIssue"][];
+            next_cursor?: string;
         };
     };
     responses: {
@@ -18589,6 +18728,51 @@ export interface operations {
                 };
             };
             /** @description Discovery deployment configuration missing or invalid; client_configuration_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_v1_private_names_name: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the name is. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @description The name is one label under a private domain verified here, and public DNS answers it with the computer's own address and nothing else. */
+                            points_to_computer: boolean;
+                        };
+                    };
+                };
+            };
+            /** @description Too many checks from this network; rate_limited. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The name could not be looked up; private_name_unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -31688,12 +31872,136 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    get_v1_admin_overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Audited result. Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OperatorOverview"];
+                    };
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_v1_admin_sentry_issues: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Audited result. Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SentryIssuePage"];
+                    };
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     get_v1_admin_support: {
         parameters: {
-            query: {
+            query?: {
                 limit?: number;
                 after?: string;
-                account: string;
+                /** @description Only what one account was shown */
+                account?: string;
+                /** @description A whole support reference or request id */
+                q?: string;
+                /** @description The errors around those of one support reference: of the same request or operation, or shown to the same person within ten minutes */
+                related?: string;
             };
             header?: never;
             path?: never;

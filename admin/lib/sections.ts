@@ -1,13 +1,14 @@
 import {
+  BugIcon,
   ChartLineUpIcon,
   ClockCounterClockwiseIcon,
   GearIcon,
   GlobeHemisphereWestIcon,
+  HouseIcon,
   LaptopIcon,
   MegaphoneIcon,
   PackageIcon,
   ShieldWarningIcon,
-  SirenIcon,
   UserIcon,
   UsersThreeIcon,
 } from "@phosphor-icons/react/dist/ssr"
@@ -20,7 +21,12 @@ const everyone: Role[] = ["admin", "support", "billing", "operations"]
 
 /** The sidebar. The server decides every read; the roles here only hide the pages a role would be refused. */
 const groups: { label?: string; items: Page[] }[] = [
-  { items: [{ href: "/problems", title: "Problems", icon: SirenIcon, roles: can.operate }] },
+  {
+    items: [
+      { href: "/overview", title: "Overview", icon: HouseIcon, roles: everyone },
+      { href: "/errors", title: "Errors", icon: BugIcon, roles: can.people },
+    ],
+  },
   {
     label: "Customers",
     items: [

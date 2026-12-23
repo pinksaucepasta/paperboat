@@ -11,9 +11,14 @@ set -euo pipefail
 BIN=$(readlink -f "${1:?path to app.load.test}"); export PAPERBOAT_FLEET_MACHINES=${2:-10000}
 PG=paperboat-capacity-pg SERVER=paperboat-capacity-server LISTEN=127.0.0.1:18480
 PASS=$(head -c 18 /dev/urandom | base64 | tr -dc A-Za-z0-9)
+EDGE=$(mktemp -d)
 cleanup() { docker rm -f $SERVER $PG >/dev/null 2>&1 || true; }
-trap cleanup EXIT; cleanup
+trap 'cleanup; rm -rf "$EDGE"' EXIT; cleanup
 sudo sysctl -qw net.ipv4.ip_local_port_range="10000 65535" net.core.somaxconn=8192 || true
+# The test answers for the edges on 127.0.0.1:443, with a certificate only this server trusts.
+sudo sysctl -qw net.ipv4.ip_unprivileged_port_start=443
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj /CN=fleet-edge -addext "subjectAltName=DNS:*.runtime.example.test" -keyout "$EDGE/key.pem" -out "$EDGE/cert.pem" 2>/dev/null
+export PAPERBOAT_FLEET_EDGE_CERT=$EDGE/cert.pem PAPERBOAT_FLEET_EDGE_KEY=$EDGE/key.pem
 sudo prlimit --pid $$ --nofile=200000:200000 || true
 # The database settings are the live ones.
 docker run -d --name $PG --cpus "${DB_CPUS:-2}" --memory "${DB_MEMORY:-4g}" -p 127.0.0.1:55434:5432 -e POSTGRES_PASSWORD="$PASS" -e POSTGRES_DB=paperboat_fleet_test postgres:17 \
@@ -23,7 +28,7 @@ until docker logs $PG 2>&1 | grep -q "init process complete" && docker exec $PG 
 psql() { docker exec -i $PG psql -U postgres -d paperboat_fleet_test -qAt -F' | ' "$@"; }
 psql -c "CREATE EXTENSION pg_stat_statements"
 export PAPERBOAT_PERF_DATABASE_DSN="postgres://postgres:$PASS@127.0.0.1:55434/paperboat_fleet_test?sslmode=disable&application_name=capacity"
-docker run -d --name $SERVER --network host --cpus "${SERVER_CPUS:-4}" --memory "${SERVER_MEMORY:-8g}" --ulimit nofile=200000:200000 -v "$BIN":/app.test:ro \
+docker run -d --name $SERVER --network host --cpus "${SERVER_CPUS:-4}" --memory "${SERVER_MEMORY:-8g}" --ulimit nofile=200000:200000 -v "$BIN":/app.test:ro -v "$EDGE/cert.pem":/edge.pem:ro -e SSL_CERT_FILE=/edge.pem \
   -e PAPERBOAT_PERF_DATABASE_DSN="${PAPERBOAT_PERF_DATABASE_DSN%&application_name=capacity}" -e PAPERBOAT_FLEET_LISTEN=$LISTEN debian:stable-slim \
   /app.test -test.run '^TestFleetServe$' -test.v -test.timeout 6h >/dev/null
 for _ in $(seq 1 180); do curl -fs "http://$LISTEN/healthz" >/dev/null 2>&1 && break; sleep 1; done

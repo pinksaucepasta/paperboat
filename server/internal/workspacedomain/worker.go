@@ -26,6 +26,7 @@ const (
 	dnsRetryMin      = 30 * time.Second
 	dnsRetryMax      = 30 * time.Minute
 	dnsVerifiedEvery = time.Hour
+	dnsPrivateEvery  = 5 * time.Minute // while a verified private domain's names do not answer yet
 	// A domain that stays unproven is checked at the slowest pace until the user asks again (Check).
 	dnsFailedAfter = 8
 	// checkTimeout bounds all lookups of one check of a domain, and checksAtOnce how many domains are checked side by side.
@@ -180,7 +181,7 @@ func (w *Worker) checkDNS(ctx context.Context, row dbsqlc.WorkspaceDomain, now t
 	if err != nil {
 		return err
 	}
-	name := "_acme-challenge." + row.Hostname
+	name := verificationName(row)
 	lookupCtx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
 	answers, lookupErr := w.wc.Lookup(lookupCtx, name, dns.TypeCNAME)
@@ -208,6 +209,7 @@ func (w *Worker) checkDNS(ctx context.Context, row dbsqlc.WorkspaceDomain, now t
 	if state != "verified" {
 		next = now.Add(dnsBackoff(row.VerificationAttempts))
 	}
+	ready := row.PrivateReady
 	// Routing records are observed for the view only; they never change ownership state.
 	// A failure here leaves the routing records pending in the view and the ownership result still applies.
 	if uses, err := listUses(ctx, w.db.Queries(), []string{row.ID}); err != nil {
@@ -218,6 +220,11 @@ func (w *Worker) checkDNS(ctx context.Context, row dbsqlc.WorkspaceDomain, now t
 		var before []string
 		_ = json.Unmarshal(row.ObservedRecords, &before)
 		observed = append(observed, keepRegions(observeRouting(lookupCtx, w.wc.Lookup, records), before, records)...)
+		applyStatus(row, records, observed)
+		ready = privateReady(row, records)
+		if row.Purpose == PurposePrivate && !ready {
+			next = now.Add(min(next.Sub(now), dnsPrivateEvery))
+		}
 	}
 	raw, err := json.Marshal(observed)
 	if err != nil {
@@ -225,7 +232,7 @@ func (w *Worker) checkDNS(ctx context.Context, row dbsqlc.WorkspaceDomain, now t
 	}
 	return w.db.Queries().ApplyWorkspaceDomainDNSObservation(ctx, dbsqlc.ApplyWorkspaceDomainDNSObservationParams{
 		ID: row.ID, OwnershipState: state, DnsFailureCode: sql.NullString{String: code, Valid: code != ""},
-		ObservedRecords: raw, Now: sql.NullTime{Time: now, Valid: true}, NextCheckAt: next})
+		ObservedRecords: raw, PrivateReady: ready, Now: sql.NullTime{Time: now, Valid: true}, NextCheckAt: next})
 }
 
 func dnsBackoff(attempts int32) time.Duration {

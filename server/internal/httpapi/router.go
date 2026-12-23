@@ -48,6 +48,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorinfra"
+	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
 	"github.com/pinksaucepasta/paperboat/server/internal/peeridentity"
 	"github.com/pinksaucepasta/paperboat/server/internal/peersessions"
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogquery"
@@ -95,6 +96,7 @@ type Options struct {
 	Database          *db.DB
 	TestFixtures      *testfixtures.Service
 	OperatorAnalytics *posthogquery.Service
+	OperatorReporting *operatorreporting.Service // nil without an error tracker
 	OperatorHealth    *health.HealthTracker
 	OperatorActions   *operatoractions.Service
 	AbuseReports      *abusereports.Service
@@ -340,6 +342,8 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("GET /v1/publications", tunnelRead(requireScope("previews:read", requireWorkspaceSelection(opts.Workspaces, publicationList(opts.Tunnels, opts.PreviewLeases)))))
 			}
 			if opts.Domains != nil {
+				limits := opts.Config.RateLimits
+				mux.HandleFunc("GET /v1/private-names/{name}", privateNameCheck(opts.Domains, ratelimit.New(limits.PrivateNamesPerMinute, limits.PrivateNamesBurst, limits.MaxClients)))
 				// Workspace domains: tunnel and preview hostnames live under them, so reads need both read scopes.
 				domainRead := func(action string) http.Handler {
 					return tunnelRead(requireScope("previews:read", requireWorkspaceSelection(opts.Workspaces, workspaceDomainHandler(opts.Domains, action))))

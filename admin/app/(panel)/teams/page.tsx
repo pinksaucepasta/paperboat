@@ -8,7 +8,7 @@ import { ListToolbar } from "@/components/list-toolbar"
 import { Page } from "@/components/page"
 import { copyAction, type RowAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
-import { useCan, type Data, type Schemas } from "@/lib/api"
+import { useCan, useFeature, type Data, type Schemas } from "@/lib/api"
 import { paymentFailed, planName } from "@/lib/customers"
 import { formatCount } from "@/lib/format"
 import { useCursorList } from "@/lib/paging"
@@ -26,6 +26,7 @@ const banAction = (t: Team): RowAction[] => {
 
 export default function TeamsPage() {
   const admin = useCan("admin")
+  const sells = useFeature("billing")
   const [typed, setQ, q] = useUrlSearch("q")
   const [state, setState] = useUrlParam("state")
   const list = useCursorList<Data<"/v1/admin/teams">>("/v1/admin/teams", { q, state })
@@ -34,7 +35,7 @@ export default function TeamsPage() {
       <div className="flex flex-col gap-3">
         <ListToolbar
           search={{ value: typed, onChange: setQ, placeholder: "Search by team or owner" }}
-          filters={[{ key: "state", label: "State", value: state || undefined, onChange: (v) => setState(v ?? ""), options: { active: "Active", banned: "Banned", deleted: "Deleted" } }]}
+          filters={[{ key: "state", label: "State", value: state || undefined, onChange: (v) => setState(v ?? ""), options: { active: "Active", ...(sells && { unpaid: "Payment failed" }), banned: "Banned", deleted: "Deleted" } }]}
           summary={list.data && `${formatCount(list.data.total)}${list.data.total_capped ? "+" : ""} teams`}
         />
         <DataTable

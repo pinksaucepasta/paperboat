@@ -63,6 +63,7 @@ type rule struct {
 const support, billing, operations = auth.RoleSupport, auth.RoleBilling, auth.RoleOperations
 
 var kinds = map[string]rule{
+	"overview":           {[]auth.Role{support, billing, operations}, true},
 	"search":             {[]auth.Role{support, billing, operations}, true},
 	"accounts":           {[]auth.Role{support, billing}, true},
 	"account":            {[]auth.Role{support, billing}, false},
@@ -158,6 +159,8 @@ func closeRowsError(rows pgx.Rows, operationErr error) error {
 
 func (s *Service) readTx(ctx context.Context, tx *db.Tx, role auth.Role, kind, target, after string, limit int) (any, error) {
 	switch kind {
+	case "overview":
+		return s.readOverview(ctx, tx, role)
 	case "search":
 		return readSearch(ctx, tx, role, target)
 	case "accounts":

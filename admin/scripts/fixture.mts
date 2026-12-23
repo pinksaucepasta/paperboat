@@ -315,13 +315,13 @@ const installationsPage = (rows: S["SelfhostInstallation"][]) => ({ installation
 /** The server a customer runs for their own region. */
 const customerServers = () => [installation("inst_own", "relay_own", "relay.customer.example.com", { name: "oslo-1", scope_kind: "account", scope_id: "usr_1000", region: "Office", version: "2026.11.28.1", update_available: "2026.12.20.1" })]
 
-function read(w: World, url: URL): unknown {
+function read(w: World, url: URL, session: string): unknown {
   const q = (name: string) => url.searchParams.get(name)
   const p = url.pathname.replace("/v1/admin/", "")
   const [area, id, sub] = p.split("/").map(decodeURIComponent)
   switch (area) {
     case "accounts": {
-      if (!id) return paged("accounts", w.users.filter((u) => matches(q("q"), u.display_name, u.primary_email) && (!q("state") || (q("state") === "banned") === (u.status === "suspended")) && (!q("plan") || (q("plan") === "free") === !u.plan)), url, (u) => u.id)
+      if (!id) return paged("accounts", w.users.filter((u) => matches(q("q"), u.display_name, u.primary_email) && (!q("state") || (q("state") === "unpaid" ? u.billing_state === "past_due" : (q("state") === "banned") === (u.status === "suspended"))) && (!q("plan") || (q("plan") === "free") === !u.plan)), url, (u) => u.id)
       const found = w.users.find((u) => u.id === id)
       if (!found) return missing
       if (sub === "servers") return installationsPage(customerServers())
@@ -340,7 +340,7 @@ function read(w: World, url: URL): unknown {
       } satisfies S["OperatorAccountRecord"]
     }
     case "teams": {
-      if (!id) return paged("teams", w.teams.filter((t) => matches(q("q"), t.name, t.owner.email, t.owner.name)), url, (t) => t.id)
+      if (!id) return paged("teams", w.teams.filter((t) => matches(q("q"), t.name, t.owner.email, t.owner.name) && (q("state") !== "unpaid" || t.billing_state === "unpaid")), url, (t) => t.id)
       const found = w.teams.find((t) => t.id === id)
       if (!found) return missing
       if (sub === "servers") return installationsPage(customerServers())
@@ -433,13 +433,37 @@ function read(w: World, url: URL): unknown {
         grants: [{ id: "gr_1", workspace_id: sub, kind: "publications", amount: 20, reason: "Runs a workshop in January", created_by: "Ravi Menon", created_at: ago(5 * day), ends_at: new Date(Date.now() + 40 * day).toISOString(), running: true }],
       } satisfies S["OperatorEntitlements"]
     }
+    case "overview": {
+      const role = operators[session.split("-")[0]].role
+      const failed = (rows: { billing_state: string }[]) => rows.filter((r) => r.billing_state === "past_due" || r.billing_state === "unpaid").length
+      const has = w.size !== "none"
+      return {
+        observed_at: ago(5000),
+        machines: { total: w.machines.length, online: w.machines.filter((m) => m.ready).length, new_week: w.machines.filter((m) => m.created_at > ago(7 * day)).length },
+        ...(allowed(role, "support") && {
+          users: { total: w.users.length, new_week: w.users.filter((u) => u.created_at > ago(7 * day)).length, unpaid: failed(w.users) },
+          teams: { total: w.teams.length, new_week: w.teams.filter((t) => t.created_at > ago(7 * day)).length, unpaid: failed(w.teams) },
+        }),
+        ...(allowed(role, "operations") && { traffic_month_bytes: has ? 1.29e13 : 0, ...(has && { release: { version: versions[0], machines: 1349, updated: 1077 } }) }),
+      } satisfies S["OperatorOverview"]
+    }
+    case "sentry":
+      return paged("issues", Array.from({ length: w.size === "none" ? 0 : 7 }, (_, i): S["SentryIssue"] => ({ project: pick(["paperboat-server", "paperboat-native", "paperboat-console"], i), id: String(9100 + i), short_id: pick(["PAPERBOAT-SERVER", "PAPERBOAT-NATIVE", "PAPERBOAT-CONSOLE"], i) + `-${41 + i}`, url: `https://errors.example.test/org/issues/${9100 + i}`, level: pick(["error", "warning", "fatal"], i), status: i === 4 ? "resolved" : "unresolved", count: [214, 31, 2, 9, 77, 1, 5][i], first_seen: ago((i + 1) * 2 * day), last_seen: ago(i * 3 * hour + 4 * minute) })), url, (x) => x.id, "cursor")
     case "support": {
-      const ref: S["OperatorSupportReference"] = { support_reference: reference("err"), last_seen: ago(20 * minute), reports: 3, component: "terminal", operation: "open", code: "machine_unreachable", release: "2026.12.20.1" }
-      if (!id) return paged("references", w.size === "none" ? [] : [ref], url, (r) => r.support_reference)
-      return { support_reference: id, owner_id: "usr_1000", status: "available", records_by_owner: { usr_1000: [{ id: "rec_1", owner_id: "usr_1000", component: "terminal", operation: "open", stage: "connect", code: "machine_unreachable", cause: "network_timeout", error_type: "", outcome: "failed", severity: "error", release: "2026.12.20.1", support_reference: id, at: ago(20 * minute), expires_at: new Date(Date.now() + 6 * day).toISOString(), reporting: "disabled", group_last_seen: ago(20 * minute), group_occurrences: 3 }] }, truncated: false, sentry_links: {}, sentry_search_url: "https://errors.example.test", dropped_records: 0, message: "" } satisfies S["SupportLookupResponse"]["data"]
+      const kinds = [["terminal", "open", "machine_unreachable"], ["paperboat-server", "http_tunnels", "region_unavailable"], ["paperboat-server", "http_billing", "payment_provider_unavailable"], ["cli", "install", "download_failed"]]
+      const shown = Array.from({ length: w.size === "none" ? 0 : w.size === "one" ? 1 : 9 }, (_, i): S["OperatorSupportReference"] & { request: string } => {
+        const [component, operation, code] = pick(kinds, i)
+        return { support_reference: i ? reference(`err${i}`) : reference("err"), owner: i % 5 === 3 ? { id: "", name: "", email: "" } : person(i % 4), last_seen: ago(20 * minute + i * 47 * minute), reports: i ? 1 : 3, component, operation, code, release: pick(versions, i), request: `request_${reference(`req${i % 7}`).slice(8)}` }
+      })
+      if (!id) {
+        const rows = shown.filter((r) => (!q("account") || r.owner.id === q("account")) && (!q("q") || r.support_reference === q("q") || r.request === q("q")) && (!q("related") || (r.support_reference !== q("related") && r.request === shown.find((x) => x.support_reference === q("related"))?.request)))
+        return paged("references", rows.map((r) => ({ ...r, request: undefined })), url, (r) => r.support_reference)
+      }
+      if (id === reference("bundle")) return { support_reference: id, owner_id: "usr_1001", status: "available", diagnostic_bundle_uploaded: true, records_by_owner: {}, truncated: false, sentry_links: {}, sentry_search_url: "", dropped_records: 0, message: "" } satisfies S["SupportLookupResponse"]["data"]
+      return { support_reference: id, owner_id: "usr_1000", status: "available", records_by_owner: { usr_1000: [{ id: "rec_1", owner_id: "usr_1000", component: "terminal", operation: "open", stage: "connect", code: "machine_unreachable", cause: "network_timeout", error_type: "net.OpError", error_chain: ["open terminal", "dial machine over relay", "net.OpError: i/o timeout"], source_file: "server/internal/browserterminal/gateway.go", source_line: 214, source_function: "Gateway.Open", request_id: `request_${reference("req0").slice(8)}`, correlation_id: "operation_7f3a", http_status: 504, sentry_event_id: "9f2c4e7ab1d04c55", outcome: "failed", severity: "error", release: "2026.12.20.1", support_reference: id, at: ago(20 * minute), expires_at: new Date(Date.now() + 6 * day).toISOString(), reporting: "unconfirmed", group_first_seen: ago(26 * hour), group_last_seen: ago(20 * minute), group_occurrences: 3 }] }, truncated: false, diagnostic_bundle_uploaded: false, sentry_links: { "9f2c4e7ab1d04c55": "https://errors.example.test/issues/?query=9f2c4e7ab1d04c55" }, sentry_search_url: "https://errors.example.test", dropped_records: 0, message: "" } satisfies S["SupportLookupResponse"]["data"]
     }
     case "status":
-      return { dimensions: { release_metadata: w.stuck ? { status: "degraded", code: "release_metadata_expiring_timestamp", since: new Date(Date.now() + 9 * hour).toISOString() } : { status: "healthy" } } }
+      return { observed_at: ago(3000), build: { version: versions[0], commit: "4f1c2ab" }, readiness: "ready", dimensions: { release_metadata: w.stuck ? { status: "degraded", code: "release_metadata_expiring_timestamp", since: new Date(Date.now() + 9 * hour).toISOString() } : { status: "healthy" } } } satisfies S["OperatorStatus"]
     case "transactional-mails":
       return paged("mails", w.stuck ? [{ id: "mail_1", attempts: 5, first_attempt_at: ago(5 * hour), created_at: ago(5 * hour) }] : [], url, (m) => m.id)
     case "control-operations":
@@ -456,6 +480,7 @@ function read(w: World, url: URL): unknown {
         ...w.machines.filter((m) => matches(typed, m.alias)).slice(0, 4).map((m) => ({ kind: "machine" as const, id: m.id, title: m.alias, detail: m.owner.email })),
         ...w.tunnels.filter((t) => matches(typed, t.address)).slice(0, 4).map((t) => ({ kind: "tunnel" as const, id: t.id, title: t.address, detail: t.machine_name, machine_id: t.machine_id })),
       ]
+      if (typed === reference("err") || typed === `request_${reference("req0").slice(8)}`) results.push({ kind: "support_reference", id: reference("err"), title: reference("err"), detail: mail(0) })
       return { results } satisfies S["OperatorSearchResult"]
     }
   }
@@ -601,7 +626,7 @@ export function startFixture(port: number) {
           return send(204, undefined, { "set-cookie": "pb-operator-session=; Path=/; Max-Age=0" })
       }
       if (!me) return refused(401, "unauthenticated", "Sign in required.")
-      if (url.pathname === "/v1/operator/me") return send(200, { data: { ...me, billing: world(session).size !== "none", mfa: pending.get(session) ?? "verified" } })
+      if (url.pathname === "/v1/operator/me") return send(200, { data: { ...me, features: world(session).size === "none" ? [] : ["billing", "status_page", "releases", "error_tracker"], mfa: pending.get(session) ?? "verified" } })
       if (url.pathname.startsWith("/v1/operator/")) {
         if (req.headers["x-csrf-token"] !== "csrf-fixture") return refused(403, "forbidden", "Operator session or CSRF token is invalid.")
         const step = url.pathname.replace("/v1/operator/", "")
@@ -620,7 +645,7 @@ export function startFixture(port: number) {
       if ([...failing].some((path) => url.pathname.startsWith(path))) return refused(503, "unavailable", "This part is unavailable.")
       const policy = policies.find((x) => x.method === req.method && x.path.test(url.pathname))
       if (!policy || !allowed(me.role, policy.may)) return refused(403, "forbidden", "This staff role cannot perform this action.")
-      if (req.method === "GET") return answer(read(world(session), url))
+      if (req.method === "GET") return answer(read(world(session), url, session))
       const wanted = policy.parameter.startsWith("body:") ? String(body[policy.parameter.slice(5)]) : policy.parameter ? decodeURIComponent(policy.path.exec(url.pathname)!.groups![policy.parameter]) : policy.target
       const change: Write = { method: req.method ?? "", path: url.pathname, target: String(req.headers["operator-target"] ?? ""), reason: decodeURIComponent(String(req.headers["operator-reason"] ?? "")), body }
       if (change.target !== wanted || String(req.headers["idempotency-key"] ?? "").length < 8) return refused(400, "operator_confirmation_required", `Confirm Operator-Target: got "${change.target}", want "${wanted}".`)

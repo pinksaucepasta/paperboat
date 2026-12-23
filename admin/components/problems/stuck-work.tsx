@@ -22,8 +22,8 @@ function renewal(code: string): string {
   return "They should renew by themselves every 6 hours. Open GitHub Actions and run “TUF metadata refresh”."
 }
 
-/** Mails, jobs and payments that gave up, and release files nobody renewed: they wait for a person; nothing when there are none. */
-export function StuckWork() {
+/** Mails, jobs and payments that gave up, and release files nobody renewed: they wait for a person; `empty`, or nothing, when there are none. */
+export function StuckWork({ empty }: { empty?: string }) {
   const operate = useCan("operate")
   const billing = useCan("billing")
   const mails = useApiQuery<Data<"/v1/admin/transactional-mails">>(["failed-mails"], operate ? "/v1/admin/transactional-mails?limit=20" : null, 60_000).data
@@ -32,7 +32,7 @@ export function StuckWork() {
   const files = useApiQuery<Status>(["server-status"], operate ? "/v1/admin/status" : null, 60_000).data?.dimensions.release_metadata
   const expiring = files && files.status !== "healthy" ? files : undefined
   const total = (mails?.total ?? 0) + (jobs?.total ?? 0) + (payments?.total ?? 0)
-  if (total === 0 && !expiring) return null
+  if (total === 0 && !expiring) return mails && jobs && empty ? <p className="py-12 text-center text-sm text-muted-foreground">{empty}</p> : null
   const shown = (mails?.mails.length ?? 0) + (jobs?.operations.length ?? 0) + (payments?.operations.length ?? 0)
   return (
     <Panel title="Waiting for you">

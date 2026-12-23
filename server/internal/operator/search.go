@@ -29,7 +29,7 @@ type SearchResult struct {
 const searchPerKind = 6
 
 // searches is what each kind matches, and the list whose readers may find it. $1 is the word as a pattern, $2 the word
-// itself: what is never typed in part (a Stripe customer, a support reference) must match whole, by its index. Each query
+// itself: what is never typed in part (a Stripe customer, a support reference, a request id) must match whole, by its index. Each query
 // names both.
 var searches = []struct{ kind, list, query string }{
 	{"user", "accounts", `SELECT u.id,coalesce(nullif(u.display_name,''),u.primary_email),u.primary_email FROM users u
@@ -43,7 +43,7 @@ var searches = []struct{ kind, list, query string }{
  WHERE $1<>'' AND t.deleted_at IS NULL AND t.id IN (SELECT id FROM tunnels WHERE id=$2 OR name=$2 OR stable_endpoint='https://'||$2
   UNION ALL SELECT tunnel_id FROM tunnel_domains WHERE deleted_at IS NULL AND hostname=$2) ORDER BY t.created_at DESC,t.id DESC`},
 	{"support_reference", "account", `SELECT o.support_reference,o.support_reference,coalesce(max(u.primary_email),'') FROM support_report_occurrences o LEFT JOIN users u ON u.id=o.owner_id
- WHERE $1<>'' AND o.support_reference=$2 AND o.expires_at>now() GROUP BY 1`},
+ WHERE $1<>'' AND (o.support_reference=$2 OR o.request_id=$2 AND o.request_id<>'') AND o.expires_at>now() GROUP BY 1`},
 	{"region", "capacity", `SELECT r.id,r.display_name,'Region' FROM operator_regions r WHERE $2<>'' AND (r.id ILIKE $1 ESCAPE '\' OR r.display_name ILIKE $1 ESCAPE '\') ORDER BY r.display_name`},
 }
 
@@ -51,8 +51,8 @@ var searches = []struct{ kind, list, query string }{
 const signedInFrom = `SELECT u.id,coalesce(nullif(u.display_name,''),u.primary_email),'Signed in from '||$1 FROM users u JOIN (
  SELECT actor_user_id,max(created_at) AS at FROM audit_events WHERE client_ip=$1 AND actor_type='user' GROUP BY 1) e ON e.actor_user_id=u.id ORDER BY e.at DESC`
 
-// readSearch finds records by anything staff may have in hand: e-mail, name, id, tunnel address, support reference, IP
-// address or Stripe customer. The reader's role decides which kinds can be found.
+// readSearch finds records by anything staff may have in hand: e-mail, name, id, tunnel address, support reference, request
+// id, IP address or Stripe customer. The reader's role decides which kinds can be found.
 func readSearch(ctx context.Context, tx *db.Tx, role auth.Role, target string) (SearchResult, error) {
 	out := SearchResult{Results: []Found{}}
 	f, err := parseFilter(target, "q")

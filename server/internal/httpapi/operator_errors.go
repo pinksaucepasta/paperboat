@@ -11,7 +11,7 @@ func operatorPageLimit(w http.ResponseWriter, r *http.Request, max int) (int, bo
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		n, e := strconv.Atoi(raw)
 		if e != nil || n < 1 || n > max {
-			writeError(w, r, 400, "invalid_request", "Use a bounded positive limit.")
+			writeError(w, r, 400, "invalid_request", "Limit must be between 1 and "+strconv.Itoa(max)+".")
 			return 0, false
 		}
 		limit = n

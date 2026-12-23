@@ -144,6 +144,38 @@ func TestCustomerRecordsAndSearchOnPostgres(t *testing.T) {
 		if errorsShown.Total != 1 || errorsShown.References[0].Reference != reference || errorsShown.References[0].Reports != 2 || errorsShown.References[0].Code != "no_region" {
 			t.Fatalf("errors the account was shown: %+v", errorsShown)
 		}
+		// The same request failed for nobody known, Ann saw another error five minutes earlier, and one an hour earlier.
+		exec(`INSERT INTO support_report_groups(owner_id,fingerprint,component,operation,stage,code,cause,error_type,http_status,outcome,source_file,source_function,source_line,severity,errno,first_seen,last_seen,occurrences,expires_at)
+ SELECT '','f'||$1::text,component,operation,stage,code,cause,error_type,http_status,outcome,source_file,source_function,source_line,severity,errno,first_seen,last_seen,1,expires_at FROM support_report_groups WHERE owner_id=$2`, x, ann)
+		requestID := "request_" + x
+		exec(`UPDATE support_report_occurrences SET request_id=$1 WHERE id='occ_'||$2::text||'1'`, requestID, x)
+		other := func(n string) string { return "support_00000000-0000-4000-9" + n + "-" + x[len(x)-12:] }
+		for _, o := range []struct {
+			n, owner, group, request string
+			minutes                  int
+		}{{"001", "", "f" + x, requestID, 90}, {"002", ann, "f", "", 6}, {"003", ann, "f", "", 60}} {
+			exec(`INSERT INTO support_report_occurrences(id,owner_id,support_reference,fingerprint,request_id,correlation_id,release,created_at,expires_at,sentry_event_id,reporting)
+ VALUES('occ_'||$1::text,$2,$3,$4,$5,'','r1',now()-$6*interval '1 minute',now()+interval '1 day','','disabled')`, x+o.n, o.owner, other(o.n), o.group, o.request, o.minutes)
+		}
+		shown := func(filter string) string {
+			t.Helper()
+			var got []string
+			for _, r := range read("support", "support_references", filter, "", 50).(SupportReferencePage).References {
+				got = append(got, r.Reference+" "+r.Owner.Name)
+			}
+			return strings.Join(got, ",")
+		}
+		for filter, want := range map[string]string{
+			"q=" + reference: reference + " Ann", "q=" + requestID: reference + " Ann," + other("001") + " ", "q=request_nobody": "",
+			"related=" + reference: other("002") + " Ann," + other("001") + " ", "account=" + ann: reference + " Ann," + other("002") + " Ann," + other("003") + " Ann",
+		} {
+			if got := shown(filter); got != want {
+				t.Fatalf("errors by %s: %s, want %s", filter, got, want)
+			}
+		}
+		if got := shown(""); !strings.Contains(got, reference+" Ann") || !strings.Contains(got, other("001")) {
+			t.Fatalf("everyone's errors: %s", got)
+		}
 
 		find := func(role auth.Role, q string) string {
 			t.Helper()
@@ -156,6 +188,7 @@ func TestCustomerRecordsAndSearchOnPostgres(t *testing.T) {
 		for q, want := range map[string]string{
 			ann + "@example.test": "user:" + ann, "cus_" + x: "user:" + ann, team: "team:" + team, box: "machine:" + box,
 			host: "tunnel:" + tunnel + " on " + box, "https://" + host + "/cart": "tunnel:" + tunnel + " on " + box, reference: "support_reference:" + reference, "203.0.113.77": "user:" + ann,
+			requestID: "support_reference:" + reference + " support_reference:" + other("001"),
 		} {
 			if got := find("admin", q); got != want {
 				t.Errorf("search %q found %q, want %q", q, got, want)

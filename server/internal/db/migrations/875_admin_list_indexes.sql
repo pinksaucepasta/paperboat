@@ -19,8 +19,15 @@ DROP INDEX CONCURRENTLY IF EXISTS paperboat.endpoint_routes_hostname;
 CREATE INDEX CONCURRENTLY endpoint_routes_hostname ON paperboat.endpoint_routes (hostname);
 DROP INDEX CONCURRENTLY IF EXISTS paperboat.audit_events_client_ip;
 CREATE INDEX CONCURRENTLY audit_events_client_ip ON paperboat.audit_events (client_ip, created_at DESC) WHERE client_ip IS NOT NULL AND actor_type = 'user';
+-- An error is found by its request and by the operation it was part of.
+DROP INDEX CONCURRENTLY IF EXISTS paperboat.support_report_occurrences_request;
+CREATE INDEX CONCURRENTLY support_report_occurrences_request ON paperboat.support_report_occurrences (request_id) WHERE request_id <> '';
+DROP INDEX CONCURRENTLY IF EXISTS paperboat.support_report_occurrences_correlation;
+CREATE INDEX CONCURRENTLY support_report_occurrences_correlation ON paperboat.support_report_occurrences (correlation_id) WHERE correlation_id <> '';
 
 -- +goose Down
+DROP INDEX CONCURRENTLY IF EXISTS paperboat.support_report_occurrences_request;
+DROP INDEX CONCURRENTLY IF EXISTS paperboat.support_report_occurrences_correlation;
 DROP INDEX CONCURRENTLY IF EXISTS paperboat.users_newest;
 DROP INDEX CONCURRENTLY IF EXISTS paperboat.teams_newest;
 CREATE INDEX CONCURRENTLY IF NOT EXISTS billing_workspace_operations_state_page ON paperboat.billing_workspace_operations (state, idempotency_key);
