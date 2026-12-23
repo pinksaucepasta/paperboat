@@ -24,6 +24,9 @@ const (
 	Analytics    = "analytics"     // the admin panel reads PostHog
 )
 
+// OwnAccounts is a server with its own accounts: passwords, sign-in rules and providers. The hosted service never has it.
+const OwnAccounts = "own_accounts"
+
 // Where files go on a self-hosted server. On the hosted service only a team has a bucket, its own.
 const (
 	ServerStorage  = "server_storage"  // files go to the server's storage unless the workspace connected a bucket
