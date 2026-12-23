@@ -209,6 +209,10 @@ func actionRemoteExec(cobraCommand *cobra.Command, c *command.Context, requested
 		// The connection never opened, so nothing was started on the machine.
 		return fail(255, "transport_unavailable", false, false, withTargetUserMachine(&execNotStartedError{err}, machine))
 	}
+	recordingID := ""
+	if request.Record && !jsonOutput {
+		defer func() { printRecorded(c.ErrWriter, recordingID) }() // after the terminal is restored
+	}
 	connectionRef := newExecConnectionRef(connection)
 	workerCtx, stopWorkers := context.WithCancel(context.WithoutCancel(c.Context))
 	inputCtx, stopInput := context.WithCancel(workerCtx)
@@ -355,6 +359,9 @@ func actionRemoteExec(cobraCommand *cobra.Command, c *command.Context, requested
 				}
 				if event.EventSequence > lastEventSequence {
 					lastEventSequence = event.EventSequence
+				}
+				if event.Recording != nil {
+					recordingID = event.Recording.ID
 				}
 				if event.State == "started" {
 					if emittedStarted {

@@ -815,8 +815,7 @@ func (d *Dispatcher) terminal(ctx context.Context, authorization Authorization, 
 		if authorization.BrowserTerminal {
 			return failure("not_found_or_forbidden")
 		}
-		value, err := d.config.Sessions.RestartContext(ctx, request.SessionID)
-		return domainResult(value, err)
+		return d.restartTerminal(ctx, authorization, request)
 	case "close":
 		if authorization.BrowserTerminal {
 			return failure("not_found_or_forbidden")

@@ -205,6 +205,9 @@ func (q *TerminalInputQueue) Reconcile(hostSequence uint64, owner TerminalInputS
 // TerminalInputUnconfirmed is the launch notice code for input a reattach could not confirm.
 const TerminalInputUnconfirmed = "input_unconfirmed"
 
+// TerminalRecordingFromHere is the launch notice code for a --record attach to a terminal that already ran unrecorded.
+const TerminalRecordingFromHere = "recording_from_here"
+
 // ConnectRequest describes what the user asked to connect to.
 type ConnectRequest struct {
 	Machine string
@@ -245,6 +248,8 @@ type TerminalSessionCreate struct {
 	// OfflineSessionID re-opens a session an earlier offline connect made (OfflineTerminalPrefix): only the host holds
 	// it, so Paperboat is not asked and the host's create-or-get returns the running session.
 	OfflineSessionID string
+	// Record: the client starts the shell itself, recorded; the server must not start one first.
+	Record bool
 }
 
 // ConnectInfo is what the resolver hands back to the tunnel + session layers.
@@ -322,6 +327,9 @@ type TerminalTarget struct {
 	// RestartIfNotRunning is true only for the initial user-requested attach.
 	// Transport reconnects must observe an exited session and its final status.
 	RestartIfNotRunning bool
+	// Record attaches only to a recorded terminal: the host starts the shell recorded, or records a running one from
+	// here, or refuses. Like RestartIfNotRunning it is for the first attach, never a redial.
+	Record bool
 	// ReplayHistory controls whether an attach should emit retained terminal
 	// history. Reconnects suppress it because the local session already has it.
 	ReplayHistory bool

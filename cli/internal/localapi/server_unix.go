@@ -757,9 +757,9 @@ func (s *Server) peerStream(writer http.ResponseWriter, request *http.Request, r
 		}
 		var coded interface{ LocalAPICode() string }
 		if errors.As(err, &coded) {
-			if refusal := coded.LocalAPICode(); value.Consumer == "exec" && wire.StartRefusal(refusal) {
+			if refusal := coded.LocalAPICode(); (value.Consumer == "exec" || value.Consumer == "terminal") && wire.StartRefusal(refusal) {
 				// A refusal to act on, not a failed service: 409.
-				writeError(writer, http.StatusConflict, requestID, refusal, "the machine refused to record this run; the command did not run")
+				writeError(writer, http.StatusConflict, requestID, refusal, "the machine refused to record; nothing was started")
 				return
 			}
 			switch coded.LocalAPICode() {

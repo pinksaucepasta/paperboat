@@ -109,7 +109,7 @@ type Config struct {
 	// DetachedLinger is how long a command with no attached client keeps
 	// running; it outlasts the client's reattach window (pb exec: ~30 s).
 	DetachedLinger time.Duration
-	// Recordings records the commands started WithRecording; nil records none.
+	// Recordings records the commands started with recordings.WithRequest; nil records none.
 	Recordings *recordings.Service
 }
 
@@ -306,7 +306,7 @@ func (m *Manager) Start(ctx context.Context, request Request) (ExecutionService,
 	m.operations[request.OperationID] = execution
 	m.active++
 	m.mu.Unlock()
-	if record := RecordingRequest(ctx); record != nil {
+	if record := recordings.RequestFrom(ctx); record != nil {
 		// A rule recording that cannot start leaves the command unrecorded, as a terminal's; one asked for is never
 		// skipped silently.
 		if err := execution.startRecording(*record); err != nil && record.Trigger == recordings.TriggerManual {

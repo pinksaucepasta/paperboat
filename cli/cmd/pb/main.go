@@ -442,7 +442,7 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 			if err := validateConnectInvocation(command); err != nil {
 				return err
 			}
-			return actionConnect(actionContext(command, args))
+			return actionConnect(command, actionContext(command, args))
 		},
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -499,13 +499,13 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 		if err := validateConnectInvocation(command); err != nil {
 			return err
 		}
-		return actionConnect(actionContext(command, args))
+		return actionConnect(command, actionContext(command, args))
 	}}
 	addConnectFlags(connect)
 	root.AddCommand(connect)
 	newTerminal := &cobra.Command{
 		Use: "new", Short: "Open a fresh terminal on this machine in the current directory",
-		Long: "Create and attach a fresh durable terminal on this enrolled machine in the current directory. Its runtime must be running and the selected workspace must authorize this machine. Use --name to name the new session; use pb session attach to reconnect later.",
+		Long: "Create and attach a fresh durable terminal on this enrolled machine in the current directory. Its runtime must be running and the selected workspace must authorize this machine. Use --name to name the new session; use pb session attach to reconnect later. --record records it from its first output, or opens nothing.",
 		Args: commandArgs(cobra.NoArgs),
 		RunE: func(command *cobra.Command, args []string) error {
 			if err := validateConnectInvocation(command); err != nil {
@@ -518,7 +518,7 @@ Shortcuts and command defaults come from your settings (pb config customize); fl
 			if err != nil {
 				return err
 			}
-			return actionConnectTargetInDirectory(actionContext(command, nil), machineID, cwd)
+			return actionConnectTargetInDirectory(command, actionContext(command, nil), machineID, cwd)
 		},
 	}
 	addConnectFlags(newTerminal)

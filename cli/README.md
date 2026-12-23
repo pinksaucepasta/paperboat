@@ -269,6 +269,8 @@ pb demo --status-bar=off
 pb demo --status-bar-fullscreen=show --status-bar-theme=mono
 ```
 
+`--record` on `pb connect`, `pb new` and `pb session attach` records the terminal from its first output, or opens nothing.
+
 Terminal attachments use the native peer path chosen by the connection engine.
 `pb ping` reports the observed direct or relay path.
 

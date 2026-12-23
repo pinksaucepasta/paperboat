@@ -162,7 +162,7 @@ func (c *Controller) StartRecording(sessionID, actorAccountID string) (recording
 	return state, err
 }
 
-// ExecRecording decides whether a pb exec run is recorded: a run by someone a rule records is (trigger rule); --record
+// ExecRecording decides whether a pb exec run, or a terminal opened with --record, is recorded from its first output: a run by someone a rule records is (trigger rule); --record
 // (manual) asks for it under the same rule as a terminal's manual start. nil and no error: it is not recorded.
 func (c *Controller) ExecRecording(accountID string, manual bool) (*recordings.StartRequest, error) {
 	policy := c.config.Policies.Current()

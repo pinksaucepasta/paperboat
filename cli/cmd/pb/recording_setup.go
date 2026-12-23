@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -44,6 +45,18 @@ var recordingRefusals = map[string]string{
 	recordingNeedsViewerVault:  "Nobody who may replay this team's recordings has a vault password yet. One of them runs `pb env init`, then try again.",
 }
 
+// addRecordFlag adds --record to a command that opens a terminal.
+func addRecordFlag(command *cobra.Command) {
+	command.Flags().Bool("record", false, "record this terminal, or do not open it")
+}
+
+// printRecorded says how to play what --record recorded.
+func printRecorded(stderr io.Writer, recordingID string) {
+	if recordingID != "" {
+		fmt.Fprintln(stderr, "Recorded. Play it: pb recordings play "+recordingID)
+	}
+}
+
 // recordingRefused is a refusal with one of recordingRefusals' codes: a state to act on, never a failure to report.
 func recordingRefused(code string) error {
 	return &localapi.RemoteError{StatusCode: http.StatusConflict, Code: code, Message: recordingRefusals[code]}
@@ -78,6 +91,29 @@ func setUpRecording(command *cobra.Command, client recordingKeyClient, machineID
 		refusal = wire.ErrorPolicyPending // the server has the key and allows recording: only the machine is behind
 	}
 	return refusal, nil
+}
+
+// openRecorded finishes the open of a --record terminal whose first try ended with err. A refusal the key setup may
+// lift drops the refused session, sets the key up and opens again; any refusal left is exit status 125, as for pb exec
+// --record, and no shell started.
+func openRecorded(command *cobra.Command, client recordingKeyClient, machineID string, err error, drop func(), open func() error) error {
+	if refusal := execRecordingRefusal(err); wire.SetupRefusal(refusal) {
+		drop()
+		refusal, setupErr := setUpRecording(command, client, machineID, refusal, func() (string, error) {
+			err = open()
+			return execRecordingRefusal(err), nil
+		})
+		if setupErr != nil {
+			return execCommandFailure{cause: setupErr, code: 125}
+		}
+		if refusal != "" {
+			err = recordingRefused(refusal)
+		}
+	}
+	if execRecordingRefusal(err) != "" {
+		return execCommandFailure{cause: err, code: 125}
+	}
+	return err
 }
 
 // ensureRecordingKey makes generation 1 as the console does (console/lib/recordings.ts ensureRecordingKey); the server
