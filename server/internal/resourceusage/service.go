@@ -333,7 +333,7 @@ const usagePathJoin = ` b JOIN paperboat.bandwidth_paths p ON p.id=b.path_id AND
 const usageBucketColumns = usagePathColumns + `b.bucket_start interval_end FROM paperboat.bandwidth_hourly` + usagePathJoin
 
 var usageOldEdgeColumns = usagePathColumns + `b.last_end interval_end FROM paperboat.bandwidth_hourly` + usagePathJoin + `NOT b.is_day AND b.bucket_start<` + usageExactSince + ` AND b.last_end<$3 AND `
-var usageRawColumns = usagePathColumns + `b.interval_end FROM paperboat.bandwidth_events` + usagePathJoin + `date_trunc('hour',b.interval_end AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'>=` + usageExactSince + ` AND `
+var usageRawColumns = usagePathColumns + `b.interval_end FROM paperboat.bandwidth_reports` + usagePathJoin + `b.bucket_start>=` + usageExactSince + ` AND `
 
 // The hours whose reports are certainly all kept: retention keeps them an hour longer than this.
 var usageExactSince = fmt.Sprintf(`(now()-interval '%d hours')`, int(config.ResourceBandwidthExactWindow.Hours()))
@@ -342,5 +342,5 @@ var usageSource = usageBucketColumns + `b.is_day AND b.bucket_start>=` + usageFi
  UNION ALL ` + usageBucketColumns + `NOT b.is_day AND b.bucket_start>=greatest(` + usageLastDay + `,` + usageFirstDay + `,` + usageFirstHour + `) AND b.bucket_start<` + usageLastHour + `
  UNION ALL ` + usageOldEdgeColumns + `b.bucket_start=` + usageFirstHour + `-interval '1 hour' AND b.last_end>=$2
  UNION ALL ` + usageOldEdgeColumns + `b.bucket_start=` + usageLastHour + ` AND ` + usageLastHour + `>=` + usageFirstHour + `
- UNION ALL ` + usageRawColumns + `b.interval_end>=$2 AND b.interval_end<least(` + usageFirstHour + `,$3::timestamptz)
- UNION ALL ` + usageRawColumns + `b.interval_end>=greatest(` + usageFirstHour + `,` + usageLastHour + `) AND b.interval_end<$3`
+ UNION ALL ` + usageRawColumns + `b.bucket_start=` + usageFirstHour + `-interval '1 hour' AND b.interval_end>=$2 AND b.interval_end<least(` + usageFirstHour + `,$3::timestamptz)
+ UNION ALL ` + usageRawColumns + `b.bucket_start=` + usageLastHour + ` AND b.interval_end>=greatest(` + usageFirstHour + `,` + usageLastHour + `) AND b.interval_end<$3`

@@ -266,8 +266,12 @@ var policies = []policy{
 	{"control_usage_counters", batchOf("control_usage_counters", `observed_at < now()-make_interval(secs=>$2)
  AND NOT EXISTS(SELECT 1 FROM paperboat.usage_accounting_authorities a WHERE a.authority_id=control_usage_counters.authority_id)`),
 		seconds(func(c config.Retention) time.Duration { return c.UsageReceipts })},
+	// Reports of hours that ended over two hours ago, by when nearly all have arrived, become one row per path and hour.
+	{"bandwidth_pack", `SELECT * FROM paperboat.pack_bandwidth($1,now()-interval '2 hours')`, none},
 	// Usage reports, an hour longer than the usage page reads them; their sums are in bandwidth_hourly since they arrived.
 	{"bandwidth_events", batchOf("bandwidth_events", `interval_end < now()-make_interval(secs=>$2)-interval '1 hour'`),
+		seconds(func(config.Retention) time.Duration { return config.ResourceBandwidthExactWindow })},
+	{"bandwidth_packed", batchOf("bandwidth_packed", `bucket_start < now()-make_interval(secs=>$2)-interval '1 hour'`),
 		seconds(func(config.Retention) time.Duration { return config.ResourceBandwidthExactWindow })},
 	// Usage buckets: an hour or day goes once its last report is past the window, so a window's edge hours still sum.
 	{"bandwidth_hourly", batchOf("bandwidth_hourly", `bucket_start < now()-make_interval(secs=>$2)-CASE WHEN is_day THEN interval '1 day' ELSE interval '1 hour' END`),

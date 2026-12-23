@@ -261,6 +261,18 @@ type BandwidthHourly struct {
 	IsDay         bool
 }
 
+type BandwidthPacked struct {
+	WorkspaceHash int64
+	BucketStart   time.Time
+	PathID        pgtype.UUID
+	MachineHash   int64
+	Operations    []pgtype.UUID
+	Uploads       []int64
+	Downloads     []int64
+	Starts        []time.Time
+	Ends          []time.Time
+}
+
 type BandwidthPath struct {
 	ID              pgtype.UUID
 	LastSeen        time.Time
@@ -276,6 +288,18 @@ type BandwidthPath struct {
 	ResourceName    string
 	MachineName     string
 	NodeName        string
+}
+
+type BandwidthReport struct {
+	Operation     pgtype.UUID
+	PathID        pgtype.UUID
+	WorkspaceHash int64
+	MachineHash   int64
+	UploadBytes   int64
+	DownloadBytes int64
+	IntervalStart time.Time
+	IntervalEnd   time.Time
+	BucketStart   interface{}
 }
 
 type BillingCheckoutReservation struct {

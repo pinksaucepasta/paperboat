@@ -71,7 +71,7 @@ func assertBucketsMatchRaw(t *testing.T, store *db.DB, ctx context.Context, work
 	for _, span := range []string{"hour", "day"} {
 		if err := store.SQL().QueryRowContext(ctx, `WITH raw AS (
  SELECT date_trunc($2,interval_end AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS bucket_start,resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,actor_account_id,
- sum(upload_bytes)::bigint up,sum(download_bytes)::bigint down,count(*)::integer events FROM bandwidth_events JOIN bandwidth_paths ON id=path_id WHERE workspace_id=$1 GROUP BY 1,2,3,4,5,6,7,8,9
+ sum(upload_bytes)::bigint up,sum(download_bytes)::bigint down,count(*)::integer events FROM bandwidth_reports JOIN bandwidth_paths ON id=path_id WHERE workspace_id=$1 GROUP BY 1,2,3,4,5,6,7,8,9
 ), buckets AS (
  SELECT bucket_start,resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,actor_account_id,sum(upload_bytes)::bigint up,sum(download_bytes)::bigint down,sum(events)::integer events FROM bandwidth_hourly JOIN bandwidth_paths ON id=path_id WHERE workspace_id=$1 AND is_day=($2='day') GROUP BY 1,2,3,4,5,6,7,8,9
 ) SELECT count(*) FROM (SELECT * FROM raw EXCEPT SELECT * FROM buckets UNION ALL SELECT * FROM buckets EXCEPT SELECT * FROM raw) d`, workspaceID, span).Scan(&mismatched); err != nil {
@@ -174,7 +174,7 @@ func TestUsageReadsBucketsWithExactEdgeHoursPostgres(t *testing.T) {
 	service := New(store)
 	raw := func(start, end time.Time) (up int64) {
 		t.Helper()
-		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(sum(upload_bytes),0) FROM bandwidth_events JOIN bandwidth_paths ON id=path_id WHERE workspace_id=$1 AND interval_end>=$2 AND interval_end<$3`, workspaceID, start, end).Scan(&up); err != nil {
+		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(sum(upload_bytes),0) FROM bandwidth_reports JOIN bandwidth_paths ON id=path_id WHERE workspace_id=$1 AND interval_end>=$2 AND interval_end<$3`, workspaceID, start, end).Scan(&up); err != nil {
 			t.Fatal(err)
 		}
 		return up
@@ -260,7 +260,7 @@ func TestUsageDayAndHourSeriesMatchRawEventsPostgres(t *testing.T) {
 		if w[1].Sub(w[0]) > 48*time.Hour {
 			bucket = "day"
 		}
-		rows, err := store.SQL().QueryContext(ctx, `SELECT date_trunc($4,interval_end AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',sum(upload_bytes) FROM bandwidth_events JOIN bandwidth_paths ON id=path_id
+		rows, err := store.SQL().QueryContext(ctx, `SELECT date_trunc($4,interval_end AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',sum(upload_bytes) FROM bandwidth_reports JOIN bandwidth_paths ON id=path_id
  WHERE workspace_id=$1 AND interval_end>=$2 AND interval_end<$3 GROUP BY 1 ORDER BY 1`, workspaceID, w[0], w[1], bucket)
 		if err != nil {
 			t.Fatal(err)

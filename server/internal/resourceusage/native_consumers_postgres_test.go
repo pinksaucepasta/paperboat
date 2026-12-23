@@ -55,7 +55,7 @@ func assertNativeConsumerWorkspace(t *testing.T, store *db.DB, service *Service,
 				}
 				var workspace, actor string
 				var upload, download int64
-				err = store.SQL().QueryRowContext(ctx, `SELECT workspace_id,actor_account_id,upload_bytes,download_bytes FROM bandwidth_events JOIN bandwidth_paths ON id=path_id WHERE machine_id=$1 AND resource_kind=$2`, machine, c.kind).Scan(&workspace, &actor, &upload, &download)
+				err = store.SQL().QueryRowContext(ctx, `SELECT workspace_id,actor_account_id,upload_bytes,download_bytes FROM bandwidth_reports JOIN bandwidth_paths ON id=path_id WHERE machine_id=$1 AND resource_kind=$2`, machine, c.kind).Scan(&workspace, &actor, &upload, &download)
 				if err != nil || workspace != "team:"+team || actor != member || upload != 17 || download != 19 {
 					t.Fatalf("native workspace=%q actor=%q bytes=%d/%d: %v", workspace, actor, upload, download, err)
 				}
@@ -108,7 +108,7 @@ func assertHostRulesUsage(t *testing.T, store *db.DB, service *Service, suffix, 
 		var workspace, actor, kind string
 		var upload, download int64
 		var events int
-		err = store.SQL().QueryRowContext(ctx, `SELECT count(*) OVER (),workspace_id,actor_account_id,resource_kind,upload_bytes,download_bytes FROM bandwidth_events JOIN bandwidth_paths ON id=path_id WHERE machine_id=$1`, machine).Scan(&events, &workspace, &actor, &kind, &upload, &download)
+		err = store.SQL().QueryRowContext(ctx, `SELECT count(*) OVER (),workspace_id,actor_account_id,resource_kind,upload_bytes,download_bytes FROM bandwidth_reports JOIN bandwidth_paths ON id=path_id WHERE machine_id=$1`, machine).Scan(&events, &workspace, &actor, &kind, &upload, &download)
 		if err != nil || events != 1 || kind != "ssh" || workspace != "personal:"+owner || actor != owner || upload != 1<<20 || download != 1<<20+7 {
 			t.Fatalf("host-rules event count=%d kind=%q workspace=%q actor=%q bytes=%d/%d: %v", events, kind, workspace, actor, upload, download, err)
 		}

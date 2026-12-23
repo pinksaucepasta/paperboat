@@ -10,7 +10,7 @@ import (
 )
 
 // The same random reports (cumulative growth, replays, older copies, late minutes, ends that cross an hour, members that
-// become known, renames) go through the storage before 746 and the new one: every report is charged the same growth, and the
+// become known, renames) go through the storage before 746 and the new one, packed at random moments: every report is charged the same growth, and the
 // usage page answers what the old rows sum to for whole and partial hours. Remove with the old tables.
 func TestBandwidthByPathChargesAndReadsLikeTheOldRowsPostgres(t *testing.T) {
 	store, ctx, user, workspaceID := openHourlyStore(t)
@@ -60,6 +60,15 @@ ON CONFLICT(operation_id) DO UPDATE SET actor_account_id=coalesce(resource_bandw
 			}
 			send = *s
 		}
+		// As RecordNative and the retention worker do, at any moment.
+		if random.Intn(10) == 0 {
+			if _, err := store.SQL().ExecContext(ctx, `SELECT * FROM pack_bandwidth($1,$2)`, random.Intn(20)+1, now.Add(-time.Duration(random.Intn(70))*time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := store.SQL().ExecContext(ctx, `SELECT unpack_bandwidth($1,(SELECT array_agg(minute) FROM generate_series($2::timestamptz,$3::timestamptz+interval '1 hour',interval '1 hour') minute))`, "m"+send.resource, send.start, s.end); err != nil {
+			t.Fatal(err)
+		}
 		oldGrowth := grown(`SELECT coalesce(max(upload_bytes),0),coalesce(max(download_bytes),0) FROM resource_bandwidth_events WHERE operation_id=$1`, send.op, send.up, send.down)
 		newGrowth := grown(`SELECT coalesce(max(upload_bytes),0),coalesce(max(download_bytes),0) FROM bandwidth_events WHERE operation=bandwidth_key($1)`, send.op, send.up, send.down)
 		if oldGrowth != newGrowth {
@@ -72,6 +81,13 @@ ON CONFLICT(operation_id) DO UPDATE SET actor_account_id=coalesce(resource_bandw
 				t.Fatal(err)
 			}
 		}
+	}
+	if _, err := store.SQL().ExecContext(ctx, `SELECT * FROM pack_bandwidth(500,$1)`, now.Add(-30*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	var single, packed int
+	if err := store.SQL().QueryRowContext(ctx, `SELECT (SELECT count(*) FROM bandwidth_events WHERE workspace_hash=hashtextextended($1,0)),(SELECT count(*) FROM bandwidth_packed WHERE workspace_hash=hashtextextended($1,0))`, workspaceID).Scan(&single, &packed); err != nil || single == 0 || packed == 0 {
+		t.Fatalf("seed %d: %d single and %d packed rows, want both kinds: %v", seed, single, packed, err)
 	}
 	assertBucketsMatchRaw(t, store, ctx, workspaceID)
 	service := New(store)

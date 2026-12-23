@@ -103,7 +103,7 @@ func TestOldBandwidthHistoryReadsTheSameWithoutItsReportsPostgres(t *testing.T) 
 		}
 	}
 	var left int
-	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM bandwidth_events WHERE workspace_hash=hashtextextended($1,0)`, workspaceID).Scan(&left); err != nil {
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM bandwidth_reports WHERE workspace_hash=hashtextextended($1,0)`, workspaceID).Scan(&left); err != nil {
 		t.Fatal(err)
 	}
 	if left != 1 {

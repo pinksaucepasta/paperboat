@@ -94,6 +94,14 @@ func (s *Service) RecordNative(ctx context.Context, machine string, generation i
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('native-usage:'||$1,0))`, machine); err != nil {
 			return fmt.Errorf("lock native usage: %w", err)
 		}
+		// Reports are packed by hour once it is over (756); those of the minutes in this batch must be rows to be compared below.
+		minutes := make([]time.Time, len(batch.Reports))
+		for i, r := range batch.Reports {
+			minutes[i] = r.IntervalStart
+		}
+		if _, err := tx.Exec(ctx, `SELECT unpack_bandwidth($1,$2)`, machine, minutes); err != nil {
+			return fmt.Errorf("unpack native usage: %w", err)
+		}
 		receipt = NativeReceipt{RejectedIndices: []int{}}
 		for index, r := range batch.Reports {
 			var ws, kind, id, name, machineName, admittedNode, resourceRoute string

@@ -73,6 +73,8 @@ func TestNativeRelayBytesAreRecordedAndChargedOncePostgres(t *testing.T) {
 	}
 	send := func(r NativeReport) {
 		t.Helper()
+		// Whatever was reported before is packed: a replay or a grown report must still find it.
+		exec(`SELECT * FROM pack_bandwidth(500,$1)`, now.Add(2*time.Hour))
 		receipt, err := service.RecordNative(ctx, machine, 1, NativeBatch{Reports: []NativeReport{r}})
 		if err != nil || receipt.Accepted != 1 {
 			t.Fatalf("report %+v: %+v %v", r, receipt, err)
@@ -81,7 +83,7 @@ func TestNativeRelayBytesAreRecordedAndChargedOncePostgres(t *testing.T) {
 	want := func(up, down int64, why string) {
 		t.Helper()
 		var gotUp, gotDown int64
-		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(sum(upload_bytes),0),coalesce(sum(download_bytes),0) FROM bandwidth_events JOIN bandwidth_paths ON id=path_id WHERE machine_id=$1`, machine).Scan(&gotUp, &gotDown); err != nil {
+		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(sum(upload_bytes),0),coalesce(sum(download_bytes),0) FROM bandwidth_reports JOIN bandwidth_paths ON id=path_id WHERE machine_id=$1`, machine).Scan(&gotUp, &gotDown); err != nil {
 			t.Fatal(err)
 		}
 		if gotUp != up || gotDown != down {
