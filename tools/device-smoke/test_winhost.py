@@ -2135,7 +2135,7 @@ class RemainingFamilyPlumbing(unittest.TestCase):
 
     def test_ported_scripts_take_pb_from_winhost_and_the_runner_names_them(self):
         import windows_checks
-        for name in self.PORTED + ('config_team_default',):
+        for name in self.PORTED + ('config_team_rule',):
             source = (pathlib.Path(__file__).parent / (name + '.py')).read_text()
             self.assertNotIn("/usr/local/bin/pb'", source, name)
             self.assertNotIn('subprocess.run([str(PB)', source, name)
@@ -2143,18 +2143,16 @@ class RemainingFamilyPlumbing(unittest.TestCase):
         args = WindowsChecksRunner().args()
         table = windows_checks.checks(args)
         scripts = {argv[0] for argv, _ in table.values()}
-        for name in self.PORTED + ('config_team_default',):
+        for name in self.PORTED + ('config_team_rule',):
             self.assertTrue(name + '.py' in scripts or name == 'auth_lifecycle', name)
         self.assertEqual('auth_lifecycle_approved.py', table['auth-lifecycle'][0][0])
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(['STATE', 'PW_CHROMIUM'], windows_checks.missing(table['auth-lifecycle'][1], args))
         self.assertEqual(['--empty_team'], windows_checks.missing(table['workspace-switch'][1], args))
-        args.config_repository = ''  # the default is SMOKE_CONFIG_REPO of the machine's targets.json: a run without one names the gap
-        self.assertEqual(['--config_repository'], windows_checks.missing(table['config-team-default'][1], args))
         for check in ('status-bar', 'completion', 'bugreport', 'inventory-freshness', 'session-limit', 'doctor', 'send-self',
                       'config-customize', 'cli-paging', 'network-inventory'):
             self.assertEqual([], windows_checks.missing(table[check][1], args), check)
-        self.assertEqual('PASS', windows_checks.verdict(0, 'PASS F11-04 team-default-set - version 3\n{"x": {"ok": true}}\n'))
+        self.assertEqual('PASS', windows_checks.verdict(0, 'PASS F11-04 team-rule-save - shared and saved\n{"x": {"ok": true}}\n'))
         self.assertEqual('FAIL', windows_checks.verdict(0, 'PASS a - b\nFAIL c - d\n'))
 
     def test_completion_snippet_does_not_stop_on_cobras_stderr_directive_line(self):
