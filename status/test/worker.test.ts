@@ -193,10 +193,19 @@ test("the server saying maintenance opens a window by itself, which counts as do
   await evaluate(db, start + 240_000, undefined, null) // the check passes
   assert.deepEqual((await windows()).map((w) => w.ends), [start + 240_000])
 
+  // Past the expected end, and after the window has run out, it is still the one window and the one webhook.
+  const again = start + 600_000, due = again + 3_600_000
+  assert.ok((await evaluate(db, again, undefined, { text: "Long.", end: due })).opened)
+  assert.equal((await evaluate(db, due + 60_000, undefined, { text: "Long.", end: due })).opened, undefined)
+  const later = due + 2 * 3_600_000
+  assert.equal((await evaluate(db, later, undefined, { text: "Long." })).opened, undefined)
+  assert.deepEqual((await windows()).slice(1).map((w) => [w.starts, w.ends]), [[again, later + 3_600_000]])
+  await evaluate(db, later + 60_000, undefined, null)
+
   const planned = start + 86_400_000
   assert.equal((await admin("/api/admin/maintenance", { title: "Planned", components: ["api"], starts: planned - 1000, ends: planned + 60_000 })).status, 201)
   assert.equal((await evaluate(db, planned, undefined, { text: "x" })).opened, undefined) // announced already
-  assert.equal((await windows()).length, 1)
+  assert.equal((await windows()).length, 2)
   assert.ok((await evaluate(db, planned + 120_000, undefined, { text: "x" })).opened) // it overran what was announced
   await db.prepare("DELETE FROM maintenance WHERE starts >= ?").bind(start - 1000).run()
 })

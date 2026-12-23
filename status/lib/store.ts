@@ -44,18 +44,23 @@ const MAX_WINDOW_MS = 7 * 86_400_000
 
 /**
  * The Worker's own maintenance window after this minute's answer: opened while the server says maintenance and no announced
- * window covers the API, closed when its check passes, and left alone when the answer says neither (a silent server).
+ * window covers the API, closed when its check passes, and left alone when the answer says neither (a silent server). Until a
+ * check passes it is the same maintenance: its window is extended however long it lasts, also after it has run out.
  */
-function follow(db: D1Database, now: number, seen: Notice | null | undefined, own: string | undefined, announced: boolean): { open: boolean; write?: D1PreparedStatement; opened?: Maintenance } {
-  if (seen === undefined) return { open: own !== undefined }
-  if (seen === null) return { open: false, write: own ? db.prepare("UPDATE maintenance SET ends = ? WHERE id = ?").bind(now, own) : undefined }
+function follow(db: D1Database, now: number, seen: Notice | null | undefined, own: { id: string; ends: number } | undefined, announced: boolean): { open: boolean; writes: D1PreparedStatement[]; opened?: Maintenance } {
+  const running = own !== undefined && own.ends > now
+  if (seen === undefined) return { open: running, writes: [] }
+  if (seen === null) return { open: false, writes: own ? [db.prepare("UPDATE maintenance SET ends = ? WHERE id = ? AND ends > ?").bind(now, own.id, now), db.prepare("DELETE FROM kv WHERE k = 'maintenance_window'")] : [] }
   const ahead = seen.end !== undefined && seen.end > now
   const title = ahead ? "Paperboat is under maintenance" : NO_END_TITLE
   const ends = ahead ? Math.min(seen.end!, now + MAX_WINDOW_MS) : now + AUTO_MS
-  if (own) return { open: true, write: db.prepare("UPDATE maintenance SET title = ?, body = ?, ends = ? WHERE id = ?").bind(title, seen.text, ends, own) }
-  if (announced) return { open: false }
+  if (own) return { open: true, writes: [db.prepare("UPDATE maintenance SET title = ?, body = ?, ends = ? WHERE id = ?").bind(title, seen.text, ends, own.id)] }
+  if (announced) return { open: false, writes: [] }
   const opened = { id: AUTO + crypto.randomUUID(), title, body: seen.text, components: AUTO_COMPONENTS, starts: now, ends, created: now }
-  return { open: true, opened, write: db.prepare("INSERT INTO maintenance (id, title, body, components, starts, ends, created) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(opened.id, title, seen.text, JSON.stringify(AUTO_COMPONENTS), now, ends, now) }
+  return { open: true, opened, writes: [
+    db.prepare("INSERT INTO maintenance (id, title, body, components, starts, ends, created) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(opened.id, title, seen.text, JSON.stringify(AUTO_COMPONENTS), now, ends, now),
+    db.prepare("INSERT INTO kv (k, v) VALUES ('maintenance_window', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(opened.id),
+  ] }
 }
 
 export type Decided = Map<string, { state: UnitState; since: number }>
@@ -97,23 +102,24 @@ interface Row { vantage: string; ts: number; results: string }
  */
 export async function evaluate(db: D1Database, now: number, cat?: Catalog, seen?: Notice | null): Promise<{ evidence: Record<string, Evidence[]>; decided: Decided; heard: Map<string, number>; opened?: Maintenance }> {
   cat ??= await loadCatalog(db)
-  const [reports, states, maintained, marks] = await db.batch<Record<string, unknown>>([
+  const [reports, states, maintained, marks, ownWindow] = await db.batch<Record<string, unknown>>([
     db.prepare("SELECT vantage, ts, results FROM reports WHERE vantage IN (SELECT value FROM json_each(?)) AND bucket >= ? AND net_ok = 1 AND ts >= ? ORDER BY ts").bind(JSON.stringify(cat.vantages), minute(now - WINDOW_MS), now - WINDOW_MS),
     db.prepare("SELECT unit, state, since FROM unit_state"),
     db.prepare("SELECT id, components FROM maintenance WHERE starts <= ? AND ends > ?").bind(now, now),
     db.prepare("SELECT v FROM kv WHERE k = 'pruned_hour'"),
+    db.prepare("SELECT id, ends FROM maintenance WHERE id = (SELECT v FROM kv WHERE k = 'maintenance_window')"),
   ])
   const rows = reports.results as unknown as Row[], prevRows = states.results as { unit: string; state: UnitState; since: number }[]
   const windows = maintained.results as { id: string; components: string }[]
   const announced = new Set(windows.filter((w) => !w.id.startsWith(AUTO)).flatMap((w) => JSON.parse(w.components) as string[]))
-  const own = follow(db, now, seen, windows.find((w) => w.id.startsWith(AUTO))?.id, announced.has("api"))
+  const own = follow(db, now, seen, ownWindow.results[0] as { id: string; ends: number } | undefined, announced.has("api"))
   const prev = new Map(prevRows.map((r) => [r.unit, r.state]))
   const since = new Map(prevRows.map((r) => [r.unit, r.since]))
   const decided: Decided = new Map()
   const parsed = rows.flatMap((r) => {
     try { return [{ vantage: r.vantage, ts: r.ts, results: JSON.parse(r.results) as Reported }] } catch { console.error("status: skipping an unreadable report row"); return [] } // one bad row must not stop every decision
   })
-  const writes: D1PreparedStatement[] = own.write ? [own.write] : []
+  const writes: D1PreparedStatement[] = own.writes
   const evidence: Record<string, Evidence[]> = {}
   const counted: [string, State][] = []
   const setState = (key: string, state: UnitState) =>
