@@ -6,13 +6,14 @@
 # Go-http-client are not the machine's). Run it next to tools/device-smoke/perf_idle.py on the machine.
 #   VERSION=dev-<sha>-idle LOG_CMD='ssh tester@host.example.test "cd ~/<compose dir> && docker compose logs --no-log-prefix --since $START --until $END server"' \
 #     idle_api_requests.sh [seconds=600]
+# The server must run with PAPERBOAT_LOG_LEVEL=debug: at the default level it logs only failed and slow requests.
 # LOG_CMD prints the server's log between the UTC times in $START and $END (RFC 3339).
 set -euo pipefail
 SECONDS_WINDOW=${1:-600}; : "${VERSION:?unique pb build version of the idle machine}" "${LOG_CMD:?command printing the server log between START and END}"
 start=$(date -u +%Y-%m-%dT%H:%M:%SZ); sleep "$SECONDS_WINDOW"; end=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 log=$(START=$start END=$end bash -c "$LOG_CMD")
 # an empty or failed log read must not look like an idle machine ($START and $END expand locally, not on the remote side)
-[ "$(grep -c 'msg=http_request' <<<"$log")" -gt 0 ] || { echo "idle_api_requests: LOG_CMD printed no http_request lines between $start and $end" >&2; exit 1; }
+[ "$(grep -c 'level=DEBUG msg=http_request' <<<"$log")" -gt 0 ] || { echo "idle_api_requests: LOG_CMD printed no answered requests between $start and $end; does the server run with PAPERBOAT_LOG_LEVEL=debug?" >&2; exit 1; }
 count=$(grep 'msg=http_request' <<<"$log" | grep -c "client=paperboat/$VERSION\$" || true)
 python3 - "$count" "$SECONDS_WINDOW" "$(cd "$(dirname "$0")/../device-smoke" && pwd)" <<'PY'
 import json, sys

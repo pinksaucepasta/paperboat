@@ -257,6 +257,14 @@ func TestAccountBasisFollowsEveryRevocationOnPostgres(t *testing.T) {
 		{"shared host revoked", `UPDATE paperboat.user_machines SET state='revoked',revoked_at=now(),seat_state='released' WHERE id=$1`, []any{f.hosts[1]}, cli[0], f.hosts[1], "", false},
 		{"entitlement lapse", `UPDATE paperboat.billing_workspaces SET period_end=now() WHERE team_id=$1`, []any{f.team}, cli[0], f.hosts[0], "", false},
 		{"entitlement back", `UPDATE paperboat.billing_workspaces SET period_end=now()+interval '1 hour' WHERE team_id=$1`, []any{f.team}, cli[0], f.hosts[0], "", true},
+		{"machine unshared", `UPDATE paperboat.team_resource_bindings SET active=false,generation=generation+1 WHERE team_id=$1 AND resource_id=$2`, []any{f.team, f.hosts[0]}, cli[0], f.hosts[0], "", false},
+		{"machine shared again", `UPDATE paperboat.team_resource_bindings SET active=true,generation=generation+1 WHERE team_id=$1 AND resource_id=$2`, []any{f.team, f.hosts[0]}, cli[0], f.hosts[0], "", true},
+		{"team suspended", `UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=owner_account WHERE team_id=$1`, []any{f.team}, cli[0], f.hosts[0], "", false},
+		{"team suspension lifted", `UPDATE paperboat.teams SET suspended=false,suspended_at=NULL,suspended_by=NULL WHERE team_id=$1`, []any{f.team}, cli[0], f.hosts[0], "", true},
+		{"policy denies everything", `INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports) SELECT id,99,true,'all','','all_machines','',a,'[1,65536)'::int4range FROM paperboat.workspace_policies,unnest(ARRAY['terminal','exec']) a WHERE team_id=$1`, []any{f.team}, cli[0], f.hosts[0], "", false},
+		{"policy deny removed", `DELETE FROM paperboat.workspace_policy_rules WHERE rule=99 AND policy_id=(SELECT id FROM paperboat.workspace_policies WHERE team_id=$1)`, []any{f.team}, cli[0], f.hosts[0], "", true},
+		{"member deactivated", `UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, []any{f.team, f.account}, cli[0], f.hosts[0], "", false},
+		{"member back", `UPDATE paperboat.team_members SET active=true,membership_generation=membership_generation+1 WHERE team_id=$1 AND account_id=$2`, []any{f.team, f.account}, cli[0], f.hosts[0], "", true},
 		{"member removed", `DELETE FROM paperboat.team_members WHERE team_id=$1 AND account_id=$2`, []any{f.team, f.account}, cli[0], f.hosts[0], "", false},
 	} {
 		f.exec(step.query, step.args...)

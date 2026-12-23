@@ -71,13 +71,12 @@ export async function unsubscribeWebhook(env: Env, token: unknown): Promise<bool
 
 export type WebhookEvent = { type: string; data: Incident | Maintenance }
 
-/** Queue one delivery per subscription and try each once now; the cron retries what failed. */
+/** Queue one delivery per subscription; the caller tries them once at once (deliverDue), the cron retries what failed. */
 export async function fanout(env: Env, event: WebhookEvent, now: number): Promise<{ queued: number }> {
   const hooks = (await env.DB.prepare("SELECT id FROM webhooks LIMIT 500").all<{ id: string }>()).results
   if (!hooks.length) return { queued: 0 }
   const body = JSON.stringify({ id: crypto.randomUUID(), type: event.type, created: Math.floor(now / 1000), data: event.data })
   await env.DB.batch(hooks.map((h) => env.DB.prepare("INSERT INTO webhook_queue (id, webhook_id, body, attempts, next_at) VALUES (?, ?, ?, 0, ?)").bind(crypto.randomUUID(), h.id, body, now)))
-  await deliverDue(env, now)
   return { queued: hooks.length }
 }
 

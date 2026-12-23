@@ -7,7 +7,7 @@ Add a domain and show its DNS records
 Add a domain you control to the active workspace and print the DNS records to create at your
 DNS provider: a CNAME that proves you control it, and the records that point names at
 Paperboat. Then run pb domain verify. Once the domain is verified, any name one level under it
-works with --domain on tunnels and previews.
+works with --domain on tunnels.
 
 JSON output is supported with --json.
 

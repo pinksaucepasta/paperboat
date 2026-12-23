@@ -498,7 +498,7 @@ func mapDatabaseError(err error) error {
 		if pgErr != nil {
 			switch pgErr.Code {
 			case "23505":
-				if pgErr.ConstraintName == "shared_443_hostname_mode_conflict" || pgErr.ConstraintName == "domain_bindings_live_hostname_unique" {
+				if pgErr.ConstraintName == "shared_443_hostname_mode_conflict" || pgErr.ConstraintName == "domain_bindings_live_hostname_unique" || pgErr.ConstraintName == "custom_hostname_region" {
 					return ErrDomainConflict
 				}
 			case "23514":

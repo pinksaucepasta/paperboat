@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { ThemeProvider } from "next-themes"
 import { useEffect, useState } from "react"
 import { ApiError } from "@/lib/api"
+import { mutationsThatSpeakUp } from "@/lib/left-behind"
+import { errorToast } from "@/components/error-reference"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 
@@ -19,6 +21,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(
     () =>
       new QueryClient({
+        mutationCache: mutationsThatSpeakUp((error) => errorToast("Your last action didn’t go through", error)),
         defaultOptions: {
           queries: {
             staleTime: 10_000,

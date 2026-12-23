@@ -13,8 +13,8 @@ func (c Config) RedactedJSON() string {
 			redacted.Secrets.CertificateReferences[reference] = "[redacted]"
 		}
 	}
-	if redacted.Secrets.ResendAPIKey != "" {
-		redacted.Secrets.ResendAPIKey = "[redacted]"
+	if redacted.Secrets.SMTPPassword != "" {
+		redacted.Secrets.SMTPPassword = "[redacted]"
 	}
 	if redacted.Secrets.SentryAPIToken != "" {
 		redacted.Secrets.SentryAPIToken = "[redacted]"
@@ -27,9 +27,6 @@ func (c Config) RedactedJSON() string {
 	}
 	if redacted.Secrets.StatusNodesToken != "" {
 		redacted.Secrets.StatusNodesToken = "[redacted]"
-	}
-	if redacted.Secrets.HealthReportToken != "" {
-		redacted.Secrets.HealthReportToken = "[redacted]"
 	}
 	if redacted.Database.DSN != "" {
 		redacted.Database.DSN = "[redacted]"
@@ -55,7 +52,6 @@ func (c Config) RedactedJSON() string {
 	redacted.Secrets.GitHubClientID = redact(redacted.Secrets.GitHubClientID)
 	redacted.Secrets.GitHubClientSecret = redact(redacted.Secrets.GitHubClientSecret)
 	redacted.Secrets.EdgeControlCredential = redact(redacted.Secrets.EdgeControlCredential)
-	redacted.Secrets.ReceiptEmailToken = redact(redacted.Secrets.ReceiptEmailToken)
 	if redacted.Secrets.DiagnosticsAccessKey != "" {
 		redacted.Secrets.DiagnosticsAccessKey = "[redacted]"
 	}

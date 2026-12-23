@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "./shadcn.css";
+@import "./fonts.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -13,6 +14,8 @@
   --text-sm--line-height: 1.375rem;
   --text-code: 0.875rem;
   --text-code--line-height: 1.25rem;
+  /* 22px at text-xs: a line of whole, even pixels, or its text cannot stand in the middle of a box. */
+  --leading-relaxed: 1.6925;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-sans);

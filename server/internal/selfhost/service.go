@@ -56,6 +56,9 @@ type Service struct {
 	DialAddress         func(context.Context, string) (string, error)
 	// ProbeIngress replaces VerifyIngress inside ReconcileIngress when set (tests hold probes open).
 	ProbeIngress func(context.Context, string) error
+	// probeAddress replaces the outside check of one address inside RecheckIngress when set (tests).
+	probeAddress  func(ip netip.Addr, node string) bool
+	ingressChecks map[string]ingressCheck // by installation, of the worker that runs RecheckIngress
 	// PortProbeDial replaces the port probe's dialer when set (tests).
 	PortProbeDial func(ctx context.Context, network, address string) (net.Conn, error)
 }

@@ -128,11 +128,13 @@ type PeerTerminalPayload struct {
 	Protocol            string            `json:"protocol"`
 	Debug               bool              `json:"debug,omitempty"`
 	SessionID           string            `json:"session_id,omitempty"`
+	SessionName         string            `json:"session_name,omitempty"`
 	CWD                 string            `json:"cwd,omitempty"`
 	Environment         map[string]string `json:"environment,omitempty"`
 	Columns             uint16            `json:"columns,omitempty"`
 	Rows                uint16            `json:"rows,omitempty"`
 	RestartIfNotRunning bool              `json:"restart_if_not_running,omitempty"`
+	Record              bool              `json:"record,omitempty"`
 	ReplayHistory       bool              `json:"replay_history,omitempty"`
 	AfterSequence       int               `json:"after_sequence,omitempty"`
 	InputAttachmentID   string            `json:"input_attachment_id,omitempty"`

@@ -143,7 +143,7 @@ export function Traffic() {
         <div className="flex flex-col gap-6" data-traffic-ready>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
             {data.totals.map((t) => (
-              <Stat key={t.category} label={categories[t.category].label} value={formatBytes(sum(t))} note={<span className="flex flex-col gap-0.5"><span>↑ {formatBytes(t.upload_bytes)} · ↓ {formatBytes(t.download_bytes)}</span><Coverage total={t} /></span>} />
+              <Stat key={t.category} label={categories[t.category].label} value={formatBytes(sum(t))} note={<span className="flex flex-col gap-0.5"><span>{formatBytes(t.upload_bytes)} up · {formatBytes(t.download_bytes)} down</span><Coverage total={t} /></span>} />
             ))}
           </div>
           <SplitBar totals={data.totals} />

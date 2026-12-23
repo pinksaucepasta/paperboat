@@ -99,7 +99,7 @@ WHERE l.pid=pg_backend_pid() AND l.mode='SIReadLock' AND c.relname='peer_network
 func TestPeerNetworkGenerationTriggersProbeThePrimaryKeyOnPostgres(t *testing.T) {
 	f := newPeerContentionFixture(t)
 	rows, err := f.store.SQL().QueryContext(f.ctx, `SELECT p.proname,p.prosrc,coalesce(p.proconfig,'{}') FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-WHERE n.nspname='paperboat' AND p.proname IN ('advance_peer_network_for_machine','advance_peer_network_for_cli_session','advance_peer_network_for_certificate','advance_peer_network_for_identity','advance_peer_network_for_environment')`)
+WHERE n.nspname='paperboat' AND p.proname IN ('advance_peer_network_for_machine','advance_peer_network_identities','advance_peer_network_for_environment')`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ WHERE n.nspname='paperboat' AND p.proname IN ('advance_peer_network_for_machine'
 			t.Errorf("%s selects identities with an InitPlan array or a cached generic plan; it must use a materialised array and force_custom_plan", name)
 		}
 	}
-	if checked != 5 {
-		t.Fatalf("checked %d advance_peer_network_for_* functions, want the five that update identities", checked)
+	if checked != 3 {
+		t.Fatalf("checked %d advance_peer_network_for_* functions, want the three that update identities", checked)
 	}
 }

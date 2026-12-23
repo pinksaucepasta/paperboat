@@ -93,9 +93,9 @@ func inspectorBrowserTicket(gateway *browserterminal.Gateway, signer browserMach
 		case expectedHTTPErrorOnly(err, browserterminal.ErrBrowserKeyInvalid):
 			writeError(w, r, http.StatusBadRequest, "invalid_browser_key", "Create a new browser key and retry.")
 		case expectedHTTPErrorOnly(err, browserterminal.ErrForbidden, browserterminal.ErrTicketInvalid):
-			writeError(w, r, http.StatusForbidden, "inspector_not_authorized", "You cannot inspect these requests. Ask the owner of the preview or tunnel for inspect access.")
+			writeError(w, r, http.StatusForbidden, "inspector_not_authorized", "You cannot inspect these requests. Ask the owner of the tunnel for inspect access.")
 		case expectedHTTPErrorOnly(err, browserterminal.ErrHostUnavailable):
-			writeError(w, r, http.StatusConflict, "machine_unavailable", "The preview's machine is offline. Start Paperboat on it and retry.")
+			writeError(w, r, http.StatusConflict, "machine_unavailable", "The tunnel's machine is offline. Start Paperboat on it and retry.")
 		default:
 			writeTerminalBrowserTicket(w, r, signer, ticket, streamURL, decision, err)
 		}

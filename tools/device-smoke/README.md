@@ -32,6 +32,7 @@ The settings live in the `smoke` object of `~/.config/paperboat-dev/targets.json
 | `database_host` (targets.json, not in `smoke`) | operator `psql` over ssh: `workspace_usage.py` caps or seeds the current usage period of one throwaway account (`final-<hex>@`, under six hours old; anything else is refused by the SQL) | `billing-console`, `bandwidth-throttle-send` |
 | `SMOKE_FIXTURE_HOST`, `SMOKE_FIXTURE_PB` | an SSH host with passwordless Docker (a disposable Linux test host) and the Linux build for its architecture; `fixture_machine.sh` builds the container image there once | the four checks run by `fixture_checks.py` |
 | `SMOKE_OPERATOR_API`, `~/.config/paperboat-dev/operator-cred` (the API origin; mode 600: operator email, password, authenticator key; `forward_live.py` format) | the smoke team `paperboat-smoke-paid` keeps a running paid plan and the SSO and SCIM add-ons. They are comp grants that end (the plan after at most 366 days): when preflight says the plan is gone, run `python3 operator_fixture.py ensure` (idempotent; never touches a Stripe subscription) | `config-team-default`, `team-business` |
+| the same operator credential | the personal workspace of the account the smoke machines are paired to has its public links open to anyone, once: `python3 operator_fixture.py public-links --account <account.id of pb auth status --json>`. It stays on the Free plan; without this a plain request to its links gets 401 | every check that fetches a preview or tunnel by its public address |
 | `~/.f19-s3ak`, `~/.f19-s3sk` (mode 600) | the S3 keys of the audit-log stream store | `team-business` |
 | rsync on every Windows target (and `--peer` = the peer machine's **alias**: `pb scp`/`pb rsync` refuse a `machine_<id>` operand, a product bug recorded in the 2026-11-22 triage) | MSYS2 `rsync` on the machine `PATH` (`C:\msys64\usr\bin\pacman -S --noconfirm rsync`; `C:\msys64\usr\bin` on PATH) | `ssh-rsync` |
 
@@ -101,7 +102,7 @@ opened through each address. It runs the browser canary's own code (`tools/probe
 | --- | --- |
 | `browser-tunnel-signed-out`, `browser-preview-signed-out` | the visit ends on the sign-in page, with no Paperboat error page and no 5xx |
 | `browser-tunnel-owner`, `browser-preview-owner` | the signed-in owner ends on the app (the run's marker), HTTP 200 |
-| `browser-console-status` | the console calls no link "Live"/"Healthy" while its visitors get a 5xx |
+| `browser-console-status` | the console calls no link "Live" while its visitors get a 5xx |
 
 ## Sign-in preflight
 

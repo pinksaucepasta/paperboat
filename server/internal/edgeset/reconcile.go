@@ -305,6 +305,9 @@ func Sweep(ctx context.Context, database *db.DB, now time.Time, full bool) (int,
 	if full {
 		query = fullScopesSQL
 	}
+	if err := announceServing(ctx, database); err != nil {
+		return 0, err
+	}
 	// Wakes left by a crash between a pair's commit and its drain go out here, within SweepEvery.
 	DrainWakesLogged(ctx, database)
 	changed := 0

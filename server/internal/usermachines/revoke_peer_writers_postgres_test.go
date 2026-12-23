@@ -56,7 +56,7 @@ UNION ALL SELECT $1,$3,'cli',NULL,1,0,1,sha256(convert_to('wgcli'||$2,'UTF8')),s
 
 	// The target's enrollment CLI session ran commands on the account's other machines earlier: its access sessions to
 	// them are over (revoked, expired), so the target has no live session, but the CLI session's peer-network trigger
-	// still names those machines (advance_peer_network_for_cli_session reads access sessions in any state).
+	// still names those machines (end_cli_sessions reads access sessions in any state).
 	exec(`INSERT INTO paperboat.user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,expires_at,state,revoked_at,helper_revoked_at,helper_terminal_session_id,capabilities,operation_id)
 SELECT 'control_plane_signed','rvw_s_'||g||'_'||$2,'rvw_m_'||g||'_'||$2,$1,'rvw_env_'||g||'_'||$2,$3,'',now()-interval '1 hour','revoked',now()-interval '1 hour',now()-interval '1 hour','h_'||g||'_'||$2,ARRAY['exec'],'op' FROM generate_series(1,8) g`, user, x, cli)
 	// 4 writers: the other machines' configuration requests (endpointsUpdate's generation bump), without pause.

@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -185,6 +186,24 @@ func withDialDeadline(dialCtx, attempt context.Context) (context.Context, contex
 	return dialCtx, func() {}
 }
 
+// dialVerified dials verified with address's port when there is one, and address when that fails or takes too long: this network may
+// reach the edge only by its name (IPv6 only, or an address on its own LAN).
+func dialVerified[C any](ctx context.Context, verified netip.Addr, address string, dial func(context.Context, string) (C, error)) (C, error) {
+	if _, port, err := net.SplitHostPort(address); err == nil && verified.IsValid() {
+		wait := dnscap.KeptDialWait
+		if deadline, ok := ctx.Deadline(); ok {
+			wait = min(wait, time.Until(deadline)/2)
+		}
+		bounded, cancel := context.WithTimeout(ctx, wait)
+		connection, err := dial(bounded, net.JoinHostPort(verified.String(), port))
+		cancel()
+		if err == nil || ctx.Err() != nil {
+			return connection, err
+		}
+	}
+	return dial(ctx, address)
+}
+
 // dialHTTPCarrier opens the carrier CONNECT; dial, when set, replaces the HTTP/2 transport's TCP dial (the tunnel).
 func dialHTTPCarrier(ctx context.Context, endpoint DataCarrierEndpointConfig, h3 bool, dial func(context.Context, string, string) (net.Conn, error)) (io.ReadWriteCloser, DataCarrierIdentity, error) {
 	if ctx == nil {
@@ -209,7 +228,9 @@ func dialHTTPCarrier(ctx context.Context, endpoint DataCarrierEndpointConfig, h3
 		rt := &http3.Transport{TLSClientConfig: tlsConfig, QUICConfig: quicConfig, Dial: func(dialCtx context.Context, addr string, tlsCfg *tls.Config, cfg *quic.Config) (*quic.Conn, error) {
 			dialCtx, cancelDial := withDialDeadline(dialCtx, ctx)
 			defer cancelDial()
-			connection, err := quicdial.Dial(dialCtx, addr, tlsCfg, cfg, true)
+			connection, err := dialVerified(dialCtx, endpoint.Verified, addr, func(ctx context.Context, address string) (*quic.Conn, error) {
+				return quicdial.Dial(ctx, address, tlsCfg, cfg, true)
+			})
 			if err == nil {
 				address := connection.RemoteAddr()
 				remote.Store(&address)
@@ -230,7 +251,9 @@ func dialHTTPCarrier(ctx context.Context, endpoint DataCarrierEndpointConfig, h3
 			rt.DialTLSContext = func(dialCtx context.Context, network, address string) (net.Conn, error) {
 				dialCtx, cancelDial := withDialDeadline(dialCtx, ctx)
 				defer cancelDial()
-				return cachedDial(dialCtx, network, address)
+				return dialVerified(dialCtx, endpoint.Verified, address, func(ctx context.Context, address string) (net.Conn, error) {
+					return cachedDial(ctx, network, address)
+				})
 			}
 		}
 		transport = carrierRoundTripper{RoundTripper: rt, close: func() error { rt.CloseIdleConnections(); return nil }}

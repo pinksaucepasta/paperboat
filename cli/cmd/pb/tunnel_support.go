@@ -285,6 +285,7 @@ type tunnelCreateOutput struct {
 	Tunnel    api.Tunnel                 `json:"tunnel"`
 	Operation api.TunnelOperation        `json:"operation"`
 	Route     *api.TunnelRoute           `json:"route,omitempty"`
+	UDPRoute  *api.TunnelRoute           `json:"udp_route,omitempty"` // with --tcp and --udp; Route is the TCP one
 	Domains   []tunnelCreateDomainOutput `json:"domains"`
 	Pending   bool                       `json:"pending,omitempty"`
 	// AllowedViewers is the saved --allow list of a private HTTP tunnel.
