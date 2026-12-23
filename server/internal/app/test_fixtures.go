@@ -18,7 +18,7 @@ func newTestFixtures(cfg config.Config, store *db.DB, auditWriter *audit.Writer)
 	reference := cfg.Certificates.DNSTokenReference
 	service, err := testfixtures.New(testfixtures.Config{
 		DB: store, Audit: auditWriter, Token: cfg.Secrets.TestFixturesToken, Domain: cfg.TestFixtures.Domain, ZoneID: cfg.TestFixtures.ZoneID,
-		DNS: &testfixtures.Cloudflare{HTTP: providerHTTPClient("cloudflare-test-fixtures", cfg.HTTP.RequestTimeout), Token: func(ctx context.Context) (string, error) {
+		DNS: &testfixtures.Cloudflare{HTTP: ProviderHTTPClient("cloudflare-test-fixtures", cfg.HTTP.RequestTimeout), Token: func(ctx context.Context) (string, error) {
 			token, err := secrets.Resolve(ctx, reference)
 			return string(token), err
 		}},

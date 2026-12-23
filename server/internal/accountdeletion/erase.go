@@ -16,16 +16,16 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
-// Outbox job kinds, with audit.DeletedActorJob. The target is the WorkOS subject, the Stripe subscription, the mail's
+// Outbox job kinds, with audit.DeletedActorJob. The names are stored in account_deletion_jobs. The target is the provider subject, the paid subscription, the mail's
 // fixed name, or the last audit chunk done.
 const (
-	jobWorkOSUser   = "workos_user"
-	jobStripeCancel = "stripe_subscription"
-	// JobStripeCancelAtPeriodEnd and JobStripeCancelNow are queued by an operator's ban of an account or team.
-	JobStripeCancelAtPeriodEnd = "stripe_cancel_at_period_end"
-	JobStripeCancelNow         = jobStripeCancel
-	jobConfirmation            = "confirmation_mail"
-	confirmationMailID         = "account-deleted"
+	jobProviderUser = "workos_user"
+	jobCancelNow    = "stripe_subscription"
+	// JobCancelAtPeriodEnd and JobCancelNow are queued by an operator's ban of an account or team.
+	JobCancelAtPeriodEnd = "stripe_cancel_at_period_end"
+	JobCancelNow         = jobCancelNow
+	jobConfirmation      = "confirmation_mail"
+	confirmationMailID   = "account-deleted"
 )
 
 // eraseSteps are the personal rows the deletion removes, revokes or stops. Each is scoped to the
@@ -369,11 +369,11 @@ func anonymizeAuditTx(ctx context.Context, tx *db.Tx, userID string) error {
 	return nil
 }
 
-// queueProviderJobsTx records the provider work that runs after commit: the WorkOS user, every
+// queueProviderJobsTx records the provider work that runs after commit: the provider's user, every
 // subscription still active on the account or on a team it deleted, and the confirmation mail.
 func queueProviderJobsTx(ctx context.Context, tx *db.Tx, userID, subject, email string, deletedTeams []string) error {
 	if subject != "" {
-		if err := queueJobTx(ctx, tx, userID, jobWorkOSUser, subject, ""); err != nil {
+		if err := queueJobTx(ctx, tx, userID, jobProviderUser, subject, ""); err != nil {
 			return err
 		}
 	}
@@ -397,7 +397,7 @@ func queueProviderJobsTx(ctx context.Context, tx *db.Tx, userID, subject, email 
 		return fmt.Errorf("account deletion: list subscriptions: %w", err)
 	}
 	for _, id := range subscriptions {
-		if err := queueJobTx(ctx, tx, userID, jobStripeCancel, id, ""); err != nil {
+		if err := queueJobTx(ctx, tx, userID, jobCancelNow, id, ""); err != nil {
 			return err
 		}
 	}

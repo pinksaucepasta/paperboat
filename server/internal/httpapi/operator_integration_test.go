@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -28,6 +26,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
+
+// passkeyVerifier answers every sign-in with one staff profile.
+type passkeyVerifier struct{ subject string }
+
+func (v passkeyVerifier) VerifyCallback(context.Context, auth.CallbackInput) (auth.SignInProfile, error) {
+	return auth.SignInProfile{Subject: v.subject, Email: "staff@example.test", EmailVerified: true, AuthenticationMethod: "Passkey",
+		SessionID: "session_" + v.subject, RefreshToken: "refresh_test", AccessExpiresAt: time.Now().Add(time.Hour)}, nil
+}
 
 func TestOperatorAuthenticationDatabaseOutageReachesFinalHTTPReporter(t *testing.T) {
 	store, err := db.Open(config.Database{
@@ -200,19 +206,7 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	subject := "workos_" + supportreport.NewReference()
-	claims, _ := json.Marshal(map[string]any{"sid": "session_" + strconv.FormatInt(time.Now().UnixNano(), 10), "sub": subject, "iss": "https://api.workos.com/", "exp": time.Now().Add(time.Hour).Unix()})
-	accessToken := "header." + base64.RawURLEncoding.EncodeToString(claims) + ".signature"
-	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var input map[string]string
-		if json.NewDecoder(r.Body).Decode(&input) != nil {
-			t.Error("bad provider request")
-			w.WriteHeader(400)
-			return
-		}
-		json.NewEncoder(w).Encode(map[string]any{"user": map[string]any{"id": subject, "email": "staff@example.test", "email_verified": true}, "authentication_method": "Passkey", "access_token": accessToken, "refresh_token": "refresh_test"})
-	}))
-	defer provider.Close()
-	service := auth.NewService(store, audit.NewWriter(store), auth.HTTPWorkOSVerifier{BaseURL: provider.URL, ClientID: "client_test", APIKey: "not-a-real-secret", HTTPClient: provider.Client()}, []string{"test-cookie-key"}, false, "http://localhost:3000")
+	service := auth.NewService(store, audit.NewWriter(store), passkeyVerifier{subject}, []string{"test-cookie-key"}, false, "http://localhost:3000")
 	user, session, err := service.VerifyCallback(ctx, auth.CallbackInput{Code: "login"})
 	if err != nil {
 		t.Fatal(err)

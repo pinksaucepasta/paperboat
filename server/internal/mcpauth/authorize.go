@@ -24,9 +24,9 @@ var ErrAuthorizationEnded = errors.New("this MCP client's authorization has ende
 // touchInterval bounds how often a busy authorization's last_used_at is written.
 const touchInterval = time.Minute
 
-// Revoker ends a user's WorkOS Connect authorizations of a client (auth.HTTPWorkOSVerifier).
+// Revoker ends a user's connected-application authorizations of a client (the sign-in provider).
 type Revoker interface {
-	RevokeWorkOSAuthorizedApplication(ctx context.Context, subject, clientID string) error
+	RevokeAuthorizedApplication(ctx context.Context, subject, clientID string) error
 }
 
 // Authorizer turns checked token claims into the Paperboat account they act for, on every request: the account must
@@ -50,7 +50,7 @@ type authorizationRow struct {
 	clientName            *string
 	writeToolsets         []string
 	createdAt, lastUsedAt time.Time
-	revoked, workOSDone   bool
+	revoked, providerDone bool
 }
 
 // Grant is what one hosted MCP request may do: the account, the authorization (consent) it uses, and the toolsets
@@ -86,11 +86,11 @@ func (a *Authorizer) Grant(ctx context.Context, c Claims) (Grant, error) {
 	var ended bool
 	err := a.DB.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		ended = false
-		// The same identity lookup as sign-in (auth.resolveWorkOSIdentity), limited to active accounts.
+		// The same identity lookup as sign-in (auth.resolveProviderIdentity), limited to active accounts.
 		err := tx.QueryRow(ctx, `SELECT u.id, u.workos_subject, u.primary_email, u.display_name, u.status, u.role, u.created_at
  FROM paperboat.users u WHERE u.status='active' AND (u.workos_subject=$1 OR EXISTS(
  SELECT 1 FROM paperboat.user_identities i WHERE i.user_id=u.id AND i.provider='workos' AND i.provider_subject=$1))
- ORDER BY u.id LIMIT 1`, c.Subject).Scan(&user.ID, &user.WorkOSSubject, &user.PrimaryEmail, &user.DisplayName, &user.Status, &user.Role, &user.CreatedAt)
+ ORDER BY u.id LIMIT 1`, c.Subject).Scan(&user.ID, &user.ProviderSubject, &user.PrimaryEmail, &user.DisplayName, &user.Status, &user.Role, &user.CreatedAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoAccount
 		}
@@ -103,7 +103,7 @@ func (a *Authorizer) Grant(ctx context.Context, c Claims) (Grant, error) {
 			return fmt.Errorf("record the MCP authorization: %w", err)
 		}
 		if err := tx.QueryRow(ctx, `SELECT user_id, client_id, client_name, write_toolsets, created_at, last_used_at, revoked_at IS NOT NULL, workos_revoked_at IS NOT NULL
- FROM paperboat.mcp_authorizations WHERE consent_id=$1 FOR UPDATE`, c.ConsentID).Scan(&row.userID, &row.clientID, &row.clientName, &row.writeToolsets, &row.createdAt, &row.lastUsedAt, &row.revoked, &row.workOSDone); err != nil {
+ FROM paperboat.mcp_authorizations WHERE consent_id=$1 FOR UPDATE`, c.ConsentID).Scan(&row.userID, &row.clientID, &row.clientName, &row.writeToolsets, &row.createdAt, &row.lastUsedAt, &row.revoked, &row.providerDone); err != nil {
 			return fmt.Errorf("read the MCP authorization: %w", err)
 		}
 		if row.userID != user.ID || row.clientID != c.ClientID {
@@ -145,8 +145,8 @@ func (a *Authorizer) Grant(ctx context.Context, c Claims) (Grant, error) {
 		return Grant{}, err
 	}
 	if ended {
-		if !row.workOSDone {
-			a.revokeAtWorkOS(ctx, c.Subject, c.ClientID)
+		if !row.providerDone {
+			a.revokeAtProvider(ctx, c.Subject, c.ClientID)
 		}
 		return Grant{}, ErrAuthorizationEnded
 	}
@@ -157,11 +157,11 @@ func (a *Authorizer) Grant(ctx context.Context, c Claims) (Grant, error) {
 	return g, nil
 }
 
-// revokeAtWorkOS ends the refresh tokens of subject's authorizations of clientID, so the client stops refreshing into
+// revokeAtProvider ends the refresh tokens of subject's authorizations of clientID, so the client stops refreshing into
 // refusals and signs in again. WorkOS revokes per user and client, never one consent, so every ended row of that
 // pair is marked done. A failure is reported and asked again on the client's next call.
-func (a *Authorizer) revokeAtWorkOS(ctx context.Context, subject, clientID string) {
-	if err := a.Revoker.RevokeWorkOSAuthorizedApplication(ctx, subject, clientID); err != nil {
+func (a *Authorizer) revokeAtProvider(ctx context.Context, subject, clientID string) {
+	if err := a.Revoker.RevokeAuthorizedApplication(ctx, subject, clientID); err != nil {
 		if ctx.Err() == nil && !a.revokeFailing.Swap(true) { // one report per run of failures
 			supportreport.CaptureFromContext(ctx, "paperboat-server", "mcp_auth", "workos_revoke", "mcp_workos_revoke_failed", err)
 		}

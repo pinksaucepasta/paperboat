@@ -21,6 +21,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -108,7 +109,9 @@ type Config struct {
 	MintDrain time.Duration
 	// Batch bounds the rows one step touches.
 	Batch int
-	Now   func() time.Time
+	// Credentials are the build's own third-party credentials, listed with ThirdParty.
+	Credentials []Provider
+	Now         func() time.Time
 }
 
 type Service struct {
@@ -176,7 +179,7 @@ func (p Preview) Ready() bool {
 }
 
 func (s *Service) Preview(ctx context.Context, keepSessionHash []byte) (Preview, error) {
-	p := Preview{Sessions: map[string]int{}, Sealed: map[string]int{}, ThirdParty: ThirdParty()}
+	p := Preview{Sessions: map[string]int{}, Sealed: map[string]int{}, ThirdParty: slices.Concat(s.cfg.Credentials, ThirdParty())}
 	count := func(query string, args ...any) (n int, err error) {
 		err = s.cfg.Store.Pool().QueryRow(ctx, query, args...).Scan(&n)
 		return n, err

@@ -189,7 +189,7 @@ func (a *Authorizer) Disconnect(ctx context.Context, userID, id string) (Client,
 	if err != nil {
 		return Client{}, err
 	}
-	a.revokeAtWorkOS(ctx, subject, out.ClientID)
+	a.revokeAtProvider(ctx, subject, out.ClientID)
 	return out, nil
 }
 

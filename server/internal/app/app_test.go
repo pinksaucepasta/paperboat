@@ -26,17 +26,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
 )
 
-func TestWorkOSVerifierUsesConfiguredAPIKeyForCodeExchange(t *testing.T) {
-	cfg := config.Default()
-	cfg.Secrets.WorkOSClientID = "client_test"
-	cfg.Secrets.WorkOSAPIKey = "sk_test_configured"
-
-	verifier := workOSVerifier(cfg)
-	if verifier.ClientID != cfg.Secrets.WorkOSClientID || verifier.APIKey != cfg.Secrets.WorkOSAPIKey {
-		t.Fatal("WorkOS code exchange is not configured with the client ID and API key")
-	}
-}
-
 func TestNewRejectsInjectedCertificateRuntimeWhenManagedCertificatesAreDisabled(t *testing.T) {
 	cfg := config.Default()
 	cfg.Certificates.Enabled = false

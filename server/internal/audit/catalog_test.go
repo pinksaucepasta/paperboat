@@ -23,7 +23,7 @@ var notAuditEvents = map[string]string{
 
 func TestEventCatalogDocumented(t *testing.T) {
 	inCode := map[string]string{}
-	err := filepath.WalkDir("..", func(path string, d os.DirEntry, err error) error {
+	err := filepath.WalkDir("../..", func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || strings.Contains(path, "dbsqlc") {
 			return err
 		}
@@ -90,7 +90,7 @@ var (
 // TestCatalogCoversSource: every event type the server names as a literal, in Go or SQL, has an area and a phrase.
 func TestCatalogCoversSource(t *testing.T) {
 	var missing []string
-	err := filepath.WalkDir("..", func(path string, d os.DirEntry, err error) error {
+	err := filepath.WalkDir("../..", func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || strings.HasSuffix(path, "_test.go") || strings.Contains(path, "dbsqlc") || strings.Contains(path, "perf") {
 			return err
 		}

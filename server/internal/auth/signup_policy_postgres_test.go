@@ -38,10 +38,10 @@ func TestWorkOSSignupEmailPolicyPostgres(t *testing.T) {
 	}
 	prefix := fmt.Sprintf("emailpolicy%d", time.Now().UnixNano())
 	defer store.SQL().ExecContext(ctx, `DELETE FROM paperboat.users WHERE workos_subject LIKE $1`, prefix+"%")
-	s := NewService(store, nil, FakeWorkOSVerifier{}, []string{"test-signup-key"}, true)
+	s := NewService(store, nil, FakeSignInVerifier{}, []string{"test-signup-key"}, true)
 	login := func(subject, email string) (User, Session, error) {
 		service := *s
-		service.verifier = sessionLogoutVerifier{profile: WorkOSProfile{Subject: prefix + subject, Email: email, EmailVerified: true}}
+		service.verifier = sessionLogoutVerifier{profile: SignInProfile{Subject: prefix + subject, Email: email, EmailVerified: true}}
 		return service.VerifyCallback(ctx, CallbackInput{Code: "verified-provider-code"})
 	}
 	refused := func(t *testing.T, err error, existing string) {
@@ -121,11 +121,11 @@ func TestWorkOSSignupEmailPolicyPostgres(t *testing.T) {
 		}
 	}
 	// Refresh verifies the subject that created the session.
-	beforeRefresh := WorkOSProfile{Subject: prefix + "refresh", Email: prefix + "refresh@example.test", EmailVerified: true, SessionID: "session_refresh123", RefreshToken: "before-refresh", AccessExpiresAt: time.Now().Add(9 * time.Second)}
+	beforeRefresh := SignInProfile{Subject: prefix + "refresh", Email: prefix + "refresh@example.test", EmailVerified: true, SessionID: "session_refresh123", RefreshToken: "before-refresh", AccessExpiresAt: time.Now().Add(9 * time.Second)}
 	after := beforeRefresh
 	after.RefreshToken, after.AccessExpiresAt = "after-refresh", time.Now().Add(time.Hour)
 	refresher := NewService(store, nil, verifiedEmailRefreshVerifier{before: beforeRefresh, after: after}, []string{"alias-refresh-key"}, true)
-	refresher.RequireWorkOSSessions("alias-refresh-encryption")
+	refresher.RequireProviderSessions("alias-refresh-encryption")
 	refreshUser, refreshSession, err := refresher.VerifyCallback(ctx, CallbackInput{Code: "alias-refresh"})
 	if err != nil {
 		t.Fatal(err)
@@ -145,11 +145,11 @@ func TestWorkOSSignupEmailPolicyPostgres(t *testing.T) {
 	}
 	// A refresh whose provider email moved to another account's address ends the
 	// session and leaves both accounts as they were.
-	moveBefore := WorkOSProfile{Subject: prefix + "mover", Email: prefix + "mover@example.test", EmailVerified: true, SessionID: "session_mover123", RefreshToken: "mover-before", AccessExpiresAt: time.Now().Add(9 * time.Second)}
+	moveBefore := SignInProfile{Subject: prefix + "mover", Email: prefix + "mover@example.test", EmailVerified: true, SessionID: "session_mover123", RefreshToken: "mover-before", AccessExpiresAt: time.Now().Add(9 * time.Second)}
 	moveAfter := moveBefore
 	moveAfter.Email, moveAfter.RefreshToken, moveAfter.AccessExpiresAt = canonical, "mover-after", time.Now().Add(time.Hour)
 	mover := NewService(store, nil, verifiedEmailRefreshVerifier{before: moveBefore, after: moveAfter}, []string{"mover-key"}, true)
-	mover.RequireWorkOSSessions("mover-encryption")
+	mover.RequireProviderSessions("mover-encryption")
 	moverUser, moverSession, err := mover.VerifyCallback(ctx, CallbackInput{Code: "mover"})
 	if err != nil {
 		t.Fatal(err)
@@ -219,9 +219,9 @@ func TestWorkOSSignupEmailPolicyPostgres(t *testing.T) {
 		t.Fatalf("concurrent aliases: %d succeeded, want 1", ok)
 	}
 	unverified := *s
-	unverified.verifier = sessionLogoutVerifier{profile: WorkOSProfile{Subject: prefix + "unverified", Email: canonical, EmailVerified: false}}
+	unverified.verifier = sessionLogoutVerifier{profile: SignInProfile{Subject: prefix + "unverified", Email: canonical, EmailVerified: false}}
 	var taken *EmailAlreadyRegisteredError
-	var verification *WorkOSVerificationError
+	var verification *SignInError
 	if _, _, err := unverified.VerifyCallback(ctx, CallbackInput{Code: "unverified-provider-code"}); errors.As(err, &taken) || !errors.As(err, &verification) || verification.Reason != "email_not_verified" {
 		t.Fatalf("unverified new subject: want email_not_verified and no account hint, got %v", err)
 	}
@@ -260,10 +260,10 @@ func TestWorkOSSignupReportsSignedUpOncePostgres(t *testing.T) {
 	runCtx, stop := context.WithCancel(ctx)
 	finished := make(chan struct{})
 	go func() { _ = client.Run(runCtx); close(finished) }()
-	s := NewService(store, nil, FakeWorkOSVerifier{}, []string{"test-signup-key"}, true)
+	s := NewService(store, nil, FakeSignInVerifier{}, []string{"test-signup-key"}, true)
 	s.SetAnalytics(client)
 	service := *s
-	service.verifier = sessionLogoutVerifier{profile: WorkOSProfile{Subject: prefix + "a", Email: prefix + "@example.test", EmailVerified: true}}
+	service.verifier = sessionLogoutVerifier{profile: SignInProfile{Subject: prefix + "a", Email: prefix + "@example.test", EmailVerified: true}}
 	first, _, err := service.VerifyCallback(ctx, CallbackInput{Code: "verified-provider-code"})
 	if err != nil {
 		t.Fatal(err)

@@ -301,7 +301,6 @@ amd
 amount
 amount_due
 amount_due_now
-amount_off
 amount_remaining
 amount_total
 an
@@ -422,7 +421,6 @@ arm
 around
 arp
 array
-arrival_date
 artifact
 artifact_hash
 artifact_verification
@@ -454,7 +452,6 @@ association
 at
 at_live_boundary
 at_most
-at_risk_mrr
 atomic
 atomicfile
 attach
@@ -603,7 +600,6 @@ backwards
 bad
 bad_refresh_token
 bad_request
-balance_and_payouts
 bandwidth
 bandwidth_events
 bandwidth_hourly
@@ -1098,7 +1094,6 @@ changed
 changed_at
 changed_names
 changes
-changes_unavailable
 changing
 channel
 character
@@ -2513,7 +2508,6 @@ factory
 fail
 fail-closed
 failed
-failed_payments
 failed_records
 failed_retryable
 failure
@@ -3163,7 +3157,6 @@ imported
 imported_at
 in
 in-memory
-in_transit
 inbound
 inbox
 inbox_delete
@@ -3848,7 +3841,6 @@ login_not_allowed
 login_origin
 login_rotate_before
 login_user
-logo_churn_percent
 logon
 logout_survival
 logout_url
@@ -4333,9 +4325,6 @@ mode_change
 mode_forbids_publication
 module
 moment
-money
-money_not_configured
-money_unavailable
 monitor
 monitoring
 mono
@@ -4476,7 +4465,6 @@ next_maintenance_at
 next_offset
 next_owned
 next_owned_set
-next_payment_attempt
 next_retry_at
 next_sequence
 next_window
@@ -5301,7 +5289,6 @@ per_page
 per_publication
 per_second
 percent
-percent_off
 percentages
 perf
 period
@@ -5586,11 +5573,9 @@ previous_addon
 previous_attributes
 previous_hostname
 previous_length
-previous_logo_churn_percent
 previous_owner
 previous_product_code
 previous_retained
-previous_revenue_churn_percent
 previous_session
 previous_sha256
 previous_size
@@ -5834,6 +5819,7 @@ publication_not_granted
 publication_unblock
 publicationdns
 publications
+publicdial
 publish
 publish_denied
 publish_service
@@ -6620,8 +6606,6 @@ reusable
 reuse
 reuse_identity
 reused
-revenue
-revenue_churn_percent
 revert
 review
 review_required
@@ -7057,6 +7041,7 @@ server_time
 server_unreachable
 server_url
 serverclock
+servercmd
 serverenv
 servernodes
 servers
@@ -7249,7 +7234,6 @@ size_bytes
 skill
 skip
 skipped
-skipped_currency
 slash
 slashes
 slot
@@ -7420,7 +7404,6 @@ stands
 start
 start_after_seconds
 start_canceled
-start_date
 start_deadline
 start_failed
 start_name
@@ -7430,7 +7413,6 @@ started_at
 started_in
 starter
 starting
-starting_after
 starts
 starts_at
 startup
@@ -7540,7 +7522,6 @@ string
 stripe
 stripe_api_key
 stripe_cancel_at_period_end
-stripe_configured
 stripe_events
 stripe_subscription
 stripe_tax
@@ -8382,7 +8363,6 @@ updating
 upgrade
 upgrade_plan
 upgrade_unavailable
-upgrades_and_downgrades
 upload
 upload_bytes
 uploaded
@@ -8752,7 +8732,6 @@ workos
 workos_actions_secret
 workos_api_key
 workos_client_id
-workos_configured
 workos_event_poll
 workos_refresh_token_ciphertext
 workos_revoke

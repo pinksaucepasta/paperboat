@@ -17,7 +17,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
@@ -45,11 +44,11 @@ func TestTeamMachineAuthenticatedHTTPLifecycle(t *testing.T) {
 	}
 	cfg := config.Default()
 	writer := audit.NewWriter(store)
-	authService := auth.NewService(store, writer, testauth.FakeWorkOSVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
+	authService := auth.NewService(store, writer, testauth.FakeSignInVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
 	cliAuth := auth.NewDeviceService(store, writer, cfg.CLIAuth, []string{"test-cliAuth-hash-key"})
 	cliAuth.ConfigureAuthorizationEncryptionKey("test-device-recovery-key")
 	teamService := teams.NewService(store)
-	router := authTestOriginHandler{next: NewRouter(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: authService, DeviceAuth: cliAuth, Teams: teamService, WorkspaceBilling: billing.NewWorkspaceService(store, nil, ""), Machines: usermachines.New(store, writer, usermachines.Policy{}, nil), Activity: activity.New(store, cfg.Business)})}
+	router := authTestOriginHandler{next: NewRouter(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: authService, DeviceAuth: cliAuth, Teams: teamService, Machines: usermachines.New(store, writer, usermachines.Policy{}, nil), Activity: activity.New(store, cfg.Business)})}
 	suffix := fmt.Sprint(time.Now().UnixNano())
 	ownerEmail, memberEmail := "team-owner-"+suffix+"@example.test", "team-member-"+suffix+"@example.test"
 	ownerCookies := loginCookies(t, router, "workos_owner_"+suffix+":"+ownerEmail+":Owner")
