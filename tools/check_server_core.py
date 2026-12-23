@@ -77,6 +77,9 @@ def main() -> int:
     cloud = compiled("./ee/cmd/paperboat-server")
     if len(core) < 200 or not any(refused(path, source, database) for path, source in cloud.items() if path.startswith("server/ee/")):
         failures.append("this check no longer sees the server's source")
+    # An image of the core would report ready and serve nobody: the core does not know the hosted service's settings.
+    if " ./ee/cmd/paperboat-server" not in (REPO / "server/deploy/Dockerfile").read_text():
+        failures.append("server/deploy/Dockerfile does not build the full server")
     with tempfile.TemporaryDirectory(prefix="paperboat-core.") as copy:
         archive = subprocess.Popen(["git", "archive", "HEAD", "server", "shared"], cwd=REPO, stdout=subprocess.PIPE)
         subprocess.run(["tar", "-x", "-C", copy, "--exclude=server/ee"], stdin=archive.stdout, check=True)

@@ -12,8 +12,9 @@ The server is a Go service backed by PostgreSQL. Application SQL is generated wi
 while Goose owns forward-only Postgres migration execution from `internal/db/migrations`.
 
 There are two builds. `./ee/cmd/paperboat-server` is the full server we run and release. `./cmd/paperboat-server` is the
-same server without [`ee/`](ee) (company sign-in, plans and payments, audit log streaming): nothing outside `ee/` may
-import it, `tools/check_server_core.py` checks that in CI, and it says at start that it has no sign-in provider yet.
+same server without [`ee/`](ee): nothing outside `ee/` may import it, and `tools/check_server_core.py` checks that in CI.
+The core starts and says that it has no sign-in provider. It is not usable yet: nobody can sign in, no new computer gets
+a seat and no tunnel traffic is admitted, because those answers still come from `ee/`.
 
 The full server requires real WorkOS credentials for browser authentication. Configure
 `PAPERBOAT_WORKOS_CLIENT_ID` and `PAPERBOAT_WORKOS_API_KEY` (or their secret-file
