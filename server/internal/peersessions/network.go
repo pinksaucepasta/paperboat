@@ -660,11 +660,9 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 		if err != nil {
 			return nil, err
 		}
-		if memberSSOEnd, err = hostSSOEnd(ctx, tx, self.EndpointID, now); err != nil {
-			return nil, err
-		}
 	offlinePeers:
 		for _, o := range offline {
+			memberSSOEnd = o.ssoEnd // the same in every row
 			p := byPeer[o.binding.EndpointID]
 			if p == nil {
 				if len(byPeer) >= maximumAccountEndpoints {

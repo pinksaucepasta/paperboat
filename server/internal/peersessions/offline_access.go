@@ -33,6 +33,9 @@ type offlinePeer struct {
 	certExpiry   time.Time
 	capabilities []string
 	generation   int64
+	// ssoEnd is when the first SSO session ends of a member of a team the host is shared with (teamHosts has the member's
+	// side). It ends by time, with no write: a document stored across it would name the member one renewal longer.
+	ssoEnd sql.NullTime
 }
 
 // offlineAccessPeers compiles the session rights a host keeps while the control plane is unreachable (PLAN 3b
@@ -89,23 +92,16 @@ func offlineAccessPeers(ctx context.Context, tx *sql.Tx, self networkBinding, no
  WHERE (u.user_id=h.user_id AND paperboat.machine_capability_allowed(u.user_id,h.id,cap.policy))
   OR (NOT cap.network=ANY($6::text[]) AND EXISTS(SELECT 1 FROM bound b WHERE b.user_id=u.user_id AND NOT isempty(paperboat.workspace_policy_rule_ports(u.user_id,b.team_id,h.id,cap.policy))))
 )
-SELECT e.id,e.user_id,array_to_json(array_agg(a.network ORDER BY a.network)),e.generation
+SELECT e.id,e.user_id,array_to_json(array_agg(a.network ORDER BY a.network)),e.generation,
+ (SELECT min(sso.ends) FROM (SELECT m.sso_verified_at+make_interval(secs => t.sso_session_seconds) AS ends FROM host_teams ht
+  JOIN paperboat.teams t ON t.team_id=ht.team_id AND t.sso_required
+  JOIN paperboat.team_members m ON m.team_id=t.team_id AND m.active) sso WHERE sso.ends>$7)
 FROM endpoints e JOIN allowed a ON a.user_id=e.user_id
-GROUP BY e.id,e.user_id,e.generation ORDER BY e.id`, self.EndpointID, self.AccountID, maximumOfflinePeers, policyNames(), networkNames(), offlineOwnerOnly)
+GROUP BY e.id,e.user_id,e.generation ORDER BY e.id`, self.EndpointID, self.AccountID, maximumOfflinePeers, policyNames(), networkNames(), offlineOwnerOnly, now)
 	if err != nil {
 		return nil, err
 	}
 	return bindOfflinePeers(ctx, tx, rows, now, self.AccountID, mesh, meshExpiry)
-}
-
-// hostSSOEnd is when the first SSO session ends of a member of a team the host is shared with (teamHosts has the member's
-// side). It ends by time, with no write: a document stored across it would name the member until the renewal after next.
-func hostSSOEnd(ctx context.Context, tx *sql.Tx, host string, now time.Time) (end sql.NullTime, err error) {
-	err = tx.QueryRowContext(ctx, `SELECT min(d) FROM (SELECT m.sso_verified_at+make_interval(secs => t.sso_session_seconds) AS d
- FROM paperboat.team_resource_bindings b JOIN paperboat.teams t ON t.team_id=b.team_id AND t.sso_required
- JOIN paperboat.team_members m ON m.team_id=t.team_id AND m.active
- WHERE b.resource_kind='machine' AND b.resource_id=$1 AND b.active) x WHERE d>$2`, host, now).Scan(&end)
-	return end, err
 }
 
 func policyNames() []string {
@@ -135,7 +131,7 @@ func teamHostPeers(ctx context.Context, tx *sql.Tx, account string, now time.Tim
 	// The generation is taken over every team that shares the host with the member, allowed or not, as the host's own
 	// document does (offlineAccessPeers accounts): the relay pairs the two scopes only at one generation.
 	rows, err := tx.QueryContext(ctx, `SELECT n.endpoint_id,m.user_id,array_to_json(array_agg(DISTINCT cap.network ORDER BY cap.network) FILTER (WHERE allowed)),
- max(greatest(b.generation,coalesce(policy.version,1),coalesce(owner_policy.version,1),member.membership_generation))
+ max(greatest(b.generation,coalesce(policy.version,1),coalesce(owner_policy.version,1),member.membership_generation)),NULL::timestamptz
 FROM paperboat.team_members member
 JOIN paperboat.teams t ON t.team_id=member.team_id AND NOT t.suspended AND t.deleted_at IS NULL
 JOIN paperboat.team_resource_bindings b ON b.team_id=member.team_id AND b.resource_kind='machine' AND b.active
@@ -168,13 +164,14 @@ func bindOfflinePeers(ctx context.Context, tx *sql.Tx, rows *sql.Rows, now time.
 		endpoint, account string
 		capabilities      []string
 		generation        int64
+		ssoEnd            sql.NullTime
 	}
 	var candidates []candidate
 	var err error
 	for rows.Next() {
 		var c candidate
 		var raw []byte
-		if err = rows.Scan(&c.endpoint, &c.account, &raw, &c.generation); err != nil {
+		if err = rows.Scan(&c.endpoint, &c.account, &raw, &c.generation, &c.ssoEnd); err != nil {
 			break
 		}
 		if err = json.Unmarshal(raw, &c.capabilities); err != nil {
@@ -196,7 +193,7 @@ func bindOfflinePeers(ctx context.Context, tx *sql.Tx, rows *sql.Rows, now time.
 			if !ok {
 				continue
 			}
-			out = append(out, offlinePeer{binding: binding, certExpiry: meshExpiry, capabilities: c.capabilities, generation: c.generation})
+			out = append(out, offlinePeer{binding: binding, certExpiry: meshExpiry, capabilities: c.capabilities, generation: c.generation, ssoEnd: c.ssoEnd})
 			continue
 		}
 		binding, certExpiry, err := loadNetworkBinding(ctx, tx, c.account, c.endpoint, now, false)
@@ -206,7 +203,7 @@ func bindOfflinePeers(ctx context.Context, tx *sql.Tx, rows *sql.Rows, now time.
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, offlinePeer{binding: binding, certExpiry: certExpiry, capabilities: c.capabilities, generation: c.generation})
+		out = append(out, offlinePeer{binding: binding, certExpiry: certExpiry, capabilities: c.capabilities, generation: c.generation, ssoEnd: c.ssoEnd})
 	}
 	return out, nil
 }
