@@ -317,10 +317,13 @@ When a reverse proxy sits in front of your app, it decides what the app sees:
 On a team or private route the app also learns who is visiting:
 `Paperboat-Visitor-Assertion` carries a JWT (`typ` `paperboat-visitor+jwt`,
 EdDSA) signed by the Paperboat server, with `sub` (the visitor's account),
-`email`, `team_id` for team routes, `aud` (the route's public hostname), and a
+`email`, `name`, `team_id` for team routes, `aud` (the route's public hostname), and a
 lifetime of at most five minutes. Verify it against the keys the server
 publishes at `/.well-known/jwks.json` on its API address, and check `aud` and
 `exp`. Public routes never carry it, and a visitor cannot send their own.
+An app that listens on `127.0.0.1` only can read the same facts without checking
+a signature: `Paperboat-User-Id`, `Paperboat-User-Email` and `Paperboat-User-Name`,
+as over private access ([who is connecting](cli.md#who-is-connecting)).
 
 Without the trusted-proxy line the proxy replaces the visitor's address with
 its own, so the app sees every visitor as one address; scheme and host still

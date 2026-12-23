@@ -102,4 +102,5 @@ pb [environment] [new] [flags]
 * [pb version](pb_version.md)	 - Print the pb version
 * [pb wait](pb_wait.md)	 - Wait for a machine readiness condition
 * [pb wake](pb_wake.md)	 - Wake a published LAN host with Wake-on-LAN
+* [pb whois](pb_whois.md)	 - Show who is connecting to an app on this machine
 
