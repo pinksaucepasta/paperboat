@@ -85,7 +85,7 @@ func currentKeyTx(ctx context.Context, tx *db.Tx, team string) (*recording.Key, 
 
 // KeyState is GET /v1/teams/{team}/recording-key: any member reads it (holders seal for the pending viewers).
 func (s *Service) KeyState(ctx context.Context, account, workspace string) (recording.KeyState, error) {
-	out := recording.KeyState{Viewers: []recording.Viewer{}, ManualStart: recording.ManualStartAnyone}
+	out := recording.KeyState{Viewers: []recording.Viewer{}}
 	start := out
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
@@ -95,16 +95,6 @@ func (s *Service) KeyState(ctx context.Context, account, workspace string) (reco
 			return err
 		}
 		out.CanCreate = teams.Allowed(role, teams.PermissionSecurityManage)
-		// Only the owner starts a recording on a personal machine.
-		adminsOnly := isPersonalScope(team)
-		if !adminsOnly {
-			if err := tx.QueryRow(ctx, `SELECT recording_admins_only FROM teams WHERE team_id = $1`, team).Scan(&adminsOnly); err != nil {
-				return err
-			}
-		}
-		if adminsOnly {
-			out.ManualStart = recording.ManualStartAdmins
-		}
 		key, err := currentKeyTx(ctx, tx, team)
 		if err != nil {
 			return err
@@ -306,33 +296,6 @@ func (s *Service) grantTx(ctx context.Context, tx *db.Tx, account, team string, 
 		}
 	}
 	return nil
-}
-
-// PutSettings is PUT /v1/teams/{team}/recording-settings (settings admins).
-func (s *Service) PutSettings(ctx context.Context, account, workspace string, in recording.Settings) error {
-	if !recording.ValidManualStart(in.ManualStart) {
-		return ErrInvalid
-	}
-	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		team, _, err := scopeTx(ctx, tx, account, workspace, teams.PermissionSettingsManage)
-		if err != nil {
-			return err
-		}
-		if isPersonalScope(team) {
-			return ErrInvalid // nothing to set: only the owner starts a personal recording
-		}
-		if err := teams.LockTeam(ctx, tx, team); err != nil {
-			return err
-		}
-		tag, err := tx.Exec(ctx, `UPDATE teams SET recording_admins_only = $2 WHERE team_id = $1 AND recording_admins_only <> $2`, team, in.ManualStart == recording.ManualStartAdmins)
-		if err != nil || tag.RowsAffected() == 0 {
-			return err
-		}
-		if err := auditTx(ctx, tx, account, team, "recording_settings_changed", "recording-settings-"+strconv.FormatInt(s.now().UnixNano(), 10), map[string]any{"manual_start": in.ManualStart}); err != nil {
-			return err
-		}
-		return publishPolicyTx(ctx, tx, team)
-	})
 }
 
 func nilIfEmpty(b []byte) []byte {

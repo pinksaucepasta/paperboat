@@ -391,7 +391,7 @@ func TestPostgresRecordingsEndToEnd(t *testing.T) {
 
 	// Admins-only manual start, and a role change, move the topic.
 	before = f.topic(f.prod)
-	if err := f.s.PutSettings(f.ctx, f.admin, f.team, recording.Settings{ManualStart: recording.ManualStartAdmins}); err != nil {
+	if err := f.policy(`{"recording_start": "admins"}`); err != nil {
 		t.Fatal(err)
 	}
 	if p := f.machinePolicy(f.prod); p.ManualStart != recording.ManualStartAdmins || f.topic(f.prod) <= before {
@@ -495,7 +495,7 @@ func TestPostgresPersonalRecordings(t *testing.T) {
 		_, _ = f.store.SQL().ExecContext(c, `DELETE FROM paperboat.user_machines WHERE id=$1`, mine)
 	})
 	scope := personalScope(f.member)
-	if ks, err := f.s.KeyState(f.ctx, f.member, personalWorkspace); err != nil || ks.Key != nil || !ks.CanCreate || ks.ManualStart != recording.ManualStartAdmins || len(ks.Viewers) != 1 || ks.Viewers[0].AccountID != f.member {
+	if ks, err := f.s.KeyState(f.ctx, f.member, personalWorkspace); err != nil || ks.Key != nil || !ks.CanCreate || len(ks.Viewers) != 1 || ks.Viewers[0].AccountID != f.member {
 		t.Fatalf("personal KeyState before a key = %+v, %v", ks, err)
 	}
 	before := f.topic(mine)
@@ -515,9 +515,6 @@ func TestPostgresPersonalRecordings(t *testing.T) {
 	}
 	if ks, err := f.s.KeyState(f.ctx, f.member, personalWorkspace); err != nil || ks.MyKey == nil || !ks.Viewers[0].HasGrant {
 		t.Fatalf("personal KeyState = %+v, %v", ks, err)
-	}
-	if err := f.s.PutSettings(f.ctx, f.member, personalWorkspace, recording.Settings{ManualStart: recording.ManualStartAnyone}); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("personal settings = %v, want ErrInvalid", err)
 	}
 
 	now := time.Now().UTC()

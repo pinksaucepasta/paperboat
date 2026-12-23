@@ -347,7 +347,6 @@
         "additionalProperties": false,
         "required": [
           "key",
-          "manual_start",
           "viewers",
           "can_create"
         ],
@@ -362,13 +361,6 @@
               }
             ],
             "description": "The current generation; null until an admin sets the key up."
-          },
-          "manual_start": {
-            "type": "string",
-            "enum": [
-              "anyone",
-              "admins"
-            ]
           },
           "viewers": {
             "type": "array",
@@ -446,23 +438,6 @@
             "const": true
           }
         }
-      },
-      "RecordingSettings": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "manual_start"
-        ],
-        "properties": {
-          "manual_start": {
-            "type": "string",
-            "enum": [
-              "anyone",
-              "admins"
-            ]
-          }
-        },
-        "description": "Who may start a recording by hand."
       },
       "Recording": {
         "type": "object",
@@ -10216,7 +10191,6 @@
               "transfer",
               "delete",
               "rename",
-              "machine_approval",
               "private_access",
               "env_names"
             ]
@@ -10234,10 +10208,6 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128
-          },
-          "approve_new_machines": {
-            "type": "boolean",
-            "description": "With action machine_approval: whether machines members add need an owner or admin to accept them."
           },
           "allow_private_access": {
             "type": "boolean",
@@ -25475,126 +25445,6 @@
           },
           "409": {
             "description": "team_plan_required: the team is not on the Teams plan (the workspace `personal` needs no plan). recording_key_unavailable: no key yet. recording_key_conflict: the generation is not current or a viewer's vault changed; reload and retry.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "recordings_unavailable: retry.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/teams/{team_id}/recording-settings": {
-      "put": {
-        "operationId": "team_recording_settings",
-        "summary": "Set team recording settings",
-        "description": "Owner or admin. Machines receive the change through their recording policy.",
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          },
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:connect"
-        ],
-        "parameters": [
-          {
-            "name": "team_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RecordingSettings"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The stored settings.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/RecordingSettings"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "validation_failed: the body does not match the schema; invalid_request: a value is out of bounds.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "unauthenticated.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "recording_forbidden: the team's policy does not allow this; team_sso_required: sign in through the team's SSO.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "recording_not_found: the recording or team is unavailable.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "team_plan_required: the team is not on the Teams plan (the workspace `personal` needs no plan).",
             "content": {
               "application/json": {
                 "schema": {
