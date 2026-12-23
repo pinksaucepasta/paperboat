@@ -12,8 +12,8 @@ const (
 	// uploadQueueTarget is the delay an upload may add on the way to the machine. Typing shares that way, so this is
 	// also the most a key waits behind it.
 	uploadQueueTarget = 100 * time.Millisecond
-	// uploadBaseAge is how long the shortest round trip counts as the line's own before it is measured again on an
-	// almost empty line (a move to another network makes it longer).
+	// uploadBaseAge is how long the shortest round trip counts as the line's own before it is measured again without
+	// a queue (a move to another network makes it longer).
 	uploadBaseAge = 30 * time.Second
 )
 
@@ -85,18 +85,18 @@ func (p *uploadPace) received(offset, sent int64, now time.Time) {
 	rtt, steady := p.total/time.Duration(p.trips), p.probing == 0
 	switch {
 	case p.probing > 0:
-		switch p.probing--; p.probing {
-		case 1:
-			p.base, p.baseAt, p.window = rtt, now, max(p.resume/2, uploadWindowMin) // all of it at once would be a queue
-		case 0:
-			p.window = p.resume
+		if p.probing--; p.probing == 1 {
+			p.base, p.baseAt, p.window = rtt, now, p.resume
 		}
 	case p.base == 0 || p.least <= p.base:
 		p.base, p.baseAt = p.least, now
 	case rtt <= p.base+uploadQueueTarget/4:
 		p.baseAt = now
 	case now.Sub(p.baseAt) > uploadBaseAge:
-		p.probing, p.resume, p.window = 3, p.window, uploadFrameBytes // a round empties the line, one measures it, one fills it again
+		// A round empties the queue, one measures the line, one fills it again. Half of what the line itself holds is
+		// enough for that (BBRv3's ProbeRTT); emptying the line would mean a burst of all of it afterwards.
+		half := int64(float64(p.window) * float64(p.base) / float64(p.base+uploadQueueTarget) / 2)
+		p.probing, p.resume, p.window = 3, p.window, max(half, uploadFrameBytes)
 	}
 	if steady && p.probing == 0 && p.full {
 		if rtt > p.base+max(uploadQueueTarget, p.base/2) {
