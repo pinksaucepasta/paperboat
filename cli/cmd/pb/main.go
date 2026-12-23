@@ -45,6 +45,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -101,6 +102,7 @@ func mainExit() (exitCode int) {
 	reporter := errorreport.FromEnvironment()
 	restoreReporter := errorreport.Install(reporter)
 	defer restoreReporter()
+	selector.ReportFailure = reportScreenFailure
 	component := processComponent(os.Args[1:])
 	ctx, closeDiagnostics := openProcessDiagnostics(ctx, os.Args[1:], reporter, os.Stderr)
 	closeDiagnostics = sync.OnceFunc(closeDiagnostics)
