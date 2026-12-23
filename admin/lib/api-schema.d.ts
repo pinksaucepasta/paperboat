@@ -13554,7 +13554,7 @@ export interface components {
             /** @description Granted is a support comp: an active plan with no Stripe subscription behind it. */
             granted: boolean;
             revision: number;
-            stripe_customer_id?: string;
+            provider_customer_id?: string;
         };
         OperatorControlOperation: {
             id: string;

@@ -116,8 +116,6 @@
  },
  "billing": {
   "topup_max_quantity": 100,
-  "personal_portal_configuration_id": "bpc_personal",
-  "team_portal_configuration_id": "bpc_team",
   "personal_allowance_bytes": 5000000000,
   "limits": {
    "sdk": {
@@ -167,7 +165,6 @@
   "sso_session_min": 86400000000000,
   "sso_session_max": 2592000000000000,
   "sso_exempt_max": 5,
-  "workos_event_poll": 5000000000,
   "audit_retention_free": 2592000000000000,
   "audit_retention_pro": 7776000000000000,
   "audit_retention_team": 31536000000000000,
@@ -179,8 +176,7 @@
   "flow_retention_free": 0,
   "flow_retention_pro": 2592000000000000,
   "flow_retention_team": 7776000000000000,
-  "flow_rows_per_machine_hour": 1000,
-  "stripe_tax": false
+  "flow_rows_per_machine_hour": 1000
  },
  "api_tokens": {
   "max_lifetime_days": 365,
@@ -494,12 +490,6 @@
   "max_key_generations": 100
  },
  "providers": {
-  "workos": {
-   "base_url": "https://api.workos.com"
-  },
-  "stripe": {
-   "base_url": "https://api.stripe.com"
-  },
   "github": {
    "base_url": "https://api.github.com"
   }
@@ -522,12 +512,7 @@
    "session-key-placeholder-0123456789abcdef"
   ],
   "encryption_key": "encryption-key-placeholder-0123456789abcdef",
-  "workos_api_key": "sk_test_workos_placeholder",
-  "workos_client_id": "client_placeholder",
-  "workos_actions_secret": "workos-actions-secret-placeholder-0123",
   "console_client_ip_key": "console-client-ip-key-placeholder-0123456789",
-  "stripe_api_key": "sk_test_placeholder",
-  "stripe_webhook_secret": "whsec_placeholder",
   "github_client_id": "github-client-id",
   "github_client_secret": "github-client-secret",
   "edge_control_credential": "edge-control-credential-placeholder-0123456789",

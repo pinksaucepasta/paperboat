@@ -20,7 +20,7 @@ func TestSessionLocksAndListenUseTheDirectPool(t *testing.T) {
 	direct := regexp.MustCompile(`\.Direct\(\)|\.direct\.Acquire|\bdirect\.Acquire\(|migrations\.Conn\(|l\.DB\.Acquire`)
 	// Fields filled from Direct by their wiring (checked below): workers.PostgresLeader.DB (app/lifecycle.go
 	// workerLeader), machineevents.Hub.direct and mintwithdrawal.Watcher.direct (app/app.go); peersessions ListenPolicy takes the pool as a parameter, wired in app/app.go.
-	root := filepath.Join("..")
+	root := filepath.Join("..", "..")
 	var checked int
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {

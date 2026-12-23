@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/pinksaucepasta/paperboat/server/internal/auditstream"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/publicdial"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	shared "github.com/pinksaucepasta/paperboat/shared/teambucket"
@@ -33,7 +33,7 @@ type Service struct {
 }
 
 func New(store *db.DB, encryptionKey string) *Service {
-	return &Service{db: store, key: encryptionKey, now: time.Now, client: func() *http.Client { return auditstream.PublicClient(20 * time.Second) }}
+	return &Service{db: store, key: encryptionKey, now: time.Now, client: func() *http.Client { return publicdial.Client(20 * time.Second) }}
 }
 
 // authorizeTx checks the team, its Team plan and the account's permission to manage settings.

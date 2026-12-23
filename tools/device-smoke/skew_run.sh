@@ -37,7 +37,7 @@ rc=0
 if [ "${SKEW_CHECK_ONLY:-}" != schema ]; then
   cd "$dest/head/server"
   PAPERBOAT_E2E_CORE=1 PAPERBOAT_E2E_PREVIOUS="$dest/previous" PAPERBOAT_TEST_DATABASE_DSN="${base/lane_test\?/$db?}" \
-    nice go test -count=1 -timeout 60m -v -run '^TestE2ECore$' ./internal/app | tee "$dest/skew.log" \
+    nice go test -count=1 -timeout 60m -v -run '^TestE2ECore$' ./ee/e2e | tee "$dest/skew.log" \
     && grep -q -- '^--- PASS: TestE2ECore ' "$dest/skew.log" || rc=$((rc | 4))
 fi
 # Schema skew: the previous release's own server (and pb, edge, relay) on a database migrated by this commit, as
@@ -46,10 +46,10 @@ fi
 sdb="${db%test}schema_test" sdsn="${base/lane_test\?/${db%test}schema_test?}"  # test DSNs must end in _test
 psql "$admin" -qc "drop database if exists \"$sdb\" with (force)" -c "create database \"$sdb\""
 cd "$dest/head/server"
-if PAPERBOAT_DATABASE_DSN="$sdsn" go run ./cmd/paperboat-server migrate; then
+if PAPERBOAT_DATABASE_DSN="$sdsn" go run ./ee/cmd/paperboat-server migrate; then
   cd "$dest/previous-src/server"
   PAPERBOAT_E2E_CORE=1 PAPERBOAT_TEST_DATABASE_DSN="$sdsn" \
-    nice go test -count=1 -timeout 60m -v -run '^TestE2ECore$' ./internal/app | tee "$dest/schema-skew.log" \
+    nice go test -count=1 -timeout 60m -v -run '^TestE2ECore$' ./ee/e2e | tee "$dest/schema-skew.log" \
     && grep -q -- '^--- PASS: TestE2ECore ' "$dest/schema-skew.log" || rc=$((rc | 8))
 else
   echo "schema-skew: migrating to this commit's schema failed" >&2

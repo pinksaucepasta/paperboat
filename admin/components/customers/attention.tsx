@@ -23,7 +23,7 @@ export function CustomerAttention({ scope, id, customer: c, banned, entitlements
     ["stuck-payments", scope, id],
     billing ? `/v1/admin/billing/workspace-operations?state=uncertain&limit=20&workspace=${encodeURIComponent(`${scope}:${id}`)}` : null,
   ).data?.operations
-  const stripe = stripeUrl(c.billing?.stripe_customer_id)
+  const stripe = stripeUrl(c.billing?.provider_customer_id)
   const over = entitlements?.limits.filter((l) => l.limit !== null && l.used > l.limit) ?? []
   const items: (Attention | false)[] = [
     banned && {

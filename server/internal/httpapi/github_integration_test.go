@@ -16,7 +16,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
@@ -395,11 +394,7 @@ func newGitHubIntegrationRouter(t *testing.T, tokenScopes []string, configure ..
 	resetIntegrationTables(t, store)
 	auditWriter := audit.NewWriter(store)
 	// The same secure browser-auth setup as the auth tests: login needs an allowed origin.
-	authService := auth.NewService(store, auditWriter, testauth.FakeWorkOSVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
-	billingService := billing.NewWorkspaceService(store, nil, "test-billing-key")
-	if err := billingService.InitializeAllowancePolicy(context.Background(), nil); err != nil {
-		t.Fatal(err)
-	}
+	authService := auth.NewService(store, auditWriter, testauth.FakeSignInVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
 	cfg := config.Default()
 	cfg.HTTP.PublicBaseURL = "https://unified-camel-humorous.ngrok-free.app"
 	cfg.Secrets.EncryptionKey = "test-encryption-key-for-github-tests"
@@ -417,7 +412,6 @@ func newGitHubIntegrationRouter(t *testing.T, tokenScopes []string, configure ..
 		Logger:           slog.New(slog.NewTextHandler(io.Discard, nil)),
 		ReadinessChecker: readinessFunc(func(context.Context) error { return nil }),
 		Auth:             authService,
-		WorkspaceBilling: billingService,
 		GitHub:           githubService,
 	})}, fake
 }
