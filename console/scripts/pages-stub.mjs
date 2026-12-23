@@ -4,7 +4,7 @@
 //   PAPERBOAT_SERVER_URL=http://127.0.0.1:4171 WORKOS_REDIRECT_URI=http://127.0.0.1:3171/auth/callback bunx next dev -p 3171
 // The pb-dev-session cookie picks the scenario: "rows" (default), "empty" (a new account), "many" (long names, several
 // pages), "large" (1000 machines, terminals and the like), "failing" (every list answers 503), "slow" (reads never answer), "teams" (several teams: long name, needs approval, SSO, suspended,
-// at its limit), "noteam", "slowed" (past the included traffic), "own" (on its own edges). Selecting the workspace works as in production
+// at its limit), "noteam", "slowed" (past the included traffic), "own" (on its own edges), "member" (may not see the policy). Selecting the workspace works as in production
 // (pb-workspace: "personal" or "acme").
 import { createServer } from "node:http"
 import { readFileSync } from "node:fs"
@@ -1492,6 +1492,8 @@ function change(method, path, body) {
     state.permanent.push({ ...row, tunnel_id: made.id })
     return made
   }
+  if (method === "DELETE" && (m = path.match(/^tunnels\/[^/]+\/domains\/([^/]+)$/)))
+    return routeDomains.splice(routeDomains.findIndex((row) => row.id === m[1]), 1)[0]
   if (method === "POST" && (m = path.match(/^tunnels\/([^/]+)\/domains$/))) {
     if (body.hostname.startsWith("taken."))
       return { refused: 409, code: "domain_conflict", message: `${body.hostname} is used by another tunnel.` }
@@ -1692,6 +1694,8 @@ export const server = createServer((request, response) => {
       return send(503, {
         error: { code: "internal_error", message: "Paperboat hit a problem. Try again in a moment." },
       })
+    if (scenario === "member" && !wrote && /^workspaces\/[^/]+\/policy$/.test(path))
+      return send(403, { error: { code: "policy_read_forbidden", message: "Only owners, admins and auditors can see the policy." } })
     if (wrote) {
       const changed = change(request.method, path, raw ? JSON.parse(raw) : {})
       if (changed?.refused) return send(changed.refused, { error: { code: changed.code, message: changed.message } })

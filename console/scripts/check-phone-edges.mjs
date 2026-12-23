@@ -6,6 +6,7 @@
 //    and phone in one list; a closed phone can be chosen and says what will happen; an offline machine is listed, not choosable;
 // 3. the machine page header is the name with a status dot (no meta line, tags once), and Details has Front desk, no Workspace,
 //    and an Address that is plain text with a copy button when there is one address; Share and New terminal stay on one line;
+// 3b. a phone, and a machine open only by a rule, never show a computer's buttons and tabs, also while they load;
 // 4. a page below a single item (a preview's Requests) keeps its whole path clear of the bell.
 // usage: [SHOTS=<dir>] node scripts/check-phone-edges.mjs     PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
 // SHOTS writes machines-list-, machine-top- and machine-network-{desktop,phone}-{dark,light}.png. Exits 1 when a step fails.
@@ -45,6 +46,8 @@ const machines = [
 ]
 const phoneMachine = make("Machine", { id: "mach_9", alias: "Pixel 6a", platform: "android", device_type: "phone", device_type_detected: "phone", device_type_override: null, state: "offline", online: false, can_manage: true, owner_account: "usr_1", last_seen_at: new Date(Date.now() - 2 * 3600_000).toISOString(), phone: { model: "Google Pixel 6a", os_version: "16", app_version: "1.4.0", signed_in_at: new Date(Date.now() - 9 * 86400_000).toISOString(), waiting_files: 2, waiting_bytes: 3_400_000, waiting_on: ["apple"] } })
 machines.push(phoneMachine)
+// Seen only through a rule: its details are empty, `reach` says what may be used.
+machines.push(make("Machine", { id: "mach_8", alias: "shared-db", owner_account: "usr_2", state: "online", online: true, can_manage: false, reach: { ports: "5432", services: ["nas"], exit_node: false } }))
 const list = synth({ $ref: "#/components/schemas/MachineListResponse" }).data
 const fromSpec = (path) => {
   const schema = doc.paths[`/v1/${path}`]?.get?.responses?.["200"]?.content?.["application/json"]?.schema
@@ -172,6 +175,14 @@ try {
         await page.getByRole("heading", { name: "Kitchen phone" }).waitFor()
         check(`${tag}: renaming sends the typed name and the page shows the kept one`, renames.at(-1) === "Kitchen phone", JSON.stringify(renames.at(-1)))
         phoneMachine.alias = "Pixel 6a"
+
+        // Read at its first appearance: it must not show as a computer's page while it loads.
+        await page.goto(origin + "/", { timeout: 120_000 })
+        await page.locator("#machines-table tbody tr", { hasText: "shared-db" }).filter({ visible: true }).getByRole("link", { name: "shared-db" }).click()
+        const reachPage = page.getByRole("heading", { name: "shared-db" }).locator("xpath=ancestor::div[contains(@class,'max-w-6xl')]")
+        await reachPage.waitFor()
+        const reachText = (await reachPage.innerText()).replace(/\s+/g, " ")
+        check(`${tag}: a machine open only by a rule shows what you may use, and none of a computer's buttons and tabs`, /You may use Port 5432 · nas/.test(reachText) && !/New terminal|Share|Overview|Logs/.test(reachText), reachText)
 
         // An Inbox is read from its machine over the encrypted channel: the server hears of no file name and no content.
         asked.length = 0

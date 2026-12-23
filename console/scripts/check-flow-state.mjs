@@ -203,7 +203,12 @@ for (const way of ["back", "forward", "sidebar", "cancel"])
       const v = await page.locator("#token-name").filter({ visible: true }).inputValue().catch(() => "MISSING")
       return v === "" ? { ok: true } : { ok: false, detail: `name draft survived: "${v}"` }
     },
-    () => viaList("API tokens", "Create token"),
+    async () => {
+      await side("Access")
+      await page.locator("a, button").filter({ hasText: /^API tokens$/ }).filter({ visible: true }).first().click({ timeout: 12000 })
+      await page.getByRole("link", { name: "Create token" }).filter({ visible: true }).first().click({ timeout: 12000 })
+      await sleep(1500)
+    },
   )
 
 // 3) Create recipe + edit recipe.

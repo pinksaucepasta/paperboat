@@ -12,6 +12,7 @@ import {
 import { hashKey } from "@tanstack/react-query"
 import { createContext, useContext, useState } from "react"
 import type { components, paths } from "@/lib/api-schema"
+import { outlivingThePage } from "@/lib/left-behind"
 import { queryKeys } from "@/lib/query-keys"
 import { usageParams, type UsagePeriod } from "@/lib/usage-period"
 import { useWorkspaceId } from "@/lib/workspace"
@@ -72,6 +73,7 @@ export async function send(input: string, init?: RequestInit): Promise<Response>
   const reads = !init?.method || init.method === "GET"
   const signal = reads ? withDeadline(init?.signal, readTimeoutMs) : (init?.signal ?? undefined)
   try {
+    if (!reads) return await outlivingThePage({ ...init, signal }, (each) => fetch(input, each))
     return await fetch(input, { ...init, signal })
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error

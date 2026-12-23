@@ -37422,7 +37422,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description bucket_not_configured: the team has no bucket chosen for recordings. */
+            /** @description bucket_not_configured: the team has no bucket chosen for recordings; the machine asks again when its recording policy is announced. recording_is_personal: a personal recording is never copied. */
             409: {
                 headers: {
                     [name: string]: unknown;

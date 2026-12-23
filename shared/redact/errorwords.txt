@@ -6061,6 +6061,7 @@ recording_id
 recording_ids
 recording_inactive
 recording_incomplete
+recording_is_personal
 recording_key_admin_required
 recording_key_conflict
 recording_key_created

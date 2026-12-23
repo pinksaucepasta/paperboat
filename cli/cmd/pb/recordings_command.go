@@ -724,14 +724,15 @@ func (p *castPlayer) write(text []byte) error {
 	}
 }
 
-// recordingReplayFailure is a replay that failed at a step this command can name: the text is shown as it is, because the
-// generic "could not finish the command" hid why a recording would not play.
-type recordingReplayFailure struct{ cause error }
-
-func (e *recordingReplayFailure) Error() string {
-	return "The recording could not be read: " + e.cause.Error() + "."
+// recordingFailure is a recordings command that failed at a step it can name: the text is shown as it is, because the
+// generic "could not finish the command" hid why a recording would not play, or could not be shared.
+type recordingFailure struct {
+	step  string
+	cause error
 }
-func (e *recordingReplayFailure) Unwrap() error { return e.cause }
+
+func (e *recordingFailure) Error() string { return e.step + ": " + e.cause.Error() + "." }
+func (e *recordingFailure) Unwrap() error { return e.cause }
 
 // namedReplayFailure wraps a failure of the replay itself; typed answers of Paperboat and the local service, usage
 // errors and cancellations keep their own messages.
@@ -745,5 +746,5 @@ func namedReplayFailure(err error) error {
 	if errors.As(err, &usage) {
 		return err
 	}
-	return &recordingReplayFailure{cause: err}
+	return &recordingFailure{step: "The recording could not be read", cause: err}
 }
