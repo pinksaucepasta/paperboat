@@ -171,6 +171,15 @@ func (a *App) Run(ctx context.Context) error {
 	}()
 	go func() { defer safego.Report(); a.db.RunReplicaLag(runContext) }()
 	go a.maintenance.Watch(runContext)
+	go func() {
+		defer safego.Report()
+		if a.updatePolicy == nil {
+			return
+		}
+		if err := a.updatePolicy.RaiseToOldest(runContext); err != nil && runContext.Err() == nil {
+			a.logger.Error("the oldest pb this release works with was not recorded; the next start tries again", "error", err)
+		}
+	}()
 	listeners := cmp.Or(a.listeners, workers.NewSupervisor())
 	go func() {
 		defer safego.Report()

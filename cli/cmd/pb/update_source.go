@@ -7,10 +7,14 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/spf13/cobra"
 )
@@ -67,17 +71,49 @@ func releaseCheckError(err error) error {
 	return err
 }
 
-// fetchSignedReleaseVersion reads the version of the signed official release for this platform.
+// fetchSignedReleaseVersion is the version this computer's server names, once our signed list confirms it: the server of the
+// computer, or of the command line when it belongs nowhere. "" when the server names none.
 func fetchSignedReleaseVersion(ctx context.Context) (string, error) {
 	repository, err := buildinfo.ReleaseRepository()
 	if err != nil {
 		return "", commandRejection{reason: commandRejectCustomUpdate}
+	}
+	server, err := registeredServer()
+	if err != nil {
+		return "", err
+	}
+	if server == "" {
+		cfg, err := config.Load("")
+		if err != nil {
+			return "", err
+		}
+		server = cfg.ServerURL
+	}
+	policy, err := api.FetchUpdatePolicy(ctx, server, nil)
+	if err != nil {
+		return "", &adminclient.Refusal{Message: "Your server cannot be reached, so pb cannot tell which version it needs. Try again when it answers.", Cause: err}
+	}
+	version := policy.ServerVersion
+	if version == "" {
+		return "", nil
 	}
 	directory, err := os.MkdirTemp("", "paperboat-update-check-")
 	if err != nil {
 		return "", err
 	}
 	defer os.RemoveAll(directory)
-	index, err := bootstrap.FetchVerifiedReleaseIndex(ctx, repository, directory, nil, time.Now())
-	return index.Version, err
+	found, err := bootstrap.FetchVerifiedVersion(ctx, repository, directory, version, false, nil, time.Now())
+	message := ""
+	switch {
+	case errors.Is(err, bootstrap.ErrVersionUnknown):
+		message = "This server names a version of pb that does not exist. Tell your admin."
+	case errors.Is(err, bootstrap.ErrVersionNotStable):
+		message = version + " is not released for everybody yet. This computer gets it once it is."
+	case err == nil && slices.Contains(found.Index.RevokedVersions, version):
+		message = version + " was withdrawn. Your admin must update the server."
+	}
+	if message != "" {
+		return "", &adminclient.Refusal{Message: message, Cause: err}
+	}
+	return version, err
 }

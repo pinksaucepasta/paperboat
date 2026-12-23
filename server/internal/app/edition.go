@@ -82,6 +82,18 @@ type Parts struct {
 	Workers     []Worker
 }
 
+// check refuses an edition that would start and slow nobody, or give paying customers the Free speed, without a word.
+func (p Parts) check() error {
+	for name, missing := range map[string]bool{
+		"Workspace": p.PlanSpeeds.Workspace == nil, "RelayPool": p.PlanSpeeds.RelayPool == nil, "Plans": p.PlanSpeeds.Plans == nil,
+	} {
+		if missing {
+			return fmt.Errorf("this build's edition is incomplete: PlanSpeeds.%s is not set", name)
+		}
+	}
+	return nil
+}
+
 // Worker is a periodic job of the edition. A failure is recorded under Job and Code; the job runs again next time.
 type Worker struct {
 	Name, Job, Code string

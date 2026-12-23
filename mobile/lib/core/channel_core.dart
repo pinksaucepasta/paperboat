@@ -338,6 +338,12 @@ class ChannelCore implements Core {
       asText((await _call('console.url'))['url']) ?? '';
 
   @override
+  Future<Set<String>> serverFeatures() async {
+    final names = (await _call('server.features'))['features'];
+    return {if (names is List) ...names.whereType<String>()};
+  }
+
+  @override
   Future<TerminalOpen> terminalOpen(
     String machineId, {
     String? sessionId,

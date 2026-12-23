@@ -6,14 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/nodedrain"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/relaylimits"
 )
 
 // A server is one machine a workspace added to one of its regions (selfhost_servers). It is always paired for both roles, each an
@@ -28,7 +27,7 @@ const serverNameMax = 80
 
 // ServerRole is one of the two things a server can run.
 type ServerRole struct {
-	// On is what the owner chose. A role that was turned off keeps running until Until, while its work moves away.
+	// On is what the owner chose; it can still run for an account it is shared with. A role that was turned off keeps running until Until, while its work moves away.
 	On    bool       `json:"on"`
 	Ready bool       `json:"ready"`
 	Until *time.Time `json:"until,omitempty"`
@@ -58,7 +57,7 @@ type Server struct {
 // roleUntilSQL is when a drained node leaves service, NULL otherwise.
 const roleUntilSQL = `CASE WHEN n.state IN ('draining','offline') AND n.drain_deadline>now() THEN n.drain_deadline END`
 
-const serversSQL = `SELECT v.server_id,v.slug,v.name,v.region,v.address,v.created_at,v.runs_tunnels,v.runs_relay,
+const serversSQL = `SELECT v.server_id,v.slug,v.name,v.region,v.address,v.created_at,v.runs_tunnels,v.runs_relay,` + serverRunsTunnelsSQL + `,` + serverRunsRelaySQL + `,
  v.ports,v.ports_firewall,v.ports_checked_at,v.ports_requested_at IS NOT NULL,
  coalesce(bool_and(i.claim_complete),false),
  coalesce(bool_or(` + installationReadySQL + `) FILTER (WHERE i.capability='tunnel'),false),coalesce(bool_or(` + installationReadySQL + `) FILTER (WHERE i.capability='relay'),false),
@@ -109,9 +108,9 @@ func (s *Service) readServers(ctx context.Context, scope Scope, id string) (out 
 		var v Server
 		var ports, update []byte
 		var checked sql.NullTime
-		var checking bool
+		var checking, runsTunnels, runsRelay bool
 		var firewall string
-		if err = rows.Scan(&v.ServerID, &v.ID, &v.Name, &v.Region, &v.Address, &v.CreatedAt, &v.Tunnels.On, &v.Relay.On, &ports, &firewall, &checked, &checking,
+		if err = rows.Scan(&v.ServerID, &v.ID, &v.Name, &v.Region, &v.Address, &v.CreatedAt, &v.Tunnels.On, &v.Relay.On, &runsTunnels, &runsRelay, &ports, &firewall, &checked, &checking,
 			&v.Paired, &v.Tunnels.Ready, &v.Relay.Ready, &v.Tunnels.Until, &v.Relay.Until, &v.LastSeenAt, &v.Version, &update); err != nil {
 			return nil, err
 		}
@@ -119,7 +118,7 @@ func (s *Service) readServers(ctx context.Context, scope Scope, id string) (out 
 		if err = json.Unmarshal(ports, &seen); err != nil {
 			return nil, err
 		}
-		v.Ports = serverPorts(v.Tunnels.On, v.Relay.On, seen, firewall)
+		v.Ports = serverPorts(runsTunnels, runsRelay, seen, firewall)
 		v.Ports.Checking = checking
 		if checked.Valid {
 			v.Ports.CheckedAt = &checked.Time
@@ -233,8 +232,9 @@ func (s *Service) ChangeServer(ctx context.Context, actor, id string, change Ser
 	return s.GetServer(ctx, actor, id)
 }
 
-// setRole turns one role of a server on or off. Off drains its node and moves its work to the workspace's other servers; pbh stops the
-// role once the drain's deadline has passed (ServerRun). On takes it back into service. The ports are checked again for what runs now.
+// setRole turns one role of a server on or off for its owner. Off drains its node and moves its work to the workspace's other servers, and
+// pbh stops the role once the drain's deadline has passed (ServerRun); while an account it is shared with needs the role, only the
+// owner's work leaves (settleRole). On takes it back into service. The ports are checked again for what runs now.
 func (s *Service) setRole(ctx context.Context, actor string, scope Scope, server, capability string, on bool) error {
 	var installation string
 	err := s.database.SQL().QueryRowContext(ctx, `SELECT id FROM paperboat.selfhost_installations WHERE server_id=$1 AND capability=$2 AND state='active'`, server, capability).Scan(&installation)
@@ -248,27 +248,25 @@ func (s *Service) setRole(ctx context.Context, actor string, scope Scope, server
 	if capability == "relay" {
 		store = `UPDATE paperboat.selfhost_servers SET runs_relay=$2,ports_requested_at=now() WHERE server_id=$1`
 	}
-	node, err := s.changeNodeState(ctx, actor, installation, false, func(ctx context.Context, tx *db.Tx, node string) error {
+	var drained []string
+	_, err = s.changeNodeState(ctx, actor, installation, false, func(ctx context.Context, tx *db.Tx, _ string) error {
+		drained = nil // the transaction may be replayed
 		if err := requireTeamManager(ctx, tx, actor, scope); err != nil {
 			return err
 		}
-		change := nodedrain.Resume
-		if !on {
-			change = drainAndMove
-		}
-		if err := change(ctx, tx, node); err != nil {
+		if _, err := tx.Exec(ctx, store, server, on); err != nil { // also locks the server
 			return err
 		}
-		_, err := tx.Exec(ctx, store, server, on)
+		node, err := settleRole(ctx, tx, server, capability, scope, on)
+		if node != "" {
+			drained = append(drained, node)
+		}
 		return err
 	})
-	if err != nil || on {
-		return err
+	if err != nil {
+		return portTaken(err)
 	}
-	// A failed wake is not an error: the drain deadline still ends the carriers, only later.
-	if err = nodedrain.Wake(ctx, s.database.Pool(), node); err != nil {
-		slog.WarnContext(ctx, "selfhost_drain_move_wake_failed", "installation_id", installation, "error", err)
-	}
+	s.afterRoleChange(ctx, scope, drained...)
 	return nil
 }
 
@@ -301,6 +299,10 @@ func (s *Service) RemoveServer(ctx context.Context, actor, id string) (returnErr
 		if err = removeTx(ctx, tx, installation, actor, scope); err != nil {
 			return err
 		}
+	}
+	// It ends for everyone it was shared with too: each gets a notice, and nothing of theirs stays on it.
+	if _, err = tx.ExecContext(ctx, `SELECT paperboat.selfhost_end_shares_v1($1,make_interval(secs=>$2::float8))`, id, relaylimits.PoolHandoverGrace.Seconds()); err != nil {
+		return err
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM paperboat.selfhost_servers WHERE server_id=$1`, id); err != nil {
 		return err
@@ -339,10 +341,10 @@ type ServerRun struct {
 // Paperboat's own, which runs what it was installed with. The ports are checked once the roles are up, or after three minutes without.
 func (s *Service) serverRun(ctx context.Context, node string) (*ServerRun, error) {
 	var run ServerRun
-	err := s.database.SQL().QueryRowContext(ctx, `SELECT v.runs_tunnels OR coalesce(bool_or(i.capability='tunnel' AND n.drain_deadline>now()),false),
- v.runs_relay OR coalesce(bool_or(i.capability='relay' AND n.drain_deadline>now()),false),
+	err := s.database.SQL().QueryRowContext(ctx, `SELECT `+serverRunsTunnelsSQL+` OR coalesce(bool_or(i.capability='tunnel' AND n.drain_deadline>now()),false),
+ `+serverRunsRelaySQL+` OR coalesce(bool_or(i.capability='relay' AND n.drain_deadline>now()),false),
  v.ports_requested_at IS NOT NULL AND (v.ports_requested_at<now()-interval '3 minutes'
-  OR coalesce(bool_and(NOT CASE i.capability WHEN 'tunnel' THEN v.runs_tunnels ELSE v.runs_relay END
+  OR coalesce(bool_and(NOT CASE i.capability WHEN 'tunnel' THEN `+serverRunsTunnelsSQL+` ELSE `+serverRunsRelaySQL+` END
    OR (`+nodeLiveSQL+`) IS TRUE AND (i.capability='relay' OR n.public_ingress_verified_at IS NOT NULL)),false))
  FROM paperboat.selfhost_servers v JOIN paperboat.selfhost_installations i ON i.server_id=v.server_id AND i.state='active'
  JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id

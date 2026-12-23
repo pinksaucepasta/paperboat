@@ -15,7 +15,14 @@ type HostUsage struct {
 	Memory int            `json:"memory"`
 	Files  int            `json:"files"`
 	Disks  map[string]int `json:"disks"`
+
+	// The same in bytes, for a machine of a self-hosted installation; not part of a node's usage.
+	MemoryUsed, MemoryTotal uint64               `json:"-"`
+	DiskBytes               map[string]DiskBytes `json:"-"`
 }
+
+// DiskBytes is one filesystem. Total leaves out what is kept for root, as df does.
+type DiskBytes struct{ Used, Total uint64 }
 
 const maxDisks = 8
 
@@ -82,18 +89,19 @@ func (s *HostSampler) cpu(stat string) (*int, error) {
 	return &busy, nil
 }
 
-func parseMemory(meminfo string) (int, error) {
+// parseMemory is the used and total memory in bytes.
+func parseMemory(meminfo string) (used, total uint64, err error) {
 	value := map[string]uint64{}
 	for line := range strings.Lines(meminfo) {
 		if fields := strings.Fields(line); len(fields) >= 2 {
 			value[fields[0]], _ = strconv.ParseUint(fields[1], 10, 64)
 		}
 	}
-	total, available := value["MemTotal:"], value["MemAvailable:"]
-	if total == 0 || available > total {
-		return 0, errors.New("malformed /proc/meminfo")
+	all, available := value["MemTotal:"], value["MemAvailable:"]
+	if all == 0 || available > all {
+		return 0, 0, errors.New("malformed /proc/meminfo")
 	}
-	return percentOf(total-available, total), nil
+	return (all - available) * 1024, all * 1024, nil // meminfo counts in KiB
 }
 
 func parseFiles(fileNr string) (int, error) {

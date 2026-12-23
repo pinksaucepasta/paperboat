@@ -343,3 +343,26 @@ func TestInstallerPassesNoMenuBarToPbInstall(t *testing.T) {
 		}
 	}
 }
+
+// PB_SERVER names an own server to every pb command that joins one; anything but a plain https address is refused before a
+// download.
+func TestInstallerJoinsTheServerPBServerNames(t *testing.T) {
+	skipOnWindows(t)
+	r := macRelease(t)
+	for _, bad := range []string{"http://api.example.test", "https://", "https://api.example.test/x", "https://api.example.test --fresh", "api.example.test"} {
+		if output, err := r.run(t, nil, "PB_SERVER="+bad); err == nil || !strings.Contains(output, "PB_SERVER must be") || len(r.downloads(t)) != 0 {
+			t.Errorf("PB_SERVER=%q: %v %s", bad, err, output)
+		}
+	}
+	calls := filepath.Join(r.root, "calls")
+	env := []string{"PB_SERVER=https://api.example.test:8443", "SCENARIO=ok", "CALLS=" + calls, "CANONICAL=" + filepath.Join(r.root, "installed")}
+	for _, more := range []string{"PB_NAME=", "PB_RECIPE=pbr_" + strings.Repeat("a", 63)} {
+		if output, err := r.run(t, nil, append(env, more)...); err != nil {
+			t.Fatalf("%s: %v %s", more, err, output)
+		}
+	}
+	server := " --server https://api.example.test:8443\n"
+	if got, _ := os.ReadFile(calls + ".args"); string(got) != "install --json"+server+"login"+server+"install --json"+server+"pair"+server {
+		t.Fatalf("pb calls:\n%s", got)
+	}
+}

@@ -178,6 +178,9 @@ func pairCommand() *cobra.Command {
 				if strings.TrimSpace(token) == "" && strings.TrimSpace(tokenFile) == "" {
 					return localArgumentError("fresh pairing requires --enrollment-token or --enrollment-token-file")
 				}
+				if err := takeServerVersion(command.Context(), command.ErrOrStderr(), serverURL); err != nil {
+					return err
+				}
 			}
 			publicIdentityKey := base64.RawURLEncoding.EncodeToString(identityStore.Current().Public())
 			if !fresh && registration.PublicIdentityKey != publicIdentityKey {

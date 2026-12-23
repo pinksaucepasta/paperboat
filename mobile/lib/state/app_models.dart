@@ -123,6 +123,16 @@ class AppModels {
       core.appInfo().then(session.setAppInfo).catchError((Object _) {}),
     );
     unawaited(loadDeviceName());
+    unawaited(loadFeatures());
+  }
+
+  /// Reads what the server has; what is shown stays when it cannot be read.
+  Future<void> loadFeatures() async {
+    final starts = session.starts;
+    try {
+      final names = await core.serverFeatures();
+      if (starts == session.starts) session.setFeatures(names);
+    } catch (_) {}
   }
 
   /// Reads this device's name, which the console can change too. The one shown stays when it cannot be read.
@@ -234,6 +244,7 @@ class AppModels {
     if (session.phase != SessionPhase.signedIn) return;
     unawaited(machines.load(silent: true));
     unawaited(loadDeviceName());
+    unawaited(loadFeatures());
     unawaited(files.loadInbox());
     unawaited(files.loadShared());
     unawaited(loadTerminalTheme());

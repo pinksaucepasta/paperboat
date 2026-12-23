@@ -66,6 +66,11 @@ func authBrowserLogin(c *command.Context) error {
 			return err
 		}
 	}
+	if server, err := loginServer(c); err == nil { // a bad address is browserLogin's to refuse
+		if err := takeServerVersion(c.Context, c.ErrWriter, server); err != nil {
+			return err
+		}
+	}
 	err := browserLogin(c, nil)
 	var removed *machineRemovedError
 	if errors.As(err, &removed) {
@@ -78,6 +83,18 @@ func authBrowserLogin(c *command.Context) error {
 		return browserLogin(c, &removed.resume)
 	}
 	return err
+}
+
+// loginServer is the server this login signs in to.
+func loginServer(c *command.Context) (string, error) {
+	if server := strings.TrimSpace(c.String("server")); server != "" {
+		return config.NormalizeServerURL(server)
+	}
+	cfg, err := config.Load(c.String("config"))
+	if err != nil {
+		return "", err
+	}
+	return config.NormalizeServerURL(cfg.ServerURL)
 }
 
 // browserLogin signs in. resume, set after a removed computer's setup was wiped, is the approved sign-in and
@@ -100,6 +117,10 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 	}
 	cfg.ServerURL = issuer
 	deps := authDependenciesOf(c.Context)
+	belongsTo, err := otherServer(issuer)
+	if err != nil {
+		return err
+	}
 	store, err := loginProfileStore(c.Context, c.ErrWriter, cfg, issuer)
 	if err != nil {
 		return err
@@ -152,6 +173,10 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 				}
 				if machineID != "" {
 					endPrepare(true) // a question may follow
+				}
+				if belongsTo != "" && signInStillAccepted(c.Context, store, issuer) {
+					endPrepare(true)
+					return printSignedInElsewhere(c, cfg, issuer, belongsTo, old.Account)
 				}
 				if machineID == "" {
 					// Signed in, but this computer is not on the account yet: add it to the same account.
@@ -387,6 +412,9 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 			}
 		}
 		noteAgentSkill(cfg, c.ErrWriter)
+		if belongsTo != "" {
+			return printSignedInElsewhere(c, cfg, issuer, belongsTo, account)
+		}
 		if c.Bool("json") {
 			result := map[string]any{"signed_in": true, "account": account}
 			if joinedWorkspace != "" {
