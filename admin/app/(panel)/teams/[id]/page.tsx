@@ -1,8 +1,9 @@
 "use client"
 
 import Link from "next/link"
+import { CopyText } from "@/components/copy-button"
 import { use, useState } from "react"
-import { PagerBar } from "@/components/data-table"
+import { ListPager } from "@/components/list-pager"
 import { pageSize } from "@/lib/paging"
 import { ErrorBlock } from "@/components/error-block"
 import { MachinesOf } from "@/components/machines-of"
@@ -10,7 +11,7 @@ import { TeamActions } from "@/components/account-actions"
 import { PlanGrant } from "@/components/plan-grant"
 import { AuditLink, RecordLink, userHref } from "@/components/links"
 import { BanState } from "@/components/ban-state"
-import { Copyable, StatusBadge } from "@/components/values"
+import { StatusBadge } from "@/components/values"
 import { Facts, ObjectTitle, Page, Panel } from "@/components/page"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useApiQuery, type Data } from "@/lib/api"
@@ -50,7 +51,7 @@ function TeamView({ id }: { id: string }) {
           <ObjectTitle detail={<><BanState banned={t.suspended} state="active" reason={t.ban_reason} /><AuditLink id={t.id} /></>}>{t.id}</ObjectTitle>
           <Facts
             rows={[
-              ["Team id", <Copyable key="i" value={t.id} />],
+              ["Team id", <CopyText key="i" className="font-mono text-code" value={t.id} />],
               ["Owner", userLink(t.owner_account)],
               ["Billing", t.billing_workspace_id ? <Link key="b" className="font-medium underline-offset-2 hover:underline" href={`/billing?workspace=${encodeURIComponent(t.billing_workspace_id)}`}>{t.billing_state ?? t.billing_workspace_id}</Link> : "—"],
               ["Generation", t.generation],
@@ -66,11 +67,11 @@ function TeamView({ id }: { id: string }) {
                 </li>
               ))}
             </ul>
-            <PagerBar
+            <ListPager size={pageSize}
               page={page}
               count={t.members.length}
               total={t.members_total}
-              hasNext={Boolean(t.members_next_after)}
+              more={Boolean(t.members_next_after)}
               go={(next) => setCursors(next > page && t.members_next_after ? [...cursors, t.members_next_after] : cursors.slice(0, next))}
             />
           </Panel>

@@ -10,12 +10,12 @@ import { Time } from "@/components/time"
 import { Mono } from "@/components/values"
 import type { Data } from "@/lib/api"
 import { useCursorList } from "@/lib/paging"
-import { useUrlParam } from "@/lib/url-state"
+import { useUrlParam, useUrlSearch } from "@/lib/url-state"
 
 type Accounts = Data<"/v1/admin/accounts">
 
 export default function UsersPage() {
-  const [q, setQ] = useUrlParam("q")
+  const [typed, setQ, q] = useUrlSearch("q")
   const [status, setStatus] = useUrlParam("status")
   const filters = useMemo(() => ({ q, status }), [q, status])
   const list = useCursorList<Accounts>("/v1/admin/accounts", filters)
@@ -23,8 +23,8 @@ export default function UsersPage() {
     <Page title="Users">
       <div className="flex flex-col gap-3">
         <ListToolbar
-          search={{ label: "Search users", placeholder: "Email, name or id", value: q, onChange: setQ }}
-          filters={[{ label: "Status", value: status, onChange: setStatus, options: [["active", "Active"], ["suspended", "Banned"]] }]}
+          search={{ placeholder: "Email, name or id", value: typed, onChange: setQ }}
+          filters={[{ key: "status", label: "Status", value: status, onChange: (v) => setStatus(v ?? ""), options: { active: "Active", suspended: "Banned" } }]}
         />
         <DataTable
           what="users"

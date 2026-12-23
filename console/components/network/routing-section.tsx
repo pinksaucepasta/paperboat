@@ -22,7 +22,7 @@ import {
 import { useShellState } from "@/lib/use-shell-state"
 import { cn } from "@/lib/utils"
 import { InfoTip } from "@/components/info-tip"
-import { StatusDot } from "@/components/machine-status"
+import { StatusDot } from "@/components/status-dot"
 import { Section, SettingRow } from "@/components/section"
 import { StopAndSwitch, SwitchedEdges } from "@/components/network/switch-edges"
 import { Button } from "@/components/ui/button"

@@ -8,8 +8,7 @@ import { ErrorBlock } from "@/components/error-block"
 import { Mono } from "@/components/values"
 import { InfoTip } from "@/components/info-tip"
 import { ListCard, MoneyStat, moneyFormatter, type MoneyReport } from "@/components/money"
-import { Facts, Page, Panel } from "@/components/page"
-import { Tabbed } from "@/components/page-tabs"
+import { Facts, Page, Panel, Tabbed } from "@/components/page"
 import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, useApiQuery, type Data } from "@/lib/api"
@@ -28,7 +27,7 @@ export default function MoneyPage() {
         {view === "money" ? (
           <>
             <div className="flex justify-end">
-              <FilterChip filter={{ label: "Period", value: days, onChange: setDays, required: true, options: [["7", "7 days"], ["30", "30 days"]] }} />
+              <FilterChip filter={{ key: "period", label: "Period", value: days, onChange: (v) => setDays(v ?? ""), required: true, options: { "7": "7 days", "30": "30 days" } }} />
             </div>
             <Report days={days === "7" ? "7" : "30"} />
           </>

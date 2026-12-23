@@ -6,8 +6,8 @@ import { Stat } from "@/components/page"
 import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
 import { type Data } from "@/lib/api"
-import { useCursorList } from "@/lib/paging"
-import { PagerBar } from "@/components/data-table"
+import { pageSize, useCursorList } from "@/lib/paging"
+import { ListPager } from "@/components/list-pager"
 import { useMemo } from "react"
 import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -95,7 +95,7 @@ export function Capacity() {
             </table>
           </div>
           {data.items.length === 0 && <p className="py-12 text-center text-sm text-muted-foreground">No server has reported yet.</p>}
-          <PagerBar page={capacity.page} count={data.items.length} total={data.total} hasNext={capacity.hasNext} go={capacity.go} />
+          <ListPager size={pageSize} page={capacity.page} count={data.items.length} total={data.total} more={capacity.hasNext} go={capacity.go} />
           <p className="text-xs text-muted-foreground">Observed <Time iso={data.observed_at} relative /> · days in UTC, month from {data.month_start}</p>
         </div>
       )}

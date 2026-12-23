@@ -6,10 +6,10 @@ import { MachinesTable } from "@/components/machines-table"
 import { Page } from "@/components/page"
 import type { Data } from "@/lib/api"
 import { useCursorList } from "@/lib/paging"
-import { useUrlParam } from "@/lib/url-state"
+import { useUrlParam, useUrlSearch } from "@/lib/url-state"
 
 export default function MachinesPage() {
-  const [q, setQ] = useUrlParam("q")
+  const [typed, setQ, q] = useUrlSearch("q")
   const [state, setState] = useUrlParam("state")
   const [platform, setPlatform] = useUrlParam("platform")
   const [stale, setStale] = useUrlParam("stale")
@@ -19,11 +19,11 @@ export default function MachinesPage() {
     <Page title="Machines">
       <div className="flex flex-col gap-3">
         <ListToolbar
-          search={{ label: "Search machines", placeholder: "Id, name or owner", value: q, onChange: setQ }}
+          search={{ placeholder: "Id, name or owner", value: typed, onChange: setQ }}
           filters={[
-            { label: "State", value: state, onChange: setState, options: [["online", "Online"], ["offline", "Offline"], ["pending", "Pending"], ["disconnected", "Disconnected"], ["revoked", "Revoked"]] },
-            { label: "Platform", value: platform, onChange: setPlatform, options: [["linux", "Linux"], ["darwin", "macOS"], ["windows", "Windows"]] },
-            { label: "Freshness", value: stale, onChange: setStale, options: [["false", "Recent"], ["true", "Stale"]] },
+            { key: "state", label: "State", value: state, onChange: (v) => setState(v ?? ""), options: { online: "Online", offline: "Offline", pending: "Pending", disconnected: "Disconnected", revoked: "Revoked" } },
+            { key: "platform", label: "Platform", value: platform, onChange: (v) => setPlatform(v ?? ""), options: { linux: "Linux", darwin: "macOS", windows: "Windows" } },
+            { key: "freshness", label: "Freshness", value: stale, onChange: (v) => setStale(v ?? ""), options: { false: "Recent", true: "Stale" } },
           ]}
         />
         <MachinesTable list={list} empty="No machines match." />

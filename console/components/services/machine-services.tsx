@@ -1,7 +1,7 @@
 "use client"
 
 import { useCurrentMachine, useMachineLoading } from "@/components/machine-shell"
-import { StatusDot } from "@/components/machine-status"
+import { StatusDot } from "@/components/status-dot"
 import { ServicesView } from "@/components/services/services-view"
 
 /** The machine page's Services tab: what is published through it, and itself when it is an exit node. */

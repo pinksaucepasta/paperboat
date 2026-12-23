@@ -3,14 +3,14 @@
 import { useMemo } from "react"
 import { DataTable } from "@/components/data-table"
 import { machineHref, RecordLink, teamHref, userHref } from "@/components/links"
-import { ListToolbar, SearchBox } from "@/components/list-toolbar"
+import { ListToolbar, SearchField } from "@/components/list-toolbar"
 import { Page } from "@/components/page"
 import { Time } from "@/components/time"
 import { Input } from "@/components/ui/input"
 import { Mono, StatusBadge } from "@/components/values"
 import { useApiQuery, type Data } from "@/lib/api"
 import { useCursorList } from "@/lib/paging"
-import { useUrlParam } from "@/lib/url-state"
+import { useUrlParam, useUrlSearch } from "@/lib/url-state"
 
 type Event = Data<"/v1/admin/audit">["events"][number]
 
@@ -38,10 +38,10 @@ function Resource({ event: e }: { event: Event }) {
 }
 
 export default function AuditPage() {
-  const [actor, setActor] = useUrlParam("actor")
-  const [eventType, setEventType] = useUrlParam("event_type")
-  const [resourceType, setResourceType] = useUrlParam("resource_type")
-  const [resourceId, setResourceId] = useUrlParam("resource_id")
+  const [typedActor, setActor, actor] = useUrlSearch("actor")
+  const [typedEventType, setEventType, eventType] = useUrlSearch("event_type")
+  const [typedResourceType, setResourceType, resourceType] = useUrlSearch("resource_type")
+  const [typedResourceId, setResourceId, resourceId] = useUrlSearch("resource_id")
   const [outcome, setOutcome] = useUrlParam("outcome")
   const [since, setSince] = useUrlParam("since")
   const [until, setUntil] = useUrlParam("until")
@@ -56,13 +56,13 @@ export default function AuditPage() {
     <Page title="Audit log">
       <div className="flex flex-col gap-3">
         <ListToolbar
-          search={{ label: "Resource id", placeholder: "User, team, machine or other id", value: resourceId, onChange: setResourceId }}
-          filters={[{ label: "Outcome", value: outcome, onChange: setOutcome, options: [["changed", "Changed"], ["unchanged", "Unchanged"], ["uncertain", "Uncertain"]] }]}
+          search={{ placeholder: "User, team, machine or other id", value: typedResourceId, onChange: setResourceId }}
+          filters={[{ key: "outcome", label: "Outcome", value: outcome, onChange: (v) => setOutcome(v ?? ""), options: { changed: "Changed", unchanged: "Unchanged", uncertain: "Uncertain" } }]}
         />
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-          <Field label="Actor"><SearchBox label="Actor id" placeholder="Actor id" value={actor} onChange={setActor} /></Field>
-          <Field label="Event"><SearchBox label="Event type" placeholder="Exact event type" value={eventType} onChange={setEventType} /></Field>
-          <Field label="Resource type"><SearchBox label="Resource type" placeholder="Exact type" value={resourceType} onChange={setResourceType} /></Field>
+          <Field label="Actor"><SearchField placeholder="Actor id" value={typedActor} onChange={setActor} /></Field>
+          <Field label="Event"><SearchField placeholder="Exact event type" value={typedEventType} onChange={setEventType} /></Field>
+          <Field label="Resource type"><SearchField placeholder="Exact type" value={typedResourceType} onChange={setResourceType} /></Field>
           <Field label="From"><Input aria-label="From date" type="datetime-local" className="h-8" value={since} onChange={(e) => setSince(e.target.value)} /></Field>
           <Field label="Until"><Input aria-label="Until date" type="datetime-local" className="h-8" value={until} onChange={(e) => setUntil(e.target.value)} /></Field>
         </div>

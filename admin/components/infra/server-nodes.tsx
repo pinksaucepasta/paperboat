@@ -40,7 +40,7 @@ function Enrol() {
         </div>
         <div className="flex flex-col gap-1.5">
           <span className="text-sm font-medium">Run on the host</span>
-          {command ? <CommandBlock command={command} data-install-command /> : <p className="rounded-lg bg-muted px-3.5 py-3 text-xs text-muted-foreground">Fill in region, instance and hostname.</p>}
+          {command ? <div data-install-command><CommandBlock command={command} /></div> : <p className="rounded-lg bg-muted px-3.5 py-3 text-xs text-muted-foreground">Fill in region, instance and hostname.</p>}
           <span className="text-xs text-muted-foreground">It prints a claim code (15 minutes) and waits on port 7277. Afterwards start it with:</span>
           <CommandBlock command="paperboat-server serve --config /etc/paperboat/node.json" />
         </div>

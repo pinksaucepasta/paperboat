@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { CopyReference } from "@/components/copy-reference"
+import { ErrorReference } from "@/components/error-reference"
 import { Page, Panel } from "@/components/page"
 import { RecoveryCodes } from "@/components/recovery-codes"
 import { Button } from "@/components/ui/button"
@@ -38,7 +38,7 @@ export default function SecurityPage() {
           {error && (
             <div role="alert" className="flex flex-col gap-1 text-sm text-destructive" data-security-error>
               <span>{error.message}</span>
-              {error instanceof ApiError && error.reference && <CopyReference reference={error.reference} />}
+              {error instanceof ApiError && error.reference && <ErrorReference reference={error.reference} />}
             </div>
           )}
           <span className="text-xs text-muted-foreground">Your current codes stop working.</span>

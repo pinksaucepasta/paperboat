@@ -2,7 +2,7 @@
 
 import { useMemo } from "react"
 import { FilterChip } from "@/components/filters"
-import { PagerBar } from "@/components/data-table"
+import { ListPager } from "@/components/list-pager"
 import { ErrorBlock } from "@/components/error-block"
 import { Mono } from "@/components/values"
 import { InfoTip } from "@/components/info-tip"
@@ -10,7 +10,7 @@ import { Panel, Stat } from "@/components/page"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useApiQuery, type Data } from "@/lib/api"
 import { formatBytes } from "@/lib/format"
-import { useCursorList } from "@/lib/paging"
+import { pageSize, useCursorList } from "@/lib/paging"
 import { useUrlParam } from "@/lib/url-state"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { cn } from "@/lib/utils"
@@ -116,7 +116,7 @@ function Nodes({ kind, period }: { kind: "relay" | "edge"; period: Period }) {
             </table>
           </div>
           {data.items.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">No {kind}s are registered.</p>}
-          <PagerBar page={list.page} count={data.items.length} hasNext={list.hasNext} go={list.go} />
+          <ListPager size={pageSize} page={list.page} count={data.items.length} more={list.hasNext} go={list.go} />
         </>
       )}
     </Panel>
@@ -133,7 +133,7 @@ export function Traffic() {
     <>
       <div className="flex items-center justify-end gap-2">
         <InfoTip label="About these figures">Direct is what each host machine reports, so it is a lower bound. Relays and edges report what they forwarded. Days and months are UTC. Counts only, no addresses or content.</InfoTip>
-        <FilterChip filter={{ label: "Period", value: period, onChange: setPeriod, required: true, options: [["today", "Today"], ["7d", "7 days"], ["30d", "30 days"], ["month", "This month"]] }} />
+        <FilterChip filter={{ key: "period", label: "Period", value: period, onChange: (v) => setPeriod(v ?? ""), required: true, options: { today: "Today", "7d": "7 days", "30d": "30 days", month: "This month" } }} />
       </div>
       {traffic.isError ? (
         <ErrorBlock what="traffic" error={traffic.error} retry={() => traffic.refetch()} />

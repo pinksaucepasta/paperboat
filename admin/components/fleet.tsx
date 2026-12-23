@@ -10,9 +10,10 @@ import { Panel, Stat } from "@/components/page"
 import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useApiQuery, type Data } from "@/lib/api"
-import { formatPlatform, formatUnseen } from "@/lib/format"
+import { formatUnseen } from "@/lib/figures"
+import { formatPlatform } from "@/lib/format"
 import { useCursorList } from "@/lib/paging"
-import { useUrlParam } from "@/lib/url-state"
+import { useUrlParam, useUrlSearch } from "@/lib/url-state"
 import { machineHref, RecordLink } from "@/components/links"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { cn } from "@/lib/utils"
@@ -184,7 +185,7 @@ function UnseenFor({ m }: { m: Offline["items"][number] }) {
 }
 
 export function FleetOffline() {
-  const [q, setQ] = useUrlParam("q")
+  const [typed, setQ, q] = useUrlSearch("q")
   const [bucket, setBucket] = useUrlParam("bucket")
   const [platform, setPlatform] = useUrlParam("platform")
   const [version, setVersion] = useUrlParam("version")
@@ -206,11 +207,11 @@ export function FleetOffline() {
         })}
       </div>
       <ListToolbar
-        search={{ label: "Search offline machines", placeholder: "Id, name or owner", value: q, onChange: setQ }}
+        search={{ placeholder: "Id, name or owner", value: typed, onChange: setQ }}
         filters={[
-          { label: "OS", value: platform, onChange: setPlatform, options: [["linux", "Linux"], ["darwin", "macOS"], ["windows", "Windows"]] },
+          { key: "os", label: "OS", value: platform, onChange: (v) => setPlatform(v ?? ""), options: { linux: "Linux", darwin: "macOS", windows: "Windows" } },
           // Chosen from a version's offline count on the Versions tab.
-          ...(version ? [{ label: "Version", value: version, onChange: setVersion, options: [[version, version]] as [string, string][] }] : []),
+          ...(version ? [{ key: "version", label: "Version", value: version, onChange: (v) => setVersion(v ?? ""), options: { [version]: version } }] : []),
         ]}
       />
       <DataTable

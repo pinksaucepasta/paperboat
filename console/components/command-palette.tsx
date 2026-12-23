@@ -52,7 +52,9 @@ import { settingsIndex } from "@/lib/settings-index"
 import { useShellState } from "@/lib/use-shell-state"
 import { useHelp } from "@/components/help-links"
 import { openedUrl } from "@/components/list-toolbar"
-import { MachineOptionLabel, StatusDot } from "@/components/machine-status"
+import { MachineOptionLabel } from "@/components/machine-status"
+import { SearchButton } from "@/components/search-button"
+import { StatusDot } from "@/components/status-dot"
 import type { PublishDraft } from "@/components/services/publish-dialog"
 import { useSignOut } from "@/components/sign-out"
 import { canHostTerminal, openNewTerminal } from "@/components/terminal/new-terminal"
@@ -82,14 +84,6 @@ const PublishDialog = dynamic(() => import("@/components/services/publish-dialog
 const SendFilesDialog = dynamic(() => import("@/components/files/file-dialogs").then((m) => m.SendFilesDialog), {
   ssr: false,
 })
-
-/** The shortcut as this computer's keyboard names it; the server cannot know, so ⌘K until hydrated. */
-const useShortcut = () =>
-  useSyncExternalStore(
-    () => () => {},
-    () => (/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"),
-    () => "⌘K",
-  )
 
 /** What each type of result is called, in the order the groups are listed. */
 const types: Record<SearchType, { title: string; icon: Icon }> = {
@@ -144,19 +138,7 @@ export function CommandPalette() {
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [draft, setDraft] = useState<PublishDraft>()
   const { signOut, signOutForm } = useSignOut()
-  const shortcut = useShortcut()
   const router = useRouter()
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
-        event.preventDefault()
-        setState((current) => ({ ...closed, open: !current.open }))
-      }
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [setState])
 
   const close = () => setDialog(null)
   const show = (href: string) => {
@@ -166,16 +148,7 @@ export function CommandPalette() {
   }
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="flex h-8 items-center gap-2 rounded-md px-2 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 lg:w-60 lg:bg-surface lg:px-2.5"
-        aria-label="Search"
-      >
-        <MagnifyingGlassIcon className="size-4" />
-        <span className="hidden flex-1 text-left lg:inline">Search</span>
-        <Kbd className="hidden lg:inline-flex">{shortcut}</Kbd>
-      </button>
+      <SearchButton onOpen={() => setOpen(true)} onShortcut={() => setState((current) => ({ ...closed, open: !current.open }))} />
       <CommandDialog
         open={state.open}
         onOpenChange={setOpen}

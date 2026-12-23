@@ -12,7 +12,7 @@ import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { DataTable } from "@/components/data-table"
 import { ListToolbar } from "@/components/list-toolbar"
-import { useUrlParam } from "@/lib/url-state"
+import { useUrlParam, useUrlSearch } from "@/lib/url-state"
 import { useCursorList } from "@/lib/paging"
 import { operatorAction, useApiQuery, useOperator, type ActionHeaders, type Data, type Schemas } from "@/lib/api"
 import { useNow } from "@/lib/use-now"
@@ -100,7 +100,7 @@ function EnrolFlow() {
           <span className="text-sm font-medium">1. Run on the host</span>
           {options.error ? <ErrorBlock what="install options" error={options.error} retry={() => options.refetch()} /> : null}
           {name ? <span className="text-xs text-muted-foreground">Node name <code data-node-name>{name}</code></span> : null}
-          {command ? <CommandBlock command={command} wrap data-install-command /> : !options.error && <p className="rounded-lg bg-muted px-3.5 py-3 text-xs text-muted-foreground">Fill in the region and label.</p>}
+          {command ? <div data-install-command><CommandBlock command={command} wrap /></div> : !options.error && <p className="rounded-lg bg-muted px-3.5 py-3 text-xs text-muted-foreground">Fill in the region and label.</p>}
           <span className="text-xs text-muted-foreground">Needs root, Docker and systemd. It prints a claim address and code.</span>
         </div>
         <div className="flex flex-col gap-3">
@@ -224,7 +224,7 @@ function InstallationActions({ i }: { i: Installation }) {
 
 export function SelfhostTab() {
   const admin = useOperator()?.role === "admin"
-  const [q, setQ] = useUrlParam("q")
+  const [typed, setQ, q] = useUrlSearch("q")
   const [capability, setCapability] = useUrlParam("capability")
   const [enrollment, setEnrollment] = useUrlParam("enrollment_state")
   const [ready, setReady] = useUrlParam("ready")
@@ -238,11 +238,11 @@ export function SelfhostTab() {
   return (
     <div className="flex flex-col gap-3">
       <ListToolbar
-        search={{ label: "Search nodes", placeholder: "Name, host or id", value: q, onChange: setQ }}
+        search={{ placeholder: "Name, host or id", value: typed, onChange: setQ }}
         filters={[
-          { label: "Runs", value: capability, onChange: setCapability, options: [["relay", "Relay"], ["tunnel", "Edge"], ["both", "Relay and edge"]] },
-          { label: "Enrolment", value: enrollment, onChange: setEnrollment, options: [["pending", "Waiting"], ["enrolled", "Enrolled"]] },
-          { label: "Ready", value: ready, onChange: setReady, options: [["true", "Ready"], ["false", "Not ready"]] },
+          { key: "runs", label: "Runs", value: capability, onChange: (v) => setCapability(v ?? ""), options: { relay: "Relay", tunnel: "Edge", both: "Relay and edge" } },
+          { key: "enrolment", label: "Enrolment", value: enrollment, onChange: (v) => setEnrollment(v ?? ""), options: { pending: "Waiting", enrolled: "Enrolled" } },
+          { key: "ready", label: "Ready", value: ready, onChange: (v) => setReady(v ?? ""), options: { true: "Ready", false: "Not ready" } },
         ]}
       >
         {admin && (

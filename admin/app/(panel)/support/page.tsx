@@ -1,11 +1,12 @@
 "use client"
 
+import { CopyText } from "@/components/copy-button"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Suspense, useMemo, useState } from "react"
 import { DataTable } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
 import { RecordLink, userHref } from "@/components/links"
-import { Copyable, Mono, StatusBadge } from "@/components/values"
+import { Mono, StatusBadge } from "@/components/values"
 import { MachinesOf } from "@/components/machines-of"
 import { Facts, Page, Panel } from "@/components/page"
 import { Time } from "@/components/time"
@@ -70,7 +71,7 @@ function Result({ data }: { data: Lookup }) {
     <div className="flex flex-col gap-6" data-lookup-result>
       <Facts
         rows={[
-          ["Reference", <Copyable key="r" value={data.support_reference} />],
+          ["Reference", <CopyText key="r" className="font-mono text-code" value={data.support_reference} />],
           ["Status", <StatusBadge key="s" state={data.status} />],
           ["Note", data.message],
           ["Dropped records", data.dropped_records],

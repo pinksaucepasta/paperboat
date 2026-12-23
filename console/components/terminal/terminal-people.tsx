@@ -7,7 +7,7 @@ import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import { removeParticipant, terminalKeys } from "@/lib/terminal/queries"
 import type { HostParticipant, TerminalSession } from "@/lib/terminal/use-terminal-connection"
-import { StatusDot } from "@/components/machine-status"
+import { StatusDot } from "@/components/status-dot"
 import {
   AlertDialog,
   AlertDialogAction,

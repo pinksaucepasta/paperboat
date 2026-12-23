@@ -95,7 +95,7 @@ export function ManagedNodes() {
   const regionName = new Map((regionList.data?.items ?? []).map((r) => [r.id, r.display_name]))
   return (
     <div className="flex flex-col gap-3">
-      <ListToolbar filters={[{ label: "Region", value: region, onChange: setRegion, options: (regionList.data?.items ?? []).map((r): [string, string] => [r.id, r.display_name]) }]}>
+      <ListToolbar filters={[{ key: "region", label: "Region", value: region, onChange: (v) => setRegion(v ?? ""), options: Object.fromEntries((regionList.data?.items ?? []).map((r): [string, string] => [r.id, r.display_name])) }]}>
         <InfoTip label="How to add a managed node">
           Run <code className="font-mono">pbh install --region &lt;id&gt;</code> on the host, then claim it under Self-hosted. Its region is created on first use.
         </InfoTip>

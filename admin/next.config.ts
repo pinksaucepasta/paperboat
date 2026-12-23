@@ -1,4 +1,5 @@
 import { execSync } from "node:child_process"
+import { join } from "node:path"
 import type { NextConfig } from "next"
 import { withSentryConfig } from "@sentry/nextjs/config"
 
@@ -39,7 +40,13 @@ const csp = [
 ].join("; ")
 
 const nextConfig: NextConfig = {
-  env: { NEXT_PUBLIC_SENTRY_RELEASE: release ?? "" },
+  env: {
+    NEXT_PUBLIC_SENTRY_RELEASE: release ?? "",
+    // Few operators, so more of their page loads are traced than of the console's (packages/ui/lib/sentry-options.ts).
+    NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE: process.env.NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE ?? "0.1",
+  },
+  // The workspace: packages/ui and the root node_modules are outside this folder.
+  turbopack: { root: join(import.meta.dirname, "..") },
   // Only for tools/admin-prod.sh, which uploads the maps to GlitchTip and deletes them before the host gets them.
   ...(process.env.PB_ADMIN_SOURCE_MAPS === "1" && { productionBrowserSourceMaps: true }),
   // tools/admin-live.sh builds into the slot the live server is not running from.

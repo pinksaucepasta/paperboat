@@ -12,7 +12,7 @@ import { Time } from "@/components/time"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { operatorAction, type Data } from "@/lib/api"
 import { useCursorList } from "@/lib/paging"
-import { useUrlParam } from "@/lib/url-state"
+import { useUrlParam, useUrlSearch } from "@/lib/url-state"
 
 type Reports = Data<"/v1/admin/abuse-reports">
 type Report = Reports["reports"][number]
@@ -105,7 +105,7 @@ function ReportActions({ report }: { report: Report }) {
 
 /** Abuse reports anyone filed about a link Paperboat serves, newest first (kept 180 days). */
 export function AbuseReports() {
-  const [hostname, setHostname] = useUrlParam("hostname")
+  const [typedHostname, setHostname, hostname] = useUrlSearch("hostname")
   const [reason, setReason] = useUrlParam("reason")
   // The queue: open reports by default; clearing the chip shows every status.
   const [status, setStatus] = useUrlParam("status", "open")
@@ -114,8 +114,8 @@ export function AbuseReports() {
   return (
     <div className="flex flex-col gap-3">
       <ListToolbar
-        search={{ label: "Hostname", placeholder: "Exact hostname", value: hostname, onChange: setHostname }}
-        filters={[{ label: "Status", value: status, onChange: setStatus, options: statuses }, { label: "Reason", value: reason, onChange: setReason, options: reasons }]}
+        search={{ placeholder: "Exact hostname", value: typedHostname, onChange: setHostname }}
+        filters={[{ key: "status", label: "Status", value: status, onChange: (v) => setStatus(v ?? ""), options: Object.fromEntries(statuses) }, { key: "reason", label: "Reason", value: reason, onChange: (v) => setReason(v ?? ""), options: Object.fromEntries(reasons) }]}
       />
       <DataTable
         what="abuse reports"

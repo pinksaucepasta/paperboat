@@ -1,10 +1,10 @@
 "use client"
 
 import Link from "next/link"
+import { CopyText } from "@/components/copy-button"
 import { use } from "react"
 import { ErrorBlock } from "@/components/error-block"
 import { BanState } from "@/components/ban-state"
-import { Copyable } from "@/components/values"
 import { Facts, ObjectTitle, Page, Panel } from "@/components/page"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Time } from "@/components/time"
@@ -52,7 +52,7 @@ export default function UserPage({ params }: { params: Promise<{ id: string }> }
           </ObjectTitle>
           <Facts
             rows={[
-              ["Account id", <Copyable key="i" value={a.id} />],
+              ["Account id", <CopyText key="i" className="font-mono text-code" value={a.id} />],
               ["Billing", a.billing_workspace_id ? <Link key="b" className="font-mono text-xs underline-offset-2 hover:underline" href={`/billing?workspace=${encodeURIComponent(a.billing_workspace_id)}`}>{a.billing_workspace_id}</Link> : "—"],
               ["Version", a.version],
             ]}
