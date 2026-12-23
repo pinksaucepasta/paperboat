@@ -126,13 +126,7 @@ type publicTCPListener struct {
 
 // entry reports whether this edge listens on the public ports of tunnels that come in on region.
 func (p *PublicTCPListeners) entry(region string) bool {
-	return p.cfg.Entry == nil || region == nodemesh.EveryEntry || p.cfg.Entry() == region
-}
-
-// serves reports whether binding's tunnel is the one on port: a tunnel of every region has the number in port's too, whichever a
-// peer that has not heard of the change yet asks for.
-func serves(binding connectorprotocol.IngressBinding, port nodemesh.EntryPort) bool {
-	return binding.PublicPort == port.Port && (binding.Entry == port.Entry || binding.Entry == nodemesh.EveryEntry)
+	return p.cfg.Entry == nil || p.cfg.Entry() == region
 }
 
 // forwardBindBatch bounds the directory ports bound in one reconcile tick: a node that learns 50,000 ports at
@@ -335,7 +329,7 @@ func (p *PublicTCPListeners) reconcile(ctx context.Context) error {
 	return errors.Join(udpErr, p.bindForwardPorts(wanted))
 }
 
-// forwardedPorts are the public ports to listen on only to forward: the ones of this edge's region or of every one that the peer directory
+// forwardedPorts are the public ports to listen on only to forward: the ones of this edge's region that the peer directory
 // has a holder for and no local decision covers.
 func (p *PublicTCPListeners) forwardedPorts(local map[uint16]string) []nodemesh.EntryPort {
 	p.mu.Lock()
@@ -359,11 +353,11 @@ func (p *PublicTCPListeners) forwardedPorts(local map[uint16]string) []nodemesh.
 
 // adoptForwardListeners settles the sockets that only forward: a port a local decision now covers keeps its socket
 // under the decision (a local decision wins, the accept path becomes the holder's), a port no longer wanted closes,
-// and a wanted port that is already bound keeps its socket and visitors, also when its tunnel's entry changed. Caller holds p.mu.
+// and a wanted port that is already bound leaves wanted. Caller holds p.mu.
 func (p *PublicTCPListeners) adoptForwardListeners(desired map[string]connectorprotocol.IngressDecision, local map[uint16]string, wanted []nodemesh.EntryPort) {
-	keep := make(map[uint16]nodemesh.EntryPort, len(wanted))
+	keep := make(map[nodemesh.EntryPort]bool, len(wanted))
 	for _, port := range wanted {
-		keep[port.Port] = port
+		keep[port] = true
 	}
 	for id, live := range p.listeners {
 		if live.forward.Port == 0 {
@@ -376,12 +370,7 @@ func (p *PublicTCPListeners) adoptForwardListeners(desired map[string]connectorp
 				p.listeners[listenerID] = live // the reconcile below adopts the decision like any bound listener's
 				continue
 			}
-		} else if next, ok := keep[live.forward.Port]; ok {
-			if next != live.forward {
-				delete(p.listeners, id)
-				live.forward = next
-				p.listeners[nodemesh.TCPKey(next)] = live
-			}
+		} else if keep[live.forward] {
 			continue
 		}
 		live.cancel()

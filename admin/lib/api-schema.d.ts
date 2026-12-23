@@ -11746,7 +11746,7 @@ export interface components {
             generation: number;
             etag: string;
             stable_endpoint_id: string;
-            /** @description The tunnel's address: an https link, or <region>.<base>:<port> when the tunnel serves only public TCP or UDP ports; that one is fixed until the tunnel is deleted. */
+            /** @description The tunnel's address: an https link, or host:port when the tunnel serves only public TCP or UDP ports. The host is <region>.<base>; in a region of the workspace's own edges it is <region>.<domain> while DNS has that region's record (region_routing on GET /v1/domains), else the IP address of an edge there, and empty with summary_code address_pending while none has a checked address. The port never changes. */
             stable_endpoint: string;
             created_by_host_id: string;
             created_by_actor_id: string;
@@ -11840,8 +11840,6 @@ export interface components {
             workspace?: string;
             /** @description Public TCP and UDP tunnels of a workspace on its own edges only: the region of those edges the tunnel comes in on, by id or exact name (GET /v1/regions/own). Left out, it is the workspace's primary region. On Paperboat's edges it is always that one, and naming a region is refused. */
             region?: string;
-            /** @description Public TCP and UDP tunnels: a name on a domain of the workspace is added next, so the tunnel gets a port that is free in every region. Without it, adding the name is refused with public_port_taken when another tunnel has the port in another region. */
-            own_domain?: boolean;
             /** @description The label the tunnel's address starts with. Left out, it is random. Refused with subdomain_taken, subdomain_reserved or invalid_subdomain, and with address_not_available for a tcp or udp origin, whose address is its region's name and its port, and where the workspace serves tunnels on its own edges. */
             subdomain?: string;
             /** @description Only with a tcp origin and public access: the tunnel serves this udp origin too, as a second route at the same address and public port number. Both are created, or neither. */
@@ -15199,7 +15197,7 @@ export interface components {
                 type: string;
                 value: string;
                 /**
-                 * @description region_routing: one region of the workspace's own edges, for its TCP and UDP tunnels' address <region>.<domain>. Not required: until DNS has it, that address is a name of Paperboat's, and dns_health does not count it.
+                 * @description region_routing: one region of the workspace's own edges, for its TCP and UDP tunnels' address <region>.<domain>. Not required: until DNS has it, that address is the IP address of an edge there, and dns_health does not count it. Left out while a web tunnel or preview has the name.
                  * @enum {string}
                  */
                 purpose: "verification" | "routing" | "region_routing" | "apex_routing";
@@ -20582,7 +20580,7 @@ export interface operations {
                                 /** @description The host of the region's tunnel addresses, hostname:port, formed as default_hostname. */
                                 hostname: string;
                             }[];
-                            /** @description The host of a new TCP or UDP tunnel's address when no region is named, on Paperboat's edges too. Empty when the workspace has no region. On its own edges it is <region>.<domain>, under the first verified domain by name whose record for the region is in DNS (region_routing on GET /v1/domains), unless a web tunnel or preview has that name; without one it is a name of Paperboat's. */
+                            /** @description The host of a new TCP or UDP tunnel's address when no region is named, on Paperboat's edges too: a name, or on the workspace's own edges an IP address while DNS has no record for the region (region_routing on GET /v1/domains). Empty when the workspace has no region, or none with a checked address. */
                             default_hostname: string;
                         };
                     };

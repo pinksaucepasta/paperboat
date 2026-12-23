@@ -109,7 +109,6 @@ type CreateRecord struct {
 	Origin              OriginRequest
 	UDPOrigin           *OriginRequest // a second route, next to a public TCP one
 	Region              string
-	OwnDomain           bool // its port is to be free in every region
 	ChosenAddress       bool // StableEndpoint is the label its creator typed, not a random one
 	ExpiresAt           sql.NullTime
 	IdempotencyKey      string
@@ -1018,7 +1017,7 @@ func createInitialRoute(ctx context.Context, queries *dbsqlc.Queries, input Crea
 		PreserveHost: preserveHost, HostOverride: hostOverride, TlsVerification: tlsVerification,
 		ConnectTimeoutMs: 10000, IdleTimeoutMs: idleTimeout,
 		DesiredState: DesiredActive, CreatedByActorID: input.ActorID, UpdatedByActorID: input.ActorID, Now: now,
-		PublicTcpListenerID: nullableString(input.PublicTCPListenerID), PublicTcpPortMin: input.PublicTCPPortMin, PublicTcpPortMax: input.PublicTCPPortMax, EveryRegion: input.OwnDomain,
+		PublicTcpListenerID: nullableString(input.PublicTCPListenerID), PublicTcpPortMin: input.PublicTCPPortMin, PublicTcpPortMax: input.PublicTCPPortMax,
 	})
 }
 

@@ -58,8 +58,6 @@ type TunnelCreateInput struct {
 	ExpiresAt *time.Time         `json:"expires_at,omitempty"`
 	// Region is the region of the workspace's own edges a TCP or UDP tunnel is in; empty for its primary one.
 	Region string `json:"region,omitempty"`
-	// OwnDomain asks for a port that is free in every region, for a TCP or UDP tunnel that gets a name on your domain next.
-	OwnDomain bool `json:"own_domain,omitempty"`
 }
 
 type TunnelPatchInput struct {

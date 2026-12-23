@@ -126,7 +126,7 @@ func (f *udpForward) watch(ctx context.Context, channel *udpflow.Channel) {
 	}
 }
 
-// forwardedUDPPorts are the UDP ports of this edge's region, or of every one, that other edges hold tunnels for.
+// forwardedUDPPorts are the UDP ports of this edge's region that other edges hold tunnels for.
 func (p *PublicTCPListeners) forwardedUDPPorts() []nodemesh.EntryPort {
 	p.mu.Lock()
 	hooks := p.forwarding
@@ -202,7 +202,7 @@ func (p *PublicTCPListeners) localUDPDecision(ctx context.Context, port nodemesh
 	}
 	err = errNoPublicUDPTunnel
 	for _, d := range decisions {
-		if d.Binding.Protocol == "udp" && d.Binding.Audience == "public" && serves(d.Binding, port) && edgeports.PublicTCP(int(port.Port)) &&
+		if d.Binding.Protocol == "udp" && d.Binding.Audience == "public" && d.Binding.PublicPort == port.Port && d.Binding.Entry == port.Entry && edgeports.PublicTCP(int(port.Port)) &&
 			d.Validate(time.Now().UTC()) == nil && p.cfg.Routes.carrierFor(d) && (err != nil || d.AssignmentGeneration > best.AssignmentGeneration) {
 			best, err = d, nil
 		}

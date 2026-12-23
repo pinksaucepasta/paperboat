@@ -318,15 +318,6 @@ VALUES($1,$1,'db',5,'tcp','managed',$2,'tcp','127.0.0.1:1','not_applicable',1,'a
 	if nodes := got[key]; len(got) != 1 || len(nodes) != 2 || !slices.Contains(nodes, f.node) || !slices.Contains(nodes, f.backupNode) {
 		t.Fatalf("holders = %v, want the port on both edges", got)
 	}
-	// With a name on its owner's domain the port is the tunnel's in every region.
-	ws := "wsd_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
-	f.exec(t, `INSERT INTO workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, ws, f.account, label+".example.net")
-	f.exec(t, `INSERT INTO tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,workspace_domain_id,port_only)
-VALUES('domain_'||$1,$2,$1,$1,$3,'exact','x','x','none','not_applicable','ready','clear',$4,true)`, tunnel, f.account, "play."+label+".example.net", ws)
-	key = nodemesh.TCPKey(nodemesh.EntryPort{Entry: nodemesh.EveryEntry, Port: 24077})
-	if got, _ = allHolders(t, f, f.node, 0); len(got) != 1 || len(got[key]) != 2 {
-		t.Fatalf("with a name on the owner's domain holders = %v", got)
-	}
 	f.exec(t, `UPDATE runtime_carrier_attachments SET active=false,drain_until=now()+interval '1 hour' WHERE edge_node_id=$1`, f.node)
 	f.exec(t, `UPDATE runtime_carrier_attachments SET active=true WHERE edge_node_id=$1`, f.backupNode)
 	got, _ = allHolders(t, f, f.node, 0)

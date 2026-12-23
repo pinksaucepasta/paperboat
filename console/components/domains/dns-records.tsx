@@ -106,7 +106,7 @@ export function BindingDns({ hostname }: { hostname: string }) {
 function problem(record: DomainRecord, all: DomainRecord[]): string | undefined {
   if (record.purpose === "verification") return undefined // the domain's dns_failure message already says it
   if (record.record_status === "missing" && record.purpose === "region_routing")
-    return "Not in DNS yet. Until it is, new TCP and UDP tunnels in this region get an address on Paperboat’s domain. Everything else works."
+    return "Not in DNS yet. Until it is, TCP and UDP tunnels in this region are at your server’s IP address."
   if (record.record_status === "missing")
     return "Not in DNS yet. Names still work through your other records, with one fewer address to reach them at."
   if (record.record_status !== "wrong_address") return undefined
