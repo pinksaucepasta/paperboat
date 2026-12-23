@@ -337,7 +337,24 @@ var deletedTeamTables = []string{
 	"team_buckets", "workspace_policies",
 }
 
+// deletedUsageTables hold the usage history of a workspace. A deleted account's or team's goes here, in batches; its names
+// went with the deletion itself, and record_bandwidth takes no new report of it. Reports that were being recorded at that
+// moment are found by the next pass. The resource_bandwidth tables go with the tables in the next release.
+var deletedUsageTables = map[string]string{
+	"bandwidth_paths": "workspace_id = ANY(ARRAY(%s))", "resource_bandwidth_events": "workspace_id = ANY(ARRAY(%s))", "resource_bandwidth_hourly": "workspace_id = ANY(ARRAY(%s))",
+	"bandwidth_events": usageByHash, "bandwidth_packed": usageByHash, "bandwidth_hourly": usageByHash,
+}
+
+const usageByHash = "workspace_hash = ANY(ARRAY(SELECT hashtextextended(id,0) FROM (%s) ended(id)))"
+
+// Longer ago than usage is kept, there is nothing left to find.
+const deletedWorkspaces = `SELECT 'personal:'||id FROM paperboat.users WHERE status='deleted' AND updated_at>now()-interval '100 days'
+ UNION ALL SELECT 'team:'||team_id FROM paperboat.teams WHERE deleted_at>now()-interval '100 days'`
+
 func init() {
+	for table, where := range deletedUsageTables {
+		policies = append(policies, policy{"deleted_usage_" + table, batchOf(table, fmt.Sprintf(where, deletedWorkspaces)), none})
+	}
 	for _, table := range deletedTeamTables {
 		policies = append(policies, policy{"deleted_team_" + table,
 			batchOf(table, `team_id IN (SELECT team_id FROM paperboat.teams WHERE deleted_at < now()-make_interval(secs=>$2))`),

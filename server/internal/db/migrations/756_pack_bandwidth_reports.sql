@@ -53,6 +53,7 @@ END $$;
 
 -- Makes a machine's packed reports of these minutes single rows again, before a late or repeated report of the same hours is
 -- judged. They are already in the hour, day and traffic sums, so those triggers skip them. The caller holds the machine's lock.
+-- A report the replaced server took again during the rollout is a row already (746's forward trigger); that later one stays.
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.unpack_bandwidth(machine text,minutes timestamptz[]) RETURNS void LANGUAGE sql SET paperboat.unpacking TO 'on' AS $$
  WITH packed AS (
@@ -62,6 +63,7 @@ CREATE FUNCTION paperboat.unpack_bandwidth(machine text,minutes timestamptz[]) R
  ) INSERT INTO paperboat.bandwidth_events(operation,path_id,workspace_hash,machine_hash,upload_bytes,download_bytes,interval_start,interval_end)
  SELECT r.operation,b.path_id,b.workspace_hash,b.machine_hash,r.upload_bytes,r.download_bytes,r.interval_start,r.interval_end
  FROM packed b CROSS JOIN LATERAL unnest(b.operations,b.uploads,b.downloads,b.starts,b.ends) r(operation,upload_bytes,download_bytes,interval_start,interval_end)
+ ON CONFLICT(operation) DO NOTHING
 $$;
 -- +goose StatementEnd
 

@@ -134,3 +134,32 @@ ON CONFLICT(operation_id) DO UPDATE SET actor_account_id=coalesce(resource_bandw
 		}
 	}
 }
+
+// During the rollout the replaced server may take a packed report again, which the forward trigger stores as a row: the next
+// unpack of that hour keeps the row instead of failing on it (and with it every later batch of the machine).
+func TestUnpackKeepsAReportThatIsARowAlreadyPostgres(t *testing.T) {
+	store, ctx, _, workspaceID := openHourlyStore(t)
+	end := time.Now().UTC().Add(-5 * time.Hour).Truncate(time.Hour).Add(30 * time.Minute)
+	machine, operation := "m"+workspaceID, "native:"+workspaceID
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record := func(bytes int64) {
+		t.Helper()
+		exec(`SELECT record_bandwidth($1,$2,'exec','r','r','',$3,'m','relay','managed','n','node',$4,0,$5,$5,NULL)`, operation, workspaceID, machine, bytes, end)
+	}
+	record(5)
+	exec(`SELECT * FROM pack_bandwidth(500,now())`)
+	record(9)
+	exec(`SELECT unpack_bandwidth($1,ARRAY[$2::timestamptz])`, machine, end)
+	var rows, packed, bytes int64
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*),(SELECT count(*) FROM bandwidth_packed WHERE workspace_hash=hashtextextended($1,0)),max(upload_bytes) FROM bandwidth_events WHERE workspace_hash=hashtextextended($1,0)`, workspaceID).Scan(&rows, &packed, &bytes); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 1 || packed != 0 || bytes != 9 {
+		t.Fatalf("%d rows, %d packed, %d bytes; want the one later report of 9 bytes", rows, packed, bytes)
+	}
+}

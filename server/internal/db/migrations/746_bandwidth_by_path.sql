@@ -25,6 +25,7 @@ CREATE TABLE paperboat.bandwidth_paths (
  node_name text NOT NULL
 );
 CREATE INDEX bandwidth_paths_retention ON paperboat.bandwidth_paths(last_seen);
+CREATE INDEX bandwidth_paths_workspace ON paperboat.bandwidth_paths(workspace_id);
 
 -- workspace_hash and machine_hash (hashtextextended) only find rows; readers compare the path's own text as well.
 CREATE TABLE paperboat.bandwidth_events (
@@ -79,6 +80,9 @@ BEGIN
  -- Looked up first: ON CONFLICT would lock, and so write, a path that is already there.
  PERFORM 1 FROM paperboat.bandwidth_paths WHERE id=path AND last_seen>=current_date;
  IF NOT FOUND THEN
+  -- A late report of a deleted account or team brings nothing back (its paths went with it).
+  IF EXISTS(SELECT 1 FROM paperboat.users WHERE p_workspace LIKE 'personal:%' AND id=substr(p_workspace,10) AND status='deleted')
+   OR EXISTS(SELECT 1 FROM paperboat.teams WHERE p_workspace LIKE 'team:%' AND team_id=substr(p_workspace,6) AND deleted_at IS NOT NULL) THEN RETURN; END IF;
   INSERT INTO paperboat.bandwidth_paths(id,last_seen,workspace_id,resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,actor_account_id,resource_name,machine_name,node_name)
   VALUES(path,current_date,p_workspace,p_kind,p_resource,p_route,p_machine,p_mode,p_hosting,p_node,coalesce(p_actor,''),p_resource_name,p_machine_name,p_node_name)
   ON CONFLICT(id) DO UPDATE SET last_seen=EXCLUDED.last_seen;
