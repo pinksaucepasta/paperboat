@@ -18,6 +18,7 @@ func addUpgradeFlags(fs *flag.FlagSet) {
 	fs.String("hold", "", "how long each traffic step of an upgrade lasts before the next (default "+containers.DefaultUpgrade.Hold.String()+"; "+installation.UpgradeHold+")")
 	fs.String("steps", "", "the traffic steps of an upgrade, percent of new clients, such as 5,25,50; 100% always follows (default 5,25,50; "+installation.UpgradeSteps+")")
 	fs.Bool("force", false, "upgrade without traffic steps: the new server takes every request as soon as it is ready")
+	fs.Bool("short-stop", false, "stop the server before the new one starts, on a machine without room for two; the old one comes back if the new one fails")
 	fs.Bool("schema-skew-ok", false, "a schema-skew check passed for going back to this older server on the database's newer schema")
 }
 
@@ -25,6 +26,7 @@ func addUpgradeFlags(fs *flag.FlagSet) {
 func upgradeFromFlags(fs *flag.FlagSet, setting func(string) string) (containers.UpgradeRequest, error) {
 	r := containers.DefaultUpgrade
 	r.Force = fs.Lookup("force").Value.String() == "true"
+	r.Stop = fs.Lookup("short-stop").Value.String() == "true"
 	if hold := flagOr(fs, "hold", setting(installation.UpgradeHold)); hold != "" {
 		d, err := time.ParseDuration(hold)
 		if err != nil {
@@ -46,6 +48,13 @@ func upgradeFromFlags(fs *flag.FlagSet, setting func(string) string) (containers
 		return r, usage(err.Error())
 	}
 	return r, nil
+}
+
+// upgradeFromSettings is the rollout the settings file asks for.
+func upgradeFromSettings() (containers.UpgradeRequest, error) {
+	fs := flag.NewFlagSet("upgrade", flag.ContinueOnError)
+	addUpgradeFlags(fs)
+	return upgradeFromFlags(fs, pbhSetting)
 }
 
 func flagOr(fs *flag.FlagSet, name, otherwise string) string {

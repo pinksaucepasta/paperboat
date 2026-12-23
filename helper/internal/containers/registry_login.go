@@ -20,8 +20,13 @@ type RegistryLogin struct{ User, Token string }
 var ErrRegistryLogin = errors.New("the image registry refused the login")
 
 func (l *RegistryLogin) pull(ctx context.Context, image string) error {
+	return l.run(ctx, image, "pull", image)
+}
+
+// run runs one docker command about image with this login.
+func (l *RegistryLogin) run(ctx context.Context, image string, args ...string) error {
 	if l == nil {
-		_, err := dockerWithDeadline(ctx, "pull", image)
+		_, err := dockerWithDeadline(ctx, args...)
 		return err
 	}
 	config, err := os.MkdirTemp("", "pbh-registry-") // 0700
@@ -47,7 +52,7 @@ func (l *RegistryLogin) pull(ctx context.Context, image string) error {
 		}
 		return ErrRegistryLogin
 	}
-	_, err = dockerWithDeadline(ctx, "--config", config, "pull", image)
+	_, err = dockerWithDeadline(ctx, append([]string{"--config", config}, args...)...)
 	return err
 }
 

@@ -196,20 +196,16 @@ func serverWait(r containers.UpgradeRequest) time.Duration {
 // ensureServerImages fetches what is not on this machine yet, private images with the settings file's registry login. It
 // runs before anything changes.
 func ensureServerImages(ctx context.Context, c containers.ServerConfig, file *settings.File, out io.Writer) error {
-	user := file.Get(installation.RegistryUser)
-	token, err := file.Value(installation.RegistryToken)
+	known, err := registryLogin(file)
 	if err != nil {
-		return commandError(settingsPath + ": " + err.Error())
-	}
-	if (user == "") != (token == "") {
-		return commandError(fmt.Sprintf("%s: %s and %s go together", settingsPath, installation.RegistryUser, installation.RegistryToken))
+		return err
 	}
 	for _, image := range []string{c.Images.Server, c.Images.Proxy} {
 		fmt.Fprintf(out, "Preparing image %s\n", image)
 		pull, cancel := context.WithTimeout(ctx, serverPullTimeout)
 		var login *containers.RegistryLogin
-		if user != "" && containers.SameRegistry(image, c.Images.Server) {
-			login = &containers.RegistryLogin{User: user, Token: token}
+		if containers.SameRegistry(image, c.Images.Server) {
+			login = known
 		}
 		err := containers.EnsureImage(pull, image, login)
 		cancel()
@@ -221,6 +217,22 @@ func ensureServerImages(ctx context.Context, c containers.ServerConfig, file *se
 		}
 	}
 	return nil
+}
+
+// registryLogin is the settings file's login for private images, nil without one.
+func registryLogin(file *settings.File) (*containers.RegistryLogin, error) {
+	user := file.Get(installation.RegistryUser)
+	token, err := file.Value(installation.RegistryToken)
+	if err != nil {
+		return nil, commandError(settingsPath + ": " + err.Error())
+	}
+	if (user == "") != (token == "") {
+		return nil, commandError(fmt.Sprintf("%s: %s and %s go together", settingsPath, installation.RegistryUser, installation.RegistryToken))
+	}
+	if user == "" {
+		return nil, nil
+	}
+	return &containers.RegistryLogin{User: user, Token: token}, nil
 }
 
 // checkServerHost runs before a first install changes anything: the ports Caddy and the server bind are free, and
