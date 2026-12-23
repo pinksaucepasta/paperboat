@@ -42,6 +42,10 @@ type Options struct {
 	Mode     fs.FileMode
 	OwnerUID int
 	OwnerGID int
+	// Volatile skips the disk flushes, over a second each on a slow disk, for a file its writer makes again after a power cut
+	// (a cache, what a running process tells the others). Its reader must treat a damaged file as a missing one. Replacing
+	// stays atomic for other processes and across a crash of this one.
+	Volatile bool
 }
 
 func Write(path string, data []byte, options Options) error {
@@ -81,7 +85,11 @@ func WriteFrom(path string, r io.Reader, options Options) (resultErr error) {
 	if err != nil {
 		return &Error{Stage: StageCreate, Path: path, Err: err}
 	}
+	published := false
 	defer func() {
+		if published {
+			return
+		}
 		if err := pending.Cleanup(); err != nil {
 			resultErr = errors.Join(resultErr, &Error{Stage: StageWrite, Path: path, Err: err})
 		}
@@ -93,6 +101,13 @@ func WriteFrom(path string, r io.Reader, options Options) (resultErr error) {
 		if err := pending.Chown(options.OwnerUID, options.OwnerGID); err != nil {
 			return &Error{Stage: StageOwner, Path: path, Err: err}
 		}
+	}
+	if options.Volatile {
+		if err := errors.Join(pending.Close(), os.Rename(pending.Name(), path)); err != nil {
+			return &Error{Stage: StageReplace, Path: path, Err: err}
+		}
+		published = true
+		return nil
 	}
 	if err := pending.CloseAtomicallyReplace(); err != nil {
 		return &Error{Stage: StageReplace, Path: path, Err: err}

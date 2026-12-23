@@ -844,7 +844,7 @@ func writeLocalControlToken(stateRoot string) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(directory, "local-control-token")
-	if err := atomicfile.Write(path, []byte(token), atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1}); err != nil {
+	if err := atomicfile.Write(path, []byte(token), atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true}); err != nil {
 		return "", err
 	}
 	return token, nil
@@ -863,7 +863,7 @@ func writeWorkerLocal(stateRoot, listenAddress string) error {
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return err
 	}
-	return atomicfile.Write(path, body, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
+	return atomicfile.Write(path, body, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true})
 }
 
 func validatedMachineShellUnix(path string) (string, error) {
