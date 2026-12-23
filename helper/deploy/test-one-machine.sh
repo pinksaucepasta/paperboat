@@ -23,13 +23,20 @@ answers() { # over HTTPS on this machine's port 443, with the certificate checke
 step "build pbh and the core server"
 (cd "$root/server" && CGO_ENABLED=0 go build -trimpath -o "$work/paperboat-server" ./cmd/paperboat-server)
 printf 'FROM debian:bookworm-slim\nRUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tini\nCOPY paperboat-server /usr/local/bin/\nENTRYPOINT ["/usr/bin/tini", "--"]\n' >"$work/Dockerfile"
-docker run -d --name pb-test-registry -p 127.0.0.1:5000:5000 registry:2 >/dev/null # an image has a digest once a registry holds it
+# A registry that asks for a login, as a private image's does; an image has a digest once a registry holds it.
+docker run --rm --entrypoint htpasswd httpd:2 -Bbn reader registry-token >"$work/htpasswd"
+docker run -d --name pb-test-registry -p 127.0.0.1:5000:5000 -v "$work/htpasswd:/htpasswd:ro" -e REGISTRY_AUTH=htpasswd \
+  -e REGISTRY_AUTH_HTPASSWD_REALM=test -e REGISTRY_AUTH_HTPASSWD_PATH=/htpasswd registry:2 >/dev/null
 image=127.0.0.1:5000/pb-test/server
 docker build -q -t "$image:1" "$work" >/dev/null
 docker tag "$image:1" "$image:2"
-for _ in $(seq 30); do curl -fsS -o /dev/null http://127.0.0.1:5000/v2/ && break; sleep 1; done
+for _ in $(seq 30); do curl -fsS -u reader:registry-token -o /dev/null http://127.0.0.1:5000/v2/ && break; sleep 1; done
+docker login -u reader --password-stdin 127.0.0.1:5000 <<<registry-token >/dev/null 2>&1
 docker push -q "$image:1" >/dev/null
+docker push -q "$image:2" >/dev/null
+docker logout 127.0.0.1:5000 >/dev/null
 digest=$(docker image inspect -f '{{index .RepoDigests 0}}' "$image:1")
+docker rmi -f "$image:1" "$image:2" >/dev/null # so pbh has to fetch them
 (cd "$root/helper" && CGO_ENABLED=0 go build -trimpath -o "$work/pbh" ./cmd/pbh)
 sudo install -D -m 0755 "$work/pbh" /usr/local/lib/paperboat-selfhost/pbh
 printf '{"version":"development","images":{"server":"%s:1@%s","caddy":"%s"}}\n' "$image" "${digest#*@}" "$proxy" |
@@ -45,6 +52,9 @@ sudo install -d -m 0755 /etc/paperboat
 sudo install -m 0600 /dev/stdin "$settings" <<SETTINGS
 # my Paperboat
 PAPERBOAT_PARTS=server
+PAPERBOAT_SERVER_IMAGE=$image
+PAPERBOAT_REGISTRY_USER=reader
+PAPERBOAT_REGISTRY_TOKEN=wrong
 PAPERBOAT_DOMAIN=$domain
 PAPERBOAT_OPERATOR_EMAIL=ops@example.test
 PAPERBOAT_DATABASE_DSN=postgres://paperboat:pw@127.0.0.1:55432/paperboat?sslmode=disable
@@ -57,6 +67,12 @@ PAPERBOAT_DIAGNOSTICS_ACCESS_KEY=access
 PAPERBOAT_DIAGNOSTICS_SECRET_KEY=secret-key-value
 SETTINGS
 
+step "a refused registry login changes nothing"
+if pbh apply 2>"$work/refused"; then fail "the image was fetched with a wrong login"; fi
+grep -q PAPERBOAT_REGISTRY_TOKEN "$work/refused" || fail "the refusal does not name the login: $(cat "$work/refused")"
+[ ! -e "$state" ] || fail "a refused login made $state"
+sudo sed -i 's/^PAPERBOAT_REGISTRY_TOKEN=.*/PAPERBOAT_REGISTRY_TOKEN=registry-token/' "$settings"
+
 step "pbh apply --check changes nothing"
 pbh apply --check
 [ ! -e "$state" ] || fail "--check made $state"
@@ -65,6 +81,8 @@ step "pbh apply"
 pbh apply --tls internal
 answers || fail "the server does not answer"
 docker inspect -f '{{json .Config.Env}}' "$(docker ps -qf name=server-)" | grep -qE 'postgres://|not-a-token|secret-key-value' && fail "a secret is in the container's environment"
+
+sudo grep -qs 127.0.0.1:5000 /root/.docker/config.json && fail "the registry login is in the machine's Docker login"
 
 step "pbh apply again changes nothing"
 before=$(docker ps -qf name=server-)

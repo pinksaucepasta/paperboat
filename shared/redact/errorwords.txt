@@ -7046,7 +7046,6 @@ server_unreachable
 server_url
 serverclock
 servercmd
-serverenv
 serverfeature
 servernodes
 servers

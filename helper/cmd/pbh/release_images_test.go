@@ -51,6 +51,25 @@ func TestReleaseImagesComeFromTheSignedListUnlessNamed(t *testing.T) {
 	}
 }
 
+func TestTheNamedServerImageComesAtTheReleasesOwnContent(t *testing.T) {
+	core, full := "registry.example.test:5000/paperboat/server:1"+testDigest, "registry.example.test:5000/paperboat/server-ee:1"+testDigest
+	useImageList(t, strings.Replace(imageList(version, core), `"caddy"`, `"server-ee":"`+full+`","caddy"`, 1))
+	for name, want := range map[string]string{"": "", "registry.example.test:5000/paperboat/server": core, "registry.example.test:5000/paperboat/server-ee": full} {
+		if got, err := namedServerImage(name); err != nil || got != want {
+			t.Errorf("%q: %q %v", name, got, err)
+		}
+	}
+	for _, name := range []string{"caddy", "registry.example.test:5000/other/server", full, "registry.example.test:5000/paperboat/server:1", "server"} {
+		if got, err := namedServerImage(name); err == nil {
+			t.Errorf("%s runs %q", name, got)
+		}
+	}
+	useImageList(t, "")
+	if _, err := namedServerImage("registry.example.test:5000/paperboat/server"); err == nil {
+		t.Error("an image was named without a list")
+	}
+}
+
 func TestExtractPBHRequiresTheImageListOfItsRelease(t *testing.T) {
 	bundle := func(files map[string]string) string {
 		path := filepath.Join(t.TempDir(), "bundle.tar.gz")

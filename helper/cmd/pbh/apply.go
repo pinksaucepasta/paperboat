@@ -102,6 +102,11 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if c.TLS == "" {
 		c.TLS = containers.TLSACME
 	}
+	if images.Server == "" {
+		if images.Server, err = namedServerImage(file.Get(installation.ServerImage)); err != nil {
+			return err
+		}
+	}
 	if err := releaseImages(map[string]*string{"server": &images.Server, "caddy": &images.Proxy}); err != nil {
 		return err
 	}
@@ -110,37 +115,39 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if existing && c.Domain != previous.Domain {
 		return commandError(fmt.Sprintf("PAPERBOAT_DOMAIN is %s on this installation and cannot change", previous.Domain))
 	}
-	if *check {
-		return checkSettings(ctx, *dir, c, file, out)
-	}
 	for _, part := range here {
 		if part != installation.Server {
 			return commandError(fmt.Sprintf("this pbh cannot run the %s here yet; take it out of %s", part, installation.PartsHere))
 		}
 	}
-	env, err := serverSettings(file, nil, containers.ServerSecretsDir(*dir))
+	if !*noService {
+		if err := ensureServerImages(ctx, c, file, out); err != nil {
+			return err
+		}
+	}
+	known, err := askServer(ctx, c.Images.Server)
+	if err != nil {
+		return withMessage("the server image does not say which settings it reads; nothing was changed", err)
+	}
+	env, err := serverSettings(file, nil, containers.ServerSecretsDir(*dir), known)
 	if err != nil {
 		return commandError(settingsPath + ": " + err.Error())
+	}
+	if *check {
+		return checkSettings(ctx, *dir, c, env, out)
 	}
 	return applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, envFile: env,
 		upgrade: upgrade, schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out)
 }
 
 // checkSettings is pbh apply --check: the new server checks the settings itself, on a copy.
-func checkSettings(ctx context.Context, dir string, c containers.ServerConfig, file *settings.File, out io.Writer) error {
-	env, err := serverSettings(file, nil, containers.ServerSecretsDir(dir))
-	if err != nil {
-		return commandError(settingsPath + ": " + err.Error())
-	}
+func checkSettings(ctx context.Context, dir string, c containers.ServerConfig, env envFileChange, out io.Writer) error {
 	if err := c.Validate(); err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
 	if !containers.ServerInstalled(dir) {
 		fmt.Fprintf(out, "The names and the form of the settings are good. pbh apply sets this machine up for %s; the server checks their values then.\n", c.Domain)
 		return nil
-	}
-	if err := ensureServerImages(ctx, c, out); err != nil {
-		return err
 	}
 	staged, discard, err := containers.StageServerInputs(dir, env.secrets, env.content)
 	if err != nil {

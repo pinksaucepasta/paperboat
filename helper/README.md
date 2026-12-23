@@ -54,10 +54,15 @@ PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=/root/secrets/s3-secret
 - **Secrets** (the server reads each as `NAME` or `NAME_FILE`): give the value inline or a file path. Either way pbh
   copies the value owner-only into `/var/lib/paperboat-selfhost/server/secrets` and passes the server only its path,
   so no secret is in the container's environment or on a command line.
-- **pbh's own settings** are refused in the file: `PAPERBOAT_ENV`, `PAPERBOAT_HTTP_ADDRESS`,
+- **What pbh sets itself** is refused in the file: `PAPERBOAT_ENV`, `PAPERBOAT_HTTP_ADDRESS`,
   `PAPERBOAT_STATE_DIRECTORY`, `PAPERBOAT_RELEASE_BASE_URL`, `PAPERBOAT_RELEASE_DIRECTORY`,
   `PAPERBOAT_TRUSTED_PROXY_CIDRS` and `PAPERBOAT_SENTRY_ENABLED` (on only when the file gives `PAPERBOAT_SENTRY_DSN`,
-  your own Sentry or GlitchTip). A name the server does not read is refused too, so a typo stops the install.
+  your own Sentry or GlitchTip). A name neither pbh nor
+  the server image reads is refused too, so a typo stops there; pbh asks the image (`paperboat-server settings`).
+- **Another server image:** `PAPERBOAT_SERVER_IMAGE` names it without a version; it must be one this release lists, and
+  the version always comes from that signed list. `PAPERBOAT_REGISTRY_USER` and `PAPERBOAT_REGISTRY_TOKEN` (or `_FILE`)
+  sign in to a private registry for the download only; the login never joins the machine's Docker login.
+- **`PAPERBOAT_RELEASE_CHANNEL=next`** makes `pbh update` find releases before they are stable.
 - **Checked before anything changes:** the new server image checks the whole file with the database
   (`paperboat-server schema`); a missing or invalid setting stops there with the server's own message.
 - `PAPERBOAT_DOMAIN` is kept for good: the API answers on `api.<domain>`, release

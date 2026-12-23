@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 // serverInstall is one run of `pbh apply`: the configuration it applies and what it replaces.
@@ -90,9 +92,6 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 			return err
 		}
 		return containers.SaveServerConfig(in.dir, *c)
-	}
-	if err := ensureServerImages(ctx, *c, out); err != nil {
-		return err
 	}
 	// Before the containers start, so they log to the journal it sizes (as install does for a relay or edge).
 	if _, err := setupJournal(ctx, pbhSetting, out); err != nil {
@@ -194,12 +193,29 @@ func serverWait(r containers.UpgradeRequest) time.Duration {
 	return serverInstallTimeout + 2*containers.MigrateTimeout + r.Duration() + containers.ServerDrainTimeout
 }
 
-func ensureServerImages(ctx context.Context, c containers.ServerConfig, out io.Writer) error {
+// ensureServerImages fetches what is not on this machine yet, private images with the settings file's registry login. It
+// runs before anything changes.
+func ensureServerImages(ctx context.Context, c containers.ServerConfig, file *settings.File, out io.Writer) error {
+	user := file.Get(installation.RegistryUser)
+	token, err := file.Value(installation.RegistryToken)
+	if err != nil {
+		return commandError(settingsPath + ": " + err.Error())
+	}
+	if (user == "") != (token == "") {
+		return commandError(fmt.Sprintf("%s: %s and %s go together", settingsPath, installation.RegistryUser, installation.RegistryToken))
+	}
 	for _, image := range []string{c.Images.Server, c.Images.Proxy} {
 		fmt.Fprintf(out, "Preparing image %s\n", image)
 		pull, cancel := context.WithTimeout(ctx, serverPullTimeout)
-		err := containers.EnsureImage(pull, image)
+		var login *containers.RegistryLogin
+		if user != "" && containers.SameRegistry(image, c.Images.Server) {
+			login = &containers.RegistryLogin{User: user, Token: token}
+		}
+		err := containers.EnsureImage(pull, image, login)
 		cancel()
+		if errors.Is(err, containers.ErrRegistryLogin) {
+			return withMessage(fmt.Sprintf("the image registry refused %s and %s; correct them in %s, nothing was changed", installation.RegistryUser, installation.RegistryToken, settingsPath), err)
+		}
 		if err != nil {
 			return fmt.Errorf("%w: %w", commandError("image "+image+" is not available; check network access to the registry and rerun, nothing was changed"), err)
 		}

@@ -403,6 +403,27 @@ func CheckServer(ctx context.Context, dir string, c ServerConfig, in ServerInput
 	return schema, nil
 }
 
+// ServerSettingNames are the settings a server image reads (`paperboat-server settings`).
+type ServerSettingNames struct {
+	Plain   []string `json:"plain"`
+	Secrets []string `json:"secrets"` // each as NAME or NAME_FILE
+}
+
+// AskServerSettings asks the server image, which must be on this machine, for the names it reads. The container gets no
+// setting, no secret, no file and no network.
+func AskServerSettings(ctx context.Context, image string) (ServerSettingNames, error) {
+	var names ServerSettingNames
+	out, err := docker(ctx, "run", "--rm", "--pull", "never", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+		"--read-only", image, "/usr/local/bin/paperboat-server", "settings")
+	if err != nil {
+		return names, fmt.Errorf("ask the server image for its settings: %w", err)
+	}
+	if err := json.Unmarshal(out, &names); err != nil || len(names.Plain) == 0 || len(names.Secrets) == 0 {
+		return names, errors.New("the server image did not report its settings (paperboat-server settings)")
+	}
+	return names, nil
+}
+
 // StageServerInputs writes a candidate's inputs beside the installation, owner-only, for CheckServer and ServerSpec
 // before install writes them: secrets (nil: the installation's own) and the settings env (nil: none).
 func StageServerInputs(dir string, secrets map[string]string, env []byte) (ServerInputs, func(), error) {

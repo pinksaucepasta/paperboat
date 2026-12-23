@@ -1,10 +1,10 @@
 # Managed control-plane deployment
 
-The control-plane server runs on a host of its own under pbh, exactly as a self-hoster runs it: `pbh install --server`
+The control-plane server runs on a host of its own under pbh, exactly as a self-hoster runs it: `pbh apply`
 (below, "Installing the server with pbh", and [helper/README.md](../helper/README.md)); `deploy/release.py` and
 `pbh update` upgrade it beside the serving one. There is no other way to run or upgrade it. The database is external
-(below). Configuration is one owner-only settings file, `pbh install --server --env-file` (the names the server reads,
-`shared/serverenv`; secrets inline or as `NAME_FILE`; the new server checks it before anything changes; helper/README.md
+(below). Configuration is one owner-only settings file, `/etc/paperboat/paperboat.env` (the names the server reads,
+listed by `paperboat-server settings`; secrets inline or as `NAME_FILE`; the new server checks it before anything changes; helper/README.md
 "Install the server"). pbh keeps the secrets in owner-only files under
 `/var/lib/paperboat-selfhost/server/secrets` and the keys the server creates once in `server/data` (mode 0600; back
 both up: losing `encryption_key` loses what it sealed). Never print the settings file or a secret.
@@ -79,7 +79,7 @@ v6-only host: `getent ahostsv6 <name>` returns a `64:ff9b::` address, `pb ping` 
 
 ## Installing the server with pbh
 
-`pbh install --server` (see [helper/README.md](../helper/README.md#install-the-server) for the flags) runs the
+`pbh apply` (see [helper/README.md](../helper/README.md#install-the-server) for the flags) runs the
 server and its Caddy proxy as one systemd service, `paperboat-selfhost.service`, on a host of its own:
 `paperboat-server migrate --pre-deploy` must succeed before the server starts, the full `migrate` runs once the server
 answers, and the proxy starts last. Caddy serves `api.<domain>` and `get.<domain>` (signed release targets from
@@ -100,7 +100,7 @@ Moving production from the former Compose stack onto pbh happens once, only on t
    `TestEveryProductionNameFitsPbhsSettingsFile` checks that everything else fits.
 2. Give the diagnostics store (MinIO, above) a host of its own and its HTTPS name.
 3. Copy the old `state/` keys into `/var/lib/paperboat-selfhost/server/data` and the old `releases/current` into
-   `/opt/paperboat/releases/current`, then `pbh install --server --env-file <file>`.
+   `/opt/paperboat/releases/current`, then put the settings file in place and run `pbh apply`.
 4. Point `api.` and `get.` at it once it reports ready; stop the old stack after its streams drained.
 
 ## Building and deploying images
@@ -292,7 +292,7 @@ previous server's own).
 
 ### Server setup for releases (once per server host)
 
-1. **Server under pbh.** The server host runs `pbh install --server` (helper/README.md "Server"); the release user may
+1. **Server under pbh.** The server host runs `pbh apply` (helper/README.md "Server"); the release user may
    run `sudo -n pbh` and `sudo -n docker`. pbh's own Caddy splits traffic during an upgrade, so no canary host name,
    DNS record or Compose file is needed; self-hosters upgrade with the same `pbh update`.
 2. **Database host.** pgBackRest set up and its restore test green ([pgbackrest/README.md](pgbackrest/README.md)); the
@@ -608,7 +608,7 @@ value fails the command and changes nothing. pbh warns when a later journald dro
   self-host installer passes both variables through to it (`PAPERBOAT_LOG_MAX_SIZE=20G` in front of `sh`). To change a
   size later: `sudo PAPERBOAT_LOG_MAX_SIZE=20G pbh journal`; the cap applies at once. `pbh uninstall` removes both files
   and restarts journald; the logs already written stay, under journald's defaults.
-- **Server:** `pbh install --server` sets the journal up the same way before it starts the server, and runs every
+- **Server:** `pbh apply` sets the journal up the same way before it starts the server, and runs every
   server container with the journald driver.
 - **Without journald** (or when journald refuses the setting) every container keeps those json files.
 
