@@ -13,7 +13,7 @@ import { SectionHeading } from "@/components/section"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { ListHead, ListTable } from "@/components/list-table"
+import { ListHead, ListRow, ListTable } from "@/components/list-table"
 
 const count = (servers: number) => (servers === 1 ? "1 server" : `${servers} servers`)
 
@@ -60,11 +60,11 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
             <col className="w-10" />
           </colgroup>
           <ListHead>
-              <th>Region</th>
-              <th>Status</th>
-              <th className="hidden sm:table-cell">Servers</th>
-              <th aria-label="Open" />
-            </ListHead>
+            <th>Region</th>
+            <th>Status</th>
+            <th className="hidden sm:table-cell">Servers</th>
+            <th aria-label="Open" />
+          </ListHead>
           <tbody className="divide-y divide-divider border-b border-divider">
             {regions.isPending ? (
               <TableRowsSkeleton
@@ -78,11 +78,7 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
               />
             ) : (
               regions.data.map((region) => (
-                <tr
-                  key={region.id}
-                  data-region={region.id}
-                  className="relative transition-colors hover:bg-surface [&>td]:h-14 [&>td]:px-3"
-                >
+                <ListRow key={region.id} data-region={region.id}>
                   <td>
                     <Link
                       href={`/network/regions/${encodeURIComponent(region.id)}`}
@@ -94,10 +90,7 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
                   </td>
                   <td>
                     <span className="flex items-center gap-2 text-muted-foreground">
-                      <StatusDot
-                        online={regionState(region) === "ready"}
-                        warn={regionState(region) === "degraded"}
-                      />
+                      <StatusDot online={regionState(region) === "ready"} warn={regionState(region) === "degraded"} />
                       <span data-region-status>{regionStateLabel[regionState(region)]}</span>
                     </span>
                   </td>
@@ -105,7 +98,7 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
                   <td className="text-right text-muted-foreground">
                     <CaretRightIcon className="ml-auto size-4" />
                   </td>
-                </tr>
+                </ListRow>
               ))
             )}
           </tbody>

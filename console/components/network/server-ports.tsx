@@ -31,12 +31,13 @@ const listed = (names: string[]) =>
 
 /** What a server's firewall must let in, and with `checked` what the last look from outside saw. */
 export function PortTable({ ports, checked, checking }: { ports: ServerPort[]; checked?: boolean; checking?: boolean }) {
+  // Columns size by their content on a desktop, so "Closed: open TCP 7272" stays on one line.
   return (
-    <table className="w-full table-fixed text-sm" data-ports>
+    <table className="w-full table-fixed text-sm sm:table-auto" data-ports>
       <colgroup>
-        <col className="sm:w-36" />
+        <col />
         <col className="hidden sm:table-column" />
-        <col className={checked ? "w-28 sm:w-40" : "w-20"} />
+        <col className={checked ? "w-28 sm:w-auto" : "w-20 sm:w-auto"} />
       </colgroup>
       <thead className="border-b border-divider text-left text-xs text-muted-foreground">
         <tr className="[&>th]:h-8 [&>th]:pr-3 [&>th]:font-normal">
@@ -69,7 +70,7 @@ export function PortTable({ ports, checked, checking }: { ports: ServerPort[]; c
                     Open
                   </span>
                 ) : port.state === "closed" ? (
-                  <span className={cn(port.optional ? "text-muted-foreground" : "text-destructive")}>
+                  <span className={cn("sm:whitespace-nowrap", port.optional ? "text-muted-foreground" : "text-destructive")}>
                     Closed: open <span className="whitespace-nowrap">{portName(port)}</span>
                   </span>
                 ) : checking ? (

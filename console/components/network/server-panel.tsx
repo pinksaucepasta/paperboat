@@ -4,7 +4,15 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
 import type { Workspace } from "@/lib/api"
-import { changeServer, refreshNetwork, removeServer, updateServer, updating, validRegionId, type Server } from "@/lib/network"
+import {
+  changeServer,
+  refreshNetwork,
+  removeServer,
+  updateServer,
+  updating,
+  validRegionId,
+  type Server,
+} from "@/lib/network"
 import { useNow } from "@/lib/use-now"
 import { CopyRow } from "@/components/copy-button"
 import { ErrorMessage } from "@/components/error-reference"
@@ -48,7 +56,7 @@ export function ServerPanel({
       </SheetHeader>
       <div className="flex flex-col gap-8 overflow-y-auto p-6 text-sm">
         <PanelSection title="Address">
-          <CopyRow value={server.address} className="surface h-9 px-3.5 font-mono text-code" />
+          <CopyRow value={server.address} className="h-9 surface px-3.5 font-mono text-code" />
         </PanelSection>
         <ServerRuns server={server} servers={servers} workspace={workspace} />
         <ServerPortsSection server={server} />
@@ -204,7 +212,9 @@ export function ServerLabelFields({
         </Field>
       </div>
       {wrong && (
-        <p className="text-xs text-muted-foreground">Lowercase letters, digits and dashes. The ID starts with a letter.</p>
+        <p className="text-xs text-muted-foreground">
+          Lowercase letters, digits and dashes. The ID starts with a letter.
+        </p>
       )}
     </div>
   )

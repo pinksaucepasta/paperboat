@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Sheet, SheetContent } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
-import { PageTitle } from "@/components/page-main"
+import { PageMain, PageTitle } from "@/components/page-main"
 
 /** One of your own regions: its servers, a way to add one, Rename and Remove. A row opens the server. */
 export function RegionPage({ id }: { id?: string }) {
@@ -50,7 +50,7 @@ export function RegionPage({ id }: { id?: string }) {
         <CrumbLink href="/network/regions">Regions</CrumbLink>
         {region ? <Crumb>{region.name}</Crumb> : <Skeleton className="my-0.5 h-4 w-24" />}
       </PageHeader>
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-10 px-4 py-6 md:px-8 md:py-8">
+      <PageMain className="flex flex-col gap-10">
         {regions.isError && <LoadError what="this region" error={regions.error} retry={() => regions.refetch()} />}
         {regions.isSuccess && !region && !all.isPending && (
           <p className="py-12 text-center text-sm text-muted-foreground">This region doesn’t exist.</p>
@@ -58,9 +58,7 @@ export function RegionPage({ id }: { id?: string }) {
         {(region || loading) && (
           <div className="flex min-w-0 flex-col gap-1" data-region={id}>
             <div className="flex min-w-0 items-center gap-1">
-              <PageTitle>
-                {region ? region.name : <Skeleton className="my-1 h-6 w-40" />}
-              </PageTitle>
+              <PageTitle>{region ? region.name : <Skeleton className="my-1 h-6 w-40" />}</PageTitle>
               {region && (
                 <Button
                   variant="ghost"
@@ -107,8 +105,8 @@ export function RegionPage({ id }: { id?: string }) {
                   </EmptyMedia>
                   <EmptyTitle>No servers yet</EmptyTitle>
                   <EmptyDescription>
-                    Add a Linux server with a public IP address. You run one line on it and choose here what it does: serve
-                    your tunnels, relay your connections, or both.
+                    Add a Linux server with a public IP address. You run one line on it and choose here what it does:
+                    serve your tunnels, relay your connections, or both.
                   </EmptyDescription>
                 </EmptyHeader>
                 <EmptyContent>{add}</EmptyContent>
@@ -124,7 +122,7 @@ export function RegionPage({ id }: { id?: string }) {
             onAction={() => region && setDialog("remove")}
           />
         )}
-      </main>
+      </PageMain>
 
       <Sheet open={Boolean(selected)} onOpenChange={(next) => !next && setOpen("")}>
         <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl">
@@ -143,7 +141,12 @@ export function RegionPage({ id }: { id?: string }) {
         <RenameRegionDialog scope={scope} region={region} onClose={() => setDialog(undefined)} />
       )}
       {region && workspace && all.data && dialog === "add" && (
-        <AddServerDialog workspace={workspace} region={region} servers={all.data} onClose={() => setDialog(undefined)} />
+        <AddServerDialog
+          workspace={workspace}
+          region={region}
+          servers={all.data}
+          onClose={() => setDialog(undefined)}
+        />
       )}
       {region && dialog === "remove" && (
         <RemoveRegionAction

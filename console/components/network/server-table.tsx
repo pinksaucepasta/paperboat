@@ -2,6 +2,7 @@
 
 import { closedPorts, updating, type Server } from "@/lib/network"
 import { useNow } from "@/lib/use-now"
+import { ListHead, ListRow, ListTable } from "@/components/list-table"
 import { StatusDot } from "@/components/status-dot"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { Time } from "@/components/time"
@@ -19,11 +20,18 @@ const runsLabel = ({ tunnels, relay }: Server) =>
   tunnels.on && relay.on ? "Tunnels and relay" : tunnels.on ? "Tunnels" : relay.on ? "Relay" : "Nothing"
 
 /** The one status a server shows. `warn` marks one that serves but needs a look; `detail` is the reason behind it. */
-export function serverState(server: Server, now: number): { ok: boolean; warn?: boolean; label: string; detail?: string } {
+export function serverState(
+  server: Server,
+  now: number,
+): { ok: boolean; warn?: boolean; label: string; detail?: string } {
   if (!server.paired) return { ok: false, label: "Not finished. Run its install line again, or remove it." }
   const update = server.update
   if (update && updating(server))
-    return { ok: false, warn: true, label: `Updating to ${update.target_version}: ${updateSteps[update.state] ?? update.state}` }
+    return {
+      ok: false,
+      warn: true,
+      label: `Updating to ${update.target_version}: ${updateSteps[update.state] ?? update.state}`,
+    }
   // A failed update stays shown for a day, with the reason and its support reference.
   if (update && update.state !== "succeeded" && now - Date.parse(update.updated_at) < 86_400_000)
     return {
@@ -34,7 +42,11 @@ export function serverState(server: Server, now: number): { ok: boolean; warn?: 
     }
   if (server.update_required) return { ok: false, warn: true, label: "Update required", detail: server.update_required }
   if (server.tunnels.until ?? server.relay.until)
-    return { ok: false, warn: true, label: server.tunnels.until ? "Moving its tunnels away" : "Moving its relayed connections away" }
+    return {
+      ok: false,
+      warn: true,
+      label: server.tunnels.until ? "Moving its tunnels away" : "Moving its relayed connections away",
+    }
   const wanted = [server.tunnels, server.relay].filter((role) => role.on)
   if (!wanted.length) return { ok: false, label: "Turned off" }
   const ready = wanted.filter((role) => role.ready)
@@ -58,21 +70,19 @@ export function ServerTable({
 }) {
   const now = useNow()
   return (
-    <table className="w-full table-fixed text-sm">
+    <ListTable>
       <colgroup>
         <col className="w-[42%] sm:w-[28%]" />
         <col className="hidden w-[20%] sm:table-column" />
         <col />
         <col className="hidden w-[16%] lg:table-column" />
       </colgroup>
-      <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-        <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
-          <th>Server</th>
-          <th className="hidden sm:table-cell">Runs</th>
-          <th>Status</th>
-          <th className="hidden lg:table-cell">Last seen</th>
-        </tr>
-      </thead>
+      <ListHead>
+        <th>Server</th>
+        <th className="hidden sm:table-cell">Runs</th>
+        <th>Status</th>
+        <th className="hidden lg:table-cell">Last seen</th>
+      </ListHead>
       <tbody className="divide-y divide-divider border-b border-divider">
         {loading ? (
           <TableRowsSkeleton
@@ -88,11 +98,7 @@ export function ServerTable({
           servers.map((server) => {
             const state = serverState(server, now)
             return (
-              <tr
-                key={server.server_id}
-                data-server={server.id}
-                className="relative transition-colors hover:bg-surface [&>td]:h-14 [&>td]:px-3"
-              >
+              <ListRow key={server.server_id} data-server={server.id}>
                 <td>
                   <button
                     type="button"
@@ -115,11 +121,11 @@ export function ServerTable({
                 <td className="hidden truncate text-muted-foreground lg:table-cell">
                   {server.last_seen_at && <Time iso={server.last_seen_at} relative />}
                 </td>
-              </tr>
+              </ListRow>
             )
           })
         )}
       </tbody>
-    </table>
+    </ListTable>
   )
 }

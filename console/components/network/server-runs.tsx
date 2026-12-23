@@ -28,12 +28,15 @@ export function useOutage(server: Server, servers: Server[], workspace: Workspac
   return (role: Role): string | undefined => {
     if (!server[role].on) return undefined
     if (role === "relay") {
-      if (pool?.mode !== "self-hosted-only" || others.some((other) => other.relay.on && other.relay.ready)) return undefined
+      if (pool?.mode !== "self-hosted-only" || others.some((other) => other.relay.on && other.relay.ready))
+        return undefined
       return "This is your last relay and you use only your own. Connections that can’t go direct stop working."
     }
-    const regions = pair?.kind === "self_hosted" ? [pair.primary, pair.fallback].filter((region) => region !== undefined) : []
+    const regions =
+      pair?.kind === "self_hosted" ? [pair.primary, pair.fallback].filter((region) => region !== undefined) : []
     if (!regions.some((region) => region.id === server.region)) return undefined
-    if (others.some((other) => other.region === server.region && other.tunnels.on && other.tunnels.ready)) return undefined
+    if (others.some((other) => other.region === server.region && other.tunnels.on && other.tunnels.ready))
+      return undefined
     const backup = regions.find((region) => region.id !== server.region && region.status !== "unavailable")
     return backup
       ? `No other server in this region serves tunnels. ${backup.name} serves them alone.`

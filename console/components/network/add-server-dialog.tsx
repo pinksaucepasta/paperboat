@@ -28,6 +28,9 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
 
+/** The dialog scrolls; its buttons stay at the bottom edge. */
+const pinned = "sticky -bottom-4 z-10 -mx-4 -mb-4 border-t border-divider bg-popover p-4"
+
 /** The first number that is free among the IDs of the region's servers. */
 function nextNumber(region: string, servers: Server[]) {
   const taken = new Set(servers.map((server) => server.id))
@@ -66,7 +69,14 @@ export function AddServerDialog({
     <Dialog open onOpenChange={(open) => !open && !create.isPending && onClose()}>
       <DialogContent className="max-h-[90dvh] gap-5 overflow-y-auto sm:max-w-xl">
         {join ? (
-          <Adding key={join.join_id} join={join} workspace={workspace} name={name.trim()} onAgain={() => setJoin(undefined)} onClose={onClose} />
+          <Adding
+            key={join.join_id}
+            join={join}
+            workspace={workspace}
+            name={name.trim()}
+            onAgain={() => setJoin(undefined)}
+            onClose={onClose}
+          />
         ) : (
           <form
             className="flex min-w-0 flex-col gap-5 text-sm"
@@ -106,7 +116,7 @@ export function AddServerDialog({
                 <ErrorMessage error={create.error} />
               </p>
             )}
-            <DialogFooter>
+            <DialogFooter className={pinned}>
               <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={create.isPending}>
                 Cancel
               </Button>
@@ -155,7 +165,7 @@ function Adding({
         </DialogHeader>
         <ServerRuns server={server} servers={servers} workspace={workspace} />
         <ServerPortsSection server={server} />
-        <DialogFooter>
+        <DialogFooter className={pinned}>
           <Button size="lg" onClick={onClose}>
             Done
           </Button>
@@ -188,7 +198,7 @@ function Adding({
           </div>
         </>
       )}
-      <DialogFooter>
+      <DialogFooter className={pinned}>
         <Button type="button" variant="secondary" size="lg" onClick={onClose}>
           Close
         </Button>

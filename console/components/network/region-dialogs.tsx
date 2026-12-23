@@ -28,12 +28,22 @@ type Scope = ReturnType<typeof scopeOf>
  * New region: its name and its ID. The ID is suggested from the name until it is typed; it never changes afterwards, because the
  * servers, the addresses of TCP and UDP tunnels and the owner's DNS records carry it, so the dialog shows where it will stand.
  */
-export function NewRegionDialog({ workspace, scope, onClose }: { workspace: string; scope: Scope; onClose: () => void }) {
+export function NewRegionDialog({
+  workspace,
+  scope,
+  onClose,
+}: {
+  workspace: string
+  scope: Scope
+  onClose: () => void
+}) {
   const queryClient = useQueryClient()
   const [name, setName] = useState("")
   const [typed, setTyped] = useState<string>()
   const id = typed ?? regionIdFor(name)
-  const domain = usableDomains(useApiQuery({ ...workspaceDomainsQuery(workspace), enabled: Boolean(workspace) }).data)[0]
+  const domain = usableDomains(
+    useApiQuery({ ...workspaceDomainsQuery(workspace), enabled: Boolean(workspace) }).data,
+  )[0]
   const save = useMutation({
     mutationFn: () => createRegion(scope, name.trim(), id),
     onSuccess: async (saved) => {

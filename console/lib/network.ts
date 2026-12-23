@@ -136,7 +136,11 @@ export const createRegion = (scope: ReturnType<typeof scopeOf>, name: string, id
   write<Region>(`selfhost/regions?${scopeQuery(scope)}`, "POST", { name, id })
 
 /** The ID suggested for a name ("São Paulo" is sao-paulo). Mirrors regionIDPattern in server/internal/selfhost/regions.go. */
-export const regionIdFor = (name: string) => normalizeName(name).replace(/^[^a-z]+/, "").slice(0, 40).replace(/-+$/, "")
+export const regionIdFor = (name: string) =>
+  normalizeName(name)
+    .replace(/^[^a-z]+/, "")
+    .slice(0, 40)
+    .replace(/-+$/, "")
 export const validRegionId = (id: string) => /^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$/.test(id)
 
 /** Renames only the display name; the slug, machines, pairs and pools are untouched. */
@@ -168,7 +172,9 @@ export const closedPorts = (ports: ServerPort[]) => ports.filter((port) => port.
 /** The command that lets a server's ports in with ufw. */
 export function ufwLine(ports: ServerPort[]) {
   const rule = (protocol: string) => {
-    const open = [...new Set(ports.filter((port) => port.protocol === protocol).map((port) => port.ports.replace("-", ":")))]
+    const open = [
+      ...new Set(ports.filter((port) => port.protocol === protocol).map((port) => port.ports.replace("-", ":"))),
+    ]
     return open.length ? [`sudo ufw allow proto ${protocol} to any port ${open.join(",")}`] : []
   }
   return [...rule("tcp"), ...rule("udp")].join(" && ")
