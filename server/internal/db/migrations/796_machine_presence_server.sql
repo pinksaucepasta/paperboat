@@ -35,6 +35,7 @@ EXECUTE FUNCTION paperboat.notify_presence_lost();
 
 -- What the offline sweep looks through every second: the online machines no process vouches for. last_seen_at is not in it,
 -- because an indexed column makes its every write rewrite all the table's indexes (migration 690).
+-- small-table
 CREATE INDEX user_machines_presence_unheld ON paperboat.user_machines (id) WHERE state = 'online' AND online AND presence_server IS NULL;
 
 CREATE OR REPLACE VIEW paperboat.live_user_machines AS

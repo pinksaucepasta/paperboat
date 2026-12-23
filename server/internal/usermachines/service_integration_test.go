@@ -696,9 +696,8 @@ func TestAuthenticatedMachineInstallationIsBoundIdempotentAndGenerationFenced(t 
 	}
 
 	// The authenticated CLI session is part of the authority binding. Pause
-	// after the helper credential is minted but before it is bound, queue session
-	// revocation on the pairing lock, then prove the exact disclosed credential
-	// is revoked before either operation returns authority to the caller.
+	// after the helper credential is minted but before it is bound, revoke the
+	// session, then prove the preparation is refused and the exact credential revoked.
 	sessionHost, err := service.Setup(ctx, userID, input)
 	if err != nil {
 		t.Fatal(err)
@@ -749,25 +748,13 @@ func TestAuthenticatedMachineInstallationIsBoundIdempotentAndGenerationFenced(t 
 		fatalWithPostgresLocks(t, store, "authenticated Host session-race grant was not persisted: %v", sessionCtx.Err())
 	}
 	machineAuth := authservice.NewDeviceService(store, audit.NewWriter(store), config.Default().CLIAuth, []string{"authenticated-host-session-hash-key"})
-	sessionRevokeDone := make(chan error, 1)
-	go func() {
-		sessionRevokeDone <- machineAuth.RevokeClient(sessionCtx, userID, clientSessionID, "authenticated_host_test")
-	}()
-	if err := waitForCLIClientSessionRowLock(sessionCtx, store, clientSessionID); err != nil {
-		fatalWithPostgresLocks(t, store, "CLI session revocation did not acquire the session row before helper binding: %v", err)
+	if err := machineAuth.RevokeClient(sessionCtx, userID, clientSessionID, "authenticated_host_test"); err != nil {
+		fatalWithPostgresLocks(t, store, "CLI session revocation before helper binding: %v", err)
 	}
 	releasePersistedSessionGrant()
 	select {
-	case err := <-sessionRevokeDone:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-sessionCtx.Done():
-		fatalWithPostgresLocks(t, store, "CLI session revocation did not finish after helper binding: %v", sessionCtx.Err())
-	}
-	select {
 	case prepared := <-sessionPrepareDone:
-		if prepared.err != nil && !errors.Is(prepared.err, ErrInvalidMachineInstallation) && !errors.Is(prepared.err, ErrMachineInstallationOperationConflict) {
+		if !errors.Is(prepared.err, ErrInvalidMachineInstallation) && !errors.Is(prepared.err, ErrMachineInstallationOperationConflict) {
 			t.Fatalf("session-raced Host preparation=%+v err=%v", prepared.value, prepared.err)
 		}
 	case <-sessionCtx.Done():
@@ -825,7 +812,7 @@ authenticated_setup_cli_session_id,authenticated_setup_operation_id,authenticate
 		t.Fatal(err)
 	}
 	enrollments := controlplane.NewEnrollmentService(store, signer, audit.NewWriter(store), "https://api.paperboat.test", "authenticated-compensation-enrollment-key")
-	bindFailure := errors.New("injected authenticated Host helper bind failure")
+	var bindResult error
 	guard := func(ctx context.Context, tx *db.Tx, helperEnrollmentID string) error {
 		pairing, err := tx.Queries().GetUserMachinePairingForVerifier(ctx, verifierHash[:])
 		if err != nil {
@@ -835,18 +822,35 @@ authenticated_setup_cli_session_id,authenticated_setup_operation_id,authenticate
 			return ErrMachineInstallationOperationConflict
 		}
 		if helperEnrollmentID != "" {
-			return bindFailure
+			return bindResult
 		}
 		return nil
 	}
 	var issued controlplane.EnrollmentGrant
-	_, err = PersistAuthenticatedHelperEnrollment(ctx, store, environmentID, guard, func(ctx context.Context) (HelperEnrollmentGrant, error) {
-		grant, issueErr := enrollments.Issue(ctx, userID, "authenticated-compensation:"+suffix, environmentID, 10*time.Minute)
-		issued = grant
-		return HelperEnrollmentGrant{EnrollmentID: grant.EnrollmentID, HelperID: grant.HelperID, Credential: grant.Credential, ExpiresAt: grant.ExpiresAt}, issueErr
-	})
-	if !errors.Is(err, bindFailure) {
-		t.Fatalf("authenticated helper bind failure=%v", err)
+	persist := func(bind error) (HelperEnrollmentGrant, error) {
+		bindResult = bind
+		return PersistAuthenticatedHelperEnrollment(ctx, store, environmentID, guard, func(ctx context.Context) (HelperEnrollmentGrant, error) {
+			grant, issueErr := enrollments.Issue(ctx, userID, "authenticated-compensation:"+suffix, environmentID, 10*time.Minute)
+			issued = grant
+			return HelperEnrollmentGrant{EnrollmentID: grant.EnrollmentID, HelperID: grant.HelperID, Credential: grant.Credential, ExpiresAt: grant.ExpiresAt}, issueErr
+		})
+	}
+	// A failure that is no refusal discloses nothing and leaves the grant to the retry.
+	unavailable := errors.New("no database connection")
+	if grant, err := persist(unavailable); !errors.Is(err, unavailable) || grant.EnrollmentID != "" {
+		t.Fatalf("bind without a connection: grant=%q err=%v", grant.EnrollmentID, err)
+	}
+	first := issued.EnrollmentID
+	var pending string
+	if err := store.SQL().QueryRowContext(ctx, `SELECT state FROM paperboat.control_helper_enrollments WHERE id=$1`, first).Scan(&pending); err != nil || pending != "pending" {
+		t.Fatalf("grant after a bind without a connection: state=%q err=%v", pending, err)
+	}
+	if grant, err := persist(nil); err != nil || grant.EnrollmentID != first {
+		t.Fatalf("retried bind: grant=%q, want %q, err=%v", grant.EnrollmentID, first, err)
+	}
+	// A refusal revokes the unbound grant.
+	if _, err := persist(ErrMachineInstallationOperationConflict); !errors.Is(err, ErrMachineInstallationOperationConflict) {
+		t.Fatalf("authenticated helper bind refusal=%v", err)
 	}
 	var enrollmentState string
 	var revokedAt sql.NullTime
@@ -3687,10 +3691,6 @@ LIMIT 100`)
 
 func waitForUserMachineRowLock(ctx context.Context, store *db.DB, machineID string) error {
 	return waitForPostgresRowLock(ctx, store, `SELECT id FROM paperboat.user_machines WHERE id=$1 FOR UPDATE NOWAIT`, machineID)
-}
-
-func waitForCLIClientSessionRowLock(ctx context.Context, store *db.DB, sessionID string) error {
-	return waitForPostgresRowLock(ctx, store, `SELECT id FROM paperboat.cli_client_sessions WHERE id=$1 FOR UPDATE NOWAIT`, sessionID)
 }
 
 func waitForPostgresRowLock(ctx context.Context, store *db.DB, query, id string) error {

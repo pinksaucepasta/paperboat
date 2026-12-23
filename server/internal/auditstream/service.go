@@ -219,8 +219,13 @@ func (s *Service) Configure(ctx context.Context, account, team, kind string, in 
 	if s.key == "" {
 		return Destination{}, ErrNoKey
 	}
+	// Read before the transaction: inside it, every audit write in between would conflict with it.
+	latest, err := s.log.Latest(ctx)
+	if err != nil {
+		return Destination{}, err
+	}
 	var out Destination
-	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := authorizeTx(ctx, tx, account, team, teams.PermissionAuditStream); err != nil {
 			return err
 		}
@@ -267,10 +272,6 @@ func (s *Service) Configure(ctx context.Context, account, team, kind string, in 
 		}
 		plain, _ := json.Marshal(sec)
 		sealed, err := secrets.Encrypt(s.key, string(plain))
-		if err != nil {
-			return err
-		}
-		latest, err := s.log.Latest(ctx)
 		if err != nil {
 			return err
 		}

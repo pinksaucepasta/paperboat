@@ -66,9 +66,9 @@ type accountSignal struct {
 }
 
 // current reports whether the accounts d was built from have not changed since.
-func (s *NetworkService) current(ctx context.Context, d *policyDoc) bool {
+func (s *NetworkService) current(ctx context.Context, conn dbConn, d *policyDoc) bool {
 	for _, built := range d.signals {
-		if signal, err := meshSignal(ctx, s.store.SQL(), built.accounts...); err != nil || signal != built.signal {
+		if signal, err := meshSignal(ctx, conn, built.accounts...); err != nil || signal != built.signal {
 			return false
 		}
 	}
