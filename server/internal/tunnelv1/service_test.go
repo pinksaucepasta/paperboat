@@ -131,7 +131,7 @@ func (f *fakeTunnelRepository) ViewFacts(context.Context, string, []string) (Vie
 func (f *fakeTunnelRepository) CheckAddress(_ context.Context, _, _, label string) (AddressCheck, error) {
 	f.checkedLabel = label
 	host := label + ".tunnels.example.test"
-	return AddressCheck{Host: host, Current: "https://"+host == f.tunnel.StableEndpoint, Free: !f.addressTaken, SelfHosted: f.addressSelfHost}, f.addressErr
+	return AddressCheck{Host: host, Current: "https://"+host == f.tunnel.StableEndpoint, Free: !f.addressTaken, Fixed: f.addressSelfHost}, f.addressErr
 }
 
 func (f *fakeTunnelRepository) Transition(_ context.Context, input StateRecord) (MutationRecord, error) {

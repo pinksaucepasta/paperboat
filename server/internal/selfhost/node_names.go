@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
@@ -134,7 +136,32 @@ ORDER BY p.updated_at NULLS FIRST LIMIT 16`)
 			errs = errors.Join(errs, err)
 		}
 	}
-	return errors.Join(errs, n.syncTunnelNames(ctx), n.syncRegionNames(ctx))
+	return errors.Join(errs, n.syncTunnelNames(ctx), n.syncRegionNames(ctx), n.syncPortDomains(ctx))
+}
+
+// syncPortDomains points every custom domain on a public TCP or UDP port at the tunnel's region after the tunnel got another
+// region: its workspace changed between Paperboat's edges and its own, or gave up the region.
+func (n *NodeNames) syncPortDomains(ctx context.Context) error {
+	return n.DB.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT d.id,d.hostname,d.dns_provider,host FROM paperboat.tunnel_domains d
+ JOIN paperboat.tunnel_routes r ON r.id=d.route_id AND r.protocol IN ('tcp','udp')
+ CROSS JOIN LATERAL paperboat.tunnel_region_host_v1(d.tunnel_id) host
+ WHERE d.deleted_at IS NULL AND host IS NOT NULL AND d.dns_target<>host ORDER BY d.id LIMIT 100 FOR UPDATE OF d SKIP LOCKED`)
+		if err != nil {
+			return err
+		}
+		type domain struct{ ID, Hostname, Provider, Host string }
+		domains, err := pgx.CollectRows(rows, pgx.RowToStructByPos[domain])
+		if err != nil {
+			return err
+		}
+		for _, d := range domains {
+			if err = retargetDomain(ctx, tx, "paperboat.tunnel_domains", d.ID, d.Hostname, d.Provider, d.Host, []string{d.Host}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // syncTunnelNames does what Sync does for the tunnel names: every node with an active global edge installation wants
@@ -174,7 +201,7 @@ func (n *NodeNames) syncTunnelNames(ctx context.Context) error {
 	return errors.Join(errs, n.syncOwned(ctx, n.Publisher, tunnelNameOwner, hosts, owners, addresses))
 }
 
-// syncRegionNames does the same for the regions TCP and UDP tunnels come in on: *.<region>.<TunnelBaseDomain> lists the serving
+// syncRegionNames does the same for the regions TCP and UDP tunnels come in on: <region>.<TunnelBaseDomain> lists the serving
 // edges of each of Paperboat's regions and of each region of a workspace's own edges, from the first edge that serves there.
 // A down, draining or removed edge leaves; the last one stays listed, because without the record the wildcard above would answer
 // with edges where the tunnel's number can be a stranger's. The name goes with the region. Run on every tick: nobody adds a record by hand.
@@ -190,11 +217,11 @@ func (n *NodeNames) syncRegionNames(ctx context.Context) error {
  WHERE p.capability='tunnel' AND p.mode='self-hosted-only' AND n.state='ready' AND n.ready AND n.drain_deadline IS NULL
   AND n.last_heartbeat_at>now()-interval '15 seconds' AND n.public_ingress_verified_at IS NOT NULL
 ), serving AS (
- SELECT '*.'||replace(e.label,'_','-')||'.'||$1::text AS host,to_jsonb((array_agg(DISTINCT a.ip COLLATE "C"))[1:$2::int]) AS addresses FROM edges e JOIN paperboat.control_tunnel_nodes n ON n.id=e.node
+ SELECT replace(e.label,'_','-')||'.'||$1::text AS host,to_jsonb((array_agg(DISTINCT a.ip COLLATE "C"))[1:$2::int]) AS addresses FROM edges e JOIN paperboat.control_tunnel_nodes n ON n.id=e.node
  CROSS JOIN LATERAL (VALUES (host(n.public_ingress_ipv4)),(host(n.public_ingress_ipv6))) a(ip) WHERE a.ip IS NOT NULL GROUP BY 1
 ), regions AS (
- SELECT '*.'||replace(o.id,'_','-')||'.'||$1::text AS host FROM paperboat.operator_regions o
- UNION SELECT '*.'||paperboat.tunnel_region_label_v1(p.scope_kind,p.scope_id,n.region,true)||'.'||$1::text FROM paperboat.selfhost_pool_policies p
+ SELECT replace(o.id,'_','-')||'.'||$1::text AS host FROM paperboat.operator_regions o
+ UNION SELECT paperboat.tunnel_region_label_v1(p.scope_kind,p.scope_id,n.region,true)||'.'||$1::text FROM paperboat.selfhost_pool_policies p
  JOIN paperboat.selfhost_installations i ON i.id=ANY(p.installation_ids) AND i.state='active' AND i.scope_kind<>'global'
  JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id AND n.region IS NOT NULL WHERE p.capability='tunnel' AND p.mode='self-hosted-only')
 SELECT r.host,coalesce(s.addresses,published.desired_addresses) FROM regions r LEFT JOIN serving s ON s.host=r.host
@@ -211,7 +238,7 @@ WHERE coalesce(s.addresses,published.desired_addresses) IS NOT NULL ORDER BY r.h
 			rows.Close()
 			return err
 		}
-		label, _, _ := strings.Cut(strings.TrimPrefix(host, "*."), ".")
+		label, _, _ := strings.Cut(host, ".")
 		hosts, owners, addresses = append(hosts, host), append(owners, regionNameOwner+label), append(addresses, string(raw))
 	}
 	rows.Close()

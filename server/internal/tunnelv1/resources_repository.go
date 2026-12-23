@@ -587,12 +587,12 @@ func routeCandidateFromRecord(current dbsqlc.TunnelRoute, input RouteRecord) dbs
 	return candidate
 }
 
-// serverOwnedHostname gives a managed TLS, TCP or UDP route the tunnel's authoritative
+// serverOwnedHostname gives a managed TLS, TCP or UDP route, and an HTTP one that names no host, the tunnel's authoritative
 // endpoint host. A self-hosted-only account sees its customer URL (or none, for a
 // TCP-only tunnel) as the tunnel endpoint, so the client cannot know the managed
 // name the edge keys the route on.
 func serverOwnedHostname(tunnel dbsqlc.Tunnel, input RouteRecord) sql.NullString {
-	if input.Protocol != "tls" && !publicPortProtocol(input.Protocol) || input.MatchType != "managed" {
+	if input.Protocol != "tls" && !publicPortProtocol(input.Protocol) && input.Hostname.Valid || input.MatchType != "managed" {
 		return input.Hostname
 	}
 	if endpoint, err := url.Parse(tunnel.StableEndpoint); err == nil && endpoint.Hostname() != "" {
@@ -949,9 +949,21 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		} else if !errors.Is(lookupErr, pgx.ErrNoRows) {
 			return translate(lookupErr)
 		}
-		targets, err := publicationdns.ResolveTargetsTx(ctx, tx, "tunnel", input.TunnelID, tunnel.StableEndpoint)
-		if err != nil {
-			return err
+		// A domain on a public TCP or UDP port points at the region the port is in.
+		var targets []string
+		if publicPortProtocol(route.Protocol) {
+			var host string
+			if err := tx.QueryRow(ctx, `SELECT coalesce(paperboat.tunnel_region_host_v1($1),'')`, tunnel.ID).Scan(&host); err != nil {
+				return translate(err)
+			}
+			if host != "" {
+				targets = []string{host}
+			}
+		}
+		if targets == nil {
+			if targets, err = publicationdns.ResolveTargetsTx(ctx, tx, "tunnel", input.TunnelID, tunnel.StableEndpoint); err != nil {
+				return err
+			}
 		}
 
 		input.DNSTarget = targets[0]

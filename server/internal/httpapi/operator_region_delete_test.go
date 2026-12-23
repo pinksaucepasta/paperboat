@@ -55,6 +55,23 @@ func testOperatorRegionDelete(t *testing.T, store *db.DB,
 		})
 		assertRefused(t)
 	})
+	t.Run("delete_region_tunnels_come_in_on", func(t *testing.T) {
+		machine, tunnel := "mch_region_"+accountID, "tun_region_"+accountID
+		exec(t, `INSERT INTO user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,public_identity_key) VALUES($1,$2,'env_region_'||$2,'linux','amd64','/workspace','online','occupied',$3)`, machine, accountID, strings.Repeat("R", 43))
+		exec(t, `INSERT INTO tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,desired_state,entry_region)
+ SELECT $1,$2,'game server','endpoint_'||u,'https://'||u||'.example.test',$3,$2,'paused',$4 FROM (SELECT gen_random_uuid()::text AS u) id`, tunnel, accountID, machine, regionID)
+		t.Cleanup(func() {
+			exec(t, `DELETE FROM tunnel_routes WHERE tunnel_id=$1`, tunnel)
+			exec(t, `DELETE FROM tunnels WHERE id=$1`, tunnel)
+			exec(t, `DELETE FROM tunnel_public_ports WHERE tunnel_id=$1`, tunnel)
+			exec(t, `DELETE FROM user_machines WHERE id=$1`, machine)
+		})
+		exec(t, `INSERT INTO tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,preserve_host,created_by_actor_id,updated_by_actor_id,public_tcp_listener_id,public_tcp_port)
+ VALUES($1,$1,'game','tcp','managed','game.example.test','tcp','127.0.0.1:9000',false,'t','t',$1,28401)`, tunnel)
+		if r := request("DELETE", path, "", true, headers); r.Code != 409 || !strings.Contains(r.Body.String(), "game server") {
+			t.Fatalf("delete of a region a tunnel comes in on = %d %s", r.Code, r.Body.String())
+		}
+	})
 	t.Run("delete_unused_region_and_replay", func(t *testing.T) {
 		deleted := request("DELETE", path, "", true, headers)
 		if deleted.Code != 200 || !strings.Contains(deleted.Body.String(), regionID) {

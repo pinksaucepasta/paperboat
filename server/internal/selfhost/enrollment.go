@@ -13,6 +13,7 @@ import (
 	"encoding/pem"
 	"errors"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
@@ -737,6 +738,10 @@ func checkReserveRegions(ctx context.Context, tx *sql.Tx, scope Scope, i Inspect
 		for _, c := range i.Components {
 			var enabled bool
 			if err := tx.QueryRowContext(ctx, `INSERT INTO paperboat.operator_regions(id,display_name) VALUES($1,$1) ON CONFLICT (id) DO UPDATE SET id=EXCLUDED.id RETURNING enabled`, c.Region).Scan(&enabled); err != nil {
+				var refused *pgconn.PgError
+				if errors.As(err, &refused) && refused.ConstraintName == "operator_regions_label" {
+					return invalidRegion("Region %s cannot be created: a tunnel or another region already has this name. Run pbh install --region with another region.", c.Region)
+				}
 				return err
 			}
 			if !enabled {

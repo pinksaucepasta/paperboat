@@ -12,6 +12,9 @@ import (
 
 var ErrRegionInUse = errors.New("region is still in use")
 
+// ErrRegionName refuses a new region whose name in tunnel addresses is a tunnel's or another region's.
+var ErrRegionName = errors.New("region name is taken")
+
 // RegionTunnelsError is ErrRegionInUse for a region public TCP and UDP tunnels come in on: their addresses end with it.
 type RegionTunnelsError struct {
 	Total int

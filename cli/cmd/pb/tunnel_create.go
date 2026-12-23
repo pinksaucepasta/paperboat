@@ -84,7 +84,11 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 		fmt.Fprintf(&output, "Status: %s", tunnelOperationHuman(result.Operation))
 	}
 	for _, domain := range result.Domains {
-		fmt.Fprintf(&output, "\nAlso at: https://%s (certificate: %s)", domain.Domain.Hostname, domain.Domain.Certificate.State)
+		var route api.TunnelRoute
+		if result.Route != nil {
+			route = *result.Route
+		}
+		fmt.Fprintf(&output, "\nAlso at: %s", domainServed(route, domain.Domain))
 	}
 	if result.Recovery != "" {
 		fmt.Fprintf(&output, "\nNext: %s", result.Recovery)

@@ -236,8 +236,8 @@ func validateTunnelRouteInput(in TunnelRouteInput, allowDefaults bool) error {
 		return errors.New("proxy protocol must be off, first or every")
 	}
 	publicPort := in.Protocol == "tcp" || in.Protocol == "udp" || in.Protocol == "tls"
-	// A request for a public TCP or UDP route names no host: the server owns the tunnel's managed hostname.
-	serverNamed := allowDefaults && publicPort && in.HostMatch.Type == "managed_exact" && in.HostMatch.Hostname == ""
+	// A request may name no host: the server owns the tunnel's managed hostname.
+	serverNamed := allowDefaults && in.Protocol != "tcp_private" && in.HostMatch.Type == "managed_exact" && in.HostMatch.Hostname == ""
 	if err := validateHostMatch(in.HostMatch); err != nil && !serverNamed {
 		return err
 	}

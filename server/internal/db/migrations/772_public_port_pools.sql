@@ -76,12 +76,57 @@ END $$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
--- The name of a region in tunnel addresses: its id on Paperboat's edges; two owners may call their own regions the same, so
--- those carry a mark of the workspace.
+-- The name of a region in tunnel addresses: its id on Paperboat's edges. Two owners may call their own regions the same, so
+-- those carry a mark of the workspace, in a shape no tunnel name may have (tunnel_region_label_reserved_v1).
 CREATE FUNCTION paperboat.tunnel_region_label_v1(wanted_kind text, wanted_id text, region text, own boolean) RETURNS text LANGUAGE sql IMMUTABLE AS $$
-SELECT CASE WHEN own THEN left(replace(region,'_','-'),50)||'-'||left(md5(wanted_kind||':'||wanted_id||':'||region),8) ELSE replace(region,'_','-') END
+SELECT CASE WHEN own THEN 'own-'||left(replace(region,'_','-'),50)||'-'||left(md5(wanted_kind||':'||wanted_id||':'||region),8) ELSE replace(region,'_','-') END
 $$;
 -- +goose StatementEnd
+
+-- +goose StatementBegin
+-- Whether label names a region: it is the host of the region's TCP and UDP tunnels, so no tunnel or preview may have it.
+CREATE FUNCTION paperboat.tunnel_region_label_reserved_v1(label text) RETURNS boolean LANGUAGE sql STABLE AS $$
+SELECT label ~ '^own-.*-[0-9a-f]{8}$' OR EXISTS (SELECT 1 FROM paperboat.operator_regions WHERE replace(id,'_','-')=label)
+$$;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+CREATE FUNCTION paperboat.refuse_region_label_v1() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ -- Against operator_region_label_v1: of a name and a region made at the same moment, the second sees the first.
+ PERFORM pg_advisory_xact_lock_shared(hashtextextended('tunnel-region-label',0));
+ IF paperboat.tunnel_region_label_reserved_v1(split_part(NEW.hostname,'.',1)) THEN
+  RAISE EXCEPTION 'managed hostname is the name of a region' USING ERRCODE='23505',CONSTRAINT='managed_hostname_reserved';
+ END IF;
+ RETURN NEW;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER managed_hostname_region_label BEFORE INSERT OR UPDATE OF hostname ON paperboat.managed_hostnames FOR EACH ROW
+ WHEN (NEW.resource_kind IN ('tunnel','preview')) EXECUTE FUNCTION paperboat.refuse_region_label_v1();
+CREATE TRIGGER tunnel_address_hold_region_label BEFORE INSERT ON paperboat.tunnel_address_holds FOR EACH ROW
+ WHEN (NEW.kind='incoming') EXECUTE FUNCTION paperboat.refuse_region_label_v1();
+
+-- +goose StatementBegin
+-- The other direction: a new region cannot have the name of a tunnel or preview (deleted ones keep theirs), nor differ from
+-- another region only in '_' for '-'.
+CREATE FUNCTION paperboat.operator_region_label_v1() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+ wanted text := replace(NEW.id,'_','-');
+BEGIN
+ IF EXISTS (SELECT 1 FROM paperboat.operator_regions WHERE id=NEW.id) THEN
+  RETURN NEW; -- the enrolment's upsert of a region that exists
+ END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended('tunnel-region-label',0));
+ IF wanted='domains' -- where every custom domain points (workspacedomain.RoutingLabel)
+  OR paperboat.tunnel_region_label_reserved_v1(wanted)
+  OR EXISTS (SELECT 1 FROM paperboat.managed_hostnames WHERE split_part(hostname,'.',1)=wanted AND resource_kind IN ('tunnel','preview'))
+  OR EXISTS (SELECT 1 FROM paperboat.tunnel_address_holds WHERE split_part(hostname,'.',1)=wanted) THEN
+  RAISE EXCEPTION 'the region name % is taken by a tunnel or another region', wanted USING ERRCODE='23505',CONSTRAINT='operator_regions_label';
+ END IF;
+ RETURN NEW;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER operator_region_label BEFORE INSERT ON paperboat.operator_regions FOR EACH ROW EXECUTE FUNCTION paperboat.operator_region_label_v1();
 
 -- +goose StatementBegin
 -- What a tunnel's address and status say about its entry region: its name in the address, the name people know it by, and
@@ -101,6 +146,14 @@ CREATE FUNCTION paperboat.tunnel_entry_v1(wanted_tunnel text) RETURNS TABLE(id t
   FROM paperboat.tunnels x CROSS JOIN LATERAL (SELECT CASE WHEN x.owner_team_id IS NULL THEN 'account' ELSE 'team' END AS kind,coalesce(x.owner_team_id,x.account_id) AS id) s
   WHERE x.id=wanted_tunnel AND x.entry_region IS NOT NULL AND EXISTS (SELECT 1 FROM paperboat.tunnel_routes r
    WHERE r.tunnel_id=x.id AND r.protocol IN ('tcp','udp') AND (r.deleted_at IS NULL OR x.desired_state='deleted'))) t
+$$;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+-- The host of a tunnel's public TCP and UDP ports, <region>.<base>: shared by the region's tunnels, which their numbers tell apart.
+CREATE FUNCTION paperboat.tunnel_region_host_v1(wanted_tunnel text) RETURNS text LANGUAGE sql STABLE AS $$
+ SELECT e.label||substring(t.stable_endpoint from position('.' in t.stable_endpoint))
+ FROM paperboat.tunnels t CROSS JOIN LATERAL paperboat.tunnel_entry_v1(t.id) e WHERE t.id=wanted_tunnel
 $$;
 -- +goose StatementEnd
 
@@ -127,17 +180,30 @@ END $$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
--- The number a tunnel's next public route gets: the lowest nobody holds in any pool, so that a workspace can change its
--- edges without a clash; once every number is held somewhere, the lowest free in the tunnel's own pools. NULL when there is none.
-CREATE FUNCTION paperboat.free_public_port_v1(wanted_tunnel text, lowest integer, highest integer) RETURNS integer LANGUAGE plpgsql AS $$
+-- The number a tunnel's next public route gets: the one its service listens on (origin, host:port) when that is free in the
+-- tunnel's own pools; else the lowest nobody holds in any pool, so that a workspace can change its edges without a clash; once
+-- every number is held somewhere, the lowest free in the tunnel's own pools. NULL when there is none.
+CREATE FUNCTION paperboat.free_public_port_v1(wanted_tunnel text, lowest integer, highest integer, origin text) RETURNS integer LANGUAGE plpgsql AS $$
 DECLARE
  scope record;
  pools text[];
  found_port integer;
+ preferred integer := substring(origin from ':([0-9]{1,5})$')::integer;
+ named boolean;
 BEGIN
  SELECT CASE WHEN owner_team_id IS NULL THEN 'account' ELSE 'team' END AS kind,coalesce(owner_team_id,account_id) AS id
   INTO scope FROM paperboat.tunnels WHERE id=wanted_tunnel;
  pools := paperboat.tunnel_port_pools_v1(wanted_tunnel);
+ IF preferred BETWEEN lowest AND highest THEN
+  -- Until DNS has the region's name, the wildcard above it answers with other regions' edges: then the number must be nobody's.
+  SELECT EXISTS (SELECT 1 FROM paperboat.tunnels t JOIN paperboat.edge_dns_publications d
+   ON d.owner_id='tunnel_region:'||paperboat.tunnel_region_label_v1(scope.kind,scope.id,t.entry_region,position(':' in pools[1])>0)
+   WHERE t.id=wanted_tunnel AND d.state='verified' AND d.desired_addresses<>'[]'::jsonb) INTO named;
+  IF NOT EXISTS (SELECT 1 FROM paperboat.tunnel_public_ports p WHERE p.port=preferred AND (p.pool=ANY(pools) OR NOT named)
+   AND (p.released_at IS NULL OR (p.owner<>scope.kind||':'||scope.id AND p.released_at>now()-paperboat.public_port_hold_v1()))) THEN
+   RETURN preferred;
+  END IF;
+ END IF;
  SELECT n INTO found_port FROM generate_series(lowest,highest) n
   WHERE NOT EXISTS (SELECT 1 FROM paperboat.tunnel_public_ports p WHERE p.port=n
    AND (p.released_at IS NULL OR (p.owner<>scope.kind||':'||scope.id AND p.released_at>now()-paperboat.public_port_hold_v1()))) ORDER BY n LIMIT 1;

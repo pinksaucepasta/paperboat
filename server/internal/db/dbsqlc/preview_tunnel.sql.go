@@ -432,7 +432,7 @@ WITH allocator AS MATERIALIZED (
   WHERE $4::text IN ('tcp', 'udp')
 ), public_port AS MATERIALIZED (
   -- FROM allocator: the lock is held before a number is chosen.
-  SELECT paperboat.free_public_port_v1($2::text, $26::integer, $27::integer)::integer AS port
+  SELECT paperboat.free_public_port_v1($2::text, $26::integer, $27::integer, $11::text)::integer AS port
   FROM allocator
 )
 INSERT INTO tunnel_routes
