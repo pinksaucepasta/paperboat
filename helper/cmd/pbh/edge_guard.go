@@ -21,9 +21,14 @@ import (
 // interfaces are never limited, so local services in the port range are untouched. pbh owns one
 // nftables table for it, applies it on install and on every service start (nftables rules do not
 // survive a reboot, and the public interfaces are found again), and deletes it on uninstall. Public UDP
-// tunnels are not in it: every packet of a stream nobody answers counts as new here, so the edge limits them. Managed
+// tunnels have no limit in it: every packet of a stream nobody answers counts as new here, so the edge limits them. Managed
 // edges are pbh installations, so they get the same rules. Prior art: the nftables wiki's "meters"
 // per-source rate and connlimit examples.
+//
+// The public UDP range is open in the host firewall, but a packet to a port where nothing listens is dropped here: accepted,
+// it leaves a conntrack entry, and the NAT for this host's containers then moves their connection from that peer to another
+// outside port, so a pb in a container loses its direct connections (canary-b to canary-eu and canary-us, 2026-12-23). The
+// drop holds whatever the host firewall allows, also on a host without one.
 
 const edgeGuardTable = "paperboat_edge_guard"
 
@@ -45,6 +50,8 @@ table inet %[1]s {
 	chain input {
 		type filter hook input priority filter - 10; policy accept;
 		iifname != { %[4]s } accept
+		udp dport %[2]d-%[3]d ct state new socket wildcard { 0, 1 } accept
+		udp dport %[2]d-%[3]d ct state new drop
 		tcp dport { 443, %[5]d-%[6]d, %[2]d-%[3]d } ct state new jump edge_new
 		udp dport { 443, %[5]d-%[6]d } ct state new jump edge_new
 	}
@@ -144,7 +151,7 @@ func setupEdgeGuard(ctx context.Context, run commander, paths hostPaths, record 
 	}
 	record.Guard = skipped == ""
 	if record.Guard {
-		fmt.Fprintln(out, "Per-address connection limits on TCP/UDP 443, the carrier and relay ports and the public TCP range: on (nftables, public interfaces only).")
+		fmt.Fprintln(out, "Per-address connection limits on TCP/UDP 443, the carrier and relay ports and the public TCP range: on (nftables, public interfaces only). UDP to a public tunnel port nobody uses is dropped.")
 	} else {
 		fmt.Fprintln(out, "Per-address connection limits are off: "+skipped+".")
 	}
