@@ -24,6 +24,7 @@ import (
 	_ "github.com/pinksaucepasta/paperboat/relay/reportcause"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -93,6 +94,8 @@ func reportGoroutinePanics(ctx context.Context, reporter *reporting.Reporter) {
 	}, reporter.CloseContext)
 }
 func execute(ctx context.Context, reporter *reporting.Reporter, args []string, out, diagnostic io.Writer) (code int) {
+	args, debug = takeDebug(args)
+	debug = debug || pbhSetting(installation.Debug) == "1"
 	defer func() {
 		if recover() != nil {
 			fault := reporter.CaptureFailure(ctx, "process_panic", reporting.PanicFailure{})
@@ -100,7 +103,7 @@ func execute(ctx context.Context, reporter *reporting.Reporter, args []string, o
 			code = 2
 		}
 	}()
-	if !serviceCommand(args) && os.Getenv(debugVariable) != "1" {
+	if !serviceCommand(args) && !debug {
 		reporter.DiscardLocalFaults()
 	}
 	observe := func(ctx context.Context, definition string, err error) {
@@ -207,6 +210,8 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		return nil
 	case "install":
 		return install(ctx, args[1:], out)
+	case "apply":
+		return applyCommand(ctx, args[1:], out)
 	case "selfhost":
 		if len(args) < 2 || args[1] != "code" {
 			return usage("use pbh selfhost code")
@@ -275,9 +280,6 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 	}
 }
 func install(ctx context.Context, args []string, out io.Writer) (err error) {
-	if serverMode(args) {
-		return installServer(ctx, args, out)
-	}
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	fs.Bool("relay", false, "run a relay (the default)")
 	fs.Bool("edge", false, "run an edge for tunnels")
@@ -315,6 +317,9 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 	}
 	if !*noService && *dir != defaultState {
 		return commandError("system service requires default state directory")
+	}
+	if containers.ServerInstalled(*dir) {
+		return commandError("this machine runs Paperboat from " + settingsPath + ": change the file and run pbh apply")
 	}
 	if !*noService {
 		if err := servicePackageReady(filepath.Join(defaultBinaries, "pbh")); err != nil {
@@ -387,7 +392,7 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 	}
 	if !*noService {
 		// Before the containers start, so they log to the journal it sizes.
-		if _, err := containers.SetupJournal(ctx, out); err != nil {
+		if _, err := containers.SetupJournal(ctx, pbhSetting, out); err != nil {
 			return commandError("the log size setting is invalid: " + err.Error() + "; fix it and rerun pbh install")
 		}
 	}
@@ -436,7 +441,7 @@ func serve(ctx context.Context, dir string, out io.Writer, observe func(context.
 }
 
 func publicAddress(ctx context.Context) (string, error) {
-	addressURL := os.Getenv("PAPERBOAT_SELFHOST_ADDRESS_URL")
+	addressURL := pbhSetting(installation.AddressURL)
 	if addressURL == "" {
 		addressURL = defaultAddressURL
 	}

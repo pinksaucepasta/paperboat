@@ -192,7 +192,7 @@ func hostCommand(ctx context.Context, name string, args ...string) (string, erro
 // SetupJournal sizes the host journal that keeps the server, edge and relay logs, and reports whether their
 // containers log to it. A host without journald, or one that refuses the setting, gets json files and a warning on
 // out. Only an invalid limit is an error: it is the operator's explicit setting, so it is never silently replaced.
-func SetupJournal(ctx context.Context, out io.Writer) (bool, error) {
+func SetupJournal(ctx context.Context, setting func(string) string, out io.Writer) (bool, error) {
 	if info, err := os.Stat(journalSocket); err != nil || info.Mode()&os.ModeSocket == 0 {
 		fmt.Fprintln(out, "Logs: this host runs no journald; containers keep rotated json files (50 MB x 5), lost when a container is recreated.")
 		return false, nil
@@ -206,7 +206,7 @@ func SetupJournal(ctx context.Context, out io.Writer) (bool, error) {
 	if err != nil {
 		fmt.Fprintln(out, "Logs: could not read the free space of", disk+":", err)
 	}
-	limits, err := journalLimits(os.Getenv, string(previous), total)
+	limits, err := journalLimits(setting, string(previous), total)
 	if err != nil {
 		return false, err
 	}

@@ -92,9 +92,7 @@ func (h *serverHarness) install(ctx context.Context, image string, existing bool
 	c := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME,
 		Images: containers.ServerImages{Server: image, Proxy: "caddy:2"}}
 	in := serverInstall{dir: h.dir, config: c, previous: previous, existing: existing, upgrade: containers.DefaultUpgrade}
-	if secrets != nil { // a settings file naming exactly these secrets; nil keeps the installation's own
-		in.envFile = envFileChange{content: []byte("PAPERBOAT_DOMAIN=pb.example.test\n"), secrets: secrets}
-	}
+	in.envFile = envFileChange{content: []byte("PAPERBOAT_DOMAIN=pb.example.test\n"), secrets: secrets}
 	return applyServerInstall(ctx, in, false, io.Discard)
 }
 
@@ -168,7 +166,7 @@ func TestServerUpgradeThatServedIsNotRolledBackWhenHTTPSIsLate(t *testing.T) {
 	serverProbe = func(context.Context, string, *x509.CertPool) error { return io.ErrUnexpectedEOF }
 	ctx, cancel := context.WithTimeout(t.Context(), 1500*time.Millisecond)
 	defer cancel()
-	err := h.install(ctx, "example.test/server:2", true, previous, nil)
+	err := h.install(ctx, "example.test/server:2", true, previous, installSecrets("sk_1"))
 	if err == nil {
 		t.Fatal("an unreachable HTTPS endpoint reported success")
 	}

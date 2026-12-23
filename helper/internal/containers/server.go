@@ -80,7 +80,7 @@ func otherSlot(slot string) string {
 	return "a"
 }
 
-// ServerEnvFile holds the server's settings (pbh install --env-file, normalized: every secret as NAME_FILE naming a
+// ServerEnvFile holds what pbh apply made of the settings file for the server's containers (every secret as NAME_FILE naming a
 // file in ServerSecretsDir), owner-only.
 func ServerEnvFile(dir string) string { return filepath.Join(dir, "server", "env") }
 
