@@ -1919,6 +1919,7 @@ type LiveUserMachine struct {
 	DeviceTypeDetected             sql.NullString
 	DeviceTypeOverride             sql.NullString
 	ExitNodeOffered                bool
+	PresenceServer                 sql.NullString
 }
 
 type MachineControlRenewal struct {
@@ -2512,6 +2513,11 @@ type PolicyMigration struct {
 	Rule         int32
 }
 
+type PresenceServer struct {
+	ID     string
+	SeenAt time.Time
+}
+
 type PreviewDomain struct {
 	ID                            string
 	AccountID                     string
@@ -2951,6 +2957,13 @@ type SelfhostUpdateRequest struct {
 type ServiceAddressCounter struct {
 	Workspace string
 	Last      int32
+}
+
+type ServingEdge struct {
+	ScopeKind  string
+	ScopeID    string
+	Processes  string
+	Generation int64
 }
 
 type Session struct {
@@ -3797,6 +3810,7 @@ type UserMachine struct {
 	DeviceTypeDetected             sql.NullString
 	DeviceTypeOverride             sql.NullString
 	ExitNodeOffered                bool
+	PresenceServer                 sql.NullString
 }
 
 type UserMachineAccessSession struct {

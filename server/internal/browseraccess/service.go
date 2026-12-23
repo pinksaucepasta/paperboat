@@ -837,7 +837,7 @@ func applyPrincipal(ctx context.Context, tx *db.Tx, a authority, account string)
 		return a, ErrNotAuthorized
 	}
 	if a.ownerTeam != "" {
-		if err := teams.Lock(ctx, tx); err != nil {
+		if err := teams.LockReads(ctx, tx); err != nil {
 			return a, err
 		}
 		d, err := teams.AuthorizeTx(ctx, tx, account, a.ownerTeam, a.kind, a.id, "use")
@@ -861,7 +861,7 @@ func applyPrincipal(ctx context.Context, tx *db.Tx, a authority, account string)
 			}
 			return a, nil
 		}
-		if err := teams.Lock(ctx, tx); err != nil {
+		if err := teams.LockReads(ctx, tx); err != nil {
 			return a, err
 		}
 		d, err := teams.AuthorizeTx(ctx, tx, account, *ownerTeam, a.kind, a.id, "use")
@@ -900,7 +900,7 @@ func applyPrincipal(ctx context.Context, tx *db.Tx, a authority, account string)
 	}
 	var selected *authority
 	for _, id := range ids {
-		if err = teams.Lock(ctx, tx); err != nil {
+		if err = teams.LockReads(ctx, tx); err != nil {
 			return a, err
 		}
 		d, e := teams.AuthorizeTx(ctx, tx, account, id, a.kind, a.id, "use")

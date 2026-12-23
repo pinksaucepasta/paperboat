@@ -58,6 +58,13 @@ func (e staticFailure) Unwrap() error { return e.cause }
 // DefaultAdmissionLifetime bounds carrier dial handshakes, independently of signed credentials.
 const DefaultAdmissionLifetime = 10 * time.Minute
 
+// connectedDeadline is the stored deadline of a carrier that is up. The edge that holds it says when it ends, and an edge
+// that no longer reports loses its carriers (carriers_reported_at), so the machine has nothing to renew; the deadline counts
+// again from the moment the edge reports the carrier down. NetBird and Headscale likewise keep a connected peer connected
+// until its stream ends (~/ref/netbird management/server/store/sql_store_peer_connection.go, ~/ref/headscale
+// hscontrol/poll.go).
+var connectedDeadline = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+
 type Service struct {
 	DB                *db.DB
 	AdmissionLifetime time.Duration
@@ -145,12 +152,13 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 		}
 		previous := map[string]runtimewire.Admission{}
 		previousCapabilities := map[string][]string{}
+		connected := map[string]bool{} // the edge says the carrier is up
 		previewSessions := map[string]string{}
 		var generation uint64
 		var activeNode, activeEpoch string
 		// This route's own carrier row; Attach holds endpoints.LockMachine, so a second attach waits instead of failing
 		// here with 40001 (prod 2026-11-20: 10 in 30 min).
-		previousRows, err := tx.Query(ctx, `SELECT edge_node_id,admission,expires_at,process_id,generation,active,preview_session_id,agent_capabilities FROM runtime_carrier_attachments WHERE route_id=$1 FOR UPDATE`, route)
+		previousRows, err := tx.Query(ctx, `SELECT edge_node_id,admission,expires_at,process_id,generation,active,ready,preview_session_id,agent_capabilities FROM runtime_carrier_attachments WHERE route_id=$1 FOR UPDATE`, route)
 		if err != nil {
 			return err
 		}
@@ -159,9 +167,9 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 			var raw []byte
 			var expiresAt time.Time
 			var priorGeneration uint64
-			var active bool
+			var active, ready bool
 			var priorCapabilities []string
-			if err = previousRows.Scan(&nodeID, &raw, &expiresAt, &processID, &priorGeneration, &active, &previewSessionID, &priorCapabilities); err != nil {
+			if err = previousRows.Scan(&nodeID, &raw, &expiresAt, &processID, &priorGeneration, &active, &ready, &previewSessionID, &priorCapabilities); err != nil {
 				break
 			}
 			var a runtimewire.Admission
@@ -173,7 +181,7 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 				break
 			}
 			a.ExpiresAt = expiresAt.UTC() // a renewal moves only the column
-			previous[nodeID] = a
+			previous[nodeID], connected[nodeID] = a, ready
 			previousCapabilities[nodeID] = priorCapabilities
 			previewSessions[nodeID] = previewSessionID
 			if priorGeneration > generation {
@@ -315,15 +323,18 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 			encoded, _ := json.Marshal(binding)
 			hash := sha256.Sum256(encoded)
 			admission := runtimewire.Admission{Schema: runtimewire.Schema, Binding: binding, AttachmentGeneration: rowGeneration, ConfigContentHash: "sha256:" + hex.EncodeToString(hash[:]), EdgeEndpoints: edgeEndpoints(edge.endpoint, edge.tcp, edge.quic, edge.tunnelHost), Hostname: host, RouteKind: "runtime_https_wss", RouteRevision: uint64(revision), ExpiresAt: admission.Deadline(time.Now(), s.admissionLifetime())}
+			if same && connected[edge.node] {
+				admission.ExpiresAt = connectedDeadline
+			}
 			encoded, err = json.Marshal(admission)
 			if err != nil {
 				return err
 			}
-			// While the stored admission is the same apart from its deadline, return it: with 60 % of its lifetime left
-			// nothing is written, else only the deadline (the whole row is 3 KB, half of it certificates, and every machine
-			// renews one for each edge). A machine asks again 4 to 5 minutes after a renewal (runtimeattachment/pacing.go in
-			// cli), with 5 to 6 of the 10 minutes left, so that check renews; at half, most renewed nothing and a second one
-			// followed. Every reader sets its own deadline on the stored admission.
+			// While the stored admission is the same apart from its deadline, return it. A carrier that is up needs no new
+			// one (connectedDeadline); one that is not up yet gets one when less than 60 % is left, and only the deadline is
+			// written (the whole row is 3 KB, half of it certificates). A machine asks again 4 to 5 minutes later
+			// (runtimeattachment/pacing.go in cli), with 5 to 6 of the 10 minutes left, so that check renews; at half, most
+			// renewed nothing and a second one followed. Every edge answer sets its own deadline on the stored admission.
 			if same && slices.Equal(previousCapabilities[edge.node], capabilities) {
 				kept := admission
 				kept.ExpiresAt = prior.ExpiresAt
@@ -420,9 +431,18 @@ previous_until=CASE WHEN runtime_carrier_attachments.session_id<>EXCLUDED.sessio
 		}
 		// An active carrier its edge reports not ready gives way to the pair's other edge when that
 		// one is ready; otherwise the machine is unreachable although one of its edges serves it.
-		if ready, err := readyAt(activeNode, activeEpoch); activeNode != "" && err != nil {
-			return err
-		} else if activeNode != "" && !ready {
+		activeReady := false
+		if activeNode != "" {
+			if activeReady, err = readyAt(activeNode, activeEpoch); err != nil {
+				return err
+			}
+		}
+		if activeReady {
+			// Its edge reported it before it became the active one, or before these rows were rewritten, and says it once.
+			if err = syncActiveCarrier(ctx, tx, route, true); err != nil {
+				return err
+			}
+		} else if activeNode != "" {
 			for _, edge := range selected {
 				if edge.node == activeNode || !edge.terminal {
 					continue
@@ -493,38 +513,36 @@ func releaseMovedCarriers(ctx context.Context, tx *db.Tx, route string, kept []s
 // so in between they would answer the edge without its carriers (or as removals) and it would drop serving
 // routes (L42, staging drill F21-17). The refusal ends with the edge's next heartbeat, or at the verifier's
 // 2 minutes, after which the edge is refused as unknown until it heartbeats again.
-func (s *Service) refuseWhileReconnecting(ctx context.Context, edge previewattachment.PreviewEdgeIdentity) error {
-	var reconnecting bool
-	err := s.DB.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM control_tunnel_nodes n WHERE n.id=$1 AND n.process_epoch=$2
- AND n.state='ready' AND n.ready AND n.drain_deadline IS NULL AND n.last_heartbeat_at<=now()-interval '30 seconds')`,
-		edge.NodeID, edge.ProcessEpoch).Scan(&reconnecting)
+//
+// draining says that anything but a plain ready node asked: one whose carriers end at a moment nothing writes.
+func (s *Service) refuseWhileReconnecting(ctx context.Context, edge previewattachment.PreviewEdgeIdentity) (draining bool, err error) {
+	var serving, fresh, registered bool
+	err = s.DB.Pool().QueryRow(ctx, `SELECT coalesce(bool_and(n.state='ready' AND n.ready AND n.drain_deadline IS NULL),false),coalesce(bool_and(n.last_heartbeat_at>now()-interval '30 seconds'),false),coalesce(bool_and(n.registry_expires_at>now()),false)
+ FROM control_tunnel_nodes n WHERE n.id=$1 AND n.process_epoch=$2`, edge.NodeID, edge.ProcessEpoch).Scan(&serving, &fresh, &registered)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if reconnecting {
-		return ErrUnavailable
+	if serving && !fresh {
+		return false, ErrUnavailable
 	}
-	return nil
+	return !serving || !registered, nil
 }
 
 // beginPull checks a carrier pull and records what the edge serves.
-func (s *Service) beginPull(ctx context.Context, edge previewattachment.PreviewEdgeIdentity, capabilities []string) error {
+func (s *Service) beginPull(ctx context.Context, edge previewattachment.PreviewEdgeIdentity, capabilities []string) (draining bool, err error) {
 	if !runtimewire.ValidEdgeCapabilities(capabilities) {
-		return ErrInvalid
+		return false, ErrInvalid
 	}
-	if err := s.refuseWhileReconnecting(ctx, edge); err != nil {
-		return err
+	if draining, err = s.refuseWhileReconnecting(ctx, edge); err != nil || len(capabilities) == 0 {
+		return draining, err
 	}
-	if len(capabilities) == 0 {
-		return nil
-	}
-	return endpoints.RecordEdgeServes(ctx, s.DB.Pool(), edge.NodeID, edge.ProcessEpoch, runtimewire.HasCapability(capabilities, runtimewire.CapabilityTunnelEndpoints))
+	return draining, endpoints.RecordEdgeServes(ctx, s.DB.Pool(), edge.NodeID, edge.ProcessEpoch, runtimewire.HasCapability(capabilities, runtimewire.CapabilityTunnelEndpoints))
 }
 
 // Pull returns the edge's complete runtime snapshot: the runtime route admissions and, for an edge
 // that advertised runtimewire.CapabilityEndpoints, the endpoint routes riding on those carriers.
 func (s *Service) Pull(ctx context.Context, edge previewattachment.PreviewEdgeIdentity, capabilities []string) ([]runtimewire.Admission, error) {
-	if err := s.beginPull(ctx, edge, capabilities); err != nil {
+	if _, err := s.beginPull(ctx, edge, capabilities); err != nil {
 		return nil, err
 	}
 	rows, err := s.DB.Pool().Query(ctx, `SELECT admission FROM runtime_carrier_attachments WHERE edge_node_id=$1 AND edge_process_epoch=$2 AND route_id IN (SELECT paperboat.runtime_carriers_valid($1,$2,false)) ORDER BY route_id`, edge.NodeID, edge.ProcessEpoch)
@@ -576,7 +594,7 @@ func (s *Service) PullEndpoints(ctx context.Context, edge previewattachment.Prev
 	if !runtimewire.HasCapability(capabilities, runtimewire.CapabilityEndpoints) || !runtimewire.ValidEdgeCapabilities(capabilities) {
 		return runtimewire.Snapshot{}, ErrInvalid
 	}
-	if err := s.refuseWhileReconnecting(ctx, edge); err != nil {
+	if _, err := s.refuseWhileReconnecting(ctx, edge); err != nil {
 		return runtimewire.Snapshot{}, err
 	}
 	out := runtimewire.Snapshot{Schema: runtimewire.Schema}
@@ -651,7 +669,7 @@ func quietEndpointAnswer(a runtimewire.Snapshot) bool {
 func (s *Service) endpointDelta(ctx context.Context, edge previewattachment.PreviewEdgeIdentity, capabilities []string, since, page string, overlap time.Duration) (runtimewire.Snapshot, error) {
 	// Every read, including the one after a held wait: a heartbeat that lapsed meanwhile would turn the edge's own
 	// carriers into removals.
-	if err := s.refuseWhileReconnecting(ctx, edge); err != nil {
+	if _, err := s.refuseWhileReconnecting(ctx, edge); err != nil {
 		return runtimewire.Snapshot{}, err
 	}
 	expires := admission.Deadline(time.Now(), s.admissionLifetime())
@@ -738,19 +756,31 @@ const (
 	endpointOverlapHold = 500 * time.Millisecond
 )
 
+// StaleObservations is an Observe whose other observations were stored: these routes' were not, because their carrier or
+// assignment was replaced or is not valid yet. The edge reports them again. It is ErrStale.
+type StaleObservations struct{ Routes []string }
+
+func (e StaleObservations) Error() string        { return "runtime carrier observations are stale" }
+func (e StaleObservations) Is(target error) bool { return target == ErrStale }
+
+// Observe stores what an edge says about its carriers and endpoint routes. An edge sends what changed since its last report
+// (and everything now and then), so an empty report only says that it still reports.
 func (s *Service) Observe(ctx context.Context, edge previewattachment.PreviewEdgeIdentity, observations []runtimewire.Observation) error {
 	// A stale observation (its carrier was replaced) must not roll back the
-	// renewal of the edge's other carriers: those commit, then the edge hears 409.
+	// report of the edge's other carriers: those commit, then the edge hears which were not stored.
 	// Read committed: every write below is fenced by its own WHERE (generation,
 	// session, edge epoch, active), and serializable predicate locks on these hot
 	// rows made reports from both edges fail against heartbeats and attachments.
-	stale := false
+	var stale []string
 	if _, err := s.DB.Pool().Exec(ctx, `UPDATE control_tunnel_nodes SET carriers_reported_at=now() WHERE id=$1 AND process_epoch=$2 AND carriers_reported_at<now()-interval '30 seconds'`, edge.NodeID, edge.ProcessEpoch); err != nil {
 		return err
 	}
+	if len(observations) == 0 {
+		return nil
+	}
 	var down map[string][]string // account -> tunnels a lost carrier just made not ready
 	err := s.DB.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		stale, down = false, nil
+		stale, down = nil, nil
 		seen := map[string]bool{}
 		ids := make([]string, 0, len(observations))
 		for _, o := range observations {
@@ -772,23 +802,19 @@ func (s *Service) Observe(ctx context.Context, edge previewattachment.PreviewEdg
 		}
 		for _, o := range observations {
 			if endpointRoutes[o.RouteID] {
-				if _, err := endpoints.ObserveTx(ctx, tx, edge.NodeID, edge.ProcessEpoch, o, 0); err != nil {
-					return err
-				}
 				continue
 			}
-			// Edges repeat every observation every few seconds. An unchanged one is only read; that its
-			// edge still reports it is the node's carriers_reported_at.
+			// An unchanged one is only read; that its edge still reports is the node's carriers_reported_at.
 			state, found := states[o.RouteID]
 			if !found {
-				stale = true
+				stale = append(stale, o.RouteID)
 				continue
 			}
 			active, unchanged := state.active, state.set && state.ready == o.Ready && (!o.Ready || state.everReady)
 			if !unchanged {
-				err := tx.QueryRow(ctx, `UPDATE runtime_carrier_attachments SET ready=$6,ever_ready=ever_ready OR $6,observed_at=now() WHERE route_id=$1 AND generation=$2 AND session_id=$3 AND edge_node_id=$4 AND edge_process_epoch=$5 AND (NOT $6 OR paperboat.runtime_carrier_valid(route_id,edge_node_id,edge_process_epoch,false)) RETURNING active`, o.RouteID, o.AttachmentGeneration, o.SessionID, edge.NodeID, edge.ProcessEpoch, o.Ready).Scan(&active)
+				err := tx.QueryRow(ctx, `UPDATE runtime_carrier_attachments SET ready=$6,ever_ready=ever_ready OR $6,observed_at=now(),expires_at=CASE WHEN drain_until IS NOT NULL THEN expires_at WHEN $6 THEN $7 ELSE $8 END WHERE route_id=$1 AND generation=$2 AND session_id=$3 AND edge_node_id=$4 AND edge_process_epoch=$5 AND (NOT $6 OR paperboat.runtime_carrier_valid(route_id,edge_node_id,edge_process_epoch,false)) RETURNING active`, o.RouteID, o.AttachmentGeneration, o.SessionID, edge.NodeID, edge.ProcessEpoch, o.Ready, connectedDeadline, admission.Deadline(time.Now(), s.admissionLifetime())).Scan(&active)
 				if errors.Is(err, pgx.ErrNoRows) {
-					stale = true
+					stale = append(stale, o.RouteID)
 					continue
 				}
 				if err != nil {
@@ -804,21 +830,22 @@ func (s *Service) Observe(ctx context.Context, edge previewattachment.PreviewEdg
 			if !active || unchanged && !state.drifted {
 				continue
 			}
-			// The route and connector rows follow the active attachment's readiness. carrierStates
-			// checks them on every report (a route recreated by an update starts unapplied while its
-			// carrier is already ready); they are written only when they differ.
-			// Existing browser consumers retain their generation checks. Their queries
-			// additionally require a current observed attachment, so legacy observation
-			// writers cannot create readiness without a real carrier.
-			_, err = tx.Exec(ctx, `UPDATE control_connector_generations c SET state=CASE WHEN $2 THEN 'admitted' ELSE 'pending' END,edge_node_id=CASE WHEN $2 THEN a.edge_node_id ELSE NULL END,version=c.version+1,updated_at=now() FROM runtime_carrier_attachments a,control_routes r WHERE a.route_id=$1 AND a.active AND r.id=a.route_id AND c.environment_id=r.environment_id AND c.connector_id='runtime' AND c.machine_id=a.machine_id
- AND (c.state,c.edge_node_id) IS DISTINCT FROM (CASE WHEN $2 THEN 'admitted' ELSE 'pending' END,CASE WHEN $2 THEN a.edge_node_id ELSE NULL END)`, o.RouteID, o.Ready)
+			// The route and connector rows follow the active attachment's readiness.
+			if err := syncActiveCarrier(ctx, tx, o.RouteID, o.Ready); err != nil {
+				return err
+			}
+		}
+		// After the carriers: an endpoint route is ready only on a carrier that is.
+		for _, o := range observations {
+			if !endpointRoutes[o.RouteID] {
+				continue
+			}
+			_, stored, err := endpoints.ObserveTx(ctx, tx, edge.NodeID, edge.ProcessEpoch, o, 0)
 			if err != nil {
 				return err
 			}
-			_, err = tx.Exec(ctx, `UPDATE control_routes r SET applied_node_id=CASE WHEN $2 THEN a.edge_node_id ELSE NULL END,applied_revision=CASE WHEN $2 THEN a.route_revision ELSE 0 END,applied_generation=CASE WHEN $2 THEN c.generation ELSE 0 END,version=r.version+1,updated_at=now() FROM runtime_carrier_attachments a,control_connector_generations c WHERE r.id=$1 AND a.route_id=r.id AND a.active AND c.environment_id=r.environment_id AND c.connector_id='runtime' AND c.machine_id=a.machine_id
- AND (r.applied_node_id,r.applied_revision,r.applied_generation) IS DISTINCT FROM (CASE WHEN $2 THEN a.edge_node_id ELSE NULL END,CASE WHEN $2 THEN a.route_revision ELSE 0 END,CASE WHEN $2 THEN c.generation ELSE 0 END)`, o.RouteID, o.Ready)
-			if err != nil {
-				return err
+			if !stored {
+				stale = append(stale, o.RouteID)
 			}
 		}
 		return nil
@@ -826,9 +853,23 @@ func (s *Service) Observe(ctx context.Context, edge previewattachment.PreviewEdg
 	if err == nil {
 		s.refreshDownTunnels(ctx, down)
 	}
-	if err == nil && stale {
-		return ErrStale
+	if err == nil && len(stale) != 0 {
+		return StaleObservations{stale}
 	}
+	return err
+}
+
+// syncActiveCarrier makes a route's connector and route rows say what its active carrier's readiness is; they are written
+// only when they differ (a route recreated by an update starts unapplied while its carrier is already ready).
+// Existing browser consumers retain their generation checks. Their queries additionally require a current observed
+// attachment, so legacy observation writers cannot create readiness without a real carrier.
+func syncActiveCarrier(ctx context.Context, tx *db.Tx, route string, ready bool) error {
+	if _, err := tx.Exec(ctx, `UPDATE control_connector_generations c SET state=CASE WHEN $2 THEN 'admitted' ELSE 'pending' END,edge_node_id=CASE WHEN $2 THEN a.edge_node_id ELSE NULL END,version=c.version+1,updated_at=now() FROM runtime_carrier_attachments a,control_routes r WHERE a.route_id=$1 AND a.active AND r.id=a.route_id AND c.environment_id=r.environment_id AND c.connector_id='runtime' AND c.machine_id=a.machine_id
+ AND (c.state,c.edge_node_id) IS DISTINCT FROM (CASE WHEN $2 THEN 'admitted' ELSE 'pending' END,CASE WHEN $2 THEN a.edge_node_id ELSE NULL END)`, route, ready); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE control_routes r SET applied_node_id=CASE WHEN $2 THEN a.edge_node_id ELSE NULL END,applied_revision=CASE WHEN $2 THEN a.route_revision ELSE 0 END,applied_generation=CASE WHEN $2 THEN c.generation ELSE 0 END,version=r.version+1,updated_at=now() FROM runtime_carrier_attachments a,control_connector_generations c WHERE r.id=$1 AND a.route_id=r.id AND a.active AND c.environment_id=r.environment_id AND c.connector_id='runtime' AND c.machine_id=a.machine_id
+ AND (r.applied_node_id,r.applied_revision,r.applied_generation) IS DISTINCT FROM (CASE WHEN $2 THEN a.edge_node_id ELSE NULL END,CASE WHEN $2 THEN a.route_revision ELSE 0 END,CASE WHEN $2 THEN c.generation ELSE 0 END)`, route, ready)
 	return err
 }
 
