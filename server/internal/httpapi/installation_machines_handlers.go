@@ -11,7 +11,6 @@ import (
 	"time"
 
 	installed "github.com/pinksaucepasta/paperboat/server/internal/installation"
-	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
