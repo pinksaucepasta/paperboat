@@ -14,6 +14,16 @@ DECLARE
   owners text[];
   hosts text[];
 BEGIN
+  -- The access sessions first and the identities after, the order of every other writer of both.
+  IF cardinality(revoked) > 0 THEN
+    -- Materialised: joined directly, the planner may probe the sessions per access session with id = ANY (revoked) beside the
+    -- join key, and every probe sorts the array again (12 s for 20,000 sessions).
+    WITH s AS MATERIALIZED (SELECT id, revocation_reason FROM paperboat.cli_client_sessions WHERE id = ANY (revoked))
+    UPDATE paperboat.user_machine_access_sessions a
+    SET state = 'revoked', revoked_at = coalesce(a.revoked_at, now()), updated_at = now(),
+        revocation_reason = coalesce(a.revocation_reason, s.revocation_reason, 'client_revoked')
+    FROM s WHERE a.cli_client_session_id = s.id AND a.state = 'active' AND a.revoked_at IS NULL;
+  END IF;
   IF cardinality(ended) > 0 THEN
     WITH locked AS (
       SELECT n.user_id, n.endpoint_id FROM paperboat.peer_network_identities n
@@ -28,13 +38,6 @@ BEGIN
     PERFORM paperboat.advance_peer_network_identities(users, ids, true);
   END IF;
   IF cardinality(revoked) = 0 THEN RETURN NULL; END IF;
-  -- Materialised: joined directly, the planner may probe the sessions per access session with id = ANY (revoked) beside the
-  -- join key, and every probe sorts the array again (12 s for 20,000 sessions).
-  WITH s AS MATERIALIZED (SELECT id, revocation_reason FROM paperboat.cli_client_sessions WHERE id = ANY (revoked))
-  UPDATE paperboat.user_machine_access_sessions a
-  SET state = 'revoked', revoked_at = coalesce(a.revoked_at, now()), updated_at = now(),
-      revocation_reason = coalesce(a.revocation_reason, s.revocation_reason, 'client_revoked')
-  FROM s WHERE a.cli_client_session_id = s.id AND a.state = 'active' AND a.revoked_at IS NULL;
   owners := ARRAY(SELECT DISTINCT user_id FROM paperboat.cli_client_sessions WHERE id = ANY (revoked));
   hosts := ARRAY(
     SELECT m.id FROM paperboat.user_machines m
