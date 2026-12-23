@@ -19,6 +19,23 @@ String relativeTime(DateTime when, DateTime now) {
   return '${d.inDays ~/ 30} mo ago';
 }
 
+/// "We expect to be back around 14:30." in the phone's zone, with the date when it is another day; null without an end
+/// ahead. The words of shared/maintenance.
+String? expectedBack(DateTime? end, DateTime now) {
+  if (end == null || !end.isAfter(now)) return null;
+  const months = [
+    'January', 'February', 'March', 'April', 'May', 'June', //
+    'July', 'August', 'September', 'October', 'November', 'December',
+  ];
+  final at = end.toLocal();
+  final today = now.toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  final sameDay =
+      at.year == today.year && at.month == today.month && at.day == today.day;
+  final date = sameDay ? '' : ' on ${at.day} ${months[at.month - 1]}';
+  return 'We expect to be back around ${two(at.hour)}:${two(at.minute)}$date.';
+}
+
 /// "in 5 min", "in 3 h", "in 2 d"; "now" once [when] has passed.
 String untilText(DateTime when, DateTime now) {
   final d = when.difference(now);
