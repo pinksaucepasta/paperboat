@@ -1,6 +1,6 @@
 "use client"
 
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
 import { managesWorkspace, type Workspace } from "@/lib/api"
@@ -18,6 +18,8 @@ import { CopyRow } from "@/components/copy-button"
 import { ErrorMessage } from "@/components/error-reference"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { StatusDot } from "@/components/status-dot"
+import { NodeUsers } from "@/components/network/node-sharing"
+import { nodeUsersQuery } from "@/lib/node-sharing"
 import { ServerPortsSection } from "@/components/network/server-ports"
 import { ServerRuns, useOutage } from "@/components/network/server-runs"
 import { serverState } from "@/components/network/server-table"
@@ -44,6 +46,9 @@ export function ServerPanel({
   const state = serverState(server, useNow())
   const outage = useOutage(server, servers, workspace)
   const [removing, setRemoving] = useState(false)
+  // Removing it ends it for everyone who uses it, so the question names them.
+  const users = useQuery({ ...nodeUsersQuery(server.server_id), enabled: manage }).data ?? []
+  const others = users.length > 0 ? `Also used by ${users.map((user) => user.name).join(", ")}. ` : ""
   const lost = [outage("tunnels"), outage("relay")].filter(Boolean).join(" ")
   return (
     <>
@@ -63,6 +68,7 @@ export function ServerPanel({
         <ServerPortsSection server={server} manage={manage} />
         <Version server={server} manage={manage} />
         {manage && <Labels server={server} />}
+        {manage && <NodeUsers server={server} />}
         {manage && (
           <PanelSection title="Remove">
             <div className="flex items-center justify-between gap-4">
@@ -78,7 +84,7 @@ export function ServerPanel({
         open={removing}
         onOpenChange={setRemoving}
         title={`Remove ${server.name}?`}
-        description={`${lost ? `${lost} ` : ""}It stops at once. To delete Paperboat from it, run “sudo pbh uninstall --remove-data --confirm-remove-data” there.`}
+        description={`${others}${lost ? `${lost} ` : ""}It stops at once. To delete Paperboat from it, run “sudo pbh uninstall --remove-data --confirm-remove-data” there.`}
         action="Remove server"
         pending="Removing…"
         confirmName={server.name}
