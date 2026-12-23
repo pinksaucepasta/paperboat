@@ -442,7 +442,7 @@ func trackerIssues(service *operatorreporting.Service) http.Handler {
 			return
 		}
 		if err != nil {
-			writeError(w, r, 503, "operator_unavailable", "The error tracker did not answer. Try again in a minute.", err)
+			writeError(w, r, 503, "operator_evidence_unavailable", "The error tracker did not answer. Try again in a minute.", err)
 			return
 		}
 		writeJSON(w, 200, SuccessResponse{Data: page})
