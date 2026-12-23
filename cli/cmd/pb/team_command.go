@@ -150,8 +150,26 @@ func checkTeamSeats(ctx context.Context, client *api.Client, seats int) error {
 	return nil
 }
 
+// createTeamWithoutSeats makes the team at once: a server with its own accounts sells nothing.
+func createTeamWithoutSeats(c *cobra.Command, client *api.Client, team string) error {
+	for _, flag := range []string{"seats", "interval", "accept-terms", "no-wait", "wait-timeout"} {
+		if c.Flags().Changed(flag) {
+			return localArgumentError("--" + flag + " is for a server that sells seats; this one has none to buy")
+		}
+	}
+	sum := sha256.Sum256([]byte("team-create\x00" + team))
+	if _, err := client.CreateTeam(c.Context(), api.TeamCreateRequest{OperationID: "operation_" + hex.EncodeToString(sum[:16]), TeamID: team}); err != nil {
+		return teamCreateFailure(err)
+	}
+	if jsonOutput, _ := c.Flags().GetBool("json"); jsonOutput {
+		return json.NewEncoder(c.OutOrStdout()).Encode(map[string]any{"team_id": team, "state": "active"})
+	}
+	_, err := fmt.Fprintf(c.OutOrStdout(), "Team %s is ready. Invite people with `pb team invite %s <address>`.\n", team, team)
+	return err
+}
+
 func teamCreateCommand() *cobra.Command {
-	c := &cobra.Command{Use: "create <team>", Short: "Create a team by paying for its seats", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(c *cobra.Command, args []string) error {
+	c := &cobra.Command{Use: "create <team>", Short: "Create a team", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(c *cobra.Command, args []string) error {
 		if !validTeamCLIIdentifier(args[0]) {
 			return localArgumentError("team must be a valid identifier")
 		}
@@ -167,6 +185,11 @@ func teamCreateCommand() *cobra.Command {
 		client, err := backendForCommand(c)
 		if err != nil {
 			return err
+		}
+		if configuration, err := client.ClientConfiguration(c.Context()); err != nil {
+			return err
+		} else if slices.Contains(configuration.Features, serverfeature.OwnAccounts) {
+			return createTeamWithoutSeats(c, client, args[0])
 		}
 		if err := checkTeamSeats(c.Context(), client, seats); err != nil {
 			return err

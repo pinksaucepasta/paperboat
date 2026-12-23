@@ -231,6 +231,15 @@ func (s *Service) endSignInsTx(ctx context.Context, tx *db.Tx, userID, keep stri
 	return operatorauth.EndSessionsTx(ctx, tx, userID)
 }
 
+// OperatorChangedTx ends an admin's sign-ins after they changed their password or second factor in the admin panel, whose own
+// sessions operatorauth ends, and tells them.
+func (s *Service) OperatorChangedTx(ctx context.Context, tx *db.Tx, userID string) error {
+	if err := s.Devices.EndSignInsTx(ctx, tx, userID, ""); err != nil {
+		return err
+	}
+	return s.NoticeTx(ctx, tx, userID, "Your password or second factor was changed")
+}
+
 // floor waits until the answer took as long as it takes for any address.
 func floor(ctx context.Context, start time.Time) {
 	select {

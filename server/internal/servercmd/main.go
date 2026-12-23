@@ -2,6 +2,7 @@
 package servercmd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,11 +16,14 @@ import (
 	"syscall"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/app"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/mintwithdrawal"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/signin"
+	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
@@ -75,7 +79,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}
 }
 
-const adminUsage = "usage: paperboat-server admin mint-key withdraw [flags] | admin operator-setup-token [-config path]"
+const adminUsage = "usage: paperboat-server admin mint-key withdraw [flags] | admin operator-setup-token [-config path] | admin link [-email address] [-reset-second-factor] [-config path]"
 
 // runAdminWithdrawMintKey takes a mint signing key out of service on every running server (F21-08).
 func runAdminWithdrawMintKey(args []string, stdout, stderr io.Writer) error {
@@ -114,6 +118,9 @@ func runAdmin(args []string, stdout, stderr io.Writer) error {
 	if len(args) > 0 && args[0] == "operator-setup-token" {
 		return runAdminOperatorSetupToken(args[1:], stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "link" {
+		return runAdminLink(args[1:], stdout, stderr)
+	}
 	if len(args) < 2 {
 		return errors.New(adminUsage)
 	}
@@ -123,6 +130,63 @@ func runAdmin(args []string, stdout, stderr io.Writer) error {
 	default:
 		return errors.New(adminUsage)
 	}
+}
+
+// runAdminLink prints a one-time link into the admin panel (`pbh admin link`): for the first admin while there is none,
+// otherwise a sign-in for an admin who is locked out. Whoever can run this has the server's machine, so it asks nothing.
+func runAdminLink(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("admin link", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	configPath := fs.String("config", "", "path to JSON config file")
+	email := fs.String("email", "", "the admin's address; PAPERBOAT_OPERATOR_EMAIL when left out")
+	reset := fs.Bool("reset-second-factor", false, "also remove the admin's second factor; they set up a new one")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return errors.New(adminUsage)
+	}
+	cfg, err := loadConfig(*configPath)
+	if err != nil {
+		return err
+	}
+	if err = cfg.Validate(); err != nil {
+		return err
+	}
+	address := cmp.Or(strings.TrimSpace(*email), cfg.OperatorBootstrapEmail)
+	if address == "" || cfg.HTTP.AdminOrigin == "" {
+		return errors.New("name the admin with -email (or set PAPERBOAT_OPERATOR_EMAIL), and set PAPERBOAT_ADMIN_ORIGIN or PAPERBOAT_DOMAIN")
+	}
+	store, err := db.Open(cfg.Database)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	var link string
+	var made signinlinks.Link
+	err = store.InTx(context.Background(), func(ctx context.Context, tx *db.Tx) error {
+		// The hosted service has operators apart from people, who have no such link.
+		var own bool
+		if err := tx.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM operator_accounts WHERE user_id IS NULL)`).Scan(&own); err != nil {
+			return err
+		}
+		if !own {
+			return errors.New("this server's admins are not accounts of its own; use admin operator-setup-token")
+		}
+		var err error
+		if link, made, err = signin.AdminLinkTx(ctx, tx, cfg.HTTP.AdminOrigin, address, *reset); err != nil {
+			return err
+		}
+		return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "sign_in.admin_link_created", ResourceType: "sign_in", ResourceID: made.Kind})
+	})
+	if errors.Is(err, signin.ErrNotFound) {
+		return fmt.Errorf("no admin has the address %s; name one with -email", address)
+	}
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(stdout, "%s\nIt works once, for one hour, from any address. Give it to nobody else.\n", link)
+	return err
 }
 
 // runAdminOperatorSetupToken prints what the first operator enters on the admin panel's sign-in page.
@@ -308,6 +372,7 @@ Usage:
   paperboat-server schema [-config path]
   paperboat-server admin mint-key withdraw [flags]
   paperboat-server admin operator-setup-token [-config path]
+  paperboat-server admin link [-email address] [-reset-second-factor] [-config path]
   paperboat-server maintenance on|off|status [-text TEXT] [-until TIME] [-config path]
   paperboat-server enroll-node -region R -instance slot-NN -host H -config-out PATH
 `)

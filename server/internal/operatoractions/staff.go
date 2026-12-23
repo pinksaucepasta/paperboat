@@ -57,11 +57,17 @@ func inputFits(kind string, in Input) bool {
 	return in.Revision == 0 && !in.Legal && (create || (in.Email == "" && in.Role == "")) && (revoke || in.SessionID == "") && (!revoke || in.SessionID != "") && (!create || (in.Email != "" && in.Role != ""))
 }
 
-func staffAction(ctx context.Context, tx *db.Tx, actor, kind, target string, in Input, out *Result) error {
+func (s *Service) staffAction(ctx context.Context, tx *db.Tx, actor, kind, target string, in Input, out *Result) error {
 	var err error
 	switch kind {
 	case "operator_create":
 		var invitation operatorauth.Invitation
+		if s.ownAccounts {
+			if invitation, err = operatorauth.InviteAccountTx(ctx, tx, in.Email, in.Role); err == nil {
+				*out = Result{ResourceID: invitation.OperatorID, State: "active"}
+			}
+			break
+		}
 		if invitation, err = operatorauth.InviteTx(ctx, tx, in.Email, in.Role); err == nil {
 			expires := invitation.ExpiresAt
 			*out = Result{ResourceID: invitation.OperatorID, State: "invited", SetupToken: invitation.Token, ExpiresAt: &expires}

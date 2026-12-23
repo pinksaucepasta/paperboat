@@ -24,6 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/accountdeletion"
 	"github.com/pinksaucepasta/paperboat/server/internal/accountprefs"
 	"github.com/pinksaucepasta/paperboat/server/internal/activity"
+	"github.com/pinksaucepasta/paperboat/server/internal/agenttokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/announcements"
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
@@ -59,6 +60,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/releaseauthority"
 	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
+	"github.com/pinksaucepasta/paperboat/server/internal/signin"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
@@ -1044,6 +1046,9 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 	}
 	if opts.SignIn != nil {
 		registerOwnAccounts(mux, opts)
+		if opts.AgentTokens != nil {
+			registerAgentTokens(mux, opts)
+		}
 	} else {
 		mux.HandleFunc("GET /v1/auth/workos/state", SignInState(opts.Auth))
 		mux.HandleFunc("POST /v1/auth/workos/callback", SignInCallback(opts.Auth))

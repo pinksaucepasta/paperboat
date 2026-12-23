@@ -32,6 +32,7 @@ CREATE TABLE paperboat.agent_tokens (
  consent_id text NOT NULL,
  user_id text NOT NULL REFERENCES paperboat.users(id) ON DELETE CASCADE,
  client_id text NOT NULL REFERENCES paperboat.agent_clients(client_id) ON DELETE CASCADE,
+ created_at timestamptz NOT NULL DEFAULT now(),
  used_at timestamptz, -- a refresh token is good for one exchange
  expires_at timestamptz NOT NULL
 );

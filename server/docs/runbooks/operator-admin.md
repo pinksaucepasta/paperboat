@@ -34,6 +34,11 @@ revokes it. Operator sessions last eight hours. Five failed passwords (or
 second-factor codes, together) lock an account for fifteen minutes and end its
 pending sessions.
 
+On a server with its own accounts (no `server/ee`) an admin is a person of that server and signs in to the admin panel with
+the same password and second factor. `paperboat-server admin link` prints a one-time link for the first admin, and later one
+for an admin who is locked out: it works for an hour, from any address, and `-reset-second-factor` also removes the second
+factor. Such a server has no setup token.
+
 ### Second factor (required)
 
 The password step alone gives only a pending session (15 minutes) that the API

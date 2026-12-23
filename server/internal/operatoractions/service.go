@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 )
@@ -90,7 +91,11 @@ type Service struct {
 	audit       *audit.Writer
 	mail        config.TransactionalMail
 	mailEnabled bool
+	ownAccounts bool
 }
+
+// UseOwnAccounts: whoever joins the admin panel is an account of this server already.
+func (s *Service) UseOwnAccounts() { s.ownAccounts = true }
 
 func NewService(store *db.DB) *Service { return &Service{store: store, audit: audit.NewWriter(store)} }
 
@@ -200,7 +205,7 @@ func (s *Service) Execute(ctx context.Context, actorID, key, kind, target, reaso
 				return err
 			}
 		case "operator_create", "operator_disable", "operator_enable", "operator_mfa_reset", "operator_sessions_revoke":
-			if err = staffAction(ctx, tx, actorID, kind, target, input, &result); err != nil {
+			if err = s.staffAction(ctx, tx, actorID, kind, target, input, &result); err != nil {
 				return err
 			}
 		case "publication_block", "publication_unblock":
@@ -347,6 +352,9 @@ func accountAction(ctx context.Context, tx *db.Tx, actor, target string, ban boo
 		version++
 	}
 	if ban {
+		if err := operatorauth.AccountEndsTx(ctx, tx, target); err != nil {
+			return mapStaffError(err) // the last admin stays
+		}
 		if err := revokeUserAuthority(ctx, tx, target, "account_suspended"); err != nil {
 			return err
 		}
@@ -376,6 +384,11 @@ func revokeUserAuthority(ctx context.Context, tx *db.Tx, target, reason string) 
 		{`UPDATE recipes SET revoked_at=now(),revoked_by=$2 WHERE account_id=$1 AND revoked_at IS NULL`, true},
 		{`UPDATE device_grants SET state='denied',denied_at=coalesce(denied_at,now()),version=version+1 WHERE user_id=$1 AND state IN('pending','approved')`, false},
 		{`UPDATE user_machine_access_sessions SET state='revoked',revoked_at=coalesce(revoked_at,now()),revocation_reason=$2,updated_at=now() WHERE user_id=$1 AND state='active'`, true},
+		// A server with its own accounts.
+		{`DELETE FROM pending_sign_ins WHERE user_id=$1`, false},
+		{`DELETE FROM sign_in_links WHERE user_id=$1`, false},
+		{`DELETE FROM agent_tokens WHERE user_id=$1`, false},
+		{`DELETE FROM agent_consents WHERE user_id=$1`, false},
 	} {
 		args := []any{target}
 		if statement.withReason {
