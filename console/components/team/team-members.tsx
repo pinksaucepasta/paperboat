@@ -1,11 +1,11 @@
 "use client"
 
 import { CaretDownIcon, CrownSimpleIcon, SignOutIcon, UserMinusIcon } from "@phosphor-icons/react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { useState } from "react"
-import { meQuery, useApiQuery, useWorkspace, workspacesQuery, type Me, type Workspace } from "@/lib/api"
+import { clientConfigQuery, meQuery, useApiQuery, useWorkspace, workspacesQuery, type Me, type Workspace } from "@/lib/api"
 import { billingKey, billingQuery, notLiveTitle, seatsUsedLabel } from "@/lib/billing"
 import {
   changeTeamMachine,
@@ -20,6 +20,7 @@ import {
   teamAction,
   teamInvitationsQuery,
   teamLive,
+  teamPageLink,
   teamQuery,
   type Team,
   type TeamInvitation,
@@ -28,7 +29,7 @@ import {
 } from "@/lib/teams"
 import { setWorkspace } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
-import { CopyButton } from "@/components/copy-button"
+import { CopyButton, useCopy } from "@/components/copy-button"
 import { InviteDialog } from "@/components/team/invite-dialog"
 import { TeamSecurity } from "@/components/team/team-security"
 import { TeamStorage } from "@/components/team/team-storage"
@@ -55,6 +56,8 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
+import { ListHead, ListRow, ListTable } from "@/components/list-table"
+import { PageTitle } from "@/components/page-main"
 
 /**
  * Who can do what, from the server's rules (teams/service.go Mutate, teams-business.md). A member
@@ -339,7 +342,7 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
       <header className="flex flex-wrap items-center gap-4">
         <TeamAvatar name={workspace.name} />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{workspace.name}</h1>
+          <PageTitle>{workspace.name}</PageTitle>
           <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
             {/* Members, then seats: two lines on a phone, like the loaded header. */}
             <Skeleton className="my-1 h-3.5 w-20" />
@@ -369,7 +372,7 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
           />
           <div className="flex flex-col gap-3">
             <ListToolbar search={{ value: "", onChange: () => {}, placeholder: "Search by name or email" }} />
-            <table className="w-full table-fixed text-sm">
+            <ListTable>
               {membersHead}
               <tbody className="divide-y divide-divider">
                 <TableRowsSkeleton
@@ -382,7 +385,7 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
                   ]}
                 />
               </tbody>
-            </table>
+            </ListTable>
           </div>
         </section>
       ) : (
@@ -435,14 +438,12 @@ const membersHead = (
         <col className="hidden w-36 md:table-column" />
         <col className="w-12" />
       </colgroup>
-      <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-        <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+      <ListHead>
           <th>Member</th>
           <th>Role</th>
           <th className="hidden md:table-cell">Joined</th>
           <th aria-label="Actions" />
-        </tr>
-      </thead>
+        </ListHead>
   </>
 )
 
@@ -460,7 +461,7 @@ function MembersTable({
   actor: TeamRole
 }) {
   return (
-    <table className="w-full table-fixed text-sm">
+    <ListTable>
       {membersHead}
       <tbody className="divide-y divide-divider">
         {members.map((member) => (
@@ -477,7 +478,7 @@ function MembersTable({
       {members.length === 0 && (
         <caption className="caption-bottom py-12 text-sm text-muted-foreground">No members match</caption>
       )}
-    </table>
+    </ListTable>
   )
 }
 
@@ -570,7 +571,7 @@ function MemberRow({
     </>
   )
   const row = (actions: React.ReactNode) => (
-    <tr className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3">
+    <ListRow>
       <td>
         <Person email={email} name={member.display_name} you={you} />
       </td>
@@ -612,7 +613,7 @@ function MemberRow({
         {member.joined_at ? <Time iso={member.joined_at} relative /> : "—"}
       </td>
       <td className="text-right">{actions}</td>
-    </tr>
+    </ListRow>
   )
   if (!entries.length) return row(null)
   return <RowMenus label={`Actions for ${who}`} entries={entries} dialogs={dialogs} row={row} />
@@ -640,24 +641,23 @@ function InvitationsTable({
     onSuccess: refresh,
     onError: (error) => errorToast("The invitation wasn’t sent again", error),
   })
+  const mailOff = useQuery(clientConfigQuery).data?.mail_enabled === false
   return (
-    <table className="w-full table-fixed text-sm">
+    <ListTable>
       <colgroup>
         <col />
         <col className="hidden w-28 sm:table-column" />
         <col className="hidden w-28 md:table-column" />
         <col className="hidden w-28 md:table-column" />
-        <col className="w-40" />
+        <col className="w-44" />
       </colgroup>
-      <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-        <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+      <ListHead>
           <th>Email</th>
           <th className="hidden sm:table-cell">Role</th>
           <th className="hidden md:table-cell">Invited by</th>
           <th className="hidden md:table-cell">Expires</th>
           <th aria-label="Actions" />
-        </tr>
-      </thead>
+        </ListHead>
       <tbody className="divide-y divide-divider">
         {invitations.map((invitation) => {
           const by =
@@ -681,14 +681,18 @@ function InvitationsTable({
                 <Time iso={invitation.expires_at} relative />
               </td>
               <td className="text-right">
-                <Button
-                  variant="ghost"
-                  disabled={!teamLive.mail || resend.isPending}
-                  title={teamLive.mail ? "Send the email again; the invitation gets 30 more days" : notLiveTitle}
-                  onClick={() => resend.mutate(invitation.invitation_id)}
-                >
-                  Resend
-                </Button>
+                {mailOff ? (
+                  <CopyInviteLink />
+                ) : (
+                  <Button
+                    variant="ghost"
+                    disabled={!teamLive.mail || resend.isPending}
+                    title={teamLive.mail ? "Send the email again; the invitation gets 30 more days" : notLiveTitle}
+                    onClick={() => resend.mutate(invitation.invitation_id)}
+                  >
+                    Resend
+                  </Button>
+                )}
                 <Button
                   variant="ghost"
                   disabled={revoke.isPending}
@@ -704,7 +708,17 @@ function InvitationsTable({
       {invitations.length === 0 && (
         <caption className="caption-bottom py-12 text-sm text-muted-foreground">No pending invitations</caption>
       )}
-    </table>
+    </ListTable>
+  )
+}
+
+/** In place of Resend on a server that sends no email. */
+function CopyInviteLink() {
+  const { copied, copy } = useCopy(teamPageLink())
+  return (
+    <Button variant="ghost" onClick={copy}>
+      {copied ? "Copied" : "Copy link"}
+    </Button>
   )
 }
 
@@ -712,7 +726,7 @@ const deliveryLabels = {
   queued: "Sending email…",
   sent: "Email sent",
   failed: "Email failed, resend it",
-  unconfigured: "Email not set up, share the link",
+  unconfigured: "Not emailed",
 } as const
 
 /** Whether the invitation email went out, under the address (Resend via the server's outbox). */

@@ -46,7 +46,12 @@ func teamActivityCommand() *cobra.Command {
 		}
 		for _, e := range page.Items {
 			actor := e.Actor.Email
-			if actor == "" {
+			switch {
+			case e.Actor.Kind == "operator":
+				actor = "Paperboat"
+			case e.Actor.Kind == "agent":
+				actor += " (AI agent)"
+			case actor == "":
 				actor = e.Actor.Kind
 			}
 			line := fmt.Sprintf("%s\t%s\t%s\t%s", e.OccurredAt.Format(time.RFC3339), actor, e.Action, e.Result)
@@ -74,15 +79,15 @@ func teamActivityCommand() *cobra.Command {
 }
 
 func teamActivityExportCommand() *cobra.Command {
-	c := &cobra.Command{Use: "export <team>", Short: "Export the team audit log as CSV or JSON", Long: "Download every audit log event that matches the filters, newest first, as a CSV file or a JSON array, for an archive or a SIEM. The same filters as pb team activity apply. The file is written to a temporary name and renamed when complete, so a failed download never leaves a partial file. Each export is itself recorded in the audit log.", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(c *cobra.Command, args []string) error {
+	c := &cobra.Command{Use: "export <team>", Short: "Export the team audit log as CSV or JSON lines", Long: "Download every audit log event that matches the filters, newest first, as a CSV file or as one JSON object per line, for an archive or a SIEM. The same filters as pb team activity apply. The file is written to a temporary name and renamed when complete, so a failed download never leaves a partial file. Each export is itself recorded in the audit log.", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(c *cobra.Command, args []string) error {
 		filters, err := activityFilters(c, args[0])
 		if err != nil {
 			return err
 		}
 		format, _ := c.Flags().GetString("format")
 		output, _ := c.Flags().GetString("output")
-		if format != "csv" && format != "json" {
-			return localArgumentError("--format must be csv or json")
+		if format != "csv" && format != "jsonl" {
+			return localArgumentError("--format must be csv or jsonl")
 		}
 		if output == "" {
 			return localArgumentError("choose a file with -o <file>, or -o - for standard output")
@@ -118,7 +123,7 @@ func teamActivityExportCommand() *cobra.Command {
 		return err
 	}}
 	activityFilterFlags(c)
-	c.Flags().String("format", "csv", "csv or json")
+	c.Flags().String("format", "csv", "csv or jsonl")
 	c.Flags().StringP("output", "o", "", "file to write, or - for standard output")
 	return c
 }

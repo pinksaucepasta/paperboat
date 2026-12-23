@@ -36,6 +36,7 @@ import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
+import { ListHead, ListRow, ListTable } from "@/components/list-table"
 
 /*
  * Domains you add to the workspace once (ngrok reserved domains, Vercel team domains), each for one purpose. For tunnels:
@@ -93,15 +94,13 @@ const columns = (
       <col className="w-[24%]" />
       <col className="w-12" />
     </colgroup>
-    <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-      <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+    <ListHead>
         <th>Domain</th>
         <th className="hidden sm:table-cell">Access</th>
         <th className="hidden md:table-cell">Used by</th>
         <th>Status</th>
         <th aria-label="Actions" />
-      </tr>
-    </thead>
+      </ListHead>
   </>
 )
 
@@ -137,7 +136,7 @@ export function DomainList() {
       />
 
       {(list.isPending || (list.data && list.data.length > 0)) && (
-        <table className="w-full table-fixed text-sm">
+        <ListTable>
           {columns}
           <tbody className="divide-y divide-divider border-b border-divider">
             {list.isPending ? (
@@ -157,7 +156,7 @@ export function DomainList() {
               ))
             )}
           </tbody>
-        </table>
+        </ListTable>
       )}
       {list.isError && <LoadError what="domains" error={list.error} retry={() => list.refetch()} />}
       {list.data?.length === 0 && (
@@ -204,7 +203,7 @@ function DomainRow({ domain, onOpen }: { domain: WorkspaceDomain; onOpen: () => 
       label={`Actions for ${domain.hostname}`}
       entries={menu}
       row={(actions) => (
-        <tr className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3">
+        <ListRow>
           <td>
             <button
               type="button"
@@ -222,7 +221,7 @@ function DomainRow({ domain, onOpen }: { domain: WorkspaceDomain; onOpen: () => 
             <State tone={status.tone} label={status.label} />
           </td>
           <td className="text-right">{actions}</td>
-        </tr>
+        </ListRow>
       )}
       dialogs={<RemoveDomain domain={domain} open={removing} onOpenChange={setRemoving} />}
     />

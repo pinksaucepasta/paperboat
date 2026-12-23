@@ -1,0 +1,106 @@
+"use client"
+
+import { ArrowsClockwiseIcon, DownloadSimpleIcon, MapPinIcon, PauseIcon, PlayIcon, TrashIcon } from "@phosphor-icons/react"
+import { useState } from "react"
+import { ActionDialog } from "@/components/action-dialog"
+import { TextField } from "@/components/fields"
+import { copyAction, type DialogControl, type RowAction } from "@/components/row-menu"
+import { operatorAction, type ActionHeaders } from "@/lib/api"
+import { count } from "@/lib/format"
+import { stateOf, sum, updateOf, type Node, type Server } from "@/lib/servers"
+
+/** One action on both jobs of a server, one after the other; each keeps its own retry key, so trying again repeats nothing. */
+async function onEach(nodes: Node[], h: ActionHeaders, action: string, body: (n: Node) => object = (n) => ({ revision: n.revision })) {
+  for (const n of nodes) await operatorAction("POST", `/v1/admin/nodes/${encodeURIComponent(n.id)}/${action}`, { ...h, target: n.id, key: `${h.key}-${n.id}`.slice(0, 128) }, body(n))
+}
+
+function CityDialog({ server, ...control }: { server: Server } & DialogControl) {
+  const [city, setCity] = useState(server.nodes.find((n) => n.site)?.site ?? "")
+  return (
+    <ActionDialog {...control} title={`City of ${server.name}`} target={server.nodes[0].id} submitLabel="Save" valid={city.trim() !== ""} run={(h) => onEach(server.nodes, h, "site", () => ({ site: city.trim() }))}>
+      <TextField label="City" value={city} onChange={setCity} maxLength={80} hint="Users see it beside the region." />
+    </ActionDialog>
+  )
+}
+
+/** What an admin can do to one of our servers. */
+export function serverActions(server: Server): RowAction[] {
+  const { nodes, installations, name, host } = server
+  const state = stateOf(server)
+  const update = updateOf(server)
+  const machines = sum(nodes, (n) => n.carriers)
+  const target = nodes[0]?.id ?? installations[0]?.installation_id ?? host
+  const out = state === "out" || state === "emptying"
+  // Every job of a server has its own update request.
+  // Two servers can be in one city: what is typed must name one of them.
+  const label = host.split(".")[0] || name
+  const waiting = installations.filter((i) => i.update_available)
+  return [
+    ...(out
+      ? [{ key: "resume", label: "Put back in service", icon: PlayIcon, dialog: (c: DialogControl) => <ActionDialog {...c} title={`Put ${name} back in service?`} description="It takes machines again as soon as it answers." target={target} submitLabel="Put back" run={(h) => onEach(nodes, h, "resume")} /> }]
+      : []),
+    ...(update.available && !update.running
+      ? [
+          {
+            key: "update",
+            label: `Update to ${update.available}`,
+            icon: DownloadSimpleIcon,
+            dialog: (c: DialogControl) => (
+              <ActionDialog
+                {...c}
+                title={`Update ${name} to ${update.available}?`}
+                description="It starts within a minute and goes back to the old version by itself if the new one does not work."
+                target={target}
+                submitLabel="Update"
+                run={async (h) => {
+                  for (const i of waiting) await operatorAction("POST", `/v1/admin/selfhost/installations/${encodeURIComponent(i.installation_id)}/update`, { ...h, target: i.installation_id, key: `${h.key}-${i.installation_id}`.slice(0, 128) })
+                }}
+              />
+            ),
+          },
+        ]
+      : []),
+    ...(nodes.length > 0
+      ? [
+          { key: "city", label: "Set city", icon: MapPinIcon, dialog: (c: DialogControl) => <CityDialog {...c} server={server} /> },
+          { key: "check", label: "Check public address again", icon: ArrowsClockwiseIcon, dialog: (c: DialogControl) => <ActionDialog {...c} title={`Check the public address of ${name}?`} description="We try to reach it from outside, as visitors do." target={target} submitLabel="Check" run={(h) => onEach(nodes.filter((n) => n.ready), h, "verify-ingress")} /> },
+        ]
+      : []),
+    copyAction("address", host),
+    ...(nodes.length > 0 && !out
+      ? [
+          {
+            key: "drain",
+            label: "Take out of service",
+            icon: PauseIcon,
+            destructive: true,
+            dialog: (c: DialogControl) => (
+              <ActionDialog {...c} title={`Take ${name} out of service?`} description={`${machines > 0 ? `${count(machines, "machine moves", "machines move")} to other servers within 90 seconds. ` : ""}You can put it back.`} target={target} destructive reason submitLabel="Take out" run={(h) => onEach(nodes, h, "drain-move")} />
+            ),
+          },
+        ]
+      : []),
+    {
+      key: "remove",
+      label: "Remove server",
+      icon: TrashIcon,
+      destructive: true,
+      dialog: (c) => (
+        <ActionDialog
+          {...c}
+          title={`Remove ${label}?`}
+          description={`${machines > 0 ? `${count(machines, "machine still uses", "machines still use")} it and lose it now: take it out of service first. ` : ""}It can’t come back; add it again as a new server. Uninstall it on the server afterwards.`}
+          target={target}
+          destructive
+          reason
+          confirmName={label}
+          submitLabel="Remove"
+          run={async (h) => {
+            await onEach(nodes, h, "retire")
+            for (const i of installations) await operatorAction("DELETE", `/v1/admin/selfhost/installations/${encodeURIComponent(i.installation_id)}`, { ...h, target: i.installation_id, key: `${h.key}-${i.installation_id}`.slice(0, 128) })
+          }}
+        />
+      ),
+    },
+  ]
+}

@@ -41,7 +41,8 @@ func workspacePaths(t *testing.T) []string {
 	var out []string
 	for _, line := range routerSource(t) {
 		m := routePathPattern.FindStringSubmatch(line.text)
-		if m == nil || strings.HasPrefix(m[2], "/v1/admin/") {
+		// The areas of an API token (api_token_permissions.go) name whole groups of routes by a prefix, not a route.
+		if m == nil || strings.HasPrefix(m[2], "/v1/admin/") || strings.HasSuffix(m[2], "/") && strings.HasSuffix(line.file, "api_token_permissions.go") {
 			continue
 		}
 		names := false

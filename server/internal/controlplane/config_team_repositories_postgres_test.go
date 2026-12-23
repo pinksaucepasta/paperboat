@@ -322,7 +322,7 @@ func TestTeamConfigRepositoryFromConnectingToRemoving(t *testing.T) {
 		t.Fatalf("credentials left after removal=%d err=%v", live, err)
 	}
 	var events int
-	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type IN ('team.config_repository_connected','team.config_repository_disconnected')`, team).Scan(&events); err != nil || events != 3 {
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type IN ('config.team_repository_connected','config.team_repository_disconnected')`, team).Scan(&events); err != nil || events != 3 {
 		t.Fatalf("audit events=%d err=%v", events, err)
 	}
 }

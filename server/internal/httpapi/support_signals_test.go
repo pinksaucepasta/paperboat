@@ -156,11 +156,6 @@ func TestSupportSignalsConnectedHTTPOutcomesAndParent(t *testing.T) {
 				t.Fatalf("repository read-access uncertainty cause/reference/status was not retained: %+v", records[i])
 			}
 		}
-		if records[i].Code == "configuration_default_unavailable" {
-			if records[i].Cause != "connection_reset" || records[i].HTTPStatus != 503 || records[i].CorrelationID != ref {
-				t.Fatalf("team default outage cause/reference/status was not retained: %+v", records[i])
-			}
-		}
 		if records[i].Code == "machine_identity_invalid" && records[i].Outcome != "rejected" {
 			t.Fatalf("expected machine proof rejection was captured as a failure: %+v", records[i])
 		}

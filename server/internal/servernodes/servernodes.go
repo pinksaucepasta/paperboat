@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
@@ -146,8 +147,8 @@ var (
 // Drain takes a node out of the region map and its region's DNS at once (no new clients); it keeps serving
 // the connections it holds. Remove also refuses its heartbeat, so it cannot rejoin. The row is kept, so the
 // region's DNS is still reconciled (to empty) after its last node leaves; the slot can be enrolled again.
-func Drain(ctx context.Context, d *db.DB, id string) (Status, error) {
-	return setState(ctx, d, id, "draining", "active", "registered")
+func Drain(ctx context.Context, d *db.DB, actor, id string) (Status, error) {
+	return setState(ctx, d, actor, id, "node.draining", "draining", "active", "registered")
 }
 
 // ResumeWindow is how long after its last beat before the drain a node can still be resumed: its next beat is
@@ -162,12 +163,10 @@ var ErrStale = errors.New("server node already saw the drain")
 // Resume cancels a drain: the node goes back to active, so the region map and DNS list it again and its next beat
 // reports no drain. It only works in the first ResumeWindow after the drain; a node's process exits as soon as
 // a beat reports the drain, and nothing can undo that.
-func Resume(ctx context.Context, d *db.DB, id string) (Status, error) {
-	var s Status
-	err := d.Pool().QueryRow(ctx, `UPDATE paperboat.control_server_nodes SET state='active'
+func Resume(ctx context.Context, d *db.DB, actor, id string) (Status, error) {
+	s, err := change(ctx, d, actor, "node.resumed", `UPDATE paperboat.control_server_nodes SET state='active'
 WHERE id=$1 AND state='draining' AND last_seen_at > now() - make_interval(secs => $2)
-RETURNING id, region, state, coalesce(public_address, ''), version, commit, started_at, last_seen_at`, id, ResumeWindow.Seconds()).
-		Scan(&s.ID, &s.Region, &s.State, &s.PublicAddress, &s.Version, &s.Commit, &s.StartedAt, &s.LastSeenAt)
+RETURNING id, region, state, coalesce(public_address, ''), version, commit, started_at, last_seen_at`, id, ResumeWindow.Seconds())
 	if err == nil {
 		return s, nil
 	}
@@ -187,15 +186,30 @@ RETURNING id, region, state, coalesce(public_address, ''), version, commit, star
 	return Status{}, ErrState
 }
 
-func Remove(ctx context.Context, d *db.DB, id string) (Status, error) {
-	return setState(ctx, d, id, "removed", "active", "registered", "draining")
+func Remove(ctx context.Context, d *db.DB, actor, id string) (Status, error) {
+	return setState(ctx, d, actor, id, "node.removed", "removed", "active", "registered", "draining")
 }
 
-func setState(ctx context.Context, d *db.DB, id, to string, from ...string) (Status, error) {
-	var s Status
-	err := d.Pool().QueryRow(ctx, `UPDATE paperboat.control_server_nodes SET state=$2 WHERE id=$1 AND state = ANY($3)
-RETURNING id, region, state, coalesce(public_address, ''), version, commit, started_at, last_seen_at`, id, to, from).
-		Scan(&s.ID, &s.Region, &s.State, &s.PublicAddress, &s.Version, &s.Commit, &s.StartedAt, &s.LastSeenAt)
+// change runs one update of a node and writes its event with it.
+func change(ctx context.Context, d *db.DB, actor, event, update string, args ...any) (s Status, err error) {
+	err = d.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := tx.QueryRow(ctx, update, args...).
+			Scan(&s.ID, &s.Region, &s.State, &s.PublicAddress, &s.Version, &s.Commit, &s.StartedAt, &s.LastSeenAt); err != nil {
+			return err
+		}
+		return record(ctx, tx, audit.Event{ActorUserID: actor, EventType: event, ResourceID: s.ID})
+	})
+	return s, err
+}
+
+func record(ctx context.Context, tx *db.Tx, event audit.Event) error {
+	event.ActorType, event.ResourceType, event.TargetName = audit.ActorAdmin, "node", event.ResourceID
+	return audit.NewWriter(nil).WriteTx(ctx, tx, event)
+}
+
+func setState(ctx context.Context, d *db.DB, actor, id, event, to string, from ...string) (Status, error) {
+	s, err := change(ctx, d, actor, event, `UPDATE paperboat.control_server_nodes SET state=$2 WHERE id=$1 AND state = ANY($3)
+RETURNING id, region, state, coalesce(public_address, ''), version, commit, started_at, last_seen_at`, id, to, from)
 	if err == nil {
 		return s, nil
 	}

@@ -13,7 +13,7 @@ import {
   type Preview,
   type Tunnel,
 } from "@/lib/tunnels"
-import { CommandBlock } from "@/components/add-machine-dialog"
+import { CommandBlock } from "@/components/command-block"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { LoadError } from "@/components/load-error"
 import { SecretOnce } from "@/components/secret-once"

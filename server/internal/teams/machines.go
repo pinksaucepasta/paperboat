@@ -405,7 +405,7 @@ func ShareEnrolledMachineTx(ctx context.Context, tx *db.Tx, account, team, machi
 	if err = advance(ctx, tx, team); err != nil {
 		return "", err
 	}
-	return admission, AuditTx(ctx, tx, account, team, kind, "enroll:"+machine, map[string]any{"machine_id": machine})
+	return admission, AuditTx(ctx, tx, account, team, mutationEvents[kind], "enroll:"+machine, map[string]any{"machine_id": machine})
 }
 func bindMachineTx(ctx context.Context, tx *db.Tx, team, machine, owner string) error {
 	var exists bool

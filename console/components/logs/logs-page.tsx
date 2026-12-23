@@ -30,7 +30,8 @@ import { ActivityLog } from "@/components/logs/activity-log"
 import { NetworkLog } from "@/components/logs/network-log"
 import type { ListFilter } from "@/components/filters"
 import { InfoTip } from "@/components/info-tip"
-import { ListToolbar, UrlScope, useListScope, useUrlState } from "@/components/list-toolbar"
+import { useListScope } from "@/components/list-scope"
+import { ListToolbar, UrlScope, useUrlState } from "@/components/list-toolbar"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { Button } from "@/components/ui/button"
@@ -159,8 +160,8 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
                   <DropdownMenuItem render={<a href={exportHref(place.scope, "csv")} download />}>
                     CSV (spreadsheets)
                   </DropdownMenuItem>
-                  <DropdownMenuItem render={<a href={exportHref(place.scope, "json")} download />}>
-                    JSON
+                  <DropdownMenuItem render={<a href={exportHref(place.scope, "jsonl")} download />}>
+                    JSON lines
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>

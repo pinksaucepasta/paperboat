@@ -2,8 +2,10 @@ package activity
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand"
 	"slices"
@@ -23,15 +25,15 @@ import (
 const oldEventsSQL = `WITH events AS (SELECT * FROM audit_reference WHERE activity_workspace_id=$1)
  SELECT id,created_at,event_type,actor_type,coalesce(actor_user_id,''),coalesce(actor_email,''),coalesce(actor_token_id,''),
   resource_type,resource_id,coalesce(activity_target_name,''),coalesce(activity_machine_id,''),coalesce(activity_machine_name,''),
-  result,coalesce(reason,''),coalesce(client_ip,''),coalesce(user_agent,''),metadata,cursor_sequence
+  result,coalesce(reason,''),coalesce(client_ip,''),coalesce(user_agent,''),metadata,cursor_sequence,coalesce(targets::text,'[]'),coalesce(changes::text,'[]'),coalesce(request_id,'')
  FROM events WHERE created_at>=now()-make_interval(secs=>$2)
   AND ($3::bigint=0 OR cursor_sequence<$3)
   AND ($4='' OR activity_machine_id=$4)
   AND ($5='' OR ($5='other')<>(event_type=ANY($14::text[])))
-  AND ($6='' OR strpos(lower(event_type||' '||coalesce(activity_target_name,'')||' '||coalesce(actor_email,'')),lower($6))>0)
-  AND ($7='' OR actor_user_id=$7 OR lower(actor_email)=lower($7) OR actor_token_id=$7)
+  AND ($6='' OR strpos(lower(event_type||' '||coalesce(activity_target_name,'')||' '||CASE WHEN actor_type='admin' THEN 'Paperboat' ELSE coalesce(actor_email,'') END),lower($6))>0)
+  AND ($7='' OR actor_type<>'admin' AND (actor_user_id=$7 OR lower(actor_email)=lower($7) OR actor_token_id=$7))
   AND ($8='' OR EXISTS(SELECT 1 FROM unnest(string_to_array($8,',')) a WHERE event_type=a OR starts_with(event_type,a||'.')))
-  AND ($9='' OR resource_id=$9 OR activity_machine_id=$9)
+  AND ($9='' OR resource_id=$9 OR activity_machine_id=$9 OR actor_type<>'admin' AND EXISTS(SELECT 1 FROM jsonb_array_elements(targets) t WHERE t->>'id'=$9))
   AND ($10='' OR result=$10)
   AND ($11::timestamptz IS NULL OR created_at>=$11)
   AND ($12::timestamptz IS NULL OR created_at<$12)
@@ -42,10 +44,10 @@ func oldDecode(rows interface{ Scan(...any) error }, ws string) (Event, error) {
 	var machine Machine
 	var actorType string
 	var metadata []byte
-	var actorToken string
+	var actorToken, targets, changes, requestID string
 	if err := rows.Scan(&event.ID, &event.OccurredAt, &event.Action, &actorType, &event.Actor.ID, &event.Actor.Email, &actorToken,
 		&event.Target.Kind, &event.Target.ID, &event.Target.Name, &machine.ID, &machine.Name,
-		&event.Result, &event.Reason, &event.IP, &event.UserAgent, &metadata, &event.sequence); err != nil {
+		&event.Result, &event.Reason, &event.IP, &event.UserAgent, &metadata, &event.sequence, &targets, &changes, &requestID); err != nil {
 		return event, err
 	}
 	// actor_token_id holds an API token id (apitok_…) or a recipe id (recipe_…).
@@ -73,8 +75,22 @@ func oldDecode(rows interface{ Scan(...any) error }, ws string) (Event, error) {
 	if json.Unmarshal(metadata, &raw) == nil {
 		event.RequestID, _ = raw["request_id"].(string)
 	}
+	event.RequestID = cmp.Or(event.RequestID, requestID)
 	event.Details = teams.ProjectActivityMetadata(raw)
 	delete(event.Details, "request_id")
+	var about []audit.Target
+	if err := errors.Join(json.Unmarshal([]byte(targets), &about), json.Unmarshal([]byte(changes), &event.Changes)); err != nil {
+		return event, err
+	}
+	for _, t := range about {
+		event.Targets = append(event.Targets, Target{Kind: t.Type, ID: t.ID, Name: t.Name})
+	}
+	if len(event.Changes) == 0 {
+		event.Changes = nil
+	}
+	if event.Actor.Kind == "operator" { // a customer never sees who, from where, or what exactly
+		event.Actor, event.IP, event.UserAgent, event.RequestID, event.Targets, event.Changes, event.Details = Actor{Kind: "operator"}, "", "", "", nil, nil, map[string]any{}
+	}
 	return event, nil
 }
 
@@ -273,9 +289,9 @@ func (f *packedFixture) queries(random int) []Query {
 	}
 	values := map[string][]string{
 		"machine": {audittest.Machine(1), "machine_none"}, "area": audit.Areas, "result": {"success", "denied"},
-		"search": {"ÉMILE", "αθηνα", "Über", "started build", "person.1@", "100%", "_", `\`, "ACCESS", "nothing like it", "https://p-0"},
-		"actor":  {"pk_owner", "PERSON.1@example.TEST", audittest.Token(1), audittest.Token(2), "PK_OWNER", "nobody"},
-		"action": {"machine", "machine.access_started", "machine.access", "preview,team.leave", "test", "user_machine.replaced,auth.login"},
+		"search": {"ÉMILE", "αθηνα", "Über", "started build", "person.1@", "100%", "_", `\`, "ACCESS", "nothing like it", "staff@", "paperboat", "https://p-0"},
+		"actor":  {"pk_owner", "PERSON.1@example.TEST", audittest.Token(1), audittest.Token(2), "PK_OWNER", "nobody", "staff@example.test"},
+		"action": {"machine", "machine.access_started", "machine.access", "tunnel,member.left", "test", "machine.replaced,user.signed_in"},
 		"target": {audittest.Machine(3), preview, "none"},
 	}
 	set := func(q *Query, kind, v string) {
@@ -340,24 +356,24 @@ func TestPackedLogAnswersLikeTheRowsOnPostgres(t *testing.T) {
 					for at < len(got) && at < len(want) && asJSON(t, got[at]) == asJSON(t, want[at]) {
 						at++
 					}
-					t.Fatalf("%s: %s %+v: %d events, want %d; they differ at %d", stage, ws, q, len(got), len(want), at)
+					t.Fatalf("%s: %s %+v: %d events, want %d; they differ at %d:\n%s\n%s", stage, ws, q, len(got), len(want), at, asJSON(t, got[at:min(at+1, len(got))]), asJSON(t, want[at:min(at+1, len(want))]))
 				}
 			}
 		}
 		// The export, in both forms.
-		for _, format := range []string{"csv", "json"} {
+		for _, format := range Formats {
 			q := Query{Search: "started"}
 			var got, want bytes.Buffer
 			if err := f.service.Export(ctx, f.owner, workspace.Scope{ID: f.team, TeamID: f.team}, q, format, &got); err != nil {
 				t.Fatal(err)
 			}
-			out := newEncoder(format, &want)
+			out := NewEncoder(format, &want, false)
 			for _, e := range f.old("team:"+f.team, 365*24*time.Hour, 0, q, 1_000_000) {
-				if err := out.event(e); err != nil {
+				if err := out.Event(e); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if err := out.close(); err != nil {
+			if err := out.Close(); err != nil {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(got.Bytes(), want.Bytes()) {
@@ -398,7 +414,7 @@ func TestPackedLogAnswersLikeTheRowsOnPostgres(t *testing.T) {
 	}
 	check("half packed", 10)
 	audittest.PackAll(t, f.store)
-	if rows, chunks := f.count(`SELECT count(*) FROM audit_events WHERE created_at<now()-interval '15 days' AND event_type NOT IN ('user_machine.replaced','user_machine.final_deleted','selfhost.installation_removed','billing.bandwidth_throttled')`),
+	if rows, chunks := f.count(`SELECT count(*) FROM audit_events WHERE created_at<now()-interval '15 days' AND event_type NOT IN ('machine.replaced','machine.deleted','server.removed','bandwidth.limit_reached')`),
 		f.count(`SELECT count(*) FROM audit_chunks`); rows != 0 || chunks < 5 {
 		t.Fatalf("%d old rows are left beside %d chunks", rows, chunks)
 	}

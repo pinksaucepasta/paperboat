@@ -7,12 +7,13 @@ import { regionsQuery, regionState, regionStateLabel, regionWarns, scopeOf } fro
 import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
 import { RegionNameDialog } from "@/components/network/region-dialogs"
-import { StatusDot } from "@/components/machine-status"
+import { StatusDot } from "@/components/status-dot"
 import { LoadError } from "@/components/load-error"
 import { SectionHeading } from "@/components/section"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { ListHead, ListTable } from "@/components/list-table"
 
 const count = (machines: number) => (machines === 1 ? "1 machine" : `${machines} machines`)
 
@@ -54,21 +55,19 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
         </Empty>
       )}
       {!regions.isError && !none && (
-        <table className="w-full table-fixed text-sm">
+        <ListTable>
           <colgroup>
             <col />
             <col className="w-[40%] sm:w-[26%]" />
             <col className="hidden w-[20%] sm:table-column" />
             <col className="w-10" />
           </colgroup>
-          <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-            <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+          <ListHead>
               <th>Region</th>
               <th>Status</th>
               <th className="hidden sm:table-cell">Machines</th>
               <th aria-label="Open" />
-            </tr>
-          </thead>
+            </ListHead>
           <tbody className="divide-y divide-divider border-b border-divider">
             {regions.isPending ? (
               <TableRowsSkeleton
@@ -115,7 +114,7 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
               ))
             )}
           </tbody>
-        </table>
+        </ListTable>
       )}
       {creating && <RegionNameDialog scope={scope} onClose={() => setCreating(false)} />}
     </section>

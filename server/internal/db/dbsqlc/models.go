@@ -219,6 +219,9 @@ type AuditEvent struct {
 	Reason              sql.NullString
 	ClientIp            sql.NullString
 	UserAgent           sql.NullString
+	Note                sql.NullString
+	Targets             []byte
+	Changes             []byte
 }
 
 type AuditStreamDestination struct {
@@ -1934,6 +1937,7 @@ type LiveUserMachine struct {
 	DeviceTypeOverride             sql.NullString
 	ExitNodeOffered                bool
 	PresenceServer                 sql.NullString
+	OwnedSince                     sql.NullTime
 }
 
 type MachineControlRenewal struct {
@@ -2308,6 +2312,7 @@ type OperatorAccount struct {
 	LockedUntil    sql.NullTime
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+	DisplayName    string
 }
 
 type OperatorAction struct {
@@ -2376,11 +2381,13 @@ type OperatorSession struct {
 }
 
 type OperatorTotp struct {
-	OperatorID   string
-	SecretCipher []byte
-	ConfirmedAt  sql.NullTime
-	LastUsedStep int64
-	CreatedAt    time.Time
+	OperatorID       string
+	SecretCipher     []byte
+	ConfirmedAt      sql.NullTime
+	LastUsedStep     int64
+	CreatedAt        time.Time
+	NextSecretCipher []byte
+	NextExpiresAt    sql.NullTime
 }
 
 type PeerEndpointCertificate struct {
@@ -3142,6 +3149,7 @@ type Team struct {
 	DirectoryMappedOnly  bool
 	EnvNamesListable     bool
 	RecordingAdminsOnly  bool
+	CreatedAt            time.Time
 }
 
 type TeamBucket struct {

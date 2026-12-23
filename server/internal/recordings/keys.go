@@ -208,12 +208,12 @@ func (s *Service) CreateKey(ctx context.Context, account, workspace string, in r
 		if err := s.grantTx(ctx, tx, account, team, k.Generation, in.Grants, true); err != nil {
 			return err
 		}
-		action := "recording_key_rotated"
+		action := "recording.key_rotated"
 		switch {
 		case k.Generation == 1:
-			action = "recording_key_created"
+			action = "recording.key_created"
 		case reset:
-			action = "recording_key_reset"
+			action = "recording.key_reset"
 		}
 		if err := auditTx(ctx, tx, account, team, action, "recording-key-"+strconv.FormatInt(k.Generation, 10), map[string]any{"generation": k.Generation, "rows": len(in.Grants)}); err != nil {
 			return err
@@ -261,7 +261,7 @@ func (s *Service) PutGrants(ctx context.Context, account, workspace string, in r
 		if err := s.grantTx(ctx, tx, account, team, in.Generation, in.Grants, false); err != nil {
 			return err
 		}
-		return auditTx(ctx, tx, account, team, "recording_key_granted", "recording-grants-"+strconv.FormatInt(s.now().UnixNano(), 10), map[string]any{"generation": in.Generation, "rows": len(in.Grants)})
+		return auditTx(ctx, tx, account, team, "recording.access_granted", "recording-grants-"+strconv.FormatInt(s.now().UnixNano(), 10), map[string]any{"generation": in.Generation, "rows": len(in.Grants)})
 	})
 }
 

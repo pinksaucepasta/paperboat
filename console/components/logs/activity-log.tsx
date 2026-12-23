@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { useState } from "react"
 import { meQuery, useApiQuery, type Data } from "@/lib/api"
-import { actorName, detailLines, eventPhrase, reasonText, targetHref, type ActivityEvent } from "@/lib/logs"
+import { actorName, changeLines, detailLines, eventPhrase, reasonText, targetHref, type ActivityEvent } from "@/lib/logs"
 import { activityAreas } from "@/lib/logs-params"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { useCopy, CopyIcons } from "@/components/copy-button"
@@ -69,7 +69,7 @@ export function ActivityLog({ place, query }: { place: LogPlace; query: LogQuery
                 </time>
               </td>
               {!place.personal && <td className="hidden truncate sm:table-cell">{actor(event)}</td>}
-              <td className={event.action.startsWith("mcp.") ? undefined : "truncate"}>
+              <td className={event.area === "agents" ? undefined : "truncate"}>
                 {/* The whole row opens the details; links in other cells sit above this button. */}
                 <button
                   type="button"
@@ -159,6 +159,8 @@ function EventDrawer({
           "Result",
           event.result === "denied" ? `Denied${event.reason ? `: ${reasonText(event.reason)}` : ""}` : "Allowed",
         ],
+        ["Reason", event.result !== "denied" && event.reason],
+        ...changeLines(event),
         [
           "Target",
           event.target?.name &&
@@ -170,6 +172,7 @@ function EventDrawer({
               event.target.name
             )),
         ],
+        ["Also about", event.targets?.map((target) => target.name).filter(Boolean).join(", ")],
         ["Machine", event.machine?.name],
         ["IP address", event.ip],
         ["User agent", event.user_agent],

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import {
   actorName,
+  changeLines,
   exportHref,
   flowParams,
   pathText,
@@ -38,7 +39,7 @@ test("unknown URL values read as the defaults", () => {
 })
 
 test("switching views keeps member, range and result and resets the view's own filters", () => {
-  const activity = { ...read("member=a&range=week&result=denied"), area: "team" as const, action: "team.invite", q: "bob" }
+  const activity = { ...read("member=a&range=week&result=denied"), area: "team" as const, action: "invitation.sent", q: "bob" }
   const network = switchView(activity, "network")
   expect(network).toMatchObject({ view: "network", member: "a", range: "week", denied: true, area: "all", action: "", q: "" })
   expect(switchView({ ...network, protocol: "ssh" }, "activity").protocol).toBe("all")
@@ -54,7 +55,7 @@ test("each view sends its own parameter names", () => {
     "workspace=team-a&machine_id=m1&src_account_id=a&consumer=ssh&outcome=denied&since=2026-12-01T00%3A00%3A00.000Z",
   )
   expect(exportHref({ ...scope, filters: { ...filters, view: "network" } }, "csv")).toStartWith("/api/v1/flows/export?")
-  expect(exportHref(scope, "json")).toStartWith("/api/v1/activity/export?")
+  expect(exportHref(scope, "jsonl")).toStartWith("/api/v1/activity/export?")
 })
 
 test("a range resolves to a window at a moment; custom keeps its own ends", () => {
@@ -74,7 +75,13 @@ test("actors read as people or named systems, never as blank", () => {
   expect(actorName(event({ kind: "api_token", id: "x", email: "a@example.test" }))).toBe("a@example.test (API token)")
   expect(actorName(event({ kind: "user", id: "x", email: "a@example.test" }), "me", new Map([["x", "Ann"]]))).toBe("Ann")
   expect(actorName(event({ kind: "recipe", id: "x" }))).toBe("Recipe")
-  expect(actorName(event({ kind: "operator", id: "x" }))).toBe("Paperboat support")
+  expect(actorName(event({ kind: "operator", id: "x" }))).toBe("Paperboat")
+  expect(actorName(event({ kind: "agent", id: "x", email: "a@example.test", token_id: "c1" }))).toBe("a@example.test (AI agent)")
+})
+
+test("a change reads as before and after", () => {
+  const changes = [{ field: "role", before: "member", after: "admin" }, { field: "required", before: false, after: true }, { field: "owner", before: "", after: "ann" }]
+  expect(changeLines({ changes } as ActivityEvent)).toEqual([["Role", "member to admin"], ["Required", "off to on"], ["Owner", "none to ann"]])
 })
 
 test("targets with a page link to it; others stay text", () => {

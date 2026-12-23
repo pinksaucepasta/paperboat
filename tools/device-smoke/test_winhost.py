@@ -548,7 +548,7 @@ class WindowsChecksRunner(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(['FINAL_FIXTURES_URL', 'FINAL_FIXTURES_TOKEN_FILE', 'SMOKE_DNS_ZONE'],
                              windows_checks.missing(table['tunnel-domain'][1], self.args()))
-            self.assertEqual(['--team'], windows_checks.missing(table['team-commands'][1], self.args(team='')))
+            self.assertEqual(['--team', 'SMOKE_MAIL_URL'], windows_checks.missing(table['team-commands'][1], self.args(team='')))
             self.assertEqual([], windows_checks.missing(table['account-inventory'][1], self.args()))
 
 

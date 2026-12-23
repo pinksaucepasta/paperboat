@@ -20,7 +20,8 @@ import { usePageParam } from "@/lib/use-page-param"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { cn } from "@/lib/utils"
 import { ListPager } from "@/components/list-pager"
-import { ListToolbar, useListScope, useUrlFilter } from "@/components/list-toolbar"
+import { useListScope } from "@/components/list-scope"
+import { ListToolbar, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { EnvUnlock } from "@/components/environment/env-unlock"
@@ -32,6 +33,7 @@ import { TableRowsSkeleton } from "@/components/skeletons"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { ListHead, ListTable } from "@/components/list-table"
 
 /** The machine page's Recordings tab. */
 export function MachineRecordings() {
@@ -123,7 +125,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
       </ListToolbar>
       {locked && asked && <EnvUnlock title="Names are encrypted. Enter your environment password to see them." />}
       {!(query.isError && !query.data) && (
-        <table className="w-full table-fixed text-sm" data-recordings>
+        <ListTable data-recordings>
           <colgroup>
             <col />
             {!scope && <col className="hidden w-[20%] md:table-column xl:w-[15%]" />}
@@ -133,8 +135,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
             <col className="hidden w-24 xl:table-column" />
             <col className="w-12" />
           </colgroup>
-          <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-            <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+          <ListHead>
               <th>Recording</th>
               {!scope && <th className="hidden md:table-cell">Machine</th>}
               {!personal && <th className="hidden xl:table-cell">Person</th>}
@@ -142,8 +143,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
               <th className="hidden md:table-cell">Duration</th>
               <th className="hidden text-right xl:table-cell">Size</th>
               <th className="w-12" aria-label="Actions" />
-            </tr>
-          </thead>
+            </ListHead>
           {query.isPending ? (
             <tbody>
               <TableRowsSkeleton
@@ -166,7 +166,7 @@ export function RecordingList({ machine: tabMachine }: { machine?: Machine }) {
               ))}
             </tbody>
           )}
-        </table>
+        </ListTable>
       )}
       {query.isSuccess && query.data.total === 0 && (
         <p className="py-6 text-center text-sm text-muted-foreground" data-recordings-none>

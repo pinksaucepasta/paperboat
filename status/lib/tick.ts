@@ -1,12 +1,13 @@
 import { refreshErrors, runHub } from "./hub.ts"
 import { loadInventory, refreshDevices, refreshNodes, withNodes } from "./nodes.ts"
+import { deliverMails } from "./mail.ts"
 import { cloudflareReport } from "./probe.ts"
 import { armReporting, failureOver, knownFailures, reportFailure } from "./report.ts"
 import { buildSnapshot, catalog, evaluate, minute, saveReport } from "./store.ts"
 import { deliverDue } from "./webhook.ts"
 import type { Env } from "./types.ts"
 
-const SITES = ["status-node-inventory", "status-node-row", "status-device-list", "status-cron-vantage", "status-evaluate", "status-hub", "status-errors", "status-webhooks"]
+const SITES = ["status-node-inventory", "status-node-row", "status-device-list", "status-cron-vantage", "status-evaluate", "status-hub", "status-errors", "status-webhooks", "status-mail"]
 
 /** One part of the run that may fail without stopping the rest: said in the log and to the error tracker once per streak. */
 async function part(site: string, run: () => Promise<void>): Promise<void> {
@@ -38,5 +39,6 @@ export async function tick(env: Env, now = Date.now()): Promise<void> {
   await failureOver("status-evaluate")
   await part("status-hub", () => runHub(env, cat, done.decided, done.heard, now)) // before the snapshot: a failing snapshot must not lose its mail
   await buildSnapshot(env.DB, now, Date.now(), cat)
+  await part("status-mail", () => deliverMails(env, now)) // before the webhooks, which may use up the run's calls: a webhook sent twice has the same id
   await part("status-webhooks", () => deliverDue(env, now))
 }

@@ -147,7 +147,7 @@ func (s *ConfigAssignmentService) ConnectTeamRepository(ctx context.Context, use
 				return err
 			}
 		}
-		return s.auditTeamRepositoryTx(ctx, tx, userID, teamID, "config_repository_connected", grant.RepositoryID)
+		return s.auditTeamRepositoryTx(ctx, tx, userID, teamID, "config.team_repository_connected", grant.RepositoryID)
 	})
 }
 
@@ -178,7 +178,7 @@ func (s *ConfigAssignmentService) DisconnectTeamRepository(ctx context.Context, 
 				return err
 			}
 		}
-		return s.auditTeamRepositoryTx(ctx, tx, userID, teamID, "config_repository_disconnected", repositoryID)
+		return s.auditTeamRepositoryTx(ctx, tx, userID, teamID, "config.team_repository_disconnected", repositoryID)
 	})
 }
 

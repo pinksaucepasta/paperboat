@@ -317,7 +317,7 @@ func (s *Service) Start(ctx context.Context, in StartInput) (Run, error) {
 			}
 			return err
 		}
-		return s.writeAudit(ctx, tx, id, in.OperatorID, "breakglass.started", map[string]any{"reason": reason, "floor_version": in.FloorVersion, "preview": preview})
+		return s.writeAudit(ctx, tx, id, in.OperatorID, "emergency.started", map[string]any{"floor_version": in.FloorVersion, "preview": preview})
 	})
 	if err != nil {
 		return Run{}, err
@@ -352,10 +352,10 @@ func (s *Service) Cancel(ctx context.Context, id, operatorID string) error {
 		if tag.RowsAffected() == 0 {
 			return ErrNotRunning
 		}
-		return s.writeAudit(ctx, tx, id, operatorID, "breakglass.cancelled", nil)
+		return s.writeAudit(ctx, tx, id, operatorID, "emergency.cancelled", nil)
 	})
 }
 
 func (s *Service) writeAudit(ctx context.Context, tx *db.Tx, runID, operatorID, event string, metadata map[string]any) error {
-	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: operatorID, ActorType: audit.ActorAdmin, EventType: event, ResourceType: "breakglass_run", ResourceID: runID, Metadata: metadata})
+	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: operatorID, ActorType: audit.ActorAdmin, EventType: event, ResourceType: "emergency_run", ResourceID: runID, Metadata: metadata})
 }

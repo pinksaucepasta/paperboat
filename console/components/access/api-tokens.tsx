@@ -26,6 +26,7 @@ import { LoadError } from "@/components/load-error"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
+import { ListHead, ListTable } from "@/components/list-table"
 
 type State = "active" | "ended"
 
@@ -167,7 +168,7 @@ function TokenTable({
   const active = state === "active"
   return (
     <>
-      <table className="w-full table-fixed text-sm">
+      <ListTable>
         <colgroup>
           <col />
           <col className="hidden w-[34%] md:table-column" />
@@ -176,16 +177,14 @@ function TokenTable({
           <col className={active ? "w-24 sm:w-32" : "w-44"} />
           {active && <col className="w-24" />}
         </colgroup>
-        <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-          <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+        <ListHead>
             <th>Name</th>
             <th className="hidden md:table-cell">Access</th>
             {team && <th className="hidden lg:table-cell">Owner</th>}
             <th className="hidden sm:table-cell">Last used</th>
             <th>{active ? "Expires" : "Ended"}</th>
             {active && <th aria-label="Actions" />}
-          </tr>
-        </thead>
+          </ListHead>
         <tbody className="divide-y divide-divider border-b border-divider">
           {!tokens && (
             <TableRowsSkeleton
@@ -260,7 +259,7 @@ function TokenTable({
             </tr>
           ))}
         </tbody>
-      </table>
+      </ListTable>
       {tokens?.length === 0 && (
         <p className="py-12 text-center text-sm text-muted-foreground">
           {searching ? "No tokens match" : active ? "No active tokens" : "No revoked or expired tokens"}

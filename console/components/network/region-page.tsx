@@ -25,12 +25,13 @@ import { RegionNameDialog, RemoveRegionAction } from "@/components/network/regio
 import { ListPager } from "@/components/list-pager"
 import { ListToolbar } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
-import { StatusDot } from "@/components/machine-status"
+import { StatusDot } from "@/components/status-dot"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
 import { DangerZone, SectionHeading } from "@/components/section"
 import { Button } from "@/components/ui/button"
 import { InPlaceOf } from "@/components/skeletons"
 import { Skeleton } from "@/components/ui/skeleton"
+import { PageTitle } from "@/components/page-main"
 
 type Dialog = { kind: "rename" } | { kind: "remove" } | { kind: "add"; role: Role }
 
@@ -94,9 +95,9 @@ export function RegionPage({ id }: { id?: string }) {
           <div className="flex flex-wrap items-start gap-x-4 gap-y-3" data-region={id}>
             <div className="flex min-w-0 flex-1 basis-60 flex-col gap-1">
               <div className="flex min-w-0 items-center gap-1">
-                <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">
+                <PageTitle>
                   {region ? region.name : <Skeleton className="my-1 h-6 w-40" />}
-                </h1>
+                </PageTitle>
                 {region && manage && (
                   <Button
                     variant="ghost"
