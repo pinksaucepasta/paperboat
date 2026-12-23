@@ -26,6 +26,13 @@ test("resource levels, unreachable hosts and failing canary steps are alerts, cr
   expect(alerts[2].body).toBe("Failed 3 runs in a row: machine unreachable.")
 })
 
+test("a pool of public port numbers that fills up is an alert", () => {
+  const reports = [report("ports", { pools: { "eu-1": { percent: 72.5, level: "warning" }, "us-1": { percent: 3, level: "normal" } } })]
+  const alerts = openAlerts(reports, now)
+  expect(alerts.map((a) => [a.id, a.level])).toEqual([["ports:eu-1", "warning"]])
+  expect(alerts[0].body).toStartWith("72.5% of this region")
+})
+
 test("a reporter that went quiet is an alert; a source that never reported is not", () => {
   const old = "2026-11-20T09:40:00Z"
   expect(openAlerts([report("hosts", { stale_after_seconds: 300, hosts: {} }, old)], now).map((a) => a.id)).toEqual(["hosts-stale"])

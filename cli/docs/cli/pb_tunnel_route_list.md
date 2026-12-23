@@ -4,7 +4,7 @@ List tunnel routes
 
 ### Synopsis
 
-List a durable tunnel's routes: ID, name, protocol, match, origin and state. Use the route ID
+List a tunnel's routes: ID, name, protocol, match, origin and state. Use the route ID
 with route update, route remove, domain add and inspect. Page with --cursor and --limit.
 
 JSON output is supported with --json.

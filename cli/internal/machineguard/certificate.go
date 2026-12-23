@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -25,33 +27,69 @@ type cachedCertificate struct {
 	renewAt time.Time
 }
 
-func (g *guardServer) certificate(ctx context.Context, conn controlConn, owner, hostname string) (*CertificateBundle, error) {
-	domains, err := loadBrowserDomains(g.cfg.StateDir)
-	if err != nil {
-		return nil, err
+// leafRequest is what one certificate request may get. Every name exists under the local access domain (local); a private domain
+// is a second ending of the same names, so local decides what this connection serves and signs which names are signed.
+type leafRequest struct {
+	local, domain string
+	signs         string // domain, or the private domain
+	alias         string // the machine or top-level label; "" for the bare domain
+	key           string
+	names         []string
+}
+
+func (r leafRequest) private() bool { return r.signs != r.domain }
+
+func newLeafRequest(hostname, domain, private string) (leafRequest, error) {
+	r := leafRequest{local: hostname, domain: domain, signs: domain}
+	if private != "" {
+		r.signs, r.local = private, strings.TrimSuffix(hostname, private)+domain
 	}
-	domain, err := domains.selected(owner)
-	if err != nil {
-		return nil, err
+	if r.local == domain {
+		// The bare domain carries the local access page; it names no machine, so its certificate covers only itself.
+		r.key, r.names = domain, []string{domain}
+		return r, nil
 	}
-	// The bare domain carries the local access page; it names no machine, so its certificate covers only itself.
-	bare := hostname == domain
-	alias, cacheKey, names := "", domain, []string{domain}
 	// <port>.<service>.<machine>: the service's own wildcard covers its ports; its name must be this connection's
 	// alias like any machine name.
-	service, _, servicePort := splitdns.ParseServicePortHostname(hostname, domain)
+	service, _, servicePort := splitdns.ParseServicePortHostname(r.local, domain)
 	if servicePort {
-		alias, _, err = splitdns.ParseBrowserHostname(service, domain)
-		if err != nil {
+		r.local = service
+	}
+	var err error
+	if r.alias, _, err = splitdns.ParseBrowserHostname(r.local, domain); err != nil {
+		return r, err
+	}
+	machine := r.alias + "." + r.signs
+	r.key, r.names = machine, []string{"*." + r.signs, "*." + machine}
+	if r.private() {
+		r.names[0] = machine // never the wildcard of the user's own domain: it has names that are not Paperboat's
+	}
+	if servicePort {
+		r.key = strings.TrimSuffix(service, domain) + r.signs
+		r.names = append(r.names, "*."+r.key)
+	}
+	return r, nil
+}
+
+func (g *guardServer) certificate(ctx context.Context, conn controlConn, owner, hostname string) (*CertificateBundle, error) {
+	domain, err := localBrowserDomain(g.cfg.StateDir)
+	if err != nil {
+		return nil, err
+	}
+	leaf, err := newLeafRequest(hostname, domain, g.private.covering(owner, hostname))
+	if err != nil {
+		return nil, err
+	}
+	if leaf.private() {
+		g.mu.Lock()
+		authorized := g.leafAuthorized(conn, owner, leaf)
+		g.mu.Unlock()
+		if !authorized { // nobody is asked about a name this connection does not serve
+			return nil, errCertificateRefused
+		}
+		if err := g.proveName(ctx, owner, leaf.alias+"."+leaf.signs); err != nil {
 			return nil, err
 		}
-		cacheKey, names, hostname = service, []string{"*." + domain, "*." + alias + "." + domain, "*." + service}, service
-	} else if !bare {
-		alias, _, err = splitdns.ParseBrowserHostname(hostname, domain)
-		if err != nil {
-			return nil, err
-		}
-		cacheKey, names = alias+"."+domain, []string{"*." + domain, "*." + alias + "." + domain}
 	}
 	g.mu.Lock()
 	if g.certificateGate == nil {
@@ -66,9 +104,9 @@ func (g *guardServer) certificate(ctx context.Context, conn controlConn, owner, 
 	}
 	defer func() { <-gate }()
 	g.mu.Lock()
-	if !g.certificateRequestAuthorizedDomain(conn, owner, hostname, alias, domain) {
+	if !g.leafAuthorized(conn, owner, leaf) {
 		g.mu.Unlock()
-		return nil, errors.New("certificate requires an owned protected HTTPS gateway and current alias")
+		return nil, errCertificateRefused
 	}
 	if g.certificates == nil {
 		g.certificates = map[controlConn]map[string]cachedCertificate{}
@@ -76,7 +114,7 @@ func (g *guardServer) certificate(ctx context.Context, conn controlConn, owner, 
 	if g.certificates[conn] == nil {
 		g.certificates[conn] = map[string]cachedCertificate{}
 	}
-	if cached, ok := g.certificates[conn][cacheKey]; ok && time.Now().Before(cached.renewAt) {
+	if cached, ok := g.certificates[conn][leaf.key]; ok && time.Now().Before(cached.renewAt) {
 		g.mu.Unlock()
 		return cached.bundle, nil
 	}
@@ -85,16 +123,10 @@ func (g *guardServer) certificate(ctx context.Context, conn controlConn, owner, 
 	}
 	ca := g.ca
 	g.mu.Unlock()
-	if domain != domains.Default {
-		ca, err = prepareNamespaceCA(g.cfg.StateDir, domain, true)
-		if err != nil {
-			return nil, err
-		}
-	}
 	if ca == nil {
 		return nil, errors.New("local browser CA is not ready; retry Paperboat installation")
 	}
-	certificate, key, err := ca.IssueCertificate(names)
+	certificate, key, err := ca.IssueCertificateFor(leaf.signs, leaf.names)
 	if err != nil {
 		return nil, err
 	}
@@ -117,33 +149,36 @@ func (g *guardServer) certificate(ctx context.Context, conn controlConn, owner, 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if !g.certificateRequestAuthorizedDomain(conn, owner, hostname, alias, domain) {
+	if !g.leafAuthorized(conn, owner, leaf) || leaf.private() && g.private.covering(owner, hostname) != leaf.signs {
 		return nil, errors.New("protected browser alias was withdrawn during signing")
 	}
 	if g.certificates[conn] == nil {
 		g.certificates[conn] = map[string]cachedCertificate{}
 	}
-	if _, cached := g.certificates[conn][cacheKey]; cached || len(g.certificates[conn]) < maxCachedCertificates {
-		g.certificates[conn][cacheKey] = cachedCertificate{bundle: bundle, renewAt: renewAt}
+	if _, cached := g.certificates[conn][leaf.key]; cached || len(g.certificates[conn]) < maxCachedCertificates {
+		g.certificates[conn][leaf.key] = cachedCertificate{bundle: bundle, renewAt: renewAt}
+	}
+	if leaf.private() {
+		slog.Info("signed a certificate for a private domain", "user", owner, "domain", leaf.signs, "names", leaf.names, "renewed_by", renewAt)
 	}
 	return bundle, nil
 }
-func (g *guardServer) certificateRequestAuthorizedDomain(conn controlConn, owner, hostname, alias, domain string) bool {
-	selected, err := selectedBrowserDomain(g.cfg.StateDir, owner)
-	if err == nil && selected == domain && hostname == domain {
+
+var errCertificateRefused = errors.New("certificate requires an owned protected HTTPS gateway and current alias")
+
+// leafAuthorized requires the registry lock: conn serves leaf's name now.
+func (g *guardServer) leafAuthorized(conn controlConn, owner string, leaf leafRequest) bool {
+	if leaf.alias == "" {
 		return g.ownsHTTPSGateway(conn, owner) // the page lists only what this owner's own gateway routes
 	}
-	if err != nil || selected != domain || !g.certificateAuthorizedDomain(conn, owner, alias, domain) {
+	if !g.certificateAuthorizedDomain(conn, owner, leaf.alias, leaf.domain) {
 		return false
 	}
-	_, label, err := splitdns.ParseBrowserHostname(hostname, domain)
+	_, label, err := splitdns.ParseBrowserHostname(leaf.local, leaf.domain)
 	if err != nil {
 		return false
 	}
-	if label == "" {
-		return true
-	}
-	return browserAliasTarget(g.aliases[conn], hostname, domain) != ""
+	return label == "" || browserAliasTarget(g.aliases[conn], leaf.local, leaf.domain) != ""
 }
 
 // Registry lock held. Trust never authorizes a requested machine or service.
@@ -183,20 +218,17 @@ func (g *guardServer) certificateAlias(conn controlConn, name, domain string) (s
 	gatewayTarget := label != "" && g.aliases[conn][name] == splitdns.BrowserGatewayHostname // a port or a LAN service
 	return machine, gatewayTarget || label == "" && browserAliasTarget(g.aliases[conn], name, domain) != ""
 }
-func prepareNamespaceCA(state, domain string, existingOnly bool) (*splitdns.CA, error) {
-	directory := filepath.Join(state, "certificates", domain)
-	if existingOnly {
-		if info, err := os.Lstat(directory); err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return nil, errors.New("approved browser CA is missing; reinstall Paperboat")
-		}
-	}
+
+// prepareRoot loads the computer's root, or makes it on the first start.
+func prepareRoot(ctx context.Context, state string) (*splitdns.CA, error) {
+	directory := filepath.Join(state, "certificates", localRootName)
 	if err := protectedDirectory(directory, 0700); err != nil {
 		return nil, err
 	}
 	for _, name := range []string{"rootCA.pem", "rootCA-key.pem", "rootCA.crl"} {
 		path := filepath.Join(directory, name)
 		info, err := os.Lstat(path)
-		if os.IsNotExist(err) && !existingOnly {
+		if os.IsNotExist(err) {
 			continue
 		}
 		if err != nil {
@@ -209,24 +241,22 @@ func prepareNamespaceCA(state, domain string, existingOnly bool) (*splitdns.CA, 
 			return nil, err
 		}
 	}
-	var ca *splitdns.CA
-	var err error
-	if existingOnly {
-		ca, err = splitdns.LoadConstrainedCA(directory, domain)
-	} else {
-		ca, err = splitdns.LoadOrCreateConstrainedCA(directory, domain)
-	}
+	ca, err := splitdns.LoadOrCreateRoot(directory)
 	if err != nil {
 		return nil, err
 	}
 	if _, err := ca.RevocationList(time.Now()); err != nil {
 		return nil, err
 	}
+	excludeFromBackups(ctx, directory)
 	return ca, nil
 }
 
 // retireHistoricalTrust is the platform removal of superseded roots; tests replace it.
 var retireHistoricalTrust = cleanupHistoricalTrustExcept
+
+// trustRoot puts the active root in the platform's trust store; tests replace it.
+var trustRoot = installLocalTrust
 
 func (g *guardServer) prepareLocalCA(ctx context.Context) error { return prepareTrust(g, ctx, g.cfg) }
 
@@ -236,51 +266,55 @@ var prepareTrust = (*guardServer).prepareTrustWith
 func (g *guardServer) prepareTrustWith(ctx context.Context, cfg Config) error {
 	g.trustMu.Lock() // the start's CA step and a pb trust never interleave
 	defer g.trustMu.Unlock()
-	domains, err := loadBrowserDomains(cfg.StateDir)
+	_, err := localBrowserDomain(cfg.StateDir)
+	if errors.Is(err, ErrBrowserDomainUnset) {
+		return nil // nothing to serve yet, so nothing to trust
+	}
 	if err != nil {
 		return err
 	}
-	var ca *splitdns.CA
-	var active []byte
-	if domains.Default != "" {
-		if ca, err = prepareNamespaceCA(cfg.StateDir, domains.Default, false); err != nil {
-			return err
-		}
-		active = ca.CertPEM()
+	ca, err := prepareRoot(ctx, cfg.StateDir)
+	if errors.Is(err, splitdns.ErrKeyUnreadable) {
+		ca, err = replaceUnreadableRoot(ctx, cfg)
 	}
-	if err := retireHistoricalTrust(ctx, cfg, active); err != nil {
+	if err != nil {
+		return err
+	}
+	if err := retireHistoricalTrust(ctx, cfg, ca.CertPEM()); err != nil {
 		// Retiring older Paperboat roots is housekeeping: failing to remove one (a keychain that refuses,
 		// a browser database in use) must not keep the active root untrusted and local access down.
 		slog.Warn("older Paperboat local roots could not be retired", "error", err)
 	}
-	// The CA is complete once generated. Only system trust installation may be
-	// pending, so every approved namespace CA is still prepared.
+	// The CA is complete once generated; only its system trust may be pending.
 	// The control socket is open while this runs (Serve): the CA is published under g.mu.
 	g.mu.Lock()
 	g.ca = ca
 	g.trustReady = false
 	g.mu.Unlock()
-	var trustErr error
-	for domain := range domains.approved() {
-		current := ca
-		if domain != domains.Default {
-			current, err = prepareNamespaceCA(cfg.StateDir, domain, false)
-			if err != nil {
-				return err
-			}
-		}
-		// One failed trust request stops further OS trust prompts for this run.
-		if trustErr == nil {
-			trustErr = installLocalTrust(ctx, cfg, current.CertPEM())
-		}
-	}
-	if trustErr != nil {
-		return trustErr
+	if err := trustRoot(ctx, cfg, ca.CertPEM()); err != nil {
+		return err
 	}
 	g.mu.Lock()
-	g.trustReady = domains.Default != ""
+	g.trustReady = true
 	g.mu.Unlock()
 	return nil
+}
+
+// replaceUnreadableRoot makes a new root when the stored key was sealed by another computer (a restored backup).
+func replaceUnreadableRoot(ctx context.Context, cfg Config) (*splitdns.CA, error) {
+	roots, err := uninstallRoots(cfg.StateDir)
+	if err != nil {
+		return nil, err
+	}
+	for _, root := range roots {
+		if root.suffix != localRootName {
+			continue
+		}
+		if err := errors.Join(removeLocalTrust(ctx, cfg, root.pem), removeOwnedRootState([]ownedRoot{root})); err != nil {
+			return nil, err
+		}
+	}
+	return prepareRoot(ctx, cfg.StateDir)
 }
 
 func certificateRenewAt(bundle *CertificateBundle, now time.Time) (time.Time, error) {
@@ -322,12 +356,15 @@ func (g *guardServer) pruneCertificates(conn controlConn, owner string) {
 	if len(g.certificates[conn]) == 0 {
 		return
 	}
-	domain, err := selectedBrowserDomain(g.cfg.StateDir, owner)
+	domain, err := localBrowserDomain(g.cfg.StateDir)
+	private := slices.Collect(maps.Keys(g.private.states(owner)))
 	live := map[string]bool{}
 	if err == nil && g.ownsHTTPSGateway(conn, owner) {
 		for name := range g.aliases[conn] {
 			if alias, ok := g.certificateAlias(conn, name, domain); ok {
-				live[alias+"."+domain] = true
+				for _, ending := range append(private, domain) {
+					live[alias+"."+ending] = true
+				}
 			}
 		}
 	}

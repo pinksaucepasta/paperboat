@@ -30,6 +30,18 @@ func udpEndpoint(route api.TunnelRoute) string {
 	return net.JoinHostPort(route.HostMatch.Hostname, strconv.Itoa(int(route.PublicUDPPort)))
 }
 
+func addRegionFlag(command *cobra.Command) {
+	command.Flags().String("region", "", "your own edges only: the region (id or exact name) a public TCP or UDP tunnel comes in on (default: the workspace's primary region)")
+}
+
+func regionFlag(command *cobra.Command, protocol string) (string, error) {
+	region, _ := command.Flags().GetString("region")
+	if region != "" && protocol != "tcp" && protocol != "udp" {
+		return "", localArgumentError("--region is for public TCP and UDP tunnels")
+	}
+	return region, nil
+}
+
 func addProxyProtocolFlag(command *cobra.Command) {
 	command.Flags().String("proxy-protocol", "off", "udp: put the client's address (PROXY v2) before no packet, a client's first packet, or every packet (off, first, every)")
 }

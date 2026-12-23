@@ -237,25 +237,22 @@ void main() {
     );
 
     test('the list rows parse, and an empty url stays empty', () {
-      final p = PreviewLink.fromJson({
-        'id': 'p',
-        'url': '',
-        'target': 'localhost:80',
-        'state': 'active',
-        'machineId': 'm1',
-        'endsAt': '2026-12-20T10:00:00Z',
-      });
-      expect(p.target, 'localhost:80');
-      expect(p.url, '');
-      expect(p.machineId, 'm1');
-      expect(p.endsAt, DateTime.utc(2026, 12, 20, 10));
       final t = TunnelLink.fromJson({
         'id': 't',
         'name': 'api',
-        'url': 'https://b.example.test',
+        'url': '',
+        'target': 'localhost:80',
         'state': 'paused',
         'status': 'healthy',
+        'machineId': 'm1',
+        'access': 'people',
+        'endsAt': '2026-12-20T10:00:00Z',
       });
+      expect(t.target, 'localhost:80');
+      expect(t.url, '');
+      expect(t.machineId, 'm1');
+      expect(t.access, 'people');
+      expect(t.endsAt, DateTime.utc(2026, 12, 20, 10));
       expect(t.state, 'paused');
       expect(t.status, 'healthy');
       final row = TerminalRow.fromJson({
@@ -275,15 +272,6 @@ void main() {
       expect(TerminalRow.fromJson({}).shared, isFalse);
     });
 
-    test('core.init carries the local domain', () {
-      final s = CoreState.fromJson({
-        'signedIn': true,
-        'vpn': {'state': 'off'},
-        'localDomain': 'example.test',
-      });
-      expect(s.localDomain, 'example.test');
-      expect(CoreState.fromJson({'vpn': {}}).localDomain, '');
-    });
   });
 
   group('opening a machine in the browser', () {

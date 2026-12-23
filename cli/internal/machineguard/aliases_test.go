@@ -139,11 +139,11 @@ func TestMachineProxyPatternRequiresOwnedNumericRouteAndWithdraws(t *testing.T) 
 	}
 	for _, app := range []string{"first", "second", "third"} {
 		name := app + "." + base
-		if !g.certificateRequestAuthorizedDomain(owner, "owner", name, "homelab", testBrowserDomain) {
+		if !g.leafAuthorized(owner, "owner", leafRequest{local: name, domain: testBrowserDomain, alias: "homelab"}) {
 			t.Fatalf("app denied: %s", name)
 		}
 	}
-	ca, err := splitdns.LoadOrCreateConstrainedCA(t.TempDir(), testBrowserDomain)
+	ca, err := splitdns.LoadOrCreateRoot(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,14 +167,14 @@ func TestMachineProxyPatternRequiresOwnedNumericRouteAndWithdraws(t *testing.T) 
 		t.Fatal("per-app reservations")
 	}
 	for _, name := range []string{"bob." + base, "81." + base, "080." + base, "65536." + base, "foo.bar." + base, "first.other." + testBrowserDomain} {
-		if g.certificateRequestAuthorizedDomain(owner, "owner", name, "homelab", testBrowserDomain) {
+		if g.leafAuthorized(owner, "owner", leafRequest{local: name, domain: testBrowserDomain, alias: "homelab"}) {
 			t.Fatalf("invalid fallback: %s", name)
 		}
 	}
 	if err := g.replaceAliases(t.Context(), owner, "owner", nil); err != nil {
 		t.Fatal(err)
 	}
-	if g.certificateRequestAuthorizedDomain(owner, "owner", "third."+base, "homelab", testBrowserDomain) {
+	if g.leafAuthorized(owner, "owner", leafRequest{local: "third." + base, domain: testBrowserDomain, alias: "homelab"}) {
 		t.Fatal("withdrawal retained authorization")
 	}
 	if _, err := g.certificate(t.Context(), owner, "owner", "third."+base); err == nil {

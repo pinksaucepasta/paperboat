@@ -35,12 +35,12 @@ func TestDoctorNamesWhyTheMachineGuardDidNotStart(t *testing.T) {
 
 // A headless Mac's unanswered keychain prompt leaves trust pending; pb doctor says so and names the retry.
 func TestDoctorReportsPendingBrowserTrust(t *testing.T) {
-	pending := withGuardStatus(machineguard.RuntimeStatus{Version: buildinfo.Version, Ready: true, DefaultBrowserDomain: "example.test"}, nil)
+	pending := withGuardStatus(machineguard.RuntimeStatus{Version: buildinfo.Version, Ready: true, BrowserDomain: "example.test"}, nil)
 	check := probeDoctorGuardVersion(pending)
 	if check.Status != doctorpkg.StatusWarning || !strings.Contains(check.Recovery, "pb trust") || check.Fix != "pb trust" {
 		t.Fatalf("pending trust: %+v", check)
 	}
-	trusted := withGuardStatus(machineguard.RuntimeStatus{Version: buildinfo.Version, Ready: true, DefaultBrowserDomain: "example.test", TrustReady: true}, nil)
+	trusted := withGuardStatus(machineguard.RuntimeStatus{Version: buildinfo.Version, Ready: true, BrowserDomain: "example.test", TrustReady: true}, nil)
 	if check := probeDoctorGuardVersion(trusted); check.Status != doctorpkg.StatusPass {
 		t.Fatalf("trusted: %+v", check)
 	}
@@ -64,7 +64,7 @@ func TestDoctorPassesTheGuardCheckWithoutAnInstall(t *testing.T) {
 // with the guard's reason, and a reason that cannot be shown on one line still fails it.
 func TestDoctorFailsWhileGuardProtectionIsMissing(t *testing.T) {
 	for _, reason := range []string{"protection rules missing, restore failed: pfctl failed", "restore failed:\npfctl output"} {
-		status := machineguard.RuntimeStatus{Version: buildinfo.Version, Ready: true, TrustReady: true, DefaultBrowserDomain: "example.test", Protection: reason}
+		status := machineguard.RuntimeStatus{Version: buildinfo.Version, Ready: true, TrustReady: true, BrowserDomain: "example.test", Protection: reason}
 		check := probeDoctorGuardVersion(withGuardStatus(status, nil))
 		if check.Status != doctorpkg.StatusFail || !strings.Contains(check.Summary, "firewall rules are missing") || check.Fix != "pb daemon restart" || strings.Contains(check.Summary, "\n") {
 			t.Fatalf("missing protection %q: %+v", reason, check)
@@ -77,7 +77,7 @@ func TestDoctorFailsWhileGuardProtectionIsMissing(t *testing.T) {
 
 // A container without root: pb doctor names a caller the guard refused and how other programs trust the certificate, instead of advising a retry that cannot work.
 func TestDoctorExplainsAGuardWithoutRoot(t *testing.T) {
-	status := machineguard.RuntimeStatus{Version: buildinfo.Version, Ready: true, DefaultBrowserDomain: "example.test", CABundle: "/state/ca-certificates.crt"}
+	status := machineguard.RuntimeStatus{Version: buildinfo.Version, Ready: true, BrowserDomain: "example.test", CABundle: "/state/ca-certificates.crt"}
 	check := probeDoctorGuardVersion(withGuardStatus(status, nil))
 	if check.Status != doctorpkg.StatusPass || !strings.Contains(check.Summary, "SSL_CERT_FILE=/state/ca-certificates.crt") {
 		t.Fatalf("trust: %+v", check)

@@ -184,7 +184,7 @@ void main() {
         await openDrawerTo(tester, 'Terminals');
         final before = _terminalReads(core);
 
-        core.emit(const DataChangedEvent({'previews'}));
+        core.emit(const DataChangedEvent({'tunnels'}));
         await settle(tester);
         expect(_terminalReads(core), before);
 

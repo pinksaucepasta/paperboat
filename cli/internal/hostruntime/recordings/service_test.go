@@ -291,3 +291,50 @@ func metaOf(t *testing.T, s *Service, sessionID string) Meta {
 	t.Fatalf("no recording of %s", sessionID)
 	return Meta{}
 }
+
+func TestTerminalRecordingIsNamedAndKeepsItsLastTitle(t *testing.T) {
+	s, team := testService(t, Config{})
+	request := StartRequest{Trigger: TriggerRule, Key: Key{Generation: 1, Public: team.PublicKey().Bytes()}, QuotaBytes: 1 << 20, Name: "api server", Title: "~/api"}
+	record := func(session string, request StartRequest, title string) Meta {
+		t.Helper()
+		p, err := s.Prepare(session, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Activate(p, 80, 24, nil); err != nil {
+			t.Fatal(err)
+		}
+		s.Title(session, title)
+		meta, err := s.Stop(session, "", ReasonSessionEnded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return meta
+	}
+	meta := record("sess_1", request, "vim main.go")
+	name, nameErr := recording.OpenName(team.Bytes(), meta.ID, 1, meta.NameSealed)
+	title, titleErr := recording.OpenCommand(team.Bytes(), meta.ID, 1, meta.CommandSealed)
+	if nameErr != nil || titleErr != nil || name != "api server" || title != "vim main.go" {
+		t.Fatalf("name %q %v, title %q %v", name, nameErr, title, titleErr)
+	}
+	key, err := recording.ParseSealedKey(meta.KeySealed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dataKey, err := recording.OpenDataKey(team.Bytes(), meta.ID, 1, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := s.ReadSegment(meta.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := recording.OpenSegment(file, dataKey); err != nil {
+		t.Fatalf("the reported key does not open the recording: %v", err)
+	}
+	// A client's bad name leaves the recording unnamed; a terminal without a title has none.
+	request.Name, request.Title = "bad\x1b[2J", ""
+	if meta := record("sess_2", request, ""); meta.NameSealed != nil || meta.CommandSealed != nil {
+		t.Fatalf("meta %+v", meta)
+	}
+}

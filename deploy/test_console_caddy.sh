@@ -28,8 +28,9 @@ for path in "/auth/sign-in?return_to=%2Fcli%2Fauthorize%3Fcode%3DS3CR3T-01" "/gi
   wget -q -O /dev/null --header "Cookie: pb_session=S3CR3T-10" --header "Authorization: Bearer S3CR3T-11" \
     --header "Proxy-Authorization: Basic S3CR3T-12" --header "Referer: https://console.example.test/cli/authorize?code=S3CR3T-13" \
     --header "Next-Url: /cli/authorize?code=S3CR3T-14" --header "Next-Router-State-Tree: S3CR3T-15" \
-    --header "Next-Router-Segment-Prefetch: S3CR3T-16" --header "X-Probe: PROBE-OK" "http://console.example.test$path" || true
+    --header "Next-Router-Segment-Prefetch: S3CR3T-16" --header "X-Probe: PROBE-OK" "http://console.example.test$path" & # each waits lb_try_duration for a slot
 done
+i=0; until [ "$(grep -c PROBE-OK /tmp/stdout.log)" = 8 ]; do i=$((i+1)); [ $i -lt 75 ] || break; sleep 0.2; done
 sleep 1
 '
 docker exec "$ct" cat /tmp/stdout.log > "$out/stdout.log"
@@ -67,14 +68,14 @@ for name in access:  # else every request is written twice against the container
         fail("the default log does not exclude %s's %s" % (name, logs[name]["include"]))
 text = {f: (out / f).read_text() for f in ("stdout.log", "stderr.log")}
 lines = {f: [json.loads(l) for l in t.splitlines() if l.startswith("{")] for f, t in text.items()}
-served = [l for l in lines["stdout.log"] if l.get("status") == 502]
+served = [l for l in lines["stdout.log"] if l.get("status") in (502, 503)]  # no slot runs
 errors = [l for l in lines["stderr.log"] if l.get("request", {}).get("uri")]
 if len(served) != 8:
-    fail("the access log has not one 502 line per request:\n" + text["stdout.log"])
+    fail("the access log has not one 502 or 503 line per request:\n" + text["stdout.log"])
 if [l for l in lines["stderr.log"] if l.get("logger", "").startswith("http.log.access")]:
     fail("access log lines also went to Caddy's default log:\n" + text["stderr.log"])
 if {l["request"]["uri"] for l in errors} != {l["request"]["uri"] for l in served}:
-    fail("Caddy's default log did not report every request with its 502:\n" + text["stderr.log"])
+    fail("Caddy's default log did not report every failed request:\n" + text["stderr.log"])
 # The request headers reach both logs (so the secret ones are missing because they were deleted, not because none were logged).
 for l in served + errors:
     if l["request"].get("headers", {}).get("X-Probe") != ["PROBE-OK"]:

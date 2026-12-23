@@ -1,7 +1,10 @@
 package httpapi
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorinfra"
 )
@@ -109,7 +112,10 @@ func registerOperatorInfrastructure(mux *http.ServeMux, opts Options) {
 	}
 }
 func operatorInfrastructureError(w http.ResponseWriter, r *http.Request, err error) {
+	var tunnels *operatorinfra.RegionTunnelsError
 	switch {
+	case errors.As(err, &tunnels):
+		writeError(w, r, 409, "region_in_use", fmt.Sprintf("%d TCP and UDP tunnels come in on this region and would lose their address: %s. Their owners must delete them first.", tunnels.Total, strings.Join(tunnels.Names, ", ")))
 	case expectedHTTPErrorOnly(err, operatorinfra.ErrInvalid):
 		writeError(w, r, 400, "invalid_request", "Use a valid region/node configuration and explicit revision.")
 	case expectedHTTPErrorOnly(err, operatorinfra.ErrForbidden):
@@ -118,6 +124,8 @@ func operatorInfrastructureError(w http.ResponseWriter, r *http.Request, err err
 		writeError(w, r, 404, "not_found", "The managed infrastructure target does not exist.")
 	case expectedHTTPErrorOnly(err, operatorinfra.ErrLastServingEdge):
 		writeError(w, r, 409, "last_serving_edge", "This is the last serving edge of an enabled region. Bring another edge in the region up first, or disable the region.")
+	case expectedHTTPErrorOnly(err, operatorinfra.ErrRegionName):
+		writeError(w, r, 409, "region_name_taken", "A tunnel or another region already has this name. Choose another region ID.")
 	case expectedHTTPErrorOnly(err, operatorinfra.ErrRegionInUse):
 		writeError(w, r, 409, "region_in_use", "This region is still in use. Retire its nodes, re-place its workspaces, and remove any self-hosted region using this ID before retrying.")
 	case expectedHTTPErrorOnly(err, operatorinfra.ErrConflict):

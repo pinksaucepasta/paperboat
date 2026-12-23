@@ -208,11 +208,6 @@ const pendingBeginsPerResource = 4096
 // least recently used ones (Redeem).
 const maxBrowserSessionsPerAccount = 128
 
-// expiredSessionRetention keeps an expired browser session row this long after it lapsed before Cleanup deletes it:
-// well past decisionTTL, and a connector stream admitted on the session (AuthorizeGrant, which skips expiry) keeps
-// revalidating for this long after the session lapsed; after that its row is gone and the stream closes.
-const expiredSessionRetention = 24 * time.Hour
-
 func (s *Service) Begin(ctx context.Context, in BeginRequest) (BeginResult, error) {
 	host, err := validHost(in.Host)
 	if err != nil || !validReturn(in.ReturnPath) {
@@ -524,11 +519,6 @@ func (s *Service) IssueMachineCredential(ctx context.Context, in MachineCredenti
 	if err != nil {
 		return MachineCredentialResult{}, ErrInvalid
 	}
-	// Machine-only clients may never call Begin, so they must also drive the
-	// bounded expiry cleanup before admission.
-	if _, err = s.Cleanup(ctx, 256); err != nil {
-		return MachineCredentialResult{}, err
-	}
 	token, err := secret("bam_")
 	if err != nil {
 		return MachineCredentialResult{}, err
@@ -697,38 +687,6 @@ func (s *Service) authorize(ctx context.Context, host, kind, id, route, predicat
 	return out, err
 }
 
-// Cleanup removes revoked authority, long-expired browser sessions and expired, unconsumed login transactions.
-// Expired admission credentials remain available for live revocation checks. Callers may repeat it; a bound
-// keeps maintenance from monopolizing the database.
-func (s *Service) Cleanup(ctx context.Context, limit int) (int64, error) {
-	if limit < 1 || limit > 1000 {
-		return 0, ErrInvalid
-	}
-	now := s.now()
-	// Revoked rows, and rows that lapsed more than expiredSessionRetention ago: no new request is admitted on an
-	// expired session, and without this the rows accumulated for every sign-in.
-	result, err := s.db.Pool().Exec(ctx, `WITH doomed AS (SELECT grant_id FROM browser_access_sessions WHERE (revoked_at IS NOT NULL AND revoked_at<=$1) OR expires_at<=$3 ORDER BY expires_at LIMIT $2) DELETE FROM browser_access_sessions s USING doomed d WHERE s.grant_id=d.grant_id`, now, limit, now.Add(-expiredSessionRetention))
-	if err != nil {
-		return 0, err
-	}
-	removed := result.RowsAffected()
-	if removed < int64(limit) {
-		result, err = s.db.Pool().Exec(ctx, `WITH doomed AS (SELECT credential_id FROM browser_machine_credentials WHERE revoked_at IS NOT NULL AND revoked_at<=$1 ORDER BY expires_at LIMIT $2) DELETE FROM browser_machine_credentials c USING doomed d WHERE c.credential_id=d.credential_id`, now, limit-int(removed))
-		if err != nil {
-			return removed, err
-		}
-		removed += result.RowsAffected()
-	}
-	if removed < int64(limit) {
-		result, err = s.db.Pool().Exec(ctx, `WITH doomed AS (SELECT transaction_id FROM browser_access_transactions WHERE expires_at<=$1 ORDER BY expires_at LIMIT $2) DELETE FROM browser_access_transactions t USING doomed d WHERE t.transaction_id=d.transaction_id`, now, limit-int(removed))
-		if err != nil {
-			return removed, err
-		}
-		removed += result.RowsAffected()
-	}
-	return removed, nil
-}
-
 func sameTeamAuthority(a authority, team *string, tg, mg, bg, gg *int64) bool {
 	if a.team == "" {
 		return team == nil && tg == nil && mg == nil && bg == nil && gg == nil
@@ -879,7 +837,7 @@ func applyPrincipal(ctx context.Context, tx *db.Tx, a authority, account string)
 		return a, ErrNotAuthorized
 	}
 	if a.ownerTeam != "" {
-		if err := teams.Lock(ctx, tx); err != nil {
+		if err := teams.LockReads(ctx, tx); err != nil {
 			return a, err
 		}
 		d, err := teams.AuthorizeTx(ctx, tx, account, a.ownerTeam, a.kind, a.id, "use")
@@ -903,7 +861,7 @@ func applyPrincipal(ctx context.Context, tx *db.Tx, a authority, account string)
 			}
 			return a, nil
 		}
-		if err := teams.Lock(ctx, tx); err != nil {
+		if err := teams.LockReads(ctx, tx); err != nil {
 			return a, err
 		}
 		d, err := teams.AuthorizeTx(ctx, tx, account, *ownerTeam, a.kind, a.id, "use")
@@ -942,7 +900,7 @@ func applyPrincipal(ctx context.Context, tx *db.Tx, a authority, account string)
 	}
 	var selected *authority
 	for _, id := range ids {
-		if err = teams.Lock(ctx, tx); err != nil {
+		if err = teams.LockReads(ctx, tx); err != nil {
 			return a, err
 		}
 		d, e := teams.AuthorizeTx(ctx, tx, account, id, a.kind, a.id, "use")

@@ -22,7 +22,7 @@ import 'format.dart';
 /// How a row's state dot looks: working, nothing going on, or something to look at.
 enum Tone { good, idle, warn }
 
-/// One line of a terminals, previews or tunnels list.
+/// One line of a terminals or tunnels list.
 class ListItem {
   const ListItem({
     required this.title,

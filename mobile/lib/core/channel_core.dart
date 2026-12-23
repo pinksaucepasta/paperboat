@@ -291,48 +291,16 @@ class ChannelCore implements Core {
   }
 
   @override
-  Future<Paged<PreviewLink>> previewsList({
-    String? machineId,
-    String state = 'active',
-    String q = '',
-    int limit = 50,
-    String? cursor,
-  }) async {
-    final j = await _callKept(_previewsKey(machineId, state), 'previews.list', {
-      'machineId': ?machineId,
-      'state': state,
-      'q': q,
-      'limit': limit,
-      'cursor': ?cursor,
-    }, q.isEmpty && cursor == null);
-    return _previews(j);
-  }
-
-  static String _previewsKey(String? machineId, String state) =>
-      'previews.${machineId ?? '*'}.$state';
-
-  static Paged<PreviewLink> _previews(Json j) => Paged(
-    [for (final p in asJsonList(j['items'])) PreviewLink.fromJson(p)],
-    asInt(j['total']),
-    asText(j['nextCursor']),
-    workspace: asText(j['workspace']),
-  );
-
-  @override
-  Future<Paged<PreviewLink>?> keptPreviews({
-    String? machineId,
-    String state = 'active',
-  }) => _readKept(_previewsKey(machineId, state), _previews);
-
-  @override
   Future<Paged<TunnelLink>> tunnelsList({
     String? machineId,
+    bool ended = false,
     String q = '',
     int limit = 50,
     String? cursor,
   }) async {
-    final j = await _callKept(_tunnelsKey(machineId), 'tunnels.list', {
+    final j = await _callKept(_tunnelsKey(machineId, ended), 'tunnels.list', {
       'machineId': ?machineId,
+      'ended': ended,
       'q': q,
       'limit': limit,
       'cursor': ?cursor,
@@ -340,7 +308,8 @@ class ChannelCore implements Core {
     return _tunnels(j);
   }
 
-  static String _tunnelsKey(String? machineId) => 'tunnels.${machineId ?? '*'}';
+  static String _tunnelsKey(String? machineId, bool ended) =>
+      'tunnels.${machineId ?? '*'}.${ended ? 'ended' : 'there'}';
 
   static Paged<TunnelLink> _tunnels(Json j) => Paged(
     [for (final t in asJsonList(j['items'])) TunnelLink.fromJson(t)],
@@ -350,8 +319,10 @@ class ChannelCore implements Core {
   );
 
   @override
-  Future<Paged<TunnelLink>?> keptTunnels({String? machineId}) =>
-      _readKept(_tunnelsKey(machineId), _tunnels);
+  Future<Paged<TunnelLink>?> keptTunnels({
+    String? machineId,
+    bool ended = false,
+  }) => _readKept(_tunnelsKey(machineId, ended), _tunnels);
 
   @override
   Future<WorkspaceList> workspaces() async =>

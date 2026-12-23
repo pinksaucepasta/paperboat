@@ -23,10 +23,20 @@ func TestWorkspaceDomainOutputListsRecordsStatusAndUses(t *testing.T) {
 	if err := writeWorkspaceDomain(command, d, "note"); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"waiting for DNS", "No CNAME at", "_acme-challenge.dev.example.com\tCNAME\tdev.example.com.0123456789abcdef0123.challenges.example.test\t(required: proves", "*.dev.example.com\tCNAME", "optional: only to serve dev.example.com", "https://app.dev.example.com\ttunnel web", "note"} {
+	for _, want := range []string{"waiting for DNS", "No CNAME at", "_acme-challenge.dev.example.com\tCNAME\tdev.example.com.0123456789abcdef0123.challenges.example.test\t(required: proves", "*.dev.example.com\tCNAME", "optional: only to serve dev.example.com", "app.dev.example.com\tweb", "note"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("output missing %q:\n%s", want, out.String())
 		}
+	}
+	private := api.WorkspaceDomain{ID: "wsd_0123456789ab", Hostname: "home.example.com", State: "verified", Purpose: api.DomainForPrivate,
+		Records: []api.WorkspaceDomainRecord{{Name: "*.home.example.com", Type: "A", Value: "127.100.0.1", Purpose: "private_access", Required: true}}}
+	private.Certificate.State = "not_applicable"
+	out.Reset()
+	if err := writeWorkspaceDomain(command, private, ""); err != nil {
+		t.Fatal(err)
+	}
+	if text := out.String(); !strings.Contains(text, "For: private access") || strings.Contains(text, "ertificate") || !strings.Contains(text, "*.home.example.com\tA\t127.100.0.1\t(required: sends") {
+		t.Fatalf("a private domain:\n%s", text)
 	}
 	if err := workspaceDomainInUse(d); err == nil || !strings.Contains(err.Error(), "app.dev.example.com (tunnel web)") {
 		t.Fatalf("in-use error = %v", err)

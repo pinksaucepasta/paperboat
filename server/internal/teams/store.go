@@ -40,6 +40,12 @@ func Lock(ctx context.Context, tx *db.Tx) error {
 	return db.LockTeamWrites(ctx, tx)
 }
 
+// LockReads orders a transaction that reads any team's state (who may do this) against every team writer, but not against
+// others like it; call it first in the transaction (see db.LockTeamReads).
+func LockReads(ctx context.Context, tx *db.Tx) error {
+	return db.LockTeamReads(ctx, tx)
+}
+
 // LockFor serializes writes of one team against that team's writers only (see db.LockTeamWritesFor), so unrelated
 // teams never queue on each other. team "" (personal scope, team unknown before the transaction) takes Lock.
 func LockFor(ctx context.Context, tx *db.Tx, team string) error {

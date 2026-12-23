@@ -587,6 +587,8 @@ type coordinatorNameClient struct {
 	acquires        int   // AcquireMachine calls
 	applies         int   // ApplyPolicy calls
 	failApply       error // ApplyPolicy answers this
+	// private is the private domains the guard holds, and their states.
+	private map[string]string
 }
 
 func (c *coordinatorNameClient) Acquire(ctx context.Context, hostname string, _ netip.Addr, requestedPort int) (net.Listener, error) {

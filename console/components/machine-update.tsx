@@ -77,7 +77,7 @@ export function MachineUpdate({ machine }: { machine: Machine }) {
           <DialogHeader>
             <DialogTitle>Update {machine.alias}</DialogTitle>
             <DialogDescription>
-              {update.current_version} → {target}. Paperboat restarts on the machine; open sessions reconnect.
+              From {update.current_version} to {target}. Paperboat restarts on the machine; open sessions reconnect.
             </DialogDescription>
           </DialogHeader>
           {approve.isError && (

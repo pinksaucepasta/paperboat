@@ -570,7 +570,6 @@ void main() {
       'Personal', // the workspace switcher
       'Machines',
       'Terminals',
-      'Previews',
       'Tunnels',
       'Files',
       'Recipes',
@@ -631,10 +630,10 @@ void main() {
 
   testWidgets('back from another page returns to Machines', (tester) async {
     await pumpApp(tester, FakeCore());
-    await openDrawerTo(tester, 'Previews');
+    await openDrawerTo(tester, 'Tunnels');
     expect(
       find.text(
-        'Nothing is live. Start a preview from a computer or the console.',
+        'No tunnels yet. Create one from a computer or the console.',
       ),
       findsOneWidget,
     );
@@ -808,7 +807,7 @@ void main() {
     expect(find.text('Open in browser'), findsOneWidget);
   });
 
-  group('terminals, previews and tunnels on a machine', () {
+  group('terminals and tunnels on a machine', () {
     Future<void> openDetails(WidgetTester tester, FakeCore core) async {
       await pumpApp(tester, core);
       await tester.tap(machineNamed('nas'));
@@ -841,7 +840,6 @@ void main() {
         expect(find.text('Connected · Linux'), findsOneWidget);
         expect(find.byTooltip('Details'), findsOneWidget);
         expect(find.text('Terminals · 1'), findsOneWidget);
-        expect(find.text('Previews · 0'), findsOneWidget);
         expect(find.text('Tunnels · 0'), findsOneWidget);
         expect(find.text('Send files'), findsNothing);
         expect(find.byType(OutlinedButton), findsNothing);
@@ -956,7 +954,6 @@ void main() {
       await settle(tester);
       for (final label in [
         'Terminals · 0',
-        'Previews · 0',
         'Tunnels · 0',
         'Files',
       ]) {
@@ -992,20 +989,21 @@ void main() {
       expect(find.text('invoice.pdf'), findsOneWidget);
     });
 
-    testWidgets('previews and tunnels open at their https address', (
+    testWidgets('tunnels open at their https address', (
       tester,
     ) async {
       final core = FakeCore()
-        ..previews = [
-          const PreviewLink(
+        ..tunnels = [
+          const TunnelLink(
             id: 'p1',
-            url: 'https://p1.preview.example.test',
+            name: '',
+            url: 'https://p1.tunnel.example.test',
             target: 'localhost:3000',
             state: 'active',
+            status: 'ready',
             machineId: 'm1',
+            access: 'me',
           ),
-        ]
-        ..tunnels = [
           const TunnelLink(
             id: 't1',
             name: 'api',
@@ -1027,27 +1025,27 @@ void main() {
           ),
         ];
       await openDetails(tester, core);
-      expect(core.calls, contains('previews.list m1 active "" '));
-      await tab(tester, 'Previews');
+      expect(core.calls, contains('tunnels.list m1 "" '));
+      await tab(tester, 'Tunnels');
       expect(find.text('localhost:3000'), findsOneWidget);
-      await tester.tap(find.text('p1.preview.example.test'));
+      expect(find.text('Only me'), findsOneWidget);
+      await tester.tap(find.text('p1.tunnel.example.test'));
       await settle(tester);
       expect(
         core.calls,
-        contains('browser.open https://p1.preview.example.test'),
+        contains('browser.open https://p1.tunnel.example.test'),
       );
 
       // The link can be copied or shared without opening it.
-      await tester.tap(find.byTooltip('Actions for p1.preview.example.test'));
+      await tester.tap(find.byTooltip('Actions for p1.tunnel.example.test'));
       await settle(tester);
       await tester.tap(find.text('Share'));
       await settle(tester);
       expect(
         core.calls,
-        contains('link.share https://p1.preview.example.test'),
+        contains('link.share https://p1.tunnel.example.test'),
       );
 
-      await tab(tester, 'Tunnels');
       expect(find.text('api.tunnel.example.test'), findsOneWidget);
       expect(find.text('Can’t reach the service'), findsOneWidget);
       expect(find.text('Paused'), findsOneWidget);
@@ -1074,15 +1072,12 @@ void main() {
 
     testWidgets('each empty list says so', (tester) async {
       await openDetails(tester, FakeCore());
-      await tab(tester, 'Previews');
-      expect(
-        find.text(
-          'Nothing is live. Start a preview from a computer or the console.',
-        ),
-        findsOneWidget,
-      );
       await tab(tester, 'Tunnels');
       expect(find.text('This machine has no tunnels.'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Ended'));
+      await settle(tester);
+      expect(find.text('No ended tunnels'), findsOneWidget);
+      expect(core.calls, contains('tunnels.list m1 ended "" '));
     });
 
     testWidgets('a long list is searched and paged by the server', (
@@ -1134,12 +1129,12 @@ void main() {
       tester,
     ) async {
       const message =
-          'Paperboat could not list previews. Check the connection. '
+          'Paperboat could not list tunnels. Check the connection. '
           'Support reference: support_ab12.';
       final core = FakeCore()..listError = failure('network', message);
       await openDetails(tester, core);
-      await tab(tester, 'Previews');
-      expect(find.text('Couldn’t load previews'), findsOneWidget);
+      await tab(tester, 'Tunnels');
+      expect(find.text('Couldn’t load tunnels'), findsOneWidget);
       expect(find.text(message), findsOneWidget);
       expect(find.text('Copy details'), findsOneWidget);
 
@@ -1147,7 +1142,7 @@ void main() {
       final before = core.calls.length;
       await tester.tap(find.text('Retry'));
       await settle(tester);
-      expect(core.calls.skip(before), contains('previews.list m1 active "" '));
+      expect(core.calls.skip(before), contains('tunnels.list m1 "" '));
       expect(find.text(message), findsNothing);
     });
 
@@ -1221,7 +1216,7 @@ void main() {
     await openDrawerTo(tester, 'Terminals');
     expect(find.text('work'), findsOneWidget);
 
-    await openDrawerTo(tester, 'Previews');
+    await openDrawerTo(tester, 'Tunnels');
     core.listGate = Completer<void>(); // the next fetch stays open
     await openDrawerTo(tester, 'Terminals');
     expect(find.text('work'), findsOneWidget);
@@ -1412,22 +1407,22 @@ void main() {
     tester,
   ) async {
     await pumpApp(tester, FakeCore());
-    await openDrawerTo(tester, 'Previews');
+    await openDrawerTo(tester, 'Tunnels');
     await tester.tap(find.byTooltip('Open navigation menu'));
     await settle(tester);
     await tester.binding.handlePopRoute();
     await settle(tester);
     expect(find.byType(Drawer), findsNothing);
-    expect(find.text('Previews'), findsOneWidget); // the page's title
+    expect(find.text('Tunnels'), findsOneWidget); // the page's title
   });
 
   testWidgets('a tablet keeps the menu beside the page', (tester) async {
     await pumpApp(tester, FakeCore(), size: const Size(1280, 800));
     expect(find.byType(Drawer), findsOneWidget);
     expect(find.byTooltip('Open navigation menu'), findsNothing);
-    await tester.tap(find.text('Previews'));
+    await tester.tap(find.text('Tunnels'));
     await settle(tester);
-    expect(find.widgetWithText(AppBar, 'Previews'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'Tunnels'), findsOneWidget);
     expect(find.byType(Drawer), findsOneWidget);
   });
 
@@ -1477,15 +1472,15 @@ void main() {
     ) async {
       final core = FakeCore();
       await pumpApp(tester, core);
-      await openDrawerTo(tester, 'Previews');
+      await openDrawerTo(tester, 'Tunnels');
       await openDrawerTo(tester, 'Machines');
       int read() =>
-          core.calls.where((c) => c.startsWith('previews.list')).length;
+          core.calls.where((c) => c.startsWith('tunnels.list')).length;
       final before = read();
-      core.emit(const DataChangedEvent({'previews'}));
+      core.emit(const DataChangedEvent({'tunnels'}));
       await settle(tester);
       expect(read(), before);
-      await openDrawerTo(tester, 'Previews');
+      await openDrawerTo(tester, 'Tunnels');
       expect(read(), before + 1);
     });
   });

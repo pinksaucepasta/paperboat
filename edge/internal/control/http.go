@@ -37,10 +37,6 @@ var (
 	// ErrUpdateRequired: the server answered 426, this release is below the minimum supported version. The edge
 	// keeps serving; the response excerpt carries the server's reason.
 	ErrUpdateRequired = errors.New("this Paperboat edge release is below the minimum supported version: press Update for this node in the console (self-hosted) or admin (Paperboat-managed), or run the pbh install command on the host again")
-	// ErrRuntimeCarrierStale: the server stored the current carrier observations and some
-	// reported carriers were already replaced (409 runtime_carrier_stale); the next pull
-	// replaces them here, so it is an expected answer, not a control failure.
-	ErrRuntimeCarrierStale = errors.New("runtime carrier observation is stale")
 	// ErrCertificateNotIssuedYet: the on-demand certificate request got 409. The server has no
 	// leaf to give for that host now: not one it issues (a stray name, a revoked or changed domain),
 	// or one still being issued, not ready, or waiting for DNS. The handshake falls back to the
@@ -54,7 +50,7 @@ var (
 // malformed request (401 on node identity, 400) still is, because it is an edge bug.
 func expectedAnswer(err error) bool {
 	var refused *BrowserTerminalRefused
-	for _, answer := range []error{context.Canceled, ErrNodeObservationStale, ErrRuntimeCarrierStale, ErrCertificateNotIssuedYet,
+	for _, answer := range []error{context.Canceled, ErrNodeObservationStale, ErrCertificateNotIssuedYet,
 		ErrBrowserUnauthenticated, ErrBrowserDenied, ErrBrowserRouteUnavailable, ErrBrowserCapacity, ErrLazyHostOffline, ErrLazyOriginUnavailable, ErrLazyGenerationConflict,
 		ErrLazyCooldown, ErrLazyCapacity, ErrPrivateAccessGrantUnauthorized, ErrPrivateAccessGrantForbidden, ErrInspectorAccessDenied} {
 		if errors.Is(err, answer) {
@@ -322,6 +318,7 @@ type routeAssignmentWire struct {
 	Protocol                   string                  `json:"protocol"`
 	PublicTCPListenerID        string                  `json:"public_tcp_listener_id"`
 	PublicTCPPort              uint16                  `json:"public_tcp_port"`
+	Entry                      string                  `json:"entry"`
 	OriginScheme               string                  `json:"origin_scheme"`
 	AccessMode                 string                  `json:"access_mode"`
 	ViewerPolicyGeneration     uint64                  `json:"viewer_policy_generation"`
@@ -462,7 +459,7 @@ func (c *HTTPClient) DesiredRouteSnapshot(ctx context.Context, nodeID, processEp
 			NodeID: wire.NodeID, Kind: wire.Kind, PublicHost: wire.PublicHost, MatchType: matchType,
 			MatchHostname: wire.MatchHostname, WildcardSuffix: wire.WildcardSuffix, PathPrefix: wire.PathPrefix,
 			Priority: wire.Priority, Protocol: wire.Protocol, OriginScheme: wire.OriginScheme, AccessMode: wire.AccessMode,
-			PublicTCPListenerID: wire.PublicTCPListenerID, PublicTCPPort: wire.PublicTCPPort,
+			PublicTCPListenerID: wire.PublicTCPListenerID, PublicTCPPort: wire.PublicTCPPort, Entry: wire.Entry,
 			ViewerPolicyGeneration: wire.ViewerPolicyGeneration, OriginAddress: originAddress,
 			PreserveHost: wire.PreserveHost, HostOverride: wire.HostOverride, RewriteRules: wire.RewriteRules, DomainBindings: append([]DomainBinding(nil), wire.DomainBindings...), State: wire.State,
 			DesiredState: wire.DesiredState, ObservedState: wire.ObservedState, TargetHost: wire.Target.Host,
@@ -663,8 +660,6 @@ func (c *HTTPClient) postNodeWithMaximumAndIdentity(ctx context.Context, path, n
 			failure.Err = ErrNodeObservationStale
 		case path == "/v1/nodes/register" && response.StatusCode == http.StatusConflict:
 			failure.Err = ErrNodeRefused
-		case path == runtimewire.EdgeObservePath && response.StatusCode == http.StatusConflict:
-			failure.Err = ErrRuntimeCarrierStale
 		case path == CertificateDistributionRequestPath && response.StatusCode == http.StatusConflict:
 			failure.Err = ErrCertificateNotIssuedYet
 		case path == InspectorAccessPath && response.StatusCode == http.StatusForbidden:

@@ -2,7 +2,6 @@ import {
   ChartBarIcon,
   ClockCounterClockwiseIcon,
   CreditCardIcon,
-  EyeIcon,
   FolderIcon,
   KeyIcon,
   LaptopIcon,
@@ -33,7 +32,6 @@ export const machinesSection: Section = { href: "/", title: "Machines", icon: La
 export const sections = {
   terminals: { href: "/terminals", title: "Terminals", icon: TerminalWindowIcon, machineScoped: true },
   files: { href: "/files", title: "Files", icon: FolderIcon, machineScoped: true, oneMachine: true },
-  previews: { href: "/previews", title: "Previews", icon: EyeIcon, machineScoped: true },
   tunnels: { href: "/tunnels", title: "Tunnels", icon: PlugsIcon, machineScoped: true },
   environment: { href: "/environment", title: "Environment", icon: KeyIcon, machineScoped: true },
   config: { href: "/config", title: "Config sync", icon: SwapIcon, machineScoped: true },
@@ -77,13 +75,11 @@ export const environmentTabs: { slug: string; title: string }[] = [
 
 /**
  * Machine tabs, in the sidebar's order. Each is a route under /machines/<id>, so the list can grow without crowding the page.
- * One with `within` is a tab inside that tab, as Previews is in Tunnels (components/tunnels/tunnel-tabs.tsx).
  */
-export const machineTabs: { slug: string; title: string; within?: string }[] = [
+export const machineTabs: { slug: string; title: string }[] = [
   { slug: "", title: "Overview" },
   { slug: "terminals", title: "Terminals" },
   { slug: "tunnels", title: "Tunnels" },
-  { slug: "previews", title: "Previews", within: "tunnels" },
   { slug: "services", title: "Services" },
   { slug: "files", title: "Files" },
   { slug: "environment", title: "Environment" },

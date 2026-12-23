@@ -41,7 +41,7 @@ export const connectConfig = (
   pin: RootPin,
   use:
     | { mode: (typeof channelModes)[number] }
-    | { terminal_session_id: string; role: string; from_sequence: string; at_live_boundary: boolean },
+    | { terminal_session_id: string; terminal_name?: string; role: string; from_sequence: string; at_live_boundary: boolean },
 ) => ({
   url,
   subprotocols,

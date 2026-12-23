@@ -7,7 +7,7 @@
 // LIVE MODE (read-only, set ORIGIN, or LIVE=1): no stub and no `next dev`; ORIGIN=<real console> DOMAIN=<real test domain, with at least
 // one tunnel or preview bound to a name under it> STATE=<storage state of the signed-in test account> (or EMAIL + PASSWORD_FILE, the stored
 // WorkOS password) [EXPECT_HEALTH=healthy] node scripts/check-dns-binding-badges.mjs. It reads the domain's badge in the Domains list, then
-// the badge on every tunnel page (and the Previews page) that the domain's "Used by" list names, and requires them to agree.
+// the badge on every tunnel and preview page that the domain's "Used by" list names, and requires them to agree.
 import { createServer } from "node:http"
 import { readFileSync } from "node:fs"
 import { spawn } from "node:child_process"
@@ -31,24 +31,11 @@ if (live.liveMode()) {
       const r = await live.readPanel(panel)
       verdict(`live/domains list: the entry shows a known DNS health`, live.HEALTHS.includes(r.health), String(r.health))
       if (cfg.expect) verdict(`live/domains list: the entry says ${cfg.expect}`, r.health === cfg.expect, String(r.health))
-      verdict(`live/domains list: a tunnel or a preview is bound under the domain`, r.tunnelLinks.length > 0 || r.usesPreview, "the test domain's Used by list is empty: bind a tunnel or preview name under it")
-      // The panel's preview link has no id: find the preview pages from the Previews list and keep those that name the domain.
-      const previewPaths = []
-      if (r.usesPreview) {
-        const list = await context.newPage()
-        await list.goto(`${cfg.origin}/previews`, { timeout: 120_000 })
-        await list.waitForLoadState("networkidle").catch(() => {})
-        previewPaths.push(...(await list.$$eval('a[href^="/previews/"]', (a) => [...new Set(a.map((x) => x.getAttribute("href")))])).slice(0, 20))
-        await list.close()
-      }
-      const pages = [...r.tunnelLinks.map((href) => ["tunnel", href]), ...previewPaths.map((href) => ["preview", href])]
+      verdict(`live/domains list: a tunnel or a preview is bound under the domain`, r.tunnelLinks.length + r.previewLinks.length > 0, "the test domain's Used by list is empty: bind a tunnel or preview name under it")
+      const pages = [...r.tunnelLinks.map((href) => ["tunnel", href]), ...r.previewLinks.map((href) => ["preview", href])]
       for (const [kind, path] of pages) {
         const page = await context.newPage()
         await page.goto(`${cfg.origin}${path}`, { timeout: 120_000 })
-        if (kind === "preview") {
-          await page.waitForLoadState("networkidle").catch(() => {})
-          if (!(await page.locator("main").innerText().catch(() => "")).includes(cfg.domain)) { await page.close(); continue } // another preview
-        }
         const first = await page.waitForSelector("[data-dns-health]", { timeout: 60_000 }).catch(() => null)
         verdict(`live/${kind} ${path}: the domain row shows a DNS badge`, Boolean(first), first ? "" : live.squash((await page.locator("main").innerText().catch(() => "")).slice(0, 300)))
         if (first) {
@@ -101,7 +88,7 @@ let state = "healthy"
 const iso = new Date().toISOString()
 const workspaceDomain = () => make("WorkspaceDomain", {
   id: "wsd_000000000001", hostname: state === "notadded" ? "other.example.test" : HOST, workspace: "personal", state: "verified", observed_records: [], next_check_at: iso, last_checked_at: iso,
-  certificate: { state: "ready" }, used_by: [], used_by_others: 0, created_at: iso, records: scenarios[state].records, dns_health: scenarios[state].health,
+  purpose: "tunnels", certificate: { state: "ready" }, used_by: [], used_by_others: 0, created_at: iso, records: scenarios[state].records, dns_health: scenarios[state].health,
 })
 const binding = { state: "ready", dns: { target: "t.example.test" }, certificate: { state: "ready" } }
 const answers = (path) => ({

@@ -55,8 +55,8 @@ func TestManagedSSHKeysSafetyRefreshAfterFiveMinutes(t *testing.T) {
 	}{
 		{name: "unchanged_tick", elapsed: 30 * time.Second},
 		{name: "unchanged_file_event", elapsed: time.Minute, signalled: true},
-		{name: "before_deadline", elapsed: 5*time.Minute - time.Nanosecond},
-		{name: "safety_deadline", elapsed: 5 * time.Minute, want: true},
+		{name: "before_deadline", elapsed: managedSSHKeyFallback - time.Nanosecond},
+		{name: "safety_deadline", elapsed: managedSSHKeyFallback, want: true},
 		{name: "published", elapsed: time.Second, published: true, want: true},
 		{name: "retry", elapsed: 30 * time.Second, failed: true, want: true},
 	} {

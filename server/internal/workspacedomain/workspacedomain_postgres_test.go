@@ -74,12 +74,13 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 	teamCtx := workspace.WithContext(ctx, workspace.Scope{ID: team, TeamID: team})
 	hostname := "dev-" + suffix + ".example.com"
 
-	for _, bad := range []string{"*.example.com", "com", "co.uk", "10.0.0.1", "a..example.com", "tunnels.example.test", "x.challenges.example.test"} {
-		if _, err := service.Add(personal, owner, owner, bad); !errors.Is(err, ErrInvalidHostname) && !errors.Is(err, ErrReserved) {
+	for _, bad := range []string{"*.example.com", "com", "co.uk", "10.0.0.1", "a..example.com", "tunnels.example.test", "x.challenges.example.test",
+		"eu.tunnels.example.test", "x.eu.tunnels.example.test", "own-garage-1a2b3c4d.tunnels.example.test"} { // a region's name and everything under it
+		if _, err := service.Add(personal, owner, owner, bad, PurposeTunnels); !errors.Is(err, ErrInvalidHostname) && !errors.Is(err, ErrReserved) {
 			t.Fatalf("Add(%q) = %v, want invalid or reserved", bad, err)
 		}
 	}
-	view, err := service.Add(personal, owner, owner, "  HTTPS://"+strings.ToUpper(hostname)+". ")
+	view, err := service.Add(personal, owner, owner, "  HTTPS://"+strings.ToUpper(hostname)+". ", PurposeTunnels)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,15 +91,15 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 		view.Records[1].Name != "*."+hostname || view.Records[1].Value != RoutingTarget(cfg.RoutingBase) || view.Records[1].Type != "CNAME" {
 		t.Fatalf("added view = %+v", view)
 	}
-	if again, err := service.Add(personal, owner, owner, hostname); err != nil || again.ID != view.ID {
+	if again, err := service.Add(personal, owner, owner, hostname, PurposeTunnels); err != nil || again.ID != view.ID {
 		t.Fatalf("adding it again = %+v %v, want the same domain", again, err)
 	}
 
 	// Another workspace may take over a claim nobody verified, and the owner takes it back: same target.
-	if taken, err := service.Add(personal, stranger, stranger, hostname); err != nil || taken.ID == view.ID {
+	if taken, err := service.Add(personal, stranger, stranger, hostname, PurposeTunnels); err != nil || taken.ID == view.ID {
 		t.Fatalf("takeover of an unverified claim = %+v %v", taken, err)
 	}
-	if view, err = service.Add(personal, owner, owner, hostname); err != nil || view.Records[0].Value != challenge {
+	if view, err = service.Add(personal, owner, owner, hostname, PurposeTunnels); err != nil || view.Records[0].Value != challenge {
 		t.Fatalf("owner re-add = %+v %v", view, err)
 	}
 
@@ -143,7 +144,7 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 	} else if got.Records[0].Status != RecordVerified {
 		t.Fatalf("verification record status = %q", got.Records[0].Status)
 	}
-	if _, err := service.Add(personal, stranger, stranger, hostname); !errors.Is(err, ErrConflict) {
+	if _, err := service.Add(personal, stranger, stranger, hostname, PurposeTunnels); !errors.Is(err, ErrConflict) {
 		t.Fatalf("claiming a verified domain = %v, want ErrConflict", err)
 	}
 	if _, err := worker.WorkspaceCertificate(ctx, owner, view.ID); !errors.Is(err, tunnelcert.ErrWorkspaceCertificatePending) {
@@ -296,7 +297,7 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 
 	// Lapsed, then taken over by another account: the old binding is withdrawn, not orphaned.
 	exec(`UPDATE paperboat.workspace_domains SET ownership_state='failed' WHERE id=$1`, view.ID)
-	if taken, err := service.Add(personal, stranger, stranger, hostname); err != nil || taken.ID == view.ID {
+	if taken, err := service.Add(personal, stranger, stranger, hostname, PurposeTunnels); err != nil || taken.ID == view.ID {
 		t.Fatalf("takeover of a lapsed domain = %+v %v", taken, err)
 	}
 	var deleted bool
@@ -312,10 +313,10 @@ func TestWorkspaceDomainLifecycleOnPostgres(t *testing.T) {
 
 	// Teams: members see team domains, only owners and admins add or remove them.
 	teamHost := "team-" + suffix + ".example.com"
-	if _, err := service.Add(teamCtx, member, member, teamHost); !errors.Is(err, ErrForbidden) {
+	if _, err := service.Add(teamCtx, member, member, teamHost, PurposeTunnels); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("member add = %v, want ErrForbidden", err)
 	}
-	added, err := service.Add(teamCtx, owner, owner, teamHost)
+	added, err := service.Add(teamCtx, owner, owner, teamHost, PurposeTunnels)
 	if err != nil || added.Workspace != team {
 		t.Fatalf("owner add = %+v %v", added, err)
 	}
@@ -390,7 +391,7 @@ func TestDomainUsesHideWhatTheMemberCannotSee(t *testing.T) {
 	exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,created_by_actor_id,updated_by_actor_id) VALUES($1,$2,'web','http','managed','m.example.test','http','127.0.0.1:3000',$3,$3)`, "rte_ud_"+suffix, tunnel, owner)
 	service := New(database, Config{ChallengeZone: "challenges.example.test", RoutingBase: "tunnels.example.test"})
 	teamCtx := workspace.WithContext(ctx, workspace.Scope{ID: team, TeamID: team})
-	domain, err := service.Add(teamCtx, owner, owner, host)
+	domain, err := service.Add(teamCtx, owner, owner, host, PurposeTunnels)
 	if err != nil {
 		t.Fatal(err)
 	}

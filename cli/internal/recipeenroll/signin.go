@@ -57,7 +57,7 @@ func CompleteSignIn(ctx context.Context, cfg *config.Config, store config.Profil
 	} else if !errors.Is(e, config.ErrNoCredentials) {
 		return nil, e
 	}
-	if _, err = auth.CompleteLogin(ctx, auth.LoginCompletion{Store: store, Client: client, Issuer: issuer, Credential: credential, SessionID: t.CLIClientSessionID, ExpectedAccountID: me.ID, PreviousSessionID: &previous, AllowAccountChange: true, ServerAuthorized: true}); err != nil {
+	if _, err = auth.CompleteLogin(ctx, auth.LoginCompletion{Store: store, Client: client, Issuer: issuer, Credential: credential, SessionID: t.CLIClientSessionID, ExpectedAccountID: me.ID, PreviousSessionID: &previous, AllowAccountChange: true, ServerAuthorized: true, Me: &me}); err != nil {
 		return nil, fmt.Errorf("save the recipe session; run the same sudo pb pair again: %w", err)
 	}
 	if err = cfg.Save(); err != nil {
