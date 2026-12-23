@@ -3,13 +3,18 @@ import { ApiError } from "@/lib/api"
 import { ChannelClosed, machines, type MachineChannels } from "@/lib/terminal/machine-channel"
 
 /**
- * Downloads an Inbox file from the machine over the page's encrypted channel, in ranges: a few in flight, written in
+ * Downloads an Inbox file from the machine over the page's encrypted channel, in ranges: several in flight, written in
  * order as they arrive, so a large file is never held in memory. A lost connection continues where it stopped as long
  * as the file on the machine is still the same one.
  */
 
 const rangeBytes = 1 << 20
-const inFlight = 4
+/**
+ * How many ranges to have in flight after one brought `bytes` (its own and those before it) in `ms`: about a second of the
+ * line, so a long way to the machine never leaves it idle and a lost connection costs a second, not minutes.
+ */
+export const rangesInFlight = (bytes: number, ms: number) =>
+  Math.min(16, Math.max(2, Math.ceil(((bytes / Math.max(ms, 1)) * 1000) / rangeBytes)))
 /** Waits between attempts that got nothing; any progress starts them over. */
 const retryDelays = [1000, 2000, 5000, 10_000, 15_000]
 /** Smaller files go through a Blob; larger ones through the browser's private file storage. */
@@ -87,12 +92,17 @@ export function inboxDownload(
   let sink: Sink | undefined
   let stopped = false
   let written = 0
+  let inFlight = 4
   let size = source.file.size
   let etag: string | undefined
   let name = source.file.name
 
-  const read = (offset: number) =>
-    steps.read(source.machineId, source.workspace, { file_id: source.file.id, offset, length: rangeBytes, etag })
+  const read = async (offset: number) => {
+    const [asked, before] = [performance.now(), written]
+    const answer = await steps.read(source.machineId, source.workspace, { file_id: source.file.id, offset, length: rangeBytes, etag })
+    inFlight = rangesInFlight(offset + answer.data.byteLength - before, performance.now() - asked)
+    return answer
+  }
 
   /** Reads from `written` to the end, `inFlight` ranges at a time, writing them in order. */
   const readRest = async (sink: Sink) => {

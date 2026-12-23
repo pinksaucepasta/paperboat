@@ -4,8 +4,8 @@ import { queryOptions } from "@tanstack/react-query"
 import { queryKeys } from "@/lib/query-keys"
 import { api, idempotencyKey, type Data, type Schemas } from "@/lib/api"
 import { vaultCrypto } from "@/lib/envvault/crypto"
-import { inboxDownload } from "@/lib/inbox-download"
 import { inboxBasename, uploadToInbox } from "@/lib/terminal/inbox-upload"
+import type { InboxSend } from "@/lib/terminal/browser-terminal-wasm"
 import { clean } from "@/lib/terminal/details"
 import { machines, type MachineChannels } from "@/lib/terminal/machine-channel"
 import { resourceId, type OperationOrResource, type Preview } from "@/lib/tunnels"
@@ -188,21 +188,51 @@ export const sendInboxFileToPhone = (machineId: string, fileId: string, appId: s
     { app_id: appId },
   )
 
-/** An Inbox file read into this browser, to send on to another machine; `discard` it once it is sent. */
-export function readInboxFile(machine: { id: string; alias: string }, workspace: string, file: InboxFile) {
-  const download = inboxDownload({ machineId: machine.id, workspace, file }, () => undefined)
-  return {
-    file: download.run().then(
-      ({ blob }) => new File([blob], file.name),
-      (error: Error) => {
-        throw error.name === "AbortError"
-          ? new Error("Canceled.")
-          : new Error(`${file.name} couldn’t be read from ${machine.alias}. Check that it is online, then try again.`)
-      },
-    ),
-    cancel: download.cancel,
-    discard: download.discard,
+/** Why the machine's own pb send did not arrive, by its error code. */
+function inboxSendFailure(code: string | undefined, from: string, to: string) {
+  switch (code) {
+    case "authentication_required":
+      return `${from} isn’t signed in to Paperboat as you, so it can’t send for you. Run pb login on it, then try again.`
+    case "machine_offline":
+      return `${to} is offline. Try again when it is back.`
+    case "destination_storage_full":
+    case "destination_cannot_store":
+      return `${to} has no room for this file.`
+    case "destination_file_system_limit":
+    case "file_transfer_limit_exceeded":
+      return `This file is too large to send to ${to}.`
+    case "destination_busy":
+      return `${to} is receiving too many files. Try again in a moment.`
+    default:
+      return `${from} couldn’t send the file. Run pb send there to see why.`
   }
+}
+
+/**
+ * Has the machine that holds an Inbox file send it to another machine itself, as pb send there does. The browser only
+ * starts it and asks how far it is: the machine finishes a send whose page was closed.
+ */
+export async function sendInboxFileToMachine(
+  from: { id: string; alias: string },
+  workspace: string,
+  file: Pick<InboxFile, "id">,
+  to: { id: string; label: string },
+  onProgress: (fraction: number) => void,
+  steps = { request: machines.request, wait: (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)) },
+) {
+  const ask = { action: "inbox-send" as const, send_id: crypto.randomUUID(), file_id: file.id, machine_id: to.id }
+  let answer = await steps.request<InboxSend>(from.id, workspace, ask)
+  for (let lost = 0; answer.state === "sending"; ) {
+    onProgress(answer.size ? answer.sent / answer.size : 0)
+    await steps.wait(1000)
+    try {
+      answer = await steps.request<InboxSend>(from.id, workspace, ask)
+      lost = 0
+    } catch {
+      if (++lost > 10) throw new Error(`The connection to ${from.alias} was lost. It goes on sending; look in ${to.label}’s Inbox.`)
+    }
+  }
+  if (answer.state !== "sent") throw new Error(inboxSendFailure(answer.error, from.alias, to.label))
 }
 
 /** Serves an Inbox file at a preview link, as Share a file does, without uploading it again. */

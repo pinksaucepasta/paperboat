@@ -296,6 +296,7 @@ export function uploadToInbox(
   app?: { id: string },
 ): { done: Promise<string[]>; cancel: () => void } {
   let canceled = false
+  let ended = false
   let cancelUpload: () => unknown = () => undefined
   let filesDone = 0
   const done = (async () => {
@@ -306,15 +307,30 @@ export function uploadToInbox(
       browser = await loadBrowserTerminal()
       sessionID = (await startShell(machine.id, workspace)).id
       if (app) await holdAppDelivery(app.id, sessionID, workspace, files)
-      connectionID =
-        (await connectWhenReady(browser, {
-          session: { id: sessionID, machineId: machine.id },
-          canceled: () => canceled,
-          fetchTicket: (key) => fetchBrowserTicket(`terminal-sessions/${encodeURIComponent(sessionID)}/browser-ticket`, key),
-          ready: (event) => event.type === "attached",
-        })) ?? ""
-      if (canceled || !connectionID) throw new FilePasteError("canceled")
       const runtime = browser
+      const connect = async () => {
+        connectionID =
+          (await connectWhenReady(runtime, {
+            session: { id: sessionID, machineId: machine.id },
+            canceled: () => canceled || ended,
+            fetchTicket: (key) => fetchBrowserTicket(`terminal-sessions/${encodeURIComponent(sessionID)}/browser-ticket`, key),
+            ready: (event) => event.type === "attached",
+            onClosed: () => {
+              connectionID = ""
+              void reconnect()
+            },
+          })) ?? ""
+      }
+      // The machine keeps what arrived, so an interrupted upload goes on over a new connection; the uploader waits for it
+      // for as long as it is worth waiting.
+      const reconnect = async () => {
+        while (!canceled && !ended && !connectionID) {
+          await connect().catch(() => new Promise((resolve) => setTimeout(resolve, 2000)))
+        }
+        if (ended && connectionID) runtime.leave(connectionID)
+      }
+      await connect()
+      if (canceled || !connectionID) throw new FilePasteError("canceled")
       let doneBytes = 0
       const receipts: string[] = []
       const totalBytes = files.reduce((sum, file) => sum + file.size, 0)
@@ -344,6 +360,7 @@ export function uploadToInbox(
     } catch (reason) {
       throw new InboxUploadFailed(canceled ? "Upload canceled." : describeUploadFailure(reason), filesDone)
     } finally {
+      ended = true
       if (connectionID) browser?.leave(connectionID)
       if (sessionID) void closeTerminal(machine.id, sessionID).catch(() => undefined)
     }

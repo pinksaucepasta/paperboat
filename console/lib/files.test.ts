@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { displayRequestFiles, liveNames, pickHost, shareNewFile, storedNames, type InboxFile, type InboxRequest } from "@/lib/files"
+import { displayRequestFiles, liveNames, pickHost, sendInboxFileToMachine, shareNewFile, storedNames, type InboxFile, type InboxRequest } from "@/lib/files"
 import { inboxBasename } from "@/lib/terminal/inbox-upload"
 import type { MachineChannels } from "@/lib/terminal/machine-channel"
 
@@ -58,6 +58,35 @@ test("canceling cancels the upload", () => {
   const { calls, steps: fake } = steps()
   shareNewFile(input, () => undefined, fake).cancel()
   expect(calls.canceled).toBe(1)
+})
+
+test("the machine sends its own file; the page starts it once, follows it through a lost connection and words a failure", async () => {
+  const run = async (answers: unknown[]) => {
+    const asked: { send_id?: string }[] = []
+    const progress: number[] = []
+    const request = async (machine: string, workspace: string, ask: { send_id?: string }) => {
+      asked.push(ask)
+      const answer = answers.length > 1 ? answers.shift() : answers[0]
+      if (answer instanceof Error) throw answer
+      return answer
+    }
+    const steps = { request, wait: async () => undefined } as unknown as Parameters<typeof sendInboxFileToMachine>[5]
+    const from = { id: "machine_1", alias: "homelab" }
+    const failed = await sendInboxFileToMachine(from, "personal", { id: "file_1" }, { id: "machine_2", label: "laptop" }, (at) => progress.push(at), steps).then(
+      () => undefined,
+      (error: Error) => error.message,
+    )
+    return { asked, progress, failed }
+  }
+  const sending = { state: "sending", sent: 50, size: 100 }
+  const sent = await run([sending, new Error("lost"), sending, { state: "sent", sent: 100, size: 100 }])
+  expect(sent.failed).toBeUndefined()
+  expect(sent.progress).toEqual([0.5, 0.5, 0.5])
+  expect(new Set(sent.asked.map((ask) => ask.send_id)).size).toBe(1)
+  expect(sent.asked[0]).toMatchObject({ action: "inbox-send", file_id: "file_1", machine_id: "machine_2" })
+  expect((await run([{ state: "failed", sent: 0, size: 1, error: "authentication_required" }])).failed).toMatch(/homelab isn’t signed in to Paperboat as you/)
+  expect((await run([new Error("refused")])).failed).toBe("refused")
+  expect((await run([sending, new Error("lost")])).failed).toMatch(/goes on sending; look in laptop’s Inbox/)
 })
 
 test("Inbox paths of either kind give the file name", () => {

@@ -361,8 +361,9 @@ end-to-end encrypted channel (`lib/terminal/machine-channel.ts`; the contract is
 - `POST /v1/machines/{id}/browser-ticket?workspace=` checks access and issues a single-use ticket for the page's key: 404
   `user_machine_not_found` for machines whose Inbox you may not manage (owner, or team owner/admin only), 409 `machine_offline`.
   One connection per machine for the whole page, closed 45 s after its last use.
-- `inbox-list` → `{ total, items: [{ id, name, size, received_at }] }`, newest 200; `inbox-delete`; `inbox-read` gives one range of
-  at most 1 MiB. `lib/inbox-download.ts` reads ranges in parallel, writes files of 32 MiB and more to the browser's private storage
+- `inbox-list` → `{ total, items: [{ id, name, size, received_at }] }`, newest 200; `inbox-delete`; `inbox-send` starts a send to
+  another machine and, asked again with the same `send_id`, says how far it is; `inbox-read` gives one range of
+  at most 1 MiB. `lib/inbox-download.ts` reads about a second of the line in parallel, writes files of 32 MiB and more to the browser's private storage
   instead of memory, and after a lost connection goes on where it stopped if the file is unchanged.
 - Browser checks on a stub answer in the machine's place with `scripts/machine-stub.mjs`.
 
@@ -376,8 +377,9 @@ through `FilePasteUploader` and closes the session (it counts toward the plan's 
 machine holds its files until the app collects them: the page's machine or the first that can, changeable as "Held on". The phone
 may be closed. The upload ends with `POST /v1/apps/{app_id}/deliveries/{id}/held`, which makes the delivery last as long as
 machines keep transfers (7 days) instead of 30 minutes. A file already in an Inbox is held by its own machine
-(`POST /v1/machines/{id}/inbox/{file_id}/send`), so its bytes pass through neither the browser nor the server; to another machine it
-is read into the browser and uploaded.
+(`POST /v1/machines/{id}/inbox/{file_id}/send`); to another machine that machine sends it itself (`inbox-send` on the machine
+channel runs `pb send` there, only when it is signed in as the asker). The bytes pass through neither the browser nor the server,
+and the page may close meanwhile.
 Machines record no sender, so there is no From column.
 Team Inbox requests use the existing `GET /v1/team-inbox/requests` and `POST …/{id}/approve|decline`
 (`expected_generation`); they carry account IDs only, so a request reads "A teammate wants to send…".

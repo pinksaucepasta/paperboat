@@ -64,6 +64,8 @@ type DispatcherConfig struct {
 	Inspector          BrowserInspector
 	// InboxPath is the machine's Inbox folder, read by the console's machine channel; nil: no Inbox.
 	InboxPath func() (string, error)
+	// SendInboxFile sends the file at path to a machine as user, saying how many bytes arrived; a refusal is InboxSendFailed.
+	SendInboxFile func(ctx context.Context, user, machine, path string, sent func(int64)) error
 	// Grants verifies the signed grant inside a machine channel's terminal details request, as a native stream's credential is.
 	Grants AuthorizerFactory
 	// OpenFileLists opens sealed file lists with this machine's key, leaving out those it cannot; nil: no Inbox.
@@ -74,6 +76,7 @@ type Dispatcher struct {
 	compareGate           chan struct{}
 	config                DispatcherConfig
 	browserTransferCreate chan struct{}
+	inboxSends            inboxSends
 	browserUploads        atomic.Int64 // uploads streaming in from browsers
 	ssh                   sshStreamRegistry
 	snapshots             singleflight.Group // terminal details being read, by session

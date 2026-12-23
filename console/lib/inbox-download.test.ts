@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { ApiError } from "@/lib/api"
-import { inboxDownload, type Sink } from "@/lib/inbox-download"
+import { inboxDownload, rangesInFlight, type Sink } from "@/lib/inbox-download"
 import type { BrowserTerminalAPI, MachineRequest } from "@/lib/terminal/browser-terminal-wasm"
 import { ChannelClosed, machineChannels } from "@/lib/terminal/machine-channel"
 
@@ -47,8 +47,15 @@ test("a file arrives whole and in order, a few ranges at a time, all of the cont
   expect(name).toBe("report.pdf")
   expect(state.asks.map((ask) => ask.offset / MiB)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
   expect(state.asks.map((ask) => ask.etag)).toEqual([undefined, ...Array(9).fill("v1")])
-  expect(state.most).toBe(4)
+  expect(state.most).toBeGreaterThan(1)
   expect(progress.at(-1)).toBe(size)
+})
+
+test("about a second of the line is in flight, whatever its speed and length", () => {
+  expect(rangesInFlight(4 * MiB, 350)).toBe(12)
+  expect(rangesInFlight(16 * MiB, 350)).toBe(16)
+  expect(rangesInFlight(2 * MiB, 16_000)).toBe(2) // 1 Mbit/s
+  expect(rangesInFlight(MiB, 0)).toBe(16)
 })
 
 test("an empty file is a file", async () => {

@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	filetransfer "github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
@@ -47,6 +48,8 @@ func sendCommand() *cobra.Command {
 	command.Flags().Bool("json", false, "print a JSON result to stdout and progress events to stderr")
 	command.Flags().Bool("no-wait", false, "when the recipient approves sends by hand, ask and exit instead of waiting (nothing is sent; the request stays in their list)")
 	command.Flags().Bool("unlimited", false, "send any size, only directly or through your own relay; waits while neither is available (default: your account's transfer mode)")
+	command.Flags().String("as-account", "", "send only when signed in as this account (the console's sends)")
+	_ = command.Flags().MarkHidden("as-account")
 	addSendManagementCommands(command)
 	return command
 }
@@ -65,6 +68,9 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 	dependencies, err := buildDeps(ctx)
 	if err != nil {
 		return err
+	}
+	if account, _ := cobraCommand.Flags().GetString("as-account"); account != "" && signedInAccount(cobraCommand).ID != account {
+		return config.ErrNoCredentials // signed in as somebody else: their rights and name are not the asker's
 	}
 	client, err := newWorkspaceAPIClient(ctx, dependencies.cfg.ServerURL, dependencies.auth)
 	if err != nil {

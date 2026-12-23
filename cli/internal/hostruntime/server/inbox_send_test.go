@@ -1,0 +1,89 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
+)
+
+func TestInboxSendRunsOnceAndOutlivesItsAsker(t *testing.T) {
+	d, root, call := machineChannelFixture(t)
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	type started struct{ user, machine, path string }
+	starts, finish := make(chan started, 2), make(chan error)
+	d.config.SendInboxFile = func(_ context.Context, user, machine, path string, sent func(int64)) error {
+		sent(3)
+		starts <- started{user, machine, path}
+		return <-finish
+	}
+	asker := machineInbox
+	asker.UserID = "usr_1"
+	ask := machinechannel.Request{Action: machinechannel.ActionInboxSend, FileID: inbox.FileID("a.txt"), SendID: "0123456789abcdef", MachineID: "machine_2"}
+	state := func() machinechannel.InboxSend {
+		t.Helper()
+		answer, _, code := call(asker, ask)
+		var state machinechannel.InboxSend
+		if code != "" || json.Unmarshal(answer, &state) != nil {
+			t.Fatalf("%s %q", answer, code)
+		}
+		return state
+	}
+	ends := func(want machinechannel.InboxSend) {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for got := state(); got != want; got = state() {
+			if time.Now().After(deadline) {
+				t.Fatalf("%+v, want %+v", got, want)
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	state()
+	if got := <-starts; got != (started{"usr_1", "machine_2", filepath.Join(root, "a.txt")}) {
+		t.Fatalf("%+v", got)
+	}
+	ends(machinechannel.InboxSend{State: machinechannel.InboxSendSending, Sent: 3, Size: 5})
+	finish <- nil
+	ends(machinechannel.InboxSend{State: machinechannel.InboxSendSent, Sent: 5, Size: 5})
+	if len(starts) != 0 {
+		t.Fatal("asking again started a second send")
+	}
+
+	ask.SendID = "failing-0123456789"
+	state()
+	<-starts
+	finish <- InboxSendFailed{Code: "machine_offline"}
+	ends(machinechannel.InboxSend{State: machinechannel.InboxSendFailed, Sent: 3, Size: 5, Error: "machine_offline"})
+
+	other := ask
+	other.MachineID = "machine_3"
+	stranger := asker
+	stranger.UserID = "usr_2"
+	missing := ask
+	missing.SendID, missing.FileID = "missing-0123456789", inbox.FileID("b.txt")
+	noMachine := ask
+	noMachine.MachineID = ""
+	for name, tc := range map[string]struct {
+		authorization Authorization
+		request       machinechannel.Request
+		code          string
+	}{
+		"another destination under the id": {asker, other, "not_found_or_forbidden"},
+		"another person's send":            {stranger, ask, "not_found_or_forbidden"},
+		"no inbox scope":                   {Authorization{BrowserMachine: true, UserID: "usr_1"}, ask, "not_found_or_forbidden"},
+		"a file not there":                 {asker, missing, machinechannel.ErrorInboxFileNotFound},
+		"no destination":                   {asker, noMachine, "invalid_request"},
+	} {
+		if _, _, code := call(tc.authorization, tc.request); code != tc.code {
+			t.Errorf("%s: %q, want %q", name, code, tc.code)
+		}
+	}
+}

@@ -55,7 +55,7 @@ def pilot_rate(binary, target, directory, prefix):
 
 
 def progress_events(stderr):
-    """The transfer_progress events pb send --json wrote to stderr so far (one every 5 s, stalled or not)."""
+    """The transfer_progress events pb send --json wrote to stderr so far (one every second, stalled or not)."""
     events = []
     for line in stderr.decode(errors='replace').splitlines():
         try:
