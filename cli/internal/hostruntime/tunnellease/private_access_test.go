@@ -24,7 +24,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/connector"
 	"github.com/pinksaucepasta/paperboat/cli/internal/privatetunnelproxy"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
-	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 type privateAccessTestAuth struct{}
@@ -113,7 +112,7 @@ func TestPrivateAccessSourceIssuesMachineProofAndOpensBoundCarrierStream(t *test
 			edgeResult <- openErr
 			return
 		}
-		if streamOpen.RouteID != tunnelv1.DefaultRouteID("tunnel_private") || streamOpen.Kind != connectorprotocol.PrivateAccessHTTP {
+		if streamOpen.RouteID != "tunnel_private" || streamOpen.Kind != connectorprotocol.PrivateAccessHTTP {
 			edgeResult <- errors.New("wrong stream binding")
 			return
 		}
@@ -525,7 +524,7 @@ func TestPrivateAccessorLeaseHTTPOutlivesGrantAndRevokes(t *testing.T) {
 			edgeResult <- openErr
 			return
 		}
-		if streamOpen.RouteID != tunnelv1.DefaultRouteID("tunnel_private") || streamOpen.Kind != connectorprotocol.PrivateAccessHTTP {
+		if streamOpen.RouteID != "tunnel_private" || streamOpen.Kind != connectorprotocol.PrivateAccessHTTP {
 			edgeResult <- errors.New("wrong stream binding")
 			return
 		}
@@ -703,7 +702,7 @@ func privateTestLeaseAdmission(t *testing.T, now time.Time, identity connector.D
 	admission := CarrierAdmission{AccessMode: "private", EdgeEndpoints: []string{"h2://edge.example.test"}, ExpiresAt: now.Add(30 * time.Minute), Binding: Binding{
 		AccountID: identity.AccountID, ResourceID: lease.ID, OperationID: lease.CreateOperationID,
 		HostID: identity.HostID, LeaseGeneration: 3, TunnelID: identity.TunnelID, ConnectorID: identity.ConnectorID, SessionID: identity.SessionID,
-		ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, RouteID: tunnelv1.DefaultRouteID("tunnel_private"), RouteGeneration: 1,
+		ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, RouteID: "tunnel_private", RouteGeneration: 1,
 		EdgeNodeID: "edge_node_01", EdgeProcessEpoch: "edge_epoch_01",
 	}}
 	_, edgeCertificate := testEdgeServerCertificate(t, now, identity, admission.Binding.EdgeProcessEpoch)
