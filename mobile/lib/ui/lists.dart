@@ -162,10 +162,8 @@ class TunnelsList extends StatelessWidget {
           : machine == null
           ? 'No tunnels yet. Create one from a computer or the console.'
           : 'This machine has no tunnels.',
-      kept: (filter) => core.keptTunnels(
-        machineId: machine?.id,
-        ended: filter == 'ended',
-      ),
+      kept: (filter) =>
+          core.keptTunnels(machineId: machine?.id, ended: filter == 'ended'),
       fetch: (q, filter, next) => core.tunnelsList(
         machineId: machine?.id,
         ended: filter == 'ended',

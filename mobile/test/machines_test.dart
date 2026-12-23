@@ -632,9 +632,7 @@ void main() {
     await pumpApp(tester, FakeCore());
     await openDrawerTo(tester, 'Tunnels');
     expect(
-      find.text(
-        'No tunnels yet. Create one from a computer or the console.',
-      ),
+      find.text('No tunnels yet. Create one from a computer or the console.'),
       findsOneWidget,
     );
     await tester.binding.handlePopRoute();
@@ -952,11 +950,7 @@ void main() {
       );
       await tester.tap(machineNamed('nas'));
       await settle(tester);
-      for (final label in [
-        'Terminals · 0',
-        'Tunnels · 0',
-        'Files',
-      ]) {
+      for (final label in ['Terminals · 0', 'Tunnels · 0', 'Files']) {
         final tab = find.text(label);
         expect(tab, findsOneWidget, reason: label);
         expect(
@@ -989,9 +983,7 @@ void main() {
       expect(find.text('invoice.pdf'), findsOneWidget);
     });
 
-    testWidgets('tunnels open at their https address', (
-      tester,
-    ) async {
+    testWidgets('tunnels open at their https address', (tester) async {
       final core = FakeCore()
         ..tunnels = [
           const TunnelLink(
@@ -1041,10 +1033,7 @@ void main() {
       await settle(tester);
       await tester.tap(find.text('Share'));
       await settle(tester);
-      expect(
-        core.calls,
-        contains('link.share https://p1.tunnel.example.test'),
-      );
+      expect(core.calls, contains('link.share https://p1.tunnel.example.test'));
 
       expect(find.text('api.tunnel.example.test'), findsOneWidget);
       expect(find.text('Can’t reach the service'), findsOneWidget);
@@ -1078,7 +1067,8 @@ void main() {
     });
 
     testWidgets('each empty list says so', (tester) async {
-      await openDetails(tester, FakeCore());
+      final core = FakeCore();
+      await openDetails(tester, core);
       await tab(tester, 'Tunnels');
       expect(find.text('This machine has no tunnels.'), findsOneWidget);
       await tester.tap(find.widgetWithText(ChoiceChip, 'Ended'));
