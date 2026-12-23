@@ -187,6 +187,8 @@ for (const { name: view, ...device } of views)
       pass(`${at}: a port's page shows its one address once`, times(said, `${region}:24567`) === 1 && times(said, "example.test") === 1, said)
       pass(`${at}: it has no hostnames, nothing to add, and nobody to choose`, !/hostnames|TCP and UDP|Who can open it/i.test(said) && (await main.getByRole("button", { name: /^(Add|Change address)/ }).filter({ visible: true }).count()) === 0 && said.includes("IP rules"), said)
       await main.getByRole("button", { name: "Copy address" }).filter({ visible: true }).click()
+      const clipped = await main.locator("dl dd").evaluateAll((all) => all.flatMap((dd) => [dd, ...dd.querySelectorAll("*")]).filter((e) => e.clientWidth && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent).join())
+      pass(`${at}: no line in Details is cut off`, clipped === "", clipped)
       pass(`${at}: the address copies itself`, (await page.evaluate(() => navigator.clipboard.readText())) === `${region}:24567`)
       await shot("port-page")
       const rowWrites = []
