@@ -315,3 +315,8 @@ func TestConnectionOwnerSIDUnderTupleReuseChurn(t *testing.T) {
 		_ = listener.Close()
 	}
 }
+
+func attributedToSelf(accepted net.Conn) error {
+	_, err := ConnectionOwnerSID(accepted)
+	return err
+}

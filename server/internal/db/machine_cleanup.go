@@ -4,28 +4,76 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 )
 
-// RevokeMachinePeerCredentialsTx ends a machine's CLI sessions and peer authority (its own and those sessions'
-// certificates). Both bump the peer identities of the owner's other machines through triggers
-// (advance_peer_network_for_cli_session, advance_peer_network_for_certificate), rows their configuration requests
-// update all the time, so removals run this first at READ COMMITTED, where the bumps wait for those writers instead of
-// aborting; CleanupMachineMachineTx then finds nothing left of it to write. The caller holds the machine row lock.
-func RevokeMachinePeerCredentialsTx(ctx context.Context, tx *Tx, userID, userMachineID string, now time.Time) error {
-	revocationTime := sql.NullTime{Time: now, Valid: true}
-	if _, err := tx.Queries().RevokeCLIClientSessionsForUserMachine(ctx, dbsqlc.RevokeCLIClientSessionsForUserMachineParams{
-		RevocationTime: revocationTime, RevocationCause: sql.NullString{String: "machine_removed", Valid: true},
-		TargetMachineID: sql.NullString{String: userMachineID, Valid: true}, TargetUserID: userID,
+// RevokeMachinesPeerCredentialsTx ends the machines' CLI sessions and peer authority (their own and those sessions'
+// certificates), in a constant number of statements. Both bump the peer identities of the owners' other machines through
+// triggers (end_cli_sessions, advance_peer_network_for_certificates), rows their configuration requests update all the
+// time, so removals run this first at READ COMMITTED, where the bumps wait for those writers instead of aborting;
+// CleanupMachineMachineTx then finds nothing left of it to write. The caller holds the machine row locks.
+// The triggers of the two UPDATEs lock overlapping sets of identities, so the sessions, their access sessions (whose
+// writers go on to lock identities), the certificates and then every identity they reach are locked first, each in key
+// order, as the triggers of other writers lock them.
+func RevokeMachinesPeerCredentialsTx(ctx context.Context, tx *Tx, machineIDs []string, now time.Time) error {
+	const endpoints = `WITH endpoints AS MATERIALIZED (
+ SELECT m.user_id,m.id FROM user_machines m WHERE m.id=ANY($1)
+ UNION SELECT s.user_id,s.id FROM user_machines m JOIN cli_client_sessions s ON s.user_machine_id=m.id AND s.user_id=m.user_id WHERE m.id=ANY($1)) `
+	rows, err := tx.Query(ctx, `SELECT s.id,s.user_id FROM cli_client_sessions s JOIN user_machines m ON s.user_machine_id=m.id AND s.user_id=m.user_id
+WHERE m.id=ANY($1) AND s.state='active' ORDER BY s.id FOR NO KEY UPDATE OF s`, machineIDs)
+	if err != nil {
+		return err
+	}
+	var sessions, owners []string
+	var session, owner string
+	if _, err = pgx.ForEachRow(rows, []any{&session, &owner}, func() error {
+		sessions = append(sessions, session)
+		if !slices.Contains(owners, owner) {
+			owners = append(owners, owner)
+		}
+		return nil
 	}); err != nil {
 		return err
 	}
-	_, err := tx.Queries().RevokeUserMachinePeerAuthority(ctx, dbsqlc.RevokeUserMachinePeerAuthorityParams{
-		TargetMachineID: userMachineID, TargetUserID: userID, RevocationTime: revocationTime,
-	})
-	return err
+	// By arrays, not a join: with statistics out of date a join read every access session once per CLI session, 108 s for
+	// 1,000 machines.
+	if _, err = tx.Exec(ctx, `SELECT 1 FROM user_machine_access_sessions a WHERE a.user_id=ANY($1) AND a.cli_client_session_id=ANY($2)
+AND a.state='active' AND a.revoked_at IS NULL ORDER BY a.id FOR NO KEY UPDATE`, owners, sessions); err != nil {
+		return err
+	}
+	for _, query := range []string{
+		endpoints + `SELECT 1 FROM peer_endpoint_certificates c JOIN endpoints e ON c.user_id=e.user_id AND c.endpoint_id=e.id
+WHERE c.revoked_at IS NULL ORDER BY c.fingerprint FOR NO KEY UPDATE OF c`,
+		endpoints + `, access AS MATERIALIZED (
+ SELECT a.user_id,a.user_machine_id,a.cli_client_session_id FROM endpoints e JOIN user_machine_access_sessions a ON a.user_id=e.user_id AND a.cli_client_session_id=e.id
+ UNION SELECT a.user_id,a.user_machine_id,a.cli_client_session_id FROM endpoints e JOIN user_machine_access_sessions a ON a.user_id=e.user_id AND a.user_machine_id=e.id)
+SELECT 1 FROM peer_network_identities n JOIN (
+ SELECT user_id,id FROM endpoints UNION SELECT user_id,user_machine_id FROM access UNION SELECT user_id,cli_client_session_id FROM access
+ UNION SELECT m.user_id,m.id FROM access a JOIN user_machines m ON m.id=a.user_machine_id) t ON n.user_id=t.user_id AND n.endpoint_id=t.id
+ORDER BY n.user_id,n.endpoint_id FOR NO KEY UPDATE OF n`,
+	} {
+		if _, err := tx.Exec(ctx, query, machineIDs); err != nil {
+			return err
+		}
+	}
+	for _, query := range []string{
+		`UPDATE cli_client_sessions s SET state='revoked',revoked_at=coalesce(s.revoked_at,$2),revocation_reason=coalesce(s.revocation_reason,'machine_removed'),version=s.version+1
+FROM user_machines m WHERE m.id=ANY($1) AND s.user_machine_id=m.id AND s.user_id=m.user_id AND s.state='active'`,
+		endpoints + `, requests AS (UPDATE peer_endpoint_enrollment_requests r SET state='revoked'
+ FROM endpoints e WHERE r.user_id=e.user_id AND r.endpoint_id=e.id AND r.state='pending')
+UPDATE peer_endpoint_certificates c SET revoked_at=$2,revocation_reason='endpoint_removed'
+FROM endpoints e WHERE c.user_id=e.user_id AND c.endpoint_id=e.id AND c.revoked_at IS NULL`,
+	} {
+		if _, err := tx.Exec(ctx, query, machineIDs, now); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // CleanupMachineMachineTx fences machine credentials and state in the owning

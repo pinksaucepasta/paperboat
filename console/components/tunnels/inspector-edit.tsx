@@ -88,7 +88,7 @@ export function EditReplay({ record, onReplay, onClose }: { record: Capture; onR
               <FieldLabel htmlFor="replay-path">Path and query</FieldLabel>
               <Input
                 id="replay-path"
-                className="h-9 font-mono text-code md:text-code"
+                className="font-mono text-code md:text-code"
                 value={draft.path}
                 onChange={(event) => set({ path: event.target.value })}
                 spellCheck={false}

@@ -4,19 +4,19 @@ import { Panel, Stat } from "@/components/page"
 import { Time } from "@/components/time"
 import { cn } from "@/lib/utils"
 
-/** ↑/↓ percent against the range before, "new" when there was nothing before, nothing when both are zero. */
+/** +/- percent against the range before, "new" when there was nothing before, nothing when both are zero. */
 export function Delta({ value, previous, points, worseUp }: { value: number; previous: number; points?: boolean; worseUp?: boolean }) {
   const good = (up: boolean) => (up !== Boolean(worseUp) ? "text-emerald-600 dark:text-emerald-400" : "text-destructive")
   if (value === 0 && previous === 0) return null
   if (points) {
     const diff = Math.round((value - previous) * 10) / 10
     if (diff === 0) return <span className="text-muted-foreground">no change</span>
-    return <span className={good(diff > 0)}>{diff > 0 ? "↑" : "↓"} {Math.round(Math.abs(diff) * 10) / 10} pts</span>
+    return <span className={good(diff > 0)}>{diff > 0 ? "+" : "-"}{Math.round(Math.abs(diff) * 10) / 10} pts</span>
   }
   if (previous === 0) return <span className="text-muted-foreground">new</span>
   const change = Math.round(((value - previous) / previous) * 100)
   if (change === 0) return <span className="text-muted-foreground">no change</span>
-  return <span className={good(change > 0)}>{change > 0 ? "↑" : "↓"} {Math.abs(change)}%</span>
+  return <span className={good(change > 0)}>{change > 0 ? "+" : "-"}{Math.abs(change)}%</span>
 }
 
 /** A headline number with its change against the previous range (and an optional extra line). */

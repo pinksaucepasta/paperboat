@@ -245,7 +245,7 @@ function PickTeam({ machine, onDone }: { machine: Target; onDone: () => void }) 
           <Field className="gap-1.5">
             <FieldLabel htmlFor="share-machine-team">Team</FieldLabel>
             {loading ? (
-              <Skeleton className="h-9 w-full" />
+              <Skeleton className="h-7 w-full" />
             ) : (
               <NativeSelect
                 id="share-machine-team"
@@ -343,7 +343,7 @@ export function PickMachine({ team, onDone }: { team: Workspace; onDone: () => v
       <Field className="gap-1.5">
         <FieldLabel htmlFor="share-machine-machine">Machine</FieldLabel>
         {loading ? (
-          <Skeleton className="h-9 w-full" />
+          <Skeleton className="h-7 w-full" />
         ) : (
           <NativeSelect
             id="share-machine-machine"

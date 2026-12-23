@@ -1,6 +1,6 @@
 // PostHog events of the console, end to end against the live console (W-08 follow-up): pairs a machine through the Add machine
-// dialog and creates a preview through the New preview dialog, and checks that the browser sent `add_machine_started`,
-// `machine_paired` and `preview_created` to the analytics host and that the host accepted each (HTTP 200).
+// dialog and creates a tunnel through the New tunnel dialog, and checks that the browser sent `add_machine_started`,
+// `machine_paired` and `tunnel_created` to the analytics host and that the host accepted each (HTTP 200).
 //   STATE=<storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> POSTHOG_HOST=<the console build's NEXT_PUBLIC_POSTHOG_HOST>
 //   PAIR_CMD=<shell command that pairs a machine named console6-ph using the token in $TOKEN_FILE and serves HTTP on 18088 there>
 //   [PW_MODULE=<playwright-core index.mjs>] node check-analytics.mjs
@@ -65,11 +65,11 @@ const run = async (path, script, globals) => {
 }
 
 const machineId = await run("/", "check-add-machine.js", { __connect: `http://127.0.0.1:${sink.address().port}` })
-await run("/previews", "check-previews.js", { __machine: "console6-ph", __port: "18088" })
+await run("/tunnels", "check-previews.js", { __machine: "console6-ph", __port: "18088" })
 
 // The three events, each accepted by the analytics host.
 await page.waitForTimeout(2000)
-for (const name of ["add_machine_started", "machine_paired", "preview_created"]) {
+for (const name of ["add_machine_started", "machine_paired", "tunnel_created"]) {
   const seen = events.filter((e) => e.event === name)
   log(seen.length >= 1 && seen.every((e) => e.status === 200), `PostHog accepted ${name}`, seen.map((e) => `HTTP ${e.status}, properties ${e.properties}`).join("; "))
 }

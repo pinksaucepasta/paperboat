@@ -203,6 +203,32 @@ func TestRestartWithoutPaperboatRestoresTheLastVerifiedPeers(t *testing.T) {
 	}
 }
 
+// After a power cut the copy on disk may be the one before the last recorded change: a peer removed since would come back
+// with it, so it is refused although it is properly signed and was in force once.
+func TestRestoreRefusesTheCopyOfAnEarlierGeneration(t *testing.T) {
+	a, cfg, signer, _ := networkTestAuthority(t)
+	earlier := networkToken(t, signer, cfg)
+	if err := a.Apply(t.Context(), earlier); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Generation++
+	if err := a.Apply(t.Context(), networkToken(t, signer, cfg)); err != nil {
+		t.Fatal(err)
+	}
+	_ = a.Close()
+	if err := a.options.Store.SavePeerNetworkConfiguration(a.options.Issuer, cfg.Self.AccountID, cfg.Self.EndpointID, earlier); err != nil {
+		t.Fatal(err)
+	}
+	restarted, err := NewAuthority(AuthorityOptions{Store: a.options.Store, Issuer: a.options.Issuer, Self: cfg.Self, Keys: a.options.Keys})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = restarted.Close() })
+	if err := restarted.Restore(t.Context()); !errors.Is(err, ErrAuthority) {
+		t.Fatalf("the copy of an earlier generation = %v, want refused", err)
+	}
+}
+
 // A control plane that blackholes the request (no refusal, no answer) held the first command after a restart for the
 // whole request timeout (10 s, then the open limit failed it); with an expired verified configuration on disk the
 // restart waits registerBeforeRestore and keeps it (a configuration within its lifetime is used without asking).

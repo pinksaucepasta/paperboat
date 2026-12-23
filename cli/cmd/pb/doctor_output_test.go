@@ -94,7 +94,7 @@ func TestDoctorOutputForTheReviewStates(t *testing.T) {
 		},
 		"stopped by its owner": {
 			renderedDoctorState(t, "", account, doctorOwnerStoppedCheck(), passing("local", "local_state", "Local Paperboat state and identity are valid."), updates),
-			"✗ Paperboat is offline (stopped by you) → run `pb daemon start`\n" +
+			"✗ Paperboat is offline (stopped by you): run `pb daemon start`\n" +
 				"\n" +
 				"✓ Account        signed in, accepted by the server\n" +
 				"✓ Updates        no update in progress\n" +
@@ -108,7 +108,7 @@ func TestDoctorOutputForTheReviewStates(t *testing.T) {
 			"✗ 1 problem needs your attention\n" +
 				"\n" +
 				"✗ Account        This computer is signed out: its sign-in was revoked (for example, it was removed from the account).\n" +
-				"                 → fix: pb login\n" +
+				"                 fix: pb login\n" +
 				"✓ This computer  host service ready\n" +
 				"✓ Network        UDP sockets ok\n" +
 				"? Machines       not checked (needs an account)\n" +
@@ -122,9 +122,9 @@ func TestDoctorOutputForTheReviewStates(t *testing.T) {
 			"✗ 2 problems need your attention\n" +
 				"\n" +
 				"✗ Machines       No path to office-mac: the last connection attempt failed.\n" +
-				"                 → fix: pb doctor office-mac\n" +
+				"                 fix: pb doctor office-mac\n" +
 				"! Network        No relay is usable: the relays refused admission\n" +
-				"                 → Allow UDP and HTTPS to the relays on this network. Direct connections keep working.\n" +
+				"                 Allow UDP and HTTPS to the relays on this network. Direct connections keep working.\n" +
 				"✓ Account        signed in, accepted by the server\n" +
 				"✓ This computer  background service ready\n" +
 				"✓ Updates        no update in progress\n" +
@@ -148,7 +148,7 @@ func TestDoctorOutputForTheReviewStates(t *testing.T) {
 			"! 1 problem needs your attention\n" +
 				"\n" +
 				"! Updates        " + rolledBack.Summary + "\n" +
-				"                 → fix: pb update\n" +
+				"                 fix: pb update\n" +
 				"✓ This computer  background service ready\n" +
 				"\n" +
 				doctorLegend + "\n" +
@@ -276,7 +276,7 @@ func runDoctorCommand(ctx context.Context, configPath string, args ...string) (i
 func TestDoctorNeverStartsAStoppedService(t *testing.T) {
 	ctx, configPath, installs := enrolledDoctorMachine(t)
 	code, stdout, stderr := runDoctorCommand(ctx, configPath, "doctor")
-	if code != 1 || *installs != 0 || !strings.Contains(stdout, "The Paperboat background service is not running") || !strings.Contains(stdout, "→ fix: pb daemon start") {
+	if code != 1 || *installs != 0 || !strings.Contains(stdout, "The Paperboat background service is not running") || !strings.Contains(stdout, "fix: pb daemon start") {
 		t.Fatalf("code=%d installs=%d stdout=%q stderr=%q", code, *installs, stdout, stderr)
 	}
 	code, stdout, _ = runDoctorCommand(ctx, configPath, "doctor", "--json")
@@ -299,7 +299,7 @@ func TestDoctorNamesTheInstallForAServiceThatIsNotRegistered(t *testing.T) {
 		d.serviceInstalled = func(context.Context) (bool, error) { return false, nil }
 	})
 	code, stdout, stderr := runDoctorCommand(ctx, configPath, "doctor")
-	if code != 1 || *installs != 0 || !strings.Contains(stdout, "is not installed") || !strings.Contains(stdout, "→ fix: "+wantInstallFix()) {
+	if code != 1 || *installs != 0 || !strings.Contains(stdout, "is not installed") || !strings.Contains(stdout, "fix: "+wantInstallFix()) {
 		t.Fatalf("code=%d installs=%d stdout=%q stderr=%q", code, *installs, stdout, stderr)
 	}
 }
@@ -314,7 +314,7 @@ func TestDoctorNamesDaemonStartWithoutSystemd(t *testing.T) {
 		d.serviceInstalled = func(context.Context) (bool, error) { return false, nil }
 	})
 	code, stdout, stderr := runDoctorCommand(ctx, configPath, "doctor")
-	if code != 1 || !strings.Contains(stdout, "→ fix: pb daemon start") || strings.Contains(stdout, "pb install") {
+	if code != 1 || !strings.Contains(stdout, "fix: pb daemon start") || strings.Contains(stdout, "pb install") {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 }
@@ -329,7 +329,7 @@ func TestDoctorReportsAMachineItsOwnerStopped(t *testing.T) {
 		d.undoOwnerStop = func(context.Context) error { starts++; return nil }
 	})
 	code, stdout, stderr := runDoctorCommand(ctx, configPath, "doctor")
-	if code != 1 || *installs != 0 || starts != 0 || !strings.HasPrefix(stdout, "✗ Paperboat is offline (stopped by you) → run `pb daemon start`\n") {
+	if code != 1 || *installs != 0 || starts != 0 || !strings.HasPrefix(stdout, "✗ Paperboat is offline (stopped by you): run `pb daemon start`\n") {
 		t.Fatalf("code=%d installs=%d starts=%d stdout=%q stderr=%q", code, *installs, starts, stdout, stderr)
 	}
 	// G-27 reads the JSON: a check that says the service is stopped, with a pb command as its recovery.

@@ -79,6 +79,24 @@ func TestAdminListsSearchTotalsAndAuditSearch(t *testing.T) {
 	}
 
 	// The overview takes no target: an empty one is valid (it was refused by the generic target check).
+	before, err := service.StatusCounts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO transactional_mail_outbox(mail_id,payload,state) VALUES($1,'{}','failed')`, "mail_adm_"+suffix)
+	t.Cleanup(func() {
+		store.Pool().Exec(context.Background(), `DELETE FROM transactional_mail_outbox WHERE mail_id=$1`, "mail_adm_"+suffix)
+	})
+	// Region adm-ports has 70% of its numbers taken, with one released today (still held) and one long ago; a self-hoster's pool is not ours to watch.
+	t.Cleanup(func() {
+		store.Pool().Exec(context.Background(), `DELETE FROM tunnel_public_ports WHERE tunnel_id='tun_adm_ports'`)
+	})
+	exec(`INSERT INTO tunnel_public_ports(port,pool,tunnel_id,owner,released_at)
+SELECT 10000+n,p,'tun_adm_ports','account:adm',CASE n WHEN 34999 THEN now() WHEN 35000 THEN now()-interval '2 days' END FROM generate_series(0,35000) n, unnest(ARRAY['adm-ports','account:adm-ports']) p`)
+	after, err := service.StatusCounts(ctx)
+	if _, own := after["ports:account:adm-ports"]; err != nil || own || after["ports:adm-ports"] != 70 || after["unsent_mail"] != before["unsent_mail"]+1 {
+		t.Fatalf("stuck work before=%v after=%v err=%v", before, after, err)
+	}
 	if v, err := service.Read(ctx, actor, "overview", "", "", 10); err != nil || v.(Overview).Hosts < 2 {
 		t.Fatalf("overview: %+v err=%v", v, err)
 	}

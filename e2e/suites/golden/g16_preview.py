@@ -55,6 +55,9 @@ def run(t):
         process = machine.spawn_pb('preview', str(port), pty=True)
         url = process.expect(r'https://[A-Za-z0-9.-]+\.[a-z]{2,}(?::\d+)?(?=[/\s\x1b])', 180)[0]
         t.note('preview_url', url)
+        listed = [p['id'] for p in leases(t, machine) if (p.get('endpoint') or '').rstrip('/') == url]
+        t.check(len(listed) == 1, f'pb preview list has {len(listed)} previews at the printed address')
+        common.access_key(t, machine, 'preview', listed[0], url)
 
     if t.broken('origin-down'):
         machine.stop_http(port)

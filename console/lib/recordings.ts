@@ -28,18 +28,31 @@ const json = { "content-type": "application/json" }
 export const recordingSentences: Record<string, string> = {
   team_plan_required: "This team needs the Teams plan to record. Your personal recordings are free.",
   recording_forbidden: "You can't replay recordings on this machine. In a team, ask an admin for replay access.",
-  recording_key_unavailable: "There is no recording key yet. It is created when the first recording starts in a web terminal.",
+  recording_key_unavailable: "There is no recording key yet. It is created when the first recording starts.",
   recording_key_pending:
     "You can replay here, but nobody has given you a copy of the recording key yet. Ask a team member who can replay to open Recordings.",
   recording_key_conflict: "Something changed while you were here. Reload and try again.",
   recording_not_found: "This recording doesn't exist or isn't shared with you.",
   recording_deleted: "This recording was deleted from its machine.",
   machine_unavailable: "The recording's machine is offline. Replay works again once it's back online.",
-  recording_unavailable: "Recording isn't available for this terminal: the machine cannot record, or recordings are not enabled for its workspace.",
+  recording_unavailable: "Paperboat on the machine cannot record right now. Run pb doctor there.",
+  recording_storage_failed: "The machine could not write the recording to its disk. Free some space there, then try again.",
+  recording_policy_pending: "The machine has not picked up its recording settings yet. Check that it is online, then try again in a minute.",
+  recording_off: "This machine's team is suspended, so it does not record. The team's owner can fix that.",
+  recording_key_unverified:
+    "The machine cannot verify the current recording key, so it does not record. If nobody replaced that key on purpose, treat it as a security problem.",
+  recording_owner_only: "Only this machine's owner can record it.",
   recording_active: "This terminal is already being recorded.",
   recording_inactive: "This terminal isn't being recorded.",
   credential_expired: "The replay link expired. Open the recording again.",
 }
+
+/** A machine's refusal to start or stop a recording: the table above, but for the code replay words differently. */
+export const recordingControlSentence = (code: string) =>
+  code === "recording_forbidden" ? "Only a team owner or admin can do that on this machine. Ask one of them." : (recordingSentences[code] ?? code)
+
+/** Refusals that may only mean the machine still waits for its workspace's first key (shared/recording SetupRefusal). */
+const setupRefusals = new Set(["recording_key_unavailable", "recording_policy_pending", "team_plan_required", "recording_off"])
 
 /** The error's sentence from the table above, else its own message. */
 export const recordingMessage = (error: unknown) =>
@@ -117,7 +130,7 @@ export function putManualStart(teamId: string, manual_start: ManualStart) {
 }
 
 // The server's JSON carries bytes as standard base64 (Go encoding/json); the vault worker speaks base64url.
-const byteFields = new Set(["sharing_public_key", "sealed", "command_sealed", "sealed_previous", "public_key", "signing_public_key", "rotation_signature", "reset_public_key", "reset_signature", "file"])
+const byteFields = new Set(["sharing_public_key", "sealed", "name_sealed", "command_sealed", "key_sealed", "secret_sealed", "share_name_sealed", "sealed_previous", "public_key", "signing_public_key", "rotation_signature", "reset_public_key", "reset_signature", "file"])
 
 /** Rewrites every byte field (by name, at any depth) between standard base64 and unpadded base64url. */
 export function convertBytes<T>(value: T, to: "url" | "std"): T {
@@ -146,27 +159,63 @@ export async function recordingVault<T>(request: VaultRequest): Promise<T> {
   return convertBytes(await vaultCrypto<T>(recordingVaultRequest(request)), "std")
 }
 
-/** The list's key fields that open its rows' sealed commands (absent when the viewer holds no key copy). */
-export type RecordingCommandKeys = Pick<Schemas["RecordingList"], "team_id" | "viewer_key" | "chain">
+/** The key fields of a list or a replay answer that open its recordings' sealed names (absent: no key copy held). */
+export type RecordingKeys = Pick<Schemas["RecordingList"], "team_id" | "viewer_key" | "chain">
+export type SealedNames = Pick<Recording, "id" | "kind" | "key_generation" | "name_sealed" | "command_sealed">
+/** name: what it is called. command: what ran, an exec's command line or a terminal's window title. */
+export type RecordingNames = { name?: string; command?: string }
+
+const nameKeys = (recording: Pick<Recording, "id" | "key_generation">, keys: RecordingKeys) => ({
+  team_id: keys.team_id,
+  recording_id: recording.id,
+  key_generation: recording.key_generation,
+  viewer_key: keys.viewer_key,
+  chain: keys.chain ?? [],
+})
 
 /**
- * An exec recording's command line, opened in the vault worker (it is end-to-end encrypted to the recording key) with
- * the list's key copy and chain, as recording-open does for a replay.
+ * A recording's name and what ran in it, opened in the vault worker (both are end-to-end encrypted to the recording
+ * key) with the list's or the replay's key copy and chain.
  */
-export async function openRecordingCommand(
-  recording: Pick<Recording, "id" | "key_generation" | "command_sealed">,
-  keys: RecordingCommandKeys,
-) {
-  const opened = await recordingVault<{ command: string }>({
-    action: "recording-command-open",
-    team_id: keys.team_id,
-    recording_id: recording.id,
-    key_generation: recording.key_generation,
-    viewer_key: keys.viewer_key,
-    chain: keys.chain ?? [],
-    command_sealed: recording.command_sealed,
+export const openRecordingNames = (recording: SealedNames, keys: RecordingKeys) =>
+  recordingVault<RecordingNames>({
+    action: "recording-names-open",
+    ...nameKeys(recording, keys),
+    name_sealed: recording.name_sealed ?? "",
+    command_sealed: recording.command_sealed ?? "",
   })
-  return opened.command
+
+/**
+ * Renames a recording: the vault worker seals the name, so the server only ever holds it encrypted. A shared one's page
+ * shows its name under the link's own key, so it is sealed for that too.
+ */
+export async function renameRecording(recording: Pick<Recording, "id" | "key_generation">, keys: RecordingKeys, name: string) {
+  const share = await api<Schemas["RecordingShareState"]>(`recordings/${encodeURIComponent(recording.id)}/share`).then(
+    (state) => state.share,
+    (error: unknown) => {
+      if (error instanceof ApiError && error.status === 409) return null // it cannot be shared: running, or without a key
+      throw error
+    },
+  )
+  const sealed = await recordingVault<{ name_sealed: string; share_name_sealed?: string }>({
+    action: "recording-name-seal",
+    ...nameKeys(recording, keys),
+    name,
+    secret_sealed: share?.secret_sealed ?? "",
+  })
+  await api(`recordings/${encodeURIComponent(recording.id)}/name`, { method: "PUT", headers: json, body: JSON.stringify(sealed) })
+}
+
+/** The bound on a name (cli/internal/recording MaxName, bytes) and its one line, checked again where it is sealed. */
+export function recordingNameProblem(name: string) {
+  if (!name) return "Enter a name."
+  if (new TextEncoder().encode(name).length > 256) return "Use a shorter name."
+}
+
+/** What names a recording and, when that is its name, what ran in it. Undefined while its names are not open. */
+export function recordingTitle(names: RecordingNames | undefined): { title?: string; ran?: string } {
+  const { name, command } = names ?? {}
+  return name ? { title: name, ran: command } : { title: command }
 }
 
 /** Viewers a copy can be sealed for: they have a vault, and no copy of the current generation yet. */
@@ -190,34 +239,35 @@ export async function createRecordingKey(teamId: string, viewers: Required<Recor
   })
 }
 
-export const recordingNeedsEnv = "Recordings are encrypted with ENV keys. Set up ENV first, then start the recording again."
+export const recordingNeedsEnv = "Recordings are end-to-end encrypted. Choose a vault password first, then start the recording again."
 
 /** A team's key is made for the people who may replay; with no replay rule there is nobody to make it for. */
 export const recordingNeedsViewer = "Nobody on this team can replay recordings yet. Allow replay first, then start the recording again."
 
 /** Making a team's first key needs a team owner or admin (security settings); a member's start cannot. */
 export const recordingNeedsAdmin =
-  "This machine records with its team's recording key, and the team has none yet. A team owner or admin creates it by starting a recording in one of their own web terminals on a team machine."
+  "This machine's team has no recording key yet. A team owner or admin creates it by recording once."
 
 /**
- * Generation 1 is made when the first recording needs it, never by a separate step. Resolves false when the key was
- * already there, true when it was just made. Two browsers at once: the server keeps one generation 1 and refuses the
+ * Generation 1 is made when the first recording needs it, never by a separate step. Two browsers at once: the server keeps one generation 1 and refuses the
  * other (recording_key_conflict), which goes on with the winner's key.
  */
-export async function ensureRecordingKey(teamId: string): Promise<boolean> {
+export async function ensureRecordingKey(teamId: string): Promise<void> {
   const state = await api<RecordingKeyState>(`${team(teamId)}/recording-key`)
-  if (state.key) return false
+  if (state.key) return
+  if (!state.can_create) throw new Error(recordingNeedsAdmin)
   if (state.viewers.length === 0) throw new Error(recordingNeedsViewer)
   const sealable = state.viewers.filter((viewer): viewer is Required<RecordingViewer> => Boolean(viewer.sharing_public_key))
   if (sealable.length === 0) throw new Error(recordingNeedsEnv)
   try {
     await createRecordingKey(teamId, sealable)
-    return true
   } catch (error) {
-    if (error instanceof ApiError && error.code === "recording_key_conflict") return true
-    throw error
+    if (!(error instanceof ApiError && error.code === "recording_key_conflict")) throw error
   }
 }
+
+/** Asked to record what is already recorded (another window, a rule): that is what was wanted. */
+const started = (code: string | undefined) => (code === "recording_active" ? undefined : code)
 
 /**
  * Starts a recording. A workspace with no recording key gets generation 1 here first (ensureRecordingKey), then the
@@ -227,13 +277,16 @@ export async function ensureRecordingKey(teamId: string): Promise<boolean> {
 export async function startRecording(
   control: (action: "record-start") => Promise<string | undefined>,
   teamId: string | undefined,
-  ensure: (teamId: string) => Promise<boolean> = ensureRecordingKey,
+  ensure: (teamId: string) => Promise<void> = ensureRecordingKey,
 ): Promise<string | undefined> {
   const code = await control("record-start")
-  if (code !== "recording_unavailable" || !teamId) return code
-  let made: boolean
+  if (!code || !setupRefusals.has(code)) return started(code)
+  if (!teamId) {
+    if (code === "recording_key_unavailable") throw new Error(recordingNeedsAdmin)
+    return code
+  }
   try {
-    made = await ensure(teamId)
+    await ensure(teamId)
   } catch (error) {
     // A plain member's machine shared into a team: the server refuses them the team's first key (recording_forbidden),
     // whose own sentence is about replay access.
@@ -242,13 +295,12 @@ export async function startRecording(
     if (error instanceof ApiError && error.code === "recording_not_found") return code
     throw error
   }
-  if (!made) return code
-  for (let attempt = 0; attempt < 10; attempt++) {
-    await new Promise((resolve) => setTimeout(resolve, 1000))
+  for (let attempt = 0; attempt < 40; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 250))
     const retried = await control("record-start")
-    if (retried !== "recording_unavailable") return retried
+    if (!retried || !setupRefusals.has(retried)) return started(retried)
   }
-  return "recording_unavailable"
+  return "recording_policy_pending" // the server has the key and allows recording: only the machine is behind
 }
 
 /** Seals the caller's own copy (opened in the unlocked vault) for the viewers still waiting. */

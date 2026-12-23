@@ -12,7 +12,7 @@ Paperboat is open to everyone as a public alpha. Install it on two of your machi
 - **Remote commands**, SSH, scp and rsync to every machine, with no keys to copy.
 - **Files** sent straight to any machine.
 - **Private access**: an HTTPS address for every port on every machine, just for you.
-- **Previews and tunnels**: put localhost on a public link, or a service on your own domain.
+- **Tunnels**: put localhost on a public link, or a service on your own domain.
 - **ENV, config sync and recipes**, to set up one machine or a hundred the same way.
 - **Teams**, to share machines one permission at a time.
 

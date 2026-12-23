@@ -39,7 +39,7 @@ const sections: { role: Role; title: string; capability: "relay" | "tunnel"; non
     role: "edge",
     title: "Edges",
     capability: "tunnel",
-    none: "No edges yet. Add one to serve tunnels and previews from this region.",
+    none: "No edges yet. Add one to serve tunnels from this region.",
   },
   {
     role: "relay",
