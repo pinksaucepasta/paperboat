@@ -776,10 +776,25 @@ test("admin: publishing answers before any mail goes out, and a retried or doubl
     await Promise.all([deliverMails(mail, now + 120_001), deliverMails(mail, now + 120_002)]) // two rounds at once
     assert.deepEqual(sent.map((m) => m.to).sort(), ["m@example.test", "n@example.test"])
     assert.deepEqual(await queued(), [])
-    // An update mails again, and an address that does not exist is dropped without a problem.
+    // An update mails again.
     assert.equal((await post(`/${id}/updates`, { body: "Fixed.", status: "resolved" }, { "idempotency-key": "key-0000002" })).status, 200)
   })
-  await withMail(async () => { await deliverMails(mail, now + 200_000); assert.deepEqual(await queued(), []) }, { RCPT: "550 no such user" })
+  assert.equal((await (await post(`/${id}/updates`, { body: "Fixed.", status: "resolved" }, { "idempotency-key": "key-0000002" })).json() as { replayed?: boolean }).replayed, true) // not "already resolved"
+  assert.equal((await post(`/${id}/updates`, { body: "More.", status: "resolved" }, {})).status, 409)
+  // A refusal of the sender at the recipient's step costs no mail. A database that fails while mails are noted: each mail still goes out once.
+  await withMail(async () => { await assert.rejects(deliverMails(mail, now + 200_000), /answered 554/); assert.equal((await queued()).length, 2) }, { RCPT: "554 5.7.1 relay access denied" })
+  let calls = 0
+  const flaky = new Proxy(db, { get: (_, name) => name !== "prepare" ? (db[name as keyof D1Database] as () => unknown).bind(db) : (sql: string) => {
+    if (sql.startsWith("DELETE FROM mail_queue WHERE update_id") && ++calls <= 3) throw new Error("db busy") // one mail's note fails twice, the other's once
+    return db.prepare(sql)
+  } }) as D1Database
+  await withMail(async (sent) => {
+    await assert.rejects(deliverMails({ ...mail, DB: flaky }, now + 400_000), /db busy/)
+    assert.equal(sent.length, 2)
+    assert.equal((await queued()).length, 1)
+  })
+  // An address that does not exist is dropped without a problem.
+  await withMail(async () => { await deliverMails(mail, now + 800_000); assert.deepEqual(await queued(), []) }, { RCPT: "550 5.1.1 no such user" })
   const closed = await call(new Request("https://status.test/api/admin/state", { headers: { authorization: "Bearer " } }), { ...env(), ADMIN_TOKEN: "" } as Env)
   assert.equal(closed.status, 503)
   const multiline = await admin("/api/admin/incidents", { title: "two\nlines", body: "x", components: ["api"] })

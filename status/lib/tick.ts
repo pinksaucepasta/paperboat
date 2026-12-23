@@ -39,6 +39,6 @@ export async function tick(env: Env, now = Date.now()): Promise<void> {
   await failureOver("status-evaluate")
   await part("status-hub", () => runHub(env, cat, done.decided, done.heard, now)) // before the snapshot: a failing snapshot must not lose its mail
   await buildSnapshot(env.DB, now, Date.now(), cat)
+  await part("status-mail", () => deliverMails(env, now)) // before the webhooks, which may use up the run's calls: a webhook sent twice has the same id
   await part("status-webhooks", () => deliverDue(env, now))
-  await part("status-mail", () => deliverMails(env, now))
 }

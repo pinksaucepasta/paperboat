@@ -10,7 +10,7 @@ export const mailEnabled = (env: Env) => Boolean(server(env) && env.PUBLIC_ORIGI
 interface Mail { to: string; subject: string; html: string; /** the same for a repeated mail: it becomes the Message-ID */ key: string }
 
 /** `untold`: the mail server failed before it heard of this mail (no connection, sign-in or sender refused), so every mail fails like it.
- * `refused`: a final no to this address. */
+ * `refused`: the address does not exist. */
 class MailError extends Error {
   untold: boolean
   refused: boolean
@@ -19,7 +19,8 @@ class MailError extends Error {
     const code = /[\s>]([45]\d\d)[ -]/.exec(cause.message)?.[1]
     super(`mail server ${code ? `answered ${code}` : "did not answer"}`)
     this.untold = untold || cause.message.startsWith("Invalid MAIL FROM")
-    this.refused = cause.message.startsWith("Invalid RCPT TO") && code?.[0] === "5"
+    // Only a reply about the address itself (RFC 3463): servers also refuse the sender at this step, as "554 5.7.1 relay access denied".
+    this.refused = /^Invalid RCPT TO: .* 5\d\d[ -]5\.(1\.(1|2|3|6|10)|2\.1)\b/.test(cause.message)
   }
 }
 
@@ -33,10 +34,12 @@ const hash = async (text: string) => [...new Uint8Array(await crypto.subtle.dige
 async function deliver<M extends Mail>(env: Env, mails: M[], done: (mail: M, error?: MailError) => Promise<unknown>): Promise<void> {
   const [, name, email] = /^(.*?)\s*<([^<>\s]+)>$/.exec(env.MAIL_FROM!) ?? [null, "", env.MAIL_FROM!]
   const lanes = Array.from({ length: Math.min(CONNECTIONS, mails.length) }, (_, lane) => mails.filter((_, i) => i % CONNECTIONS === lane))
+  let unnoted: unknown
+  const note = (m: M, error?: MailError) => done(m, error).catch(() => done(m, error)).catch((e: unknown) => { unnoted = e }) // the other mails go on: each must be noted
   await Promise.all(lanes.map(async (lane) => {
     const mailer = await WorkerMailer.connect({ host: env.MAIL_HOST!, port: 465, secure: true, credentials: { username: env.MAIL_USER!, password: env.MAIL_KEY! }, authType: "plain", logLevel: LogLevel.NONE, socketTimeoutMs: 10_000, responseTimeoutMs: 10_000 })
       .catch((e: Error) => e)
-    if (mailer instanceof Error) { await Promise.all(lane.map((m) => done(m, new MailError(mailer, true)))); return }
+    if (mailer instanceof Error) { await Promise.all(lane.map((m) => note(m, new MailError(mailer, true)))); return }
     // All at once: the library sends them in order, and fails those still waiting when the connection ends.
     await Promise.all(lane.map(async (m) => {
       const subject = new TextDecoder().decode(new TextEncoder().encode(m.subject.replace(/[\r\n]+/g, " ")).slice(0, SUBJECT_BYTES)).replace(/\uFFFD$/, "")
@@ -44,10 +47,11 @@ async function deliver<M extends Mail>(env: Env, mails: M[], done: (mail: M, err
       // A mail service refuses a known key with other content, so the key stands for the content too.
       if (env.MAIL_IDEMPOTENCY_HEADER) headers[env.MAIL_IDEMPOTENCY_HEADER] = await hash([m.key, m.to, subject, m.html].join("\n"))
       const error = await mailer.send({ from: { name, email }, to: m.to, subject, html: m.html, headers }).then(() => undefined, (e: Error) => new MailError(e, false))
-      await done(m, error)
+      await note(m, error)
     }))
     void mailer.close().catch(() => {})
   }))
+  if (unnoted) throw unnoted
 }
 
 async function send(env: Env, to: string, subject: string, html: string, key: string) {
@@ -76,18 +80,22 @@ type Due = Mail & { update: string; token: string; tries: number }
 /** Sends what is due, a round a minute. Throws when mails wait for the mail server, which makes that one problem however many wait. */
 export async function deliverMails(env: Env, now: number): Promise<void> {
   if (!mailEnabled(env)) return
-  const db = env.DB, lease = now + LEASE_MS
-  const [, , claimed] = await db.batch<{ update_id: string; token: string; attempts: number; email: string; title: string; status: string; body: string }>([
+  const db = env.DB
+  const [, claimed] = await db.batch<{ update_id: string; token: string; attempts: number; email: string; about: string }>([
     db.prepare("DELETE FROM mail_queue WHERE queued < ? OR token NOT IN (SELECT token FROM subscribers)").bind(now - DAY_MS),
-    db.prepare("UPDATE mail_queue SET attempts = attempts + 1, next_at = ? WHERE rowid IN (SELECT rowid FROM mail_queue WHERE next_at <= ? ORDER BY next_at LIMIT ?)").bind(lease, now, A_ROUND),
-    db.prepare("SELECT q.update_id, q.token, q.attempts, s.email, i.title, u.status, u.body FROM mail_queue q JOIN subscribers s ON s.token = q.token JOIN incident_updates u ON u.id = q.update_id JOIN incidents i ON i.id = u.incident_id WHERE q.next_at = ?").bind(lease),
+    db.prepare("UPDATE mail_queue SET attempts = attempts + 1, next_at = ? WHERE rowid IN (SELECT rowid FROM mail_queue WHERE next_at <= ? ORDER BY next_at LIMIT ?) RETURNING update_id, token, attempts, " +
+      "(SELECT email FROM subscribers s WHERE s.token = mail_queue.token) AS email, " +
+      "(SELECT json_object('title', i.title, 'status', u.status, 'body', u.body) FROM incident_updates u JOIN incidents i ON i.id = u.incident_id WHERE u.id = mail_queue.update_id) AS about").bind(now + LEASE_MS, now, A_ROUND),
   ])
-  const mails = claimed.results.map((r): Due => ({
-    update: r.update_id, token: r.token, tries: r.attempts, to: r.email, key: `inc-${r.update_id}-${r.token}`,
-    subject: `[${r.status}] ${r.title}`,
-    html: `<h2>${esc(r.title)}</h2><p><b>${esc(r.status)}</b></p><p>${esc(r.body).replace(/\n/g, "<br>")}</p>` +
-      `<p><a href="${origin(env)}">${origin(env)}</a> · <a href="${origin(env)}/api/unsubscribe?t=${r.token}">Unsubscribe</a></p>`,
-  }))
+  const mails = claimed.results.map((r): Due => {
+    const { title, status, body } = JSON.parse(r.about) as { title: string; status: string; body: string }
+    return {
+      update: r.update_id, token: r.token, tries: r.attempts, to: r.email, key: `inc-${r.update_id}-${r.token}`,
+      subject: `[${status}] ${title}`,
+      html: `<h2>${esc(title)}</h2><p><b>${esc(status)}</b></p><p>${esc(body).replace(/\n/g, "<br>")}</p>` +
+        `<p><a href="${origin(env)}">${origin(env)}</a> · <a href="${origin(env)}/api/unsubscribe?t=${r.token}">Unsubscribe</a></p>`,
+    }
+  })
   let waits: MailError | undefined
   await deliver(env, mails, async (m, error) => {
     if (error && !error.refused) waits ??= error
