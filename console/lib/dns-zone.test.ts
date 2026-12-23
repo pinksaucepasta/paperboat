@@ -27,6 +27,12 @@ test("the zone is the nearest name with an SOA record, and unknown when DNS does
   expect(await findZone("home.example.test", soa(["home.example.test", "example.test"]))).toBe("home.example.test")
   expect(await findZone("home.example.test", soa(["example.test"], "home.example.test"))).toBeUndefined()
   expect(await findZone("example.test", soa([]))).toBeUndefined()
+  let asked = 0
+  await findZone(`${"a.".repeat(100)}test`, async () => {
+    asked++
+    throw Object.assign(new Error(), { code: "ENODATA" })
+  })
+  expect(asked).toBe(10)
 })
 
 test("only a signed-in person may ask, and only about a domain", async () => {

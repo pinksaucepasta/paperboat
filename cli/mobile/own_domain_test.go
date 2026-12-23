@@ -41,7 +41,7 @@ func TestTheWorkspacesOwnDomainNamesItsMachines(t *testing.T) {
 	if g := (&gateway{core: c}); !g.isMachineName("mch_p", "mac.home.example.org") || g.isMachineName("mch_p", "www.home.example.org") {
 		t.Error("the machine's own https name under the domain")
 	}
-	if got := call(t, c, "core.state", "{}")["localDomains"].([]any); !slices.Equal(got, []any{"home.example.org", "example.test"}) {
+	if got := call(t, c, "core.state", "{}")["localDomains"].([]any); !slices.Equal(got, []any{"example.test", "mac.home.example.org"}) {
 		t.Errorf("localDomains = %v", got)
 	}
 	raw, err := c.CACertificatePEM()

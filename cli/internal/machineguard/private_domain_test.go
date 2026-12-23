@@ -7,7 +7,10 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"maps"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -220,31 +223,75 @@ func TestPrivateProofLifetime(t *testing.T) {
 	if !p.due(start, privateRetry) || p.state() != PrivateDomainChecking {
 		t.Fatal("a new domain is not checked at once")
 	}
-	p.record(true, nil, start)
+	p.record(true, nil, start, privateGrace)
 	if p.due(at(11), privateRetry) || !p.due(at(12), privateRetry) {
 		t.Fatal("a proof is not made again after 12 hours")
 	}
-	p.record(false, offline, at(12))
-	p.record(false, offline, at(60))
+	p.record(false, offline, at(12), privateGrace)
+	p.record(false, offline, at(60), privateGrace)
 	if p.state() != PrivateDomainReady || p.due(at(60), privateRetry) || !p.due(at(60.1), privateRetry) {
 		t.Fatal("no answer must keep the last one and be asked again soon")
 	}
-	p.record(false, nil, at(61))
+	p.record(false, nil, at(61), privateGrace)
 	if p.state() != PrivateDomainReady {
 		t.Fatal("one refusal took the names away")
 	}
-	p.record(true, nil, at(73))
-	p.record(false, nil, at(85))
-	p.record(false, nil, at(97))
+	p.record(true, nil, at(73), privateGrace)
+	p.record(false, nil, at(85), privateGrace)
+	p.record(false, nil, at(97), privateGrace)
 	if p.state() != PrivateDomainReady {
 		t.Fatal("two refusals 12 hours apart took the names away")
 	}
-	p.record(false, nil, at(109))
+	p.record(false, nil, at(109), privateGrace)
 	if p.state() != PrivateDomainRefused {
 		t.Fatal("refused for a day and still used")
 	}
-	p.record(true, nil, at(110))
+	p.record(true, nil, at(110), privateGrace)
 	if p.state() != PrivateDomainReady {
 		t.Fatal("not used again once proven")
+	}
+	p.record(false, nil, at(122), 0)
+	if p.state() != PrivateDomainRefused {
+		t.Fatal("a machine name with a record of its own is still signed")
+	}
+}
+
+// A list that cannot be stored changes nothing, and names are proven again once the list changed.
+func TestPrivateDomainListIsAllOrNothing(t *testing.T) {
+	asked := proveAs(t, yes, yes)
+	g, conn, owner := privateGuard(t)
+	awaitPrivateState(t, g, owner, "home.example.com", PrivateDomainReady)
+	sign := func() {
+		t.Helper()
+		if _, err := g.certificate(t.Context(), conn, owner, "laptop.home.example.com"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sign()
+	g.private.mu.Lock()
+	for user := range 60 { // more than the state file may hold
+		held := map[string]*privateProof{}
+		for i := range MaxPrivateDomains {
+			held[strings.Repeat("a", 200)+strconv.Itoa(i)] = &privateProof{}
+		}
+		g.private.held["filler-"+strconv.Itoa(user)] = held
+	}
+	g.private.mu.Unlock()
+	if err := g.setPrivateDomains(t.Context(), owner, []string{"other.example.com"}); err == nil || g.private.covering(owner, "laptop.home.example.com") == "" {
+		t.Fatalf("a list that could not be stored changed what is held: %v", err)
+	}
+	g.private.mu.Lock()
+	maps.DeleteFunc(g.private.held, func(user string, _ map[string]*privateProof) bool { return user != owner })
+	g.private.mu.Unlock()
+	for _, domains := range [][]string{nil, {"home.example.com"}} {
+		if err := g.setPrivateDomains(t.Context(), owner, domains); err != nil {
+			t.Fatal(err)
+		}
+	}
+	awaitPrivateState(t, g, owner, "home.example.com", PrivateDomainReady)
+	clear(g.certificates)
+	sign()
+	if len(*asked) != 2 {
+		t.Fatalf("names asked about: %v, want the name once per list", *asked)
 	}
 }

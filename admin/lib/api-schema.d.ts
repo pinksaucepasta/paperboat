@@ -18916,9 +18916,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
-                            /** @description The name is one label under a private domain verified here. */
-                            private_domain: boolean;
-                            /** @description Public DNS answers the name with the computer's own address and nothing else. */
+                            /** @description The name is one label under a private domain verified here, and public DNS answers it with the computer's own address and nothing else. */
                             points_to_computer: boolean;
                         };
                     };

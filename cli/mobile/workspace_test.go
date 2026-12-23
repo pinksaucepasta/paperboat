@@ -72,7 +72,7 @@ func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"items": items,
 			"pagination": map[string]any{"limit": 200, "offset": 0, "total": len(items), "next_offset": nil}}})
 	case strings.HasPrefix(r.URL.Path, "/v1/private-names/"):
-		_, _ = io.WriteString(w, `{"data":{"private_domain":true,"points_to_computer":`+strconv.FormatBool(!strings.Contains(r.URL.Path, "/www."))+`}}`)
+		_, _ = io.WriteString(w, `{"data":{"points_to_computer":`+strconv.FormatBool(!strings.Contains(r.URL.Path, "/www."))+`}}`)
 	case r.URL.Path == "/v1/machines/mch_p":
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": workspaceMachines["personal"]})
 	case r.URL.Path == "/v1/terminal-sessions/details":

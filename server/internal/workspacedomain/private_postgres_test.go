@@ -157,13 +157,13 @@ func TestPrivateDomainLifecycleOnPostgres(t *testing.T) {
 		}
 		return nil, nil
 	}
-	for name, want := range map[string]NameCheck{"laptop." + host: {true, true}, "www." + host: {PrivateDomain: true}, host: {}, "3000.laptop." + host: {}, "laptop.example.com": {}, "*." + host: {}, "": {}} {
+	for name, want := range map[string]struct{ here, looked bool }{"laptop." + host: {true, true}, "www." + host: {false, true}, host: {}, "3000.laptop." + host: {}, "laptop.example.com": {}, "*." + host: {}, "": {}} {
 		before := asked
-		if got, err := service.CheckPrivateName(ctx, name); err != nil || got != want {
-			t.Errorf("CheckPrivateName(%q) = %+v, %v; want %+v", name, got, err, want)
+		if got, err := service.CheckPrivateName(ctx, name); err != nil || got != want.here {
+			t.Errorf("CheckPrivateName(%q) = %v, %v; want %v", name, got, err, want.here)
 		}
-		if !want.PrivateDomain && asked != before {
-			t.Errorf("%q was looked up", name)
+		if (asked != before) != want.looked {
+			t.Errorf("%q was looked up: %v, want %v", name, asked != before, want.looked)
 		}
 	}
 	broken = true
@@ -171,6 +171,11 @@ func TestPrivateDomainLifecycleOnPostgres(t *testing.T) {
 		t.Error("a resolver failure was reported as an answer")
 	}
 	broken = false
+	service.nameChecks = make(chan struct{}) // every slot is taken
+	if _, err := service.CheckPrivateName(ctx, "laptop."+host); err == nil {
+		t.Error("a check waited although too many are running")
+	}
+	service.nameChecks = make(chan struct{}, 1)
 
 	// Never public: no certificate order, no tunnel or preview name, no change of purpose.
 	if len(issuer.names) != 0 {
@@ -204,8 +209,8 @@ func TestPrivateDomainLifecycleOnPostgres(t *testing.T) {
 	}
 	must(exec(`UPDATE paperboat.workspace_domains SET verification_attempts=7,dns_next_check_at=now()-interval '1 minute' WHERE id=$1`, view.ID))
 	must(worker.Run(ctx, 500))
-	if got, err := service.CheckPrivateName(ctx, "laptop."+host); err != nil || got.PrivateDomain {
-		t.Fatalf("a domain that failed for good = %+v, %v", got, err)
+	if got, err := service.CheckPrivateName(ctx, "laptop."+host); err != nil || got {
+		t.Fatalf("a domain that failed for good = %v, %v", got, err)
 	}
 	if domain, _ := check(); domain != "" { // Check starts over: still unproven, so still not given out
 		t.Fatalf("still given out after the check failed for good: %q", domain)

@@ -17,14 +17,19 @@ export async function dnsZone(request: Request): Promise<Response> {
   if (me?.status === 401) return problem(401, "unauthenticated", "Authentication is required.")
   if (!me?.ok) return problem(503, "unavailable", "Paperboat is temporarily unavailable.")
   const resolver = new Resolver({ timeout: 2_000, tries: 2 })
-  const zone = await findZone(domain, (name) => resolver.resolveSoa(name))
+  // cancel ends the lookup in flight, which ends the walk.
+  const deadline = setTimeout(() => resolver.cancel(), 4_000)
+  const zone = await findZone(domain, (name) => resolver.resolveSoa(name)).finally(() => clearTimeout(deadline))
   return Response.json({ data: { zone } }, { headers: { "cache-control": "no-store" } })
 }
+
+/** Names looked at for one domain: more labels than a real one has. */
+const maxNames = 10
 
 /** The first name from `domain` upwards that has an SOA record; undefined when DNS does not say. */
 export async function findZone(domain: string, soa: (name: string) => Promise<unknown>): Promise<string | undefined> {
   const labels = domain.split(".")
-  for (let index = 0; index < labels.length - 1; index++) {
+  for (let index = 0; index < Math.min(labels.length - 1, maxNames); index++) {
     const candidate = labels.slice(index).join(".")
     try {
       await soa(candidate)

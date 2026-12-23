@@ -92,8 +92,7 @@ func TestPrivateDomainNeedsBothResolversAndTheServer(t *testing.T) {
 		"HTTP error":                         {change: func(_, f *fakeResolver) { f.status = http.StatusForbidden }, failed: true},
 		"a login page":                       {change: func(_, f *fakeResolver) { f.contentType = "text/html" }, failed: true},
 		"an answer to another question":      {change: func(f, _ *fakeResolver) { f.otherQuestion = true }, failed: true},
-		"the server does not know it":        {server: `{"data":{"private_domain":false,"points_to_computer":false}}`},
-		"the server sees another address":    {server: `{"data":{"private_domain":true,"points_to_computer":false}}`},
+		"the server says no":                 {server: `{"data":{"points_to_computer":false}}`},
 		"the server does not answer":         {status: http.StatusServiceUnavailable, failed: true},
 		"one says no while the other is out": {change: func(f, s *fakeResolver) { f.status, s.a = http.StatusForbidden, []string{"192.0.2.7"} }},
 	} {
@@ -103,7 +102,7 @@ func TestPrivateDomainNeedsBothResolversAndTheServer(t *testing.T) {
 				tc.change(first, second)
 			}
 			if tc.server == "" {
-				tc.server = `{"data":{"private_domain":true,"points_to_computer":true}}`
+				tc.server = `{"data":{"points_to_computer":true}}`
 			}
 			if tc.status == 0 {
 				tc.status = http.StatusOK

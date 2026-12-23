@@ -27977,17 +27977,12 @@
                     "data": {
                       "type": "object",
                       "required": [
-                        "private_domain",
                         "points_to_computer"
                       ],
                       "properties": {
-                        "private_domain": {
-                          "type": "boolean",
-                          "description": "The name is one label under a private domain verified here."
-                        },
                         "points_to_computer": {
                           "type": "boolean",
-                          "description": "Public DNS answers the name with the computer's own address and nothing else."
+                          "description": "The name is one label under a private domain verified here, and public DNS answers it with the computer's own address and nothing else."
                         }
                       }
                     }

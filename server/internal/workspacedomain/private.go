@@ -2,9 +2,11 @@ package workspacedomain
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/miekg/dns"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
@@ -74,32 +76,41 @@ func privateReady(row dbsqlc.WorkspaceDomain, records []Record) bool {
 	return false
 }
 
-// NameCheck is what a computer's machine guard asks before it signs a certificate for a private name (cli/internal/machineguard).
-type NameCheck struct {
-	PrivateDomain    bool `json:"private_domain"`     // one label under a private domain verified here
-	PointsToComputer bool `json:"points_to_computer"` // public DNS answers it with PrivateAddress and nothing else
-}
+// Bounds of CheckPrivateName, which anybody may ask and which waits for the DNS servers of somebody else's domain.
+const (
+	nameCheckTimeout = 3 * time.Second // below the machine guard's own (cli/internal/machineguard privateCheckTimeout)
+	nameChecksAtOnce = 64
+)
 
-// CheckPrivateName looks up name in public DNS only when it is under a private domain verified here, so this is no open resolver.
-// A record of the name's own (www.<domain>) stands in for the wildcard and makes PointsToComputer false.
-func (s *Service) CheckPrivateName(ctx context.Context, name string) (NameCheck, error) {
+// CheckPrivateName reports whether name is one label under a private domain verified here that public DNS answers with
+// PrivateAddress and nothing else: what a computer's machine guard asks before it signs a certificate for the name. Any other name
+// is not looked up, so this is no open resolver. A record of the name's own (www.<domain>) stands in for the wildcard: false.
+func (s *Service) CheckPrivateName(ctx context.Context, name string) (bool, error) {
 	label, domain, _ := strings.Cut(name, ".")
 	if !labelPattern.MatchString(label) || len(name) > 253 {
-		return NameCheck{}, nil
+		return false, nil
 	}
 	verified, err := s.db.Queries().VerifiedPrivateDomainExists(ctx, domain)
 	if err != nil || !verified {
-		return NameCheck{}, err
+		return false, err
 	}
+	select {
+	case s.nameChecks <- struct{}{}:
+		defer func() { <-s.nameChecks }()
+	default:
+		return false, errors.New("too many private names are being checked")
+	}
+	ctx, cancel := context.WithTimeout(ctx, nameCheckTimeout)
+	defer cancel()
 	want := map[uint16][]string{dns.TypeA: {PrivateAddress}, dns.TypeAAAA: nil, dns.TypeCNAME: nil}
 	for qtype, values := range want {
 		got, err := s.lookup(ctx, name, qtype)
 		if err != nil {
-			return NameCheck{}, err
+			return false, err
 		}
 		if !slices.Equal(got, values) {
-			return NameCheck{PrivateDomain: true}, nil
+			return false, nil
 		}
 	}
-	return NameCheck{PrivateDomain: true, PointsToComputer: true}, nil
+	return true, nil
 }

@@ -77,9 +77,9 @@ func (c *Core) ownNames(ctx context.Context, client *api.Client, domain string, 
 		wait.Go(func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			if answer, err := client.CheckPrivateName(ctx, host); err == nil {
+			if ours, err := client.CheckPrivateName(ctx, host); err == nil {
 				lock.Lock()
-				known[host] = ownName{ours: answer.PointsToComputer, at: time.Now()}
+				known[host] = ownName{ours: ours, at: time.Now()}
 				lock.Unlock()
 			}
 		})
@@ -123,12 +123,16 @@ func (i *inventory) shownDomain() string {
 	return i.localDomain()
 }
 
+// localDomains are the domains whose every name is a machine or its service: under the workspace's own domain, which has a website's
+// names too, only the machines themselves.
 func (i *inventory) localDomains() []string {
 	domains := []string{}
-	for _, domain := range []string{i.ownDomain(), i.localDomain()} {
-		if domain != "" {
-			domains = append(domains, domain)
-		}
+	if domain := i.localDomain(); domain != "" {
+		domains = append(domains, domain)
+	}
+	own, machines := i.endings().Own()
+	for _, machine := range machines {
+		domains = append(domains, machine+"."+own)
 	}
 	return domains
 }

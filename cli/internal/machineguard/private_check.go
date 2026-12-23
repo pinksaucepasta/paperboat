@@ -87,8 +87,7 @@ func serverKnowsName(ctx context.Context, controlURL, name string) (bool, error)
 	if err != nil {
 		return false, err
 	}
-	known, err := api.New(serverURL, config.Credential{}, &http.Client{Timeout: privateCheckTimeout}).CheckPrivateName(ctx, name)
-	return known.PrivateDomain && known.PointsToComputer, err
+	return api.New(serverURL, config.Credential{}, &http.Client{Timeout: privateCheckTimeout}).CheckPrivateName(ctx, name)
 }
 
 // NameLeadsHere asks the resolver this computer's programs use whether name is this computer. An IPv6-only network answers with the address inside its own
@@ -127,7 +126,11 @@ func resolverAgrees(ctx context.Context, resolver, name, domain string) (bool, e
 		return false, err
 	}
 	owner, err := queryResolver(ctx, client, resolver, "_paperboat."+domain, dnsmessage.TypeCNAME)
-	return err == nil && len(owner) > 0, err
+	if err != nil || len(owner) == 0 {
+		return false, err
+	}
+	_, delegated := owner[0].Body.(*dnsmessage.CNAMEResource)
+	return delegated, nil
 }
 
 // queryResolver is one DNS query over HTTPS (RFC 8484): every answer record, none when the name does not exist.
@@ -164,7 +167,7 @@ func queryResolver(ctx context.Context, client *http.Client, resolver, name stri
 	if err := answer.Unpack(body); err != nil {
 		return nil, fmt.Errorf("public DNS resolver answered an unreadable message: %w", err)
 	}
-	if !answer.Response || len(answer.Questions) != 1 || answer.Questions[0].Type != qtype || !strings.EqualFold(answer.Questions[0].Name.String(), qname.String()) {
+	if !answer.Response || answer.Truncated || len(answer.Questions) != 1 || answer.Questions[0].Type != qtype || !strings.EqualFold(answer.Questions[0].Name.String(), qname.String()) {
 		return nil, errors.New("public DNS resolver answered another question")
 	}
 	if answer.RCode != dnsmessage.RCodeSuccess && answer.RCode != dnsmessage.RCodeNameError {

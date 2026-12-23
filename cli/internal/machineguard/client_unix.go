@@ -233,7 +233,10 @@ func (c *Client) ReplaceAliases(ctx context.Context, aliases map[string]string) 
 
 // ReplacePrivateDomains sends every private domain of the daemon's workspace. The guard proves each one; Status says how it went.
 func (c *Client) ReplacePrivateDomains(ctx context.Context, domains []string) error {
-	_, _, err := c.exchange(ctx, request{Operation: "private_domains", Domains: domains})
+	_, file, err := c.exchange(ctx, request{Operation: "private_domains", Domains: domains})
+	if file != nil {
+		file.Close()
+	}
 	return err
 }
 

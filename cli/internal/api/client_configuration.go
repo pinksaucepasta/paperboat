@@ -10,6 +10,6 @@ func (c *Client) ClientConfiguration(ctx context.Context) (clientapi.ClientConfi
 }
 
 // CheckPrivateName needs no credential: the machine guard has none.
-func (c *Client) CheckPrivateName(ctx context.Context, name string) (clientapi.PrivateName, error) {
+func (c *Client) CheckPrivateName(ctx context.Context, name string) (bool, error) {
 	return clientapi.CheckPrivateName(ctx, c.do, name)
 }

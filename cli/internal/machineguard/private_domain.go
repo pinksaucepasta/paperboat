@@ -20,13 +20,13 @@ import (
 const (
 	// MaxPrivateDomains bounds the private domains one OS user's daemon holds.
 	MaxPrivateDomains = 8
-	// maxPrivateNames bounds the machine names kept as proven; above it they are proven again.
+	// maxPrivateNames bounds the machine names kept as proven for one OS user; above it they are proven again.
 	maxPrivateNames = 4 * maxCachedCertificates
 
 	privateRecheck   = 12 * time.Hour   // how long a proof stands before it is made again
 	privateRetry     = 5 * time.Minute  // a domain's next check after a refusal, or when no answer came
 	privateNameRetry = 10 * time.Second // a machine name's: a browser is waiting for it
-	privateGrace     = 24 * time.Hour   // a proven domain or name is dropped by two refusals this far apart
+	privateGrace     = 24 * time.Hour   // a proven domain is dropped by two refusals this far apart
 )
 
 // States of a private domain in RuntimeStatus.PrivateDomains.
@@ -55,16 +55,16 @@ func (p *privateProof) due(now time.Time, retry time.Duration) bool {
 	return now.Sub(p.checked) >= privateRecheck
 }
 
-// record applies one check. No answer (err) proves nothing and keeps the last one.
-func (p *privateProof) record(proven bool, err error, now time.Time) {
+// record applies one check. No answer (err) proves nothing and keeps the last one; a refusal ends a proof after grace.
+func (p *privateProof) record(proven bool, err error, now time.Time, grace time.Duration) {
 	p.checked, p.blocked = now, err != nil
 	switch {
 	case err != nil:
 	case proven:
 		p.Verified, p.Refused = now, time.Time{}
-	case !p.Verified.IsZero() && p.Refused.IsZero():
+	case grace > 0 && !p.Verified.IsZero() && p.Refused.IsZero():
 		p.Refused = now
-	case now.Sub(p.Refused) >= privateGrace:
+	case now.Sub(p.Refused) >= grace:
 		p.Verified, p.Refused = time.Time{}, time.Time{}
 	}
 }
@@ -85,7 +85,7 @@ func (p *privateProof) state() string {
 type privateDomains struct {
 	mu       sync.Mutex
 	held     map[string]map[string]*privateProof // OS user, domain
-	names    map[string]*privateProof            // OS user + " " + <machine>.<domain>; not kept across a restart
+	names    map[string]map[string]*privateProof // OS user, <machine>.<domain>; not kept across a restart
 	checking map[string]bool                     // OS user
 }
 
@@ -131,11 +131,20 @@ func (g *guardServer) setPrivateDomains(ctx context.Context, uid string, domains
 		if p.held[uid] = held; len(held) == 0 {
 			delete(p.held, uid)
 		}
-		err = g.storePrivateDomainsLocked()
+		if err = g.storePrivateDomainsLocked(); err != nil {
+			if p.held[uid] = previous; len(previous) == 0 {
+				delete(p.held, uid)
+			}
+		} else {
+			delete(p.names, uid) // proven for the old list
+		}
 	}
 	p.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	g.refreshPrivateDomains(ctx, uid)
-	return err
+	return nil
 }
 
 // storePrivateDomainsLocked keeps the proofs across a restart, so a network that blocks the check does not take the names away.
@@ -184,7 +193,7 @@ func (g *guardServer) refreshPrivateDomains(ctx context.Context, uid string) {
 			p.mu.Lock()
 			if proof := p.held[uid][domain]; proof != nil {
 				before := proof.state()
-				proof.record(proven, err, time.Now())
+				proof.record(proven, err, time.Now(), privateGrace)
 				if after := proof.state(); after != before {
 					slog.Info("private domain checked", "user", uid, "domain", domain, "state", after, "error", err)
 				}
@@ -228,25 +237,25 @@ var (
 
 // proveName admits <machine>.<domain> once DNS sends it to this computer and not to a website of the same name.
 func (g *guardServer) proveName(ctx context.Context, uid, name string) error {
-	p, key := &g.private, uid+" "+name
+	p := &g.private
 	p.mu.Lock()
-	proof := p.names[key]
+	proof := p.names[uid][name]
 	if proof == nil {
-		if len(p.names) >= maxPrivateNames {
-			clear(p.names)
-		}
 		if p.names == nil {
-			p.names = map[string]*privateProof{}
+			p.names = map[string]map[string]*privateProof{}
+		}
+		if names := p.names[uid]; names == nil || len(names) >= maxPrivateNames {
+			p.names[uid] = map[string]*privateProof{}
 		}
 		proof = &privateProof{}
-		p.names[key] = proof
+		p.names[uid][name] = proof
 	}
 	due := proof.due(time.Now(), privateNameRetry)
 	p.mu.Unlock()
 	if due {
 		proven, err := provePrivateName(ctx, g.cfg.ControlURL, name)
 		p.mu.Lock()
-		proof.record(proven, err, time.Now())
+		proof.record(proven, err, time.Now(), 0) // the name has a record of its own now: at once
 		p.mu.Unlock()
 	}
 	p.mu.Lock()

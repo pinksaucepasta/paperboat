@@ -59,12 +59,13 @@ type Service struct {
 	db  *db.DB
 	cfg Config
 	now func() time.Time
-	// lookup answers CheckPrivateName; tests replace it.
-	lookup DNSLookup
+	// lookup answers CheckPrivateName, nameChecks bounds how many run at once; tests replace both.
+	lookup     DNSLookup
+	nameChecks chan struct{}
 }
 
 func New(database *db.DB, cfg Config) *Service {
-	return &Service{db: database, cfg: cfg, now: func() time.Time { return time.Now().UTC() }, lookup: SystemDNS}
+	return &Service{db: database, cfg: cfg, now: func() time.Time { return time.Now().UTC() }, lookup: SystemDNS, nameChecks: make(chan struct{}, nameChecksAtOnce)}
 }
 
 // Record is one DNS record the user adds at their provider.

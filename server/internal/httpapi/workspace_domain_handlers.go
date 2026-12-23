@@ -106,11 +106,11 @@ func privateNameCheck(service *workspacedomain.Service, limiter *ratelimit.Limit
 			writeRateLimited(w, r, wait)
 			return
 		}
-		check, err := service.CheckPrivateName(r.Context(), r.PathValue("name"))
+		here, err := service.CheckPrivateName(r.Context(), r.PathValue("name"))
 		if err != nil {
 			writeError(w, r, http.StatusServiceUnavailable, "private_name_unavailable", "The name could not be checked. Try again.", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: check})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]bool{"points_to_computer": here}})
 	}
 }
