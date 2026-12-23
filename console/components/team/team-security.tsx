@@ -121,13 +121,10 @@ function Domains({ team, identity }: { team: Team; identity: TeamIdentity }) {
   const domains = identity.sso.domains
   return (
     <Section
-      title="Domains"
-      info={{
-        title: "Verified domains",
-        body: "People with an email at a verified domain sign in through your identity provider.",
-      }}
+      title="Email domains"
       action={identity.can_manage && <PortalButton team={team} intent="domain_verification">Verify a domain</PortalButton>}
     >
+      <EmailDomainsAbout />
       {domains.length ? (
         domains.map((domain) => (
           <Row key={domain.domain} label={domain.domain}>
@@ -141,6 +138,14 @@ function Domains({ team, identity }: { team: Team; identity: TeamIdentity }) {
   )
 }
 
+function EmailDomainsAbout() {
+  return (
+    <p className="border-b border-divider py-3 text-sm text-muted-foreground">
+      They decide who signs in through your company’s identity provider. They are not addresses for tunnels.
+    </p>
+  )
+}
+
 const hour = 3600
 const requireSsoAbout = "Members sign in only through your identity provider, except those you exempt."
 const joinAbout = "People from your verified domains become members the first time they sign in with SSO."
@@ -151,7 +156,8 @@ function SecuritySkeleton() {
   const toggle = <Switch disabled aria-hidden tabIndex={-1} />
   return (
     <div className="flex flex-col gap-10">
-      <Section title="Domains">
+      <Section title="Email domains">
+        <EmailDomainsAbout />
         <div className="flex min-h-11 items-center border-b border-divider py-1">{value}</div>
       </Section>
       <Section title="Single sign-on">
