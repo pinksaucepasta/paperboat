@@ -406,7 +406,7 @@ func (h *Hub) Wait(ctx context.Context, machineID string, known map[string]int64
 			return nil, ErrInvalid
 		}
 	}
-	// Audience-wide topics are published per account (migration 149) or per team (816): the machine's own row plus
+	// Audience-wide topics are published per account (migration 149) or per team (817): the machine's own row plus
 	// its account's and the account's teams' is its generation, and a notification for any of them wakes it.
 	held, ok := h.known.Get(machineID)
 	account, teams := held.account, held.teams

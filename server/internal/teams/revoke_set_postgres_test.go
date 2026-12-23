@@ -312,21 +312,10 @@ func TestPostgresTeamRevokeSetUnderPeerConfigRefreshes(t *testing.T) {
 	}
 	seed(x, 1000)
 	seed(x+"z", 2)
-	t.Cleanup(func() {
-		bg, done := context.WithTimeout(context.Background(), time.Minute)
-		defer done()
-		for _, key := range []string{x, x + "z"} {
-			for _, q := range []string{`DELETE FROM paperboat.user_machine_access_sessions WHERE user_id=$1`, `DELETE FROM paperboat.peer_network_identities WHERE user_id=$1`,
-				`DELETE FROM paperboat.peer_endpoint_certificates WHERE user_id=$1`, `DELETE FROM paperboat.cli_client_sessions WHERE user_id=$1`,
-				`DELETE FROM paperboat.user_machines WHERE user_id=$1`, `DELETE FROM paperboat.control_environments WHERE owner_user_id=$1`} {
-				if _, err := store.SQL().ExecContext(bg, q, "rs_a_"+key); err != nil {
-					t.Error(err)
-				}
-			}
-			_, _ = store.SQL().ExecContext(bg, `DELETE FROM paperboat.users WHERE id IN ('rs_a_'||$1,'rs_b_'||$1)`, key)
-			_, _ = store.SQL().ExecContext(bg, `DELETE FROM paperboat.teams WHERE team_id IN ('rs-t0-'||$1,'rs-t1-'||$1)`, key)
-		}
-	})
+	t.Cleanup(func() { deleteRevokeSet(t, store, x, x+"z") })
+	if _, err := store.SQL().ExecContext(ctx, `ANALYZE paperboat.cli_client_sessions, paperboat.peer_endpoint_certificates, paperboat.peer_network_identities, paperboat.user_machine_access_sessions, paperboat.user_machines`); err != nil {
+		t.Fatal(err)
+	}
 	loadCtx, stop := context.WithCancel(ctx)
 	var load sync.WaitGroup
 	var mu sync.Mutex
@@ -351,6 +340,23 @@ func TestPostgresTeamRevokeSetUnderPeerConfigRefreshes(t *testing.T) {
 			}
 		})
 	}
+	// The team's machines come online and publish new endpoints, which tells the team, while the revoke holds its row.
+	for _, publish := range []func(i int) error{
+		func(i int) error { return machineOnline(loadCtx, store, fmt.Sprintf("rs_a_%s_m%d", x, i*13%1000)) },
+		func(i int) error {
+			return newEndpoints(loadCtx, store, i, "rs_a_"+x, fmt.Sprintf("rs_a_%s_m%d", x, i*17%1000))
+		},
+	} {
+		load.Go(func() {
+			for i := 0; loadCtx.Err() == nil; i++ {
+				if err := publish(i); err != nil && loadCtx.Err() == nil {
+					mu.Lock()
+					failures = append(failures, err)
+					mu.Unlock()
+				}
+			}
+		})
+	}
 	load.Go(func() {
 		for loadCtx.Err() == nil {
 			start := time.Now()
@@ -368,6 +374,9 @@ func TestPostgresTeamRevokeSetUnderPeerConfigRefreshes(t *testing.T) {
 	before := store.TransactionStats().ReadCommitted
 	start := time.Now()
 	err := store.InReadCommittedTxUnderSessionLock(ctx, "revoke-set-test", 1, func(ctx context.Context, tx *db.Tx) error {
+		if _, err := ReadTx(ctx, tx, "rs-t0-"+x); err != nil { // the team's row lock, as revokePeerCredentialsFirst
+			return err
+		}
 		return RevokeTeamMachinesPeerCredentialsTx(ctx, tx, "rs-t0-"+x, "")
 	})
 	took := time.Since(start)
@@ -389,5 +398,81 @@ func TestPostgresTeamRevokeSetUnderPeerConfigRefreshes(t *testing.T) {
 	var active int
 	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.cli_client_sessions WHERE user_id=$1 AND state='active'`, "rs_a_"+x).Scan(&active); err != nil || active != 0 {
 		t.Fatalf("%d sessions still active (%v)", active, err)
+	}
+}
+
+// machineOnline is what a machine's runtime observation does when it comes online: its row, then its presence.
+func machineOnline(ctx context.Context, store *db.DB, machine string) error {
+	tx, err := store.SQL().BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `UPDATE paperboat.user_machines SET last_seen_at=now() WHERE id=$1`, machine); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `SELECT paperboat.publish_machines_audience(ARRAY[$1::text],'presence')`, machine); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// newEndpoints is a configuration request with new endpoints; several endpoints are a batch of PublishDueEndpoints.
+func newEndpoints(ctx context.Context, store *db.DB, n int, account string, endpoints ...string) error {
+	_, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.peer_network_identities SET published_endpoints=ARRAY['192.0.2.1:'||$1::int] WHERE user_id=$2 AND endpoint_id=ANY($3)`, 1000+n%50000, account, endpoints)
+	return err
+}
+
+// A team write holds the team's row for its whole transaction. What tells the team of a machine's change holds rows that
+// write may want next, so it must not wait for the team's row.
+func TestPostgresMachineChangesDoNotWaitForATeamWrite(t *testing.T) {
+	ctx, store, x := revokeSetStore(t)
+	account, team := "rs_a_"+x, "rs-t0-"+x
+	if err := store.InReadCommittedTxUnderSessionLock(ctx, "revoke-set-test", 1, func(ctx context.Context, tx *db.Tx) error {
+		seedRevokeSet(ctx, t, tx, x, 3, nil, true)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { deleteRevokeSet(t, store, x) })
+	inRolledBack(ctx, t, store, func(tx *db.Tx) {
+		if _, err := ReadTx(ctx, tx, team); err != nil {
+			t.Fatal(err)
+		}
+		for name, publish := range map[string]func(context.Context) error{
+			"a machine coming online":            func(ctx context.Context) error { return machineOnline(ctx, store, account+"_m0") },
+			"a configuration with new endpoints": func(ctx context.Context) error { return newEndpoints(ctx, store, 1, account, account+"_m1") },
+			"a batch of due endpoints": func(ctx context.Context) error {
+				return newEndpoints(ctx, store, 2, account, account+"_m0", account+"_m1", account+"_m2")
+			},
+			"folding the topics": func(ctx context.Context) error {
+				_, err := store.SQL().ExecContext(ctx, `SELECT paperboat.fold_account_topic_bumps(100000)`)
+				return err
+			},
+		} {
+			waiting, done := context.WithTimeout(ctx, 3*time.Second)
+			if err := publish(waiting); err != nil {
+				t.Errorf("%s waited for the team write: %v", name, err)
+			}
+			done()
+		}
+	})
+}
+
+func deleteRevokeSet(t *testing.T, store *db.DB, keys ...string) {
+	bg, done := context.WithTimeout(context.Background(), time.Minute)
+	defer done()
+	for _, key := range keys {
+		for _, q := range []string{`DELETE FROM paperboat.user_machine_access_sessions WHERE user_id=$1`, `DELETE FROM paperboat.peer_network_identities WHERE user_id=$1`,
+			`DELETE FROM paperboat.peer_endpoint_certificates WHERE user_id=$1`, `DELETE FROM paperboat.cli_client_sessions WHERE user_id=$1`,
+			`DELETE FROM paperboat.user_machines WHERE user_id=$1`, `DELETE FROM paperboat.control_environments WHERE owner_user_id=$1`} {
+			if _, err := store.SQL().ExecContext(bg, q, "rs_a_"+key); err != nil {
+				t.Error(err)
+			}
+		}
+		_, _ = store.SQL().ExecContext(bg, `DELETE FROM paperboat.team_topic_bumps WHERE team_id IN ('rs-t0-'||$1,'rs-t1-'||$1)`, key)
+		_, _ = store.SQL().ExecContext(bg, `DELETE FROM paperboat.team_topic_base WHERE team_id IN ('rs-t0-'||$1,'rs-t1-'||$1)`, key)
+		_, _ = store.SQL().ExecContext(bg, `DELETE FROM paperboat.users WHERE id IN ('rs_a_'||$1,'rs_b_'||$1)`, key)
+		_, _ = store.SQL().ExecContext(bg, `DELETE FROM paperboat.teams WHERE team_id IN ('rs-t0-'||$1,'rs-t1-'||$1)`, key)
 	}
 }

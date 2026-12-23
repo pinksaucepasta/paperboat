@@ -214,7 +214,7 @@ func policyKeys(self networkBinding, peers map[string]*networkPeer) []string {
 }
 
 // teamKeys are the keys of the teams the accounts and machines among keys belong to, read from the snapshot tx the
-// document is built from: a team's change is notified once, as "team:<id>" (migration 816). A write that adds one of
+// document is built from: a team's change is notified once, as "team:<id>" (migration 817). A write that adds one of
 // these relations after the snapshot also names its account or machine, so the document falls with that.
 func teamKeys(ctx context.Context, tx *sql.Tx, keys []string) ([]string, error) {
 	var accounts, machines []string

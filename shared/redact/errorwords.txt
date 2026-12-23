@@ -7740,6 +7740,8 @@ team_subscription
 team_subscription_active
 team_subscription_required
 team_suspended
+team_topic_base
+team_topic_bumps
 team_unban
 teambucket
 teamidentity

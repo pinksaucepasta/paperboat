@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// A team's topic is one notification and one row for all its members (migration 816): it answers the waits of a member's
+// A team's topic is one notification and one row for all its members (migration 817): it answers the waits of a member's
 // machine, app and console, also of one who joined while they waited, and not those of an outsider. Who leaves is told
 // once, sees no generation go down, and hears nothing of the team afterwards.
 func TestTeamTopicAnswersTheWaitsOfItsMembersOnPostgres(t *testing.T) {

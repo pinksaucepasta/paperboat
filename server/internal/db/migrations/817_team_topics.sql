@@ -9,8 +9,11 @@
 --    (peersessions teamKeys). A write that ties an account or a machine to a team, or unties it, names that account
 --    or machine as well: the document built before it does not know the team.
 SET LOCAL lock_timeout = '5s';
+-- No foreign key to teams: its check would wait for a team write, which holds the team's row for its whole transaction,
+-- while the publisher holds the machine or identity that write may want next. publish_team_topics reads the ids from teams,
+-- whose rows stay when a team is deleted; retention then deletes the topics.
 CREATE TABLE paperboat.team_topic_base (
-    team_id text NOT NULL REFERENCES paperboat.teams(team_id) ON DELETE CASCADE,
+    team_id text NOT NULL,
     topic text NOT NULL,
     generation bigint NOT NULL,
     PRIMARY KEY (team_id, topic)
@@ -18,13 +21,11 @@ CREATE TABLE paperboat.team_topic_base (
 -- Appended, never updated, for the reason account_topic_bumps is (450): publishers of one team must not conflict.
 CREATE TABLE paperboat.team_topic_bumps (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    team_id text NOT NULL REFERENCES paperboat.teams(team_id) ON DELETE CASCADE,
+    team_id text NOT NULL,
     topic text NOT NULL
 );
 -- small-table: created above, so empty while the index is built.
 CREATE INDEX team_topic_bumps_team ON paperboat.team_topic_bumps (team_id, topic);
-
-ALTER TABLE paperboat.account_topic_bumps ADD COLUMN amount bigint NOT NULL DEFAULT 1;
 
 CREATE OR REPLACE VIEW paperboat.account_topic_generations AS
  SELECT account_id, topic, sum(generation)::bigint AS generation FROM (
@@ -297,7 +298,8 @@ CREATE FUNCTION paperboat.peer_policy_machine_keys(machines text[]) RETURNS text
 $$;
 -- +goose StatementEnd
 -- +goose StatementBegin
--- team_members (insert and delete; updates have their own trigger), team_resource_grants and team_terminal_session_grants.
+-- team_members (insert and delete; updates have their own trigger), team_resource_bindings, team_resource_grants and
+-- team_terminal_session_grants. A tie to a team that comes or goes also names the account or the machine it ties.
 CREATE OR REPLACE FUNCTION paperboat.publish_peer_policy_teams() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE keys text[];
 BEGIN
@@ -305,41 +307,29 @@ BEGIN
     keys := paperboat.peer_policy_team_keys(ARRAY(SELECT DISTINCT team_id FROM new_rows));
     IF TG_TABLE_NAME = 'team_members' THEN
       keys := keys || ARRAY(SELECT DISTINCT 'account:' || account_id FROM new_rows);
+    ELSIF TG_TABLE_NAME = 'team_resource_bindings' THEN
+      keys := keys || paperboat.peer_policy_machine_keys(ARRAY(SELECT DISTINCT resource_id FROM new_rows WHERE resource_kind = 'machine'));
     END IF;
   ELSIF TG_OP = 'DELETE' THEN
     keys := paperboat.peer_policy_team_keys(ARRAY(SELECT DISTINCT team_id FROM old_rows));
     IF TG_TABLE_NAME = 'team_members' THEN
       keys := keys || ARRAY(SELECT DISTINCT 'account:' || account_id FROM old_rows);
+    ELSIF TG_TABLE_NAME = 'team_resource_bindings' THEN
+      keys := keys || paperboat.peer_policy_machine_keys(ARRAY(SELECT DISTINCT resource_id FROM old_rows WHERE resource_kind = 'machine'));
     END IF;
   ELSE
     keys := paperboat.peer_policy_team_keys(ARRAY(SELECT team_id FROM new_rows UNION SELECT team_id FROM old_rows));
+    IF TG_TABLE_NAME = 'team_resource_bindings' THEN
+      keys := keys || paperboat.peer_policy_machine_keys(ARRAY(SELECT resource_id FROM new_rows WHERE resource_kind = 'machine'
+        UNION SELECT resource_id FROM old_rows WHERE resource_kind = 'machine'));
+    END IF;
   END IF;
   PERFORM paperboat.publish_peer_policy(keys);
   RETURN NULL;
 END $$;
 -- +goose StatementEnd
--- +goose StatementBegin
-CREATE FUNCTION paperboat.publish_peer_policy_bindings() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE teams text[]; machines text[];
-BEGIN
-  IF TG_OP = 'INSERT' THEN
-    SELECT array_agg(DISTINCT team_id), array_agg(DISTINCT resource_id) FILTER (WHERE resource_kind = 'machine') INTO teams, machines FROM new_rows;
-  ELSIF TG_OP = 'DELETE' THEN
-    SELECT array_agg(DISTINCT team_id), array_agg(DISTINCT resource_id) FILTER (WHERE resource_kind = 'machine') INTO teams, machines FROM old_rows;
-  ELSE
-    SELECT array_agg(DISTINCT team_id), array_agg(DISTINCT resource_id) FILTER (WHERE resource_kind = 'machine') INTO teams, machines
-    FROM (SELECT team_id, resource_kind, resource_id FROM new_rows UNION SELECT team_id, resource_kind, resource_id FROM old_rows) changed;
-  END IF;
-  PERFORM paperboat.publish_peer_policy(paperboat.peer_policy_team_keys(teams) || paperboat.peer_policy_machine_keys(coalesce(machines, '{}')));
-  RETURN NULL;
-END $$;
--- +goose StatementEnd
-
-CREATE OR REPLACE TRIGGER peer_policy_insert AFTER INSERT ON paperboat.team_resource_bindings REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION paperboat.publish_peer_policy_bindings();
-CREATE OR REPLACE TRIGGER peer_policy_update AFTER UPDATE ON paperboat.team_resource_bindings REFERENCING NEW TABLE AS new_rows OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION paperboat.publish_peer_policy_bindings();
-CREATE OR REPLACE TRIGGER peer_policy_delete AFTER DELETE ON paperboat.team_resource_bindings REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION paperboat.publish_peer_policy_bindings();
 
 -- +goose Down
 -- +goose StatementBegin
-DO $$ BEGIN RAISE EXCEPTION '816 is forward-only: a server that names teams needs it'; END $$;
+DO $$ BEGIN RAISE EXCEPTION '817 is forward-only: a server that names teams needs it'; END $$;
 -- +goose StatementEnd

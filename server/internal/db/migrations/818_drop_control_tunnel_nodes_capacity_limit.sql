@@ -6,5 +6,5 @@ ALTER TABLE paperboat.control_tunnel_nodes DROP COLUMN capacity_limit;
 
 -- +goose Down
 -- +goose StatementBegin
-DO $$ BEGIN RAISE EXCEPTION '817 is forward-only: nothing used the column'; END $$;
+DO $$ BEGIN RAISE EXCEPTION '818 is forward-only: nothing used the column'; END $$;
 -- +goose StatementEnd

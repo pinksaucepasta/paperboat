@@ -96,7 +96,7 @@ VALUES($1,$2,$3,'host','linux','amd64','/w','online','occupied',true,1)`, machin
 	exec(`UPDATE paperboat.team_resource_bindings SET active=true,generation=generation+1 WHERE team_id=$1 AND resource_id=$2`, team, machine)
 
 	// Membership removal: the removed account's machine_access moves with its inventory (deactivate and delete), past
-	// what the team's own topics counted for it as a member (migration 816).
+	// what the team's own topics counted for it as a member (migration 817).
 	for _, remove := range []string{`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`,
 		`DELETE FROM paperboat.team_members WHERE team_id=$1 AND account_id=$2`} {
 		exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true) ON CONFLICT (team_id,account_id) DO UPDATE SET active=true`, team, member)

@@ -11,7 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 )
 
-// publish_machines_audience (migration 816) tells exactly the accounts machines_audience_accounts names, each once, and
+// publish_machines_audience (migration 817) tells exactly the accounts machines_audience_accounts names, each once, and
 // names a team once instead of each member when all of them see the machine.
 func TestMachinesAudienceIsToldExactlyOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
