@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
+	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
@@ -72,6 +74,61 @@ func (s *EnrollmentService) VerifyMachineRequest(ctx context.Context, identityTo
 	return MachineRequestClaims{MachineID: machine.ID, EnvironmentID: machine.EnvironmentID, UserID: machine.UserID, InstallationGeneration: machine.InstallationGeneration, OperationID: helper.OperationID}, nil
 }
 
+// waitIdentity is what the database said about a machine-control credential when it was last checked.
+type waitIdentity struct {
+	machine           dbsqlc.UserMachine
+	jti               string
+	sessionGeneration int64
+	expiresAt         time.Time
+}
+
+// waitIdentityMaxAge is how long a wait's identity is taken from memory although nothing said it changed.
+const waitIdentityMaxAge = 5 * time.Minute
+
+// RememberWaitIdentities lets VerifyMachineWait answer from memory between the hub's notifications.
+func (s *EnrollmentService) RememberWaitIdentities(hub *machineevents.Hub) {
+	s.waits = machineevents.NewCache[waitIdentity](hub, waitIdentityMaxAge)
+}
+
+// VerifyMachineWait is VerifyMachineRequest for the events wait, which every machine repeats about once a minute for as long as
+// it runs. The credential and the proof are checked on each one as always; the machine and its session are read from the
+// database once and then taken from memory until a notification says that they changed (machineevents.IdentityKey), so a
+// revoked machine is refused at its next wait as before. Like a GET it records no nonce: a wait changes nothing, and one
+// sent again within the proof's minute learns only which topics moved. Whatever is refused here goes through
+// VerifyMachineRequest, which decides.
+func (s *EnrollmentService) VerifyMachineWait(ctx context.Context, identityToken string, proof []byte, method, path string, body []byte) (MachineRequestClaims, error) {
+	now := s.clock().UTC()
+	identity, err := s.signer.VerifyCredential(identityToken, s.issuer, "machine_control", now)
+	if err != nil || s.waits == nil {
+		return s.VerifyMachineRequest(ctx, identityToken, proof, method, path, body)
+	}
+	held, ok := s.waits.Get(identity.MachineID)
+	if !ok || held.jti != identity.JTI || !held.expiresAt.After(now) {
+		store := s.waits.Begin(identity.MachineID, machineevents.IdentityKey(identity.MachineID))
+		machine, session, superseded, err := s.currentControlSession(ctx, identity, now)
+		if err != nil {
+			return s.VerifyMachineRequest(ctx, identityToken, proof, method, path, body)
+		}
+		held = waitIdentity{machine: machine, jti: session.CredentialJti, sessionGeneration: session.SessionGeneration, expiresAt: session.ExpiresAt}
+		if !superseded {
+			store(held)
+		}
+	}
+	claims, err := verifyCanonicalMachineProof(held.machine, proof, method, path, body, now)
+	if err != nil || claims.Nonce == "" {
+		return s.VerifyMachineRequest(ctx, identityToken, proof, method, path, body)
+	}
+	return machineRequestClaims(held.machine, claims.OperationID, held.jti, held.sessionGeneration), nil
+}
+
+func machineRequestClaims(machine dbsqlc.UserMachine, operation, jti string, sessionGeneration int64) MachineRequestClaims {
+	return MachineRequestClaims{
+		MachineID: machine.ID, EnvironmentID: machine.EnvironmentID, UserID: machine.UserID,
+		InstallationGeneration: machine.InstallationGeneration, OperationID: operation,
+		CredentialJTI: jti, SessionGeneration: sessionGeneration,
+	}
+}
+
 // VerifyMachineControlRequest accepts only the current renewable machine-control
 // session. It deliberately has no helper-identity fallback and is the verifier
 // for private-access authority.
@@ -81,33 +138,9 @@ func (s *EnrollmentService) VerifyMachineControlRequest(ctx context.Context, ide
 	if err != nil {
 		return MachineRequestClaims{}, proofRejected("control_credential_invalid")
 	}
-	machine, err := s.store.Queries().GetActiveUserMachineForControl(ctx, identity.MachineID)
+	machine, session, _, err := s.currentControlSession(ctx, identity, now)
 	if err != nil {
-		return MachineRequestClaims{}, machineProofLookupError(err)
-	}
-	if machine.InstallationGeneration != identity.InstallationGeneration {
-		return MachineRequestClaims{}, proofRejected("installation_generation_moved")
-	}
-	if machine.UserID != identity.UserID || machine.EnvironmentID != identity.EnvironmentID || machineControlThumbprint(machine) != identity.KeyThumbprint {
-		return MachineRequestClaims{}, proofRejected("control_credential_mismatch")
-	}
-	current, err := s.store.Queries().GetCurrentMachineControlSession(ctx, dbsqlc.GetCurrentMachineControlSessionParams{
-		MachineID: machine.ID, InstallationGeneration: machine.InstallationGeneration,
-		CredentialJti: identity.JTI, Now: now,
-	})
-	if errors.Is(err, sql.ErrNoRows) {
-		current, err = s.recentlySupersededControlSession(ctx, machine.ID, machine.InstallationGeneration, identity.JTI, now)
-		if errors.Is(err, sql.ErrNoRows) {
-			// The machine is active (read above); only this credential's session was replaced or ended. Calling it
-			// machine_not_active told a live recipe machine it was removed, and its client deletes the ENV then.
-			return MachineRequestClaims{}, proofRejected("control_session_superseded")
-		}
-	}
-	if err != nil {
-		return MachineRequestClaims{}, machineProofLookupError(err)
-	}
-	if current.SessionGeneration != identity.SessionGeneration || current.OperationID == "" {
-		return MachineRequestClaims{}, proofRejected("control_session_superseded")
+		return MachineRequestClaims{}, err
 	}
 	claims, err := verifyCanonicalMachineProof(machine, proof, method, path, body, now)
 	if err != nil {
@@ -116,11 +149,45 @@ func (s *EnrollmentService) VerifyMachineControlRequest(ctx context.Context, ide
 	if err := s.reserveProofNonce(ctx, "machine:"+machine.ID, claims.Nonce, method, claims.IssuedAt, claims.ExpiresAt); err != nil {
 		return MachineRequestClaims{}, err
 	}
-	return MachineRequestClaims{
-		MachineID: machine.ID, EnvironmentID: machine.EnvironmentID, UserID: machine.UserID,
-		InstallationGeneration: machine.InstallationGeneration, OperationID: claims.OperationID,
-		CredentialJTI: current.CredentialJti, SessionGeneration: current.SessionGeneration,
-	}, nil
+	return machineRequestClaims(machine, claims.OperationID, session.CredentialJti, session.SessionGeneration), nil
+}
+
+// currentControlSession reads the machine a verified machine-control credential names and its session, and refuses a
+// credential that is not that machine's current one; superseded says it is only accepted for the seconds after a renewal.
+func (s *EnrollmentService) currentControlSession(ctx context.Context, identity mint.CredentialClaims, now time.Time) (machine dbsqlc.UserMachine, session dbsqlc.MachineControlSession, superseded bool, err error) {
+	refuse := func(err error) (dbsqlc.UserMachine, dbsqlc.MachineControlSession, bool, error) {
+		return dbsqlc.UserMachine{}, dbsqlc.MachineControlSession{}, false, err
+	}
+	machine, err = s.store.Queries().GetActiveUserMachineForControl(ctx, identity.MachineID)
+	if err != nil {
+		return refuse(machineProofLookupError(err))
+	}
+	if machine.InstallationGeneration != identity.InstallationGeneration {
+		return refuse(proofRejected("installation_generation_moved"))
+	}
+	if machine.UserID != identity.UserID || machine.EnvironmentID != identity.EnvironmentID || machineControlThumbprint(machine) != identity.KeyThumbprint {
+		return refuse(proofRejected("control_credential_mismatch"))
+	}
+	session, err = s.store.Queries().GetCurrentMachineControlSession(ctx, dbsqlc.GetCurrentMachineControlSessionParams{
+		MachineID: machine.ID, InstallationGeneration: machine.InstallationGeneration,
+		CredentialJti: identity.JTI, Now: now,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		superseded = true
+		session, err = s.recentlySupersededControlSession(ctx, machine.ID, machine.InstallationGeneration, identity.JTI, now)
+		if errors.Is(err, sql.ErrNoRows) {
+			// The machine is active (read above); only this credential's session was replaced or ended. Calling it
+			// machine_not_active told a live recipe machine it was removed, and its client deletes the ENV then.
+			return refuse(proofRejected("control_session_superseded"))
+		}
+	}
+	if err != nil {
+		return refuse(machineProofLookupError(err))
+	}
+	if session.SessionGeneration != identity.SessionGeneration || session.OperationID == "" {
+		return refuse(proofRejected("control_session_superseded"))
+	}
+	return machine, session, superseded, nil
 }
 
 // machineControlSupersededGrace is how long a machine-control credential keeps working after a renewal replaced it.

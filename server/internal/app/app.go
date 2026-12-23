@@ -360,6 +360,7 @@ func New(opts Options) (*App, error) {
 		return nil, fmt.Errorf("configure machine event signing: %w", err)
 	}
 	runtimeRepository := metering.NewRuntimeRepository(store, opts.Config.UserMachines.OfflineAfter/2, opts.Config.ConfigSync.StaleHeartbeatAfter)
+	enrollmentService.RememberWaitIdentities(machineEventHub)
 	machineEventsHandler, err := httpapi.NewMachineEventsHandler(machineEventHub, enrollmentService, machineEventSigning, runtimeRepository)
 	if err != nil {
 		_ = store.Close()
