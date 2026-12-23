@@ -22,7 +22,7 @@ func (e *EmailAlreadyRegisteredError) Error() string {
 // provider subject signs into its account; a new subject gets a new account
 // unless its canonical address is taken (any spelling), which is refused. The canonical lock
 // makes concurrent first-use aliases create at most one account.
-func resolveWorkOSIdentity(ctx context.Context, tx *db.Tx, profile WorkOSProfile) (string, string, error) {
+func resolveProviderIdentity(ctx context.Context, tx *db.Tx, profile SignInProfile) (string, string, error) {
 	canonical, err := emailpolicy.Normalize(ctx, tx, profile.Email)
 	if err != nil {
 		return "", "", err
@@ -49,7 +49,7 @@ func resolveWorkOSIdentity(ctx context.Context, tx *db.Tx, profile WorkOSProfile
 		}
 		other = other && existing != ""
 		if other && !profile.EmailVerified {
-			return canonical, id, &WorkOSVerificationError{Reason: "email_not_verified"}
+			return canonical, id, &SignInError{Reason: "email_not_verified"}
 		}
 		if other {
 			return canonical, id, &EmailAlreadyRegisteredError{Existing: existing}
@@ -74,7 +74,7 @@ func resolveWorkOSIdentity(ctx context.Context, tx *db.Tx, profile WorkOSProfile
 	// An unverified address must not learn whether an account exists.
 	// canonical and id come back so the caller reports a ban first.
 	if !profile.EmailVerified {
-		return canonical, id, &WorkOSVerificationError{Reason: "email_not_verified"}
+		return canonical, id, &SignInError{Reason: "email_not_verified"}
 	}
 	// The existing account's id is returned with the refusal so the caller can
 	// report a ban on it first; it is never used to sign in.

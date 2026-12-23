@@ -103,6 +103,9 @@ func (s *Service) Send(ctx context.Context, actor, key string, in Input) (Notice
 	default:
 		return Notice{}, fmt.Errorf("%w: audience is all, paid, plan, team or user", ErrInvalid)
 	}
+	if !s.mailEnabled {
+		return Notice{}, ErrMailOff // the preview says so too, before anything is typed for nothing
+	}
 	now := time.Now()
 	subject, content, late, deadline, err := render(in, now)
 	if err != nil {
@@ -122,9 +125,6 @@ func (s *Service) Send(ctx context.Context, actor, key string, in Input) (Notice
 	})
 	if err != nil || in.DryRun {
 		return out, err
-	}
-	if !s.mailEnabled {
-		return Notice{}, ErrMailOff
 	}
 	if out.Recipients > MaxRecipients {
 		return Notice{}, fmt.Errorf("%w: %d recipients; send to a plan or a team instead (at most %d)", ErrTooManyMail, out.Recipients, MaxRecipients)

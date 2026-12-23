@@ -3,13 +3,15 @@ package config
 import (
 	"errors"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
 )
 
 // Business holds every changeable value of the Team plan's business features (PLAN F19):
 // SSO and directory sync, the audit log and business billing. One place; nothing is copied.
 type Business struct {
 	// The Team plan's SSO and SCIM add-ons, in US cents per month; a year costs AddonYearlyMonths months. These are the only
-	// place the prices are written: billing refuses a Stripe price that differs, and the marketing check reads them here.
+	// place the prices are written: billing refuses a provider price that differs, and the marketing check reads them here.
 	SSOAddonCents     int `json:"sso_addon_cents"`
 	SCIMAddonCents    int `json:"scim_addon_cents"`
 	SSOSCIMAddonCents int `json:"sso_scim_addon_cents"`
@@ -19,8 +21,6 @@ type Business struct {
 	SSOSessionMin     time.Duration `json:"sso_session_min"`
 	SSOSessionMax     time.Duration `json:"sso_session_max"`
 	SSOExemptMax      int           `json:"sso_exempt_max"`
-	// WorkOSEventPoll is how often the WorkOS Events API is read for SSO and directory changes.
-	WorkOSEventPoll time.Duration `json:"workos_event_poll"`
 
 	AuditRetentionFree time.Duration `json:"audit_retention_free"`
 	AuditRetentionPro  time.Duration `json:"audit_retention_pro"`
@@ -40,9 +40,6 @@ type Business struct {
 	FlowRetentionPro       time.Duration `json:"flow_retention_pro"`
 	FlowRetentionTeam      time.Duration `json:"flow_retention_team"`
 	FlowRowsPerMachineHour int           `json:"flow_rows_per_machine_hour"`
-
-	// StripeTax turns on Stripe Tax calculation; the user flips it once tax registrations exist.
-	StripeTax bool `json:"stripe_tax"`
 }
 
 // AddonPriceCents is the price of a team add-on (sso, scim or sso_scim) for one interval (month or year); ok is false for an
@@ -62,11 +59,22 @@ func (b Business) AddonPriceCents(addon, interval string) (cents int64, ok bool)
 
 const day = 24 * time.Hour
 
+// WithoutPlans is the configuration of a server without billing: everything is included. No plan's count, speed or shorter history
+// applies; the safety ceilings that protect the server stay. The build decides it (app.New), never a setting.
+func (c Config) WithoutPlans() Config {
+	c.Billing.Limits.NoPlans = true
+	c.Billing.FairUse.RelayMbitFree, c.Billing.FairUse.RelayMbitPaid = 0, 0 // a relay's own ceiling, as on a customer's relay
+	c.EdgeIngressLimits.FreeRequests = edgelimits.FreeRequests{}
+	b := &c.Business
+	b.AuditRetentionFree, b.AuditRetentionPro = b.AuditRetentionTeam, b.AuditRetentionTeam
+	b.FlowRetentionFree, b.FlowRetentionPro = b.FlowRetentionTeam, b.FlowRetentionTeam
+	return c
+}
+
 func defaultBusiness() Business {
 	return Business{
 		SSOAddonCents: 10000, SCIMAddonCents: 10000, SSOSCIMAddonCents: 15000, AddonYearlyMonths: 10,
 		SSOSessionDefault: 7 * day, SSOSessionMin: day, SSOSessionMax: 30 * day, SSOExemptMax: 5,
-		WorkOSEventPoll:    5 * time.Second,
 		AuditRetentionFree: 30 * day, AuditRetentionPro: 90 * day, AuditRetentionTeam: 365 * day,
 		AuditExportMaxRows:    1_000_000,
 		AuditStreamBatchBytes: 1 << 20, AuditStreamBatchWindow: 5 * time.Second,
@@ -90,9 +98,6 @@ func (b Business) validate() error {
 	}
 	if b.SSOSessionMin < time.Hour || b.SSOSessionMin > b.SSOSessionDefault || b.SSOSessionDefault > b.SSOSessionMax {
 		errs = append(errs, errors.New("business SSO session lengths must satisfy 1h <= min <= default <= max"))
-	}
-	if b.WorkOSEventPoll < time.Second {
-		errs = append(errs, errors.New("business WorkOS event poll must be at least one second"))
 	}
 	if b.AuditRetentionFree < minimumAuditRetention || b.AuditRetentionPro < b.AuditRetentionFree || b.AuditRetentionTeam < b.AuditRetentionPro {
 		errs = append(errs, errors.New("business audit retention must be at least 30 days and grow Free <= Pro <= Team"))

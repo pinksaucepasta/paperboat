@@ -216,9 +216,9 @@ func scheduleSubscriptionsTx(ctx context.Context, tx *db.Tx, account string, tea
 	kind := ""
 	switch mode {
 	case "period_end":
-		kind = accountdeletion.JobStripeCancelAtPeriodEnd
+		kind = accountdeletion.JobCancelAtPeriodEnd
 	case "immediate":
-		kind = accountdeletion.JobStripeCancelNow
+		kind = accountdeletion.JobCancelNow
 	default:
 		return nil
 	}

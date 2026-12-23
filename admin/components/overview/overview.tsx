@@ -97,6 +97,7 @@ function Service() {
       { key: "server", name: "Server", note: status.data.build.version, href: "/regions", state: ready ? "Running" : "Not ready", tone: ready ? "ok" : "now" },
       ...watchedPart("Database"),
       ...watchedPart("Console"),
+      ...(status.data.configuration?.mail_mode === "off" ? [{ key: "mail", name: "Mail", note: "No mail server is set", href: "/announcements", state: "Off", tone: "later" as const }] : []),
       ...regions.data.map(regionPart),
     ]
   return (

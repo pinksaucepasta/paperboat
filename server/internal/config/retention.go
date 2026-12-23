@@ -50,8 +50,8 @@ type Retention struct {
 	// InboxRequests: a team inbox request (and, by cascade, its receipt outbox row) after it ended (declined, expired,
 	// revoked, consumed, completed) or after its expiry if nobody decided it.
 	InboxRequests time.Duration `json:"inbox_requests"`
-	// StripeEvents de-duplicate webhooks; Stripe retries for at most three days.
-	StripeEvents time.Duration `json:"stripe_events"`
+	// WebhookEvents de-duplicate the payment provider's webhooks; it retries for at most three days.
+	WebhookEvents time.Duration `json:"stripe_events"`
 	// SupersededMeshEntries: a peer mesh log entry after a newer entry of the same endpoint replaced it (readers
 	// read the latest entry per endpoint at a sequence they just took, so only a moment-old sequence can need it).
 	SupersededMeshEntries time.Duration `json:"superseded_mesh_entries"`
@@ -80,7 +80,7 @@ func defaultRetention() Retention {
 	return Retention{
 		ExpiredCredentials: time.Hour, IdempotencyRecords: day, FinishedOperations: 7 * day, EndedSessions: 30 * day, EndedAccessSessions: 15 * day, EndedPublications: 30 * day,
 		FinishedEnrollments: 7 * day, AbandonedEnrollments: 30 * day, AccountDeletionJobs: 90 * day,
-		UsageReceipts: 8 * day, TunnelLogs: 7 * day, DecidedMachineRequests: 90 * day, InboxRequests: 30 * day, StripeEvents: 30 * day,
+		UsageReceipts: 8 * day, TunnelLogs: 7 * day, DecidedMachineRequests: 90 * day, InboxRequests: 30 * day, WebhookEvents: 30 * day,
 		SupersededMeshEntries: time.Hour, Recordings: 90 * day, NodeCapacityDaily: 90 * day, FleetDaily: 400 * day, EndedAnnouncements: 90 * day, DeletedTeams: 30 * day, SupportReportsPerAccount: 1000, Batch: 500, Budget: 20 * time.Second,
 	}
 }
@@ -88,7 +88,7 @@ func defaultRetention() Retention {
 func (r Retention) validate(accessSessionRetention time.Duration) error {
 	switch {
 	case r.ExpiredCredentials < time.Minute, r.IdempotencyRecords < time.Hour, r.FinishedOperations < day, r.EndedPublications < day, r.FinishedEnrollments < 2*day, r.AbandonedEnrollments < 2*day, r.AccountDeletionJobs < day,
-		r.UsageReceipts < 7*day, r.TunnelLogs < time.Hour, r.DecidedMachineRequests < day, r.InboxRequests < day, r.StripeEvents < 4*day,
+		r.UsageReceipts < 7*day, r.TunnelLogs < time.Hour, r.DecidedMachineRequests < day, r.InboxRequests < day, r.WebhookEvents < 4*day,
 		r.SupersededMeshEntries < time.Minute, r.NodeCapacityDaily < 35*day, r.FleetDaily < 35*day, r.EndedAnnouncements < day, r.DeletedTeams < day:
 		return fmt.Errorf("retention: a window is below its minimum")
 	case r.EndedSessions < day:

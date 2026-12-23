@@ -5,7 +5,7 @@
 #
 #   tools/loadtest/run-server-load.sh <app.load.test> [test regex] [extra test flags]
 #
-# Build the binary from a clean tree: (cd server && CGO_ENABLED=0 go test -c -tags load -o app.load.test ./internal/app/)
+# Build the binary from a clean tree: (cd server && CGO_ENABLED=0 go test -c -tags load -o app.load.test ./ee/e2e)
 # Step sizes: PAPERBOAT_LOAD_WAITERS=100,500,1000 PAPERBOAT_LOAD_DAEMONS=50,100,250 (defaults in load_postgres_test.go).
 set -euo pipefail
 # DOCKER="sudo docker" where the user is not in the docker group.

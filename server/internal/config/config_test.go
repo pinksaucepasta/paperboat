@@ -14,8 +14,6 @@ func TestLoadOverlaysEnvAndSecretFiles(t *testing.T) {
 		"/run/secrets/encryption": []byte("secret-from-file\n"),
 	}
 	env := map[string]string{
-		"PAPERBOAT_STRIPE_PERSONAL_PORTAL_CONFIGURATION_ID": "bpc_personal",
-		"PAPERBOAT_STRIPE_TEAM_PORTAL_CONFIGURATION_ID":     "bpc_team",
 		"PAPERBOAT_ENV":                      "test",
 		"PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN": "local.example.test",
 		"PAPERBOAT_DOMAIN":                   "preview.example.test",
@@ -36,9 +34,6 @@ func TestLoadOverlaysEnvAndSecretFiles(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	if cfg.Billing.PersonalPortalConfigurationID != "bpc_personal" || cfg.Billing.TeamPortalConfigurationID != "bpc_team" {
-		t.Fatal("workspace portal configuration environment mapping lost")
 	}
 	if cfg.Environment != EnvironmentTest {
 		t.Fatalf("environment = %q", cfg.Environment)
@@ -147,7 +142,7 @@ func TestProductionValidationRejectsMissingProvidersAndWeakSecrets(t *testing.T)
 		t.Fatal("expected production validation error")
 	}
 	got := err.Error()
-	for _, want := range []string{"production provider secrets", "production secrets"} {
+	for _, want := range []string{"production mint active key id", "production secrets"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("expected %q in validation error %q", want, got)
 		}
@@ -162,8 +157,6 @@ func validProductionConfig() Config {
 	cfg.ReleaseBaseURL = "https://get.example.test"
 	cfg.Secrets.SessionKeys = []string{"0123456789abcdef0123456789abcdef"}
 	cfg.Secrets.EncryptionKey = "abcdef0123456789abcdef0123456789"
-	cfg.Secrets.WorkOSAPIKey = "workos-api-key"
-	cfg.Secrets.WorkOSClientID = "workos-client-id"
 	cfg.Secrets.GitHubClientID = "github-client-id"
 	cfg.Secrets.GitHubClientSecret = "github-client-secret"
 	cfg.GitHub.AppID, cfg.GitHub.AppSlug = "12345", "paperboat-test"
@@ -199,17 +192,6 @@ func validProductionConfig() Config {
 	return cfg
 }
 
-func TestProductionWorkOSRequiresClientIDAndAPIKey(t *testing.T) {
-	cfg := validProductionConfig()
-	if err := cfg.Validate(); err != nil {
-		t.Fatalf("client ID and API key should configure real WorkOS: %v", err)
-	}
-	cfg.Secrets.WorkOSAPIKey = ""
-	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "production provider secrets") {
-		t.Fatalf("missing WorkOS API key accepted: %v", err)
-	}
-}
-
 // Config sync is a feature: production runs without GitHub OAuth, but never with half of it.
 func TestProductionGitHubOAuthIsOptionalButPaired(t *testing.T) {
 	cfg := validProductionConfig()
@@ -221,23 +203,6 @@ func TestProductionGitHubOAuthIsOptionalButPaired(t *testing.T) {
 	cfg.Secrets.GitHubClientID = "github-client-id"
 	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "GitHub client ID and secret") {
 		t.Fatalf("a GitHub client ID without its secret accepted: %v", err)
-	}
-}
-
-func TestDevelopmentWorkOSCredentialsFailClosed(t *testing.T) {
-	cfg := Default()
-	cfg.Secrets.WorkOSClientID = "client_test"
-	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "configured together") {
-		t.Fatalf("partial WorkOS credentials accepted: %v", err)
-	}
-	cfg.Secrets.WorkOSAPIKey = "sk_test_configured"
-	cfg.Providers.WorkOS.BaseURL = "http://untrusted.example"
-	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "WorkOS base URL") {
-		t.Fatalf("unsafe WorkOS endpoint accepted: %v", err)
-	}
-	cfg.Providers.WorkOS.BaseURL = "https://api.workos.com"
-	if err := cfg.Validate(); err != nil {
-		t.Fatalf("valid WorkOS configuration rejected: %v", err)
 	}
 }
 
@@ -351,12 +316,10 @@ func TestValidationAcceptsAbsoluteCLIAuthURLAndTrustedProxyCIDR(t *testing.T) {
 func TestRedactedJSONDoesNotExposeSecrets(t *testing.T) {
 	cfg := Default()
 	cfg.Secrets.EncryptionKey = "super-secret-encryption-key"
-	cfg.Secrets.StripeAPIKey = "stripe-test-key-secret"
-	cfg.Secrets.StripeWebhookSecret = "stripe-webhook-secret"
 	cfg.Secrets.EdgeControlCredential = "edge-control-credential-secret"
 	cfg.Secrets.GitHubClientID = "github-client-id-secret"
 	cfg.Secrets.GitHubClientSecret = "github-client-secret"
-	cfg.Secrets.ReceiptEmailToken = "receipt-email-token-secret"
+	cfg.Secrets.SMTPPassword = "smtp-password-secret"
 	cfg.Secrets.MintSigningKeys = []string{"current:mint-signing-private-value"}
 	wantMintSigningKeys := append([]string(nil), cfg.Secrets.MintSigningKeys...)
 	cfg.Secrets.DiagnosticsAccessKey = "diagnostics-access-private-value"
@@ -366,11 +329,10 @@ func TestRedactedJSONDoesNotExposeSecrets(t *testing.T) {
 		t.Fatal("redacting config mutated the configured mint signing keys")
 	}
 	if strings.Contains(out, "super-secret-encryption-key") ||
-		strings.Contains(out, "stripe-test-key-secret") || strings.Contains(out, "stripe-webhook-secret") ||
 		strings.Contains(out, "edge-control-credential-secret") ||
 		strings.Contains(out, "github-client-id-secret") ||
 		strings.Contains(out, "github-client-secret") ||
-		strings.Contains(out, "receipt-email-token-secret") ||
+		strings.Contains(out, "smtp-password-secret") ||
 		strings.Contains(out, "current:") || strings.Contains(out, "mint-signing-private-value") ||
 		strings.Contains(out, "diagnostics-access-private-value") ||
 		strings.Contains(out, "diagnostics-secret-private-value") ||
@@ -599,7 +561,7 @@ func TestTuningValuesAreNotReadFromEnvironment(t *testing.T) {
 		"PAPERBOAT_CLI_NETWORK_REQUESTS_PER_MINUTE", "PAPERBOAT_CLI_GRANT_POLLS_PER_MINUTE",
 		"PAPERBOAT_CLI_ACCOUNT_ACTIONS_PER_MINUTE", "PAPERBOAT_GITHUB_OAUTH_AUTHORIZE_URL", "PAPERBOAT_GITHUB_OAUTH_TOKEN_URL",
 		"PAPERBOAT_GITHUB_OAUTH_SCOPES", "PAPERBOAT_GITHUB_CONFIG_REPO_NAME", "PAPERBOAT_GITHUB_CONFIG_REPO_BRANCH",
-		"PAPERBOAT_WORKOS_BASE_URL", "PAPERBOAT_STRIPE_BASE_URL", "PAPERBOAT_GITHUB_BASE_URL", "PAPERBOAT_MAIL_ENDPOINT",
+		"PAPERBOAT_WORKOS_BASE_URL", "PAPERBOAT_STRIPE_BASE_URL", "PAPERBOAT_GITHUB_BASE_URL", "PAPERBOAT_MAIL_ENDPOINT", "PAPERBOAT_MAIL_RECORD_ONLY", "PAPERBOAT_RESEND_API_KEY", "PAPERBOAT_RECEIPT_EMAIL_ENDPOINT", "PAPERBOAT_RECEIPT_EMAIL_FROM", "PAPERBOAT_RECEIPT_EMAIL_TOKEN",
 		"PAPERBOAT_PREVIEW_SUBDOMAIN_PREFIX", "PAPERBOAT_BILLING_TOPUP_MAX_QUANTITY",
 		"PAPERBOAT_MANAGED_SSH_CERTIFICATE_VALIDITY_HOURS", "PAPERBOAT_USER_MACHINES_OFFLINE_AFTER_SECONDS",
 		"PAPERBOAT_USER_MACHINES_HELPER_LISTEN_PORT", "PAPERBOAT_BROWSER_SESSIONS_LOGIN_LIFETIME",

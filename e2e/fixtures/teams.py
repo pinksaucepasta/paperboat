@@ -1,9 +1,7 @@
 """A team for a cell: bought by the owner, joined by the member who was invited.
 
-As a fixture the member accepts on the console's Team page. The invitation mail itself is asserted by G-23 only:
-a test deployment with mail.record_only renders and records the mail and never sends it, so recorded_invitation()
-reads that one invitation's outbox row through the read-only rehearsal SQL tool (on the controller). The address
-never leaves the database: only its hash comes back.
+As a fixture the member accepts on the console's Team page. The invitation mail itself is asserted by G-23 only, in the
+invitee's own disposable inbox.
 
 On the live API a team is paid for (POST /v1/teams opens a Checkout, and an invitation needs a bought seat), so
 the owner pays with the 4242 card in the Stripe sandbox; a Checkout that is not a test-mode session is refused
@@ -13,25 +11,8 @@ Cleanup: the member's account is deleted first (it leaves the team); deleting th
 member, deletes the team and cancels its test subscription. That order is forced here whichever account the
 test created first, because an account that owns a team with other members cannot be deleted.
 """
-import hashlib
-import json
-from pathlib import Path
-import re
-import subprocess
-
 from e2e.core import verdict as V
 from e2e.fixtures import accounts
-
-SQL_TOOL = Path.home() / 'bin' / 'pb-rehearsal-ro'
-INVITATION_ID = re.compile(r'invitation_[0-9A-Za-z-]{8,80}')
-# keyed by the invitation and its latest mail, so parallel cells can never read each other's
-OUTBOX_QUERY = """select jsonb_build_object('mail_state', o.state, 'subject', o.payload->>'subject',
- 'recipient_sha256', encode(sha256(convert_to(lower(o.payload->'to'->>0), 'UTF8')), 'hex'), 'team_id', i.team_id,
- 'text_names_team', position('invited to join ' || i.team_id || ' on Paperboat' in coalesce(o.payload->>'text', '')) > 0,
- 'urls', (select coalesce(jsonb_agg(u), '[]'::jsonb) from (select distinct m[1] u from regexp_matches(
- coalesce(o.payload->>'html', '') || chr(10) || coalesce(o.payload->>'text', ''), 'https?://[^[:space:]<>"]+', 'g') m) s))::text
- from paperboat.transactional_mail_outbox o join paperboat.team_invitations i using (invitation_id)
- where o.invitation_id = '{invitation}' and o.mail_id = i.latest_mail_id"""
 
 
 class Team:
@@ -66,44 +47,6 @@ def create(t, owner, name=None, seats=2, invite=None, checkout_url=None, strict=
     if result.get('server_errors'):
         t.note('team_setup_server_errors', '; '.join(result['server_errors']))
     return result['team_id']
-
-
-def parse_outbox(stdout):
-    """The one JSON line of OUTBOX_QUERY -> dict, or None while there is no row."""
-    lines = [line for line in stdout.splitlines() if line.strip()]
-    if not lines:
-        return None
-    try:
-        row = json.loads(lines[0]) if len(lines) == 1 else None
-    except ValueError:
-        row = None
-    if not isinstance(row, dict) or not isinstance(row.get('urls'), list):
-        raise V.SetupError('the read-only SQL tool answered something other than one outbox row')
-    return row
-
-
-def recorded_invitation(t, invitation_id, timeout=60):
-    """The outbox row of this invitation's latest mail (never printed or logged by this function)."""
-    if not INVITATION_ID.fullmatch(invitation_id or ''):
-        raise V.CheckFailed('the invitation has no usable invitation_id')
-    if not SQL_TOOL.is_file():
-        raise V.SetupError(f'{SQL_TOOL} is not on this controller')
-
-    def read():
-        try:
-            done = subprocess.run([str(SQL_TOOL), 'sql', '-c', OUTBOX_QUERY.format(invitation=invitation_id)],
-                                  capture_output=True, text=True, timeout=60, check=False, stdin=subprocess.DEVNULL)
-        except subprocess.TimeoutExpired:
-            raise V.SetupError('the read-only SQL tool did not answer within 60s') from None
-        if done.returncode:
-            raise V.SetupError(f'the read-only SQL tool exited {done.returncode}')
-        return parse_outbox(done.stdout)
-
-    return t.wait_until(read, timeout, 'the invitation mail is recorded in the outbox', interval=3)
-
-
-def address_hash(address):
-    return hashlib.sha256(address.lower().encode()).hexdigest()
 
 
 def accept(t, member, team_id, link=None):

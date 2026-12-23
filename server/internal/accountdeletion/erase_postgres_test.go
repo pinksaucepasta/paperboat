@@ -48,7 +48,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	writer := audit.NewWriter(store)
 	machines := usermachines.New(store, writer, usermachines.Policy{}, nil)
-	mail := config.TransactionalMail{From: "sender@example.test", ConsoleOrigin: "https://console.example.test"}
+	mail := config.TransactionalMail{SMTPHost: "smtp.example.test", From: "sender@example.test", ConsoleOrigin: "https://console.example.test"}
 	return &fixture{t: t, store: store, writer: writer, svc: New(store, machines, mail), suffix: fmt.Sprint(time.Now().UnixNano())}
 }
 
@@ -82,7 +82,7 @@ func (f *fixture) user(name string) auth.User {
 	id := name + "_" + f.suffix
 	email := id + "@example.test"
 	f.exec(`INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$2,$3,'active')`, id, "subj_"+id, email)
-	return auth.User{ID: id, WorkOSSubject: "subj_" + id, PrimaryEmail: email, Status: "active"}
+	return auth.User{ID: id, ProviderSubject: "subj_" + id, PrimaryEmail: email, Status: "active"}
 }
 
 // seedPersonal gives the account one of each personal thing the deletion must handle.
@@ -99,7 +99,7 @@ func (f *fixture) seedPersonal(u auth.User) (machine string) {
 	machine = "machine_" + u.ID
 	f.exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$1,'m-'||md5($1),'linux','amd64','/workspace','online','occupied',true,1)`, machine, u.ID)
 	f.exec(`INSERT INTO user_favorites(user_id,kind,resource_id) VALUES($1,'machine',$2)`, u.ID, machine)
-	f.exec(`INSERT INTO user_identities(user_id,provider,provider_subject,email) VALUES($1,'workos',$2,$3)`, u.ID, u.WorkOSSubject, u.PrimaryEmail)
+	f.exec(`INSERT INTO user_identities(user_id,provider,provider_subject,email) VALUES($1,'workos',$2,$3)`, u.ID, u.ProviderSubject, u.PrimaryEmail)
 	f.exec(`INSERT INTO account_e2ee_keys(key_id,user_id,public_key,fingerprint) VALUES($1,$2,$3,$3)`, e2eeKeyID(u), u.ID, digest("pk_"+u.ID))
 	f.exec(`INSERT INTO environment_vault_scopes(owner_kind,owner_id,machine_id,key_epoch,revision,document_id,envelope,writer_public,workspace_id)
 		VALUES('personal',$1,'',1,1,$2,'\x01',$3,'personal')`, u.ID, "sha256:"+hex.EncodeToString(digest("doc_"+u.ID)), digest("writer_"+u.ID))
@@ -173,6 +173,7 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 	f.exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$1,'other','linux','amd64','/workspace','online','occupied',true,1)`, "m2_"+u.ID, u.ID)
 	ownedAlone := f.seedTeam(u, "Solo team")
 	inOther := f.seedTeam(other, "Other team", u.ID)
+	f.exec(`INSERT INTO transactional_mail_outbox(mail_id,payload,state) VALUES($1,jsonb_build_object('to',jsonb_build_array($2::text)),'failed')`, "mail_"+u.ID, u.PrimaryEmail)
 	if pv, err := f.svc.Preview(t.Context(), u, time.Now()); err != nil || pv.EnvVaults != 2 {
 		t.Fatalf("preview ENV scopes = %d (err %v), want the personal and the team-workspace layer", pv.EnvVaults, err)
 	}
@@ -190,6 +191,7 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 		"API token revoked":                {`SELECT count(*) FROM api_tokens WHERE account_id=$1 AND revoked_at IS NULL`, 0},
 		"recipe revoked":                   {`SELECT count(*) FROM recipes WHERE account_id=$1 AND revoked_at IS NULL`, 0},
 		"machines deleted":                 {`SELECT count(*) FROM user_machines WHERE user_id=$1 AND deleted_at IS NULL`, 0},
+		"mail to them removed":             {`SELECT count(*) FROM transactional_mail_outbox WHERE mail_id='mail_'||$1`, 0},
 		"favorites removed":                {`SELECT count(*) FROM user_favorites WHERE user_id=$1`, 0},
 		"identity links removed":           {`SELECT count(*) FROM user_identities WHERE user_id=$1`, 0},
 		"E2EE keys removed":                {`SELECT count(*) FROM account_e2ee_keys WHERE user_id=$1`, 0},
@@ -287,8 +289,8 @@ type fixedVerifier struct {
 	subject, email string
 }
 
-func (v fixedVerifier) VerifyCallback(context.Context, auth.CallbackInput) (auth.WorkOSProfile, error) {
-	return auth.WorkOSProfile{Subject: v.subject, Email: v.email, EmailVerified: true, DisplayName: "Again"}, nil
+func (v fixedVerifier) VerifyCallback(context.Context, auth.CallbackInput) (auth.SignInProfile, error) {
+	return auth.SignInProfile{Subject: v.subject, Email: v.email, EmailVerified: true, DisplayName: "Again"}, nil
 }
 
 // FIX-TEAMLOCK2: a deletion waits for its own account's ENV and teams, never for another account's. With

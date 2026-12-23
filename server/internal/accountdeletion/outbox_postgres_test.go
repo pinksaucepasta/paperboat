@@ -16,7 +16,7 @@ type fakeProviders struct {
 	scheduledCalls []string
 }
 
-func (f *fakeProviders) DeleteWorkOSUser(_ context.Context, subject string) error {
+func (f *fakeProviders) DeleteUser(_ context.Context, subject string) error {
 	f.workosCalls = append(f.workosCalls, subject)
 	return f.workosErr
 }
@@ -58,7 +58,7 @@ func (f *fixture) deletedAccount(name string) (u, subject string) {
 		f.t.Fatal(err)
 	}
 	f.exec(`DELETE FROM account_deletion_jobs WHERE user_id<>$1`, user.ID)
-	return user.ID, user.WorkOSSubject
+	return user.ID, user.ProviderSubject
 }
 
 func TestAccountDeletionOutboxRetriesWithoutBlockingDeletion(t *testing.T) {
@@ -98,6 +98,21 @@ func TestAccountDeletionOutboxRetriesWithoutBlockingDeletion(t *testing.T) {
 	}
 	if got := f.count(`SELECT count(*) FROM account_deletion_jobs WHERE user_id=$1 AND state='done' AND recipient=''`, userID); got != 4 {
 		t.Fatalf("finished jobs = %d, want 4 (the mail job drops its recipient)", got)
+	}
+}
+
+// Without a mail server the deleted person's address must not wait in the mail queue.
+func TestAccountDeletionQueuesNoMailWhenMailIsOff(t *testing.T) {
+	f := newFixture(t)
+	f.svc.mail.SMTPHost = ""
+	userID, _ := f.deletedAccount("mailoff")
+	providers := &fakeProviders{}
+	f.dispatchAll(f.svc.Worker(providers, providers), 4)
+	if got := f.count(`SELECT count(*) FROM transactional_mail_outbox WHERE mail_id=$1`, "account-deleted:"+userID); got != 0 {
+		t.Fatalf("queued %d mails without a mail server", got)
+	}
+	if got := f.count(`SELECT count(*) FROM account_deletion_jobs WHERE user_id=$1 AND kind='confirmation_mail' AND state='done' AND recipient=''`, userID); got != 1 {
+		t.Fatal("the mail job did not finish without its recipient")
 	}
 }
 

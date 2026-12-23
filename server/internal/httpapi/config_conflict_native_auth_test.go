@@ -41,7 +41,7 @@ func TestConfigNativeConflictResolutionAuthorization(t *testing.T) {
 	}
 	cfg := config.Default()
 	writer := audit.NewWriter(store)
-	accounts := auth.NewService(store, writer, testauth.FakeWorkOSVerifier{}, []string{"conflict-native-session"}, true, "https://login.example.test")
+	accounts := auth.NewService(store, writer, testauth.FakeSignInVerifier{}, []string{"conflict-native-session"}, true, "https://login.example.test")
 	cliAuth := auth.NewDeviceService(store, writer, cfg.CLIAuth, []string{"conflict-native-machine"})
 	cliAuth.ConfigureAuthorizationEncryptionKey("test-device-recovery-key")
 	conflicts := controlplane.NewConfigConflictService(store, nil, writer)

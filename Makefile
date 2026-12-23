@@ -6,7 +6,7 @@ build:
 	cd cli && CGO_ENABLED=0 go build -trimpath -o ../.build/pb ./cmd/pb
 	cd relay && CGO_ENABLED=0 go build -trimpath -o ../.build/paperboat-relay ./cmd/paperboat-relay
 	cd edge && CGO_ENABLED=0 go build -trimpath -o ../.build/paperboat-edge ./cmd/paperboat-edge
-	cd server && CGO_ENABLED=0 go build -trimpath -o ../.build/paperboat-server ./cmd/paperboat-server
+	cd server && CGO_ENABLED=0 go build -trimpath -o ../.build/paperboat-server ./ee/cmd/paperboat-server
 
 test:
 	cd shared && go vet ./... && go test ./...

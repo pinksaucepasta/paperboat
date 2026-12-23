@@ -1,13 +1,13 @@
 import { listAlerts, postAlerts, type Answer } from "./alerts.ts"
 import { accessUser, problemsPage } from "./access.ts"
 import { muteProblem, postGitHub, postReport, viewProblems, WEBHOOK_MAX } from "./hub.ts"
-import { esc, mailEnabled, sendConfirmation, sendIncident } from "./mail.ts"
+import { esc, mailEnabled, queueIncident, sendConfirmation } from "./mail.ts"
 import { loadNodes } from "./nodes.ts"
 import { armReporting, reportFailure } from "./report.ts"
 import { verifyNodesRequest, verifyProbe } from "./probe.ts"
 import { feed } from "./rss.ts"
 import { statuspage } from "./statuspage.ts"
-import { fanout, subscribeWebhook, unsubscribeWebhook } from "./webhook.ts"
+import { deliverDue, queueWebhooks, subscribeWebhook, unsubscribeWebhook } from "./webhook.ts"
 import { FRESH_MS } from "./decide.ts"
 import { admitProbe, buildSnapshot, catalog, loadCatalog, readSnapshot, saveReport } from "./store.ts"
 import { IMPACTS, INCIDENT_STATUSES, type Env, type Impact, type Incident } from "./types.ts"
@@ -42,33 +42,32 @@ const componentIds = (v: unknown): string[] | null =>
   Array.isArray(v) && v.every((x) => typeof x === "string" && catalog.components.some((c) => !c.admin && c.id === x)) ? (v as string[]) : null
 const text = (v: unknown, max: number) => (typeof v === "string" && v.trim().length > 0 && v.length <= max ? v.trim() : null)
 
-const MAIL_LIMIT = 500
-/** Mail the confirmed subscribers and report what happened: the admin is told when mail failed or the list was cut off. */
-async function notify(env: Env, incident: Incident, update: { status: string; body: string }) {
-  if (!mailEnabled(env)) return { sent: 0, failed: 0, truncated: false }
-  const subs = (await env.DB.prepare("SELECT email, token FROM subscribers WHERE confirmed = 1 ORDER BY created LIMIT ?").bind(MAIL_LIMIT + 1).all<{ email: string; token: string }>()).results
-  const batch = subs.slice(0, MAIL_LIMIT)
-  const failed = await sendIncident(env, batch, incident, update, `inc-${incident.id}-${update.status}-${incident.updated}`)
-  return { sent: batch.length - failed, failed, truncated: subs.length > MAIL_LIMIT }
-}
-
 const IDEM = /^[\w-]{8,64}$/
-/** A retried admin write (same Idempotency-Key) returns the first answer instead of creating a second incident and mailing twice. */
-async function once(db: D1Database, request: Request, now: number, run: () => Promise<Response>): Promise<Response> {
+/** A retried admin write (same Idempotency-Key) returns the incident instead of creating a second one and mailing twice. `run` stores `mark`
+ * in the same batch as the incident: a caller that gave up waiting, or a twin of the request, meets it. */
+async function once(db: D1Database, request: Request, now: number, id: string, run: (mark: D1PreparedStatement[]) => Promise<Response>): Promise<Response> {
   const key = request.headers.get("idempotency-key")
-  if (!key) return run()
+  if (!key) return run([])
   if (!IDEM.test(key)) return fail(400, "bad idempotency key")
-  const seen = await db.prepare("SELECT v FROM kv WHERE k = ?").bind(`idem:${key}`).first<{ v: string }>()
-  if (seen) return json({ ...JSON.parse(seen.v).body, replayed: true })
-  const res = await run()
-  if (res.ok) await db.prepare("INSERT OR IGNORE INTO kv (k, v) VALUES (?, ?)").bind(`idem:${key}`, JSON.stringify({ ts: now, body: await res.clone().json() })).run()
-  return res
+  const replay = async () => {
+    const seen = await db.prepare("SELECT v FROM kv WHERE k = ?").bind(`idem:${key}`).first<{ v: string }>()
+    return seen && json({ ...(await incidentRow(db, JSON.parse(seen.v).id)), replayed: true })
+  }
+  const first = await replay()
+  if (first) return first
+  try { return await run([db.prepare("INSERT INTO kv (k, v) VALUES (?, ?)").bind(`idem:${key}`, JSON.stringify({ ts: now, id }))]) } catch (e) {
+    const twin = await replay()
+    if (twin) return twin
+    throw e
+  }
 }
 
-async function admin(request: Request, env: Env, path: string, now: number): Promise<Response> {
+async function admin(request: Request, env: Env, path: string, now: number, ctx: Ctx): Promise<Response> {
   if (!env.ADMIN_TOKEN) return fail(503, "the admin API is not configured") // closed, never open by default
   if (!(await adminAuthorized(env, request))) return fail(401, "unauthorized")
   const db = env.DB
+  // The webhooks are tried once after the answer: a slow endpoint must not hold it up, and the cron tries again.
+  const published = async () => { ctx.waitUntil(deliverDue(env, now).catch(() => {})); await buildSnapshot(db, now) }
   if (request.method === "GET" && path === "/api/admin/state") return json((await readSnapshot(db)) ?? (await buildSnapshot(db, now)))
   if (request.method === "GET" && path === "/api/admin/problems") return json(await problems(env, now))
   if (request.method !== "POST") return fail(405, "method not allowed")
@@ -81,15 +80,18 @@ async function admin(request: Request, env: Env, path: string, now: number): Pro
     const status = String(body.status ?? "investigating"), impact = String(body.impact ?? "minor")
     if (!(IMPACTS as readonly string[]).includes(impact)) return fail(400, "impact must be none, minor, major or critical")
     if (!title || /[\r\n]/.test(title) || !message || !components || !(INCIDENT_STATUSES as readonly string[]).includes(status)) return fail(400, "a one-line title, body, components and a valid status are required")
-    return once(db, request, now, async () => {
-    const id = crypto.randomUUID()
+    const id = crypto.randomUUID(), updateId = crypto.randomUUID()
+    const incident: Incident = { id, title, status, components, created: now, updated: now, resolved: status === "resolved" ? now : null, impact: impact as Impact, updates: [{ status, body: message, ts: now }] }
+    return once(db, request, now, id, async (mark) => {
     await db.batch([
-      db.prepare("INSERT INTO incidents (id, title, status, components, created, updated, resolved, impact) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(id, title, status, JSON.stringify(components), now, now, status === "resolved" ? now : null, impact),
-      db.prepare("INSERT INTO incident_updates (id, incident_id, status, body, ts) VALUES (?, ?, ?, ?, ?)").bind(crypto.randomUUID(), id, status, message, now),
+      ...mark,
+      db.prepare("INSERT INTO incidents (id, title, status, components, created, updated, resolved, impact) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(id, title, status, JSON.stringify(components), now, now, incident.resolved, impact),
+      db.prepare("INSERT INTO incident_updates (id, incident_id, status, body, ts) VALUES (?, ?, ?, ?, ?)").bind(updateId, id, status, message, now),
+      ...(mailEnabled(env) ? [queueIncident(env, updateId, now)] : []),
+      queueWebhooks(env, { type: `incident.${status === "resolved" ? "resolved" : "created"}`, data: incident }, now),
     ])
-    await buildSnapshot(db, now)
-    const incident = (await incidentRow(db, id))!
-    return json({ ...incident, mail: await notify(env, incident, { status, body: message }), webhooks: await fanout(env, { type: `incident.${status === "resolved" ? "resolved" : "created"}`, data: incident }, now) }, 201)
+    await published()
+    return json(incident, 201)
     })
   }
   const update = path.match(/^\/api\/admin\/incidents\/([\w-]+)\/updates$/)
@@ -97,18 +99,22 @@ async function admin(request: Request, env: Env, path: string, now: number): Pro
     const incident = await incidentRow(db, update[1])
     const message = text(body.body, 4000), status = String(body.status ?? "")
     if (!incident) return fail(404, "no such incident")
-    if (incident.resolved !== null) return fail(409, "the incident is resolved")
     const impact = String(body.impact ?? incident.impact)
     if (!message || !(INCIDENT_STATUSES as readonly string[]).includes(status)) return fail(400, "body and a valid status are required")
     if (!(IMPACTS as readonly string[]).includes(impact)) return fail(400, "impact must be none, minor, major or critical")
-    return once(db, request, now, async () => {
+    const updateId = crypto.randomUUID()
+    const next: Incident = { ...incident, status, updated: now, resolved: status === "resolved" ? now : null, impact: impact as Impact, updates: [{ status, body: message, ts: now }, ...incident.updates] }
+    return once(db, request, now, incident.id, async (mark) => {
+    if (incident.resolved !== null) return fail(409, "the incident is resolved") // after the replay: the retry of a resolving update is not an error
     await db.batch([
-      db.prepare("INSERT INTO incident_updates (id, incident_id, status, body, ts) VALUES (?, ?, ?, ?, ?)").bind(crypto.randomUUID(), incident.id, status, message, now),
-      db.prepare("UPDATE incidents SET status = ?, updated = ?, resolved = ?, impact = ? WHERE id = ?").bind(status, now, status === "resolved" ? now : null, impact, incident.id),
+      ...mark,
+      db.prepare("INSERT INTO incident_updates (id, incident_id, status, body, ts) VALUES (?, ?, ?, ?, ?)").bind(updateId, incident.id, status, message, now),
+      db.prepare("UPDATE incidents SET status = ?, updated = ?, resolved = ?, impact = ? WHERE id = ?").bind(status, now, next.resolved, impact, incident.id),
+      ...(mailEnabled(env) ? [queueIncident(env, updateId, now)] : []),
+      queueWebhooks(env, { type: `incident.${status === "resolved" ? "resolved" : "updated"}`, data: next }, now),
     ])
-    await buildSnapshot(db, now)
-    const next = (await incidentRow(db, incident.id))!
-    return json({ ...next, mail: await notify(env, next, { status, body: message }), webhooks: await fanout(env, { type: `incident.${status === "resolved" ? "resolved" : "updated"}`, data: next }, now) })
+    await published()
+    return json(next)
     })
   }
   if (path === "/api/admin/maintenance") {
@@ -116,9 +122,12 @@ async function admin(request: Request, env: Env, path: string, now: number): Pro
     const starts = Number(body.starts), ends = Number(body.ends)
     if (!title || !components || !Number.isFinite(starts) || !Number.isFinite(ends) || ends <= starts || ends - starts > 7 * 86_400_000) return fail(400, "title, components and a window of at most 7 days are required")
     const id = crypto.randomUUID(), message = typeof body.body === "string" ? body.body.slice(0, 2000) : ""
-    await db.prepare("INSERT INTO maintenance (id, title, body, components, starts, ends, created) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(id, title, message, JSON.stringify(components), starts, ends, now).run()
-    await buildSnapshot(db, now)
-    return json({ id, webhooks: await fanout(env, { type: "maintenance.created", data: { id, title, body: message, components, starts, ends, created: now } }, now) }, 201)
+    await db.batch([
+      db.prepare("INSERT INTO maintenance (id, title, body, components, starts, ends, created) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(id, title, message, JSON.stringify(components), starts, ends, now),
+      queueWebhooks(env, { type: "maintenance.created", data: { id, title, body: message, components, starts, ends, created: now } }, now),
+    ])
+    await published()
+    return json({ id }, 201)
   }
   const cancel = path.match(/^\/api\/admin\/maintenance\/([\w-]+)\/cancel$/)
   if (cancel) {
@@ -221,7 +230,7 @@ async function route(request: Request, env: Env, ctx: Ctx): Promise<Response> {
       return res.meta.changes ? page(confirm ? "You will get an email for incidents and maintenance." : "You are unsubscribed.") : page("This link is no longer valid.")
     }
   }
-  if (path.startsWith("/api/admin/")) return admin(request, env, path, now)
+  if (path.startsWith("/api/admin/")) return admin(request, env, path, now, ctx)
   return fail(404, "not found")
 }
 

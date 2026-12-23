@@ -30,7 +30,7 @@ type principal struct {
 	MCPGrant *mcpauth.Grant
 }
 
-func workOSState(service *auth.Service) http.HandlerFunc {
+func SignInState(service *auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		state, err := service.NewOAuthState()
 		if err != nil {
@@ -42,7 +42,7 @@ func workOSState(service *auth.Service) http.HandlerFunc {
 	}
 }
 
-func workOSCallback(service *auth.Service) http.HandlerFunc {
+func SignInCallback(service *auth.Service) http.HandlerFunc {
 	type request struct {
 		Code        string `json:"code"`
 		RedirectURI string `json:"redirect_uri"`
@@ -68,7 +68,7 @@ func workOSCallback(service *auth.Service) http.HandlerFunc {
 			State:       body.State,
 		})
 		if err != nil {
-			writeWorkOSCallbackFailure(w, r, err)
+			writeSignInFailure(w, r, err)
 			return
 		}
 		service.ClearOAuthStateCookie(w)
@@ -77,7 +77,7 @@ func workOSCallback(service *auth.Service) http.HandlerFunc {
 	}
 }
 
-func writeWorkOSCallbackFailure(w http.ResponseWriter, r *http.Request, err error) {
+func writeSignInFailure(w http.ResponseWriter, r *http.Request, err error) {
 	if writeEmailPolicyError(w, r, err) {
 		return
 	}
@@ -89,13 +89,13 @@ func writeWorkOSCallbackFailure(w http.ResponseWriter, r *http.Request, err erro
 		writeError(w, r, http.StatusForbidden, "ip_blocked", "Sign-in from this network is blocked. Contact support and quote the reference.", err)
 		return
 	}
-	var verification *auth.WorkOSVerificationError
+	var verification *auth.SignInError
 	if errors.As(err, &verification) && verification.Reason == "email_not_verified" {
 		logHTTPRejection(r, http.StatusForbidden, "email_not_verified", err)
 		writeError(w, r, http.StatusForbidden, "email_not_verified", "Verify your email address, then sign in again.")
 		return
 	}
-	if errors.Is(err, auth.ErrWorkOSImpersonation) || errors.As(err, &verification) && verification.HTTPStatus == http.StatusBadRequest {
+	if errors.Is(err, auth.ErrImpersonation) || errors.As(err, &verification) && verification.HTTPStatus == http.StatusBadRequest {
 		logHTTPRejection(r, http.StatusUnauthorized, "auth_callback_failed", err)
 		writeError(w, r, http.StatusUnauthorized, "auth_callback_failed", "Authentication callback could not be verified.", err)
 		return
@@ -168,7 +168,7 @@ func mePayload(user auth.User) map[string]any {
 		"display_name":   user.DisplayName,
 		"status":         user.Status,
 		"role":           string(user.Role),
-		"workos_subject": user.WorkOSSubject,
+		"workos_subject": user.ProviderSubject,
 	}
 }
 
@@ -191,7 +191,7 @@ func requireAuth(service *auth.Service, next http.Handler) http.Handler {
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
 			return
 		}
-		if errors.Is(err, auth.ErrWorkOSTemporarilyUnavailable) {
+		if errors.Is(err, auth.ErrSignInUnavailable) {
 			writeError(w, r, http.StatusServiceUnavailable, "provider_unavailable", "Authentication provider is temporarily unavailable. Please retry.", err)
 			return
 		}

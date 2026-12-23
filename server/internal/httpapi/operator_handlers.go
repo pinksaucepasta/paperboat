@@ -16,7 +16,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/operator"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
@@ -403,7 +402,7 @@ func operatorFeatures(opts Options) []string {
 		name string
 		has  bool
 	}{
-		{"billing", opts.OperatorBilling.Sells()},
+		{"billing", opts.SellsPlans},
 		{"status_page", opts.StatusNodesToken != ""},
 		{"releases", opts.Config.ReleaseDirectory != ""},
 		{"error_tracker", opts.OperatorReporting != nil},
@@ -560,52 +559,6 @@ func registerOperatorMutations(mux *http.ServeMux, opts Options) {
 		mux.Handle("GET /v1/admin/abuse-reports", operatorRoute(opts, abuseReportList(opts.AbuseReports)))
 		mux.Handle("POST /v1/admin/abuse-reports/{report_id}/triage", operatorRoute(opts, abuseReportTriage(opts.AbuseReports)))
 	}
-	if opts.OperatorBilling != nil {
-		mux.Handle("GET /v1/admin/billing/products", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			p, _ := principalFromContext(r.Context())
-			limit, ok := operatorPageLimit(w, r, 100)
-			if !ok {
-				return
-			}
-			result, err := opts.OperatorBilling.ListProducts(r.Context(), p.User.ID, r.URL.Query().Get("after"), limit)
-			if operatorMutationError(w, r, err) {
-				return
-			}
-			writeJSON(w, 200, SuccessResponse{Data: result})
-		})))
-		mux.Handle("PUT /v1/admin/billing/products/{code}", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var input billing.ProductInput
-			if !decodeStrictJSON(w, r, &input) {
-				return
-			}
-			p, _ := principalFromContext(r.Context())
-			result, err := opts.OperatorBilling.PutProduct(r.Context(), p.User.ID, r.Header.Get("Idempotency-Key"), r.PathValue("code"), r.Header.Get("Operator-Reason"), input)
-			if operatorMutationError(w, r, err) {
-				return
-			}
-			writeJSON(w, 200, SuccessResponse{Data: result})
-		})))
-		mux.Handle("GET /v1/admin/config/billing", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			p, _ := principalFromContext(r.Context())
-			result, err := opts.OperatorBilling.Policy(r.Context(), p.User.ID)
-			if operatorMutationError(w, r, err) {
-				return
-			}
-			writeJSON(w, 200, SuccessResponse{Data: result})
-		})))
-		mux.Handle("PUT /v1/admin/config/billing", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var input billing.OperatorPolicy
-			if !decodeStrictJSON(w, r, &input) {
-				return
-			}
-			p, _ := principalFromContext(r.Context())
-			result, err := opts.OperatorBilling.PutPolicy(r.Context(), p.User.ID, r.Header.Get("Idempotency-Key"), r.Header.Get("Operator-Reason"), input)
-			if operatorMutationError(w, r, err) {
-				return
-			}
-			writeJSON(w, 200, SuccessResponse{Data: result})
-		})))
-	}
 }
 func operatorMutationError(w http.ResponseWriter, r *http.Request, err error) bool {
 	if err == nil {
@@ -615,13 +568,13 @@ func operatorMutationError(w http.ResponseWriter, r *http.Request, err error) bo
 	switch {
 	case errors.As(err, &limit):
 		writeError(w, r, 409, limit.Code(), planLimitMessage(limit))
-	case expectedHTTPErrorOnly(err, operatoractions.ErrForbidden, billing.ErrOperatorBillingForbidden):
+	case expectedHTTPErrorOnly(err, operatoractions.ErrForbidden):
 		writeError(w, r, 403, "forbidden", "This staff role cannot perform this action.")
-	case expectedHTTPErrorOnly(err, operatoractions.ErrInvalid, billing.ErrOperatorBillingInvalid):
+	case expectedHTTPErrorOnly(err, operatoractions.ErrInvalid):
 		writeError(w, r, 400, "invalid_request", "Use the documented fields and current target revision.")
-	case expectedHTTPErrorOnly(err, operatoractions.ErrNotFound, billing.ErrOperatorBillingNotFound):
+	case expectedHTTPErrorOnly(err, operatoractions.ErrNotFound):
 		writeError(w, r, 404, "not_found", "The target was not found.")
-	case expectedHTTPErrorOnly(err, operatoractions.ErrConflict, billing.ErrOperatorBillingConflict):
+	case expectedHTTPErrorOnly(err, operatoractions.ErrConflict):
 		writeError(w, r, 409, "operator_conflict", "The target changed or the Idempotency-Key belongs to a different request. Inspect current state.")
 	default:
 		writeError(w, r, 503, "operator_unavailable", "The result is unavailable. Check the target and retry with the same Idempotency-Key.", err)
@@ -652,11 +605,15 @@ func operatorStatus(opts Options) http.Handler {
 		if opts.Config.ReleaseDirectory != "" {
 			dimensions["release_metadata"] = releaseMetadataHealth(opts.Config.ReleaseDirectory, time.Now())
 		}
-		mailMode := "normal"
-		if opts.Config.Mail.RecordOnly {
-			mailMode = "record_only"
+		providers := map[string]any{"github_configured": opts.Config.Secrets.GitHubClientID != "", "live_availability": "not_probed"}
+		for name, configured := range opts.Providers {
+			providers[name+"_configured"] = configured
 		}
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"observed_at": time.Now().UTC(), "build": map[string]string{"version": buildinfo.Version, "commit": buildinfo.Commit}, "readiness": readiness, "dimensions": dimensions, "providers": map[string]any{"workos_configured": opts.Config.Secrets.WorkOSClientID != "" && opts.Config.Secrets.WorkOSAPIKey != "", "stripe_configured": opts.Config.Secrets.StripeAPIKey != "", "github_configured": opts.Config.Secrets.GitHubClientID != "", "live_availability": "not_probed"}, "configuration": map[string]any{"host_offline_after_seconds": opts.Config.UserMachines.OfflineAfter.Seconds(), "request_timeout_seconds": opts.Config.HTTP.RequestTimeout.Seconds(), "billing_policy": "/v1/admin/config/billing", "deployment_settings": "managed_by_deployment", "mail_mode": mailMode}}})
+		mailMode := "normal"
+		if !opts.Config.Mail.Enabled() {
+			mailMode = "off"
+		}
+		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"observed_at": time.Now().UTC(), "build": map[string]string{"version": buildinfo.Version, "commit": buildinfo.Commit}, "readiness": readiness, "dimensions": dimensions, "providers": providers, "configuration": map[string]any{"host_offline_after_seconds": opts.Config.UserMachines.OfflineAfter.Seconds(), "request_timeout_seconds": opts.Config.HTTP.RequestTimeout.Seconds(), "billing_policy": "/v1/admin/config/billing", "deployment_settings": "managed_by_deployment", "mail_mode": mailMode}}})
 	})
 }
 

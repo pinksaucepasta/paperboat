@@ -218,8 +218,9 @@ var policies = []policy{
 	// Its recoveries cascade; reconciliation attempts keep their row without it.
 	{"control_operations", batchOf("control_operations", `completed_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.FinishedOperations })},
+	// Queued ones too: they are only this old when mail was turned off, and must not go out the day it is on again.
 	// An invitation's latest_mail_id is cleared with it.
-	{"transactional_mail_outbox", batchOf("transactional_mail_outbox", `state <> 'queued' AND created_at < now()-make_interval(secs=>$2)`),
+	{"transactional_mail_outbox", batchOf("transactional_mail_outbox", `created_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.FinishedOperations })},
 	// A certificate no longer served (its edge distributions cascade).
 	{"tunnel_certificate_records", batchOf("tunnel_certificate_records",
@@ -296,7 +297,7 @@ var policies = []policy{
  OR (status IN ('pending','approved') AND expires_at < now()-make_interval(secs=>$2)))`),
 		seconds(func(c config.Retention) time.Duration { return c.InboxRequests })},
 	{"stripe_events", batchOf("stripe_events", `processed_at < now()-make_interval(secs=>$2)`),
-		seconds(func(c config.Retention) time.Duration { return c.StripeEvents })},
+		seconds(func(c config.Retention) time.Duration { return c.WebhookEvents })},
 	// Neighbours of a machine on its local network, by address, MAC and name: read for 24 hours (machineservices).
 	{"machine_lan_discoveries", batchOf("machine_lan_discoveries", `greatest(requested_at,finished_at) < now()-interval '24 hours'`), none},
 	// A node's day totals and the latest-sample row of a node that stopped reporting.

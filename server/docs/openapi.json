@@ -3270,6 +3270,7 @@
           "preview_base_domain",
           "tunnel_base_domain",
           "runtime_base_domain",
+          "mail_enabled",
           "purchase_consent"
         ],
         "properties": {
@@ -3283,6 +3284,10 @@
           "machines_url": {
             "type": "string",
             "format": "uri"
+          },
+          "mail_enabled": {
+            "type": "boolean",
+            "description": "False when this server has no mail server: it sends no invitation, notice or receipt by email, and clients offer another way."
           },
           "abuse_mailbox": {
             "type": "string",
@@ -12757,7 +12762,7 @@
           "revision": {
             "type": "integer"
           },
-          "stripe_customer_id": {
+          "provider_customer_id": {
             "type": "string"
           }
         }

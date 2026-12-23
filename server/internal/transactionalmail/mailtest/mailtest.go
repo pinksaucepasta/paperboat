@@ -47,8 +47,8 @@ func Check(t *testing.T, name string, m transactionalmail.Message, button string
 	if button == "" && strings.Contains(m.HTML, `class="btn"`) {
 		t.Errorf("%s: unexpected button", name)
 	}
-	if m.From != Policy.From || len(m.To) != 1 || m.Subject == "" {
-		t.Errorf("%s: from=%q to=%v subject=%q", name, m.From, m.To, m.Subject)
+	if len(m.To) != 1 || m.Subject == "" {
+		t.Errorf("%s: to=%v subject=%q", name, m.To, m.Subject)
 	}
 	if dir := os.Getenv("PB_EMAIL_PREVIEW_DIR"); dir != "" {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
