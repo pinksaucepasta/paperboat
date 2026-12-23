@@ -2,6 +2,7 @@
 // TCP and UDP; what the Free plan has no room for is offered privately), a temporary one's access changes in place and it is
 // made permanent, and Tunnels lists all: filters, counts, copying an address, opening a row, the picked machine. Runs against scripts/pages-stub.mjs (it creates and changes things):
 //   ORIGIN=http://127.0.0.1:3171 PW_MODULE=... PW_CHROMIUM=... node scripts/check-new-links.mjs [shots dir]
+//   VIEW=phone-dark   that one alone, to run the four at once, each against a stub of its own
 import { mkdirSync } from "node:fs"
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
@@ -20,6 +21,7 @@ const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM 
 for (const { name: view, ...device } of views)
   for (const colorScheme of ["light", "dark"]) {
     const at = `${view}-${colorScheme}`
+    if (process.env.VIEW && process.env.VIEW !== at) continue
     const context = await browser.newContext({ ...device, colorScheme, reducedMotion: "reduce" })
     await context.addCookies([
       { name: "pb-dev-session", value: "rows", url: origin },
@@ -28,7 +30,11 @@ for (const { name: view, ...device } of views)
     await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin })
     const page = await context.newPage()
     page.setDefaultTimeout(20_000)
-    const shot = (name) => shots && page.screenshot({ path: `${shots}/${name}-${at}.png` })
+    const shot = async (name) => {
+      if (!shots) return
+      await page.waitForTimeout(300) // colours fade in
+      await page.screenshot({ path: `${shots}/${name}-${at}.png` })
+    }
     const dialog = page.getByRole("dialog")
     const written = (method, path) =>
       page.waitForRequest((request) => request.method() === method && path.test(new URL(request.url()).pathname))
@@ -117,7 +123,8 @@ for (const { name: view, ...device } of views)
       await port.fill("5432")
       pass(`${at}: a database's port is TCP alone, with a warning`, (await dialog.getByRole("button", { name: "Protocol: TCP" }).count()) === 1 && (await dialog.getByText("PostgreSQL on 5432 will be open to everyone.").count()) === 1)
       const ports = (await dialog.locator("[data-slot=field-label]").allInnerTexts()).map((text) => text.trim())
-      pass(`${at}: with a domain of yours, its address starts on ours and needs no explaining`, ports.join() === "Machine,Protocol,Port,Address,Keep it running" && (await dialog.getByRole("button", { name: "Domain: eu.tunnel.example.test" }).count()) === 1 && (await dialog.locator("#tunnel-address-note").count()) === 0, ports.join())
+      pass(`${at}: no hostname or domain is offered, with a domain of yours either`, ports.join() === "Machine,Protocol,Port,Keep it running" && (await dialog.getByRole("button", { name: /^Domain/ }).count()) === 0, ports.join())
+      await shot("ports-new")
       await pick(/^Protocol/, "UDP")
       await port.fill("53")
       await submit.click()
@@ -133,96 +140,175 @@ for (const { name: view, ...device } of views)
       pass(`${at}: the yes is sent`, sentUdp.origin.scheme === "udp" && sentUdp.origin.acknowledge_abuse_risk === true && sentUdp.access_mode === "public", JSON.stringify(sentUdp))
       await dialog.getByRole("button", { name: "Done" }).click()
 
-      // Both on one tunnel, at a name on your domain: one request, one public port, and the DNS record it needs.
-      const game = `game-${at}`
+      // Both on one tunnel: one request, one public port, at the one address its region has.
+      const region = "eu.tunnel.example.test"
       await start()
       await dialog.getByRole("button", { name: "TCP / UDP" }).click()
       await port.fill("25565")
-      await pick(/^Domain/, "example.test")
-      await address.fill(game)
-      pass(`${at}: on your domain it says what the address becomes`, (await dialog.locator("#tunnel-address-note").innerText()) === `${game}.example.test:<port>`)
-      await shot("ports-own")
       const [both] = await Promise.all([written("POST", creation), submit.click()])
       const sentBoth = both.postDataJSON()
-      pass(`${at}: TCP and UDP are one request`, sentBoth.origin.scheme === "tcp" && sentBoth.udp_origin?.address === sentBoth.origin.address, JSON.stringify(sentBoth))
-      const whole = dialog.getByText(`${game}.example.test:24567`)
+      const game = sentBoth.name
+      pass(`${at}: TCP and UDP are one request, without a name on a domain`, sentBoth.origin.scheme === "tcp" && sentBoth.udp_origin?.address === sentBoth.origin.address && !("own_domain" in sentBoth) && !("subdomain" in sentBoth), JSON.stringify(sentBoth))
+      // No server of the region has a checked address yet: it says so, and the address comes by itself.
+      const unchecked = async (route) => {
+        const answer = await (await route.fetch()).json()
+        await route.fulfill({ json: { ...answer, data: { ...answer.data, stable_endpoint: "", summary_code: "address_pending" } } })
+      }
+      const one = /\/api\/v1\/tunnels\/tunnel_new\d+$/
+      await page.route(one, unchecked)
+      await dialog.getByText("Checking the server’s address").waitFor()
+      await shot("ports-checking")
+      await page.unroute(one, unchecked)
+      const whole = dialog.getByText(`${region}:24567`)
       await whole.waitFor()
       pass(`${at}: the whole address is readable`, await whole.evaluate((e) => e.parentElement.scrollWidth <= e.parentElement.clientWidth))
-      await dialog.getByText("Add this CNAME record").waitFor()
-      pass(`${at}: it has the DNS record to add and nothing to open`, (await dialog.getByRole("button", { name: "Open" }).count()) === 0)
+      pass(`${at}: it is live at once, with nothing to open`, /is live/.test(await dialog.innerText()) && (await dialog.getByRole("button", { name: "Open" }).count()) === 0)
       await shot("ports-live")
       await dialog.getByRole("button", { name: "Done" }).click()
       const rows = page.locator("main tbody tr").filter({ visible: true })
       const named = (name) => rows.filter({ has: page.getByRole("link", { name, exact: true }) })
-      pass(`${at}: the list has them as one tunnel`, (await rows.filter({ hasText: "TCP + UDP" }).filter({ hasText: game }).count()) === 1)
+      pass(`${at}: the list has them as one tunnel`, (await named(game).filter({ hasText: "TCP + UDP" }).count()) === 1)
 
-      // On your own edges in several regions, a TCP or UDP tunnel also says where it enters; a web one never does.
-      await page.getByRole("link", { name: game }).first().click()
-      await page.getByText("Add this CNAME record").filter({ visible: true }).first().waitFor()
-      pass(`${at}: its page has the record too, once for both protocols`, (await page.getByText("Add this CNAME record").filter({ visible: true }).count()) === 1)
-      const said = (await page.locator("main").first().innerText()).replace(/\s+/g, " ")
-      pass(`${at}: its page has each address in one row (its own also on top), and says once that the record is missing`, said.split(`${game}.example.test:24567`).length - 1 === 2 && (said.match(/Missing/g) ?? []).length === 1 && (said.match(/eu\.tunnel\.example\.test:24567/g) ?? []).length === 1, said)
-      pass(`${at}: a port's page has IP rules, and nobody to choose`, said.includes("IP rules") && !said.includes("Who can open it"))
-      await shot("port-page-record")
-      // What is done to a row of both protocols is done to both.
+      // Its page: the one address on top with its copy button, no list of hostnames and nothing to add.
+      const main = page.locator("main").first()
+      const times = (text, part) => text.split(part).length - 1
+      const read = async () => (await main.innerText()).replace(/\s+/g, " ")
+      const cut = () => main.getByText(/:\d+$/).filter({ visible: true }).evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== "inline").map((e) => e.innerText).join())
+      const change = main.getByRole("button", { name: "Change where it leads" }).filter({ visible: true })
+      await page.route(one, unchecked)
+      await named(game).getByRole("link").first().click()
+      await change.waitFor()
+      await main.getByText("Checking the server’s address").filter({ visible: true }).waitFor()
+      pass(`${at}: without an address yet the page says why, and copies nothing`, /Checking the server’s address/.test(await read()) && (await main.getByRole("button", { name: /^Copy address/ }).filter({ visible: true }).count()) === 0, await read())
+      await shot("port-page-checking")
+      await page.unroute(one, unchecked)
+      await main.getByRole("button", { name: "Copy address" }).filter({ visible: true }).waitFor()
+      const said = await read()
+      pass(`${at}: a port's page shows its one address once`, times(said, `${region}:24567`) === 1 && times(said, "example.test") === 1, said)
+      pass(`${at}: it has no hostnames, nothing to add, and nobody to choose`, !/hostnames|TCP and UDP|Who can open it/i.test(said) && (await main.getByRole("button", { name: /^(Add|Change address)/ }).filter({ visible: true }).count()) === 0 && said.includes("IP rules"), said)
+      await main.getByRole("button", { name: "Copy address" }).filter({ visible: true }).click()
+      const clipped = await main.locator("dl dd").evaluateAll((all) => all.flatMap((dd) => [dd, ...dd.querySelectorAll("*")]).filter((e) => e.clientWidth && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent).join())
+      pass(`${at}: no line in Details is cut off`, clipped === "", clipped)
+      pass(`${at}: the address copies itself`, (await page.evaluate(() => navigator.clipboard.readText())) === `${region}:24567`)
+      await shot("port-page")
       const rowWrites = []
       page.on("request", (request) => {
-        if (["PATCH", "DELETE"].includes(request.method())) rowWrites.push([request.method(), new URL(request.url()).pathname.split("/").at(-2), request.postDataJSON()])
+        if (["PATCH", "DELETE", "POST"].includes(request.method()) && /\/tunnels\//.test(request.url())) rowWrites.push([request.method(), new URL(request.url()).pathname.split("/").at(-2), request.postDataJSON()])
       })
-      const act = async (host, item) => {
-        await page.getByRole("button", { name: `Actions for ${host}` }).filter({ visible: true }).click()
-        await page.getByRole("menuitem", { name: item }).click()
-      }
-      const main = page.locator("main").first()
-      await act("eu.tunnel.example.test:24567", "Turn off")
-      await main.getByText("Off", { exact: true }).filter({ visible: true }).first().waitFor()
-      pass(`${at}: Turn off switches both off`, rowWrites.length === 2 && rowWrites.every(([method, , body]) => method === "PATCH" && body.desired_state === "disabled"), JSON.stringify(rowWrites))
-      await act("eu.tunnel.example.test:24567", "Turn on")
-      await main.getByText("Off", { exact: true }).filter({ visible: true }).first().waitFor({ state: "detached" })
-      // Half of it refused: the two are shown apart, each as it is.
-      const merged = main.getByText(/^TCP \+ UDP localhost/)
-      await page.route(/\/routes\/u_/, (route) => route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "Not now." } } }))
-      await act("eu.tunnel.example.test:24567", "Turn off")
-      await page.getByText("Couldn’t change the hostname").waitFor()
-      await main.getByText("udp://localhost:25565").first().waitFor({ state: "attached" })
-      const apart = await main.getByText("eu.tunnel.example.test:24567", { exact: true }).filter({ visible: true }).count()
-      pass(`${at}: when only one goes off, each address is two rows and one of them says Off`, apart === 2 && (await merged.count()) === 0 && (await main.getByText("Off", { exact: true }).filter({ visible: true }).count()) === 2)
-      await shot("port-page-apart")
-      await page.unroute(/\/routes\/u_/)
-      await page.getByRole("button", { name: "Actions for eu.tunnel.example.test:24567" }).filter({ visible: true }).first().click()
-      await page.getByRole("menuitem", { name: "Turn on" }).click()
-      await merged.first().waitFor({ state: "attached" })
-      rowWrites.length = 0
-      await act("eu.tunnel.example.test:24567", "Edit…")
+      await change.click()
+      pass(`${at}: changing where it leads asks for the service alone`, (await dialog.locator("[data-slot=field-label]").allInnerTexts()).join() === "Service" && (await dialog.getByRole("heading").innerText()) === "Edit port")
+      await shot("port-edit")
       await dialog.locator("#hostname-service").fill("25566")
       await dialog.getByRole("button", { name: "Save" }).click()
       await dialog.waitFor({ state: "detached" })
       pass(`${at}: Edit sends both to the new port`, rowWrites.map(([, , body]) => `${body.origin.scheme} ${body.origin.address}`).join() === "udp localhost:25566,tcp localhost:25566", JSON.stringify(rowWrites))
-      await main.getByText("TCP + UDP localhost:25566").first().waitFor({ state: "attached" })
+      await main.getByText("TCP + UDP localhost:25566").filter({ visible: true }).first().waitFor()
+
+      // A website with a port: its hostnames are the website's, the port's address stands on its own.
+      const site = `site-${at}`
+      await page.goto(`${origin}/tunnels`)
+      await start()
+      await port.fill("8080")
+      await pick(/^Who can open it/, /^Anyone/)
+      await address.fill(site)
+      await Promise.all([written("POST", creation), submit.click()])
+      await dialog.getByText(`${site} is live`).waitFor()
+      await dialog.getByRole("button", { name: "Done" }).click()
+      await named(site).getByRole("link").first().click()
+      await main.getByText("Public hostnames", { exact: true }).filter({ visible: true }).waitFor()
+      pass(`${at}: a website alone has no port section`, !/TCP and UDP/.test(await read()))
+      await main.getByRole("button", { name: "Add", exact: true }).filter({ visible: true }).click()
+      await dialog.getByRole("button", { name: "TCP / UDP" }).click()
+      await dialog.locator("#hostname-service").fill("25565")
+      const adding = (await dialog.locator("[data-slot=field-label]").allInnerTexts()).join()
+      pass(`${at}: a port is added without a hostname`, adding === "Service,Protocol" && (await dialog.getByRole("heading").innerText()) === "Add a port", adding)
+      await shot("port-add")
       rowWrites.length = 0
-      await act(`${game}.example.test:24567`, "Remove hostname")
-      await page.getByRole("alertdialog").getByRole("button", { name: "Remove hostname" }).click()
+      await dialog.getByRole("button", { name: "Add port" }).click()
+      await dialog.waitFor({ state: "detached" })
+      pass(`${at}: both protocols are sent, and no domain`, rowWrites.map(([method, kind, body]) => `${method} ${kind} ${body.protocol} ${body.host_match.type}`).join().replaceAll(/tunnel_new\d+/g, "tunnel") === "POST tunnel tcp managed_exact,POST tunnel udp managed_exact", JSON.stringify(rowWrites))
+      const at24570 = `${region}:24570`
+      const lines = main.getByRole("button", { name: `Copy ${at24570}` }).filter({ visible: true })
+      await lines.first().waitFor()
+      const mixed = await read()
+      pass(`${at}: the port's address is apart from the website's hostnames`, times(mixed, at24570) === 1 && mixed.indexOf("Public hostnames") < mixed.indexOf("TCP and UDP") && mixed.indexOf("TCP and UDP") < mixed.indexOf(at24570) && mixed.includes("Who can open it"), mixed)
+      pass(`${at}: no address is cut off before its port`, (await cut()) === "", await cut())
+      await shot("mixed-page")
+
+      // What is done to a row of both protocols is done to both.
+      const act = async (item) => {
+        await main.getByRole("button", { name: `Actions for ${at24570}` }).filter({ visible: true }).first().click()
+        await page.getByRole("menuitem", { name: item }).click()
+      }
+      const offs = main.getByText("Off", { exact: true }).filter({ visible: true })
+      rowWrites.length = 0
+      await act("Turn off")
+      await offs.first().waitFor()
+      pass(`${at}: Turn off switches both off`, rowWrites.length === 2 && rowWrites.every(([method, , body]) => method === "PATCH" && body.desired_state === "disabled"), JSON.stringify(rowWrites))
+      await act("Turn on")
+      await offs.first().waitFor({ state: "detached" })
+      // UDP refused: nothing has changed. TCP refused after it: the two are shown apart, each as it is.
+      let refuse = 1
+      const failing = (route) => (route.request().method() === "PATCH" && --refuse === 0 ? route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "Not now." } } }) : route.continue())
+      await page.route(/\/routes\/r\d+_/, failing)
+      await act("Turn off")
+      await page.getByText("Couldn’t change the port").first().waitFor()
+      pass(`${at}: when the first is refused, nothing has changed`, (await lines.count()) === 1 && (await offs.count()) === 0)
+      refuse = 2
+      await act("Turn off")
+      await offs.first().waitFor()
+      const menus = await main.getByRole("button", { name: /^Actions for eu\.tunnel/ }).filter({ visible: true }).evaluateAll((all) => all.map((e) => e.getAttribute("aria-label")).sort().join())
+      pass(`${at}: when only one goes off, the two can be told apart, their menus too`, (await lines.count()) === 2 && (await offs.count()) === 1 && menus === `Actions for ${at24570} (TCP),Actions for ${at24570} (UDP)` && (await main.getByText(/^(TCP|UDP)$/).filter({ visible: true }).count()) === (at.startsWith("phone") ? 2 : 0), menus)
+      await shot("port-page-apart")
+      await page.unroute(/\/routes\/r\d+_/, failing)
+      await main.getByRole("button", { name: `Actions for ${at24570} (UDP)` }).filter({ visible: true }).click()
+      await page.getByRole("menuitem", { name: "Turn on" }).click()
+      await offs.first().waitFor({ state: "detached" })
+      rowWrites.length = 0
+      await act("Remove port")
+      await page.getByRole("alertdialog").getByRole("button", { name: "Remove port" }).click()
       await page.getByRole("alertdialog").waitFor({ state: "detached" })
-      pass(`${at}: Remove takes your hostname off both, and leaves the tunnel's own`, rowWrites.length === 2 && rowWrites.every(([method, kind]) => method === "DELETE" && kind === "domains") && (await main.getByText("eu.tunnel.example.test:24567").count()) > 0, JSON.stringify(rowWrites))
+      await lines.first().waitFor({ state: "detached" })
+      pass(`${at}: Remove takes both away, and the website stays`, rowWrites.length === 2 && rowWrites.every(([method, kind]) => method === "DELETE" && kind === "routes") && (await read()).includes(`${site}.tunnel.example.test`), JSON.stringify(rowWrites))
       page.removeAllListeners("request")
+
+      // On your own edges in several regions, a TCP or UDP tunnel also says where it enters; a web one never does.
       await context.addCookies([{ name: "pb-dev-session", value: "own", url: origin }])
       await page.goto(`${origin}/tunnels`)
       await start()
       await port.fill("25565")
-      const region = dialog.getByRole("button", { name: /^Region/ })
-      pass(`${at}: a web tunnel has no region to choose`, (await region.count()) === 0)
+      const where = dialog.getByRole("button", { name: /^Region/ })
+      pass(`${at}: a web tunnel has no region to choose`, (await where.count()) === 0)
       await dialog.getByRole("button", { name: "TCP / UDP" }).click()
       await dialog.getByRole("button", { name: "Region: Amsterdam" }).waitFor()
-      await region.click()
+      await where.click()
       pass(`${at}: an offline region cannot be chosen`, (await page.getByRole("menuitemradio", { name: /New York.*Offline/s }).getAttribute("aria-disabled")) === "true")
       await shot("ports-region")
-      await page.getByRole("menuitemradio", { name: /Delhi/ }).click()
-      pass(`${at}: the address follows the region`, (await dialog.getByRole("button", { name: "Domain: del.edge.example.test" }).count()) === 1)
-      await pick(/^Domain/, "example.test")
-      await address.fill(`region-${at}`)
-      const [placed] = await Promise.all([written("POST", creation), submit.click()])
-      pass(`${at}: the region is sent`, placed.postDataJSON().region === "reg_del", placed.postData())
-      await dialog.getByRole("button", { name: "Done" }).click()
+      await page.keyboard.press("Escape")
+      // A region without its DNS record is reached at its IP address.
+      for (const [name, id, ip, kind] of [["Amsterdam", "reg_ams", "203.0.113.7", "ipv4"], ["Delhi", "reg_del", "[2001:db8:85a3:8d3:1319:8a2e:370:7348]", "ipv6"]]) {
+        if (kind === "ipv6") {
+          await page.goto(`${origin}/tunnels`)
+          await start()
+          await dialog.getByRole("button", { name: "TCP / UDP" }).click()
+        }
+        await where.click()
+        await page.getByRole("menuitemradio", { name: new RegExp(name) }).click()
+        await port.fill(kind === "ipv4" ? "25571" : "25572") // names it apart from the ones above
+        const [placed] = await Promise.all([written("POST", creation), submit.click()])
+        pass(`${at}: the region is sent (${kind})`, placed.postDataJSON().region === id, placed.postData())
+        const given = dialog.getByText(`${ip}:24567`)
+        await given.waitFor()
+        pass(`${at}: the new tunnel's address is whole (${kind})`, await given.evaluate((e) => e.parentElement.scrollWidth <= e.parentElement.clientWidth))
+        await shot(`ports-live-${kind}`)
+        await dialog.getByRole("button", { name: "Done" }).click()
+        await page.getByRole("button", { name: `Copy ${ip}:24567` }).filter({ visible: true }).first().waitFor()
+        await shot(`list-${kind}`)
+        await named(placed.postDataJSON().name).getByRole("link").first().click()
+        await change.waitFor()
+        pass(`${at}: its page has the address once and whole (${kind})`, times(await read(), `${ip}:24567`) === 1 && (await cut()) === "" && (await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)), await read())
+        await shot(`port-page-${kind}`)
+      }
       await context.addCookies([{ name: "pb-dev-session", value: "rows", url: origin }])
 
       await page.goto(`${origin}/previews`)
@@ -370,15 +456,6 @@ for (const { name: view, ...device } of views)
       await page.getByText("Couldn’t change who can open it").waitFor()
       pass(`${at}: a refused change is said on the next page`, true)
       await page.unroute("**/api/v1/previews/preview_p1")
-
-      // Without a domain of yours a port has no address to choose.
-      await page.route("**/api/v1/domains?*", (route) => route.fulfill({ json: { items: [] } }))
-      await page.goto(`${origin}/tunnels`)
-      await start()
-      await dialog.getByRole("button", { name: "TCP / UDP" }).click()
-      await dialog.getByRole("button", { name: /^Protocol/ }).waitFor()
-      const bare = (await dialog.locator("[data-slot=field-label]").allInnerTexts()).map((text) => text.trim())
-      pass(`${at}: without a domain of yours, a port's address is not asked`, bare.join() === "Machine,Protocol,Port,Keep it running", bare.join())
     } catch (error) {
       pass(`${at}: ran to the end`, false, String(error).split("\n")[0])
       await shot("stopped")

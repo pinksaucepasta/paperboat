@@ -524,7 +524,7 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 			} else if n, e := moved.RowsAffected(); e != nil {
 				return nil, "", false, e
 			} else if n > 0 {
-				if _, e = tx.ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes SET public_ingress_ipv4=NULL,public_ingress_ipv6=NULL,public_ingress_verified_at=NULL WHERE id=$1`, r.NodeID); e != nil {
+				if _, e = tx.ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes SET public_ingress_ipv4=NULL,public_ingress_ipv6=NULL,public_ingress_verified_at=NULL,public_ingress_failed_at=NULL WHERE id=$1`, r.NodeID); e != nil {
 					return nil, "", false, e
 				}
 			}

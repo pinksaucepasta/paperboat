@@ -36,6 +36,14 @@ if (live.liveMode()) {
       for (const [kind, path] of pages) {
         const page = await context.newPage()
         await page.goto(`${cfg.origin}${path}`, { timeout: 120_000 })
+        // Healthy DNS shows no badge.
+        if (r.health === "healthy") {
+          await page.getByText(cfg.domain).filter({ visible: true }).first().waitFor({ timeout: 60_000 }).catch(() => {})
+          await page.waitForTimeout(3000)
+          verdict(`live/${kind} ${path}: no DNS badge while the Domains list says healthy`, (await page.locator("[data-dns-health], [data-dns-not-added]").count()) === 0)
+          await page.close()
+          continue
+        }
         const first = await page.waitForSelector("[data-dns-health]", { timeout: 60_000 }).catch(() => null)
         verdict(`live/${kind} ${path}: the domain row shows a DNS badge`, Boolean(first), first ? "" : live.squash((await page.locator("main").innerText().catch(() => "")).slice(0, 300)))
         if (first) {
@@ -133,7 +141,17 @@ try {
       const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
       await context.addCookies([{ name: "pb-dev-session", value: "stub", url: origin }])
       const page = await context.newPage()
+      const listed = page.waitForResponse((response) => /\/api\/v1\/domains\b/.test(response.url()), { timeout: 120_000 })
       await page.goto(`${origin}${path}`, { timeout: 120_000 })
+      if (s === "healthy") {
+        await page.getByText(kind === "tunnel" ? HOST : `app.${HOST}`, { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 60_000 })
+        await listed
+        await page.waitForTimeout(1000)
+        check(`${s}/${kind}: a working name has no DNS badge`, (await page.locator("[data-dns-health], [data-dns-not-added]").count()) === 0)
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/binding-${s}-${kind}.png` })
+        await context.close()
+        continue
+      }
       const badge = await page.waitForSelector(s === "notadded" ? "[data-dns-not-added]" : "[data-dns-health]", { timeout: 60_000 }).catch(() => null)
       check(`${s}/${kind}: the domain row shows a DNS badge`, Boolean(badge), badge ? "" : squash((await page.locator("main").innerText().catch(() => "")).slice(0, 300)))
       if (badge) {
@@ -143,7 +161,6 @@ try {
           const [health, label] = [await badge.getAttribute("data-dns-health"), squash(await badge.innerText())]
           check(`${s}/${kind}: it says ${expected[s][1]}, like the Domains list${kind === "preview" ? " (the name sits under the listed domain)" : ""}`, health === expected[s][0] && label === expected[s][1], `${health} ${label}`)
         }
-        if (s === "healthy" && kind === "tunnel") check(`${s}/${kind}: a ready hostname carries that one status`, (await page.locator("main").getByLabel("Ready").count()) === 0)
         const href = await page.locator("a:has([data-dns-health], [data-dns-not-added])").first().getAttribute("href")
         check(`${s}/${kind}: the badge opens the Domains list`, href === "/network/domains#domains", String(href))
       }

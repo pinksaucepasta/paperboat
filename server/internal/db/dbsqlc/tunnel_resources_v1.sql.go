@@ -62,7 +62,7 @@ INSERT INTO tunnel_domains
    ownership_challenge_reference, dns_target,
    observed_records, certificate_strategy, certificate_state, caa_state,
    conflict_state, generation, created_at, updated_at,
-   dns_provider, expected_records, dns_next_check_at, workspace_domain_id, port_only)
+   dns_provider, expected_records, dns_next_check_at, workspace_domain_id)
 VALUES
   ($1, $2, $3, $4,
    $5, $6,
@@ -71,7 +71,7 @@ VALUES
    CASE WHEN $10 = 'none' THEN 'not_applicable' ELSE 'issuing' END, -- verified at creation: the certificate is next
    CASE WHEN $10 = 'none' THEN 'not_applicable' ELSE 'unknown' END, 'clear',
    1, $11, $11, $12,
-   $13::jsonb, $11, $14, $15)
+   $13::jsonb, $11, $14)
 RETURNING id, account_id, tunnel_id, route_id, hostname, match_type, ownership_challenge_reference, dns_target, observed_records, certificate_strategy, certificate_reference, certificate_state, certificate_expires_at, certificate_renewal_attempted_at, certificate_failure_code, caa_state, conflict_state, generation, created_at, updated_at, deleted_at, dns_provider, expected_records, dns_last_checked_at, dns_next_check_at, dns_ttl_seconds, verification_attempts, quarantine_until, certificate_retry_at, certificate_failure_attempts, workspace_domain_id, port_only
 `
 
@@ -90,7 +90,6 @@ type CreateTunnelDomainV1Params struct {
 	DnsProvider                 string
 	ExpectedRecords             []byte
 	WorkspaceDomainID           sql.NullString
-	PortOnly                    bool
 }
 
 func (q *Queries) CreateTunnelDomainV1(ctx context.Context, arg CreateTunnelDomainV1Params) (TunnelDomain, error) {
@@ -109,7 +108,6 @@ func (q *Queries) CreateTunnelDomainV1(ctx context.Context, arg CreateTunnelDoma
 		arg.DnsProvider,
 		arg.ExpectedRecords,
 		arg.WorkspaceDomainID,
-		arg.PortOnly,
 	)
 	var i TunnelDomain
 	err := row.Scan(
@@ -565,27 +563,12 @@ const getTunnelDomainByHostnameV1 = `-- name: GetTunnelDomainByHostnameV1 :one
 SELECT tunnel_domains.id, tunnel_domains.account_id, tunnel_domains.tunnel_id, tunnel_domains.route_id, tunnel_domains.hostname, tunnel_domains.match_type, tunnel_domains.ownership_challenge_reference, tunnel_domains.dns_target, tunnel_domains.observed_records, tunnel_domains.certificate_strategy, tunnel_domains.certificate_reference, tunnel_domains.certificate_state, tunnel_domains.certificate_expires_at, tunnel_domains.certificate_renewal_attempted_at, tunnel_domains.certificate_failure_code, tunnel_domains.caa_state, tunnel_domains.conflict_state, tunnel_domains.generation, tunnel_domains.created_at, tunnel_domains.updated_at, tunnel_domains.deleted_at, tunnel_domains.dns_provider, tunnel_domains.expected_records, tunnel_domains.dns_last_checked_at, tunnel_domains.dns_next_check_at, tunnel_domains.dns_ttl_seconds, tunnel_domains.verification_attempts, tunnel_domains.quarantine_until, tunnel_domains.certificate_retry_at, tunnel_domains.certificate_failure_attempts, tunnel_domains.workspace_domain_id, tunnel_domains.port_only
 FROM tunnel_domains
 WHERE hostname = $1
-  AND NOT ((port_only OR $2::boolean) AND route_id <> $3
-    AND workspace_domain_id IS NOT DISTINCT FROM $4::text)
-ORDER BY (deleted_at IS NULL) DESC, created_at DESC, id DESC
+ORDER BY created_at DESC, id DESC
 LIMIT 1
 `
 
-type GetTunnelDomainByHostnameV1Params struct {
-	Hostname          string
-	PortOnly          bool
-	RouteID           string
-	WorkspaceDomainID string
-}
-
-// The binding that may hold the hostname against a new one; a port_only name never does within its own workspace domain.
-func (q *Queries) GetTunnelDomainByHostnameV1(ctx context.Context, arg GetTunnelDomainByHostnameV1Params) (TunnelDomain, error) {
-	row := q.db.QueryRow(ctx, getTunnelDomainByHostnameV1,
-		arg.Hostname,
-		arg.PortOnly,
-		arg.RouteID,
-		arg.WorkspaceDomainID,
-	)
+func (q *Queries) GetTunnelDomainByHostnameV1(ctx context.Context, hostname string) (TunnelDomain, error) {
+	row := q.db.QueryRow(ctx, getTunnelDomainByHostnameV1, hostname)
 	var i TunnelDomain
 	err := row.Scan(
 		&i.ID,

@@ -104,9 +104,7 @@ func Write(path string, data []byte, options Options) (resultErr error) {
 	if _, err := temporary.Write(data); err != nil {
 		return &Error{Stage: StageWrite, Path: path, Err: err}
 	}
-	flags := uint32(windows.MOVEFILE_REPLACE_EXISTING)
 	if !options.Volatile {
-		flags |= windows.MOVEFILE_WRITE_THROUGH
 		if err := temporary.Sync(); err != nil {
 			return &Error{Stage: StageWrite, Path: path, Err: err}
 		}
@@ -124,7 +122,19 @@ func Write(path string, data []byte, options Options) (resultErr error) {
 	if err != nil {
 		return &Error{Stage: StageReplace, Path: path, Err: err}
 	}
-	if err := replaceRetrying(from, to, flags); err != nil {
+	replace := func() error {
+		return windows.MoveFileEx(from, to, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
+	}
+	if options.Volatile {
+		// MoveFileEx refuses a destination that Flush holds open; Root.Rename replaces it (POSIX semantics).
+		directory, err := os.OpenRoot(parent)
+		if err != nil {
+			return &Error{Stage: StageReplace, Path: path, Err: err}
+		}
+		defer directory.Close()
+		replace = func() error { return directory.Rename(filepath.Base(temporaryPath), filepath.Base(path)) }
+	}
+	if err := replaceRetrying(replace); err != nil {
 		return &Error{Stage: StageReplace, Path: path, Err: err}
 	}
 	published = true
@@ -133,7 +143,7 @@ func Write(path string, data []byte, options Options) (resultErr error) {
 
 // Flush puts a file written with Volatile on the disk as it is now. A file that is gone needs none.
 func Flush(path string) error {
-	file, err := os.OpenFile(path, os.O_RDWR, 0) // FlushFileBuffers needs write access
+	file, err := openForFlush(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -143,13 +153,27 @@ func Flush(path string) error {
 	return errors.Join(file.Sync(), file.Close())
 }
 
+// openForFlush lets Write replace the file while a slow disk still flushes it: os.OpenFile does not share deletion.
+func openForFlush(path string) (*os.File, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, err
+	}
+	handle, err := windows.CreateFile(name, windows.GENERIC_WRITE, // FlushFileBuffers needs write access
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	return os.NewFile(uintptr(handle), path), nil
+}
+
 // replaceRetrying survives a reader (a scanner, an indexer, another pb process) holding the destination for a moment:
 // Windows reports that as access denied or a sharing violation. Same bound as the other Windows file replacements
 // (updated/activation_windows.go retryWindowsFileOperation, machineguard/server_windows.go).
-func replaceRetrying(from, to *uint16, flags uint32) error {
+func replaceRetrying(replace func() error) error {
 	deadline := time.Now().Add(replaceRetryBudget)
 	for {
-		err := windows.MoveFileEx(from, to, flags)
+		err := replace()
 		busy := errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_LOCK_VIOLATION)
 		if err == nil || !busy || time.Now().After(deadline) {
 			return err

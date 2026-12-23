@@ -131,10 +131,6 @@ func retargetDomains(ctx context.Context, tx *db.Tx, kind, id, endpoint, host st
 	}
 	type domain struct{ id, hostname, provider string }
 	where := resourceColumn + `=$1 AND deleted_at IS NULL`
-	if kind == "tunnel" {
-		// A domain on a public TCP or UDP port names the port's region, whatever serves the rest (NodeNames.syncPortDomains).
-		where += ` AND NOT EXISTS(SELECT 1 FROM paperboat.tunnel_routes r WHERE r.id=route_id AND r.protocol IN ('tcp','udp'))`
-	}
 	rows, err := tx.Query(ctx, `SELECT id,hostname,dns_provider FROM `+domainTable+` WHERE `+where+` FOR UPDATE`, id)
 	if err != nil {
 		return err

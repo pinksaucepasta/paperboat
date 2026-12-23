@@ -274,7 +274,7 @@ func runServe(args []string, stdout, stderr io.Writer) error {
 	logBridge := logging.New(nil, logging.Options{Classify: []reporting.NodeClassifier{supportreport.ClassifyLogError}})
 	defer logging.Install(logBridge)()
 	defer logBridge.Close()
-	handler := logging.Wrap(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	handler := logging.Wrap(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	logger := slog.New(handler)
 	slog.SetDefault(logger)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

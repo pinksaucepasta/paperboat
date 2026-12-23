@@ -108,27 +108,12 @@ func (s *WorkspaceService) Overview(ctx context.Context, account, team string) (
 		if err != nil {
 			return err
 		}
-		if out.Limits, out.BrowserSignInRequired, err = planlimits.OverviewTx(ctx, tx, planlimits.Scope{Account: account, Team: team}); err != nil {
+		overview, err := planlimits.OverviewTx(ctx, tx, planlimits.Scope{Account: account, Team: team})
+		if err != nil {
 			return err
 		}
+		out.Limits, out.BrowserSignInRequired, out.SeatsGranted, out.SSOAddon, out.SCIMAddon = overview.Usage, overview.Gated, overview.Seats, overview.SSO, overview.SCIM
 		addProductLimits(&out, team != "")
-		if team != "" {
-			if seats, overridden, err := planlimits.SeatsOverrideTx(ctx, tx, team); err != nil {
-				return err
-			} else if overridden {
-				out.SeatsGranted = &seats
-			}
-			var until sql.NullTime
-			if err = tx.QueryRow(ctx, `SELECT coalesce(addon,''),addon_until FROM billing_workspaces WHERE id=$1`, out.ID).Scan(&out.Addon, &until); err != nil {
-				return err
-			}
-			if until.Valid {
-				out.AddonUntil = &until.Time
-			}
-			if out.SSOAddon, out.SCIMAddon, err = planlimits.AddonsTx(ctx, tx, team); err != nil {
-				return err
-			}
-		}
 		return s.usageOverviewTx(ctx, tx, &out)
 	})
 	return out, err

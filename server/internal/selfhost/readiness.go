@@ -7,7 +7,7 @@ package selfhost
 // these two definitions.
 const (
 	nodeLiveSQL          = `n.ready AND n.state='ready' AND n.last_heartbeat_at>now()-interval '15 seconds'`
-	installationReadySQL = `coalesce(i.claim_complete AND ` + nodeLiveSQL + ` AND(i.capability='relay' OR n.public_ingress_verified_at IS NOT NULL),false)`
+	installationReadySQL = `coalesce(i.claim_complete AND ` + nodeLiveSQL + ` AND(i.capability='relay' OR n.public_ingress_verified_at IS NOT NULL AND n.public_ingress_failed_at IS NULL),false)`
 )
 
 // installationDrainSQL is two columns of node n: whether it is drained (draining, or offline past the drain's deadline

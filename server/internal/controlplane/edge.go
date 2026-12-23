@@ -560,6 +560,9 @@ func (s *EdgeService) Heartbeat(ctx context.Context, r edgeNodeObservation) (*in
 	if r.Forward != nil {
 		stored["forward"] = r.Forward
 	}
+	if ip := audit.ClientFrom(ctx).IP; ip != "" {
+		stored["reported_ip"] = ip // a hint that a customer's edge moved: selfhost.RecheckIngress tries it from outside
+	}
 	observation, err := json.Marshal(stored)
 	if err != nil {
 		return nil, err

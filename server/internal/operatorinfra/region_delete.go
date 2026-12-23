@@ -16,7 +16,7 @@ var ErrRegionInUse = errors.New("region is still in use")
 // ErrRegionName refuses a new region whose name in tunnel addresses is a tunnel's or another region's.
 var ErrRegionName = errors.New("region name is taken")
 
-// RegionTunnelsError is ErrRegionInUse for a region public TCP and UDP tunnels come in on: their addresses end with it.
+// RegionTunnelsError is ErrRegionInUse for a region public TCP and UDP tunnels come in on: their addresses start with it.
 type RegionTunnelsError struct {
 	Total int
 	Names []string // the first ones
@@ -44,7 +44,7 @@ FROM operator_regions WHERE id=$1 FOR UPDATE`, id).Scan(&out.ID, &out.DisplayNam
 		event.TargetName = out.DisplayName
 		var tunnels RegionTunnelsError
 		if err = tx.QueryRow(ctx, `SELECT count(*),coalesce((array_agg(t.name ORDER BY t.name))[1:20],'{}') FROM tunnels t
-WHERE EXISTS (SELECT 1 FROM tunnel_public_ports c WHERE c.tunnel_id=t.id AND c.pool=$1 AND c.released_at IS NULL)`, id).Scan(&tunnels.Total, &tunnels.Names); err != nil {
+WHERE t.entry_region=$1 AND EXISTS (SELECT 1 FROM tunnel_public_ports c WHERE c.tunnel_id=t.id AND c.pool=$1 AND c.released_at IS NULL)`, id).Scan(&tunnels.Total, &tunnels.Names); err != nil {
 			return err
 		}
 		if tunnels.Total > 0 {

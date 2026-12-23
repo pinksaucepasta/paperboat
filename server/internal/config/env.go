@@ -50,6 +50,11 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		c.Mail.RecordOnly = parsed
 	}
 
+	if v, ok := lookup("PAPERBOAT_LOG_LEVEL"); ok && strings.TrimSpace(v) != "" {
+		if err := c.LogLevel.UnmarshalText([]byte(v)); err != nil {
+			return errors.New("PAPERBOAT_LOG_LEVEL must be debug, info, warn or error")
+		}
+	}
 	if v, ok := lookup("PAPERBOAT_SELFHOST_ALLOW_PRIVATE_INGRESS"); ok && strings.TrimSpace(v) != "" {
 		parsed, err := strconv.ParseBool(v)
 		if err != nil {

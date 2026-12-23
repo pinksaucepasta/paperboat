@@ -178,6 +178,7 @@ type admission struct {
 	Schema         string                    `json:"schema"`
 	Binding        binding                   `json:"binding"`
 	EdgeEndpoints  []string                  `json:"edge_endpoints"`
+	EdgeAddress    string                    `json:"edge_address,omitempty"`
 	Hostname       string                    `json:"hostname"`
 	RouteKind      string                    `json:"route_kind"`
 	ExpiresAt      time.Time                 `json:"expires_at"`
@@ -197,6 +198,7 @@ type admissionBinding struct {
 	Schema        string    `json:"schema"`
 	Binding       binding   `json:"binding"`
 	EdgeEndpoints []string  `json:"edge_endpoints"`
+	EdgeAddress   string    `json:"edge_address,omitempty"`
 	Hostname      string    `json:"hostname"`
 	RouteKind     string    `json:"route_kind"`
 	ExpiresAt     time.Time `json:"expires_at"`
@@ -844,7 +846,7 @@ func (s *Service) post(ctx context.Context, endpointPath, op string, request any
 }
 
 func (a admission) primary() admissionBinding {
-	return admissionBinding{Schema: a.Schema, Binding: a.Binding, EdgeEndpoints: a.EdgeEndpoints, Hostname: a.Hostname, RouteKind: a.RouteKind, ExpiresAt: a.ExpiresAt}
+	return admissionBinding{Schema: a.Schema, Binding: a.Binding, EdgeEndpoints: a.EdgeEndpoints, EdgeAddress: a.EdgeAddress, Hostname: a.Hostname, RouteKind: a.RouteKind, ExpiresAt: a.ExpiresAt}
 }
 
 // carriers is every carrier the server admitted: the primary, the backup, then the rest.
@@ -868,7 +870,7 @@ func carrierKey(a admissionBinding) string {
 
 func (s *Service) connect(ctx context.Context, a admissionBinding, key string, terminal bool) (*live, error) {
 	b := a.Binding
-	carrier, err := s.sessions.AcquireRuntimeCarrier(ctx, preview.RuntimeCarrierAdmission{AccountID: b.AccountID, MachineID: b.HostID, MachineIdentityPublicKey: b.MachineIdentityPublicKey, MachineIdentityThumbprint: b.MachineIdentityThumbprint, TunnelID: b.TunnelID, ConnectorID: b.ConnectorID, SessionID: b.SessionID, ProcessGeneration: b.ProcessGeneration, ConfigGeneration: b.ConfigGeneration, EdgeNodeID: b.EdgeNodeID, EdgeProcessEpoch: b.EdgeProcessEpoch, EdgeCarrierServerSPKISHA256: b.EdgeCarrierServerSPKISHA256, EdgeCarrierServerCertificateChainPEM: b.EdgeCarrierServerCertificateChainPEM, EdgeEndpoints: a.EdgeEndpoints, ExpiresAt: a.ExpiresAt})
+	carrier, err := s.sessions.AcquireRuntimeCarrier(ctx, preview.RuntimeCarrierAdmission{AccountID: b.AccountID, MachineID: b.HostID, MachineIdentityPublicKey: b.MachineIdentityPublicKey, MachineIdentityThumbprint: b.MachineIdentityThumbprint, TunnelID: b.TunnelID, ConnectorID: b.ConnectorID, SessionID: b.SessionID, ProcessGeneration: b.ProcessGeneration, ConfigGeneration: b.ConfigGeneration, EdgeNodeID: b.EdgeNodeID, EdgeProcessEpoch: b.EdgeProcessEpoch, EdgeCarrierServerSPKISHA256: b.EdgeCarrierServerSPKISHA256, EdgeCarrierServerCertificateChainPEM: b.EdgeCarrierServerCertificateChainPEM, EdgeEndpoints: a.EdgeEndpoints, EdgeAddress: a.EdgeAddress, ExpiresAt: a.ExpiresAt})
 	if err != nil {
 		return nil, carrierFailure(err)
 	}

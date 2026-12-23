@@ -1212,7 +1212,12 @@ func accessLogWithHealth(logger *slog.Logger, routes *http.ServeMux, health *rou
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK, ctx: r.Context()}
 		next.ServeHTTP(rec, r)
 		elapsed := time.Since(start)
-		defer health.observe(routePattern(r, routes), rec.status, elapsed, rec.hijacked.Load() || rec.status == http.StatusSwitchingProtocols || isStreamingRoute(r))
+		streaming := rec.hijacked.Load() || rec.status == http.StatusSwitchingProtocols || isStreamingRoute(r)
+		defer health.observe(routePattern(r, routes), rec.status, elapsed, streaming)
+		level := accessLogLevel(rec.status, elapsed, streaming)
+		if !logger.Enabled(r.Context(), level) {
+			return
+		}
 		sc, _ := r.Context().Value(supportContextKey{}).(supportContext)
 		reference := supportReference(r.Context())
 		attrs := []any{
@@ -1240,8 +1245,21 @@ func accessLogWithHealth(logger *slog.Logger, routes *http.ServeMux, health *rou
 			attrs = append(attrs, "code", code)
 		}
 		// client stays last of the fixed fields: tools/loadtest/request_mix.py reads it at the end of the line.
-		requestLogger(r.Context(), logger, reference).Info("http_request", append(attrs, stages.Attrs()...)...)
+		requestLogger(r.Context(), logger, reference).Log(r.Context(), level, "http_request", append(attrs, stages.Attrs()...)...)
 	})
+}
+
+// slowRequest is the duration past which an answered request is logged like a failed one.
+const slowRequest = time.Second
+
+// accessLogLevel keeps failed and slow requests at Info; the rest, about 99% of them, is Debug, which production does not
+// write (PAPERBOAT_LOG_LEVEL). As coder (coderd/httpmw/loggermw), netbird (management/server/telemetry/http_api_metrics.go)
+// and tailscale (tsweb QuietLoggingIfSuccessful) do. A stream or long poll is held open on purpose, so it is never slow.
+func accessLogLevel(status int, elapsed time.Duration, streaming bool) slog.Level {
+	if status >= http.StatusBadRequest || elapsed > slowRequest && !streaming {
+		return slog.LevelInfo
+	}
+	return slog.LevelDebug
 }
 
 // requestLogger is serverdiagnostics.LoggerWithRequest without a correlation_id equal to the line's support

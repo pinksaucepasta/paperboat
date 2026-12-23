@@ -115,7 +115,7 @@ func AuditTx(ctx context.Context, tx *db.Tx, account, team, event, operation str
 
 // ReadTx reads a team and locks its row, for a change that depends on what it read.
 func ReadTx(ctx context.Context, tx *db.Tx, id string) (Team, error) {
-	return readTx(ctx, tx, id, " FOR UPDATE", false)
+	return readTxFor(ctx, tx, id, " FOR UPDATE", false, nil)
 }
 
 // readForWriteTx is ReadTx for a write that decides on a few accounts only: it locks the team row the same way and
@@ -130,17 +130,13 @@ func readForWriteTx(ctx context.Context, tx *db.Tx, id string, accounts []string
 }
 
 // readSummaryTx reads a team without locking it, inside a read-only snapshot, and without its member, grant
-// and machine rows: it carries their counts, and clients page the rows (pages.go).
-func readSummaryTx(ctx context.Context, tx *db.Tx, id string) (Team, error) {
-	return readTx(ctx, tx, id, "", true)
+// and machine rows: it carries their counts, and clients page the rows (pages.go). viewer is whom ViewFor may show it to.
+func readSummaryTx(ctx context.Context, tx *db.Tx, id, viewer string) (Team, error) {
+	return readTxFor(ctx, tx, id, "", true, []string{viewer})
 }
 
 // grantRowFilter selects the stored grants a team shows; the team ENV's and inspect/replay grants are the policy's.
 const grantRowFilter = `resource_kind<>'env' AND permission NOT IN ('inspect','replay')`
-
-func readTx(ctx context.Context, tx *db.Tx, id, lock string, summary bool) (Team, error) {
-	return readTxFor(ctx, tx, id, lock, summary, nil)
-}
 
 func readTxFor(ctx context.Context, tx *db.Tx, id, lock string, summary bool, accounts []string) (Team, error) {
 	out := Team{TeamID: id, Members: []Member{}, Grants: []Grant{}, Machines: []MachineBinding{}, MachineGrants: []MachineGrant{}, MachineRequests: []MachineAdmission{}, TerminalSessionGrants: []TerminalSessionGrant{}}
@@ -168,7 +164,7 @@ func readTxFor(ctx context.Context, tx *db.Tx, id, lock string, summary bool, ac
 			out.storedGrants[g.AccountID]++
 		}
 	}
-	teamPolicy, err := teamPolicyTx(ctx, tx, id)
+	teamPolicy, err := teamPolicyTx(ctx, tx, id, accounts)
 	if err != nil {
 		return out, err
 	}
@@ -447,7 +443,7 @@ func (s *Service) Get(ctx context.Context, account, team string) (Team, error) {
 	var out Team
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var err error
-		out, err = readSummaryTx(ctx, tx, team)
+		out, err = readSummaryTx(ctx, tx, team, account)
 		if err != nil {
 			return err
 		}
@@ -492,7 +488,7 @@ func (s *Service) List(ctx context.Context, account string) ([]Team, error) {
 			return &LimitError{Kind: "team", Used: len(ids), Limit: MaximumTeamsPerAccount()}
 		}
 		for _, id := range ids {
-			t, err := readSummaryTx(ctx, tx, id)
+			t, err := readSummaryTx(ctx, tx, id, account)
 			if err != nil {
 				return err
 			}

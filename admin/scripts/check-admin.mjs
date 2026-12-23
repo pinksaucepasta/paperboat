@@ -5,6 +5,7 @@
 // usage: PW_MODULE=<playwright-core index.mjs> PW_CHROMIUM=<chromium path> node scripts/check-admin.mjs
 // With APP_URL it drives a panel that runs already (its server and status service at FIXTURE_PORT).
 import { spawn } from "node:child_process"
+import { limit, measure } from "../../console/scripts/text-centering.mjs"
 import { emergencyRun, reference, startFixture } from "./fixture.mts"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
@@ -329,6 +330,23 @@ try {
   })
 
   // ---- roles
+  await step("text sits in the middle of its box on every page, desktop and phone", async () => {
+    const paths = ["problems", "problems?tab=status", "users", "users/usr_1000", "teams", "teams/team_200", "machines", "machines/host_303", "abuse", "abuse?tab=blocked", "regions", "regions/eu", "releases", "announcements", "analytics", "audit", "settings", "settings?tab=plans", "settings?tab=me", "settings?tab=emergency"]
+    const off = []
+    let texts = 0
+    for (const width of [1440, 390]) {
+      await p.setViewportSize({ width, height: 1000 })
+      for (const path of paths) {
+        await open(`/${path}`)
+        await p.evaluate(() => document.fonts.ready)
+        const found = await p.evaluate(measure)
+        texts += found.length
+        off.push(...found.filter((text) => Math.abs(text.off) > limit).map((text) => `${text.kind} ${text.size}px in ${text.height}px ${text.off} (${path} at ${width}: ${text.text})`))
+      }
+    }
+    await p.setViewportSize({ width: 1440, height: 1000 })
+    expect(texts > 100 && !off.length, `${off.length} of ${texts} are off: ${off.slice(0, 8).join("; ")}`)
+  })
   await step("support sees customers only, without what they may not do", async () => {
     p = await signedIn("support")
     await p.goto(ORIGIN)

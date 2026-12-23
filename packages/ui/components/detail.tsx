@@ -20,6 +20,8 @@ export function Detail({
   children: React.ReactNode
 }) {
   const value = children || <span className="text-muted-foreground">—</span>
+  // Never cut off, a time neither, which stays on one line elsewhere.
+  const whole = "block whitespace-normal wrap-anywhere [&_time]:whitespace-normal"
   return (
     <div className="flex min-h-11 min-w-0 items-center gap-4 border-b border-divider py-1 text-sm">
       <dt className="flex w-28 shrink-0 items-center gap-1.5 text-muted-foreground">
@@ -29,12 +31,12 @@ export function Detail({
       <dd className={cn("min-w-0 flex-1", mono && "font-mono text-code")}>
         {copy ? (
           <CopyRow value={copy} className="-ml-2.5">
-            {value}
+            <span className={whole}>{value}</span>
           </CopyRow>
         ) : control ? (
           value
         ) : (
-          <div className="truncate max-sm:whitespace-normal">{value}</div>
+          <div className={whole}>{value}</div>
         )}
       </dd>
     </div>
