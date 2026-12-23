@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
+	"github.com/pinksaucepasta/paperboat/shared/serverenv"
 )
 
 // Official helper packages receive the server images at build time, like the relay and edge images.
@@ -61,9 +62,12 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	images := containers.ServerImages{}
 	fs.StringVar(&images.Server, "server-image", defaultServerImage, "server container image")
 	fs.StringVar(&images.Proxy, "proxy-image", defaultProxyImage, "Caddy container image")
+	relayImage := fs.String("relay-image", defaultRelayImage, "relay container image")
+	edgeImage := fs.String("edge-image", defaultEdgeImage, "edge container image")
 	if done, err := parseFlags(fs, args, out); done {
 		return err
 	}
+	node := containers.Images{Relay: *relayImage, Edge: *edgeImage}
 	if fs.NArg() != 0 {
 		return usage("unexpected apply arguments")
 	}
@@ -89,6 +93,15 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if err := runnable(here, true); err != nil {
+		return err
+	}
+	if !slices.Contains(here, installation.Server) {
+		if containers.ServerInstalled(*dir) {
+			return commandError("the server runs on this machine and pbh cannot take a single part away: put it back into " + installation.PartsHere + ", or run pbh uninstall")
+		}
+		return applyOtherMachine(ctx, *dir, file, here, node, *check, *noService, out)
+	}
 	upgrade, err := upgradeFromFlags(fs, file.Get)
 	if err != nil {
 		return err
@@ -113,22 +126,59 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if *check {
 		return checkSettings(ctx, *dir, c, file, out)
 	}
-	for _, part := range here {
-		if part != installation.Server {
-			return commandError(fmt.Sprintf("this pbh cannot run the %s here yet; take it out of %s", part, installation.PartsHere))
-		}
-	}
-	env, err := serverSettings(file, nil, containers.ServerSecretsDir(*dir))
+	c.BehindEdge = slices.Contains(here, installation.Node)
+	env, err := serverSettings(file, serverExtra(file), containers.ServerSecretsDir(*dir))
 	if err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
-	return applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, envFile: env,
-		upgrade: upgrade, schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out)
+	api := "https://" + c.APIHost()
+	if _, err := joinedMachine(*dir, api, here); err != nil {
+		return err
+	}
+	if err := applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, envFile: env,
+		upgrade: upgrade, schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out); err != nil {
+		return err
+	}
+	if err := containers.WriteShownSettings(*dir, shownSettings(file)); err != nil || *noService {
+		return err
+	}
+	machine := machineInstall{dir: *dir, server: api, address: file.Get(installation.Address), parts: here, images: node}
+	if c.TLS == containers.TLSInternal {
+		machine.controlCA = containers.ProxyCAFile(*dir)
+	}
+	return applyMachine(ctx, machine, out)
+}
+
+// serverExtra are the settings the server gets because of what else the file says.
+func serverExtra(file *settings.File) map[string]string {
+	extra := map[string]string{}
+	if privateAddress(file.Get(installation.Address)) { // an installation inside a private network has its nodes there too
+		extra["PAPERBOAT_SELFHOST_ALLOW_PRIVATE_INGRESS"] = "true"
+	}
+	return extra
+}
+
+// shownSettings is the file for the admin panel. A value is shown only when it is known to be no secret.
+func shownSettings(file *settings.File) []installation.ShownSetting {
+	shown := []installation.ShownSetting{}
+	for _, s := range file.All() {
+		name, isFile := strings.CutSuffix(s.Name, "_FILE")
+		hidden := isFile || serverenv.Secret(name) || !installation.PbhReads(name) && !serverenv.Allowed(name) || name == installation.RegistryToken ||
+			strings.HasSuffix(name, "_PROXY") && strings.Contains(s.Value, "@")
+		for _, prefix := range []string{installation.DNSPrefix, installation.BackupToPrefix, installation.BackupAlsoPrefix, installation.StorageToS3Prefix} {
+			hidden = hidden || strings.HasPrefix(name, prefix) && name != installation.DNSProvider
+		}
+		if hidden {
+			s.Value = ""
+		}
+		shown = append(shown, installation.ShownSetting{Name: name, Value: s.Value, Secret: hidden})
+	}
+	return shown
 }
 
 // checkSettings is pbh apply --check: the new server checks the settings itself, on a copy.
 func checkSettings(ctx context.Context, dir string, c containers.ServerConfig, file *settings.File, out io.Writer) error {
-	env, err := serverSettings(file, nil, containers.ServerSecretsDir(dir))
+	env, err := serverSettings(file, serverExtra(file), containers.ServerSecretsDir(dir))
 	if err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
