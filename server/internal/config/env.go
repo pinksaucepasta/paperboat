@@ -36,7 +36,17 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		return nil
 	}
 
-	if err := setSecret("PAPERBOAT_RESEND_API_KEY", &c.Secrets.ResendAPIKey); err != nil {
+	setString("PAPERBOAT_SMTP_HOST", &c.Mail.SMTPHost)
+	if v, ok := lookup("PAPERBOAT_SMTP_PORT"); ok && strings.TrimSpace(v) != "" {
+		parsed, err := strconv.Atoi(v)
+		if err != nil {
+			return errors.New("PAPERBOAT_SMTP_PORT must be a number")
+		}
+		c.Mail.SMTPPort = parsed
+	}
+	setString("PAPERBOAT_SMTP_USERNAME", &c.Mail.SMTPUsername)
+	setString("PAPERBOAT_SMTP_IDEMPOTENCY_HEADER", &c.Mail.SMTPIdempotencyHeader)
+	if err := setSecret("PAPERBOAT_SMTP_PASSWORD", &c.Secrets.SMTPPassword); err != nil {
 		return err
 	}
 	setDerived("PAPERBOAT_MAIL_FROM", &c.Mail.From)
@@ -172,8 +182,6 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	setString("PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT", &c.Diagnostics.ObjectEndpoint)
 	setString("PAPERBOAT_DIAGNOSTICS_OBJECT_REGION", &c.Diagnostics.ObjectRegion)
 	setString("PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET", &c.Diagnostics.ObjectBucket)
-	setString("PAPERBOAT_RECEIPT_EMAIL_ENDPOINT", &c.Notifications.ReceiptEmailEndpoint)
-	setString("PAPERBOAT_RECEIPT_EMAIL_FROM", &c.Notifications.ReceiptEmailFrom)
 	setString("PAPERBOAT_RELEASE_DIRECTORY", &c.ReleaseDirectory)
 	if v, ok := lookup("PAPERBOAT_RELEASE_AUTHORITY_PUBLIC_KEYS"); ok {
 		c.ReleaseAuthority.PublicKeys = splitCSV(v)
@@ -258,9 +266,6 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		return err
 	}
 	if err := setSecret("PAPERBOAT_DIAGNOSTICS_SECRET_KEY", &c.Secrets.DiagnosticsSecretKey); err != nil {
-		return err
-	}
-	if err := setSecret("PAPERBOAT_RECEIPT_EMAIL_TOKEN", &c.Secrets.ReceiptEmailToken); err != nil {
 		return err
 	}
 	if value, ok := lookup("PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE"); ok {

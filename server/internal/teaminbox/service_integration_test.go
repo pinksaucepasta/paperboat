@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
+	"github.com/pinksaucepasta/paperboat/server/internal/smtpmail"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
@@ -40,12 +41,16 @@ type receiptSink struct {
 	mu    sync.Mutex
 	calls []ReceiptMessage
 	fail  int
+	err   error // every answer, when set
 }
 
 func (s *receiptSink) SendReceipt(_ context.Context, message ReceiptMessage) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls = append(s.calls, message)
+	if s.err != nil {
+		return "", s.err
+	}
 	if s.fail > 0 {
 		s.fail--
 		return "", errors.New("test sink unavailable")
@@ -247,6 +252,19 @@ func TestPostgresExactApprovalRevocationAndReceiptDelivery(t *testing.T) {
 	status, err := service.Get(ctx, recipient, request.RequestID)
 	if err != nil || status.ReceiptNotification != "delivered" {
 		t.Fatalf("receipt status=%+v err=%v", status, err)
+	}
+	// A final no from the mail server is not asked again.
+	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.team_inbox_receipt_outbox SET status='pending',attempts=0,next_attempt_at=now() WHERE request_id=$1`, request.RequestID); err != nil {
+		t.Fatal(err)
+	}
+	sink.err = receiptDeliveryError{cause: &smtpmail.Error{Step: "recipient", Code: 550, Final: true}}
+	if err = worker.DeliverOne(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var receiptState string
+	var receiptAttempts int
+	if err = store.SQL().QueryRowContext(ctx, `SELECT status,attempts FROM paperboat.team_inbox_receipt_outbox WHERE request_id=$1`, request.RequestID).Scan(&receiptState, &receiptAttempts); err != nil || receiptState != "failed" || receiptAttempts != 5 {
+		t.Fatalf("refused receipt: %s after %d attempts, %v", receiptState, receiptAttempts, err)
 	}
 	if err = service.DeleteTeamSMTP(ctx, recipient, team, smtpConfig.Generation); err != nil {
 		t.Fatal(err)

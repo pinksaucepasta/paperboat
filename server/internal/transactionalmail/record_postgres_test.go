@@ -5,21 +5,18 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"reflect"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/smtpmail"
 )
 
-// Record-only mail never reaches the provider and stays readable; with it off,
+// Record-only mail never reaches the mail server and stays readable; with it off,
 // dispatch still sends and scrubs.
 func TestMailRecordOnlyPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
@@ -45,13 +42,8 @@ func TestMailRecordOnlyPostgres(t *testing.T) {
 		defer done()
 		_, _ = store.SQL().ExecContext(clean, `DELETE FROM transactional_mail_outbox WHERE mail_id LIKE $1||'%'`, prefix)
 	}()
-	var calls atomic.Int32
-	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		_, _ = io.Copy(io.Discard, r.Body)
-		_, _ = io.WriteString(w, `{"id":"accepted-external"}`)
-	}))
-	defer provider.Close()
+	calls := 0
+	mailer := mailerFunc(func(context.Context, smtpmail.Message) (string, error) { calls++; return "accepted-external", nil })
 	message := Message{From: "sender@example.test", To: []string{"recipient@example.test"}, Subject: "Product notice", HTML: "<p>" + strings.Repeat("long body ", 500) + "</p>", Text: "Notice"}
 	enqueue := func(id string) {
 		t.Helper()
@@ -79,9 +71,8 @@ func TestMailRecordOnlyPostgres(t *testing.T) {
 			t.Fatalf("recorded payload changed: %s", payload)
 		}
 	}
-	// With and without a provider key, recording never calls the provider.
-	for name, key := range map[string]string{"keyed": "private-fixture-key", "keyless": ""} {
-		service := Service{DB: store, Endpoint: provider.URL, Key: key, RecordOnly: true}
+	// With and without a mail server, recording never calls it.
+	for name, service := range map[string]Service{"keyed": {DB: store, Mailer: mailer, RecordOnly: true}, "keyless": {DB: store, RecordOnly: true}} {
 		id := prefix + "_" + name
 		enqueue(id)
 		// A second pass finds nothing to do: 'recorded' is terminal.
@@ -91,13 +82,13 @@ func TestMailRecordOnlyPostgres(t *testing.T) {
 			}
 		}
 		got := read(id)
-		if calls.Load() != 0 || got.state != "recorded" || !got.accepted || got.leased || got.attempts != 0 || got.provider.Valid {
-			t.Fatalf("%s: calls=%d row=%+v", name, calls.Load(), got)
+		if calls != 0 || got.state != "recorded" || !got.accepted || got.leased || got.attempts != 0 || got.provider.Valid {
+			t.Fatalf("%s: calls=%d row=%+v", name, calls, got)
 		}
 		intact(got.payload)
 	}
 	// A live lease belongs to an instance that may be sending: it is left alone.
-	service := Service{DB: store, Endpoint: provider.URL, Key: "private-fixture-key", RecordOnly: true}
+	service := Service{DB: store, Mailer: mailer, RecordOnly: true}
 	leased := prefix + "_leased"
 	enqueue(leased)
 	if _, e = store.SQL().ExecContext(ctx, `UPDATE transactional_mail_outbox SET lease_until=now()+interval '1 minute' WHERE mail_id=$1`, leased); e != nil {
@@ -119,8 +110,8 @@ func TestMailRecordOnlyPostgres(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	if got := read(leased); calls.Load() != 1 || got.state != "sent" || got.payload != "{}" || got.provider.String != "accepted-external" {
-		t.Fatalf("flag off: calls=%d row=%+v", calls.Load(), got)
+	if got := read(leased); calls != 1 || got.state != "sent" || got.payload != "{}" || got.provider.String != "accepted-external" {
+		t.Fatalf("flag off: calls=%d row=%+v", calls, got)
 	}
 	got := read(prefix + "_keyed")
 	if got.state != "recorded" {
