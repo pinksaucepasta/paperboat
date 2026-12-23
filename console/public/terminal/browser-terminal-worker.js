@@ -55,7 +55,7 @@ self.onmessage = async ({ data }) => {
     let value
     if (data.method === "ready") value = null
     else if (data.method === "connect") {
-      if (flows.size >= 16) throw new Error("connection limit")
+      if (flows.size >= 64) throw new Error("connection limit")
       const callbackID = data.callbackID
       let connectionID = ""
       const flow = new TerminalOutputFlow({
