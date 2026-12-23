@@ -6211,32 +6211,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read the managed edge and relay nodes the public status page lists
+         * Read the managed nodes and machines the status page and the operators' problems page watch
          * @description Uses only its dedicated bearer (PAPERBOAT_STATUS_NODES_TOKEN); the route does not exist without one. It never accepts browser staff authority or CSRF.
          */
         get: operations["get_status_nodes"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/operations/host-health/reports": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Record the latest host capacity, canary or deploy state
-         * @description Uses only its dedicated write-only bearer (PAPERBOAT_HEALTH_REPORT_TOKEN); the route does not exist without one. Accepts at most 49152 request-body bytes (exactly the fields source and payload, no duplicates) and a payload of at most 32768. It never accepts browser staff authority or CSRF.
-         */
-        post: operations["post_host_health_report"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10042,23 +10022,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/host-health": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read the latest host capacity and canary reports */
-        get: operations["get_admin_host_health"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/admin/transactional-mails": {
         parameters: {
             query?: never;
@@ -12487,6 +12450,8 @@ export interface components {
             match_type: "exact" | "managed_exact" | "one_label_wildcard" | "catch_all";
             wildcard_suffix?: string;
             edge_endpoints: string[];
+            /** @description Where the server verified that a workspace's own edge answers; dialed before the host of edge_endpoints, which TLS verifies. Absent for Paperboat's edges. */
+            edge_address?: string;
             edge_carrier_server_spki_sha256: string;
             edge_carrier_server_certificate_chain_pem: string;
             /** Format: date-time */
@@ -32772,7 +32737,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The enrolled, enabled managed nodes with an endpoint, one entry per role. */
+            /** @description The enrolled, enabled managed nodes with an endpoint, one entry per role; every managed machine with its last usage report; and counts of work stuck on the server. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -32790,48 +32755,27 @@ export interface operations {
                                 host: string;
                                 tcp_port: number;
                             }[];
+                            machines: {
+                                id: string;
+                                name: string;
+                                nodes: string[];
+                                age_seconds: number;
+                                usage: {
+                                    cpu?: number;
+                                    memory?: number;
+                                    files?: number;
+                                    disks?: {
+                                        [key: string]: number;
+                                    };
+                                };
+                            }[];
+                            counts: {
+                                [key: string]: number;
+                            };
                         };
                     };
                 };
             };
-            401: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    post_host_health_report: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @enum {string} */
-                    source: "hosts" | "canary" | "deploy";
-                    payload: {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-        };
-        responses: {
-            /** @description The latest report of that source was replaced. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            /** @constant */
-                            status: "recorded";
-                        };
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
@@ -41706,6 +41650,15 @@ export interface operations {
             content: {
                 "application/json": {
                     version?: string;
+                    /** @description The whole machine's usage in percent; sent and kept only for machines Paperboat runs. */
+                    usage?: {
+                        cpu?: number;
+                        memory?: number;
+                        files?: number;
+                        disks?: {
+                            [key: string]: number;
+                        };
+                    };
                 };
             };
         };
@@ -41922,40 +41875,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-        };
-    };
-    get_admin_host_health: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The latest report of each source; a source that never reported is absent. The server adds ports: how full each pool of Paperboat's public port numbers is. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            reports: {
-                                source: string;
-                                payload: {
-                                    [key: string]: unknown;
-                                };
-                                /** Format: date-time */
-                                reported_at: string;
-                            }[];
-                        };
-                    };
-                };
-            };
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            503: components["responses"]["Error"];
         };
     };
     get_v1_admin_transactional_mails: {

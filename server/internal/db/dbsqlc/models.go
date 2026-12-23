@@ -1142,6 +1142,7 @@ type ControlTunnelNode struct {
 	OperatorRevision                 int64
 	CapabilityVersion                sql.NullInt32
 	CarriersReportedAt               time.Time
+	PublicIngressFailedAt            sql.NullTime
 }
 
 type ControlUsageCounter struct {
@@ -2101,6 +2102,12 @@ type MachineTopicGeneration struct {
 	Topic      string
 	Generation int64
 	UpdatedAt  time.Time
+}
+
+type ManagedHostUsage struct {
+	NodeID     string
+	Usage      []byte
+	ReportedAt time.Time
 }
 
 type ManagedHostname struct {

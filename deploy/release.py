@@ -30,6 +30,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import direct_checks  # noqa: E402
+import host_report  # noqa: E402
 import main_commit  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("gate", HERE / "gated-deploy.py")
@@ -316,6 +317,18 @@ class Release:
         finally:
             self.save()
             self.sh(self.c["server_host"], f"sudo -n rm -f {d}/deploy.lock")
+            self.report()
+
+    def report(self):
+        """How the release ended, on the Problems page: its first step that is not ok, or that all are."""
+        what = f"release {self.a.commit[:12]}"
+        for step in STEPS:
+            ended = self.state["steps"].get(step, "did not run")
+            if ended != "ok":
+                result = "rolled_back" if ended.endswith("; rolled back") else "not_rolled_back"
+                code = re.search(r"\(exit -?\d+\)", ended)  # fixed words only: `ended` can hold host names and raw command output
+                return host_report.report_deploy(self.c, result, what, f"the step {step} failed{f' {code[0]}' if code else ''}; the output is in the terminal it ran in")
+        host_report.report_deploy(self.c, "kept", what)
 
 
 class Fatal(Exception):

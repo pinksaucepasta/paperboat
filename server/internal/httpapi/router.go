@@ -40,7 +40,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/favorites"
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
-	"github.com/pinksaucepasta/paperboat/server/internal/hosthealth"
 	"github.com/pinksaucepasta/paperboat/server/internal/lazyaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/managedssh"
@@ -97,7 +96,6 @@ type Options struct {
 	ServerNodes            *servernodes.Enroller
 	// Database serves replica-safe reads and the commit position of writes (commit_position.go).
 	Database          *db.DB
-	HostHealth        *hosthealth.Service
 	TestFixtures      *testfixtures.Service
 	OperatorReporting *operatorreporting.Service
 	OperatorAnalytics *posthogquery.Service
@@ -142,7 +140,6 @@ type Options struct {
 	EdgeControl              http.Handler
 	EdgeControlAdmin         *controlplane.EdgeService
 	StatusNodesToken         string
-	HealthReportToken        string
 	Enrollment               *controlplane.EnrollmentService
 	ConfigAssignments        *controlplane.ConfigAssignmentService
 	ConfigCredentials        *controlplane.ConfigCredentialService

@@ -37,6 +37,7 @@ type relayNodeRow struct {
 
 type relayNodeEntry struct {
 	at   time.Time
+	seq  uint64 // policyCache.begin before the read: a notice for the account since then ends the entry
 	rows []relayNodeRow
 }
 
@@ -54,9 +55,10 @@ func (s *NetworkService) relayNodes(ctx context.Context, conn dbConn, account st
 	s.nodes.mu.Lock()
 	e, ok := s.nodes.entries[account]
 	s.nodes.mu.Unlock()
-	if ok && now.Sub(e.at) >= 0 && now.Sub(e.at) < relayNodeTTL {
+	if ok && now.Sub(e.at) >= 0 && now.Sub(e.at) < relayNodeTTL && !s.cache.noticed(e.seq, "account:"+account) {
 		return e.rows, nil
 	}
+	seq, _ := s.cache.begin()
 	rows, err := conn.QueryContext(ctx, `SELECT id,node_generation,process_epoch,region,failure_domain,array_to_json(roles),array_to_json(transports),coalesce(endpoint_host,''),coalesce(endpoint_tcp_port,0),coalesce(endpoint_quic_port,0),state,last_heartbeat_at,registry_expires_at,capacity_used,capacity_observed_at,drain_deadline,tls_spki_sha256,
  EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.node_id=control_tunnel_nodes.id AND i.scope_kind IN ('account','team')),
  roles @> ARRAY['relay']::text[] AND transports @> ARRAY['derp_quic']::text[],
@@ -83,7 +85,7 @@ func (s *NetworkService) relayNodes(ctx context.Context, conn dbConn, account st
 	if s.nodes.entries == nil || len(s.nodes.entries) >= maxRelayNodeAccounts {
 		s.nodes.entries = freshRelayNodes(s.nodes.entries, now)
 	}
-	s.nodes.entries[account] = relayNodeEntry{at: now, rows: slices.Clip(out)}
+	s.nodes.entries[account] = relayNodeEntry{at: now, seq: seq, rows: slices.Clip(out)}
 	s.nodes.mu.Unlock()
 	return out, nil
 }

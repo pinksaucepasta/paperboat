@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
+	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 )
 
 // relayLoadFixture is one account with relay nodes added by add; candidates reads the account's relay candidates.
@@ -162,5 +163,63 @@ func TestRelayCandidatesLeaveOutRelayAboveLoadWithHysteresis(t *testing.T) {
 	f.clear(a)
 	if got := f.candidates(region); !slices.Equal(got, []string{a, b}) {
 		t.Fatalf("candidates %v after the row cleared, want both", got)
+	}
+}
+
+// An own relay's changed address reaches its machines with the account's notice: the kept relay rows end, and the answer differs from
+// the one a machine holds, so it is signed again.
+func TestRelayAddressChangeReachesTheNextAnswerOnPostgres(t *testing.T) {
+	f := newRelayLoadFixture(t)
+	ctx := context.Background()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := f.store.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, f.account)
+	t.Cleanup(func() { exec(`DELETE FROM paperboat.users WHERE id=$1`, f.account) })
+	relay := "moves_" + f.suffix
+	f.add(relay, "moves_region_"+f.suffix, nil)
+	// read is what the next answer is signed from; the fixture's clock stands still, so only a notice ends the kept rows.
+	read := func() (address string, digest [32]byte) {
+		t.Helper()
+		nodes, err := f.service.relayNodes(ctx, f.account, f.now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range nodes {
+			if n.id == relay {
+				address = n.ingressIPv4.String
+				nodes = []relayNodeRow{n}
+				break
+			}
+		}
+		return address, answerDigest(peernetwork.Configuration{}, nodes, "")
+	}
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, listening := f.service.cache.begin(); listening {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the listener did not attach")
+		}
+	}
+	_, before := read()
+	exec(`UPDATE paperboat.control_tunnel_nodes SET public_ingress_ipv4='192.0.2.20',public_ingress_verified_at=now() WHERE id=$1`, relay)
+	if address, _ := read(); address != "" {
+		t.Fatalf("the relay rows are not kept between requests: %q", address)
+	}
+	exec(`SELECT paperboat.publish_account_topic(ARRAY[$1],'peer_network')`, f.account)
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if address, digest := read(); address == "192.0.2.20" {
+			if digest == before {
+				t.Fatal("a machine that holds the old address is answered unchanged")
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the notice did not end the kept relay rows")
+		}
 	}
 }

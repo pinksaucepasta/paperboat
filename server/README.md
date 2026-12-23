@@ -173,7 +173,7 @@ Optional features (each group all or nothing): GitHub OAuth for config sync
 (`PAPERBOAT_RESEND_API_KEY`, `PAPERBOAT_MAIL_RECORD_ONLY`, `PAPERBOAT_MAIL_ABUSE_MAILBOX`), Team
 Inbox receipts (below), the GitHub App (`PAPERBOAT_GITHUB_APP_ID`, `PAPERBOAT_GITHUB_APP_SLUG`),
 GlitchTip error reporting (`PAPERBOAT_SENTRY_*`), PostHog (`PAPERBOAT_POSTHOG_*`), operator tokens
-(`PAPERBOAT_STATUS_NODES_TOKEN`, `PAPERBOAT_HEALTH_REPORT_TOKEN`,
+(`PAPERBOAT_STATUS_NODES_TOKEN`,
 `PAPERBOAT_CONSOLE_CLIENT_IP_KEY`), `PAPERBOAT_OPERATOR_EMAIL`, regional server nodes
 (`PAPERBOAT_REGIONAL_*`), release authority keys (`PAPERBOAT_RELEASE_AUTHORITY_*`) and test
 fixtures (`PAPERBOAT_TEST_FIXTURES_TOKEN`: names under `smoke.<domain>` in the certificate zone).

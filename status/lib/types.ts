@@ -24,7 +24,17 @@ export interface Env {
   /** var and secret: the server's managed node inventory (components of the relays and edges) and its bearer token */
   STATUS_NODES_URL?: string
   STATUS_NODES_TOKEN?: string
-  /** secret: where canary alert mail goes (the account owner); alert mail is off without it. Sender and provider are the MAIL_* settings above */
+  /** secret: JSON {"server"|"db"|"console"|"deploy": "<key>"}: our own machines and the deploy scripts, each able to report only about itself (lib/hub.ts) */
+  HOST_KEYS?: string
+  /** secret: the GitHub webhook's secret (POST /api/github); the route is absent without it */
+  GITHUB_WEBHOOK_SECRET?: string
+  /** var and secret: the error tracker's issue list (.../api/0/organizations/<org>/issues/) and a read-only token */
+  ERRORS_URL?: string
+  ERRORS_TOKEN?: string
+  /** vars: the Cloudflare Access team and application audience that guard /problems; the page is absent without them */
+  ACCESS_TEAM?: string
+  ACCESS_AUD?: string
+  /** secret: where problem mail goes (lib/problems.ts RULES); it is off without it. Sender and provider are the MAIL_* settings above */
   ALERT_MAIL_TO?: string
   /** secret: bearer token of the read-only alert log (GET /api/alerts); the route is absent without it */
   ALERTS_TOKEN?: string
@@ -40,7 +50,7 @@ export interface Env {
 export const WORKER = "cloudflare"
 /** `vantage`: the one vantage point that decides this unit; "@device" in the catalog means every registered probe device (lib/nodes.ts expands it to one unit per device,
  * `device` names it, `feed` is the unit name that device reports). `host`: set on a unit that is one managed node (lib/nodes.ts): the public page folds those into one row per region, only the admin view lists the host. */
-export interface UnitSpec { id: string; name?: string; vantage: string; slowMs: number; host?: { region: string; region_name: string }; feed?: string; device?: string }
+export interface UnitSpec { id: string; name?: string; vantage: string; slowMs: number; host?: { region: string; region_name: string }; feed?: string; device?: string; line?: boolean }
 /** `nodes`: one unit per managed node of that role, from the server's inventory (lib/nodes.ts), after the fixed `units`. */
 export interface NodeUnits { role: "edge" | "relay"; vantage: string; slowMs: number }
 /** `admin`: decided from the probe device, listed only in the admin view and in our alerts, never on the public page or in incidents. */

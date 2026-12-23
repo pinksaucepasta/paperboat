@@ -223,6 +223,7 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 			// tunnelHost is the node's published carrier-tunnel name, empty when it has none (selfhost.TunnelHostSQL).
 			tunnelHost string
 			tcp, quic  int64
+			address    string // verified, of a workspace's own edge
 			// terminal: browser terminals may use this carrier, which only Paperboat's managed edges allow.
 			terminal bool
 		}
@@ -238,7 +239,7 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 			var picked []edgeRow
 			for rows.Next() {
 				edge := edgeRow{terminal: terminal}
-				if err = rows.Scan(&edge.node, &edge.epoch, &edge.region, &edge.endpoint, &edge.browserHost, &edge.tcp, &edge.quic, &edge.pin, &edge.chain, &edge.tunnelHost); err != nil {
+				if err = rows.Scan(&edge.node, &edge.epoch, &edge.region, &edge.endpoint, &edge.browserHost, &edge.tcp, &edge.quic, &edge.pin, &edge.chain, &edge.tunnelHost, &edge.address); err != nil {
 					return nil, err
 				}
 				if edge.tcp < 1 || edge.tcp > 65535 || edge.quic < 1 || edge.quic > 65535 || connectorprotocol.ValidateOpaqueEpoch(edge.epoch) != nil {
@@ -322,7 +323,7 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 			binding := runtimewire.Binding{AccountID: proof.UserID, HostID: proof.MachineID, TunnelID: route, ConnectorID: proof.MachineID, SessionID: sessionID, ProcessGeneration: request.WorkerGeneration, ConfigGeneration: uint64(revision), RouteID: route, RouteGeneration: uint64(revision), InstallationGeneration: request.InstallationGeneration, EdgeNodeID: edge.node, EdgeProcessEpoch: edge.epoch, EdgeCarrierServerSPKISHA256: edge.pin, EdgeCarrierServerCertificateChainPEM: edge.chain, MachineIdentityPublicKey: publicKey, MachineIdentityThumbprint: thumb}
 			encoded, _ := json.Marshal(binding)
 			hash := sha256.Sum256(encoded)
-			admission := runtimewire.Admission{Schema: runtimewire.Schema, Binding: binding, AttachmentGeneration: rowGeneration, ConfigContentHash: "sha256:" + hex.EncodeToString(hash[:]), EdgeEndpoints: edgeEndpoints(edge.endpoint, edge.tcp, edge.quic, edge.tunnelHost), Hostname: host, RouteKind: "runtime_https_wss", RouteRevision: uint64(revision), ExpiresAt: admission.Deadline(time.Now(), s.admissionLifetime())}
+			admission := runtimewire.Admission{Schema: runtimewire.Schema, Binding: binding, AttachmentGeneration: rowGeneration, ConfigContentHash: "sha256:" + hex.EncodeToString(hash[:]), EdgeEndpoints: edgeEndpoints(edge.endpoint, edge.tcp, edge.quic, edge.tunnelHost), EdgeAddress: edge.address, Hostname: host, RouteKind: "runtime_https_wss", RouteRevision: uint64(revision), ExpiresAt: admission.Deadline(time.Now(), s.admissionLifetime())}
 			if same && connected[edge.node] {
 				admission.ExpiresAt = connectedDeadline
 			}
@@ -1021,7 +1022,7 @@ ORDER BY g.tunnel_id`, proof.MachineID, proof.UserID)
 // from heartbeat records without locking them (lib/reversetunnel/agentpool.go); Headscale clients choose a DERP region
 // from the map it serves (hscontrol/derp/derp.go).
 func edgeSelectQuery(eligible string) string {
-	return `SELECT n.id,n.process_epoch,coalesce(n.region,''),n.carrier_endpoint_host,coalesce(n.endpoint_host,''),n.carrier_endpoint_tcp_port,n.carrier_endpoint_quic_port,n.carrier_server_spki_sha256,n.carrier_server_certificate_chain_pem,` + selfhost.TunnelHostSQL("n") + `
+	return `SELECT n.id,n.process_epoch,coalesce(n.region,''),n.carrier_endpoint_host,coalesce(n.endpoint_host,''),n.carrier_endpoint_tcp_port,n.carrier_endpoint_quic_port,n.carrier_server_spki_sha256,n.carrier_server_certificate_chain_pem,` + selfhost.TunnelHostSQL("n") + `,paperboat.own_edge_address_v1(n.id)
 FROM control_tunnel_nodes n LEFT JOIN machine_edge_placements p ON p.machine_id=$3 AND p.account_id=$1
 AND p.installation_generation=$4 AND p.worker_generation=$5 AND p.observed_at>now()-interval '2 minutes'
 LEFT JOIN workspace_edge_sets ws ON ws.scope_kind=CASE WHEN $6::text IS NULL THEN 'account' ELSE 'team' END AND ws.scope_id=COALESCE($6::text,$1)

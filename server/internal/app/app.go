@@ -47,7 +47,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/favorites"
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
-	"github.com/pinksaucepasta/paperboat/server/internal/hosthealth"
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/inboxdispatch"
 	"github.com/pinksaucepasta/paperboat/server/internal/inspectaccess"
@@ -841,7 +840,6 @@ func New(opts Options) (*App, error) {
 		OperatorInfrastructure:   infrastructureService,
 		ServerNodes:              newServerNodeEnroller(store, opts.Config),
 		Database:                 store,
-		HostHealth:               hosthealth.NewService(store),
 		TestFixtures:             fixturesService,
 		OperatorReporting:        reportingService,
 		OperatorMoney:            moneyService(stripeClient, store),
@@ -878,7 +876,6 @@ func New(opts Options) (*App, error) {
 		EdgeControl:              edgeControlHandler,
 		EdgeControlAdmin:         edgeControlService,
 		StatusNodesToken:         opts.Config.Secrets.StatusNodesToken,
-		HealthReportToken:        opts.Config.Secrets.HealthReportToken,
 		Enrollment:               enrollmentService,
 		ConfigAssignments:        configAssignmentService,
 		ConfigCredentials:        configCredentialService,
@@ -1109,6 +1106,11 @@ func New(opts Options) (*App, error) {
 		probe, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		_ = selfhostService.ReconcileIngress(probe) // failures are reported inside, per installation
+		recheck, cancelRecheck := context.WithTimeout(ctx, 15*time.Second)
+		defer cancelRecheck()
+		if err := selfhostService.RecheckIngress(recheck); err != nil && ctx.Err() == nil {
+			slog.WarnContext(ctx, "selfhost_ingress_recheck_failed", "error", err)
+		}
 		return nil
 	}), progress))
 	// Managed edges are verified the same way, so a new or re-addressed node serves without an operator's click.

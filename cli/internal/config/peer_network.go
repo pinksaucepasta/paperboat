@@ -272,6 +272,10 @@ func (s ProfileStore) RemoveSupersededPeerNetworkFiles(issuer, accountID, endpoi
 	return failed
 }
 
+// unflushedTrust holds the trust files whose last write failed. It may have failed after the rename, at the directory
+// flush, so equal content does not prove the file is on the disk.
+var unflushedTrust sync.Map
+
 // SavePeerLocalTrust replaces the persisted local trust with data, atomically, mode 0600.
 func (s ProfileStore) SavePeerLocalTrust(issuer, accountID, endpointID string, data []byte) error {
 	path, err := s.peerLocalTrustPath(issuer, accountID, endpointID)
@@ -279,13 +283,20 @@ func (s ProfileStore) SavePeerLocalTrust(issuer, accountID, endpointID string, d
 		return err
 	}
 	// Every renewal confirms the trust, about once a minute; it rarely changes.
-	if held, err := readOwnerFile(path, len(data)); err == nil && held != nil && bytes.Equal(held, data) {
-		return nil
+	if _, unflushed := unflushedTrust.Load(path); !unflushed {
+		if held, err := readOwnerFile(path, len(data)); err == nil && held != nil && bytes.Equal(held, data) {
+			return nil
+		}
 	}
 	if err := os.MkdirAll(s.Path, 0o700); err != nil {
 		return err
 	}
-	return atomicWrite(path, data, 0o600)
+	if err := atomicWrite(path, data, 0o600); err != nil {
+		unflushedTrust.Store(path, true)
+		return err
+	}
+	unflushedTrust.Delete(path)
+	return nil
 }
 
 // LoadPeerLocalTrust reads the persisted local trust of at most limit bytes; nil when none.
