@@ -2,7 +2,6 @@ package operator
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -13,11 +12,9 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/releases"
-	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 )
 
-// The operator Fleet page: which pb version every machine runs, how far each release rollout got and which machines
-// are offline. Everything but the rollout chart is read live from user_machines (reporter_version, written by every
+// The Releases page: which pb version every machine runs and how far each release rollout got. Everything but the rollout chart is read live from user_machines (reporter_version, written by every
 // heartbeat), its update observation and release_authority_bundles; the chart reads fleet_version_daily, one row per
 // day, platform and version (SnapshotFleet). Prior art: teleport lib/web/managed_updates.go (agent version counts per
 // rollout) and tailscale tailcfg Hostinfo.IPNVersion (the client reports its own version).
@@ -34,15 +31,6 @@ const (
  AND t.version=` + fleetVersion + ` AND t.sha256=m.reporter_sha256)`
 	fleetOnline = `(m.online AND m.state='online' AND m.last_seen_at>now()-($1*interval '1 microsecond'))`
 )
-
-// Offline buckets by how long ago the machine was last seen.
-var fleetBuckets = []struct{ name, where string }{
-	{"under_1_day", `m.last_seen_at>now()-interval '1 day'`},
-	{"1_to_7_days", `m.last_seen_at<=now()-interval '1 day' AND m.last_seen_at>now()-interval '7 days'`},
-	{"7_to_30_days", `m.last_seen_at<=now()-interval '7 days' AND m.last_seen_at>now()-interval '30 days'`},
-	{"over_30_days", `m.last_seen_at<=now()-interval '30 days'`},
-	{"never_seen", `m.last_seen_at IS NULL`},
-}
 
 // unverifiedPrefix labels, in fleet_version_daily, the machines whose build is not a signed release target: the chart
 // orders versions, and a prefixed one has no order, so a custom build cannot count as updated by claiming a version.
@@ -111,23 +99,6 @@ type FleetBuilds struct {
 	Versions int64 `json:"versions"`
 }
 
-// FleetSelfHostedKind counts customer-installed relays or edges: registered, online now (the installation is ready)
-// and reporting (its node sent a capacity report, which carries its traffic, within the node stale window).
-type FleetSelfHostedKind struct {
-	Registered int64 `json:"registered"`
-	Online     int64 `json:"online"`
-	Reporting  int64 `json:"reporting"`
-}
-
-// FleetSelfHosted counts nodes owned by teams and accounts; the operator's own (global) installations belong on
-// Infrastructure. Counts only: no node names, hosts or addresses.
-type FleetSelfHosted struct {
-	Relays   FleetSelfHostedKind `json:"relays"`
-	Edges    FleetSelfHostedKind `json:"edges"`
-	Teams    int64               `json:"teams"`
-	Accounts int64               `json:"accounts"`
-}
-
 type FleetVersions struct {
 	ObservedAt   time.Time         `json:"observed_at"`
 	Machines     int64             `json:"machines"`
@@ -139,7 +110,6 @@ type FleetVersions struct {
 	Versions     []FleetVersionRow `json:"versions"`
 	Failures     []FleetFailure    `json:"failures"`
 	NonOfficial  FleetBuilds       `json:"non_official"`
-	SelfHosted   FleetSelfHosted   `json:"self_hosted"`
 }
 
 func (s *Service) readFleetVersions(ctx context.Context, tx *db.Tx) (FleetVersions, error) {
@@ -207,41 +177,7 @@ func (s *Service) readFleetVersions(ctx context.Context, tx *db.Tx) (FleetVersio
 		}
 	}
 	out.NonOfficial.Versions = int64(len(versions))
-	if out.Failures, err = fleetFailures(ctx, tx); err != nil {
-		return out, err
-	}
-	out.SelfHosted, err = s.fleetSelfHosted(ctx, tx)
-	return out, err
-}
-
-// fleetSelfHosted counts the active customer installations (scope account or team, as the traffic page does); a
-// capability of relay is a relay, anything else an edge. A role its owner turned off is not one.
-func (s *Service) fleetSelfHosted(ctx context.Context, tx *db.Tx) (FleetSelfHosted, error) {
-	var out FleetSelfHosted
-	rows, err := tx.Query(ctx, `SELECT i.capability='relay',count(*),count(*) FILTER(WHERE `+selfhost.InstallationReadySQL+`),
- count(*) FILTER(WHERE EXISTS(SELECT 1 FROM node_capacity c WHERE c.node_id=i.node_id AND c.reported_at>now()-($1*interval '1 microsecond')))
- FROM selfhost_installations i JOIN control_tunnel_nodes n ON n.id=i.node_id LEFT JOIN selfhost_servers v ON v.server_id=i.server_id
- WHERE i.state='active' AND i.scope_kind IN ('account','team') AND coalesce(CASE i.capability WHEN 'relay' THEN v.runs_relay ELSE v.runs_tunnels END,true) GROUP BY 1`, s.nodeStaleAfter.Microseconds())
-	if err != nil {
-		return out, err
-	}
-	for rows.Next() {
-		var relay bool
-		var k FleetSelfHostedKind
-		if err := rows.Scan(&relay, &k.Registered, &k.Online, &k.Reporting); err != nil {
-			return out, closeRowsError(rows, err)
-		}
-		if relay {
-			out.Relays = k
-		} else {
-			out.Edges = k
-		}
-	}
-	if err := closeRowsError(rows, rows.Err()); err != nil {
-		return out, err
-	}
-	err = tx.QueryRow(ctx, `SELECT count(DISTINCT scope_id) FILTER(WHERE scope_kind='team'),count(DISTINCT scope_id) FILTER(WHERE scope_kind='account')
- FROM selfhost_installations WHERE state='active' AND scope_kind IN ('account','team')`).Scan(&out.Teams, &out.Accounts)
+	out.Failures, err = fleetFailures(ctx, tx)
 	return out, err
 }
 
@@ -312,7 +248,22 @@ const fleetRolloutLimit = 8
 
 // readFleetRollouts reads the signed release decisions (newest first), then counts the live fleet against each.
 func (s *Service) readFleetRollouts(ctx context.Context, tx *db.Tx) (FleetRollouts, error) {
-	out := FleetRollouts{ObservedAt: time.Now().UTC(), Rollouts: []FleetRollout{}}
+	releases, err := readReleases(ctx, tx)
+	if err != nil {
+		return FleetRollouts{}, err
+	}
+	out := FleetRollouts{ObservedAt: time.Now().UTC(), Rollouts: releases[:min(len(releases), fleetRolloutLimit)]}
+	for i := range out.Rollouts {
+		if err := s.fillRollout(ctx, tx, &out.Rollouts[i]); err != nil {
+			return out, err
+		}
+	}
+	return out, nil
+}
+
+// readReleases lists the releases of the last 400 days that were rolled out, the newest first, without any machines.
+func readReleases(ctx context.Context, tx *db.Tx) ([]FleetRollout, error) {
+	out := []FleetRollout{}
 	rows, err := tx.Query(ctx, `SELECT version,platform,action,issued_at,coalesce((payload->>'rollout_percentage')::int,0)
  FROM release_authority_bundles WHERE issued_at>now()-interval '400 days' ORDER BY issued_at,policy_revision LIMIT 5000`)
 	if err != nil {
@@ -347,24 +298,31 @@ func (s *Service) readFleetRollouts(ctx context.Context, tx *db.Tx) (FleetRollou
 	}
 	for _, r := range byVersion {
 		if !r.StartedAt.IsZero() {
-			out.Rollouts = append(out.Rollouts, *r)
+			sort.Strings(r.Platforms)
+			out = append(out, *r)
 		}
 	}
-	sort.Slice(out.Rollouts, func(i, j int) bool { return out.Rollouts[i].StartedAt.After(out.Rollouts[j].StartedAt) })
-	if len(out.Rollouts) > fleetRolloutLimit {
-		out.Rollouts = out.Rollouts[:fleetRolloutLimit]
-	}
-	for i := range out.Rollouts {
-		sort.Strings(out.Rollouts[i].Platforms)
-		if err := s.fillRollout(ctx, tx, &out.Rollouts[i]); err != nil {
-			return out, err
-		}
-	}
+	sort.Slice(out, func(i, j int) bool { return out[i].StartedAt.After(out[j].StartedAt) })
 	return out, nil
 }
 
-// fillRollout counts the machines of the release's platforms against its version.
+// fillRollout counts the machines, the failures and the days of the release.
 func (s *Service) fillRollout(ctx context.Context, tx *db.Tx, r *FleetRollout) error {
+	target, ordered := versionKey(r.Version)
+	if !ordered {
+		return nil
+	}
+	if err := s.countMachines(ctx, tx, r); err != nil {
+		return err
+	}
+	if err := s.fillRolloutFailures(ctx, tx, r, target); err != nil {
+		return err
+	}
+	return s.fillRolloutSeries(ctx, tx, r, target)
+}
+
+// countMachines counts the machines of the release's platforms against its version.
+func (s *Service) countMachines(ctx context.Context, tx *db.Tx, r *FleetRollout) error {
 	target, ordered := versionKey(r.Version)
 	if !ordered {
 		return nil
@@ -393,13 +351,7 @@ func (s *Service) fillRollout(ctx context.Context, tx *db.Tx, r *FleetRollout) e
 			r.Updated += n
 		}
 	}
-	if err := closeRowsError(rows, rows.Err()); err != nil {
-		return err
-	}
-	if err := s.fillRolloutFailures(ctx, tx, r, target); err != nil {
-		return err
-	}
-	return s.fillRolloutSeries(ctx, tx, r, target)
+	return closeRowsError(rows, rows.Err())
 }
 
 // fillRolloutFailures counts machines that tried this release and ended failed or rolled back while still older.
@@ -469,114 +421,6 @@ func (s *Service) fillRolloutSeries(ctx context.Context, tx *db.Tx, r *FleetRoll
 		}
 	}
 	return closeRowsError(rows, rows.Err())
-}
-
-type FleetBucket struct {
-	Bucket   string `json:"bucket"`
-	Machines int64  `json:"machines"`
-}
-
-type FleetOfflineMachine struct {
-	ID           string     `json:"id"`
-	Alias        string     `json:"alias"`
-	Platform     string     `json:"platform"`
-	Architecture string     `json:"architecture"`
-	Version      string     `json:"version"`
-	State        string     `json:"state"`
-	AccountID    string     `json:"account_id"`
-	TeamID       string     `json:"team_id,omitempty"`
-	LastSeenAt   *time.Time `json:"last_seen_at,omitempty"`
-	Bucket       string     `json:"bucket"`
-}
-
-type FleetOffline struct {
-	Counted
-	Machines  int64                 `json:"fleet_machines"`
-	Offline   int64                 `json:"offline"`
-	Buckets   []FleetBucket         `json:"buckets"`
-	Items     []FleetOfflineMachine `json:"items"`
-	NextAfter string                `json:"next_after,omitempty"`
-}
-
-// readFleetOffline lists the offline machines (filter: bucket, platform, version, q), longest unseen first, paged by
-// offset. The buckets count the whole fleet, whatever the filter.
-func (s *Service) readFleetOffline(ctx context.Context, tx *db.Tx, target, after string, limit int) (FleetOffline, error) {
-	out := FleetOffline{Buckets: []FleetBucket{}, Items: []FleetOfflineMachine{}}
-	f, err := parseFilter(target, "bucket", "platform", "version", "q")
-	offset, convErr := strconv.Atoi(after)
-	if after == "" {
-		offset, convErr = 0, nil
-	}
-	known := f["bucket"] == ""
-	for _, b := range fleetBuckets {
-		known = known || f["bucket"] == b.name
-	}
-	if err != nil || convErr != nil || offset < 0 || !known || !oneOf(f["platform"], "linux", "darwin", "windows") {
-		return out, ErrInvalid
-	}
-	stale := s.hostStaleAfter.Microseconds()
-	bucketCase, filter := `CASE`, ``
-	for _, b := range fleetBuckets {
-		bucketCase += ` WHEN ` + b.where + ` THEN '` + b.name + `'`
-		if f["bucket"] == b.name {
-			filter = ` AND (` + b.where + `)`
-		}
-	}
-	bucketCase += ` ELSE 'never_seen' END`
-	offline := ` AND NOT ` + fleetOnline
-	crows, err := tx.Query(ctx, `SELECT `+bucketCase+`,count(*)`+fleetMachines+offline+` GROUP BY 1`, stale)
-	if err != nil {
-		return out, err
-	}
-	seen := map[string]int64{}
-	for crows.Next() {
-		var name string
-		var n int64
-		if err := crows.Scan(&name, &n); err != nil {
-			return out, closeRowsError(crows, err)
-		}
-		seen[name] = n
-		out.Offline += n
-	}
-	if err := closeRowsError(crows, crows.Err()); err != nil {
-		return out, err
-	}
-	for _, b := range fleetBuckets {
-		out.Buckets = append(out.Buckets, FleetBucket{Bucket: b.name, Machines: seen[b.name]})
-	}
-	if err := tx.QueryRow(ctx, `SELECT count(*)`+fleetMachines).Scan(&out.Machines); err != nil {
-		return out, err
-	}
-	where := fleetMachines + offline + filter + ` AND ($2='' OR m.platform=$2) AND ($3='' OR ` + fleetVersion + `=$3)
- AND ($4='' OR m.id ILIKE $4 ESCAPE '\' OR m.alias ILIKE $4 ESCAPE '\' OR m.user_id ILIKE $4 ESCAPE '\' OR m.owner_team_id ILIKE $4 ESCAPE '\')`
-	args := []any{stale, f["platform"], f["version"], contains(f["q"])}
-	if out.Counted, err = countRows(ctx, tx, strings.TrimPrefix(where, " FROM "), args...); err != nil {
-		return out, err
-	}
-	rows, err := tx.Query(ctx, `SELECT m.id,m.alias,m.platform,m.architecture,`+fleetVersion+`,m.state,m.user_id,coalesce(m.owner_team_id,''),least(m.last_seen_at,now()),`+bucketCase+where+
-		` ORDER BY m.last_seen_at ASC NULLS FIRST,m.id LIMIT $5 OFFSET $6`, append(args, limit, offset)...)
-	if err != nil {
-		return out, err
-	}
-	for rows.Next() {
-		var m FleetOfflineMachine
-		var seenAt sql.NullTime
-		if err := rows.Scan(&m.ID, &m.Alias, &m.Platform, &m.Architecture, &m.Version, &m.State, &m.AccountID, &m.TeamID, &seenAt, &m.Bucket); err != nil {
-			return out, closeRowsError(rows, err)
-		}
-		if seenAt.Valid {
-			t := seenAt.Time.UTC()
-			m.LastSeenAt = &t
-		}
-		out.Items = append(out.Items, m)
-	}
-	if err := closeRowsError(rows, rows.Err()); err != nil {
-		return out, err
-	}
-	if next := offset + len(out.Items); len(out.Items) == limit && int64(next) < out.Total {
-		out.NextAfter = strconv.Itoa(next)
-	}
-	return out, nil
 }
 
 // SnapshotFleet rewrites today's rows of fleet_version_daily from the live fleet (the last write of a day stays), and

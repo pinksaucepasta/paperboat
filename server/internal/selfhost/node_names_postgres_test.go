@@ -130,7 +130,7 @@ func TestGlobalNodeRecordsBeforeClaimPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	var host, addresses string
-	if err = f.service.database.SQL().QueryRowContext(t.Context(), `SELECT metadata->>'endpoint_host',metadata->>'dns_addresses' FROM paperboat.audit_events WHERE event_type='selfhost.installation_removed' AND resource_id=$1 AND actor_user_id=$2 AND metadata->>'node_id'=$3 AND metadata->>'name'='named' AND activity_workspace_id IS NULL`, installs[0].InstallationID, f.owner, installs[0].NodeID).Scan(&host, &addresses); err != nil || host != name || addresses != `["`+v6+`", "93.184.216.36"]` {
+	if err = f.service.database.SQL().QueryRowContext(t.Context(), `SELECT metadata->>'endpoint_host',metadata->>'dns_addresses' FROM paperboat.audit_events WHERE event_type='server.removed' AND resource_id=$1 AND actor_user_id=$2 AND metadata->>'node_id'=$3 AND metadata->>'name'='named' AND activity_workspace_id IS NULL`, installs[0].InstallationID, f.owner, installs[0].NodeID).Scan(&host, &addresses); err != nil || host != name || addresses != `["`+v6+`", "93.184.216.36"]` {
 		t.Fatalf("removal audit: %q %q %v", host, addresses, err)
 	}
 	if err = f.service.Names.Sync(t.Context()); err != nil {
@@ -271,7 +271,7 @@ func TestGlobalNodeRecordsBeforeClaimPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	var workspace, target sql.NullString
-	if err = f.service.database.SQL().QueryRowContext(t.Context(), `SELECT activity_workspace_id,activity_target_name FROM paperboat.audit_events WHERE event_type='selfhost.installation_removed' AND resource_id=$1`, installs[0].InstallationID).Scan(&workspace, &target); err != nil || workspace.String != "personal:"+f.owner || target.String != "customer-host" {
+	if err = f.service.database.SQL().QueryRowContext(t.Context(), `SELECT activity_workspace_id,activity_target_name FROM paperboat.audit_events WHERE event_type='server.removed' AND resource_id=$1`, installs[0].InstallationID).Scan(&workspace, &target); err != nil || workspace.String != "personal:"+f.owner || target.String != "customer-host" {
 		t.Fatalf("customer removal activity: %v %v %v", workspace, target, err)
 	}
 }

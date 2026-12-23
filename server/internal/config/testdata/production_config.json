@@ -1,14 +1,16 @@
 {
  "log_level": "INFO",
  "mail": {
-  "endpoint": "https://api.resend.com/emails",
+  "smtp_host": "smtp.example.test",
+  "smtp_port": 465,
+  "smtp_username": "mail-user",
+  "smtp_idempotency_header": "Example-Idempotency-Key",
   "from": "Paperboat <noreply@mail.example-site.test>",
   "console_origin": "https://app.example-site.test",
   "site_url": "https://example-site.test",
   "invitation_lifetime_seconds": 2592000,
   "invitation_mail_dedup_seconds": 86400,
-  "abuse_mailbox": "abuse@mail.example-site.test",
-  "record_only": true
+  "abuse_mailbox": "abuse@mail.example-site.test"
  },
  "analytics": {
   "posthog_host": "https://eu.posthog.com",
@@ -469,8 +471,6 @@
   "superseded_mesh_entries": 3600000000000,
   "recordings": 7776000000000000,
   "node_capacity_daily": 7776000000000000,
-  "traffic_hourly": 691200000000000,
-  "traffic_daily": 34560000000000000,
   "fleet_daily": 34560000000000000,
   "ended_announcements": 7776000000000000,
   "deleted_teams": 2592000000000000,
@@ -493,10 +493,6 @@
   "disk_quota_mb": 2048,
   "max_key_generations": 100
  },
- "notifications": {
-  "receipt_email_endpoint": "",
-  "receipt_email_from": ""
- },
  "providers": {
   "workos": {
    "base_url": "https://api.workos.com"
@@ -516,7 +512,7 @@
   "max_pending_approvals": 20
  },
  "secrets": {
-  "resend_api_key": "re_placeholder",
+  "smtp_password": "smtp-password-placeholder",
   "sentry_api_token": "sntrys_placeholder",
   "posthog_personal_api_key": "phx_placeholder",
   "status_nodes_token": "status-nodes-token-placeholder-0123456789",
@@ -539,8 +535,7 @@
    "current:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
   ],
   "diagnostics_access_key": "diagnostics-access",
-  "diagnostics_secret_key": "diagnostics-secret-placeholder",
-  "receipt_email_token": ""
+  "diagnostics_secret_key": "diagnostics-secret-placeholder"
  },
  "release_directory": "/srv/paperboat-releases/current",
  "release_base_url": "https://get.example.test",

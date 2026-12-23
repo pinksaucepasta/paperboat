@@ -104,7 +104,7 @@ export const POLLS = [
   poll("inspector/credentials/:id/renew", 15, "lib/inspector/channel.ts", ["/previews/[id]/inspect", "/tunnels/[id]/inspect"]),
 ]
 // timers that make no HTTP request; request-files.tsx asks the sender's machine over the page's encrypted channel
-export const NOT_HTTP = ["lib/use-now.ts", "lib/inspector/feed.ts", "components/files/request-files.tsx"]
+export const NOT_HTTP = ["lib/inspector/feed.ts", "components/files/request-files.tsx"]
 // Requests the server holds until something changes (lib/presence-live.ts), at most `seconds`: one after the other, not a poll.
 export const HELD = { "/api/v1/machines/events": 25 }
 

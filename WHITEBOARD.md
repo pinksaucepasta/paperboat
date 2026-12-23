@@ -202,8 +202,8 @@ WorkOSVerificationError{Reason:"email_not_verified"} has HTTPStatus 0, so the ca
 - Future: emailed one-time code to confirm account deletion. Today an existing browser session can count as a fresh
   sign-in: a plain `/auth/sign-in` silently reuses the AuthKit session and `server/internal/auth/auth.go:237` stamps it
   now (seen live). Lead to verify against real tokens: the WorkOS access token's `auth_time` claim.
-- Unproven (29 Nov): the "account deleted" notice email step of `console-account-delete` (the rehearsal runs mail
-  record-only). Check it in the full E2E with real mail on.
+- Unproven (29 Nov): the "account deleted" notice email step of `console-account-delete` (mail was off
+  in the rehearsal). Check it in the test inbox in the full E2E.
 
 ### Recovery path when a user's WorkOS identity changes (L36)
 Sign-in refuses a new WorkOS subject whose canonical address already has an account (F13-07, no alias merge). If WorkOS ever gives a real user a new subject for the same address (user deleted and recreated), they get email_already_registered with no way back in. Rare; after launch add a support-driven re-link (verified exact-address match, audited).
@@ -229,11 +229,6 @@ host has left (row sizes measured, rows per machine assumed, 20 % free for vacuu
 a year 495 (packed already), finished operations of 7 days 153 (80 with 16-byte ids), usage per hour of 90 days 148 (50 with daily
 sums after 8 days, which loses the older hours), edge authorities 105 (60 with a hashed key), access sessions 94 (55 with 16-byte
 ids), ended previews 83 (50, the same way). All of it: about 26,000 machines. Decided: nothing now.
-
-### Server log: the most frequent line left (23 Dec)
-Answered requests are no longer logged in production (failed and slow ones are). Of the 8,100 lines an hour that remain, 6,100 are
-`endpoint_route_removed` (runtimeattachment/service.go logRemovals), a diagnosis from November that also runs a query per pull with
-removals. Debug level, and the query only when it is on, would leave about 2,000 an hour.
 
 ### From the final launch batch (26 Nov): recorded, after launch
 Measured during the 22-26 Nov fix batch; none makes first use feel broken, so they wait.
@@ -290,8 +285,7 @@ both), whether a team can also lock a feature on, and how it sits next to the ex
 Today the panel changes the Free monthly allowance and a product's allowance, and overrides counts for one workspace. Plan-wide speed
 caps (slow speed after the allowance, relay speed, terminal cap), count limits (machines, previews and tunnels, browser terminals,
 public TCP, viewers) and the team per-seat allowance are server configuration and need a restart. Make all of them editable per plan
-in the panel, audited, and picked up by servers, edges and relays without a restart. Check first whether the panel's team allowance
-field changes a paid team's pool at all (the pool is TeamPerSeatBytes times seats).
+in the panel, audited, and picked up by servers, edges and relays without a restart.
 
 ### Regions per plan (user 2026-11-24)
 

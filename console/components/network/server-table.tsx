@@ -2,7 +2,7 @@
 
 import { closedPorts, updating, type Server } from "@/lib/network"
 import { useNow } from "@/lib/use-now"
-import { StatusDot } from "@/components/machine-status"
+import { StatusDot } from "@/components/status-dot"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { Time } from "@/components/time"
 

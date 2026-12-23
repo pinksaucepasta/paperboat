@@ -1,19 +1,22 @@
+// Package teaminbox implements the inbox: a sender asks to send files to a recipient's machine, and
+// nothing flows until the recipient decides. Service stores the recipient and sender policies and the
+// requests, bounds manifests, and checks the exact machine capability and current team authority under
+// a team lock; Consume makes an approval single-use just before the file-transfer credential is
+// minted. Delivery receipts go out by mail through a worker.
 package teaminbox
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
-	"fmt"
 	"net"
 	"net/mail"
 	"net/netip"
-	"net/smtp"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/smtpmail"
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 )
 
@@ -30,10 +33,10 @@ type SMTPConfig struct {
 	PasswordStored bool   `json:"password_stored"`
 }
 
+// SMTPReceiptSender sends receipts through one mail server: a team's own (NewSMTPReceiptSender) or Paperboat's.
 type SMTPReceiptSender struct {
-	config   SMTPConfig
-	resolver *net.Resolver
-	dialer   net.Dialer
+	Server smtpmail.Server
+	From   string
 }
 
 func NewSMTPReceiptSender(config SMTPConfig) (*SMTPReceiptSender, error) {
@@ -42,7 +45,8 @@ func NewSMTPReceiptSender(config SMTPConfig) (*SMTPReceiptSender, error) {
 		len(config.Username) > 320 || len(config.Password) > 4096 || strings.ContainsAny(config.Username, "\r\n\x00") || !validMailbox(config.FromAddress) {
 		return nil, ErrInvalid
 	}
-	return &SMTPReceiptSender{config: config, resolver: net.DefaultResolver, dialer: net.Dialer{Timeout: 10 * time.Second}}, nil
+	return &SMTPReceiptSender{From: config.FromAddress, Server: smtpmail.Server{Host: config.Host, Port: config.Port, ImplicitTLS: config.TLSMode == "implicit",
+		Username: config.Username, Password: config.Password, Dial: dialPublicSMTP}}, nil
 }
 
 func validMailbox(value string) bool {
@@ -51,6 +55,23 @@ func validMailbox(value string) bool {
 	}
 	parsed, err := mail.ParseAddress(value)
 	return err == nil && parsed.Address == value
+}
+
+// dialPublicSMTP connects to a team's own mail server, and only to a public address: the name is the team's to choose.
+func dialPublicSMTP(ctx context.Context, network, address string) (net.Conn, error) {
+	host, rawPort, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	port, err := strconv.Atoi(rawPort)
+	if err != nil {
+		return nil, err
+	}
+	public, err := publicSMTPAddress(ctx, net.DefaultResolver, host, port)
+	if err != nil {
+		return nil, err
+	}
+	return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, network, public)
 }
 
 func publicSMTPAddress(ctx context.Context, resolver *net.Resolver, host string, port int) (string, error) {
@@ -70,103 +91,19 @@ func firstPublicSMTPAddress(addresses []netip.Addr, port int) (string, error) {
 	return "", errors.New("SMTP hostname has no public address")
 }
 
-func (s *SMTPReceiptSender) SendReceipt(ctx context.Context, message ReceiptMessage) (providerID string, resultErr error) {
-	if message.IdempotencyKey == "" || !safeID.MatchString(message.IdempotencyKey) || !validMailbox(message.To) || strings.ContainsAny(message.Subject, "\r\n\x00") || strings.Contains(message.Text, "\x00") {
+// receiptDeliveryError keeps the mail server's name and answer out of the text; the cause stays reachable.
+type receiptDeliveryError struct{ cause error }
+
+func (receiptDeliveryError) Error() string   { return "receipt email delivery failed" }
+func (e receiptDeliveryError) Unwrap() error { return e.cause }
+
+func (s *SMTPReceiptSender) SendReceipt(ctx context.Context, message ReceiptMessage) (string, error) {
+	if !safeID.MatchString(message.IdempotencyKey) || !validMailbox(message.To) {
 		return "", ErrInvalid
 	}
-	var connection net.Conn
-	var client *smtp.Client
-	clientClosed := false
-	var stopCancel func() bool
-	cancelDone := make(chan struct{})
-	var cancelCloseErr error
-	defer func() {
-		canceledClose := false
-		if stopCancel != nil && !stopCancel() {
-			<-cancelDone
-			canceledClose = true
-		}
-		var closeErr error
-		switch {
-		case canceledClose:
-			closeErr = cancelCloseErr
-		case client != nil && !clientClosed:
-			closeErr = client.Close()
-		case connection != nil:
-			closeErr = connection.Close()
-		}
-		if closeErr != nil {
-			resultErr = errors.Join(resultErr, closeErr)
-		}
-		if resultErr != nil {
-			if ctx.Err() != nil {
-				resultErr = errors.Join(resultErr, ctx.Err(), context.Cause(ctx))
-			}
-			resultErr = receiptDeliveryError{cause: resultErr}
-		}
-	}()
-	address, err := publicSMTPAddress(ctx, s.resolver, s.config.Host, s.config.Port)
+	id, err := s.Server.Send(ctx, smtpmail.Message{ID: message.IdempotencyKey, Date: message.Date, From: s.From, To: []string{message.To}, Subject: message.Subject, Text: message.Text})
 	if err != nil {
-		return "", err
+		return "", receiptDeliveryError{cause: err}
 	}
-	connection, err = s.dialer.DialContext(ctx, "tcp", address)
-	if err != nil {
-		return "", err
-	}
-	cancelConnection := connection
-	stopCancel = context.AfterFunc(ctx, func() {
-		defer close(cancelDone)
-		cancelCloseErr = cancelConnection.Close()
-	})
-	deadline := time.Now().Add(30 * time.Second)
-	if contextDeadline, ok := ctx.Deadline(); ok && contextDeadline.Before(deadline) {
-		deadline = contextDeadline
-	}
-	if err = connection.SetDeadline(deadline); err != nil {
-		return "", err
-	}
-	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: s.config.Host}
-	if s.config.TLSMode == "implicit" {
-		tlsConnection := tls.Client(connection, tlsConfig)
-		if err = tlsConnection.HandshakeContext(ctx); err != nil {
-			return "", err
-		}
-		connection = tlsConnection
-	}
-	client, err = smtp.NewClient(connection, s.config.Host)
-	if err != nil {
-		return "", err
-	}
-	connection = nil
-	if s.config.TLSMode == "starttls" {
-		if err = client.StartTLS(tlsConfig); err != nil {
-			return "", err
-		}
-	}
-	if err = client.Auth(smtp.PlainAuth("", s.config.Username, s.config.Password, s.config.Host)); err != nil {
-		return "", err
-	}
-	if err = client.Mail(s.config.FromAddress); err != nil {
-		return "", err
-	}
-	if err = client.Rcpt(message.To); err != nil {
-		return "", err
-	}
-	body, err := client.Data()
-	if err != nil {
-		return "", err
-	}
-	payload := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nMessage-ID: <%s@paperboat>\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n%s\r\n", s.config.FromAddress, message.To, strings.ReplaceAll(message.Subject, "\r", ""), message.IdempotencyKey, message.Text)
-	if _, err = body.Write([]byte(payload)); err != nil {
-		return "", errors.Join(err, body.Close())
-	}
-	if err = body.Close(); err != nil {
-		return "", err
-	}
-	providerID = "smtp:" + message.IdempotencyKey
-	if err = client.Quit(); err != nil {
-		return providerID, err
-	}
-	clientClosed = true
-	return providerID, nil
+	return id, nil
 }

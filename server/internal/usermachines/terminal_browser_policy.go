@@ -181,7 +181,7 @@ WHERE terminal_session_id=$1 AND generation=$7`, sessionID, requested.Audience, 
 		saved.UpdatedAt = s.now().UTC()
 		if s.audit != nil {
 			if err = s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: accountID, ActorType: audit.ActorUser,
-				EventType: "terminal.browser_access_policy_changed", ResourceType: "terminal_session", ResourceID: sessionID,
+				EventType: "terminal.browser_access_changed", ResourceType: "terminal_session", ResourceID: sessionID,
 				Metadata: map[string]any{"audience": requested.Audience, "generation": generation,
 					"allowed_email_count": len(requested.AllowedEmails), "interactive_email_count": len(requested.InteractiveEmails)}}); err != nil {
 				return err

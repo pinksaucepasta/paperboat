@@ -3,7 +3,7 @@
 import { CheckIcon, CircleNotchIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { checkPorts, closedPorts, refreshNetwork, ufwLine, type Server, type ServerPort } from "@/lib/network"
-import { CommandBlock } from "@/components/add-machine-dialog"
+import { CommandBlock } from "@/components/command-block"
 import { ErrorMessage } from "@/components/error-reference"
 import { PanelSection } from "@/components/services/panel-section"
 import { Time } from "@/components/time"

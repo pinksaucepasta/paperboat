@@ -120,7 +120,7 @@ elif cmd == 'serve':
 
 CSV_COLUMNS = ['id', 'occurred_at', 'workspace', 'action', 'result', 'reason', 'actor_kind', 'actor_id', 'actor_email',
                'actor_token_id', 'actor_recipe_id', 'target_kind', 'target_id', 'target_name', 'machine_id', 'machine_name', 'ip',
-               'user_agent', 'request_id', 'details']
+               'user_agent', 'request_id', 'details', 'targets', 'changes']
 
 
 class Check:
@@ -362,8 +362,8 @@ def identity_commands(c, team, member):
 
 def search(c, start, owner):
     """F19-07/08: every filter narrows the log; events carry the documented shape; paging moves on."""
-    items, raw = c.activity('--action', 'team.role', '--since', start)
-    c.step('filter by action finds the 3 role changes', len(items) >= 3 and all(e['action'] == 'team.role' for e in items), raw)
+    items, raw = c.activity('--action', 'member.role_changed', '--since', start)
+    c.step('filter by action finds the 3 role changes', len(items) >= 3 and all(e['action'] == 'member.role_changed' for e in items), raw)
     shape = items[0] if items else {}
     email = shape.get('actor', {}).get('email', '')
     c.step('an event has actor email, IP, user agent, request ID and result',
@@ -371,7 +371,7 @@ def search(c, start, owner):
            and shape.get('request_id') and shape.get('result') == 'success' and shape.get('target', {}).get('kind') == 'team', shape)
     by_actor, raw = c.activity('--actor', email, '--since', start)
     c.step('filter by actor email', by_actor and all(e['actor'].get('email') == email for e in by_actor), raw)
-    found, raw = c.activity('--search', 'team.role', '--since', start)
+    found, raw = c.activity('--search', 'member.role_changed', '--since', start)
     c.step('free-text search', len(found) >= 3, raw)
     ok, raw = c.activity('--result', 'success', '--since', start)
     denied, raw2 = c.activity('--result', 'denied', '--since', start)
@@ -385,21 +385,21 @@ def search(c, start, owner):
 
 
 def export(c, start):
-    """F19-09: CSV and JSON exports carry the documented columns and the filtered events; each export is recorded."""
-    rc, out, err = c.pb('team', 'activity', 'export', c.a.team, '--format', 'csv', '--action', 'team.role', '--since', start, '-o', c.file('f19.csv'))
+    """F19-09: CSV and JSON lines exports carry the documented columns and the filtered events; each export is recorded."""
+    rc, out, err = c.pb('team', 'activity', 'export', c.a.team, '--format', 'csv', '--action', 'member.role_changed', '--since', start, '-o', c.file('f19.csv'))
     rc2, body, _ = c.read(c.file('f19.csv'))
     rows = list(csv.reader(io.StringIO(body)))
     c.step('CSV export has the documented columns and the role changes', rc == 0 and rows and rows[0] == CSV_COLUMNS
-           and len(rows) >= 4 and all(r[3] == 'team.role' for r in rows[1:]), (out + err + body)[:400])
-    rc, out, err = c.pb('team', 'activity', 'export', c.a.team, '--format', 'json', '--since', start, '-o', c.file('f19.json'))
+           and len(rows) >= 4 and all(r[3] == 'member.role_changed' for r in rows[1:]), (out + err + body)[:400])
+    rc, out, err = c.pb('team', 'activity', 'export', c.a.team, '--format', 'jsonl', '--since', start, '-o', c.file('f19.json'))
     rc2, body, _ = c.read(c.file('f19.json'))
     try:
-        events = json.loads(body)
+        events = [json.loads(line) for line in body.splitlines()]
     except ValueError:
         events = None
-    c.step('JSON export is one array of events', rc == 0 and isinstance(events, list) and any(e['action'] == 'team.role' for e in events), out + err)
+    c.step('JSON lines export has one event per line', rc == 0 and events and any(e['action'] == 'member.role_changed' for e in events), out + err)
     c.remove(c.file('f19.csv'), c.file('f19.json'))
-    items, raw = c.activity('--action', 'team.activity_exported', '--since', start)
+    items, raw = c.activity('--action', 'audit_log.exported', '--since', start)
     c.step('both exports are recorded', len(items) >= 2, raw)
 
 
@@ -459,11 +459,11 @@ def stream_https(c, team, member):
     c.step('configure the HTTPS stream (signing secret returned once, network flows included)',
            r['status'] == 200 and r['data'].get('signing_secret') == '<stored>' and r['data'].get('include_flows') is True, r)
     r = c.api('POST', '/v1/teams/%s/audit-streams/https/test' % team)
-    got = wait(lambda: [x for x in received(c) if any(e[1] == 'team.activity_stream_test' for e in x['events'])], 30)
+    got = wait(lambda: [x for x in received(c) if any(e[1] == 'audit_stream.test' for e in x['events'])], 30)
     c.step('send a test event: signed, custom header, NDJSON', r['status'] in (200, 204) and got and got[0]['sig_ok'] and got[0]['header_ok']
            and got[0]['type'] == 'application/x-ndjson', [r, got])
     touch_role(c, member)
-    got = wait(lambda: [e for x in received(c) for e in x['events'] if e[1] == 'team.role'][-2:] if len([e for x in received(c) for e in x['events'] if e[1] == 'team.role']) >= 2 else None)
+    got = wait(lambda: [e for x in received(c) for e in x['events'] if e[1] == 'member.role_changed'][-2:] if len([e for x in received(c) for e in x['events'] if e[1] == 'member.role_changed']) >= 2 else None)
     batches = received(c)
     c.step('new events arrive signed, within 90 s', got and all(x['sig_ok'] and x['header_ok'] for x in batches), batches[-3:])
     c.step('every streamed line says which log it is from; a flow line is a final allowed or denied connection', log_lines_ok(batches), batches[-3:])
@@ -513,7 +513,7 @@ def stream_s3(c, team, member):
     def objects():
         done = subprocess.run(shlex.split(c.a.s3_list_cmd) + ['sh -c ' + shlex.quote('cd %s/%s && find %s -name "*.ndjson.gz" -exec sh -c \'echo "== $1"; gunzip -c "$1"\' _ {} \\;' % (c.a.s3_root, c.a.s3_bucket, prefix))],
                               capture_output=True, text=True, timeout=60)
-        return done.stdout if 'team.role' in done.stdout else None
+        return done.stdout if 'member.role_changed' in done.stdout else None
     out = wait(objects, 120)
     key = (out or '').split('\n', 1)[0]
     c.step('events land as gzip NDJSON at the current prefix/team-<team>/YYYY/MM/DD/<first>-<last>.ndjson.gz',

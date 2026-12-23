@@ -195,8 +195,8 @@ func finalDeleteMachine(ctx context.Context, tx *db.Tx, writer *audit.Writer, ma
 		}
 	}
 	if err := writer.WriteTx(ctx, tx, audit.Event{ActorUserID: machine.UserID, ActorType: audit.ActorSystem,
-		EventType: "user_machine.final_deleted", ResourceType: "user_machine", ResourceID: machine.ID,
-		IdempotencyKey: "user_machine.final_deleted:" + machine.ID, Metadata: map[string]any{"alias": machine.Alias}}); err != nil {
+		EventType: "machine.deleted", ResourceType: "user_machine", ResourceID: machine.ID,
+		IdempotencyKey: "machine.deleted:" + machine.ID, Metadata: map[string]any{"alias": machine.Alias}}); err != nil {
 		return false, err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM user_machines WHERE id=$1`, machine.ID); err != nil {

@@ -10,13 +10,14 @@ import { RemoveRegionAction, RenameRegionDialog } from "@/components/network/reg
 import { ServerPanel } from "@/components/network/server-panel"
 import { ServerTable } from "@/components/network/server-table"
 import { LoadError } from "@/components/load-error"
-import { StatusDot } from "@/components/machine-status"
+import { StatusDot } from "@/components/status-dot"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
 import { DangerZone, SectionHeading } from "@/components/section"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Sheet, SheetContent } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
+import { PageTitle } from "@/components/page-main"
 
 /** One of your own regions: its servers, a way to add one, Rename and Remove. A row opens the server. */
 export function RegionPage({ id }: { id?: string }) {
@@ -57,9 +58,9 @@ export function RegionPage({ id }: { id?: string }) {
         {(region || loading) && (
           <div className="flex min-w-0 flex-col gap-1" data-region={id}>
             <div className="flex min-w-0 items-center gap-1">
-              <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">
+              <PageTitle>
                 {region ? region.name : <Skeleton className="my-1 h-6 w-40" />}
-              </h1>
+              </PageTitle>
               {region && (
                 <Button
                   variant="ghost"

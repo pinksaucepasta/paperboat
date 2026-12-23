@@ -542,7 +542,7 @@ IP data capture configuration; the console no longer sends `$geoip_disable`).
 | `checkout_completed` | console | billing shows the plan after the page waited for Stripe's webhook | `workspace_kind`, `product` |
 | `signed_up` | server | an account was created (the first sign-in of a new person, in `auth.VerifyCallback`) | |
 | `signed_in` | server | an account signed in | |
-| `plan_changed` | server | a workspace's plan or state changed: a Stripe reconcile (`billing.plan_changed` audit row) or an operator grant/revoke | `plan`, `state` |
+| `plan_changed` | server | a workspace's plan or state changed: a Stripe reconcile (`plan.changed` audit row) or an operator grant/revoke | `plan`, `state` |
 | `machine_enrolled` | server | a machine was created by `pb pair`/recipe (`via` = cli) or approved in the console (`via` = console) | `via` |
 | `team_created` | server | a team was created | |
 | `feature_used` | server | first use of a feature by an account, at most once a day: terminal, exec, transfer, ssh (native usage reports), preview, tunnel, env (vault created), recipe | `feature` |

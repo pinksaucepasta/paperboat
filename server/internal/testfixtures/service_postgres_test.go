@@ -71,7 +71,7 @@ func TestTeamFixtureLifecycleOnPostgres(t *testing.T) {
 		t.Fatalf("remove again: %d %v", left, err)
 	}
 	var events int
-	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_type='team' AND resource_id=$1 AND actor_type='system' AND event_type IN ('test_fixture_team_created','test_fixture_team_removed')`, team).Scan(&events); err != nil {
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_type='team' AND resource_id=$1 AND actor_type='system' AND event_type IN ('test_fixture.team_created','test_fixture.team_removed')`, team).Scan(&events); err != nil {
 		t.Fatal(err)
 	}
 	if events != 4 {

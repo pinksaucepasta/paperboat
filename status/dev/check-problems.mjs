@@ -7,9 +7,10 @@ import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { getPlatformProxy } from "wrangler"
-import { problemsRoute } from "../lib/api.ts"
-import { tick } from "../lib/tick.ts"
+import "../test/sockets.ts" // Node has no cloudflare:sockets: registered before the Worker's code is loaded
 
+const { problemsRoute } = await import("../lib/api.ts")
+const { tick } = await import("../lib/tick.ts")
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const shots = process.argv[2]
 const { env, dispose } = await getPlatformProxy({ configPath: new URL("wrangler.jsonc", import.meta.url).pathname, persist: { path: mkdtempSync(join(tmpdir(), "status-page-")) } })

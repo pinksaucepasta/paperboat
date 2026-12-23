@@ -18,7 +18,7 @@ import {
   type Server,
 } from "@/lib/network"
 import { useNow } from "@/lib/use-now"
-import { CommandBlock } from "@/components/add-machine-dialog"
+import { CommandBlock } from "@/components/command-block"
 import { ErrorMessage } from "@/components/error-reference"
 import { ServerLabelFields } from "@/components/network/server-panel"
 import { PortTable, ServerPortsSection } from "@/components/network/server-ports"

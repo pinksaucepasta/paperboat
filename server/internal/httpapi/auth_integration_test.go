@@ -71,7 +71,7 @@ func TestAuthLoginMeCSRFLogoutAndAudit(t *testing.T) {
 
 	var auditCount int
 	if err := store.SQL().QueryRowContext(context.Background(), `
-SELECT count(*) FROM paperboat.audit_events WHERE event_type IN ('auth.login', 'auth.logout')`).Scan(&auditCount); err != nil {
+SELECT count(*) FROM paperboat.audit_events WHERE event_type IN ('user.signed_in', 'user.signed_out')`).Scan(&auditCount); err != nil {
 		t.Fatal(err)
 	}
 	if auditCount < 2 {
@@ -233,7 +233,7 @@ func newAuthIntegrationRouter(t *testing.T) (*db.DB, http.Handler) {
 	machineService := auth.NewDeviceService(store, auditWriter, config.Default().CLIAuth, []string{"test-machine-hash-key"})
 	machineService.ConfigureAuthorizationEncryptionKey("test-enrollment-key")
 	billingService := billing.NewWorkspaceService(store, nil, "test-billing-key")
-	if err := billingService.InitializeAllowancePolicy(context.Background(), nil, nil); err != nil {
+	if err := billingService.InitializeAllowancePolicy(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 	userMachineService := usermachines.New(store, auditWriter, usermachines.Policy{PairingLifetime: 10 * time.Minute}, billingService)

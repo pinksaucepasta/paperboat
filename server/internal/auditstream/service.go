@@ -219,8 +219,13 @@ func (s *Service) Configure(ctx context.Context, account, team, kind string, in 
 	if s.key == "" {
 		return Destination{}, ErrNoKey
 	}
+	// Read before the transaction: inside it, every audit write in between would conflict with it.
+	latest, err := s.log.Latest(ctx)
+	if err != nil {
+		return Destination{}, err
+	}
 	var out Destination
-	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := authorizeTx(ctx, tx, account, team, teams.PermissionAuditStream); err != nil {
 			return err
 		}
@@ -270,10 +275,6 @@ func (s *Service) Configure(ctx context.Context, account, team, kind string, in 
 		if err != nil {
 			return err
 		}
-		latest, err := s.log.Latest(ctx)
-		if err != nil {
-			return err
-		}
 		var flowsLatest int64
 		if in.IncludeFlows {
 			// Seeded from settled rows only, as the worker reads them: a row whose sequence was allocated before a
@@ -297,7 +298,7 @@ func (s *Service) Configure(ctx context.Context, account, team, kind string, in 
 			return err
 		}
 		out.SigningSecret = secret
-		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "activity_stream_configured", map[string]any{"resource_kind": kind})
+		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "audit_stream.configured", map[string]any{"resource_kind": kind})
 	})
 	return out, err
 }
@@ -315,7 +316,7 @@ func (s *Service) Remove(ctx context.Context, account, team, kind string) error 
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "activity_stream_removed", map[string]any{"resource_kind": kind})
+		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "audit_stream.removed", map[string]any{"resource_kind": kind})
 	})
 }
 
@@ -336,7 +337,7 @@ func (s *Service) Test(ctx context.Context, account, team, kind string) error {
 	}
 	now := s.now()
 	event := map[string]any{"log": logAudit, "id": "test_" + now.UTC().Format("20060102T150405"), "occurred_at": now.UTC(), "workspace": "team:" + team,
-		"action": "team.activity_stream_test", "actor": map[string]any{"kind": "user", "id": account}, "target": map[string]any{"kind": "team", "id": team},
+		"action": "audit_stream.test", "actor": map[string]any{"kind": "user", "id": account}, "target": map[string]any{"kind": "team", "id": team},
 		"result": "success", "details": map[string]any{}}
 	line, _ := json.Marshal(event)
 	return s.send(ctx, d, sec, append(line, '\n'), logAudit, 0, 0, now)
@@ -381,5 +382,5 @@ func (s *Service) send(ctx context.Context, d Destination, sec Secrets, body []b
 
 // record writes a streaming event to the team audit log as the system.
 func record(ctx context.Context, tx *db.Tx, team, action string, metadata map[string]any) error {
-	return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "team." + action, ResourceType: "team", ResourceID: team, Metadata: metadata})
+	return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: action, ResourceType: "team", ResourceID: team, Metadata: metadata})
 }

@@ -1,10 +1,11 @@
 // Package operatoractions executes the operator's mutating actions: banning or unbanning accounts and
-// teams, draining or resuming relays, disabling or enabling tunnels, and blocking or unblocking a
+// teams, disabling or enabling tunnels, and blocking or unblocking a
 // publication. Execute requires an idempotency key and a reason, writes the audit record in the same
 // transaction as the change, and can notify the owner by mail when a takedown applies.
 package operatoractions
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"regexp"
@@ -49,29 +50,28 @@ func (s *Service) publicationAction(ctx context.Context, tx *db.Tx, actorID, tar
 		// Already in the wanted state: the result repeats it.
 	default:
 		version++
-		if _, err = tx.Exec(ctx, `UPDATE publication_blocks SET blocked=$2,legal=$3,reason=$4,version=$5,updated_at=now() WHERE hostname=$1`, host, block, block && input.Legal, reason, version); err != nil {
+		if _, err = tx.Exec(ctx, `UPDATE publication_blocks SET blocked=$2,legal=$3,reason=coalesce(nullif($4,''),reason),version=$5,updated_at=now() WHERE hostname=$1`, host, block, block && input.Legal, reason, version); err != nil {
 			return err
 		}
 	}
 	state := "active"
+	var targets []audit.Target
 	if block {
 		state = "blocked"
-		// A block whose reference is an open abuse report about this hostname handles that report.
+		// The open abuse report about this hostname that the block names is answered by it.
 		marked, err := tx.Exec(ctx, `UPDATE abuse_reports SET status='actioned', triaged_by=$3, triaged_at=now(), triage_note='Hostname blocked.'
- WHERE id=$1 AND hostname=$2 AND status='open'`, reason, host, actorID)
+ WHERE id=$1 AND hostname=$2 AND status='open'`, input.ReportID, host, actorID)
 		if err != nil {
 			return err
 		}
 		if marked.RowsAffected() == 1 {
-			if err = s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actorID, ActorType: audit.ActorAdmin, EventType: "abuse_report.triaged", ResourceType: "abuse_report", ResourceID: reason, Metadata: map[string]any{"status": "actioned", "note": "Hostname blocked.", "reference": reason, "hostname": host}}); err != nil {
-				return err
-			}
+			targets = append(targets, audit.Target{Type: "abuse_report", ID: input.ReportID})
 		}
-		if err = s.noticeBlockedTx(ctx, tx, host, reason, version); err != nil {
+		if err = s.noticeBlockedTx(ctx, tx, host, reason, cmp.Or(input.ReportID, host), version); err != nil {
 			return err
 		}
 	}
-	*out = Result{ResourceID: host, State: state, Version: version}
+	*out = Result{ResourceID: host, State: state, Version: version, name: host, targets: targets}
 	return nil
 }
 
@@ -89,7 +89,7 @@ WHERE r.hostname=$1 ORDER BY (e.desired_state='active') DESC, e.updated_at DESC 
 }
 
 // noticeBlockedTx mails the owning account that its address was taken down, once per block version.
-func (s *Service) noticeBlockedTx(ctx context.Context, tx *db.Tx, host, reason string, version int64) error {
+func (s *Service) noticeBlockedTx(ctx context.Context, tx *db.Tx, host, reason, reference string, version int64) error {
 	if !s.mailEnabled {
 		return nil
 	}
@@ -102,12 +102,12 @@ WHERE b.hostname=$1 AND u.email_verified AND u.primary_email<>''`, host).Scan(&a
 	if err != nil {
 		return err
 	}
-	message := blockedMessage(s.mail, address, host, reason)
+	message := blockedMessage(s.mail, address, host, reason, reference)
 	_, err = transactionalmail.EnqueueOnceTx(ctx, tx, fmt.Sprintf("publication-blocked:%s:%d", host, version), message)
 	return err
 }
 
-func blockedMessage(policy config.TransactionalMail, address, host, reason string) transactionalmail.Message {
+func blockedMessage(policy config.TransactionalMail, address, host, reason, reference string) transactionalmail.Message {
 	contact := "reply to this email"
 	if policy.AbuseMailbox != "" {
 		contact = "write to " + policy.AbuseMailbox
@@ -116,7 +116,8 @@ func blockedMessage(policy config.TransactionalMail, address, host, reason strin
 		Heading: host + " was disabled",
 		Paragraphs: []string{
 			fmt.Sprintf("Paperboat disabled %s because it violated Paperboat's acceptable use policy. Visitors now see a notice instead of your app, and the address stays disabled.", host),
-			fmt.Sprintf("Reference: %s. If you think this is a mistake, %s with that reference.", reason, contact),
+			"Reason: " + reason,
+			fmt.Sprintf("Reference: %s. If you think this is a mistake, %s with that reference.", reference, contact),
 		},
 		Why: "You got this because the disabled address belongs to your account.",
 	})

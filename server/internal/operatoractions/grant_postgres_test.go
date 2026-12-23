@@ -111,7 +111,7 @@ func TestPlanGrantAndRevokeThroughTheWorkspaceRow(t *testing.T) {
 		t.Fatalf("a stale revision: %v", err)
 	}
 	var events int
-	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='operator.plan_grant' AND resource_id=$1 AND metadata->>'product_code'=$2 AND resource_type='billing_workspace'`, personal, pro).Scan(&events); err != nil || events != 1 {
+	if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='plan.granted' AND resource_id=$1 AND metadata->>'product_code'=$2 AND resource_type='billing_workspace'`, personal, pro).Scan(&events); err != nil || events != 1 {
 		t.Fatalf("audit events=%d %v", events, err)
 	}
 	// A new grant replaces the old one; revoke ends it; a second revoke finds no grant.
@@ -146,11 +146,11 @@ func TestPlanGrantAndRevokeThroughTheWorkspaceRow(t *testing.T) {
 	// The operator read says whether the plan is a running grant.
 	reader := operator.NewService(store)
 	isGranted := func() bool {
-		v, err := reader.Read(ctx, auth.User{ID: admin}, "billing", personal, "", 1)
+		v, err := reader.Read(ctx, auth.User{ID: admin}, "account", user, "", 1)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return v.(operator.Billing).Granted
+		return v.(operator.AccountRecord).Billing.Granted
 	}
 	exec(`UPDATE paperboat.billing_workspaces SET state='active',product_code=$2,provider_subscription_id=NULL,period_start=now(),period_end=now()+interval '5 days',grant_until=now()+interval '5 days' WHERE id=$1`, personal, pro)
 	if !isGranted() {

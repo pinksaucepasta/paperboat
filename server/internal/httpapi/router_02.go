@@ -372,9 +372,12 @@ var signInRoutes = map[string]bool{
 	"POST /v1/operator/email":          true,
 	"POST /v1/operator/setup":          true,
 	// Second-factor codes are guessable at six digits, so they are limited like passwords.
-	"POST /v1/operator/mfa/verify":         true,
-	"POST /v1/operator/mfa/enroll/confirm": true,
-	"POST /v1/operator/mfa/recovery-codes": true,
+	"POST /v1/operator/mfa/verify":          true,
+	"POST /v1/operator/mfa/enroll/confirm":  true,
+	"POST /v1/operator/mfa/recovery-codes":  true,
+	"POST /v1/operator/mfa/replace":         true,
+	"POST /v1/operator/mfa/replace/confirm": true,
+	"POST /v1/operator/password":            true,
 	// Each join with a good token makes this server dial an address.
 	"POST /v1/selfhost/join": true,
 }

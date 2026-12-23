@@ -33,7 +33,7 @@ sends its address and claim code; the control plane then claims it there. It kee
 Both roles are installed. Which of them runs is chosen in the console; pbh reads it at its check-in every minute and
 starts or stops the containers.
 
-Paperboat global nodes use the separate authenticated operator enrollment API with Operator-Target set to the claim address, an opaque Operator-Reason reference and an Idempotency-Key. The bootstrap TLS key is pinned by the code; ownership
+Paperboat global nodes use the separate authenticated operator enrollment API with Operator-Target set to the claim address, and an Idempotency-Key. The bootstrap TLS key is pinned by the code; ownership
 is assigned only by the authenticated control-plane claim. The code lasts fifteen
 minutes, is single-use, and contains no account or team identity. Treat it as a
 secret. Generate a fresh unclaimed code with `pbh selfhost code`.

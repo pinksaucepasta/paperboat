@@ -14,10 +14,11 @@ import { useWorkspaceId } from "@/lib/workspace"
 import { AddMachineDialog } from "@/components/add-machine-dialog"
 import { ListToolbar } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
-import { StatusDot } from "@/components/machine-status"
+import { StatusDot } from "@/components/status-dot"
 import { RememberedEmpty } from "@/components/remembered-empty"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { ListHead, ListTable } from "@/components/list-table"
 
 /**
  * For pages that show one machine at a time (Files): the workspace's machines to pick from,
@@ -80,17 +81,15 @@ export function MachineChooser({ href, action }: { href: (id: string) => string;
         {action}
       </ListToolbar>
       {!(machines.isError && !machines.data) && (
-        <table className="w-full table-fixed text-sm">
+        <ListTable>
           <colgroup>
             <col />
             <col className="hidden w-[30%] sm:table-column" />
           </colgroup>
-          <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-            <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+          <ListHead>
               <th>Machine</th>
               <th className="hidden sm:table-cell">System</th>
-            </tr>
-          </thead>
+            </ListHead>
           <tbody className="divide-y divide-divider border-b border-divider">
             {machines.isPending ? (
               <TableRowsSkeleton
@@ -136,7 +135,7 @@ export function MachineChooser({ href, action }: { href: (id: string) => string;
               ))
             )}
           </tbody>
-        </table>
+        </ListTable>
       )}
       {machines.isError && <LoadError what="machines" error={machines.error} retry={() => machines.refetch()} />}
       {machines.isSuccess && shown.length === 0 && (

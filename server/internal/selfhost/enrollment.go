@@ -638,6 +638,10 @@ func (s *Service) completeClaim(ctx context.Context, actor string, scope Scope, 
 			return e
 		}
 	}
+	var first string
+	if e = tx.QueryRowContext(ctx, `SELECT coalesce(min(id),'') FROM paperboat.selfhost_installations WHERE claim_id=$1 AND scope_kind=$2 AND scope_id=$3 AND state='active' AND NOT claim_complete`, claimID, scope.Kind, scope.ID).Scan(&first); e != nil {
+		return e
+	}
 	done, e := tx.ExecContext(ctx, `UPDATE paperboat.selfhost_installations SET claim_complete=true WHERE claim_id=$1 AND scope_kind=$2 AND scope_id=$3 AND state='active'`, claimID, scope.Kind, scope.ID)
 	if e != nil {
 		return e
@@ -650,6 +654,12 @@ func (s *Service) completeClaim(ctx context.Context, actor string, scope Scope, 
 	}
 	for _, id := range old {
 		if e = removeTx(ctx, tx, id, actor, scope); e != nil {
+			return e
+		}
+	}
+	// One event for the server, whatever parts it has; a claim that is completed again writes none.
+	if first != "" {
+		if e = auditServer(ctx, tx, "server.enrolled", first, actor); e != nil {
 			return e
 		}
 	}
