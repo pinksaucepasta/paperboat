@@ -463,6 +463,8 @@ type StripeWebhook struct {
 				} `json:"subscription_details"`
 			} `json:"parent"`
 		} `json:"object"`
+		// PreviousAttributes holds the fields an update event changed, with their old values.
+		PreviousAttributes map[string]json.RawMessage `json:"previous_attributes"`
 	} `json:"data"`
 }
 
@@ -474,11 +476,17 @@ func ParseStripeWebhook(body []byte) (StripeWebhook, error) {
 	return e, nil
 }
 
-// ReportsCancellation says whether a subscription update event reports a
-// cancellation at the end of the paid period. known is false for other events.
+// ReportsCancellation says whether a subscription update event that changed the cancellation reports one at the end of
+// the paid period. known is false for other events: cancelling a plan with a scheduled seat reduction first sends the
+// schedule's release, still not cancelling, and Stripe's current state never matches that event again.
 func (e StripeWebhook) ReportsCancellation() (cancelling, known bool) {
 	object := e.Data.Object
 	if e.Type != "customer.subscription.updated" || object.Object != "subscription" {
+		return false, false
+	}
+	_, atPeriodEnd := e.Data.PreviousAttributes["cancel_at_period_end"]
+	_, at := e.Data.PreviousAttributes["cancel_at"]
+	if !atPeriodEnd && !at {
 		return false, false
 	}
 	if object.CancelAtPeriodEnd {

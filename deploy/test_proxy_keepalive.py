@@ -59,7 +59,7 @@ class ProxyKeepAlive(unittest.TestCase):
     def test_console_host_hops(self):
         caddy = (HERE / "console-host/Caddyfile").read_text()
         apps = proxies(caddy)
-        self.assertEqual([u for u, _ in apps], ["172.18.0.1:3100", "172.18.0.1:3101"])
+        self.assertEqual([u for u, _ in apps], ["172.18.0.1:3102", "172.18.0.1:3101"])
         for upstream, keepalive in apps:
             self.assertIsNotNone(keepalive, upstream)
             self.assertLess(keepalive, CONSOLE_APP_IDLE, upstream)

@@ -5481,6 +5481,13 @@
           "device_code": {
             "type": "string",
             "minLength": 1
+          },
+          "wait_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10,
+            "default": 0,
+            "description": "Hold the answer up to this long while the approval is pending; an approval or refusal is answered at once."
           }
         }
       },
@@ -35635,7 +35642,7 @@
         "security": [],
         "responses": {
           "201": {
-            "description": "Pairing code created."
+            "description": "Pairing created. With an enrollment token the answer also carries installation, the material POST /v1/machines/pairings/installation returns for the same verifier and key."
           },
           "400": {
             "$ref": "#/components/responses/Error"
