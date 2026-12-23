@@ -192,26 +192,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/teams/{team_id}/recording-settings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Set team recording settings
-         * @description Owner or admin. Machines receive the change through their recording policy.
-         */
-        put: operations["team_recording_settings"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/recordings/{recording_id}/name": {
         parameters: {
             query?: never;
@@ -10446,8 +10426,6 @@ export interface components {
         RecordingKeyState: {
             /** @description The current generation; null until an admin sets the key up. */
             key: components["schemas"]["RecordingKey"] | null;
-            /** @enum {string} */
-            manual_start: "anyone" | "admins";
             viewers: components["schemas"]["RecordingViewer"][];
             /** @description The caller may make the first key (a team owner or admin; always in the personal workspace). */
             can_create: boolean;
@@ -10469,11 +10447,6 @@ export interface components {
         RecordingGrantsResult: {
             /** @constant */
             granted: true;
-        };
-        /** @description Who may start a recording by hand. */
-        RecordingSettings: {
-            /** @enum {string} */
-            manual_start: "anyone" | "admins";
         };
         /** @description One recording index row. Content stays encrypted on its machine. */
         Recording: {
@@ -13026,13 +12999,11 @@ export interface components {
             operation_id: string;
             expected_generation: number;
             /** @enum {string} */
-            action: "role" | "remove" | "leave" | "transfer" | "delete" | "rename" | "machine_approval" | "private_access" | "env_names";
+            action: "role" | "remove" | "leave" | "transfer" | "delete" | "rename" | "private_access" | "env_names";
             account_id?: string;
             role?: string;
             confirmation?: string;
             name?: string;
-            /** @description With action machine_approval: whether machines members add need an owner or admin to accept them. */
-            approve_new_machines?: boolean;
             /** @description With action private_access: whether members may reach the ports of machines shared into the team (needs a private_access grant too). */
             allow_private_access?: boolean;
             /** @description With action env_names: whether commands on the team's machines may list the names (never values) of the team workspace's ENV. */
@@ -17555,88 +17526,6 @@ export interface operations {
                 };
             };
             /** @description team_plan_required: the team is not on the Teams plan (the workspace `personal` needs no plan). recording_key_unavailable: no key yet. recording_key_conflict: the generation is not current or a viewer's vault changed; reload and retry. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description recordings_unavailable: retry. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    team_recording_settings: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                team_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RecordingSettings"];
-            };
-        };
-        responses: {
-            /** @description The stored settings. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["RecordingSettings"];
-                    };
-                };
-            };
-            /** @description validation_failed: the body does not match the schema; invalid_request: a value is out of bounds. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description unauthenticated. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description recording_forbidden: the team's policy does not allow this; team_sso_required: sign in through the team's SSO. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description recording_not_found: the recording or team is unavailable. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description team_plan_required: the team is not on the Teams plan (the workspace `personal` needs no plan). */
             409: {
                 headers: {
                     [name: string]: unknown;
