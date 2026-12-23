@@ -28,9 +28,10 @@ func (s *edgePairStub) EdgePair(_ context.Context, actor string, scope selfhost.
 	return s.pair(), s.err
 }
 
-func (s *edgePairStub) OwnTunnelRegions(_ context.Context, actor string, scope selfhost.Scope) ([]selfhost.TunnelRegion, error) {
+func (s *edgePairStub) OwnTunnelRegions(_ context.Context, actor string, scope selfhost.Scope, base string) (selfhost.TunnelRegions, error) {
 	s.actor, s.scope = actor, scope
-	return []selfhost.TunnelRegion{{ID: "eu", Name: "Europe", Online: true, Primary: true}}, nil
+	host := "own-eu-1a2b3c4d." + base
+	return selfhost.TunnelRegions{Regions: []selfhost.TunnelRegion{{ID: "eu", Name: "Europe", Online: true, Primary: true, Hostname: host}}, DefaultHostname: host}, s.err
 }
 
 func (s *edgePairStub) SetEdgePair(_ context.Context, actor string, scope selfhost.Scope, kind, primary, fallback string) (selfhost.EdgePair, error) {
@@ -54,6 +55,15 @@ func TestEdgePairRoutesBindAccountAndWorkspace(t *testing.T) {
 	edgePairPut(stub).ServeHTTP(response, edgePairRequest(http.MethodPut, "/v1/edges/pair?workspace=acme", `{"kind":"self_hosted","primary_region":"a","fallback_region":"b"}`))
 	if response.Code != http.StatusOK || stub.scope != (selfhost.Scope{Kind: "team", ID: "acme"}) || stub.kind != "self_hosted" || stub.primary != "a" || stub.fallback != "b" {
 		t.Fatalf("team put: code=%d scope=%+v %q %q %q", response.Code, stub.scope, stub.kind, stub.primary, stub.fallback)
+	}
+}
+
+func TestOwnTunnelRegionsOfTheWorkspace(t *testing.T) {
+	stub := &edgePairStub{}
+	response := httptest.NewRecorder()
+	ownTunnelRegionsGet(stub, "tunnels.example.test").ServeHTTP(response, edgePairRequest(http.MethodGet, "/v1/regions/own?workspace=acme", ""))
+	if want := `"data":{"regions":[{"id":"eu","name":"Europe","online":true,"primary":true,"hostname":"own-eu-1a2b3c4d.tunnels.example.test"}],"default_hostname":"own-eu-1a2b3c4d.tunnels.example.test"}`; response.Code != http.StatusOK || stub.scope != (selfhost.Scope{Kind: "team", ID: "acme"}) || !strings.Contains(response.Body.String(), want) {
+		t.Fatalf("code=%d scope=%+v body=%s", response.Code, stub.scope, response.Body.String())
 	}
 }
 

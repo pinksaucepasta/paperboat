@@ -295,6 +295,10 @@ func TestTunnelEntryRegionOnPostgres(t *testing.T) {
 	if err := errors.Join(choose(other, p.own), p.add(p.tteam, 28302), p.add(other, 28302)); err != nil {
 		t.Fatalf("one number in two regions: %v", err)
 	}
+	var byDefault string
+	if err := p.database.SQL().QueryRowContext(t.Context(), `SELECT id FROM paperboat.default_tunnel_region_v1('team',$1)`, p.team).Scan(&byDefault); err != nil || byDefault != second {
+		t.Fatalf("the default region announced: %q, %v", byDefault, err)
+	}
 	lab, garage := entry(p.tteam), entry(other)
 	if lab.Region != (tunnelshared.Region{ID: second, Name: "Lab", Online: true}) || garage.ID != p.own || lab.label == garage.label || !strings.HasPrefix(lab.label, "own-ports-lab-") {
 		t.Fatalf("own regions: %+v and %+v", lab, garage)

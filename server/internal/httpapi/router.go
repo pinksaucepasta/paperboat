@@ -451,7 +451,7 @@ func NewRouter(opts Options) http.Handler {
 			write := requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, account)))
 			if opts.Selfhost.Service != nil {
 				mux.Handle("GET /v1/edges/pair", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("tunnels:read", requireWorkspaceSelection(opts.Workspaces, edgePairGet(opts.Selfhost.Service)))))
-				mux.Handle("GET /v1/regions/own", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("tunnels:read", requireWorkspaceSelection(opts.Workspaces, ownTunnelRegionsGet(opts.Selfhost.Service)))))
+				mux.Handle("GET /v1/regions/own", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("tunnels:read", requireWorkspaceSelection(opts.Workspaces, ownTunnelRegionsGet(opts.Selfhost.Service, opts.Config.Tunnel.BaseDomain)))))
 				mux.Handle("PUT /v1/edges/pair", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, edgePairPut(opts.Selfhost.Service))))))
 			}
 			mux.Handle("POST /v1/selfhost/enrollments", write)
@@ -632,6 +632,7 @@ func NewRouter(opts Options) http.Handler {
 				}
 				if opts.Recordings != nil {
 					registerRecordingRoutes(mux, opts.Recordings, opts.BrowserTerminal, opts.PeerIdentity, func(h http.Handler) http.Handler { return secure("machines:read", h) }, func(h http.Handler) http.Handler { return secure("machines:connect", requireCSRF(opts.Auth, h)) })
+					mux.HandleFunc("POST /v1/recording-shares/{share_id}/open", recordingShareOpen(opts.Recordings, opts.Auth, opts.BrowserTerminal, opts.PeerIdentity))
 				}
 				if opts.TeamIdentity != nil {
 					registerTeamIdentityRoutes(mux, opts.TeamIdentity, func(h http.Handler) http.Handler { return secure("machines:read", h) }, func(h http.Handler) http.Handler { return secure("machines:connect", requireCSRF(opts.Auth, h)) })

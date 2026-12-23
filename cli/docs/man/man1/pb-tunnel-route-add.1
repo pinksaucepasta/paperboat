@@ -106,6 +106,10 @@ JSON output is supported with --json.
 	redirect a path prefix: '/from -> [301|302|307|308:]/to-or-https-URL' (repeatable, at most 4)
 
 .PP
+\fB--region\fP=""
+	your own edges only: the region (id or exact name) a public TCP or UDP tunnel comes in on (default: the workspace's primary region)
+
+.PP
 \fB--request-header\fP=[]
 	request header rule op:Name=value (op add or set) or remove:Name, sent to the app (repeatable, at most 8)
 

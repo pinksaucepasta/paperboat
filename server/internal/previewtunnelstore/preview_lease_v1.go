@@ -509,8 +509,8 @@ func (s *Store) RenewPreviewLeaseV1(ctx context.Context, input RenewPreviewLease
 	// with an owner/session/generation CAS. Keep the lease, domains and
 	// certificates in that transaction while competing renewals queue on the CAS.
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if ws, selected := workspace.FromContext(ctx); selected {
-			if err := teams.LockFor(ctx, tx, ws.TeamID); err != nil {
+		if _, selected := workspace.FromContext(ctx); selected {
+			if err := teams.LockReads(ctx, tx); err != nil {
 				return err
 			}
 			if err := s.authorizeWorkspacePreviewTx(ctx, tx, input.ActorID, input.PreviewID); err != nil {
@@ -622,7 +622,7 @@ func (s *Store) StopPreviewLeaseV1(ctx context.Context, input StopPreviewLeaseV1
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		result = StopPreviewLeaseV1Result{}
 		if _, selected := workspace.FromContext(ctx); selected {
-			if err := teams.Lock(ctx, tx); err != nil {
+			if err := teams.LockReads(ctx, tx); err != nil {
 				return err
 			}
 			actor := input.ManagementAccountID
@@ -634,7 +634,7 @@ func (s *Store) StopPreviewLeaseV1(ctx context.Context, input StopPreviewLeaseV1
 			}
 		}
 		if input.ManagementAccountID != "" {
-			if err := teams.Lock(ctx, tx); err != nil {
+			if err := teams.LockReads(ctx, tx); err != nil {
 				return err
 			}
 			var allowed bool

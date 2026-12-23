@@ -5,7 +5,8 @@ package app
 // TestCapacityRun answers "do N machines fit on these hosts" (tools/loadtest/run-capacity.sh limits the containers): N machines
 // at rest with the edges that poll and report their carriers, a server restart under them, and a busy hour on top. Every
 // request is the real one, signed as pb signs it. A machine at rest sends what a quiet live machine sent (2026-12-22, 52
-// requests in 15 minutes): one held events wait, and a round of its periodic requests every 5 minutes.
+// requests in 15 minutes) as far as cli still sends it: one held events wait, the hourly net under the topics, its network
+// configuration and its daemon's machine list. What a topic announces is asked for when it moves (told).
 
 import (
 	"bytes"
@@ -32,6 +33,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
+	"github.com/pinksaucepasta/paperboat/shared/machineservices"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
@@ -40,7 +42,12 @@ const (
 	capacityEdgeCredential = "capacity-edge-control-credential-0123456789abcdef"
 	capacityEdges          = 3
 	capacityEdgePoll       = 5 * time.Second // the edge's runtime carrier interval
-	capacityRound          = 5 * time.Minute
+)
+
+// How often an unchanged machine asks although nothing told it to: its worker and its signed-in daemon.
+const (
+	capacityHourly  = time.Hour        // machineevents.DefaultFallbackInterval, runtimeObservationHeartbeat, healthyRecheck in cli
+	capacityNetwork = 20 * time.Minute // peertransport/tailnet IdleRefresh
 )
 
 type capacityCall struct {
@@ -134,45 +141,106 @@ func (c *capacity) attach(ctx context.Context, m fleetMachine) time.Duration {
 			ExpiresAt time.Time `json:"expires_at"`
 		} `json:"data"`
 	}
-	wait := capacityRound
+	wait := capacityHourly
 	if json.Unmarshal(raw, &answer) == nil && !answer.Data.ExpiresAt.IsZero() {
 		wait = max(time.Second, min(wait, time.Until(answer.Data.ExpiresAt)/2))
 	}
 	return backoff.Spread(wait)
 }
 
-func (c *capacity) observe(ctx context.Context, m fleetMachine) {
+func (c *capacity) observe(ctx context.Context, m fleetMachine) { c.observePorts(ctx, m, nil) }
+
+var capacityStarted = time.Now().UTC().Truncate(time.Second)
+
+// observePorts reports the machine with the ports it announces; nil leaves them out.
+func (c *capacity) observePorts(ctx context.Context, m fleetMachine, ports []machineservices.Port) {
 	c.machine(ctx, m, "runtime-observations", http.MethodPost, "/v1/runtime-observations", func(string) any {
 		now := time.Now().UTC()
-		return map[string]any{"environment_id": m.env, "resource_id": m.id, "reporter_version": "fleet-sim", "sampled_at": now,
+		body := map[string]any{"environment_id": m.env, "resource_id": m.id, "reporter_version": "fleet-sim", "sampled_at": now,
 			"runtime_diagnostics": map[string]any{"capabilities": []string{"file_receive", "preview_launch", "terminal_host", "session_host", "ssh_host"},
 				"worker_generation": 1, "os_boot_id": "boot-" + m.id, "worker_service_scope": "user", "connector_state": "ready", "connector_generation": 1, "observed_at": now}}
+		if ports != nil {
+			body["machine_services"] = machineservices.Snapshot{Schema: "paperboat.machine-services/v1", InstallationGeneration: 1, BootID: "boot-0123456789abcdef", StartedAt: capacityStarted,
+				Generation: now.UnixMicro(), Services: ports, UDPServices: []machineservices.Port{}}
+		}
+		return body
 	})
 }
 
-// round is a quiet machine's periodic work beside its carriers.
-func (c *capacity) round(ctx context.Context, m fleetMachine) {
+// hourly is what a quiet machine still asks for although nothing changed, beside its carriers and its network.
+func (c *capacity) hourly(ctx context.Context, m fleetMachine) {
 	c.observe(ctx, m)
-	c.machine(ctx, m, "endpoint-tunnels", http.MethodPost, runtimewire.HostTunnelsPath, func(operation string) any { return runtimewire.TunnelsRequest{OperationID: operation} })
-	c.machine(ctx, m, "peer-network-config", http.MethodPost, "/v1/machine-peer-network/config", func(operation string) any { return map[string]any{"operation_id": operation} })
+	c.tunnels(ctx, m)
 	c.machine(ctx, m, "stored-transfers", http.MethodGet, "/v1/machine/stored-transfers", nil)
 	c.machine(ctx, m, "lan-requests", http.MethodGet, "/v1/runtime-lan-requests", nil)
+	c.services(ctx, m)
+	c.machines(ctx, m)
+}
+
+func (c *capacity) tunnels(ctx context.Context, m fleetMachine) {
+	c.machine(ctx, m, "endpoint-tunnels", http.MethodPost, runtimewire.HostTunnelsPath, func(operation string) any { return runtimewire.TunnelsRequest{OperationID: operation} })
+}
+
+func (c *capacity) network(ctx context.Context, m fleetMachine) {
+	c.machine(ctx, m, "peer-network-config", http.MethodPost, "/v1/machine-peer-network/config", func(operation string) any { return map[string]any{"operation_id": operation} })
+}
+
+func (c *capacity) services(ctx context.Context, m fleetMachine) {
+	c.browser(ctx, m, "daemon GET /v1/machine-services", http.MethodGet, "/v1/machine-services", nil)
+}
+
+func (c *capacity) machines(ctx context.Context, m fleetMachine) {
+	c.browser(ctx, m, "daemon GET /v1/machines", http.MethodGet, "/v1/machines", nil)
+}
+
+// told is what the machine's worker and its signed-in daemon ask for when a topic moved.
+func (c *capacity) told(ctx context.Context, m fleetMachine, topics map[string]int64) {
+	moved := func(names ...string) bool {
+		return slices.ContainsFunc(names, func(name string) bool { _, ok := topics[name]; return ok })
+	}
+	if moved("config", "recording_policy", "machine_access", "tunnels") {
+		c.observe(ctx, m)
+	}
+	if moved("previews", "tunnels") {
+		c.attach(ctx, m)
+	}
+	if moved("tunnels") {
+		c.tunnels(ctx, m)
+	}
+	if moved("peer_network") {
+		c.network(ctx, m)
+	}
+	if moved("inventory", "machine_access", "presence") {
+		c.machines(ctx, m)
+	}
+	if moved("machine_services") {
+		c.services(ctx, m)
+	}
+	if moved("edges") { // edgesChangedSpread
+		sleepFor(ctx, rand.N(2*time.Minute))
+		c.attach(ctx, m)
+	}
 }
 
 func (c *capacity) hold(ctx context.Context, index int, m fleetMachine) {
 	topics := map[string]int64{}
-	for _, name := range []string{"machine_access", "peer_network", "previews", "tunnels", "config", "inventory", "private_routes", "machine_services", "recording_policy", "stored_files", "team_inbox", "lan_requests"} {
+	for _, name := range []string{"machine_access", "peer_network", "previews", "tunnels", "config", "inventory", "private_routes", "machine_services", "recording_policy", "stored_files", "team_inbox", "lan_requests", "edges", "presence"} {
 		topics[name] = 0
 	}
-	delay := time.Duration(0)
+	delay, settled := time.Duration(0), false
 	for ctx.Err() == nil {
 		started := time.Now()
 		status, raw := c.machine(ctx, m, "events-wait", http.MethodPost, "/v1/machine-events/wait", func(string) any { return map[string]any{"topics": topics} })
 		if status == http.StatusOK || status == http.StatusNoContent {
 			c.backAt[index].CompareAndSwap(0, started.UnixNano())
-			if delay != 0 { // the daemon's senders report again once the control plane is back (machineevents recovered)
+			if delay != 0 { // after a short break everything is refreshed once, later (machineevents.recoverySpread)
 				delay = 0
-				c.observe(ctx, m)
+				go func() {
+					sleepFor(ctx, rand.N(5*time.Minute))
+					c.hourly(ctx, m)
+					c.attach(ctx, m)
+					c.network(ctx, m)
+				}()
 			}
 			var answer struct {
 				Topics map[string]int64 `json:"topics"`
@@ -181,6 +249,10 @@ func (c *capacity) hold(ctx context.Context, index int, m fleetMachine) {
 				for name, generation := range answer.Topics {
 					topics[name] = generation
 				}
+				if settled { // the first answer says where every topic is
+					go c.told(ctx, m, answer.Topics)
+				}
+				settled = true
 			}
 			continue
 		}
@@ -214,6 +286,12 @@ func (c *capacity) edge(ctx context.Context, node string) {
 			r.Header.Set("Content-Type", "application/json")
 		})
 	}
+	observe := func(observations []runtimewire.Observation) (stale []string) {
+		_, raw := post("edge carrier-observations", runtimewire.EdgeObservePath, runtimewire.EdgeRequest{NodeID: node, ProcessEpoch: capacityEdgeEpoch, Observations: observations})
+		var answer runtimewire.ObservationAnswer
+		_ = json.Unmarshal(raw, &answer)
+		return answer.StaleRouteIDs
+	}
 	go func() {
 		since := ""
 		for ctx.Err() == nil {
@@ -221,11 +299,24 @@ func (c *capacity) edge(ctx context.Context, node string) {
 			var answer runtimewire.Snapshot
 			if status == http.StatusOK && json.Unmarshal(raw, &answer) == nil && answer.Cursor != "" {
 				since = answer.Cursor
+				var ready []runtimewire.Observation
+				if answer.Carriers != nil {
+					for _, carrier := range *answer.Carriers {
+						for _, a := range carrier.Admissions() {
+							ready = append(ready, runtimewire.Observation{RouteID: a.Binding.RouteID, AttachmentGeneration: a.AttachmentGeneration, SessionID: a.Binding.SessionID, Ready: true})
+						}
+					}
+				}
+				for batch := range slices.Chunk(ready, 500) {
+					observe(batch)
+				}
 			}
 			sleepFor(ctx, 200*time.Millisecond)
 		}
 	}()
-	held, since := map[string]runtimewire.Observation{}, ""
+	// What the edge reports is what changed, everything every 2 minutes, and that it is there every 30 s (RuntimeCarrierWorker.observe).
+	held, reported, since := map[string]runtimewire.Observation{}, map[string]runtimewire.Observation{}, ""
+	var fullAt, reportAt time.Time
 	for ctx.Err() == nil {
 		started := time.Now()
 		status, raw := post("edge carrier-admissions", runtimewire.EdgePullPath, runtimewire.EdgeRequest{NodeID: node, ProcessEpoch: capacityEdgeEpoch, Capabilities: capabilities, Since: since})
@@ -241,9 +332,27 @@ func (c *capacity) edge(ctx context.Context, node string) {
 				held[a.Binding.RouteID] = runtimewire.Observation{RouteID: a.Binding.RouteID, AttachmentGeneration: a.AttachmentGeneration, SessionID: a.Binding.SessionID, Ready: true}
 			}
 			since = answer.Cursor
-			observations := slices.Collect(maps.Values(held))
-			for batch := range slices.Chunk(observations, 500) {
-				post("edge carrier-observations", runtimewire.EdgeObservePath, runtimewire.EdgeRequest{NodeID: node, ProcessEpoch: capacityEdgeEpoch, Observations: batch})
+			full := started.Sub(fullAt) >= 2*time.Minute
+			var changed []runtimewire.Observation
+			for route, o := range held {
+				if full || reported[route] != o {
+					changed = append(changed, o)
+				}
+			}
+			reported = maps.Clone(held)
+			for batch := range slices.Chunk(changed, 500) {
+				for _, route := range observe(batch) {
+					delete(reported, route)
+				}
+			}
+			if len(changed) == 0 && started.Sub(reportAt) >= 30*time.Second {
+				observe(nil)
+			}
+			if len(changed) != 0 || started.Sub(reportAt) >= 30*time.Second {
+				reportAt = started
+			}
+			if full {
+				fullAt = started
 			}
 		}
 		post("edge private-access", "/v1/edge/private-access/carrier-admissions", map[string]string{"edge_node_id": node, "edge_process_epoch": capacityEdgeEpoch})
@@ -255,9 +364,13 @@ func (c *capacity) edge(ctx context.Context, node string) {
 var capacityPages = []string{"/v1/machines?limit=50", "/v1/workspaces", "/v1/machine-services", "/v1/terminal-sessions", "/v1/previews", "/v1/tunnels"}
 
 // busy adds a busy hour's actions at its own rate until ctx ends: per machine per hour, 60 list reads (console, app and menu
-// bar), 2 terminals opened and closed, half a preview, and 30 minutes of a metered stream (one usage report a minute).
-func (c *capacity) busy(ctx context.Context, fleet []fleetMachine, wg *sync.WaitGroup) {
-	every := func(perMachineHour float64, action func(fleetMachine)) {
+// bar), 2 terminals opened and closed, a dev server started and stopped twice, half a preview, and 30 minutes of a metered
+// stream (one usage report a minute). only names the one activity to add, empty adds all.
+func (c *capacity) busy(ctx context.Context, fleet []fleetMachine, wg *sync.WaitGroup, only string) {
+	every := func(name string, perMachineHour float64, action func(fleetMachine)) {
+		if only != "" && only != name {
+			return
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -276,11 +389,11 @@ func (c *capacity) busy(ctx context.Context, fleet []fleetMachine, wg *sync.Wait
 			}
 		}()
 	}
-	every(60, func(m fleetMachine) {
+	every("lists", 60, func(m fleetMachine) {
 		path := capacityPages[rand.IntN(len(capacityPages))]
 		c.browser(ctx, m, "GET "+strings.Split(path, "?")[0], http.MethodGet, path, nil)
 	})
-	every(2, func(m fleetMachine) {
+	every("terminal", 2, func(m fleetMachine) {
 		status, raw := c.browser(ctx, m, "terminal create", http.MethodPost, "/v1/machines/"+m.id+"/terminal-sessions", []byte(`{"name":"busy"}`))
 		var created struct {
 			Data struct {
@@ -288,17 +401,26 @@ func (c *capacity) busy(ctx context.Context, fleet []fleetMachine, wg *sync.Wait
 			} `json:"data"`
 		}
 		if status < 300 && json.Unmarshal(raw, &created) == nil && created.Data.ID != "" {
+			c.observe(ctx, m) // the host reports the terminal it started, and that it ended
 			c.browser(ctx, m, "terminal close", http.MethodPost, "/v1/machines/"+m.id+"/terminal-sessions/"+created.Data.ID+"/close", []byte(`{}`))
+			c.observe(ctx, m)
 		}
 	})
-	every(0.5, func(m fleetMachine) {
+	every("dev server", 4, func(m fleetMachine) {
+		ports := []machineservices.Port{}
+		if rand.IntN(2) == 0 {
+			ports = append(ports, machineservices.Port{Port: 3000 + rand.IntN(1000), AddressFamily: "ipv4"})
+		}
+		c.observePorts(ctx, m, ports)
+	})
+	every("preview", 0.5, func(m fleetMachine) {
 		expires := time.Now().UTC().Add(time.Hour)
 		c.machine(ctx, m, "preview create", http.MethodPost, "/v1/previews", func(string) any {
 			return map[string]any{"owner_machine_id": m.id, "owner_session_id": "busy_" + strconv.FormatInt(rand.Int64(), 36), "owner_session_kind": "local_lease",
 				"target": map[string]any{"scheme": "http", "address": "127.0.0.1:3000"}, "access_mode": "public", "expires_at": expires, "domains": []string{}}
 		})
 	})
-	every(30, func(m fleetMachine) {
+	every("stream", 30, func(m fleetMachine) {
 		c.machine(ctx, m, "usage report", http.MethodPost, "/v1/usage/native", func(string) any {
 			start := time.Now().UTC().Truncate(time.Minute).Add(-time.Minute)
 			return map[string]any{"reports": []map[string]any{{"access_session_id": m.id, "stream_id": "stream_" + strconv.FormatInt(rand.Int64(), 36), "consumer": "ssh", "mode": "direct", "node_id": "",
@@ -306,6 +428,9 @@ func (c *capacity) busy(ctx context.Context, fleet []fleetMachine, wg *sync.Wait
 		})
 	})
 }
+
+// capacityActivities are busy's, each measured alone with PAPERBOAT_CAPACITY_FEATURES=1.
+var capacityActivities = []string{"lists", "terminal", "dev server", "preview", "stream"}
 
 func capacityMemory(container string) string {
 	raw, _ := exec.Command("docker", "stats", "--no-stream", "--format", "{{.MemUsage}}", container).Output()
@@ -352,6 +477,7 @@ func TestCapacityRun(t *testing.T) {
 		wg.Go(func() {
 			defer func() { <-attachers }()
 			c.attach(ctx, m)
+			c.observe(ctx, m) // the seeded row learns what this machine reports, so its later reports are unchanged
 		})
 	}
 	wg.Wait()
@@ -366,12 +492,18 @@ func TestCapacityRun(t *testing.T) {
 	for i, m := range fleet {
 		wg.Go(func() { c.hold(ctx, i, m) })
 		wg.Go(func() {
-			for sleepFor(ctx, rand.N(capacityRound)); ctx.Err() == nil; sleepFor(ctx, backoff.Spread(capacityRound)) {
-				c.round(ctx, m)
+			for sleepFor(ctx, rand.N(capacityHourly)); ctx.Err() == nil; sleepFor(ctx, backoff.Spread(capacityHourly)) {
+				c.hourly(ctx, m)
 			}
 		})
 		wg.Go(func() {
-			for wait := rand.N(capacityRound); ctx.Err() == nil; {
+			for sleepFor(ctx, rand.N(capacityNetwork)); ctx.Err() == nil; sleepFor(ctx, backoff.Spread(capacityNetwork)) {
+				c.network(ctx, m)
+			}
+		})
+		wg.Go(func() {
+			// The one that follows a first admission after five minutes is left out: this is a fleet that is up.
+			for wait := rand.N(capacityHourly); ctx.Err() == nil; {
 				sleepFor(ctx, wait)
 				wait = c.attach(ctx, m)
 			}
@@ -417,9 +549,10 @@ func TestCapacityRun(t *testing.T) {
 		c.report(t, name, elapsed, (cgroupCores(t, postgres)-pg)/elapsed.Seconds(), (cgroupCores(t, server)-srv)/elapsed.Seconds(), machines)
 		t.Logf("CAPACITY %s: database connections peak %d (%d busy, this test's own included), WAL %.0f KB/s, memory server %s, postgres %s",
 			name, peak, busyPeak, float64(queryInt(t, store, `SELECT (pg_current_wal_lsn()-'0/0')::bigint`)-wal)/1024/elapsed.Seconds(), capacityMemory(server), capacityMemory(postgres))
+		t.Logf("CAPACITY %s: statements took %d ms of database time per second", name, queryInt(t, store, `SELECT round(sum(total_exec_time)/$1)::bigint FROM public.pg_stat_statements`, elapsed.Seconds()))
 		c.walReport(t, store, name, postgres, wal, elapsed)
 		// The database is what runs out first: its costliest statements of this phase, per second.
-		rows, err := store.SQL().Query(`SELECT format('%s cores %s/s %s ms  %s',round((total_exec_time/1000/$1)::numeric,3),round((calls/$1)::numeric,1),round(mean_exec_time::numeric,2),left(regexp_replace(query,'\s+',' ','g'),110)) FROM public.pg_stat_statements ORDER BY total_exec_time DESC LIMIT 14`, elapsed.Seconds())
+		rows, err := store.SQL().Query(`SELECT format('%s cores %s/s %s per machine-hour %s ms  %s',round((total_exec_time/1000/$1)::numeric,3),round((calls/$1)::numeric,1),round((calls/$1*3600/$2)::numeric,1),round(mean_exec_time::numeric,2),left(regexp_replace(query,'\s+',' ','g'),160)) FROM public.pg_stat_statements ORDER BY total_exec_time DESC LIMIT 40`, elapsed.Seconds(), float64(machines))
 		if err != nil {
 			t.Error(err)
 			return
@@ -485,13 +618,21 @@ func TestCapacityRun(t *testing.T) {
 			t.Logf("CAPACITY restart: %d of %d machines back; half within %v, 99%% within %v, last %v after the server was ready", len(back), machines, back[len(back)/2].Round(time.Millisecond), back[len(back)*99/100].Round(time.Millisecond), back[len(back)-1].Round(time.Millisecond))
 		}
 	}
-	busyCtx, stopBusy := context.WithCancel(ctx)
-	var busy sync.WaitGroup
-	c.busy(busyCtx, fleet, &busy)
-	sleepFor(ctx, 10*time.Second)
-	measure("busy hour", window, nil)
-	stopBusy()
-	busy.Wait()
+	measureBusy := func(name, only string) {
+		busyCtx, stopBusy := context.WithCancel(ctx)
+		var busy sync.WaitGroup
+		c.busy(busyCtx, fleet, &busy, only)
+		sleepFor(ctx, 10*time.Second)
+		measure(name, window, nil)
+		stopBusy()
+		busy.Wait()
+	}
+	measureBusy("busy hour", "")
+	if os.Getenv("PAPERBOAT_CAPACITY_FEATURES") != "" {
+		for _, only := range capacityActivities {
+			measureBusy("only "+only, only)
+		}
+	}
 	cancel()
 	wg.Wait()
 	if os.Getenv("PAPERBOAT_CAPACITY_PLANS") == "" {
@@ -509,7 +650,9 @@ func TestCapacityRun(t *testing.T) {
 	c.reset()
 	for range 8 {
 		c.attach(ctx, fleet[0])
-		c.round(ctx, fleet[0])
+		c.hourly(ctx, fleet[0])
+		c.network(ctx, fleet[0])
+		c.machines(ctx, fleet[0])
 		for _, path := range capacityPages {
 			c.browser(ctx, fleet[0], "GET "+path, http.MethodGet, path, nil)
 		}
@@ -542,8 +685,8 @@ func (c *capacity) walReport(t *testing.T, store *db.DB, name, postgres string, 
 	t.Logf("CAPACITY %s: WAL sample %s %v", name, strings.TrimSpace(string(out)), err)
 }
 
-func queryInt(t *testing.T, store *db.DB, query string) (n int64) {
-	if err := store.SQL().QueryRow(query).Scan(&n); err != nil {
+func queryInt(t *testing.T, store *db.DB, query string, args ...any) (n int64) {
+	if err := store.SQL().QueryRow(query, args...).Scan(&n); err != nil {
 		t.Error(err)
 	}
 	return n

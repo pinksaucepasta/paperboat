@@ -53,6 +53,7 @@ pb tunnel create [name] [port|url] [flags]
       --domain strings       serve it at this verified custom domain too (repeatable)
       --host-header string   send this Host to the app instead of the public host (http, https, h2c targets; for dev servers with a host allow-list)
       --port int             local TCP port to serve (or use --from)
+      --region string        your own edges only: the region (id or exact name) a public TCP or UDP tunnel comes in on (default: the workspace's primary region)
       --udp int              local UDP port to serve, such as a game server's
       --from string          origin URL: http, https, h2c, tcp, udp or unix (instead of --port)
       --yes                  do not ask for confirmation

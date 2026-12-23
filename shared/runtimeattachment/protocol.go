@@ -211,6 +211,13 @@ type Observation struct {
 	SessionID            string `json:"session_id"`
 	Ready                bool   `json:"ready"`
 }
+
+// ObservationAnswer names the reported routes whose observation the server did not store: their carrier or assignment was
+// replaced, or is not valid yet. The edge reports them again; every other one is reported again only when it changes.
+type ObservationAnswer struct {
+	StaleRouteIDs []string `json:"stale_route_ids"`
+}
+
 type EdgeRequest struct {
 	NodeID       string        `json:"edge_node_id"`
 	ProcessEpoch string        `json:"process_epoch"`

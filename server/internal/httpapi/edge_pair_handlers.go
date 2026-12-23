@@ -11,7 +11,7 @@ import (
 // edgePairService is what the edge pair routes need of the self-host service.
 type edgePairService interface {
 	EdgePair(ctx context.Context, actor string, scope selfhost.Scope) (selfhost.EdgePair, error)
-	OwnTunnelRegions(ctx context.Context, actor string, scope selfhost.Scope) ([]selfhost.TunnelRegion, error)
+	OwnTunnelRegions(ctx context.Context, actor string, scope selfhost.Scope, base string) (selfhost.TunnelRegions, error)
 	SetEdgePair(ctx context.Context, actor string, scope selfhost.Scope, kind, primaryRegion, fallbackRegion string) (selfhost.EdgePair, error)
 }
 
@@ -40,21 +40,22 @@ func edgePairGet(service edgePairService) http.HandlerFunc {
 	}
 }
 
-// ownTunnelRegionsGet lists the regions of the workspace's own edges a TCP or UDP tunnel can name in its create request.
-func ownTunnelRegionsGet(service edgePairService) http.HandlerFunc {
+// ownTunnelRegionsGet lists the regions of the workspace's own edges a TCP or UDP tunnel can name in its create request, and the host one gets
+// without a choice.
+func ownTunnelRegionsGet(service edgePairService, base string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		principal, ok := principalFromContext(r.Context())
 		if !ok || principal.User.ID == "" {
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
 			return
 		}
-		regions, err := service.OwnTunnelRegions(r.Context(), principal.User.ID, edgePairScope(r, principal.User.ID))
+		regions, err := service.OwnTunnelRegions(r.Context(), principal.User.ID, edgePairScope(r, principal.User.ID), base)
 		if err != nil {
 			writeEdgePairError(w, r, err)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"regions": regions}})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: regions})
 	}
 }
 

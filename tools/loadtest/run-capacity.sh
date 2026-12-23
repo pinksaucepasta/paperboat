@@ -6,7 +6,7 @@
 #
 # Env: DB_CPUS 2, DB_MEMORY 4g, SERVER_CPUS 4, SERVER_MEMORY 8g, PAPERBOAT_FLEET_ACCOUNTS 5000, PAPERBOAT_FLEET_SECONDS 60 (window),
 # PAPERBOAT_CAPACITY_RESTART=0 leaves the restart out, PAPERBOAT_CAPACITY_REST_ONLY=1 stops after the time at rest
-# (900 seconds of it cover a whole checkpoint interval), PAPERBOAT_CAPACITY_PLANS=1 prints the plans of slow statements at the end. Throwaway hosts only.
+# (900 seconds of it cover a whole checkpoint interval), PAPERBOAT_CAPACITY_FEATURES=1 measures each activity of the busy hour alone too, PAPERBOAT_CAPACITY_PLANS=1 prints the plans of slow statements at the end. Throwaway hosts only.
 set -euo pipefail
 BIN=$(readlink -f "${1:?path to app.load.test}"); export PAPERBOAT_FLEET_MACHINES=${2:-10000}
 PG=paperboat-capacity-pg SERVER=paperboat-capacity-server LISTEN=127.0.0.1:18480

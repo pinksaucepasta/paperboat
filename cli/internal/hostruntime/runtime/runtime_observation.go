@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	clientapi "github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -117,9 +118,18 @@ func (s *runtimeObservationService) Start(ctx context.Context) error {
 	return nil
 }
 
-// runtimeObservationHeartbeat is how long an unchanged machine goes between observations (the server needs one to
-// refresh its device records; presence is the held machine-events wait).
-const runtimeObservationHeartbeat = 4 * time.Minute
+// runtimeObservationHeartbeat is how long an unchanged machine goes between observations. Every change is sent at once,
+// what the answer carries has topics that wake it, and presence is the held machine-events wait: this is only the net under
+// those, and what renews the server's leases on the report (shared/machineservices MaximumReportGap).
+const runtimeObservationHeartbeat = time.Hour
+
+// runtimeObservationUnsettled is the wait after an observation the server took only in part, or while ENV observations wait
+// to be sent.
+const runtimeObservationUnsettled = 4 * time.Minute
+
+// servicePlaceCheck is how often a machine whose ports were refused at the sharing limit asks for a place when the ports of
+// the account's machines change.
+const servicePlaceCheck = time.Minute
 
 // runtimeObservationStatePoll is how often the local state an observation carries is compared with the last one sent.
 // The comparison is local; only a difference makes a request.
@@ -165,6 +175,9 @@ func (s *runtimeObservationService) runtimeObservationWait(err error, failures i
 }
 
 func (s *runtimeObservationService) successWait() time.Duration {
+	if s.heartbeat > runtimeObservationUnsettled && s.sender.unsettled.Load() {
+		return runtimeObservationUnsettled
+	}
 	if s.heartbeat > 0 {
 		return s.heartbeat
 	}
@@ -215,6 +228,7 @@ func (s *runtimeObservationService) loop(ctx context.Context, done chan<- struct
 			next.Reset(s.runtimeObservationWait(send(), failures))
 		}
 	}
+	var placeChecked time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -235,7 +249,8 @@ func (s *runtimeObservationService) loop(ctx context.Context, done chan<- struct
 		case <-s.wake:
 			wakeSend()
 		case <-s.servicesWake:
-			if s.sender.machineServicesRefused() {
+			if s.sender.machineServicesRefused() && time.Since(placeChecked) >= servicePlaceCheck {
+				placeChecked = time.Now()
 				wakeSend()
 			}
 		}
@@ -327,6 +342,7 @@ type runtimeObservationSender struct {
 	machineServiceGrants                                machineServiceGrants // server authorizations of private machine-service streams
 	sentMu                                              sync.Mutex
 	sentDigest                                          [32]byte
+	unsettled                                           atomic.Bool // the last observation is to be repeated soon (runtimeObservationUnsettled)
 	machineServicesScan                                 []machineservices.Service
 	machineServicesScanErr                              error
 	machineServicesScanAt                               time.Time
@@ -512,8 +528,10 @@ func (s *runtimeObservationSender) send(ctx context.Context) error {
 // sendObservation sends one observation and applies the answer; resendForOrders allows one more send right after
 // terminal session orders changed a session.
 func (s *runtimeObservationSender) sendObservation(ctx context.Context, resendForOrders bool) error {
+	var flushed error
 	if s.layers != nil {
-		s.observeEnvironmentFailure(ctx, 0, s.layers.FlushLayerObservations(ctx))
+		flushed = s.layers.FlushLayerObservations(ctx)
+		s.observeEnvironmentFailure(ctx, 0, flushed)
 	}
 	snapshot, err := s.snapshot(ctx, machineServicesWatchInterval)
 	if err != nil {
@@ -570,6 +588,7 @@ func (s *runtimeObservationSender) sendObservation(ctx context.Context, resendFo
 	s.sentMu.Lock()
 	s.sentDigest = snapshot.digest
 	s.sentMu.Unlock()
+	s.unsettled.Store(flushed != nil || observationRejected(responseBody))
 	s.applyMachineServicesPolicy(responseBody)
 	if s.transferPolicy != nil {
 		if err := applyRuntimeTransferPolicy(responseBody, s.transferPolicy); err != nil {
@@ -601,6 +620,26 @@ func (s *runtimeObservationSender) sendObservation(ctx context.Context, resendFo
 		}
 	}
 	return nil
+}
+
+// observationRejected reports whether the server took the observation without one of its parts. Ports refused at the sharing
+// limit are not one: those wait for a place (servicesWake).
+func observationRejected(body []byte) bool {
+	var answer struct {
+		Data struct {
+			Rejections []struct {
+				Observation string `json:"observation"`
+			} `json:"auxiliary_rejections"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(body, &answer) != nil {
+		return false
+	}
+	return slices.ContainsFunc(answer.Data.Rejections, func(r struct {
+		Observation string `json:"observation"`
+	}) bool {
+		return r.Observation != "machine_services"
+	})
 }
 
 type runtimeObservationFailure struct {

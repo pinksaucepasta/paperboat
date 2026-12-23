@@ -212,6 +212,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/recordings/{recording_id}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Rename a session recording
+         * @description Whoever may replay the recording may rename it. The new name is sealed to the recording key: the server never reads it.
+         */
+        put: operations["recording_rename"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/recordings/{recording_id}/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a recording's share
+         * @description For whoever may replay the recording: the live share, what the workspace refuses, and the caller's key copy to make a share or read its link again. The server holds none of the keys.
+         */
+        get: operations["recording_share_state"];
+        put?: never;
+        /**
+         * Share a recording by link
+         * @description Whoever may replay the recording may share it. The client makes the link's secret and sends only what is sealed under it. A share that ended is replaced; a live one is not.
+         */
+        post: operations["recording_share_create"];
+        /**
+         * Stop sharing a recording
+         * @description The link stops at once, also for whoever is reading it. Stopping what is not shared succeeds.
+         */
+        delete: operations["recording_share_stop"];
+        options?: never;
+        head?: never;
+        /**
+         * Change who opens a shared recording
+         * @description Changes the audience or the end of the live share; its link stays the same.
+         */
+        patch: operations["recording_share_update"];
+        trace?: never;
+    };
+    "/v1/recording-shares/{share_id}/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open a shared recording
+         * @description The page of a share. No account is needed for a public one. A trusted Origin is required. Opens are limited per network. Answers what the page shows, everything sealed under the secret in the link's fragment (which no request carries), and one read of the recording: a browser ticket for its machine, or with source bucket the downloads of its archived copy. Without a ticket the machine is offline.
+         */
+        post: operations["recording_share_open"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/recordings/{recording_id}/replay": {
         parameters: {
             query?: never;
@@ -1463,7 +1535,7 @@ export interface paths {
         };
         /**
          * List the regions of a workspace's own edges
-         * @description Returns the regions a public TCP or UDP tunnel of the workspace can name in its create request, the primary one first. Empty while the workspace uses Paperboat's edges.
+         * @description Returns the regions a public TCP or UDP tunnel of the workspace can name in its create request, the primary one first; none while the workspace uses Paperboat's edges. default_hostname is what a tunnel gets without a choice.
          */
         get: operations["get_own_tunnel_regions"];
         put?: never;
@@ -10286,6 +10358,8 @@ export interface components {
             /** @enum {string} */
             manual_start: "anyone" | "admins";
             viewers: components["schemas"]["RecordingViewer"][];
+            /** @description The caller may make the first key (a team owner or admin; always in the personal workspace). */
+            can_create: boolean;
             /** @description The caller's own copy of the current generation, to seal for viewers added later. Absent when the caller has no copy or it is not sealed to their current vault (reset since). */
             my_key?: components["schemas"]["RecordingSealedKey"];
         };
@@ -10322,7 +10396,9 @@ export interface components {
              * @enum {string}
              */
             kind: "terminal" | "exec";
-            /** @description exec only, else null: the command line sealed to the key_generation team recording key; also null when the caller may not replay the recording's machine. Open it with the list's viewer_key and chain (vault worker op recording-command-open). */
+            /** @description What the recording is called (the terminal's name, or what someone renamed it to), sealed to the key_generation team recording key; null when it has no name or the caller may not replay the recording's machine. Open it with the list's viewer_key and chain (vault worker op recording-names-open). */
+            name_sealed: string | null;
+            /** @description What ran, sealed as name_sealed: an exec's command line, a terminal's window title. Null when there is none or the caller may not replay the recording's machine. */
             command_sealed: string | null;
             /** @description exec only, else null: the OS user the command ran as. */
             run_as: string | null;
@@ -10360,6 +10436,10 @@ export interface components {
              * @description How many of the recording's leading segments are in the team bucket (0 without one).
              */
             archived_segments: number;
+            /** @description The caller may share this recording by link: it ended and they may replay it. */
+            shareable: boolean;
+            /** @description Who the recording is shared with now; null when it is not shared. */
+            share: components["schemas"]["RecordingShareStatus"] | null;
         };
         RecordingList: {
             recordings: components["schemas"]["Recording"][];
@@ -10370,10 +10450,172 @@ export interface components {
             total: number;
             /** @description With viewer_key: the scope the key copy and chain are bound to (as RecordingReplay.team_id). */
             team_id?: string;
-            /** @description The caller's copy of the team's current recording key, present when a listed recording has a sealed command and the caller holds a copy sealed to their current vault. */
+            /** @description The caller's copy of the team's current recording key, present when a listed recording has a sealed name or command and the caller holds a copy sealed to their current vault. */
             viewer_key?: components["schemas"]["RecordingSealedKey"];
-            /** @description With viewer_key: the links from viewer_key.generation down to the oldest key generation of the page's sealed commands, stopping at a reset. */
+            /** @description With viewer_key: the links from viewer_key.generation down to the oldest key generation of the page's sealed names and commands, stopping at a reset. */
             chain?: components["schemas"]["RecordingChainLink"][];
+        };
+        RecordingName: {
+            /** @description The new name, sealed like Recording.name_sealed. */
+            name_sealed: string;
+            /** @description The same name for the recording's share page, sealed under the share's secret, when it is shared. */
+            share_name_sealed?: string;
+        };
+        RecordingShareStatus: {
+            /**
+             * @description public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording.
+             * @enum {string}
+             */
+            audience: "public" | "specific_emails";
+            /**
+             * Format: date-time
+             * @description When the link stops; null for no end.
+             */
+            expires_at: string | null;
+        };
+        RecordingShare: {
+            id: string;
+            /**
+             * @description public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording.
+             * @enum {string}
+             */
+            audience: "public" | "specific_emails";
+            /** @description Addresses, or *@domain for everyone at a domain; specific_emails only. */
+            allowed_emails: string[];
+            /**
+             * Format: date-time
+             * @description When the link stops; null for no end.
+             */
+            expires_at: string | null;
+            /** @description The account that shared it. The share ends when that account may not replay the recording any more. */
+            created_by: string;
+            /**
+             * Format: date-time
+             * @description When it was shared.
+             */
+            created_at: string;
+            /** @description The secret of the link, <console>/r/<id>#<secret>, sealed to the recording key: whoever may replay the recording can read the link again, the server cannot. */
+            secret_sealed: string;
+        };
+        RecordingShareState: {
+            /** @description The live share; null when the recording is not shared. */
+            share: components["schemas"]["RecordingShare"] | null;
+            /**
+             * @description Why the recording cannot be shared with anyone who has the link: the workspace policy's recording_sharing, or the Free plan; empty when it can.
+             * @enum {string}
+             */
+            public_refused: "" | "policy" | "plan";
+            /**
+             * @description Why it cannot be shared with chosen people; empty when it can.
+             * @enum {string}
+             */
+            emails_refused: "" | "policy" | "plan";
+            /** @description As RecordingReplay.team_id. */
+            team_id: string;
+            /** Format: int64 */
+            key_generation: number;
+            /** @description The recording's data key sealed to its recording key: a client that opens it makes the share. */
+            key_sealed: string;
+            /** @description As Recording.name_sealed. */
+            name_sealed: string | null;
+            /** @description As Recording.command_sealed. */
+            command_sealed: string | null;
+            viewer_key: components["schemas"]["RecordingSealedKey"];
+            /** @description As RecordingReplay.chain. */
+            chain: components["schemas"]["RecordingChainLink"][];
+        };
+        RecordingShareCreate: {
+            /**
+             * @description public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording.
+             * @enum {string}
+             */
+            audience: "public" | "specific_emails";
+            /** @description Addresses, or *@domain for everyone at a domain; specific_emails only. */
+            allowed_emails?: string[];
+            /**
+             * Format: int64
+             * @description How long the link works from now, 300 seconds to 365 days; 0 for no end.
+             */
+            ttl_seconds?: number;
+            /** @description The link's secret sealed to the recording key. */
+            secret_sealed: string;
+            /** @description The recording's data key under the link's secret. */
+            key_sealed: string;
+            /** @description The recording's name under the link's secret; null for none. */
+            name_sealed: string | null;
+        };
+        RecordingShareUpdate: {
+            /**
+             * @description public: anyone with the link; specific_emails: people signed in with a verified address on allowed_emails, and whoever may replay the recording.
+             * @enum {string}
+             */
+            audience?: "public" | "specific_emails";
+            /** @description Addresses, or *@domain for everyone at a domain; specific_emails only. */
+            allowed_emails?: string[];
+            /**
+             * Format: int64
+             * @description How long the link works from now, 300 seconds to 365 days; 0 for no end.
+             */
+            ttl_seconds?: number;
+        };
+        RecordingShareOpen: {
+            /**
+             * @description Read the copy in the team bucket instead of the machine's.
+             * @enum {string}
+             */
+            source?: "bucket";
+            /** @description Read it from the machine: the browser's end-to-end public key hash, base64url without padding. */
+            browser_public_key_sha256?: string;
+        };
+        SharedRecording: {
+            recording_id: string;
+            /** Format: int64 */
+            key_generation: number;
+            /** @description The recording's data key under the link's secret. */
+            key_sealed: string;
+            /** @description What the recording is called, under the link's secret; null when it has no name. */
+            name_sealed: string | null;
+            /** @enum {string} */
+            kind: "terminal" | "exec";
+            /**
+             * Format: date-time
+             * @description When the recording started.
+             */
+            started_at: string;
+            /**
+             * Format: date-time
+             * @description When it ended.
+             */
+            ended_at: string;
+            /** @description A copy is in the team bucket (source bucket), for when the machine is offline. */
+            archived: boolean;
+            /** @description Archive replay: one presigned download per archived segment, in order. */
+            segments?: components["schemas"]["TeamBucketRequest"][];
+            /** @description Archive replay: the archive holds every segment of an ended recording. */
+            final?: boolean;
+            /** @description CLI: a machine JWT (class recording_replay, 5 minutes, single use). Browser: a single-use browser ticket for stream_url. */
+            ticket?: string;
+            /**
+             * Format: uri
+             * @description Browser form only.
+             */
+            stream_url?: string;
+            /** @description Browser form only: ["paperboat.browser-terminal.e2ee.v1", "pb-ticket.<ticket>"]. */
+            subprotocols?: string[];
+            /**
+             * Format: date-time
+             * @description Browser form only: when the browser ticket expires.
+             */
+            expires_at?: string;
+            machine_id?: string;
+            /** @description Browser form only: the machine owner's account, whose transport root signs the machine's certificate (not the viewer's). */
+            owner_account_id?: string;
+            /** @description Browser form only: key id of the machine owner's transport root. */
+            root_key_id?: string;
+            /** @description Browser form only: the transport root public key, base64url without padding. */
+            root_public_key?: string;
+            /** @description Browser form only: SHA-256 fingerprint of the transport root, hex. */
+            root_fingerprint?: string;
         };
         /** @description Either one client field (the CLI names its client session, and the peer network admits it to the machine for capability recording; a browser sends its E2E public key hash and gets a browser ticket and stream URL), or source "bucket" alone to replay the archive in the team bucket, which needs no machine. */
         RecordingReplayRequest: {
@@ -10404,6 +10646,8 @@ export interface components {
              * @enum {string}
              */
             kind: "terminal" | "exec";
+            /** @description As Recording.name_sealed; opens with viewer_key and chain. */
+            name_sealed: string | null;
             /** @description As Recording.command_sealed; opens with viewer_key and chain. */
             command_sealed: string | null;
             /** @description As Recording.run_as. */
@@ -10516,7 +10760,7 @@ export interface components {
             /** Format: date-time */
             started_at: string;
         };
-        /** @description terminal.v1 request on an attachment (not HTTP). record-start answers {recording: RecordingState}, record-stop answers {}. Errors: recording_unavailable, recording_forbidden, recording_active, recording_inactive, not_found_or_forbidden. */
+        /** @description terminal.v1 request on an attachment (not HTTP). record-start answers {recording: RecordingState}, record-stop answers {}. Errors: recording_unavailable, recording_storage_failed, recording_policy_pending, recording_off, team_plan_required, recording_key_unavailable, recording_key_unverified, recording_owner_only, recording_forbidden, recording_active, recording_inactive, not_found_or_forbidden. */
         RecordingControlRequest: {
             /** @enum {string} */
             action: "record-start" | "record-stop";
@@ -11460,7 +11704,7 @@ export interface components {
             generation: number;
             etag: string;
             stable_endpoint_id: string;
-            /** @description The tunnel's address: an https link, or host:port when the tunnel serves only public TCP or UDP ports. */
+            /** @description The tunnel's address: an https link, or <region>.<base>:<port> when the tunnel serves only public TCP or UDP ports; that one is fixed until the tunnel is deleted. */
             stable_endpoint: string;
             created_by_host_id: string;
             created_by_actor_id: string;
@@ -17249,6 +17493,519 @@ export interface operations {
             };
         };
     };
+    recording_rename: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recording_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordingName"];
+            };
+        };
+        responses: {
+            /** @description The stored name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["RecordingName"];
+                    };
+                };
+            };
+            /** @description validation_failed or invalid_request: name_sealed is missing, empty or too long. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recording_forbidden: the team's policy does not allow this; team_sso_required: sign in through the team's SSO. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recording_not_found: the recording or team is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description team_plan_required: the team is not on the Teams plan (the workspace `personal` needs no plan). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recordings_unavailable: retry. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    recording_share_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recording_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The share and what sharing needs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["RecordingShareState"];
+                    };
+                };
+            };
+            /** @description unauthenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recording_forbidden: the team's policy does not let the caller replay this recording; team_sso_required: sign in through the team's SSO. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recording_not_found: the recording or team is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description team_plan_required; recording_active: the recording has not ended; recording_not_shareable: its machine did not report its key; recording_key_pending: the caller holds no copy of the recording key. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recording_deleted: the recording was deleted from its machine. */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recordings_unavailable: retry. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    recording_share_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recording_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordingShareCreate"];
+            };
+        };
+        responses: {
+            /** @description The new share. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["RecordingShare"];
+                    };
+                };
+            };
+            /** @description validation_failed or invalid_request: the request is malformed or out of bounds. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description browser_public_needs_pro: the Free plan shares with chosen people only; policy_refuses_change: the workspace policy's recording_sharing forbids it; recording_forbidden: the caller may not replay this recording; team_sso_required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recording_not_found: the recording or team is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recording_already_shared: change or stop the live share; recording_active: the recording has not ended; recording_not_shareable; team_plan_required. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recording_deleted: the recording was deleted from its machine. */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recordings_unavailable: retry. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    recording_share_stop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recording_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stopped. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            stopped: boolean;
+                        };
+                    };
+                };
+            };
+            /** @description unauthenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recording_forbidden: the team's policy does not let the caller replay this recording; team_sso_required: sign in through the team's SSO. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recording_not_found: the recording or team is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description team_plan_required: the team is not on the Teams plan; recording_active: the recording has not ended; recording_not_shareable: its machine did not report its key. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recording_deleted: the recording was deleted from its machine. */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recordings_unavailable: retry. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    recording_share_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recording_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordingShareUpdate"];
+            };
+        };
+        responses: {
+            /** @description The changed share. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["RecordingShare"];
+                    };
+                };
+            };
+            /** @description validation_failed or invalid_request: the request is malformed or out of bounds. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description browser_public_needs_pro: the Free plan shares with chosen people only; policy_refuses_change: the workspace policy's recording_sharing forbids it; recording_forbidden: the caller may not replay this recording; team_sso_required. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recording_share_ended: the recording is not shared; recording_not_found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description team_plan_required: the team is not on the Teams plan; recording_active: the recording has not ended; recording_not_shareable: its machine did not report its key. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recording_deleted: the recording was deleted from its machine. */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recordings_unavailable: retry. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    recording_share_open: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                share_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordingShareOpen"];
+            };
+        };
+        responses: {
+            /** @description The shared recording. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SharedRecording"];
+                    };
+                };
+            };
+            /** @description validation_failed, invalid_request or invalid_browser_key. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recording_share_sign_in: it is shared with chosen people and nobody is signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recording_share_not_allowed: it is not shared with this account; origin_failed. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recording_share_ended: the link does not work (any more), whatever ended it. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description bucket_not_configured or recording_not_archived: there is no copy in the team bucket. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recording_share_busy or rate_limited: wait and retry. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recordings_unavailable: retry. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     recording_replay: {
         parameters: {
             query?: never;
@@ -19743,7 +20500,11 @@ export interface operations {
                                 online: boolean;
                                 /** @description The one a tunnel gets when its creator names none. */
                                 primary: boolean;
+                                /** @description The host of the region's tunnel addresses, hostname:port. */
+                                hostname: string;
                             }[];
+                            /** @description The host of a new TCP or UDP tunnel's address when no region is named, on Paperboat's edges too. Empty when the workspace has no region. */
+                            default_hostname: string;
                         };
                     };
                 };

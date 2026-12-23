@@ -23,6 +23,9 @@ const (
 	MaxOfflineAuditEvents = 500
 	// OfflineAuditRetention is how long a host keeps an event it could not upload; older ones are refused.
 	OfflineAuditRetention = 7 * 24 * time.Hour
+	// The known events of an upload are looked up among the rows of the audit log: this does not compile once events are
+	// packed sooner than a host may still send them.
+	_ = uint64(audit.PackAfter - OfflineAuditRetention - time.Hour)
 )
 
 var ErrOfflineAuditInvalid = errors.New("offline audit backlog is invalid")
