@@ -444,7 +444,6 @@ github.com/pinksaucepasta/paperboat/shared/runtimeattachment
 github.com/pinksaucepasta/paperboat/shared/safego
 github.com/pinksaucepasta/paperboat/shared/schemagen
 github.com/pinksaucepasta/paperboat/shared/serverclock
-github.com/pinksaucepasta/paperboat/shared/serverenv
 github.com/pinksaucepasta/paperboat/shared/serverfeature
 github.com/pinksaucepasta/paperboat/shared/sessionname
 github.com/pinksaucepasta/paperboat/shared/sshnames

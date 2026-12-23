@@ -3301,6 +3301,15 @@
             "type": "string",
             "format": "uri"
           },
+          "installer_server_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "The address an install line gives the installer as PB_SERVER; absent on the server pb is built for."
+          },
+          "installer_version": {
+            "type": "string",
+            "description": "The release an install line gives the installer as PB_VERSION; absent when the installer takes the newest."
+          },
           "console_url": {
             "type": "string",
             "format": "uri"
@@ -22132,6 +22141,10 @@
           "installer_url": {
             "type": "string",
             "format": "uri"
+          },
+          "version": {
+            "type": "string",
+            "description": "The pbh release an install line gives the installer as PB_VERSION; absent when it takes the newest."
           },
           "node_domain": {
             "type": "string",

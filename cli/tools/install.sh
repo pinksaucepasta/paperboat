@@ -15,6 +15,7 @@
 #   PB_RECIPE              recipe token (pbr_...); pairs this computer from a recipe
 #   PB_NAME                machine name
 #   PB_VERSION             install this release (like 2026.11.18.1) instead of the latest
+#   PB_SERVER              https address of your own Paperboat server; without it, the one pb is built for
 #   PB_REPO                owner/repo that publishes the releases
 #
 # Exit codes: 0 done, 1 a step failed (the message says which and what to do), 2 bad option or input;
@@ -113,6 +114,11 @@ install_flags=
 token=${PB_TOKEN:-}
 token_file=
 machine_name=${PB_NAME:-}
+server_flags=
+if [ -n "${PB_SERVER:-}" ]; then
+  case ${PB_SERVER#https://} in "$PB_SERVER"|''|*[!A-Za-z0-9.:-]*) usage_error "PB_SERVER must be an https address with only a host and port" ;; esac
+  server_flags="--server $PB_SERVER"
+fi
 ssh_port=
 unset PB_TOKEN || true
 [ -z "$token" ] || pair=true
@@ -444,8 +450,8 @@ else
   echo "Installing the pb command..." >&2
   # pb install escalates its own privileged steps (sudo, or root already) and installs /usr/local/bin/pb; in user mode
   # (no systemd, no system install, not root) it needs no administrator and installs ~/.local/bin/pb.
-  # shellcheck disable=SC2086 # install_flags is empty or one word
-  "$installer_pb" install --json $install_flags > "$install_result" || {
+  # shellcheck disable=SC2086 # install_flags is empty or one word, server_flags empty or two
+  "$installer_pb" install --json $install_flags $server_flags > "$install_result" || {
     status=$?
     reason=$(pb_error_field "$install_result" message)
     reference=$(pb_error_field "$install_result" support_reference)
@@ -465,7 +471,8 @@ case "$target" in /*) ;; *) fail "install returned a non-absolute executable pat
 [ -x "$target" ] || fail "installed executable is unavailable at $target"
 [ "$resume" = true ] || echo "Installed pb to $target" >&2
 
-set --
+# shellcheck disable=SC2086 # empty or two words
+set -- $server_flags
 [ -z "$machine_name" ] || set -- "$@" --name "$machine_name"
 if [ "$recipe" = true ]; then
   # pb pair reads PB_RECIPE; an already paired machine is left as it is.
@@ -481,12 +488,13 @@ elif [ "$join" = true ] && [ "$no_systemd" = true ] && [ "$(id -u)" != 0 ] && ! 
   # Non-root without systemd and without a terminal (docker run without -t, CI): a browser sign-in would wait for
   # a link nobody can see. Print the step instead of blocking; pb login starts the user daemon when run.
   echo "Next: pair with a machine token (pb machine add, or the console):" >&2
-  echo "  $target pair --enrollment-token-file <file>" >&2
-  echo "or sign in from a terminal (for a container: docker exec -it <container> sh): $target login" >&2
+  echo "  $target pair --enrollment-token-file <file>${server_flags:+ $server_flags}" >&2
+  echo "or sign in from a terminal (for a container: docker exec -it <container> sh): $target login${server_flags:+ $server_flags}" >&2
 elif [ "$join" = true ]; then
   # No token: continue into the browser approval, which adds this computer to the account. Without systemd (a
   # container) it starts this user's daemon and pb daemon --foreground detached after the approval.
-  "$target" login
+  # shellcheck disable=SC2086 # empty or two words
+  "$target" login $server_flags
 else
   "$target" --version
 fi

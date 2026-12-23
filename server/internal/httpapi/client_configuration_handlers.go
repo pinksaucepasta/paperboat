@@ -8,8 +8,11 @@ import (
 )
 
 type clientConfigurationResponse struct {
-	Issuer                string `json:"issuer"`
-	InstallerBaseURL      string `json:"installer_base_url"`
+	Issuer           string `json:"issuer"`
+	InstallerBaseURL string `json:"installer_base_url"`
+	// InstallerServerURL and InstallerVersion go to the installer as PB_SERVER and PB_VERSION (config.InstallerSelection).
+	InstallerServerURL    string `json:"installer_server_url,omitempty"`
+	InstallerVersion      string `json:"installer_version,omitempty"`
 	ConsoleURL            string `json:"console_url"`
 	LocalAccessBaseDomain string `json:"local_access_base_domain"`
 	// SSHEndings are the endings a machine's SSH name works under, the one to show first (config.PublishedSSHEndings).
@@ -45,10 +48,13 @@ func privacyURL(siteURL string) string {
 
 func clientConfiguration(opts Options) http.HandlerFunc {
 	cfg := opts.Config
+	installerServer, installerVersion := cfg.InstallerSelection()
 	response := clientConfigurationResponse{
 		Version:               "1",
 		Issuer:                config.NormalizeIssuer(cfg.HTTP.PublicBaseURL),
 		InstallerBaseURL:      cfg.ReleaseBaseURL,
+		InstallerServerURL:    installerServer,
+		InstallerVersion:      installerVersion,
 		ConsoleURL:            cfg.HTTP.BrowserLoginOrigin,
 		LocalAccessBaseDomain: cfg.LocalAccessBaseDomain,
 		SSHEndings:            cfg.PublishedSSHEndings(),
