@@ -6,7 +6,7 @@ import Link from "next/link"
 import { meQuery, useApiQuery, useWorkspace } from "@/lib/api"
 import { actionLabels, apiTokensQuery, madeBy, notOnServer, PolicyError, revokeApiToken, type APIToken } from "@/lib/policy"
 import { queryKeys } from "@/lib/query-keys"
-import { targetName } from "@/lib/token-scope"
+import { areaNames, targetName } from "@/lib/token-scope"
 import { useDebounced } from "@/hooks/use-debounced"
 import { useNow } from "@/lib/use-now"
 import { Time } from "@/components/time"
@@ -126,17 +126,22 @@ export function ApiTokens() {
   )
 }
 
-/** What a token may do, one line per scope entry: the permissions, then where. */
-function Access({ scope }: { scope: APIToken["scope"] }) {
-  if (!scope?.length) return <>Full access</>
-  return scope.map((entry, index) => (
-    <span key={index} className="block">
-      {entry.allow.map((action) => actionLabels[action] ?? action).join(", ")}{" "}
-      <span className="text-muted-foreground">
-        on {entry.dst.map((target) => (target === "machine:*" ? "all machines" : targetName(target))).join(", ")}
-      </span>
-    </span>
-  ))
+/** Full access, or Limited with its areas and then one line per scope entry: the actions, then where. */
+function Access({ token: { scope, permissions } }: { token: APIToken }) {
+  if (!scope && !permissions) return <>Full access</>
+  const areas = areaNames(permissions)
+  return (
+    <>
+      <span className="block">Limited</span>
+      {areas.length > 0 && <span className="block text-muted-foreground">{areas.join(", ")}</span>}
+      {scope?.map((entry, index) => (
+        <span key={index} className="block text-muted-foreground">
+          {entry.allow.map((action) => actionLabels[action] ?? action).join(", ")} on{" "}
+          {entry.dst.map((target) => (target === "machine:*" ? "all machines" : targetName(target))).join(", ")}
+        </span>
+      ))}
+    </>
+  )
 }
 
 const soon = 7 * 86_400_000
@@ -203,7 +208,7 @@ function TokenTable({
                 </span>
                 {/* On a narrow screen the other columns fold under the name. */}
                 <span className="block text-xs text-muted-foreground md:hidden">
-                  <Access scope={token.scope} />
+                  <Access token={token} />
                 </span>
                 <span className="block text-xs text-muted-foreground lg:hidden">
                   {team && ownerOf(token)}
@@ -220,7 +225,7 @@ function TokenTable({
                 </span>
               </td>
               <td className="hidden break-words md:table-cell">
-                <Access scope={token.scope} />
+                <Access token={token} />
               </td>
               {team && (
                 <td className="hidden truncate text-muted-foreground lg:table-cell">

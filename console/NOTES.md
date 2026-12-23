@@ -397,7 +397,8 @@ experimental visual editor; commit 75c21a7d05 removed both pages by mistake and 
 - **Access** (Workspace group): Policy file (server validation as you type, Format, Review changes before
   Save), Test, History (Diff/Restore). `config_sync` rules are part of the policy file; there is no separate
   Config sync tab (0c7351ed97). API tokens are the last tab (`/access?tab=tokens`, `/access/tokens/new`): they need no
-  right to see the policy. A member who may not see it has two tabs: What you can reach, and API tokens.
+  right to see the policy. A member who may not see it has two tabs: What you can reach, and API tokens. A token is
+Full access only when it has neither `scope` (machine actions) nor `permissions` (areas: none, read, change).
 - **Recipes** (Configure group, top-level `/recipes`, not under Settings): list, show, new and edit as a file
   (server error lines with line:column), rotate and revoke with a code, the token shown once; recipes that
   read a vault need ENV unlocked (`lib/recipe-vaults.ts`, `lib/recipe-token.ts`).

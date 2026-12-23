@@ -429,6 +429,25 @@ const members = emails.map((email, i) =>
     joined_at: ago((60 - i * 9) * day),
   }),
 )
+const apiToken = (id, name, over) =>
+  named("ApiToken", {
+    id,
+    name,
+    workspace: "acme",
+    created_by: me.id,
+    created_by_name: "Ana Kovač",
+    created_at: ago(9 * day),
+    expires_at: ago(-80 * day),
+    last_used_at: ago(2 * hour),
+    ...over,
+  })
+const apiTokens = [
+  apiToken("tok_1", "ci-runner", {
+    scope: [{ dst: ["tag:prod"], allow: ["terminal", "exec"] }],
+    permissions: { machines: "read", tunnels: "change", config_sync: "read", logs: "read" },
+  }),
+  apiToken("tok_2", "backup-job", {}),
+]
 const team = named("TeamTeam", {
   env_status: "ready",
   team_id: "acme",
@@ -1196,6 +1215,10 @@ function answer(path, url, scenario, wrote) {
       })
     case "teams/acme":
       return team
+    case "workspaces/acme/api-tokens": {
+      const rows = empty || url.searchParams.get("state") === "ended" ? [] : apiTokens
+      return { api_tokens: rows, total: empty ? 0 : apiTokens.length, ended_total: 0, next_cursor: "" }
+    }
     case "teams/acme/members":
       return { items: members, next_cursor: "", total: members.length }
     case "teams/acme/machines":

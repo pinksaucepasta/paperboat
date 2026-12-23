@@ -236,7 +236,7 @@ export const apiTokensQuery = (workspace: string, state: "active" | "ended", q =
 
 export function createApiToken(
   workspace: string,
-  fields: { name: string; expires_in_days: number; scope?: ScopeEntry[] },
+  fields: { name: string; expires_in_days: number; scope?: ScopeEntry[]; permissions?: Schemas["ApiTokenPermissions"] },
 ) {
   return call<Data<"/v1/workspaces/{ws}/api-tokens", "post">>("Creating the token", `${ws(workspace)}/api-tokens`, {
     method: "POST",
