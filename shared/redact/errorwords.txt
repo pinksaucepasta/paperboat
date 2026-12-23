@@ -4724,6 +4724,7 @@ operator_create
 operator_disable
 operator_drain_move_wake_failed
 operator_enable
+operator_evidence_unavailable
 operator_id
 operator_infrastructure_operations_pkey
 operator_locked
