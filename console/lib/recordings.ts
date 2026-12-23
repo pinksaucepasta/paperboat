@@ -239,7 +239,7 @@ export async function createRecordingKey(teamId: string, viewers: Required<Recor
   })
 }
 
-export const recordingNeedsEnv = "Recordings are encrypted with ENV keys. Set up ENV first, then start the recording again."
+export const recordingNeedsEnv = "Recordings are end-to-end encrypted. Choose a vault password first, then start the recording again."
 
 /** A team's key is made for the people who may replay; with no replay rule there is nobody to make it for. */
 export const recordingNeedsViewer = "Nobody on this team can replay recordings yet. Allow replay first, then start the recording again."
@@ -295,8 +295,8 @@ export async function startRecording(
     if (error instanceof ApiError && error.code === "recording_not_found") return code
     throw error
   }
-  for (let attempt = 0; attempt < 10; attempt++) {
-    await new Promise((resolve) => setTimeout(resolve, 1000))
+  for (let attempt = 0; attempt < 40; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 250))
     const retried = await control("record-start")
     if (!retried || !setupRefusals.has(retried)) return started(retried)
   }

@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/retention"
 )
 
 func TestBrowserAccessPostgres(t *testing.T) {
@@ -210,7 +211,7 @@ func TestBrowserAccessPostgres(t *testing.T) {
 	if _, err := svc.Authorize(ctx, AuthorizeRequest{Token: token, Host: host, ResourceKind: "tunnel", ResourceID: tunnel, RouteID: route}); err == nil {
 		t.Fatal("expired credential admitted a new browser request")
 	}
-	if _, err := svc.Cleanup(ctx, 256); err != nil {
+	if _, err := retention.Run(ctx, store, config.Default().Retention); err != nil {
 		t.Fatal(err)
 	}
 	exec(`UPDATE sessions SET expires_at=$2 WHERE id=$1`, session, now.Add(-time.Second))

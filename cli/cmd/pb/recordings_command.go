@@ -419,8 +419,12 @@ func recordingsControl(c *command.Context, action string) error {
 		return explainNoLocalService(configPathFlag(parent), err)
 	}
 	var result localapi.RecordingControlResult
+	session := c.Args().First()
 	send := func() (string, error) {
-		result, err = local.RecordingControl(c.Context, localapi.RecordingControlRequest{SessionID: c.Args().First(), Action: action})
+		result, err = local.RecordingControl(c.Context, localapi.RecordingControlRequest{SessionID: session, Action: action})
+		if result.SessionID != "" {
+			session = result.SessionID // a retry stays on the session the first answer named
+		}
 		return result.Refusal, err
 	}
 	refusal, err := send()

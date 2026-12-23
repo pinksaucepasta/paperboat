@@ -273,7 +273,9 @@ void main() {
     testWidgets('a held arrow repeats until it is let go', (tester) async {
       await openTerminal(tester);
       final calls = terminalControllers['h1']!.calls;
-      final g = await tester.startGesture(tester.getCenter(find.byIcon(Icons.arrow_upward)));
+      final g = await tester.startGesture(
+        tester.getCenter(find.byIcon(Icons.arrow_upward)),
+      );
       await tester.pump(kLongPressTimeout + const Duration(milliseconds: 10));
       await tester.pump(const Duration(milliseconds: 165));
       await g.up();

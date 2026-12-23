@@ -273,7 +273,7 @@ export function TerminalRoom({
       const rules = `/team?team=${encodeURIComponent(recordingWorkspace ?? "")}&tab=recordings`
       const fix =
         error.message === recordingNeedsEnv
-          ? { label: "Set up ENV", onClick: () => router.push("/environment") }
+          ? { label: "Choose password", onClick: () => router.push("/environment") }
           : error.message === recordingNeedsViewer
             ? { label: "Allow replay", onClick: () => router.push(rules) }
             : undefined

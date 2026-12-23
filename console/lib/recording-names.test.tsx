@@ -73,7 +73,9 @@ test("a rename sends the server only the sealed name", async () => {
   const requests = fakeVault({ name_sealed: "ne-_" })
   const realFetch = globalThis.fetch
   const sent: unknown[] = []
-  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+  globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+    // It still runs, so it cannot be shared.
+    if (String(url).endsWith("/share")) return Response.json({ error: { code: "recording_active", message: "It is still running." } }, { status: 409 })
     sent.push(init?.body)
     return Response.json({ data: { name_sealed: "ne+/" } })
   }) as typeof fetch
