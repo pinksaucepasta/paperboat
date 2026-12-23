@@ -165,12 +165,13 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 		selfhostError(w, r, selfhost.ErrInvalid)
 		return
 	}
-	isInventory := r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/installations")
-	for key, values := range q {
-		inventoryKey := key == "limit" || key == "offset" || key == "cursor" || key == "q" || key == "capability" || key == "enrollment_state" || key == "ready" || key == "sort"
-		if (key != "scope_kind" && key != "scope_id" && !(isInventory && inventoryKey)) || len(values) != 1 {
-			selfhostError(w, r, selfhost.ErrInvalid)
-			return
+	// The list of installations checks its own parameters (selfhostInventoryOptions).
+	if r.Method != "GET" || !strings.HasSuffix(r.URL.Path, "/installations") {
+		for key, values := range q {
+			if (key != "scope_kind" && key != "scope_id") || len(values) != 1 {
+				selfhostError(w, r, selfhost.ErrInvalid)
+				return
+			}
 		}
 	}
 	scope := selfhost.Scope{Kind: q.Get("scope_kind"), ID: q.Get("scope_id")}

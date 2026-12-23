@@ -45,6 +45,12 @@ describe("installations page on the server", () => {
     expect(asked[1].searchParams.get("cursor")).toBe("50")
     expect(second.items[0].installation_id).toBe("i51")
   })
+
+  // server/internal/httpapi/selfhost_regions_test.go sends the same query to the real handler.
+  test("a region's page asks for that region only", async () => {
+    await installationsQuery(scopeOf(undefined), "", 1, "eu").queryFn!({ signal: new AbortController().signal } as never)
+    expect(asked[0].search).toBe("?scope_kind=account&region=eu&limit=50")
+  })
 })
 
 // The pool picker never stops at its first page: load more follows the server's cursor to the last server.
