@@ -248,7 +248,22 @@ const fleetRolloutLimit = 8
 
 // readFleetRollouts reads the signed release decisions (newest first), then counts the live fleet against each.
 func (s *Service) readFleetRollouts(ctx context.Context, tx *db.Tx) (FleetRollouts, error) {
-	out := FleetRollouts{ObservedAt: time.Now().UTC(), Rollouts: []FleetRollout{}}
+	releases, err := readReleases(ctx, tx)
+	if err != nil {
+		return FleetRollouts{}, err
+	}
+	out := FleetRollouts{ObservedAt: time.Now().UTC(), Rollouts: releases[:min(len(releases), fleetRolloutLimit)]}
+	for i := range out.Rollouts {
+		if err := s.fillRollout(ctx, tx, &out.Rollouts[i]); err != nil {
+			return out, err
+		}
+	}
+	return out, nil
+}
+
+// readReleases lists the releases of the last 400 days that were rolled out, the newest first, without any machines.
+func readReleases(ctx context.Context, tx *db.Tx) ([]FleetRollout, error) {
+	out := []FleetRollout{}
 	rows, err := tx.Query(ctx, `SELECT version,platform,action,issued_at,coalesce((payload->>'rollout_percentage')::int,0)
  FROM release_authority_bundles WHERE issued_at>now()-interval '400 days' ORDER BY issued_at,policy_revision LIMIT 5000`)
 	if err != nil {
@@ -283,24 +298,31 @@ func (s *Service) readFleetRollouts(ctx context.Context, tx *db.Tx) (FleetRollou
 	}
 	for _, r := range byVersion {
 		if !r.StartedAt.IsZero() {
-			out.Rollouts = append(out.Rollouts, *r)
+			sort.Strings(r.Platforms)
+			out = append(out, *r)
 		}
 	}
-	sort.Slice(out.Rollouts, func(i, j int) bool { return out.Rollouts[i].StartedAt.After(out.Rollouts[j].StartedAt) })
-	if len(out.Rollouts) > fleetRolloutLimit {
-		out.Rollouts = out.Rollouts[:fleetRolloutLimit]
-	}
-	for i := range out.Rollouts {
-		sort.Strings(out.Rollouts[i].Platforms)
-		if err := s.fillRollout(ctx, tx, &out.Rollouts[i]); err != nil {
-			return out, err
-		}
-	}
+	sort.Slice(out, func(i, j int) bool { return out[i].StartedAt.After(out[j].StartedAt) })
 	return out, nil
 }
 
-// fillRollout counts the machines of the release's platforms against its version.
+// fillRollout counts the machines, the failures and the days of the release.
 func (s *Service) fillRollout(ctx context.Context, tx *db.Tx, r *FleetRollout) error {
+	target, ordered := versionKey(r.Version)
+	if !ordered {
+		return nil
+	}
+	if err := s.countMachines(ctx, tx, r); err != nil {
+		return err
+	}
+	if err := s.fillRolloutFailures(ctx, tx, r, target); err != nil {
+		return err
+	}
+	return s.fillRolloutSeries(ctx, tx, r, target)
+}
+
+// countMachines counts the machines of the release's platforms against its version.
+func (s *Service) countMachines(ctx context.Context, tx *db.Tx, r *FleetRollout) error {
 	target, ordered := versionKey(r.Version)
 	if !ordered {
 		return nil
@@ -329,13 +351,7 @@ func (s *Service) fillRollout(ctx context.Context, tx *db.Tx, r *FleetRollout) e
 			r.Updated += n
 		}
 	}
-	if err := closeRowsError(rows, rows.Err()); err != nil {
-		return err
-	}
-	if err := s.fillRolloutFailures(ctx, tx, r, target); err != nil {
-		return err
-	}
-	return s.fillRolloutSeries(ctx, tx, r, target)
+	return closeRowsError(rows, rows.Err())
 }
 
 // fillRolloutFailures counts machines that tried this release and ended failed or rolled back while still older.

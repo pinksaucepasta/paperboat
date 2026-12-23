@@ -110,8 +110,12 @@ func (s *Service) ListIssues(ctx context.Context, cursor string, limit int) (Iss
 		if !ours[v.Project] {
 			return IssuePage{}, fmt.Errorf("%w: it answered with another project's issue", ErrUnavailable)
 		}
+		id := token(v.ID)
+		if id == "" {
+			continue
+		}
 		count, _ := strconv.ParseInt(v.Count, 10, 64)
-		page.Issues = append(page.Issues, Issue{Project: v.Project.Slug, ID: token(v.ID), ShortID: token(v.ShortID), URL: s.BaseURL + "/" + url.PathEscape(s.Organization) + "/issues/" + url.PathEscape(v.ID),
+		page.Issues = append(page.Issues, Issue{Project: v.Project.Slug, ID: id, ShortID: token(v.ShortID), URL: s.BaseURL + "/" + url.PathEscape(s.Organization) + "/issues/" + id,
 			Level: token(v.Level), Status: token(v.Status), Count: count, FirstSeen: v.FirstSeen, LastSeen: v.LastSeen})
 	}
 	page.NextCursor = nextCursor(header.Get("Link"))
