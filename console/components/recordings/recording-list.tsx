@@ -24,7 +24,6 @@ import { ListToolbar, useListScope, useUrlFilter } from "@/components/list-toolb
 import { LoadError } from "@/components/load-error"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { EnvUnlock } from "@/components/environment/env-unlock"
-import { StatusDot } from "@/components/machine-status"
 import { RecordingAccess } from "@/components/recordings/recording-access"
 import { RenameRecordingDialog, useRecordingNames, useRecordingTitle, useVaultUnlocked } from "@/components/recordings/recording-names"
 import { ShareRecordingDialog } from "@/components/recordings/share-recording"
@@ -259,7 +258,7 @@ function Row({
           </div>
           {live && (
             <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-              <StatusDot online />
+              <span className="size-1.5 rounded-full bg-destructive" aria-hidden />
               Recording
             </span>
           )}

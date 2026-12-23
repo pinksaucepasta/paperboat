@@ -117,6 +117,7 @@ export function Player({ cast }: { cast: Cast }) {
     setPlaying(!playing)
   }
 
+  const played = cast.duration ? (time / cast.duration) * 100 : 0
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3" data-recording-player>
       <div className="@container min-h-[24rem] flex-1 overflow-auto rounded-lg px-3 pt-2 pb-1" style={{ background: theme.background }}>
@@ -147,7 +148,8 @@ export function Player({ cast }: { cast: Cast }) {
         <input
           type="range"
           aria-label="Position"
-          className="min-w-40 flex-1 accent-(--brand)"
+          className="h-1.5 min-w-40 flex-1 cursor-pointer appearance-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/30 [&::-moz-range-thumb]:size-3.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-(--brand) [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-(--brand)"
+          style={{ background: `linear-gradient(to right, var(--brand) ${played}%, var(--muted) ${played}%)` }}
           min={0}
           max={cast.duration || 0}
           step={0.1}
