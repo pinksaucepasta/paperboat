@@ -103,8 +103,8 @@ func linkTools() []Tool {
 				err = c.changeTunnel(ctx, tunnel, http.MethodDelete, "", row{}, nil)
 				return row{"id": text(tunnel, "id"), "name": text(tunnel, "name"), "state": "deleted"}, err
 			}),
-		New(Tool{Name: "preview_list", Title: "List previews", Toolset: "previews",
-			Description: "List previews: temporary addresses for something running on a machine. Ended ones are left out unless asked for."},
+		New(Tool{Name: "preview_list", Title: "List temporary tunnels", Toolset: "previews",
+			Description: "List temporary tunnels (previews): addresses that end by themselves. Ended ones are left out unless asked for."},
 			map[string][]string{"state": {"active", "ended", "ready", "allocating", "connecting", "owner_disconnected", "expired", "stopped"}}, nil,
 			func(ctx context.Context, c *Caller, in linkListInput) (any, error) {
 				if len(in.State) == 0 {
@@ -112,10 +112,10 @@ func linkTools() []Tool {
 				}
 				return c.links(ctx, in, "previews", previewRow)
 			}),
-		New(Tool{Name: "preview_stop", Title: "Stop a preview", Toolset: "previews", Kind: Destroy, Idempotent: true, Scope: previewScope,
-			Description: "Stop a preview. Its address stops working."}, nil, nil, stopPreview),
+		New(Tool{Name: "preview_stop", Title: "Stop a temporary tunnel", Toolset: "previews", Kind: Destroy, Idempotent: true, Scope: previewScope,
+			Description: "Stop a temporary tunnel (a preview). Its address stops working."}, nil, nil, stopPreview),
 		New(Tool{Name: "access_get", Title: "Show who can open a link", Toolset: "access",
-			Description: "Show who can open a tunnel or preview: its access mode, the people on its list, and the access keys scripts use. The person creates keys in the console or with pb; their secrets are never shown here."}, nil, nil,
+			Description: "Show who can open a tunnel: its access mode, the people on its list, and the access keys scripts use. The person creates keys in the console or with pb; their secrets are never shown here."}, nil, nil,
 			func(ctx context.Context, c *Caller, in linkInput) (any, error) {
 				a, err := c.access(ctx, in)
 				if err != nil {
@@ -129,12 +129,12 @@ func linkTools() []Tool {
 				return out, err
 			}),
 		New(Tool{Name: "access_key_delete", Title: "Delete an access key", Toolset: "access", Kind: Destroy, Idempotent: true, Scope: tunnelScope + " " + previewScope,
-			Description: "Delete an access key of a tunnel or preview. Scripts and webhooks that use it stop working."}, nil,
+			Description: "Delete an access key of a tunnel. Scripts and webhooks that use it stop working."}, nil,
 			func(in accessKeyInput, names Names) string {
 				return "Delete the access key " + strconv.Quote(in.Key) + " of " + names.link(in.linkInput) + ". Scripts and webhooks that use it stop working."
 			}, deleteAccessKey),
 		New(Tool{Name: "access_set", Title: "Change who can open a link", Toolset: "access", Kind: Change, Idempotent: true, OpenWorld: true, Scope: tunnelScope + " " + previewScope,
-			Description: "Change who can open a tunnel or preview. Private is only the person and the people on the list. Letting more people in needs the person's approval."},
+			Description: "Change who can open a tunnel. Private is only the person and the people on the list. Letting more people in needs the person's approval."},
 			map[string][]string{"access": accessModes},
 			func(in accessInput, names Names) string {
 				var changes []string
@@ -384,7 +384,7 @@ func updateTunnel(ctx context.Context, c *Caller, in tunnelUpdateInput) (any, er
 
 func stopPreview(ctx context.Context, c *Caller, in struct {
 	Workspace
-	Preview string `json:"preview" jsonschema:"preview ID"`
+	Preview string `json:"preview" jsonschema:"ID of the temporary tunnel"`
 }) (any, error) {
 	if err := reference("preview", in.Preview); err != nil {
 		return nil, err

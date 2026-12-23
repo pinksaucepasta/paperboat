@@ -116,7 +116,7 @@ export const sections: Section[] = [
   },
   {
     id: "previews",
-    title: "Previews",
+    title: "Temporary tunnels",
     sentence: "A public link to a port on your machine, for as long as you need it.",
     rows: [
       { id: "preview_url", label: "Public link in one command" },
@@ -266,7 +266,7 @@ export const paperboat = {
     free_tier: ["100 machines, 10 links at once, 5 GB/mo, never cut off"],
   }),
   pricing: [
-    "Free: $0, 100 machines, 10 previews and tunnels at once, 5 GB/mo hosted bandwidth",
+    "Free: $0, 100 machines, 10 tunnels at once, 5 GB/mo hosted bandwidth",
     "Pro: $8 a month or $80 a year, 100 GB/mo",
     "Team: $15 per seat a month or $150 a year, 100 GB/mo per seat",
     "Direct traffic between your machines is free on every plan",

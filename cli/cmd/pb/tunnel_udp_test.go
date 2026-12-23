@@ -59,6 +59,58 @@ func TestTunnelCreateUDP(t *testing.T) {
 	}
 }
 
+// --tcp and --udp together are one tunnel: one request, one address with both protocols, and a hostname of your own serves both.
+func TestTunnelCreateTCPAndUDP(t *testing.T) {
+	var sent api.TunnelCreateInput
+	var bound []string
+	deps := tunnelCommandFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		tunnel := validCommandTunnel()
+		tunnel.Name, tunnel.AccessMode, tunnel.StableEndpoint = "game", "public", udpAddress
+		tcp := udpCommandRoute("127.0.0.1:25565")
+		tcp.ID, tcp.Name, tcp.Protocol, tcp.Origin.Scheme, tcp.PublicTCPPort, tcp.PublicUDPPort, tcp.ETag = "route_tcp_1", "default", "tcp", "tcp", 24567, 0, `"route:route_tcp_1:1"`
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/domains"):
+			var input api.TunnelDomainInput
+			if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+				t.Error(err)
+			}
+			bound = append(bound, input.RouteID)
+			domain := validCommandDomain("domain_"+input.RouteID, input.Hostname)
+			domain.RouteID = input.RouteID
+			domain.DNS.Target = "brave-blue-beacon-0421.tunnels.example.test"
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": api.TunnelDomainMutation{Domain: domain, Operation: validCommandOperation("domain_binding", domain.ID), Changed: true}})
+		case r.Method == http.MethodPost:
+			if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+				t.Error(err)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": api.TunnelMutation{Tunnel: tunnel, Operation: validCommandOperation("tunnel", tunnel.ID), Changed: true}})
+		case strings.HasSuffix(r.URL.Path, "/routes"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": api.TunnelRoutePage{Items: []api.TunnelRoute{udpCommandRoute("127.0.0.1:25565"), tcp}}})
+		default:
+			w.Header().Set("ETag", tunnel.ETag)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": tunnel})
+		}
+	})
+	command, out := tunnelCobraCommandV1(), &strings.Builder{}
+	command.SetOut(out)
+	command.SetErr(io.Discard)
+	command.SetArgs([]string{"create", "game", "--tcp", "25565", "--udp", "25565", "--subdomain", "my-game", "--domain", "play.example.test"})
+	if err := command.ExecuteContext(deps.context(t.Context())); err != nil {
+		t.Fatal(err)
+	}
+	if sent.Origin.Scheme != "tcp" || sent.UDPOrigin == nil || sent.UDPOrigin.Address != "127.0.0.1:25565" || sent.Subdomain != "my-game" || sent.AccessMode != "public" {
+		t.Fatalf("sent %+v", sent)
+	}
+	if !slices.Equal(bound, []string{"route_tcp_1", "route_udp_1"}) {
+		t.Fatalf("the hostname is bound to %v", bound)
+	}
+	for _, want := range []string{udpAddress + " (TCP and UDP) -> tcp://127.0.0.1:25565", "Also at: play.example.test:24567", "play.example.test CNAME brave-blue-beacon-0421.tunnels.example.test"} {
+		if strings.Count(out.String(), want) != 1 {
+			t.Errorf("%q is not there once in:\n%s", want, out)
+		}
+	}
+}
+
 const udpAddress = "123e4567-e89b-42d3-a456-426614174000.tunnels.example.test:24567"
 
 // A UDP tunnel is reached at a host and port: list, show and --json print that, and nothing offers to open it.
@@ -142,7 +194,6 @@ func TestUDPTunnelMistakesAreRefusedBeforeTheServerSeesThem(t *testing.T) {
 	}
 	for name, args := range map[string][]string{
 		"a private UDP tunnel":    {"create", "game", "--udp", "19132", "--private"},
-		"a domain":                {"create", "game", "--udp", "19132", "--domain", "game.example.test"},
 		"a UDP and a TCP port":    {"create", "game", "--udp", "19132", "--port", "3000"},
 		"a port out of range":     {"create", "game", "--udp", "70000"},
 		"a tcp origin":            {"route", "add", "tun_1", "--name", "a", "--protocol", "udp", "--to", "tcp://127.0.0.1:1"},

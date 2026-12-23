@@ -28,42 +28,42 @@ import (
 func previewCobraCommandV1() *cobra.Command {
 	command := &cobra.Command{
 		Use:           "preview <port|url|path>",
-		Short:         "Expose a local target through a temporary preview",
+		Short:         "Share a local app with a tunnel that ends by itself",
 		Args:          commandArgs(previewTargetArgs),
 		RunE:          runPreviewCobra,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
 	addLinkFlags(command)
-	command.Flags().Bool("background", false, "hand the preview to this computer's background service and return once ready (runs until stopped, --ttl, or the computer restarts; use a tunnel for something permanent)")
-	command.Flags().Bool("json", false, "print the canonical preview resource as JSON")
+	command.Flags().Bool("background", false, "hand it to this computer's background service and return once ready (runs until stopped, --ttl, or the computer restarts; pb tunnel create makes one that stays)")
+	command.Flags().Bool("json", false, "print the tunnel as JSON")
 
 	list := &cobra.Command{
 		Use:           "list",
-		Short:         "List temporary previews",
+		Short:         "List tunnels that end by themselves",
 		Args:          commandArgs(cobra.NoArgs),
 		RunE:          runPreviewListCobra,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	list.Flags().Bool("json", false, "print canonical preview resources as JSON")
+	list.Flags().Bool("json", false, "print the tunnels as JSON")
 	tunnelPageFlag(list)
 	inventoryFilterFlags(list)
 	previewAllFlag(list)
 
 	stop := &cobra.Command{
 		Use:           "stop <preview>",
-		Short:         "Stop a temporary preview",
+		Short:         "Stop a temporary tunnel",
 		Args:          commandArgs(cobra.ExactArgs(1)),
 		RunE:          runPreviewStopCobra,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	stop.Flags().Bool("json", false, "print the stopped canonical preview resource as JSON")
-	status := &cobra.Command{Use: "status <preview>", Short: "Show temporary preview status", Args: commandArgs(cobra.ExactArgs(1)), RunE: runPreviewStatusCobra, SilenceUsage: true, SilenceErrors: true}
-	status.Flags().Bool("json", false, "print the canonical preview resource as JSON")
-	deleteCommand := &cobra.Command{Use: "delete <preview>", Short: "Delete a temporary preview", Args: commandArgs(cobra.ExactArgs(1)), RunE: runPreviewStopCobra, SilenceUsage: true, SilenceErrors: true}
-	deleteCommand.Flags().Bool("json", false, "print the deleted canonical preview resource as JSON")
+	stop.Flags().Bool("json", false, "print the stopped tunnel as JSON")
+	status := &cobra.Command{Use: "status <preview>", Short: "Show a temporary tunnel's status", Args: commandArgs(cobra.ExactArgs(1)), RunE: runPreviewStatusCobra, SilenceUsage: true, SilenceErrors: true}
+	status.Flags().Bool("json", false, "print the tunnel as JSON")
+	deleteCommand := &cobra.Command{Use: "delete <preview>", Short: "Delete a temporary tunnel", Args: commandArgs(cobra.ExactArgs(1)), RunE: runPreviewStopCobra, SilenceUsage: true, SilenceErrors: true}
+	deleteCommand.Flags().Bool("json", false, "print the deleted tunnel as JSON")
 	// Inspector views and deliberate replay share the exact tunnel implementation.
 	inspect := previewInspectCommand()
 	replay := previewReplayCommand()
@@ -141,7 +141,10 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 		progress = io.Discard
 	}
 	written := &firstWriteError{w: progress}
-	preparing := hostruntimecmd.StartStep(command.Context(), written, "Preparing preview... Ctrl+C to cancel.", false)
+	if !background {
+		_, _ = io.WriteString(written, previewHoldsTerminal)
+	}
+	preparing := hostruntimecmd.StartStep(command.Context(), written, "Preparing the tunnel...", false)
 	defer preparing.End(false)
 	stderr := preparing.Writer(command.ErrOrStderr())
 	deps := previewDependenciesOf(command)
@@ -311,7 +314,7 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 					if _, port, splitErr := net.SplitHostPort(where); splitErr == nil {
 						where = "port " + port
 					}
-					if _, err := fmt.Fprintf(stderr, "Nothing answers on %s yet; the preview shows 'App not responding' until your app starts.\n", where); err != nil {
+					if _, err := fmt.Fprintf(stderr, "Nothing answers on %s yet; the address shows 'App not responding' until your app starts.\n", where); err != nil {
 						return closePreviewCarrier(command.Context(), carrier, previewFailure("preview output failed", err))
 					}
 				}
@@ -336,7 +339,7 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 	if err := written.Err(); err != nil {
 		return closePreviewCarrier(command.Context(), carrier, previewFailure("preview output failed", err))
 	}
-	starting := hostruntimecmd.StartStep(command.Context(), written, "Waiting for preview readiness...", false)
+	starting := hostruntimecmd.StartStep(command.Context(), written, "Waiting for the address...", false)
 	defer starting.End(false)
 	readinessTimeout := preview.PreviewPublicationTimeout
 	if len(domains) > 0 {
@@ -361,7 +364,7 @@ func runPreviewWithDomains(command *cobra.Command, target preview.LeaseTarget, a
 	starting.End(err == nil)
 	if err != nil {
 		if errors.Is(err, preview.ErrCustomDomainRequired) {
-			return previewFailure("this workspace requires a customer-owned domain for self-hosted previews; rerun with `pb preview --domain <hostname>`, add the displayed DNS records, and retry", err)
+			return previewFailure("this workspace requires a customer-owned domain on its own edges; rerun with `pb preview --domain <hostname>`, add the displayed DNS records, and retry", err)
 		}
 		if errors.Is(err, servepkg.ErrPreviewReadinessTimeout) {
 			if onlyCause(err, servepkg.ErrPreviewReadinessTimeout) {
@@ -547,7 +550,7 @@ func runPreviewStatusCobra(command *cobra.Command, args []string) error {
 }
 
 func previewAllFlag(command *cobra.Command) {
-	command.Flags().Bool("all", false, "include ended previews (kept 30 days after they end)")
+	command.Flags().Bool("all", false, "include ended ones (kept 30 days after they end)")
 }
 
 func runPreviewListCobra(command *cobra.Command, _ []string) error {
@@ -606,7 +609,7 @@ func runPreviewStopCobra(command *cobra.Command, args []string) error {
 	if jsonOutput {
 		return encodePreviewAPILease(command.OutOrStdout(), stopped)
 	}
-	_, err = fmt.Fprintf(command.OutOrStdout(), "Stopped preview %s.\n", stopped.ID)
+	_, err = fmt.Fprintf(command.OutOrStdout(), "Stopped %s.\n", stopped.ID)
 	return err
 }
 
@@ -719,11 +722,14 @@ func newPreviewOwnerSessionID() (string, error) {
 	return "session_" + id.String(), nil
 }
 
+// previewHoldsTerminal is the first thing a foreground pb preview says.
+const previewHoldsTerminal = "Runs in this terminal: Ctrl+C ends it. To keep it, add --background, or use pb tunnel create.\n"
+
 func writePreviewReady(writer io.Writer, endpoint string, target preview.LeaseTarget) error {
 	if strings.TrimSpace(endpoint) == "" {
 		return fmt.Errorf("%w: readiness did not include an endpoint", preview.ErrSessionInvalid)
 	}
-	_, err := fmt.Fprintf(writer, "Preview ready\n%s -> %s\n\nPress Ctrl+C to stop\n", previewLink(endpoint, target), formatPreviewTarget(target))
+	_, err := fmt.Fprintf(writer, "Tunnel ready\n%s -> %s\n\nPress Ctrl+C to stop\n", previewLink(endpoint, target), formatPreviewTarget(target))
 	return err
 }
 
@@ -759,7 +765,7 @@ func encodePreviewLeasePage(writer io.Writer, page api.PreviewLeasePage) error {
 
 func writePreviewLeaseTable(writer io.Writer, items []api.PreviewLease) error {
 	if len(items) == 0 {
-		_, err := io.WriteString(writer, "No active previews. Share a port with pb preview 3000.\n")
+		_, err := io.WriteString(writer, "No temporary tunnels. Share a port with pb preview 3000.\n")
 		return err
 	}
 	table := tabwriter.NewWriter(writer, 0, 4, 2, ' ', 0)
@@ -794,7 +800,7 @@ func writePreviewOriginDown(ctx context.Context, writer io.Writer, carrier any, 
 			reason = "unreachable"
 		}
 	}
-	_, err := fmt.Fprintf(writer, "Your app at %s isn't answering (%s); the preview shows 'App not responding' until it does, and recovers on its own.\n", target.Address, reason)
+	_, err := fmt.Fprintf(writer, "Your app at %s isn't answering (%s); the address shows 'App not responding' until it does, and recovers on its own.\n", target.Address, reason)
 	return err
 }
 

@@ -178,8 +178,8 @@ function MachineTabs({ base, tab }: { base?: string; tab?: string }) {
   return (
     <PageTabs
       label="Machine"
-      value={machineTabs.find((entry) => entry.slug === tab)?.within ?? tab}
-      tabs={machineTabs.filter((entry) => !entry.within).map(({ slug, title }) => ({
+      value={tab}
+      tabs={machineTabs.map(({ slug, title }) => ({
         id: slug,
         title,
         href: base && (slug ? `${base}/${slug}` : base),

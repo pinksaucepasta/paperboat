@@ -27,7 +27,7 @@ func workspaceTools() []Tool {
 				return "Invite " + strconv.Quote(in.Email) + " to " + names.team(in.Team) + ". As a member they get what the team's policy gives members, and a seat may be billed."
 			}, inviteToTeam),
 		New(Tool{Name: "policy_get", Title: "Show the access policy", Toolset: "policy",
-			Description: "Show the workspace's access policy: who may do what on which machine, tunnel, preview and service. People change it in the console or with pb policy."}, nil, nil,
+			Description: "Show the workspace's access policy: who may do what on which machine, tunnel and service. People change it in the console or with pb policy."}, nil, nil,
 			func(ctx context.Context, c *Caller, _ Workspace) (any, error) {
 				var policy row
 				err := c.get(ctx, &policy, nil, "workspaces", c.Workspace, "policy")
@@ -212,7 +212,7 @@ func showActivity(ctx context.Context, c *Caller, in struct {
 
 // overviewTool is the one call that tells an agent where it is.
 var overviewTool = New(Tool{Name: "overview", Title: "Overview", Toolset: "overview",
-	Description: "Start here: machines and what is online, tunnels, previews, services and teams in one small answer."}, nil, nil,
+	Description: "Start here: machines and what is online, tunnels, services and teams in one small answer."}, nil, nil,
 	func(ctx context.Context, c *Caller, _ Workspace) (any, error) {
 		out := row{"workspace": c.Workspace}
 		for name, value := range c.About {

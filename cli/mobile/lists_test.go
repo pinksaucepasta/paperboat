@@ -11,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 // Every list takes the same page size, search and machine, and refuses what the server refuses (limit 1-200, q at most
@@ -44,7 +45,6 @@ func TestListsRefuseBadArgumentsAndSignedOut(t *testing.T) {
 	c := testCore(t)
 	for method, args := range map[string]string{
 		"terminals.list":    `{"offset":-1}`,
-		"previews.list":     `{"state":"bogus"}`,
 		"tunnels.list":      `{"limit":500}`,
 		"terminals.details": `{"ids":[1]}`,
 	} {
@@ -55,8 +55,8 @@ func TestListsRefuseBadArgumentsAndSignedOut(t *testing.T) {
 	if _, err := c.Call("terminals.list", `{"offset":4294967296}`); err == nil || !strings.Contains(err.Error(), "invalid_request") {
 		t.Errorf("an offset past the server's maximum = %v, want invalid_request", err)
 	}
-	if _, err := c.Call("previews.list", `{}`); err == nil || !strings.Contains(err.Error(), "signed_out") {
-		t.Errorf("a signed-out previews.list = %v, want signed_out", err)
+	if _, err := c.Call("tunnels.list", `{}`); err == nil || !strings.Contains(err.Error(), "signed_out") {
+		t.Errorf("a signed-out tunnels.list = %v, want signed_out", err)
 	}
 }
 
@@ -101,5 +101,34 @@ func TestAPIFailureCallsAnInvalidAnswerServer(t *testing.T) {
 	}
 	if !asUserError(apiFailure("Paperboat could not list your previews", errors.New("dial tcp: connection refused")), &u) || u.code != "network" {
 		t.Errorf("a dial failure = %v, want network", u)
+	}
+}
+
+// The one list has tunnels and the temporary ones (previews) as rows of one shape.
+func TestTunnelRows(t *testing.T) {
+	ends, two := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC), 2
+	var web, game api.Tunnel
+	web.ID, web.Name, web.StableEndpoint, web.DesiredState, web.SummaryCode, web.AccessMode, web.AllowedViewers = "tun_1", "web", "https://web.example.test", "active", "ready", "private", &two
+	web.CreatedByHostID, web.Target, web.ExpiresAt = "mch_1", &tunnelv1.Target{Scheme: "http", Address: "127.0.0.1:3000"}, &ends
+	game.StableEndpoint, game.DesiredState, game.AccessMode, game.Target = "game.example.test:24567", "paused", "public", &tunnelv1.Target{Scheme: "udp", Address: "127.0.0.1:19132"}
+	var lease api.PreviewLease
+	lease.ID, lease.Endpoint, lease.State, lease.AccessMode, lease.EffectiveAccess, lease.OwnerMachineID = "preview_1", "https://p.example.test", "origin_unavailable", "public", tunnelv1.EffectiveAccessSignInFree, "mch_2"
+	for name, tc := range map[string]struct {
+		row  api.Publication
+		want map[string]any
+	}{
+		"web":       {api.Publication{Tunnel: &web}, map[string]any{"name": "web", "url": "https://web.example.test", "target": "127.0.0.1:3000", "status": "ready", "machineId": "mch_1", "access": "people", "endsAt": "2026-12-20T10:00:00Z"}},
+		"udp":       {api.Publication{Tunnel: &game}, map[string]any{"url": "game.example.test:24567", "state": "paused", "access": "anyoneAddress"}},
+		"temporary": {api.Publication{Preview: &lease}, map[string]any{"id": "preview_1", "name": "", "state": "active", "status": "origin_unreachable", "machineId": "mch_2", "access": "me"}},
+	} {
+		got := tunnelRow(tc.row, false)
+		for key, want := range tc.want {
+			if got[key] != want {
+				t.Errorf("%s: %s = %v, want %v", name, key, got[key], want)
+			}
+		}
+	}
+	if row := tunnelRow(api.Publication{Preview: &lease}, true); row["state"] != "ended" || row["url"] != "" {
+		t.Errorf("ended row = %v", row)
 	}
 }

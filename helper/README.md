@@ -2,7 +2,7 @@
 
 `pbh` installs and manages a self-hosted Paperboat relay and/or tunnel edge on one Linux host. The
 relay carries your machines' connections when they cannot reach each other directly; the edge serves
-your previews and tunnels. Installing a node assigns it to no account: you claim it afterwards in the
+your tunnels. Installing a node assigns it to no account: you claim it afterwards in the
 dashboard (Network > Add self-hosted node).
 
 Requirements: Ubuntu 22.04/24.04/26.04 or Debian 12/13 on amd64 or arm64, systemd, Docker (the installer adds it

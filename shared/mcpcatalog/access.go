@@ -16,7 +16,7 @@ import (
 
 type linkInput struct {
 	Workspace
-	Link  string `json:"link" jsonschema:"tunnel name, ID or address, or preview ID"`
+	Link  string `json:"link" jsonschema:"tunnel name, ID or address, or the ID of a temporary one"`
 	Route string `json:"route,omitempty" jsonschema:"route name or ID, for a tunnel with several HTTP routes: each has its own list"`
 }
 
@@ -61,21 +61,17 @@ func (a linkAccess) show() row {
 	switch {
 	case a.mode == "team":
 		out["who"] = "teammates with access"
-	case a.mode == "private" && len(people) == 0:
-		out["who"] = "only the owner"
-	case a.mode == "private":
-		out["who"] = "the owner and the people listed, after signing in"
-	case len(people) == 0 && (a.signIn || a.limited()):
-		out["who"] = "only the owner"
 	case len(people) > 0:
 		out["who"] = "the owner and the people listed, after signing in"
+	case a.mode == "private" || a.signIn || a.limited():
+		out["who"] = "only the owner"
 	default:
 		out["who"] = "anyone with the link"
 	}
 	return out
 }
 
-// limited: a public link held to a list of people.
+// limited: a public link held to a list.
 func (a linkAccess) limited() bool { return a.policy.Configured && a.policy.Audience != "public" }
 
 // access reads a link and the list of the one HTTP route meant.
@@ -85,7 +81,7 @@ func (c *Caller) access(ctx context.Context, in linkInput) (linkAccess, error) {
 	if errors.As(err, &missing) {
 		preview, previewErr := c.preview(ctx, in.Link)
 		if previewErr != nil {
-			return linkAccess{}, errors.New("there is no tunnel or preview " + in.Link + " in this workspace; tunnel_list and preview_list show them")
+			return linkAccess{}, errors.New("there is no tunnel " + in.Link + " in this workspace; tunnel_list and preview_list show them")
 		}
 		a := linkAccess{kind: "preview", id: text(preview, "id"), mode: text(preview, "access_mode"), route: text(preview, "route_id"), signIn: text(preview, "effective_access") == signInFree}
 		if text(sub(preview, "target"), "scheme") == "tcp" {

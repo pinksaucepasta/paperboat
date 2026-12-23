@@ -606,7 +606,7 @@ func wireDomainLifecycleState(row dbsqlc.TunnelDomain, verified bool) string {
 	switch row.CertificateState {
 	case "pending", "issuing", "renewing":
 		return "issuing_tls"
-	case "ready":
+	case "ready", "not_applicable": // TCP, UDP and TLS passthrough have no certificate to wait for
 		return "ready"
 	case "failed", "expired", "revoked":
 		return "tls_error"
@@ -757,8 +757,8 @@ func normalizeRouteCreate(input RouteCreateRequest) (normalizedRouteCreate, erro
 	if err != nil {
 		return normalizedRouteCreate{}, err
 	}
-	// A public TCP, UDP or TLS route may leave the host out: the repository names the tunnel's managed hostname.
-	serverNamed := (protocol == "tcp" || protocol == "udp" || protocol == "tls") && input.Hostname == "" && (input.MatchType == "managed_exact" || input.MatchType == "managed")
+	// A route at the tunnel's own address may leave the host out: the repository names the tunnel's managed hostname.
+	serverNamed := input.Hostname == "" && (input.MatchType == "managed_exact" || input.MatchType == "managed")
 	matchType, hostname, wildcard, err := "managed", sql.NullString{}, sql.NullString{}, error(nil)
 	if !serverNamed {
 		matchType, hostname, wildcard, err = normalizeRouteMatch(input.MatchType, input.Hostname, input.WildcardSuffix)

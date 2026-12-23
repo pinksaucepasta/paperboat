@@ -281,14 +281,8 @@ for (const way of ["back", "forward", "esc", "close"]) {
   })
 }
 
-// 7) New preview + New tunnel dialogs.
+// 7) New tunnel dialog.
 for (const way of ["back", "forward", "esc", "close"]) {
-  // Previews is a tab of the Tunnels page: back to it through both.
-  await dialogRound("new-preview", "/previews", "Tunnels", way, "New preview", "New preview", () => sleep(500), undefined, undefined, async () => {
-    await side("Tunnels")
-    await page.getByRole("navigation", { name: "Tunnels and previews" }).getByRole("link", { name: "Previews" }).filter({ visible: true }).click()
-    await sleep(1500)
-  })
   await dialogRound("new-tunnel", "/tunnels", "Tunnels", way, "New tunnel", "New tunnel", async () => {
     await sleep(500)
   })

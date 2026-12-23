@@ -145,7 +145,7 @@ the machine's request is answered as it was; `409 machine_offline` and `503 mach
 mean nothing answered. A repeat with the same `Idempotency-Key` answers the same tunnel.
 
 `PATCH /v1/previews/{preview_id}` with `access_mode` changes who can open a running preview. Its
-address stays; browser sessions and machine credentials of the old mode end, and open connections
+address stays; browser sessions of the old mode end, access keys keep working, and open connections
 close. Only the preview's own account may open it to more people (`403 preview_owner_required`);
 someone who manages it may make it private.
 

@@ -19,7 +19,7 @@ import { LoadError } from "@/components/load-error"
 import { SecretOnce } from "@/components/secret-once"
 import { Section } from "@/components/section"
 import { Time } from "@/components/time"
-import { isGated } from "@/components/tunnels/free-browser-gate"
+import { linkAudience } from "@/components/tunnels/free-browser-gate"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -40,8 +40,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 export function AccessKeys({ link }: { link: Tunnel | Preview }) {
   const kind = link.kind === "tunnel" ? "tunnel" : "preview"
   const address = (link.kind === "tunnel" ? link.stable_endpoint : link.endpoint) ?? ""
-  const open = link.access_mode === "public" && !isGated(link)
-  if (open || !isWebAddress(address)) return null
+  if (linkAudience(link) === "anyone" || !isWebAddress(address)) return null
   return <Keys kind={kind} id={link.id} address={address.replace(/\/$/, "")} />
 }
 

@@ -106,7 +106,7 @@ const machine = (id, alias, platform, online, over = {}) =>
       keep_awake: cap,
       environment_injection: cap,
     },
-    assigned_ip: `100.64.0.${id.slice(1)}`,
+    assigned_ip: `127.100.1.${id.slice(1)}`,
     last_seen_at: online ? ago(5_000) : ago(26 * hour),
     enrolled_at: ago(40 * day),
     tags: [],
@@ -222,13 +222,30 @@ const tunnel = (id, name, over = {}) =>
     created_at: ago(20 * day),
     updated_at: ago(day),
     expires_at: null,
+    target: { scheme: "http", address: "localhost:3000" },
+    route_count: 1,
+    protocols: ["http"],
     ...over,
   })
 const tunnels = [
-  tunnel("t1", "grafana"),
-  tunnel("t2", "home-assistant", { access_mode: "private" }),
-  tunnel("t3", "staging-api", { created_by_host_id: "m3", summary_code: "origin_unreachable" }),
+  tunnel("t1", "grafana", { route_count: 2 }),
+  tunnel("t2", "home-assistant", { access_mode: "private", target: { scheme: "http", address: "localhost:8123" } }),
+  tunnel("t3", "staging-api", { created_by_host_id: "m3", summary_code: "origin_unreachable", expires_at: ahead(8 * hour) }),
   tunnel("t4", "webhooks", { desired_state: "paused", created_by_host_id: "m2" }),
+  tunnel("t5", "minecraft", {
+    stable_endpoint: "play.example.test:25565",
+    target: { scheme: "tcp", address: "localhost:25565" },
+    route_count: 2,
+    protocols: ["tcp", "udp"],
+    region: { id: "reg_eu", name: "Europe", online: true },
+  }),
+  tunnel("t6", "factorio", {
+    stable_endpoint: "eu.tunnel.example.test:24999",
+    created_by_host_id: "m3",
+    target: { scheme: "udp", address: "localhost:34197" },
+    protocols: ["udp"],
+    region: { id: "reg_eu", name: "Europe", online: true },
+  }),
 ]
 const route = (id, host, over = {}) =>
   named("TunnelRoute", {
@@ -256,8 +273,32 @@ const routes = [
       origin: { scheme: "http", address: "localhost:9090", preserve_host: false },
     },
   ),
+  ...["tcp", "udp"].map((protocol) =>
+    route(
+      `r5_${protocol}`,
+      { type: "managed_exact", hostname: "eu.tunnel.example.test" },
+      {
+        tunnel_id: "tunnel_t5",
+        name: protocol,
+        protocol,
+        origin: { scheme: protocol, address: "localhost:25565", preserve_host: false },
+        [`public_${protocol}_port`]: 25565,
+      },
+    ),
+  ),
 ]
 const routeDomains = [
+  ...["tcp", "udp"].map((protocol) =>
+    named("TunnelDomain", {
+      id: `d5_${protocol}`,
+      tunnel_id: "tunnel_t5",
+      route_id: `r5_${protocol}`,
+      hostname: "play.example.test",
+      match_type: "exact",
+      state: "ready",
+      etag: '"1"',
+    }),
+  ),
   named("TunnelDomain", {
     id: "d1",
     tunnel_id: "tunnel_t1",
@@ -629,6 +670,7 @@ const billing = (over) =>
     ...over,
   })
 const freeBilling = billing({ id: "personal:acc_0", state: "active", browser_sign_in_required: true })
+Object.assign(freeBilling.limits, { public_tcp: { used: 0, limit: 0 }, public_udp: { used: 0, limit: 0 } })
 const teamBilling = billing({
   id: "team:acme",
   product_code: "team-month",
@@ -774,7 +816,7 @@ const thousand = (rows, change) => spread(rows, 1000, (row, i) => ({ id: `${row.
 const large = {
   machines: thousand(machines, (row, i) => ({
     alias: `${row.alias}-${i}`,
-    assigned_ip: `100.64.${1 + (i >> 8)}.${i & 255}`,
+    assigned_ip: `127.100.${1 + (i >> 8)}.${i & 255}`,
   })),
   previews: thousand(previews, (_, i) => ({ endpoint: `https://brave-otter-${i}.preview.example.test` })),
   tunnels: thousand(tunnels, (row, i) => ({
@@ -966,6 +1008,33 @@ function answer(path, url, scenario, wrote) {
           : { linux: on("linux"), macos: on("darwin"), windows: on("windows"), android: on("android") },
       }
     }
+    // Both lists as one, what runs first, as server/internal/httpapi/publication_handlers.go merges them.
+    case "publications": {
+      const kind = url.searchParams.get("kind")
+      const machineOf = (row) => row.owner_machine_id ?? row.created_by_host_id
+      const found = (rows, longer) =>
+        pick(rows, longer, machineOf)
+          // Each row is completed by its own schema: which one it is, is told by its kind.
+          .map((row) => complete({ $ref: `#/components/schemas/${row.stable_endpoint ? "Tunnel" : "PreviewLease"}` }, gate(row)))
+          .filter((row) => !kind || (row.kind === "tunnel") === (kind === "tunnel"))
+          .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      const over = state.previews.filter((row) => row.state === "stopped")
+      const at = (wanted) => (row) => (row.desired_state === "paused") === (wanted === "paused")
+      const every = found([...state.previews, ...tunnels], [
+        ...(big?.previews ?? manyPreviews),
+        ...(big?.tunnels ?? manyTunnels),
+      ]).filter((row) => row.state !== "stopped")
+      const groups = {
+        live: every.filter(at("live")),
+        paused: every.filter(at("paused")),
+        ended: found([...over, ...endedPreviews], endedPreviews),
+      }
+      const wanted = url.searchParams.get("state")
+      return {
+        ...paged(wanted ? groups[wanted] : [...groups.live, ...groups.paused], url),
+        counts: { live: groups.live.length, paused: groups.paused.length, ended: groups.ended.length },
+      }
+    }
     case "previews": {
       const wanted = url.searchParams.get("state")
       const own = state.previews.filter((row) => !wanted || (row.state === "stopped") === (wanted === "ended"))
@@ -1062,7 +1131,16 @@ function answer(path, url, scenario, wrote) {
                 workspace: "personal",
                 state: "verified",
                 certificate: { state: "ready" },
-                records: [],
+                dns_health: "healthy",
+                records: state.portNames.map((name) => ({
+                  name,
+                  type: "CNAME",
+                  value: "eu.tunnel.example.test",
+                  purpose: "port_routing",
+                  required: true,
+                  record_status: "missing",
+                  observed_values: [],
+                })),
                 observed_records: [],
                 used_by: [{ kind: "tunnel", id: "tunnel_t1", name: "grafana", hostname: "status.example.test" }],
                 created_at: ago(9 * day),
@@ -1088,7 +1166,7 @@ function answer(path, url, scenario, wrote) {
                 : hostedOf(usageOf(new URL(`http://stub/?start=${freeBilling.allowance_period_start}`), { empty })),
             ...(scenario === "slowed" && { throttled: true }),
             ...(scenario === "own" && {
-              limits: { ...freeBilling.limits, publications: { used: 7, limit: null, self_hosted: true } },
+              limits: { ...freeBilling.limits, publications: { used: 7, limit: null, self_hosted: true }, public_tcp: { used: 1, limit: null, self_hosted: true }, public_udp: { used: 1, limit: null, self_hosted: true } },
             }),
           }
     case "billing/workspaces/personal/products":
@@ -1255,6 +1333,27 @@ function answer(path, url, scenario, wrote) {
         (row) => row.id === m[1],
       ),
     )
+  if (path === "regions/own")
+    return {
+      default_hostname: scenario === "own" ? "ams.edge.example.test" : "eu.tunnel.example.test",
+      regions: scenario !== "own" ? [] : [
+        { id: "reg_ams", name: "Amsterdam", hostname: "ams.edge.example.test", online: true, primary: true },
+        { id: "reg_del", name: "Delhi", hostname: "del.edge.example.test", online: true, primary: false },
+        { id: "reg_nyc", name: "New York", hostname: "nyc.edge.example.test", online: false, primary: false },
+      ],
+    }
+  if ((m = path.match(/^tunnels\/(?:[^/]+\/)?subdomain-availability$/))) {
+    const subdomain = url.searchParams.get("subdomain")
+    const taken = [...tunnels, ...state.previews].some((row) =>
+      (row.stable_endpoint ?? row.endpoint).replace("https://", "").startsWith(`${subdomain}.`),
+    )
+    // A name alone is asked for with the domain a new tunnel's address will be under.
+    const fresh = path === "tunnels/subdomain-availability" && scenario !== "own" && { domain: "tunnel.example.test" }
+    if (subdomain === "") return { subdomain, available: true, ...fresh }
+    if (subdomain === "www") return { subdomain, available: false, reason: "reserved", message: "This name is reserved.", ...fresh }
+    if (taken) return { subdomain, available: false, reason: "taken", message: "This name is already taken.", ...fresh }
+    return { subdomain, available: true, ...fresh }
+  }
   if ((m = path.match(/^tunnels\/([^/]+)$/))) return one([...tunnels, ...manyTunnels].find((row) => row.id === m[1]))
   if ((m = path.match(/^tunnels\/([^/]+)\/routes$/)))
     return { items: routes.filter((row) => row.tunnel_id === m[1]), next_cursor: "", total: 2 }
@@ -1329,6 +1428,7 @@ function answer(path, url, scenario, wrote) {
 }
 
 const state = {
+  /** Names on your domain that a TCP or UDP tunnel took. */ portNames: ["play.example.test"],
   previews: [...previews],
   /** Those made into tunnels: read by ID, in no list. */ permanent: [],
   rules: {},
@@ -1376,7 +1476,7 @@ function change(method, path, body) {
         refused: 409,
         code: "preview_limit_reached",
         message:
-          "This workspace has reached its plan's limit of 5 active previews and tunnels. Stop one you no longer need, or upgrade your plan.",
+          "This workspace has reached its plan's limit of 5 active tunnels. Stop one you no longer need, or upgrade your plan.",
       }
     const made = tunnel(`kept${tunnels.length}`, body.name, {
       access_mode: row.access_mode,
@@ -1399,6 +1499,11 @@ function change(method, path, body) {
   if (method === "POST" && (m = path.match(/^tunnels\/([^/]+)\/domains$/))) {
     if (body.hostname.startsWith("taken."))
       return { refused: 409, code: "domain_conflict", message: `${body.hostname} is used by another tunnel.` }
+    const bound = tunnels.find((row) => row.id === m[1])
+    if (bound && !bound.stable_endpoint.startsWith("https://")) {
+      bound.stable_endpoint = `${body.hostname}:${bound.stable_endpoint.split(":").pop()}`
+      if (!state.portNames.includes(body.hostname)) state.portNames.push(body.hostname)
+    }
     routeDomains.push(
       named("TunnelDomain", {
         id: `d${routeDomains.length + 1}`,
@@ -1437,35 +1542,53 @@ function change(method, path, body) {
         code: "tunnel_name_conflict",
         message: "A tunnel with this name already exists in the account.",
       }
-    const udp = body.origin.scheme === "udp"
-    if (udp && body.origin.address.endsWith(":53") && !body.origin.acknowledge_abuse_risk)
+    const scheme = body.origin.scheme
+    const udp = scheme === "udp"
+    // Every port of a region is under the region's one name.
+    const host = `${scheme === "http" ? (body.subdomain ?? "calm-river-4821") : "eu"}.tunnel.example.test`
+    if ((udp || body.udp_origin) && body.origin.address.endsWith(":53") && !body.origin.acknowledge_abuse_risk)
       return {
         refused: 409,
         code: "confirm_abused_service",
         message:
           "Local port 53 on your machine is usually DNS, a service that is often abused to flood other people. Share it only if you mean to.",
       }
+    const open = (udp || scheme === "tcp") && body.access_mode === "public"
     const created = tunnel(`new${tunnels.length}`, body.name, {
       access_mode: body.access_mode,
       created_by_host_id: m[1],
       summary_code: "pending",
       created_at: new Date().toISOString(),
       expires_at: body.expires_at ?? null,
-      ...(udp && { stable_endpoint: `${body.name}.tunnel.example.test:24567` }),
+      target: { scheme, address: body.origin.address },
+      protocols: body.udp_origin ? ["tcp", "udp"] : [scheme],
+      route_count: body.udp_origin ? 2 : 1,
+      stable_endpoint: open ? `${host}:24567` : `https://${host}`,
     })
     tunnels.unshift(created)
     routes.push(
       route(
         `r_${created.id}`,
-        { type: "managed_exact", hostname: `${body.name}.tunnel.example.test` },
+        scheme === "tcp" && !open
+          ? { type: "catch_all" }
+          : { type: "managed_exact", hostname: host },
         {
           tunnel_id: created.id,
-          protocol: udp ? "udp" : "http",
+          protocol: udp ? "udp" : scheme === "tcp" ? (open ? "tcp" : "tcp_private") : "http",
           origin: body.origin,
           ...(udp && { public_udp_port: 24567 }),
+          ...(scheme === "tcp" && open && { public_tcp_port: 24567 }),
         },
       ),
     )
+    if (body.udp_origin)
+      routes.push(
+        route(
+          `u_${created.id}`,
+          { type: "managed_exact", hostname: host },
+          { tunnel_id: created.id, protocol: "udp", origin: body.udp_origin, public_udp_port: 24567 },
+        ),
+      )
     setTimeout(() => (created.summary_code = "ready"), 1500)
     return created
   }

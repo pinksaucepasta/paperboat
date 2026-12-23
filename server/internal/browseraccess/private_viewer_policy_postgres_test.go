@@ -410,7 +410,7 @@ func TestFreeAccountSetsAllowListsPostgres(t *testing.T) {
 	for _, host := range []string{previewHost, privateHost} {
 		f.admits(host, map[string]bool{f.owner: true, f.listed: true, f.domain: true, f.other: false})
 	}
-	// A free public tunnel takes a list too: its APIs and webhooks keep passing, and it cannot be
+	// A free public tunnel takes a list too, and it cannot be
 	// set back to "public": on the free plan browser visitors must sign in.
 	public, publicRoute, publicHost := f.tunnel("freepublic", "public")
 	if _, err := f.set("tunnel", public, publicRoute, AudienceSpecificEmails, 0, "guest@partner.test", "*@company.test"); err != nil {

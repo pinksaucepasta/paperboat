@@ -168,7 +168,7 @@ func (m previewConsoleModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if v.action == "open" {
-			m.status = "Opened preview in your browser."
+			m.status = "Opened in your browser."
 			return m, nil
 		}
 		m.outcome = v
@@ -271,7 +271,7 @@ func (m previewConsoleModel) panelsContent() string {
 func (m previewConsoleModel) content() string {
 	ui := preferences.FromContext(m.ctx).TUI
 	var b strings.Builder
-	fmt.Fprintf(&b, "\n  PAPERBOAT PREVIEW\n\n  %s\n\n  Status            %s\n", m.lease.Endpoint, m.lease.State)
+	fmt.Fprintf(&b, "\n  PAPERBOAT TUNNEL\n\n  %s\n\n  Status            %s\n", m.lease.Endpoint, m.lease.State)
 	b.WriteString(m.panelsContent())
 	b.WriteByte('\n')
 	if m.browserGate != "" {
@@ -281,7 +281,7 @@ func (m previewConsoleModel) content() string {
 		fmt.Fprintf(&b, "  %s\n\n", m.pollError)
 	}
 	if m.prompt == "background" {
-		fmt.Fprintf(&b, "  Keep running for (maximum 24h): %s\n  Stops when Paperboat stops on this machine; this is not a durable tunnel.\n", m.input.View())
+		fmt.Fprintf(&b, "  Keep running for (maximum 24h): %s\n  Stops when Paperboat stops on this machine.\n", m.input.View())
 	}
 	if m.prompt == "tunnel" {
 		fmt.Fprintf(&b, "  Name: %s\n  Keeps this link without a time limit, also after a restart.\n", m.input.View())
@@ -290,7 +290,7 @@ func (m previewConsoleModel) content() string {
 		fmt.Fprintf(&b, "  %s\n\n", m.status)
 	}
 	keys := previewConsoleKeys(m.ctx)
-	fmt.Fprintf(&b, "  c copy link   %s open browser   %s keep in background   %s make permanent   %s stop\n  Esc / Ctrl+C stops the preview.\n", keys["preview_open"], keys["preview_background"], keys["preview_tunnel"], keys["preview_stop"])
+	fmt.Fprintf(&b, "  c copy link   %s open browser   %s keep in background   %s make permanent   %s stop\n  Runs in this terminal: Esc / Ctrl+C ends it.\n", keys["preview_open"], keys["preview_background"], keys["preview_tunnel"], keys["preview_stop"])
 	content := previewConsoleText(b.String())
 	if ui.Density == "compact" {
 		content = strings.TrimLeft(strings.ReplaceAll(content, "\n\n", "\n"), "\n")
@@ -336,7 +336,7 @@ func (m previewConsoleModel) bindings() (open, background, tunnel, stop, leave k
 }
 
 func (m previewConsoleModel) frame() ([]string, []string) {
-	header := []string{"PAPERBOAT PREVIEW", m.lease.Endpoint, "Status  " + m.lease.State}
+	header := []string{"PAPERBOAT TUNNEL", m.lease.Endpoint, "Status  " + m.lease.State}
 	footer := []string{}
 	if m.browserGate != "" {
 		footer = append(footer, m.browserGate)
@@ -397,7 +397,7 @@ func (m previewConsoleModel) render() string {
 		return m.content()
 	}
 	header, footer := m.frame()
-	if len(header) > 0 && header[0] == "PAPERBOAT PREVIEW" {
+	if len(header) > 0 && header[0] == "PAPERBOAT TUNNEL" {
 		header[0] = selector.TitleStyle(m.ctx).Render(header[0])
 	}
 	for i := range footer {
@@ -456,7 +456,7 @@ func runPreviewConsole(command *cobra.Command, lease preview.Lease, target previ
 				deadline, err := background(ctx, ttl)
 				result.err = err
 				if err == nil {
-					result.output = fmt.Sprintf("Preview keeps running in Paperboat until %s: %s\nStop with: pb preview stop %s\n", deadline.Local().Format(time.RFC1123), lease.Endpoint, lease.ID)
+					result.output = fmt.Sprintf("Runs in the background until %s: %s\nStop with: pb preview stop %s\n", deadline.Local().Format(time.RFC1123), lease.Endpoint, lease.ID)
 				}
 			case "tunnel":
 				var out api.TunnelMutation

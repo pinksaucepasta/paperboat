@@ -52,7 +52,7 @@ func domainListCommandV1() *cobra.Command {
 			return writeCLIJSON(c.OutOrStdout(), map[string]any{"items": domains})
 		}
 		if len(domains) == 0 {
-			_, err := fmt.Fprintln(c.OutOrStdout(), "No domains yet. Add one with `pb domain add <domain>` to use your own names for tunnels and previews.")
+			_, err := fmt.Fprintln(c.OutOrStdout(), "No domains yet. Add one with `pb domain add <domain>` to use your own names for tunnels.")
 			return err
 		}
 		for _, d := range domains {
@@ -127,7 +127,7 @@ func domainVerifyCommandV1() *cobra.Command {
 }
 
 func domainRemoveCommandV1() *cobra.Command {
-	c := &cobra.Command{Use: "remove <domain>", Short: "Remove a domain no tunnel or preview uses", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(c *cobra.Command, args []string) error {
+	c := &cobra.Command{Use: "remove <domain>", Short: "Remove a domain no tunnel uses", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(c *cobra.Command, args []string) error {
 		client, err := backendForCommand(c)
 		if err != nil {
 			return err
@@ -216,6 +216,8 @@ func writeWorkspaceDomain(c *cobra.Command, d api.WorkspaceDomain, note string) 
 			need = "required: proves you control the domain"
 		case "routing":
 			need = "required: sends names under it to Paperboat"
+		case "port_routing":
+			need = "required: serves the TCP and UDP ports at " + r.Name
 		case "apex_routing":
 			need = "optional: only to serve " + d.Hostname + " itself"
 		}
@@ -238,7 +240,7 @@ func writeWorkspaceDomain(c *cobra.Command, d api.WorkspaceDomain, note string) 
 	if len(d.UsedBy)+d.UsedByOthers > 0 {
 		b.WriteString("Used by:\n")
 		for _, u := range d.UsedBy {
-			fmt.Fprintf(&b, "  https://%s\t%s %s\n", u.Hostname, u.Kind, u.Name)
+			fmt.Fprintf(&b, "  %s\t%s\n", u.Hostname, u.Name)
 		}
 		if d.UsedByOthers > 0 {
 			fmt.Fprintf(&b, "  %d others you cannot see\n", d.UsedByOthers)

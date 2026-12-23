@@ -1,6 +1,7 @@
 package tunnelv1
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -113,7 +114,23 @@ func validateCreateRecord(input CreateRecord) error {
 	if input.AccessMode != AccessPublic && input.Origin.Scheme == "udp" {
 		return fmt.Errorf("%w: a UDP tunnel is public; create it with public access", ErrInvalidInput)
 	}
+	if input.UDPOrigin != nil {
+		if input.UDPOrigin.Scheme != "udp" || input.Origin.Scheme != "tcp" || input.AccessMode != AccessPublic {
+			return fmt.Errorf("%w: udp_origin adds a UDP service to a public TCP tunnel", ErrInvalidInput)
+		}
+		if err := validateOrigin(*input.UDPOrigin); err != nil {
+			return err
+		}
+	}
 	return validateOrigin(input.Origin)
+}
+
+// origins are the services a new tunnel starts with.
+func (input CreateRecord) origins() []OriginRequest {
+	if input.UDPOrigin == nil {
+		return []OriginRequest{input.Origin}
+	}
+	return []OriginRequest{input.Origin, *input.UDPOrigin}
 }
 
 func validAccessMode(value string) bool {
@@ -243,7 +260,7 @@ func translate(err error) error {
 				return fmt.Errorf("%w: %s", ErrNameConflict, pgErr.ConstraintName)
 			case "tunnel_routes_tunnel_id_name_key", "tunnel_routes_id_tunnel_unique":
 				return fmt.Errorf("%w: %s", ErrRouteConflict, pgErr.ConstraintName)
-			case "tunnel_domains_live_hostname_unique":
+			case "tunnel_domains_live_web_hostname_unique", "tunnel_domains_live_route_hostname_unique", "domain_bindings_live_hostname_unique":
 				return fmt.Errorf("%w: %s", ErrDomainConflict, pgErr.ConstraintName)
 			}
 			return fmt.Errorf("%w: %s", ErrConflict, pgErr.ConstraintName)
@@ -300,6 +317,7 @@ func newRouteID(tunnelID string) string {
 // decoratePublicEndpoints changes only API return values. The durable managed
 // endpoint remains the internal identity used by config generation and switching.
 // A tunnel that serves only public TCP or UDP ports is shown at host:port (its first port): no https link opens it.
+// The host is the first hostname its owner bound to that port, once there is one.
 // As for previews (decoratePreviewEndpoints), a self-hosted URL is shown only once
 // its certificate is ready, and a route needs an exact custom domain to have one.
 func (r *SQLRepository) decoratePublicEndpoints(ctx context.Context, tunnels []dbsqlc.Tunnel) error {
@@ -312,9 +330,10 @@ func (r *SQLRepository) decoratePublicEndpoints(ctx context.Context, tunnels []d
 		ids[i] = t.ID
 		index[t.ID] = i
 	}
-	rows, err := r.db.Pool().Query(ctx, `SELECT t.id,mode.own,coalesce(port.number,0),coalesce((SELECT 'https://'||d.hostname FROM paperboat.tunnel_domains d JOIN paperboat.tunnel_routes route ON route.id=d.route_id WHERE d.tunnel_id=t.id AND d.account_id=t.account_id AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND d.match_type='exact' AND d.certificate_state='ready' AND d.certificate_reference IS NOT NULL AND route.protocol='http' AND route.desired_state='active' AND route.deleted_at IS NULL ORDER BY d.hostname LIMIT 1),''),EXISTS(SELECT 1 FROM paperboat.tunnel_routes needed WHERE needed.tunnel_id=t.id AND needed.protocol IN('http','tls') AND needed.desired_state='active' AND needed.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM paperboat.tunnel_domains d WHERE d.route_id=needed.id AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND d.match_type='exact')) FROM paperboat.tunnels t
+	rows, err := r.db.Pool().Query(ctx, `SELECT t.id,mode.own,coalesce(port.number,0),coalesce(port.host,''),coalesce((SELECT 'https://'||d.hostname FROM paperboat.tunnel_domains d JOIN paperboat.tunnel_routes route ON route.id=d.route_id WHERE d.tunnel_id=t.id AND d.account_id=t.account_id AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND d.match_type='exact' AND d.certificate_state='ready' AND d.certificate_reference IS NOT NULL AND route.protocol='http' AND route.desired_state='active' AND route.deleted_at IS NULL ORDER BY d.hostname LIMIT 1),''),EXISTS(SELECT 1 FROM paperboat.tunnel_routes needed WHERE needed.tunnel_id=t.id AND needed.protocol IN('http','tls') AND needed.desired_state='active' AND needed.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM paperboat.tunnel_domains d WHERE d.route_id=needed.id AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND d.match_type='exact')) FROM paperboat.tunnels t
 CROSS JOIN LATERAL (SELECT paperboat.workspace_edge_mode(t.account_id,paperboat.publication_workspace_team('tunnel',t.id))='self-hosted-only' AS own) mode
-LEFT JOIN LATERAL (SELECT p.public_tcp_port AS number FROM paperboat.tunnel_routes p WHERE p.tunnel_id=t.id AND p.protocol IN('tcp','udp') AND (p.deleted_at IS NULL OR t.desired_state='deleted')
+LEFT JOIN LATERAL (SELECT p.public_tcp_port AS number,(SELECT d.hostname FROM paperboat.tunnel_domains d WHERE d.route_id=p.id AND d.deleted_at IS NULL
+  AND d.match_type='exact' AND d.conflict_state='clear' AND paperboat.workspace_domain_verified(d.workspace_domain_id) ORDER BY d.created_at,d.id LIMIT 1) AS host FROM paperboat.tunnel_routes p WHERE p.tunnel_id=t.id AND p.protocol IN('tcp','udp') AND (p.deleted_at IS NULL OR t.desired_state='deleted')
  AND NOT EXISTS(SELECT 1 FROM paperboat.tunnel_routes web WHERE web.tunnel_id=t.id AND web.protocol IN('http','tls') AND (web.deleted_at IS NULL OR t.desired_state='deleted'))
  ORDER BY p.created_at,p.id LIMIT 1) port ON true
 WHERE t.id=ANY($1::text[]) AND (mode.own OR port.number IS NOT NULL)`, ids)
@@ -323,15 +342,18 @@ WHERE t.id=ANY($1::text[]) AND (mode.own OR port.number IS NOT NULL)`, ids)
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id, endpoint string
+		var id, portHost, endpoint string
 		var selfHosted, domainRequired bool
 		var port int
-		if err := rows.Scan(&id, &selfHosted, &port, &endpoint, &domainRequired); err != nil {
+		if err := rows.Scan(&id, &selfHosted, &port, &portHost, &endpoint, &domainRequired); err != nil {
 			return err
 		}
 		i := index[id]
 		if !selfHosted {
-			tunnels[i].StableEndpoint = net.JoinHostPort(strings.TrimPrefix(tunnels[i].StableEndpoint, "https://"), strconv.Itoa(port))
+			portHost = cmp.Or(portHost, strings.TrimPrefix(tunnels[i].StableEndpoint, "https://"))
+		}
+		if port != 0 && portHost != "" {
+			tunnels[i].StableEndpoint = net.JoinHostPort(portHost, strconv.Itoa(port))
 			continue
 		}
 		tunnels[i].StableEndpoint = endpoint
