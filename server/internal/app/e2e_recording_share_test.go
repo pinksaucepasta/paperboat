@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -43,7 +44,7 @@ func (e *e2eCore) shareRecording(from, on string) {
 	// open is the link's page asking for the recording: the status and what it got.
 	open := func(signedIn bool) (int, map[string]any, error) {
 		share, _, _ := strings.Cut(link[strings.LastIndex(link, "/")+1:], "#")
-		body, _ := json.Marshal(map[string]string{"browser_public_key_sha256": strings.Repeat("a1", 32)})
+		body, _ := json.Marshal(map[string]string{"browser_public_key_sha256": base64.RawURLEncoding.EncodeToString(make([]byte, 32))})
 		request, err := http.NewRequest(http.MethodPost, e.serverURL()+"/v1/recording-shares/"+share+"/open", bytes.NewReader(body))
 		if err != nil {
 			return 0, nil, err
@@ -81,7 +82,7 @@ func (e *e2eCore) shareRecording(from, on string) {
 	e.step("recording: the link opens for the person on its list", func() error {
 		status, got, err := open(true)
 		if err != nil || status != http.StatusOK || got["recording_id"] != id || got["key_sealed"] == nil || got["name_sealed"] == nil || got["ticket"] == nil {
-			return fmt.Errorf("status %d, %d fields, %w", status, len(got), err)
+			return fmt.Errorf("status %d, %d fields, %v", status, len(got), err)
 		}
 		return nil
 	})
