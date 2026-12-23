@@ -195,9 +195,11 @@ server_extras() {
   if wants Garage; then
     step "storage links against a real Garage"
     start_garage || failed=1
-    check run_go garage --verbose -race -count=1 -timeout 10m -run '^TestGarageSignedUploads$' ./internal/teambucket
-    # A skip exits 0: the test must have passed here.
-    grep -q '"Action":"pass".*"Test":"TestGarageSignedUploads"' "$events/garage.jsonl" || { echo "the Garage test skipped or did not run"; failed=1; }
+    check run_go garage --verbose -race -count=1 -timeout 10m -run '^TestGarage' ./internal/teambucket
+    # A skip exits 0: the tests must have passed here.
+    for t in TestGarageSignedUploads TestGarageClearsRemovedWorkspaces TestGarageKeepsForeignCORSRules; do
+      grep -q "\"Action\":\"pass\".*\"Test\":\"$t\"" "$events/garage.jsonl" || { echo "the Garage test $t skipped or did not run"; failed=1; }
+    done
   fi
   if wants Performance || wants AHundredMachines; then
     # Latency budgets run serially: no -race and no other package on the PostgreSQL, so a median measures the code, not the neighbours.

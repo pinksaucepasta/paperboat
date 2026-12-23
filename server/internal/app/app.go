@@ -1038,7 +1038,7 @@ func New(opts Options) (*App, error) {
 			}
 		}
 		// Secrets held for API token create retries never outlive their window (F21-12).
-		err = errors.Join(err, flowErr, retentionErr, recordingService.PruneArchive(pruneContext), apiTokens.PruneCreateRequests(pruneContext), teamInboxService.PruneStored(pruneContext), enrollmentService.PruneProofNonces(pruneContext), privateaccess.PurgeIdempotency(pruneContext, store))
+		err = errors.Join(err, flowErr, retentionErr, recordingService.PruneArchive(pruneContext), teamBuckets.ClearRemoved(pruneContext), apiTokens.PruneCreateRequests(pruneContext), teamInboxService.PruneStored(pruneContext), enrollmentService.PruneProofNonces(pruneContext), privateaccess.PurgeIdempotency(pruneContext, store))
 		workers.IterationFailure(ctx, "team_retention_cleanup", "team_retention_failed", err)
 		outcome := "success"
 		if err != nil {

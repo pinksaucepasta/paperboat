@@ -87,6 +87,10 @@ func TestPostgresServerStorageAndPersonalBuckets(t *testing.T) {
 			t.Fatalf("default storage of %s = %+v, %v", scope, c, err)
 		}
 		seen[c.Prefix] = true
+		var fromSQL string
+		if err := store.SQL().QueryRowContext(ctx, `SELECT paperboat.workspace_folder($1)`, scope).Scan(&fromSQL); err != nil || fromSQL != c.Prefix+"/" {
+			t.Fatalf("the database names the folder of %s %q (%v), the server %q", scope, fromSQL, err, c.Prefix)
+		}
 		in := shared.Input{Endpoint: c.Endpoint, Region: c.Region, Bucket: c.Bucket, Prefix: c.Prefix, AccessKeyID: "AKIAEXAMPLE"}
 		if err := in.Validate(); err != nil {
 			t.Fatalf("the folder is not a valid prefix: %v", err)

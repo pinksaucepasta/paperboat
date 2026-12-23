@@ -23,31 +23,42 @@ var ErrPersonal = errors.New("a personal recording is not copied to a bucket")
 // ErrNotArchived means no segment of the recording is in the bucket.
 var ErrNotArchived = errors.New("the recording is not archived in the team bucket")
 
-// Buckets opens where a workspace keeps its files inside the caller's transaction (teambucket.Service). DefaultStorage
-// reports that every workspace has a place.
+// Buckets opens the places a workspace's recordings can be (teambucket.Service): its own bucket, or its folder of the
+// server's storage. DefaultStorage reports that the server has one.
 type Buckets interface {
-	StoreFor(ctx context.Context, tx *db.Tx, scope string) (teambucket.ObjectStore, error)
+	OwnStore(ctx context.Context, tx *db.Tx, scope string) (teambucket.ObjectStore, error)
+	ServerStore(ctx context.Context, scope string) (teambucket.ObjectStore, error)
 	DefaultStorage() bool
 }
 
 // SetBuckets connects the service to the team buckets; without it the archive endpoints answer ErrNoBucket.
 func (s *Service) SetBuckets(b Buckets) { s.buckets = b }
 
-func (s *Service) storeTx(ctx context.Context, tx *db.Tx, team string) (teambucket.ObjectStore, error) {
+// archiveTx opens where one recording's archive is, so that no replay or removal ever looks in the wrong place: on the
+// server's storage once its first upload link pointed there (onServer), else in the workspace's own bucket. A recording
+// with nothing counted yet (archived 0) goes where new files go. It reports whether the place is the server's storage.
+func (s *Service) archiveTx(ctx context.Context, tx *db.Tx, scope string, onServer bool, archived int64) (teambucket.ObjectStore, bool, error) {
 	if s.buckets == nil {
-		if isPersonalScope(team) {
-			return nil, ErrPersonal
+		if isPersonalScope(scope) {
+			return nil, false, ErrPersonal
 		}
-		return nil, ErrNoBucket
+		return nil, false, ErrNoBucket
 	}
-	store, err := s.buckets.StoreFor(ctx, tx, team)
-	if errors.Is(err, teambucket.ErrPersonal) {
-		return nil, ErrPersonal
+	var store teambucket.ObjectStore
+	var err error
+	if onServer {
+		store, err = s.buckets.ServerStore(ctx, scope)
+	} else if store, err = s.buckets.OwnStore(ctx, tx, scope); errors.Is(err, teambucket.ErrNotFound) && archived == 0 {
+		store, err = s.buckets.ServerStore(ctx, scope)
+		onServer = err == nil
 	}
-	if errors.Is(err, teambucket.ErrNotFound) {
-		return nil, ErrNoBucket
+	switch {
+	case errors.Is(err, teambucket.ErrPersonal):
+		return nil, false, ErrPersonal
+	case errors.Is(err, teambucket.ErrNotFound):
+		return nil, false, ErrNoBucket
 	}
-	return store, err
+	return store, onServer, err
 }
 
 // UploadURLs is POST /v1/machine/recordings/{id}/upload-urls: one presigned upload per closed segment the machine
@@ -66,8 +77,10 @@ func (s *Service) UploadURLs(ctx context.Context, machineID, id string, in share
 		// A replayed transaction (40001) starts from the state before the first attempt.
 		out = shared.UploadURLs{}
 		var team, state string
-		err := tx.QueryRow(ctx, `SELECT r.team_id, r.state FROM session_recordings r LEFT JOIN teams t ON t.team_id = r.team_id
- WHERE r.id = $1 AND r.machine_id = $2 AND (starts_with(r.team_id, $3) OR t.deleted_at IS NULL AND NOT t.suspended AND team_paid_entitled(t.team_id))`, id, machineID, personalPrefix).Scan(&team, &state)
+		var onServer bool
+		var archived int64
+		err := tx.QueryRow(ctx, `SELECT r.team_id, r.state, r.archive_on_server, r.archived_segments FROM session_recordings r LEFT JOIN teams t ON t.team_id = r.team_id
+ WHERE r.id = $1 AND r.machine_id = $2 AND (starts_with(r.team_id, $3) OR t.deleted_at IS NULL AND NOT t.suspended AND team_paid_entitled(t.team_id))`, id, machineID, personalPrefix).Scan(&team, &state, &onServer, &archived)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -77,9 +90,19 @@ func (s *Service) UploadURLs(ctx context.Context, machineID, id string, in share
 		if state == recording.StateDeleted {
 			return ErrDeleted
 		}
-		store, err := s.storeTx(ctx, tx, team)
+		store, nowOnServer, err := s.archiveTx(ctx, tx, team, onServer, archived)
+		if errors.Is(err, ErrNoBucket) && archived > 0 && s.buckets.DefaultStorage() {
+			// The own bucket holding its first part was removed: the rest cannot join it, ever. The machine is told so for
+			// this recording alone (ErrNoBucket would stop all its uploads).
+			return ErrPersonal
+		}
 		if err != nil {
 			return err
+		}
+		if nowOnServer && !onServer {
+			if _, err := tx.Exec(ctx, `UPDATE session_recordings SET archive_on_server = true WHERE id = $1`, id); err != nil {
+				return err
+			}
 		}
 		for _, segment := range in.Segments {
 			key, err := shared.RecordingSegmentKey(store.Config().Prefix, id, segment.Index)
@@ -105,9 +128,11 @@ func (s *Service) Archived(ctx context.Context, machineID, id string, n int) err
 	}
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var scope string
+		var onServer bool
+		var archived int64
 		err := tx.QueryRow(ctx, `UPDATE session_recordings r SET archived_segments = GREATEST(r.archived_segments, $3)
  WHERE r.id = $1 AND r.machine_id = $2 AND r.state <> 'deleted' AND (starts_with(r.team_id, $4) OR EXISTS(SELECT 1 FROM teams t
- WHERE t.team_id = r.team_id AND t.deleted_at IS NULL AND NOT t.suspended AND team_paid_entitled(t.team_id))) RETURNING r.team_id`, id, machineID, n, personalPrefix).Scan(&scope)
+ WHERE t.team_id = r.team_id AND t.deleted_at IS NULL AND NOT t.suspended AND team_paid_entitled(t.team_id))) RETURNING r.team_id, r.archive_on_server, r.archived_segments`, id, machineID, n, personalPrefix).Scan(&scope, &onServer, &archived)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -115,7 +140,7 @@ func (s *Service) Archived(ctx context.Context, machineID, id string, n int) err
 			return err
 		}
 		// A personal recording counts only where it has a place to be; the error undoes the update.
-		_, err = s.storeTx(ctx, tx, scope)
+		_, _, err = s.archiveTx(ctx, tx, scope, onServer, archived)
 		return err
 	})
 }
@@ -125,13 +150,14 @@ func (s *Service) Archived(ctx context.Context, machineID, id string, n int) err
 func (s *Service) archiveReplayTx(ctx context.Context, tx *db.Tx, t target, id string, out *recording.Replay) error {
 	var archived, segments int64
 	var state string
-	if err := tx.QueryRow(ctx, `SELECT archived_segments, segments, state FROM session_recordings WHERE id = $1`, id).Scan(&archived, &segments, &state); err != nil {
+	var onServer bool
+	if err := tx.QueryRow(ctx, `SELECT archived_segments, segments, state, archive_on_server FROM session_recordings WHERE id = $1`, id).Scan(&archived, &segments, &state, &onServer); err != nil {
 		return err
 	}
 	if archived < 1 {
 		return ErrNotArchived
 	}
-	store, err := s.storeTx(ctx, tx, t.team)
+	store, _, err := s.archiveTx(ctx, tx, t.team, onServer, archived)
 	if err != nil {
 		return err
 	}
@@ -176,14 +202,15 @@ func (s *Service) PruneArchive(ctx context.Context) error {
 		id, team           string
 		archived, segments int64
 		state              string
+		onServer           bool
 	}
 	var batch []expired
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
 		batch = nil
-		rows, err := tx.Query(ctx, `SELECT id, team_id, archived_segments, segments, state FROM session_recordings
- WHERE archived_segments > 0 AND started_at < $1 AND ($2 OR team_id IN (SELECT team_id FROM team_buckets)
- OR team_id IN (SELECT $3 || account_id FROM personal_buckets)) ORDER BY started_at LIMIT 50`,
+		rows, err := tx.Query(ctx, `SELECT id, team_id, archived_segments, segments, state, archive_on_server FROM session_recordings
+ WHERE archived_segments > 0 AND started_at < $1 AND (archive_on_server AND $2 OR NOT archive_on_server AND (team_id IN (SELECT team_id FROM team_buckets)
+ OR team_id IN (SELECT $3 || account_id FROM personal_buckets))) ORDER BY started_at LIMIT 50`,
 			s.now().Add(-time.Duration(s.cfg.BucketRetentionDays)*24*time.Hour), s.buckets != nil && s.buckets.DefaultStorage(), personalPrefix)
 		if err != nil {
 			return err
@@ -191,7 +218,7 @@ func (s *Service) PruneArchive(ctx context.Context) error {
 		defer rows.Close()
 		for rows.Next() {
 			var e expired
-			if err := rows.Scan(&e.id, &e.team, &e.archived, &e.segments, &e.state); err != nil {
+			if err := rows.Scan(&e.id, &e.team, &e.archived, &e.segments, &e.state, &e.onServer); err != nil {
 				return err
 			}
 			batch = append(batch, e)
@@ -217,7 +244,7 @@ func (s *Service) PruneArchive(ctx context.Context) error {
 		budget -= int(n)
 		var store teambucket.ObjectStore
 		if err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
-			store, err = s.storeTx(ctx, tx, e.team)
+			store, _, err = s.archiveTx(ctx, tx, e.team, e.onServer, e.archived)
 			return err
 		}); err != nil {
 			failures = append(failures, err)

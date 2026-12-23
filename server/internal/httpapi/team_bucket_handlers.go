@@ -34,6 +34,7 @@ func registerTeamBucketRoutes(mux *http.ServeMux, s *teambucket.Service, read, w
 // workspace's machines and may not move where a person's files go.
 func personalBucket(s *teambucket.Service, action string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		noStore(w)
 		account, ok := vaultScopePrincipal(w, r)
 		if !ok {
 			return

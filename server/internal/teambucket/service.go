@@ -298,10 +298,19 @@ func PublishPersonalRecordingPolicyTx(ctx context.Context, tx *db.Tx, account st
 	return err
 }
 
-// StoreFor opens where scope (a team, or recording.PersonalScope of an account) keeps its files, inside the caller's
-// transaction: its own bucket, else its folder of the server's storage. ErrNotFound when it has neither, ErrPersonal for
-// a personal workspace on a server with plans.
+// StoreFor opens where scope (a team, or recording.PersonalScope of an account) keeps its new files, inside the
+// caller's transaction: its own bucket, else its folder of the server's storage. ErrNotFound when it has neither,
+// ErrPersonal for a personal workspace on a server with plans.
 func (s *Service) StoreFor(ctx context.Context, tx *db.Tx, scope string) (ObjectStore, error) {
+	store, err := s.OwnStore(ctx, tx, scope)
+	if errors.Is(err, ErrNotFound) {
+		return s.ServerStore(ctx, scope)
+	}
+	return store, err
+}
+
+// OwnStore opens scope's own bucket: ErrNotFound when it has connected none.
+func (s *Service) OwnStore(ctx context.Context, tx *db.Tx, scope string) (ObjectStore, error) {
 	p := teamPlace(scope)
 	if recording.IsPersonalScope(scope) {
 		if !s.noPlans {
@@ -314,14 +323,7 @@ func (s *Service) StoreFor(ctx context.Context, tx *db.Tx, scope string) (Object
 	err := tx.QueryRow(ctx, `SELECT `+columns+`, secret FROM `+p.table+` WHERE `+p.column+`=$1`, p.id).
 		Scan(&c.Endpoint, &c.Region, &c.Bucket, &c.Prefix, &c.PathStyle, &c.AccessKeyID, &c.CheckedAt, &c.UseFiles, &sealed)
 	if errors.Is(err, pgx.ErrNoRows) {
-		if s.own == nil {
-			return nil, ErrNotFound
-		}
-		store, err := s.own.store(ctx, scope)
-		if err != nil {
-			return nil, err
-		}
-		return store, nil
+		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
@@ -334,6 +336,18 @@ func (s *Service) StoreFor(ctx context.Context, tx *db.Tx, scope string) (Object
 		return nil, err
 	}
 	store, err := newStore(ctx, c, secret, s.client())
+	if err != nil {
+		return nil, err
+	}
+	return store, nil
+}
+
+// ServerStore opens scope's folder of the server's storage: ErrNotFound when the server has none (or has plans).
+func (s *Service) ServerStore(ctx context.Context, scope string) (ObjectStore, error) {
+	if s.own == nil {
+		return nil, ErrNotFound
+	}
+	store, err := s.own.store(ctx, scope)
 	if err != nil {
 		return nil, err
 	}

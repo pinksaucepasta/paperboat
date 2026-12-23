@@ -34,6 +34,10 @@ func TestPostgresStoredForOneselfWhileOffline(t *testing.T) {
 	}
 
 	f.s.SetBuckets(f.b)
+	// As the server's storage names the folder.
+	if err := f.db.SQL().QueryRowContext(f.ctx, `SELECT rtrim(paperboat.workspace_folder($1), '/')`, recording.PersonalScope(f.sender)).Scan(&f.b.prefix); err != nil {
+		t.Fatal(err)
+	}
 	mode, err := f.s.SendMode(f.ctx, f.sender, f.source, mine)
 	if err != nil || mode.Own || !mode.Stored || mode.HostKeys[mine] == nil {
 		t.Fatalf("send mode = %+v, %v", mode, err)
@@ -75,5 +79,17 @@ func TestPostgresStoredForOneselfWhileOffline(t *testing.T) {
 	}
 	if len(f.b.deleted) == 0 {
 		t.Fatal("received files stayed in storage")
+	}
+	// A waiting send removed with its files still there leaves a note of its folder.
+	second := f.input()
+	second.DestinationMachineID = mine
+	gone, err := f.s.Create(f.ctx, second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.exec(`DELETE FROM paperboat.team_inbox_requests WHERE request_id=$1`, gone.RequestID)
+	var noted bool
+	if err := f.db.SQL().QueryRowContext(f.ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.storage_cleanup WHERE prefix = $1 || '/v1/files/' || $2 || '/')`, f.b.prefix, gone.RequestID).Scan(&noted); err != nil || !noted {
+		t.Fatal("no cleanup note for the removed send", err)
 	}
 }
