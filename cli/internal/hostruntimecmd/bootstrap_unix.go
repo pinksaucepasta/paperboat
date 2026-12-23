@@ -213,7 +213,8 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		}
 		return failBootstrapInstallation(ctx, err, material, *stateRoot, "artifact_verification")
 	}
-	// ENV is set up beside the next steps; its result is shown once the machine is online.
+	// ENV is set up beside the next steps; its result is shown once the machine is online
+	// (finishPairEnvironment).
 	environmentReady := make(chan error, 1)
 	environmentCtx, stopEnvironment := context.WithCancel(ctx)
 	defer stopEnvironment()
@@ -250,7 +251,9 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	paired := namedReadyMessage(pairedMessage(ctx, localdaemon.ProbeCurrentUserForUpdate), material.Alias)
 	environment := newPairStep(stderr, "Setting up encrypted environment...")
 	environment.spin()
-	environmentErr := <-environmentReady
+	environmentErr := finishPairEnvironment(environmentReady, func() error {
+		return hostruntime.PreparePairEnvironment(ctx, *stateRoot, material.ControlURL, api.SharedTransport())
+	})
 	environment.endPending(environmentErr != nil) // pending ENV is not a pairing failure
 	if err := bootstrap.ClearResume(*stateRoot); err != nil {
 		return fmt.Errorf("clear completed machine enrollment resume state: %w", err)
