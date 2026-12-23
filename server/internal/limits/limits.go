@@ -3,7 +3,7 @@
 // the billing overview reports them to the cli and console (GET /v1/billing/workspaces, "limits").
 //
 // A PlanSet is what an admin can change in the admin panel. The values here only start it: the hosted server keeps it in
-// the database (server/ee/billing, plan_limits.go) and gives every process the current one through Apply.
+// the database (server/ee/billing, plans.go) and gives every process the current one through Apply.
 //
 // Safety bounds (protocol sizes, DoS guards, retention, rate limits that protect the service rather
 // than define a plan) are not product limits and stay at their sites; README.md lists each one.
@@ -63,6 +63,12 @@ func (s PlanSet) Valid() bool {
 	return s.TrafficBytes >= 0 && s.TrafficBytes <= 100_000_000_000_000 &&
 		count(s.Machines, 1) && count(s.Publications, 1) && count(s.BrowserTerminals, 1) && count(s.RawTunnels, 0) && count(s.ViewersPerSharedTerminal, 1) &&
 		s.SlowMbit >= 0.01 && s.RelayMbit >= s.SlowMbit && s.RelayMbit <= 100_000
+}
+
+// AtLeast says that s includes everything o does, or more.
+func (s PlanSet) AtLeast(o PlanSet) bool {
+	return s.TrafficBytes >= o.TrafficBytes && s.Machines >= o.Machines && s.Publications >= o.Publications && s.BrowserTerminals >= o.BrowserTerminals &&
+		s.RawTunnels >= o.RawTunnels && s.ViewersPerSharedTerminal >= o.ViewersPerSharedTerminal && s.RelayMbit >= o.RelayMbit && s.SlowMbit >= o.SlowMbit
 }
 
 // Limits are one plan's product limits. A zero team limit means the plan has no teams of its own

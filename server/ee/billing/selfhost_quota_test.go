@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/ee/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/accountingauthority"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 )
 
 func TestSelfhostAdmissionIgnoresHostedBandwidthExhaustion(t *testing.T) {
@@ -48,10 +49,7 @@ func TestSelfhostAdmissionIgnoresHostedBandwidthExhaustion(t *testing.T) {
 	exec(`INSERT INTO teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, user)
 	exec(`INSERT INTO selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete) VALUES($1,$2,$3,$5,'ciphertext','quota fixture','tunnel','account',$4,$1,true)`, install, node, make([]byte, 32), user, runtimeHash[:])
 	policy := billing.NewWorkspaceService(store, nil, "")
-	exec(`UPDATE billing_operator_policy SET personal_allowance_bytes=0`)
-	t.Cleanup(func() {
-		store.SQL().ExecContext(context.Background(), `UPDATE billing_operator_policy SET personal_allowance_bytes=NULL`)
-	})
+	includes(t, limits.Free, 0)
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	b := accountingauthority.Binding{ID: "quota:" + suffix, Node: node, Environment: "env_" + suffix, Route: "route_" + suffix, Revision: 1, User: user, IssuedAt: now, ExpiresAt: now.Add(time.Minute)}
 	for _, payer := range []string{"personal", "team"} {

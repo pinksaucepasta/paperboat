@@ -79,7 +79,7 @@ type EdgeService struct {
 // up this month: the relay holds them to the plan's slow speed. Nil lists none.
 func (s *EdgeService) SetRelayPoolGate(gate *bandwidthgate.Gate) { s.relayPool = gate }
 
-// SetFairUse sets the slowdown speeds the edges' throttle entries carry.
+// SetFairUse sets the cap on a workspace's browser-terminal traffic.
 func (s *EdgeService) SetFairUse(fair config.FairUse) { s.fairUse = fair }
 
 // SetIngressLimits sets the ingress limits edges receive in every heartbeat answer (T11).

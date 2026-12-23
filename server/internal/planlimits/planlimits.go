@@ -273,7 +273,6 @@ type Overview struct {
 
 // OverviewTx reads the scope's Overview in one statement.
 func OverviewTx(ctx context.Context, tx *db.Tx, scope Scope) (Overview, error) {
-	set := current.Load()
 	kinds := []Kind{Machines, Publications, BrowserTerminals, RawTunnels}
 	query := `SELECT CASE WHEN $2::text<>'' THEN '' ELSE coalesce((SELECT w.product_code FROM billing_workspaces w
  WHERE w.user_id=$1 AND w.team_id IS NULL AND billing_workspace_paid_until(w)>now()),'') END,
@@ -372,7 +371,7 @@ func rawTunnelLimit(plan Plan, seats int) int {
 	if plan == None {
 		return current.Load().limits.SelfHostedCeiling
 	}
-	limit := limits.ForPlan(limits.Plan(plan)).RawTunnels
+	limit := included(plan).RawTunnels
 	if plan == Team {
 		return seats * limit
 	}
@@ -393,11 +392,16 @@ func Advertised(scope Scope, product string) map[Kind]*int {
 	return out
 }
 
-func limitFor(kind Kind, plan Plan) int {
+// included is what the plan includes now.
+func included(plan Plan) limits.PlanSet {
 	if plan == None {
 		plan = Team // the safety ceilings
 	}
-	l := limits.ForPlan(limits.Plan(plan))
+	return limits.ForPlan(limits.Plan(plan)).PlanSet
+}
+
+func limitFor(kind Kind, plan Plan) int {
+	l := included(plan)
 	switch kind {
 	case Publications:
 		return l.Publications
@@ -409,7 +413,7 @@ func limitFor(kind Kind, plan Plan) int {
 
 // planTx is Team for a team scope, Pro while the personal workspace has a paid Pro period
 // (including a renewal grace), Free otherwise; None on a server without billing.
-func planTx(ctx context.Context, tx *db.Tx, scope Scope) (Plan, error) {
+func planTx(ctx context.Context, tx queryer, scope Scope) (Plan, error) {
 	if scope.Team != "" || NoPlans() {
 		return planOf(scope, ""), nil
 	}
@@ -435,6 +439,26 @@ func planOf(scope Scope, product string) Plan {
 	}
 }
 
+// What counts, as a FROM clause with its WHERE. Live only (user rule): a preview or tunnel counts while it serves from a live
+// machine. A stopped, expired or deleted one never counts, nor one whose machine is offline or revoked.
+const (
+	liveMachine   = `m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL`
+	countPreviews = `preview_leases p JOIN user_machines m ON m.id=p.owner_machine_id
+  WHERE p.terminal_state='active' AND p.stopped_at IS NULL AND p.lease_deadline>now()
+  AND NOT EXISTS(SELECT 1 FROM preview_handovers h WHERE h.preview_id=p.id) -- made permanent: its tunnel counts
+  AND ` + liveMachine
+	countTunnels = `tunnels t JOIN user_machines m ON m.id=t.created_by_host_id
+  WHERE t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()) AND ` + liveMachine
+	// Active tunnels with a public TCP or UDP route.
+	countRawTunnels = `tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id JOIN user_machines m ON m.id=t.created_by_host_id
+  WHERE r.protocol IN ('tcp','udp') AND r.deleted_at IS NULL AND r.desired_state='active'
+  AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()) AND ` + liveMachine
+	// Open console terminals: distinct terminal sessions with a live edge admission, so a reconnect or a shared terminal's viewers
+	// never count twice. Attached right now: the edge's control connection renews attached_until and ends it on close.
+	countTerminals = `native_usage_authorities WHERE resource_kind='terminal' AND edge_node_id IS NOT NULL AND coalesce(attached_until,expires_at)>now()`
+	ownTunnel      = ` AND CASE WHEN $2<>'' THEN t.owner_team_id=$2 ELSE t.account_id=$1 AND t.owner_team_id IS NULL END`
+)
+
 // countSQL is one kind's live count as a scalar subquery over $1 account, $2 team, $3 workspace id.
 func countSQL(kind Kind) (string, error) {
 	switch kind {
@@ -442,30 +466,12 @@ func countSQL(kind Kind) (string, error) {
 		return `(SELECT count(*) FROM live_user_machines WHERE
  CASE WHEN $2<>'' THEN owner_team_id=$2 ELSE user_id=$1 AND owner_team_id IS NULL AND seat_state='occupied' END)`, nil
 	case Publications:
-		// Live only (user rule): a preview or tunnel counts while it serves from a live machine. A
-		// stopped, expired or deleted one never counts, nor one whose machine is offline or revoked.
-		return `((SELECT count(*) FROM preview_leases p JOIN user_machines m ON m.id=p.owner_machine_id
-  WHERE p.terminal_state='active' AND p.stopped_at IS NULL AND p.lease_deadline>now()
-  AND NOT EXISTS(SELECT 1 FROM preview_handovers h WHERE h.preview_id=p.id) -- made permanent: its tunnel counts
-  AND m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND
-  CASE WHEN $2<>'' THEN p.owner_team_id=$2 ELSE p.account_id=$1 AND p.owner_team_id IS NULL END) +
- (SELECT count(*) FROM tunnels t JOIN user_machines m ON m.id=t.created_by_host_id
-  WHERE t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now())
-  AND m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND
-  CASE WHEN $2<>'' THEN t.owner_team_id=$2 ELSE t.account_id=$1 AND t.owner_team_id IS NULL END))`, nil
+		return `((SELECT count(*) FROM ` + countPreviews + ` AND CASE WHEN $2<>'' THEN p.owner_team_id=$2 ELSE p.account_id=$1 AND p.owner_team_id IS NULL END) +
+ (SELECT count(*) FROM ` + countTunnels + ownTunnel + `))`, nil
 	case RawTunnels:
-		// Active tunnels on a live machine (the Publications liveness rule) with a public TCP or UDP route.
-		return `(SELECT count(DISTINCT t.id) FROM tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id JOIN user_machines m ON m.id=t.created_by_host_id
-  WHERE r.protocol IN ('tcp','udp') AND r.deleted_at IS NULL AND r.desired_state='active'
-  AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now())
-  AND m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND
-  CASE WHEN $2<>'' THEN t.owner_team_id=$2 ELSE t.account_id=$1 AND t.owner_team_id IS NULL END)`, nil
+		return `(SELECT count(DISTINCT t.id) FROM ` + countRawTunnels + ownTunnel + `)`, nil
 	case BrowserTerminals:
-		// Open console terminals: distinct terminal sessions with a live edge admission, so a
-		// reconnect or a shared terminal's viewers never count twice.
-		// Attached right now: the edge's control connection renews attached_until and ends it on close.
-		return `(SELECT count(DISTINCT resource_id) FROM native_usage_authorities WHERE workspace_id=$3
- AND resource_kind='terminal' AND edge_node_id IS NOT NULL AND coalesce(attached_until,expires_at)>now())`, nil
+		return `(SELECT count(DISTINCT resource_id) FROM ` + countTerminals + ` AND workspace_id=$3)`, nil
 	default:
 		return "", fmt.Errorf("unknown plan limit kind %q", kind)
 	}

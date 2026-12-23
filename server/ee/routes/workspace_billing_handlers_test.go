@@ -50,9 +50,6 @@ func TestWorkspaceAllowancePeriodsPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := billing.NewWorkspaceService(store, nil, "")
-	if err := service.InitializeAllowancePolicy(ctx, nil, nil); err != nil {
-		t.Fatal(err)
-	}
 	user := "allowance_period_" + strconv.FormatInt(time.Now().UnixNano(), 10)
 	plan := user + "_plan"
 	exec := func(query string, args ...any) {

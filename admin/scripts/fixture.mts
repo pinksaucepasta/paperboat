@@ -197,7 +197,7 @@ const event = (i: number): S["OperatorAuditEvent"] => {
   }
 }
 
-const plan = (code: string, display_name: string, catalog_type: string, unit_amount: number, interval: S["AdminBillingProduct"]["interval"], allowance_bytes: number | null, over: Partial<S["AdminBillingProduct"]> = {}): S["AdminBillingProduct"] => ({ code, display_name, catalog_type, price_id: `price_${code}`, product_id: `prod_${code}`, unit_amount, currency: "usd", interval, allowance_bytes, active: true, version: 2, price_verified: true, bytes_amount: null, ...over })
+const product = (code: string, display_name: string, catalog_type: string, unit_amount: number, interval: S["AdminBillingProduct"]["interval"], over: Partial<S["AdminBillingProduct"]> = {}): S["AdminBillingProduct"] => ({ code, display_name, catalog_type, price_id: `price_${code}`, product_id: `prod_${code}`, unit_amount, currency: "usd", interval, active: true, version: 2, price_verified: true, bytes_amount: null, ...over })
 
 const days = (n: number, value: (i: number) => number) => Array.from({ length: n }, (_, i) => ({ day: ago((n - 1 - i) * day).slice(0, 10), n: Math.max(0, Math.round(value(i))) }))
 
@@ -234,21 +234,25 @@ function worldOf(size: "many" | "one" | "none") {
           ] as const)
         : []),
     ] as S["OperatorSummary"][],
-    plans: has
+    products: has
       ? [
-          plan("pro-month", "Pro", "personal_subscription", 800, "month", 1e11),
-          plan("pro-year", "Pro, yearly", "personal_subscription", 8000, "year", 1e11),
-          plan("team-month", "Team, per seat", "team_subscription", 1500, "month", 1e11),
-          plan("team-year", "Team, per seat, yearly", "team_subscription", 15000, "year", 1e11),
-          ...Object.entries({ sso: 100, scim: 100, sso_scim: 150 }).flatMap(([addon, dollars]) => [plan(`addon-${addon}-month`, addon, "team_addon", dollars * 100, "month", null), plan(`addon-${addon}-year`, addon, "team_addon", dollars * 1000, "year", null)]),
-          plan("traffic", "100 GB more", "top_up", 500, "one_time", null, { bytes_amount: 1e11 }),
+          product("pro-month", "Pro", "personal_subscription", 800, "month"),
+          product("pro-year", "Pro, yearly", "personal_subscription", 8000, "year"),
+          product("team-month", "Team, per seat", "team_subscription", 1500, "month"),
+          product("team-year", "Team, per seat, yearly", "team_subscription", 15000, "year"),
+          ...Object.entries({ sso: 100, scim: 100, sso_scim: 150 }).flatMap(([addon, dollars]) => [product(`addon-${addon}-month`, addon, "team_addon", dollars * 100, "month"), product(`addon-${addon}-year`, addon, "team_addon", dollars * 1000, "year")]),
+          product("topup", "100 GB more", "top_up", 500, "one_time", { bytes_amount: 1e11 }),
         ]
       : [],
-    policy: { personal_allowance_bytes: 5e9, revision: 3 } as S["AdminBillingOperatorPolicy"],
+    plans: [
+      { plan: "free", limits: { traffic_bytes: 5e9, machines: 100, publications: 10, browser_terminals: 10, raw_tunnels: 0, viewers_per_shared_terminal: 50, relay_mbit: 10, slow_mbit: 0.512 }, price_month: null, price_year: null, revision: 1 },
+      { plan: "pro", limits: { traffic_bytes: 1e11, machines: 1000, publications: 100, browser_terminals: 100, raw_tunnels: 10, viewers_per_shared_terminal: 50, relay_mbit: 100, slow_mbit: 1 }, price_month: 800, price_year: 8000, revision: 4 },
+      { plan: "team", limits: { traffic_bytes: 1e11, machines: 10000, publications: 10000, browser_terminals: 1000, raw_tunnels: 10, viewers_per_shared_terminal: 50, relay_mbit: 100, slow_mbit: 1 }, price_month: 1500, price_year: 15000, revision: 2 },
+    ] as S["AdminPlan"][],
     announcements: has
       ? ([
           { id: "ann_1", kind: "banner", title: "Short maintenance on Sunday", body: "Tunnels pause for about a minute between 06:00 and 06:10 UTC.", severity: "warning", dismissible: true, audience_kind: "all", starts_at: ago(3 * hour), ends_at: new Date(Date.now() + 2 * day).toISOString(), created_by: "root@example.test", created_at: ago(4 * hour), updated_at: ago(4 * hour), state: "live", reads: 0, dismissals: 214 },
-          { id: "ann_2", kind: "notice", title: "New region: Southeast Asia", body: "Machines nearby use it by themselves.", link_url: "/network/regions", severity: "info", dismissible: true, audience_kind: "plan", audience_value: "team-month", starts_at: ago(6 * day), created_by: "root@example.test", created_at: ago(6 * day), updated_at: ago(6 * day), state: "live", reads: 1290, dismissals: 0 },
+          { id: "ann_2", kind: "notice", title: "New region: Southeast Asia", body: "Machines nearby use it by themselves.", link_url: "/network/regions", severity: "info", dismissible: true, audience_kind: "plan", audience_value: "team", starts_at: ago(6 * day), created_by: "root@example.test", created_at: ago(6 * day), updated_at: ago(6 * day), state: "live", reads: 1290, dismissals: 0 },
           { id: "ann_3", kind: "notice", title: "Please update your server oslo-1", body: "It runs 2026.11.28.1, 2026.12.20.1 is out.", severity: "info", dismissible: true, audience_kind: "team", audience_value: "team_200", starts_at: ago(9 * day), ends_at: ago(2 * day), created_by: "ops@example.test", created_at: ago(9 * day), updated_at: ago(9 * day), state: "ended", reads: 3, dismissals: 0 },
         ] as S["OperatorAnnouncement"][]).slice(0, size === "many" ? 3 : 1)
       : [],
@@ -419,10 +423,14 @@ function read(w: World, url: URL, session: string): unknown {
     case "operators":
       if (sub === "sessions") return paged("sessions", [{ id: "a".repeat(64), created_at: ago(3 * hour), expires_at: new Date(Date.now() + 5 * hour).toISOString(), mfa_pending: false }, { id: "b".repeat(64), created_at: ago(6 * hour), expires_at: new Date(Date.now() + 2 * hour).toISOString(), mfa_pending: false }] satisfies S["OperatorSession"][], url, (s) => s.id)
       return paged("operators", w.operators, url, (o) => o.id)
-    case "config":
-      return w.policy
+    case "plans": {
+      const now = w.plans.find((x) => x.plan === id)?.limits
+      if (sub !== "above" || !now) return { plans: w.plans }
+      const over = (name: "machines" | "publications" | "browser_terminals" | "raw_tunnels", n: number) => (Number(q(name)) < now[name] ? n : 0)
+      return { traffic: Number(q("traffic_bytes")) < now.traffic_bytes ? 214 : 0, machines: over("machines", 1), publications: over("publications", 36), browser_terminals: over("browser_terminals", 3), raw_tunnels: over("raw_tunnels", 12) }
+    }
     case "billing": {
-      if (id === "products") return paged("products", w.plans, url, (x) => x.code)
+      if (id === "products") return paged("products", w.products, url, (x) => x.code)
       if (id === "workspace-operations") {
         const all: S["OperatorBillingOperation"][] = w.stuck ? [{ id: "op_1", workspace_id: "personal:usr_1001", kind: "checkout", state: "uncertain", provider_attempted_at: ago(2 * hour), created_at: ago(2 * hour), updated_at: ago(hour) }] : []
         return paged("operations", all.filter((o) => !q("workspace") || o.workspace_id === q("workspace")), url, (o) => o.id)
@@ -535,7 +543,10 @@ function write(w: World, { method, path, body, reason }: Write): unknown {
   }
   if (area === "operators" && (action === "disable" || action === "enable")) change(w.operators.find((o) => o.id === id), { status: action === "disable" ? "disabled" : "active", ...(action === "disable" && { live_sessions: 0 }) })
   if (area === "breakglass" && id === "runs") w.emergency.run = action ? undefined : emergencyRun("pickup")
-  if (area === "config") Object.assign(w.policy, body, { revision: w.policy.revision + 1 })
+  if (area === "plans") {
+    const plan = w.plans.find((x) => x.plan === id)
+    if (plan) return Object.assign(plan, body, { revision: plan.revision + 1 })
+  }
   return { resource_id: id ?? "", state: "ok", version: 5 }
 }
 

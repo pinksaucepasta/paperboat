@@ -283,8 +283,7 @@ func init() {
 			"diagnostics.uploaded":        "uploaded diagnostics from",
 		},
 		Operators: {
-			"plan_price.changed":               "changed a plan's price",
-			"plan_allowances.changed":          "changed what plans include",
+			"plan_settings.changed":            "changed the plan",
 			"abuse_report.answered":            "answered an abuse report about",
 			"oldest_version.changed":           "changed the oldest version that still works",
 			"job.retried":                      "ran a job again",

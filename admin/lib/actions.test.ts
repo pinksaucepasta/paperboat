@@ -24,7 +24,7 @@ test("an operator action sends the target, reason and idempotency key as headers
 test("a refused operator action fails with the server's message and support reference", async () => {
   globalThis.fetch = (async () =>
     new Response(JSON.stringify({ error: { code: "operator_conflict", message: "Stale revision.", support_reference: "support_0b7c3a52-9d1e-4c8a-8f2b-3e5d7a9c1b64" } }), { status: 409 })) as unknown as typeof fetch
-  const error = await operatorAction("PUT", "/v1/admin/config/billing", { target: "billing", reason: "T-1", key: "key-12345678" }, {}).catch((e: unknown) => e as ApiError)
+  const error = await operatorAction("PUT", "/v1/admin/plans/free", { target: "free", reason: "T-1", key: "key-12345678" }, {}).catch((e: unknown) => e as ApiError)
   expect(error).toBeInstanceOf(ApiError)
   expect([(error as ApiError).status, (error as ApiError).code, (error as ApiError).reference]).toEqual([409, "operator_conflict", "support_0b7c3a52-9d1e-4c8a-8f2b-3e5d7a9c1b64"])
 })

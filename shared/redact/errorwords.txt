@@ -1003,12 +1003,15 @@ case
 case_collision
 catalog
 catalog_type
+catalogue_ensure
+catalogue_ensure_failed
 catch-all
 catch_all
 cause
 causetext
 cbor
 center
+cents
 cert
 certificate
 certificate_action_failed
@@ -2064,7 +2067,6 @@ edge
 edge_activate_failed
 edge_admission_unavailable
 edge_binding
-edge_bytes_per_second
 edge_canary
 edge_candidates
 edge_carrier_server_certificate_chain_pem
@@ -2086,7 +2088,6 @@ edge_endpoints
 edge_error
 edge_error_page
 edge_failure_domain
-edge_free_bytes_per_second
 edge_http_4xx
 edge_http_5xx
 edge_identity
@@ -2644,7 +2645,6 @@ follow
 followed
 follows
 for
-for_sale
 forbidden
 force
 force_after_timeout
@@ -3126,6 +3126,7 @@ imported
 imported_at
 in
 in-memory
+in_portal
 inbound
 inbox
 inbox_delete
@@ -3818,6 +3819,7 @@ look
 looking
 lookup
 lookup_failed
+lookup_key
 loop_refused
 loopback
 loopback_cidr
@@ -4315,6 +4317,7 @@ msg
 mtls
 mtls_credential_reference
 mtu
+much
 multiple
 must
 mutable
@@ -4610,6 +4613,7 @@ occurred_at
 ocsp
 of
 off
+offer
 offer_exit_node
 offered_mbit_each
 offered_mbit_total
@@ -4648,7 +4652,6 @@ once
 one
 one-label
 one-shot
-one-time
 one_label_wildcard
 one_time
 online
@@ -5013,6 +5016,7 @@ paperboat_mint_active_key_id
 paperboat_mint_signing_keys_file
 paperboat_mint_withdrawn
 paperboat_operator_email
+paperboat_pro
 paperboat_relay_admissions_total
 paperboat_relay_admissions_total_snapshot
 paperboat_relay_drops_total
@@ -5097,7 +5101,9 @@ paperboat_server_worker_mode
 paperboat_service
 paperboat_session_keys_file
 paperboat_state_directory
+paperboat_team
 paperboat_topup_operation
+paperboat_traffic
 paperboat_tuf_online_key
 paperboat_tunnel_active_streams
 paperboat_tunnel_attached_routes
@@ -5281,11 +5287,9 @@ persists
 person
 person_opens_it_with
 personal
-personal_allowance_bytes
 personal_auto_enabled
 personal_recording
 personal_subscription
-personal_traffic
 pf
 pfctl
 pg_advisory_xact_lock
@@ -5317,17 +5321,20 @@ placing
 plain
 plaintext_bytes
 plan
-plan_allowances
+plan_below_free
 plan_bytes
 plan_changed
 plan_grant
 plan_mbit_per_second
-plan_price
 plan_required
 plan_revoke
+plan_settings
 plan_sha256
+plan_unpriced
 plane
 planlimits
+plans_load
+plans_load_failed
 platform
 platform_cert_public_v1
 platform_cert_runtime_v1
@@ -5557,7 +5564,9 @@ previously
 price
 price_id
 price_increase
+price_month
 price_verified
+price_year
 prices
 primary
 primary_email
@@ -5723,7 +5732,6 @@ provider_github
 provider_http_error
 provider_outcome_uncertain
 provider_outcome_unknown
-provider_price_id
 provider_route
 provider_session_id
 provider_transport
@@ -5846,8 +5854,7 @@ push
 push_only
 push_repository_id
 put
-put_policy
-put_product
+put_plan
 putting
 qualification
 qualified
@@ -6194,8 +6201,6 @@ relay_lease_failed
 relay_load
 relay_load_rotation_changed
 relay_mbit
-relay_mbit_free
-relay_mbit_paid
 relay_memory_high
 relay_mesh
 relay_mesh_failed
@@ -7199,6 +7204,7 @@ slot-nn
 slow
 slow_consumer
 slow_down
+slow_mbit
 slug
 slugs
 small
@@ -7259,7 +7265,6 @@ specific_emails
 specification
 specified
 speed
-speeds
 spki
 spki_sha256
 split_dns
@@ -7477,6 +7482,7 @@ stripe
 stripe_api_key
 stripe_cancel_at_period_end
 stripe_events
+stripe_permission_missing
 stripe_subscription
 stripe_tax
 stripe_webhook_secret
@@ -7627,6 +7633,7 @@ tcp_mux
 tcp_port
 tcp_private
 tcp_public
+tcp_udp_tunnels
 team
 team-id
 team-slug
@@ -7637,7 +7644,6 @@ team_billing_failed
 team_billing_reconcile
 team_bucket_unavailable
 team_buckets
-team_ceiling
 team_changed
 team_config_defaults
 team_create
@@ -7675,8 +7681,6 @@ team_machine_requests
 team_members
 team_not_entitled
 team_only
-team_per_seat
-team_per_seat_bytes
 team_plan_required
 team_private_access_off
 team_receipt_smtp
@@ -7956,6 +7960,7 @@ tracker
 traffic
 traffic_allowance_exceeded
 traffic_allowance_high
+traffic_bytes
 traffic_egress_bytes
 traffic_included
 traffic_ingress_bytes
@@ -7974,6 +7979,7 @@ transfer_destination_session_failed
 transfer_destination_unavailable
 transfer_direction
 transfer_id
+transfer_lookup_key
 transfer_mode
 transfer_progress
 transfer_readiness
@@ -8603,6 +8609,7 @@ worker_audit_streams
 worker_breakglass
 worker_busy
 worker_canceled
+worker_catalogue
 worker_certificates
 worker_config_revocation
 worker_config_warnings
@@ -8634,6 +8641,7 @@ worker_operational_health
 worker_panic
 worker_peer_endpoints
 worker_peer_policy
+worker_plans
 worker_platform_certificates
 worker_presence
 worker_preview_leases

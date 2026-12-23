@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/ingressprojection"
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 )
 
 // HTTP01Source supplies the http-01 responses an edge must serve. ForEdge also
@@ -188,8 +189,8 @@ func (s *EdgeService) addTerminalCaps(attached []attachedTerminal, throttled []w
 // minThrottleBytesPerSecond keeps one edge's share of a throttled workspace able to move a request at all.
 const minThrottleBytesPerSecond = 1024
 
-// assignThrottleRates gives each throttle entry this edge's share of its workspace's slow speed: Free's or a paid plan's
-// rate (config.FairUse) divided by the number of edges that carry the workspace, so the workspace as a whole stays at the
+// assignThrottleRates gives each throttle entry this edge's share of its workspace's slow speed: its plan's
+// rate (limits.PlanSet.SlowMbit) divided by the number of edges that carry the workspace, so the workspace as a whole stays at the
 // plan's rate however many edges serve it (an idle edge's share is not handed to the busy one).
 // shortcut: the share is fixed per snapshot, not rebalanced by live use; rebalance if workspaces regularly span edges unevenly.
 func (s *EdgeService) assignThrottleRates(ctx context.Context, throttled []wire.IngressThrottle) error {
@@ -198,18 +199,20 @@ func (s *EdgeService) assignThrottleRates(ctx context.Context, throttled []wire.
 		workspace := throttled[i].Workspace
 		rate, known := rates[workspace]
 		if !known {
-			var paid bool
+			var paid, team bool
 			var edges int64
 			if err := s.store.SQL().QueryRowContext(ctx, `SELECT
- coalesce((SELECT w.product_code IS NOT NULL AND billing_workspace_paid_until(w)>now() FROM billing_workspaces w WHERE w.id=$1),false),
- (SELECT count(DISTINCT a.edge_node_id) FROM usage_accounting_authorities a WHERE a.workspace_id=$1 AND a.admission_expires_at>now())`, workspace).Scan(&paid, &edges); err != nil {
+ coalesce((SELECT w.product_code IS NOT NULL AND billing_workspace_paid_until(w)>now() FROM billing_workspaces w WHERE w.id=$1),false),starts_with($1,'team:'),
+ (SELECT count(DISTINCT a.edge_node_id) FROM usage_accounting_authorities a WHERE a.workspace_id=$1 AND a.admission_expires_at>now())`, workspace).Scan(&paid, &team, &edges); err != nil {
 				return err
 			}
-			base := s.fairUse.EdgeFreeBytesPerSecond
-			if paid {
-				base = s.fairUse.EdgeBytesPerSecond
+			plan := limits.Free
+			if paid && team {
+				plan = limits.Team
+			} else if paid {
+				plan = limits.Pro
 			}
-			rate = max(base/max(edges, 1), minThrottleBytesPerSecond)
+			rate = max(limits.ForPlan(plan).SlowBytesPerSecond()/max(edges, 1), minThrottleBytesPerSecond)
 			rates[workspace] = rate
 		}
 		throttled[i].BytesPerSecond = rate

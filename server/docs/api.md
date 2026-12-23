@@ -399,10 +399,10 @@ reconciliation never changes purchased quantity. Other role, resource and
 personal subscription boundaries remain independent of seats.
 
 Free and Pro provide the same personal features and differ in count limits
-(`billing.limits`): machines 100 and 1000, concurrent previews plus tunnels 10 and 100, console browser
+(changed in the admin panel, starting at): machines 100 and 1000, concurrent previews plus tunnels 10 and 100, console browser
 terminals 10 and 100; Teams are advertised as unlimited, with hidden ceilings of 10000, 10000 and
-1000. A new resource past its limit is refused and existing ones keep working. Bandwidth allowances
-remain configurable, with unset values imposing no limit. Prices remain unset. An uncertain checkout must retain its operation ID; a
+1000. A new resource past its limit is refused and existing ones keep working. Every plan
+includes an amount of traffic, and runs slower once it is used up. An uncertain checkout must retain its operation ID; a
 successful overview refresh does not prove that a purchase failed. Superseded Polar runtime, routes and configuration have been removed; historical migrations remain.
 
 Machine metadata uses `alias` as its only name and selector. Machine setup accepts

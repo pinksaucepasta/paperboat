@@ -96,9 +96,9 @@ var operatorPolicies = map[string]operatorPolicy{
 	"GET /v1/admin/control-operations":                                              {"operations", "", "control-operations", "", false},
 	"GET /v1/admin/transactional-mails":                                             {"operations", "", "transactional-mails", "", false},
 	"GET /v1/admin/billing/products":                                                {"billing", "", "billing-products", "", false},
-	"PUT /v1/admin/billing/products/{code}":                                         {"admin", "code", "", "plan_price.changed", false},
-	"GET /v1/admin/config/billing":                                                  {"billing", "", "billing-policy", "", false},
-	"PUT /v1/admin/config/billing":                                                  {"admin", "", "billing-policy", "plan_allowances.changed", false},
+	"GET /v1/admin/plans":                                                           {"billing", "", "plans", "", false},
+	"PUT /v1/admin/plans/{plan}":                                                    {"admin", "plan", "", "plan_settings.changed", false},
+	"GET /v1/admin/plans/{plan}/above":                                              {"admin", "plan", "", "", false},
 	"POST /v1/admin/accounts/{account_id}/ban":                                      {"admin", "account_id", "", "user.banned", true},
 	"POST /v1/admin/accounts/{account_id}/unban":                                    {"admin", "account_id", "", "user.unbanned", false},
 	"POST /v1/admin/accounts/{account_id}/sessions/revoke":                          {"admin", "account_id", "", "user.signed_out_everywhere", true},
@@ -311,7 +311,7 @@ var operatorTargetKinds = map[string]string{
 	"regions": "region", "nodes": "node", "server-nodes": "node", "abuse-reports": "abuse_report", "ip-blocks": "ip_block", "announcements": "announcement",
 	"notices": "customer_notice", "selfhost/installations": "selfhost_installation", "breakglass/runs": "emergency_run", "mint/signing-keys": "signing_key",
 	"release-authority/bundles": "release", "release-authority/requests": "release", "selfhost/enrollments": "node", "server-nodes/enrollments": "node",
-	"control-operations": "job", "transactional-mails": "mail", "billing/products": "plan_price", "config/billing": "plan_allowances", "client-update-policy": "oldest_version",
+	"control-operations": "job", "transactional-mails": "mail", "plans": "plan_settings", "client-update-policy": "oldest_version",
 }
 
 type operatorResponse struct {

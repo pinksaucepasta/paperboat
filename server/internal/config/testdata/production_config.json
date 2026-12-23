@@ -114,7 +114,6 @@
  },
  "billing": {
   "topup_max_quantity": 100,
-  "personal_allowance_bytes": 5000000000,
   "limits": {
    "sdk": {
     "sessions_per_token": 10,
@@ -122,35 +121,9 @@
     "operations_per_token": 32,
     "operations_per_account": 128
    },
-   "machines": {
-    "free": 100,
-    "pro": 1000,
-    "team_ceiling": 10000
-   },
-   "publications": {
-    "free": 10,
-    "pro": 100,
-    "team_ceiling": 10000
-   },
-   "browser_terminals": {
-    "free": 10,
-    "pro": 100,
-    "team_ceiling": 1000
-   },
-   "viewers_per_shared_terminal": 50,
-   "self_hosted_ceiling": 10000,
-   "raw_tunnels": {
-    "free": 0,
-    "pro": 10,
-    "team_per_seat": 10
-   }
+   "self_hosted_ceiling": 10000
   },
   "fair_use": {
-   "edge_free_bytes_per_second": 64000,
-   "edge_bytes_per_second": 125000,
-   "team_per_seat_bytes": 100000000000,
-   "relay_mbit_free": 10,
-   "relay_mbit_paid": 100,
    "terminal_mbit": 10
   }
  },
