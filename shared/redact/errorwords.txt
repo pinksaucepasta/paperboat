@@ -4398,6 +4398,7 @@ native_private_h3
 native_private_unavailable
 native_tested
 native_uninstall
+native_usage_authorities
 nativeflow
 nativeprivate
 nativeprivateaccess
@@ -8282,7 +8283,6 @@ unlocked
 unmarshal
 unmount
 unowned
-unpack
 unpadded
 unpaired
 unreachable
