@@ -171,7 +171,8 @@ func ObserveTx(ctx context.Context, tx *db.Tx, nodeID, epoch string, o runtimewi
 	// DNS, health and private access kept sending traffic to that edge (Linux test VM test-s1, 2026-10-26).
 	err = tx.QueryRow(ctx, `WITH assignment AS (
 SELECT x.route_id,x.edge_node_id,x.observed_ready AS was,x.observed_ready,
- ($6 AND x.desired='active' AND EXISTS(SELECT 1 FROM runtime_carrier_attachments ra WHERE ra.edge_node_id=x.edge_node_id
+ ($6 AND x.desired='active' AND EXISTS(SELECT 1 FROM runtime_carrier_attachments ra
+  JOIN endpoints e ON e.id=x.endpoint_id AND e.agent_machine_id=ra.machine_id WHERE ra.edge_node_id=x.edge_node_id
   AND ra.edge_process_epoch=x.edge_process_epoch AND ra.session_id=x.carrier_session_id AND ra.ready)) AS want
 FROM endpoint_edge_assignments x
 WHERE x.route_id=$1 AND x.edge_node_id=$2 AND x.edge_process_epoch=$3 AND x.carrier_session_id=$4 AND x.generation=$5
