@@ -67,8 +67,10 @@ func (e *engine) recordingOperation(r request) (any, error) {
 			return nil, errors.New("A recording segment failed verification.")
 		}
 		return map[string]any{"text": string(text), "final": reader.Final()}, nil
-	case "recording-command-open":
-		return e.recordingCommandOpen(r)
+	case "recording-names-open":
+		return e.recordingNamesOpen(r)
+	case "recording-name-seal":
+		return e.recordingNameSeal(r)
 	case "recording-close":
 		if reader := e.recordings[r.Handle]; reader != nil {
 			reader.Close()
@@ -254,10 +256,14 @@ func (e *engine) recordingKey(r request) ([]byte, error) {
 	return teamKey, nil
 }
 
-// recordingCommandOpen opens an exec recording's sealed command line; the team key is dropped at once.
-func (e *engine) recordingCommandOpen(r request) (any, error) {
-	sealed, err := decode(r.CommandSealed)
-	if err != nil || len(sealed) == 0 || len(sealed) > wire.MaxCommandSealedBytes {
+// recordingNamesOpen opens what a recording is called and what ran in it; the team key is dropped at once.
+func (e *engine) recordingNamesOpen(r request) (any, error) {
+	name, err := decodeOptional(r.NameSealed)
+	if err != nil {
+		return nil, env.ErrInvalid
+	}
+	command, err := decodeOptional(r.CommandSealed)
+	if err != nil {
 		return nil, env.ErrInvalid
 	}
 	teamKey, err := e.recordingKey(r)
@@ -265,11 +271,36 @@ func (e *engine) recordingCommandOpen(r request) (any, error) {
 		return nil, err
 	}
 	defer clear(teamKey)
-	command, err := recording.OpenCommand(teamKey, r.RecordingID, r.KeyGeneration, sealed)
-	if err != nil {
-		return nil, errors.New("This recording's command line failed verification.")
+	out := map[string]string{}
+	if len(name) > 0 {
+		if out["name"], err = recording.OpenName(teamKey, r.RecordingID, r.KeyGeneration, name); err != nil {
+			return nil, errors.New("This recording's name failed verification.")
+		}
 	}
-	return map[string]string{"command": command}, nil
+	if len(command) > 0 {
+		if out["command"], err = recording.OpenCommand(teamKey, r.RecordingID, r.KeyGeneration, command); err != nil {
+			return nil, errors.New("This recording's command line failed verification.")
+		}
+	}
+	return out, nil
+}
+
+// recordingNameSeal seals a new name to the recording's own key generation.
+func (e *engine) recordingNameSeal(r request) (any, error) {
+	teamKey, err := e.recordingKey(r)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(teamKey)
+	public, err := recording.PublicKey(teamKey)
+	if err != nil {
+		return nil, err
+	}
+	sealed, err := recording.SealName(public, r.RecordingID, r.KeyGeneration, r.Name)
+	if err != nil {
+		return nil, errors.New("A name is one line of up to 256 bytes.")
+	}
+	return map[string]string{"name_sealed": encoded(sealed)}, nil
 }
 
 // recordingOpen opens the key generation that sealed one recording and keeps a reader for its segments.

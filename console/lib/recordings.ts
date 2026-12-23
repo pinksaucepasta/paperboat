@@ -117,7 +117,7 @@ export function putManualStart(teamId: string, manual_start: ManualStart) {
 }
 
 // The server's JSON carries bytes as standard base64 (Go encoding/json); the vault worker speaks base64url.
-const byteFields = new Set(["sharing_public_key", "sealed", "command_sealed", "sealed_previous", "public_key", "signing_public_key", "rotation_signature", "reset_public_key", "reset_signature", "file"])
+const byteFields = new Set(["sharing_public_key", "sealed", "name_sealed", "command_sealed", "sealed_previous", "public_key", "signing_public_key", "rotation_signature", "reset_public_key", "reset_signature", "file"])
 
 /** Rewrites every byte field (by name, at any depth) between standard base64 and unpadded base64url. */
 export function convertBytes<T>(value: T, to: "url" | "std"): T {
@@ -146,27 +146,48 @@ export async function recordingVault<T>(request: VaultRequest): Promise<T> {
   return convertBytes(await vaultCrypto<T>(recordingVaultRequest(request)), "std")
 }
 
-/** The list's key fields that open its rows' sealed commands (absent when the viewer holds no key copy). */
-export type RecordingCommandKeys = Pick<Schemas["RecordingList"], "team_id" | "viewer_key" | "chain">
+/** The key fields of a list or a replay answer that open its recordings' sealed names (absent: no key copy held). */
+export type RecordingKeys = Pick<Schemas["RecordingList"], "team_id" | "viewer_key" | "chain">
+export type SealedNames = Pick<Recording, "id" | "kind" | "key_generation" | "name_sealed" | "command_sealed">
+/** name: what it is called. command: what ran, an exec's command line or a terminal's window title. */
+export type RecordingNames = { name?: string; command?: string }
+
+const nameKeys = (recording: Pick<Recording, "id" | "key_generation">, keys: RecordingKeys) => ({
+  team_id: keys.team_id,
+  recording_id: recording.id,
+  key_generation: recording.key_generation,
+  viewer_key: keys.viewer_key,
+  chain: keys.chain ?? [],
+})
 
 /**
- * An exec recording's command line, opened in the vault worker (it is end-to-end encrypted to the recording key) with
- * the list's key copy and chain, as recording-open does for a replay.
+ * A recording's name and what ran in it, opened in the vault worker (both are end-to-end encrypted to the recording
+ * key) with the list's or the replay's key copy and chain.
  */
-export async function openRecordingCommand(
-  recording: Pick<Recording, "id" | "key_generation" | "command_sealed">,
-  keys: RecordingCommandKeys,
-) {
-  const opened = await recordingVault<{ command: string }>({
-    action: "recording-command-open",
-    team_id: keys.team_id,
-    recording_id: recording.id,
-    key_generation: recording.key_generation,
-    viewer_key: keys.viewer_key,
-    chain: keys.chain ?? [],
-    command_sealed: recording.command_sealed,
+export const openRecordingNames = (recording: SealedNames, keys: RecordingKeys) =>
+  recordingVault<RecordingNames>({
+    action: "recording-names-open",
+    ...nameKeys(recording, keys),
+    name_sealed: recording.name_sealed ?? "",
+    command_sealed: recording.command_sealed ?? "",
   })
-  return opened.command
+
+/** Renames a recording: the vault worker seals the name, so the server only ever holds it encrypted. */
+export async function renameRecording(recording: Pick<Recording, "id" | "key_generation">, keys: RecordingKeys, name: string) {
+  const sealed = await recordingVault<{ name_sealed: string }>({ action: "recording-name-seal", ...nameKeys(recording, keys), name })
+  await api(`recordings/${encodeURIComponent(recording.id)}/name`, { method: "PUT", headers: json, body: JSON.stringify(sealed) })
+}
+
+/** The bound on a name (cli/internal/recording MaxName, bytes) and its one line, checked again where it is sealed. */
+export function recordingNameProblem(name: string) {
+  if (!name) return "Enter a name."
+  if (new TextEncoder().encode(name).length > 256) return "Use a shorter name."
+}
+
+/** What names a recording and, when that is its name, what ran in it. Undefined while its names are not open. */
+export function recordingTitle(names: RecordingNames | undefined): { title?: string; ran?: string } {
+  const { name, command } = names ?? {}
+  return name ? { title: name, ran: command } : { title: command }
 }
 
 /** Viewers a copy can be sealed for: they have a vault, and no copy of the current generation yet. */

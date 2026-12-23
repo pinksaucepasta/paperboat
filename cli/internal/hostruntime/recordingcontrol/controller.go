@@ -133,8 +133,8 @@ func (c *Controller) request(trigger, actor string, policy Policy) recordings.St
 	return recordings.StartRequest{Trigger: trigger, ActorAccountID: actor, Key: recordings.Key{Generation: policy.Key.Generation, Public: policy.Key.PublicKey}, QuotaBytes: int64(policy.DiskQuotaMB) << 20}
 }
 
-// StartRecording records a session at the request of someone attached to it.
-func (c *Controller) StartRecording(sessionID, actorAccountID string) (recordings.State, error) {
+// StartRecording records a session at the request of someone attached to it; name is what they call the terminal.
+func (c *Controller) StartRecording(sessionID, name, actorAccountID string) (recordings.State, error) {
 	policy := c.config.Policies.Current()
 	if !policy.Usable() {
 		return recordings.State{}, ErrUnavailable
@@ -142,7 +142,9 @@ func (c *Controller) StartRecording(sessionID, actorAccountID string) (recording
 	if policy.ManualStart != wire.ManualStartAnyone && !policy.Admin(actorAccountID) {
 		return recordings.State{}, ErrForbidden
 	}
-	state, err := c.config.Sessions.StartRecording(sessionID, c.request(recordings.TriggerManual, actorAccountID, policy))
+	request := c.request(recordings.TriggerManual, actorAccountID, policy)
+	request.Name = name
+	state, err := c.config.Sessions.StartRecording(sessionID, request)
 	c.wake()
 	return state, err
 }
@@ -190,7 +192,7 @@ func (c *Controller) StopRecording(sessionID, actorAccountID string) (recordings
 
 // Attached starts a rule recording when someone a rule records attaches to a session, and reports
 // whether it started one.
-func (c *Controller) Attached(sessionID, accountID string) bool {
+func (c *Controller) Attached(sessionID, name, accountID string) bool {
 	policy := c.config.Policies.Current()
 	if !policy.Usable() || !policy.Records(accountID) {
 		return false
@@ -199,7 +201,9 @@ func (c *Controller) Attached(sessionID, accountID string) bool {
 	if err != nil || snapshot.Recording != nil || snapshot.State != session.Running {
 		return false
 	}
-	_, err = c.config.Sessions.StartRecording(sessionID, c.request(recordings.TriggerRule, "", policy))
+	request := c.request(recordings.TriggerRule, "", policy)
+	request.Name = name
+	_, err = c.config.Sessions.StartRecording(sessionID, request)
 	if err != nil && !errors.Is(err, recordings.ErrRecording) {
 		diagnosticlog.TryWarn("a rule recording could not start", "error_code", Code(err))
 	}

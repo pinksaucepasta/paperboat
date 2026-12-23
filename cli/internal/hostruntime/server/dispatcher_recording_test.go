@@ -32,7 +32,7 @@ type fakeRecordingControl struct {
 	execAsked   []string
 }
 
-func (f *fakeRecordingControl) StartRecording(sessionID, actor string) (recordings.State, error) {
+func (f *fakeRecordingControl) StartRecording(sessionID, name, actor string) (recordings.State, error) {
 	f.actor = actor
 	return recordings.State{ID: "rec_1", Trigger: recordings.TriggerManual, StartedBy: actor, StartedAt: time.Unix(1, 0)}, f.refusal
 }
@@ -40,7 +40,7 @@ func (f *fakeRecordingControl) StopRecording(sessionID, actor string) (recording
 	f.actor = actor
 	return recordings.Meta{}, f.refusal
 }
-func (f *fakeRecordingControl) Attached(string, string) bool { return false }
+func (f *fakeRecordingControl) Attached(string, string, string) bool { return false }
 func (f *fakeRecordingControl) ExecRecording(account string, manual bool) (*recordings.StartRequest, error) {
 	f.execAsked = append(f.execAsked, fmt.Sprintf("%s %v", account, manual))
 	return f.execRequest, f.execRefusal

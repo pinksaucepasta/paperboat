@@ -109,13 +109,31 @@ func TestRecordingKeyCreateGrantOpenAndRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := request{Action: "recording-command-open", TeamID: "team-one", RecordingID: id, KeyGeneration: 1, ViewerKey: open.ViewerKey, CommandSealed: encoded(sealedCommand)}
+	command := request{Action: "recording-names-open", TeamID: "team-one", RecordingID: id, KeyGeneration: 1, ViewerKey: open.ViewerKey, CommandSealed: encoded(sealedCommand)}
 	out, err = bob.run(ctx, command)
 	if err != nil || out.(map[string]string)["command"] != "ls -la '/tmp/a b'" {
 		t.Fatalf("command = %+v, %v", out, err)
 	}
 	if _, err := carol.run(ctx, command); err == nil {
 		t.Fatal("another viewer's copy opened the command")
+	}
+	// A holder seals a new name, which opens beside the command; one who holds no copy seals none.
+	naming := request{Action: "recording-name-seal", TeamID: "team-one", RecordingID: id, KeyGeneration: 1, ViewerKey: open.ViewerKey, Name: "nightly deploy"}
+	if _, err := carol.run(ctx, naming); err == nil {
+		t.Fatal("another viewer's copy sealed a name")
+	}
+	out, err = bob.run(ctx, naming)
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := command
+	named.NameSealed = out.(map[string]string)["name_sealed"]
+	if out, err = bob.run(ctx, named); err != nil || out.(map[string]string)["name"] != "nightly deploy" || out.(map[string]string)["command"] != "ls -la '/tmp/a b'" {
+		t.Fatalf("names = %+v, %v", out, err)
+	}
+	naming.Name = "two\nlines"
+	if _, err := bob.run(ctx, naming); err == nil {
+		t.Fatal("a name of two lines was sealed")
 	}
 	sealedCommand[len(sealedCommand)-1] ^= 1
 	tamperedCommand := command

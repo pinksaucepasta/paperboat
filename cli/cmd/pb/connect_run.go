@@ -411,6 +411,7 @@ func actionConnectTargetInDirectory(c *command.Context, requested, cwd string) e
 				info.Terminal.Env = forwardedTerminalEnv(config.TerminalEnv)
 				info.Terminal.Cols, info.Terminal.Rows = remoteSize()
 				info.Terminal.InputOwner = inputOwner
+				info.Terminal.SessionName = terminalSessionName
 			}
 			// File transfer is prepared once the terminal is attached and never holds the prompt: its lease costs three
 			// server round trips and its policy check dials the host, which would take the peer's handshake turn first.
@@ -558,6 +559,7 @@ func actionConnectTargetInDirectory(c *command.Context, requested, cwd string) e
 		target.Env = forwardedTerminalEnv(config.TerminalEnv)
 		target.Cols, target.Rows = remoteSize()
 		target.InputOwner = inputOwner
+		target.SessionName = terminalSessionName
 	}
 	// resolveFresh asks Paperboat for a grant to this terminal's machine, waiting for its route (seconds right after a
 	// machine update).

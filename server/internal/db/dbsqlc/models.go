@@ -2920,6 +2920,8 @@ type SessionRecording struct {
 	CommandSealed    []byte
 	RunAs            sql.NullString
 	ExitCode         sql.NullInt32
+	NameSealed       []byte
+	KeySealed        []byte
 }
 
 type Shared443NamesV1 struct {

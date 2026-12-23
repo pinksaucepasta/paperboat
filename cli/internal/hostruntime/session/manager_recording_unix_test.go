@@ -59,12 +59,12 @@ func decryptRecording(t *testing.T, manager *Manager, team *ecdh.PrivateKey, met
 
 func TestRecordingStartsFromTheScreenAndFollowsOutputAndSize(t *testing.T) {
 	manager, root, shell, team := recordingManager(t)
-	created, err := manager.Create(context.Background(), CreateRequest{Name: "rec", Command: shellCommand(shell, root, "printf before; read line; printf after; read line")})
+	created, err := manager.Create(context.Background(), CreateRequest{Name: "rec", Command: shellCommand(shell, root, "printf '\\033]0;my title\\007before'; read line; printf after; read line")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer manager.Close(context.Background(), created.ID)
-	waitLatest(t, manager, created.ID, uint64(len("before")))
+	waitLatest(t, manager, created.ID, uint64(len("\x1b]0;my title\x07before")))
 	owner := Participant{AttachmentID: "att_1", AccountID: "acct_1", ClientID: "client_1", Role: "owner", ConnectedAt: time.Now()}
 	if _, err := manager.AttachParticipant(created.ID, owner, 0); err != nil {
 		t.Fatal(err)
@@ -96,6 +96,9 @@ func TestRecordingStartsFromTheScreenAndFollowsOutputAndSize(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Fatalf("recording lacks %q:\n%s", want, text)
 		}
+	}
+	if title, err := recording.OpenCommand(team.Bytes(), meta.ID, 1, meta.CommandSealed); err != nil || title != "my title" {
+		t.Fatalf("title %q %v", title, err)
 	}
 	if !strings.Contains(strings.Join(meta.Accounts, ","), "acct_1") {
 		t.Fatalf("accounts %v", meta.Accounts)

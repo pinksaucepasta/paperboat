@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import { api, ApiError } from "@/lib/api"
 import { vaultCrypto } from "@/lib/envvault/crypto"
-import { parseCast, recordingVault, SegmentFramer, toBase64, type Cast, type Replay } from "@/lib/recordings"
+import { parseCast, recordingVault, SegmentFramer, toBase64, type Cast, type RecordingKeys, type Replay, type SealedNames } from "@/lib/recordings"
 import { connectConfig, verifyTicketKey } from "@/lib/terminal/browser-root-key"
 import { loadBrowserTerminal, type BrowserTerminalEvent } from "@/lib/terminal/browser-terminal-wasm"
 
@@ -12,7 +12,7 @@ type BrowserReplay = Replay & Required<Pick<Replay, "stream_url" | "subprotocols
 
 export type ReplayLoad =
   | { phase: "loading"; received: number; total: number }
-  | { phase: "ready"; cast: Cast; machineId: string }
+  | { phase: "ready"; cast: Cast; machineId: string; recording: SealedNames; keys: RecordingKeys }
   | { phase: "failed"; error: unknown }
 
 /** The largest segment file any recording holds (cli/internal/recording MaxSegmentFile: 4 MiB plus its header). */
@@ -89,7 +89,7 @@ async function loadArchive(
     const text = await recordingVault<{ text: string }>({ action: "recording-segment", handle: opened.handle, file: toBase64(new Uint8Array(file)) })
     texts.push(text.text)
   }
-  if (!stopped()) update({ phase: "ready", cast: parseCast(texts.join("")), machineId: replay.machine_id })
+  if (!stopped()) update({ phase: "ready", cast: parseCast(texts.join("")), machineId: replay.machine_id, recording: { id, ...replay }, keys: replay })
 }
 
 /**
@@ -177,7 +177,7 @@ export function useRecordingReplay(id: string, attempt: number, enabled: boolean
             .then(() => {
               if (framer.pending) throw new Error("The recording stream ended inside a segment.")
               leave()
-              update({ phase: "ready", cast: parseCast(texts.join("")), machineId: replay.machine_id })
+              update({ phase: "ready", cast: parseCast(texts.join("")), machineId: replay.machine_id, recording: { id, ...replay }, keys: replay })
             })
             .catch(fail)
         else if (event.type === "state" && ["denied", "closed", "transport-error", "reconnecting"].includes(event.state ?? ""))

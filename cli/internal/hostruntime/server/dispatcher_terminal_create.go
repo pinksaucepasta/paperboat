@@ -73,7 +73,7 @@ func (d *Dispatcher) createTerminal(ctx context.Context, authorization Authoriza
 type terminalRequest struct {
 	Action       string `json:"action"`
 	OperationID  string `json:"operation_id,omitempty"`
-	Name         string `json:"name,omitempty"`
+	Name         string `json:"name,omitempty"` // create, and what its person calls the terminal on attach and record-start
 	CWD          string `json:"cwd,omitempty"`
 	SessionID    string `json:"session_id,omitempty"`
 	AttachmentID string `json:"attachment_id,omitempty"`

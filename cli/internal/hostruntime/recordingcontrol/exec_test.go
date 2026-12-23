@@ -121,6 +121,7 @@ func TestExecRecordingReportsCarryKindCommandRunAsAndExit(t *testing.T) {
 		{ID: "rec_00000000-0000-4000-8000-000000000022", SessionID: "op_live", Kind: wire.KindExec, CommandSealed: []byte{3}, Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now},
 		{ID: "rec_00000000-0000-4000-8000-000000000023", SessionID: "op_gone", Kind: wire.KindExec, CommandSealed: []byte{4}, Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now},
 		{ID: "rec_00000000-0000-4000-8000-000000000024", SessionID: "sess", Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now},
+		{ID: "rec_00000000-0000-4000-8000-000000000025", SessionID: "sess_over", NameSealed: []byte{5}, CommandSealed: []byte{6}, KeySealed: make([]byte, wire.KeySealedBytes), Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now, EndedAt: &now, EndReason: recordings.ReasonSessionEnded},
 	}}
 	controller, queue := testController(t, policyWith(1, first.key), sessions)
 	controller.config.Executions = &fakeExecutions{running: map[string]bool{"op_live": true}}
@@ -151,6 +152,13 @@ func TestExecRecordingReportsCarryKindCommandRunAsAndExit(t *testing.T) {
 	}
 	if s := byRecording[sessions.metas[3].ID][wire.KindStarted]; s.Kind != wire.KindTerminal || s.RunAs != "" || s.CommandSealed != nil {
 		t.Fatalf("terminal started %+v", s)
+	}
+	over := byRecording[sessions.metas[4].ID]
+	if s := over[wire.KindStarted]; string(s.NameSealed) != "\x05" || string(s.CommandSealed) != "\x06" || len(s.KeySealed) != wire.KeySealedBytes {
+		t.Fatalf("named terminal started %+v", s)
+	}
+	if s := over[wire.KindStopped]; string(s.CommandSealed) != "\x06" || s.NameSealed != nil || s.KeySealed != nil {
+		t.Fatalf("named terminal stopped %+v", s)
 	}
 }
 

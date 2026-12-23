@@ -68,7 +68,8 @@ type request struct {
 	Chain          []recordingLink  `json:"chain"`
 	Handle         string           `json:"handle"`
 	File           string           `json:"file"`           // recording-segment: one segment file
-	CommandSealed  string           `json:"command_sealed"` // recording-command-open: an exec recording's sealed command line
+	NameSealed     string           `json:"name_sealed"`    // recording-names-open: what the recording is called, and
+	CommandSealed  string           `json:"command_sealed"` // what ran in it (either may be empty)
 
 	// Named vaults (PLAN F26), byte fields standard base64 as the server sends them.
 	VaultWraps      []env.NamedVaultWrap `json:"vault_wraps"`
@@ -374,7 +375,7 @@ func (e *engine) run(ctx context.Context, r request) (any, error) {
 		return e.hostLayer(ctx, r)
 	case "team-create", "team-grant", "team-accept", "team-rotate":
 		return e.teamOperation(ctx, r)
-	case "recording-key-create", "recording-key-grant", "recording-key-rotate", "recording-key-reset", "recording-open", "recording-segment", "recording-close", "recording-command-open":
+	case "recording-key-create", "recording-key-grant", "recording-key-rotate", "recording-key-reset", "recording-open", "recording-segment", "recording-close", "recording-names-open", "recording-name-seal":
 		return e.recordingOperation(r)
 	case "stored-names":
 		return e.storedNames(ctx, r)

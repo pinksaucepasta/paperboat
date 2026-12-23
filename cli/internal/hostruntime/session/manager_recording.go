@@ -27,6 +27,7 @@ func (m *Manager) StartRecording(sessionID string, request recordings.StartReque
 	for _, participant := range session.participants {
 		request.Accounts = append(request.Accounts, participant.AccountID)
 	}
+	request.Title = session.identification.title
 	session.opMu.Unlock()
 	prepared, err := m.config.Recordings.Prepare(sessionID, request)
 	if err != nil {

@@ -126,6 +126,7 @@ func init() {
 			"team.recording_key_granted":              "gave members access to the recordings of",
 			"team.recording_settings_changed":         "changed the recording settings of",
 			"team.recording_replayed":                 "replayed a recording from",
+			"team.recording_renamed":                  "renamed a recording from",
 			"team.recording_commands_listed":          "looked up the command lines of recordings from",
 			"personal.recording_key_created":          "set up the recording key",
 			"personal.recording_key_rotated":          "rotated the recording key",
@@ -133,6 +134,7 @@ func init() {
 			"personal.recording_key_granted":          "gave machines access to recordings",
 			"personal.recording_settings_changed":     "changed the recording settings",
 			"personal.recording_replayed":             "replayed a recording",
+			"personal.recording_renamed":              "renamed a recording",
 			"personal.recording_commands_listed":      "looked up the command lines of recordings",
 		},
 		"network": {

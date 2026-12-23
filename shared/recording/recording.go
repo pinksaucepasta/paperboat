@@ -60,9 +60,12 @@ const (
 	KindExec     = "exec"
 )
 
-// Bounds of an exec recording's sealed command line (only team recording key holders open it) and OS user.
+// Bounds of what a recording is called and what ran in it, both sealed (only recording key holders open them), of its
+// sealed data key (cli/internal/recording SealedKey: the encapsulated key, then the ciphertext) and of an exec's OS user.
 const (
+	MaxNameSealedBytes    = 512
 	MaxCommandSealedBytes = 2048
+	KeySealedBytes        = 32 + 32 + 16
 	MaxRunAsBytes         = 128
 )
 
@@ -154,10 +157,14 @@ const maxPolicyAccounts = 100_000
 // Report is the recording part of an audit backlog event (kinds KindStarted, KindStopped,
 // KindDeleted).
 type Report struct {
-	RecordingID    string    `json:"recording_id"`
-	SessionID      string    `json:"session_id,omitempty"`       // started
-	Kind           string    `json:"kind,omitempty"`             // KindTerminal (also when empty) or KindExec; stored from started
-	CommandSealed  []byte    `json:"command_sealed,omitempty"`   // KindExec, started: the command line sealed to the team key
+	RecordingID string `json:"recording_id"`
+	SessionID   string `json:"session_id,omitempty"`  // started
+	Kind        string `json:"kind,omitempty"`        // KindTerminal (also when empty) or KindExec; stored from started
+	NameSealed  []byte `json:"name_sealed,omitempty"` // started: the terminal's name sealed to the team key
+	// CommandSealed is what ran, sealed to the team key: an exec's command line (started), a terminal's window title
+	// (started, and again on stopped when it changed).
+	CommandSealed  []byte    `json:"command_sealed,omitempty"`
+	KeySealed      []byte    `json:"key_sealed,omitempty"`       // started: the recording's data key as its segments carry it, sealed to the team key
 	RunAs          string    `json:"run_as,omitempty"`           // KindExec, started: the OS user the command ran as
 	ExitCode       *int32    `json:"exit_code,omitempty"`        // KindExec, stopped (a Windows code as its int32 bits)
 	Trigger        string    `json:"trigger,omitempty"`          // started
@@ -189,7 +196,11 @@ var ErrInvalidReport = errors.New("recording report is invalid")
 func (r Report) Validate(kind string, now time.Time) error {
 	if !ValidRecordingID(r.RecordingID) || len(r.Accounts) > MaxAccounts || r.Bytes < 0 || r.Segments < 0 ||
 		r.Kind != "" && r.Kind != KindTerminal && r.Kind != KindExec ||
-		(r.Kind != KindExec || kind != KindStarted) && (r.CommandSealed != nil || r.RunAs != "") ||
+		(r.Kind != KindExec || kind != KindStarted) && r.RunAs != "" ||
+		kind != KindStarted && (r.NameSealed != nil || r.KeySealed != nil) ||
+		(kind == KindDeleted || kind == KindStopped && r.Kind == KindExec) && r.CommandSealed != nil ||
+		r.NameSealed != nil && !ValidNameSealed(r.NameSealed) ||
+		r.KeySealed != nil && len(r.KeySealed) != KeySealedBytes ||
 		r.ExitCode != nil && kind != KindStopped || // the server keeps it for exec rows only, so a stop needs no kind
 		r.CommandSealed != nil && (len(r.CommandSealed) == 0 || len(r.CommandSealed) > MaxCommandSealedBytes) ||
 		len(r.RunAs) > MaxRunAsBytes || !utf8.ValidString(r.RunAs) || strings.ContainsFunc(r.RunAs, Unprintable) {
@@ -233,9 +244,12 @@ type Recording struct {
 	MachineName string `json:"machine_name"`
 	SessionID   string `json:"session_id"`
 	Kind        string `json:"kind"` // KindTerminal or KindExec
-	// KindExec only, else null: the command line sealed to KeyGeneration's team key (open with List.ViewerKey and
-	// List.Chain), the OS user and the exit code (null while running or when the host reported none).
-	CommandSealed []byte     `json:"command_sealed"`
+	// What the recording is called (the terminal's name, or what a person renamed it to) and what ran (an exec's command
+	// line, a terminal's window title), each sealed to KeyGeneration's team key: open with List.ViewerKey and List.Chain.
+	// Null when there is none or the caller may not replay the recording.
+	NameSealed    []byte `json:"name_sealed"`
+	CommandSealed []byte `json:"command_sealed"`
+	// KindExec only, else null: the OS user and the exit code (null while running or when the host reported none).
 	RunAs         *string    `json:"run_as"`
 	ExitCode      *int32     `json:"exit_code"`
 	KeyGeneration int64      `json:"key_generation"`
@@ -256,9 +270,9 @@ type List struct {
 	Recordings []Recording `json:"recordings"`
 	Total      int64       `json:"total"`
 	// ViewerKey is the caller's copy of the team's current key and Chain the links down to the oldest key generation
-	// of the page's sealed commands (as Replay; partial when a reset broke it), so a holder opens CommandSealed without
+	// of the page's sealed names and commands (as Replay; partial when a reset broke it), so a holder opens them without
 	// a replay; TeamID is their scope (the AAD, as Replay.TeamID). All absent when no listed recording has a sealed
-	// command or the caller holds no copy.
+	// name or command or the caller holds no copy.
 	TeamID    string      `json:"team_id,omitempty"`
 	ViewerKey *SealedKey  `json:"viewer_key,omitempty"`
 	Chain     []ChainLink `json:"chain,omitempty"`
@@ -311,7 +325,8 @@ type Replay struct {
 	TeamID        string                 `json:"team_id"`        // the aad of the viewer's copy and the chain
 	KeyGeneration int64                  `json:"key_generation"` // the recording's
 	Kind          string                 `json:"kind"`           // as Recording
-	CommandSealed []byte                 `json:"command_sealed"` // as Recording: open it with ViewerKey and Chain
+	NameSealed    []byte                 `json:"name_sealed"`    // as Recording: open both with ViewerKey and Chain
+	CommandSealed []byte                 `json:"command_sealed"`
 	RunAs         *string                `json:"run_as"`
 	ExitCode      *int32                 `json:"exit_code"`
 	ViewerKey     SealedKey              `json:"viewer_key"`
@@ -328,6 +343,15 @@ type Replay struct {
 	RootPublicKey   string    `json:"root_public_key,omitempty"`
 	RootFingerprint string    `json:"root_fingerprint,omitempty"`
 }
+
+// Name is PUT /v1/recordings/{id}/name: a new name for a recording, sealed like Recording.NameSealed by someone who may
+// replay it.
+type Name struct {
+	NameSealed []byte `json:"name_sealed"`
+}
+
+// ValidNameSealed bounds a sealed name.
+func ValidNameSealed(b []byte) bool { return len(b) > 0 && len(b) <= MaxNameSealedBytes }
 
 // Viewer is one account with replay permission somewhere in the team.
 type Viewer struct {

@@ -212,6 +212,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/recordings/{recording_id}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Rename a session recording
+         * @description Whoever may replay the recording may rename it. The new name is sealed to the recording key: the server never reads it.
+         */
+        put: operations["recording_rename"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/recordings/{recording_id}/replay": {
         parameters: {
             query?: never;
@@ -10302,7 +10322,9 @@ export interface components {
              * @enum {string}
              */
             kind: "terminal" | "exec";
-            /** @description exec only, else null: the command line sealed to the key_generation team recording key; also null when the caller may not replay the recording's machine. Open it with the list's viewer_key and chain (vault worker op recording-command-open). */
+            /** @description What the recording is called (the terminal's name, or what someone renamed it to), sealed to the key_generation team recording key; null when it has no name or the caller may not replay the recording's machine. Open it with the list's viewer_key and chain (vault worker op recording-names-open). */
+            name_sealed: string | null;
+            /** @description What ran, sealed as name_sealed: an exec's command line, a terminal's window title. Null when there is none or the caller may not replay the recording's machine. */
             command_sealed: string | null;
             /** @description exec only, else null: the OS user the command ran as. */
             run_as: string | null;
@@ -10350,10 +10372,14 @@ export interface components {
             total: number;
             /** @description With viewer_key: the scope the key copy and chain are bound to (as RecordingReplay.team_id). */
             team_id?: string;
-            /** @description The caller's copy of the team's current recording key, present when a listed recording has a sealed command and the caller holds a copy sealed to their current vault. */
+            /** @description The caller's copy of the team's current recording key, present when a listed recording has a sealed name or command and the caller holds a copy sealed to their current vault. */
             viewer_key?: components["schemas"]["RecordingSealedKey"];
-            /** @description With viewer_key: the links from viewer_key.generation down to the oldest key generation of the page's sealed commands, stopping at a reset. */
+            /** @description With viewer_key: the links from viewer_key.generation down to the oldest key generation of the page's sealed names and commands, stopping at a reset. */
             chain?: components["schemas"]["RecordingChainLink"][];
+        };
+        RecordingName: {
+            /** @description The new name, sealed like Recording.name_sealed. */
+            name_sealed: string;
         };
         /** @description Either one client field (the CLI names its client session, and the peer network admits it to the machine for capability recording; a browser sends its E2E public key hash and gets a browser ticket and stream URL), or source "bucket" alone to replay the archive in the team bucket, which needs no machine. */
         RecordingReplayRequest: {
@@ -10384,6 +10410,8 @@ export interface components {
              * @enum {string}
              */
             kind: "terminal" | "exec";
+            /** @description As Recording.name_sealed; opens with viewer_key and chain. */
+            name_sealed: string | null;
             /** @description As Recording.command_sealed; opens with viewer_key and chain. */
             command_sealed: string | null;
             /** @description As Recording.run_as. */
@@ -17173,6 +17201,88 @@ export interface operations {
                 };
             };
             /** @description validation_failed: the body does not match the schema; invalid_request: a value is out of bounds. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauthenticated. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recording_forbidden: the team's policy does not allow this; team_sso_required: sign in through the team's SSO. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recording_not_found: the recording or team is unavailable. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description team_plan_required: the team is not on the Teams plan (the workspace `personal` needs no plan). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description recordings_unavailable: retry. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    recording_rename: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recording_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordingName"];
+            };
+        };
+        responses: {
+            /** @description The stored name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["RecordingName"];
+                    };
+                };
+            };
+            /** @description validation_failed or invalid_request: name_sealed is missing, empty or too long. */
             400: {
                 headers: {
                     [name: string]: unknown;
