@@ -450,7 +450,7 @@ the base domain on the PSL later adds browser-level isolation and needs no code
 change. These APIs do not provision DNS/TLS. A new `pbh install` turns browser
 access on by default; turn it off with `pbh install --browser-access=false`. An
 existing installation keeps its recorded setting on upgrade; reinstall to change
-it. Browser access needs the edge's `--preview-domain` and `--tunnel-domain`;
+it. Browser access needs the edge's `--tunnel-domain`;
 `pbh install` names whichever is missing. The console the browser signs in at is the
 server's `PAPERBOAT_BROWSER_LOGIN_ORIGIN` (first origin): the server returns it
 on every begin and accepts a handoff only from it, so an edge has no console

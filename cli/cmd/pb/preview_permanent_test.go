@@ -46,7 +46,7 @@ func (a *permanentAPI) lease() leaseDocument {
 		lease["target"] = map[string]string{"scheme": "file", "address": "item_1"}
 	}
 	if a.permanent {
-		lease["permanent"] = true
+		lease["permanent"], lease["name"] = true, "web"
 	}
 	return lease
 }

@@ -173,7 +173,7 @@ func TestInspectorEphemeralCaptureAndReplay(t *testing.T) {
 	}
 
 	// Authorized viewing shows the sanitized record without secrets.
-	status, payload := call(http.MethodGet, "/v1/inspector/records?kind=tunnel&resource="+lease.ID+"&route="+lease.ID+"&limit=10", nil, "grant_owner_inspect")
+	status, payload := call(http.MethodGet, "/v1/inspector/records?kind=tunnel&resource="+lease.ID+"&route="+tunnelv1.DefaultRouteID(lease.ID)+"&limit=10", nil, "grant_owner_inspect")
 	if status != http.StatusOK {
 		t.Fatalf("list = %d: %s", status, payload)
 	}
@@ -202,10 +202,10 @@ func TestInspectorEphemeralCaptureAndReplay(t *testing.T) {
 	if record.ReplayIneligible != "" {
 		t.Fatalf("complete raw capture must be replayable: %+v", record)
 	}
-	if status, _ := call(http.MethodGet, "/v1/inspector/records?kind=tunnel&resource="+lease.ID+"&route="+lease.ID, nil, "wrong-token"); status != http.StatusForbidden {
+	if status, _ := call(http.MethodGet, "/v1/inspector/records?kind=tunnel&resource="+lease.ID+"&route="+tunnelv1.DefaultRouteID(lease.ID), nil, "wrong-token"); status != http.StatusForbidden {
 		t.Fatalf("wrong token list = %d, want 403", status)
 	}
-	if status, _ := call(http.MethodGet, "/v1/inspector/records?kind=tunnel&resource="+lease.ID+"&route="+lease.ID, nil, ""); status != http.StatusUnauthorized {
+	if status, _ := call(http.MethodGet, "/v1/inspector/records?kind=tunnel&resource="+lease.ID+"&route="+tunnelv1.DefaultRouteID(lease.ID), nil, ""); status != http.StatusUnauthorized {
 		t.Fatalf("missing grant list = %d, want 401", status)
 	}
 
@@ -233,7 +233,7 @@ func TestInspectorEphemeralCaptureAndReplay(t *testing.T) {
 	if err := json.Unmarshal(payload, &duplicate); err != nil || duplicate.OperationID != replay.OperationID || hits.Load() != 2 {
 		t.Fatalf("duplicate replay opened a second request: %s hits=%d", payload, hits.Load())
 	}
-	status, payload = call(http.MethodGet, "/v1/inspector/audit?kind=tunnel&resource="+lease.ID+"&route="+lease.ID+"&limit=10", nil, "grant_owner_inspect")
+	status, payload = call(http.MethodGet, "/v1/inspector/audit?kind=tunnel&resource="+lease.ID+"&route="+tunnelv1.DefaultRouteID(lease.ID)+"&limit=10", nil, "grant_owner_inspect")
 	if status != http.StatusOK || !strings.Contains(string(payload), replay.OperationID) {
 		t.Fatalf("audit = %d %s", status, payload)
 	}
@@ -249,7 +249,7 @@ func TestInspectorEphemeralCaptureAndReplay(t *testing.T) {
 		t.Fatal("carrier did not stop")
 	}
 	_ = carrier.Close(context.Background())
-	status, _ = call(http.MethodGet, "/v1/inspector/records?kind=tunnel&resource="+lease.ID+"&route="+lease.ID+"&limit=10", nil, "grant_owner_inspect")
+	status, _ = call(http.MethodGet, "/v1/inspector/records?kind=tunnel&resource="+lease.ID+"&route="+tunnelv1.DefaultRouteID(lease.ID)+"&limit=10", nil, "grant_owner_inspect")
 	if status != http.StatusUnauthorized && status != http.StatusNotFound && status != http.StatusGone {
 		t.Fatalf("purged list = %d, want denial", status)
 	}

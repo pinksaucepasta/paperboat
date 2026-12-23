@@ -52,7 +52,7 @@ func TestPendingPublicationDoesNotLoseLeaseDuringRenewal(t *testing.T) {
 				authority.lease = sessionReadyLease(authority.lease)
 				authority.lease.Endpoint, authority.lease.EndpointState = "https://tunnel.example.test", "ready"
 			}
-			body, _ := json.Marshal(map[string]any{"data": authority.lease})
+			body, _ := json.Marshal(map[string]any{"data": LeaseToAPI(authority.lease)})
 			header := make(http.Header)
 			header.Set("ETag", authority.lease.ETag)
 			return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(string(body)))}, nil

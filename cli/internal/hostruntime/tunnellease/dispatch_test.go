@@ -525,7 +525,7 @@ func TestReadinessCarrierUsesCurrentCustomDomainProjection(t *testing.T) {
 					}
 					projected := sessionReadyLease(admitted)
 					projected.Endpoint, projected.EndpointState = "https://customer.example.test", "ready"
-					data, err := json.Marshal(map[string]any{"data": projected})
+					data, err := json.Marshal(map[string]any{"data": LeaseToAPI(projected)})
 					if err != nil {
 						t.Fatal(err)
 					}

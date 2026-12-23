@@ -1,6 +1,6 @@
 ## pb preview access
 
-Show or change who can open this preview
+Show or change who can open this tunnel
 
 ### Synopsis
 
@@ -15,16 +15,16 @@ to you and them.
 JSON output is supported with --json.
 
 ```
-pb preview access <preview> [public|private|team] [flags]
+pb preview access <tunnel> [public|private|team] [flags]
 ```
 
 ### Examples
 
 ```
-  pb preview access preview_abc123
-  pb preview access preview_abc123 private --allow ana@example.com
-  pb preview access preview_abc123 --allow '*@example.com' --remove ana@example.com
-  pb preview access preview_abc123 public
+  pb preview access tunnel_abc123
+  pb preview access tunnel_abc123 private --allow ana@example.com
+  pb preview access tunnel_abc123 --allow '*@example.com' --remove ana@example.com
+  pb preview access tunnel_abc123 public
 ```
 
 ### Options

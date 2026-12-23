@@ -246,7 +246,7 @@ func TestShareScreenPagesLinksAndFindsTheAppsOwnLink(t *testing.T) {
 	if err := data.loadLinks(command.Context(), command, true); err == nil || err.Error() != "inventory pagination did not advance" {
 		t.Fatalf("a repeated cursor gave %v", err)
 	}
-	if len(requests) != 5 { // the workspace's default until it is known, both kinds once, then only the kind with another page
+	if len(requests) != 4 { // one list and its next page, each with the workspace's default until that is known
 		t.Fatalf("requests = %q", requests)
 	}
 	data.links[0].here = true

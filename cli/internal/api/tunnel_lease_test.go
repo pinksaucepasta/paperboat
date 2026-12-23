@@ -41,8 +41,11 @@ func TestTunnelLeaseClientFollowsCreateOperationAndUsesETags(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Fatal(err)
 			}
-			if domains, ok := body["domains"]; !ok || string(domains) != "[]" {
-				t.Errorf("create domains = %s, present=%v; want explicit []", domains, ok)
+			if _, ok := body["lease"]; !ok {
+				t.Error("create of a temporary tunnel sent no lease")
+			}
+			if domains, ok := body["domains"]; ok {
+				t.Errorf("create without domains sent domains = %s", domains)
 			}
 			w.Header().Set("X-Paperboat-Operation-ID", "op_1")
 			writeTunnelLeaseEnvelope(t, w, TunnelOperation{Schema: TunnelV1Schema, Kind: "operation", ID: "op_1", ResourceKind: "tunnel", ResourceID: "prv_1", Phase: "connecting", State: "running", Progress: 50, CorrelationID: "corr_1", CreatedAt: now, UpdatedAt: now})

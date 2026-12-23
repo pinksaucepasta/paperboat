@@ -11,13 +11,13 @@ End the selected temporary tunnel: its address stops answering. This command cur
 JSON output is supported with --json.
 
 ```
-pb preview delete <preview> [flags]
+pb preview delete <tunnel> [flags]
 ```
 
 ### Examples
 
 ```
-  pb preview delete preview_abc123
+  pb preview delete tunnel_abc123
 ```
 
 ### Options

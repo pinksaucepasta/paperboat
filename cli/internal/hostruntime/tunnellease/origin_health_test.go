@@ -221,7 +221,7 @@ func TestObserveLeaseOriginPostsTheOriginStateAndReturnsTheCanonicalLease(t *tes
 			reply := lease
 			reply.State, reply.AllocationState, reply.EdgeState, reply.OriginState = tc.wantState, "ready", "ready", tc.wantServer
 			reply.ETag, reply.Generation = "", 0
-			encoded, _ := json.Marshal(map[string]any{"data": reply})
+			encoded, _ := json.Marshal(map[string]any{"data": LeaseToAPI(reply)})
 			headers := make(http.Header)
 			headers.Set("ETag", formatLeaseETag(lease.ID, 2))
 			return &http.Response{StatusCode: http.StatusOK, Header: headers, Body: io.NopCloser(strings.NewReader(string(encoded)))}, nil

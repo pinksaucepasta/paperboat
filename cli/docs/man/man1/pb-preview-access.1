@@ -2,11 +2,11 @@
 .TH "PB-PREVIEW-ACCESS" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-preview-access - Show or change who can open this preview
+pb-preview-access - Show or change who can open this tunnel
 
 
 .SH SYNOPSIS
-\fBpb preview access <preview> [public|private|team] [flags]\fP
+\fBpb preview access <tunnel> [public|private|team] [flags]\fP
 
 
 .SH DESCRIPTION
@@ -59,10 +59,10 @@ JSON output is supported with --json.
 
 .SH EXAMPLE
 .EX
-  pb preview access preview_abc123
-  pb preview access preview_abc123 private --allow ana@example.com
-  pb preview access preview_abc123 --allow '*@example.com' --remove ana@example.com
-  pb preview access preview_abc123 public
+  pb preview access tunnel_abc123
+  pb preview access tunnel_abc123 private --allow ana@example.com
+  pb preview access tunnel_abc123 --allow '*@example.com' --remove ana@example.com
+  pb preview access tunnel_abc123 public
 .EE
 
 

@@ -94,9 +94,9 @@ func TestRecipeListShowAndUpdate(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "NAME") || !strings.Contains(out, "ci") || !strings.Contains(out, "3 / 20") || !strings.Contains(out, "never") {
 		t.Fatalf("list code=%d out=%s err=%s", code, out, errOut)
 	}
-	fake.on("GET "+recipeBase+"/ci", 200, data(`{"recipe":`+recipeJSON(2, `{}`)+`,"machines":[{"id":"m1","name":"fv-1","online":true,"applied_revision":2},{"id":"m2","name":"fv-2","online":true,"applied_revision":2,"apply_state":{"preview":{"error":"temporary tunnel limit reached"}}}]}`))
+	fake.on("GET "+recipeBase+"/ci", 200, data(`{"recipe":`+recipeJSON(2, `{}`)+`,"machines":[{"id":"m1","name":"fv-1","online":true,"applied_revision":2},{"id":"m2","name":"fv-2","online":true,"applied_revision":2,"apply_state":{"tunnel":{"error":"temporary tunnel limit reached"}}}]}`))
 	code, out, errOut = runPolicyCLI(t, url, "recipe", "show", "ci")
-	if code != 0 || !strings.Contains(out, "Recipe ci, revision 2, token pbr_k7f3q5xa2m_…") || !strings.Contains(out, "// CI runner") || !strings.Contains(out, "Machines (2 of 20)") || !strings.Contains(out, "temporary tunnel failed: temporary tunnel limit reached") {
+	if code != 0 || !strings.Contains(out, "Recipe ci, revision 2, token pbr_k7f3q5xa2m_…") || !strings.Contains(out, "// CI runner") || !strings.Contains(out, "Machines (2 of 20)") || !strings.Contains(out, "tunnel failed: temporary tunnel limit reached") {
 		t.Fatalf("show code=%d out=%s err=%s", code, out, errOut)
 	}
 	fake.on("PUT "+recipeBase+"/ci", 200, data(`{"recipe":`+recipeJSON(3, `{"tunnel":[{"port":3000,"ttl":"4h"}]}`)+`,"previous":`+recipeJSON(2, `{"tunnel":[{"port":3000,"ttl":"2h"}]}`)+`,"online_machines":2}`))

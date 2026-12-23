@@ -173,8 +173,9 @@ func TestScopedMachineProofUsesCanonicalPathAndSignsWorkspaceBody(t *testing.T) 
 	if err := store.SaveRegistration(identity.Registration{ServerURL: "https://api.example.test", MachineID: "machine_1", EnvironmentID: "machine_1", PublicKeyID: key.ID, PublicIdentityKey: base64.RawURLEncoding.EncodeToString(key.Public()), InboxPath: filepath.Join(root, "inbox"), InstallationGeneration: 1, UpdatedAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/v1/tunnels", "/v1/tunnel-lease-renewals"} {
-		t.Run(path, func(t *testing.T) {
+	const path = "/v1/tunnels"
+	for _, sender := range []string{"tunnel", "plain"} { // the client's two request paths
+		t.Run(sender, func(t *testing.T) {
 			var checked atomic.Bool
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				body, err := io.ReadAll(r.Body)
@@ -247,7 +248,7 @@ func TestScopedMachineProofUsesCanonicalPathAndSignsWorkspaceBody(t *testing.T) 
 			body := map[string]string{"workspace": "team-a"}
 			headers := http.Header{"Idempotency-Key": []string{"workspace-operation"}}
 			var err error
-			if path == "/v1/tunnels" {
+			if sender == "tunnel" {
 				err = client.doTunnelRequest(context.Background(), http.MethodPost, path, body, nil, headers, nil)
 			} else {
 				err = client.doRequestMeta(context.Background(), http.MethodPost, path, body, nil, headers, false, nil)

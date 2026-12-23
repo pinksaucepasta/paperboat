@@ -12,14 +12,14 @@ a restart. --name names the tunnel (1 to 63 letters, digits, ".",
 JSON output is supported with --json.
 
 ```
-pb preview make-permanent <preview> [flags]
+pb preview make-permanent <tunnel> [flags]
 ```
 
 ### Examples
 
 ```
-  pb preview make-permanent preview_abc123
-  pb preview make-permanent preview_abc123 --name web --json
+  pb preview make-permanent tunnel_abc123
+  pb preview make-permanent tunnel_abc123 --name web --json
 ```
 
 ### Options

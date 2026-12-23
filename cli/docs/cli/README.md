@@ -165,10 +165,10 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb port](pb_port.md) | Set a machine's front desk |
 | [pb port front-desk](pb_port_front-desk.md) | Show or set where unnamed addresses of a machine go |
 | [pb preview](pb_preview.md) | Share a local app with a tunnel that ends by itself |
-| [pb preview access](pb_preview_access.md) | Show or change who can open this preview |
+| [pb preview access](pb_preview_access.md) | Show or change who can open this tunnel |
 | [pb preview delete](pb_preview_delete.md) | Delete a temporary tunnel |
 | [pb preview inspect](pb_preview_inspect.md) | Show daemon-local HTTP captures |
-| [pb preview ip-rules](pb_preview_ip-rules.md) | Show or set which client addresses may open this preview |
+| [pb preview ip-rules](pb_preview_ip-rules.md) | Show or set which client addresses may open this tunnel |
 | [pb preview key](pb_preview_key.md) | Manage access keys, for scripts and webhooks that can't sign in |
 | [pb preview key create](pb_preview_key_create.md) | Create an access key and show it once |
 | [pb preview key delete](pb_preview_key_delete.md) | Delete an access key, by name or ID |
