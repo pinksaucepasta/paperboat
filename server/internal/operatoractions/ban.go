@@ -63,8 +63,9 @@ func (s *Service) banAccount(ctx context.Context, tx *db.Tx, actor, target, reas
 		if err != nil {
 			return err
 		}
+		// The reason was sent to the person alone, so for the team it is only our note.
 		if err = s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "team.banned", ResourceType: "team", ResourceID: team.id,
-			Targets: []audit.Target{{Type: "account", ID: target}}, Reason: reason, Note: in.Note}); err != nil {
+			Targets: []audit.Target{{Type: "account", ID: target}}, Note: reason}); err != nil {
 			return err
 		}
 		out.Teams += caused.RowsAffected()

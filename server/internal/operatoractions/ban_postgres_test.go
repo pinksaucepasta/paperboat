@@ -135,7 +135,7 @@ VALUES(sha256(convert_to($1,'UTF8')),$1,'machine_'||$1,'machine',1,1,decode(repe
 	if n := count(`SELECT count(*) FROM paperboat.audit_events WHERE event_type='user.banned' AND resource_id=$1 AND metadata->>'subscriptions'='period_end'`, user); n != 1 {
 		t.Fatalf("%d audit events", n)
 	}
-	if n := count(`SELECT count(*) FROM paperboat.audit_events WHERE event_type='team.banned' AND reason=$3 AND targets->0->>'id'=$4 AND activity_workspace_id IN ('team:'||$1,'team:'||$2)`, team, solo, "ban:"+x, user); n != 2 {
+	if n := count(`SELECT count(*) FROM paperboat.audit_events WHERE event_type='team.banned' AND note=$3 AND reason IS NULL AND targets->0->>'id'=$4 AND activity_workspace_id IN ('team:'||$1,'team:'||$2)`, team, solo, "ban:"+x, user); n != 2 {
 		t.Fatalf("%d of the two teams' logs say that they were banned", n)
 	}
 
