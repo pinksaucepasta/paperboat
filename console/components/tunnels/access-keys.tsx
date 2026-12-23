@@ -36,20 +36,23 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 
-/** The keys scripts and webhooks open a web link with. A link open to anyone needs none, so it has no such section. */
+/** The keys scripts and webhooks open a web link with. A link open to anyone needs none, so it shows only the ones it has. */
 export function AccessKeys({ link }: { link: Tunnel | Preview }) {
   const kind = link.kind === "tunnel" ? "tunnel" : "preview"
   const address = (link.kind === "tunnel" ? link.stable_endpoint : link.endpoint) ?? ""
-  if (linkAudience(link) === "anyone" || !isWebAddress(address)) return null
-  return <Keys kind={kind} id={link.id} address={address.replace(/\/$/, "")} />
+  if (!isWebAddress(address)) return null
+  return (
+    <Keys kind={kind} id={link.id} address={address.replace(/\/$/, "")} open={linkAudience(link) === "anyone"} />
+  )
 }
 
 type Target = { kind: "tunnel" | "preview"; id: string }
 
-function Keys({ kind, id, address }: Target & { address: string }) {
+function Keys({ kind, id, address, open }: Target & { address: string; open: boolean }) {
   const query = useApiQuery(accessKeysQuery(kind, id))
   const [creating, setCreating] = useState(false)
   const [deleting, setDeleting] = useState<AccessKey | null>(null)
+  if (open && !query.data?.items.length) return null
   const loading = (
     <div className="flex h-12 items-center border-b border-divider">
       <Skeleton className="h-4 w-48" />
@@ -59,13 +62,15 @@ function Keys({ kind, id, address }: Target & { address: string }) {
     <Section
       title="Access keys"
       action={
-        <Button size="lg" variant="secondary" onClick={() => setCreating(true)} disabled={!query.data}>
-          Create key
-        </Button>
+        !open && (
+          <Button size="lg" variant="secondary" onClick={() => setCreating(true)} disabled={!query.data}>
+            Create key
+          </Button>
+        )
       }
     >
       <p className="border-b border-divider py-3 text-sm text-muted-foreground">
-        For scripts and webhooks that can’t sign in.
+        {open ? "Not needed while anyone can open it." : "For scripts and webhooks that can’t sign in."}
       </p>
       {query.data
         ? query.data.items.map((key) => (

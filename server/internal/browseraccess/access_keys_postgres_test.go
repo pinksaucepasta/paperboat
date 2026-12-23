@@ -184,7 +184,7 @@ func TestAccessKeyMovesWithAPermanentPreviewPostgres(t *testing.T) {
 	if keys, err := f.svc.ListAccessKeys(f.ctx, f.owner, "tunnel", tunnel); err != nil || len(keys) != 1 {
 		t.Fatalf("the tunnel's keys = %+v, %v", keys, err)
 	}
-	f.exec(`UPDATE paperboat.preview_leases SET terminal_state='stopped' WHERE id=$1`, id)
+	f.exec(`UPDATE paperboat.preview_leases SET terminal_state='stopped',stopped_at=now() WHERE id=$1`, id)
 	if _, err := f.useKey(key.Secret, host, "tunnel", tunnel, route); err != nil {
 		t.Fatalf("after the preview ended: %v", err)
 	}

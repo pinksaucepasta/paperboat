@@ -11,8 +11,7 @@ import (
 // registerAccessKeyRoutes serves the access keys of a web tunnel or preview (browseraccess.AccessKey).
 func registerAccessKeyRoutes(mux *http.ServeMux, opts Options) {
 	access := opts.BrowserAccess.Access
-	for _, kind := range []string{"tunnel", "preview"} {
-		path := "/v1/" + kind + "s/{" + kind + "_id}/access-keys"
+	for kind, path := range map[string]string{"tunnel": "/v1/tunnels/{tunnel_id}/access-keys", "preview": "/v1/previews/{preview_id}/access-keys"} {
 		handle := func(route, access string, handler func(w http.ResponseWriter, r *http.Request, p principal, id string)) {
 			var next http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				noStore(w)

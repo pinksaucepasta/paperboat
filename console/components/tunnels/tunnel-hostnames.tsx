@@ -129,7 +129,7 @@ export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
     <Section
       title="Public hostnames"
       action={
-        <Button variant="secondary" size="sm" onClick={() => setAdding(true)}>
+        <Button variant="secondary" size="lg" onClick={() => setAdding(true)}>
           <PlusIcon data-icon="inline-start" />
           Add
         </Button>
