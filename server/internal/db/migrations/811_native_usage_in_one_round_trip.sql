@@ -15,8 +15,9 @@ BEGIN
  SELECT upload_bytes,download_bytes INTO up,down FROM paperboat.bandwidth_events WHERE operation=paperboat.bandwidth_key(p_operation);
  IF NOT FOUND THEN
   -- Row comparisons, so only the index on machine and end fits: compared one by one, the planner took the index on the end alone
-  -- (the last minute is newer than its statistics, so it expected no rows) and read every machine's reports of that minute.
-  IF (SELECT count(*) FROM paperboat.bandwidth_events WHERE (machine_hash,interval_end)>=(machine,p_start)
+  -- (the last minute is newer than its statistics, so it expected no rows) and read every machine's reports of that minute. The
+  -- machine is named alone too: from the row comparisons the planner expects a ninth of the table, and starts parallel workers.
+  IF (SELECT count(*) FROM paperboat.bandwidth_events WHERE machine_hash=machine AND (machine_hash,interval_end)>=(machine,p_start)
    AND (machine_hash,interval_end)<=(machine,p_start+interval '1 minute') AND interval_start=p_start)>=8192 THEN RETURN NULL; END IF;
   up := 0; down := 0;
  END IF;

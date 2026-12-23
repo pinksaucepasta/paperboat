@@ -58,6 +58,10 @@ func TestReportLimitReadsOnlyTheMachinesOwnReportsPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer tx.Rollback()
+		// Without bitmap scans the planner reads the whole table as soon as it expects a large part of it.
+		if _, err := tx.ExecContext(ctx, `SET LOCAL enable_bitmapscan=off`); err != nil {
+			t.Fatal(err)
+		}
 		if err := tx.QueryRowContext(ctx, `SELECT record_native_bandwidth($1,$2,'ssh',$3,$3,'',$3,$3,'direct','none','','',10,5,$4,$5,NULL)`, operation, "limit_"+x, machine, minute, minute.Add(20*time.Second)).Scan(&added); err != nil {
 			t.Fatal(err)
 		}
