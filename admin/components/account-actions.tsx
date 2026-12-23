@@ -77,8 +77,8 @@ function BanRow({ kind, id, label, banned, reason, revision }: { kind: "accounts
         title={`Ban ${label}`}
         description={
           noun === "account"
-            ? "Ends every session, login and token, cuts its machines' network access, takes its previews and tunnels offline (the edge answers the unavailable page) and suspends the teams it owns. Nobody can sign in or sign up with the same WorkOS identity or e-mail. Its data is kept."
-            : "Suspends the team: its members lose access, its previews and tunnels go offline (the edge answers the unavailable page). Its data is kept."
+            ? "Ends every session, login and token, cuts its machines' network access, takes its tunnels offline (the edge answers the unavailable page) and suspends the teams it owns. Nobody can sign in or sign up with the same WorkOS identity or e-mail. Its data is kept."
+            : "Suspends the team: its members lose access, its tunnels go offline (the edge answers the unavailable page). Its data is kept."
         }
         target={id}
         destructive

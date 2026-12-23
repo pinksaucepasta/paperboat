@@ -133,7 +133,10 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 		if err := checkAbusedService(candidate.OriginScheme, candidate.OriginAddress, input.Origin.AcknowledgeAbuseRisk); err != nil {
 			return err
 		}
-		if err := checkPublicPortLimit(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: tunnel.OwnerTeamID.String}, candidate.Protocol); err != nil {
+		if err := checkPublicPortLimit(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: tunnel.OwnerTeamID.String}, tunnel.ID, candidate.Protocol); err != nil {
+			return err
+		}
+		if err := chooseEntryRegionTx(ctx, tx, tunnel.ID, input.Region); err != nil {
 			return err
 		}
 		if publicPortProtocol(candidate.Protocol) || candidate.Protocol == "tls" {
@@ -273,6 +276,12 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 		changed := routeRecordChanges(current, input)
 		now := input.Now
 		if changed {
+			// On a paused tunnel it does not run yet: resuming checks.
+			if tunnel.DesiredState == DesiredActive && publicPortProtocol(candidate.Protocol) && candidate.DesiredState == DesiredActive && current.DesiredState != DesiredActive {
+				if err := planlimits.CheckRawTunnelBackTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: tunnel.OwnerTeamID.String}, tunnel.ID, false); err != nil {
+					return err
+				}
+			}
 			params := updateRouteParams(input)
 			if params.SealedRules, err = tx.SealRules(input.RewriteRules); err != nil {
 				return err
@@ -543,7 +552,7 @@ func routeCandidateFromRecord(current dbsqlc.TunnelRoute, input RouteRecord) dbs
 	if input.MatchTypeSet {
 		candidate.MatchType = input.MatchType
 	}
-	if input.HostnameSet {
+	if input.HostnameSet && !publicPortProtocol(current.Protocol) { // their shown name is the entry region's, not the stored one
 		candidate.MatchHostname = input.Hostname
 	}
 	if input.WildcardSuffixSet {
@@ -584,12 +593,11 @@ func routeCandidateFromRecord(current dbsqlc.TunnelRoute, input RouteRecord) dbs
 	return candidate
 }
 
-// serverOwnedHostname gives a managed TLS, TCP or UDP route the tunnel's authoritative
-// endpoint host. A self-hosted-only account sees its customer URL (or none, for a
-// TCP-only tunnel) as the tunnel endpoint, so the client cannot know the managed
-// name the edge keys the route on.
+// serverOwnedHostname gives a managed route the tunnel's authoritative endpoint host. The tunnel endpoint a client
+// reads may be a customer hostname (or none, for a TCP-only tunnel on self-hosted edges), so it cannot know the
+// managed name the edge keys the route on. An HTTP route may name it itself.
 func serverOwnedHostname(tunnel dbsqlc.Tunnel, input RouteRecord) sql.NullString {
-	if input.Protocol != "tls" && !publicPortProtocol(input.Protocol) || input.MatchType != "managed" {
+	if input.MatchType != "managed" || input.Protocol == "http" && input.Hostname.Valid {
 		return input.Hostname
 	}
 	if endpoint, err := url.Parse(tunnel.StableEndpoint); err == nil && endpoint.Hostname() != "" {
@@ -910,6 +918,9 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		if route.DeletedAt.Valid || route.DesiredState == "deleted" {
 			return ErrRouteNotFound
 		}
+		if publicPortProtocol(route.Protocol) {
+			return refusePortNameTx(ctx, tx, route)
+		}
 		var allowed bool
 		if err := tx.QueryRow(ctx, `SELECT paperboat.workspace_edge_mode(account_id,owner_team_id)='managed-only' OR paperboat.selfhost_publication_hostname_allowed($3) FROM paperboat.tunnels WHERE id=$1 AND account_id=$2`, input.TunnelID, input.AccountID, input.Hostname).Scan(&allowed); err != nil {
 			return err
@@ -950,7 +961,6 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		if err != nil {
 			return err
 		}
-
 		input.DNSTarget = targets[0]
 		if input.DNSProvider == "" {
 			input.DNSProvider = "generic"

@@ -197,6 +197,8 @@ type Preview struct {
 	// signin_required_free.
 	EffectiveAccess string `json:"effective_access,omitempty"`
 	UpgradeURL      string `json:"upgrade_url,omitempty"`
+	// AllowedViewers: see tunnelv1.Tunnel (shared).
+	AllowedViewers *int `json:"allowed_viewers,omitempty"`
 	// AttachedTeamIDs are the teams its owner attached it to. Read responses only, and only to the owner.
 	AttachedTeamIDs []string `json:"attached_team_ids,omitempty"`
 	// TunnelID is the tunnel this preview was made permanent as; the preview is then in no list.
@@ -698,6 +700,12 @@ func (s *Service) List(ctx context.Context, request previewtunnelapi.RequestCont
 	return page, nil
 }
 
+// CursorAfter is the List cursor of what comes after (createdAt, id) under ctx's workspace and filters. The position
+// need not be a preview: the list of tunnels and previews passes a tunnel's (httpapi publicationList).
+func (s *Service) CursorAfter(ctx context.Context, request previewtunnelapi.RequestContext, createdAt time.Time, id string) (string, error) {
+	return s.cursors.Encode(previewCursor{AccountID: workspaceCursorPrincipal(ctx, request.Actor.AccountID), CreatedAt: createdAt.UTC(), ID: id})
+}
+
 func (s *Service) Renew(ctx context.Context, request previewtunnelapi.RequestContext, previewID string, mutation MutationRequest) (RenewResult, error) {
 	if err := s.authorize(request, "write"); err != nil {
 		return RenewResult{}, err
@@ -1081,16 +1089,17 @@ func (s *Service) previewViews(ctx context.Context, rows []previewtunnelstore.Pr
 			return nil, err
 		}
 	}
+	var viewers map[string]int
 	var gated map[string]bool // nil: the repository has no plan test (unit fakes), so the field is left out
 	if reader, ok := s.repository.(interface {
-		NavigationGatedPreviews(context.Context, []string) (map[string]bool, error)
+		PreviewAccessFacts(context.Context, []string) (map[string]bool, map[string]int, error)
 	}); ok {
 		ids := make([]string, 0, len(rows))
 		for _, row := range rows {
 			ids = append(ids, row.ID)
 		}
 		var err error
-		if gated, err = reader.NavigationGatedPreviews(ctx, ids); err != nil {
+		if gated, viewers, err = reader.PreviewAccessFacts(ctx, ids); err != nil {
 			return nil, err
 		}
 	}
@@ -1100,6 +1109,9 @@ func (s *Service) previewViews(ctx context.Context, rows []previewtunnelstore.Pr
 		view.RouteID = routes[row.ID]
 		if gated != nil {
 			view.EffectiveAccess = view.AccessMode
+		}
+		if count, ok := viewers[row.ID]; ok {
+			view.AllowedViewers = &count
 		}
 		if gated[row.ID] {
 			view.EffectiveAccess, view.UpgradeURL = tunnelshared.EffectiveAccessSignInFree, planlimits.BillingURL()
@@ -1276,7 +1288,7 @@ func operationView(row dbsqlc.Operation, requestID string) previewtunnelapi.Oper
 	if row.ErrorCode.Valid {
 		view.Error = &previewtunnelapi.APIError{
 			Schema: Schema, Kind: "error", Code: row.ErrorCode.String, Component: "control",
-			Message: "The preview operation did not complete.", Outcome: row.Outcome, Retryable: row.Retrying,
+			Message: "The tunnel operation did not complete.", Outcome: row.Outcome, Retryable: row.Retrying,
 			RepairAction: "inspect_operation", RequestID: requestID, CorrelationID: row.CorrelationID,
 		}
 	}

@@ -254,6 +254,31 @@ func inventoryDifferential(t *testing.T, store *db.DB, service *Service, users [
 	ctx, capable := t.Context(), 0
 	const newRule = `(team_machine_bound_for($1,$3,m.id) AND EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) cap WHERE NOT isempty(workspace_policy_rule_ports($1,$3,m.id,cap))))`
 	const oldRule = `EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) cap WHERE team_machine_capability_allowed($1,$3,m.id,cap))`
+	// machine_capability_allowed looks up active shares only (810): it answers as the one that looked at every share.
+	var definition string
+	if err := store.SQL().QueryRowContext(ctx, `SELECT pg_get_functiondef('paperboat.machine_capability_allowed(text,text,text)'::regprocedure)`).Scan(&definition); err != nil {
+		t.Fatal(err)
+	}
+	every := "every_share_capability_allowed_" + suffix
+	if strings.Count(definition, " AND b.active") != 1 {
+		t.Fatal("machine_capability_allowed changed: update the differential")
+	}
+	if _, err := store.SQL().ExecContext(ctx, strings.NewReplacer(" AND b.active", "", "paperboat.machine_capability_allowed(", "paperboat."+every+"(").Replace(definition)); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = store.SQL().ExecContext(context.Background(), `DROP FUNCTION IF EXISTS paperboat.`+every+`(text,text,text)`)
+	}()
+	var checked, allowed, differ int
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*),count(*) FILTER (WHERE now_allowed),count(*) FILTER (WHERE now_allowed IS DISTINCT FROM was_allowed) FROM (
+ SELECT paperboat.machine_capability_allowed(a,m.id,c) now_allowed,paperboat.`+every+`(a,m.id,c) was_allowed FROM paperboat.user_machines m CROSS JOIN unnest($1::text[]) a
+ CROSS JOIN unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage','private_access','exit_node']) c WHERE m.id LIKE 'ic_machine_%_'||$2) x`, users, suffix).Scan(&checked, &allowed, &differ); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("machine_capability_allowed: %d answers, %d of them yes", checked, allowed)
+	if differ != 0 || allowed == 0 {
+		t.Fatalf("%d of %d answers differ from the function that looked at every share (%d yes)", differ, checked, allowed)
+	}
 	for _, actor := range users {
 		for _, scope := range []*workspace.Scope{nil, {ID: "personal"}, {ID: team, TeamID: team}, {ID: other, TeamID: other}} {
 			listCtx, scoped, teamID := ctx, scope != nil, any(nil)

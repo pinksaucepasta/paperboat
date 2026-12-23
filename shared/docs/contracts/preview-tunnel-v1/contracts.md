@@ -191,9 +191,10 @@ port, a dedicated IP, or HTTP edge TLS. The edge passes application TLS bytes
 unchanged and never uses client SNI to select the Paperboat route.
 
 A `udp` route publishes a UDP service at a `public_udp_port` in the same range. A
-public number belongs to one tunnel for TCP and UDP together: a tunnel's second
-protocol always gets the number of its first, and the number is free again when
-neither route exists. `proxy_protocol` (`off`, `first`, `every`) puts a PROXY
+public number belongs to one tunnel for TCP and UDP together, within the region the
+tunnel comes in on (`region`, named in its address): a tunnel's second protocol always
+gets the number of its first. When neither route exists the number stays with its last
+workspace for 24 hours. `proxy_protocol` (`off`, `first`, `every`) puts a PROXY
 protocol v2 header with the client's address in front of the first or of every
 packet the service receives. A target whose local port is that of a service
 attackers bounce floods off (DNS, NTP, SNMP, Memcached and similar) is refused with
@@ -551,13 +552,14 @@ Every alias requires a separate handoff/session, and revocation fences all alias
 Non-navigation requests, WebSockets, APIs, and webhook POSTs never redirect or buffer
 and resend bodies for login: unauthenticated is 401, authenticated unauthorized or
 nonexistent resource is the same non-enumerating 404. Authorized origin failure is
-503 with a typed safe reason. Scoped machine credentials are resource/action-bound,
-valid at most 5 minutes and subject to the same revocation limit. Cross-origin
+503 with a typed safe reason. A public link that is not open to anyone (the Free plan, or a list of
+people) answers 401 and says that it needs an access key: its name is no secret. An access key is bound to one
+resource, lasts until it is deleted, never opens a page load, and is subject to the same revocation limit. Cross-origin
 cookie-authenticated unsafe methods and WebSocket handshakes require exact origin;
 configured application CORS does not widen Paperboat authority. An unauthenticated
 navigation may begin login without disclosing existence; post-login denial is the
-same 404. Public webhook publication is explicit; the application verifies provider
-signatures. No restricted-to-public recovery or automatic POST replay.
+same 404. A webhook sender uses a restricted resource with an access key in its link; on a public one the
+application verifies provider signatures. No restricted-to-public recovery or automatic POST replay.
 
 ### Revocation and loss of authority
 

@@ -50,6 +50,11 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		c.Mail.RecordOnly = parsed
 	}
 
+	if v, ok := lookup("PAPERBOAT_LOG_LEVEL"); ok && strings.TrimSpace(v) != "" {
+		if err := c.LogLevel.UnmarshalText([]byte(v)); err != nil {
+			return errors.New("PAPERBOAT_LOG_LEVEL must be debug, info, warn or error")
+		}
+	}
 	if v, ok := lookup("PAPERBOAT_SELFHOST_ALLOW_PRIVATE_INGRESS"); ok && strings.TrimSpace(v) != "" {
 		parsed, err := strconv.ParseBool(v)
 		if err != nil {
@@ -88,9 +93,6 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		return err
 	}
 	if err := setSecret("PAPERBOAT_STATUS_NODES_TOKEN", &c.Secrets.StatusNodesToken); err != nil {
-		return err
-	}
-	if err := setSecret("PAPERBOAT_HEALTH_REPORT_TOKEN", &c.Secrets.HealthReportToken); err != nil {
 		return err
 	}
 	setString("PAPERBOAT_SENTRY_HEALTH_MONITOR", &c.Reporting.HealthMonitor)

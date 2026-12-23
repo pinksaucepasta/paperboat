@@ -1,4 +1,5 @@
 ---
+import Icon from '../../components/Icon.astro';
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
 
@@ -121,7 +122,7 @@ const commands: [string, string][] = [
             <p class="d-mono label">You type</p>
             <code class="d-mono line">pb exec studio -- grep -r "TODO: fix" src</code>
           </div>
-          <div class="arrow" aria-hidden="true">↓</div>
+          <div class="arrow" aria-hidden="true"><Icon name="arrow-down" size={16} /></div>
           <div class="d-float side">
             <p class="d-mono label">studio runs</p>
             <div class="chips d-mono"><span>grep</span><span>-r</span><span>TODO: fix</span><span>src</span></div>

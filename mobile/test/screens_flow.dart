@@ -126,16 +126,17 @@ Future<List<String>> screensFlow(
         lastActiveAt: DateTime.now().subtract(const Duration(days: 2)),
       ),
     ];
-    core.previews = [
-      const PreviewLink(
+    core.tunnels = [
+      const TunnelLink(
         id: 'p1',
-        url: 'https://3000-nas.preview.example.test',
+        name: '',
+        url: 'https://3000-nas.tunnel.example.test',
         target: 'localhost:3000',
         state: 'active',
+        status: 'ready',
         machineId: 'm1',
+        access: 'me',
       ),
-    ];
-    core.tunnels = [
       const TunnelLink(
         id: 't1',
         name: 'api',
@@ -304,8 +305,6 @@ Future<List<String>> screensFlow(
     await boot(core);
     await tap(machineNamed('nas'));
     await shot('13-details-terminals');
-    await tap(find.textContaining('Previews').first);
-    await shot('13b-details-previews');
     await tap(find.textContaining('Tunnels').first);
     await shot('13c-details-tunnels');
     await tap(find.byTooltip('Details'));
@@ -324,8 +323,8 @@ Future<List<String>> screensFlow(
     await settle();
     await tap(machineNamed('pi'));
     await shot('15-details-not-set-up');
-    await tap(find.textContaining('Previews').first);
-    await shot('15b-details-previews-empty');
+    await tap(find.textContaining('Tunnels').first);
+    await shot('15b-details-tunnels-empty');
     await tester.pageBack();
     await settle();
     await tap(machineNamed('laptop'));
@@ -336,12 +335,12 @@ Future<List<String>> screensFlow(
     core = home()
       ..listError = failure(
         'network',
-        'Paperboat could not list your previews. Check the connection. Support reference: support_ab12.',
+        'Paperboat could not list your tunnels. Check the connection. Support reference: support_ab12.',
       );
     await boot(core);
     await tap(machineNamed('nas'));
-    await tap(find.textContaining('Previews').first);
-    await shot('16b-details-previews-error');
+    await tap(find.textContaining('Tunnels').first);
+    await shot('16b-details-tunnels-error');
   });
 
   await step(() async {
@@ -518,8 +517,6 @@ Future<List<String>> screensFlow(
     await settle();
     await tap(find.widgetWithText(ChoiceChip, 'Closed'));
     await shot('25b-terminals-closed');
-    await goTo('Previews');
-    await shot('26-previews');
     await goTo('Tunnels');
     await shot('27-tunnels');
   });
@@ -602,11 +599,30 @@ Future<List<String>> screensFlow(
   // The list opens on the theme in use, far down: Solarized Light.
   await step(() async {
     core = home();
-    await boot(core, stored: {'terminal.theme': 'solarized-light'});
+    core.accountTheme = 'solarized-light';
+    await boot(core);
     await tap(find.byTooltip('Account and settings'));
     await tap(find.text('Terminal settings'));
     await tap(find.text('Theme'));
     await shot('32c-terminal-theme-picker-selected-visible');
+  });
+
+  // A terminal's own theme menu, after a pick for this phone, and what the settings then say.
+  await step(() async {
+    core = home();
+    await boot(core);
+    await tap(machineNamed('nas'));
+    await tap(find.text('New terminal'));
+    core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.attached));
+    await tap(find.byTooltip('More'));
+    await tap(find.text('Theme'));
+    await tap(find.text('Paperboat Dark'));
+    await shot('32d-terminal-theme-this-phone');
+    await tester.tapAt(const Offset(200, 150)); // beside the sheet
+    await settle();
+    await tap(find.byTooltip('More'));
+    await tap(find.text('Terminal settings'));
+    await shot('32e-terminal-settings-own-theme');
   });
 
   await step(() async {

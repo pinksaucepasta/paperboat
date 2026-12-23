@@ -284,7 +284,7 @@ func TestTunnelRouteAddDefaultHostMatchFollowsAccessMode(t *testing.T) {
 	for _, test := range []struct {
 		name, accessMode, wantType, wantHost string
 	}{
-		{"public", "public", "managed_exact", "123e4567-e89b-42d3-a456-426614174000.tunnels.example.test"},
+		{"public", "public", "managed_exact", ""}, // the server names the tunnel's own address
 		{"private", "private", "catch_all", ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {

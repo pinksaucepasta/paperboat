@@ -1,15 +1,17 @@
-// Package accountprefs owns an account's preferences: its display name and default file transfer mode.
+// Package accountprefs owns an account's preferences: its display name, default file transfer mode and terminal theme.
 package accountprefs
 
 import (
 	"context"
 	"database/sql"
 	"errors"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 )
 
 // File transfer modes (PLAN 3b): Automatic is bounded and may use Paperboat-hosted relays;
@@ -18,6 +20,10 @@ const (
 	TransferModeAutomatic = "automatic"
 	TransferModeUnlimited = "unlimited"
 )
+
+// terminalThemeID is the form of a theme's id. The themes are the console's and the app's (console/lib/terminal/themes.ts);
+// one they do not have shows as automatic there.
+var terminalThemeID = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
 
 var (
 	ErrInvalid = errors.New("preference value is invalid")
@@ -30,6 +36,8 @@ type Preferences struct {
 	FileTransferMode string `json:"file_transfer_mode"`
 	// ENVNamesListable: commands on the account's machines may list the names (never values) of its personal ENV.
 	ENVNamesListable bool `json:"env_names_listable"`
+	// TerminalTheme is a theme's id or "automatic"; a browser or phone may have its own choice instead.
+	TerminalTheme string `json:"terminal_theme"`
 }
 
 // MaxDisplayNameLength bounds a display name in characters.
@@ -40,6 +48,7 @@ type Update struct {
 	DisplayName      *string `json:"display_name"`
 	FileTransferMode *string `json:"file_transfer_mode"`
 	ENVNamesListable *bool   `json:"env_names_listable"`
+	TerminalTheme    *string `json:"terminal_theme"`
 }
 
 type Service struct{ db *db.DB }
@@ -48,7 +57,7 @@ func New(store *db.DB) *Service { return &Service{db: store} }
 
 func (s *Service) Get(ctx context.Context, accountID string) (Preferences, error) {
 	var out Preferences
-	err := s.db.SQL().QueryRowContext(ctx, `SELECT file_transfer_mode,env_names_listable FROM paperboat.users WHERE id=$1`, accountID).Scan(&out.FileTransferMode, &out.ENVNamesListable)
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT file_transfer_mode,env_names_listable,terminal_theme FROM paperboat.users WHERE id=$1`, accountID).Scan(&out.FileTransferMode, &out.ENVNamesListable, &out.TerminalTheme)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Preferences{}, ErrNotFound
 	}
@@ -59,6 +68,9 @@ func (s *Service) Set(ctx context.Context, accountID string, update Update) (Pre
 	if mode := update.FileTransferMode; mode != nil && *mode != TransferModeAutomatic && *mode != TransferModeUnlimited {
 		return Preferences{}, ErrInvalid
 	}
+	if theme := update.TerminalTheme; theme != nil && !terminalThemeID.MatchString(*theme) {
+		return Preferences{}, ErrInvalid
+	}
 	if update.DisplayName != nil {
 		name := strings.TrimSpace(*update.DisplayName)
 		if !ValidDisplayName(name) {
@@ -66,16 +78,19 @@ func (s *Service) Set(ctx context.Context, accountID string, update Update) (Pre
 		}
 		update.DisplayName = &name
 	}
-	if update.FileTransferMode != nil || update.ENVNamesListable != nil || update.DisplayName != nil {
-		result, err := s.db.SQL().ExecContext(ctx, `UPDATE paperboat.users SET file_transfer_mode=coalesce($2,file_transfer_mode),env_names_listable=coalesce($3,env_names_listable),display_name=coalesce($4,display_name),updated_at=CASE WHEN $4::text IS NULL THEN updated_at ELSE now() END WHERE id=$1`, accountID, update.FileTransferMode, update.ENVNamesListable, update.DisplayName)
+	if update.FileTransferMode != nil || update.ENVNamesListable != nil || update.DisplayName != nil || update.TerminalTheme != nil {
+		err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+			result, err := tx.Exec(ctx, `UPDATE paperboat.users SET file_transfer_mode=coalesce($2,file_transfer_mode),env_names_listable=coalesce($3,env_names_listable),display_name=coalesce($4,display_name),updated_at=CASE WHEN $4::text IS NULL THEN updated_at ELSE now() END,terminal_theme=coalesce($5,terminal_theme),preferences_generation=preferences_generation+1 WHERE id=$1`, accountID, update.FileTransferMode, update.ENVNamesListable, update.DisplayName, update.TerminalTheme)
+			if err != nil {
+				return err
+			}
+			if result.RowsAffected() != 1 {
+				return ErrNotFound
+			}
+			return machineevents.NotifyPreferences(ctx, tx, accountID)
+		})
 		if err != nil {
 			return Preferences{}, err
-		}
-		if n, err := result.RowsAffected(); err != nil || n != 1 {
-			if err != nil {
-				return Preferences{}, err
-			}
-			return Preferences{}, ErrNotFound
 		}
 	}
 	return s.Get(ctx, accountID)

@@ -17,10 +17,7 @@ from e2e.suites.golden import g58_edge_restart_terminal as g58
 
 NODES = {'root@eu': 'node_' + '1' * 8 + '-1111-1111-1111-' + '1' * 12,
          'root@us': 'node_' + '2' * 8 + '-2222-2222-2222-' + '2' * 12}
-CONFIG = {'regions': [{'name': 'europe', 'host': 'root@eu', 'vantage': 'europe'},
-                      {'name': 'us', 'host': 'root@us', 'vantage': 'us'}],
-          'vantages': [{'name': 'europe', 'host': 'root@eu-canary', 'check': 'x'},
-                       {'name': 'us', 'host': 'root@us-canary', 'check': 'x'}]}
+CONFIG = {'regions': [{'name': 'europe', 'host': 'root@eu'}, {'name': 'us', 'host': 'root@us'}]}
 GOOD = {'before': {'reconnects': '0', 'replays': '0', 'gaps': '0'},
         'after': {'reconnects': '1', 'replays': '1', 'gaps': '0'},
         'numbers': list(range(1, g58.LINES + 1)), 'phase': 'attached', 'phases': ['attached', 'reconnecting'],
@@ -28,10 +25,10 @@ GOOD = {'before': {'reconnects': '0', 'replays': '0', 'gaps': '0'},
 
 
 class Hosts:
-    """remote(): every (host, script) in order; the edge hosts answer as pbh nodes, the canary hosts with a green run."""
+    """remote(): every (host, script) in order; the edge hosts answer as pbh nodes."""
 
-    def __init__(self, nodes=NODES, canary_ok=True):
-        self.calls, self.nodes, self.canary_ok = [], nodes, canary_ok
+    def __init__(self, nodes=NODES):
+        self.calls, self.nodes = [], nodes
 
     def __call__(self, host, script, timeout=120):
         self.calls.append((host, script))
@@ -41,8 +38,6 @@ class Hosts:
             return 0, 'true\n'
         if script == g58.METRICS:
             return 0, 'paperboat_reporting_enabled 1\n'
-        if script == g58.CANARY:
-            return 0, json.dumps({'started': g58.now(), 'ok': self.canary_ok}) + '\n'
         return 0, 'log line\n'
 
     def to(self, host):
@@ -112,11 +107,10 @@ class ReleaseConfig(unittest.TestCase):
         self.assertIn(str(path), message)
         self.assertIn('E2E_RELEASE_CONFIG', message)
         self.assertIn('regions', message)
-        self.assertIn('vantages', message)
         self.assertIn('deploy/release.example.json', message)
 
-    def test_a_file_without_regions_or_vantages_is_refused_without_echoing_its_values(self):
-        self.at(json.dumps({'regions': [], 'vantages': [{'name': 'us', 'host': 'root@secret.example.test'}]}))
+    def test_a_file_without_regions_is_refused_without_echoing_its_values(self):
+        self.at(json.dumps({'regions': [], 'server_host': 'root@secret.example.test'}))
         with self.assertRaises(V.SetupError) as raised:
             g58.release_config()
         message = str(raised.exception)
@@ -140,13 +134,13 @@ class Row(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def run_row(self, session, hosts):
+    def run_row(self, session, hosts, red=''):
         test = meta.load('G-58')
         t = T(test, 'linux', 'selftest', 1, self.dir / 'cell')
         t.account = lambda *a: object()
         t.browser = lambda *a, **k: session
         t.machine = lambda *a, **k: mock.Mock(machine_id='m_1')
-        with mock.patch.object(g58, 'remote', hosts):
+        with mock.patch.object(g58, 'remote', hosts), mock.patch.object(g58, 'direct_checks', lambda: red):
             try:
                 g58.run(t)
             except V.CheckFailed as problem:
@@ -161,7 +155,6 @@ class Row(unittest.TestCase):
                                                g58.RUNNING, g58.METRICS, hosts.to('root@eu')[-1]])
         self.assertRegex(hosts.to('root@eu')[-1], r'^pbh logs edge --since \d+s --lines 10000$')
         self.assertEqual(hosts.to('root@us'), [g58.NODE_SCAN])
-        self.assertEqual(hosts.to('root@eu-canary'), [g58.CANARY])
         for _, script in hosts.calls:
             self.assertNotRegex(script, r'relay|drain|systemctl|psql|docker (stop|restart|rm|kill)')
         kept = sorted(p.name for p in (self.dir / 'cell' / 'evidence' / 'g58').iterdir())
@@ -189,13 +182,13 @@ class Row(unittest.TestCase):
         self.assertNotIn('pbh restart edge', [script for _, script in hosts.calls])
 
     def test_a_gap_fails_the_terminal_step_and_the_health_checks_still_run(self):
-        hosts = Hosts(canary_ok=True)
+        hosts = Hosts()
         gap = dict(GOOD, numbers=[n for n in range(1, g58.LINES + 1) if n not in (7, 8, 9)])
-        t, failed = self.run_row(Session(gap), hosts)
-        self.assertEqual(len(t.failed_steps), 1)
+        t, failed = self.run_row(Session(gap), hosts, red='relay:eu: connection refused')
+        self.assertEqual(len(t.failed_steps), 2)
         self.assertIn('3 of 400 printed lines missing: 7-9', t.failed_steps[0]['reason'])
         self.assertIn(g58.METRICS, hosts.to('root@eu'))
-        self.assertIn(g58.CANARY, hosts.to('root@us-canary'))
+        self.assertIn('relay:eu: connection refused', t.failed_steps[1]['reason'])
 
 
 class Sequence(unittest.TestCase):

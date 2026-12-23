@@ -61,7 +61,7 @@ for (const [name, options] of [["desktop", { viewport: { width: 1280, height: 80
   traffic.length = 0
   await page.goto(`${origin}/files`)
   const request = page.locator("div.py-3", { hasText: "A teammate wants to send" }).first()
-  await request.getByText("2 files").waitFor({ timeout: 45_000 }) // the page came with none; it asks again every 30 s
+  await request.getByText("2 files").waitFor({ timeout: 75_000 }) // the page came with none; it asks again once a minute
   const height = (await request.boundingBox()).height
   if (out) await page.screenshot({ path: `${out}/${name}-send-before.png` })
   await request.getByText("plan.pdf").waitFor()

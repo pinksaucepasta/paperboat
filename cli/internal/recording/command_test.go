@@ -1,6 +1,7 @@
 package recording
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 
@@ -68,5 +69,43 @@ func TestOpenCommandRefusesTampering(t *testing.T) {
 	}
 	if _, err := OpenCommand(team.Bytes(), "rec_1", 2, sealed[:len(sealed)-1]); err == nil {
 		t.Fatal("opened a truncated command")
+	}
+}
+
+func TestNameAndDataKeyAreSealedApart(t *testing.T) {
+	team := teamKey(t)
+	public, err := PublicKey(team.Bytes())
+	if err != nil || !bytes.Equal(public, team.PublicKey().Bytes()) {
+		t.Fatalf("public key: %v", err)
+	}
+	sealed, err := SealName(public, "rec_1", 2, "東京 build")
+	if err != nil || len(sealed) > wire.MaxNameSealedBytes || strings.Contains(string(sealed), "build") {
+		t.Fatalf("seal: %d bytes, %v", len(sealed), err)
+	}
+	if name, err := OpenName(team.Bytes(), "rec_1", 2, sealed); err != nil || name != "東京 build" {
+		t.Fatalf("open = %q, %v", name, err)
+	}
+	if _, err := OpenCommand(team.Bytes(), "rec_1", 2, sealed); err == nil {
+		t.Fatal("a name opened as a command")
+	}
+	if _, err := OpenName(team.Bytes(), "rec_2", 2, sealed); err == nil {
+		t.Fatal("a name opened under another recording")
+	}
+	for _, bad := range []string{"", " lead", "esc\x1b[31m", "nl\nx", "bidi\u202e", strings.Repeat("a", MaxName+1), "\xff"} {
+		if _, err := SealName(public, "rec_1", 2, bad); err == nil {
+			t.Errorf("sealed the name %q", bad)
+		}
+	}
+	key, _ := NewDataKey()
+	one, err := SealDataKey(public, "rec_1", 2, key)
+	if err != nil || len(one.Bytes()) != wire.KeySealedBytes {
+		t.Fatalf("sealed data key: %d bytes, %v", len(one.Bytes()), err)
+	}
+	parsed, err := ParseSealedKey(one.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opened, err := OpenDataKey(team.Bytes(), "rec_1", 2, parsed); err != nil || !bytes.Equal(opened, key) {
+		t.Fatalf("the reported data key does not open: %v", err)
 	}
 }

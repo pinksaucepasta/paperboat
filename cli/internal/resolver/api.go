@@ -250,7 +250,7 @@ func (r *APIResolver) connectWithSessionCreate(ctx context.Context, target targe
 	if !ok {
 		return api.ConnectionDescriptor{}, nil, errors.New("this server client does not support create-and-connect for machines")
 	}
-	descriptor, session, err := client.UserMachineConnectionDescriptorWithSessionCreate(ctx, target.id, create.Name, create.IdempotencyKey, create.CWD != "")
+	descriptor, session, err := client.UserMachineConnectionDescriptorWithSessionCreate(ctx, target.id, create.Name, create.IdempotencyKey, create.CWD != "" || create.Record)
 	if err != nil {
 		return api.ConnectionDescriptor{}, nil, err
 	}

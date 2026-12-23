@@ -43,16 +43,21 @@ func TestLargeHistoryFullPageAnswersWithinTheConsoleDeadlinePostgres(t *testing.
 	}
 	exec(`INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@usage.invalid','active')`, user)
 	t.Cleanup(func() {
-		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM resource_bandwidth_events WHERE workspace_id=$1`, workspaceID)
+		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM bandwidth_events WHERE workspace_hash=hashtextextended($1,0)`, workspaceID)
 		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM users WHERE id=$1`, user)
 	})
 	const resources, events = 201, 1000
 	// One machine owns every resource, each resource has a relay and an edge path, and every event is 1 byte up, 2 down.
-	exec(`INSERT INTO resource_bandwidth_events(operation_id,workspace_id,resource_kind,resource_id,resource_name,machine_id,machine_name,mode,hosting,node_id,node_name,upload_bytes,download_bytes,interval_start,interval_end)
-SELECT $1||'-'||r||'-'||n,$2,'preview','r'||lpad(r::text,3,'0'),'name','m_'||$1,'machine',CASE WHEN n%2=0 THEN 'edge' ELSE 'relay' END,'managed','node','node',1,2,
+	exec(`WITH paths AS MATERIALIZED (
+ SELECT r,m,bandwidth_path_key($2,'preview','r'||lpad(r::text,3,'0'),'','m_'||$1,m,'managed','node','','name','machine','node') id FROM generate_series(1,$4::int) r, (VALUES ('edge'),('relay')) v(m)
+), added AS (
+ INSERT INTO bandwidth_paths(id,last_seen,workspace_id,resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,actor_account_id,resource_name,machine_name,node_name)
+ SELECT id,current_date,$2,'preview','r'||lpad(r::text,3,'0'),'','m_'||$1,m,'managed','node','','name','machine','node' FROM paths
+) INSERT INTO bandwidth_events(operation,path_id,workspace_hash,machine_hash,upload_bytes,download_bytes,interval_start,interval_end)
+SELECT bandwidth_key($1||'-'||r||'-'||n),id,hashtextextended($2,0),hashtextextended('m_'||$1,0),1,2,
  $3::timestamptz-make_interval(secs=>n+1),$3::timestamptz-make_interval(secs=>n)
-FROM generate_series(1,$4::int) r, generate_series(1,$5::int) n`, suffix, workspaceID, now, resources, events)
-	exec(`ANALYZE resource_bandwidth_events`)
+FROM paths JOIN generate_series(1,$5::int) n ON m=CASE WHEN n%2=0 THEN 'edge' ELSE 'relay' END`, suffix, workspaceID, now, resources, events)
+	exec(`ANALYZE bandwidth_events, bandwidth_paths, bandwidth_hourly`)
 
 	service := New(store)
 	read := func(q Query) Result {
@@ -94,6 +99,10 @@ FROM generate_series(1,$4::int) r, generate_series(1,$5::int) n`, suffix, worksp
 	// A path page past the end still lists the resource; a resource page past the end still reports the total.
 	if past := read(Query{Limit: 1, PathOffset: 2147483647}); len(past.Resources) != 1 || len(past.Resources[0].Paths) != 0 || past.Resources[0].PathPagination.Total != 2 {
 		t.Fatalf("path page past the end = %+v", past.Resources)
+	}
+	// PostgreSQL may keep one plan for any window from a statement's sixth use on a connection: it must not be a slow one.
+	for range 12 {
+		read(Query{Limit: 50, Offset: 500})
 	}
 	if past := read(Query{Limit: 50, Offset: 500}); len(past.Resources) != 0 || past.Pagination.Total != resources || past.Pagination.NextOffset != nil {
 		t.Fatalf("page past the end = %+v %+v", past.Resources, past.Pagination)

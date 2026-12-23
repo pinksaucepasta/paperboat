@@ -15,6 +15,7 @@ import { AddMachineDialog } from "@/components/add-machine-dialog"
 import { ListToolbar } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { StatusDot } from "@/components/machine-status"
+import { RememberedEmpty } from "@/components/remembered-empty"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 
@@ -31,7 +32,13 @@ export function MachineChooser({ href, action }: { href: (id: string) => string;
   const { date } = useTimeFormat()
   const [search, setSearch] = useState("")
   const q = useDeferredValue(search.trim().toLowerCase())
-  const lastRows = useLastCount(`machine-chooser:${useWorkspaceId()}`, machines.data?.length)
+  const workspaceId = useWorkspaceId()
+  const lastRows = useLastCount(`machine-chooser:${workspaceId}`, machines.data?.length)
+  // Whether there was no machine last time: then the page loads as its empty state, not as a table.
+  const lastEmpty = useLastCount(
+    `machine-chooser-empty:${workspaceId}:`,
+    machines.data && Number(!machines.data.length),
+  )
   const only = machines.data?.length === 1 ? machines.data[0].id : undefined
   useEffect(() => {
     if (only) router.replace(href(only))
@@ -52,22 +59,22 @@ export function MachineChooser({ href, action }: { href: (id: string) => string;
     links[at === -1 ? 0 : next].focus()
   }
 
-  if (machines.data?.length === 0)
-    return (
-      <Empty className="py-16">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <LaptopIcon />
-          </EmptyMedia>
-          <EmptyTitle>No machines yet</EmptyTitle>
-        </EmptyHeader>
-        <EmptyContent>
-          <AddMachineDialog />
-        </EmptyContent>
-      </Empty>
-    )
+  const empty = (
+    <Empty className="py-16">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <LaptopIcon />
+        </EmptyMedia>
+        <EmptyTitle>No machines yet</EmptyTitle>
+      </EmptyHeader>
+      <EmptyContent>
+        <AddMachineDialog />
+      </EmptyContent>
+    </Empty>
+  )
+  if (machines.data ? !machines.data.length : machines.isPending && lastEmpty === 1) return empty
 
-  return (
+  const list = (
     <section className="flex flex-col gap-3" onKeyDown={move}>
       <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search machines" }}>
         {action}
@@ -88,6 +95,7 @@ export function MachineChooser({ href, action }: { href: (id: string) => string;
             {machines.isPending ? (
               <TableRowsSkeleton
                 rows={lastRows ?? 6}
+                list="machine-chooser:{workspace}"
                 columns={[
                   { bar: "w-36", dot: true },
                   { className: "hidden sm:table-cell", bar: "w-24" },
@@ -135,5 +143,12 @@ export function MachineChooser({ href, action }: { href: (id: string) => string;
         <p className="py-12 text-center text-sm text-muted-foreground">No machines match “{search.trim()}”</p>
       )}
     </section>
+  )
+  return machines.isPending && lastEmpty === undefined ? (
+    <RememberedEmpty name="machine-chooser-empty" empty={empty}>
+      {list}
+    </RememberedEmpty>
+  ) : (
+    list
   )
 }

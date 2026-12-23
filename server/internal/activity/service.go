@@ -182,83 +182,73 @@ func (s *Service) retention(class string) time.Duration {
 	return s.cfg.AuditRetentionFree
 }
 
-// eventsSQL selects one workspace's events newest first. $1 workspace, $2 retention seconds,
-// $3 cursor, $4 machine, $5 area, $6 search, $7 actor, $8 actions (each exact or a dotted prefix), $9 target,
-// $10 result, $11 since, $12 until, $13 row limit, $14 the area's event types (for "other": every catalog type).
-const eventsSQL = `WITH events AS (SELECT * FROM audit_events WHERE activity_workspace_id=$1)
- SELECT id,created_at,event_type,actor_type,coalesce(actor_user_id,''),coalesce(actor_email,''),coalesce(actor_token_id,''),
-  resource_type,resource_id,coalesce(activity_target_name,''),coalesce(activity_machine_id,''),coalesce(activity_machine_name,''),
-  result,coalesce(reason,''),coalesce(client_ip,''),coalesce(user_agent,''),metadata,cursor_sequence
- FROM events WHERE created_at>=now()-make_interval(secs=>$2)
-  AND ($3::bigint=0 OR cursor_sequence<$3)
-  AND ($4='' OR activity_machine_id=$4)
-  AND ($5='' OR ($5='other')<>(event_type=ANY($14::text[])))
-  AND ($6='' OR strpos(lower(event_type||' '||coalesce(activity_target_name,'')||' '||coalesce(actor_email,'')),lower($6))>0)
-  AND ($7='' OR actor_user_id=$7 OR lower(actor_email)=lower($7) OR actor_token_id=$7)
-  AND ($8='' OR EXISTS(SELECT 1 FROM unnest(string_to_array($8,',')) a WHERE event_type=a OR starts_with(event_type,a||'.')))
-  AND ($9='' OR resource_id=$9 OR activity_machine_id=$9)
-  AND ($10='' OR result=$10)
-  AND ($11::timestamptz IS NULL OR created_at>=$11)
-  AND ($12::timestamptz IS NULL OR created_at<$12)
- ORDER BY cursor_sequence DESC LIMIT $13`
-
-func optionalTime(t time.Time) any {
-	if t.IsZero() {
-		return nil
+// read selects q's events of one workspace, those before the cursor sequence.
+func (q Query) read(ws string, retention time.Duration, before int64) audit.Read {
+	r := audit.Read{Below: before, Since: time.Now().Add(-retention), Until: q.Until}
+	if q.Since.After(r.Since) {
+		r.Since = q.Since
 	}
-	return t
-}
-
-// areaTypes lists the event types of an area filter; empty when there is none.
-func areaTypes(area string) []string {
-	if area == "" {
-		return []string{}
+	r.InWorkspace(ws)
+	if q.MachineID != "" {
+		r.Filter(`activity_machine_id=?`, q.MachineID, func(e *audit.Head) bool { return e.MachineID == q.MachineID }, audit.Term(audit.TermMachine, q.MachineID))
 	}
-	return audit.TypesIn(area)
-}
-
-// scan reads events newest first, calling emit for each until it returns false.
-func scan(ctx context.Context, tx *db.Tx, ws string, retention time.Duration, before int64, q Query, rowLimit int, emit func(Event) bool) (int64, error) {
-	rows, err := tx.Query(ctx, eventsSQL, ws, retention.Seconds(), before, q.MachineID, q.Area, q.Search, q.Actor, q.Action, q.Target, q.Result, optionalTime(q.Since), optionalTime(q.Until), rowLimit, areaTypes(q.Area))
-	if err != nil {
-		return 0, err
-	}
-	defer rows.Close()
-	var last int64
-	for rows.Next() {
-		event, err := decode(rows, ws)
-		if err != nil {
-			return 0, err
+	if q.Area == "other" { // every type the catalog does not name
+		types := audit.TypesIn(q.Area)
+		r.Filter(`event_type<>ALL(?::text[])`, types, func(e *audit.Head) bool { return !slices.Contains(types, e.EventType) })
+	} else if q.Area != "" {
+		types := audit.TypesIn(q.Area)
+		var terms []int32
+		for _, t := range types {
+			terms = append(terms, audit.Term(audit.TermType, t))
 		}
-		last = event.sequence
-		if !emit(event) {
-			break
-		}
+		r.Filter(`event_type=ANY(?::text[])`, types, func(e *audit.Head) bool { return slices.Contains(types, e.EventType) }, terms...)
 	}
-	return last, rows.Err()
+	if q.Search != "" {
+		word := strings.ToLower(q.Search)
+		r.Filter(`strpos(lower(event_type||' '||coalesce(activity_target_name,'')||' '||coalesce(actor_email,'')),lower(?))>0`, q.Search, func(e *audit.Head) bool {
+			return strings.Contains(strings.ToLower(e.EventType+" "+e.TargetName+" "+e.ActorEmail), word)
+		})
+	}
+	if q.Actor != "" {
+		email := strings.ToLower(q.Actor)
+		r.Filter(`(actor_user_id=? OR lower(actor_email)=lower(?) OR actor_token_id=?)`, q.Actor, func(e *audit.Head) bool {
+			return e.ActorUserID == q.Actor || strings.ToLower(e.ActorEmail) == email || e.ActorTokenID == q.Actor
+		}, audit.Term(audit.TermActor, q.Actor))
+	}
+	if q.Action != "" { // each an exact type or a dotted prefix
+		var prefixes []string
+		var terms []int32
+		for a := range strings.SplitSeq(q.Action, ",") {
+			prefixes = append(prefixes, a+".")
+			terms = append(terms, audit.Term(audit.TermType, a))
+		}
+		r.Filter(`(event_type||'.') ^@ ANY(?::text[])`, prefixes, func(e *audit.Head) bool {
+			return slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(e.EventType+".", p) })
+		}, terms...)
+	}
+	if q.Target != "" {
+		r.Filter(`(resource_id=? OR activity_machine_id=?)`, q.Target, func(e *audit.Head) bool { return e.ResourceID == q.Target || e.MachineID == q.Target },
+			audit.Term(audit.TermResource, q.Target), audit.Term(audit.TermMachine, q.Target))
+	}
+	if q.Result != "" {
+		r.Filter(`result=?`, q.Result, func(e *audit.Head) bool { return e.Result == q.Result }, audit.Term(audit.TermResult, q.Result))
+	}
+	return r
 }
 
-// decode reads one event row in the column order of eventsSQL.
-func decode(rows interface{ Scan(...any) error }, ws string) (Event, error) {
-	event := Event{Workspace: ws}
-	var machine Machine
-	var actorType string
-	var metadata []byte
-	var actorToken string
-	if err := rows.Scan(&event.ID, &event.OccurredAt, &event.Action, &actorType, &event.Actor.ID, &event.Actor.Email, &actorToken,
-		&event.Target.Kind, &event.Target.ID, &event.Target.Name, &machine.ID, &machine.Name,
-		&event.Result, &event.Reason, &event.IP, &event.UserAgent, &metadata, &event.sequence); err != nil {
-		return event, err
-	}
+// view is the documented form of a stored event of workspace ws.
+func view(e audit.Row, ws string) Event {
+	kind := audit.Describe(e.EventType)
+	event := Event{ID: e.ID, OccurredAt: e.CreatedAt, Workspace: ws, Action: e.EventType, Area: kind.Area, Phrase: kind.Phrase,
+		Actor:  Actor{Kind: actorKind(e.ActorType, e.ActorTokenID), ID: e.ActorUserID, Email: e.ActorEmail},
+		Target: Target{Kind: e.ResourceType, ID: e.ResourceID, Name: e.TargetName},
+		Result: e.Result, Reason: e.Reason, IP: e.IP, UserAgent: e.UserAgent, sequence: e.Sequence}
 	// actor_token_id holds an API token id (apitok_…) or a recipe id (recipe_…).
-	if strings.HasPrefix(actorToken, "recipe_") {
-		event.Actor.RecipeID = actorToken
+	if strings.HasPrefix(e.ActorTokenID, "recipe_") {
+		event.Actor.RecipeID = e.ActorTokenID
 	} else {
-		event.Actor.TokenID = actorToken
+		event.Actor.TokenID = e.ActorTokenID
 	}
-	kind := audit.Describe(event.Action)
-	event.Area, event.Phrase = kind.Area, kind.Phrase
-	event.Actor.Kind = actorKind(actorType, actorToken)
 	if event.Actor.Kind == "system" {
 		event.Actor = Actor{Kind: "system"}
 	}
@@ -268,16 +258,16 @@ func decode(rows interface{ Scan(...any) error }, ws string) (Event, error) {
 	case "preview_lease":
 		event.Target.Kind = "preview"
 	}
-	if machine.ID != "" {
-		event.Machine = &machine
+	if e.MachineID != "" {
+		event.Machine = &Machine{ID: e.MachineID, Name: e.MachineName}
 	}
 	var raw map[string]any
-	if json.Unmarshal(metadata, &raw) == nil {
+	if json.Unmarshal([]byte(e.Metadata), &raw) == nil {
 		event.RequestID, _ = raw["request_id"].(string)
 	}
 	event.Details = teams.ProjectActivityMetadata(raw)
 	delete(event.Details, "request_id")
-	return event, nil
+	return event
 }
 
 // actorKind maps the stored actor type to the documented one.
@@ -320,14 +310,14 @@ func (s *Service) List(ctx context.Context, account string, scope workspace.Scop
 			return err
 		}
 		out.RetentionDays = int(retention / (24 * time.Hour))
-		_, err = scan(ctx, tx, ws, retention, before, q, limit+1, func(e Event) bool {
-			if len(out.Items) == limit {
-				out.NextCursor = cursor(ws, out.Items[limit-1].sequence)
-				return false
-			}
-			out.Items = append(out.Items, e)
-			return true
-		})
+		events, err := q.read(ws, retention, before).PageTx(ctx, tx, limit+1)
+		if len(events) > limit {
+			events = events[:limit]
+			out.NextCursor = cursor(ws, events[limit-1].Sequence)
+		}
+		for _, e := range events {
+			out.Items = append(out.Items, view(e, ws))
+		}
 		return err
 	})
 	return out, err

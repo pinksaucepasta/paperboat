@@ -126,7 +126,8 @@ func (e *e2eCore) startEdge() error {
 			{"capability": "relay", "tcp_port": atoi(e.ports.relayTCP), "quic_port": atoi(e.ports.relayQUIC), "region": "e2e", "failure_domain": "e2e"},
 		},
 		"preview_domain": "public.example.test", "tunnel_domain": "public.example.test", "runtime_domain": "runtime.example.test",
-		"control_ca": filepath.Join(e.work, "ca.pem"),
+		"browser_access": true, // pbh install's default: sign-ins and access keys
+		"control_ca":     filepath.Join(e.work, "ca.pem"),
 	})
 	if err != nil {
 		return err
@@ -452,7 +453,15 @@ func (e *e2eCore) fetchThroughEdge(kind, out, marker string, gated bool) error {
 		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	}
 	return waitFor(2*time.Minute, func() error {
-		response, err := client.Get("https://" + hostname + "/")
+		request, err := http.NewRequest(http.MethodGet, "https://"+hostname+"/", nil)
+		if err != nil {
+			return err
+		}
+		if gated { // only a page load is sent to sign in
+			request.Header.Set("Sec-Fetch-Mode", "navigate")
+			request.Header.Set("Sec-Fetch-Dest", "document")
+		}
+		response, err := client.Do(request)
 		if err != nil {
 			return err
 		}

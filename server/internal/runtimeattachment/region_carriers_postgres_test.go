@@ -2,6 +2,7 @@ package runtimeattachment
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
@@ -230,5 +231,26 @@ func TestManagedTerminalFailsOverToSecondRegion(t *testing.T) {
 	nodes, second := f.attach(t)
 	if second.ActiveEdgeNodeID != other || !slices.Equal(second.TerminalEdgeNodeIDs, []string{other}) || slices.Contains(nodes, active) {
 		t.Fatalf("after region %s went down: carriers=%v active=%q terminals=%v, want the terminal carrier on %s", f.regionOf(t, active), nodes, second.ActiveEdgeNodeID, second.TerminalEdgeNodeIDs, other)
+	}
+}
+
+// A workspace's own edge that changed its IP address keeps its carrier host, which its certificate names: a machine that attaches
+// afterwards is told where to dial it, on the same carrier session. Paperboat's edges are dialed by name.
+func TestAttachSaysWhereAnOwnEdgeAnswers(t *testing.T) {
+	f := newRegionFixture(t)
+	f.selfHosted(t)
+	f.exec(t, `UPDATE control_tunnel_nodes SET carrier_endpoint_host='192.0.2.10' WHERE id=$1`, f.backupNode)
+	session := ""
+	for _, address := range []string{"", "192.0.2.10", "192.0.2.20"} {
+		f.exec(t, `UPDATE control_tunnel_nodes SET public_ingress_ipv4=NULLIF($2,'')::inet,public_ingress_verified_at=CASE WHEN $2<>'' THEN now() END WHERE id=$1`, f.backupNode, address)
+		_, out := f.attach(t)
+		own := out.More[len(out.More)-1]
+		if own.Binding.EdgeNodeID != f.backupNode || own.EdgeAddress != address || !strings.Contains(own.EdgeEndpoints[0], "192.0.2.10") || out.EdgeAddress != "" {
+			t.Fatalf("verified at %q: the own edge is %s at %q dialed at %q, a managed one at %q", address, own.Binding.EdgeNodeID, own.EdgeEndpoints, own.EdgeAddress, out.EdgeAddress)
+		}
+		if session != "" && own.Binding.SessionID != session {
+			t.Fatalf("verified at %q: the carrier session changed", address)
+		}
+		session = own.Binding.SessionID
 	}
 }

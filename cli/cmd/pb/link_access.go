@@ -17,7 +17,7 @@ import (
 // a choice the workspace's default applies), how long, custom domains and the Host the app sees.
 func addLinkFlags(command *cobra.Command) {
 	command.Flags().SortFlags = false
-	command.Flags().Bool("public", false, "let anyone with the link open it (on Free, browser visitors sign in)")
+	command.Flags().Bool("public", false, "let anyone with the link open it (on Free, only you and the people you add)")
 	command.Flags().Bool("private", false, "only you can open it")
 	command.Flags().Bool("team", false, "teammates you grant access can open it")
 	addViewerAllowFlag(command)
@@ -73,7 +73,7 @@ func whoCanOpenLine(kind, id, mode, effective string) string {
 	who := "anyone with the link"
 	switch {
 	case effective == tunnelv1.EffectiveAccessSignInFree:
-		who = "you, and people you add with `pb " + kind + " access " + id + " --allow EMAIL`"
+		who = "only you. Add people with `pb " + kind + " access " + id + " --allow EMAIL`"
 	case mode == "private":
 		who = "only you"
 	case mode == "team":
@@ -98,18 +98,15 @@ func (a linkAccess) limited() bool {
 }
 
 func (a linkAccess) text() string {
-	people := strings.Join(append([]string{"you"}, a.People...), ", ")
+	who := "only you"
+	if len(a.People) > 0 {
+		who = strings.Join(append([]string{"you"}, a.People...), ", ") + ", after signing in"
+	}
 	switch {
 	case a.AccessMode == "team":
 		return "Who can open it: teammates you grant access"
-	case a.AccessMode == "private" && len(a.People) == 0:
-		return "Who can open it: only you"
-	case a.AccessMode == "private":
-		return "Who can open it: " + people + ", after signing in"
-	case len(a.People) > 0 || a.limited() && !a.SignIn:
-		return "Who can open it in a browser: " + people + ", after signing in. The link is public: APIs and webhooks pass without signing in."
-	case a.SignIn:
-		return "Who can open it in a browser: you, after signing in, and people you add with --allow. APIs and webhooks pass without signing in."
+	case a.AccessMode == "private" || len(a.People) > 0 || a.limited() || a.SignIn:
+		return "Who can open it: " + who
 	}
 	return "Who can open it: anyone with the link"
 }
@@ -323,7 +320,7 @@ func changeLinkPeople(command *cobra.Command, access linkAccess, add, remove []s
 		if access.Kind == "tunnel" {
 			return access, localArgumentError("name one HTTP route with --route: each has its own people (`pb tunnel route list " + access.ID + "`)")
 		}
-		return access, localArgumentError("only an HTTP preview that is still open has a list of people")
+		return access, localArgumentError("only a web tunnel that is still open has a list of people")
 	}
 	for attempt := 0; ; attempt++ {
 		input, err := access.withPeople(add, remove)

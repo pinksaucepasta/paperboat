@@ -59,7 +59,7 @@ type Injector interface {
 
 // TCPInjector takes a visitor forwarded by a peer for a raw TCP tunnel's public port.
 type TCPInjector interface {
-	InjectTCP(conn net.Conn, port uint16) error
+	InjectTCP(conn net.Conn, port nodemesh.EntryPort) error
 }
 
 // Config wires a Mesh. Sources, Held and Injector are required; zero timeouts and limits are the config defaults.

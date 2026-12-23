@@ -221,7 +221,6 @@ func (c *Core) methods() map[string]handler {
 		"terminal.sessions":     c.terminalSessions,
 		"terminals.list":        c.terminalsList,
 		"terminals.details":     c.terminalsDetails,
-		"previews.list":         c.previewsList,
 		"tunnels.list":          c.tunnelsList,
 		"console.url":           c.consoleURL,
 		"usage.get":             c.usageGet, // usage.go
@@ -231,6 +230,8 @@ func (c *Core) methods() map[string]handler {
 		},
 		"terminal.close":         c.terminalClose,
 		"terminal.end":           c.terminalEnd,
+		"terminal.theme":         c.terminalTheme,
+		"terminal.setTheme":      c.terminalSetTheme,
 		"phones.list":            c.phonesList, // files_phones.go
 		"files.cancel":           c.transferCancel,
 		"files.retry":            c.transferRetry,
@@ -505,8 +506,6 @@ func stepName(area string) string {
 		return "Setting up the certificate"
 	case "terminals":
 		return "Listing terminals"
-	case "previews":
-		return "Listing previews"
 	case "tunnels":
 		return "Listing tunnels"
 	case "console":

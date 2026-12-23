@@ -32,7 +32,7 @@ func TestPbhServerProbe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := update.Check(ctx, "0.0.0-skew"); err != nil && !errors.Is(err, ErrUpdateRequired) {
+	if _, err := update.Check(ctx, "0.0.0-skew", nil); err != nil && !errors.Is(err, ErrUpdateRequired) {
 		t.Fatalf("this pbh cannot read the server's update answer: %v", err)
 	}
 }

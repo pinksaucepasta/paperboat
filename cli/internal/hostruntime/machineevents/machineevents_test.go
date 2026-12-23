@@ -100,6 +100,28 @@ func TestPollingSlowsOnlyWhileTheLoopIsHealthy(t *testing.T) {
 	}
 }
 
+// A consumer whose refresh failed asks again at its own interval, although the healthy loop has nothing to say for an hour.
+func TestRetryDoesNotWaitForTheSafetyInterval(t *testing.T) {
+	hub, subs, plane := eventstest.Start(t, time.Hour, machineevents.TopicPreviews)
+	for deadline := time.Now().Add(3 * time.Second); !hub.Healthy(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("loop never became healthy")
+		}
+	}
+	started := time.Now()
+	if !subs[0].Retry(t.Context(), 20*time.Millisecond) || time.Since(started) > time.Second {
+		t.Fatalf("a retry waited %v", time.Since(started))
+	}
+	plane.Publish(machineevents.TopicPreviews)
+	if !subs[0].Retry(t.Context(), time.Minute) || time.Since(started) > 10*time.Second {
+		t.Fatal("a change did not end a retry's wait")
+	}
+	var none *machineevents.Subscription
+	if !none.Retry(t.Context(), time.Millisecond) {
+		t.Fatal("a nil subscription's retry did not return")
+	}
+}
+
 // After failures the loop reports unhealthy, so polls are normal again; it reconnects with what it
 // knew and is told about everything that moved while it was away.
 func TestFailureMakesPollsNormalAndReconnectCatchesUp(t *testing.T) {

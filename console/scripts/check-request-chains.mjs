@@ -54,7 +54,7 @@ const agreedIdle = {
 // `ready` is something real the page is for; `via` are the clicks that lead back to it, the last of which is timed.
 const pagesToCheck = [
   { name: "Machines /", path: "/", ready: (p) => p.locator("#machines-table tbody").getByText("homelab"), via: ["/usage", "/"] },
-  { name: "Machine /machines/m1", path: "/machines/m1", ready: (p) => p.locator("main dl").getByText("100.64.0.1"), via: ["/", "/machines/m1"] },
+  { name: "Machine /machines/m1", path: "/machines/m1", ready: (p) => p.locator("main dl").getByText("127.100.1.1"), via: ["/", "/machines/m1"] },
   { name: "Terminal /terminals/term_1", path: "/terminals/term_1", opensTab: true, ready: (p) => p.locator('[data-terminal-phase="attached"]'), via: ["/", "/terminals", "/terminals/term_1"] },
   { name: "Files /files", path: "/files", ready: (p) => p.locator('main a[href="/files?machine=m1"]'), via: ["/usage", "/files"] },
   { name: "Inbox /files?machine=m1", path: "/files?machine=m1", ready: (p) => p.locator("main").getByText("report.pdf"), via: ["/files", "/files?machine=m1"] },
@@ -224,7 +224,12 @@ async function measure(page, spec, visit, act, prepare) {
   try {
     // A terminal opens in a new tab: the clicks answer the page to watch.
     const watched = (await act())?.watched ?? page
-    await spec.ready(watched).filter({ visible: true }).first().waitFor({ timeout: 20_000 })
+    // Not waitFor: it soon looks only twice a second, and what the page asks for in the background meanwhile would count.
+    const target = spec.ready(watched).filter({ visible: true }).first()
+    while (!(await target.isVisible().catch(() => false))) {
+      if (now() - began > 20_000) throw new Error("not usable after 20 s")
+      await sleep(20)
+    }
     usable = now()
   } catch (reason) {
     failure(reason)

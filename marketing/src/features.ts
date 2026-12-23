@@ -66,7 +66,7 @@ export const features: Feature[] = [
   {
     slug: "previews",
     icon: "globe-simple",
-    name: "Previews",
+    name: "Temporary tunnels",
     line: "Put localhost on a public link in one command.",
     command: "pb preview 3000",
     group: "Put things online",

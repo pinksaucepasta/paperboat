@@ -52,14 +52,14 @@ const readers = [
   ["Request inspector captures in the console", "Yes", "Your machine, and your browser while you look. Captures stay on the machine."],
   ["ENV values", "Yes", "The machine you set them on and the machines you send them to. Our servers store ciphertext only."],
   [
-    "Public previews, tunnels and custom domains",
+    "Public tunnels and custom domains",
     "No",
     "The visitor, our edge and your machine. HTTPS ends at the edge, which reads each request, then forwards it to your machine over an encrypted carrier. Tunnels in TLS-passthrough mode are the exception: the edge forwards the encrypted bytes without ending TLS.",
   ],
   [
-    "Browser previews with --private or --team",
+    "Tunnels with --private or --team",
     "No",
-    "The same as public previews. They are served through the edge, so the edge reads the requests.",
+    "The same as public tunnels. They are served through the edge, so the edge reads the requests.",
   ],
   ["Config sync files", "No", "Whoever can read your Git repository. Paperboat adds no encryption to them."],
 ]
@@ -91,7 +91,7 @@ const crypto = [
     "The data key never reaches our server. The recording is stored in your team's own S3-compatible bucket.",
   ],
   [
-    "Public previews, tunnels, custom domains",
+    "Public tunnels, custom domains",
     "HTTPS with TLS 1.3 and ACME certificates, ended at the edge. Edge to machine runs over an encrypted carrier.",
     "At the edge, which ends TLS and reads each request. Not end to end.",
   ],
@@ -153,7 +153,7 @@ const threats = [
   },
   {
     who: "An edge operator (us, or you if you self-host)",
-    can: "Read every request and response of public previews, tunnels, custom domains and browser previews served through the edge, except tunnels in TLS-passthrough mode. Read an Inbox file while the web console downloads it, and the details of a terminal list.",
+    can: "Read every request and response of public tunnels and custom domains served through the edge, except tunnels in TLS-passthrough mode. Read an Inbox file while the web console downloads it, and the details of a terminal list.",
     cannot: "Read terminals, files sent between machines, ENV values or private-access traffic. For the web console terminal it forwards opaque records and cannot read them or forge a machine signature.",
     reduce: "Use private access for anything sensitive. Use a TLS-passthrough tunnel when the edge should not read it. Run your own edge with pbh.",
   },
@@ -199,8 +199,8 @@ const faq = [
     a: "We don't, and we hold no key to them. Values are encrypted on your machine with AES-256-GCM. Our servers store ciphertext and have no decrypt API. Neither your vault password nor your recovery code is sent to us, so we cannot reset your password. We do see the variable names and who may receive them.",
   },
   {
-    q: "Can Paperboat read my previews?",
-    a: "Yes, for public previews, tunnels and custom domains. HTTPS ends at our edge, which reads each request and forwards it to your machine over an encrypted carrier. Tunnels in TLS-passthrough mode are not decrypted at the edge. Private access from your own machines is end to end. You can also run your own edge.",
+    q: "Can Paperboat read my tunnels?",
+    a: "Yes, for public tunnels and custom domains. HTTPS ends at our edge, which reads each request and forwards it to your machine over an encrypted carrier. Tunnels in TLS-passthrough mode are not decrypted at the edge. Private access from your own machines is end to end. You can also run your own edge.",
   },
   {
     q: "What if your servers are hacked?",
@@ -232,7 +232,7 @@ const faq = [
       Paperboat's servers pass on or store only the encrypted form.
     </p>
     <p>
-      Public previews and tunnels are not. Their HTTPS ends at our edge, which reads each request. You can run the edge yourself. Neither is an
+      Public tunnels are not. Their HTTPS ends at our edge, which reads each request. You can run the edge yourself. Neither is an
       Inbox file you download in the web console. Below is what our servers can see.
     </p>
   </Head>
@@ -503,9 +503,9 @@ const faq = [
               types with your shell's permissions, and sees its recent output.
             </li>
             <li>
-              <strong>Public links.</strong> A preview or tunnel is on the internet unless you make it <code>--private</code> or
-              <code>--team</code>, and even those are read at the edge. A list of people on a public link decides who can open its pages
-              in a browser; APIs, webhooks and files stay open to anyone with the link. Use private access for what must stay end to end.
+              <strong>Public links.</strong> A tunnel is on the internet unless you make it <code>--private</code> or
+              <code>--team</code>, and even those are read at the edge. A list of people limits a link to you and
+              them, and an access key lets a script in. Use private access for what must stay end to end.
             </li>
             <li>
               <strong>Metadata.</strong> To remove Paperboat's relay and edge from your traffic and metadata path, run your own with
