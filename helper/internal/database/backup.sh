@@ -16,8 +16,9 @@ conf=/etc/pgbackrest/pgbackrest.conf stanza=paperboat self=/usr/local/sbin/paper
 say() { echo "$(date -u +%FT%TZ) paperboat-backup: $*"; }
 die() { say "$*" >&2; exit 1; }
 # pgbr TIMEOUT ARGS...; idle (backup, verify, restore-test) runs at low CPU and IO priority, as the old systemd units did
+# --foreground keeps it in this process group, so that stopping pbh stops it too.
 # shellcheck disable=SC2086 # idle is a word list
-pgbr() { t=$1; shift; timeout "$t" ${idle:-} runuser -u postgres -- pgbackrest --stanza=$stanza "$@"; }
+pgbr() { t=$1; shift; timeout --foreground "$t" ${idle:-} runuser -u postgres -- pgbackrest --stanza=$stanza "$@"; }
 time_ok() {
   case $1 in [0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]\ [0-2][0-9]:[0-5][0-9]:[0-5][0-9]) ;; *) return 1 ;; esac
   date -u -d "$1" >/dev/null 2>&1  # a real date and time, checked before anything stops

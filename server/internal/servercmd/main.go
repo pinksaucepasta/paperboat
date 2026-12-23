@@ -71,6 +71,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runAdmin(args[2:], stdout, stderr)
 	case "enroll-node":
 		return runEnrollNode(args[2:], stdout, stderr)
+	case "recovery":
+		return runRecovery(args[2:], os.Stdin, stdout)
 	case "help", "-h", "--help":
 		printUsage(stdout)
 		return nil
@@ -374,6 +376,7 @@ Usage:
   paperboat-server schema [-config path]
   paperboat-server admin usage-key provision [flags]
   paperboat-server admin operator-setup-token [-config path]
+  paperboat-server recovery save|show
   paperboat-server enroll-node -region R -instance slot-NN -host H -config-out PATH
 `)
 }
