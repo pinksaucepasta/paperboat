@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,9 @@ import (
 // With the database gone, on writes the machine's own file and says what else to do, status shows it, off removes it.
 func TestMaintenanceCommandWithoutADatabase(t *testing.T) {
 	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("PAPERBOAT_STATE_DIRECTORY", dir)
 	t.Setenv("PAPERBOAT_DATABASE_DSN", "postgres://nobody@127.0.0.1:1/none?sslmode=disable")
 	run := func(args ...string) (string, error) {
