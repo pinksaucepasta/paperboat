@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/ee"
 	"github.com/pinksaucepasta/paperboat/server/internal/app"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -60,7 +59,7 @@ func TestPerformanceBudgetsOnSeededPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	application, err := app.New(app.Options{Edition: ee.Edition(), Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	application, err := app.New(app.Options{Edition: edition(), Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}

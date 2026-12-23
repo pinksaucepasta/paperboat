@@ -13,8 +13,11 @@ while Goose owns forward-only Postgres migration execution from `internal/db/mig
 
 There are two builds. `./ee/cmd/paperboat-server` is the full server we run and release. `./cmd/paperboat-server` is the
 same server without [`ee/`](ee): nothing outside `ee/` may import it, and `tools/check_server_core.py` checks that in CI.
-The core starts and says that it has no sign-in provider. It is not usable yet: nobody can sign in, no new computer gets
-a seat and no tunnel traffic is admitted, because those answers still come from `ee/`.
+The core has no billing, so everything is included: no plan, seat, speed or traffic limit applies, only the ceilings that
+protect the server (`config.WithoutPlans`). The end-to-end test `TestE2ECoreEdition` runs it. It is not usable yet: it has no
+sign-in, says so when it starts, and nobody can sign in or create a team until it has accounts of its own.
+
+A server writes into its database which build it is. The core refuses a database the full server has used.
 
 The full server requires real WorkOS credentials for browser authentication. Configure
 `PAPERBOAT_WORKOS_CLIENT_ID` and `PAPERBOAT_WORKOS_API_KEY` (or their secret-file
@@ -235,7 +238,7 @@ this migration set.
 
 ## License
 
-AGPL-3.0, see [LICENSE](LICENSE), except [`ee/`](ee): using that folder in production needs a paid Paperboat
+AGPL-3.0, see [LICENSE](LICENSE), except [`ee/`](ee): using that folder in production needs a commercial
 subscription, see [ee/LICENSE](ee/LICENSE).
 
 ### Browser session policy

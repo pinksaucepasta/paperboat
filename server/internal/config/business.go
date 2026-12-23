@@ -3,6 +3,8 @@ package config
 import (
 	"errors"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
 )
 
 // Business holds every changeable value of the Team plan's business features (PLAN F19):
@@ -56,6 +58,18 @@ func (b Business) AddonPriceCents(addon, interval string) (cents int64, ok bool)
 }
 
 const day = 24 * time.Hour
+
+// WithoutPlans is the configuration of a server without billing: everything is included. No plan's count, speed or shorter history
+// applies; the safety ceilings that protect the server stay. The build decides it (app.New), never a setting.
+func (c Config) WithoutPlans() Config {
+	c.Billing.Limits.NoPlans = true
+	c.Billing.FairUse.RelayMbitFree, c.Billing.FairUse.RelayMbitPaid = 0, 0 // a relay's own ceiling, as on a customer's relay
+	c.EdgeIngressLimits.FreeRequests = edgelimits.FreeRequests{}
+	b := &c.Business
+	b.AuditRetentionFree, b.AuditRetentionPro = b.AuditRetentionTeam, b.AuditRetentionTeam
+	b.FlowRetentionFree, b.FlowRetentionPro = b.FlowRetentionTeam, b.FlowRetentionTeam
+	return c
+}
 
 func defaultBusiness() Business {
 	return Business{

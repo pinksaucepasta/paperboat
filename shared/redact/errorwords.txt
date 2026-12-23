@@ -1535,6 +1535,7 @@ copy_vault
 copying
 cor_server_lifecycle
 cor_unknown
+core
 correct_request
 correlation
 correlation_id
@@ -2153,6 +2154,7 @@ edit_header
 edit_path
 edit_path_outside
 edited
+edition
 ee
 effect
 effective_access

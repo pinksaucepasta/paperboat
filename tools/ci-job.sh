@@ -337,7 +337,8 @@ e2e_job() { # e2e (TestE2ECore, with the PR-06 throughput run when THROUGHPUT is
   cd server || exit 2
   # TestE2ECore takes 22-29 min and CircleCI's free plan ends a job at 60 min, so a retry cannot fit after a late failure and
   # would be killed before the summary and artifacts are saved: no retries, and a go test -timeout that ends the job in time.
-  PB_TESTWRAPPER_MAX_RETRIES=0 PAPERBOAT_E2E_CORE=1 PAPERBOAT_E2E_THROUGHPUT=${THROUGHPUT:+1} python3 "$wrapper" --save "$events/core.jsonl" go test -count=1 -timeout 50m -v -run "${RUN:-^TestE2ECore$}" ./ee/e2e | tee /tmp/core.log
+  local tags=(); [[ $RUN != *TestE2ECoreEdition* ]] || tags=(-tags coreedition) # the server without server/ee
+  PB_TESTWRAPPER_MAX_RETRIES=0 PAPERBOAT_E2E_CORE=1 PAPERBOAT_E2E_THROUGHPUT=${THROUGHPUT:+1} python3 "$wrapper" --save "$events/core.jsonl" go test -count=1 -timeout 50m -v "${tags[@]}" -run "${RUN:-^TestE2ECore$}" ./ee/e2e | tee /tmp/core.log
   [ "${PIPESTATUS[0]}" = 0 ] || failed=1
   if [ -z "$RUN" ]; then
     grep -q -- '^--- PASS: TestE2ECore ' /tmp/core.log || { echo "TestE2ECore did not pass (skipped or missing)"; failed=1; } # a skipped test exits 0

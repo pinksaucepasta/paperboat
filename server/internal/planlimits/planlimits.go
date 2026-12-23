@@ -42,7 +42,7 @@ const (
 	VaultRotate       Kind = "vault_rotate"
 )
 
-// Plan is the plan a workspace's limits come from.
+// Plan is the plan a workspace's limits come from (see also None).
 type Plan string
 
 const (
@@ -65,6 +65,9 @@ type LimitError struct {
 }
 
 func (e *LimitError) Error() string {
+	if e.Plan == None {
+		return fmt.Sprintf("this server allows %d %s per workspace", e.Limit, e.Kind)
+	}
 	return fmt.Sprintf("%s plan allows %d %s", e.Plan, e.Limit, e.Kind)
 }
 func (e *LimitError) Unwrap() error { return ErrLimitReached }
@@ -95,6 +98,9 @@ func init() { current.Store(&settings{limits: config.Default().Billing.Limits}) 
 
 // Configure sets the deployment's limits and the console Billing page named in refusals.
 func Configure(limits config.PlanLimits, billingURL string) {
+	if limits.NoPlans {
+		billingURL = "" // nothing to buy
+	}
 	current.Store(&settings{limits: limits, billingURL: billingURL})
 }
 
@@ -306,6 +312,7 @@ CASE WHEN $2::text<>'' THEN ` + paidAddonSQL("$2") + ` ELSE '' END`
 		u := Usage{Used: used[i]}
 		override, overridden := overrides[kind]
 		switch {
+		case plan == None && !overridden: // nothing to show: the ceilings stay hidden, as a team's do
 		case kind == RawTunnels:
 			// Per plan, and per paid seat for a team; nil when the workspace's tunnel edge is self-hosted.
 			if u.SelfHosted = own; !own {
@@ -362,6 +369,9 @@ func paidSeatsTx(ctx context.Context, tx *db.Tx, scope Scope) (seats int, err er
 // rawTunnelLimit is the limit of RawTunnels: per plan for a personal workspace, per paid seat (pooled) for a team. A workspace
 // on its own edges has only the internal ceiling (checkOwnPortsTx).
 func rawTunnelLimit(plan Plan, seats int) int {
+	if plan == None {
+		return current.Load().limits.SelfHostedCeiling
+	}
 	limit := limits.ForPlan(limits.Plan(plan)).RawTunnels
 	if plan == Team {
 		return seats * limit
@@ -384,6 +394,9 @@ func Advertised(scope Scope, product string) map[Kind]*int {
 }
 
 func limitFor(kind Kind, plan Plan) int {
+	if plan == None {
+		plan = Team // the safety ceilings
+	}
 	l := limits.ForPlan(limits.Plan(plan))
 	switch kind {
 	case Publications:
@@ -395,10 +408,10 @@ func limitFor(kind Kind, plan Plan) int {
 }
 
 // planTx is Team for a team scope, Pro while the personal workspace has a paid Pro period
-// (including a renewal grace), Free otherwise.
+// (including a renewal grace), Free otherwise; None on a server without billing.
 func planTx(ctx context.Context, tx *db.Tx, scope Scope) (Plan, error) {
-	if scope.Team != "" {
-		return Team, nil
+	if scope.Team != "" || NoPlans() {
+		return planOf(scope, ""), nil
 	}
 	var product string
 	err := tx.QueryRow(ctx, `SELECT coalesce((SELECT w.product_code FROM billing_workspaces w
@@ -411,6 +424,8 @@ func planTx(ctx context.Context, tx *db.Tx, scope Scope) (Plan, error) {
 
 func planOf(scope Scope, product string) Plan {
 	switch {
+	case NoPlans():
+		return None
 	case scope.Team != "":
 		return Team
 	case strings.HasPrefix(product, "pro-"):

@@ -352,6 +352,10 @@ func configureAppTestDatabase(t *testing.T, cfg *config.Config) {
 	if err = db.Migrate(context.Background(), store); err != nil {
 		t.Fatal(err)
 	}
+	// Which edition ran on the database last is another test's business.
+	if _, err = store.SQL().Exec(`DELETE FROM paperboat.installation_edition`); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // A rollout sends SIGUSR1 to the retired server: its workers stop (worker leadership passes to the new

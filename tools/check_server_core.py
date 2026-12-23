@@ -3,7 +3,8 @@
 
 The core server builds, vets and stays free of the paid part without server/ee:
 1. a copy of the commit without server/ee builds and vets, so no core package or test imports it;
-2. what is compiled into the core server names WorkOS or Stripe only where ALLOWED says why: no client, address or setting.
+2. the end-to-end test of the core (TestE2ECoreEdition, -tags coreedition) runs a server without it;
+3. what is compiled into the core server names WorkOS or Stripe only where ALLOWED says why: no client, address or setting.
 That the core server starts and says it has no sign-in provider: TestCoreServerStartsWithoutASignInProvider (server/internal/app).
 """
 
@@ -54,14 +55,14 @@ def run(*args: str, cwd: Path) -> str:
     return subprocess.run(args, cwd=cwd, check=True, stdout=subprocess.PIPE, text=True).stdout
 
 
-def compiled(main: str) -> dict[str, str]:
+def compiled(main: str, *flags: str) -> dict[str, str]:
     """The module's own source files compiled into main."""
-    out = run("go", "list", "-deps", "-json=ImportPath,Dir,GoFiles", main, cwd=REPO / "server")
+    out = run("go", "list", "-deps", *flags, "-json=ImportPath,Dir,GoFiles", main, cwd=REPO / "server")
     decoder, files, at = json.JSONDecoder(), {}, 0
     while at < len(out.rstrip()):
         package, at = decoder.raw_decode(out, at)
         at += 1
-        if package["ImportPath"].startswith(MODULE) and not package["ImportPath"].endswith("/dbsqlc"):
+        if package["ImportPath"].startswith(MODULE) and not package["ImportPath"].endswith(("/dbsqlc", ".test")):
             for name in package.get("GoFiles", []):
                 path = Path(package["Dir"], name)
                 files[str(path.relative_to(REPO))] = path.read_text()
@@ -74,6 +75,8 @@ def main() -> int:
     core = compiled("./cmd/paperboat-server")
     failures = [f"{path}: {name}" for path, source in sorted(core.items()) for name in refused(path, source, database)]
     failures += [f"{path} is compiled into the core server" for path in core if path.startswith("server/ee/")]
+    tested = compiled("./ee/e2e", "-test", "-tags", "coreedition")
+    failures += [f"{path} is in the core's end-to-end test" for path in tested if path.startswith("server/ee/") and not path.startswith("server/ee/e2e/")]
     cloud = compiled("./ee/cmd/paperboat-server")
     if len(core) < 200 or not any(refused(path, source, database) for path, source in cloud.items() if path.startswith("server/ee/")):
         failures.append("this check no longer sees the server's source")

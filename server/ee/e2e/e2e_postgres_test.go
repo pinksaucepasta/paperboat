@@ -25,7 +25,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/ee"
 	"github.com/pinksaucepasta/paperboat/server/internal/app"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -92,7 +91,7 @@ func TestE2EServe(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer migrations.Close()
-	opts := app.Options{Edition: ee.Edition(), Config: cfg}
+	opts := app.Options{Edition: edition(), Config: cfg}
 	if os.Getenv("PAPERBOAT_E2E_ACME_URL") != "" {
 		opts.CertificateRuntime = e2eCertificateRuntime(t, migrations, cfg)
 	}
@@ -143,12 +142,11 @@ func TestE2EServe(t *testing.T) {
 		waitForStop()
 		return
 	}
-	// A signed-in console session for a seeded account, as perf_budgets does, plus a paid entitlement.
+	// A signed-in console session for a seeded account, as perf_budgets does.
 	hash := func(value string) string { sum := sha256.Sum256([]byte(value)); return hex.EncodeToString(sum[:]) }
 	account, session, csrf := "usr_e2e", e2eSession, e2eCSRF
 	for _, statement := range []string{
 		`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES('usr_e2e','workos_e2e','e2e@example.test','active')`,
-		`INSERT INTO paperboat.user_machine_entitlements (id,user_id,provider_subscription_id,product_code,state,seat_quantity,allowance_bytes,current_period_start,current_period_end) VALUES ('ume_e2e','usr_e2e','sub_e2e','connected-test','active',7,1073741824,now()-interval '1 hour',now()+interval '1 day')`,
 	} {
 		if _, err := application.Store().SQL().ExecContext(ctx, statement); err != nil {
 			t.Fatal(err)
@@ -157,18 +155,30 @@ func TestE2EServe(t *testing.T) {
 	// TestE2ECore's team: usr_e2e owns the paid team e2e-team (machine e2e-t); usr_e2e2 is a member with a personal machine (e2e-d).
 	for _, statement := range []string{
 		`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES('usr_e2e2','workos_e2e2','e2e2@example.test','active')`,
+		// The upgrade matrix's own account (e2e_update_matrix_test.go): 22 short-lived machines never touch the seats of the others.
+		`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES('` + e2eMatrixAccount + `','workos_e2e3','e2e3@example.test','active')`,
+		`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES('` + e2eTeam + `','usr_e2e',1)`,
+		`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES('` + e2eTeam + `','usr_e2e',1,'admin',true),('` + e2eTeam + `','usr_e2e2',1,'member',true)`,
+	} {
+		if _, err := application.Store().SQL().ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The plans of these workspaces; the core alone has none and must do without.
+	plans := []string{
+		`INSERT INTO paperboat.user_machine_entitlements (id,user_id,provider_subscription_id,product_code,state,seat_quantity,allowance_bytes,current_period_start,current_period_end) VALUES ('ume_e2e','usr_e2e','sub_e2e','connected-test','active',7,1073741824,now()-interval '1 hour',now()+interval '1 day')`,
 		// assertUDP's tunnel: the account is on Free, which has no TCP or UDP tunnels.
 		`INSERT INTO paperboat.billing_workspace_grants(id,workspace_id,kind,amount,reason,created_by) VALUES('grant_e2e_udp','personal:usr_e2e','raw_tunnels',1,'e2e','e2e')`,
 		// Its public previews are fetched by code with no key, and on Free a link is open to its people only.
 		`INSERT INTO paperboat.billing_workspace_grants(id,workspace_id,kind,amount,reason,created_by) VALUES('grant_e2e_open','personal:usr_e2e','public_browser',1,'e2e','e2e')`,
-		// The upgrade matrix's own account (e2e_update_matrix_test.go): 22 short-lived machines never touch the seats of the others.
-		`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES('` + e2eMatrixAccount + `','workos_e2e3','e2e3@example.test','active')`,
 		`INSERT INTO paperboat.user_machine_entitlements (id,user_id,provider_subscription_id,product_code,state,seat_quantity,allowance_bytes,current_period_start,current_period_end) VALUES ('ume_e2e3','` + e2eMatrixAccount + `','sub_e2e3','connected-test','active',40,1073741824,now()-interval '1 hour',now()+interval '1 day')`,
 		`INSERT INTO paperboat.user_machine_entitlements (id,user_id,provider_subscription_id,product_code,state,seat_quantity,allowance_bytes,current_period_start,current_period_end) VALUES ('ume_e2e2','usr_e2e2','sub_e2e2','connected-test','active',3,1073741824,now()-interval '1 hour',now()+interval '1 day')`,
-		`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES('` + e2eTeam + `','usr_e2e',1)`,
-		`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES('` + e2eTeam + `','usr_e2e',1,'admin',true),('` + e2eTeam + `','usr_e2e2',1,'member',true)`,
 		`INSERT INTO paperboat.billing_workspaces(id,team_id,state,quantity,period_start,period_end) VALUES('team:` + e2eTeam + `','` + e2eTeam + `','active',5,now()-interval '1 hour',now()+interval '1 day')`,
-	} {
+	}
+	if coreEdition {
+		plans = nil
+	}
+	for _, statement := range plans {
 		if _, err := application.Store().SQL().ExecContext(ctx, statement); err != nil {
 			t.Fatal(err)
 		}

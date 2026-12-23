@@ -38,7 +38,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/ee"
 	"github.com/pinksaucepasta/paperboat/server/internal/app"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -144,7 +143,7 @@ ON CONFLICT (id) DO UPDATE SET session_hash=excluded.session_hash,csrf_hash=excl
 		}
 	}
 	start := func() {
-		application, err := app.New(app.Options{Edition: ee.Edition(), Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		application, err := app.New(app.Options{Edition: edition(), Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 		if err != nil {
 			t.Fatal(err)
 		}
