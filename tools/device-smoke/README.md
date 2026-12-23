@@ -134,12 +134,18 @@ account(s), pairs its own container machine(s) on `SMOKE_FIXTURE_HOST` (a Linux 
 `test-systemd.Dockerfile`; `SMOKE_FIXTURE_PB` is the build under test) and removes both again, on failure too. Only
 `console-public` (read only) and `console-terminal-fleet` use the smoke team owner's session.
 
-The browser need not run on the controller. `console_browser.sh` starts a Playwright server in a container on
-`BROWSER_HOST` (default `ana@hermes`, refused above load 25), forwards it over SSH and prints the settings the rows
-read; scripts and session files stay on the controller:
+The browser need not run on the controller. `console_browser.sh` starts a temporary CircleCI machine (circlepool.sh, one
+per checkout; it ends with `down`, or by itself after 60 minutes), runs a Playwright server in a container on it, forwards
+it over SSH and prints the settings the rows read; scripts and session files stay on the controller. A start takes about a
+minute, longer while CircleCI queues the job behind other runs.
 
-    eval "$(tools/device-smoke/console_browser.sh up)"     # down: remove the container and the forward
+    eval "$(tools/device-smoke/console_browser.sh up)"     # also sets BROWSER_MACHINE
     python3 tools/device-smoke/fixture_checks.py console-tunnels
+    tools/device-smoke/console_browser.sh down             # as soon as the job ends
+
+`run 'CMD'` runs CMD in `console/` on the machine instead, on a copy of this checkout (tracked and unignored files, so no
+`.env`), with bun, the repo's Go and the same browser: stub checks and pictures of unmerged pages, with nothing built on the
+controller. Its background processes end with it; fetch pictures with `rsync "$BROWSER_MACHINE":pb/console/<dir>/ <dir>/`.
 
 `console-terminal-fleet` needs `SMOKE_CONSOLE_TERMINAL_TARGETS="name,name:powershell"` (online macOS and Windows machines
 of the smoke team owner). `console-announcements` and `admin-panel` use the operator credential file

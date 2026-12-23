@@ -265,9 +265,9 @@ Docker-container rows (G-07 and friends, `container.py`) use the same worker ima
 platform builds from it and every result records it. `E2E_BUILD_REF=<branch of origin>` also lets the pin be a commit
 of that one branch: a release candidate that main will fast-forward to. It does nothing without `E2E_BUILD_SHA`.
 
-`E2E_BUILD_HOST=pbvm2,hermes` (only these two names; unset: none) builds on the first of these own hosts that
-`runner take <name> 40` gives us and that has Go and 5 GB free in `$HOME`, so a build does not wait for a pool runner;
-else a pool runner as usual. They run live pb installs, so they are build-only: the golden guard still refuses both for
+`E2E_BUILD_HOST=pbvm2` (only this name; unset: none) builds on that own host when
+`runner take pbvm2 40` gives it to us and that has Go and 5 GB free in `$HOME`, so a build does not wait for a pool runner;
+else a pool runner as usual. It runs live pb installs, so it is build-only: the golden guard still refuses it for
 every device, peer, browser and cleanup, and a build there touches only its own `~/e2e-build-<sha>[-sabotage]-<pid>`
 and its own Go cache `~/.cache/e2e-go-build` (never the host's shared one).
 

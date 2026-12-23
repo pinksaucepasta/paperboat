@@ -64,7 +64,7 @@ class Mux(unittest.TestCase):
             calls.append(argv)
             return subprocess.CompletedProcess([], 0, b'ok', b'')
         with mock.patch.object(ssh.subprocess, 'run', fake):
-            build.BuildHost('hermes').run('echo hello')
+            build.BuildHost('pbvm2').run('echo hello')
             browser.BrowserHost.ssh(mock.Mock(alias='linuxpool-47'), 'echo hello')
         for argv in calls:
             self.assertIn('ControlMaster=auto', argv)
