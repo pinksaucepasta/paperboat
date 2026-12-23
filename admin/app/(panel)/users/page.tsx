@@ -15,7 +15,7 @@ import { useCursorList } from "@/lib/paging"
 import { useUrlParam, useUrlSearch } from "@/lib/url-state"
 
 const banAction = (a: Schemas["OperatorAccount"]): RowAction[] => {
-  const customer = { kind: "accounts", id: a.id, name: a.primary_email, revision: a.version } as const
+  const customer = { kind: "accounts", id: a.id, name: a.display_name || a.primary_email, confirm: a.primary_email, revision: a.version } as const
   if (a.status === "deleted") return []
   return a.status === "suspended"
     ? [{ key: "unban", label: "Lift ban", dialog: (c) => <UnbanDialog {...c} customer={customer} /> }]

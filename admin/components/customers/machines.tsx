@@ -37,7 +37,7 @@ export function MachinesList({ filters, owned, empty = "No machines." }: { filte
         {
           header: "Machine",
           cell: (m) => (
-            <Name href={machineHref(m.id)} title={m.alias} wrong={m.ready ? undefined : "off"} below={owned ? undefined : m.team_id ? <Owner person={m.owner} team={{ id: m.team_id, name: m.team_name }} /> : m.owner.email || personName(m.owner)} />
+            <Name href={machineHref(m.id)} title={m.alias} wrong={m.ready ? undefined : "off"} below={owned ? undefined : m.team_id ? <Owner person={m.owner} team={{ id: m.team_id, name: m.team_name }} /> : personName(m.owner)} />
           ),
         },
         { header: "System", className: "hidden w-52 md:table-cell", cell: systemOf },

@@ -45,7 +45,8 @@ export default function UserPage() {
   const u = user.data
   const title = u && (u.display_name || u.primary_email || "Deleted user")
   const control = { open: true, onOpenChange: () => setDialog(undefined) }
-  const customer = u && ({ kind: "accounts", id, name: u.primary_email, revision: u.version } as const)
+  const name = title ?? ""
+  const customer = u && ({ kind: "accounts", id, name, confirm: u.primary_email, revision: u.version } as const)
   return (
     <Page parent={{ href: "/users", title: "Users" }} title={title}>
       {user.isError && !u ? (
@@ -66,7 +67,7 @@ export default function UserPage() {
               <>
                 {admin && u?.status !== "deleted" && <Usage query={entitlements} />}
                 <Plan record={u} />
-                <Allowances entitlements={entitlements.data} plan={u?.billing && { billing: u.billing, name: u.primary_email }} />
+                <Allowances entitlements={entitlements.data} plan={u?.billing && { billing: u.billing, name }} />
                 {u && u.teams.length > 0 && <Teams teams={u.teams} />}
                 {admin && u && u.status !== "deleted" && (
                   <DangerZone>
@@ -88,7 +89,7 @@ export default function UserPage() {
             {tab === "machines" && <MachinesList filters={{ account: id }} owned />}
             {tab === "tunnels" && <TunnelsList filters={{ account: id }} />}
             {tab === "servers" && <OwnServers scope="personal" id={id} />}
-            {tab === "sign-ins" && u && <SignIns id={id} email={u.primary_email} version={u.version} />}
+            {tab === "sign-ins" && u && <SignIns id={id} name={name} version={u.version} />}
             {tab === "errors" && <ErrorsList account={id} />}
             {tab === "history" && <AuditList filters={{ about: id }} />}
           </Tabbed>
@@ -98,11 +99,11 @@ export default function UserPage() {
         <>
           {dialog === "ban" && <BanDialog {...control} customer={customer} />}
           {dialog === "unban" && <UnbanDialog {...control} customer={customer} />}
-          {dialog === "give" && <GiveDialog scope="personal" id={id} name={u.primary_email} revision={u.billing?.revision ?? 1} entitlements={entitlements.data} close={() => setDialog(undefined)} />}
+          {dialog === "give" && <GiveDialog scope="personal" id={id} name={name} revision={u.billing?.revision ?? 1} entitlements={entitlements.data} close={() => setDialog(undefined)} />}
           {dialog === "sign-out" && (
             <ActionDialog
               {...control}
-              title={`Sign out ${u.primary_email} everywhere?`}
+              title={`Sign out ${name} everywhere?`}
               description="Every browser, app, pb, API token and recipe of theirs stops now. They can sign in again."
               target={id}
               destructive
@@ -114,7 +115,7 @@ export default function UserPage() {
           {dialog === "keys" && (
             <ActionDialog
               {...control}
-              title={`Replace the SSH keys of ${u.primary_email}?`}
+              title={`Replace the SSH keys of ${name}?`}
               description="Their machines accept only the new keys after their next check, within minutes. It can’t be undone, only done again."
               target={id}
               destructive

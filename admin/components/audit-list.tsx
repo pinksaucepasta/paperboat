@@ -18,11 +18,11 @@ type Target = AuditEvent["target"]
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 /** What happened, as a sentence without its subject: "Banned spam@example.net". */
-export const sentence = (e: AuditEvent) => capital([e.phrase, e.target.name].filter(Boolean).join(" "))
+export const sentence = (e: AuditEvent) => capital([e.phrase, e.target.display_name || e.target.name].filter(Boolean).join(" "))
 
 /** Who did it, in words. */
 export function actorName({ actor }: AuditEvent): string {
-  const who = actor.email ?? ""
+  const who = actor.display_name || actor.email || ""
   if (actor.kind === "system") return "Paperboat"
   if (actor.kind === "directory") return "Directory sync"
   if (actor.kind === "deleted_user") return "Deleted user"
@@ -45,8 +45,13 @@ function targetHref(target: Target): string | undefined {
 
 function TargetName({ target }: { target: Target }) {
   const href = targetHref(target)
-  const name = target.name || target.id
-  return href ? <RecordLink href={href}>{name}</RecordLink> : name
+  const name = target.display_name || target.name || target.id
+  return (
+    <>
+      {href ? <RecordLink href={href}>{name}</RecordLink> : name}
+      {target.display_name && target.name && <span className="text-muted-foreground"> ({target.name})</span>}
+    </>
+  )
 }
 
 /** The audit log, or the part of it that is about one record: a sentence a row, the reason below, and everything else in the open row. */
@@ -109,6 +114,7 @@ function EventDialog({ event: e, close }: { event: AuditEvent; close: () => void
           single
           rows={[
             ["Who", actorName(e)],
+            Boolean(e.actor.display_name && e.actor.email) && ["Email", e.actor.email],
             ["When", <Time key="t" iso={e.occurred_at} />],
             e.result === "denied" && ["Result", "Refused, nothing changed"],
             why(e) !== "" && ["Reason", why(e)],

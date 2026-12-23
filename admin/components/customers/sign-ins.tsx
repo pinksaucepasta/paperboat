@@ -15,7 +15,7 @@ type Session = Schemas["OperatorCustomerSession"]
 const kinds: Record<Session["kind"], string> = { browser: "Browser", app: "Phone app", cli: "pb on a computer", machine: "A machine’s own sign-in" }
 
 /** Where a user is signed in, and from which addresses lately. */
-export function SignIns({ id, email, version }: { id: string; email: string; version: number }) {
+export function SignIns({ id, name, version }: { id: string; name: string; version: number }) {
   const path = `/v1/admin/accounts/${encodeURIComponent(id)}`
   const list = useCursorList<Data<"/v1/admin/accounts/{account_id}/sessions">>(`${path}/sessions`)
   const ips = useApiQuery<Data<"/v1/admin/accounts/{account_id}/ips">>(["account-ips", id], `${path}/ips`).data?.ips ?? []
@@ -43,7 +43,7 @@ export function SignIns({ id, email, version }: { id: string; email: string; ver
                     icon: SignOutIcon,
                     destructive: true,
                     dialog: (c) => (
-                      <ActionDialog {...c} title={`End this sign-in of ${email}?`} description={`${s.name || kinds[s.kind]} is signed out now. They can sign in again.`} target={id} destructive reason submitLabel="End sign-in" run={(h) => operatorAction("POST", `${path}/sessions/revoke`, h, { revision: version, session_id: s.id })} />
+                      <ActionDialog {...c} title={`End this sign-in of ${name}?`} description={`${s.name || kinds[s.kind]} is signed out now. They can sign in again.`} target={id} destructive reason submitLabel="End sign-in" run={(h) => operatorAction("POST", `${path}/sessions/revoke`, h, { revision: version, session_id: s.id })} />
                     ),
                   },
                 ]

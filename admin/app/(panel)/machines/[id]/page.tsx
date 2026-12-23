@@ -54,7 +54,7 @@ export default function MachinePage() {
                       Boolean(m.team_id) && ["Added by", <Owner key="p" person={m.owner} />],
                       ["System", systemOf(m)],
                       ["Version", m.version || "Unknown"],
-                      ["Added", <Time key="a" iso={m.enrolled_at ?? m.created_at} />],
+                      ["Added", <Time key="a" iso={m.enrolled_at ?? m.created_at} day />],
                     ]}
                   />
                   <Details

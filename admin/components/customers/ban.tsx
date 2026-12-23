@@ -10,7 +10,7 @@ import { mails } from "@/lib/customers"
 import { count } from "@/lib/format"
 
 /** The user or team to ban or let back in. `revision` is the state the page shows, so a stale page is refused. */
-export type Customer = { kind: "accounts" | "teams"; id: string; name: string; revision: number }
+export type Customer = { kind: "accounts" | "teams"; id: string; name: string; /** What is typed to ban them, when not the name. */ confirm?: string; revision: number }
 
 const subscriptions = { keep: "Leave as they are", period_end: "End after the paid period", immediate: "Cancel now" }
 
@@ -53,7 +53,7 @@ export function BanDialog({ customer: c, ...control }: { customer: Customer } & 
       destructive
       reason="sent"
       mail={(reason) => mails.banned(user ? "your account" : c.name, reason)}
-      confirmName={c.name}
+      confirmName={c.confirm ?? c.name}
       submitLabel="Ban"
       valid={rangeOk}
       run={(h) => operatorAction("POST", `/v1/admin/${c.kind}/${encodeURIComponent(c.id)}/ban`, h, { revision: c.revision, subscriptions: plans, ...(blocked.length > 0 && { block_ips: blocked }) })}

@@ -33,8 +33,8 @@ export function RecordHeader({ title, facts, children }: { title?: React.ReactNo
           ) : (
             shown.map((fact, index) => (
               <span key={index} className="flex min-w-0 items-center gap-2">
-                {index > 0 && <span aria-hidden>·</span>}
                 <span className="min-w-0 wrap-anywhere">{fact}</span>
+                {index < shown.length - 1 && <span aria-hidden>·</span>}
               </span>
             ))
           )}
@@ -93,7 +93,7 @@ export type Fact = [label: string, value: React.ReactNode] | false | undefined |
 /** Label and value rows of one record, two columns on a wide screen unless they stand in a dialog (`single`). */
 export function Facts({ rows, single }: { rows: Fact[]; single?: boolean }) {
   return (
-    <dl className={cn("grid border-t border-divider", !single && "sm:grid-cols-2 sm:gap-x-10")}>
+    <dl className={cn("grid border-t border-divider max-sm:[&_time]:whitespace-normal", !single && "sm:grid-cols-2 sm:gap-x-10")}>
       {rows.map(
         (row) =>
           row && (

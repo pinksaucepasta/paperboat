@@ -3,7 +3,7 @@
 import { ProhibitIcon } from "@phosphor-icons/react"
 import { BanDialog, UnbanDialog } from "@/components/customers/ban"
 import { DataTable, Name } from "@/components/data-table"
-import { teamHref, teamName } from "@/components/links"
+import { personName, teamHref, teamName } from "@/components/links"
 import { ListToolbar } from "@/components/list-toolbar"
 import { Page } from "@/components/page"
 import { copyAction, type RowAction } from "@/components/row-menu"
@@ -50,7 +50,7 @@ export default function TeamsPage() {
                 <Name
                   href={teamHref(t.id)}
                   title={teamName(t)}
-                  below={t.owner.email}
+                  below={t.name ? personName(t.owner) : t.owner.email}
                   wrong={t.suspended ? "down" : undefined}
                   mark={t.suspended && <span className="trim-cap text-xs text-destructive">{t.banned_at ? "Banned" : "Paused"}</span>}
                 />

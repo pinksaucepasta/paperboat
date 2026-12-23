@@ -32,7 +32,7 @@ const pages = [
   ["users", "/users"], ["users-menu", "/users", menu(1)], ["user", "/users/usr_1000"], ["user-banned", "/users/usr_1003"], ["user-payment", "/users/usr_1001"],
   ["user-machines", "/users/usr_1000?tab=machines"], ["user-tunnels", "/users/usr_1000?tab=tunnels"], ["user-signins", "/users/usr_1000?tab=sign-ins"], ["user-ban", "/users", choose(0, "Ban")],
   ["teams", "/teams"], ["team", "/teams/team_200"], ["team-members", "/teams/team_200?tab=members"],
-  ["machines", "/machines"], ["machine", "/machines/host_303"],
+  ["error", "/errors/support_1f0c7f0e-1111-4111-8111-111111111111"], ["machines", "/machines"], ["machine", "/machines/host_303"],
   ["abuse", "/abuse"], ["abuse-report", "/abuse", async (p) => { await p.locator("tbody tr").first().click(); await p.getByRole("dialog").waitFor() }], ["abuse-blocked", "/abuse?tab=blocked"], ["abuse-block", "/abuse?tab=blocked", press("Block")],
   ["regions", "/regions"], ["region", "/regions/eu"], ["region-menu", "/regions/eu", menu(0)], ["region-add-server", "/regions/eu", async (p) => { await press("Add server")(p); await p.getByLabel("City").fill("Oslo") }], ["region-remove-server", "/regions/eu", choose(1, "Remove server")],
   ["releases", "/releases"], ["announcements", "/announcements"], ["announcements-new", "/announcements", press("New announcement")],

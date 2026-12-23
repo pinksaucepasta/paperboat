@@ -172,10 +172,10 @@ const nodes = [
 
 const event = (i: number): S["OperatorAuditEvent"] => {
   const kinds: Partial<S["OperatorAuditEvent"]>[] = [
-    { action: "user.banned", phrase: "banned", area: "account", target: { kind: "account", id: "usr_1003", name: mail(3) }, reason: "Sent phishing mail from two machines", note: "Third report this week.", changes: [{ field: "status", before: "active", after: "banned" }] },
+    { action: "user.banned", phrase: "banned", area: "account", target: { kind: "account", id: "usr_1003", name: mail(3), display_name: names[3] }, reason: "Sent phishing mail from two machines", note: "Third report this week.", changes: [{ field: "status", before: "active", after: "banned" }] },
     { action: "region.changed", phrase: "changed the region", area: "operators", target: { kind: "region", id: "eu", name: "Europe" }, changes: [{ field: "display_name", before: "EU", after: "Europe" }] },
     { action: "hostname.blocked", phrase: "blocked the address", area: "network", target: { kind: "hostname", id: "invoice-2231.tunnels.example.test", name: "invoice-2231.tunnels.example.test" }, reason: "Copies a bank’s sign-in page" },
-    { action: "machine.removed", phrase: "removed the machine", area: "machines", actor: { kind: "user", id: "usr_1000", email: mail(0) }, target: { kind: "machine", id: "host_309", name: "raspberrypi-9" } },
+    { action: "machine.removed", phrase: "removed the machine", area: "machines", actor: { kind: "user", id: "usr_1000", email: mail(0), display_name: names[0] }, target: { kind: "machine", id: "host_309", name: "raspberrypi-9" } },
     { action: "operator.disabled", phrase: "disabled the operator", area: "operators", target: { kind: "operator", id: "operator_x", name: "former@example.test" }, result: "denied", reason: "forbidden" },
     { action: "node.drained", phrase: "finished emptying the server", area: "operators", actor: { kind: "system", id: "" }, target: { kind: "node", id: "relay_2", name: hosts[1] } },
   ]
@@ -424,7 +424,7 @@ function read(w: World, url: URL): unknown {
     case "support": {
       const ref: S["OperatorSupportReference"] = { support_reference: reference("err"), last_seen: ago(20 * minute), reports: 3, component: "terminal", operation: "open", code: "machine_unreachable", release: "2026.12.20.1" }
       if (!id) return paged("references", w.size === "none" ? [] : [ref], url, (r) => r.support_reference)
-      return { support_reference: id, owner_id: "usr_1000", status: "available", records_by_owner: {}, truncated: false, sentry_links: {}, sentry_search_url: "https://errors.example.test", dropped_records: 0, message: "" } satisfies S["SupportLookupResponse"]["data"]
+      return { support_reference: id, owner_id: "usr_1000", status: "available", records_by_owner: { usr_1000: [{ id: "rec_1", owner_id: "usr_1000", component: "terminal", operation: "open", stage: "connect", code: "machine_unreachable", cause: "network_timeout", error_type: "", outcome: "failed", severity: "error", release: "2026.12.20.1", support_reference: id, at: ago(20 * minute), expires_at: new Date(Date.now() + 6 * day).toISOString(), reporting: "disabled", group_last_seen: ago(20 * minute), group_occurrences: 3 }] }, truncated: false, sentry_links: {}, sentry_search_url: "https://errors.example.test", dropped_records: 0, message: "" } satisfies S["SupportLookupResponse"]["data"]
     }
     case "status":
       return { dimensions: { release_metadata: w.stuck ? { status: "degraded", since: new Date(Date.now() + 9 * hour).toISOString() } : { status: "healthy" } } }
@@ -502,9 +502,9 @@ function write(w: World, { method, path, body, reason }: Write): unknown {
   return { resource_id: id ?? "", state: "ok", version: 5 }
 }
 
-// The server's own write policy (which role, where the target comes from, whether it asks why), read from its source, so
+// The server's own rules (which role, where a write's target comes from, whether it asks why), read from its source, so
 // the fixture refuses what the real guard refuses.
-const policies = [...readFileSync(new URL("../../server/internal/httpapi/operator_handlers.go", import.meta.url), "utf8").matchAll(/^\s*"(POST|PUT|DELETE) (\/v1\/[^"]+)":\s*\{"(\w+)", "([^"]*)", "([^"]*)", "[^"]*", (true|false)\}/gm)].map((m) => ({
+const policies = [...readFileSync(new URL("../../server/internal/httpapi/operator_handlers.go", import.meta.url), "utf8").matchAll(/^\s*"(GET|POST|PUT|DELETE) (\/v1\/[^"]+)":\s*\{"(\w+)", "([^"]*)", "([^"]*)", "[^"]*", (true|false)\}/gm)].map((m) => ({
   method: m[1],
   path: new RegExp(`^${m[2].replaceAll(/\{(\w+)\}/g, "(?<$1>[^/]+)")}$`),
   may: m[3],
@@ -512,8 +512,8 @@ const policies = [...readFileSync(new URL("../../server/internal/httpapi/operato
   target: m[5],
   reason: m[6] === "true",
 }))
-if (policies.length < 40) throw new Error(`read only ${policies.length} write policies from the server's source`)
-const allowed = (role: Role, may: string) => role === "admin" || role === may || (may === "support" && role === "billing")
+if (policies.length < 80) throw new Error(`read only ${policies.length} rules from the server's source`)
+const allowed = (role: Role, may: string) => role === "admin" || role === may || (may === "support" && role === "billing") || may === "machines"
 
 const operators: Record<string, { email: string; role: Role }> = {
   admin: { email: "root@example.test", role: "admin" },
@@ -602,9 +602,9 @@ export function startFixture(port: number) {
       }
       if (pending.has(session)) return refused(403, "forbidden", "Operator sign-in is required.")
       if ([...failing].some((path) => url.pathname.startsWith(path))) return refused(503, "unavailable", "This part is unavailable.")
-      if (req.method === "GET") return answer(read(world(session), url))
       const policy = policies.find((x) => x.method === req.method && x.path.test(url.pathname))
       if (!policy || !allowed(me.role, policy.may)) return refused(403, "forbidden", "This staff role cannot perform this action.")
+      if (req.method === "GET") return answer(read(world(session), url))
       const wanted = policy.parameter.startsWith("body:") ? String(body[policy.parameter.slice(5)]) : policy.parameter ? decodeURIComponent(policy.path.exec(url.pathname)!.groups![policy.parameter]) : policy.target
       const change: Write = { method: req.method ?? "", path: url.pathname, target: String(req.headers["operator-target"] ?? ""), reason: decodeURIComponent(String(req.headers["operator-reason"] ?? "")), body }
       if (change.target !== wanted || String(req.headers["idempotency-key"] ?? "").length < 8) return refused(400, "operator_confirmation_required", `Confirm Operator-Target: got "${change.target}", want "${wanted}".`)

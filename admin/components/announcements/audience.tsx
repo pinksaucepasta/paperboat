@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { ChoiceField, optionsOf, TextField } from "@/components/fields"
-import { RecordLink, teamHref, teamName, userHref } from "@/components/links"
+import { personName, RecordLink, teamHref, teamName, userHref } from "@/components/links"
 import { Button } from "@/components/ui/button"
 import { useDebounced } from "@/hooks/use-debounced"
 import { useApiQuery, type Data, type Schemas } from "@/lib/api"
@@ -47,7 +47,7 @@ export function AudienceField({ audience, onChange, paid }: { audience: Audience
 }
 
 type Person = { id: string; name: string; below?: string }
-const ofTeam = (t: Schemas["OperatorTeam"]): Person => ({ id: t.id, name: teamName(t), below: t.owner.email })
+const ofTeam = (t: Schemas["OperatorTeam"]): Person => ({ id: t.id, name: teamName(t), below: t.name ? personName(t.owner) : t.owner.email })
 const ofUser = (a: Schemas["OperatorAccount"]): Person => ({ id: a.id, name: a.display_name || a.primary_email, below: a.display_name ? a.primary_email : undefined })
 
 function PersonField({ kind, value, onChange }: { kind: string; value: string; onChange: (id: string) => void }) {

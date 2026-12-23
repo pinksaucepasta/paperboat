@@ -24,7 +24,7 @@ function UsedRow({ label, used, limit, raised, show }: Used) {
     <div className="flex min-h-14 flex-col justify-center gap-2 border-b border-divider py-2 text-sm">
       <div className="flex items-baseline justify-between gap-4">
         <span className="text-muted-foreground">{label}</span>
-        <span className={cn("tabular-nums", full && used > 0 && "text-destructive")}>
+        <span className={cn("text-right tabular-nums", full && used > 0 && "text-destructive")}>
           {show(used)}
           <span className="text-muted-foreground">
             {limit === null ? ", no limit" : ` of ${show(limit)}`}
