@@ -163,7 +163,7 @@ def main():
         origin = tls_origin(directory)
         origin_port = stack.enter_context(exposed(origin.getsockname()[1]))
         try:
-            # The Free workspace refuses a public TCP tunnel with the upgrade wording (the edge's own answer, not a plan-limit code).
+            # The Free workspace refuses a public TCP tunnel with the upgrade wording (raw_tunnels_limit_reached).
             refused = command_result(binary, 'tunnel', 'create', 'smoke-tcp-free-' + suffix, '--from',
                                      'tcp://127.0.0.1:%d' % echo_port, '--wait', '--timeout', '90s', '--json', timeout=120)
             if refused.returncode == 0:  # a Free workspace must not get one: remove what it made, then fail
