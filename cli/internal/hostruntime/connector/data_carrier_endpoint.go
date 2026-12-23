@@ -195,6 +195,14 @@ var (
 
 // The edge opens every stream of a carrier, so the incoming-stream credit here is the carrier's stream
 // count (the edge grants its side the same: streams + queue + 1); 16 let only 16 be open at once.
+// The receive windows are what the edge may send before it hears from this machine. quic-go's own start (512 KiB a
+// stream, 768 KiB in all) makes the first megabytes of an upload wait whole round trips on a long line, and its
+// maximum (6 MiB) is 40 MB/s at 150 ms.
 func defaultQUICConfig() *quic.Config {
-	return &quic.Config{MaxIdleTimeout: quicMaxIdleTimeout, KeepAlivePeriod: quicKeepAlivePeriod, MaxIncomingStreams: int64(defaultDataCarrierStreams + defaultDataCarrierQueue + 1), MaxIncomingUniStreams: 0}
+	return &quic.Config{
+		MaxIdleTimeout: quicMaxIdleTimeout, KeepAlivePeriod: quicKeepAlivePeriod,
+		MaxIncomingStreams: int64(defaultDataCarrierStreams + defaultDataCarrierQueue + 1), MaxIncomingUniStreams: 0,
+		InitialStreamReceiveWindow: 4 << 20, MaxStreamReceiveWindow: 16 << 20,
+		InitialConnectionReceiveWindow: 16 << 20, MaxConnectionReceiveWindow: 32 << 20,
+	}
 }

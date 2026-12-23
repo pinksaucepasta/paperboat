@@ -19,10 +19,14 @@ const (
 
 // uploadPace decides how many bytes of an upload are on the way. Once a round trip it moves the window to what the line
 // carries in its own delay plus uploadQueueTarget: a short round trip grows it (at most twofold), a queue shrinks it.
-// Prior art: FAST TCP's window equation (w = min(2w, w * base/rtt + a)) with the target in time, and BBR's timed probe
+// It opens the line first: until a queue shows, the window doubles. The edge's own congestion control finds the second
+// leg's rate only while it is given more than that leg carries, and smears each larger window over a part of the round
+// trip meanwhile, so on a long line half of it more is not a queue yet.
+// Prior art: slow start, FAST TCP's window equation (w = min(2w, w * base/rtt + a)) with the target in time, and BBR's timed probe
 // of the base delay.
 type uploadPace struct {
 	window  int64
+	opened  bool          // the line has shown a queue: the equation takes over from doubling
 	base    time.Duration // the line's own round trip
 	baseAt  time.Time     // when it was last seen
 	probing int           // rounds left of measuring base again
@@ -81,7 +85,11 @@ func (p *uploadPace) received(offset, sent int64, now time.Time) {
 		p.probing, p.resume, p.window = 3, p.window, uploadFrameBytes // a round empties the line, one measures it, one fills it again
 	}
 	if steady && p.probing == 0 && p.full {
-		next := int64(float64(p.window) * float64(p.base+uploadQueueTarget) / float64(rtt))
+		p.opened = p.opened || rtt > p.base+max(uploadQueueTarget, p.base/2)
+		next := 2 * p.window
+		if p.opened {
+			next = int64(float64(p.window) * float64(p.base+uploadQueueTarget) / float64(rtt))
+		}
 		p.window = min(max(next, uploadWindowMin), 2*p.window, uploadWindowMax)
 	}
 	p.roundEnd, p.total, p.trips, p.full = sent, 0, 0, false

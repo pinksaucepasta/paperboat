@@ -85,3 +85,23 @@ func TestUploadPaceMeasuresALongerLineAgain(t *testing.T) {
 		t.Fatalf("1 GiB at 10 MiB/s took %v after the line got longer", took)
 	}
 }
+
+// The second leg's window opens while the first ones pass, which makes each round trip up to half longer. That is not a
+// queue: the pace goes on doubling, so a far line is full after a few round trips.
+func TestUploadPaceOpensAFarLine(t *testing.T) {
+	p, now, end := &uploadPace{}, time.Unix(1000, 0), int64(0)
+	p.begin(0)
+	for round := range 5 {
+		end += p.window
+		p.full = true
+		p.sending(end, now)
+		now = now.Add(300 * time.Millisecond)
+		if round > 0 {
+			now = now.Add(140 * time.Millisecond)
+		}
+		p.received(end, end, now)
+	}
+	if p.window != uploadWindowMax {
+		t.Fatalf("a window of %d KiB after five round trips, want %d KiB", p.window>>10, uploadWindowMax>>10)
+	}
+}
