@@ -226,7 +226,7 @@ WHERE p.terminal_state='active'
  AND (p.owner_session_kind='foreground' OR (p.owner_session_kind='local_lease' AND p.user_deadline IS NULL))
  AND m.revoked_at IS NULL AND m.deleted_at IS NULL
  AND (NOT (m.state='online' AND m.online) OR NOT EXISTS (SELECT 1 FROM endpoint_edge_assignments x
-  WHERE x.endpoint_id=p.id AND x.edge_node_id=$1 AND x.observed_ready AND x.observed_at>now()-interval '2 minutes'))
+  WHERE x.endpoint_id=p.id AND x.edge_node_id=$1 AND x.edge_process_epoch=(SELECT process_epoch FROM control_tunnel_nodes WHERE id=$1) AND x.observed_ready))
  AND paperboat.node_preview_eligible($1,p.account_id,p.id)
 ORDER BY p.id,publication.hostname`, nodeID)
 	if err != nil {

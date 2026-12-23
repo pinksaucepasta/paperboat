@@ -189,10 +189,6 @@ All failed once on `hermes` and passed its rerun unless said otherwise.
 - app PerformanceBudgets on `hermes` only: team billing p50 199.7 ms against 50 ms (24 round trips on a slow disk);
   10.4 ms on the pool runner. Fewer round trips on that route is the real improvement.
 
-### Private proxy refusal path can be spammed by a local user (P3 review, 29 Nov)
-Each refused loopback client costs an inline socket scan (macOS: every process of the user) and one CaptureFailure in
-`privatepreviewproxy/peer_owner.go`. Another local user can repeat it. Bound it: rate-limit both per minute.
-
 ### macOS peer-relay failover is one-sided (28 Nov)
 After direct-path loss, server→client stays on DERP for 35 s while client→server moves to the peer relay (no drop; transfers succeed). Seen once in TestPeerRelayOnlyDialUnderCPUStarvation under CPU starvation on macOS -race (1 of 4); 20 of 20 passed on a fresh run. Evidence: paperboat-private/test-logs/trackb-0dd1470ef/mac-native-x4.log (failed run), paperboat-private/test-logs/trackb-flake20/mac5-x20.log.
 
@@ -245,12 +241,8 @@ Server logs one line per request, about 90% of the volume, and it grows in step 
 Measured during the 22-26 Nov fix batch; none makes first use feel broken, so they wait.
 - **Team revocation** 4.8 s at 1,000 machines (119 ms at 10, 561 ms at 100); branch `fix/revoke-set`.
 - **Parallel opens group commit:** worse on a slow disk (4/20 vs 19/20 at 120 s), parked.
-- **Slow or stalled disk:** daemon syncs ~1/s at idle; cold pair on a slow disk > 100 s to first open; closing a terminal 5-9 s on a stalled disk; a new ssh session waits on its audit write.
-- **exec/ssh right after a daemon restart:** limits 5 s / 10 s; Mac peer exec once missed 5 s.
 - **Managed SSH:** a stopped sshd reaches the machine list after up to ~82 s by design (2 probes 30-35 s apart + 10 s poll); `pb ssh` itself refuses in ~2 s.
 - **Config builds:** cap per account at 4 (p99 114 -> 26 ms measured). Cached peer document up to 9 min stale for another owner's host. Team change notices 22 ms at 1,000 members.
-- **Edge with permanently refused credentials** keeps its 5 s control loop (~45 % CPU for 12 days on a stale staging edge); `edge` control loop has no backoff or exit on 401.
-- **100-session typing run** (lag fix proven at 22 sessions).
 - **Not reproduced, watch for:** `pb ssh` stalled ~115 s with the store locked (Windows not checked); 4 min "offline" after a same-version install.
 - **DNS cache for relay/edge QUIC dials** and the carrier TCP fallback (`connector/data_carrier_endpoint.go:164`).
 - **Unreliable test:** `TestForwardExecInputSwitchesConnectionsAndReplaysTheJournal` fails in a 20x run on main.
@@ -262,7 +254,6 @@ User rule: before launch, fix what a user would notice or feel; the rest waits h
 - **Path display:** `pb status` / the client can briefly show "direct" while traffic goes through the relay (seen on a self-hosted relay). The smoke's strict path check reports it.
 - **`pb relay list`** shows only the region ("eu Europe"), no node name: decide whether that is intended.
 - **Relay admission:** a relay logged a transient "relay admission refused ... fence generation 7" after a resume.
-- **Windows SSH setup time:** about 200 ms over budget (smoke `ssh-setup-time`: 1322 ms, allowed 1142 ms on 26 Nov).
 - **Update gate logging:** the hostd journal has no start/end line per update gate operation, only unclassified diagnostic events.
 - **Self-host enrolment (operator only):** send the edge domains and browser access in the claim (node reports inspect version 2, optional `edge_config`, server sends it only to v2). Open review finding: a stopped or restarted `pbh` can leave the runtime handoff behind, so an old tunnel runs unsupervised. Work kept unpushed on local branch `fix/enrol-claim-edge-config`.
 - **release.yml:** `always()` ignores cancellation in two jobs.
@@ -464,17 +455,6 @@ honest support limitations; the beta must not block native SSH/editor workflows.
 ## Install and platforms
 - Post-launch (decided 2026-11-30): Tailscale-style single-process non-root mode as the long-term design. Today user mode (usermode.Env, set by `pb daemon --foreground` as non-root) still runs the system layout's pieces as separate processes (supervisor, session owner, hostd, its own sshd on 22022) with custody checks widened to "root or the invoking user" through usermode.TrustedOwner. tailscaled runs unprivileged as one process with userspace networking and built-in SSH; converge on that (one process, no catalog/descriptor custody, built-in SSH from the line above) once launch is out.
 - Post-launch (decided 2026-11-30): a built-in Go SSH server in pb for containers with no sshd, as Tailscale SSH (ssh/tailssh: gliderssh + x/crypto/ssh, incubator re-exec, ~10k lines incl. SFTP/forwarding/recording) and NetBird (client/ssh/server: gliderlabs/ssh on 22022, ~15 files) do. Today pb never speaks SSH server-side: it bridges the peer stream to a local sshd (managedssh/bridge.go:100) and the client is real OpenSSH (ProxyCommand + KnownHostsCommand), so scp/rsync/-L/-R/agent forwarding come free. Built-in needs server + auth + su/setuid incubator + new pkg/sftp + both forwarding directions + agent: >=1500-2500 lines plus OpenSSH-compat bugs. Launch uses openssh-server from the distro package manager, started by pb when there is no init.
-
-### `pb pair` below 8 s on Linux
-
-After the 2026-11-26 fixes pb pair takes ~11.5 s in a container (was ~19 s). What is left, measured
-(journal, ms from pair start): enrollment and sudo ~2.9 s, carrier start ~1.3 s, hostd start ~1.2 s
-(Type=notify after the worker boots), remaining systemd reloads ~0.4 s, bind restart to return ~2 s.
-Also: nothing is printed between "Administrator approval is required..." and "ready" (now ~8 s);
-progress text is a product call. Evidence: paperboat-private fix-batch-1122/pair-timing.
-Next: (1) one shared keep-alive transport for the pre-sudo clients (api/http.go:34,
-enrollment/client.go:331, machinecontrol): each opens a new TCP+TLS connection (~0.25 s from
-linuxpool-4), ~1-1.5 s per pair; (2) trace a carrier and a hostd start to find their ~1.2 s each.
 
 ### Tunnel-only mode without a Paperboat machine (and an official container image)
 

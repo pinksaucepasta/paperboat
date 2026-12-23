@@ -132,7 +132,7 @@ func machineRunningCounts(machines runningTerminals, previews PreviewLeaseAPI, t
 		case expectedHTTPErrorOnly(err, context.Canceled):
 			return
 		case expectedHTTPErrorOnly(err, previewtunnelapi.ErrForbidden):
-			writeError(w, r, http.StatusForbidden, "forbidden", "These running counts need previews and tunnels read access.")
+			writeError(w, r, http.StatusForbidden, "forbidden", "These running counts need read access to tunnels.")
 		case err != nil:
 			writeError(w, r, http.StatusInternalServerError, "internal_error", "Unable to count what the machines run.", err)
 		default:

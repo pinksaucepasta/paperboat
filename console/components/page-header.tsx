@@ -18,17 +18,14 @@ import { RequestsMenu } from "@/components/requests-menu"
 export function PageHeader({
   children,
   actions,
-  lists = 1,
 }: {
   children: React.ReactNode
   actions?: React.ReactNode
-  /** How many of the crumbs are lists, before the open item (a preview's are Tunnels and Previews). */
-  lists?: number
 }) {
   const crumbs = [<WorkspaceSwitcher key="workspace" />, ...Children.toArray(children)]
   // A phone has room for three: a longer path drops the first list's crumb, and a page below an item keeps its own name whole.
   const deep = crumbs.length > 3
-  const gives = Math.min(lists + 1, crumbs.length - 1)
+  const gives = Math.min(2, crumbs.length - 1)
   return (
     <header className="sticky top-0 z-30 flex h-(--header-height) shrink-0 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur md:px-6">
       {/* A full-size touch target on phones; the sidebar is a sheet there. */}

@@ -221,6 +221,10 @@ Events are kept by the workspace's plan: Free 30 days, Pro 90 days, Team 365 day
 `business.audit_retention_*`). Nothing can change an event, and nothing but the retention job can
 delete one; no event younger than 30 days can be deleted at all.
 
+Events older than 8 to 15 days are kept compressed (`audit_chunks`: up to 1,000 events of one workspace in a row,
+packed by the server's retention worker). Every list, filter, search, export and stream reads both. An expired event is
+out of every list, export and search of the workspace at once and out of its chunk within a day.
+
 Network flow logs (one row per connection a machine admitted or refused) are kept by plan too: Free
 off, Pro 30 days, Team 90 days (server config `business.flow_retention_*`; `0` turns flow logs off
 for that plan, and no plan keeps flows longer than its audit events). Each machine adds at most

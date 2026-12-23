@@ -305,7 +305,7 @@ func (w *NodeWorker) run(ctx context.Context) {
 			continue
 		}
 		err := w.heartbeat(ctx, at)
-		if errors.Is(err, control.ErrNodeRefused) {
+		if errors.Is(err, control.ErrNodeRefused) || errors.Is(err, control.ErrCredentialRefused) {
 			w.refused(ctx, err, at)
 		} else {
 			w.refusedWait, w.refusedUntil = 0, time.Time{}
@@ -384,12 +384,20 @@ func (w *NodeWorker) recordError(ctx context.Context, err error) {
 // runtime, a region enabled again) is picked up without a restart.
 const maxRefusedWait = time.Hour
 
-// refused holds heartbeats back after a registration refusal, for a wait that doubles per refusal, from one interval
-// up to maxRefusedWait. The caller records the error.
+// maxCredentialWait is the cap for a refused credential: every other background request waits for the heartbeat then
+// (control.HTTPClient.heldRequest), so a credential the server accepts again must be noticed soon.
+const maxCredentialWait = 30 * time.Second
+
+// refused holds heartbeats back after a refusal, for a wait that doubles per refusal, from one interval up to
+// maxRefusedWait, or maxCredentialWait when it is the credential. The caller records the error.
 func (w *NodeWorker) refused(ctx context.Context, err error, at time.Time) {
-	w.refusedWait = min(max(2*w.refusedWait, w.Interval, time.Second), maxRefusedWait)
+	longest := maxRefusedWait
+	if errors.Is(err, control.ErrCredentialRefused) {
+		longest = maxCredentialWait
+	}
+	w.refusedWait = min(max(2*w.refusedWait, w.Interval, time.Second), longest)
 	w.refusedUntil = at.Add(w.refusedWait)
-	slog.ErrorContext(ctx, "edge node registration refused; asking again later", "node_id", w.Registration.NodeID, "retry_in", w.refusedWait.String(), "error", err.Error())
+	slog.ErrorContext(ctx, "edge node refused; asking again later", "node_id", w.Registration.NodeID, "retry_in", w.refusedWait.String(), "error", err.Error())
 }
 
 func (w *NodeWorker) LastError() error {
@@ -411,7 +419,7 @@ func (w *NodeWorker) Shutdown(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	if !w.refusedUntil.IsZero() { // run has ended: a refused node is not registered, its last heartbeat only gets a 409
+	if !w.refusedUntil.IsZero() { // run has ended: a refused node's last heartbeat is only refused again
 		return nil
 	}
 	_, err := w.Sink.Heartbeat(ctx, w.Manager.Observation(w.Registration.NodeID, w.Registration.ProcessEpoch, w.now()))
@@ -697,7 +705,7 @@ func (w *RouteWorker) recordReconcile(ctx context.Context, err error) {
 	w.mu.Lock()
 	w.lastErr = err
 	w.mu.Unlock()
-	if err != nil {
+	if err != nil && !errors.Is(err, control.ErrCredentialRefused) { // the node worker logs that, on its backoff
 		slog.Warn("route_reconcile_failed", "error", err.Error())
 	}
 	// Routes and previews served here go stale or missing while this fails: one exception per streak, not per pass. A

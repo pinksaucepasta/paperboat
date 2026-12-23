@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 )
 
 // PeerNetworkState is one atomic secure-store record. Keys are independent of
@@ -127,7 +129,17 @@ func (s ProfileStore) SavePeerNetworkConfiguration(issuer, accountID, endpointID
 	// A plain owner-only file, not a credential file: Windows credential files are DPAPI blobs of at most 5 KiB, which
 	// the reader below does not unwrap and a real configuration exceeds. The document is signed and public; custody's
 	// hash is its integrity.
-	return atomicWrite(path, []byte(token), 0o600)
+	if token == "" { // cleared because Paperboat refused this endpoint: custody still matches the old copy, so it must not come back
+		return atomicWrite(path, nil, 0o600)
+	}
+	return writePeerCopy(path, []byte(token))
+}
+
+// writePeerCopy replaces a copy of what the server sent, without flushing the disk: every change of a machine in the account
+// sends a new one. Custody is flushed before it, so a copy a power cut lost or left old does not match the hash there (or the
+// configuration, for relays), is refused, and the server is asked again.
+func writePeerCopy(path string, data []byte) error {
+	return atomicfile.Write(path, data, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true})
 }
 
 // LoadPeerNetworkConfiguration reads the persisted configuration of at most limit bytes; "" when none.
@@ -168,7 +180,7 @@ func (s ProfileStore) SavePeerNetworkRelays(issuer, accountID, endpointID string
 	if err := os.MkdirAll(s.Path, 0o700); err != nil {
 		return err
 	}
-	return atomicWrite(path, data, 0o600)
+	return writePeerCopy(path, data)
 }
 
 // LoadPeerNetworkRelays reads the persisted relay state of at most limit bytes; nil when none.

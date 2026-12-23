@@ -531,6 +531,15 @@
       },
       "type": "object"
     },
+    "recording_sharing": {
+      "default": "anyone",
+      "description": "Who a recording may be shared with by link: anyone, only chosen people by email, or off; it applies to the shares that exist too.",
+      "examples": [
+        "emails"
+      ],
+      "pattern": "^(anyone|emails|off)$",
+      "type": "string"
+    },
     "rules": {
       "description": "Who may do what on which targets; a deny wins over an allow, what no rule allows is denied, and the order carries no meaning.",
       "examples": [

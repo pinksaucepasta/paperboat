@@ -228,7 +228,8 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	if err != nil {
 		return nil, err
 	}
-	revocationRefresh.events = machineEvents.Subscribe(machineevents.TopicMachineAccess)
+	// A rule that ends a held file or terminal moves the machine's config topic (teams policy_store.go).
+	revocationRefresh.events = machineEvents.Subscribe(machineevents.TopicMachineAccess, machineevents.TopicConfig)
 	reachable := machineEvents.Recovered()
 	authorizationRefresh := serviceGroup{machineEvents, newDaemonEventForwarder(machineEvents, machineID, pushDaemonEvents), &jwksRefreshService{cache: cache}, revocationRefresh}
 	authorizationRefresh = append(authorizationRefresh, newLANRequestService(controlURL, transport, managedSSHIdentity, operationID, machineEvents))
@@ -307,14 +308,14 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 		}
 		sender.updater = updaterClient
 		// The response of this POST carries the policies the server sets (machine services, transfer, capabilities, availability,
-		// recording): their topics (config, recording_policy) send an observation at once, otherwise it is a 4-minute heartbeat
-		// plus a send on change.
+		// recording): the topics of what they are made of (settings, rules, teams and members, private TCP tunnels) send an
+		// observation at once, otherwise it is an hourly heartbeat plus a send on change.
 		ownerStoppedFile, goodbyeFile := environ(OwnerStoppedFileEnv), environ(GoodbyeFileEnv)
 		runtimeObservation = &runtimeObservationService{sender: sender, interval: 10 * time.Second, heartbeat: runtimeObservationHeartbeat, timeout: 10 * time.Second,
 			ownerStopped: func() bool {
 				return ownerStoppedFile != "" && hostdproto.OwnerStoppedAt(ownerStoppedFile) || goodbyeFile != "" && hostdproto.OwnerStoppedAt(goodbyeFile)
 			},
-			wake:         machineEvents.Subscribe(machineevents.TopicConfig, machineevents.TopicRecordingPolicy).Changed(),
+			wake:         machineEvents.Subscribe(machineevents.TopicConfig, machineevents.TopicRecordingPolicy, machineevents.TopicMachineAccess, machineevents.TopicTunnels).Changed(),
 			servicesWake: machineEvents.Subscribe(machineevents.TopicMachineServices).Changed()}
 	}
 	workspaceRoot := environ("PAPERBOAT_WORKSPACE_ROOT")
@@ -396,7 +397,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	{
 		// Not private_routes: it moves for every preview and route of the whole account, and the attachment answer holds
 		// only this machine's edges, previews and tunnels.
-		attachment, attachErr := runtimeattachment.New(runtimeattachment.Config{ControlURL: controlURL.String(), StateRoot: runtimeConfig.StateRoot, Transport: transport, MachineID: machineID, WorkerGeneration: bootState.Generation, InstallationGeneration: uint64(machineRegistration.InstallationGeneration), ListenAddress: listen, Wake: machineEvents.Subscribe(machineevents.TopicPreviews, machineevents.TopicTunnels).Changed()})
+		attachment, attachErr := runtimeattachment.New(runtimeattachment.Config{ControlURL: controlURL.String(), StateRoot: runtimeConfig.StateRoot, Transport: transport, MachineID: machineID, WorkerGeneration: bootState.Generation, InstallationGeneration: uint64(machineRegistration.InstallationGeneration), ListenAddress: listen, Wake: machineEvents.Subscribe(machineevents.TopicPreviews, machineevents.TopicTunnels).Changed(), EdgesChanged: machineEvents.Subscribe(machineevents.TopicEdges).Changed()})
 		if attachErr != nil {
 			return nil, attachErr
 		}
@@ -843,7 +844,7 @@ func writeLocalControlToken(stateRoot string) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(directory, "local-control-token")
-	if err := atomicfile.Write(path, []byte(token), atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1}); err != nil {
+	if err := atomicfile.Write(path, []byte(token), atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true}); err != nil {
 		return "", err
 	}
 	return token, nil
@@ -862,7 +863,7 @@ func writeWorkerLocal(stateRoot, listenAddress string) error {
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return err
 	}
-	return atomicfile.Write(path, body, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
+	return atomicfile.Write(path, body, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true})
 }
 
 func validatedMachineShellUnix(path string) (string, error) {

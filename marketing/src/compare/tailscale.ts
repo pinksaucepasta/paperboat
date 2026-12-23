@@ -27,9 +27,9 @@ export const tailscale: Product = {
   slug: "tailscale",
   label: "Tailscale",
   tagline: "Terminals that are still running when you come back, and secrets on every machine.",
-  description: "Tailscale connects your devices. Paperboat adds terminals that keep running, previews, files and secrets.",
+  description: "Tailscale connects your devices. Paperboat adds terminals that keep running, tunnels, files and secrets.",
   verdict:
-    "Tailscale connects your devices into one private network and leaves the work to the tools you run on it. Paperboat is that work: terminals that keep running, files, secrets, previews and tunnels, and it runs next to Tailscale.",
+    "Tailscale connects your devices into one private network and leaves the work to the tools you run on it. Paperboat is that work: terminals that keep running, files, secrets and tunnels, and it runs next to Tailscale.",
   pickThem: [
     "You need iPhones, iPads and tablets on the network: Tailscale has iOS and Android apps.",
     "You need subnet routers and exit nodes that carry every app's traffic, UDP included.",
@@ -105,7 +105,7 @@ export const tailscale: Product = {
     },
     {
       title: "Public links on your own domains",
-      body: "Previews and permanent tunnels use your domain on every plan, with HTTP/1–3, gRPC, TLS passthrough and raw TCP and UDP, and a request inspector.",
+      body: "Tunnels use your domain on every plan, with HTTP/1–3, gRPC, TLS passthrough and raw TCP and UDP, and a request inspector.",
     },
     {
       title: "Recordings on every plan",
@@ -143,7 +143,7 @@ export const tailscale: Product = {
     },
   ],
   together:
-    "Many people run both. Keep Tailscale for the network: iPhones, UDP, and exit nodes for every app. Use Paperboat on the machines you work on, for terminals that keep running, previews, files and secrets. Paperboat adds no network adapter, so the two don't conflict.",
+    "Many people run both. Keep Tailscale for the network: iPhones, UDP, and exit nodes for every app. Use Paperboat on the machines you work on, for terminals that keep running, tunnels, files and secrets. Paperboat adds no network adapter, so the two don't conflict.",
   cells: cells(sources, {
     terminal_persistent: ["No, a standard SSH session", "ssh"],
     terminal_replay: ["No", "ssh"],
@@ -209,7 +209,7 @@ export const tailscale: Product = {
       text: "Open a Paperboat terminal for work that must outlast the connection, and use pb ssh or the generated SSH host names where you used tailnet addresses.",
     },
     {
-      text: "Replace Funnel links with a preview or a tunnel on your own domain.",
+      text: "Replace Funnel links with a tunnel on your own domain.",
       code: "pb preview 3000",
     },
     {

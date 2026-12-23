@@ -73,7 +73,7 @@ export const readPanel = async (panel) => ({
   records: await panel.$$eval("[data-dns-record]", (e) => e.map((r) => ({ purpose: r.getAttribute("data-dns-record"), status: r.querySelector("[data-dns-status]")?.getAttribute("data-dns-status") ?? null }))),
   copies: await panel.$$eval("button[aria-label^='Copy']", (b) => b.length),
   tunnelLinks: await panel.$$eval('a[href^="/tunnels/"]', (a) => [...new Set(a.map((x) => x.getAttribute("href")))]),
-  usesPreview: (await panel.$$('a[href="/previews"]')).length > 0,
+  previewLinks: await panel.$$eval('a[href^="/previews/"]', (a) => [...new Set(a.map((x) => x.getAttribute("href")))]),
 })
 
 // The header badge must agree with the record pills: the real server decides both, the console must not contradict itself.

@@ -122,7 +122,7 @@ func transferBytes(bytes int64) string {
 const (
 	PublicTCPNeedsPro     = "Public TCP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`). To reach the port privately from your own machines, use the machine's private address (`pb resolve <machine>` shows its 127.100.x.y address)."
 	PublicUDPNeedsPro     = "Public UDP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`)."
-	BrowserPublicNeedsPro = "On the free plan, browser visitors must sign in; APIs and webhooks still pass. Upgrade to Pro for fully public. Or run it on your own edge: self-hosted edges have no plan limits (`pb edge --help`)."
+	BrowserPublicNeedsPro = "On the free plan, a link is open only to you and the people you add. Upgrade to Pro to open it to anyone. Or run it on your own edge: self-hosted edges have no plan limits (`pb edge --help`)."
 )
 
 // PlanLimitRefusal is the plan-limit refusal (machine_limit_reached, preview_limit_reached,
@@ -152,7 +152,7 @@ func planLimitMessage(code string, details map[string]any, billing string) strin
 		case "machine_limit_reached":
 			message = fmt.Sprintf("This workspace's plan allows %d machines. Remove machines you no longer use (`pb machine revoke <machine>`) or upgrade.", int64(limit))
 		case "preview_limit_reached":
-			message = fmt.Sprintf("This workspace's plan allows %d running previews and tunnels. Stop one you no longer need, or upgrade.", int64(limit))
+			message = fmt.Sprintf("This workspace's plan allows %d running tunnels. Stop one you no longer need, or upgrade.", int64(limit))
 		case "public_tcp_limit_reached":
 			message = fmt.Sprintf("This workspace's plan allows %d public TCP tunnels. Stop one you no longer need, upgrade, or run your own tunnel edge (self-hosted tunnels are not limited).", int64(limit))
 		case "public_udp_limit_reached":
@@ -168,12 +168,12 @@ func planLimitMessage(code string, details map[string]any, billing string) strin
 }
 
 // FreeBrowserGateLine is the one line pb prints for a public preview or HTTP tunnel the server marked
-// signin_required_free: what a browser visitor meets, and where to lift it. "" for any other effective access.
+// signin_required_free: who can open it, and where to lift it. "" for any other effective access.
 func FreeBrowserGateLine(effectiveAccess, upgradeURL string) string {
 	if effectiveAccess != "signin_required_free" {
 		return ""
 	}
-	line := "On Free, browser visitors sign in first: you, and the people you add. APIs and webhooks still pass. Fully public on Pro"
+	line := "On Free, only you and the people you add can open it, after signing in. Open it to anyone on Pro"
 	if upgrade := httpURL(upgradeURL); upgrade != "" {
 		return line + ": " + upgrade
 	}
@@ -201,7 +201,7 @@ func httpURL(value any) string {
 // PublicMessage is the authored recovery advice for an audited protocol code, or "".
 // teamLimitNouns names what each team_limit kind counts (server teams.LimitError.Noun).
 var teamLimitNouns = map[string]string{
-	"machine": "machines", "preview": "previews and tunnels", "tunnel": "previews and tunnels", "lazy_policy": "previews and tunnels",
+	"machine": "machines", "preview": "tunnels", "tunnel": "tunnels", "lazy_policy": "tunnels",
 	"terminal_session": "shared terminal sessions", "member": "members", "invitation": "pending invitations", "team": "teams for this account",
 }
 
@@ -220,7 +220,7 @@ func (e *APIError) PublicCode() string {
 }
 
 var publicAPIMessages = map[string]string{
-	"peer_network_too_large":          "This account has more computers than one peer network configuration can carry, so direct and relayed peer connections are off on this computer; exec, terminals and previews keep working through Paperboat. Remove computers you no longer use (`pb machine list`, then `pb machine revoke`).",
+	"peer_network_too_large":          "This account has more computers than one peer network configuration can carry, so direct and relayed peer connections are off on this computer; exec, terminals and tunnels keep working through Paperboat. Remove computers you no longer use (`pb machine list`, then `pb machine revoke`).",
 	"peer_network_conflict":           "This computer's peer network key changed while it was registering. Paperboat retries automatically.",
 	"clock_skew":                      "This computer's clock is off by more than a minute. Paperboat corrects for it and retries. Turn on automatic time (NTP) in the system settings; a clock set back by minutes can keep other machines from connecting to this one until it catches up.",
 	"update_required":                 "This Paperboat version is no longer supported. Run `pb update` to continue.",
@@ -234,9 +234,9 @@ var publicAPIMessages = map[string]string{
 	"browser_terminal_limit_reached":  "This workspace's plan limit for open browser terminals is reached. Close one you no longer need, or upgrade under Billing in the Paperboat console.",
 	"public_tcp_limit_reached":        "This workspace's plan limit for public TCP tunnels is reached. Stop one you no longer need, upgrade under Billing in the Paperboat console, or run your own tunnel edge (self-hosted tunnels are not limited).",
 	"public_udp_limit_reached":        "This workspace's plan limit for public UDP tunnels is reached. Stop one you no longer need, upgrade under Billing in the Paperboat console, or run your own tunnel edge (self-hosted tunnels are not limited).",
-	"preview_limit_reached":           "This workspace's plan limit for running previews and tunnels is reached. Stop one you no longer need, or upgrade under Billing in the Paperboat console.",
-	"preview_ended":                   "This preview has ended or is already permanent (`pb tunnel list`). Share the app again with `pb preview`, or make a tunnel with `pb tunnel create`.",
-	"preview_not_permanent":           "This preview cannot be made permanent: a tunnel does not serve a shared file, and a TCP tunnel has no list of people. Share the app itself with `pb tunnel create`.",
+	"preview_limit_reached":           "This workspace's plan limit for running tunnels is reached. Stop one you no longer need, or upgrade under Billing in the Paperboat console.",
+	"preview_ended":                   "This tunnel has ended or has no time limit any more (`pb tunnel list`). Share the app again with `pb preview` or `pb tunnel create`.",
+	"preview_not_permanent":           "This one cannot be made permanent: a shared file always ends, and a TCP tunnel has no list of people. Share the app itself with `pb tunnel create`.",
 	"tunnel_name_conflict":            "A tunnel with this name already exists. Choose another name.",
 	"conflict":                        "The resource state changed. Refresh it and try again.",
 	"send_mode_changed":               "The recipient's team changed how it receives files during this send. Retry the transfer.",

@@ -602,3 +602,54 @@ func TestNodeWorkerBacksOffWhileRegistrationRefused(t *testing.T) {
 		t.Fatalf("refused while running: last error %v", worker.LastError())
 	}
 }
+
+type refusedCredentialSink struct {
+	refusingNodeSink
+	accepted atomic.Bool
+}
+
+func (s *refusedCredentialSink) Heartbeat(ctx context.Context, observation control.NodeObservation) (control.NodeAnswer, error) {
+	answer, err := s.refusingNodeSink.Heartbeat(ctx, observation)
+	if !s.accepted.Load() {
+		err = &control.RequestFailure{Err: control.ErrControlUnavailable, Cause: control.ErrCredentialRefused}
+	}
+	return answer, err
+}
+
+// A refused credential is asked about less and less often, but at least every maxCredentialWait: every other request of
+// the edge waits for the heartbeat that is accepted again.
+func TestNodeWorkerAsksSoonAfterARefusedCredential(t *testing.T) {
+	manager, _ := node.NewManager(node.New("edge"))
+	sink, pulse := &refusedCredentialSink{}, make(chan time.Time)
+	sink.accepted.Store(true)
+	worker := &NodeWorker{Manager: manager, Sink: sink, Registration: testNodeRegistration(t, "edge", "process"), Pulse: pulse, Interval: 5 * time.Second, Now: func() time.Time { return time.Unix(0, 0) }}
+	if err := worker.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	sink.accepted.Store(false)
+	second := int64(0)
+	run := func(seconds int) int {
+		_, before := sink.counts()
+		for range seconds / 5 {
+			second += 5
+			pulse <- time.Unix(second, 0)
+		}
+		pulse <- time.Unix(second, 0) // the pass before is over; this one is inside its wait
+		_, after := sink.counts()
+		return after - before
+	}
+	if got := run(65); got != 4 { // at 5, 10, 20 and 40 s
+		t.Fatalf("%d heartbeats in the first 65 s, want 4", got)
+	}
+	if got := run(600); got != 20 {
+		t.Fatalf("%d heartbeats in ten minutes, want one every 30 s", got)
+	}
+	sink.accepted.Store(true)
+	run(30)
+	if err := worker.LastError(); err != nil {
+		t.Fatalf("accepted again: %v", err)
+	}
+	if err := worker.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}

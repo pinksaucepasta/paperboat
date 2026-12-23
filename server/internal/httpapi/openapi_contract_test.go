@@ -331,6 +331,7 @@ func TestOpenAPIFreezesPreviewTunnelV1Endpoints(t *testing.T) {
 		"/v1/previews/{preview_id}/readiness":   {"post"},
 		"/v1/previews/{preview_id}/events":      {"get"},
 		"/v1/tunnels":                           {"get", "post"},
+		"/v1/publications":                      {"get"},
 		"/v1/tunnels/{tunnel_id}":               {"get", "patch", "delete"},
 		"/v1/tunnels/{tunnel_id}/pause":         {"post"},
 		"/v1/tunnels/{tunnel_id}/resume":        {"post"},

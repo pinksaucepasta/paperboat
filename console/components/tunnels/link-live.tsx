@@ -5,19 +5,19 @@ import { hostOf } from "@/lib/tunnels"
 import { CopyRow } from "@/components/copy-button"
 import { Button } from "@/components/ui/button"
 
-/** A preview or tunnel that has just come up: its address and who can open it. */
+/** Something that can be opened now: its address and who can open it. */
 export function LinkLive({
-  label,
+  title,
   endpoint,
   who,
   note,
   waiting,
   onDone,
 }: {
-  label: string
+  title: string
   endpoint: string
   who: string
-  note?: string
+  note?: React.ReactNode
   /** What it still waits for, such as an app that does not answer yet. */
   waiting?: string
   onDone: () => void
@@ -25,13 +25,13 @@ export function LinkLive({
   return (
     <div className="flex flex-col items-center gap-3 py-4 text-center">
       <CheckCircleIcon weight="fill" className="size-10 text-success" />
-      <p className="max-w-full font-medium break-words">{label} is live</p>
+      <p className="max-w-full font-medium break-words">{title}</p>
       <CopyRow value={endpoint} className="max-w-full font-mono text-code">
         {/* Whole on a phone too: a port at its end must be readable. */}
         <span className="block break-all whitespace-normal">{hostOf(endpoint)}</span>
       </CopyRow>
       <p className="text-sm text-muted-foreground">{who}</p>
-      {note && <p className="text-xs text-muted-foreground">{note}</p>}
+      {note && <div className="w-full text-xs text-muted-foreground">{note}</div>}
       {waiting && <p className="text-xs text-muted-foreground">{waiting}</p>}
       <div className="mt-1 flex gap-2">
         <Button variant="secondary" size="lg" onClick={onDone}>

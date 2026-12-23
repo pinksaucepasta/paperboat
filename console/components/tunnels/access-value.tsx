@@ -1,9 +1,27 @@
 "use client"
 
-import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { hostOf, patchPreview, patchTunnel, type Preview, type Tunnel } from "@/lib/tunnels"
+import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query"
+import {
+  hostOf,
+  patchPreview,
+  patchTunnel,
+  routesQuery,
+  saveViewerPolicy,
+  viewerPolicyQuery,
+  type Preview,
+  type Tunnel,
+} from "@/lib/tunnels"
 import { errorToast } from "@/components/error-reference"
-import { AudienceChoice, audiences, isGated, useBrowserGated, type Mode } from "@/components/tunnels/free-browser-gate"
+import {
+  AudienceChoice,
+  audiences,
+  isGated,
+  linkAudience,
+  modeFor,
+  useBrowserGated,
+  whoOpens,
+  type Audience,
+} from "@/components/tunnels/free-browser-gate"
 import { AudienceRow } from "@/components/tunnels/link-page"
 import {
   AlertDialog,
@@ -17,71 +35,109 @@ import {
 } from "@/components/ui/alert-dialog"
 import { useShellState } from "@/lib/use-shell-state"
 
-/** Who can open a running preview or tunnel, changed in place; opening it up asks first. */
+/** The people one list lets in, set for every web route of the link: nobody but its owner, or everybody. */
+async function setLists(queryClient: QueryClient, link: Preview | Tunnel, audience: "owner" | "public") {
+  const kind = link.kind === "tunnel" ? ("tunnel" as const) : ("preview" as const)
+  const routes =
+    link.kind === "tunnel"
+      ? (await queryClient.fetchQuery(routesQuery(link.id))).filter((route) => route.protocol === "http").map((route) => route.id)
+      : [link.route_id].filter((id) => id !== undefined)
+  for (const routeId of routes) {
+    const target = { kind, id: link.id, routeId }
+    const policy = await queryClient.fetchQuery({ ...viewerPolicyQuery(target), staleTime: 0 })
+    if (policy.configured && policy.audience !== audience)
+      await saveViewerPolicy(target, { audience, expected_generation: policy.generation })
+  }
+}
+
+/** What changing to it would do, where that deserves a yes: letting more in, or dropping the people listed. */
+function warning(to: Audience, link: Preview | Tunnel): { title: string; text: string; action: string } | undefined {
+  const name = link.kind === "tunnel" ? link.name : "this tunnel"
+  const host = hostOf((link.kind === "tunnel" ? link.stable_endpoint : link.endpoint) ?? "")
+  if (to === "anyone")
+    return {
+      title: `Open ${name} to anyone?`,
+      text: `Anyone with ${host} can reach it without signing in. Only the app’s own login protects it.`,
+      action: "Open to anyone",
+    }
+  if (to === "me" && link.allowed_viewers)
+    return {
+      title: "Only you?",
+      text: `The people you added to ${name} lose access, and the list is emptied.`,
+      action: "Only me",
+    }
+}
+
+/** Who can open a running tunnel, changed in place. */
 export function AccessValue({ link }: { link: Preview | Tunnel }) {
   const queryClient = useQueryClient()
   const workspaceGated = useBrowserGated()
-  const tunnel = link.kind === "tunnel" ? link : null
-  const preview = link.kind === "tunnel" ? null : link
+  const kind = link.kind === "tunnel" ? "tunnel" : "preview"
   // The server's own answer for this link; for a private one, whether making it public would be gated.
   const gated = isGated(link) || (link.access_mode !== "public" && !link.owner_team_id && workspaceGated)
-  const [confirmPublic, setConfirmPublic] = useShellState("tunnels/access-value.tsx:confirmPublic", false)
+  const [asked, setAsked] = useShellState<Audience | undefined>("tunnels/access-value.tsx:asked", undefined)
+  // Chosen, but nobody listed yet: the list below is where the people go.
+  const [inviting, setInviting] = useShellState("tunnels/access-value.tsx:inviting", false)
+  const current = linkAudience(link)
+  const audience = current === "me" && inviting ? "people" : current
   const save = useMutation({
-    mutationFn: async (mode: Mode) => {
-      if (tunnel) await patchTunnel(tunnel, { access_mode: mode })
-      else await patchPreview(link.id, mode)
+    mutationFn: async (to: Audience) => {
+      const access_mode = modeFor[to]
+      if (access_mode !== link.access_mode)
+        await (link.kind === "tunnel" ? patchTunnel(link, { access_mode }) : patchPreview(link.id, access_mode))
+      if (to === "me") await setLists(queryClient, link, "owner")
+      if (to === "anyone") await setLists(queryClient, link, "public")
     },
-    onSuccess: async () => {
-      const kind = tunnel ? "tunnel" : "preview"
+    // Also after an error: the mode may have changed before the list was refused.
+    onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: [kind, link.id] })
-      await queryClient.invalidateQueries({ queryKey: [`${kind}s`] })
+      await queryClient.invalidateQueries({ queryKey: ["tunnels"] })
     },
     onError: (error) => errorToast("Couldn’t change who can open it", error),
   })
-  // A TCP preview is only ever private; an on-demand one takes its access from its policy.
-  const fixed = preview?.target.scheme === "tcp" || preview?.owner_session_kind === "lazy_runtime"
-  const name = tunnel?.name ?? "this preview"
-  const host = hostOf((tunnel ? tunnel.stable_endpoint : preview?.endpoint) ?? "")
+  const choose = (to: Audience) => {
+    setInviting(to === "people")
+    if (to === audience || (to === "people" && link.access_mode === "private")) return
+    if (warning(to, link)) setAsked(to)
+    else save.mutate(to)
+  }
+  // The edge cannot ask who connects to a TCP or UDP port; an on-demand tunnel takes its access from its policy.
+  const scheme = link.target?.scheme
+  const fixed = scheme === "tcp" || scheme === "udp" || (link.kind !== "tunnel" && link.owner_session_kind === "lazy_runtime")
+  const ask = asked && warning(asked, link)
   return (
     <>
       <AudienceRow
-        {...audiences(gated)[link.access_mode]}
+        {...(audience === current ? whoOpens(link) : audiences[audience])}
         choice={
           fixed ? undefined : (
             <AudienceChoice
-              name={link.kind}
-              value={link.access_mode}
+              name={kind}
+              value={audience}
               gated={gated}
-              onChange={(mode) => {
-                if (mode === "public" && mode !== link.access_mode) setConfirmPublic(true)
-                else if (mode !== link.access_mode) save.mutate(mode)
-              }}
+              onChange={choose}
               disabled={save.isPending}
               upgradeUrl={link.upgrade_url}
-              team={Boolean(link.owner_team_id) || link.access_mode === "team"}
+              team={Boolean(link.owner_team_id)}
             />
           )
         }
       />
-      <AlertDialog open={confirmPublic} onOpenChange={setConfirmPublic}>
+      <AlertDialog open={Boolean(ask)} onOpenChange={(open) => !open && setAsked(undefined)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{gated ? `Open ${name} to APIs and webhooks?` : `Make ${name} public?`}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {gated
-                ? `APIs and webhooks reach ${host} without signing in. In a browser, only you and people you add can open it.`
-                : `Anyone with ${host} can reach this service without signing in. Only the app’s own login protects it.`}
-            </AlertDialogDescription>
+            <AlertDialogTitle>{ask?.title}</AlertDialogTitle>
+            <AlertDialogDescription>{ask?.text}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
-                setConfirmPublic(false)
-                save.mutate("public")
+                setAsked(undefined)
+                save.mutate(asked!)
               }}
             >
-              {gated ? "Open" : "Make public"}
+              {ask?.action}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -577,6 +577,20 @@ func TestDefaultAccess(t *testing.T) {
 	}
 }
 
+// A workspace that sets nothing may share a recording with anyone.
+func TestRecordingShares(t *testing.T) {
+	for src, want := range map[string]string{
+		`{}`:                              RecordingSharingAnyone,
+		`{"recording_sharing": "emails"}`: RecordingSharingEmails,
+		`{"recording_sharing": "off"}`:    RecordingSharingOff,
+	} {
+		d, errs := Parse([]byte(src))
+		if len(errs) > 0 || d.RecordingShares() != want {
+			t.Errorf("%s: %q %v, want %q", src, d.RecordingShares(), errs, want)
+		}
+	}
+}
+
 // The rules that name a preview apply to the tunnel it was made permanent as, a deny over a broader allow above all.
 func TestPreviewRulesApplyToThePermanentTunnel(t *testing.T) {
 	inv := team()

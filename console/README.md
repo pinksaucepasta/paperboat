@@ -33,7 +33,7 @@ server contract changes.
   The relay enforces the console origin on writes and attaches the CSRF token server-side; the
   control plane authenticates and authorizes every call.
 - **Machine scope** — machine-scoped sections keep the selected machine in `?machine=<id>`, so links
-  from a machine page (`/previews?machine=…`) and the header picker share one source of truth.
+  from a machine page (`/tunnels?machine=…`) and the header picker share one source of truth.
 
 ## Browser terminal
 

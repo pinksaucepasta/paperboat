@@ -35,7 +35,7 @@ var (
 	ErrConflict        = errors.New("domain is verified in another workspace")
 	ErrNotFound        = errors.New("domain not found")
 	ErrForbidden       = errors.New("only team owners and admins add or remove team domains")
-	ErrInUse           = errors.New("domain is used by tunnels or previews")
+	ErrInUse           = errors.New("domain is used by tunnels")
 	ErrNotCovered      = errors.New("hostname is not under a domain of this workspace")
 	ErrNotVerified     = errors.New("domain is not verified yet")
 	ErrUnavailable     = errors.New("workspace domains are not configured on this server")
@@ -62,7 +62,7 @@ type Record struct {
 	Name     string `json:"name"`
 	Type     string `json:"type"`
 	Value    string `json:"value"`
-	Purpose  string `json:"purpose"` // verification, routing or apex_routing
+	Purpose  string `json:"purpose"` // verification, routing, apex_routing or port_routing
 	Required bool   `json:"required"`
 	// Status is RecordVerified, RecordWrongAddress, RecordMissing, RecordPending or RecordNotChecked.
 	Status         string   `json:"record_status"`
@@ -80,6 +80,7 @@ type Use struct {
 	Hostname         string `json:"hostname"`
 	DomainBindingID  string `json:"domain_binding_id"`
 	CertificateState string `json:"certificate_state"`
+	portEndpoint     string // the own address of a TCP or UDP tunnel
 }
 
 type Failure struct {
@@ -366,7 +367,7 @@ func listUses(ctx context.Context, q *dbsqlc.Queries, ids []string) (map[string]
 	out := map[string][]Use{}
 	for _, r := range rows {
 		out[r.WorkspaceDomainID] = append(out[r.WorkspaceDomainID], Use{Kind: r.Kind, ID: r.ResourceID, Name: r.ResourceName,
-			Hostname: r.Hostname, DomainBindingID: r.DomainID, CertificateState: r.CertificateState})
+			Hostname: r.Hostname, DomainBindingID: r.DomainID, CertificateState: r.CertificateState, portEndpoint: r.PortEndpoint})
 	}
 	return out, nil
 }
@@ -426,7 +427,7 @@ func (s *Service) views(ctx context.Context, account string, rows []dbsqlc.Works
 	}
 	out := make([]View, 0, len(rows))
 	for _, r := range rows {
-		records, err := s.Records(ctx, r, apex[r.ID])
+		records, err := s.Records(ctx, r, apex[r.ID], uses[r.ID])
 		if err != nil {
 			return nil, err
 		}
@@ -442,8 +443,9 @@ func (s *Service) views(ctx context.Context, account string, rows []dbsqlc.Works
 
 // Records are the DNS records to add: the verification CNAME (required) and the routing records to the
 // workspace's edges, for every name under the domain and for the domain itself, required only when a tunnel
-// or preview uses the domain itself (apexUsed).
-func (s *Service) Records(ctx context.Context, row dbsqlc.WorkspaceDomain, apexUsed bool) ([]Record, error) {
+// or preview uses the domain itself (apexUsed). On managed edges a name with a TCP or UDP port among uses has a record
+// of its own.
+func (s *Service) Records(ctx context.Context, row dbsqlc.WorkspaceDomain, apexUsed bool, uses []Use) ([]Record, error) {
 	challenge, err := tunnelcert.WorkspaceChallengeTarget(row.ChallengeReference, row.Hostname, s.cfg.ChallengeZone)
 	if err != nil {
 		return nil, err
@@ -456,8 +458,37 @@ func (s *Service) Records(ctx context.Context, row dbsqlc.WorkspaceDomain, apexU
 	for _, target := range targets {
 		records = append(records, Record{Name: "*." + row.Hostname, Type: publicationdns.DomainRecordType(target, "*."+row.Hostname, "generic"), Value: target, Purpose: "routing", Required: true})
 	}
+	ports, err := s.portRecords(targets, uses)
+	if err != nil {
+		return nil, err
+	}
+	for _, port := range ports {
+		apexUsed = apexUsed && port.Name != row.Hostname // a name has one CNAME
+	}
+	records = append(records, ports...)
 	for _, target := range targets {
 		records = append(records, Record{Name: row.Hostname, Type: publicationdns.DomainRecordType(target, row.Hostname, "generic"), Value: target, Purpose: "apex_routing", Required: apexUsed})
+	}
+	return records, nil
+}
+
+// portRecords point the names of TCP and UDP tunnels at the tunnel's own address. Managed edges serve a port only where its
+// tunnel is, so the routing target of web names, which any edge answers, will not do. A name that several tunnels share
+// follows the first. Self-hosted names need none: the routing records already name every edge of the pair.
+func (s *Service) portRecords(targets []string, uses []Use) ([]Record, error) {
+	if !slices.Equal(targets, []string{RoutingTarget(s.cfg.RoutingBase)}) {
+		return nil, nil
+	}
+	var records []Record
+	for _, use := range uses {
+		if use.portEndpoint == "" || slices.ContainsFunc(records, func(r Record) bool { return r.Name == use.Hostname }) {
+			continue
+		}
+		target, err := publicationdns.Target(use.portEndpoint, "")
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, Record{Name: use.Hostname, Type: publicationdns.DomainRecordType(target, use.Hostname, "generic"), Value: target, Purpose: portRouting, Required: true})
 	}
 	return records, nil
 }

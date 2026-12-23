@@ -14,7 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-func TestRolledUpBandwidthHistoryReadsTheSameAsTheRawRowsPostgres(t *testing.T) {
+func TestOldBandwidthHistoryReadsTheSameWithoutItsReportsPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
 		t.Skip("isolated PostgreSQL required")
@@ -43,7 +43,7 @@ func TestRolledUpBandwidthHistoryReadsTheSameAsTheRawRowsPostgres(t *testing.T) 
 	}
 	exec(`INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@usage.invalid','active')`, user)
 	t.Cleanup(func() {
-		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM resource_bandwidth_events WHERE workspace_id=$1`, workspaceID)
+		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM bandwidth_events WHERE workspace_hash=hashtextextended($1,0)`, workspaceID)
 		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM users WHERE id=$1`, user)
 	})
 	// Two old hours (older than the exact window) and one recent hour. The traffic_hourly trigger counts direct rows once, as written.
@@ -65,8 +65,7 @@ func TestRolledUpBandwidthHistoryReadsTheSameAsTheRawRowsPostgres(t *testing.T) 
 		if r.actor != "" {
 			actor = r.actor
 		}
-		exec(`INSERT INTO resource_bandwidth_events(operation_id,workspace_id,resource_kind,resource_id,resource_name,mode,hosting,upload_bytes,download_bytes,interval_start,interval_end,actor_account_id)
-VALUES($1,$2,'preview',$3,$3||'-'||$1,$4,'managed',$5,$6,$7,$8,$9)`, suffix+string(rune('a'+i)), workspaceID, r.resource, r.mode, r.up, r.down, r.at.Add(-30*time.Second), r.at, actor)
+		exec(`SELECT record_bandwidth($1,$2,'preview',$3,$3||'-'||$1,'','','',$4,'managed','','',$5,$6,$7,$8,$9)`, suffix+string(rune('a'+i)), workspaceID, r.resource, r.mode, r.up, r.down, r.at.Add(-30*time.Second), r.at, actor)
 	}
 	service := New(store)
 	read := func(start, end time.Time, actor string) string {
@@ -88,7 +87,8 @@ VALUES($1,$2,'preview',$3,$3||'-'||$1,$4,'managed',$5,$6,$7,$8,$9)`, suffix+stri
 		}
 		return up
 	}
-	windows := [][2]time.Time{{old, old.Add(2 * time.Hour)}, {old, old.Add(time.Hour)}, {old.Add(time.Hour), old.Add(2 * time.Hour)}, {old.Add(-time.Hour), now}}
+	// The last two start or end inside an old hour: its row counts whole, where its last report ended.
+	windows := [][2]time.Time{{old, old.Add(2 * time.Hour)}, {old, old.Add(time.Hour)}, {old.Add(time.Hour), old.Add(2 * time.Hour)}, {old.Add(-time.Hour), now}, {old.Add(6 * time.Minute), old.Add(80 * time.Minute)}, {old.Add(10 * time.Minute), now}}
 	before := make([]string, len(windows))
 	for i, w := range windows {
 		before[i] = read(w[0], w[1], "")
@@ -96,29 +96,28 @@ VALUES($1,$2,'preview',$3,$3||'-'||$1,$4,'managed',$5,$6,$7,$8,$9)`, suffix+stri
 	memberBefore, trafficBefore := read(old, old.Add(2*time.Hour), user), traffic()
 
 	cfg := config.Default().Retention
-	cfg.Batch = 3 // an hour's rows span several batches
+	cfg.Batch = 3
 	for pass := 0; pass < 2; pass++ {
 		if _, err := retention.Run(ctx, store, cfg); err != nil {
 			t.Fatal(err)
 		}
 	}
-	var left, rolled int
-	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*),count(*) FILTER (WHERE operation_id LIKE 'rollup:%') FROM resource_bandwidth_events WHERE workspace_id=$1`, workspaceID).Scan(&left, &rolled); err != nil {
+	var left int
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM bandwidth_reports WHERE workspace_hash=hashtextextended($1,0)`, workspaceID).Scan(&left); err != nil {
 		t.Fatal(err)
 	}
-	// r1 hour 0, r1 hour 1, r2 without member, r2 with member, plus the recent raw row.
-	if left != 5 || rolled != 4 {
-		t.Fatalf("rows = %d (%d rolled), want 5 (4 rolled): old rows merge per hour and member, recent rows stay", left, rolled)
+	if left != 1 {
+		t.Fatalf("%d reports left, want only the recent one", left)
 	}
 	for i, w := range windows {
 		if got := read(w[0], w[1], ""); got != before[i] {
-			t.Fatalf("window %d reads differently after the rollup:\nbefore %s\nafter  %s", i, before[i], got)
+			t.Fatalf("window %d reads differently after retention:\nbefore %s\nafter  %s", i, before[i], got)
 		}
 	}
 	if got := read(old, old.Add(2*time.Hour), user); got != memberBefore {
-		t.Fatalf("member filter reads differently after the rollup:\nbefore %s\nafter  %s", memberBefore, got)
+		t.Fatalf("member filter reads differently after retention:\nbefore %s\nafter  %s", memberBefore, got)
 	}
 	if got := traffic(); got != trafficBefore {
-		t.Fatalf("operator direct traffic changed from %d to %d: rolled rows were counted again", trafficBefore, got)
+		t.Fatalf("operator direct traffic changed from %d to %d", trafficBefore, got)
 	}
 }

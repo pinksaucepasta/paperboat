@@ -333,7 +333,7 @@ func TestPreviewSessionLimitIsTypedAndNamed(t *testing.T) {
 	if got.Code != "preview_session_limit_reached" || got.Category != "conflict" || got.StateChanged != false || got.Recovery == "" {
 		t.Fatalf("classified = %+v", got)
 	}
-	if !strings.Contains(got.Message, "most previews") || strings.Contains(got.Message, "restarting") {
+	if !strings.Contains(got.Message, "most temporary tunnels") || strings.Contains(got.Message, "restarting") {
 		t.Fatalf("message = %q", got.Message)
 	}
 	other := classifyCLIJSONError(previewFailure(ErrPreviewOwnerSessionUnavailable.Error(), ErrPreviewOwnerSessionUnavailable, context.DeadlineExceeded))

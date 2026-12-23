@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/originhealth"
+	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"net/http"
@@ -28,6 +29,9 @@ import (
 
 // engineTunnelPoll is how often the list is refetched without a tunnels event.
 const engineTunnelPoll = machineevents.DefaultFallbackInterval
+
+// engineTunnelRetry is how soon it is fetched again after a pass that failed.
+const engineTunnelRetry = time.Minute
 
 // TunnelEndpointsServed reports whether every edge of the latest attachment serves this agent's
 // tunnels as endpoint routes, and a channel closed when that changes.
@@ -260,8 +264,8 @@ func (e *EngineTunnels) Shutdown(ctx context.Context) error {
 
 func (e *EngineTunnels) run(ctx context.Context) {
 	defer e.stopAll()
-	ticker := time.NewTicker(engineTunnelPoll)
-	defer ticker.Stop()
+	again := time.NewTimer(engineTunnelPoll)
+	defer again.Stop()
 	var events <-chan struct{}
 	if e.Events != nil {
 		events = e.Events.Changed()
@@ -271,6 +275,11 @@ func (e *EngineTunnels) run(ctx context.Context) {
 		served, servedChanged := e.Service.TunnelEndpointsServed()
 		hubs, hubsChanged := e.Service.Hubs()
 		e.pass(ctx, &fetch, served, hubs)
+		wait := engineTunnelPoll
+		if fetch.due(served) || e.passFailed.Load() || e.undecodable.Load() {
+			wait = engineTunnelRetry
+		}
+		again.Reset(backoff.Spread(wait))
 		select {
 		case <-ctx.Done():
 			return
@@ -278,7 +287,7 @@ func (e *EngineTunnels) run(ctx context.Context) {
 			fetch.ask()
 		case <-events:
 			fetch.ask()
-		case <-ticker.C:
+		case <-again.C:
 			fetch.ask()
 		case <-hubsChanged:
 		}

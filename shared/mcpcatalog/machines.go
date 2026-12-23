@@ -81,9 +81,9 @@ func machineTools() []Tool {
 				return strings.Join(changes, " ")
 			}, updateMachine),
 		New(Tool{Name: "machine_revoke", Title: "Remove a machine", Toolset: "machines", Kind: Destroy, Idempotent: true, Scope: connectScope,
-			Description: "Disconnect a machine from Paperboat for good: its sessions, previews and tunnels end, and it must be paired again to come back. Needs the person's approval."}, nil,
+			Description: "Disconnect a machine from Paperboat for good: its sessions and tunnels end, and it must be paired again to come back. Needs the person's approval."}, nil,
 			func(in machineInput, names Names) string {
-				return "Remove " + names.Machine(in.Machine) + " from Paperboat. Its sessions, previews and tunnels end, and it must be paired again to come back."
+				return "Remove " + names.Machine(in.Machine) + " from Paperboat. Its sessions and tunnels end, and it must be paired again to come back."
 			},
 			func(ctx context.Context, c *Caller, in machineInput) (any, error) {
 				machine, err := c.machine(ctx, in.Machine)
