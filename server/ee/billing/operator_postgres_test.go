@@ -133,6 +133,9 @@ func TestNewServerFillsItsCataloguePostgres(t *testing.T) {
 	// One price is in Stripe already, as after a lost database: it is found, not made again.
 	stripe.byKey["paperboat-pro-month"] = billing.StripePrice{ID: "price_found_" + stripe.prefix, ProductID: "paperboat_pro", Currency: "usd", Interval: "month", UnitAmount: 900, Active: true}
 
+	// An add-on found at another amount than the settings name is made anew.
+	stripe.byKey["paperboat-addon-sso-month"] = billing.StripePrice{ID: "price_old_" + stripe.prefix, ProductID: "paperboat_addon_sso", Currency: "usd", Interval: "month", UnitAmount: 1, Active: true}
+
 	// Two servers start at once.
 	var wait sync.WaitGroup
 	for range 2 {
@@ -153,7 +156,7 @@ func TestNewServerFillsItsCataloguePostgres(t *testing.T) {
 			t.Errorf("the catalogue has no %s", code)
 		}
 	}
-	if len(first) != len(want) || first["pro-month"] != "price_found_"+stripe.prefix || len(stripe.made) != len(want)-1 {
+	if len(first) != len(want) || first["pro-month"] != "price_found_"+stripe.prefix || first["addon-sso-month"] == "price_old_"+stripe.prefix || len(stripe.made) != len(want)-1 {
 		t.Fatalf("catalogue %v, %d prices made; want %d products and only the missing prices made", first, len(stripe.made), len(want))
 	}
 	if !slices.Contains(stripe.portals["bpc_personal"], first["pro-year"]) || !slices.Contains(stripe.portals["bpc_team"], first["team-year"]) || len(stripe.portals["bpc_personal"]) != 2 {
@@ -287,6 +290,17 @@ func TestAdminChangesAPlanPostgres(t *testing.T) {
 	now := catalogue(t, store)
 	if now["pro-month"] != "" || now["pro-month-2"] != stripe.byKey["paperboat-pro-month"].ID || !slices.Contains(stripe.portals["bpc_personal"], now["pro-month-2"]) || len(stripe.portals["bpc_personal"]) != 2 {
 		t.Fatalf("on sale %v, billing page %v", now, stripe.portals)
+	}
+	// Once with a key of the other mode and back: the changed price is on sale again, not the first one.
+	live := newCatalogueStripe("live" + x)
+	live.live = true
+	for _, mode := range []*catalogueStripe{live, stripe} {
+		if err := billing.NewCatalogueService(store, mode, config.Default().Business, testPortals).Ensure(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if on := catalogue(t, store); on["pro-month"] != "" || on["pro-month-2"] != mode.byKey["paperboat-pro-month"].ID || mode.byKey["paperboat-pro-month"].UnitAmount != 1000 {
+			t.Fatalf("live=%v: on sale %v, want Pro at $10 (%+v)", mode.live, on, mode.byKey["paperboat-pro-month"])
+		}
 	}
 	if got := plans()[limits.Pro]; *got.PriceMonth != 1000 || got.Limits.Machines != 2000 {
 		t.Fatalf("after a new start Pro is %+v", got)

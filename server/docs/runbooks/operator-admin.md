@@ -264,7 +264,8 @@ a conflict or an uncertain provider operation.
 
 A server with a Stripe key fills its own catalogue: once a minute it looks for each price it has none for (Pro and Team, a month
 and a year; the SSO and SCIM add-ons; the 100 GB top-up) in Stripe by its lookup key (`paperboat-pro-month`), creates what is
-missing with the starting price (`server/ee/billing/catalogue.go`), and stores it. What is stored is never changed again. The test
+missing with the starting price (`server/ee/billing/catalogue.go`), and stores it. What is stored is never changed again: the add-on prices in the settings
+(`business.sso_addon_cents` and the others) count only until the server has them. The test
 mode and the live mode have separate prices. The key needs Products: Write, Prices: Write and Customer portal: Write; a missing one
 is named in the log (`catalogue_ensure_failed`) and the rest of the server runs.
 

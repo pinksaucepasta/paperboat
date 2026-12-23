@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -146,7 +147,7 @@ func (c HTTPStripeClient) CreatePrice(ctx context.Context, in NewStripePrice, ke
 	err := c.do(ctx, http.MethodGet, "/v1/products/"+url.PathEscape(in.ProductID), "", nil, &product)
 	var missing StripeAPIError
 	if errors.As(err, &missing) && missing.StatusCode == http.StatusNotFound {
-		err = c.do(ctx, http.MethodPost, "/v1/products", "paperboat-product-"+in.ProductID, url.Values{"id": {in.ProductID}, "name": {in.ProductName}}, &product)
+		err = c.do(ctx, http.MethodPost, "/v1/products", "paperboat-product-"+in.ProductID+"-"+thisHour(), url.Values{"id": {in.ProductID}, "name": {in.ProductName}}, &product)
 	}
 	if err != nil {
 		return StripePrice{}, needs("Products: Write", err)
@@ -246,7 +247,7 @@ func (s *CatalogueService) Ensure(ctx context.Context) error {
 		have := false
 		for _, v := range stored {
 			if o.sells(v) {
-				have = have || v.live == live
+				have = have || v.active && v.live == live
 				if other.code == "" || v.active {
 					other = v
 				}
@@ -255,7 +256,7 @@ func (s *CatalogueService) Ensure(ctx context.Context) error {
 		if have {
 			continue
 		}
-		if other.code != "" { // only a price of the other mode: the same price is made in this one
+		if other.code != "" { // on sale in the other mode only: the same price is found or made in this one
 			o.Cents = other.cents
 			replaces[o.Code] = other
 		}
@@ -268,12 +269,12 @@ func (s *CatalogueService) Ensure(ctx context.Context) error {
 		}
 		for _, o := range missing {
 			price, ok := found[o.lookupKey()]
-			if !ok {
-				if price, err = s.stripe.CreatePrice(ctx, o.newPrice(o.Cents), fmt.Sprintf("paperboat-catalogue-%s-%d", o.Code, o.Cents)); err != nil {
+			if !ok || o.CatalogType == AddonCatalog && price.UnitAmount != o.Cents {
+				if price, err = s.stripe.CreatePrice(ctx, o.newPrice(o.Cents), fmt.Sprintf("paperboat-catalogue-%s-%d-%s", o.Code, o.Cents, thisHour())); err != nil {
 					return err
 				}
 			}
-			if price.Interval != o.Interval || o.CatalogType == AddonCatalog && price.UnitAmount != o.Cents {
+			if price.Interval != o.Interval {
 				return fmt.Errorf("the Stripe price %s does not fit: it is %d cents, %s", o.lookupKey(), price.UnitAmount, price.Interval)
 			}
 			if old, ok := replaces[o.Code]; ok {
@@ -290,6 +291,9 @@ func (s *CatalogueService) Ensure(ctx context.Context) error {
 	}
 	return s.syncPortals(ctx)
 }
+
+// thisHour ends an idempotency key: Stripe repeats its answer for a day, a failure too.
+func thisHour() string { return time.Now().UTC().Format("2006010215") }
 
 func (o offer) newPrice(cents int64) NewStripePrice {
 	return NewStripePrice{ProductID: o.Product, ProductName: o.ProductName, LookupKey: o.lookupKey(), Interval: o.Interval, Cents: cents}
