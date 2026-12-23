@@ -124,6 +124,9 @@ const nextConfig: NextConfig = {
     ]
   },
   experimental: {
+    // The shared parts are many small files, and the default merging put the same ones into several chunks (up to 54 kB
+    // more a page). With these the browser fetches only the parts of a merged chunk it does not have yet.
+    turbopackChunking: { generateComponentChunks: true, minComponentChunkSize: 5000, minChunkSize: 25000 },
     // Set by `next upgrade --agent=security` (16.4.0 → 16.4.2, security advisory).
     agentUpgrade: "security",
     // The persisted dev cache served stale CSS and kept re-emitting the client entry,
