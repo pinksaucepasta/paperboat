@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 )
 
 type publicTCPAuthorityFixture struct {
@@ -73,7 +74,16 @@ func (f *publicTCPAuthorityFixture) Snapshot(context.Context) ([]connectorprotoc
 func (f *publicTCPAuthorityFixture) ResolveDecision(_ context.Context, d connectorprotocol.IngressDecision) (connectorprotocol.IngressDecision, error) {
 	return d, nil
 }
+
+// testPort is a public port in the region the decisions of these tests come in on.
+func testPort(port uint16) nodemesh.EntryPort { return nodemesh.EntryPort{Entry: "test", Port: port} }
+
 func (f *publicTCPAuthorityFixture) set(d ...connectorprotocol.IngressDecision) {
+	for i := range d {
+		if b := &d[i].Binding; b.Entry == "" && (b.Protocol == "tcp" || b.Protocol == "udp") {
+			b.Entry = "test"
+		}
+	}
 	f.mu.Lock()
 	f.decisions = d
 	f.mu.Unlock()
@@ -81,7 +91,7 @@ func (f *publicTCPAuthorityFixture) set(d ...connectorprotocol.IngressDecision) 
 
 func publicTCPListenerDecision(port int, listener string) connectorprotocol.IngressDecision {
 	now := time.Now().UTC()
-	return connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_1", AccountID: "account_1", TunnelID: "tunnel_1", Lifecycle: "durable", ResourceGeneration: 1, RouteID: "route_1", RouteGeneration: 1, TargetID: "route_1", TargetGeneration: 1, HostID: "host_1", InstallationGeneration: 1, Audience: "public", ConnectionMethod: "edge", Protocol: "tcp", Hostname: "11111111-1111-4111-8111-111111111111.tunnels.example.test", OriginScheme: "tcp", OriginAddress: "127.0.0.1:5432", TLSVerification: "not_applicable", PublicationID: "route_1", PublicationGeneration: 1, ListenerID: listener, PublicPort: uint16(port)}, DecisionID: "decision_1", PolicyGeneration: 1, EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_12345678", ConnectorID: "connector_1", SessionID: "session_1", ProcessGeneration: 1, ConfigGeneration: 1, AssignmentGeneration: 1, Action: "view", IssuedAt: now, ExpiresAt: now.Add(9 * time.Second)}
+	return connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_1", AccountID: "account_1", TunnelID: "tunnel_1", Lifecycle: "durable", ResourceGeneration: 1, RouteID: "route_1", RouteGeneration: 1, TargetID: "route_1", TargetGeneration: 1, HostID: "host_1", InstallationGeneration: 1, Audience: "public", ConnectionMethod: "edge", Protocol: "tcp", Hostname: "11111111-1111-4111-8111-111111111111.tunnels.example.test", OriginScheme: "tcp", OriginAddress: "127.0.0.1:5432", TLSVerification: "not_applicable", PublicationID: "route_1", PublicationGeneration: 1, ListenerID: listener, PublicPort: uint16(port), Entry: "test"}, DecisionID: "decision_1", PolicyGeneration: 1, EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_12345678", ConnectorID: "connector_1", SessionID: "session_1", ProcessGeneration: 1, ConfigGeneration: 1, AssignmentGeneration: 1, Action: "view", IssuedAt: now, ExpiresAt: now.Add(9 * time.Second)}
 }
 
 func TestPublicTCPListenersBindPersistAndWithdrawExactReservation(t *testing.T) {

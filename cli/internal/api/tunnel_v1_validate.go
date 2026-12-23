@@ -242,7 +242,8 @@ func validateTunnelRouteInput(in TunnelRouteInput, allowDefaults bool) error {
 	}
 	publicPort := in.Protocol == "tcp" || in.Protocol == "udp" || in.Protocol == "tls"
 	// A request for a route at the tunnel's own address names no host: the server owns the tunnel's managed hostname.
-	serverNamed := allowDefaults && (publicPort || in.Protocol == "http") && in.HostMatch.Type == "managed_exact" && in.HostMatch.Hostname == ""
+	// A response names none for a port whose region is gone.
+	serverNamed := (allowDefaults && (publicPort || in.Protocol == "http") || in.Protocol == "tcp" || in.Protocol == "udp") && in.HostMatch.Type == "managed_exact" && in.HostMatch.Hostname == ""
 	if err := validateHostMatch(in.HostMatch); err != nil && !serverNamed {
 		return err
 	}

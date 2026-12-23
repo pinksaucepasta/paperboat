@@ -1116,6 +1116,7 @@ child
 chmod
 choose
 choose_another_name
+choose_another_region
 choose_another_subdomain
 choose_different_domain
 choose_different_hostname
@@ -1723,6 +1724,7 @@ default
 default_access
 default_branch
 default_browser_domain
+default_hostname
 default_inbound_action
 default_lifetime_days
 default_route
@@ -4761,6 +4763,7 @@ operator_infrastructure_operations_pkey
 operator_mfa
 operator_mfa_reset
 operator_region_replaced
+operator_regions_label
 operator_result_unavailable
 operator_revoked
 operator_sessions
@@ -5788,9 +5791,7 @@ public_keys
 public_listener_capacity
 public_port
 public_refused
-public_tcp
 public_tcp_idle_timeout
-public_tcp_limit_reached
 public_tcp_listener
 public_tcp_listener_failed
 public_tcp_listener_id
@@ -5800,10 +5801,8 @@ public_tcp_reconcile
 public_tcp_reconcile_failed
 public_tcp_stream
 public_tcp_stream_failed
-public_udp
 public_udp_channel
 public_udp_clients
-public_udp_limit_reached
 public_udp_packets_refused
 public_wildcard
 publication
@@ -5923,6 +5922,8 @@ raw_frames
 raw_missing
 raw_too_large
 raw_truncated
+raw_tunnels
+raw_tunnels_limit_reached
 rcode
 re-authentication
 re-enrol
@@ -6166,10 +6167,13 @@ refused_total
 refuses
 refusing
 region
+region_down
 region_exists
 region_id
 region_in_use
 region_name
+region_name_taken
+region_not_available
 region_not_found
 region_write
 regional
@@ -8131,6 +8135,8 @@ tunnel_origin_unreachable
 tunnel_paused
 tunnel_pending
 tunnel_private_tcp
+tunnel_public_ports
+tunnel_public_ports_owner
 tunnel_routes
 tunnel_routes_id_tunnel_unique
 tunnel_routes_public_listener_capacity_check

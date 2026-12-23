@@ -8,7 +8,7 @@ value with `limits.SetForTest`.
 Free and pro have no teams: team members, invitations and seats are 0 there and the overview of a
 personal workspace omits them. A team workspace is always on the team plan.
 
-`config.PlanLimits` (machines, publications, browser terminals, viewers, public TCP, SDK, fair use)
+`config.PlanLimits` (machines, publications, browser terminals, viewers, TCP and UDP tunnels, SDK, fair use)
 remains the self-hosted override layer; its defaults come from here.
 
 ## Client-enforced caps (phase B, done)

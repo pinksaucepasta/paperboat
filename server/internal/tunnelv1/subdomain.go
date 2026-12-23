@@ -71,9 +71,8 @@ type SubdomainCheck struct {
 	Domain string `json:"domain,omitempty"`
 }
 
-// selfHostedAddressMessage is what a self-hosted workspace's tunnel answers to an address change: where its address
-// is set instead.
-const selfHostedAddressMessage = "This tunnel is served on your own domain, so it has no Paperboat address to change. " +
+// FixedAddressMessage is what a tunnel without a managed name answers to an address change: where its address is set instead.
+const FixedAddressMessage = "This tunnel has no Paperboat name to change: it is served on your own domain, or its address is its region and port. " +
 	"Add a hostname under a verified workspace domain instead: pb domain add, pb domain verify, then pb tunnel domain add <tunnel> <hostname> --route <route>."
 
 // addressHost is label under the base domain of a tunnel's current stable endpoint (https://<label>.<base>);
@@ -118,16 +117,19 @@ func (s *Service) checkNewSubdomain(ctx context.Context, account, label, protoco
 	if err != nil {
 		return SubdomainCheck{}, err
 	}
+	if publicPortProtocol(protocol) {
+		return SubdomainCheck{Subdomain: label, Reason: "unavailable", Message: FixedAddressMessage}, nil
+	}
 	check, err := s.repository.CheckNewAddress(ctx, account, label+"."+domain)
 	if err != nil {
 		return SubdomainCheck{}, err
 	}
 	result := SubdomainCheck{Subdomain: label}
-	if !check.SelfHosted {
+	if !check.Fixed {
 		result.Domain = domain
 	}
 	if label == "" {
-		result.Available = !check.SelfHosted
+		result.Available = !check.Fixed
 		return result, nil
 	}
 	if s.usableLabel(&result) {
@@ -169,8 +171,8 @@ func (s *Service) usableLabel(result *SubdomainCheck) bool {
 // settle puts what the stored addresses say into the answer.
 func (result *SubdomainCheck) settle(check AddressCheck) {
 	switch {
-	case check.SelfHosted:
-		result.Reason, result.Message = "unavailable", selfHostedAddressMessage
+	case check.Fixed:
+		result.Reason, result.Message = "unavailable", FixedAddressMessage
 	case check.Current:
 		result.Reason, result.Message = "current", "This is already the tunnel's address."
 	case !check.Free:
