@@ -204,7 +204,7 @@ func RevokeTx(ctx context.Context, tx *db.Tx, actor, workspaceID, grantID string
 
 // GrantsTx lists the workspace's grants, running ones first and then the latest that ended, at most 200.
 func GrantsTx(ctx context.Context, tx *db.Tx, workspaceID string) ([]Grant, error) {
-	rows, err := tx.Query(ctx, `SELECT id,workspace_id,kind,amount,ends_at,reason,created_by,created_at,revoked_at,(`+runningGrant+`) FROM billing_workspace_grants WHERE workspace_id=$1 ORDER BY (`+runningGrant+`) DESC,created_at DESC LIMIT 200`, workspaceID)
+	rows, err := tx.Query(ctx, `SELECT id,workspace_id,kind,amount,ends_at,reason,coalesce((SELECT a.email FROM operator_accounts a WHERE a.id=created_by),created_by),created_at,revoked_at,(`+runningGrant+`) FROM billing_workspace_grants WHERE workspace_id=$1 ORDER BY (`+runningGrant+`) DESC,created_at DESC LIMIT 200`, workspaceID)
 	if err != nil {
 		return nil, err
 	}

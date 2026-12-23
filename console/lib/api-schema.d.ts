@@ -5249,26 +5249,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/overview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Operator overview
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
-         */
-        get: operations["get_v1_admin_overview"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/admin/accounts": {
         parameters: {
             query?: never;
@@ -5277,7 +5257,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Operator accounts
+         * Users, newest first
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_accounts"];
@@ -5297,30 +5277,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Operator teams
+         * Teams, newest first
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_teams"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/billing/workspaces": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Operator workspaces
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
-         */
-        get: operations["get_v1_admin_billing_workspaces"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5337,7 +5297,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Operator workspace-operations
+         * Payment actions, newest first
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_billing_workspace_operations"];
@@ -5357,7 +5317,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Operator control-operations
+         * Jobs, newest first
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_control_operations"];
@@ -5440,11 +5400,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Operator IP blocks
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. Admin only. Blocks of client networks, newest first; running means not lifted and not past its end.
-         */
-        get: operations["get_v1_admin_ip_blocks"];
+        get?: never;
         put?: never;
         /**
          * Operator IP block
@@ -5721,23 +5677,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/publications": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List publication blocks */
-        get: operations["get_admin_publications"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/admin/publications/{hostname}/block": {
         parameters: {
             query?: never;
@@ -5886,7 +5825,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Operator account_id
+         * One user
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_accounts_account_id"];
@@ -5906,30 +5845,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Operator team_id
+         * One team
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_teams_team_id"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/billing/workspaces/{workspace_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Operator workspace_id
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
-         */
-        get: operations["get_v1_admin_billing_workspaces_workspace_id"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6022,86 +5941,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/infrastructure": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Operator infrastructure
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
-         */
-        get: operations["get_v1_admin_infrastructure"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/reporting": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Operator reporting
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
-         */
-        get: operations["get_v1_admin_reporting"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/control-operations/{operation_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Operator operation_id
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
-         */
-        get: operations["get_v1_admin_control_operations_operation_id"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/billing/workspace-operations/{operation_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Operator operation_id
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
-         */
-        get: operations["get_v1_admin_billing_workspace_operations_operation_id"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/operations/status/nodes": {
         parameters: {
             query?: never;
@@ -6129,59 +5968,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List bounded local support references */
-        get: operations["get_admin_support_feed"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/sentry/issues": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List bounded issues from configured Sentry projects */
-        get: operations["get_admin_sentry_issues"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/sentry/issues/{issue_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read one issue and bounded safe events from the configured Sentry project */
-        get: operations["get_admin_sentry_issue"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/sentry/references/{reference}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Resolve one local support reference and exact owner to its Sentry issue */
-        get: operations["get_admin_sentry_reference"];
+        /**
+         * The errors one account was shown, newest first
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         */
+        get: operations["get_v1_admin_support"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6428,23 +6219,6 @@ export interface paths {
         put?: never;
         /** Verify a managed node public HTTPS ingress */
         post: operations["verify_admin_node_ingress"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/tunnels/{tunnel_id}/status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read observed tunnel layers for an exact target */
-        get: operations["operator_tunnel_status"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -9263,7 +9037,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Operator machines
+         * Machines, last seen first
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_machines"];
@@ -9283,7 +9057,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Operator machine
+         * One machine
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_machines_machine_id"];
@@ -9423,26 +9197,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/fleet/offline": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Offline machines by how long unseen
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
-         */
-        get: operations["get_v1_admin_fleet_offline"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/admin/fleet/rollouts": {
         parameters: {
             query?: never;
@@ -9535,66 +9289,6 @@ export interface paths {
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_analytics_console"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/money": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Founders money report from Stripe: MRR, ARR, movement, revenue, dunning, balance
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. MRR follows Stripe's definition (active and past_due subscriptions, normalised to a month, after running discounts). Cached two minutes. Amounts are in the smallest unit of `currency`.
-         */
-        get: operations["get_v1_admin_money"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/money/lists/{list}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * A full list behind a money card
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. customers: by MRR, `at` is the first subscription start. past_due: by amount due; `amount` is what is owed, `attempts` the tries so far, `at` the next retry. renewals: next 30 days, `amount` is the renewal charge, `at` the renewal time.
-         */
-        get: operations["get_v1_admin_money_lists_list"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/money/events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Recent Stripe events
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. Newest first; follow next_cursor.
-         */
-        get: operations["get_v1_admin_money_events"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9949,8 +9643,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Operator transactional-mails
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. Lists mail that stayed undelivered after its retries (state failed).
+         * Mails that could not be sent, newest first
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_transactional_mails"];
         put?: never;
@@ -10248,6 +9942,106 @@ export interface paths {
          * @description Signs one-minute grants for the caller's own client to have its machines open the sealed file lists of these team inbox requests, end-to-end encrypted: the receiving machine for the recipient, the sending machine for the sender. The server never receives the names. Requests that are not the caller's, or whose machine is offline or got no key, are left out. API tokens are refused.
          */
         post: operations["post_v1_team_inbox_files"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find a record by e-mail, name, ID, tunnel address, support reference, IP address or Stripe customer
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         */
+        get: operations["get_v1_admin_search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/accounts/{account_id}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A user's sign-ins, last used first
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         */
+        get: operations["get_v1_admin_accounts_account_id_sessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/teams/{team_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A team's members, newest first
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         */
+        get: operations["get_v1_admin_teams_team_id_members"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/tunnels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The tunnels of one account, team or machine, newest first
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         */
+        get: operations["get_v1_admin_tunnels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Blocked networks and addresses, newest first
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         */
+        get: operations["get_v1_admin_blocks"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -13575,81 +13369,86 @@ export interface components {
             id: string;
             primary_email: string;
             display_name: string;
-            status: string;
-            /** Format: int64 */
+            /**
+             * @description active, suspended (banned) or deleted
+             * @enum {string}
+             */
+            status: "active" | "suspended" | "deleted";
             version: number;
-            billing_workspace_id?: string;
-            /** Format: date-time */
-            created_at: string;
-            /** @description The operator's reference for the running ban; absent when not banned. */
-            ban_reason?: string;
+            /** @description Plan is the plan they pay for or were given now, empty for Free. BillingState is what Stripe says about it. */
+            plan: string;
+            billing_state: string;
+            machines: number;
             /**
              * Format: date-time
-             * @description When the running ban began; absent when not banned.
+             * @description LastSeenAt is the last time they used the console, the app or pb signed in.
              */
+            last_seen_at: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description BanReason (the operator's reference) and BannedAt are set while an operator's ban is running. */
+            ban_reason?: string;
+            /** Format: date-time */
             banned_at?: string;
         };
         OperatorTeamMember: {
-            account_id: string;
+            id: string;
+            name: string;
+            email: string;
             role: string;
-            active: boolean;
-            /** Format: int64 */
-            generation: number;
+            /** Format: date-time */
+            joined_at: string;
         };
         OperatorTeam: {
             id: string;
-            owner_account: string;
-            /** Format: int64 */
+            name: string;
+            owner: components["schemas"]["OperatorPerson"];
             generation: number;
             suspended: boolean;
-            deleted_at?: string | null;
-            members: components["schemas"]["OperatorTeamMember"][];
-            /** @description All of the team's members. */
-            members_total?: number;
-            members_truncated: boolean;
-            members_next_after?: string;
-            billing_workspace_id?: string;
+            /** Format: date-time */
+            deleted_at?: string;
+            plan: string;
             billing_state: string;
-            /** @description The operator's reference for the running ban; absent when not banned. */
+            seats: number;
+            members: number;
+            machines: number;
+            /** Format: date-time */
+            created_at: string;
             ban_reason?: string;
-            /**
-             * Format: date-time
-             * @description When the running ban began; absent when not banned.
-             */
+            /** Format: date-time */
             banned_at?: string;
         };
         OperatorBilling: {
-            id: string;
-            scope: string;
-            scope_id: string;
+            workspace_id: string;
             product_code: string;
             state: string;
-            /** Format: int64 */
             quantity: number;
-            period_start?: string | null;
-            period_end?: string | null;
-            cancel_at_period_end: boolean;
-            /** Format: int64 */
-            revision: number;
             /** Format: date-time */
-            observed_at: string;
-            /** @description A support comp: an active plan with no Stripe subscription behind it. */
-            granted: boolean;
+            period_start?: string;
+            /** Format: date-time */
+            period_end?: string;
+            cancel_at_period_end: boolean;
             /**
-             * @description The team's paid SSO/SCIM add-on.
+             * @description Addon is the team's paid SSO/SCIM add-on (sso, scim or sso_scim), empty without one.
              * @enum {string}
              */
             addon?: "sso" | "scim" | "sso_scim";
+            /** @description Granted is a support comp: an active plan with no Stripe subscription behind it. */
+            granted: boolean;
+            revision: number;
+            stripe_customer_id?: string;
         };
         OperatorControlOperation: {
             id: string;
             type: string;
             state: string;
-            /** Format: int64 */
             attempts: number;
-            next_attempt_at?: string | null;
-            uncertain_at?: string | null;
-            completed_at?: string | null;
+            /** Format: date-time */
+            next_attempt_at?: string;
+            /** Format: date-time */
+            uncertain_at?: string;
+            /** Format: date-time */
+            completed_at?: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -13658,33 +13457,14 @@ export interface components {
         OperatorBillingOperation: {
             id: string;
             workspace_id: string;
-            actor_user_id: string;
             kind: string;
             state: string;
-            provider_attempted_at?: string | null;
+            /** Format: date-time */
+            provider_attempted_at?: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
-        };
-        OperatorInfrastructure: {
-            kind: string;
-            id: string;
-            state: string;
-            desired_state?: string;
-            observed_status: string;
-            ready: boolean;
-            observed_at?: string | null;
-            stale: boolean;
-            /** Format: int64 */
-            revision: number;
-        };
-        OperatorInfrastructurePage: {
-            items: components["schemas"]["OperatorInfrastructure"][];
-            next_after?: string;
-            /** @description Rows matching the filters, capped at 100000 (total_capped true). */
-            total: number;
-            total_capped?: boolean;
         };
         /** @description One event of the whole audit log, in the shape of ActivityEvent. */
         OperatorAuditEvent: {
@@ -13748,80 +13528,28 @@ export interface components {
             next_after?: string;
         };
         OperatorAccountPage: {
+            total: number;
+            total_capped?: boolean;
             accounts: components["schemas"]["OperatorAccount"][];
             next_after?: string;
-            /** @description Rows matching the filters, capped at 100000 (total_capped true). */
-            total: number;
-            total_capped?: boolean;
-        };
-        OperatorTeamSummary: {
-            id: string;
-            owner_account: string;
-            /** Format: int64 */
-            generation: number;
-            suspended: boolean;
-            billing_workspace_id?: string;
-            billing_state: string;
-            /** @description The operator's reference for the running ban; absent when not banned. */
-            ban_reason?: string;
-            /**
-             * Format: date-time
-             * @description When the running ban began; absent when not banned.
-             */
-            banned_at?: string;
         };
         OperatorTeamPage: {
-            teams: components["schemas"]["OperatorTeamSummary"][];
-            next_after?: string;
-            /** @description Rows matching the filters, capped at 100000 (total_capped true). */
             total: number;
             total_capped?: boolean;
-        };
-        OperatorBillingPage: {
-            workspaces: components["schemas"]["OperatorBilling"][];
+            teams: components["schemas"]["OperatorTeam"][];
             next_after?: string;
-            /** @description Rows matching the filters, capped at 100000 (total_capped true). */
-            total: number;
-            total_capped?: boolean;
         };
         OperatorBillingOperationPage: {
+            total: number;
+            total_capped?: boolean;
             operations: components["schemas"]["OperatorBillingOperation"][];
             next_after?: string;
-            /** @description Rows matching the filters, capped at 100000 (total_capped true). */
-            total: number;
-            total_capped?: boolean;
         };
         OperatorControlOperationPage: {
-            operations: components["schemas"]["OperatorControlOperation"][];
-            next_after?: string;
-            /** @description Rows matching the filters, capped at 100000 (total_capped true). */
             total: number;
             total_capped?: boolean;
-        };
-        OperatorStateCount: {
-            state: string;
-            /** Format: int64 */
-            count: number;
-        };
-        OperatorOverview: {
-            accounts: components["schemas"]["OperatorStateCount"][];
-            billing_workspaces: components["schemas"]["OperatorStateCount"][];
-            control_operations: components["schemas"]["OperatorStateCount"][];
-            transactional_mail: components["schemas"]["OperatorStateCount"][];
-            /** Format: int64 */
-            hosts: number;
-            /** Format: int64 */
-            hosts_ready: number;
-            /** Format: int64 */
-            hosts_stale: number;
-            hosts_observed_at?: string | null;
-            /** Format: int64 */
-            relays: number;
-            /** Format: int64 */
-            relays_ready: number;
-            /** Format: int64 */
-            relays_stale: number;
-            relays_observed_at?: string | null;
+            operations: components["schemas"]["OperatorControlOperation"][];
+            next_after?: string;
         };
         AdminBillingProductInput: {
             /** Format: int64 */
@@ -13885,7 +13613,7 @@ export interface components {
         AbuseReport: {
             /** @enum {string} */
             status: "open" | "actioned" | "dismissed";
-            /** @description The operator who actioned or dismissed it. */
+            /** @description The operator's e-mail. */
             triaged_by?: string;
             /** Format: date-time */
             triaged_at?: string;
@@ -13899,6 +13627,8 @@ export interface components {
             reporter_email: string;
             /** Format: date-time */
             created_at: string;
+            /** @description Who serves the address now, or did when it was blocked. */
+            owner?: components["schemas"]["OperatorPerson"];
         };
         IPRules: {
             allow: string[];
@@ -13932,6 +13662,8 @@ export interface components {
             note?: string;
             /** @description publication_block only: the abuse report this answers. */
             report_id?: string;
+            /** @description account_sessions_revoke only: the one sign-in to end. Without it every one ends, and API tokens and recipes with them. */
+            session_id?: string;
         };
         OperatorActionResult: {
             resource_id: string;
@@ -13955,79 +13687,6 @@ export interface components {
              */
             teams?: number;
         };
-        OperatorObservationLayer: {
-            states: components["schemas"]["OperatorStateCount"][];
-            /** Format: int64 */
-            unobserved: number;
-            latest_observed_at?: string | null;
-        };
-        OperatorTunnelStatus: {
-            id: string;
-            desired_state: string;
-            /** Format: int64 */
-            generation: number;
-            summary_code: string;
-            /** Format: date-time */
-            summary_transitioned_at: string;
-            edge_assignments: components["schemas"]["OperatorObservationLayer"];
-            dns_publications: components["schemas"]["OperatorObservationLayer"];
-            certificates: components["schemas"]["OperatorObservationLayer"];
-        };
-        LocalSupportReference: {
-            support_reference: string;
-            owner_id: string;
-            /** Format: date-time */
-            first_seen: string;
-            /** Format: date-time */
-            last_seen: string;
-            reports: number;
-            sentry_event_id?: string;
-            /** @enum {string} */
-            reporting: "disabled" | "filtered" | "unconfirmed";
-        };
-        LocalSupportReferencePage: {
-            references: components["schemas"]["LocalSupportReference"][];
-            /** @description Opaque base64url cursor; clients must return it unchanged. */
-            next_after?: string;
-        };
-        SentryIssue: {
-            project: string;
-            id: string;
-            short_id?: string;
-            level?: string;
-            status: string;
-            /** Format: int64 */
-            count: number;
-            /** Format: date-time */
-            first_seen: string;
-            /** Format: date-time */
-            last_seen: string;
-        };
-        SentryEvent: {
-            project: string;
-            id: string;
-            /** Format: date-time */
-            created_at: string;
-            platform?: string;
-            support_reference?: string;
-            component?: string;
-            stage?: string;
-            code?: string;
-        };
-        SentryIssuePage: {
-            issues: components["schemas"]["SentryIssue"][];
-            next_cursor?: string;
-        };
-        SentryIssueDetail: {
-            issue: components["schemas"]["SentryIssue"];
-            events: components["schemas"]["SentryEvent"][];
-        };
-        SentryReferenceResolution: {
-            support_reference: string;
-            local: components["schemas"]["LocalSupportReference"];
-            issue: components["schemas"]["SentryIssue"];
-            event: components["schemas"]["SentryEvent"];
-        };
         OperatorRegion: {
             id: string;
             display_name: string;
@@ -14036,27 +13695,12 @@ export interface components {
             revision: number;
             /** Format: date-time */
             updated_at: string;
-        };
-        OperatorPublicationBlock: {
-            hostname: string;
-            blocked: boolean;
-            legal: boolean;
-            reason: string;
-            /**
-             * Format: int64
-             * @description The revision the next block or unblock sends.
-             */
-            version: number;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            updated_at: string;
-        };
-        OperatorPublicationBlockPage: {
-            items: components["schemas"]["OperatorPublicationBlock"][];
-            next_after?: string;
-            /** @description Rows matching the filters. */
-            total: number;
+            /** @description Servers counts its server addresses, Down those that do not take traffic now; Machines the customers' machines connected through it; BytesMonth its traffic since the first of the month (UTC); LoadPercent its busiest server's load. */
+            servers: number;
+            down: number;
+            machines: number;
+            bytes_month: number;
+            load_percent?: number;
         };
         OperatorSigningKey: {
             key_id: string;
@@ -14136,6 +13780,14 @@ export interface components {
                 /** Format: int64 */
                 bytes_out?: number;
             };
+            /** @description What the region's page shows about the server: its city, version, traffic since the first of the month (UTC), the last update asked for, and the installation that update and removal name. */
+            site?: string;
+            version?: string;
+            bytes_month: number;
+            installation_id?: string;
+            update_target?: string;
+            update_state?: string;
+            update_detail?: string;
         };
         OperatorNodePage: {
             items: components["schemas"]["OperatorNode"][];
@@ -15737,36 +15389,33 @@ export interface components {
         OperatorMachine: {
             id: string;
             alias: string;
-            account_id: string;
+            owner: components["schemas"]["OperatorPerson"];
             team_id?: string;
-            platform: string;
+            team_name?: string;
+            /** @enum {string} */
+            platform: "linux" | "darwin" | "windows";
             architecture: string;
             state: string;
+            /** @description online now */
             ready: boolean;
-            stale: boolean;
             /** Format: date-time */
             last_seen_at?: string;
             /** Format: date-time */
-            enrolled_at?: string;
-            /** Format: date-time */
-            revoked_at?: string;
-            /** Format: date-time */
-            deleted_at?: string;
-            /** Format: date-time */
             created_at: string;
-            host_service_version?: string;
-            connector_state: string;
-            update_health: string;
-            observed_capabilities: string[];
-            /** Format: int64 */
-            installation_generation: number;
+            version: string;
+            /** @description TooOld: it runs a version below the oldest allowed one, so it must update before it can connect. */
+            too_old: boolean;
+            /** @description Update is the last update that did not work, empty when the last one did. */
+            update_target?: string;
+            /** @description failed or rolled_back */
+            update_state?: string;
+            update_error?: string;
         };
         OperatorMachinePage: {
-            machines: components["schemas"]["OperatorMachine"][];
-            next_after?: string;
-            /** @description Rows matching the filters, capped at 100000 (total_capped true). */
             total: number;
             total_capped?: boolean;
+            machines: components["schemas"]["OperatorMachine"][];
+            next_after?: string;
         };
         OperatorAnalyticsCount: {
             name: string;
@@ -15858,33 +15507,6 @@ export interface components {
             error_code: string;
             machines: number;
         };
-        OperatorFleetOffline: {
-            /** @description Offline machines matching the filters, capped at 100000 (total_capped true). */
-            total: number;
-            total_capped?: boolean;
-            fleet_machines: number;
-            offline: number;
-            buckets: components["schemas"]["OperatorFleetBucket"][];
-            items: components["schemas"]["OperatorFleetOfflineMachine"][];
-            next_after?: string;
-        };
-        OperatorFleetBucket: {
-            bucket: string;
-            machines: number;
-        };
-        OperatorFleetOfflineMachine: {
-            id: string;
-            alias: string;
-            platform: string;
-            architecture: string;
-            version: string;
-            state: string;
-            account_id: string;
-            team_id?: string;
-            /** Format: date-time */
-            last_seen_at?: string;
-            bucket: string;
-        };
         OperatorFleetPoint: {
             day: string;
             total: number;
@@ -15935,17 +15557,6 @@ export interface components {
             online: number;
             versions: number;
         };
-        OperatorFleetSelfHostedKind: {
-            registered: number;
-            online: number;
-            reporting: number;
-        };
-        OperatorFleetSelfHosted: {
-            relays: components["schemas"]["OperatorFleetSelfHostedKind"];
-            edges: components["schemas"]["OperatorFleetSelfHostedKind"];
-            teams: number;
-            accounts: number;
-        };
         OperatorFleetVersions: {
             /** Format: date-time */
             observed_at: string;
@@ -15958,7 +15569,6 @@ export interface components {
             versions: components["schemas"]["OperatorFleetVersionRow"][];
             failures: components["schemas"]["OperatorFleetFailure"][];
             non_official: components["schemas"]["OperatorFleetBuilds"];
-            self_hosted: components["schemas"]["OperatorFleetSelfHosted"];
         };
         OperatorCapacityPage: {
             summary: components["schemas"]["OperatorCapacitySummary"];
@@ -16006,22 +15616,26 @@ export interface components {
         OperatorSummary: {
             id: string;
             email: string;
-            role: string;
+            /** @enum {string} */
+            role: "admin" | "support" | "billing" | "operations";
             /** @enum {string} */
             status: "active" | "disabled";
             mfa_enrolled: boolean;
-            /** @description Has a setup token and no password yet. */
             invited: boolean;
-            /** Format: int64 */
             live_sessions: number;
+            /**
+             * Format: date-time
+             * @description LastSignInAt is absent once no session of theirs is kept.
+             */
+            last_sign_in_at?: string;
             /** Format: date-time */
             created_at: string;
         };
         OperatorPage: {
-            operators: components["schemas"]["OperatorSummary"][];
-            next_after?: string;
             total: number;
             total_capped?: boolean;
+            operators: components["schemas"]["OperatorSummary"][];
+            next_after?: string;
         };
         OperatorSession: {
             id: string;
@@ -16034,10 +15648,10 @@ export interface components {
         OperatorSessions: {
             operator_id: string;
             email: string;
-            /** @description The operator's live sessions. */
             total: number;
-            next_after?: string;
+            total_capped?: boolean;
             sessions: components["schemas"]["OperatorSession"][];
+            next_after?: string;
         };
         OperatorAnalyticsPair: {
             /** Format: int64 */
@@ -16118,28 +15732,6 @@ export interface components {
              */
             ends_at?: string;
         };
-        OperatorIPBlock: {
-            id: string;
-            cidr: string;
-            /** @description The operator's reference. */
-            reason: string;
-            created_by: string;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            expires_at?: string;
-            /** Format: date-time */
-            revoked_at?: string;
-            /** @description Not lifted and not past its end. */
-            running: boolean;
-        };
-        OperatorIPBlockPage: {
-            blocks: components["schemas"]["OperatorIPBlock"][];
-            next_after?: string;
-            /** @description Rows matching the filter, capped at 100000 (total_capped true). */
-            total: number;
-            total_capped?: boolean;
-        };
         OperatorRecentIP: {
             ip: string;
             /** Format: date-time */
@@ -16219,127 +15811,6 @@ export interface components {
                 override?: number;
             };
             grants: components["schemas"]["OperatorEntitlementGrant"][];
-        };
-        OperatorMoneyPair: {
-            /** Format: int64 */
-            value: number;
-            /** Format: int64 */
-            previous: number;
-        };
-        OperatorMoneyFlow: {
-            /** Format: int64 */
-            count: number;
-            /** Format: int64 */
-            mrr: number;
-            /** Format: int64 */
-            previous_count?: number;
-            /** Format: int64 */
-            previous_mrr?: number;
-        };
-        OperatorMoneyRow: {
-            customer: string;
-            workspace?: string;
-            plan?: string;
-            /** Format: int64 */
-            seats: number;
-            /** Format: int64 */
-            mrr: number;
-            state?: string;
-            /** Format: int64 */
-            amount?: number;
-            /** Format: int64 */
-            attempts?: number;
-            /** Format: int64 */
-            at?: number;
-        };
-        OperatorMoneyRowList: {
-            total: number;
-            rows: components["schemas"]["OperatorMoneyRow"][];
-        };
-        OperatorMoneyRowPage: {
-            rows: components["schemas"]["OperatorMoneyRow"][];
-            total: number;
-            next_after?: string;
-        };
-        OperatorMoneyReport: {
-            /** Format: date-time */
-            observed_at: string;
-            days: number;
-            /** @description Lower-case ISO code the sums are in; amounts are in its smallest unit. */
-            currency: string;
-            partial: boolean;
-            skipped_currency: number;
-            mrr: components["schemas"]["OperatorMoneyPair"];
-            arr: components["schemas"]["OperatorMoneyPair"];
-            subscribers: components["schemas"]["OperatorMoneyPair"];
-            trend: {
-                day: string;
-                /** Format: int64 */
-                mrr: number;
-            }[];
-            plans: {
-                plan: string;
-                /** Format: int64 */
-                subscriptions: number;
-                /** Format: int64 */
-                seats: number;
-                /** Format: int64 */
-                mrr: number;
-            }[];
-            movement: {
-                new: components["schemas"]["OperatorMoneyFlow"];
-                churned: components["schemas"]["OperatorMoneyFlow"];
-                upgraded: components["schemas"]["OperatorMoneyFlow"];
-                downgraded: components["schemas"]["OperatorMoneyFlow"];
-                logo_churn_percent: number;
-                previous_logo_churn_percent: number;
-                revenue_churn_percent: number;
-                previous_revenue_churn_percent: number;
-                changes_unavailable: boolean;
-            };
-            cash?: {
-                collected: components["schemas"]["OperatorMoneyPair"];
-                refunds: components["schemas"]["OperatorMoneyPair"];
-                net: components["schemas"]["OperatorMoneyPair"];
-                failed_payments: components["schemas"]["OperatorMoneyPair"];
-            };
-            dunning: {
-                /** Format: int64 */
-                count: number;
-                /** Format: int64 */
-                at_risk_mrr: number;
-                rows: components["schemas"]["OperatorMoneyRow"][];
-            };
-            customers: components["schemas"]["OperatorMoneyRowList"];
-            renewals: components["schemas"]["OperatorMoneyRowList"];
-            /** Format: int64 */
-            ending: number;
-            balance?: {
-                /** Format: int64 */
-                available: number;
-                /** Format: int64 */
-                pending: number;
-                next_payout?: {
-                    /** Format: int64 */
-                    amount: number;
-                    /** Format: int64 */
-                    arrival: number;
-                    status: string;
-                };
-            };
-            errors?: {
-                [key: string]: string;
-            };
-        };
-        OperatorMoneyEventPage: {
-            events: {
-                id: string;
-                type: string;
-                /** Format: int64 */
-                created: number;
-                object_id?: string;
-            }[];
-            next_cursor?: string;
         };
         TunnelSubdomainAvailability: {
             subdomain: string;
@@ -16590,18 +16061,17 @@ export interface components {
         OperatorMailFailure: {
             id: string;
             invitation_id?: string;
-            /** Format: int64 */
             attempts: number;
-            first_attempt_at?: string | null;
+            /** Format: date-time */
+            first_attempt_at?: string;
             /** Format: date-time */
             created_at: string;
         };
         OperatorMailFailurePage: {
-            mails: components["schemas"]["OperatorMailFailure"][];
-            next_after?: string;
-            /** @description Rows matching the filters, capped at 100000 (total_capped true). */
             total: number;
             total_capped?: boolean;
+            mails: components["schemas"]["OperatorMailFailure"][];
+            next_after?: string;
         };
         SelfhostInboundRule: {
             /** @enum {string} */
@@ -16893,6 +16363,217 @@ export interface components {
             field: string;
             before: unknown;
             after: unknown;
+        };
+        OperatorPerson: {
+            id: string;
+            name: string;
+            email: string;
+        };
+        OperatorAccountTeam: {
+            id: string;
+            name: string;
+            role: string;
+        };
+        OperatorAccountRecord: {
+            id: string;
+            primary_email: string;
+            display_name: string;
+            /**
+             * @description active, suspended (banned) or deleted
+             * @enum {string}
+             */
+            status: "active" | "suspended" | "deleted";
+            version: number;
+            /** @description Plan is the plan they pay for or were given now, empty for Free. BillingState is what Stripe says about it. */
+            plan: string;
+            billing_state: string;
+            machines: number;
+            /**
+             * Format: date-time
+             * @description LastSeenAt is the last time they used the console, the app or pb signed in.
+             */
+            last_seen_at: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description BanReason (the operator's reference) and BannedAt are set while an operator's ban is running. */
+            ban_reason?: string;
+            /** Format: date-time */
+            banned_at?: string;
+            billing?: components["schemas"]["OperatorBilling"];
+            teams: components["schemas"]["OperatorAccountTeam"][];
+            /** @description OpenAbuseReports counts unanswered reports about addresses they serve now. */
+            open_abuse_reports: number;
+        };
+        OperatorTeamRecord: {
+            id: string;
+            name: string;
+            owner: components["schemas"]["OperatorPerson"];
+            generation: number;
+            suspended: boolean;
+            /** Format: date-time */
+            deleted_at?: string;
+            plan: string;
+            billing_state: string;
+            seats: number;
+            members: number;
+            machines: number;
+            /** Format: date-time */
+            created_at: string;
+            ban_reason?: string;
+            /** Format: date-time */
+            banned_at?: string;
+            billing?: components["schemas"]["OperatorBilling"];
+            open_abuse_reports: number;
+        };
+        OperatorTeamMemberPage: {
+            total: number;
+            total_capped?: boolean;
+            members: components["schemas"]["OperatorTeamMember"][];
+            next_after?: string;
+        };
+        OperatorCustomerSession: {
+            id: string;
+            /**
+             * @description browser, app, cli or machine
+             * @enum {string}
+             */
+            kind: "browser" | "app" | "cli" | "machine";
+            name: string;
+            os?: string;
+            /**
+             * Format: date-time
+             * @description UsedAt is when it was last used.
+             */
+            used_at: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        OperatorCustomerSessionPage: {
+            total: number;
+            total_capped?: boolean;
+            sessions: components["schemas"]["OperatorCustomerSession"][];
+            next_after?: string;
+        };
+        OperatorSupportReference: {
+            support_reference: string;
+            /** Format: date-time */
+            last_seen: string;
+            reports: number;
+            component: string;
+            operation: string;
+            code: string;
+            release: string;
+        };
+        OperatorSupportReferencePage: {
+            total: number;
+            total_capped?: boolean;
+            references: components["schemas"]["OperatorSupportReference"][];
+            next_after?: string;
+        };
+        OperatorTunnel: {
+            id: string;
+            name: string;
+            address: string;
+            /**
+             * @description active or paused
+             * @enum {string}
+             */
+            state: "active" | "paused";
+            /**
+             * @description public, private or team
+             * @enum {string}
+             */
+            access: "public" | "private" | "team";
+            generation: number;
+            /** @description Blocked: an operator took the address down. */
+            blocked: boolean;
+            owner: components["schemas"]["OperatorPerson"];
+            team_id?: string;
+            team_name?: string;
+            machine_id: string;
+            machine_name: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        OperatorTunnelPage: {
+            total: number;
+            total_capped?: boolean;
+            tunnels: components["schemas"]["OperatorTunnel"][];
+            next_after?: string;
+        };
+        OperatorMachineRecord: {
+            id: string;
+            alias: string;
+            owner: components["schemas"]["OperatorPerson"];
+            team_id?: string;
+            team_name?: string;
+            /** @enum {string} */
+            platform: "linux" | "darwin" | "windows";
+            architecture: string;
+            state: string;
+            /** @description online now */
+            ready: boolean;
+            /** Format: date-time */
+            last_seen_at?: string;
+            /** Format: date-time */
+            created_at: string;
+            version: string;
+            /** @description TooOld: it runs a version below the oldest allowed one, so it must update before it can connect. */
+            too_old: boolean;
+            /** @description Update is the last update that did not work, empty when the last one did. */
+            update_target?: string;
+            /** @description failed or rolled_back */
+            update_state?: string;
+            update_error?: string;
+            /** Format: date-time */
+            enrolled_at?: string;
+            /** Format: date-time */
+            removed_at?: string;
+            host_service_version?: string;
+            connector_state: string;
+            update_health: string;
+            observed_capabilities: string[];
+            installation_generation: number;
+        };
+        OperatorBlock: {
+            /** @description the block's id, or the address itself */
+            id: string;
+            /** @enum {string} */
+            kind: "ip" | "address";
+            value: string;
+            reason: string;
+            /** @description Legal: taken down on a legal order. */
+            legal: boolean;
+            owner?: components["schemas"]["OperatorPerson"];
+            blocked_by?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at?: string;
+            running: boolean;
+            /** @description what unblocking an address must name */
+            revision: number;
+        };
+        OperatorBlockPage: {
+            total: number;
+            total_capped?: boolean;
+            blocks: components["schemas"]["OperatorBlock"][];
+            next_after?: string;
+        };
+        OperatorFound: {
+            /**
+             * @description user, team, machine, tunnel, support_reference or region
+             * @enum {string}
+             */
+            kind: "user" | "team" | "machine" | "tunnel" | "support_reference" | "region";
+            id: string;
+            title: string;
+            detail: string;
+            /** @description The machine a tunnel leads to. */
+            machine_id?: string;
+        };
+        OperatorSearchResult: {
+            results: components["schemas"]["OperatorFound"][];
         };
     };
     responses: {
@@ -29163,71 +28844,14 @@ export interface operations {
             };
         };
     };
-    get_v1_admin_overview: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited result. Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorOverview"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     get_v1_admin_accounts: {
         parameters: {
             query?: {
                 limit?: number;
                 after?: string;
                 q?: string;
-                status?: "active" | "suspended";
+                state?: "active" | "banned" | "deleted";
+                plan?: "free" | "pro";
             };
             header?: never;
             path?: never;
@@ -29235,7 +28859,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Audited result. Cache-Control: no-store. */
+            /** @description Cache-Control: no-store. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -29290,7 +28914,7 @@ export interface operations {
                 limit?: number;
                 after?: string;
                 q?: string;
-                suspended?: "true" | "false";
+                state?: "active" | "banned" | "deleted";
             };
             header?: never;
             path?: never;
@@ -29298,7 +28922,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Audited result. Cache-Control: no-store. */
+            /** @description Cache-Control: no-store. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -29347,74 +28971,13 @@ export interface operations {
             };
         };
     };
-    get_v1_admin_billing_workspaces: {
-        parameters: {
-            query?: {
-                limit?: number;
-                after?: string;
-                state?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited result. Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorBillingPage"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     get_v1_admin_billing_workspace_operations: {
         parameters: {
             query?: {
                 limit?: number;
                 after?: string;
-                state?: string;
+                state?: "pending" | "succeeded" | "failed" | "uncertain";
+                workspace?: string;
             };
             header?: never;
             path?: never;
@@ -29422,7 +28985,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Audited result. Cache-Control: no-store. */
+            /** @description Cache-Control: no-store. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -29476,7 +29039,7 @@ export interface operations {
             query?: {
                 limit?: number;
                 after?: string;
-                state?: string;
+                state?: "pending" | "running" | "succeeded" | "failed" | "uncertain" | "dead_letter";
             };
             header?: never;
             path?: never;
@@ -29484,7 +29047,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Audited result. Cache-Control: no-store. */
+            /** @description Cache-Control: no-store. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -29786,68 +29349,6 @@ export interface operations {
             };
             /** @description Stale resource revision or conflicting idempotency request */
             409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_v1_admin_ip_blocks: {
-        parameters: {
-            query?: {
-                limit?: number;
-                after?: string;
-                state?: "running" | "ended";
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited result. Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorIPBlockPage"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -30970,36 +30471,6 @@ export interface operations {
             };
         };
     };
-    get_admin_publications: {
-        parameters: {
-            query?: {
-                after?: string;
-                blocked?: "true" | "false";
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited page of blocked (and formerly blocked) hostnames, by hostname. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorPublicationBlockPage"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
     post_v1_admin_publications_hostname_block: {
         parameters: {
             query?: never;
@@ -31522,14 +30993,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Audited result. Cache-Control: no-store. */
+            /** @description Cache-Control: no-store. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["OperatorAccount"];
+                        data: components["schemas"]["OperatorAccountRecord"];
                     };
                 };
             };
@@ -31553,6 +31024,15 @@ export interface operations {
             };
             /** @description Operator session or capability required */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such record */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -31573,10 +31053,7 @@ export interface operations {
     };
     get_v1_admin_teams_team_id: {
         parameters: {
-            query?: {
-                limit?: number;
-                after?: string;
-            };
+            query?: never;
             header?: never;
             path: {
                 team_id: string;
@@ -31585,14 +31062,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Audited result. Cache-Control: no-store. */
+            /** @description Cache-Control: no-store. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["OperatorTeam"];
+                        data: components["schemas"]["OperatorTeamRecord"];
                     };
                 };
             };
@@ -31623,59 +31100,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_v1_admin_billing_workspaces_workspace_id: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                workspace_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited result. Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorBilling"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
+            /** @description No such record */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -32062,244 +31488,6 @@ export interface operations {
             };
         };
     };
-    get_v1_admin_infrastructure: {
-        parameters: {
-            query?: {
-                limit?: number;
-                after?: string;
-                kind?: "host" | "relay" | "tunnel";
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited result. Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorInfrastructurePage"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_v1_admin_reporting: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Allowlisted observed status. Unknown or unverified is distinct from healthy. No configuration secrets. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SuccessResponse"];
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_v1_admin_control_operations_operation_id: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                operation_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited result. Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorControlOperation"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_v1_admin_billing_workspace_operations_operation_id: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                operation_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited result. Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorBillingOperation"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     get_status_nodes: {
         parameters: {
             query?: never;
@@ -32352,135 +31540,66 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    get_admin_support_feed: {
-        parameters: {
-            query?: {
-                /** @description Opaque cursor returned by next_after. */
-                after?: string;
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited local reference page. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["LocalSupportReferencePage"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    get_admin_sentry_issues: {
-        parameters: {
-            query?: {
-                cursor?: string;
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited allowlisted issue page. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["SentryIssuePage"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    get_admin_sentry_issue: {
-        parameters: {
-            query?: {
-                /** @description Maximum safe events. */
-                limit?: number;
-            };
-            header?: never;
-            path: {
-                issue_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited allowlisted issue detail. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["SentryIssueDetail"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    get_admin_sentry_reference: {
+    get_v1_admin_support: {
         parameters: {
             query: {
-                /** @description Exact owner_id selected from the local feed. An explicit empty value selects unattributed evidence. */
-                owner_id: string;
-                /**
-                 * @deprecated
-                 * @description Accepted by the shared handler parser; fixed at one resolution.
-                 */
                 limit?: number;
+                after?: string;
+                account: string;
             };
             header?: never;
-            path: {
-                reference: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Audited reference resolution. */
+            /** @description Cache-Control: no-store. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["SentryReferenceResolution"];
+                        data: components["schemas"]["OperatorSupportReferencePage"];
                     };
                 };
             };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            503: components["responses"]["Error"];
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     get_admin_regions: {
@@ -33006,35 +32125,6 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    operator_tunnel_status: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tunnel_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited separate layer observations with timestamps; no layer alone proves readiness. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorTunnelStatus"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };
@@ -33901,6 +32991,8 @@ export interface operations {
                 enrollment_state?: "pending" | "enrolled";
                 /** @description Literal true or false; observed complete claim and live node readiness. */
                 ready?: boolean;
+                scope_kind?: "account" | "team";
+                scope_id?: string;
             };
             header?: never;
             path?: never;
@@ -39462,10 +38554,10 @@ export interface operations {
                 q?: string;
                 account?: string;
                 team?: string;
-                state?: "pending" | "online" | "offline" | "disconnected" | "revoked" | "deleted";
+                state?: "online" | "offline" | "removed";
                 platform?: "linux" | "darwin" | "windows";
-                stale?: "true" | "false";
-                deleted?: "true";
+                version?: string;
+                update?: "failed";
             };
             header?: never;
             path?: never;
@@ -39473,7 +38565,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Audited result. Cache-Control: no-store. */
+            /** @description Cache-Control: no-store. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -39533,14 +38625,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Audited result. Cache-Control: no-store. */
+            /** @description Cache-Control: no-store. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["OperatorMachine"];
+                        data: components["schemas"]["OperatorMachineRecord"];
                     };
                 };
             };
@@ -39564,6 +38656,15 @@ export interface operations {
             };
             /** @description Operator session or capability required */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such record */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -40033,71 +39134,6 @@ export interface operations {
             };
         };
     };
-    get_v1_admin_fleet_offline: {
-        parameters: {
-            query?: {
-                after?: string;
-                limit?: number;
-                bucket?: "under_1_day" | "1_to_7_days" | "7_to_30_days" | "over_30_days" | "never_seen";
-                platform?: "linux" | "darwin" | "windows";
-                version?: string;
-                q?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited result. Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorFleetOffline"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     get_v1_admin_fleet_rollouts: {
         parameters: {
             query?: never;
@@ -40385,190 +39421,6 @@ export interface operations {
                 };
             };
             /** @description Analytics not configured (analytics_not_configured) or provider unavailable (analytics_unavailable); evidence, provider or audit unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_v1_admin_money: {
-        parameters: {
-            query?: {
-                days?: 7 | 30;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited result. Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorMoneyReport"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Stripe not configured (money_not_configured) or Stripe unavailable (money_unavailable); evidence, provider or audit unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_v1_admin_money_lists_list: {
-        parameters: {
-            query?: {
-                limit?: number;
-                after?: string;
-            };
-            header?: never;
-            path: {
-                list: "customers" | "past_due" | "renewals";
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited result. Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorMoneyRowPage"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Stripe not configured (money_not_configured) or Stripe unavailable (money_unavailable); evidence, provider or audit unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_v1_admin_money_events: {
-        parameters: {
-            query?: {
-                limit?: number;
-                cursor?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited result. Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorMoneyEventPage"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Stripe not configured (money_not_configured) or Stripe unavailable (money_unavailable); evidence, provider or audit unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -41527,7 +40379,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Audited result. Cache-Control: no-store. */
+            /** @description Cache-Control: no-store. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -42402,6 +41254,337 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_search: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OperatorSearchResult"];
+                    };
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_v1_admin_accounts_account_id_sessions: {
+        parameters: {
+            query?: {
+                limit?: number;
+                after?: string;
+            };
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OperatorCustomerSessionPage"];
+                    };
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such record */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_v1_admin_teams_team_id_members: {
+        parameters: {
+            query?: {
+                limit?: number;
+                after?: string;
+            };
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OperatorTeamMemberPage"];
+                    };
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such record */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_v1_admin_tunnels: {
+        parameters: {
+            query?: {
+                limit?: number;
+                after?: string;
+                account?: string;
+                team?: string;
+                machine?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OperatorTunnelPage"];
+                    };
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_v1_admin_blocks: {
+        parameters: {
+            query?: {
+                limit?: number;
+                after?: string;
+                q?: string;
+                state?: "ended";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OperatorBlockPage"];
+                    };
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
 }

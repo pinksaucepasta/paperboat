@@ -126,7 +126,12 @@ func contains(q string) string {
 	if q == "" {
 		return ""
 	}
-	return `%` + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q) + `%`
+	return `%` + literal(q) + `%`
+}
+
+// literal is the pattern that matches q itself, in any case.
+func literal(q string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q)
 }
 
 func oneOf(value string, allowed ...string) bool {

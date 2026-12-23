@@ -23809,6 +23809,10 @@
           },
           "detail": {
             "type": "string"
+          },
+          "machine_id": {
+            "type": "string",
+            "description": "The machine a tunnel leads to."
           }
         }
       },
@@ -67398,7 +67402,7 @@
             "schema": {
               "type": "string",
               "maxLength": 256,
-              "description": "Account, team, machine or anything else an event names; for an account also what it did."
+              "description": "Account, team, machine or anything else an event names, by its id, address, e-mail or name; for an account also what it did."
             }
           },
           {
@@ -67542,7 +67546,7 @@
             "schema": {
               "type": "string",
               "maxLength": 256,
-              "description": "Account, team, machine or anything else an event names; for an account also what it did."
+              "description": "Account, team, machine or anything else an event names, by its id, address, e-mail or name; for an account also what it did."
             }
           },
           {

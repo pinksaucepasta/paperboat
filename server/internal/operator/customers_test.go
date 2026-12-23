@@ -149,13 +149,13 @@ func TestCustomerRecordsAndSearchOnPostgres(t *testing.T) {
 			t.Helper()
 			var got []string
 			for _, f := range read(role, "search", "q="+q, "", 5).(SearchResult).Results {
-				got = append(got, f.Kind+":"+f.ID)
+				got = append(got, f.Kind+":"+f.ID+strings.Repeat(" on "+f.MachineID, min(1, len(f.MachineID))))
 			}
 			return strings.Join(got, " ")
 		}
 		for q, want := range map[string]string{
 			ann + "@example.test": "user:" + ann, "cus_" + x: "user:" + ann, team: "team:" + team, box: "machine:" + box,
-			host: "tunnel:" + tunnel, "https://" + host + "/cart": "tunnel:" + tunnel, reference: "support_reference:" + reference, "203.0.113.77": "user:" + ann,
+			host: "tunnel:" + tunnel + " on " + box, "https://" + host + "/cart": "tunnel:" + tunnel + " on " + box, reference: "support_reference:" + reference, "203.0.113.77": "user:" + ann,
 		} {
 			if got := find("admin", q); got != want {
 				t.Errorf("search %q found %q, want %q", q, got, want)

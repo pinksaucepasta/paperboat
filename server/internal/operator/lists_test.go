@@ -158,7 +158,8 @@ SELECT 10000+n,p,'tun_adm_ports','account:adm',CASE n WHEN 34999 THEN now() WHEN
 	if next := audited(filter("by", "staff", "about", suffix), page.NextAfter); len(next.Events) != 1 || next.Events[0].Action != "tunnel.paused" || next.NextAfter != "" {
 		t.Fatalf("audit page 2: %+v", next)
 	}
-	for _, target := range []string{filter("actor", actorID, "action", "tunnel.paused"), filter("actor", actorID+"@example.test", "action", "tunnel.paused,member"), filter("about", actorID, "action", "tunnel.paused", "result", "success")} {
+	for _, target := range []string{filter("actor", actorID, "action", "tunnel.paused"), filter("actor", actorID+"@example.test", "action", "tunnel.paused,member"), filter("about", actorID, "action", "tunnel.paused", "result", "success"),
+		filter("about", actorID+"@example.test", "action", "tunnel.paused")} {
 		if got := audited(target, ""); len(got.Events) != 1 || got.Events[0].Action != "tunnel.paused" {
 			t.Fatalf("%s: %+v", target, got)
 		}

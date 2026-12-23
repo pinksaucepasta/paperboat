@@ -17,6 +17,8 @@ type Found struct {
 	ID     string `json:"id"`
 	Title  string `json:"title"`
 	Detail string `json:"detail"`
+	// MachineID is the machine a tunnel leads to: a tunnel is shown on its page.
+	MachineID string `json:"machine_id,omitempty"`
 }
 
 type SearchResult struct {
@@ -37,7 +39,7 @@ var searches = []struct{ kind, list, query string }{
  WHERE t.deleted_at IS NULL AND (t.display_name ILIKE $1 ESCAPE '\' OR t.team_id=$2 OR t.team_id=(SELECT team_id FROM billing_workspaces WHERE provider_customer_id=$2)) ORDER BY t.created_at DESC,t.team_id DESC`},
 	{"machine", "machines", `SELECT m.id,m.alias,u.primary_email FROM user_machines m JOIN users u ON u.id=m.user_id
  WHERE m.deleted_at IS NULL AND m.revoked_at IS NULL AND (m.alias ILIKE $1 ESCAPE '\' OR m.id=$2) ORDER BY m.id`},
-	{"tunnel", "tunnels", `SELECT t.id,t.name,a.address||', '||u.primary_email FROM tunnels t CROSS JOIN LATERAL (SELECT ` + tunnelAddress + ` AS address) a JOIN users u ON u.id=t.account_id
+	{"tunnel", "tunnels", `SELECT t.id,t.name,a.address||', '||u.primary_email,t.created_by_host_id FROM tunnels t CROSS JOIN LATERAL (SELECT ` + tunnelAddress + ` AS address) a JOIN users u ON u.id=t.account_id
  WHERE $1<>'' AND t.deleted_at IS NULL AND t.id IN (SELECT id FROM tunnels WHERE id=$2 OR name=$2 OR stable_endpoint='https://'||$2
   UNION ALL SELECT tunnel_id FROM tunnel_domains WHERE deleted_at IS NULL AND hostname=$2) ORDER BY t.created_at DESC,t.id DESC`},
 	{"support_reference", "account", `SELECT o.support_reference,o.support_reference,coalesce(max(u.primary_email),'') FROM support_report_occurrences o LEFT JOIN users u ON u.id=o.owner_id
@@ -87,7 +89,7 @@ func collectFound(ctx context.Context, tx *db.Tx, out *SearchResult, kind, query
 	}
 	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Found, error) {
 		v := Found{Kind: kind}
-		err := row.Scan(&v.ID, &v.Title, &v.Detail)
+		err := row.Scan([]any{&v.ID, &v.Title, &v.Detail, &v.MachineID}[:len(row.FieldDescriptions())]...)
 		return v, err
 	})
 	out.Results = append(out.Results, found...)

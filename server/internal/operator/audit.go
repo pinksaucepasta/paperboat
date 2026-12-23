@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/pinksaucepasta/paperboat/server/internal/activity"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
@@ -27,7 +29,7 @@ var auditFilters = []string{"by", "actor", "action", "about", "result", "since",
 
 // auditRead selects events of every workspace. by=staff keeps what operators did; actor is an account, operator, token or
 // e-mail; action is a comma list of event types or the word before their dot; about is an account, team, machine or
-// anything else an event names, and what an account did itself.
+// anything else an event names, by its id, address, e-mail or name, and what an account did itself.
 func auditRead(ctx context.Context, tx *db.Tx, target string) (read audit.Read, err error) {
 	f, err := parseFilter(target, auditFilters...)
 	if err != nil || !oneOf(f["by"], "staff") || !oneOf(f["result"], audit.ResultSuccess, audit.ResultDenied) {
@@ -52,12 +54,19 @@ func auditRead(ctx context.Context, tx *db.Tx, target string) (read audit.Read, 
 		}
 		read.Filter(`(actor_user_id=? OR actor_token_id=?)`, actor, func(e *audit.Head) bool { return e.ActorUserID == actor || e.ActorTokenID == actor }, audit.Term(audit.TermActor, actor))
 	}
-	if about := f["about"]; about != "" {
-		read.Filter(`(actor_user_id=? OR resource_id=ANY(ARRAY[?,'personal:'||?,'team:'||?]) OR targets @> jsonb_build_array(jsonb_build_object('id',?::text)))`, about,
+	if f["about"] != "" {
+		ids, err := auditSubjects(ctx, tx, f["about"])
+		if err != nil {
+			return read, err
+		}
+		var terms []int32
+		for _, id := range ids {
+			terms = append(terms, audit.Term(audit.TermActor, id), audit.Term(audit.TermResource, id))
+		}
+		read.Filter(`(actor_user_id=ANY(?::text[]) OR resource_id=ANY(?::text[]) OR targets @> ANY(ARRAY(SELECT jsonb_build_array(jsonb_build_object('id',i)) FROM unnest(?::text[]) i)))`, ids,
 			func(e *audit.Head) bool {
-				return e.ActorUserID == about || e.About(about) || e.ResourceID == "personal:"+about || e.ResourceID == "team:"+about
-			}, audit.Term(audit.TermActor, about), audit.Term(audit.TermResource, about),
-			audit.Term(audit.TermResource, "personal:"+about), audit.Term(audit.TermResource, "team:"+about))
+				return slices.Contains(ids, e.ActorUserID) || slices.ContainsFunc(ids, e.About)
+			}, terms...)
 	}
 	if f["action"] != "" {
 		var types []string
@@ -77,6 +86,20 @@ func auditRead(ctx context.Context, tx *db.Tx, target string) (read audit.Read, 
 		read.Filter(`result=?`, f["result"], func(e *audit.Head) bool { return e.Result == f["result"] }, audit.Term(audit.TermResult, f["result"]))
 	}
 	return read, nil
+}
+
+// auditSubjects is what a word typed into the log may mean: the id, address or IP range itself, the person or operator with
+// that e-mail, and the teams and machines with that name. A plan's events name its owner as personal:<id> or team:<id>.
+func auditSubjects(ctx context.Context, tx *db.Tx, word string) ([]string, error) {
+	rows, err := tx.Query(ctx, `SELECT i FROM (SELECT $1::text AS i UNION SELECT 'personal:'||$1 UNION SELECT 'team:'||$1
+ UNION SELECT id FROM operator_accounts WHERE lower(email)=lower($1)
+ UNION (SELECT unnest(ARRAY[id,'personal:'||id]) FROM users WHERE primary_email ILIKE $2 ESCAPE '\' LIMIT 10)
+ UNION (SELECT unnest(ARRAY[team_id,'team:'||team_id]) FROM teams WHERE display_name ILIKE $2 ESCAPE '\' LIMIT 10)
+ UNION (SELECT id FROM user_machines WHERE alias ILIKE $2 ESCAPE '\' LIMIT 10)) x`, word, literal(word))
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 func auditPage(ctx context.Context, tx *db.Tx, read audit.Read, limit int) ([]activity.Event, error) {
