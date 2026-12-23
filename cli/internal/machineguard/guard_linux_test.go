@@ -57,7 +57,11 @@ func TestMachineGuardValidationUsesFixedCIDR(t *testing.T) {
 }
 
 func TestRuntimeStatusReportsLeasesAndTheFixedRange(t *testing.T) {
-	g := &guardServer{cfg: Config{LoopbackCIDR: "127.100.0.0/16"}, trustReady: true, leases: map[string]*guardedLease{
+	state := t.TempDir()
+	if err := recordDefaultBrowserDomain(state, testBrowserDomain); err != nil {
+		t.Fatal(err)
+	}
+	g := &guardServer{cfg: Config{StateDir: state, LoopbackCIDR: "127.100.0.0/16"}, trustReady: true, leases: map[string]*guardedLease{
 		"first":  {uid: "1000"},
 		"second": {uid: "1001"},
 		"third":  {uid: "1001"},

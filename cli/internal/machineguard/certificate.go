@@ -255,6 +255,9 @@ func prepareRoot(ctx context.Context, state string) (*splitdns.CA, error) {
 // retireHistoricalTrust is the platform removal of superseded roots; tests replace it.
 var retireHistoricalTrust = cleanupHistoricalTrustExcept
 
+// trustRoot puts the active root in the platform's trust store; tests replace it.
+var trustRoot = installLocalTrust
+
 func (g *guardServer) prepareLocalCA(ctx context.Context) error { return prepareTrust(g, ctx, g.cfg) }
 
 // prepareTrust is prepareLocalCA with cfg's trust prompt setting (Trust asks at the screen); tests replace it.
@@ -288,7 +291,7 @@ func (g *guardServer) prepareTrustWith(ctx context.Context, cfg Config) error {
 	g.ca = ca
 	g.trustReady = false
 	g.mu.Unlock()
-	if err := installLocalTrust(ctx, cfg, ca.CertPEM()); err != nil {
+	if err := trustRoot(ctx, cfg, ca.CertPEM()); err != nil {
 		return err
 	}
 	g.mu.Lock()
