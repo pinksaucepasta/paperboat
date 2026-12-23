@@ -11078,6 +11078,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/maintenance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read maintenance mode */
+        get: operations["admin_get_maintenance"];
+        /**
+         * Switch maintenance mode on or off
+         * @description While it is on, every other request gets the Maintenance response and background work stops. Putting it on again changes the text and the expected end.
+         */
+        put: operations["admin_put_maintenance"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -18089,6 +18110,49 @@ export interface components {
             relay: boolean;
             check_ports: boolean;
         };
+        /** @description The details of a request refused with the code maintenance. */
+        MaintenanceDetails: {
+            /** @description What the operator wrote, one line. */
+            text?: string;
+            /** Format: date-time */
+            expected_end?: string;
+        };
+        MaintenanceError: {
+            error: components["schemas"]["APIError"] & {
+                /** @constant */
+                code?: "maintenance";
+                details?: components["schemas"]["MaintenanceDetails"];
+            };
+        };
+        MaintenanceStatus: {
+            /** @description Whether the switch every server follows is on. */
+            on: boolean;
+            text: string;
+            /**
+             * Format: date-time
+             * @description When the operator expects it to be over. Only shown: maintenance never ends by itself.
+             */
+            expected_end?: string | null;
+            /** Format: date-time */
+            since?: string;
+            /** @description The operator's email address, or the machine whose command switched it on. */
+            by?: string;
+            /** @description Servers that answer now. */
+            servers: number;
+            /** @description Of those, how many refuse requests. */
+            servers_on: number;
+            /** @description Servers that are in maintenance by a file on their own machine. Only `paperboat-server maintenance off` there ends that. */
+            servers_on_by_file: string[];
+        };
+        MaintenanceInput: {
+            on: boolean;
+            text?: string;
+            /**
+             * Format: date-time
+             * @description When the operator expects it to be over. Only shown: maintenance never ends by itself.
+             */
+            expected_end?: string | null;
+        };
     };
     responses: {
         /** @description Structured API error. */
@@ -18098,6 +18162,17 @@ export interface components {
             };
             content: {
                 "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description The server is in maintenance. Every path except the ones for operators, health, node updates and signed releases may answer this, before it looks at the caller. It says nothing about the caller's account, session or machine. */
+        Maintenance: {
+            headers: {
+                /** @description Seconds to wait before a program asks again, different for each request. */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["MaintenanceError"];
             };
         };
     };
@@ -45256,6 +45331,103 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             503: components["responses"]["Error"];
+        };
+    };
+    admin_get_maintenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The switch and how many servers follow it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["MaintenanceStatus"];
+                    };
+                };
+            };
+            /** @description Admin operator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    admin_put_maintenance: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MaintenanceInput"];
+            };
+        };
+        responses: {
+            /** @description The switch after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["MaintenanceStatus"];
+                    };
+                };
+            };
+            /** @description Invalid text or missing operator confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Admin operator, CSRF and allowed Origin required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
 }

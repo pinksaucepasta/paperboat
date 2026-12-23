@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/handover"
+	"github.com/pinksaucepasta/paperboat/edge/internal/maintenance"
 )
 
 type PublicTCPAuthority interface {
@@ -57,6 +58,8 @@ type PublicTCPListenerConfig struct {
 	Routes    *DataCarrierRouteRegistry
 	Interval  time.Duration
 	Listen    func(string, string) (net.Listener, error)
+	// Maintenance, while on, closes every public port, and every name on 443 gets the maintenance page.
+	Maintenance *maintenance.State
 	// StateDir keeps what a replacing process needs of the UDP ports (empty: nothing is kept).
 	StateDir string
 }
@@ -167,6 +170,9 @@ func (p *PublicTCPListeners) PrepareTCPRoutes(ctx context.Context, rules []route
 	if p.ctx == nil || p.ctx.Err() != nil {
 		return errors.New("public listeners are not running")
 	}
+	if p.cfg.Maintenance.On() {
+		return nil // reconcile binds them afterwards
+	}
 	for _, rule := range rules {
 		if rule.Kind == route.TunnelTLS {
 			if rule.PublicTCPPort != 443 || rule.PublicTCPListenerID != "listener_tls_443" || p.sharedTLS == nil || p.sharedTLS.ctx.Err() != nil {
@@ -262,6 +268,11 @@ func (p *PublicTCPListeners) run(done chan struct{}) {
 }
 
 func (p *PublicTCPListeners) reconcile(ctx context.Context) error {
+	if p.cfg.Maintenance.On() {
+		p.withdrawAll()
+		p.udp.dropAll()
+		return nil
+	}
 	decisions, err := p.cfg.Authority.Snapshot(ctx)
 	if err != nil {
 		p.withdrawDecisionListeners()
@@ -632,6 +643,7 @@ func (p *PublicTCPListeners) WrapTLSListener(listener net.Listener, httpsHostnam
 	shared.routeGrace = p.cfg.RouteGrace
 	shared.holdableName = p.cfg.HoldableName
 	shared.moved = p.cfg.Moved
+	shared.maintenance = p.cfg.Maintenance
 	shared.carrierTunnelHostname = p.cfg.CarrierTunnelHostname
 	shared.relay = p.cfg.Relay
 	if p.forwarding != nil {

@@ -3,7 +3,7 @@
   "info": {
     "title": "Paperboat Server API",
     "version": "0.11.0",
-    "description": "Production control-plane HTTP API for Paperboat dashboard and CLI clients."
+    "description": "Production control-plane HTTP API for Paperboat dashboard and CLI clients. While the server is in maintenance, almost every path answers 503 with the code maintenance (the Maintenance response)."
   },
   "servers": [
     {
@@ -25418,6 +25418,121 @@
             "type": "boolean"
           }
         }
+      },
+      "MaintenanceDetails": {
+        "type": "object",
+        "description": "The details of a request refused with the code maintenance.",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "What the operator wrote, one line."
+          },
+          "expected_end": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "MaintenanceError": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/APIError"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "const": "maintenance"
+                  },
+                  "details": {
+                    "$ref": "#/components/schemas/MaintenanceDetails"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "MaintenanceStatus": {
+        "type": "object",
+        "required": [
+          "on",
+          "text",
+          "servers",
+          "servers_on",
+          "servers_on_by_file"
+        ],
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "Whether the switch every server follows is on."
+          },
+          "text": {
+            "type": "string"
+          },
+          "expected_end": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the operator expects it to be over. Only shown: maintenance never ends by itself."
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by": {
+            "type": "string",
+            "description": "The operator's email address, or the machine whose command switched it on."
+          },
+          "servers": {
+            "type": "integer",
+            "description": "Servers that answer now."
+          },
+          "servers_on": {
+            "type": "integer",
+            "description": "Of those, how many refuse requests."
+          },
+          "servers_on_by_file": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Servers that are in maintenance by a file on their own machine. Only `paperboat-server maintenance off` there ends that."
+          }
+        }
+      },
+      "MaintenanceInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "on"
+        ],
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "expected_end": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the operator expects it to be over. Only shown: maintenance never ends by itself."
+          }
+        }
       }
     },
     "responses": {
@@ -25427,6 +25542,26 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/ErrorResponse"
+            }
+          }
+        }
+      },
+      "Maintenance": {
+        "description": "The server is in maintenance. Every path except the ones for operators, health, node updates and signed releases may answer this, before it looks at the caller. It says nothing about the caller's account, session or machine.",
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds to wait before a program asks again, different for each request.",
+            "schema": {
+              "type": "integer",
+              "minimum": 60,
+              "maximum": 180
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/MaintenanceError"
             }
           }
         }
@@ -78313,6 +78448,157 @@
                     "type": "string",
                     "maxLength": 32
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/maintenance": {
+      "get": {
+        "operationId": "admin_get_maintenance",
+        "summary": "Read maintenance mode",
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "responses": {
+          "200": {
+            "description": "The switch and how many servers follow it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/MaintenanceStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin operator required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "admin_put_maintenance",
+        "summary": "Switch maintenance mode on or off",
+        "description": "While it is on, every other request gets the Maintenance response and background work stops. Putting it on again changes the text and the expected end.",
+        "security": [
+          {
+            "csrfHeader": [],
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "parameters": [
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MaintenanceInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The switch after the change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/MaintenanceStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid text or missing operator confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin operator, CSRF and allowed Origin required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }

@@ -37,6 +37,12 @@ Every response includes a `Request-Id` header. Browser writes use the session co
 plus CSRF protection. Mutations use the idempotency and expected-generation/ETag
 requirements of their current operation in [OpenAPI](openapi.json).
 
+While the server is in maintenance, every path except the operator, health, node update and
+signed release ones answers `503` with the code `maintenance` and `Retry-After` (60 to 180
+seconds, different each time). `details` holds the operator's `text` and the `expected_end`,
+when there are any. The answer comes before sign-in and says nothing about the caller: keep
+sessions, machines and saved access, and ask again.
+
 Preview and tunnel v1 responses also include `Correlation-Id`. Their typed errors add
 component, outcome certainty, retryability, and a safe repair action. Every create uses
 `Idempotency-Key`; mutable-resource writes use a strong ETag and require `If-Match` when

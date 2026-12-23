@@ -24,8 +24,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/breakglass"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
+	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
@@ -102,8 +104,14 @@ func parts(core app.Core) (app.Parts, error) {
 			Every: time.Minute, Timeout: 2 * time.Minute, Run: catalogue.Ensure})
 	}
 	if stripeClient != nil {
+		catchUp := catchUpPayments(store, workspaceBilling)
 		workers = append(workers, app.Worker{Name: "worker_team_billing", Job: "team_billing_reconcile", Code: "team_billing_failed", Outcome: true,
-			Every: time.Minute, Timeout: cfg.HTTP.RequestTimeout, Run: func(ctx context.Context) error { return workspaceBilling.ReconcileMemberships(ctx, 128) }})
+			Every: time.Minute, Timeout: catchUpTimeout + cfg.HTTP.RequestTimeout, Run: func(ctx context.Context) error {
+				missed := catchUp(ctx)
+				ctx, cancel := context.WithTimeout(ctx, cfg.HTTP.RequestTimeout)
+				defer cancel()
+				return errors.Join(missed, workspaceBilling.ReconcileMemberships(ctx, 128))
+			}})
 	}
 	if workOSOrganizations != nil {
 		workers = append(workers, app.Worker{Name: "worker_team_identity", Job: "team_identity_sync", Code: "team_identity_sync_failed",
@@ -140,6 +148,26 @@ func parts(core app.Core) (app.Parts, error) {
 	// A nil Stripe client leaves subscription jobs failing until Stripe is configured.
 	out.Subscriptions, _ = stripeClient.(accountdeletion.Subscriptions)
 	return out, nil
+}
+
+const catchUpTimeout, catchUpRetry = 5 * time.Minute, 5 * time.Minute
+
+// catchUpPayments takes in, after a maintenance, the payment messages Stripe could not deliver meanwhile.
+// A failed try is repeated after catchUpRetry: each one lists all of them again.
+func catchUpPayments(store *db.DB, service *billing.WorkspaceService) func(context.Context) error {
+	var retryAt time.Time
+	return func(ctx context.Context) error {
+		if time.Now().Before(retryAt) {
+			return nil
+		}
+		ctx, cancel := context.WithTimeout(ctx, catchUpTimeout)
+		defer cancel()
+		err := maintenance.CatchUpPayments(ctx, store, service.FetchUndelivered)
+		if err != nil {
+			retryAt = time.Now().Add(catchUpRetry)
+		}
+		return err
+	}
 }
 
 func ready(s *settings.Settings) error {

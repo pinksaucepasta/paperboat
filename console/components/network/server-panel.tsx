@@ -63,14 +63,16 @@ export function ServerPanel({
         <ServerPortsSection server={server} manage={manage} />
         <Version server={server} manage={manage} />
         {manage && <Labels server={server} />}
-        {manage && <PanelSection title="Remove">
-          <div className="flex items-center justify-between gap-4">
-            <p className="text-muted-foreground">Takes it out of this workspace now.</p>
-            <Button variant="destructive" size="lg" onClick={() => setRemoving(true)}>
-              Remove server
-            </Button>
-          </div>
-        </PanelSection>}
+        {manage && (
+          <PanelSection title="Remove">
+            <div className="flex items-center justify-between gap-4">
+              <p className="text-muted-foreground">Takes it out of this workspace now.</p>
+              <Button variant="destructive" size="lg" onClick={() => setRemoving(true)}>
+                Remove server
+              </Button>
+            </div>
+          </PanelSection>
+        )}
       </div>
       <ConfirmAction
         open={removing}

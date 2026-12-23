@@ -260,6 +260,7 @@ function worldOf(size: "many" | "one" | "none") {
     floors: { pb: { minimum_version: size === "many" ? "2026.11.1.1" : "", reason: size === "many" ? "Older versions lose their connection when a server restarts." : "", ...(size === "many" && { enforce_at: ago(30 * day) }) } } as Record<string, Partial<S["AdminClientUpdatePolicy"]>>,
     requests: (size === "many" ? [{ id: "rar_1", release_id: "rel_2026.12.20.1", action: "promote", version: "2026.12.20.1", platform: "linux", architecture: "amd64", policy_revision: 5, rollout_percentage: 100, status: "pending", created_at: ago(40 * minute) }] : []) as Record<string, unknown>[],
     emergency: { ready: false, run: undefined as S["BreakGlassRun"] | undefined },
+    maintenance: { on: false, text: "", servers: 3, servers_on: 0, servers_on_by_file: [] } as S["MaintenanceStatus"],
     problems: has ? [problem(1, "Server in Frankfurt is not answering", "No report for 5 minutes, and no answer from outside.", "now", 6 * minute), ...(size === "many" ? [problem(2, "Tests fail on main", "The test workflow has been red since the last commit.", "today", 3 * hour), problem(3, "Database disk is 82% full", "Full in about 9 days.", "later", 2 * day, 1)] : [])] : [],
     fixed: size === "many" ? [{ ...problem(4, "Console error on the Tunnels page", "Seen 14 times in an hour.", "today", 6 * hour), ended: Date.now() - 5.2 * hour }] : [],
     stuck: size === "many",
@@ -478,6 +479,8 @@ function read(w: World, url: URL, session: string): unknown {
       return paged("operations", w.stuck ? [{ id: "ctl_1", type: "machine_cleanup", state: "dead_letter", attempts: 12, created_at: ago(8 * hour), updated_at: ago(hour) }] : [], url, (o) => o.id)
     case "mint":
       return { items: [{ key_id: "2026-12", active: true, withdrawn: false }, { key_id: "2026-06", active: false, withdrawn: false }, { key_id: "2026-01", active: false, withdrawn: true, revoked_at: ago(100 * day), reason: "Leaked in a log" }], total: 3 } satisfies S["OperatorSigningKeyPage"]
+    case "maintenance":
+      return w.maintenance
     case "breakglass":
       if (id === "preview") return preview(w.emergency.ready)
       return w.emergency.run ?? missing
@@ -546,6 +549,12 @@ function write(w: World, { method, path, body, reason }: Write): unknown {
   if (area === "plans") {
     const plan = w.plans.find((x) => x.plan === id)
     if (plan) return Object.assign(plan, body, { revision: plan.revision + 1 })
+  }
+  if (area === "maintenance") {
+    const { on, text, expected_end } = body as S["MaintenanceInput"]
+    const byFile = w.maintenance.servers_on_by_file
+    w.maintenance = { on, text: on ? (text ?? "") : "", expected_end: on ? expected_end : undefined, ...(on && { since: w.maintenance.since ?? ago(0), by: w.maintenance.by ?? "root@example.test" }), servers: 3, servers_on: on ? 3 : byFile.length, servers_on_by_file: byFile }
+    return w.maintenance
   }
   return { resource_id: id ?? "", state: "ok", version: 5 }
 }

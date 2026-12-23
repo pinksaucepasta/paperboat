@@ -30,7 +30,15 @@ const listed = (names: string[]) =>
   names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
 
 /** What a server's firewall must let in, and with `checked` what the last look from outside saw. */
-export function PortTable({ ports, checked, checking }: { ports: ServerPort[]; checked?: boolean; checking?: boolean }) {
+export function PortTable({
+  ports,
+  checked,
+  checking,
+}: {
+  ports: ServerPort[]
+  checked?: boolean
+  checking?: boolean
+}) {
   // Columns size by their content on a desktop, so "Closed: open TCP 7272" stays on one line.
   return (
     <table className="w-full table-fixed text-sm sm:table-auto" data-ports>
@@ -51,11 +59,7 @@ export function PortTable({ ports, checked, checking }: { ports: ServerPort[]; c
           // "optional" is said only where it matters: a port that is not open.
           const use = `${uses[port.use]}${checked && port.optional && port.state !== "open" ? ", optional" : ""}`
           return (
-            <tr
-              key={portName(port)}
-              className="[&>td]:py-1 [&>td]:pr-3 [&>td]:align-top"
-              data-port={portName(port)}
-            >
+            <tr key={portName(port)} className="[&>td]:py-1 [&>td]:pr-3 [&>td]:align-top" data-port={portName(port)}>
               <td>
                 <span className="font-mono text-code whitespace-nowrap">{portName(port)}</span>
                 <span className="block text-xs text-muted-foreground sm:hidden">{use}</span>
@@ -70,7 +74,9 @@ export function PortTable({ ports, checked, checking }: { ports: ServerPort[]; c
                     Open
                   </span>
                 ) : port.state === "closed" ? (
-                  <span className={cn("sm:whitespace-nowrap", port.optional ? "text-muted-foreground" : "text-destructive")}>
+                  <span
+                    className={cn("sm:whitespace-nowrap", port.optional ? "text-muted-foreground" : "text-destructive")}
+                  >
                     Closed: open <span className="whitespace-nowrap">{portName(port)}</span>
                   </span>
                 ) : checking ? (
@@ -108,7 +114,8 @@ export function ServerPortsSection({ server, manage }: { server: Server; manage:
             "Checking. This can take a minute."
           ) : checked_at ? (
             <>
-              {closed.length === 0 ? "All open. " : `${closed.length} closed. `}Checked <Time iso={checked_at} relative />.
+              {closed.length === 0 ? "All open. " : `${closed.length} closed. `}Checked{" "}
+              <Time iso={checked_at} relative />.
             </>
           ) : (
             "Not checked yet"
@@ -132,7 +139,9 @@ export function ServerPortsSection({ server, manage }: { server: Server; manage:
           </p>
           {firewall && <CommandBlock command={firewall === "ufw" ? ufwLine(closed) : "sudo pbh install"} />}
           {closedPorts(rules).length === 0 && (
-            <p className="text-muted-foreground">Optional: the server works without {closed.length > 1 ? "them" : "it"}.</p>
+            <p className="text-muted-foreground">
+              Optional: the server works without {closed.length > 1 ? "them" : "it"}.
+            </p>
           )}
         </div>
       )}

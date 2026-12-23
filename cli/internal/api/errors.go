@@ -1,14 +1,17 @@
 package api
 
 import (
+	"encoding/json"
 	"fmt"
 	hostconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // ResponseDecodeError preserves the protocol cause without displaying response
@@ -91,6 +94,9 @@ func apiErrorMessageFor(code string, status int, details map[string]any) string 
 		if console := consoleURL(details); console != "" {
 			return "Deleting an account is done in the Paperboat console: " + console
 		}
+	case maintenance.Code:
+		encoded, _ := json.Marshal(details)
+		return maintenance.FromDetails(encoded).Message(time.Now())
 	case "team_limit":
 		kind, _ := details["kind"].(string)
 		used, _ := details["used"].(float64)
@@ -263,6 +269,7 @@ var publicAPIMessages = map[string]string{
 	"invalid_workspace":               "The selected workspace is unavailable. Run `pb switch personal` or choose another workspace.",
 	"machine_capability_unavailable":  "This machine is not configured to host terminals.",
 	"machine_not_ready":               "The machine is not ready yet. Wait and try again.",
+	maintenance.Code:                  "Paperboat is under maintenance.",
 	"machine_offline":                 "This terminal host is offline. Start Paperboat on the machine and try again.",
 	"machine_revoked":                 "Machine access was revoked. Pair the machine again to restore access.",
 	"not_found":                       "The requested resource was not found. Check the resource and try again.",

@@ -217,6 +217,7 @@ github.com/pinksaucepasta/paperboat/edge/internal/edgeerrors
 github.com/pinksaucepasta/paperboat/edge/internal/edgehttp
 github.com/pinksaucepasta/paperboat/edge/internal/forward
 github.com/pinksaucepasta/paperboat/edge/internal/handover
+github.com/pinksaucepasta/paperboat/edge/internal/maintenance
 github.com/pinksaucepasta/paperboat/edge/internal/node
 github.com/pinksaucepasta/paperboat/edge/internal/quicgate
 github.com/pinksaucepasta/paperboat/edge/internal/reportcause
@@ -306,6 +307,7 @@ github.com/pinksaucepasta/paperboat/server/internal/machinealias
 github.com/pinksaucepasta/paperboat/server/internal/machineevents
 github.com/pinksaucepasta/paperboat/server/internal/machinelatency
 github.com/pinksaucepasta/paperboat/server/internal/machineservices
+github.com/pinksaucepasta/paperboat/server/internal/maintenance
 github.com/pinksaucepasta/paperboat/server/internal/managedssh
 github.com/pinksaucepasta/paperboat/server/internal/mcpauth
 github.com/pinksaucepasta/paperboat/server/internal/metering
@@ -403,6 +405,7 @@ github.com/pinksaucepasta/paperboat/shared/logging
 github.com/pinksaucepasta/paperboat/shared/machinechannel
 github.com/pinksaucepasta/paperboat/shared/machinename
 github.com/pinksaucepasta/paperboat/shared/machineservices
+github.com/pinksaucepasta/paperboat/shared/maintenance
 github.com/pinksaucepasta/paperboat/shared/managedssh
 github.com/pinksaucepasta/paperboat/shared/mcpcatalog
 github.com/pinksaucepasta/paperboat/shared/metrics
