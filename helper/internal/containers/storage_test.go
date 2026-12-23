@@ -69,3 +69,41 @@ func TestOwnStorage(t *testing.T) {
 		t.Error("known settings")
 	}
 }
+
+// TestStorageIntegration starts Garage for deploy/test_selfhost_database.sh, which runs this as root.
+func TestStorageIntegration(t *testing.T) {
+	dir := os.Getenv("PB_IT_STORAGE")
+	if dir == "" {
+		t.Skip("deploy/test_selfhost_database.sh runs this")
+	}
+	keys, err := PrepareStorage(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := StartStorage(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+	name := StorageContainer(dir)
+	id := func() string {
+		out, err := docker(t.Context(), "inspect", "--format", "{{.Id}} {{.State.Running}}", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	first := id()
+	if !strings.Contains(first, "true") {
+		t.Fatal("not running", first)
+	}
+	if err := StartStorage(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+	if second := id(); second != first {
+		t.Fatal("the second start replaced the storage", first, second)
+	}
+	info, err := docker(t.Context(), "exec", name, "/garage", "bucket", "info", keys.Bucket)
+	if err != nil || !strings.Contains(strings.ToLower(string(info)), "size") {
+		t.Fatal(string(info), err)
+	}
+	os.Stdout.WriteString("IT:NAME=" + name + "\nIT:ACCESS=" + keys.AccessKey + "\nIT:SECRET=" + keys.SecretKey + "\nIT:BUCKET=" + keys.Bucket + "\n")
+}
