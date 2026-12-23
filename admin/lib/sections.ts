@@ -12,6 +12,7 @@ import {
   BugIcon,
   HeartbeatIcon,
   PulseIcon,
+  SirenIcon,
   TreeStructureIcon,
   WarningIcon,
   UserIcon,
@@ -30,6 +31,7 @@ const infra: Operator["role"][] = ["admin", "operations"]
 /** The server decides every read; the roles here only hide pages that role would be refused (403). */
 export const sections: Section[] = [
   { href: "/overview", title: "Overview", icon: ChartBarIcon, roles: ["admin"] },
+  { href: "/problems", title: "Problems", icon: SirenIcon, roles: infra },
   { href: "/users", title: "Users", icon: UserIcon, roles: people },
   { href: "/teams", title: "Teams", icon: UsersThreeIcon, roles: people },
   { href: "/machines", title: "Machines", icon: LaptopIcon, roles: all },
@@ -69,7 +71,7 @@ export const abuseTabs = (role?: Operator["role"]): Tabs<"reports" | "hostnames"
 export const sectionsFor = (role: Operator["role"]) => sections.filter((s) => s.roles.includes(role))
 
 const groups: { label?: string; hrefs: Section["href"][] }[] = [
-  { hrefs: ["/overview"] },
+  { hrefs: ["/overview", "/problems"] },
   { label: "Customers", hrefs: ["/users", "/teams", "/machines", "/billing"] },
   { label: "Support", hrefs: ["/support", "/sentry", "/abuse"] },
   { label: "Infrastructure", hrefs: ["/health", "/infrastructure", "/fleet", "/status"] },

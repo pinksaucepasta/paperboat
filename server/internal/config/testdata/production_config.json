@@ -517,7 +517,6 @@
   "sentry_api_token": "sntrys_placeholder",
   "posthog_personal_api_key": "phx_placeholder",
   "status_nodes_token": "status-nodes-token-placeholder-0123456789",
-  "health_report_token": "health-report-token-placeholder-0123456789",
   "test_fixtures_token": "test-fixtures-token-placeholder-0123456789",
   "sentry_dsn": "https://public@sentry.example.test/1",
   "session_keys": [

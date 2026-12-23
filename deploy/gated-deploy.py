@@ -31,7 +31,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import direct_checks
-import health_report
+import host_report
 import main_commit
 
 ALERTS = Path.home() / ".local/state/paperboat-canary/alerts.log"  # tools/probe/alerts_relay.py carries it to the status page
@@ -69,12 +69,12 @@ def parse_edge(text):
 
 class Gate:
     def __init__(self, args, sh, deploy, checks, errors, wall=time.time, say=print,
-                 skew_status=None, alert=None, report=None, publish=None, require_main=None, sleep=time.sleep):
+                 report=lambda result, what, reason="": None, skew_status=None, alert=None, publish=None, require_main=None, sleep=time.sleep):
         """checks() is {check: why} of the red direct checks; errors(since) says why the server's 5xx count is red, or ""."""
         self.a, self.sh, self.deploy, self.checks, self.errors = args, sh, deploy, checks, errors
         self.wall, self.say = wall, say
         self.skew_status, self.alert = skew_status or github_skew_status, alert or send_alert
-        self.report = report or health_report.push
+        self.report = report
         self.publish = publish or publish_deployed
         self.require_main = require_main or main_commit.require
         self.sleep = sleep
@@ -221,18 +221,18 @@ class Gate:
                                "(pbh update --server-image, pbh install) or keep.")
                     self.say(message)
                     self.alert(message)
-                    self.report("deploy", {"rolled_back": False, "kept_migrated": False, "held": True, "what": self.a.what[:200],
-                                           "reason": unreadable[:300], "at": iso(self.wall())})
+                    self.report("held", self.a.what, "the revision label of a switched image could not be read")
                     return 9
+            # `told` goes to the Problems page and into mail: fixed words, because `reason` can hold host names and raw command output.
             if code != 0:
-                reason = f"the deploy command failed (exit {code})"
+                reason = told = f"the deploy command failed (exit {code})"
             elif stray:
-                reason = stray
+                reason, told = stray, "a switched image was not built from this deploy's commit"
             else:
+                told = "a check was red after the switch"
                 reason = self.hold_green(since)
                 if not reason:
-                    self.report("deploy", {"rolled_back": False, "kept_migrated": False, "what": self.a.what[:200],
-                                           "at": iso(self.wall())})
+                    self.report("kept", self.a.what)
                     ok, message = self.record_deployed()
                     self.say(message)
                     self.say(f"kept: every check stayed green for {HOLD} s after the switch")
@@ -240,18 +240,14 @@ class Gate:
                         self.alert(f"deploy kept and green, but deployed/<version> was not recorded: {message}")
                     return 0 if ok else 7
             self.say(f"rolling back: {reason}")
-            outcome = {"rolled_back": True, "kept_migrated": False, "what": self.a.what[:200], "reason": reason[:300],
-                       "deploy_failed": code != 0, "at": iso(self.wall())}
             try:
                 ok, kept = self.rollback(before)
             except Exception:
-                self.report("deploy", {**outcome, "rollback_ok": False})
+                self.report("not_rolled_back", self.a.what, told)
                 raise
-            outcome.update(rolled_back=not kept, kept_migrated=kept, rollback_ok=ok)
-            self.report("deploy", outcome)  # before the verdict below, which can take minutes
+            self.report("rolled_back" if ok and not kept else "not_rolled_back", self.a.what, told)
             red = self.checks()
             green = not red
-            self.report("deploy", {**outcome, "green_after": green})
             self.say(f"after rollback: {'green' if green else 'still red: ' + '; '.join(f'{check}: {why}' for check, why in red.items())}"
                      + ("" if ok else "; a rollback step failed, see above")
                      + ("; the server was kept on the migrated schema: roll forward" if kept else ""))
@@ -328,7 +324,7 @@ def main(argv=None):
     p.add_argument("--edge", action="append", default=[], help="edge host: 'local' or an ssh target (repeatable)")
     p.add_argument("--force", default="", help="deploy although a direct check is red; the reason is required")
     p.add_argument("--config", default=str(Path.home() / ".config/paperboat-release/release.json"),
-                   help="release.json (deploy/release.example.json): its direct_checks and sql")
+                   help="release.json (deploy/release.example.json): its direct_checks, sql and status")
     a = p.parse_args(argv)
 
     cfg = json.loads(Path(a.config).read_text())
@@ -337,7 +333,8 @@ def main(argv=None):
         return subprocess.run(["sh", "-c", a.deploy]).returncode
 
     try:
-        return Gate(a, shell, deploy, lambda: direct_checks.failures(cfg), lambda since: direct_checks.server_errors(cfg, since)).run()
+        return Gate(a, shell, deploy, lambda: direct_checks.failures(cfg), lambda since: direct_checks.server_errors(cfg, since),
+                    report=lambda *outcome: host_report.report_deploy(cfg, *outcome)).run()
     except RuntimeError as error:  # the lock is already released; nothing was rolled back
         print(f"gate stopped: {error}")
         return 2

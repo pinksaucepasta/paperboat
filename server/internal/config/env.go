@@ -90,9 +90,6 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 	if err := setSecret("PAPERBOAT_STATUS_NODES_TOKEN", &c.Secrets.StatusNodesToken); err != nil {
 		return err
 	}
-	if err := setSecret("PAPERBOAT_HEALTH_REPORT_TOKEN", &c.Secrets.HealthReportToken); err != nil {
-		return err
-	}
 	setString("PAPERBOAT_SENTRY_HEALTH_MONITOR", &c.Reporting.HealthMonitor)
 	setString("PAPERBOAT_SENTRY_REGION", &c.Reporting.Region)
 	setString("PAPERBOAT_SENTRY_INSTANCE", &c.Reporting.Instance)
