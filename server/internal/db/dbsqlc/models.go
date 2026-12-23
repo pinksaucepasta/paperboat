@@ -2310,6 +2310,7 @@ type OperatorAccount struct {
 	LockedUntil    sql.NullTime
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+	DisplayName    string
 }
 
 type OperatorAction struct {

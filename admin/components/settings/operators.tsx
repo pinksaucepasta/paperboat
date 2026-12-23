@@ -6,6 +6,7 @@ import { ActionDialog } from "@/components/action-dialog"
 import { DataTable, Name } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
 import { ChoiceField, TextField } from "@/components/fields"
+import { operatorName } from "@/components/links"
 import { ListToolbar } from "@/components/list-toolbar"
 import { copyAction, type DialogControl, type RowAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
@@ -60,7 +61,7 @@ function EndSessionsDialog({ operator: o, ...control }: { operator: Operator } &
   const sessions = useAllPages<Schemas["OperatorSession"]>(pathOf(o, "sessions"), "sessions")
   const time = useTimeFormat()
   return (
-    <ActionDialog {...control} title={`Sign out ${o.email}?`} description="They can sign in again." target={o.id} destructive reason submitLabel="Sign out" run={(h) => operatorAction("POST", pathOf(o, "sessions/revoke"), h, { session_id: session })}>
+    <ActionDialog {...control} title={`Sign out ${operatorName(o)}?`} description="They can sign in again." target={o.id} destructive reason submitLabel="Sign out" run={(h) => operatorAction("POST", pathOf(o, "sessions/revoke"), h, { session_id: session })}>
       {sessions.isError ? (
         <ErrorBlock what="where they are signed in" error={sessions.error} retry={() => sessions.refetch()} />
       ) : !sessions.data ? (
@@ -75,7 +76,7 @@ function EndSessionsDialog({ operator: o, ...control }: { operator: Operator } &
 function actionsFor(o: Operator, mine: boolean): RowAction[] {
   const copy = copyAction("email", o.email)
   if (mine) return [copy]
-  if (o.status === "disabled") return [copy, { key: "enable", label: "Let in again", dialog: (c) => <ActionDialog {...c} title={`Let ${o.email} in again?`} description="They can sign in again." target={o.id} submitLabel="Let in" run={(h) => operatorAction("POST", pathOf(o, "enable"), h, {})} /> }]
+  if (o.status === "disabled") return [copy, { key: "enable", label: "Let in again", dialog: (c) => <ActionDialog {...c} title={`Let ${operatorName(o)} in again?`} description="They can sign in again." target={o.id} submitLabel="Let in" run={(h) => operatorAction("POST", pathOf(o, "enable"), h, {})} /> }]
   return [
     copy,
     ...(o.invited ? [{ key: "link", label: "New link", icon: LinkIcon, dialog: (c) => <InviteDialog {...c} again={o} /> } satisfies RowAction] : []),
@@ -86,7 +87,7 @@ function actionsFor(o: Operator, mine: boolean): RowAction[] {
             key: "authenticator",
             label: "Reset authenticator",
             destructive: true,
-            dialog: (c) => <ActionDialog {...c} title={`Reset the authenticator of ${o.email}?`} description="They are signed out and set up a new one with their password. Make sure it is really them who asks." target={o.id} destructive reason confirmName={o.email} submitLabel="Reset" run={(h) => operatorAction("POST", pathOf(o, "mfa-reset"), h, {})} />,
+            dialog: (c) => <ActionDialog {...c} title={`Reset the authenticator of ${operatorName(o)}?`} description="They are signed out and set up a new one with their password. Make sure it is really them who asks." target={o.id} destructive reason confirmName={o.email} submitLabel="Reset" run={(h) => operatorAction("POST", pathOf(o, "mfa-reset"), h, {})} />,
           } satisfies RowAction,
         ]
       : []),
@@ -94,7 +95,7 @@ function actionsFor(o: Operator, mine: boolean): RowAction[] {
       key: "disable",
       label: "Shut out",
       destructive: true,
-      dialog: (c) => <ActionDialog {...c} title={`Shut out ${o.email}?`} description="They are signed out now and can’t sign in. You can let them in again." target={o.id} destructive reason confirmName={o.email} submitLabel="Shut out" run={(h) => operatorAction("POST", pathOf(o, "disable"), h, {})} />,
+      dialog: (c) => <ActionDialog {...c} title={`Shut out ${operatorName(o)}?`} description="They are signed out now and can’t sign in. You can let them in again." target={o.id} destructive reason confirmName={o.email} submitLabel="Shut out" run={(h) => operatorAction("POST", pathOf(o, "disable"), h, {})} />,
     },
   ]
 }
@@ -123,10 +124,10 @@ export function Operators() {
             header: "Operator",
             cell: (o) => (
               <Name
-                title={o.email}
+                title={operatorName(o)}
                 mark={o.email === me?.email && <span className="trim-cap text-xs text-muted-foreground">You</span>}
                 wrong={o.status === "disabled" ? "off" : undefined}
-                below={o.status === "disabled" ? "Shut out" : o.invited ? "Invited, has not signed in yet" : o.mfa_enrolled ? undefined : "No authenticator yet"}
+                below={[o.name && o.email, o.status === "disabled" ? "Shut out" : o.invited ? "Invited, has not signed in yet" : !o.mfa_enrolled && "No authenticator yet"].filter(Boolean).join(", ") || undefined}
               />
             ),
           },

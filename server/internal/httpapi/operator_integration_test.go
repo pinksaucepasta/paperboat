@@ -280,7 +280,7 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 			t.Fatalf("non-operator reached %s %s: %d %s", c[0], c[1], r.Code, r.Body.String())
 		}
 	}
-	withoutToken, _ := json.Marshal(map[string]string{"email": operatorEmail, "password": operatorPassword})
+	withoutToken, _ := json.Marshal(map[string]string{"email": operatorEmail, "password": operatorPassword, "name": "Root"})
 	if r := request("POST", "/v1/operator/setup", string(withoutToken), false); r.Code != 400 {
 		t.Fatalf("operator setup with only the configured email: %d %s", r.Code, r.Body.String())
 	}
@@ -288,7 +288,7 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	credentials, _ := json.Marshal(map[string]string{"email": operatorEmail, "token": setupToken, "password": operatorPassword})
+	credentials, _ := json.Marshal(map[string]string{"email": operatorEmail, "token": setupToken, "password": operatorPassword, "name": "Root"})
 	if r := request("POST", "/v1/operator/setup", string(credentials), false); r.Code != 200 {
 		t.Fatalf("operator setup: %d %s", r.Code, r.Body.String())
 	} else {

@@ -26,6 +26,9 @@ export function RecordLink({ href, children }: { href: string; children: React.R
 
 type Person = Schemas["OperatorPerson"]
 
+/** What an operator is called; the e-mail until they say their name. */
+export const operatorName = (o: { name: string; email: string }) => o.name || o.email
+
 export const personName = (person: Person) => person.name || person.email || "Deleted user"
 
 /** Whose something is: the team when it belongs to one, else the person. Plain text for a role that may not open customers. */

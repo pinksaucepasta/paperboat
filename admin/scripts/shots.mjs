@@ -56,7 +56,7 @@ for (const [look, options] of looks) {
   for (const [prefix, session] of Object.entries(sizes)) {
     // The empty and one-row lists are looked at once, in the first look.
     if (prefix && look !== "desk-dark") continue
-    const context = await browser.newContext(options)
+    const context = await browser.newContext({ ...options, reducedMotion: "reduce" }) // the boat in the logo stands still
     // The status service knows no session: the empty panel has no problems either.
     const { problems, fixed } = fixture.world("admin")
     if (prefix === "none-") Object.assign(fixture.world("admin"), { problems: [], fixed: [] })

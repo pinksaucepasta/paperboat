@@ -126,6 +126,7 @@ try {
     await p.getByText("Welcome").waitFor()
     expect(!p.url().includes("invite"), "the invitation stays in the address bar")
     expect((await p.inputValue("#email")) === "new@example.test", "the email is not filled in")
+    await p.fill("#name", "Nadia Brandt")
     await p.fill("#password", "a sufficiently long password")
     await p.getByRole("button", { name: "Set password and continue" }).click()
     await p.fill("#code", "123456")
@@ -305,9 +306,17 @@ try {
     expect(link.includes("/login#invite=invite-FIXTURE-token&email=second%40example.test"), link)
     expect(await dialog().getByRole("button", { name: "Done" }).isDisabled(), "it closes before it was saved")
   })
-  await step("settings: a new password needs the present one and a fresh code", async () => {
+  await step("settings: an operator changes their name, and the menu shows it", async () => {
     await open("/settings?tab=me")
     await button("Change")
+    await dialog().getByLabel("Name").fill("Ravi K. Menon")
+    await dialog().getByRole("button", { name: "Change name" }).click()
+    await gone()
+    await p.locator("[data-operator-name]").filter({ hasText: "Ravi K. Menon" }).waitFor()
+  })
+  await step("settings: a new password needs the present one and a fresh code", async () => {
+    await open("/settings?tab=me")
+    await main().getByRole("button", { name: "Change", exact: true }).nth(1).click()
     const send = dialog().getByRole("button", { name: "Change password" })
     await dialog().getByLabel("Present password").fill("correct horse battery")
     await dialog().getByLabel("New password").fill("an even longer password")
@@ -368,7 +377,7 @@ try {
   })
   await step("signing out ends the session and asks to sign in again", async () => {
     await p.goto(`${ORIGIN}/users`)
-    await p.locator("[data-operator-email]").click()
+    await p.locator("[data-operator-name]").click()
     await p.getByRole("menuitem", { name: "Sign out" }).click()
     await p.waitForURL(/\/login/)
   })

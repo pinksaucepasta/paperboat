@@ -18,6 +18,15 @@ export function CodeField({ label = "Authenticator code", value, onChange }: { l
 
 const codesOf = (result: { recovery_codes: string[] }) => [{ label: "Recovery codes", value: result.recovery_codes.join("\n") }]
 
+function NameDialog({ present, ...control }: { present: string } & DialogControl) {
+  const [name, setName] = useState(present)
+  return (
+    <ActionDialog {...control} title="Change your name" description="Your colleagues see it." target="me" submitLabel="Change name" valid={name.trim() !== "" && name.trim() !== present} run={() => post("/v1/operator/name", { name })}>
+      <TextField label="Name" autoComplete="name" value={name} onChange={setName} maxLength={80} />
+    </ActionDialog>
+  )
+}
+
 function PasswordDialog(control: DialogControl) {
   const [present, setPresent] = useState("")
   const [next, setNext] = useState("")
@@ -94,11 +103,16 @@ const roles = { admin: "Admin", support: "Support", billing: "Billing", operatio
 /** How the signed-in operator signs in; everyone has this tab. */
 export function MySignIn() {
   const me = useOperator()
-  const [open, setOpen] = useState<"password" | "authenticator" | "codes">()
+  const [open, setOpen] = useState<"name" | "password" | "authenticator" | "codes">()
   const control = { open: true, onOpenChange: () => setOpen(undefined) }
   return (
     <Panel title="My sign-in">
       <div className="border-t border-divider">
+        <SettingRow label="Name" description={me && (me.name || "Not given yet")}>
+          <Button variant="outline" size="lg" disabled={!me} onClick={() => setOpen("name")}>
+            Change
+          </Button>
+        </SettingRow>
         <SettingRow label="Email" description={me && `${me.email}, ${roles[me.role]}`}>
           {null}
         </SettingRow>
@@ -118,6 +132,7 @@ export function MySignIn() {
           </Button>
         </SettingRow>
       </div>
+      {open === "name" && me && <NameDialog {...control} present={me.name} />}
       {open === "password" && <PasswordDialog {...control} />}
       {open === "authenticator" && <AuthenticatorDialog {...control} />}
       {open === "codes" && <CodesDialog {...control} />}

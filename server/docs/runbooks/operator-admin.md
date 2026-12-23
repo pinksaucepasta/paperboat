@@ -22,7 +22,7 @@ the first operator is created, `password` for an existing active operator, and
 `paperboat-server admin operator-setup-token` prints on the server (in its
 container, with the server's own settings): it follows from the server's
 encryption key, so knowing the email is not enough. Submit
-`{"email":"...","token":"...","password":"..."}` to `POST /v1/operator/setup`
+`{"email":"...","token":"...","password":"...","name":"..."}` to `POST /v1/operator/setup`
 once, or `{"email":"...","password":"..."}` to `POST /v1/operator/login` afterward.
 The first setup is permanently consumed in the database, including across
 restarts and configuration changes. The password is stored as an Argon2id hash.
@@ -75,9 +75,8 @@ log (`operator.invited`, `operator.disabled`, …) and needs the usual `Operator
   operator's live sessions.
 - `POST /v1/admin/operators` (target `operators`, body `{"email","role"}`) creates an operator with no
   password and returns a single-use setup token valid for 72 hours, **once**. Give it to the person out of
-  band. They choose "I have a setup token" on the panel's sign-in page (the email step never reveals who has
-  an invitation), enter their email, the token and a password (`POST /v1/operator/setup` with `token`),
-  then enrol an authenticator. The receipt does not keep the token: if it is lost, invite the same email again
+  band; the panel makes it a link. They open it, enter their name and a password (`POST /v1/operator/setup` with
+  `token`), then enrol an authenticator. `POST /v1/operator/name` changes the name later. The receipt does not keep the token: if it is lost, invite the same email again
   with a new Idempotency-Key and a fresh token replaces the old one.
 - `POST /v1/admin/operators/{id}/disable` ends all the operator's sessions at once and blocks every sign-in;
   `…/enable` allows sign-in again (old sessions stay ended). You cannot disable yourself or the last active admin.
@@ -120,12 +119,6 @@ also carries `total` (rows matching the filters, capped at 100000 with `total_ca
   `_FILE`; a personal key with `query:read` only). Unset: status says not
   configured and overview answers `analytics_not_configured`. Retention and
   console country/device views need events the sites do not send yet.
-- `/v1/admin/traffic?period=today|7d|30d|month` and `/v1/admin/traffic/nodes?period=&kind=relay|edge` (operations): how
-  many bytes went direct (machine to machine, as the hosts report them), through our relays and edges and through
-  customers' own, with a time series, per-category coverage (reporting of expected machines or nodes) and a per-node
-  table of our own nodes. Hour totals (`traffic_hourly`) are folded into day totals (`traffic_daily`) after
-  `retention.traffic_hourly` (8 days) and the days pruned after `retention.traffic_daily` (400 days). Counts only: no
-  connection, address or content. "month" is the calendar month in UTC.
 - `/v1/admin/infrastructure/capacity` (operations): every edge, relay and control-plane
   server with CPU (now and a five minute average), memory, connections, version,
   last heartbeat, location, and bytes today and this month (UTC) against the

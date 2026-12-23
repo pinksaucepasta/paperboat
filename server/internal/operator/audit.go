@@ -89,10 +89,10 @@ func auditRead(ctx context.Context, tx *db.Tx, target string) (read audit.Read, 
 }
 
 // auditSubjects is what a word typed into the log may mean: the id, address or IP range itself, the person with that
-// e-mail or name, the operator with that e-mail, and the teams and machines with that name. A plan's events name its owner as personal:<id> or team:<id>.
+// e-mail or name, the operator with either, and the teams and machines with that name. A plan's events name its owner as personal:<id> or team:<id>.
 func auditSubjects(ctx context.Context, tx *db.Tx, word string) ([]string, error) {
 	rows, err := tx.Query(ctx, `SELECT i FROM (SELECT $1::text AS i UNION SELECT 'personal:'||$1 UNION SELECT 'team:'||$1
- UNION SELECT id FROM operator_accounts WHERE lower(email)=lower($1)
+ UNION SELECT id FROM operator_accounts WHERE lower(email)=lower($1) OR lower(display_name)=lower($1)
  UNION (SELECT unnest(ARRAY[id,'personal:'||id]) FROM users WHERE primary_email ILIKE $2 ESCAPE '\' OR display_name ILIKE $2 ESCAPE '\' LIMIT 10)
  UNION (SELECT unnest(ARRAY[team_id,'team:'||team_id]) FROM teams WHERE display_name ILIKE $2 ESCAPE '\' LIMIT 10)
  UNION (SELECT id FROM user_machines WHERE alias ILIKE $2 ESCAPE '\' LIMIT 10)) x`, word, literal(word))
@@ -111,7 +111,33 @@ func auditPage(ctx context.Context, tx *db.Tx, read audit.Read, limit int) ([]ac
 	for i, row := range rows {
 		events[i] = activity.OperatorView(row)
 	}
-	return events, activity.NameUsersTx(ctx, tx, events)
+	if err = activity.NameUsersTx(ctx, tx, events); err != nil {
+		return nil, err
+	}
+	return events, nameOperators(ctx, tx, events)
+}
+
+// nameOperators adds what operators are called, which only this log shows.
+func nameOperators(ctx context.Context, tx *db.Tx, events []activity.Event) error {
+	rows, err := tx.Query(ctx, `SELECT id,display_name FROM operator_accounts WHERE display_name<>''`)
+	if err != nil {
+		return err
+	}
+	names := map[string]string{}
+	var id, name string
+	if _, err = pgx.ForEachRow(rows, []any{&id, &name}, func() error { names[id] = name; return nil }); err != nil {
+		return err
+	}
+	for i := range events {
+		e := &events[i]
+		if e.Actor.Kind == "operator" {
+			e.Actor.DisplayName = names[e.Actor.ID]
+		}
+		if e.Target.Kind == "operator" {
+			e.Target.DisplayName = names[e.Target.ID]
+		}
+	}
+	return nil
 }
 
 // readAudit is one page of the events the filters in target select. The cursor is the last event's sequence.

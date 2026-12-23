@@ -3,14 +3,17 @@ package operatorauth
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// What a signed-in operator changes about their own sign-in. A stolen session must not be enough for any of it, so each
-// needs a fresh authenticator code (never a recovery code).
+// What a signed-in operator changes about themselves. A stolen session must not be enough to change how they sign in, so
+// that needs a fresh authenticator code (never a recovery code).
 
 // confirmed runs apply for a complete session that proves itself with a fresh authenticator code. A wrong code, or
 // proven=false (a wrong password beside it), counts towards the sign-in lockout, is recorded as `failed` and answers
@@ -48,8 +51,36 @@ func (s *Service) confirmed(ctx context.Context, token, csrf, code string, prove
 	return err
 }
 
-func (s *Service) ownEvent(ctx context.Context, tx *db.Tx, p pendingSession, event string) error {
-	return s.audit().WriteTx(ctx, tx, audit.Event{ActorUserID: p.operatorID, ActorType: audit.ActorAdmin, EventType: event, ResourceType: "operator_mfa", ResourceID: p.operatorID})
+func (s *Service) ownEvent(ctx context.Context, tx *db.Tx, p pendingSession, event string, changes ...audit.Change) error {
+	return s.audit().WriteTx(ctx, tx, audit.Event{ActorUserID: p.operatorID, ActorType: audit.ActorAdmin, EventType: event, ResourceType: "operator_mfa", ResourceID: p.operatorID, Changes: changes})
+}
+
+func validName(name string) bool {
+	return name != "" && utf8.ValidString(name) && utf8.RuneCountInString(name) <= 80 && !strings.ContainsFunc(name, unicode.IsControl)
+}
+
+// Rename changes what colleagues see the operator called. It opens nothing, so the session alone is enough.
+func (s *Service) Rename(ctx context.Context, token, csrf, name string) error {
+	if name = strings.TrimSpace(name); !validName(name) {
+		return ErrName
+	}
+	return s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		p, err := s.loadSession(ctx, tx, token, csrf)
+		if err != nil {
+			return err
+		}
+		if p.pending {
+			return ErrMFAState
+		}
+		var before string
+		if err = tx.QueryRow(ctx, `SELECT display_name FROM paperboat.operator_accounts WHERE id=$1 FOR UPDATE`, p.operatorID).Scan(&before); err != nil || before == name {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE paperboat.operator_accounts SET display_name=$2 WHERE id=$1`, p.operatorID, name); err != nil {
+			return err
+		}
+		return s.ownEvent(ctx, tx, p, "operator.renamed", audit.Change{Field: "name", Before: before, After: name})
+	})
 }
 
 // endOthers signs the operator out everywhere but here.

@@ -68,6 +68,24 @@ func registerOperatorMFA(mux *http.ServeMux, opts Options) {
 		codes, err := service.ReplaceConfirm(r.Context(), token, csrf, code)
 		return map[string]any{"recovery_codes": codes}, time.Time{}, err
 	})
+	mux.HandleFunc("POST /v1/operator/name", func(w http.ResponseWriter, r *http.Request) {
+		if !operatorOriginAllowed(r, opts) {
+			writeError(w, r, 403, "origin_failed", "Origin is not allowed.")
+			return
+		}
+		var body struct {
+			Name string `json:"name"`
+		}
+		if !operatorSecretBody(w, r, 1024, &body) {
+			writeError(w, r, 400, "operator_name", operatorNameMessage)
+			return
+		}
+		if err := service.Rename(r.Context(), operatorCookie(r), r.Header.Get("X-CSRF-Token"), body.Name); err != nil {
+			writeOperatorMFAError(w, r, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("POST /v1/operator/password", func(w http.ResponseWriter, r *http.Request) {
 		if !operatorOriginAllowed(r, opts) {
 			writeError(w, r, 403, "origin_failed", "Origin is not allowed.")
@@ -98,6 +116,7 @@ func operatorSecretBody(w http.ResponseWriter, r *http.Request, limit int64, int
 	return decoder.Decode(into) == nil
 }
 
+const operatorNameMessage = "Enter a name of 1 to 80 characters."
 const operatorLockedMessage = "Too many wrong codes or passwords. Wait 15 minutes, then try again."
 
 func writeOperatorMFAError(w http.ResponseWriter, r *http.Request, err error) {
@@ -106,6 +125,8 @@ func writeOperatorMFAError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, 403, "forbidden", "Operator session or CSRF token is invalid.")
 	case expectedHTTPErrorOnly(err, operatorauth.ErrMFAInvalid):
 		writeError(w, r, 401, "invalid_code", "That was not accepted. Use the current code from your authenticator.")
+	case expectedHTTPErrorOnly(err, operatorauth.ErrName):
+		writeError(w, r, 400, "operator_name", operatorNameMessage)
 	case expectedHTTPErrorOnly(err, operatorauth.ErrLocked):
 		writeError(w, r, 429, "operator_locked", operatorLockedMessage)
 	case expectedHTTPErrorOnly(err, operatorauth.ErrPassword):

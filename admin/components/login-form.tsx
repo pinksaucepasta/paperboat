@@ -36,6 +36,7 @@ export function LoginForm() {
   const returnTo = safeReturn(useSearchParams().get("return_to"))
   const [step, setStep] = useState<Step>("email")
   const [email, setEmail] = useState("")
+  const [name, setName] = useState("")
   const [password, setPassword] = useState("")
   const [code, setCode] = useState("")
   const [token, setToken] = useState("")
@@ -84,7 +85,7 @@ export function LoginForm() {
       } else if (step === "password" || choosing) {
         const session = await post<{ mfa: MfaState }>(
           step === "password" ? "/v1/operator/login" : "/v1/operator/setup",
-          choosing ? { email, token: token.trim(), password } : { email, password },
+          choosing ? { email, token: token.trim(), password, name } : { email, password },
         )
         setPassword("")
         setToken("")
@@ -132,6 +133,13 @@ export function LoginForm() {
           </span>
         </div>
       )}
+      {choosing && (
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="name">Your name</Label>
+          <Input id="name" autoComplete="name" required maxLength={80} autoFocus={step === "invited"} value={name} onChange={(e) => setName(e.target.value)} />
+          <span className="text-xs text-muted-foreground">Your colleagues see it.</span>
+        </div>
+      )}
       {(step === "password" || choosing) && (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="password">{choosing ? "Choose a password" : "Password"}</Label>
@@ -141,7 +149,7 @@ export function LoginForm() {
             autoComplete={choosing ? "new-password" : "current-password"}
             required
             minLength={choosing ? 12 : undefined}
-            autoFocus={step !== "setup_password"}
+            autoFocus={step === "password"}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
@@ -171,7 +179,7 @@ export function LoginForm() {
           <span>
             {error instanceof ApiError && error.status === 401 && credentials
               ? "Sign-in failed. Check the email and password."
-              : error instanceof ApiError && error.status === 400 && step === "invited"
+              : error instanceof ApiError && error.code === "invalid_request" && step === "invited"
                 ? "This link no longer works. Ask for a new one."
                 : error.message}
           </span>

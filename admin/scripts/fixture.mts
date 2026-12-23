@@ -102,7 +102,7 @@ const report = (i: number): S["AbuseReport"] => ({
   status: i < 4 ? "open" : i % 2 ? "actioned" : "dismissed",
   created_at: ago(i * 3 * hour + 12 * minute),
   ...(i % 3 !== 2 && { owner: person(i + 2) }),
-  ...(i >= 4 && { triaged_by: "ops@example.test", triaged_at: ago(i * 2 * hour), triage_note: "Checked the page and its owner." }),
+  ...(i >= 4 && { triaged_by: "Clara Jensen", triaged_at: ago(i * 2 * hour), triage_note: "Checked the page and its owner." }),
 })
 
 const block = (i: number): S["OperatorBlock"] => ({
@@ -112,7 +112,7 @@ const block = (i: number): S["OperatorBlock"] => ({
   reason: pick(["Copies a bank’s sign-in page", "Thousands of sign-ups in an hour", "Spreads malware"], i),
   legal: i === 2,
   ...(i % 2 === 0 && { owner: person(i + 4) }),
-  blocked_by: "ops@example.test",
+  blocked_by: "Clara Jensen",
   created_at: ago(i * 9 * hour + hour),
   ...(i === 1 && { expires_at: new Date(Date.now() + 6 * day).toISOString() }),
   running: true,
@@ -176,7 +176,7 @@ const event = (i: number): S["OperatorAuditEvent"] => {
     { action: "region.changed", phrase: "changed the region", area: "operators", target: { kind: "region", id: "eu", name: "Europe" }, changes: [{ field: "display_name", before: "EU", after: "Europe" }] },
     { action: "hostname.blocked", phrase: "blocked the address", area: "network", target: { kind: "hostname", id: "invoice-2231.tunnels.example.test", name: "invoice-2231.tunnels.example.test" }, reason: "Copies a bank’s sign-in page" },
     { action: "machine.removed", phrase: "removed the machine", area: "machines", actor: { kind: "user", id: "usr_1000", email: mail(0), display_name: names[0] }, target: { kind: "machine", id: "host_309", name: "raspberrypi-9" } },
-    { action: "operator.disabled", phrase: "disabled the operator", area: "operators", target: { kind: "operator", id: "operator_x", name: "former@example.test" }, result: "denied", reason: "forbidden" },
+    { action: "operator.disabled", phrase: "disabled the operator", area: "operators", target: { kind: "operator", id: "operator_x", name: "former@example.test", display_name: "Peter Novak" }, result: "denied", reason: "forbidden" },
     { action: "node.drained", phrase: "finished emptying the server", area: "operators", actor: { kind: "system", id: "" }, target: { kind: "node", id: "relay_2", name: hosts[1] } },
   ]
   return {
@@ -186,7 +186,7 @@ const event = (i: number): S["OperatorAuditEvent"] => {
     action: "",
     area: "other",
     phrase: "",
-    actor: { kind: "operator", id: "operator_root", email: "root@example.test" },
+    actor: { kind: "operator", id: "operator_root", email: "root@example.test", display_name: "Ravi Menon" },
     target: { kind: "", id: "" },
     result: "success",
     ip: "203.0.113.24",
@@ -225,12 +225,12 @@ function worldOf(size: "many" | "one" | "none") {
     ] as S["ServerNode"][],
     events: some(130, event),
     operators: [
-      { id: "operator_root", email: "root@example.test", role: "admin", status: "active", mfa_enrolled: true, invited: false, live_sessions: 1, last_sign_in_at: ago(hour), created_at: ago(200 * day) },
+      { id: "operator_root", email: "root@example.test", name: "Ravi Menon", role: "admin", status: "active", mfa_enrolled: true, invited: false, live_sessions: 1, last_sign_in_at: ago(hour), created_at: ago(200 * day) },
       ...(size === "many"
         ? ([
-            { id: "operator_ops", email: "ops@example.test", role: "operations", status: "active", mfa_enrolled: true, invited: false, live_sessions: 2, last_sign_in_at: ago(3 * hour), created_at: ago(90 * day) },
-            { id: "operator_new", email: "new.colleague@example.test", role: "support", status: "active", mfa_enrolled: false, invited: true, live_sessions: 0, created_at: ago(5 * hour) },
-            { id: "operator_old", email: "former@example.test", role: "billing", status: "disabled", mfa_enrolled: true, invited: false, live_sessions: 0, last_sign_in_at: ago(40 * day), created_at: ago(180 * day) },
+            { id: "operator_ops", email: "ops@example.test", name: "Clara Jensen", role: "operations", status: "active", mfa_enrolled: true, invited: false, live_sessions: 2, last_sign_in_at: ago(3 * hour), created_at: ago(90 * day) },
+            { id: "operator_new", email: "new.colleague@example.test", name: "", role: "support", status: "active", mfa_enrolled: false, invited: true, live_sessions: 0, created_at: ago(5 * hour) },
+            { id: "operator_old", email: "former@example.test", name: "Peter Novak", role: "billing", status: "disabled", mfa_enrolled: true, invited: false, live_sessions: 0, last_sign_in_at: ago(40 * day), created_at: ago(180 * day) },
           ] as const)
         : []),
     ] as S["OperatorSummary"][],
@@ -418,7 +418,7 @@ function read(w: World, url: URL): unknown {
       return {
         workspace_id: sub, bandwidth: { plan_bytes: 1e12, granted_bytes: 1e11, usage_bytes: 7.4e11, throttled: false, throttle_lifted: false, resets_at: new Date(Date.now() + 18 * day).toISOString() },
         limits: [{ kind: "machines", used: w.users.find((u) => sub === `personal:${u.id}`)?.machines ?? 22, plan: 25, limit: 25 }, { kind: "publications", used: 6, plan: 5, override: 20, limit: 20 }, { kind: "browser_terminals", used: 1, plan: 5, limit: 5 }],
-        grants: [{ id: "gr_1", workspace_id: sub, kind: "publications", amount: 20, reason: "Runs a workshop in January", created_by: "root@example.test", created_at: ago(5 * day), ends_at: new Date(Date.now() + 40 * day).toISOString(), running: true }],
+        grants: [{ id: "gr_1", workspace_id: sub, kind: "publications", amount: 20, reason: "Runs a workshop in January", created_by: "Ravi Menon", created_at: ago(5 * day), ends_at: new Date(Date.now() + 40 * day).toISOString(), running: true }],
       } satisfies S["OperatorEntitlements"]
     }
     case "support": {
@@ -427,7 +427,7 @@ function read(w: World, url: URL): unknown {
       return { support_reference: id, owner_id: "usr_1000", status: "available", records_by_owner: { usr_1000: [{ id: "rec_1", owner_id: "usr_1000", component: "terminal", operation: "open", stage: "connect", code: "machine_unreachable", cause: "network_timeout", error_type: "", outcome: "failed", severity: "error", release: "2026.12.20.1", support_reference: id, at: ago(20 * minute), expires_at: new Date(Date.now() + 6 * day).toISOString(), reporting: "disabled", group_last_seen: ago(20 * minute), group_occurrences: 3 }] }, truncated: false, sentry_links: {}, sentry_search_url: "https://errors.example.test", dropped_records: 0, message: "" } satisfies S["SupportLookupResponse"]["data"]
     }
     case "status":
-      return { dimensions: { release_metadata: w.stuck ? { status: "degraded", since: new Date(Date.now() + 9 * hour).toISOString() } : { status: "healthy" } } }
+      return { dimensions: { release_metadata: w.stuck ? { status: "degraded", code: "release_metadata_expiring_timestamp", since: new Date(Date.now() + 9 * hour).toISOString() } : { status: "healthy" } } }
     case "transactional-mails":
       return paged("mails", w.stuck ? [{ id: "mail_1", attempts: 5, first_attempt_at: ago(5 * hour), created_at: ago(5 * hour) }] : [], url, (m) => m.id)
     case "control-operations":
@@ -493,7 +493,7 @@ function write(w: World, { method, path, body, reason }: Write): unknown {
     return sent
   }
   if (area === "operators" && !id) {
-    if (!w.operators.some((o) => o.email === body.email)) w.operators.push({ id: "operator_invited", email: String(body.email), role: body.role as Role, status: "active", mfa_enrolled: false, invited: true, live_sessions: 0, created_at: ago(0) })
+    if (!w.operators.some((o) => o.email === body.email)) w.operators.push({ id: "operator_invited", email: String(body.email), name: "", role: body.role as Role, status: "active", mfa_enrolled: false, invited: true, live_sessions: 0, created_at: ago(0) })
     return { resource_id: "operator_invited", state: "invited", version: 1, setup_token: "invite-FIXTURE-token" } satisfies S["OperatorActionResult"]
   }
   if (area === "operators" && (action === "disable" || action === "enable")) change(w.operators.find((o) => o.id === id), { status: action === "disable" ? "disabled" : "active", ...(action === "disable" && { live_sessions: 0 }) })
@@ -515,11 +515,11 @@ const policies = [...readFileSync(new URL("../../server/internal/httpapi/operato
 if (policies.length < 80) throw new Error(`read only ${policies.length} rules from the server's source`)
 const allowed = (role: Role, may: string) => role === "admin" || role === may || (may === "support" && role === "billing") || may === "machines"
 
-const operators: Record<string, { email: string; role: Role }> = {
-  admin: { email: "root@example.test", role: "admin" },
-  support: { email: "support@example.test", role: "support" },
-  billing: { email: "billing@example.test", role: "billing" },
-  operations: { email: "ops@example.test", role: "operations" },
+const operators: Record<string, { email: string; name: string; role: Role }> = {
+  admin: { email: "root@example.test", name: "Ravi Menon", role: "admin" },
+  support: { email: "support@example.test", name: "Leila Haddad", role: "support" },
+  billing: { email: "billing@example.test", name: "Owen Price", role: "billing" },
+  operations: { email: "ops@example.test", name: "Clara Jensen", role: "operations" },
 }
 
 /** The fixture on a port; `world(session)` is what that session sees and `writes` what the panel changed. */
@@ -582,7 +582,7 @@ export function startFixture(port: number) {
         case "/v1/operator/email":
           return send(200, { data: { next: body.email === "first@example.test" ? "setup_password" : "password" } })
         case "/v1/operator/setup":
-          return body.token === "invite-FIXTURE-token" ? signedIn("support", "enroll") : refused(400, "invalid_request", "Operator setup was rejected.")
+          return body.token === "invite-FIXTURE-token" && body.name ? signedIn("support", "enroll") : refused(400, "invalid_request", "Operator setup was rejected.")
         case "/v1/operator/login":
           return body.password === "correct horse battery" ? signedIn("admin", "verify") : refused(401, "invalid_credentials", "Operator sign-in failed.")
         case "/v1/operator/logout":
@@ -594,6 +594,10 @@ export function startFixture(port: number) {
         if (req.headers["x-csrf-token"] !== "csrf-fixture") return refused(403, "forbidden", "Operator session or CSRF token is invalid.")
         const step = url.pathname.replace("/v1/operator/", "")
         if (step === "mfa/enroll") return send(200, { data: enrollment })
+        if (step === "name") {
+          me.name = String(body.name)
+          return send(204, undefined)
+        }
         if (!codeOk) return refused(401, "invalid_code", "That was not accepted. Use the current code from your authenticator.")
         if (step === "password") return body.password === "correct horse battery" ? send(204, undefined) : refused(401, "invalid_code", "That was not accepted. Use the current code from your authenticator.")
         if (step === "mfa/replace") return send(200, { data: enrollment })

@@ -225,7 +225,7 @@ func alertMessage(policy config.TransactionalMail, r Report) transactionalmail.M
 	})
 }
 
-const reportColumns = `id,hostname,url,reason,details,reporter_email,created_at,status,coalesce((SELECT a.email FROM operator_accounts a WHERE a.id=triaged_by),triaged_by,''),triaged_at,triage_note,
+const reportColumns = `id,hostname,url,reason,details,reporter_email,created_at,status,coalesce((SELECT coalesce(nullif(a.display_name,''),a.email) FROM operator_accounts a WHERE a.id=triaged_by),triaged_by,''),triaged_at,triage_note,
  (SELECT jsonb_build_object('id',u.id,'name',u.display_name,'email',u.primary_email) FROM users u WHERE u.id=coalesce(
   (SELECT e.account_id FROM endpoint_routes r JOIN endpoints e ON e.id=r.endpoint_id WHERE r.hostname=abuse_reports.hostname ORDER BY (e.desired_state='active') DESC,e.updated_at DESC LIMIT 1),
   (SELECT b.account_id FROM publication_blocks b WHERE b.hostname=abuse_reports.hostname)))`

@@ -2,6 +2,7 @@
 
 import { DownloadSimpleIcon } from "@phosphor-icons/react"
 import { AuditList } from "@/components/audit-list"
+import { operatorName } from "@/components/links"
 import { ListToolbar } from "@/components/list-toolbar"
 import { Page } from "@/components/page"
 import { Button } from "@/components/ui/button"
@@ -44,6 +45,7 @@ export default function AuditPage() {
   // To the hour, so the list's address stays the same while it is open.
   const hour = Math.floor(useNow(60_000) / 3_600_000) * 3_600_000
   const operators = useAllPages<Schemas["OperatorSummary"]>("/v1/admin/operators", "operators")
+  const names: Record<string, string> = { staff: "Any operator", ...Object.fromEntries((operators.data ?? []).map((o) => [o.email, operatorName(o)])) }
   const filters = {
     about,
     by: who === "staff" ? "staff" : "",
@@ -64,9 +66,9 @@ export default function AuditPage() {
               key: "who",
               label: "Who",
               value: who || undefined,
-              valueLabel: who,
+              valueLabel: names[who] ?? who,
               onChange: (v) => setWho(v ?? ""),
-              options: { staff: "Any operator", ...Object.fromEntries((operators.data ?? []).map((o) => [o.email, o.email])) },
+              options: names,
             },
             { key: "what", label: "What", value: action || undefined, onChange: (v) => setAction(v ?? ""), options: what },
             {

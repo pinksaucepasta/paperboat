@@ -9578,46 +9578,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/traffic": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Operator traffic totals
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. Bytes by path (direct, our relays, self-hosted relays, our edges, self-hosted edges) over today, 7 days, 30 days or this UTC month, with a time series and per-category coverage.
-         */
-        get: operations["get_v1_admin_traffic"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/traffic/nodes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Operator traffic per node
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. Our own relays or edges, paged by node id, with the bytes each carried; a registered node that reported nothing is listed with reporting=false.
-         */
-        get: operations["get_v1_admin_traffic_nodes"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/admin/transactional-mails": {
         parameters: {
             query?: never;
@@ -10059,6 +10019,23 @@ export interface paths {
         put?: never;
         /** Finish replacing your authenticator (needs a code of the new one) */
         post: operations["operator_mfa_replace_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/operator/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change what your colleagues see you called */
+        post: operations["operator_name"];
         delete?: never;
         options?: never;
         head?: never;
@@ -15483,6 +15460,8 @@ export interface components {
         OperatorMfaState: "enroll" | "verify" | "verified";
         OperatorMe: {
             email: string;
+            /** @description Empty until they say their name. */
+            name: string;
             /** @enum {string} */
             role: "admin" | "support" | "billing" | "operations";
             mfa: components["schemas"]["OperatorMfaState"];
@@ -15665,6 +15644,8 @@ export interface components {
         OperatorSummary: {
             id: string;
             email: string;
+            /** @description Empty until they say their name. */
+            name: string;
             /** @enum {string} */
             role: "admin" | "support" | "billing" | "operations";
             /** @enum {string} */
@@ -16085,17 +16066,6 @@ export interface components {
             /** Format: int64 */
             download_bytes: number;
         };
-        OperatorTrafficPage: {
-            period: string;
-            /** Format: date-time */
-            from: string;
-            /** Format: date-time */
-            to: string;
-            /** @enum {string} */
-            grain: "hour" | "day";
-            totals: components["schemas"]["OperatorTrafficTotal"][];
-            series: components["schemas"]["OperatorTrafficPoint"][];
-        };
         OperatorTrafficNode: {
             node_id: string;
             region: string;
@@ -16105,12 +16075,6 @@ export interface components {
             upload_bytes: number;
             /** Format: int64 */
             download_bytes: number;
-        };
-        OperatorTrafficNodePage: {
-            period: string;
-            kind: string;
-            items: components["schemas"]["OperatorTrafficNode"][];
-            next_after?: string;
         };
         OperatorMailFailure: {
             id: string;
@@ -32316,6 +32280,8 @@ export interface operations {
                     password: string;
                     /** @description The setup token: from an admin's invitation, or for the first operator what `paperboat-server admin operator-setup-token` prints on the server. */
                     token: string;
+                    /** @description What colleagues see; 1 to 80 characters. */
+                    name: string;
                 };
             };
         };
@@ -40280,129 +40246,6 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    get_v1_admin_traffic: {
-        parameters: {
-            query: {
-                period: "today" | "7d" | "30d" | "month";
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited result. Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorTrafficPage"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_v1_admin_traffic_nodes: {
-        parameters: {
-            query: {
-                period: "today" | "7d" | "30d" | "month";
-                kind: "relay" | "edge";
-                after?: string;
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited result. Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["OperatorTrafficNodePage"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     get_v1_admin_transactional_mails: {
         parameters: {
             query?: {
@@ -41749,6 +41592,52 @@ export interface operations {
             };
             /** @description Rate limited */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    operator_name: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description What colleagues see; 1 to 80 characters. */
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Changed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid session, CSRF token or origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Step does not apply to this session (mfa_state) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

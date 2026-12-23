@@ -8,6 +8,7 @@ import { useEffect } from "react"
 import { AccountMenu, accountText, initials } from "@/components/account-menu"
 import { AppSidebar, NavigationGroups } from "@/components/app-sidebar"
 import { ErrorBlock } from "@/components/error-block"
+import { operatorName } from "@/components/links"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -66,11 +67,11 @@ function OperatorMenu({ operator }: { operator: Operator }) {
   const client = useQueryClient()
   return (
     <AccountMenu
-      initials={initials(operator.email)}
+      initials={initials(operatorName(operator))}
       who={
         <span className={accountText}>
-          <span className="truncate font-medium" data-operator-email>
-            {operator.email}
+          <span className="truncate font-medium" data-operator-name>
+            {operatorName(operator)}
           </span>
           <span className="truncate text-xs text-muted-foreground capitalize">{operator.role}</span>
         </span>

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -321,6 +322,36 @@ func TestWrongCodesLockEveryPlaceThatAsksForOne(t *testing.T) {
 	exec(`UPDATE paperboat.operator_accounts SET locked_until=now()-interval '1 second' WHERE id=$1`, id)
 	if _, err := s.RegenerateRecoveryCodes(ctx, token, csrf, code(*clock)); err != nil {
 		t.Fatalf("a right code after the lock: %v", err)
+	}
+}
+
+// An operator says what colleagues see; the session alone is enough, and the change is in the log.
+func TestAnOperatorNamesThemselves(t *testing.T) {
+	s, id, _, _ := codeTestOperator(t)
+	ctx := context.Background()
+	token, csrf := "token-"+id, "csrf-"+id
+	if _, err := s.Store.SQL().ExecContext(ctx, `INSERT INTO paperboat.operator_sessions(token_hash,csrf_hash,operator_id,expires_at,mfa_pending) VALUES($1,$2,$3,now()+interval '1 hour',false)`, hash(token), hash(csrf), id); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{" ", "two\nlines", strings.Repeat("a", 81)} {
+		if err := s.Rename(ctx, token, csrf, name); !errors.Is(err, ErrName) {
+			t.Fatalf("%q as a name: %v", name, err)
+		}
+	}
+	if err := s.Rename(ctx, token, "wrong", "Maya"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("without the csrf token: %v", err)
+	}
+	for range 2 {
+		if err := s.Rename(ctx, token, csrf, " Maya Chen "); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if account, _, err := s.AuthenticatePending(ctx, token, "", false); err != nil || account.Name != "Maya Chen" {
+		t.Fatalf("renamed: %+v %v", account, err)
+	}
+	var events int
+	if err := s.Store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE actor_user_id=$1 AND event_type='operator.renamed' AND changes->0->>'after'='Maya Chen'`, id).Scan(&events); err != nil || events != 1 {
+		t.Fatalf("%d events for one change: %v", events, err)
 	}
 }
 

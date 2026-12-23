@@ -13,6 +13,7 @@ import (
 type OperatorSummary struct {
 	ID          string `json:"id"`
 	Email       string `json:"email"`
+	Name        string `json:"name"`
 	Role        string `json:"role"`
 	Status      string `json:"status"`
 	MFAEnrolled bool   `json:"mfa_enrolled"`
@@ -45,13 +46,13 @@ func readOperators(ctx context.Context, tx *db.Tx, target, after string, limit i
 	if target != "" {
 		return p, ErrInvalid
 	}
-	p.Counted, p.Operators, p.NextAfter, err = newest(ctx, tx, rowSet{from: ` operator_accounts a WHERE true`}, "a.created_at", "a.id", `a.email,a.role,a.status,
+	p.Counted, p.Operators, p.NextAfter, err = newest(ctx, tx, rowSet{from: ` operator_accounts a WHERE true`}, "a.created_at", "a.id", `a.email,a.display_name,a.role,a.status,
  EXISTS(SELECT 1 FROM operator_totp t WHERE t.operator_id=a.id AND t.confirmed_at IS NOT NULL),
  EXISTS(SELECT 1 FROM operator_invitations i WHERE i.operator_id=a.id AND i.expires_at>now()),
  (SELECT count(*) FROM operator_sessions s WHERE s.operator_id=a.id AND s.revoked_at IS NULL AND s.expires_at>now()),
  (SELECT max(s.created_at) FROM operator_sessions s WHERE s.operator_id=a.id AND NOT s.mfa_pending),a.created_at FROM p JOIN operator_accounts a ON a.id=p.id`, after, limit,
 		func(v *OperatorSummary) []any {
-			return []any{&v.ID, &v.Email, &v.Role, &v.Status, &v.MFAEnrolled, &v.Invited, &v.Sessions, &v.LastSignInAt, &v.CreatedAt}
+			return []any{&v.ID, &v.Email, &v.Name, &v.Role, &v.Status, &v.MFAEnrolled, &v.Invited, &v.Sessions, &v.LastSignInAt, &v.CreatedAt}
 		})
 	return p, err
 }

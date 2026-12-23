@@ -95,7 +95,7 @@ func TestClientUpdatePolicyOperatorPostgres(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	credentials, _ := json.Marshal(map[string]string{"email": email, "token": setupToken, "password": password})
+	credentials, _ := json.Marshal(map[string]string{"email": email, "token": setupToken, "password": password, "name": "Root"})
 	setup := request("POST", "/v1/operator/setup", string(credentials), "", "", origin, "", "")
 	if setup.Code != 200 {
 		t.Fatalf("setup failed status=%d", setup.Code)

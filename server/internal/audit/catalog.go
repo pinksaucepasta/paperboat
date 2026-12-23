@@ -319,6 +319,7 @@ func init() {
 			"operator.recovery_codes_replaced": "made new recovery codes",
 			"operator.recovery_codes_failed":   "could not make new recovery codes",
 			"operator.authenticator_replaced":  "replaced their authenticator",
+			"operator.renamed":                 "changed their own name",
 			"operator.password_changed":        "changed their admin password",
 			"operator.password_failed":         "could not change their admin password",
 			"region.created":                   "added the region",

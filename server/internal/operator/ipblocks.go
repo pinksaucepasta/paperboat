@@ -134,7 +134,7 @@ func readBlocks(ctx context.Context, tx *db.Tx, role auth.Role, target, after st
 	rows.search(f["q"], "k.value", "k.reason")
 	var owners []*Person
 	p.Counted, p.Blocks, p.NextAfter, err = newest(ctx, tx, rows, "k.created_at", "k.id", `k.kind,k.value,k.reason,k.legal,coalesce(u.id,''),coalesce(u.display_name,''),coalesce(u.primary_email,''),
- coalesce(a.email,''),k.created_at,k.expires_at,k.running,k.revision FROM p JOIN (`+from+`) k ON k.id=p.id LEFT JOIN users u ON u.id=k.account_id LEFT JOIN operator_accounts a ON a.id=k.created_by`, after, limit,
+ coalesce(nullif(a.display_name,''),a.email,''),k.created_at,k.expires_at,k.running,k.revision FROM p JOIN (`+from+`) k ON k.id=p.id LEFT JOIN users u ON u.id=k.account_id LEFT JOIN operator_accounts a ON a.id=k.created_by`, after, limit,
 		func(v *Block) []any {
 			o := new(Person)
 			owners = append(owners, o)
