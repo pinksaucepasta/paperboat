@@ -46,7 +46,7 @@ type task32OwnerAccess struct {
 }
 type task32OwnerDescriptor struct {
 	BaseURL                                                                                     string `json:"base_url"`
-	TunnelID                                                                                    string `json:"tunnel_id"`
+	LeaseID                                                                                     string `json:"lease_id"`
 	TunnelID                                                                                    string `json:"tunnel_id"`
 	RouteID                                                                                     string `json:"route_id"`
 	MachineID, EnvironmentID, MachineToken, MachinePrivateKey, TLSCertificatePEM, OriginAddress string
@@ -55,7 +55,7 @@ type task32OwnerDescriptor struct {
 	LeaseAccess, TunnelAccess                                                                   task32OwnerAccess
 }
 type task32OwnerEdgeReady struct {
-	LeaseCarrierAddress  string `json:"tunnel_carrier_address"`
+	LeaseCarrierAddress  string `json:"lease_carrier_address"`
 	TunnelCarrierAddress string `json:"tunnel_carrier_address"`
 }
 type task32OwnerReady struct {
@@ -160,7 +160,7 @@ func TestTask32LinkedOwnerFixture(t *testing.T) {
 		}
 	}
 	reseed := func() {
-		seed(d.TunnelID, d.TunnelID, d.LeaseAccess)
+		seed(d.LeaseID, d.LeaseID, d.LeaseAccess)
 		seed(d.RouteID, d.RouteID, d.TunnelAccess)
 	}
 	reseed()

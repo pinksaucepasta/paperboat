@@ -606,7 +606,7 @@ func wireDomainLifecycleState(row dbsqlc.TunnelDomain, verified bool) string {
 	}
 }
 
-func logView(entry dbsqlc.ListTunnelLogsV1Row) (LogEntry, error) {
+func logView(entry dbsqlc.TunnelLogEntry) (LogEntry, error) {
 	if !entry.CursorSequence.Valid {
 		return LogEntry{}, fmt.Errorf("invalid log cursor sequence")
 	}

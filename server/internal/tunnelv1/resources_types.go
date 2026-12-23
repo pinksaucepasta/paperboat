@@ -174,7 +174,7 @@ type ResourceRepository interface {
 	VerifiedWorkspaceDomains(context.Context, []string) (map[string]bool, error)
 	CreateResourceDomain(context.Context, DomainRecord) (ResourceMutationRecord, error)
 	DeleteResourceDomain(context.Context, DomainRecord) (ResourceMutationRecord, error)
-	ListResourceTunnelLogs(context.Context, string, string, int64, int) ([]dbsqlc.ListTunnelLogsV1Row, error)
+	ListResourceTunnelLogs(context.Context, string, string, int64, int) ([]dbsqlc.TunnelLogEntry, error)
 }
 
 type RouteRecord struct {

@@ -53,7 +53,7 @@ type fakeResourceRepository struct {
 	deleteDomainResult ResourceMutationRecord
 	deleteDomainErr    error
 
-	tunnelLogs     []dbsqlc.ListTunnelLogsV1Row
+	tunnelLogs     []dbsqlc.TunnelLogEntry
 	tunnelLogsErr  error
 	lastLogAccount string
 	lastLogScope   string
@@ -124,7 +124,7 @@ func (f *fakeResourceRepository) DeleteResourceDomain(context.Context, DomainRec
 	return f.deleteDomainResult, f.deleteDomainErr
 }
 
-func (f *fakeResourceRepository) ListResourceTunnelLogs(_ context.Context, accountID, scopeID string, after int64, limit int) ([]dbsqlc.ListTunnelLogsV1Row, error) {
+func (f *fakeResourceRepository) ListResourceTunnelLogs(_ context.Context, accountID, scopeID string, after int64, limit int) ([]dbsqlc.TunnelLogEntry, error) {
 	f.lastLogAccount, f.lastLogScope, f.lastLogAfter, f.lastLogLimit = accountID, scopeID, after, limit
 	return f.tunnelLogs, f.tunnelLogsErr
 }
@@ -488,7 +488,7 @@ func resourceLog(sequence int64, message, correlation string, leased bool) dbsql
 }
 
 func TestResourceServiceLogsAreBoundedResumableAndRedacted(t *testing.T) {
-	repo := &fakeResourceRepository{tunnelLogs: []dbsqlc.ListTunnelLogsV1Row{{ID: "log_1", AccountID: "acct_1", TunnelID: sql.NullString{String: "tun_1", Valid: true}, Level: "info", Component: "control", Code: "route_updated", Message: "route persisted", Metadata: []byte(`{"attempt":2,"nested":{"state":"ready"}}`), CorrelationID: "corr_1", OccurredAt: testNow, CursorSequence: sql.NullInt64{Int64: 3, Valid: true}}}}
+	repo := &fakeResourceRepository{tunnelLogs: []dbsqlc.TunnelLogEntry{{ID: "log_1", AccountID: "acct_1", TunnelID: sql.NullString{String: "tun_1", Valid: true}, Level: "info", Component: "control", Code: "route_updated", Message: "route persisted", Metadata: []byte(`{"attempt":2,"nested":{"state":"ready"}}`), CorrelationID: "corr_1", OccurredAt: testNow, CursorSequence: sql.NullInt64{Int64: 3, Valid: true}}}}
 	service := resourceServiceForTest(t, repo)
 	page, err := service.ListTunnelLogs(context.Background(), testRequest(false), "tun_1", "", 2)
 	if err != nil || len(page.Items) != 1 || page.NextCursor != "" || repo.lastLogAccount != "acct_1" || repo.lastLogScope != "tun_1" || repo.lastLogLimit != 3 {

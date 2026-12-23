@@ -251,7 +251,6 @@ func startReadinessEdge(t *testing.T) config.Config {
 		"private_https_listen_address": freePort(t, "tcp"),
 		"public_http_listen_address":   freePort(t, "tcp"),
 		"tunnel_base_domain":           "tunnels.example.test",
-		"tunnel_base_domain":           "tunnels.example.test",
 		"runtime_base_domain":          "runtime.example.test",
 		"control_interval":             time.Second,
 		"control_timeout":              5 * time.Second,

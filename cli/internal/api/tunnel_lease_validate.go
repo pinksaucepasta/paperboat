@@ -215,19 +215,6 @@ func validateTunnelTarget(target TunnelTarget) error {
 	return nil
 }
 
-func validTunnelID(value string) bool {
-	value = strings.TrimSpace(value)
-	if len(value) < 3 || len(value) > 128 {
-		return false
-	}
-	for _, r := range value {
-		if unicode.IsControl(r) || unicode.IsSpace(r) {
-			return false
-		}
-	}
-	return true
-}
-
 func validTunnelLeaseState(value string) bool {
 	switch value {
 	case "allocating", "connecting", "ready", "origin_unavailable", "owner_disconnected", "expired", "stopped":

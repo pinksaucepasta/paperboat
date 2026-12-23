@@ -28,7 +28,7 @@ type task32LinkedDescriptor struct {
 	EdgeCredential    string
 	TLSCertificatePEM string
 	TLSPrivateKeyPEM  string
-	TunnelID          string `json:"tunnel_id"`
+	LeaseID           string `json:"lease_id"`
 	TunnelID          string `json:"tunnel_id"`
 	RouteID           string `json:"route_id"`
 	LeaseEndpoint     string
@@ -41,7 +41,7 @@ type task32LinkedDescriptor struct {
 
 type task32EdgeReady struct {
 	HTTPSAddress         string `json:"https_address"`
-	LeaseCarrierAddress  string `json:"tunnel_carrier_address"`
+	LeaseCarrierAddress  string `json:"lease_carrier_address"`
 	TunnelCarrierAddress string `json:"tunnel_carrier_address"`
 }
 
@@ -94,7 +94,7 @@ func TestTask32LinkedEdgeFixture(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	attachErr := make(chan error, 2)
-	go acceptTask32Carrier(ctx, leaseListener, descriptor.LeaseCarrier, descriptor.TunnelID, descriptor.LeaseEndpoint, descriptor.MachinePublicKey, descriptor.MachineThumbprint, durable, leased, true, attachErr)
+	go acceptTask32Carrier(ctx, leaseListener, descriptor.LeaseCarrier, descriptor.LeaseID, descriptor.LeaseEndpoint, descriptor.MachinePublicKey, descriptor.MachineThumbprint, durable, leased, true, attachErr)
 	go acceptTask32Carrier(ctx, tunnelListener, descriptor.TunnelCarrier, descriptor.TunnelID, "", descriptor.MachinePublicKey, descriptor.MachineThumbprint, durable, leased, false, attachErr)
 
 	certificate, err := tls.X509KeyPair([]byte(descriptor.TLSCertificatePEM), []byte(descriptor.TLSPrivateKeyPEM))
