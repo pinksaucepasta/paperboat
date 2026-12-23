@@ -116,6 +116,9 @@ var streamingRoutePath = regexp.MustCompile(`^/v1/(previews/[^/]+/events|tunnels
 // timeout. Request headers never decide it: an ordinary route asked for text/event-stream or an upgrade is
 // still a request that must finish within the request timeout.
 func isStreamingRoute(r *http.Request) bool {
+	if r.Method == http.MethodGet && r.URL.Path == MachineListEventsPath {
+		return true // held up to machineevents.MaxInventoryWait
+	}
 	if r.Method == http.MethodGet && streamingRoutePath.MatchString(r.URL.Path) {
 		// An event route streams only when asked for its event-stream representation; its JSON
 		// representation is an ordinary request and keeps the request timeout.

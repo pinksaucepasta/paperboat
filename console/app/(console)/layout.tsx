@@ -1,5 +1,6 @@
 import { Suspense } from "react"
 import { AnalyticsPageviews } from "@/components/analytics-pageviews"
+import { PresenceWatch } from "@/components/presence-watch"
 import { AnnouncementBanner } from "@/components/announcement-banner"
 import { ActiveNavigation, AppSidebar, Navigation } from "@/components/app-sidebar"
 import { statusUrl } from "@/lib/status-url"
@@ -32,6 +33,7 @@ export default function ConsoleLayout({ children }: LayoutProps<"/">) {
       <SidebarInset className="min-w-0">
         <Suspense>
           <AnalyticsPageviews />
+          <PresenceWatch />
         </Suspense>
         <WithSession>
           <QuotaBanner />

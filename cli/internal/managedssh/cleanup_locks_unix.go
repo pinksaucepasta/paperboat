@@ -5,11 +5,13 @@ package managedssh
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 
 	"golang.org/x/sys/unix"
 )
+
+// managedLocks are the locks Paperboat's writers of ~/.ssh take and leave there until the uninstall.
+var managedLocks = []string{".paperboat-config.lock", ".paperboat-authorized-keys.lock"}
 
 // CleanupUnusedLocks is full-uninstall cleanup after both local and native
 // writers have stopped. Normal reconciliation deliberately keeps these locks.
@@ -20,16 +22,10 @@ func CleanupUnusedLocks(ctx context.Context, home string, ownerUID uint32) (resu
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := validateOwnedDirectory(home, ownerUID, false); err != nil {
-		return err
-	}
-	directory := filepath.Join(home, ".ssh")
-	if err := validateOwnedDirectory(directory, ownerUID, true); errors.Is(err, os.ErrNotExist) {
+	directoryFD, err := openSSHDirectoryForRemoval(home, ownerUID)
+	if errors.Is(err, unix.ENOENT) {
 		return nil
-	} else if err != nil {
-		return err
 	}
-	directoryFD, err := openOwnSSHDirectory(directory, ownerUID)
 	if err != nil {
 		return err
 	}
@@ -45,7 +41,7 @@ func CleanupUnusedLocks(ctx context.Context, home string, ownerUID uint32) (resu
 			resultErr = errors.Join(resultErr, unix.Flock(lock.fd, unix.LOCK_UN), unix.Close(lock.fd))
 		}
 	}()
-	for _, name := range []string{".paperboat-config.lock", ".paperboat-authorized-keys.lock"} {
+	for _, name := range managedLocks {
 		fd, err := unix.Openat(directoryFD, name, unix.O_RDWR|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 		if errors.Is(err, unix.ENOENT) {
 			continue

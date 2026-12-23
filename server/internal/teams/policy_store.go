@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
@@ -576,7 +577,7 @@ func tagRowsTx(ctx context.Context, tx *db.Tx, policyID int64) (map[string]bool,
 	return out, rows.Err()
 }
 
-// publishTagChangesTx tells every machine that lists a machine whose tags changed to refresh its
+// publishTagChangesTx tells every account that lists a machine whose tags changed to refresh its
 // inventory (machine items and the daemons' status carry tags).
 func publishTagChangesTx(ctx context.Context, tx *db.Tx, policyID int64, before map[string]bool) error {
 	after, err := tagRowsTx(ctx, tx, policyID)
@@ -601,6 +602,5 @@ func publishTagChangesTx(ctx context.Context, tx *db.Tx, policyID int64, before 
 	for m := range changed {
 		machines = append(machines, m)
 	}
-	_, err = tx.Exec(ctx, `SELECT paperboat.publish_machine_topic(ARRAY(SELECT DISTINCT a FROM unnest($1::text[]) m, unnest(paperboat.machine_audience(m)) a), 'inventory')`, machines)
-	return err
+	return machineevents.PublishAudience(ctx, tx, machines, machineevents.TopicInventory)
 }

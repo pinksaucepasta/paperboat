@@ -64,7 +64,7 @@ func TestInventoryNamesTheFailingLocalAccessStep(t *testing.T) {
 				RefreshInterval:   time.Second,
 				RequestTimeout:    time.Second,
 				Clock:             func() time.Time { return now },
-				ReconcileMachines: func(context.Context, []api.UserMachine) error { return c.err },
+				ReconcileMachines: func(context.Context, []api.UserMachine, Reads) error { return c.err },
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -117,7 +117,7 @@ func TestInventoryReconcileSignedOutIsNotALocalAccessFailure(t *testing.T) {
 				Store:             store,
 				RefreshInterval:   time.Second,
 				RequestTimeout:    time.Second,
-				ReconcileMachines: func(context.Context, []api.UserMachine) error { return c.err },
+				ReconcileMachines: func(context.Context, []api.UserMachine, Reads) error { return c.err },
 			})
 			if err != nil {
 				t.Fatal(err)

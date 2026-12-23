@@ -28,6 +28,9 @@ const (
 	machineServicesTimeout      = 10 * time.Second
 	machineServicesFirstRetry   = 2 * time.Second
 	machineServicesMaximumRetry = 30 * time.Second
+	// machineServicesSpacing folds a burst of topic moves (a machine that starts announces its ports one after the
+	// other): the first is read at once, the rest together.
+	machineServicesSpacing = time.Second
 	// The machine-name service restarts with every update: until guardRestartGrace has passed that is no failure
 	// to show, and the retry stays short. Prior art: tailscale health.Warnable TimeToVisible.
 	guardRestartGrace = time.Minute
@@ -51,11 +54,13 @@ func machineServicesFetcher(serverURL string, auth *sessionauth.Source, transpor
 }
 
 // refreshMachineServices reports into steps: a failing fetch or apply is the machine_services step, retried
-// with doubling jittered waits (backoff.Retry) and shown by pb doctor until it succeeds.
+// with doubling jittered waits (backoff.Retry) and shown by pb doctor until it succeeds. It reads nothing at start: the
+// first inventory reads the services itself, and before it there is no machine to apply them to.
 func refreshMachineServices(ctx context.Context, steps *health.Registry, coordinator serviceApplier, fetch machineServicesFetch, changed, nudge <-chan struct{}) {
 	defer safego.Report()
-	timer := time.NewTimer(0)
+	timer := time.NewTimer(machineServicesIdleRefresh)
 	defer timer.Stop()
+	var read time.Time // when the last read began
 	failures := 0
 	var guardDownSince time.Time
 	for {
@@ -67,7 +72,12 @@ func refreshMachineServices(ctx context.Context, steps *health.Registry, coordin
 			stopTimer(timer)
 		case <-changed:
 			stopTimer(timer)
+			if wait := machineServicesSpacing - time.Since(read); wait > 0 {
+				timer.Reset(wait)
+				continue
+			}
 		}
+		read = time.Now()
 		stepCtx, cancel := context.WithTimeout(ctx, machineServicesTimeout)
 		services, err := fetch(stepCtx)
 		reason := err

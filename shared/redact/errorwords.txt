@@ -2294,6 +2294,7 @@ environment
 environment-variable
 environment_access_ended
 environment_enrollment
+environment_held
 environment_id
 environment_injection
 environment_load
@@ -3987,6 +3988,7 @@ machine_unavailable
 machine_unreachable
 machine_update
 machine_update_required
+machine_updates
 machine_usage_upload_burst
 machine_usage_upload_per_minute
 machine_version_skew

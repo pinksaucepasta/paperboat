@@ -5,12 +5,13 @@ import { useEffect } from "react"
 import { meQuery, optionalMeQuery, useApiQuery } from "@/lib/api"
 import { pageleave, pageview, routePath } from "@/lib/analytics"
 
-/** `guests`: the page may be opened signed out (/terminal/{id}); they send nothing and are not sent to sign-in. Elsewhere the account is the one the page itself reads. Sends the console's `$pageview` for each page (route template, no ids) and `$pageleave` when it is left. Renders nothing. */
+/** `guests`: some of the pages (/terminal/{id}) may be opened signed out; they send nothing and are not sent to sign-in. Elsewhere the account is the one the page itself reads. Sends the console's `$pageview` for each page (route template, no ids) and `$pageleave` when it is left. Renders nothing. */
 export function AnalyticsPageviews({ guests = false }: { guests?: boolean }) {
-  const visitor = useApiQuery({ ...optionalMeQuery, enabled: guests }).data?.id
   const member = useApiQuery({ ...meQuery, enabled: false }).data?.id
-  const account = guests ? visitor : member
   const pathname = usePathname()
+  const guest = guests && pathname.startsWith("/terminal/")
+  const visitor = useApiQuery({ ...optionalMeQuery, enabled: guest }).data?.id
+  const account = guest ? visitor : member
   const params = useParams()
   const route = routePath(pathname, params)
   useEffect(() => {

@@ -111,7 +111,7 @@ export function ExitNode({ machine, loading = false }: { machine: Machine; loadi
 
 /** The machines of the workspace you can browse through, on the Services tab. `onOffer` opens New service on that choice. */
 export function ExitNodes({ onOffer }: { onOffer: () => void }) {
-  const machines = useMachines()
+  const machines = useMachines(30_000)
   const [openId, setOpen] = useState<string | null>(null)
   const open = useMachine(openId).data
   const offered = machines.data

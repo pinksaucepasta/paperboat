@@ -158,6 +158,8 @@ func (s *layerEnvironmentService) layerEnvironment(ctx context.Context, names *l
 	}
 	if fresh { // otherwise Paperboat did not answer this lookup: observations stay durable for the next one that it does
 		s.reportLayers(ctx, s.layers)
+	} else if err == nil && len(values) > 0 {
+		envinject.NoteLaunch(ctx, envinject.LaunchNoticeHeld)
 	}
 	return values, err
 }

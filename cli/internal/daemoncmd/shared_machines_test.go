@@ -51,7 +51,7 @@ func TestTeamSharedMachinesJoinTopologyOnlyWithPrivateAccess(t *testing.T) {
 		client := api.New(server.URL, config.Credential{AccessToken: "session"}, server.Client())
 		return client, client.SetWorkspace(workspace)
 	}
-	machines, err := (&teamSharedMachines{}).join(context.Background(), []api.UserMachine{own}, scoped)
+	machines, err := (&teamSharedMachines{}).join(context.Background(), []api.UserMachine{own}, scoped, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestTeamSharedMachinesSkipAWorkspaceThatIsNoLongerAvailable(t *testing.T) {
 		client := api.New(server.URL, config.Credential{AccessToken: "session"}, server.Client())
 		return client, client.SetWorkspace(workspace)
 	}
-	machines, err := (&teamSharedMachines{}).join(context.Background(), nil, scoped)
+	machines, err := (&teamSharedMachines{}).join(context.Background(), nil, scoped, true)
 	if err != nil || len(machines) != 1 || machines[0].ID != "machine_shared" {
 		t.Fatalf("machines = %v, err = %v; the team that disappeared must not hide the other team's machine", machines, err)
 	}
@@ -89,18 +89,18 @@ func TestFailedTeamLookupKeepsTheMachinesAlreadyOffered(t *testing.T) {
 			return client, client.SetWorkspace(workspace)
 		}
 	}
-	if machines, err := cache.join(context.Background(), nil, scopedTo(healthy)); err != nil || len(machines) != 1 {
+	if machines, err := cache.join(context.Background(), nil, scopedTo(healthy), true); err != nil || len(machines) != 1 {
 		t.Fatalf("first lookup = %v, %v", machines, err)
 	}
 	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) }))
 	defer broken.Close()
-	machines, err := cache.join(context.Background(), []api.UserMachine{{ID: "machine_own"}}, scopedTo(broken))
+	machines, err := cache.join(context.Background(), []api.UserMachine{{ID: "machine_own"}}, scopedTo(broken), true)
 	if err == nil || len(machines) != 2 {
 		t.Fatalf("machines = %v, err = %v; want the own and the already shared machine plus the failure", machines, err)
 	}
 	// Failing past the expiry: the team's machines leave, the own ones stay.
 	cache.lastAt = time.Now().Add(-sharedMachinesMaxAge - time.Minute)
-	machines, err = cache.join(context.Background(), []api.UserMachine{{ID: "machine_own"}}, scopedTo(broken))
+	machines, err = cache.join(context.Background(), []api.UserMachine{{ID: "machine_own"}}, scopedTo(broken), true)
 	if err == nil || len(machines) != 1 || machines[0].ID != "machine_own" {
 		t.Fatalf("machines = %v, err = %v; want only the own machine once the team answer expired", machines, err)
 	}
@@ -160,7 +160,7 @@ func TestTeamSharedSSHMachinesFollowTheManagedSSHGrant(t *testing.T) {
 		return client, client.SetWorkspace(workspace)
 	}
 	cache := &teamSharedMachines{}
-	topology, err := cache.join(context.Background(), nil, scoped)
+	topology, err := cache.join(context.Background(), nil, scoped, true)
 	if err != nil || len(topology) != 0 {
 		t.Fatalf("topology = %v, err = %v; managed SSH alone must not enter the private-access topology", topology, err)
 	}
@@ -168,7 +168,7 @@ func TestTeamSharedSSHMachinesFollowTheManagedSSHGrant(t *testing.T) {
 		t.Fatalf("ssh machines = %v, want only the machine granted managed_ssh", got)
 	}
 	byWorkspace["team-a"] = []api.UserMachine{{ID: "machine_t", Alias: "t", Permissions: []string{"exec"}}}
-	if _, err := cache.join(context.Background(), nil, scoped); err != nil {
+	if _, err := cache.join(context.Background(), nil, scoped, true); err != nil {
 		t.Fatal(err)
 	}
 	if got := cache.sshMachines(); len(got) != 0 {

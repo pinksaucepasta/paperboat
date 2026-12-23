@@ -166,7 +166,9 @@ export const requestsQuery = (workspace: string) =>
           signal,
         })
       ).requests,
-    refetchInterval: 30_000,
+    // Often only while something moves; the bell looks for new ones once a minute too.
+    refetchInterval: ({ state }) =>
+      state.data?.some((one) => one.status === "approved" && !["done", "failed"].includes(one.transfer_state ?? "")) ? 30_000 : 60_000,
   })
 
 const post = <T>(path: string, body?: unknown) =>

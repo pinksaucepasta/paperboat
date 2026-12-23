@@ -233,7 +233,11 @@ try {
     await page.getByText("Traffic included").first().waitFor({ timeout: 30000 })
     await prefetched // the static shell of the Activity page is in the router cache
     let release
-    world.hold = new Promise((resolve) => (release = resolve)) // the server's Activity render waits for this: no sleeping
+    world.hold = new Promise((resolve) => (release = resolve)) // the Activity page waits for this: no sleeping
+    await page.route("**/logs?*_rsc=*", async (route) => {
+      await world.hold
+      await route.continue()
+    })
     await page.getByRole("link", { name: "Logs", exact: true }).first().click()
     // The static shell shows the filters at once; the server render is held, so this choice is made on it.
     await page.getByRole("button", { name: "Filter", exact: true }).click({ timeout: 30000 })

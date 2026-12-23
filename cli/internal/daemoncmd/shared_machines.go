@@ -42,9 +42,12 @@ type teamSharedMachines struct {
 	mu     sync.Mutex
 	last   map[string][]api.UserMachine // by team workspace
 	lastAt time.Time
+	stale  bool // the last lookup failed: which teams there are is asked again
 	// own and workspaces are the last good lookup's, for account.
 	own        []api.UserMachine
 	workspaces []clientapi.Workspace
+	// inbox is the waiting Team Inbox requests by workspace, as last read.
+	inbox map[string]int
 }
 
 // sharedMachinesMaxAge is how long the last good team answer stands in for failed lookups: past it a team's machines
@@ -55,13 +58,20 @@ const sharedMachinesMaxAge = 15 * time.Minute
 // with private access or as an exit node, so a permitted member reaches it by name and by its 127.100.x.y address
 // exactly like an own machine. A machine without either permission stays out of the topology: the
 // server also refuses its flows, this keeps it from being offered at all. A failed lookup is
-// returned next to the machines still known, so own machines never go offline because of it.
-func (c *teamSharedMachines) join(ctx context.Context, own []api.UserMachine, scoped func(workspace string) (*api.Client, error)) ([]api.UserMachine, error) {
+// returned next to the machines still known, so own machines never go offline because of it. Without workspaces it
+// reads the machines of the teams it knows.
+func (c *teamSharedMachines) join(ctx context.Context, own []api.UserMachine, scoped func(workspace string) (*api.Client, error), workspaces bool) ([]api.UserMachine, error) {
 	ctx, cancel := context.WithTimeout(ctx, sharedMachinesBudget)
 	defer cancel()
-	lookup, err := listTeamSharedMachines(ctx, scoped)
 	c.mu.Lock()
-	c.own = own
+	known := c.workspaces
+	if workspaces || c.stale {
+		known = nil
+	}
+	c.mu.Unlock()
+	lookup, err := listTeamSharedMachines(ctx, scoped, known)
+	c.mu.Lock()
+	c.own, c.stale = own, err != nil
 	switch {
 	case err == nil:
 		c.last, c.lastAt, c.workspaces = lookup.machines, time.Now(), lookup.workspaces
@@ -74,9 +84,9 @@ func (c *teamSharedMachines) join(ctx context.Context, own []api.UserMachine, sc
 }
 
 // account is what the menu bar app shows: every workspace of the last lookup with its machines under their names
-// there (personal: the account's own machines), and the Team Inbox requests waiting for accountID in each, read now
-// (each refresh; the lookup itself is reused while the machine list is unchanged). Nil before a lookup answered.
-func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, accountID string, scoped func(workspace string) (*api.Client, error)) (*localapi.AccountStatus, error) {
+// there (personal: the account's own machines), and the Team Inbox requests waiting for accountID in each: read now with
+// readInbox, else as last read. Nil before a lookup answered.
+func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, accountID string, readInbox bool, scoped func(workspace string) (*api.Client, error)) (*localapi.AccountStatus, error) {
 	c.mu.Lock()
 	if c.workspaces == nil {
 		c.mu.Unlock()
@@ -94,19 +104,45 @@ func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, acc
 		}
 		account.Workspaces = append(account.Workspaces, localapi.WorkspaceStatus{ID: workspace.ID, Name: workspace.Name, Kind: workspace.Kind, Machines: names})
 	}
+	held := c.inbox
 	c.mu.Unlock()
+	failures := make([]error, len(account.Workspaces))
+	semaphore := make(chan struct{}, maximumConcurrentTeamReads)
+	var wait sync.WaitGroup
 	for index := range account.Workspaces {
-		client, err := scoped(account.Workspaces[index].ID)
-		if err == nil {
-			account.Workspaces[index].Inbox, err = client.PendingInboxCount(ctx, accountID)
+		if count, known := held[account.Workspaces[index].ID]; known && !readInbox {
+			account.Workspaces[index].Inbox = count
+			continue
 		}
+		wait.Go(func() {
+			semaphore <- struct{}{}
+			defer func() { <-semaphore }()
+			client, err := scoped(account.Workspaces[index].ID)
+			if err == nil {
+				account.Workspaces[index].Inbox, err = client.PendingInboxCount(ctx, accountID)
+			}
+			failures[index] = err
+		})
+	}
+	wait.Wait()
+	for index, err := range failures {
 		var unavailable *api.WorkspaceAccessError
 		var refused *api.APIError
 		// A team left since the lookup has no Inbox, and neither has a sign-in with a scoped API token.
 		if err != nil && !errors.As(err, &unavailable) && !(errors.As(err, &refused) && refused.Code == localapi.TokenScopeCode) {
+			c.mu.Lock()
+			c.inbox = nil // the next account reads them all
+			c.mu.Unlock()
 			return nil, fmt.Errorf("count Team Inbox requests of %q: %w", account.Workspaces[index].ID, err)
 		}
 	}
+	counts := make(map[string]int, len(account.Workspaces))
+	for _, workspace := range account.Workspaces {
+		counts[workspace.ID] = workspace.Inbox
+	}
+	c.mu.Lock()
+	c.inbox = counts
+	c.mu.Unlock()
 	return account, nil
 }
 
@@ -122,6 +158,21 @@ func (c *teamSharedMachines) names(selected string, own []api.UserMachine) daemo
 	names := daemonrpc.NameMachines(namedMachines(machines))
 	names.Workspace = selected
 	return names
+}
+
+// held is the last lookup: the account's own machines and each team's. The teams are replaced as a whole, never changed.
+func (c *teamSharedMachines) held() (own []api.UserMachine, teams map[string][]api.UserMachine) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.own, c.last
+}
+
+// answers reports whether the last lookup succeeded and lists the selected workspace.
+func (c *teamSharedMachines) answers(selected string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, known := c.last[selected]
+	return !c.stale && (known || selected == personalWorkspace)
 }
 
 // activeWorkspace is the workspace `pb switch` saved for the signed-in account, read from the record pb switch
@@ -170,22 +221,26 @@ type teamLookup struct {
 	workspaces []clientapi.Workspace
 }
 
-func listTeamSharedMachines(ctx context.Context, scoped func(workspace string) (*api.Client, error)) (teamLookup, error) {
-	root, err := scoped("")
-	if err != nil {
-		return teamLookup{}, fmt.Errorf("list Paperboat workspaces: %w", err)
-	}
-	page, err := root.ListWorkspaces(ctx)
-	if err != nil {
-		return teamLookup{}, fmt.Errorf("list Paperboat workspaces: %w", err)
+// listTeamSharedMachines lists each team's machines; without known workspaces it asks for those first.
+func listTeamSharedMachines(ctx context.Context, scoped func(workspace string) (*api.Client, error), known []clientapi.Workspace) (teamLookup, error) {
+	if known == nil {
+		root, err := scoped("")
+		if err != nil {
+			return teamLookup{}, fmt.Errorf("list Paperboat workspaces: %w", err)
+		}
+		page, err := root.ListWorkspaces(ctx)
+		if err != nil {
+			return teamLookup{}, fmt.Errorf("list Paperboat workspaces: %w", err)
+		}
+		known = page.Items
 	}
 	var teams []string
-	for _, workspace := range page.Items {
+	for _, workspace := range known {
 		if workspace.Kind == "team" {
 			teams = append(teams, workspace.ID)
 		}
 	}
-	lookup := teamLookup{machines: make(map[string][]api.UserMachine, len(teams)), workspaces: page.Items}
+	lookup := teamLookup{machines: make(map[string][]api.UserMachine, len(teams)), workspaces: known}
 	results := make([][]api.UserMachine, len(teams))
 	failures := make([]error, len(teams))
 	semaphore := make(chan struct{}, maximumConcurrentTeamReads)

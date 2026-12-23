@@ -64,14 +64,18 @@ type DaemonConfig struct {
 	WarmPeerMetadata        func(context.Context, []api.UserMachine) error
 	IssuePeerStream         func(context.Context, localapi.PeerStreamRequest) (localapi.PeerStreamRequest, error)
 	FileTransfers           localapi.FileTransferBroker
-	ReconcileMachines       func(context.Context, []api.UserMachine) error
-	OnMachines              func(context.Context, []api.UserMachine)
+	ReconcileMachines       func(context.Context, []api.UserMachine, Reads) error
+	// ApplyWorkspace names local machines after a just saved workspace (see InventoryConfig.ApplyWorkspace).
+	ApplyWorkspace func(context.Context) bool
+	OnMachines     func(context.Context, []api.UserMachine)
 	// SharedSSHMachines are machines teams shared for managed SSH, added to the OpenSSH aliases only.
 	SharedSSHMachines func() []api.UserMachine
 	// InventoryEvents wakes the machine inventory refresh when the server reports a change.
 	InventoryEvents *machineevents.Subscription
 	// AccessEvents wakes it at once for an access change (see InventoryConfig.AccessEvents).
 	AccessEvents *machineevents.Subscription
+	// InboxEvents reads the Team Inbox counts again (see InventoryConfig.InboxEvents).
+	InboxEvents *machineevents.Subscription
 	// LocalAccessChanged wakes it when a local access step clears or fails (see InventoryConfig.Nudge).
 	LocalAccessChanged <-chan struct{}
 	// CredentialsEnded is read by the Unix daemon only (it closes open peer streams at sign-out); the Windows local API

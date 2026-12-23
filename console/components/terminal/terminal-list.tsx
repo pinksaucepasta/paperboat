@@ -85,7 +85,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   const workspace = useWorkspace()
   const ws = workspace?.id ?? ""
   const { now, date } = useTimeFormat(60_000)
-  const machines = useMachines()
+  const machines = useMachines(30_000)
   const picked = usePickedView()
   const [view, setView] = useShellState<View>(
     "terminal/terminal-list.tsx:view",

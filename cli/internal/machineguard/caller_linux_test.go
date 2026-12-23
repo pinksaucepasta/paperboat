@@ -64,10 +64,19 @@ func TestCheckCaller(t *testing.T) {
 	}
 }
 
+// inUserMode makes this process a guard without root. As root (tools/cli-root-tests.sh) user mode is always off.
+func inUserMode(t *testing.T) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("user mode is off for root")
+	}
+	t.Setenv("PAPERBOAT_USER_MODE", "1")
+}
+
 // Through the whole path of a machine listener: the daemon gets the admitted connection, bytes and all, and release
 // closes the port.
 func TestCheckedListenerHandsOverAndReleases(t *testing.T) {
-	t.Setenv("PAPERBOAT_USER_MODE", "1")
+	inUserMode(t)
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +137,7 @@ func TestRefusedCallerIsNamedForAPerson(t *testing.T) {
 
 // The daemon learns that the kernel keeps low ports for root through the guard's socket, not only inside the guard.
 func TestLowPortsRefusedCrossesTheSocket(t *testing.T) {
-	t.Setenv("PAPERBOAT_USER_MODE", "1")
+	inUserMode(t)
 	err := fmt.Errorf("create protected listener: %w", classifyProtectedBindError(syscall.EACCES))
 	if got := responseError(response{Error: err.Error(), ErrorCode: errorCode(err)}); !IsLowPortsRefused(got) || !errors.Is(got, ErrListenerRefused) {
 		t.Fatalf("%v", got)
@@ -137,7 +146,7 @@ func TestLowPortsRefusedCrossesTheSocket(t *testing.T) {
 
 // Only its own user reaches the control socket of a guard without root.
 func TestUserModeControlSocketIsPrivate(t *testing.T) {
-	t.Setenv("PAPERBOAT_USER_MODE", "1")
+	inUserMode(t)
 	root := t.TempDir()
 	if err := os.Chmod(root, 0o700); err != nil { // whatever the umask
 		t.Fatal(err)

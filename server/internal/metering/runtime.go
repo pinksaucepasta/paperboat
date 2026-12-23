@@ -126,8 +126,8 @@ func (r *RuntimeRepository) MarkRuntimeOffline(ctx context.Context, environmentI
 		if err := machineevents.Publish(ctx, tx, ids, machineevents.TopicConfig); err != nil {
 			return err
 		}
-		// Peers re-list at once (their inventory wait wakes) instead of on their safety-net refresh.
-		return machineevents.PublishAudience(ctx, tx, machineID, machineevents.TopicInventory)
+		// Peers and open consoles re-list at once (their inventory wait wakes) instead of on their safety-net refresh.
+		return machineevents.PublishAudience(ctx, tx, ids, machineevents.TopicInventory)
 	})
 }
 

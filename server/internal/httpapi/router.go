@@ -192,6 +192,7 @@ type Options struct {
 	MachineEvents          http.Handler
 	MachineEventWaiter     machineEventWaiter
 	AccountEventWaiter     accountEventWaiter
+	InventoryEventWaiter   inventoryEventWaiter
 	MachineEventSigning    MachineEventSigning
 	TelemetryHTTP          *telemetry.HTTPObserver
 	TelemetryMetrics       *sharedmetrics.Metrics
@@ -697,6 +698,9 @@ func NewRouter(opts Options) http.Handler {
 			}
 			if opts.AccountEventWaiter != nil {
 				mux.Handle("POST "+AccountEventsPath, userMachineAuth("machines:read", accountEventsWait(opts.AccountEventWaiter)))
+			}
+			if opts.InventoryEventWaiter != nil {
+				mux.Handle("GET "+MachineListEventsPath, requireBrowserSession(opts.Auth, machineListEvents(opts.InventoryEventWaiter, opts.Auth)))
 			}
 			mux.Handle("GET /v1/machines/update-summary", userMachineAuth("machines:read", userMachineUpdateSummary(opts.Machines)))
 			mux.Handle("GET /v1/transfer-destination-default", userMachineAuth("machines:read", transferDestinationDefault(opts.Machines)))

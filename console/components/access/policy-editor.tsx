@@ -52,6 +52,8 @@ export function PolicyEditor({
   const validation = useQuery({
     queryKey: ["policy-validate", workspace, checked],
     queryFn: ({ signal }) => validatePolicy(workspace, checked, signal),
+    // The saved file was validated when it was saved; Validate still asks.
+    enabled: checked !== policy.policy,
     staleTime: Infinity,
     retry: false,
   })
@@ -106,11 +108,13 @@ export function PolicyEditor({
       )}
       <DefaultAccessRow text={text} onChange={editable ? onChange : undefined} />
       <CodeArea value={text} onChange={editable ? onChange : undefined} />
-      <ValidationResult
-        validation={validation.data}
-        error={validation.error}
-        checking={validation.isFetching || checked !== text}
-      />
+      {(dirty || !validation.isPending || validation.isFetching) && (
+        <ValidationResult
+          validation={validation.data}
+          error={validation.error}
+          checking={validation.isFetching || checked !== text}
+        />
+      )}
       {reviewing && (
         <ChangesDialog
           workspace={workspace}

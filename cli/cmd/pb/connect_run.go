@@ -234,7 +234,9 @@ func actionConnectTargetInDirectory(c *command.Context, requested, cwd string) e
 			return
 		}
 		launchWarned.Do(func() {
-			if useStatusBar {
+			if useStatusBar && line == environmentHeldMessage {
+				bar.Notice(line)
+			} else if useStatusBar {
 				bar.Notice("ENV not applied: delivery pending (pb env unlock)")
 			} else {
 				fmt.Fprintln(os.Stderr, line)
