@@ -94,6 +94,8 @@ func applyMachine(ctx context.Context, in machineInstall, out io.Writer) error {
 		fmt.Fprintf(out, "This machine is known to %s as %s.\n", in.server, name)
 	}
 	switch {
+	case !runsNode && !containers.ServerInstalled(in.dir):
+		return installService(ctx) // it reports and watches
 	case !runsNode:
 		return nil
 	case ready:
@@ -289,8 +291,12 @@ func applyOtherMachine(ctx context.Context, dir string, file *settings.File, par
 
 // runnable refuses parts this pbh cannot run on a machine with or without the server.
 func runnable(parts []installation.Part, server bool) error {
+	can := []installation.Part{installation.Node, installation.Watcher}
+	if server {
+		can = append(can, installation.Server, installation.Console, installation.Admin, installation.Database)
+	}
 	for _, part := range parts {
-		if part != installation.Node && !(server && slices.Contains([]installation.Part{installation.Server, installation.Console, installation.Admin}, part)) {
+		if !slices.Contains(can, part) {
 			return commandError(fmt.Sprintf("this pbh cannot run the %s here yet; take it out of %s", part, installation.PartsHere))
 		}
 	}

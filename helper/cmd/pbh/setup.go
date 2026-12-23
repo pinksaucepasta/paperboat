@@ -134,7 +134,7 @@ var questions = []question{
 	{"email", "First admin", has("PAPERBOAT_OPERATOR_EMAIL"), value("PAPERBOAT_OPERATOR_EMAIL"), asker.email},
 	{"parts", "On this machine", has(installation.PartsHere), value(installation.PartsHere), asker.parts},
 	{"database", "Database", func(f *settings.File) bool {
-		return f.Get("PAPERBOAT_DATABASE_DSN")+f.Get("PAPERBOAT_DATABASE_DSN_FILE") != ""
+		return databaseIn(f) || f.Get(databaseSetting)+f.Get(databaseSetting+"_FILE") != ""
 	}, shownDatabase, asker.database},
 	{"mail", "Mail", nil, shownMail, asker.mail},
 }
@@ -314,7 +314,7 @@ func shownDNS(file *settings.File) string {
 var partChoices = []struct {
 	part  installation.Part
 	title string
-}{{installation.Console, "The console"}, {installation.Admin, "The admin panel"}, {installation.Node, "Tunnels and relay"}}
+}{{installation.Database, "The database"}, {installation.Console, "The console"}, {installation.Admin, "The admin panel"}, {installation.Node, "Tunnels and relay"}, {installation.Watcher, "The watcher"}}
 
 func (a asker) parts(_ context.Context, file *settings.File) error {
 	here := []installation.Part{installation.Server}
@@ -326,7 +326,7 @@ func (a asker) parts(_ context.Context, file *settings.File) error {
 		answer := "yes"
 		if where == "some" {
 			if answer, err = a.choose(choice.title+" on this machine?", "", "yes", []selector.Item{{ID: "yes", Title: "Yes"},
-				{ID: "no", Title: "No", Description: "another machine joins later with a line from the admin panel"}}); err != nil {
+				{ID: "no", Title: "No"}}); err != nil {
 				return err
 			}
 		}
@@ -334,10 +334,28 @@ func (a asker) parts(_ context.Context, file *settings.File) error {
 			here = append(here, choice.part)
 		}
 	}
+	slices.SortFunc(here, inOrder)
+	if slices.Contains(here, installation.Database) {
+		if err := file.Set(databaseSetting, ""); err != nil {
+			return err
+		}
+	}
 	return file.Set(installation.PartsHere, partNames(here))
 }
 
+func databaseIn(file *settings.File) bool {
+	here, err := partsHere(file)
+	return err == nil && slices.Contains(here, installation.Database)
+}
+
+// database asks how to reach a database elsewhere; the one on this machine needs no answer.
 func (a asker) database(_ context.Context, file *settings.File) error {
+	if databaseIn(file) {
+		where, err := a.choose("Where is the database?", "", "here", []selector.Item{{ID: "here", Title: "On this machine"}, {ID: "elsewhere", Title: "I have one elsewhere"}})
+		if err != nil || where == "here" {
+			return err
+		}
+	}
 	about := "PostgreSQL 17: postgres://user:password@host:5432/paperboat"
 	for {
 		dsn, err := a.secret("How is your database reached?", about)
@@ -345,14 +363,21 @@ func (a asker) database(_ context.Context, file *settings.File) error {
 			return err
 		}
 		if u, err := url.Parse(dsn); err == nil && slices.Contains([]string{"postgres", "postgresql"}, u.Scheme) && u.Host != "" {
-			return file.Set("PAPERBOAT_DATABASE_DSN", dsn)
+			var here []installation.Part
+			if listed, err := partsHere(file); err == nil {
+				here = slices.DeleteFunc(listed, func(p installation.Part) bool { return p == installation.Database })
+			}
+			return errors.Join(file.Set(databaseSetting, dsn), file.Set(installation.PartsHere, partNames(here)))
 		}
 		about = "That is not a connection address. It looks like postgres://user:password@host:5432/paperboat"
 	}
 }
 
 func shownDatabase(file *settings.File) string {
-	dsn, err := file.Value("PAPERBOAT_DATABASE_DSN")
+	if databaseIn(file) {
+		return "on this machine"
+	}
+	dsn, err := file.Value(databaseSetting)
 	if u, parse := url.Parse(dsn); err == nil && parse == nil && u.Host != "" {
 		return "PostgreSQL at " + u.Host // never the password
 	}

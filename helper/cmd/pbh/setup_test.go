@@ -99,10 +99,10 @@ func TestSetupWritesTheAnswersIntoTheSettingsFile(t *testing.T) {
 		{"Which company", "ENTER"}, {"Cloudflare: API", "hidden-wrong"}, {"Cloudflare: Second", ""}, // refused by the company: asked again
 		{"Which company", "ENTER"}, {"Cloudflare: API", "hidden-key"}, {"Cloudflare: Second", ""},
 		{"Your e-mail", "you@example.com"},
-		{"Where should", "some"}, {"The console", "yes"}, {"The admin", "yes"}, {"Tunnels", "no"},
+		{"Where should", "some"}, {"The database on", "no"}, {"The watcher", "no"}, {"The console", "yes"}, {"The admin", "yes"}, {"Tunnels", "no"},
 		{"How is your database", "nonsense"}, {"How is your database", "postgres://u:hidden-pw@db.example.com/paperboat"},
 		{"Do you have a mail", "no"},
-		{"This is what", "parts"}, {"Where should", "all"},
+		{"This is what", "parts"}, {"Where should", "all"}, // the database comes here too
 		{"This is what", "email"}, {"Your e-mail", "ESC"}, // back to the summary
 		{"This is what", "ENTER"},
 	}}
@@ -114,7 +114,7 @@ func TestSetupWritesTheAnswersIntoTheSettingsFile(t *testing.T) {
 		t.Errorf("left %v, tried %d keys, last at %q", a.given, a.tested, a.company)
 	}
 	for name, want := range map[string]string{"PAPERBOAT_DOMAIN": "boat.example.com", "PAPERBOAT_DNS_PROVIDER": "cloudflare", "PAPERBOAT_OPERATOR_EMAIL": "you@example.com",
-		"PAPERBOAT_PARTS": "server,console,admin,node", "PAPERBOAT_DATABASE_DSN": "postgres://u:hidden-pw@db.example.com/paperboat", "PAPERBOAT_SMTP_HOST": ""} {
+		"PAPERBOAT_PARTS": "database,server,console,admin,node,watcher", "PAPERBOAT_DATABASE_DSN": "", "PAPERBOAT_SMTP_HOST": ""} {
 		if got := file.Get(name); got != want {
 			t.Errorf("%s is %q, not %q", name, got, want)
 		}

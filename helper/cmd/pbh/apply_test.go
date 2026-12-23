@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
 )
 
 func writeInput(t *testing.T, name, value string) string {
@@ -163,5 +164,30 @@ func TestInstallOnAServerMachineNamesApply(t *testing.T) {
 		if err := run(context.Background(), []string{"install", "--no-service", "--state-dir", dir, mode}, io.Discard); err == nil || !strings.Contains(err.Error(), "pbh apply") {
 			t.Errorf("install %s: %v", mode, err)
 		}
+	}
+}
+
+// The database pbh runs is installed only when something is set up, and never beside another one the file names.
+func TestTheDatabaseOnThisMachine(t *testing.T) {
+	made := 0
+	before := installDatabase
+	installDatabase = func(context.Context, io.Writer) (string, error) { made++; return "postgres://made", nil }
+	t.Cleanup(func() { installDatabase = before })
+	dir := t.TempDir()
+	file, err := settings.Parse("PAPERBOAT_PARTS=server,database\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dsn, err := databaseHere(t.Context(), dir, file, false, io.Discard); err != nil || dsn != "" || made != 0 {
+		t.Fatalf("a check: %q %v, installed %d times", dsn, err, made)
+	}
+	if dsn, err := databaseHere(t.Context(), dir, file, true, io.Discard); err != nil || dsn != "postgres://made" || made != 1 {
+		t.Fatalf("%q %v, installed %d times", dsn, err, made)
+	}
+	if err := file.Set(databaseSetting, "postgres://other"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := databaseHere(t.Context(), dir, file, true, io.Discard); err == nil || made != 1 {
+		t.Fatalf("two databases: %v, installed %d times", err, made)
 	}
 }

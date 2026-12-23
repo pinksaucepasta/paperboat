@@ -23,6 +23,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/database"
+	"github.com/pinksaucepasta/paperboat/helper/internal/report"
 	_ "github.com/pinksaucepasta/paperboat/relay/reportcause"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
@@ -481,9 +482,17 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 // name, because the service journal is the only place the operator will look.
 func serve(ctx context.Context, dir string, out io.Writer, observe func(context.Context, string, error)) error {
 	go followInstallation(ctx, dir, out)
+	go func() {
+		defer safego.Report()
+		reportMachine(ctx, dir, out)
+	}()
 	server := func() error { return containers.ServeServer(ctx, dir, out) }
 	node := func() error { return serveNode(ctx, dir, out, observe) }
+	_, machine := containers.LoadMachine(dir)
 	switch {
+	case !containers.ServerInstalled(dir) && !nodeInstalled(dir) && machine == nil: // it only watches
+		<-ctx.Done()
+		return nil
 	case !containers.ServerInstalled(dir):
 		return node()
 	case !nodeInstalled(dir):
@@ -491,6 +500,27 @@ func serve(ctx context.Context, dir string, out io.Writer, observe func(context.
 	}
 	return serveBoth(ctx, dir, out, observe, server, node)
 }
+
+// reportMachine tells the installation's server how this machine does, from the moment it has joined. A failure here only costs
+// the report.
+func reportMachine(ctx context.Context, dir string, out io.Writer) {
+	for ctx.Err() == nil {
+		m, err := containers.LoadMachine(dir)
+		if err == nil && len(m.Parts) > 0 {
+			client, err := m.Client(dir, 30*time.Second)
+			if err != nil {
+				fmt.Fprintf(out, "this machine reports nothing to %s: %s\n", m.ServerURL, err)
+				return
+			}
+			report.Run(ctx, report.Options{MachineID: m.ID, Key: m.Key, ServerURL: m.ServerURL, Client: client, Parts: m.Parts, Version: version, StateDir: dir, Out: out})
+			return
+		}
+		pause(ctx, joinedPoll)
+	}
+}
+
+// joinedPoll is how soon a machine that has just joined starts to report.
+const joinedPoll = 5 * time.Second
 
 func nodeInstalled(dir string) bool {
 	_, err := selfhost.ReadConfig(dir)

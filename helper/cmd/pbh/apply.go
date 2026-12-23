@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
+	"github.com/pinksaucepasta/paperboat/helper/internal/database"
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
@@ -32,10 +33,13 @@ func partsHere(file *settings.File) ([]installation.Part, error) {
 	if len(here) == 0 {
 		return nil, commandError(installation.PartsHere + " is missing: name the parts this machine runs, from " + partNames(installation.Parts))
 	}
-	slices.SortFunc(here, func(a, b installation.Part) int {
-		return slices.Index(installation.Parts, a) - slices.Index(installation.Parts, b)
-	})
+	slices.SortFunc(here, inOrder)
 	return slices.Compact(here), nil
+}
+
+// inOrder sorts parts as pbh starts them.
+func inOrder(a, b installation.Part) int {
+	return slices.Index(installation.Parts, a) - slices.Index(installation.Parts, b)
 }
 
 func partNames(list []installation.Part) string {
@@ -157,6 +161,15 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
+	if slices.Contains(here, installation.Database) {
+		dsn, err := databaseHere(ctx, *dir, file, !*check && !*noService, out)
+		if err != nil {
+			return err
+		}
+		if dsn != "" {
+			extra[databaseSetting] = dsn
+		}
+	}
 	env, err := serverSettings(file, extra, containers.ServerSecretsDir(*dir), known)
 	if err != nil {
 		return commandError(settingsPath + ": " + err.Error())
@@ -182,19 +195,40 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 // file names one, which the console then uses too. Only with write is anything stored.
 func consoleKey(dir string, c containers.ServerConfig, file *settings.File, write bool) (map[string]string, error) {
 	if c.Images.Console == "" {
-		return nil, nil
+		return map[string]string{}, nil
 	}
 	if key, err := file.Value(containers.ConsoleKeyName); err != nil || key != "" {
 		if err == nil && write {
 			err = containers.WriteConsoleKey(dir, key)
 		}
-		return nil, err
+		return map[string]string{}, err
 	}
 	key, err := containers.ConsoleKey(dir, write)
 	if key == "" || err != nil {
-		return nil, err
+		return map[string]string{}, err
 	}
 	return map[string]string{containers.ConsoleKeyName: key}, nil
+}
+
+const databaseSetting = "PAPERBOAT_DATABASE_DSN"
+
+// installDatabase is replaced by tests (it installs system packages).
+var installDatabase = database.Install
+
+// databaseHere is the connection string of the database pbh runs on this machine. It is installed only with install; otherwise it
+// is the one the server uses already, "" before there is one.
+func databaseHere(ctx context.Context, dir string, file *settings.File, install bool, out io.Writer) (string, error) {
+	if file.Get(databaseSetting)+file.Get(databaseSetting+"_FILE") != "" {
+		return "", commandError(fmt.Sprintf("%s names the database on this machine and %s another one: take one of them out of %s", installation.PartsHere, databaseSetting, settingsPath))
+	}
+	if !install {
+		return containers.ReadServerSecret(dir, containers.SecretFile(databaseSetting))
+	}
+	dsn, err := installDatabase(ctx, out)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", commandError("the database could not be set up: "+err.Error()), err)
+	}
+	return dsn, nil
 }
 
 // shownSettings is the file for the admin panel. A value is shown only when it is known to be no secret.
