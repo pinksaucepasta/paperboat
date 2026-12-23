@@ -6,7 +6,7 @@ import { ApiError } from "@/lib/api"
 import { reportShownError } from "@/lib/sentry-report"
 
 const sent: Envelope[] = []
-process.env.PAPERBOAT_SENTRY_DSN = "https://publickey@sentry.example.test/1"
+globalThis.__PB_CONFIG__ = { sentryDsn: "https://publickey@sentry.example.test/1" }
 const Sentry = await import("@sentry/browser")
 const { sentryOptions } = await import("@/lib/sentry-options")
 beforeAll(() => {

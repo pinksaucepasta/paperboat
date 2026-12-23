@@ -5,8 +5,8 @@ Object.assign(globalThis, {
   location: { host: "console.example.test", origin: "https://console.example.test" },
   sessionStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) },
 })
-process.env.PAPERBOAT_POSTHOG_KEY = "phc_test"
-process.env.PAPERBOAT_POSTHOG_HOST = "https://analytics.example.test"
+// What /runtime-config.js sets in a browser; the tests have a `window` (lib/test-setup.ts).
+globalThis.__PB_CONFIG__ = { posthogKey: "phc_test", posthogHost: "https://analytics.example.test" }
 const { client, pageleave, pageview, routePath, track } = await import("@/lib/analytics")
 
 const sent: { url: string; body: Record<string, unknown> }[] = []
