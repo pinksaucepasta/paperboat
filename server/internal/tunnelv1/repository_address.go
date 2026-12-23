@@ -442,7 +442,7 @@ SELECT b.resource_id,'attached',b.team_id,'',NULL::timestamptz,0 FROM paperboat.
 JOIN paperboat.teams t ON t.team_id=b.team_id AND t.deleted_at IS NULL
 WHERE b.resource_kind='tunnel' AND b.resource_id=ANY($2::text[]) AND b.owner_account=$1 AND b.active
 UNION ALL
-SELECT t.id,'region',e.label,to_jsonb(e)::text,NULL::timestamptz,0 FROM paperboat.tunnels t CROSS JOIN LATERAL paperboat.tunnel_entry_v1(t.id) e
+SELECT t.id,'region',e.host,to_jsonb(e)::text,NULL::timestamptz,0 FROM paperboat.tunnels t CROSS JOIN LATERAL paperboat.tunnel_entry_v1(t.id) e
 WHERE t.account_id=$1 AND t.id=ANY($2::text[])
 UNION ALL
 SELECT * FROM (SELECT DISTINCT ON (r.tunnel_id) r.tunnel_id,'target',r.origin_address,r.origin_scheme,NULL::timestamptz,
@@ -493,7 +493,7 @@ WHERE p.resource_kind='tunnel' AND p.resource_id=ANY($2::text[]) AND p.audience<
 			continue
 		}
 		if change.State == "region" {
-			region := EntryRegion{label: change.Hostname}
+			region := EntryRegion{host: change.Hostname}
 			if err := json.Unmarshal([]byte(change.ReasonCode), &region.Region); err != nil {
 				return ViewFacts{}, err
 			}

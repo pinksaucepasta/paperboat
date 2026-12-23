@@ -194,6 +194,7 @@ address_family
 address_in_use
 address_move_timeout
 address_not_available
+address_pending
 addresses
 addrlimit
 adds
@@ -1662,6 +1663,7 @@ custom_ca
 custom_domain_not_ready
 custom_domain_pending
 custom_domain_required
+custom_hostname_region
 customer
 customer_id
 customer_notice
@@ -1966,6 +1968,7 @@ dns
 dns-or-ip
 dns_challenge_pending
 dns_challenge_unavailable
+dns_check_failed
 dns_error
 dns_failure
 dns_health
@@ -3035,6 +3038,7 @@ hosted_relay
 hosthealth
 hostinstall
 hostname
+hostname_not_available
 hostruntimecmd
 hostruntimeentry
 hosts
@@ -5423,7 +5427,6 @@ port_name
 port_names
 port_not_allowed
 port_probe_unavailable
-port_routing
 portable
 portal
 portmapping
@@ -6187,6 +6190,7 @@ region_name
 region_name_taken
 region_not_available
 region_not_found
+region_routing
 region_write
 regional
 regional_admission_denied
@@ -8120,8 +8124,7 @@ tunnel_delete
 tunnel_deleted
 tunnel_disable
 tunnel_domains
-tunnel_domains_live_route_hostname_unique
-tunnel_domains_live_web_hostname_unique
+tunnel_domains_live_hostname_unique
 tunnel_enable
 tunnel_endpoints
 tunnel_enrollment
@@ -8415,6 +8418,7 @@ use_authorized_credential
 use_authorized_host
 use_custom_domain
 use_files
+use_region_address
 use_target_local_owner
 used
 used_by
@@ -8608,6 +8612,7 @@ way
 web
 webhook
 webhook_url
+websites
 websocket
 websocket_ticket
 weekly_active
@@ -8680,6 +8685,7 @@ worker_config_warnings
 worker_control_request
 worker_control_response
 worker_diagnostic_uploads
+worker_domain_certificates
 worker_edge_dns
 worker_edge_sets
 worker_exit
@@ -8750,9 +8756,9 @@ workspace-bound
 workspace_certificate_pending
 workspace_domain
 workspace_domain_certificate
+workspace_domain_dns
 workspace_domain_id
 workspace_domain_routing
-workspace_domains
 workspace_forbidden
 workspace_id
 workspace_policies

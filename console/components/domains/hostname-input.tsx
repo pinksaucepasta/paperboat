@@ -13,8 +13,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { fieldBox, FieldValue } from "@/components/crumb-picker"
-import { cn } from "@/lib/utils"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 
 /** A name under a domain; `domain` is "" for the one Paperboat gives. */
@@ -44,7 +42,6 @@ export function AddressInput({
   value,
   onChange,
   ours,
-  given,
   fixed,
   placeholder = "random",
   invalid,
@@ -55,8 +52,6 @@ export function AddressInput({
   onChange: (value: Address) => void
   /** Paperboat's domain; without it only your own are offered. */
   ours?: string
-  /** Where a port enters on Paperboat's domain, which has no name to choose; "" while it is asked. */
-  given?: string
   /** The name under Paperboat's domain where it cannot be chosen here: what it is, or "" for a random one. */
   fixed?: string
   placeholder?: string
@@ -67,35 +62,24 @@ export function AddressInput({
   const workspace = useWorkspace()
   const list = useApiQuery({ ...workspaceDomainsQuery(workspace?.id ?? ""), enabled: Boolean(workspace) })
   const domains = usableDomains(list.data)
-  const domain = value.domain || (ours || given !== undefined ? "" : (domains[0] ?? ""))
+  const domain = value.domain || (ours ? "" : (domains[0] ?? ""))
   const locked = !domain && fixed !== undefined
   const menu = (
     <DropdownMenuContent align="end" className="w-max max-w-80 min-w-44">
       <DropdownMenuRadioGroup value={domain} onValueChange={(next) => onChange({ ...value, domain: String(next) })}>
-        {(ours || given ? ["", ...domains] : domains).map((each) => (
+        {(ours ? ["", ...domains] : domains).map((each) => (
           <DropdownMenuRadioItem key={each} value={each} closeOnClick className="font-mono">
-            <span className="truncate">{each || given || ours}</span>
+            <span className="truncate">{each || ours}</span>
           </DropdownMenuRadioItem>
         ))}
       </DropdownMenuRadioGroup>
-      {(ours || given || domains.length > 0) && <DropdownMenuSeparator />}
+      {(ours || domains.length > 0) && <DropdownMenuSeparator />}
       <DropdownMenuItem render={<Link href="/network/domains#domains" />}>
         <PlusIcon />
         Add a domain
       </DropdownMenuItem>
     </DropdownMenuContent>
   )
-  if (given !== undefined && !domain)
-    return (
-      <DropdownMenu>
-        <DropdownMenuTrigger id={id} render={fieldBox} aria-label={`Domain: ${given}`} aria-describedby={describedBy}>
-          <FieldValue>
-            <span className="truncate font-mono">{given}</span>
-          </FieldValue>
-        </DropdownMenuTrigger>
-        {menu}
-      </DropdownMenu>
-    )
   return (
     <InputGroup>
       <InputGroupInput

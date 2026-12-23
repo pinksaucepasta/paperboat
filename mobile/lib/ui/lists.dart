@@ -40,6 +40,7 @@ StateText tunnelState(String state, String status) => switch (state) {
     'route_unavailable' ||
     'origin_unreachable' => ('Can’t reach the service', Tone.warn),
     'region_down' => ('Region is down', Tone.warn),
+    'address_pending' => ('Checking the server’s address', Tone.idle),
     'owner_disconnected' => ('Machine disconnected', Tone.warn),
     'custom_domain_required' => ('Needs a domain', Tone.warn),
     'expired' || 'tunnel_expired' => ('Ended', Tone.idle),
@@ -190,6 +191,8 @@ class TunnelsList extends StatelessWidget {
             if (t.name.isNotEmpty || t.url.isNotEmpty) t.target,
             if (machine == null) _machineName(context, t.machineId),
           ].where((s) => s.isNotEmpty).join(' · '),
+          // A TCP or UDP address ends in its port, and an IPv6 one is long.
+          subtitleLines: t.url.isEmpty || t.url.startsWith('https://') ? 1 : 2,
           state: state,
           tone: tone,
           note: [

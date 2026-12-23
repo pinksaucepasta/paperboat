@@ -11798,7 +11798,7 @@ export interface components {
             generation: number;
             etag: string;
             stable_endpoint_id: string;
-            /** @description The tunnel's address: an https link, or <region>.<base>:<port> when the tunnel serves only public TCP or UDP ports; that one is fixed until the tunnel is deleted. */
+            /** @description The tunnel's address: an https link, or host:port when the tunnel serves only public TCP or UDP ports. The host is <region>.<base>; in a region of the workspace's own edges it is <region>.<domain> while DNS has that region's record (region_routing on GET /v1/domains), else the IP address of an edge there, and empty with summary_code address_pending while none has a checked address. The port never changes. */
             stable_endpoint: string;
             created_by_host_id: string;
             created_by_actor_id: string;
@@ -15249,10 +15249,10 @@ export interface components {
                 type: string;
                 value: string;
                 /**
-                 * @description port_routing: one name with a TCP or UDP tunnel's port, at the name of the region the tunnel is in.
+                 * @description region_routing: one region of the workspace's own edges, for its TCP and UDP tunnels' address <region>.<domain>. Not required: until DNS has it, that address is the IP address of an edge there, and dns_health does not count it. Left out while a web tunnel or preview has the name.
                  * @enum {string}
                  */
-                purpose: "verification" | "routing" | "apex_routing" | "port_routing";
+                purpose: "verification" | "routing" | "region_routing" | "apex_routing";
                 required: boolean;
                 /**
                  * @description What DNS answers compared with this record. pending: not checked yet or the resolver failed. not_checked: an optional record nothing uses (the root-domain record without a tunnel or preview on the root domain).
@@ -20650,10 +20650,10 @@ export interface operations {
                                 online: boolean;
                                 /** @description The one a tunnel gets when its creator names none. */
                                 primary: boolean;
-                                /** @description The host of the region's tunnel addresses, hostname:port. */
+                                /** @description The host of the region's tunnel addresses, hostname:port, formed as default_hostname. */
                                 hostname: string;
                             }[];
-                            /** @description The host of a new TCP or UDP tunnel's address when no region is named, on Paperboat's edges too. Empty when the workspace has no region. */
+                            /** @description The host of a new TCP or UDP tunnel's address when no region is named, on Paperboat's edges too: a name, or on the workspace's own edges an IP address while DNS has no record for the region (region_routing on GET /v1/domains). Empty when the workspace has no region, or none with a checked address. */
                             default_hostname: string;
                         };
                     };

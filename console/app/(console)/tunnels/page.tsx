@@ -13,7 +13,7 @@ type FirstPage = { items: unknown[] | null; total: number; counts: object }
 // The first page of the unfiltered list (or the empty state), read on the server; shaped as publicationsQuery returns it.
 const reads = (workspace: string) => [
   {
-    key: queryKeys.publications(workspace, { workspace, q: "", page: 1, kind: "", state: "" }),
+    key: queryKeys.publications(workspace, { workspace, q: "", page: 1, state: "" }),
     path: `publications?${new URLSearchParams({ workspace, limit: "50" })}`,
     select: (data: Record<string, unknown>) => {
       const page = data as unknown as FirstPage

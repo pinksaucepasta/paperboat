@@ -3647,7 +3647,6 @@ type TunnelDomain struct {
 	CertificateRetryAt            sql.NullTime
 	CertificateFailureAttempts    int32
 	WorkspaceDomainID             sql.NullString
-	PortOnly                      bool
 }
 
 type TunnelLogEntry struct {

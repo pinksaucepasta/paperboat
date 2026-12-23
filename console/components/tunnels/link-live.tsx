@@ -3,6 +3,7 @@
 import { ArrowSquareOutIcon, CheckCircleIcon } from "@phosphor-icons/react"
 import { hostOf } from "@/lib/tunnels"
 import { CopyRow } from "@/components/copy-button"
+import { AddressText } from "@/components/tunnels/link-page"
 import { Button } from "@/components/ui/button"
 
 /** Something that can be opened now: its address and who can open it. */
@@ -28,7 +29,9 @@ export function LinkLive({
       <p className="max-w-full font-medium break-words">{title}</p>
       <CopyRow value={endpoint} className="max-w-full font-mono text-code">
         {/* Whole on a phone too: a port at its end must be readable. */}
-        <span className="block break-all whitespace-normal">{hostOf(endpoint)}</span>
+        <span className="block whitespace-normal wrap-anywhere">
+          <AddressText value={hostOf(endpoint)} />
+        </span>
       </CopyRow>
       <p className="text-sm text-muted-foreground">{who}</p>
       {note && <div className="w-full text-xs text-muted-foreground">{note}</div>}

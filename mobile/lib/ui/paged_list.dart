@@ -27,6 +27,7 @@ class ListItem {
   const ListItem({
     required this.title,
     this.subtitle = '',
+    this.subtitleLines = 1,
     this.state = '',
     this.tone = Tone.idle,
     this.note = '',
@@ -36,6 +37,9 @@ class ListItem {
 
   final String title;
   final String subtitle;
+
+  /// More than one where cutting its end off would leave out what people need.
+  final int subtitleLines;
 
   /// What it is doing, in the console's words, next to a dot in [tone].
   final String state;
@@ -590,7 +594,7 @@ class _Row extends StatelessWidget {
                 if (item.subtitle.isNotEmpty)
                   Text(
                     item.subtitle,
-                    maxLines: 1,
+                    maxLines: item.subtitleLines,
                     overflow: TextOverflow.ellipsis,
                     style: muted,
                   ),
