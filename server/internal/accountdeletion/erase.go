@@ -91,6 +91,7 @@ var eraseSteps = []struct{ name, query string }{
 	{"config environments", `UPDATE control_environments SET owner_user_id=NULL, desired_state='revoked', revoked_at=coalesce(revoked_at,now()), updated_at=now() WHERE owner_user_id=$1`},
 	{"config compare admissions", `DELETE FROM config_compare_admissions WHERE account_id=$1`},
 
+	{"mail not sent", `DELETE FROM transactional_mail_outbox WHERE state<>'sent' AND payload->'to' ? (SELECT primary_email FROM users WHERE id=$1)`},
 	{"team inbox receipts", `DELETE FROM team_inbox_receipt_outbox WHERE recipient_account=$1`},
 	{"team inbox requests", `DELETE FROM team_inbox_requests WHERE sender_account=$1 OR recipient_account=$1`},
 	{"team inbox policies", `DELETE FROM team_inbox_policies WHERE account_id=$1`},

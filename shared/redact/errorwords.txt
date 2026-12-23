@@ -1287,7 +1287,6 @@ composition
 computer
 computer_not_added
 concurrent
-concurrent_idempotent_requests
 concurrent_update
 condition
 config
@@ -2690,7 +2689,6 @@ forwarding
 forwarding_failed
 found
 fragment
-fragments
 frame
 frame_invalid
 frame_too_large
@@ -4012,6 +4010,7 @@ machineservices
 macos
 made
 mail
+mail_enabled
 mail_failures
 mail_id
 mail_mode
@@ -4215,7 +4214,6 @@ merge
 merge_conflict
 mesh
 message
-message_id
 messages
 metadata
 metadata_file
@@ -5015,7 +5013,6 @@ paperboat_github_client_secret
 paperboat_log_level
 paperboat_machine_id
 paperboat_machineguard
-paperboat_mail_record_only
 paperboat_maintenance
 paperboat_mint_active_key_id
 paperboat_mint_signing_keys_file
@@ -5104,6 +5101,10 @@ paperboat_server_service_watchdog_total
 paperboat_server_worker_mode
 paperboat_service
 paperboat_session_keys_file
+paperboat_smtp_host
+paperboat_smtp_password
+paperboat_smtp_port
+paperboat_smtp_username
 paperboat_state_directory
 paperboat_topup_operation
 paperboat_tuf_online_key
@@ -5574,6 +5575,7 @@ primary_process_epoch
 primary_region
 principal_id
 principal_valid
+printable
 printed
 prior
 priority
@@ -5863,7 +5865,6 @@ quarantine
 quarantine_seconds
 quarantined
 quarantined_at
-queries
 query
 queryex
 question
@@ -5960,9 +5961,6 @@ rebuilding
 receipt
 receipt-email
 receipt_email
-receipt_email_endpoint
-receipt_email_from
-receipt_email_token
 receive
 received
 received_at
@@ -6027,7 +6025,6 @@ record_accounts
 record_capacity_exceeded
 record_id
 record_not_found
-record_only
 record_sequence
 record_snapshot_required
 record_status
@@ -6431,7 +6428,6 @@ requiring
 rerun
 reseal
 resend
-resend_api_key
 resend_invitation
 resent
 reservation
@@ -7213,6 +7209,12 @@ small
 smaller
 smallest
 smtp
+smtp_host
+smtp_idempotency_header
+smtp_password
+smtp_port
+smtp_username
+smtpmail
 snapshot
 snapshot_apply
 snapshot_batch_limit
@@ -7377,6 +7379,7 @@ starting
 starting_after
 starts
 starts_at
+starttls
 startup
 startup_params
 startuptype

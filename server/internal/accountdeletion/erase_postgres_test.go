@@ -48,7 +48,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	writer := audit.NewWriter(store)
 	machines := usermachines.New(store, writer, usermachines.Policy{}, nil)
-	mail := config.TransactionalMail{From: "sender@example.test", ConsoleOrigin: "https://console.example.test"}
+	mail := config.TransactionalMail{SMTPHost: "smtp.example.test", From: "sender@example.test", ConsoleOrigin: "https://console.example.test"}
 	return &fixture{t: t, store: store, writer: writer, svc: New(store, machines, mail), suffix: fmt.Sprint(time.Now().UnixNano())}
 }
 
@@ -173,6 +173,7 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 	f.exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$1,'other','linux','amd64','/workspace','online','occupied',true,1)`, "m2_"+u.ID, u.ID)
 	ownedAlone := f.seedTeam(u, "Solo team")
 	inOther := f.seedTeam(other, "Other team", u.ID)
+	f.exec(`INSERT INTO transactional_mail_outbox(mail_id,payload,state) VALUES($1,jsonb_build_object('to',jsonb_build_array($2::text)),'failed')`, "mail_"+u.ID, u.PrimaryEmail)
 	if pv, err := f.svc.Preview(t.Context(), u, time.Now()); err != nil || pv.EnvVaults != 2 {
 		t.Fatalf("preview ENV scopes = %d (err %v), want the personal and the team-workspace layer", pv.EnvVaults, err)
 	}
@@ -190,6 +191,7 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 		"API token revoked":                {`SELECT count(*) FROM api_tokens WHERE account_id=$1 AND revoked_at IS NULL`, 0},
 		"recipe revoked":                   {`SELECT count(*) FROM recipes WHERE account_id=$1 AND revoked_at IS NULL`, 0},
 		"machines deleted":                 {`SELECT count(*) FROM user_machines WHERE user_id=$1 AND deleted_at IS NULL`, 0},
+		"mail to them removed":             {`SELECT count(*) FROM transactional_mail_outbox WHERE mail_id='mail_'||$1`, 0},
 		"favorites removed":                {`SELECT count(*) FROM user_favorites WHERE user_id=$1`, 0},
 		"identity links removed":           {`SELECT count(*) FROM user_identities WHERE user_id=$1`, 0},
 		"E2EE keys removed":                {`SELECT count(*) FROM account_e2ee_keys WHERE user_id=$1`, 0},

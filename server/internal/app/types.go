@@ -8,7 +8,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
-	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
@@ -38,10 +37,6 @@ type Options struct {
 	// transport used by the certificate worker's distributor. It is mounted
 	// only on the edge-control handler and never exposed by the public API.
 	CertificateDistribution http.Handler
-	// ReceiptEmailSender is the existing deployment-owned email delivery
-	// integration. Nil keeps receipt notifications queued and visible without
-	// sending user email.
-	ReceiptEmailSender teaminbox.ReceiptSender
 }
 
 type App struct {

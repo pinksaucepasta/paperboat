@@ -1,5 +1,7 @@
 // Integration: the real Worker code on a local D1 (wrangler's getPlatformProxy), time driven by hand.
 import { after, before, test } from "node:test"
+import { deliverMails } from "../lib/mail.ts"
+import { withMail } from "./sockets.ts"
 import assert from "node:assert/strict"
 import { mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -18,8 +20,9 @@ import type { Env, StatusNode } from "../lib/types.ts"
 let db: D1Database
 let dispose: () => Promise<void>
 const env = () => ({ DB: db, PROBE_KEYS: JSON.stringify({ device: "k-device" }), ADMIN_TOKEN: "admin-secret" }) as Env
-const ctx = { waitUntil() {} }
-const call = (request: unknown, e: Env, c = ctx) => handle(request as Request, e, c)
+const later: Promise<unknown>[] = []
+const ctx = { waitUntil(p: Promise<unknown>) { later.push(p) } }
+const call = async (request: unknown, e: Env, c = ctx) => { const res = await handle(request as Request, e, c); await Promise.all(later.splice(0)); return res }
 const T0 = minute(Date.UTC(2026, 10, 18, 12, 0, 0))
 
 before(async () => {
@@ -550,16 +553,11 @@ test("a unit with no decision yet is 'new / collecting data' on its own row and 
 })
 
 // Canary alerts: signed lines from a node probe, stored once by id, one mail per post, a bounded log with an authenticated pull.
-const MAILENV = () => ({ ...env(), MAIL_ENDPOINT: "https://mail.test/send", MAIL_KEY: "mk", MAIL_FROM: "status@example.test", ALERT_MAIL_TO: "owner@example.test", ALERTS_TOKEN: "read-secret" }) as Env
+const MAILENV = () => ({ ...env(), MAIL_HOST: "mail.example.test", MAIL_USER: "u", MAIL_KEY: "mk", MAIL_FROM: "status@example.test", ALERT_MAIL_TO: "owner@example.test", ALERTS_TOKEN: "read-secret" }) as Env
 const aline = (i: number, over: object = {}) => ({ id: `alert-${String(i).padStart(6, "0")}`, kind: "red", step: "exec_b_to_a", text: `canary-eu -> canary-us: step ${i} failed`, at: "2026-12-02T12:00:00Z", ...over })
 async function postAlert(lines: unknown[], e: Env = MAILENV(), { key = "k-device", vantage = "device", ts = Date.now(), raw }: { key?: string; vantage?: string; ts?: number; raw?: string } = {}) {
   const body = raw ?? JSON.stringify({ vantage, ts, lines })
   return call(new Request("https://status.test/api/probe/alert", { method: "POST", body, headers: { "x-status-signature": await sign(key, `${vantage}\n${ts}\n${body}`) } }), e, ctx)
-}
-async function withMail<T>(run: (sent: { to: string[]; subject: string; html: string }[]) => Promise<T>, status = 200): Promise<T> {
-  const real = globalThis.fetch, sent: { to: string[]; subject: string; html: string }[] = []
-  globalThis.fetch = (async (_u: unknown, init: RequestInit) => { sent.push(JSON.parse(String(init.body))); return new Response("{}", { status }) }) as typeof fetch
-  try { return await run(sent) } finally { globalThis.fetch = real }
 }
 const alertRows = async () => (await db.prepare("SELECT id FROM alerts ORDER BY seq").all<{ id: string }>()).results
 
@@ -720,18 +718,17 @@ test("delayed minutes are their own bucket: not in the percentage, shown as unkn
 })
 
 test("subscribe: the daily quota is spent only by a confirmation mail that was sent", async () => {
-  const mail = { ...env(), MAIL_ENDPOINT: "https://mail.example.test/emails", MAIL_KEY: "k", MAIL_FROM: "Status <s@example.test>", PUBLIC_ORIGIN: "https://status.test" } as Env
+  const mail = { ...env(), MAIL_HOST: "mail.example.test", MAIL_USER: "u", MAIL_KEY: "k", MAIL_FROM: "Status <s@example.test>", PUBLIC_ORIGIN: "https://status.test" } as Env
   const quota = async () => Number((await db.prepare("SELECT v FROM kv WHERE k LIKE 'sub:%'").first<{ v: string }>())?.v ?? 0)
   const post = (email: string) => call(new Request("https://status.test/api/subscribe", { method: "POST", body: JSON.stringify({ email }) }), mail)
-  const realFetch = globalThis.fetch
-  try {
-    globalThis.fetch = (async () => new Response("down", { status: 503 })) as typeof fetch
+  await withMail(async () => {
     assert.equal((await post("one@example.test")).status, 502)
     assert.equal(await quota(), 0)
-    globalThis.fetch = (async () => new Response("{}", { status: 200 })) as typeof fetch
+  }, { RCPT: "450 busy" })
+  await withMail(async () => {
     assert.equal((await post("two@example.test")).status, 200)
     assert.equal(await quota(), 1)
-  } finally { globalThis.fetch = realFetch }
+  })
 })
 
 test("a snapshot build that started earlier never overwrites one that started later", async () => {
@@ -778,17 +775,13 @@ test("a unit never seen before is not green on its first healthy sample", async 
 })
 
 test("subscribe: a failed send does not make the retry look like 'already sent'", async () => {
-  const mail = { ...env(), MAIL_ENDPOINT: "https://mail.example.test/emails", MAIL_KEY: "k", MAIL_FROM: "S <s@example.test>", PUBLIC_ORIGIN: "https://status.test" } as Env
+  const mail = { ...env(), MAIL_HOST: "mail.example.test", MAIL_USER: "u", MAIL_KEY: "k", MAIL_FROM: "S <s@example.test>", PUBLIC_ORIGIN: "https://status.test" } as Env
   const post = () => call(new Request("https://status.test/api/subscribe", { method: "POST", body: JSON.stringify({ email: "retry@example.test" }) }), mail)
-  const real = globalThis.fetch
-  const sent: string[] = []
-  try {
-    globalThis.fetch = (async () => new Response("down", { status: 503 })) as typeof fetch
-    assert.equal((await post()).status, 502)
-    globalThis.fetch = (async (_u: unknown, init: RequestInit) => { sent.push(String(init.body)); return new Response("{}") }) as typeof fetch
+  await withMail(async () => assert.equal((await post()).status, 502), { greeting: "" })
+  await withMail(async (sent) => {
     assert.equal((await post()).status, 200)
     assert.equal(sent.length, 1) // the retry really sent the mail
-  } finally { globalThis.fetch = real }
+  })
 })
 
 test("confirm and unsubscribe links only act on POST (a mailbox scanner's GET changes nothing)", async () => {
@@ -802,21 +795,60 @@ test("confirm and unsubscribe links only act on POST (a mailbox scanner's GET ch
   assert.equal((await db.prepare("SELECT confirmed FROM subscribers WHERE token = 'tok123'").first<{ confirmed: number }>())!.confirmed, 1)
 })
 
-test("admin: a retried write with the same idempotency key creates one incident; mail failures are reported; no token means closed", async () => {
-  const mail = { ...env(), MAIL_ENDPOINT: "https://mail.example.test/emails", MAIL_KEY: "k", MAIL_FROM: "S <s@example.test>", PUBLIC_ORIGIN: "https://status.test" } as Env
-  await db.prepare("INSERT OR REPLACE INTO subscribers (email, token, confirmed, created, last_mail) VALUES ('m@example.test', 'tokm', 1, 1, 0)").run()
-  const create = (headers: Record<string, string>) => call(new Request("https://status.test/api/admin/incidents", { method: "POST", headers: { authorization: "Bearer admin-secret", "content-type": "application/json", ...headers }, body: JSON.stringify({ title: "Once", body: "One incident.", components: ["api"] }) }), mail)
-  const real = globalThis.fetch
-  try {
-    globalThis.fetch = (async () => new Response("down", { status: 500 })) as typeof fetch
-    const first = (await (await create({ "idempotency-key": "key-0000001" })).json()) as { id: string; mail: { failed: number } }
-    assert.ok(first.mail.failed >= 1) // every confirmed subscriber failed
-    const again = (await (await create({ "idempotency-key": "key-0000001" })).json()) as { id: string; replayed?: boolean }
-    assert.equal(again.id, first.id)
-    assert.equal(again.replayed, true)
+test("admin: publishing answers before any mail goes out, and a retried or doubled write makes one incident and one mail each; no token means closed", async () => {
+  const mail = { ...env(), MAIL_HOST: "mail.example.test", MAIL_USER: "u", MAIL_KEY: "k", MAIL_FROM: "S <s@example.test>", PUBLIC_ORIGIN: "https://status.test" } as Env
+  await db.batch(["DELETE FROM subscribers", "DELETE FROM mail_queue", "INSERT INTO subscribers (email, token, confirmed, created) VALUES ('m@example.test', 'tokm', 1, 1), ('n@example.test', 'tokn', 1, 1), ('gone@example.test', 'tokg', 1, 1), ('waits@example.test', 'tokw', 0, 1)"].map((x) => db.prepare(x)))
+  const post = (path: string, body: object, headers: Record<string, string>) => call(new Request(`https://status.test/api/admin/incidents${path}`, { method: "POST", headers: { authorization: "Bearer admin-secret", "content-type": "application/json", ...headers }, body: JSON.stringify(body) }), mail)
+  const create = (key: string) => post("", { title: "Once", body: "One incident.", components: ["api"] }, { "idempotency-key": key })
+  const queued = async () => (await db.prepare("SELECT token, attempts, next_at FROM mail_queue ORDER BY token").all<{ token: string; attempts: number; next_at: number }>()).results
+  const now = Date.now() + 1000
+  const id = await withMail(async (sent) => {
+    const twins = await Promise.all([create("key-0000001"), create("key-0000001")])
+    const [a, b] = (await Promise.all(twins.map((r) => r.json()))) as { id: string }[]
+    assert.equal(a.id, b.id)
+    const again = (await (await create("key-0000001")).json()) as { id: string; replayed?: boolean }
+    assert.deepEqual([again.id, again.replayed], [a.id, true])
     assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM incidents WHERE title = 'Once'").first<{ n: number }>())!.n, 1)
-    assert.equal((await create({ "idempotency-key": "x" })).status, 400)
-  } finally { globalThis.fetch = real }
+    assert.equal((await create("x")).status, 400)
+    assert.equal(sent.length, 0)
+    assert.deepEqual((await queued()).map((q) => q.token), ["tokg", "tokm", "tokn"])
+    return a.id
+  })
+  await db.prepare("DELETE FROM subscribers WHERE token = 'tokg'").run() // unsubscribed before the mail went out
+  // The mail server cannot be used: one error for all, and no mail loses a try.
+  for (const refuse of [{ AUTH: "535 no" }, { MAIL: "550 not your sender" }] as Record<string, string>[]) await withMail(async () => {
+    await assert.rejects(deliverMails(mail, now), /^Error: mail server answered 5\d\d$/)
+    assert.deepEqual((await queued()).map((q) => [q.token, q.attempts, q.next_at]), [["tokm", 0, now], ["tokn", 0, now]])
+  }, refuse)
+  // "Later" waits longer each time.
+  await withMail(async () => {
+    await assert.rejects(deliverMails(mail, now), /answered 450/)
+    assert.deepEqual((await queued()).map((q) => [q.attempts, q.next_at]), [[1, now + 120_000], [1, now + 120_000]])
+    await deliverMails(mail, now + 60_000) // not due
+  }, { "DATA.": "450 daily limit" })
+  await withMail(async (sent) => {
+    await Promise.all([deliverMails(mail, now + 120_001), deliverMails(mail, now + 120_002)]) // two rounds at once
+    assert.deepEqual(sent.map((m) => m.to).sort(), ["m@example.test", "n@example.test"])
+    assert.deepEqual(await queued(), [])
+    // An update mails again.
+    assert.equal((await post(`/${id}/updates`, { body: "Fixed.", status: "resolved" }, { "idempotency-key": "key-0000002" })).status, 200)
+  })
+  assert.equal((await (await post(`/${id}/updates`, { body: "Fixed.", status: "resolved" }, { "idempotency-key": "key-0000002" })).json() as { replayed?: boolean }).replayed, true) // not "already resolved"
+  assert.equal((await post(`/${id}/updates`, { body: "More.", status: "resolved" }, {})).status, 409)
+  // A refusal of the sender at the recipient's step costs no mail. A database that fails while mails are noted: each mail still goes out once.
+  await withMail(async () => { await assert.rejects(deliverMails(mail, now + 200_000), /answered 554/); assert.equal((await queued()).length, 2) }, { RCPT: "554 5.7.1 relay access denied" })
+  let calls = 0
+  const flaky = new Proxy(db, { get: (_, name) => name !== "prepare" ? (db[name as keyof D1Database] as () => unknown).bind(db) : (sql: string) => {
+    if (sql.startsWith("DELETE FROM mail_queue WHERE update_id") && ++calls <= 3) throw new Error("db busy") // one mail's note fails twice, the other's once
+    return db.prepare(sql)
+  } }) as D1Database
+  await withMail(async (sent) => {
+    await assert.rejects(deliverMails({ ...mail, DB: flaky }, now + 400_000), /db busy/)
+    assert.equal(sent.length, 2)
+    assert.equal((await queued()).length, 1)
+  })
+  // An address that does not exist is dropped without a problem.
+  await withMail(async () => { await deliverMails(mail, now + 800_000); assert.deepEqual(await queued(), []) }, { RCPT: "550 5.1.1 no such user" })
   const closed = await call(new Request("https://status.test/api/admin/state", { headers: { authorization: "Bearer " } }), { ...env(), ADMIN_TOKEN: "" } as Env)
   assert.equal(closed.status, 503)
   const multiline = await admin("/api/admin/incidents", { title: "two\nlines", body: "x", components: ["api"] })
