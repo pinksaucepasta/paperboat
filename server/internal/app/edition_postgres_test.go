@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -31,6 +32,9 @@ func TestTheCoreServerIncludesEverythingAndRefusesTheFullServersDatabasePostgres
 	}
 	store := core.db
 	defer store.Close()
+	if !reflect.DeepEqual(core.serverNodes.Config, cfg) {
+		t.Error("a new server node gets the configuration without plans, which it refuses to load")
+	}
 	ctx := t.Context()
 	x := fmt.Sprint(time.Now().UnixNano())
 	owner, member, team := "ed_o_"+x, "ed_m_"+x, "ed-t-"+x
@@ -85,11 +89,11 @@ func TestTheCoreServerIncludesEverythingAndRefusesTheFullServersDatabasePostgres
 	if err := invite(); err != nil {
 		t.Fatalf("an invitation without a seat: %v", err)
 	}
-	exec(`UPDATE paperboat.teams SET suspended=true WHERE team_id=$1`, team)
+	exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=$2 WHERE team_id=$1`, team, owner)
 	if entitled, _ := answers(); entitled {
 		t.Fatal("a suspended team is entitled")
 	}
-	exec(`UPDATE paperboat.teams SET suspended=false WHERE team_id=$1`, team)
+	exec(`UPDATE paperboat.teams SET suspended=false,suspended_at=NULL,suspended_by=NULL WHERE team_id=$1`, team)
 
 	again, err := start(Edition{})
 	if err != nil {

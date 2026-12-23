@@ -150,6 +150,7 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, err
 	}
+	serverNodes := newServerNodeEnroller(store, opts.Config) // as loaded: a new node's own build decides about plans
 	if opts.Edition.Parts == nil {
 		opts.Config, parts.Billing = opts.Config.WithoutPlans(), planlimits.Everything{}
 	}
@@ -825,7 +826,7 @@ func New(opts Options) (*App, error) {
 		NodeUpdatePolicies:       nodeFloorAPIs,
 		SupportReports:           supportService,
 		OperatorInfrastructure:   infrastructureService,
-		ServerNodes:              newServerNodeEnroller(store, opts.Config),
+		ServerNodes:              serverNodes,
 		Database:                 store,
 		TestFixtures:             fixturesService,
 		OperatorAnalytics:        posthogquery.New(posthogquery.Config{Host: opts.Config.Analytics.PostHogHost, ProjectID: opts.Config.Analytics.PostHogProjectID, Key: opts.Config.Secrets.PostHogPersonalKey}),
@@ -1149,6 +1150,7 @@ func New(opts Options) (*App, error) {
 		worker:               workers.NewLeaderSupervisor(workerLeader(store, telemetryMetrics, opts.Logger), serverWorkers...),
 		listeners:            processListeners,
 		certificateRuntime:   certificateRuntime,
+		serverNodes:          serverNodes,
 		telemetryMetrics:     telemetryMetrics,
 		telemetryHealth:      telemetryHealth,
 		telemetryHTTP:        telemetryHTTP,
