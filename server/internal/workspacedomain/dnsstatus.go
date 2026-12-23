@@ -89,8 +89,11 @@ func observeRouting(ctx context.Context, lookup DNSLookup, records []Record) []s
 			query = "_pb-probe-" + strings.ToLower(rand.Text()[:12]) + r.Name[1:]
 		}
 		observe(r.Name, queryType(r.Type), query)
-		if r.Type == "ANAME" {
+		if r.Type == "ANAME" || r.Purpose == privateRouting {
 			observe(r.Name, "AAAA", query)
+		}
+		if r.Purpose == privateRouting {
+			observe(r.Name, "CNAME", query)
 		}
 	}
 	return out
@@ -185,6 +188,13 @@ func applyStatus(row dbsqlc.WorkspaceDomain, records []Record, observedLines []s
 				values = slices.DeleteFunc(slices.Clone(values), func(v string) bool { return wildcard[v] })
 			}
 			r.Status = routingStatus(values, expected[r.Name], wants[i])
+			if r.Purpose == privateRouting { // as each computer checks it: that one address, by itself
+				for _, other := range []*observation{observed[r.Name+" AAAA"], observed[r.Name+" CNAME"]} {
+					if other != nil && len(other.values) > 0 {
+						r.ObservedValues, r.Status = append(r.ObservedValues, other.values...), RecordWrongAddress
+					}
+				}
+			}
 			// An AAAA record left from an earlier host sends IPv6 visitors there, however right the A record is. A missing
 			// one is fine: those visitors come over IPv4.
 			o6, target6 := observed[r.Name+" AAAA"], observed[r.Value+" AAAA"]

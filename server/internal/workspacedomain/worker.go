@@ -27,6 +27,7 @@ const (
 	dnsRetryMax      = 30 * time.Minute
 	dnsVerifiedEvery = time.Hour
 	dnsPortEvery     = 5 * time.Minute // while a TCP or UDP name still waits for its own record
+	dnsPrivateEvery  = 5 * time.Minute // while a verified private domain's names do not answer yet
 	// A domain that stays unproven is checked at the slowest pace until the user asks again (Check).
 	dnsFailedAfter = 8
 )
@@ -167,7 +168,7 @@ func (w *Worker) checkDNS(ctx context.Context, row dbsqlc.WorkspaceDomain, now t
 	if err != nil {
 		return err
 	}
-	name := "_acme-challenge." + row.Hostname
+	name := verificationName(row)
 	lookupCtx, cancel := context.WithTimeout(ctx, lookupTimeout)
 	answers, lookupErr := w.wc.Lookup(lookupCtx, name, dns.TypeCNAME)
 	cancel()
@@ -195,6 +196,7 @@ func (w *Worker) checkDNS(ctx context.Context, row dbsqlc.WorkspaceDomain, now t
 	if state != "verified" {
 		next = now.Add(dnsBackoff(row.VerificationAttempts))
 	}
+	ready := row.PrivateReady
 	// Routing records are observed for the view only; they never change ownership state.
 	// A failure here leaves the routing records pending in the view and the ownership result still applies.
 	if uses, err := listUses(ctx, w.db.Queries(), []string{row.ID}); err != nil {
@@ -204,6 +206,10 @@ func (w *Worker) checkDNS(ctx context.Context, row dbsqlc.WorkspaceDomain, now t
 	} else {
 		observed = append(observed, observeRouting(ctx, w.wc.Lookup, records)...)
 		applyStatus(row, records, observed)
+		ready = privateReady(row, records)
+		if row.Purpose == PurposePrivate && !ready {
+			next = now.Add(min(next.Sub(now), dnsPrivateEvery))
+		}
 		if slices.ContainsFunc(records, func(r Record) bool { return r.Purpose == portRouting && r.Status != RecordVerified }) {
 			next = now.Add(min(next.Sub(now), dnsPortEvery))
 		}
@@ -214,7 +220,7 @@ func (w *Worker) checkDNS(ctx context.Context, row dbsqlc.WorkspaceDomain, now t
 	}
 	return w.db.Queries().ApplyWorkspaceDomainDNSObservation(ctx, dbsqlc.ApplyWorkspaceDomainDNSObservationParams{
 		ID: row.ID, OwnershipState: state, DnsFailureCode: sql.NullString{String: code, Valid: code != ""},
-		ObservedRecords: raw, Now: sql.NullTime{Time: now, Valid: true}, NextCheckAt: next})
+		ObservedRecords: raw, PrivateReady: ready, Now: sql.NullTime{Time: now, Valid: true}, NextCheckAt: next})
 }
 
 func dnsBackoff(attempts int32) time.Duration {

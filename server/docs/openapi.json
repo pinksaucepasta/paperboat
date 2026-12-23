@@ -15220,6 +15220,14 @@
             "type": "boolean",
             "description": "With sso_required: whether the viewer's SSO sign-in currently satisfies the team."
           },
+          "private_domain": {
+            "type": "string",
+            "description": "The workspace's own domain for private access: its machines are also <machine>.<private_domain> on its computers and phones."
+          },
+          "private_domain_ready": {
+            "type": "boolean",
+            "description": "With private_domain: public DNS sends its names to a computer's own Paperboat, so they open there."
+          },
           "default_access": {
             "type": "object",
             "additionalProperties": false,
@@ -18229,6 +18237,7 @@
           "id",
           "hostname",
           "workspace",
+          "purpose",
           "state",
           "records",
           "observed_records",
@@ -18249,6 +18258,14 @@
           "workspace": {
             "type": "string",
             "description": "personal or the team slug"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "tunnels",
+              "private"
+            ],
+            "description": "tunnels: public names of tunnels and previews. private: private names of the workspace's machines, answered only by its own computers and phones."
           },
           "state": {
             "type": "string",
@@ -18287,9 +18304,10 @@
                     "verification",
                     "routing",
                     "apex_routing",
-                    "port_routing"
+                    "port_routing",
+                    "private_access"
                   ],
-                  "description": "port_routing: one name with a TCP or UDP tunnel's port, at the name of the region the tunnel is in."
+                  "description": "private_access: a private domain's names, answered by each computer itself. port_routing: one name with a TCP or UDP tunnel's port, at the name of the region the tunnel is in."
                 },
                 "required": {
                   "type": "boolean"
@@ -18377,8 +18395,10 @@
                 "enum": [
                   "pending",
                   "ready",
-                  "failed"
-                ]
+                  "failed",
+                  "not_applicable"
+                ],
+                "description": "not_applicable: a private domain; each computer and phone makes its own certificate."
               },
               "expires_at": {
                 "type": "string",
@@ -18698,6 +18718,15 @@
             "minLength": 3,
             "maxLength": 253,
             "description": "An apex or subdomain you control, such as example.com or dev.example.com."
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "tunnels",
+              "private"
+            ],
+            "default": "tunnels",
+            "description": "What the domain is for. It cannot be changed later; a workspace has at most one private domain."
           }
         }
       },
