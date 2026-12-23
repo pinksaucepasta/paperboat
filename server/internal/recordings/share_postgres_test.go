@@ -54,16 +54,18 @@ func (f *fixture) audited(event, share string) int {
 
 var opened = recording.ShareOpen{BrowserPublicKeySHA256: "digest"}
 
-const (
-	viewByMember = `"rules": [{"src": ["role:member"], "dst": ["machine:prod"], "allow": ["recording_view"]}]`
-	viewByNobody = `"rules": [{"src": ["role:member"], "dst": ["machine:prod"], "allow": ["record"]}]`
-)
+const viewByNobody = `"rules": [{"src": ["role:member"], "dst": ["machine:prod"], "allow": ["record"]}]`
+
+// viewByMember lets member replay prod, and no admin: role:member would cover them too.
+func (f *fixture) viewByMember() string {
+	return `"rules": [{"src": ["user:` + f.member + `@example.test"], "dst": ["machine:prod"], "allow": ["recording_view"]}]`
+}
 
 // sharingFixture is a team on a paid plan with a recording key and member as the only one who may replay prod.
 func sharingFixture(t *testing.T) *fixture {
 	f := newFixture(t)
 	f.paid()
-	if err := f.policy(`{` + viewByMember + `}`); err != nil {
+	if err := f.policy(`{` + f.viewByMember() + `}`); err != nil {
 		t.Fatal(err)
 	}
 	k1, _ := newKey(t, f.team, 1, nil)
@@ -250,7 +252,7 @@ func TestPostgresRecordingShareEnds(t *testing.T) {
 	live("no such share", "rsh_"+"AAAAAAAAAAAAAAAAAAAAAA", false)
 
 	// Policy: people only, then nobody, then as before; a share waits for the policy, so allowing it again is enough.
-	if err := f.policy(`{"recording_sharing": "emails", ` + viewByMember + `}`); err != nil {
+	if err := f.policy(`{"recording_sharing": "emails", ` + f.viewByMember() + `}`); err != nil {
 		t.Fatal(err)
 	}
 	live("people only", link, false)
@@ -267,14 +269,14 @@ func TestPostgresRecordingShareEnds(t *testing.T) {
 	if _, err := f.s.UpdateShare(f.ctx, f.member, third, recording.ShareUpdate{Audience: recording.SharePublic}); !errors.As(err, &refused) {
 		t.Fatalf("widening it against the policy = %v", err)
 	}
-	if err := f.policy(`{"recording_sharing": "off", ` + viewByMember + `}`); err != nil {
+	if err := f.policy(`{"recording_sharing": "off", ` + f.viewByMember() + `}`); err != nil {
 		t.Fatal(err)
 	}
 	live("sharing off", people, false)
 	if _, err := f.s.CreateShare(f.ctx, f.member, id, chosen); !errors.As(err, &refused) {
 		t.Fatalf("sharing while it is off = %v", err)
 	}
-	if err := f.policy(`{` + viewByMember + `}`); err != nil {
+	if err := f.policy(`{` + f.viewByMember() + `}`); err != nil {
 		t.Fatal(err)
 	}
 	live("sharing on again", link, true)
@@ -284,7 +286,7 @@ func TestPostgresRecordingShareEnds(t *testing.T) {
 		t.Fatal(err)
 	}
 	live("the creator may not replay any more", link, false)
-	if err := f.policy(`{` + viewByMember + `}`); err != nil {
+	if err := f.policy(`{` + f.viewByMember() + `}`); err != nil {
 		t.Fatal(err)
 	}
 	f.exec(`UPDATE paperboat.users SET status='suspended' WHERE id=$1`, f.member)
