@@ -599,11 +599,30 @@ Future<List<String>> screensFlow(
   // The list opens on the theme in use, far down: Solarized Light.
   await step(() async {
     core = home();
-    await boot(core, stored: {'terminal.theme': 'solarized-light'});
+    core.accountTheme = 'solarized-light';
+    await boot(core);
     await tap(find.byTooltip('Account and settings'));
     await tap(find.text('Terminal settings'));
     await tap(find.text('Theme'));
     await shot('32c-terminal-theme-picker-selected-visible');
+  });
+
+  // A terminal's own theme menu, after a pick for this phone, and what the settings then say.
+  await step(() async {
+    core = home();
+    await boot(core);
+    await tap(machineNamed('nas'));
+    await tap(find.text('New terminal'));
+    core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.attached));
+    await tap(find.byTooltip('More'));
+    await tap(find.text('Theme'));
+    await tap(find.text('Paperboat Dark'));
+    await shot('32d-terminal-theme-this-phone');
+    await tester.tapAt(const Offset(200, 150)); // beside the sheet
+    await settle();
+    await tap(find.byTooltip('More'));
+    await tap(find.text('Terminal settings'));
+    await shot('32e-terminal-settings-own-theme');
   });
 
   await step(() async {
