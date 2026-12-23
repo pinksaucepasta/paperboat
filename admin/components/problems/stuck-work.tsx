@@ -13,7 +13,14 @@ import { count } from "@/lib/format"
 const row = "flex min-h-14 items-center gap-3 border-b border-divider py-2 text-sm"
 
 /** The part of the server's status this page needs: the signed release files, which machines refuse once they expire. */
-type Status = { dimensions: { release_metadata?: { status: "healthy" | "degraded" | "failed"; since?: string } } }
+type Status = { dimensions: { release_metadata?: { status: "healthy" | "degraded" | "failed"; code: string; since?: string } } }
+
+/** What renews the files that expire (release_metadata_expiring_<role>_<role>, server/internal/releases/expiry.go). */
+function renewal(code: string): string {
+  if (code.includes("root")) return "The main signing key must be renewed by hand, with the key that is kept offline."
+  if (code.includes("targets")) return "Publish a release: that renews them."
+  return "They should renew by themselves every 6 hours. Open GitHub Actions and run “TUF metadata refresh”."
+}
 
 /** Mails, jobs and payments that gave up, and release files nobody renewed: they wait for a person; nothing when there are none. */
 export function StuckWork() {
@@ -37,10 +44,10 @@ export function StuckWork() {
               tried={
                 expiring.since ? (
                   <>
-                    The signed release files {expiring.status === "failed" ? "expired" : "expire"} <Time iso={expiring.since} relative />. Renew them as the release-metadata runbook says.
+                    The release files’ signatures {expiring.status === "failed" ? "ran out" : "run out"} <Time iso={expiring.since} relative />. {renewal(expiring.code)}
                   </>
                 ) : (
-                  "The signed release files can’t be read."
+                  "The release files’ signatures can’t be read. Publish a release to make them again."
                 )
               }
             />

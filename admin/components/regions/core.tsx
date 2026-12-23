@@ -30,7 +30,7 @@ export function Core() {
     ...servers.data.map((n) => ({
       key: n.id,
       name: "Server",
-      below: [n.region, n.public_address].filter(Boolean).join(", "),
+      below: n.public_address,
       version: n.version,
       state: n.state === "active" && !n.healthy ? "Not answering" : states[n.state],
       ok: n.state !== "active" || n.healthy,
@@ -74,7 +74,7 @@ export function Core() {
 
 function actionsFor(n: ServerNode): RowAction[] {
   const path = (action: string) => `/v1/admin/server-nodes/${encodeURIComponent(n.id)}/${action}`
-  const name = n.public_address || n.region
+  const name = n.public_address || "the server"
   return [
     ...(n.state === "draining"
       ? [{ key: "resume", label: "Put back in service", icon: PlayIcon, dialog: (c) => <ActionDialog {...c} title={`Put ${name} back in service?`} description="Works only in the first seconds. After that, remove it and add a new one." target={n.id} submitLabel="Put back" run={(h) => operatorAction("POST", path("resume"), h, {})} /> } satisfies RowAction]

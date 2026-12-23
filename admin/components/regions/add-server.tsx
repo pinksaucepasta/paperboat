@@ -127,7 +127,7 @@ export function AddCoreServerDialog(control: DialogControl) {
       run={(h) => operatorAction("POST", "/v1/admin/server-nodes/enrollments", h, { address, code: secret.trim() })}
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        <TextField label="Region" value={region} onChange={(v) => setRegion(v.trim().toLowerCase())} placeholder="hel" />
+        <TextField label="Region" value={region} onChange={(v) => setRegion(v.trim().toLowerCase())} placeholder="helsinki" />
         <TextField label="Number in that region" value={number} onChange={setNumber} inputMode="numeric" />
       </div>
       <TextField label="Its name in the DNS" value={host} onChange={(v) => setHost(v.trim())} placeholder="server-3.example.com" />
