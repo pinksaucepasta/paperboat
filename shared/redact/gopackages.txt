@@ -242,6 +242,14 @@ github.com/pinksaucepasta/paperboat/relay/selfhost
 github.com/pinksaucepasta/paperboat/relay/tools/relayload
 github.com/pinksaucepasta/paperboat/server/cmd/paperboat-server
 github.com/pinksaucepasta/paperboat/server/cmd/paperboat-watchdog
+github.com/pinksaucepasta/paperboat/server/ee
+github.com/pinksaucepasta/paperboat/server/ee/auditstream
+github.com/pinksaucepasta/paperboat/server/ee/billing
+github.com/pinksaucepasta/paperboat/server/ee/cmd/paperboat-server
+github.com/pinksaucepasta/paperboat/server/ee/routes
+github.com/pinksaucepasta/paperboat/server/ee/settings
+github.com/pinksaucepasta/paperboat/server/ee/teamidentity
+github.com/pinksaucepasta/paperboat/server/ee/workos
 github.com/pinksaucepasta/paperboat/server/internal/abusereports
 github.com/pinksaucepasta/paperboat/server/internal/access
 github.com/pinksaucepasta/paperboat/server/internal/accessrules
@@ -254,10 +262,8 @@ github.com/pinksaucepasta/paperboat/server/internal/announcements
 github.com/pinksaucepasta/paperboat/server/internal/apitokens
 github.com/pinksaucepasta/paperboat/server/internal/app
 github.com/pinksaucepasta/paperboat/server/internal/audit
-github.com/pinksaucepasta/paperboat/server/internal/auditstream
 github.com/pinksaucepasta/paperboat/server/internal/auth
 github.com/pinksaucepasta/paperboat/server/internal/bandwidthgate
-github.com/pinksaucepasta/paperboat/server/internal/billing
 github.com/pinksaucepasta/paperboat/server/internal/breakglass
 github.com/pinksaucepasta/paperboat/server/internal/browseraccess
 github.com/pinksaucepasta/paperboat/server/internal/browseringress
@@ -281,7 +287,6 @@ github.com/pinksaucepasta/paperboat/server/internal/favorites
 github.com/pinksaucepasta/paperboat/server/internal/flowlog
 github.com/pinksaucepasta/paperboat/server/internal/github
 github.com/pinksaucepasta/paperboat/server/internal/helperruntime
-github.com/pinksaucepasta/paperboat/server/internal/hosthealth
 github.com/pinksaucepasta/paperboat/server/internal/httpapi
 github.com/pinksaucepasta/paperboat/server/internal/inboxdispatch
 github.com/pinksaucepasta/paperboat/server/internal/ingressprojection
@@ -326,6 +331,7 @@ github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore
 github.com/pinksaucepasta/paperboat/server/internal/previewv1
 github.com/pinksaucepasta/paperboat/server/internal/privateaccess
 github.com/pinksaucepasta/paperboat/server/internal/publicationdns
+github.com/pinksaucepasta/paperboat/server/internal/publicdial
 github.com/pinksaucepasta/paperboat/server/internal/ratelimit
 github.com/pinksaucepasta/paperboat/server/internal/recipes
 github.com/pinksaucepasta/paperboat/server/internal/recordings
@@ -333,14 +339,13 @@ github.com/pinksaucepasta/paperboat/server/internal/releaseauthority
 github.com/pinksaucepasta/paperboat/server/internal/releases
 github.com/pinksaucepasta/paperboat/server/internal/resourceusage
 github.com/pinksaucepasta/paperboat/server/internal/retention
-github.com/pinksaucepasta/paperboat/server/internal/revenue
 github.com/pinksaucepasta/paperboat/server/internal/runtimeattachment
 github.com/pinksaucepasta/paperboat/server/internal/secrets
 github.com/pinksaucepasta/paperboat/server/internal/selfhost
+github.com/pinksaucepasta/paperboat/server/internal/servercmd
 github.com/pinksaucepasta/paperboat/server/internal/servernodes
 github.com/pinksaucepasta/paperboat/server/internal/supportreport
 github.com/pinksaucepasta/paperboat/server/internal/teambucket
-github.com/pinksaucepasta/paperboat/server/internal/teamidentity
 github.com/pinksaucepasta/paperboat/server/internal/teaminbox
 github.com/pinksaucepasta/paperboat/server/internal/teams
 github.com/pinksaucepasta/paperboat/server/internal/telemetry

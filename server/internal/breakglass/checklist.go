@@ -12,9 +12,7 @@ type Provider struct {
 // ThirdParty is the manual checklist shown with the preview and after the run.
 func ThirdParty() []Provider {
 	return []Provider{
-		{"WorkOS", "API key, client id and actions secret", "WorkOS dashboard, API keys and webhooks", "https://dashboard.workos.com"},
 		{"GitHub App and OAuth", "App private key, OAuth client secret", "GitHub, Developer settings", "https://github.com/settings/apps"},
-		{"Stripe", "API key and webhook signing secret", "Stripe dashboard, Developers, API keys and Webhooks", "https://dashboard.stripe.com/apikeys"},
 		{"Resend", "API key", "Resend, API keys", "https://resend.com/api-keys"},
 		{"Cloudflare and ACME", "DNS API token, ACME account key", "Cloudflare, My Profile, API tokens", "https://dash.cloudflare.com/profile/api-tokens"},
 		{"Diagnostics S3", "access key pair of the diagnostics bucket", "the object storage provider's access keys", ""},

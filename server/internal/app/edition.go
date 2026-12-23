@@ -1,0 +1,129 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/accountdeletion"
+	"github.com/pinksaucepasta/paperboat/server/internal/accountingauthority"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/breakglass"
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
+	"github.com/pinksaucepasta/paperboat/server/internal/mcpauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
+	"github.com/pinksaucepasta/paperboat/server/internal/workers"
+)
+
+// Edition is what a build adds to the core server. The zero value is the core alone, where everything is included
+// (config.WithoutPlans, planlimits.Everything, claimEdition); server/ee fills it for the hosted service. The core never imports server/ee: its main package passes the edition in.
+type Edition struct {
+	// Settings returns the edition's own settings at their defaults, to load with the configuration.
+	Settings func() config.Extension
+	// CheckServe refuses a configuration the edition cannot serve with.
+	CheckServe func(config.Config) error
+	// Parts builds the edition's services on the open database.
+	Parts func(Core) (Parts, error)
+}
+
+// Core is what the edition's services are built on.
+type Core struct {
+	Config config.Config
+	Store  *db.DB
+	Audit  *audit.Writer
+}
+
+// SignIn is a sign-in provider: it verifies a sign-in, deletes a closed account's user, and ends the authorization a
+// person gave a hosted MCP client.
+type SignIn interface {
+	auth.SignInVerifier
+	accountdeletion.Users
+	mcpauth.Revoker
+}
+
+// Billing is what the core asks about a workspace's plan: a seat for a machine, and its traffic allowance.
+type Billing interface {
+	usermachines.SeatAuthorizer
+	accountingauthority.QuotaChecker
+	controlplane.ScopedBandwidthDebiter
+}
+
+// Parts are the services an edition plugs into the core. A nil one is absent.
+type Parts struct {
+	SignIn SignIn
+	// SignInClient reads the provider's published keys (hosted MCP tokens).
+	SignInClient *http.Client
+	Billing      Billing
+	// Subscriptions cancels the paid subscriptions of a deleted or banned account.
+	Subscriptions accountdeletion.Subscriptions
+	// Routes registers the edition's HTTP routes with the core's.
+	Routes func(*http.ServeMux, httpapi.Options)
+	// Ready refuses readiness while the edition is not configured.
+	Ready func() error
+	// Providers are the edition's entries of the operator status page: configured or not.
+	Providers map[string]bool
+	// Credentials are the third-party credentials an emergency key rotation must name.
+	Credentials []breakglass.Provider
+	Workers     []Worker
+}
+
+// Worker is a periodic job of the edition. A failure is recorded under Job and Code; the job runs again next time.
+type Worker struct {
+	Name, Job, Code string
+	Every, Timeout  time.Duration
+	Run             func(context.Context) error
+	// EveryServer runs it in every server process, not only in the one that leads.
+	EveryServer bool
+	// Outcome also records each run's outcome as an operation named Name.
+	Outcome bool
+}
+
+// claimEdition writes which edition runs on this database, where the SQL that asks for a plan reads it
+// (team_paid_entitled, workspace_navigation_gated). A core server refuses a database the full server has used: started there by
+// mistake, it would give every customer everything.
+func claimEdition(ctx context.Context, store *db.DB, full bool) error {
+	if full {
+		_, err := store.Pool().Exec(ctx, `INSERT INTO paperboat.installation_edition AS e(edition) VALUES('full')
+ ON CONFLICT (singleton) DO UPDATE SET edition='full' WHERE e.edition<>'full'`)
+		if err != nil {
+			return fmt.Errorf("record the server edition: %w", err)
+		}
+		return nil
+	}
+	var edition string
+	if err := store.Pool().QueryRow(ctx, `INSERT INTO paperboat.installation_edition AS e(edition) VALUES('core')
+ ON CONFLICT (singleton) DO UPDATE SET edition=e.edition RETURNING edition`).Scan(&edition); err != nil {
+		return fmt.Errorf("record the server edition: %w", err)
+	}
+	if edition != "core" {
+		return errors.New("this database belongs to the full Paperboat server, and this build is the core without server/ee: start the full server, or give the core its own database")
+	}
+	return nil
+}
+
+func (w Worker) worker(reports *supportreport.Service) workers.Worker {
+	return periodicPreviewTunnelWorker(w.Every, func(ctx context.Context) error {
+		run, cancel := context.WithTimeout(ctx, w.Timeout)
+		defer cancel()
+		err := w.Run(run)
+		workers.IterationFailure(ctx, w.Job, w.Code, err)
+		if w.Outcome {
+			outcome := "success"
+			if err != nil {
+				outcome = "failed"
+			}
+			if errors.Is(ctx.Err(), context.Canceled) {
+				outcome = "canceled"
+			}
+			reports.Operation(ctx, w.Name, outcome, "", -1)
+		}
+		return ctx.Err()
+	})
+}

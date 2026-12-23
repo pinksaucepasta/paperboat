@@ -1,0 +1,53 @@
+.nh
+.TH "PB-PREVIEW-KEY-LIST" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
+
+.SH NAME
+pb-preview-key-list - List access keys
+
+
+.SH SYNOPSIS
+\fBpb preview key list <preview> [flags]\fP
+
+
+.SH DESCRIPTION
+Lists the access keys of this preview: their name, ID, when they were made and when they were last
+used. The keys themselves are never shown again; if one is lost, delete it and create another.
+
+.PP
+JSON output is supported with --json.
+
+
+.SH OPTIONS
+\fB-h\fP, \fB--help\fP[=false]
+	help for list
+
+.PP
+\fB--json\fP[=false]
+	print JSON
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--config\fP=""
+	path to the CLI config file
+
+.PP
+\fB--no-customization\fP[=false]
+	ignore local shortcuts, command defaults, and TUI preferences
+
+.PP
+\fB--server\fP=""
+	paperboat-server base URL override
+
+.PP
+\fB--workspace\fP=""
+	resource workspace selector: personal or a team slug
+
+
+.SH EXAMPLE
+.EX
+  pb preview key list preview_abc123
+.EE
+
+
+.SH SEE ALSO
+\fBpb-preview-key(1)\fP

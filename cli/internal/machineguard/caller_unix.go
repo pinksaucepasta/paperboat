@@ -36,7 +36,7 @@ func checkedListener(listener net.Listener, uid string, port int) (net.Listener,
 
 // checkCaller is attributeConnection for a guard without rules: the connecting socket must also be held by a process of
 // this container. held answers for one socket inode; it is socketHeldHere outside tests. A client that already
-// half-closed is still its user's (attributeLiveOwner).
+// half-closed is still its user's (attributeOwnerState, live).
 func checkCaller[D any](accepted net.Conn, lookup lookupOwners, held func(inode uint32) bool, daemons func(uint32) (D, bool)) (uint32, D, error) {
 	var none D
 	tuple, err := clientTuple(accepted)
@@ -44,13 +44,13 @@ func checkCaller[D any](accepted net.Conn, lookup lookupOwners, held func(inode 
 		return 0, none, err
 	}
 	var inode uint32
-	uid, err := attributeLiveOwner(tuple, func(tuple socketTuple) ([]socketOwner, error) {
+	uid, err := attributeAccepted(accepted, tuple, func(tuple socketTuple) ([]socketOwner, error) {
 		owners, err := lookup(tuple)
 		if len(owners) == 1 {
 			inode = owners[0].Inode
 		}
 		return owners, err
-	})
+	}, true)
 	if err != nil {
 		return 0, none, err
 	}

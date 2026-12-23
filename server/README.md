@@ -11,7 +11,15 @@ Live terminal, upload, and preview traffic does not pass through this service.
 The server is a Go service backed by PostgreSQL. Application SQL is generated with `sqlc` from `internal/db/queries`,
 while Goose owns forward-only Postgres migration execution from `internal/db/migrations`.
 
-The server requires real WorkOS credentials for browser authentication. Configure
+There are two builds. `./ee/cmd/paperboat-server` is the full server we run and release. `./cmd/paperboat-server` is the
+same server without [`ee/`](ee): nothing outside `ee/` may import it, and `tools/check_server_core.py` checks that in CI.
+The core has no billing, so everything is included: no plan, seat, speed or traffic limit applies, only the ceilings that
+protect the server (`config.WithoutPlans`). The end-to-end test `TestE2ECoreEdition` runs it. It is not usable yet: it has no
+sign-in, says so when it starts, and nobody can sign in or create a team until it has accounts of its own.
+
+A server writes into its database which build it is. The core refuses a database the full server has used.
+
+The full server requires real WorkOS credentials for browser authentication. Configure
 `PAPERBOAT_WORKOS_CLIENT_ID` and `PAPERBOAT_WORKOS_API_KEY` (or their secret-file
 equivalents) before starting it on the designated remote dev server. Fake WorkOS
 verification is available only in tests.
@@ -27,7 +35,7 @@ sign in with.
 Apply Postgres migrations:
 
 ```sh
-PAPERBOAT_DATABASE_DSN='postgres://...' go run ./cmd/paperboat-server migrate -config config/local.example.json
+PAPERBOAT_DATABASE_DSN='postgres://...' go run ./ee/cmd/paperboat-server migrate -config config/local.example.json
 ```
 
 Useful checks:
@@ -105,7 +113,7 @@ Run the server with:
 PAPERBOAT_DOMAIN='<domain>' \
 PAPERBOAT_GITHUB_CLIENT_ID='...' \
 PAPERBOAT_GITHUB_CLIENT_SECRET='...' \
-go run ./cmd/paperboat-server serve -config config/local.example.json
+go run ./ee/cmd/paperboat-server serve -config config/local.example.json
 ```
 
 ## Configuration
@@ -163,6 +171,8 @@ Overrides, only where a deployment differs from the derived names:
 - `PAPERBOAT_DATABASE_DIRECT_DSN` (a connection that bypasses any connection pooler, for advisory locks, LISTEN and migrations; empty uses `PAPERBOAT_DATABASE_DSN`), `PAPERBOAT_DATABASE_REPLICA_DSN`
 - `PAPERBOAT_DATABASE_STARTUP_PARAMS` (default `true`; `false` behind a pooler that rejects startup parameters, after `paperboat-server db-role-defaults` has run as the application role)
 - `PAPERBOAT_CONFIG_SYNC_MODE`, `PAPERBOAT_MINT_WITHDRAWN_KEY_IDS`
+- `PAPERBOAT_LOG_LEVEL` (default `info`): `debug` also logs every answered request; by default only failed requests and
+  those over 1 s are logged
 
 Optional features (each group all or nothing): GitHub OAuth for config sync
 (`PAPERBOAT_GITHUB_CLIENT_ID`, `PAPERBOAT_GITHUB_CLIENT_SECRET`), Stripe (`PAPERBOAT_STRIPE_API_KEY`,
@@ -171,7 +181,7 @@ Optional features (each group all or nothing): GitHub OAuth for config sync
 (`PAPERBOAT_RESEND_API_KEY`, `PAPERBOAT_MAIL_RECORD_ONLY`, `PAPERBOAT_MAIL_ABUSE_MAILBOX`), Team
 Inbox receipts (below), the GitHub App (`PAPERBOAT_GITHUB_APP_ID`, `PAPERBOAT_GITHUB_APP_SLUG`),
 GlitchTip error reporting (`PAPERBOAT_SENTRY_*`), PostHog (`PAPERBOAT_POSTHOG_*`), operator tokens
-(`PAPERBOAT_STATUS_NODES_TOKEN`, `PAPERBOAT_HEALTH_REPORT_TOKEN`,
+(`PAPERBOAT_STATUS_NODES_TOKEN`,
 `PAPERBOAT_CONSOLE_CLIENT_IP_KEY`), `PAPERBOAT_OPERATOR_EMAIL`, regional server nodes
 (`PAPERBOAT_REGIONAL_*`), release authority keys (`PAPERBOAT_RELEASE_AUTHORITY_*`) and test
 fixtures (`PAPERBOAT_TEST_FIXTURES_TOKEN`: names under `smoke.<domain>` in the certificate zone).
@@ -228,7 +238,8 @@ this migration set.
 
 ## License
 
-MIT. See [LICENSE](../LICENSE).
+AGPL-3.0, see [LICENSE](LICENSE), except [`ee/`](ee): using that folder in production needs a commercial
+subscription, see [ee/LICENSE](ee/LICENSE).
 
 ### Browser session policy
 
@@ -380,6 +391,6 @@ for approval, so give it only the machines and permissions the agent needs. Acti
 - **Disconnect** (`DELETE /v1/mcp-clients/{id}`, console or CLI login) ends the authorization at once and revokes at
   WorkOS. WorkOS revokes per user and client, so the person's other authorizations of the same client end with it.
 - `mcp.max_in_flight_calls` bounds one account's concurrent hosted calls per server (a tool error, audited).
-- **Audit**: every tool call, hosted and local (`POST /v1/mcp-tool-calls`, reported by `pb mcp`), is `mcp.tool.called` in
+- **Audit**: every tool call, hosted and local (`POST /v1/mcp-tool-calls`, reported by `pb mcp`), is `agent.tool_called` in
   the person's own activity under the `agents` area, with tool, outcome, duration and client name, never arguments or
   output; so are connect, expiry, disconnect, toolset changes and each approval step (`mcp.*`).

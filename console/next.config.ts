@@ -63,14 +63,16 @@ const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
   // Only for tools/console-prod.sh, which uploads the browser maps to GlitchTip and deletes them before the host gets them.
   ...(process.env.PB_CONSOLE_SOURCE_MAPS === "1" && { productionBrowserSourceMaps: true }),
-  // Icon files without the three weights the console never draws.
   turbopack: {
+    // The workspace: packages/ui and the root node_modules are outside this folder.
+    root: join(import.meta.dirname, ".."),
     resolveAlias: Object.fromEntries(
       ["shiki/langs", "shiki/wasm", "@pierre/theming/themes", "@pierre/highlights/themes/loader"].map((name) => [
         name,
         "./lib/no-shiki-catalogue.js",
       ]),
     ),
+    // Icon files without the three weights the console never draws.
     rules: { "**/@phosphor-icons/react/dist/defs/*.es.js": { loaders: ["./scripts/phosphor-weights-loader.cjs"] } },
   },
   cacheComponents: true,
@@ -89,6 +91,7 @@ const nextConfig: NextConfig = {
       { source: "/recordings", destination: "/terminals?view=recordings", permanent: false },
       { source: "/machines", destination: "/", permanent: false }, // the machine list; the menu bar app and the server link here
       { source: "/access/tokens", destination: "/access?tab=tokens", permanent: false }, // the parent of /access/tokens/new
+      { source: "/previews", destination: "/tunnels", permanent: false }, // one list; /previews/<id> stays
       { source: "/activity", destination: "/logs", permanent: false },
       { source: "/machines/:machineId/activity", destination: "/machines/:machineId/logs", permanent: false },
     ]
@@ -105,6 +108,8 @@ const nextConfig: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
         ],
       },
+      // A shared recording's address holds its key behind the "#": nothing of the address goes to anyone.
+      { source: "/r/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
       // The Ghostty core's URL carries its version, so browsers may keep it for good.
       { source: "/terminal/ghostty-vt-0.6.1.wasm", headers: forGood },
       // Only this build's version: a page from before a deploy must not keep the new files under the old one.

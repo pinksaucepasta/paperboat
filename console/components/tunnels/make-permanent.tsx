@@ -3,8 +3,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { ApiError, useWorkspace } from "@/lib/api"
-import { addressParts, makePermanent, previewQuery, tunnelKeys, type Preview } from "@/lib/tunnels"
+import { ApiError } from "@/lib/api"
+import { addressParts, makePermanent, previewQuery, type Preview } from "@/lib/tunnels"
 import { nameProblem } from "@/components/tunnels/tunnel-rename"
 import { ErrorMessage } from "@/components/error-reference"
 import { isLimitReached, LimitReached } from "@/components/limit-reached"
@@ -18,7 +18,6 @@ import { useShellState } from "@/lib/use-shell-state"
 export function MakePermanentDialog({ preview, onClose }: { preview: Preview; onClose: () => void }) {
   const queryClient = useQueryClient()
   const router = useRouter()
-  const workspace = useWorkspace()
   const [name, setName] = useShellState("tunnels/make-permanent.tsx:name", addressParts(preview.endpoint).label)
   const final = name.trim()
   const save = useMutation({
@@ -30,7 +29,6 @@ export function MakePermanentDialog({ preview, onClose }: { preview: Preview; on
       toast.success(`${name} is permanent`)
       onClose()
       if (listed) router.push(`/tunnels/${encodeURIComponent(tunnel)}`)
-      void queryClient.invalidateQueries({ queryKey: tunnelKeys.previews(workspace?.id ?? "") })
       void queryClient.invalidateQueries({ queryKey: ["tunnels"] })
     },
   })

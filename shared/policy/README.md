@@ -14,6 +14,8 @@ to the file. Design: PLAN.md F18.
   "allow_private_access": true,
   // Who can open a new preview or tunnel when its creator does not choose. Unset means public.
   "default_access": {"previews": "private", "tunnels": "public"},
+  // Who recordings may be shared with by link: anyone (the default), emails or off.
+  "recording_sharing": "emails",
   "groups": {"group:oncall": ["user:cy@example.test"]},
   "tags": {
     "tag:prod": ["machine:db1", "machine:web2"],
@@ -72,6 +74,7 @@ its creator may do at that moment. No reach: it reaches nothing.
 |---|---|
 | `allow_private_access` | Team only. When false (the default), no rule gives `private_access`. |
 | `default_access` | `previews` and `tunnels`, each `public`, `private` or `team`: who can open a new preview or tunnel when the person creating it does not choose. Unset means `public`. An explicit choice wins, unless a rule forbids it. TCP serves no team, so a TCP port that would get `team` is `private`. Changing it changes nothing that exists already. |
+| `recording_sharing` | Who a session recording may be shared with by link: `anyone` (the default), `emails` (chosen people, signed in with a verified address) or `off`. It is checked when a recording is shared and every time a share is opened, so a stricter value ends the shares it forbids. |
 | `groups` | `group:<name>` → list of `user:<email>`. |
 | `tags` | `tag:<name>` → list of `machine:<alias>`. A machine may carry many tags. |
 | `rules[]` | `src`, `dst`, exactly one of `allow` / `deny`, optional `ports`, optional `note`. |
@@ -147,7 +150,7 @@ are sorted by path, so the same file always gives the same list.
 | `not_allowed_in_tag` | a tag lists something other than `machine:<alias>` |
 | `team_only` | `allow_private_access`, `env:team`, `record` or `recording_view` in a personal workspace |
 | `mixed_targets` | one rule mixes machines, previews/tunnels, services and `env:team` |
-| `unknown_access` | a `default_access` value is not `public`, `private` or `team` |
+| `unknown_access` | a `default_access` value is not `public`, `private` or `team`, or `recording_sharing` is not `anyone`, `emails` or `off` |
 | `unknown_action` | not an action |
 | `action_not_for_target` | the action does not apply to the rule's targets |
 | `ports_need_private_access` | `ports` on a rule whose actions are not exactly `private_access` |

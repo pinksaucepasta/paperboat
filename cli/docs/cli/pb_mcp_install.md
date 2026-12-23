@@ -4,7 +4,7 @@ Connect AI agents to Paperboat
 
 ### Synopsis
 
-Add Paperboat to the settings of one or more AI agents: claude-code, claude-desktop, codex, cursor, vscode, copilot-cli, antigravity, gemini-cli, windsurf, zed, opencode, kilo, cline, kiro, junie, goose, amp, warp, droid, grok, qwen-code, kimi-code, auggie, lm-studio, visual-studio.
+Add Paperboat to the settings of one or more AI agents: claude-code, claude-desktop, codex, cursor, vscode, copilot-cli, antigravity, gemini-cli, devin-desktop, zed, opencode, kilo, cline, kiro, junie, goose, amp, warp, droid, grok, qwen-code, kimi-code, auggie, lm-studio, visual-studio.
 
 The change is one entry named "paperboat". Everything else in the file stays as it is, comments included, and a file pb
 cannot edit safely is left alone. Running it again is safe. --dry-run shows the change and writes nothing;

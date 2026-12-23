@@ -154,19 +154,26 @@ type Binding struct {
 	MachineIdentityThumbprint            string `json:"machine_identity_thumbprint"`
 }
 type Admission struct {
-	Schema               string    `json:"schema"`
-	Binding              Binding   `json:"binding"`
-	AttachmentGeneration uint64    `json:"attachment_generation"`
-	ConfigContentHash    string    `json:"config_content_hash"`
-	EdgeEndpoints        []string  `json:"edge_endpoints"`
-	Hostname             string    `json:"hostname"`
-	RouteKind            string    `json:"route_kind"`
-	RouteRevision        uint64    `json:"route_revision"`
-	ExpiresAt            time.Time `json:"expires_at"`
+	Schema               string   `json:"schema"`
+	Binding              Binding  `json:"binding"`
+	AttachmentGeneration uint64   `json:"attachment_generation"`
+	ConfigContentHash    string   `json:"config_content_hash"`
+	EdgeEndpoints        []string `json:"edge_endpoints"`
+	// EdgeAddress is where the server verified a workspace's own edge answers: dialed before the host of EdgeEndpoints, which TLS
+	// still verifies (as peernetwork.RegionalNode does for relays). Empty for Paperboat's edges.
+	EdgeAddress   string    `json:"edge_address,omitempty"`
+	Hostname      string    `json:"hostname"`
+	RouteKind     string    `json:"route_kind"`
+	RouteRevision uint64    `json:"route_revision"`
+	ExpiresAt     time.Time `json:"expires_at"`
 	// Endpoint routes (PLAN 3a) ride on the agent's runtime carrier: same Binding identity, their
 	// own route id, hostname and kind (EndpointPublicRouteKind or EndpointRestrictedRouteKind).
 	EndpointID string `json:"endpoint_id,omitempty"`
 	AccessMode string `json:"access_mode,omitempty"`
+	// Draining: the machine moved to other edges and this carrier is kept only for what it already serves, for at most
+	// DrainLimit. The edge sends new visitors to the others. The server says it explicitly and only for a move: a
+	// carrier it stops listing (revoked, removed, deleted, ended) is cut at once.
+	Draining bool `json:"draining,omitempty"`
 }
 type HostAdmission struct {
 	Admission
@@ -207,6 +214,13 @@ type Observation struct {
 	SessionID            string `json:"session_id"`
 	Ready                bool   `json:"ready"`
 }
+
+// ObservationAnswer names the reported routes whose observation the server did not store: their carrier or assignment was
+// replaced, or is not valid yet. The edge reports them again; every other one is reported again only when it changes.
+type ObservationAnswer struct {
+	StaleRouteIDs []string `json:"stale_route_ids"`
+}
+
 type EdgeRequest struct {
 	NodeID       string        `json:"edge_node_id"`
 	ProcessEpoch string        `json:"process_epoch"`

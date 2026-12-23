@@ -4,7 +4,7 @@ List tunnel domains
 
 ### Synopsis
 
-List the hostnames a durable tunnel is served at, with the certificate state of each. Add
+List the hostnames a tunnel is served at, with the certificate state of each. Add
 hostnames with pb tunnel domain add and withdraw them with pb tunnel domain remove.
 
 JSON output is supported with --json.

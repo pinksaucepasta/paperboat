@@ -38,7 +38,7 @@ func (e *RefusedError) Error() string {
 		return "the machine's Paperboat service stopped this connection before its SSH server answered (it is restarting or its network changed); retry"
 	default:
 		if user, ok := strings.CutPrefix(e.Reason, RefusedLoginNotAllowed+":"); ok {
-			return user + " isn't allowed to log in over SSH on this machine: on the Mac open System Settings → General → Sharing → Remote Login and allow this user, then retry"
+			return user + " isn't allowed to log in over SSH on this machine: on the Mac open System Settings > General > Sharing > Remote Login and allow this user, then retry"
 		}
 		return "the machine refused the SSH session (" + e.Reason + ")"
 	}

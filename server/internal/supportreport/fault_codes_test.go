@@ -34,6 +34,11 @@ func TestEveryHTTPErrorCodeIsKnown(t *testing.T) {
 		}
 		files = append(files, matched...)
 	}
+	extension, err := filepath.Glob("../../ee/routes/*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files = append(files, extension...)
 	fset := token.NewFileSet()
 	var parsed []*ast.File
 	constants := map[string]string{}
@@ -173,7 +178,7 @@ var reportArgs = map[string]int{
 // and renewal_refusal_storm were reported as internal_error).
 func TestEveryReportedCodeIsKnown(t *testing.T) {
 	var files []string
-	for _, pattern := range []string{"../*/*.go", "../*/*/*.go", "../../cmd/*/*.go"} {
+	for _, pattern := range []string{"../*/*.go", "../*/*/*.go", "../../cmd/*/*.go", "../../ee/*.go", "../../ee/*/*.go"} {
 		matched, _ := filepath.Glob(pattern)
 		files = append(files, matched...)
 	}

@@ -16,10 +16,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-// The native ingest's own upsert: a report is cumulative per operation id, so a replay or an older copy changes nothing.
-const hourlyTestUpsert = `INSERT INTO resource_bandwidth_events(operation_id,workspace_id,resource_kind,resource_id,resource_name,machine_id,machine_name,mode,hosting,node_id,node_name,upload_bytes,download_bytes,interval_start,interval_end,resource_route_id,actor_account_id)
-VALUES($1,$2,'preview',$3,$3,'m1','machine',$4,'managed','n1','node',$5,$6,$7::timestamptz-interval '30 seconds',$7,'',$8)
-ON CONFLICT(operation_id) DO UPDATE SET actor_account_id=coalesce(resource_bandwidth_events.actor_account_id,EXCLUDED.actor_account_id),upload_bytes=greatest(resource_bandwidth_events.upload_bytes,EXCLUDED.upload_bytes),download_bytes=greatest(resource_bandwidth_events.download_bytes,EXCLUDED.download_bytes),interval_end=greatest(resource_bandwidth_events.interval_end,EXCLUDED.interval_end)`
+// The native ingest's own write: a report is cumulative per operation id, so a replay or an older copy changes nothing.
+const hourlyTestUpsert = `SELECT record_bandwidth($1,$2,'preview',$3,$3,'','m1','machine',$4,'managed','n1','node',$5,$6,$7::timestamptz-interval '30 seconds',$7,$8)`
 
 func openHourlyStore(t *testing.T) (*db.DB, context.Context, string, string) {
 	t.Helper()
@@ -48,8 +46,8 @@ func openHourlyStore(t *testing.T) (*db.DB, context.Context, string, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM resource_bandwidth_events WHERE workspace_id=$1`, workspaceID)
-		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM resource_bandwidth_hourly WHERE workspace_id=$1`, workspaceID)
+		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM bandwidth_events WHERE workspace_hash=hashtextextended($1,0)`, workspaceID)
+		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM bandwidth_hourly WHERE workspace_hash=hashtextextended($1,0)`, workspaceID)
 		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM users WHERE id=$1`, user)
 	})
 	return store, ctx, user, workspaceID
@@ -60,7 +58,7 @@ type hourlyTotals struct{ rows, up, down, events int64 }
 func bucketTotals(t *testing.T, store *db.DB, ctx context.Context, workspaceID string) hourlyTotals {
 	t.Helper()
 	var got hourlyTotals
-	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*),coalesce(sum(upload_bytes),0),coalesce(sum(download_bytes),0),coalesce(sum(events),0) FROM resource_bandwidth_hourly WHERE workspace_id=$1 AND span='hour'`, workspaceID).Scan(&got.rows, &got.up, &got.down, &got.events); err != nil {
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*),coalesce(sum(upload_bytes),0),coalesce(sum(download_bytes),0),coalesce(sum(events),0) FROM bandwidth_hourly WHERE workspace_hash=hashtextextended($1,0) AND NOT is_day`, workspaceID).Scan(&got.rows, &got.up, &got.down, &got.events); err != nil {
 		t.Fatal(err)
 	}
 	return got
@@ -72,10 +70,10 @@ func assertBucketsMatchRaw(t *testing.T, store *db.DB, ctx context.Context, work
 	var mismatched int
 	for _, span := range []string{"hour", "day"} {
 		if err := store.SQL().QueryRowContext(ctx, `WITH raw AS (
- SELECT date_trunc($2,interval_end AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS bucket_start,resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,coalesce(actor_account_id,'') actor_account_id,
- sum(upload_bytes) up,sum(download_bytes) down,count(*) events FROM resource_bandwidth_events WHERE workspace_id=$1 GROUP BY 1,2,3,4,5,6,7,8,9
+ SELECT date_trunc($2,interval_end AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS bucket_start,resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,actor_account_id,
+ sum(upload_bytes)::bigint up,sum(download_bytes)::bigint down,count(*)::integer events FROM bandwidth_reports JOIN bandwidth_paths ON id=path_id WHERE workspace_id=$1 GROUP BY 1,2,3,4,5,6,7,8,9
 ), buckets AS (
- SELECT bucket_start,resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,actor_account_id,upload_bytes up,download_bytes down,events FROM resource_bandwidth_hourly WHERE workspace_id=$1 AND span=$2
+ SELECT bucket_start,resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,actor_account_id,sum(upload_bytes)::bigint up,sum(download_bytes)::bigint down,sum(events)::integer events FROM bandwidth_hourly JOIN bandwidth_paths ON id=path_id WHERE workspace_id=$1 AND is_day=($2='day') GROUP BY 1,2,3,4,5,6,7,8,9
 ) SELECT count(*) FROM (SELECT * FROM raw EXCEPT SELECT * FROM buckets UNION ALL SELECT * FROM buckets EXCEPT SELECT * FROM raw) d`, workspaceID, span).Scan(&mismatched); err != nil {
 			t.Fatal(err)
 		}
@@ -159,7 +157,7 @@ func TestHourlyBucketsLoseNoUpdateUnderConcurrentIngestPostgres(t *testing.T) {
 }
 
 // Whole hours come from the buckets and the partial edge hours from the raw events, so any window, aligned or not, reads
-// what the raw events alone sum to; the retention rollup leaves buckets and reads unchanged.
+// what the raw events alone sum to; retention leaves buckets and reads unchanged.
 func TestUsageReadsBucketsWithExactEdgeHoursPostgres(t *testing.T) {
 	store, ctx, user, workspaceID := openHourlyStore(t)
 	base := time.Now().UTC().Truncate(time.Hour).Add(-6 * time.Hour)
@@ -176,7 +174,7 @@ func TestUsageReadsBucketsWithExactEdgeHoursPostgres(t *testing.T) {
 	service := New(store)
 	raw := func(start, end time.Time) (up int64) {
 		t.Helper()
-		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(sum(upload_bytes),0) FROM resource_bandwidth_events WHERE workspace_id=$1 AND interval_end>=$2 AND interval_end<$3`, workspaceID, start, end).Scan(&up); err != nil {
+		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(sum(upload_bytes),0) FROM bandwidth_reports JOIN bandwidth_paths ON id=path_id WHERE workspace_id=$1 AND interval_end>=$2 AND interval_end<$3`, workspaceID, start, end).Scan(&up); err != nil {
 			t.Fatal(err)
 		}
 		return up
@@ -218,7 +216,7 @@ func TestUsageReadsBucketsWithExactEdgeHoursPostgres(t *testing.T) {
 	if got := read(base, base.Add(6*time.Hour)); got.Totals.Upload != want {
 		t.Fatalf("whole window = %d, want %d", got.Totals.Upload, want)
 	}
-	// The retention rollup compacts raw rows into rollup:* rows: buckets and reads stay the same.
+	// Retention deletes old raw rows: buckets and reads stay the same.
 	bucketsBefore := bucketTotals(t, store, ctx, workspaceID)
 	cfg := config.Default().Retention
 	if _, err := retention.Run(ctx, store, cfg); err != nil {
@@ -262,7 +260,7 @@ func TestUsageDayAndHourSeriesMatchRawEventsPostgres(t *testing.T) {
 		if w[1].Sub(w[0]) > 48*time.Hour {
 			bucket = "day"
 		}
-		rows, err := store.SQL().QueryContext(ctx, `SELECT date_trunc($4,interval_end AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',sum(upload_bytes) FROM resource_bandwidth_events
+		rows, err := store.SQL().QueryContext(ctx, `SELECT date_trunc($4,interval_end AT TIME ZONE 'UTC') AT TIME ZONE 'UTC',sum(upload_bytes) FROM bandwidth_reports JOIN bandwidth_paths ON id=path_id
  WHERE workspace_id=$1 AND interval_end>=$2 AND interval_end<$3 GROUP BY 1 ORDER BY 1`, workspaceID, w[0], w[1], bucket)
 		if err != nil {
 			t.Fatal(err)

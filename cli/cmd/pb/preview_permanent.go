@@ -12,7 +12,7 @@ import (
 )
 
 func previewMakePermanentCommand() *cobra.Command {
-	command := &cobra.Command{Use: "make-permanent <preview>", Short: "Make a preview permanent: same link, no time limit", Args: commandArgs(cobra.ExactArgs(1)), SilenceUsage: true, SilenceErrors: true,
+	command := &cobra.Command{Use: "make-permanent <preview>", Short: "Keep a temporary tunnel: same link, no time limit", Args: commandArgs(cobra.ExactArgs(1)), SilenceUsage: true, SilenceErrors: true,
 		RunE: func(command *cobra.Command, args []string) error {
 			name, _ := command.Flags().GetString("name")
 			if command.Flags().Changed("name") {
@@ -102,6 +102,6 @@ func endPermanentPreview(command *cobra.Command, leases *previewDomainLeaseClien
 	if jsonOutput {
 		writer = command.ErrOrStderr() // stdout holds the one preview resource
 	}
-	_, err := fmt.Fprintf(writer, "This preview was made permanent: the link stays up as tunnel %s.\n", name)
+	_, err := fmt.Fprintf(writer, "The time limit is gone: the link stays up as tunnel %s.\n", name)
 	return err
 }

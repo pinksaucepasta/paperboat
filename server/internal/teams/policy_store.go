@@ -133,6 +133,25 @@ func DefaultAccessTx(ctx context.Context, tx *db.Tx, account string, teamIDs []s
 	return out, rows.Err()
 }
 
+// RecordingSharingTx is who the workspace's recordings may be shared with: the policy file's recording_sharing. A stored
+// file that cannot be read shares nothing.
+func RecordingSharingTx(ctx context.Context, tx *db.Tx, w Workspace) (string, error) {
+	col, key := w.column()
+	var source string
+	err := tx.QueryRow(ctx, `SELECT source FROM workspace_policies WHERE `+col+`=$1`, key).Scan(&source)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return policy.Document{}.RecordingShares(), nil
+	}
+	if err != nil {
+		return "", err
+	}
+	d, errs := policy.Parse([]byte(source))
+	if len(errs) > 0 {
+		return policy.RecordingSharingOff, nil
+	}
+	return d.RecordingShares(), nil
+}
+
 // emptyPolicy is version 1 of a workspace that has none yet.
 const emptyPolicy = "{\n  \"rules\": []\n}\n"
 
@@ -200,6 +219,61 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 	if err = rows.Err(); err != nil {
 		return inv, err
 	}
+	return inv, policyObjectsTx(ctx, tx, w, &inv)
+}
+
+// policyInventoryForTx is policyInventoryTx for a decision about the stored file source and a few accounts, without the
+// team's whole member list: its members are accounts, those source names, and the owners of the workspace's machines,
+// services, previews and tunnels. Every other member differs from the next only by role, so one member stands for all of
+// a role: others has their number by the policy label of the one ("user:..."). With nil accounts it reads every member.
+func policyInventoryForTx(ctx context.Context, tx *db.Tx, w Workspace, source string, accounts []string) (inv policy.Inventory, others map[string]int, err error) {
+	named, ok := policy.NamedAccounts([]byte(source))
+	if w.TeamID == "" || !ok || accounts == nil {
+		inv, err = policyInventoryTx(ctx, tx, w)
+		return inv, nil, err
+	}
+	inv = policy.Inventory{Team: true, TeamID: w.TeamID}
+	if err = policyObjectsTx(ctx, tx, w, &inv); err != nil {
+		return inv, nil, err
+	}
+	named = append(named, accounts...)
+	for _, m := range inv.Machines {
+		named = append(named, m.PersonalOwner)
+	}
+	for _, s := range inv.Services {
+		named = append(named, s.Publisher)
+	}
+	for _, r := range inv.Resources {
+		named = append(named, r.Owner)
+	}
+	rows, err := tx.Query(ctx, `WITH members AS (
+ SELECT m.account_id,CASE WHEN t.owner_account=m.account_id THEN 'owner' ELSE m.role END AS role,m.account_id=ANY($2::text[]) AS named
+ FROM team_members m JOIN teams t USING(team_id) WHERE m.team_id=$1 AND m.active)
+SELECT m.account_id,u.primary_email,m.role,0 FROM members m JOIN users u ON u.id=m.account_id WHERE m.named
+UNION ALL SELECT '*'||role,'*'||role,role,count(*)::int FROM members WHERE NOT named GROUP BY role ORDER BY 1`, w.TeamID, named)
+	if err != nil {
+		return inv, nil, err
+	}
+	defer rows.Close()
+	others = map[string]int{}
+	for rows.Next() {
+		var m policy.Member
+		var alike int
+		if err = rows.Scan(&m.AccountID, &m.Email, &m.Role, &alike); err != nil {
+			return inv, nil, err
+		}
+		inv.Members = append(inv.Members, m)
+		if alike > 0 {
+			others["user:"+m.Email] = alike
+		}
+	}
+	return inv, others, rows.Err()
+}
+
+// policyObjectsTx fills in what a policy of w names besides members.
+func policyObjectsTx(ctx context.Context, tx *db.Tx, w Workspace, inv *policy.Inventory) error {
+	var rows pgx.Rows
+	var err error
 	if w.TeamID != "" {
 		// A shared personal machine's own policy can turn a service off there for everyone (Machine.Off).
 		rows, err = tx.Query(ctx, `SELECT m.id,m.alias,CASE WHEN m.owner_team_id IS NULL THEN m.user_id ELSE '' END,
@@ -210,19 +284,19 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 		rows, err = tx.Query(ctx, `SELECT id,alias,user_id,'{}'::text[] FROM live_user_machines WHERE user_id=$1 AND owner_team_id IS NULL ORDER BY id`, w.Owner)
 	}
 	if err != nil {
-		return inv, err
+		return err
 	}
 	for rows.Next() {
 		var m policy.Machine
 		if err = rows.Scan(&m.ID, &m.Alias, &m.PersonalOwner, &m.Off); err != nil {
 			rows.Close()
-			return inv, err
+			return err
 		}
 		inv.Machines = append(inv.Machines, m)
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
-		return inv, err
+		return err
 	}
 	// Services published on those machines, for service: rules (a name list per machine: scope machine only).
 	if w.TeamID != "" {
@@ -233,32 +307,32 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 		 JOIN machine_port_names n ON n.machine_id=m.id AND n.scope='machine' WHERE m.user_id=$1 AND m.owner_team_id IS NULL ORDER BY n.id`, w.Owner)
 	}
 	if err != nil {
-		return inv, err
+		return err
 	}
 	for rows.Next() {
 		var s policy.Service
 		if err = rows.Scan(&s.ID, &s.Name, &s.MachineID, &s.Kind, &s.Port, &s.Target, &s.Publisher); err != nil {
 			rows.Close()
-			return inv, err
+			return err
 		}
 		inv.Services = append(inv.Services, s)
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
-		return inv, err
+		return err
 	}
 	// Unpublished services a deny still names: the deny holds for their port or target (policy.Service.Gone).
 	col, key := w.column()
 	rows, err = tx.Query(ctx, `SELECT DISTINCT r.target_id,r.service_machine,r.service_kind,coalesce(r.service_port,0),coalesce(r.service_target,'') FROM workspace_policies w JOIN workspace_policy_rules r ON r.policy_id=w.id
 	 WHERE w.`+col+`=$1 AND r.deny AND r.target_kind='service' AND r.service_machine IS NOT NULL AND NOT EXISTS(SELECT 1 FROM machine_port_names n WHERE n.id=r.target_id) ORDER BY 1`, key)
 	if err != nil {
-		return inv, err
+		return err
 	}
 	for rows.Next() {
 		s := policy.Service{Gone: true}
 		if err = rows.Scan(&s.ID, &s.MachineID, &s.Kind, &s.Port, &s.Target); err != nil {
 			rows.Close()
-			return inv, err
+			return err
 		}
 		if slices.ContainsFunc(inv.Machines, func(m policy.Machine) bool { return m.ID == s.MachineID }) {
 			inv.Services = append(inv.Services, s)
@@ -266,7 +340,7 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil || w.TeamID == "" {
-		return inv, err
+		return err
 	}
 	// Previews and tunnels bound to the team, for inspect/replay rules (a preview is named by its ID). A preview made
 	// permanent stays while its tunnel does: the rules that name it apply to the tunnel (migration 667).
@@ -277,17 +351,17 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 	 UNION ALL SELECT 'tunnel',t.id,t.name,coalesce(t.created_by_host_id,''),t.account_id,coalesce((SELECT h.preview_id FROM preview_handovers h WHERE h.tunnel_id=t.id),'') FROM team_resource_bindings b JOIN tunnels t ON t.id=b.resource_id
 	   WHERE b.team_id=$1 AND b.resource_kind='tunnel' AND b.active AND t.deleted_at IS NULL ORDER BY 1,2`, w.TeamID)
 	if err != nil {
-		return inv, err
+		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var r policy.Resource
 		if err = rows.Scan(&r.Kind, &r.ID, &r.Name, &r.MachineID, &r.Owner, &r.MadeFrom); err != nil {
-			return inv, err
+			return err
 		}
 		inv.Resources = append(inv.Resources, r)
 	}
-	return inv, rows.Err()
+	return rows.Err()
 }
 
 // storeRowsTx replaces the enforcement rows of a policy. A service: rule also stores what the service was then.
@@ -371,6 +445,10 @@ type policySave struct {
 	// confirmed skips the access-change confirmation: system rewrites (renames, removals) and
 	// the simple view's own edits, which the user made explicitly.
 	confirmed bool
+	// inv and others are policyInventoryForTx's answer, when source was edited against that; without them the save reads
+	// every member, which the confirmation's change list needs.
+	inv    *policy.Inventory
+	others map[string]int
 }
 
 // compileForSave validates a file being saved. A system rewrite (a machine unshared, a member
@@ -396,7 +474,7 @@ func refreshPolicyTx(ctx context.Context, tx *db.Tx, w Workspace, actor string) 
 	if err != nil {
 		return err
 	}
-	inv, err := policyInventoryTx(ctx, tx, w)
+	inv, others, err := policyInventoryForTx(ctx, tx, w, cur.source, []string{})
 	if err != nil {
 		return err
 	}
@@ -404,7 +482,7 @@ func refreshPolicyTx(ctx context.Context, tx *db.Tx, w Workspace, actor string) 
 	if in, err := policy.Internalize(ext, inv); err != nil || string(in) == cur.source {
 		return err
 	}
-	_, _, err = savePolicyTx(ctx, tx, w, config.WorkspacePolicy{}, policySave{actor: actor, source: ext, message: "Removed machines or members that left the workspace", kind: "rewritten", confirmed: true})
+	_, _, err = savePolicyTx(ctx, tx, w, config.WorkspacePolicy{}, policySave{actor: actor, source: ext, message: "Removed machines or members that left the workspace", kind: "rewritten", confirmed: true, inv: &inv, others: others})
 	return err
 }
 
@@ -418,8 +496,10 @@ func savePolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Worksp
 	if in.expected != 0 && in.expected != cur.version {
 		return cur, nil, ErrPolicyConflict
 	}
-	inv, err := policyInventoryTx(ctx, tx, w)
-	if err != nil {
+	inv := policy.Inventory{}
+	if in.inv != nil {
+		inv = *in.inv
+	} else if inv, err = policyInventoryTx(ctx, tx, w); err != nil {
 		return cur, nil, err
 	}
 	next, errs := compileForSave(in, inv, cfg.Limits())
@@ -444,14 +524,7 @@ func savePolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Worksp
 	if digest(in.source) == cur.digest {
 		return cur, nil, nil
 	}
-	gained, lost := 0, 0
-	for _, c := range changes {
-		if c.Change == "gained" {
-			gained++
-		} else {
-			lost++
-		}
-	}
+	gained, lost := changeCounts(changes, in.others)
 	next0 := cur
 	next0.version, next0.source, next0.digest, next0.message = cur.version+1, string(in.source), digest(in.source), in.message
 	next0.updatedBy, next0.apiToken, next0.recipe = in.actor, "", in.recipe
@@ -503,7 +576,7 @@ func savePolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Worksp
 	event := "policy." + map[string]string{"saved": "updated", "restored": "restored", "rewritten": "rewritten"}[in.kind]
 	metadata := map[string]any{"version": next0.version, "gained": gained, "lost": lost, "recipe": in.recipe}
 	if w.TeamID == "" {
-		err = audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: in.actor, ActorType: audit.ActorUser, EventType: "personal." + event, ResourceType: "workspace_policy", ResourceID: w.Owner, IdempotencyKey: "policy:" + w.Owner + ":" + fmt.Sprint(next0.version), Metadata: metadata})
+		err = audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: in.actor, ActorType: audit.ActorUser, EventType: event, ResourceType: "workspace_policy", ResourceID: w.Owner, IdempotencyKey: "policy:" + w.Owner + ":" + fmt.Sprint(next0.version), Metadata: metadata})
 		return next0, changes, err
 	}
 	if err = advance(ctx, tx, w.TeamID); err != nil {
@@ -518,6 +591,19 @@ func savePolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Worksp
 	}
 	err = AuditTx(ctx, tx, in.actor, w.TeamID, event, "policy:"+w.TeamID+":"+fmt.Sprint(next0.version), metadata)
 	return next0, changes, err
+}
+
+// changeCounts counts access gained and lost; others has how many members a change stands for (policyInventoryForTx).
+func changeCounts(changes []policy.Change, others map[string]int) (gained, lost int) {
+	for _, c := range changes {
+		n := max(1, others[c.Subject])
+		if c.Change == "gained" {
+			gained += n
+		} else {
+			lost += n
+		}
+	}
+	return gained, lost
 }
 
 // recordingEntitlementTx refuses allow rules for session recordings in a team without the Teams plan (a system

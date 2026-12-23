@@ -3,9 +3,11 @@
 package atomicfile
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 	"golang.org/x/sys/windows"
@@ -65,5 +67,50 @@ func TestWriteTransfersTrustedCreationOwnerToSystemBeforeReplacement(t *testing.
 	}
 	if !windowssecurity.ProtectedDACLMatches(path, descriptor) {
 		t.Fatal("atomic replacement did not retain the explicit protected DACL")
+	}
+}
+
+func TestVolatileWriteIsReplacedAndFlushed(t *testing.T) {
+	directory := t.TempDir()
+	path := filepath.Join(directory, "state.json")
+	for _, content := range []string{"first", "second"} {
+		if err := Write(path, []byte(content), Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true}); err != nil {
+			t.Fatal(err)
+		}
+		if data, err := os.ReadFile(path); err != nil || string(data) != content {
+			t.Fatalf("%q %v", data, err)
+		}
+		if err := errors.Join(Flush(path), Flush(filepath.Join(directory, "gone"))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if entries, err := os.ReadDir(directory); err != nil || len(entries) != 1 {
+		t.Fatalf("left %v %v", entries, err)
+	}
+}
+
+func TestAFileBeingFlushedCanBeReplaced(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	options := Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true}
+	if err := Write(path, []byte("first"), options); err != nil {
+		t.Fatal(err)
+	}
+	flushing, err := openForFlush(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer flushing.Close()
+	started := time.Now()
+	if err := Write(path, []byte("second"), options); err != nil {
+		t.Fatal(err)
+	}
+	if waited := time.Since(started); waited > replaceRetryBudget/2 {
+		t.Fatalf("the replacement waited %v for the flush", waited)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "second" {
+		t.Fatalf("%q %v", data, err)
+	}
+	if err := flushing.Sync(); err != nil {
+		t.Fatal(err)
 	}
 }

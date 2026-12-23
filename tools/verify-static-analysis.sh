@@ -15,7 +15,7 @@ deadcode_filter=
 wasm_packages= # packages built only for js/wasm: their unused code must be unused there too
 case $module in
 cli) deadcode_packages='./cmd/... ./internal/... ./tools/... ./mobile/...' ; wasm_packages='./cmd/browserterminal-wasm ./cmd/environmentvault-wasm' ;; # tools/metric-schema calls telemetry.HistogramBuckets; mobile (linux/android only) calls errorreport.NewReporterOn, inbox.RemoveStaleStaging, networkmonitor.UseInterfaceList
-server) deadcode_packages='./cmd/... ./internal/... ./tools/...'; targets=linux/amd64 ;;
+server) deadcode_packages='./cmd/... ./ee/... ./internal/... ./tools/...'; targets=linux/amd64 ;;
 edge) deadcode_packages='./cmd/... ./internal/... ./tools/...'; targets=linux/amd64 ;;
 relay) deadcode_packages='./... github.com/pinksaucepasta/paperboat/helper/cmd/pbh'; deadcode_filter='^github.com/pinksaucepasta/paperboat/relay'; targets=linux/amd64 ;; # helper/cmd/pbh calls selfhost.RemoveLocal
 helper) deadcode_packages='./cmd/... ./internal/...'; targets=linux/amd64 ;;

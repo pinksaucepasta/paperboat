@@ -24,6 +24,10 @@ class DocLinksTest(unittest.TestCase):
                                    "marketing/public/hero.webp"})
         self.assertEqual(found, ["marketing/src/blog/post.md:1: /gone/"])
 
+    def test_the_pull_request_template_links_from_the_pull_request(self):
+        files = {".github/pull_request_template.md": "[a](../blob/main/CLA.md) [b](../blob/main/gone.md)"}
+        self.assertEqual(self.check(files, {"CLA.md"}), [".github/pull_request_template.md:1: ../blob/main/gone.md"])
+
 
 if __name__ == "__main__":
     unittest.main()

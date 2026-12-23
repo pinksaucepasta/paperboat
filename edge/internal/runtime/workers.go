@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -305,7 +306,7 @@ func (w *NodeWorker) run(ctx context.Context) {
 			continue
 		}
 		err := w.heartbeat(ctx, at)
-		if errors.Is(err, control.ErrNodeRefused) {
+		if errors.Is(err, control.ErrNodeRefused) || errors.Is(err, control.ErrCredentialRefused) {
 			w.refused(ctx, err, at)
 		} else {
 			w.refusedWait, w.refusedUntil = 0, time.Time{}
@@ -384,12 +385,20 @@ func (w *NodeWorker) recordError(ctx context.Context, err error) {
 // runtime, a region enabled again) is picked up without a restart.
 const maxRefusedWait = time.Hour
 
-// refused holds heartbeats back after a registration refusal, for a wait that doubles per refusal, from one interval
-// up to maxRefusedWait. The caller records the error.
+// maxCredentialWait is the cap for a refused credential: every other background request waits for the heartbeat then
+// (control.HTTPClient.heldRequest), so a credential the server accepts again must be noticed soon.
+const maxCredentialWait = 30 * time.Second
+
+// refused holds heartbeats back after a refusal, for a wait that doubles per refusal, from one interval up to
+// maxRefusedWait, or maxCredentialWait when it is the credential. The caller records the error.
 func (w *NodeWorker) refused(ctx context.Context, err error, at time.Time) {
-	w.refusedWait = min(max(2*w.refusedWait, w.Interval, time.Second), maxRefusedWait)
+	longest := maxRefusedWait
+	if errors.Is(err, control.ErrCredentialRefused) {
+		longest = maxCredentialWait
+	}
+	w.refusedWait = min(max(2*w.refusedWait, w.Interval, time.Second), longest)
 	w.refusedUntil = at.Add(w.refusedWait)
-	slog.ErrorContext(ctx, "edge node registration refused; asking again later", "node_id", w.Registration.NodeID, "retry_in", w.refusedWait.String(), "error", err.Error())
+	slog.ErrorContext(ctx, "edge node refused; asking again later", "node_id", w.Registration.NodeID, "retry_in", w.refusedWait.String(), "error", err.Error())
 }
 
 func (w *NodeWorker) LastError() error {
@@ -411,7 +420,7 @@ func (w *NodeWorker) Shutdown(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	if !w.refusedUntil.IsZero() { // run has ended: a refused node is not registered, its last heartbeat only gets a 409
+	if !w.refusedUntil.IsZero() { // run has ended: a refused node's last heartbeat is only refused again
 		return nil
 	}
 	_, err := w.Sink.Heartbeat(ctx, w.Manager.Observation(w.Registration.NodeID, w.Registration.ProcessEpoch, w.now()))
@@ -505,6 +514,7 @@ type RouteWorker struct {
 	canonicalAssignments           []control.RouteAssignment
 	canonicalPendingDetached       []control.RouteAssignment
 	canonicalPublicationPending    bool
+	canonicalReportedAt            time.Time // the last report of every served assignment (reportReady)
 }
 
 // RouteCarrier is implemented by the edge's authenticated carrier registry.
@@ -697,7 +707,7 @@ func (w *RouteWorker) recordReconcile(ctx context.Context, err error) {
 	w.mu.Lock()
 	w.lastErr = err
 	w.mu.Unlock()
-	if err != nil {
+	if err != nil && !errors.Is(err, control.ErrCredentialRefused) { // the node worker logs that, on its backoff
 		slog.Warn("route_reconcile_failed", "error", err.Error())
 	}
 	// Routes and previews served here go stale or missing while this fails: one exception per streak, not per pass. A
@@ -877,6 +887,9 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 	if source, ok := w.Source.(control.RouteSnapshotSource); ok {
 		snapshot, err = source.DesiredRouteSnapshot(ctx, w.NodeID, w.ProcessEpoch)
 		if err != nil {
+			if !errors.Is(err, control.ErrRouteSnapshotMoved) {
+				w.canonicalReportedAt = time.Time{} // the server was away or restarted: tell it everything once
+			}
 			return err
 		}
 		if !snapshot.Complete && snapshot.Canonical {
@@ -1050,7 +1063,9 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 			if len(probeFailures) != 0 {
 				observedAssignments = readyAssignments
 			}
-			if err := w.Observer.ObserveRoutes(ctx, w.NodeID, canonicalRouteObservations(observedAssignments, "prepared")); err != nil {
+			// Only what changed: the server takes a prepared route as not ready, so the others would lose their visitors.
+			fresh := changedCanonicalAssignments(w.canonicalAssignments, observedAssignments)
+			if err := w.Observer.ObserveRoutes(ctx, w.NodeID, canonicalRouteObservations(fresh, "prepared")); err != nil {
 				return err
 			}
 			// Server authority is committed before publication. Fence any cache
@@ -1089,11 +1104,11 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 				detachedCanonicalAssignments(w.canonicalAssignments, activeAssignments), supersededAssignments,
 			)
 			w.canonicalAssignments = append([]control.RouteAssignment(nil), activeAssignments...)
+			all := w.canonicalPublicationPending
 			w.canonicalPublicationPending = true
-			if err := w.Observer.ObserveRoutes(ctx, w.NodeID, canonicalRouteObservations(observedAssignments, "ready")); err != nil {
+			if err := w.reportReady(ctx, observedAssignments, fresh, all); err != nil {
 				return err
 			}
-			w.canonicalPublicationPending = false
 			if err := w.flushCanonicalDetached(ctx); err != nil {
 				return err
 			}
@@ -1138,10 +1153,9 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 			if len(probeFailures) != 0 {
 				observedAssignments = readyAssignments
 			}
-			if err := w.Observer.ObserveRoutes(ctx, w.NodeID, canonicalRouteObservations(observedAssignments, "ready")); err != nil {
+			if err := w.reportReady(ctx, observedAssignments, nil, w.canonicalPublicationPending); err != nil {
 				return err
 			}
-			w.canonicalPublicationPending = false
 			if err := w.flushCanonicalDetached(ctx); err != nil {
 				return err
 			}
@@ -1362,7 +1376,7 @@ func canonicalTCPRouteRules(assignments []control.RouteAssignment) []route.Route
 			ConfigGeneration: assignment.ConfigGeneration, ConfigContentHash: assignment.ConfigContentHash, MachineIdentityPublicKey: assignment.MachineIdentityPublicKey,
 			MachineIdentityThumbprint: assignment.MachineIdentityThumbprint, Node: assignment.NodeID, EdgeProcessEpoch: assignment.EdgeProcessEpoch,
 			EdgeFailureDomain: assignment.EdgeFailureDomain, Kind: route.Kind(assignment.Kind), Protocol: assignment.Protocol, AccessMode: assignment.AccessMode, ViewerPolicyGeneration: assignment.ViewerPolicyGeneration, Target: assignment.RouteID,
-			PublicTCPListenerID: assignment.PublicTCPListenerID, PublicTCPPort: assignment.PublicTCPPort,
+			PublicTCPListenerID: assignment.PublicTCPListenerID, PublicTCPPort: assignment.PublicTCPPort, Entry: assignment.Entry,
 			DesiredState: assignment.DesiredState, ObservedState: assignment.ObservedState})
 	}
 	sortRouteRules(rules)
@@ -1711,6 +1725,46 @@ func mergeCanonicalAssignments(left, right []control.RouteAssignment) []control.
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].AssignmentID < result[j].AssignmentID })
 	return result
+}
+
+// reportReady reports the served assignments the server does not have as ready: the fresh ones and those its snapshot calls
+// otherwise. All of them go after a request that failed, and every fullReportEvery as the net. The server locks each reported
+// tunnel and works out its health again, so repeating every one on every tick cost it more than all else 20,000 machines did.
+func (w *RouteWorker) reportReady(ctx context.Context, served, fresh []control.RouteAssignment, all bool) error {
+	now := time.Now()
+	all = all || now.Sub(w.canonicalReportedAt) >= fullReportEvery
+	due := served
+	if !all {
+		due = append([]control.RouteAssignment(nil), fresh...)
+		for _, assignment := range served {
+			if assignment.ObservedState != "ready" && !slices.ContainsFunc(fresh, func(f control.RouteAssignment) bool { return f.AssignmentID == assignment.AssignmentID }) {
+				due = append(due, assignment)
+			}
+		}
+	}
+	if err := w.Observer.ObserveRoutes(ctx, w.NodeID, canonicalRouteObservations(due, "ready")); err != nil {
+		return err
+	}
+	w.canonicalPublicationPending = false
+	if all {
+		w.canonicalReportedAt = now
+	}
+	return nil
+}
+
+// changedCanonicalAssignments are those of current that previous does not hold exactly.
+func changedCanonicalAssignments(previous, current []control.RouteAssignment) []control.RouteAssignment {
+	held := make(map[string][sha256.Size]byte, len(previous))
+	for _, assignment := range previous {
+		held[assignment.AssignmentID] = canonicalRouteHash([]control.RouteAssignment{assignment})
+	}
+	var changed []control.RouteAssignment
+	for _, assignment := range current {
+		if hash, ok := held[assignment.AssignmentID]; !ok || hash != canonicalRouteHash([]control.RouteAssignment{assignment}) {
+			changed = append(changed, assignment)
+		}
+	}
+	return changed
 }
 
 func (w *RouteWorker) flushCanonicalDetached(ctx context.Context) error {

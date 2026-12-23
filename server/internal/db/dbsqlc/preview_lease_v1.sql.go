@@ -538,7 +538,7 @@ WITH candidates AS (
           AND runtime.account_id=policy.account_id
           AND runtime.installation_generation=policy.installation_generation
           AND machine.installation_generation=policy.installation_generation
-          AND machine.environment_id=policy.environment_id AND machine.seat_state = 'occupied' AND machine.state NOT IN ('revoked','deleted')
+          AND machine.environment_id=policy.environment_id AND machine.seat_state = 'occupied' AND machine.state='online' AND machine.online
           AND machine.user_id=policy.account_id AND machine.deleted_at IS NULL AND machine.revoked_at IS NULL
       ))))
       -- The owner machine was revoked or removed: nothing can renew the lease.

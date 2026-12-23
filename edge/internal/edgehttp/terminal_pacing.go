@@ -37,9 +37,12 @@ type terminalPacing struct {
 	// workspace is past its included traffic); fileBytes, when set, counts every file-marked frame toward the allowance.
 	fileHost  string
 	fileBytes func(n int)
+	// counted: what the host sends counts and is slowed as a file transfer is (a shared recording's visitor).
+	counted bool
 }
 
-// terminalFrame is one frame of a direction; file is set on the browser's file-transfer records (browserTerminalFileDiscriminator).
+// terminalFrame is one frame of a direction; file is set on the browser's file-transfer records (browserTerminalFileDiscriminator)
+// and on everything the host sends a counted terminal.
 type terminalFrame struct {
 	payload []byte
 	file    bool

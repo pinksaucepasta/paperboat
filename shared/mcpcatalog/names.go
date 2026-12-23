@@ -77,14 +77,14 @@ func (n Names) link(in linkInput) string {
 	}
 	var missing notFound
 	if !errors.As(err, &missing) {
-		return called("tunnel or preview", in.Link, "", "", err)
+		return called("tunnel", in.Link, "", "", err)
 	}
 	preview, err := n.c.preview(n.ctx, in.Link)
 	if err != nil {
-		return called("tunnel or preview", in.Link, "", "", err)
+		return called("tunnel", in.Link, "", "", err)
 	}
 	// A preview has no name of its own: its address, what it shows and where that runs say which one it is.
-	out := called("preview", in.Link, text(preview, "id"), strings.TrimPrefix(text(preview, "endpoint"), "https://"), nil)
+	out := called("tunnel", in.Link, text(preview, "id"), strings.TrimPrefix(text(preview, "endpoint"), "https://"), nil)
 	if target := text(sub(preview, "target"), "address"); target != "" {
 		out += " of " + strconv.Quote(target)
 		if owner := text(preview, "owner_machine_id"); owner != "" {

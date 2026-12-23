@@ -16,7 +16,7 @@ type fakeProviders struct {
 	scheduledCalls []string
 }
 
-func (f *fakeProviders) DeleteWorkOSUser(_ context.Context, subject string) error {
+func (f *fakeProviders) DeleteUser(_ context.Context, subject string) error {
 	f.workosCalls = append(f.workosCalls, subject)
 	return f.workosErr
 }
@@ -58,7 +58,7 @@ func (f *fixture) deletedAccount(name string) (u, subject string) {
 		f.t.Fatal(err)
 	}
 	f.exec(`DELETE FROM account_deletion_jobs WHERE user_id<>$1`, user.ID)
-	return user.ID, user.WorkOSSubject
+	return user.ID, user.ProviderSubject
 }
 
 func TestAccountDeletionOutboxRetriesWithoutBlockingDeletion(t *testing.T) {
@@ -96,8 +96,8 @@ func TestAccountDeletionOutboxRetriesWithoutBlockingDeletion(t *testing.T) {
 	if len(providers.workosCalls) < 2 || providers.workosCalls[len(providers.workosCalls)-1] != subject {
 		t.Fatalf("WorkOS calls = %v", providers.workosCalls)
 	}
-	if got := f.count(`SELECT count(*) FROM account_deletion_jobs WHERE user_id=$1 AND state='done' AND recipient=''`, userID); got != 3 {
-		t.Fatalf("finished jobs = %d, want 3 (the mail job drops its recipient)", got)
+	if got := f.count(`SELECT count(*) FROM account_deletion_jobs WHERE user_id=$1 AND state='done' AND recipient=''`, userID); got != 4 {
+		t.Fatalf("finished jobs = %d, want 4 (the mail job drops its recipient)", got)
 	}
 }
 

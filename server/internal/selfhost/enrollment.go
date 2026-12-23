@@ -13,6 +13,7 @@ import (
 	"encoding/pem"
 	"errors"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
@@ -450,7 +451,7 @@ func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, op
 	}
 	// A server enrolled into one of the workspace's pair regions serves it from now on.
 	if _, e = s.database.SQL().ExecContext(ctx, syncTunnelPoolSQL, scope.Kind, scope.ID); e != nil {
-		return nil, e
+		return nil, portTaken(e)
 	}
 	return s.ListScoped(ctx, actor, scope, operator)
 }
@@ -523,7 +524,7 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 			} else if n, e := moved.RowsAffected(); e != nil {
 				return nil, "", false, e
 			} else if n > 0 {
-				if _, e = tx.ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes SET public_ingress_ipv4=NULL,public_ingress_ipv6=NULL,public_ingress_verified_at=NULL WHERE id=$1`, r.NodeID); e != nil {
+				if _, e = tx.ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes SET public_ingress_ipv4=NULL,public_ingress_ipv6=NULL,public_ingress_verified_at=NULL,public_ingress_failed_at=NULL WHERE id=$1`, r.NodeID); e != nil {
 					return nil, "", false, e
 				}
 			}
@@ -633,6 +634,10 @@ func (s *Service) completeClaim(ctx context.Context, actor string, scope Scope, 
 			return e
 		}
 	}
+	var first string
+	if e = tx.QueryRowContext(ctx, `SELECT coalesce(min(id),'') FROM paperboat.selfhost_installations WHERE claim_id=$1 AND scope_kind=$2 AND scope_id=$3 AND state='active' AND NOT claim_complete`, claimID, scope.Kind, scope.ID).Scan(&first); e != nil {
+		return e
+	}
 	done, e := tx.ExecContext(ctx, `UPDATE paperboat.selfhost_installations SET claim_complete=true WHERE claim_id=$1 AND scope_kind=$2 AND scope_id=$3 AND state='active'`, claimID, scope.Kind, scope.ID)
 	if e != nil {
 		return e
@@ -642,6 +647,12 @@ func (s *Service) completeClaim(ctx context.Context, actor string, scope Scope, 
 	}
 	for _, id := range old {
 		if e = removeTx(ctx, tx, id, actor, scope); e != nil {
+			return e
+		}
+	}
+	// One event for the server, whatever parts it has; a claim that is completed again writes none.
+	if first != "" {
+		if e = auditServer(ctx, tx, "server.enrolled", first, actor); e != nil {
 			return e
 		}
 	}
@@ -737,6 +748,10 @@ func checkReserveRegions(ctx context.Context, tx *sql.Tx, scope Scope, i Inspect
 		for _, c := range i.Components {
 			var enabled bool
 			if err := tx.QueryRowContext(ctx, `INSERT INTO paperboat.operator_regions(id,display_name) VALUES($1,$1) ON CONFLICT (id) DO UPDATE SET id=EXCLUDED.id RETURNING enabled`, c.Region).Scan(&enabled); err != nil {
+				var refused *pgconn.PgError
+				if errors.As(err, &refused) && refused.ConstraintName == "operator_regions_label" {
+					return invalidRegion("Region %s cannot be created: a tunnel or another region already has this name. Run pbh install --region with another region.", c.Region)
+				}
 				return err
 			}
 			if !enabled {

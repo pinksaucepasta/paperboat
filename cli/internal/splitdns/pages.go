@@ -14,7 +14,7 @@ import (
 )
 
 // pageCSS is the only inline style of the local access pages, admitted by its CSP hash. Colours and radii
-// are the console's tokens (console/app/globals.css); the lockup follows brand/src/components/Lockup.astro.
+// are the console's tokens (packages/ui/styles/globals.css); the lockup follows brand/src/components/Lockup.astro.
 // Brand fonts come from Google Fonts when online (pageFontsURL) and fall back to system fonts offline.
 const pageCSS = `:root{color-scheme:light dark;--radius:.625rem;--brand:oklch(.513 .236 264.4);--brand-from:oklch(.601 .204 264.9);--link:var(--brand);--cobalt:#1d52eb;--bad:oklch(.577 .245 27.3);--ink:#141414;--background:oklch(1 0 0);--foreground:oklch(.16 0 0);--card:oklch(1 0 0);--muted-foreground:oklch(.53 0 0);--accent:oklch(.955 0 0);--border:oklch(.928 0 0);--surface:oklch(.977 0 0);--font-sans:Geist,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--font-heading:Figtree,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--font-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 @media (prefers-color-scheme:dark){:root{--link:var(--brand-from);--bad:oklch(.704 .191 22.2);--ink:oklch(.97 0 0);--background:oklch(.18 0 0);--foreground:oklch(.97 0 0);--card:oklch(.215 0 0);--muted-foreground:oklch(.69 0 0);--accent:oklch(.26 0 0);--border:oklch(1 0 0/8%);--surface:oklch(.215 0 0)}}
@@ -182,6 +182,20 @@ func machinePageData(base, domain string, services []string, routes map[string]B
 	sort.Slice(data.Ports, func(i, j int) bool { return data.Ports[i].port < data.Ports[j].port })
 	data.Count = portCount(len(data.Ports))
 	return data
+}
+
+// rename puts a machine page's links under the ending its address was opened with.
+func (d *pageData) rename(name func(string) string) {
+	addrs := func(list []pageAddr) {
+		if len(list) > 0 { // pageAddrs puts the name first, then the IP address
+			list[0] = pageAddr{name(list[0].Text), hostURL(name(list[0].Text))}
+		}
+	}
+	addrs(d.Addrs)
+	for i := range d.Ports {
+		d.Ports[i].Host = name(d.Ports[i].Host)
+		addrs(d.Ports[i].Addrs)
+	}
 }
 
 // rootPageData lists the machines this gateway routes (machines maps <machine>.<domain> to its names),

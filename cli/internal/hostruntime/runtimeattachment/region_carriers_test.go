@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -99,5 +100,31 @@ func TestDropsOneCarrierWhenTheServerStopsListingIt(t *testing.T) {
 		if !held[id] {
 			t.Fatalf("carrier to %s, still listed, was closed: %v", id, held)
 		}
+	}
+}
+
+// A machine that moved keeps the carrier to its old edge for the streams open there, and asks for its attachment no more
+// often than any healthy machine meanwhile.
+func TestMovedMachineKeepsItsOldCarrierAndStaysQuiet(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	var calls atomic.Int32
+	wake := make(chan struct{}, 1)
+	h := startRuntimeCarrier(t, ctx, runtimeCarrierOptions{
+		expiry: time.Now().Add(time.Hour), status: func() int { calls.Add(1); return http.StatusOK }, confirmActive: true, wake: wake,
+		tweak: func(a *admission) { listNodes(a, "near", "old") },
+	})
+	waitHeld(t, h.service, 10*time.Second, func(held map[string]bool) bool { return held["near"] && held["old"] }, "not every listed node got a carrier")
+	h.update(func(a *admission) { listNodes(a, "near", "new") })
+	wake <- struct{}{}
+	waitHeld(t, h.service, 10*time.Second, func(held map[string]bool) bool { return held["new"] }, "no carrier to the new edge")
+	time.Sleep(time.Second) // the round that connected it ends
+	settled := calls.Load()
+	time.Sleep(4 * time.Second)
+	if extra := calls.Load() - settled; extra != 0 {
+		t.Fatalf("a moved machine made %d attachment requests in 4 s", extra)
+	}
+	if held := heldNodes(h.service); !held["old"] {
+		t.Fatalf("the old edge's carrier was closed: %v", held)
 	}
 }

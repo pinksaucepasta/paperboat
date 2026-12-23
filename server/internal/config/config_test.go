@@ -14,8 +14,6 @@ func TestLoadOverlaysEnvAndSecretFiles(t *testing.T) {
 		"/run/secrets/encryption": []byte("secret-from-file\n"),
 	}
 	env := map[string]string{
-		"PAPERBOAT_STRIPE_PERSONAL_PORTAL_CONFIGURATION_ID": "bpc_personal",
-		"PAPERBOAT_STRIPE_TEAM_PORTAL_CONFIGURATION_ID":     "bpc_team",
 		"PAPERBOAT_ENV":                      "test",
 		"PAPERBOAT_LOCAL_ACCESS_BASE_DOMAIN": "local.example.test",
 		"PAPERBOAT_DOMAIN":                   "preview.example.test",
@@ -36,9 +34,6 @@ func TestLoadOverlaysEnvAndSecretFiles(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	if cfg.Billing.PersonalPortalConfigurationID != "bpc_personal" || cfg.Billing.TeamPortalConfigurationID != "bpc_team" {
-		t.Fatal("workspace portal configuration environment mapping lost")
 	}
 	if cfg.Environment != EnvironmentTest {
 		t.Fatalf("environment = %q", cfg.Environment)
@@ -147,7 +142,7 @@ func TestProductionValidationRejectsMissingProvidersAndWeakSecrets(t *testing.T)
 		t.Fatal("expected production validation error")
 	}
 	got := err.Error()
-	for _, want := range []string{"production provider secrets", "production secrets"} {
+	for _, want := range []string{"production mint active key id", "production secrets"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("expected %q in validation error %q", want, got)
 		}
@@ -162,8 +157,6 @@ func validProductionConfig() Config {
 	cfg.ReleaseBaseURL = "https://get.example.test"
 	cfg.Secrets.SessionKeys = []string{"0123456789abcdef0123456789abcdef"}
 	cfg.Secrets.EncryptionKey = "abcdef0123456789abcdef0123456789"
-	cfg.Secrets.WorkOSAPIKey = "workos-api-key"
-	cfg.Secrets.WorkOSClientID = "workos-client-id"
 	cfg.Secrets.GitHubClientID = "github-client-id"
 	cfg.Secrets.GitHubClientSecret = "github-client-secret"
 	cfg.GitHub.AppID, cfg.GitHub.AppSlug = "12345", "paperboat-test"
@@ -199,17 +192,6 @@ func validProductionConfig() Config {
 	return cfg
 }
 
-func TestProductionWorkOSRequiresClientIDAndAPIKey(t *testing.T) {
-	cfg := validProductionConfig()
-	if err := cfg.Validate(); err != nil {
-		t.Fatalf("client ID and API key should configure real WorkOS: %v", err)
-	}
-	cfg.Secrets.WorkOSAPIKey = ""
-	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "production provider secrets") {
-		t.Fatalf("missing WorkOS API key accepted: %v", err)
-	}
-}
-
 // Config sync is a feature: production runs without GitHub OAuth, but never with half of it.
 func TestProductionGitHubOAuthIsOptionalButPaired(t *testing.T) {
 	cfg := validProductionConfig()
@@ -221,23 +203,6 @@ func TestProductionGitHubOAuthIsOptionalButPaired(t *testing.T) {
 	cfg.Secrets.GitHubClientID = "github-client-id"
 	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "GitHub client ID and secret") {
 		t.Fatalf("a GitHub client ID without its secret accepted: %v", err)
-	}
-}
-
-func TestDevelopmentWorkOSCredentialsFailClosed(t *testing.T) {
-	cfg := Default()
-	cfg.Secrets.WorkOSClientID = "client_test"
-	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "configured together") {
-		t.Fatalf("partial WorkOS credentials accepted: %v", err)
-	}
-	cfg.Secrets.WorkOSAPIKey = "sk_test_configured"
-	cfg.Providers.WorkOS.BaseURL = "http://untrusted.example"
-	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "WorkOS base URL") {
-		t.Fatalf("unsafe WorkOS endpoint accepted: %v", err)
-	}
-	cfg.Providers.WorkOS.BaseURL = "https://api.workos.com"
-	if err := cfg.Validate(); err != nil {
-		t.Fatalf("valid WorkOS configuration rejected: %v", err)
 	}
 }
 
@@ -351,8 +316,6 @@ func TestValidationAcceptsAbsoluteCLIAuthURLAndTrustedProxyCIDR(t *testing.T) {
 func TestRedactedJSONDoesNotExposeSecrets(t *testing.T) {
 	cfg := Default()
 	cfg.Secrets.EncryptionKey = "super-secret-encryption-key"
-	cfg.Secrets.StripeAPIKey = "stripe-test-key-secret"
-	cfg.Secrets.StripeWebhookSecret = "stripe-webhook-secret"
 	cfg.Secrets.EdgeControlCredential = "edge-control-credential-secret"
 	cfg.Secrets.GitHubClientID = "github-client-id-secret"
 	cfg.Secrets.GitHubClientSecret = "github-client-secret"
@@ -366,7 +329,6 @@ func TestRedactedJSONDoesNotExposeSecrets(t *testing.T) {
 		t.Fatal("redacting config mutated the configured mint signing keys")
 	}
 	if strings.Contains(out, "super-secret-encryption-key") ||
-		strings.Contains(out, "stripe-test-key-secret") || strings.Contains(out, "stripe-webhook-secret") ||
 		strings.Contains(out, "edge-control-credential-secret") ||
 		strings.Contains(out, "github-client-id-secret") ||
 		strings.Contains(out, "github-client-secret") ||
@@ -554,18 +516,6 @@ func TestBrowserLoginOriginMustBeWrittenAsABrowserSendsIt(t *testing.T) {
 	cfg.HTTP.BrowserLoginOrigin = "https://app.example.test:8443"
 	if err := cfg.Validate(); err != nil && strings.Contains(err.Error(), "browser_login_origin") {
 		t.Fatalf("a non-default port refused: %v", err)
-	}
-}
-
-// Relay speed per account is one setting per plan: Free 10 Mbit/s, paid (Pro, Team) 100; paid may not be slower than Free.
-func TestFairUseRelaySpeedPerPlan(t *testing.T) {
-	fair := Default().Billing.FairUse
-	if fair.RelayMbitFree != 10 || fair.RelayMbitPaid != 100 || !fair.valid() {
-		t.Fatalf("defaults: free %v, paid %v, valid %v; want 10, 100, true", fair.RelayMbitFree, fair.RelayMbitPaid, fair.valid())
-	}
-	fair.RelayMbitPaid = 5
-	if fair.valid() {
-		t.Fatal("a paid relay speed below Free's was accepted")
 	}
 }
 

@@ -15,8 +15,8 @@ import {
   type Region,
   type scopeOf,
 } from "@/lib/network"
-import { CommandBlock } from "@/components/add-machine-dialog"
-import { StatusDot } from "@/components/machine-status"
+import { CommandBlock } from "@/components/command-block"
+import { StatusDot } from "@/components/status-dot"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"

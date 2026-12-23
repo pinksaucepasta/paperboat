@@ -40,25 +40,26 @@ func operatorOriginAllowed(r *http.Request, opts Options) bool {
 	return slices.Contains(opts.Config.HTTP.TrustedBrowserOrigins(), origin)
 }
 func operatorCredentialRequest(w http.ResponseWriter, r *http.Request) (string, string, bool) {
-	email, password, _, ok := operatorSetupRequest(w, r, false)
+	email, password, _, _, ok := operatorSetupRequest(w, r, false)
 	return email, password, ok
 }
 
-// operatorSetupRequest also reads the setup token, which only the setup route accepts.
-func operatorSetupRequest(w http.ResponseWriter, r *http.Request, withToken bool) (email, password, token string, ok bool) {
+// operatorSetupRequest also reads the setup token and the name, which only the setup route accepts.
+func operatorSetupRequest(w http.ResponseWriter, r *http.Request, setup bool) (email, password, token, name string, ok bool) {
 	var body struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
 		Token    string `json:"token"`
+		Name     string `json:"name"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 2048)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&body) != nil || strings.TrimSpace(body.Email) == "" || (body.Token != "" && !withToken) {
+	if decoder.Decode(&body) != nil || strings.TrimSpace(body.Email) == "" || (!setup && (body.Token != "" || body.Name != "")) {
 		writeError(w, r, 400, "invalid_request", "Valid email and password are required.")
-		return "", "", "", false
+		return "", "", "", "", false
 	}
-	return body.Email, body.Password, body.Token, true
+	return body.Email, body.Password, body.Token, body.Name, true
 }
 func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 	service := opts.OperatorAuth
@@ -98,11 +99,15 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 			writeError(w, r, 403, "origin_failed", "Origin is not allowed.")
 			return
 		}
-		email, password, token, ok := operatorSetupRequest(w, r, true)
+		email, password, token, name, ok := operatorSetupRequest(w, r, true)
 		if !ok {
 			return
 		}
-		session, err := service.Setup(r.Context(), email, token, password)
+		session, err := service.Setup(r.Context(), email, token, password, name)
+		if expectedHTTPErrorOnly(err, operatorauth.ErrName) {
+			writeError(w, r, 400, "operator_name", operatorNameMessage)
+			return
+		}
 		if expectedHTTPErrorOnly(err, operatorauth.ErrBootstrapConsumed) {
 			writeError(w, r, 409, "setup_complete", "The first operator is already set up.")
 			return
@@ -148,7 +153,7 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"email": account.Email, "role": account.Role, "mfa": state}})
+		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"email": account.Email, "name": account.Name, "role": account.Role, "mfa": state, "features": operatorFeatures(opts)}})
 	})
 	registerOperatorMFA(mux, opts)
 	mux.HandleFunc("POST /v1/operator/logout", func(w http.ResponseWriter, r *http.Request) {

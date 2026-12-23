@@ -6,6 +6,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/jobmonitor"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
+	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
@@ -23,6 +24,8 @@ import (
 type Options struct {
 	Config config.Config
 	Logger *slog.Logger
+	// Edition is what this build adds to the core.
+	Edition Edition
 	// CertificateRuntime is a fully composed managed-certificate lifecycle.
 	// App owns it after New succeeds and closes it before the database on
 	// shutdown. Supplying this is mutually exclusive with the legacy worker
@@ -50,6 +53,7 @@ type App struct {
 	warmed               *atomic.Bool
 	warm                 func(context.Context)
 	machineEvents        *machineevents.Hub
+	serverNodes          *servernodes.Enroller
 	supportReports       *supportreport.Service
 	healthMonitor        *jobmonitor.Monitor
 	cfg                  config.Config
@@ -67,3 +71,7 @@ type App struct {
 	telemetryProducer    *telemetry.Producer
 	telemetryStartedAt   time.Time
 }
+
+// Handler and Store are the running server's API and database (server/ee/e2e measures them in process).
+func (a *App) Handler() http.Handler { return a.server.Handler }
+func (a *App) Store() *db.DB         { return a.db }
