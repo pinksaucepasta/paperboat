@@ -10,7 +10,7 @@ CREATE INDEX CONCURRENTLY terminal_browser_access_policies_emails
 DROP INDEX CONCURRENTLY IF EXISTS paperboat.terminal_browser_access_policies_team;
 CREATE INDEX CONCURRENTLY terminal_browser_access_policies_team
   ON paperboat.terminal_browser_access_policies (team_id) WHERE audience='team';
--- 210's function. Most accounts have no tunnel, and pb and the console ask for the list all the same: the plan of the whole
+-- 768's function. Most accounts have no tunnel, and pb and the console ask for the list all the same: the plan of the whole
 -- decision was made each time to answer with nothing (799 did this for previews).
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.manageable_tunnel_ids(actor text, workspace_set boolean, workspace_team text, q text, state text, owner text,
@@ -51,7 +51,11 @@ BEGIN
   WHERE t.created_by_host_id IN (SELECT hosts.id FROM hosts)
     AND (t.account_id = actor OR t.access_mode IN ('private', 'team'))
     AND (q='' OR position(lower(q) in lower(t.id||' '||t.name||' '||t.stable_endpoint||' '||t.created_by_host_id))>0)
-    AND ((state='' AND t.desired_state<>'deleted') OR t.desired_state=state)
+    AND CASE state
+      WHEN '' THEN t.desired_state<>'deleted'
+      WHEN 'live' THEN t.desired_state='active' AND (t.expires_at IS NULL OR t.expires_at>now())
+      WHEN 'expired' THEN t.desired_state='active' AND t.expires_at<=now()
+      ELSE t.desired_state=state END
     AND (owner='' OR (owner='mine' AND t.account_id=actor) OR (owner='shared' AND t.account_id<>actor) OR t.account_id=owner)
     AND (machine='' OR t.created_by_host_id=machine)
     AND (after_created_at IS NULL OR (t.created_at, t.id) < (after_created_at, after_id))
@@ -298,7 +302,11 @@ AS $function$
   WHERE t.created_by_host_id IN (SELECT hosts.id FROM hosts)
     AND (t.account_id = actor OR t.access_mode IN ('private', 'team'))
     AND (q='' OR position(lower(q) in lower(t.id||' '||t.name||' '||t.stable_endpoint||' '||t.created_by_host_id))>0)
-    AND ((state='' AND t.desired_state<>'deleted') OR t.desired_state=state)
+    AND CASE state
+      WHEN '' THEN t.desired_state<>'deleted'
+      WHEN 'live' THEN t.desired_state='active' AND (t.expires_at IS NULL OR t.expires_at>now())
+      WHEN 'expired' THEN t.desired_state='active' AND t.expires_at<=now()
+      ELSE t.desired_state=state END
     AND (owner='' OR (owner='mine' AND t.account_id=actor) OR (owner='shared' AND t.account_id<>actor) OR t.account_id=owner)
     AND (machine='' OR t.created_by_host_id=machine)
     AND (after_created_at IS NULL OR (t.created_at, t.id) < (after_created_at, after_id))

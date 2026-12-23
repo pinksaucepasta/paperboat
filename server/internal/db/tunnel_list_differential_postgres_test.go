@@ -10,7 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 )
 
-// Migration 812 answers an account without tunnels before it plans the decision; it decides nothing new. 210's function,
+// Migration 812 answers an account without tunnels before it plans the decision; it decides nothing new. 768's function,
 // installed beside it, must give the same tunnels for every actor, scope, filter and page, also after access is withdrawn.
 func TestTunnelListMatchesThePreviousDecisionsOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
@@ -36,14 +36,14 @@ func TestTunnelListMatchesThePreviousDecisionsOnPostgres(t *testing.T) {
 			t.Fatalf("%v\n%.300s", err, query)
 		}
 	}
-	text, err := os.ReadFile("migrations/210_publications_exclude_removed_machines.sql")
+	text, err := os.ReadFile("migrations/768_tunnel_list_live_and_stopped.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, body, found := strings.Cut(string(text), "FUNCTION paperboat.manageable_tunnel_ids(")
 	body, _, ended := strings.Cut(body, "$function$;")
 	if !found || !ended {
-		t.Fatal("210 does not define manageable_tunnel_ids")
+		t.Fatal("768 does not define manageable_tunnel_ids")
 	}
 	t.Cleanup(func() {
 		_, _ = store.SQL().ExecContext(context.Background(), `DROP FUNCTION IF EXISTS paperboat.oracle_tunnel_ids(text,boolean,text,text,text,text,text,timestamptz,text,integer)`)
@@ -61,7 +61,7 @@ func TestTunnelListMatchesThePreviousDecisionsOnPostgres(t *testing.T) {
   ARRAY(SELECT x FROM paperboat.manageable_tunnel_ids(a,ws,team,q,st,o,m,p.created_at,p.id,l) x ORDER BY 1) AS now,
   ARRAY(SELECT x FROM paperboat.oracle_tunnel_ids(a,ws,team,q,st,o,m,p.created_at,p.id,l) x ORDER BY 1) AS before
  FROM unnest($1::text[]) a CROSS JOIN (VALUES (false,NULL::text),(true,NULL),(true,$2::text),(true,'pc-other-'||$3::text)) scope(ws,team)
- CROSS JOIN (SELECT ''::text st,''::text o,''::text m,''::text q UNION ALL SELECT s,'','','' FROM unnest(ARRAY['active','paused','deleted']) s
+ CROSS JOIN (SELECT ''::text st,''::text o,''::text m,''::text q UNION ALL SELECT s,'','','' FROM unnest(ARRAY['active','paused','deleted','live','expired']) s
   UNION ALL SELECT '',s,'','' FROM unnest($4::text[]) s UNION ALL SELECT '','',s,'' FROM unnest($5::text[]) s
   UNION ALL SELECT '','','',s FROM unnest(ARRAY[$3::text,'no-such-tunnel']) s) filter
  CROSS JOIN (SELECT NULL::timestamptz created_at,NULL::text id UNION ALL (SELECT created_at,id FROM paperboat.tunnels WHERE id LIKE '%'||$3::text ORDER BY id LIMIT 3)) p
@@ -80,6 +80,8 @@ func TestTunnelListMatchesThePreviousDecisionsOnPostgres(t *testing.T) {
 		t.Logf("%s: %d lists, %d tunnels in them, none differs", stage, cases, listed)
 	}
 	sweep("initial")
+	exec(`UPDATE paperboat.tunnels SET expires_at=now()-interval '1 hour' WHERE id=(SELECT min(id) FROM paperboat.tunnels WHERE id LIKE '%'||$1::text AND desired_state='active')`, f.s)
+	sweep("a tunnel past its time limit")
 	exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=$2 WHERE team_id=$1`, f.team, owner)
 	sweep("suspended team")
 	exec(`UPDATE paperboat.teams SET suspended=false,suspended_at=NULL,suspended_by=NULL WHERE team_id=$1`, f.team)
