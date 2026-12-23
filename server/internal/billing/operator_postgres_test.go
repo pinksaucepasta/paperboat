@@ -86,7 +86,7 @@ func TestOperatorBillingCatalogAndPolicyPostgres(t *testing.T) {
 	}
 	wrongType := input
 	wrongType.Version = created.Version
-	wrongType.CatalogType = "team_subscription"
+	wrongType.CatalogType, wrongType.AllowanceBytes = "team_subscription", nil
 	if _, err = service.PutProduct(ctx, admin, "type-change-"+x, code, "wrong scope", wrongType); !errors.Is(err, billing.ErrOperatorBillingConflict) {
 		t.Fatalf("catalog type rebind err=%v", err)
 	}
