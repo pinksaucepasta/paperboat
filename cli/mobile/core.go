@@ -78,7 +78,9 @@ type Core struct {
 	downloading int64
 	vpn         *vpnStack
 	inventory   inventory
-	dns         []string // the underlying network's DNS servers, for forwarding
+	ownMu       sync.Mutex
+	ownChecked  map[string]ownName // by <alias>.<own domain>, the machines of the last listing (own_domain.go)
+	dns         []string           // the underlying network's DNS servers, for forwarding
 	// privateDNS is the hostname Android's Private DNS is set to on the underlying network (strict mode), or "": Android
 	// then sends every query to it over TLS and none to the VPN, so machine names cannot resolve (AOSP
 	// DnsManager.java 384-390; tailscale/tailscale#915). The VPN state says so, on or off.
@@ -260,7 +262,7 @@ func (c *Core) state(arguments) (any, error) {
 	updateRequired := c.updateRequired
 	c.mu.Unlock()
 	out := map[string]any{"signedIn": false, "vpn": c.vpnState(), "serverUrl": c.issuer, "customServer": c.customServer,
-		"localDomain":    c.inventory.localDomain(), // the names the app may open over plain http (browser.open)
+		"localDomains":   c.inventory.localDomains(), // the names the app may open over plain http (browser.open)
 		"updateRequired": updateRequired, "errorReports": !reportsOff.Load()}
 	if s, err := c.currentSession(); err == nil {
 		out["signedIn"] = true

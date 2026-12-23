@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -38,6 +39,7 @@ type workspaceServer struct {
 	mu        sync.Mutex
 	requests  []*url.URL
 	failLists bool                // the machine list is refused
+	private   string              // the personal workspace's own domain; "www" has a public record of its own there
 	hook      func(*http.Request) // runs before each request is answered
 }
 
@@ -49,7 +51,7 @@ var workspaceMachines = map[string]api.UserMachine{
 func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 	ws.mu.Lock()
 	ws.requests = append(ws.requests, r.URL)
-	fail, hook := ws.failLists, ws.hook
+	fail, hook, private := ws.failLists, ws.hook, ws.private
 	ws.mu.Unlock()
 	if hook != nil {
 		hook(r)
@@ -57,7 +59,7 @@ func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	switch {
 	case r.URL.Path == "/v1/workspaces":
-		_, _ = io.WriteString(w, `{"data":{"items":[{"id":"personal","name":"Personal","kind":"personal","role":"owner"},`+
+		_, _ = io.WriteString(w, `{"data":{"items":[{"id":"personal","name":"Personal","kind":"personal","role":"owner","private_domain":"`+private+`","private_domain_ready":`+strconv.FormatBool(private != "")+`},`+
 			`{"id":"ws3","name":"Workspace 3","kind":"team","role":"member"},`+
 			`{"id":"sso","name":"SSO team","kind":"team","role":"member","sso_required":true,"sso_signed_in":false}]}}`)
 	case r.URL.Path == "/v1/machines" && fail:
@@ -69,6 +71,8 @@ func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"items": items,
 			"pagination": map[string]any{"limit": 200, "offset": 0, "total": len(items), "next_offset": nil}}})
+	case strings.HasPrefix(r.URL.Path, "/v1/private-names/"):
+		_, _ = io.WriteString(w, `{"data":{"private_domain":true,"points_to_computer":`+strconv.FormatBool(!strings.Contains(r.URL.Path, "/www."))+`}}`)
 	case r.URL.Path == "/v1/machines/mch_p":
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": workspaceMachines["personal"]})
 	case r.URL.Path == "/v1/terminal-sessions/details":

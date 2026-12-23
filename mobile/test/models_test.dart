@@ -272,15 +272,6 @@ void main() {
       expect(TerminalRow.fromJson({}).shared, isFalse);
     });
 
-    test('core.init carries the local domain', () {
-      final s = CoreState.fromJson({
-        'signedIn': true,
-        'vpn': {'state': 'off'},
-        'localDomain': 'example.test',
-      });
-      expect(s.localDomain, 'example.test');
-      expect(CoreState.fromJson({'vpn': {}}).localDomain, '');
-    });
   });
 
   group('opening a machine in the browser', () {
