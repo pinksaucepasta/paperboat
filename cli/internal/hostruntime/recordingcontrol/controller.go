@@ -96,7 +96,7 @@ type Config struct {
 	Archive Archive
 	Put     Put
 	// Events wakes a policy refresh; while its stream is healthy that is the only refresh (the server publishes
-	// every policy or key change), the 5-minute poll runs only while it is down.
+	// every policy or key change), the 5-minute poll runs only while it is down or the last fetch failed.
 	Events interface {
 		Changed() <-chan struct{}
 		Healthy() bool
@@ -123,6 +123,8 @@ type Controller struct {
 	execUnanswered map[string]time.Time
 	// policyFailures reports a policy this machine cannot fetch or apply (recordings stop or go stale), once per streak.
 	policyFailures errorreport.Streak
+	// policyStale: the last fetch failed, and no event repeats what it missed (run only).
+	policyStale bool
 }
 
 func New(config Config) (*Controller, error) {
@@ -329,6 +331,7 @@ func (c *Controller) refreshPolicy(ctx context.Context) {
 	fetchCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	fetched, err := c.config.Fetch(fetchCtx)
 	cancel()
+	c.policyStale = err != nil
 	if err != nil {
 		// The cached policy stays.
 		if ctx.Err() == nil {
@@ -376,8 +379,11 @@ func (c *Controller) Shutdown(ctx context.Context) error {
 	return nil
 }
 
-// pollDue reports whether the periodic policy poll must fetch: without a healthy event stream nothing else would.
-func (c *Controller) pollDue() bool { return c.config.Events == nil || !c.config.Events.Healthy() }
+// pollDue reports whether the periodic policy poll must fetch: without a healthy event stream, or after a failed
+// fetch, nothing else would.
+func (c *Controller) pollDue() bool {
+	return c.policyStale || c.config.Events == nil || !c.config.Events.Healthy()
+}
 
 func (c *Controller) run(ctx context.Context) {
 	defer safego.Report()

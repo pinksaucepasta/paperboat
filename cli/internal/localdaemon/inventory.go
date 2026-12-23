@@ -164,6 +164,7 @@ type Inventory struct {
 	projectionMachines []api.UserMachine
 	held               bool
 	failed             atomic.Bool
+	accountFailed      atomic.Bool // the last account read failed: the timer repeats it
 	warmed             bool
 	readAllAt          time.Time
 	completionAt       time.Time // guarded by completionMu
@@ -930,6 +931,7 @@ func (i *Inventory) publishAccount(stage func(func(context.Context)), readInbox 
 	var account *localapi.AccountStatus
 	var err error
 	stage(func(ctx context.Context) { account, err = source.ReadAccount(ctx, readInbox) })
+	i.accountFailed.Store(err != nil)
 	if err != nil {
 		return
 	}

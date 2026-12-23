@@ -81,12 +81,12 @@ const (
 	maxBackoff    = 30 * time.Second
 	responseLimit = 4 << 10
 	// A break in the stream this short (a server restart or a rollout) wakes only the consumers whose topics moved
-	// meanwhile; the others refresh once at a random time within recoverySpread, in case a request of theirs fell into
-	// it. Every machine of a restarted server refreshing everything at once was the largest load it ever saw. After a
-	// longer one (an outage, a laptop that slept) everybody refreshes at once.
-	shortBreak     = 20 * time.Second
-	shortSilence   = 2 * time.Minute
-	recoverySpread = 5 * time.Minute
+	// meanwhile: the first answer names every topic's stored generation, so a change made during the break is applied at
+	// once, and a consumer whose own request fell into it repeats that itself. Every machine refreshing everything after
+	// a restart, even spread over five minutes, was the largest load a server ever saw. After a longer break (an outage,
+	// a laptop that slept) everybody refreshes at once.
+	shortBreak   = 20 * time.Second
+	shortSilence = 2 * time.Minute
 )
 
 // ErrInvalid reports a Hub configured without what it needs.
@@ -255,12 +255,6 @@ func (h *Hub) Shutdown(ctx context.Context) error {
 func (h *Hub) run(ctx context.Context) {
 	backoff := time.Duration(0)
 	failing := false
-	var later *time.Timer // the refresh of everybody after a short break
-	defer func() {
-		if later != nil {
-			later.Stop()
-		}
-	}()
 	streak := errorreport.Streak{Component: "paperboat-daemon", Operation: "machine_events", Code: "control_request_failed"}
 	for ctx.Err() == nil {
 		topics, changed := h.snapshot()
@@ -318,12 +312,7 @@ func (h *Hub) run(ctx context.Context) {
 		}
 		if !short {
 			h.wakeAll()
-			continue
 		}
-		if later != nil {
-			later.Stop()
-		}
-		later = time.AfterFunc(time.Duration(jitterrand.Int64N(int64(recoverySpread))), h.wakeAll)
 	}
 }
 

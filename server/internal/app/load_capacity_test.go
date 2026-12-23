@@ -289,15 +289,7 @@ func (c *capacity) hold(ctx context.Context, index int, m fleetMachine) {
 		status, raw := c.machine(ctx, m, "events-wait", http.MethodPost, "/v1/machine-events/wait", func(string) any { return map[string]any{"topics": topics} })
 		if status == http.StatusOK || status == http.StatusNoContent {
 			c.backAt[index].CompareAndSwap(0, started.UnixNano())
-			if delay != 0 { // after a short break everything is refreshed once, later (machineevents.recoverySpread)
-				delay = 0
-				go func() {
-					sleepFor(ctx, rand.N(5*time.Minute))
-					c.hourly(ctx, m)
-					c.attach(ctx, m)
-					c.network(ctx, m)
-				}()
-			}
+			delay = 0 // after a short break only what moved is read again (machineevents.shortBreak)
 			var answer struct {
 				Topics map[string]int64 `json:"topics"`
 			}
