@@ -547,7 +547,7 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSnapshot(JNIEnv* env, jcla
                                          GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR,
                                          &background);
       if (style.flags & GHOSTTY_STYLE_FLAG_INVERSE) std::swap(foreground, background);
-      if (style.flags & GHOSTTY_STYLE_FLAG_FAINT) foreground = Blend(foreground, background, 155);
+      if (style.flags & GHOSTTY_STYLE_FLAG_FAINT) foreground = Blend(foreground, background, 128);
 
       uint32_t grapheme_count = 0;
       ghostty_render_state_row_cells_get(
