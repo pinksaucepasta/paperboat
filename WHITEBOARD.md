@@ -224,6 +224,13 @@ At launch: clear the rehearsal DB backups on coolify.
 ### Edge: send a WebSocket close frame when a preview stream ends (30 Nov)
 When an edge restarts or a carrier ends, visitors' WebSockets get a bare TCP close (EOF) with no close frame. Send 1001 (going away) on edge shutdown and 1011 when the carrier is lost, so clients can tell a restart from an error. Close frames are written only at upgrade time today (edge/internal/edgehttp/policy.go writeWebSocketClose). Most clients reconnect either way.
 
+### Disk per machine (23 Dec)
+Steady state for a Team machine active 4 h a day with 8 audit events: about 1,350 KB, so about 19,000 machines in the 26 GB a 40 GB
+host has left (row sizes measured, rows per machine assumed, 20 % free for vacuum). In KB, and what it could shrink to: audit log of
+a year 495 (packed already), finished operations of 7 days 153 (80 with 16-byte ids), usage per hour of 90 days 148 (50 with daily
+sums after 8 days, which loses the older hours), edge authorities 105 (60 with a hashed key), access sessions 94 (55 with 16-byte
+ids), ended previews 83 (50, the same way). All of it: about 26,000 machines. Decided: nothing now.
+
 ### Server log: the most frequent line left (23 Dec)
 Answered requests are no longer logged in production (failed and slow ones are). Of the 8,100 lines an hour that remain, 6,100 are
 `endpoint_route_removed` (runtimeattachment/service.go logRemovals), a diagnosis from November that also runs a query per pull with
