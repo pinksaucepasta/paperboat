@@ -117,6 +117,7 @@ function Terminals({ id, start, layout }: Props & { layout?: string }) {
               narrow={narrow}
               element={(pane) => info.get(pane)?.pane.element}
               onSizes={(path, sizes) => terminals.resize(tab.key, path, sizes)}
+              onDividerReleased={terminals.keyboardHere}
             />
           </div>
         ))}

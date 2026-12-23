@@ -3,11 +3,11 @@
 import {
   ArrowsOutIcon,
   CircleNotchIcon,
-  CornersOutIcon,
   ListIcon,
   LockSimpleIcon,
   PowerIcon,
   RecordIcon,
+  SquareIcon,
   SquareSplitHorizontalIcon,
   SquareSplitVerticalIcon,
   StopIcon,
@@ -182,7 +182,7 @@ function PaneActions() {
       )}
       {pane.zoom && (
         <Action label="Zoom pane" hint={names.zoom} pressed={!!pane.zoomed} onClick={pane.zoom}>
-          <CornersOutIcon />
+          <SquareIcon />
         </Action>
       )}
     </div>

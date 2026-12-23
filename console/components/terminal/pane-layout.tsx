@@ -32,6 +32,7 @@ export function PaneArea({
   narrow,
   element,
   onSizes,
+  onDividerReleased,
 }: {
   tab: Tab
   /** False under a tab that is not shown: its dividers must not answer the pointer. */
@@ -39,6 +40,8 @@ export function PaneArea({
   narrow: boolean
   element: Places["element"]
   onSizes: Places["onSizes"]
+  /** The pointer let go of a divider, which took the keyboard to be dragged. */
+  onDividerReleased: () => void
 }) {
   // On a narrow screen every pane has the whole room, so none is told a size nobody sees it at.
   if (narrow)
@@ -49,7 +52,11 @@ export function PaneArea({
   return (
     <>
       {/* The others keep their places, and so their sizes, while one is shown big. */}
-      <div className={cn("absolute inset-0", zoomed && "invisible")} inert={zoomed}>
+      <div
+        className={cn("absolute inset-0", zoomed && "invisible")}
+        inert={zoomed}
+        onPointerUp={() => document.activeElement?.matches('[data-slot="resizable-handle"]') && onDividerReleased()}
+      >
         <Branch
           // A change of shape builds the splits anew from the tree's sizes.
           key={shape(tab.tree)}
@@ -92,8 +99,9 @@ function Splits({ node, path, ...places }: { node: Split; path: number[] } & Pla
     >
       {node.children.map((child, index) => (
         <Fragment key={index}>
+          {/* Above the panes beside it, which would otherwise cover half of where it is pressed. */}
           {index > 0 && (
-            <ResizableHandle aria-label="Resize panes" disableDoubleClick onDoubleClick={() => even(index - 1)} />
+            <ResizableHandle aria-label="Resize panes" className="z-10" disableDoubleClick onDoubleClick={() => even(index - 1)} />
           )}
           <ResizablePanel id={String(index)} minSize={48}>
             <Branch node={child} path={[...path, index]} {...places} />

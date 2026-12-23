@@ -246,6 +246,12 @@ async function desktop() {
       expect(offered.length >= 1 && offered.length <= 3, { pane: pane.id, offered })
     }
     expect(seen.tickets.length === 3, seen.tickets)
+    // The keyboard is back in the terminal that had it.
+    const id = (await active(page)).id
+    const keys = await mark(page)
+    await page.keyboard.type("q")
+    await settle(page)
+    expect(JSON.stringify(await typed(page, keys)) === JSON.stringify({ [id]: "q" }), await typed(page, keys))
   })
   await step("a double click on the divider makes its two sides equal", async () => {
     await handle(page, "vertical").dblclick()
@@ -404,7 +410,12 @@ async function pictures() {
   for (const colorScheme of ["light", "dark"])
     for (const [width, options] of [[1280, { viewport: { width: 1280, height: 800 } }], [390, phone]]) {
       const { context, page } = await open({ ...options, colorScheme })
-      const shot = (what) => page.screenshot({ path: `${out}/${colorScheme}-${width}-${what}.png` })
+      // With the pointer out of the way, so no tooltip stays in the picture.
+      const shot = async (what) => {
+        if (width === 1280 && what !== "tooltip") await page.mouse.move(640, 600)
+        await settle(page)
+        await page.screenshot({ path: `${out}/${colorScheme}-${width}-${what}.png` })
+      }
       const split = async (item, count) => {
         if (width === 390) await fromMenu(page, item)
         else await page.getByRole("button", { name: item, exact: true }).click()
