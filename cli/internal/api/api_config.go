@@ -51,6 +51,10 @@ type ConfigMachineRule struct {
 	Branch       string `json:"branch"`
 	RepositoryID string `json:"repository_id"`
 	State        string `json:"state"`
+	// AllowOtherRepository false: the server refuses another repository for this machine.
+	AllowOtherRepository bool `json:"allow_other_repository"`
+	// ReadOnly: the team's GitHub connection reads the repository, and nothing is written to it.
+	ReadOnly bool `json:"read_only"`
 }
 
 type ConfigWarningFacts struct {

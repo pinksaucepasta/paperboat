@@ -223,6 +223,8 @@ var publicAPIMessages = map[string]string{
 	"update_required":                 "This Paperboat version is no longer supported. Run `pb update` to continue.",
 	"access_denied":                   "Access was denied. Sign in with an authorized account.",
 	"repository_unreachable":          "The config repository is gone, or GitHub no longer gives Paperboat access to it. Reconnect GitHub in the console, or choose another repository with `pb config sync apply --repository <repository>`.",
+	"repository_not_allowed":          "Your team's access policy chooses this machine's config repository. Run `pb config sync apply` without --repository and without pull or push in this machine's config-sync.jsonc.",
+	"repository_read_only":            "Machines only read a team's config repository. Set \"mode\": \"pull_only\" in this machine's config-sync.jsonc, or leave mode out, then run `pb config sync apply`.",
 	"ip_blocked":                      "Sign-in from this network is blocked. Contact Paperboat support and quote the reference shown with this error.",
 	"authorization_pending":           "Authorization is pending. Complete sign-in in the browser.",
 	"account_deletion_console_only":   "Deleting an account is done in the Paperboat console. Run `pb account delete` for the link.",

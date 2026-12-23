@@ -46,6 +46,7 @@ access_keys_per_tunnel
 access_keys_unavailable
 access_method
 access_mode
+access_policy
 access_refused
 access_revoked
 access_secret_ref
@@ -261,6 +262,7 @@ allow
 allow-sleep
 allow_only
 allow_or_deny
+allow_other_repository
 allow_private_access
 allow_sleep
 allowance
@@ -1132,6 +1134,7 @@ choose_different_hostname
 choose_different_match
 choose_private_or_team
 choose_repository
+chooses
 chosen
 chown
 chunk
@@ -1313,10 +1316,6 @@ config_compare_stale
 config_compare_unavailable
 config_conflict
 config_content_hash
-config_default_adopted
-config_default_changed
-config_default_deleted
-config_default_unadopted
 config_environment
 config_generation
 config_generation_before_rotation
@@ -1327,11 +1326,12 @@ config_path
 config_path_invalid
 config_provider_revoke
 config_provider_revoke_failed
-config_published
 config_repo_branch
 config_repo_name
 config_repo_provisioned
 config_repository
+config_repository_connected
+config_repository_disconnected
 config_revision_conflict
 config_secret_retention
 config_secret_retention_failed
@@ -1354,7 +1354,6 @@ configsync
 configurable
 configuration
 configuration_changed
-configuration_default_unavailable
 configuration_delta
 configuration_generation
 configuration_invalid
@@ -2805,6 +2804,7 @@ git
 git_for_windows
 github
 github_app_not_installed
+github_app_private_key
 github_client_id
 github_client_secret
 github_configured
@@ -2815,10 +2815,12 @@ github_link_expired
 github_link_other_account
 github_link_unavailable
 github_link_used
+github_not_connected
 github_oauth_failed
 github_oauth_tokens
 github_required
 github_scope_denied
+github_unavailable
 give
 given
 gives
@@ -6212,6 +6214,7 @@ regional_relay
 regional_wildcard_v1
 regionid
 regions
+regions_domains
 register
 register_network
 registered
@@ -6413,6 +6416,7 @@ reports
 repositories
 repository
 repository-scoped
+repository_admin_required
 repository_bindings
 repository_candidates_unavailable
 repository_contents_read
@@ -6421,8 +6425,11 @@ repository_credentials_required
 repository_id
 repository_ids
 repository_name
+repository_not_allowed
+repository_not_private
 repository_path
 repository_read_access_unavailable
+repository_read_only
 repository_selection
 repository_unavailable
 repository_unreachable
@@ -7717,9 +7724,9 @@ team_buckets
 team_ceiling
 team_changed
 team_config_defaults
+team_config_repositories
 team_create
 team_created
-team_default
 team_directory_group_roles
 team_entitlement_expiry
 team_entitlement_required
@@ -7758,6 +7765,9 @@ team_plan_required
 team_private_access_off
 team_receipt_smtp
 team_receipt_too_large
+team_repositories_unavailable
+team_repository
+team_repository_limit
 team_reserved
 team_resource_bindings
 team_retention_cleanup
@@ -8359,7 +8369,6 @@ update_observation_invalid
 update_observation_recorded
 update_observation_stale
 update_observation_unavailable
-update_pending
 update_platform_unpublished
 update_report_unavailable
 update_required
