@@ -18,7 +18,7 @@ import (
 
 // The machine list's two queries keep one plan for every account (db.InReadOnlySnapshotKeepingPlans). It has to serve the
 // extremes as well as a plan made for the values: one machine, a team of 2,000, and an account in 100 teams, beside 4,000 other
-// accounts' machines. Neither may read a whole table.
+// accounts' machines and 6,000 other teams. Neither may read a whole table.
 func TestMachineListKeptPlansServeTheExtremesOnPostgres(t *testing.T) {
 	_ = testStore(t) // migrated
 	// One connection, so the statements the service prepared can be explained on it.
@@ -73,6 +73,12 @@ func TestMachineListKeptPlansServeTheExtremesOnPostgres(t *testing.T) {
 	}
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation)
  SELECT owner_team_id,'machine',id,user_id,true,1 FROM paperboat.user_machines WHERE owner_team_id LIKE 'kp-%-'||$1`, s)
+	// The rest of the database: a table of a few hundred rows is rightly read whole.
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) SELECT 'kp-o'||g||'-'||$1::text,'kp_other'||(g%2000+1)||'_'||$1::text,1 FROM generate_series(1,6000) g`, s)
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) SELECT 'kp-o'||g||'-'||$1::text,'kp_other'||((g+7*n)%2000+1)||'_'||$1::text,1,'member',true
+ FROM generate_series(1,6000) g CROSS JOIN generate_series(1,5) n`, s)
+	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation)
+ SELECT 'kp-o'||g||'-'||$1::text,CASE WHEN n<=5 THEN 'machine' ELSE 'terminal_session' END,'kp_gone'||g||'_'||n||'_'||$1::text,'kp_other'||(g%2000+1)||'_'||$1::text,true,1 FROM generate_series(1,6000) g CROSS JOIN generate_series(1,10) n`, s)
 	exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest) SELECT team_id,1,'{}','sha256:test' FROM paperboat.teams WHERE team_id LIKE 'kp-%-'||$1`, s)
 	exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
  SELECT id,0,false,'all','','all_machines','','terminal',int4range(1,65536) FROM paperboat.workspace_policies WHERE team_id LIKE 'kp-%-'||$1`, s)
@@ -114,10 +120,10 @@ func TestMachineListKeptPlansServeTheExtremesOnPostgres(t *testing.T) {
 			{"access", `SELECT m.id,%CASE WHEN NOT $3::boolean THEN (m.owner_team_id%`, []any{list.account, ids, filter[1], filter[2]}},
 		} {
 			kept, keptScans := explainPrepared(t, store, "force_generic_plan", statement.like, statement.args)
-			fresh, _ := explainPrepared(t, store, "force_custom_plan", statement.like, statement.args)
+			fresh, freshScans := explainPrepared(t, store, "force_custom_plan", statement.like, statement.args)
 			t.Logf("%-36s %-7s kept %6.1f ms   fresh %6.1f ms (%.1f of it planning)", list.name, statement.name, kept[1], fresh[0]+fresh[1], fresh[0])
 			if len(keptScans) != 0 {
-				t.Errorf("%s, %s: the kept plan reads whole tables: %v", list.name, statement.name, keptScans)
+				t.Errorf("%s, %s: the kept plan reads whole tables: %v (a fresh one: %v)", list.name, statement.name, keptScans, freshScans)
 			}
 			if kept[1] > 3*(fresh[0]+fresh[1])+20 {
 				t.Errorf("%s, %s: the kept plan took %.1f ms, one made for the values %.1f ms", list.name, statement.name, kept[1], fresh[0]+fresh[1])
