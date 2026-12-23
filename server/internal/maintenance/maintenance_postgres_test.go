@@ -71,7 +71,7 @@ func TestEveryServerFollowsTheSwitch(t *testing.T) {
 				_ = s.ListenFor(ctx, 10*time.Second)
 			}
 		}()
-		go servernodes.Run(ctx, store, servernodes.Node{ID: id, Region: "mumbai", StartedAt: time.Now(), Maintenance: s.Mark, MaintenanceChanged: s.Changed}, func(error) {}, func() {})
+		go servernodes.Run(ctx, store, servernodes.Node{ID: id, Region: "mumbai", Version: "test", Commit: "test", StartedAt: time.Now(), Maintenance: s.Mark, MaintenanceChanged: s.Changed}, func(error) {}, func() {})
 	}
 	t.Cleanup(func() {
 		_, _ = store.Pool().Exec(context.Background(), `DELETE FROM paperboat.control_server_nodes WHERE id LIKE 'maintenance-%'`)

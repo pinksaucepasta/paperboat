@@ -21,7 +21,7 @@ type File struct {
 	Since time.Time `json:"since"`
 }
 
-// ErrNoDirectory: without a state directory a machine has no place for the file.
+// ErrNoDirectory means that a machine without a state directory has no place for the file.
 var ErrNoDirectory = errors.New("this server has no state directory (PAPERBOAT_STATE_DIRECTORY), so it cannot be put into maintenance without its database")
 
 // ReadFile returns the file in dir, or nil when there is none.
