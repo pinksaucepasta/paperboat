@@ -246,8 +246,9 @@ export function sendInboxFile(
         if (++lost > 10) throw new Error(`The connection to ${from.alias} was lost. It may still be sending; look in ${to.label}’s Inbox.`)
       }
     }
-    if (canceled || answer.state === "sent") return
-    if (answer.state !== "not_signed_in") throw new Error(inboxSendFailure(answer.error, from.alias, to.label))
+    if (canceled) return
+    if (answer.state === "failed") throw new Error(inboxSendFailure(answer.error, from.alias, to.label))
+    if (answer.state !== "not_signed_in") return
 
     onUpdate({ by: "page", fraction: 0 })
     const { etag, sha256, size } = answer

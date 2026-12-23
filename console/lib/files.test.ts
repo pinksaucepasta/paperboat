@@ -111,6 +111,29 @@ test("a machine signed in as somebody else or not at all leaves the file to the 
   expect(sent.released).toBe(1)
 })
 
+test("closing the page stops only what the page carries", async () => {
+  const closed = async (answer: object) => {
+    const log = { asks: 0, uploadsCanceled: 0, released: 0 }
+    let fail: (error: Error) => void = () => undefined
+    let close = () => undefined as void
+    const steps = {
+      request: async () => (log.asks++, answer),
+      piped: () => ({ failure: () => undefined, cancel: () => void log.released++ }),
+      upload: () => {
+        setTimeout(() => close(), 0)
+        return { done: new Promise((_, reject) => (fail = reject)), cancel: () => (log.uploadsCanceled++, fail(new Error("Upload canceled."))) }
+      },
+      wait: async () => close(),
+    } as unknown as Parameters<typeof sendInboxFile>[5]
+    const send = sendInboxFile(homelab, "personal", item("file_1", "report.pdf"), laptop, () => undefined, steps)
+    close = send.cancel
+    await send.done.catch(() => undefined)
+    return log
+  }
+  expect(await closed(sending)).toEqual({ asks: 2, uploadsCanceled: 0, released: 0 }) // the machine was told nothing: it goes on
+  expect(await closed({ state: "not_signed_in", sent: 0, size: 7, etag: "e1", sha256: "s1" })).toEqual({ asks: 1, uploadsCanceled: 1, released: 1 })
+})
+
 test("a refusal or a failure never changes the way of a send", async () => {
   for (const error of ["machine_offline", "authentication_required", undefined]) {
     const failed = await sendTo([sending, { state: "failed", sent: 50, size: 100, error }])
