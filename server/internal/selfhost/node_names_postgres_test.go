@@ -37,7 +37,7 @@ func (r *recordedNames) Reconcile(_ context.Context, d tunnelcert.DesiredAddress
 // required port answers on IPv4 and IPv6; a wrong name, a missing IPv6 or a closed port refuses it; a customer's node is
 // never named; a removed node's records are withdrawn.
 func TestGlobalNodeRecordsBeforeClaimPostgres(t *testing.T) {
-	f := newEnrollExpectFixture(t)
+	f := newEnrollFixture(t)
 	names := &recordedNames{published: map[string][]string{}, reconciled: map[string][]string{}, err: errors.New("provider down")}
 	f.service.Names = &NodeNames{DB: f.service.database, Domain: "nodes.example.test", Publisher: names}
 	const v6 = "2a01:4f9:c010::1"

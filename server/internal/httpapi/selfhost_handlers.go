@@ -57,7 +57,16 @@ func selfhostError(w http.ResponseWriter, r *http.Request, e error) {
 		writeLiveEdgeChange(w, r, live)
 		return
 	}
+	var join *selfhost.JoinError
+	if errors.As(e, &join) {
+		writeError(w, r, joinStatus(join.Code), join.Code, join.Message)
+		return
+	}
 	switch {
+	case expectedHTTPErrorOnly(e, selfhost.ErrServerNotFound):
+		status, code, message = 404, "server_not_found", "This server was not found. It may have been removed."
+	case expectedHTTPErrorOnly(e, selfhost.ErrServerExists):
+		status, code, message = 409, "server_exists", e.Error()
 	case expectedHTTPErrorOnly(e, selfhost.ErrInvalid):
 		status, code, message = 400, "invalid_request", e.Error()
 	case expectedHTTPErrorOnly(e, selfhost.ErrInstallationNotFound):
@@ -210,7 +219,7 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 		b, e = selfhostRead(w, r)
 		var in selfhost.EnrollRequest
 		if e == nil {
-			e = decodeEnrollRequest(b, &in)
+			e = selfhostDecodeStrict(b, &in)
 		}
 		if e == nil {
 			in.Scope = scope
@@ -218,17 +227,15 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 			checks, e = h.Service.CheckPorts(r.Context(), actor, in, operator)
 			out = map[string]any{"checks": checks}
 		}
-	case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/enrollments"):
+	case operator && r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/enrollments"):
 		var b []byte
 		b, e = selfhostRead(w, r)
 		var in selfhost.EnrollRequest
 		if e == nil {
-			e = decodeEnrollRequest(b, &in)
-		}
-		if operator {
-			in.Scope = scope
+			e = selfhostDecodeStrict(b, &in)
 		}
 		if e == nil {
+			in.Scope = scope
 			var list []selfhost.Installation
 			list, e = h.Service.Enroll(r.Context(), actor, in, operator)
 			out = map[string]any{"installations": list}
@@ -270,12 +277,6 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 				out, e = h.Service.RequestUpdate(r.Context(), actor, r.PathValue("installationID"), operator, target)
 			}
 		}
-	case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/verify-ingress"):
-		e = h.Service.VerifyIngressScoped(r.Context(), actor, r.PathValue("installationID"), operator)
-	case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/drain"):
-		out, e = h.drainOrResume(w, r, actor, operator, true)
-	case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/resume"):
-		out, e = h.drainOrResume(w, r, actor, operator, false)
 	case r.Method == "DELETE" && r.PathValue("installationID") != "":
 		e = h.Service.RemoveScoped(r.Context(), actor, r.PathValue("installationID"), operator)
 	case r.Method == "GET" && r.PathValue("capability") != "":
@@ -298,24 +299,6 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 		return
 	}
 	selfhostJSON(w, status, map[string]any{"data": out})
-}
-
-// drainOrResume reads {"move":bool} (drain) or {} (resume) and returns the installation.
-func (h *SelfhostHandlers) drainOrResume(w http.ResponseWriter, r *http.Request, actor string, operator, drain bool) (any, error) {
-	b, err := selfhostRead(w, r)
-	var in struct {
-		Move bool `json:"move"`
-	}
-	if err == nil {
-		err = selfhostDecode(b, &in)
-	}
-	if err != nil || (!drain && in.Move) {
-		return nil, selfhost.ErrInvalid
-	}
-	if drain {
-		return h.Service.DrainScoped(r.Context(), actor, r.PathValue("installationID"), operator, in.Move)
-	}
-	return h.Service.ResumeScoped(r.Context(), actor, r.PathValue("installationID"), operator)
 }
 
 func selfhostInventoryOptions(r *http.Request) (selfhost.InventoryOptions, error) {
@@ -381,18 +364,4 @@ func selfhostInventoryOptions(r *http.Request) (selfhost.InventoryOptions, error
 		return options, selfhost.ErrInvalid
 	}
 	return options, nil
-}
-
-// decodeEnrollRequest refuses unknown fields, and an expect_* field that is present but null or empty (omit it instead).
-func decodeEnrollRequest(body []byte, in *selfhost.EnrollRequest) error {
-	var raw map[string]json.RawMessage
-	if err := selfhostDecodeStrict(body, in); err != nil || json.Unmarshal(body, &raw) != nil {
-		return selfhost.ErrInvalid
-	}
-	for _, k := range []string{"expect_region", "expect_capability"} {
-		if v, ok := raw[k]; ok && (string(v) == "null" || string(v) == `""`) {
-			return selfhost.ErrInvalid
-		}
-	}
-	return nil
 }

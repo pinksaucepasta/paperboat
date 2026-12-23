@@ -63,7 +63,7 @@ func TestDeleteTeamRegionIgnoresAMembersOwnSameSlug(t *testing.T) {
 }
 
 func TestEnrollRefusesAnImplicitRegionNamedLikeAnother(t *testing.T) {
-	f := newEnrollExpectFixture(t)
+	f := newEnrollFixture(t)
 	owner := Scope{Kind: "account", ID: f.owner}
 	r, err := f.service.CreateRegion(f.t.Context(), f.owner, owner, "Home lab", "")
 	if err != nil {
@@ -74,7 +74,7 @@ func TestEnrollRefusesAnImplicitRegionNamedLikeAnother(t *testing.T) {
 	}
 	t.Cleanup(func() { f.exec(`DELETE FROM paperboat.selfhost_regions WHERE scope_id=$1`, f.owner) })
 	node := newFakeClaimNode(t, "Relay", fakeRelay("garage"))
-	if _, err = f.enroll(node, "", ""); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "rename that region") {
+	if _, err = f.enroll(node); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "rename that region") {
 		t.Fatalf("implicit region named like another: %v", err)
 	}
 	if f.installationCount(node) != 0 {
@@ -82,48 +82,19 @@ func TestEnrollRefusesAnImplicitRegionNamedLikeAnother(t *testing.T) {
 	}
 }
 
-func TestEnrollRefusesARemovedExpectedRegion(t *testing.T) {
-	f := newEnrollExpectFixture(t)
-	owner := Scope{Kind: "account", ID: f.owner}
-	r, err := f.service.CreateRegion(f.t.Context(), f.owner, owner, "Lab", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = f.service.DeleteRegion(f.t.Context(), f.owner, owner, r.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = f.enrollRaw(newFakeClaimNode(t, "Relay", fakeRelay(r.ID)), r.ID, "relay"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "was removed") {
-		t.Fatalf("claim for a removed region: %v", err)
-	}
-	// Claimed first, the region then cannot be removed; and a claim without an expectation still starts a region.
-	if _, err = f.service.CreateRegion(f.t.Context(), f.owner, owner, "Lab", ""); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { f.exec(`DELETE FROM paperboat.selfhost_regions WHERE scope_id=$1`, f.owner) })
-	if _, err = f.enrollRaw(newFakeClaimNode(t, "Relay 2", fakeRelay(r.ID)), r.ID, "relay"); err != nil {
-		t.Fatal(err)
-	}
-	if err = f.service.DeleteRegion(f.t.Context(), f.owner, owner, r.ID); !errors.Is(err, ErrRegionInUse) {
-		t.Fatalf("delete after the claim: %v", err)
-	}
-	if _, err = f.enroll(newFakeClaimNode(t, "Relay 3", fakeRelay("new-place")), "", ""); err != nil {
-		t.Fatalf("implicit region: %v", err)
-	}
-}
-
 func TestEnrollRefusesAKnownKeyWithOtherComponents(t *testing.T) {
-	f := newEnrollExpectFixture(t)
+	f := newEnrollFixture(t)
 	node := newFakeClaimNode(t, "Box", fakeRelay("box"))
-	if _, err := f.enroll(node, "", ""); err != nil {
+	if _, err := f.enroll(node); err != nil {
 		t.Fatal(err)
 	}
 	node.components = []Component{fakeEdge("box")}
-	if _, err := f.enroll(node, "", ""); !errors.Is(err, ErrUsed) {
+	if _, err := f.enroll(node); !errors.Is(err, ErrUsed) {
 		t.Fatalf("same key, another capability: %v", err)
 	}
 	other := f.user("other")
 	f.owner = other
-	if _, err := f.enroll(node, "", ""); !errors.Is(err, ErrUsed) {
+	if _, err := f.enroll(node); !errors.Is(err, ErrUsed) {
 		t.Fatalf("same key, another scope: %v", err)
 	}
 	if f.installationCount(node) != 1 {
