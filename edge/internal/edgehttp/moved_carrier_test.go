@@ -35,7 +35,8 @@ func TestSharedTLSNewVisitorOfMovedNameGoesToItsNewEdge(t *testing.T) {
 			}
 			registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 			defer registry.Close()
-			shared := newTestSharedTLSListener(t, raw, &takedownAuthority{denied: map[string]bool{match.Host: true}}, registry, func(string) bool { return false }, "")
+			held := func(string) bool { return true } // the name's carrier is attached here
+			shared := newSharedTLSListener(raw, &takedownAuthority{}, registry, held, "", held, nil, nil)
 			shared.moved = func(string) bool { return test.moved }
 			dir := &startingDir{seed: make(chan struct{})}
 			close(dir.seed)
