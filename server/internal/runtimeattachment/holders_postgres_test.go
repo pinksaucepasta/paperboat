@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 )
 
@@ -63,17 +64,25 @@ func previewHost(tag string, i int) string {
 func (f *agentFixture) previews(t *testing.T, tag string, n int) {
 	t.Helper()
 	ids := `SELECT $1::text||'_'||g AS id, g FROM generate_series(1,$2::int) g`
-	f.exec(t, `INSERT INTO preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline)
-SELECT i.id,'https://'||replace($1::text,'_','-')||'-'||i.g||'.preview.example.test',$3,$3,$4,'owner_session_endpoint','foreground','http','127.0.0.1:3000','team',now()+interval '10 minutes' FROM (`+ids+`) i`, tag, n, f.account, f.machine)
-	f.exec(t, `INSERT INTO endpoints(id,kind,account_id,agent_machine_id,access_mode,lifetime,preview_lease_id) SELECT i.id,'preview',$3,$4,'team','lease',i.id FROM (`+ids+`) i`, tag, n, f.account, f.machine)
-	f.exec(t, `INSERT INTO endpoint_routes(id,endpoint_id,hostname,protocol) SELECT i.id,i.id,replace($1::text,'_','-')||'-'||i.g||'.preview.example.test','http' FROM (`+ids+`) i`, tag, n)
+	f.leases(t, f.machine, tag, n)
+	f.exec(t, `INSERT INTO endpoints(id,kind,account_id,agent_machine_id,access_mode,lifetime,tunnel_id) SELECT 'lease_'||i.id,'lease',$3,$4,'team','lease',i.id FROM (`+ids+`) i`, tag, n, f.account, f.machine)
+	f.exec(t, `INSERT INTO endpoint_routes(id,endpoint_id,hostname,protocol) SELECT i.id,'lease_'||i.id,replace($1::text,'_','-')||'-'||i.g||'.preview.example.test','http' FROM (`+ids+`) i`, tag, n)
+}
+
+// leases creates n temporary tunnels of machine, tag_1 to tag_n on previewHost(tag, 1..n), without endpoints.
+func (f *agentFixture) leases(t *testing.T, machine, tag string, n int) {
+	t.Helper()
+	f.exec(t, `WITH i AS (SELECT $1::text||'_'||g AS id, replace($1::text,'_','-')||'-'||g AS label FROM generate_series(1,$2::int) g),
+ made AS (INSERT INTO tunnels(id,account_id,name,access_mode,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id)
+  SELECT id,$3,label,'team','endpoint_'||overlay(overlay(gen_random_uuid()::text PLACING '4' FROM 15) PLACING '8' FROM 20),'https://'||label||'.preview.example.test',$4,$3 FROM i)
+INSERT INTO tunnel_leases(tunnel_id,owner_machine_id,owner_session_id,owner_session_kind,lease_deadline) SELECT id,$4,'owner_session','foreground',now()+interval '10 minutes' FROM i`, tag, n, f.account, machine)
 }
 
 // serve assigns the previews of tag to node, observed ready or not.
 func (f *agentFixture) serve(t *testing.T, tag string, n int, node, epoch, session string, ready bool) {
 	t.Helper()
 	f.exec(t, `INSERT INTO endpoint_edge_assignments(route_id,endpoint_id,edge_node_id,edge_process_epoch,carrier_session_id,generation,observed_ready,observed_at)
-SELECT $1::text||'_'||g,$1::text||'_'||g,$3,$4,$5,1,$6,now() FROM generate_series(1,$2::int) g`, tag, n, node, epoch, session, ready)
+SELECT $1::text||'_'||g,'lease_'||$1::text||'_'||g,$3,$4,$5,1,$6,now() FROM generate_series(1,$2::int) g`, tag, n, node, epoch, session, ready)
 }
 
 // allHolders pages the whole snapshot the way an edge does, checking every page's bound.
@@ -214,7 +223,7 @@ func TestHoldersPagesAcrossMoreThan4096Names(t *testing.T) {
 	f.previews(t, tag, 5000)
 	f.serve(t, tag, 5000, f.node, "epoch_endpoint", sessionA, true)
 	f.serve(t, tag, 5000, f.backupNode, "epoch_backup", sessionB, true)
-	for _, table := range []string{"preview_leases", "endpoints", "endpoint_routes", "endpoint_edge_assignments"} {
+	for _, table := range []string{"tunnel_leases", "endpoints", "endpoint_routes", "endpoint_edge_assignments"} {
 		f.exec(t, "ANALYZE "+table) // the planner needs the sizes the bulk insert just made, as production's autovacuum gives it
 	}
 	first, cancel := context.WithTimeout(f.ctx, 10*time.Second)
@@ -372,23 +381,25 @@ VALUES($1,$2,$1,5,'http','managed',$3,NULL,'http','127.0.0.1:1','not_applicable'
 	}
 }
 
-// alias adds a preview domain (a custom-domain alias) to the preview lease previewID, in the given certificate state.
-func (f *agentFixture) alias(t *testing.T, domainID, previewID, hostname, matchType, certificateState string) {
+// alias adds a custom domain to the temporary tunnel tunnelID, in the given certificate state.
+func (f *agentFixture) alias(t *testing.T, domainID, tunnelID, hostname, matchType, certificateState string) {
 	t.Helper()
 	ws := strings.ReplaceAll(uuid.NewString(), "-", "")
 	f.exec(t, `INSERT INTO workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_"+ws, f.account, ws+".example.test")
-	f.exec(t, `INSERT INTO preview_domains(id,account_id,preview_id,preview_generation,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_reference,certificate_state,caa_state,conflict_state,workspace_domain_id)
-SELECT $1,$2,p.id,p.generation,$3,$4,$1,$3,'managed','cert-'||$1,$5,'ready','clear',$7 FROM preview_leases p WHERE p.id=$6`, domainID, f.account, hostname, matchType, certificateState, previewID, "wsd_"+ws)
+	f.exec(t, `INSERT INTO tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,tls_verification,created_by_actor_id,updated_by_actor_id)
+SELECT $2,id,'default','http','managed',substr(stable_endpoint,9),'http','127.0.0.1:3000','not_applicable',account_id,account_id FROM tunnels WHERE id=$1 ON CONFLICT DO NOTHING`, tunnelID, testutil.LeasedTunnel{ID: tunnelID}.Route())
+	f.exec(t, `INSERT INTO tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_reference,certificate_state,caa_state,conflict_state,workspace_domain_id)
+VALUES($1,$2,$6,$8,$3,$4,$1,$3,'managed','cert-'||$1,$5,'ready','clear',$7)`, domainID, f.account, hostname, matchType, certificateState, tunnelID, "wsd_"+ws, testutil.LeasedTunnel{ID: tunnelID}.Route())
 }
 
-// TestPreviewAliasHolderSeeded: the ready custom-domain aliases of a preview (exact and one-label wildcard) are held by the
-// preview's carrier node exactly like its own hostname; an alias whose certificate is not ready, one of a preview whose
-// route its edge has not observed ready, and one of an expired preview are not.
-func TestPreviewAliasHolderSeeded(t *testing.T) {
+// TestTemporaryTunnelDomainHolderSeeded: the ready custom domains of a temporary tunnel (exact and one-label wildcard) are held by the
+// tunnel's carrier node exactly like its own hostname; an alias whose certificate is not ready, one of a tunnel whose
+// route its edge has not observed ready, and one of an expired tunnel are not.
+func TestTemporaryTunnelDomainHolderSeeded(t *testing.T) {
 	f := newAgentFixture(t, "holdalias")
 	f.manage(t, f.node)
 	t.Cleanup(func() {
-		_, _ = f.database.SQL().ExecContext(f.ctx, `DELETE FROM preview_domains WHERE account_id=$1`, f.account)
+		_, _ = f.database.SQL().ExecContext(f.ctx, `DELETE FROM tunnel_domains WHERE account_id=$1`, f.account)
 	})
 	session := f.carrier(t, f.node, "epoch_endpoint", true, "")
 	dns := dash(f.prefix)
@@ -397,7 +408,7 @@ func TestPreviewAliasHolderSeeded(t *testing.T) {
 		f.previews(t, tag, 1)
 		f.serve(t, tag, 1, f.node, "epoch_endpoint", session, tag != waiting)
 	}
-	f.exec(t, `UPDATE preview_leases SET created_at=now()-interval '2 minutes', lease_deadline=now()-interval '1 minute' WHERE id=$1`, expired+"_1")
+	f.exec(t, `UPDATE tunnel_leases SET lease_deadline=now()-interval '1 minute' WHERE tunnel_id=$1`, expired+"_1")
 	exact, wild := "app-"+dns+".example.test", "wild-"+dns+".example.test"
 	f.alias(t, "exact_"+f.prefix, ok+"_1", exact, "exact", "ready")
 	f.alias(t, "wild_"+f.prefix, ok+"_1", "*."+wild, "one_label_wildcard", "ready")
@@ -410,7 +421,7 @@ func TestPreviewAliasHolderSeeded(t *testing.T) {
 		previewHost(ok, 1): {f.node}, exact: {f.node}, nodemesh.WildcardKey(wild): {f.node},
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Fatalf("holders = %v, want %v: ready aliases of the live preview only", got, want)
+		t.Fatalf("holders = %v, want %v: ready domains of the live tunnel only", got, want)
 	}
 }
 

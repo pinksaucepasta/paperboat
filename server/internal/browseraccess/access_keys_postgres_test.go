@@ -174,31 +174,28 @@ func TestAccessKeyEndsWithItsCreatorsRightPostgres(t *testing.T) {
 	}
 }
 
-// A quick tunnel's key goes on working when it is made permanent, at both while an edge still serves the preview.
-func TestAccessKeyMovesWithAPermanentPreviewPostgres(t *testing.T) {
+// A temporary tunnel's key goes on working when the tunnel is made permanent, on both routes while both serve.
+func TestAccessKeyStaysWhenATunnelIsMadeLastingPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
 	f.pro()
-	id, host := f.preview("keymove", "private", "")
-	key := f.key(f.owner, "preview", id, "hook")
-	if _, err := f.useKey(key.Secret, host, "preview", id, id); err != nil {
+	id, host := f.leased("keymove", "private", "")
+	key := f.key(f.owner, "tunnel", id, "hook")
+	if _, err := f.useKey(key.Secret, host, "tunnel", id, id); err != nil {
 		t.Fatal(err)
 	}
-	tunnel, err := f.makePermanent(f.owner, id, "kept", "key-move-"+f.suffix)
-	if err != nil {
+	if err := f.makeLasting(f.owner, id, "kept", "key-move-"+f.suffix); err != nil {
 		t.Fatal(err)
 	}
-	route := f.text(`SELECT id FROM paperboat.tunnel_routes WHERE tunnel_id=$1`, tunnel)
-	if _, err := f.useKey(key.Secret, host, "tunnel", tunnel, route); err != nil {
-		t.Fatalf("on the tunnel: %v", err)
+	for _, route := range []string{id, leasedRoute(id)} {
+		if _, err := f.useKey(key.Secret, host, "tunnel", id, route); err != nil {
+			t.Fatalf("on route %s: %v", route, err)
+		}
 	}
-	if _, err := f.useKey(key.Secret, host, "preview", id, id); err != nil {
-		t.Fatalf("on the preview an edge still serves: %v", err)
-	}
-	if keys, err := f.svc.ListAccessKeys(f.ctx, f.owner, "tunnel", tunnel); err != nil || len(keys) != 1 {
+	if keys, err := f.svc.ListAccessKeys(f.ctx, f.owner, "tunnel", id); err != nil || len(keys) != 1 {
 		t.Fatalf("the tunnel's keys = %+v, %v", keys, err)
 	}
-	f.exec(`UPDATE paperboat.preview_leases SET terminal_state='stopped',stopped_at=now() WHERE id=$1`, id)
-	if _, err := f.useKey(key.Secret, host, "tunnel", tunnel, route); err != nil {
-		t.Fatalf("after the preview ended: %v", err)
+	f.exec(`UPDATE paperboat.tunnels SET generation=generation+1 WHERE id=$1`, id) // ends the temporary route
+	if _, err := f.useKey(key.Secret, host, "tunnel", id, leasedRoute(id)); err != nil {
+		t.Fatalf("after the temporary route ended: %v", err)
 	}
 }

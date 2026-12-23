@@ -75,7 +75,7 @@ func TestActivationPostgres(t *testing.T) {
 			`DELETE FROM lazy_activations WHERE policy_id IN (SELECT id FROM lazy_access_policies WHERE account_id=$1)`,
 			`DELETE FROM lazy_access_policies WHERE account_id=$1`,
 			`DELETE FROM lazy_runtime_owners WHERE account_id=$1`,
-			`DELETE FROM preview_leases WHERE account_id=$1`,
+			`DELETE FROM tunnels WHERE account_id=$1`,
 			`DELETE FROM user_machines WHERE user_id=$1`,
 			`DELETE FROM operations WHERE account_id=$1`,
 			`DELETE FROM users WHERE id=$1 AND NOT EXISTS(SELECT 1 FROM audit_events WHERE actor_user_id=$1)`,
@@ -163,8 +163,8 @@ func TestActivationPostgres(t *testing.T) {
 	if err != nil || !activationCurrent {
 		t.Fatal("current activation denied")
 	}
-	// Machines with preview serving disabled use the exact live lazy binding, without
-	// receiving general preview management or general preview capability.
+	// Machines with tunnel hosting disabled use the exact live lazy binding, without
+	// receiving general tunnel management or the general tunnel capability.
 	authorityStore, e := previewtunnelstore.New(database)
 	if e != nil {
 		t.Fatal(e)
@@ -265,7 +265,7 @@ func TestActivationPostgres(t *testing.T) {
 		t.Fatal("dispatch not reached within activation deadline")
 	}
 	var userDeadline time.Time
-	if err = database.SQL().QueryRowContext(ctx, `SELECT user_deadline FROM preview_leases WHERE id=$1`, preview).Scan(&userDeadline); err != nil {
+	if err = database.SQL().QueryRowContext(ctx, `SELECT expires_at FROM tunnels WHERE id=$1`, preview).Scan(&userDeadline); err != nil {
 		t.Fatal(err)
 	}
 	// PostgreSQL stores microseconds: the lease may differ from the nanosecond authority deadline only by that rounding.
@@ -298,7 +298,7 @@ func TestActivationPostgres(t *testing.T) {
 	cleanupDeadline = cleanupDeadline.Add(-time.Second)
 	for {
 		var active bool
-		if err = database.SQL().QueryRowContext(ctx, `SELECT terminal_state='active' FROM preview_leases WHERE id=$1`, preview).Scan(&active); err != nil {
+		if err = database.SQL().QueryRowContext(ctx, `SELECT end_reason IS NULL FROM tunnel_leases WHERE tunnel_id=$1`, preview).Scan(&active); err != nil {
 			t.Fatal(err)
 		}
 		var state string
@@ -334,7 +334,7 @@ func TestActivationPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec(`UPDATE lazy_activations SET state='ready',preview_id=$2,policy_generation=$3,boot_id=$4 WHERE policy_id=$1`, p.ID, created.Preview.ID, p.Generation, newer.BootID)
+	exec(`UPDATE lazy_activations SET state='ready',tunnel_id=$2,policy_generation=$3,boot_id=$4 WHERE policy_id=$1`, p.ID, created.Preview.ID, p.Generation, newer.BootID)
 	if _, err = leases.Reconcile(ctx, "task27_fixture_"+suffix, "reconcile_current_"+suffix, "reconcile_current_"+suffix); err != nil {
 		t.Fatal(err)
 	}

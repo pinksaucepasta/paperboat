@@ -34,8 +34,7 @@ func TestPublisherWorkspaceOwnershipOnPostgres(t *testing.T) {
 	ids := []string{"workspace-pa-" + f.suffix, "workspace-pb-" + f.suffix, "workspace-personal-" + f.suffix}
 	previewID := "workspace-preview-" + f.suffix
 	t.Cleanup(func() {
-		exec(`DELETE FROM paperboat.preview_leases WHERE id=$1`, previewID)
-		exec(`DELETE FROM paperboat.tunnels WHERE id=ANY($1::text[])`, ids)
+		exec(`DELETE FROM paperboat.tunnels WHERE id=ANY($1::text[])`, append(ids, previewID))
 		exec(`DELETE FROM paperboat.managed_hostnames WHERE resource_id=ANY($1::text[])`, append(ids, previewID))
 		exec(`DELETE FROM paperboat.billing_workspaces WHERE team_id=ANY($1::text[])`, []string{teamA, teamB})
 		exec(`DELETE FROM paperboat.teams WHERE team_id=ANY($1::text[])`, []string{teamA, teamB})
@@ -135,7 +134,7 @@ func TestPublisherWorkspaceOwnershipOnPostgres(t *testing.T) {
    (SELECT count(*) FROM paperboat.operations),
    (SELECT count(*) FROM paperboat.audit_events),
    (SELECT count(*) FROM paperboat.tunnels),
-   (SELECT count(*) FROM paperboat.preview_leases),
+   (SELECT count(*) FROM paperboat.tunnel_leases),
    (SELECT count(*) FROM paperboat.managed_hostnames),
    (SELECT count(*) FROM paperboat.team_resource_bindings),
    (SELECT count(*) FROM paperboat.team_resource_grants),

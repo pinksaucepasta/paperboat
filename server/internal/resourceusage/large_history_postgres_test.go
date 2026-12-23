@@ -49,10 +49,10 @@ func TestLargeHistoryFullPageAnswersWithinTheConsoleDeadlinePostgres(t *testing.
 	const resources, events = 201, 1000
 	// One machine owns every resource, each resource has a relay and an edge path, and every event is 1 byte up, 2 down.
 	exec(`WITH paths AS MATERIALIZED (
- SELECT r,m,bandwidth_path_key($2,'preview','r'||lpad(r::text,3,'0'),'','m_'||$1,m,'managed','node','','name','machine','node') id FROM generate_series(1,$4::int) r, (VALUES ('edge'),('relay')) v(m)
+ SELECT r,m,bandwidth_path_key($2,'tunnel','r'||lpad(r::text,3,'0'),'','m_'||$1,m,'managed','node','','name','machine','node') id FROM generate_series(1,$4::int) r, (VALUES ('edge'),('relay')) v(m)
 ), added AS (
  INSERT INTO bandwidth_paths(id,last_seen,workspace_id,resource_kind,resource_id,resource_route_id,machine_id,mode,hosting,node_id,actor_account_id,resource_name,machine_name,node_name)
- SELECT id,current_date,$2,'preview','r'||lpad(r::text,3,'0'),'','m_'||$1,m,'managed','node','','name','machine','node' FROM paths
+ SELECT id,current_date,$2,'tunnel','r'||lpad(r::text,3,'0'),'','m_'||$1,m,'managed','node','','name','machine','node' FROM paths
 ) INSERT INTO bandwidth_events(operation,path_id,workspace_hash,machine_hash,upload_bytes,download_bytes,interval_start,interval_end)
 SELECT bandwidth_key($1||'-'||r||'-'||n),id,hashtextextended($2,0),hashtextextended('m_'||$1,0),1,2,
  $3::timestamptz-make_interval(secs=>n+1),$3::timestamptz-make_interval(secs=>n)

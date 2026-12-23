@@ -158,7 +158,7 @@ func TestPlatformDNSChallengeTargetWritesAuthorizationNameDirectly(t *testing.T)
 	}
 }
 
-func TestPlatformWildcardDomainRejectsRouteAndLeaseIdentity(t *testing.T) {
+func TestPlatformWildcardDomainRejectsRouteAndTunnelIdentity(t *testing.T) {
 	base := Domain{
 		ID: PlatformRuntimeTargetID, AccountID: PlatformAccountID,
 		TargetKind: TargetPlatformWildcard, Hostname: "*.tunnels.example.test",
@@ -171,7 +171,6 @@ func TestPlatformWildcardDomainRejectsRouteAndLeaseIdentity(t *testing.T) {
 	for name, invalid := range map[string]Domain{
 		"route":    func() Domain { value := base; value.RouteID = "route_platform"; return value }(),
 		"tunnel":   func() Domain { value := base; value.TunnelID = "tunnel_platform"; return value }(),
-		"lease":    func() Domain { value := base; value.PreviewID = "preview_platform"; return value }(),
 		"strategy": func() Domain { value := base; value.Strategy = StrategyWildcard; return value }(),
 	} {
 		if err := invalid.Validate(); !errors.Is(err, ErrInvalid) {

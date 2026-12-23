@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
 // TestPostgresTransferToPersonal: the way back from transfer_to_team. The machine keeps its id and
@@ -186,7 +187,7 @@ func TestPostgresTransferToPersonal(t *testing.T) {
 	if err = act(owner, orphan, "transfer_to_personal", "orphan"); !errors.Is(err, ErrMachineOwnerLeft) {
 		t.Fatalf("enroller left the team: %v", err)
 	}
-	// Team-owned previews or tunnels on the machine block it.
+	// Team-owned tunnels on the machine block it.
 	tunnel := "tp_tunnel_" + suffix
 	if _, err = store.SQL().ExecContext(ctx, `WITH endpoint AS (SELECT gen_random_uuid()::text AS id) INSERT INTO paperboat.tunnels(id,account_id,owner_team_id,name,desired_state,access_mode,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) SELECT $1,$2,$4,'team-tunnel','paused','team','endpoint_'||id,'https://'||id||'.example.test',$3,$2 FROM endpoint`, tunnel, enroller, machine, team); err != nil {
 		t.Fatal(err)
@@ -197,14 +198,12 @@ func TestPostgresTransferToPersonal(t *testing.T) {
 	if _, err = store.SQL().ExecContext(ctx, `DELETE FROM paperboat.tunnels WHERE id=$1`, tunnel); err != nil {
 		t.Fatal(err)
 	}
-	preview := "tp_preview_" + suffix
-	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.preview_leases(owner_session_kind,id,endpoint,account_id,owner_team_id,actor_id,owner_machine_id,owner_session_id,target_scheme,target_address,access_mode,lease_deadline) VALUES('foreground',$1,$5,$2,$3,$2,$4,'tp-owner-session','http','127.0.0.1:3000','team',now()+interval '1 hour')`, preview, enroller, team, machine, "https://tp-preview-"+suffix+".preview.example.test"); err != nil {
-		t.Fatal(err)
+	leased := "tp_leased_" + suffix
+	testutil.LeasedTunnel{ID: leased, Host: "tp-leased-" + strings.ReplaceAll(suffix, "_", "-") + ".tunnels.example.test", Account: enroller, Team: team, Machine: machine, AccessMode: "team"}.Insert(t, store.SQL())
+	if err = act(owner, machine, "transfer_to_personal", "leased"); !errors.Is(err, ErrMachineTeamResources) {
+		t.Fatalf("temporary team tunnel on the machine: %v", err)
 	}
-	if err = act(owner, machine, "transfer_to_personal", "previewed"); !errors.Is(err, ErrMachineTeamResources) {
-		t.Fatalf("team preview on the machine: %v", err)
-	}
-	if _, err = store.SQL().ExecContext(ctx, `DELETE FROM paperboat.preview_leases WHERE id=$1`, preview); err != nil {
+	if _, err = store.SQL().ExecContext(ctx, `DELETE FROM paperboat.tunnels WHERE id=$1`, leased); err != nil {
 		t.Fatal(err)
 	}
 	// A personal machine of the same account already named like it blocks it, as in the other direction.

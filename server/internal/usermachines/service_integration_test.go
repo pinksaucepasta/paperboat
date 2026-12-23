@@ -1071,7 +1071,7 @@ func TestRepeatedPairingPreservesExplicitCapabilitiesAndInstallationAuthority(t 
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_entitlements (id,user_id,provider_subscription_id,product_code,state,seat_quantity,allowance_bytes,current_period_start,current_period_end) VALUES ($1,$2,$3,'connected-test','active',1,1048576,now()-interval '1 hour',now()+interval '1 hour')`, "ume_client_pairing_host_"+suffix, userID, "sub_client_pairing_host_"+suffix); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines (id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,runtime_versions,configured_capabilities,public_identity_key,installation_generation) VALUES ($1,$2,$3,'linux','amd64','/workspace','offline','occupied','{}',ARRAY['file_receive','preview_launch','terminal_host','session_host','keep_awake'],$4,2)`, machineID, userID, environmentID, publicKey); err != nil {
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines (id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,runtime_versions,configured_capabilities,public_identity_key,installation_generation) VALUES ($1,$2,$3,'linux','amd64','/workspace','offline','occupied','{}',ARRAY['file_receive','tunnel_host','terminal_host','session_host','keep_awake'],$4,2)`, machineID, userID, environmentID, publicKey); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_environments (id,workspace_id,owner_user_id,desired_state) VALUES ($1,$2,$3,'active')`, environmentID, machineID, userID); err != nil {
@@ -2756,7 +2756,7 @@ func TestMachineControlInitialReplayRotatesAfterExpiryWithoutCrossMachineCollisi
 	}
 	insertMachine := func(id, env string, key ed25519.PublicKey) {
 		t.Helper()
-		_, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines (id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,configured_capabilities,observed_capabilities,public_identity_key,installation_generation) VALUES ($1,$2,$3,'windows','amd64','C:\workspace','offline','occupied',ARRAY['file_receive','preview_launch']::text[],ARRAY[]::text[],$4,3)`, id, userID, env, base64.RawURLEncoding.EncodeToString(key))
+		_, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines (id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,configured_capabilities,observed_capabilities,public_identity_key,installation_generation) VALUES ($1,$2,$3,'windows','amd64','C:\workspace','offline','occupied',ARRAY['file_receive','tunnel_host']::text[],ARRAY[]::text[],$4,3)`, id, userID, env, base64.RawURLEncoding.EncodeToString(key))
 		if err != nil {
 			t.Fatal(err)
 		}

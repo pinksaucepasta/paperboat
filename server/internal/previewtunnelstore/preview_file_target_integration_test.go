@@ -50,7 +50,7 @@ func TestPreviewFileTargetOnPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities) VALUES($1,$2,$1,'linux','amd64','/workspace','online',true,ARRAY['preview_launch']::text[])`, machine, owner); err != nil {
+	if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities) VALUES($1,$2,$1,'linux','amd64','/workspace','online',true,ARRAY['tunnel_host']::text[])`, machine, owner); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {

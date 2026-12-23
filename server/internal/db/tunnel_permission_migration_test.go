@@ -14,7 +14,7 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-// Migration 840 turns the stored preview permission into the tunnel one: a deny on previews becomes a deny on tunnels, an
+// Migration 841 turns the stored preview permission into the tunnel one: a deny on previews becomes a deny on tunnels, an
 // allow on previews alone gives nothing, the stricter default access wins, and nobody may do more on a machine than before.
 func TestTunnelPermissionMigrationWidensNothing(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_MIGRATION_TEST_DATABASE_DSN")
@@ -59,8 +59,8 @@ func TestTunnelPermissionMigrationWidensNothing(t *testing.T) {
 		exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,owner_team_id) VALUES($1,$2,$1,$3,'linux','amd64','/w','online','occupied',true,$4)`, m+s, owner, m, team)
 		exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, team, m+s, owner)
 	}
-	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,desired_state,access_mode,generation,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES('tun'||$1,$2,'kept','active','public',1,'ep'||$1,'https://pb-'||$1||'.example.test','both'||$1,$2)`, s, owner)
-	exec(`INSERT INTO paperboat.preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline) VALUES('pv'||$1,'https://pb-'||$1||'.example.test',$2,$2,'both'||$1,'s','foreground','http','127.0.0.1:1','public',now()+interval '1 hour')`, s, owner)
+	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,desired_state,access_mode,generation,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES('tun'||$1,$2,'kept','active','public',1,'endpoint_'||overlay(overlay(gen_random_uuid()::text PLACING '4' FROM 15) PLACING '8' FROM 20),'https://pb-'||$1||'.example.test','both'||$1,$2)`, s, owner)
+	exec(`INSERT INTO paperboat.preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline) VALUES('pv'||$1,'https://pv-'||$1||'.example.test',$2,$2,'both'||$1,'s','foreground','http','127.0.0.1:1','public',now()+interval '1 hour')`, s, owner)
 	exec(`INSERT INTO paperboat.preview_handovers(preview_id,tunnel_id,policy_generation) VALUES('pv'||$1,'tun'||$1,1)`, s)
 
 	source := `{
@@ -100,7 +100,7 @@ FROM (VALUES('only','preview_manage'),('some','preview_manage'),('some','exec'))
 	exec(`CREATE TABLE before_access AS SELECT a.id AS actor, m.id AS machine, cap, paperboat.machine_capability_allowed(a.id,m.id,cap) AS allowed
 FROM paperboat.users a CROSS JOIN paperboat.user_machines m CROSS JOIN unnest(ARRAY['exec','files','preview_manage','tunnel_manage']) cap`)
 
-	if err = goose.UpToContext(ctx, store.SQL(), migrationsDir, 840); err != nil {
+	if err = goose.UpToContext(ctx, store.SQL(), migrationsDir, 842); err != nil {
 		t.Fatal(err)
 	}
 	var got string

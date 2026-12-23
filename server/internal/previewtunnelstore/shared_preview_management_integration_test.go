@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 	"os"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -65,9 +66,9 @@ func TestExistingSharedPreviewManagementOnPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner)
 	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$2,'active','team-pro',2,now()-interval '1 hour',now()+interval '1 hour')`, "bw_"+suffix, team)
 	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, team, owner, member)
-	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities) VALUES($1,$2,$1,'linux','amd64','/workspace','online',true,ARRAY['preview_launch']::text[])`, machine, owner)
+	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities) VALUES($1,$2,$1,'linux','amd64','/workspace','online',true,ARRAY['tunnel_host']::text[])`, machine, owner)
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, team, machine, owner)
-	teamstest.SetMachineAccess(t, database, team, machine, member, "preview_manage")
+	teamstest.SetMachineAccess(t, database, team, machine, member, "tunnel_manage")
 	now := time.Now().UTC()
 	created, err := store.CreatePreviewLeaseV1(ctx, CreatePreviewLeaseV1Input{
 		OperationID: "op_pm_" + suffix, LeaseID: "prv_pm_" + suffix, AuditEventID: "aud_pm_" + suffix, AccountID: owner, ActorID: owner, ActorType: "user", OwnerMachineID: machine, OwnerSessionID: "session_" + suffix, OwnerSessionKind: "foreground",
@@ -94,12 +95,12 @@ func TestExistingSharedPreviewManagementOnPostgres(t *testing.T) {
 	if _, err := store.StopPreviewLeaseV1(ctx, stop); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("withdrawn grant after resolution: %v", err)
 	}
-	teamstest.SetMachineAccess(t, database, team, machine, member, "preview_manage")
-	exec(`UPDATE paperboat.preview_leases SET access_mode='public' WHERE id=$1`, created.Lease.ID)
+	teamstest.SetMachineAccess(t, database, team, machine, member, "tunnel_manage")
+	exec(`UPDATE paperboat.tunnels SET access_mode='public' WHERE id=$1`, created.Lease.ID)
 	if _, err := store.ResolvePreviewManagementAccountV1(ctx, member, created.Lease.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("public management from machine grant: %v", err)
 	}
-	exec(`UPDATE paperboat.preview_leases SET access_mode='private' WHERE id=$1`, created.Lease.ID)
+	exec(`UPDATE paperboat.tunnels SET access_mode='private' WHERE id=$1`, created.Lease.ID)
 	exec(`UPDATE paperboat.user_machines SET owner_team_id=$1 WHERE id=$2`, team, machine)
 	if _, err := store.ResolvePreviewManagementAccountV1(ctx, owner, created.Lease.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("team owner without use grant: %v", err)
@@ -133,7 +134,7 @@ func checkPreviewAccessChange(t *testing.T, ctx context.Context, store *Store, d
 	}
 	exec(`INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,expires_at) VALUES('ts_'||$1::text,$2,'hash_'||$1::text,'csrf_'||$1::text,now()+interval '1 hour')`, "grant_"+preview, owner)
 	exec(`INSERT INTO paperboat.browser_access_sessions(grant_id,token_hash,account_id,hostname,resource_kind,resource_id,resource_generation,preview_owner_session_id,owner_account_id,access_mode,trusted_session_id,trusted_session_version,trusted_session_expires_at,issued_at,last_seen_at,absolute_expires_at,expires_at,route_id,viewer_policy_generation)
-VALUES($1::text,sha256(convert_to($1::text,'UTF8')),$2,'pm.preview.example.test','preview',$3,1,'session',$2,'private','ts_'||$1::text,1,now()+interval '1 hour',now(),now(),now()+interval '1 hour',now()+interval '1 hour',$3,1)`, "grant_"+preview, owner, preview)
+VALUES($1::text,sha256(convert_to($1::text,'UTF8')),$2,'pm.preview.example.test','tunnel',$3,1,'session',$2,'private','ts_'||$1::text,1,now()+interval '1 hour',now(),now(),now()+interval '1 hour',now()+interval '1 hour','rte_'||$3::text||'_default',1)`, "grant_"+preview, owner, preview)
 	set := func(asker, mode, event string) (PreviewLeaseRecord, error) {
 		return store.SetPreviewAccessV1(ctx, SetPreviewAccessV1Input{ManagementAccountID: asker, AccountID: owner, PreviewID: preview, AccessMode: mode,
 			AuditEventID: event + preview, ActorID: asker, ActorType: "user", CorrelationID: "cor_" + preview, RequestID: "req_" + preview, Now: now})
@@ -141,8 +142,8 @@ VALUES($1::text,sha256(convert_to($1::text,'UTF8')),$2,'pm.preview.example.test'
 	open := func() (sessions, audits int, endpoint string) {
 		t.Helper()
 		if err := database.Pool().QueryRow(ctx, `SELECT (SELECT count(*) FROM paperboat.browser_access_sessions WHERE resource_id=$1 AND revoked_at IS NULL),
-(SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='preview.access_changed'),
-(SELECT access_mode FROM paperboat.endpoints WHERE preview_lease_id=$1)`, preview).Scan(&sessions, &audits, &endpoint); err != nil {
+(SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='tunnel.access_changed'),
+(SELECT access_mode FROM paperboat.endpoints WHERE tunnel_id=$1)`, preview).Scan(&sessions, &audits, &endpoint); err != nil {
 			t.Fatal(err)
 		}
 		return sessions, audits, endpoint

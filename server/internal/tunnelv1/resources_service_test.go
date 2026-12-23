@@ -55,8 +55,6 @@ type fakeResourceRepository struct {
 
 	tunnelLogs     []dbsqlc.ListTunnelLogsV1Row
 	tunnelLogsErr  error
-	previewLogs    []dbsqlc.TunnelLogEntry
-	previewLogsErr error
 	lastLogAccount string
 	lastLogScope   string
 	lastLogAfter   int64

@@ -188,20 +188,6 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_"+suffix, "trk03-"+suffix+"@e
 		t.Fatalf("duplicate route name error = %v, want ErrConflict", err)
 	}
 
-	preview, err := store.CreatePreviewLease(ctx, dbsqlc.CreatePreviewLeaseParams{
-		ID: "prv_" + suffix, Endpoint: "https://" + suffix + ".preview.example.test", AccountID: accountID,
-		ActorID: accountID, OwnerMachineID: create.HostID, OwnerSessionID: "ses_" + suffix, OwnerSessionKind: "foreground",
-		TargetScheme: "http", TargetAddress: "127.0.0.1:3000", AccessMode: "public",
-		LeaseDeadline: now.Add(time.Minute), AllocationState: "pending", EdgeState: "pending",
-		OriginState: "unknown", Now: now,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if preview.TerminalState != "active" || preview.OwnerSessionID == "" {
-		t.Fatalf("invalid foreground preview lease: %#v", preview)
-	}
-
 	snapshot1 := []byte("{\n  \"routes\": [], \"generation\": 1\n}")
 	canonical1 := []byte(`{"generation":1,"routes":[]}`)
 	hash1 := sha256.Sum256(canonical1)
@@ -248,7 +234,7 @@ FROM paperboat.tunnel_config_generations WHERE tunnel_id=$1`, created.Tunnel.ID)
 	if err := database.SQL().QueryRowContext(ctx, `
 SELECT count(*) FROM information_schema.columns
 WHERE table_schema='paperboat'
-  AND table_name IN ('tunnels','tunnel_routes','tunnel_domains','preview_leases','tunnel_config_generations','operations')
+  AND table_name IN ('tunnels','tunnel_routes','tunnel_domains','tunnel_leases','tunnel_config_generations','operations')
   AND (column_name LIKE '%private_key%' OR column_name LIKE '%password%' OR column_name IN ('token','secret','credential_ciphertext'))`).Scan(&forbiddenColumns); err != nil {
 		t.Fatal(err)
 	}

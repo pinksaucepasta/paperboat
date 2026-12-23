@@ -48,7 +48,7 @@ func TestForegroundPreviewSurvivesAnOfflineOwnerOnPostgres(t *testing.T) {
 	// owner is applied to the machine after the lease exists (create needs an online owner).
 	create := func(name, kind string, userDeadline *time.Time, owner string) fixture {
 		machine := "machine_" + name + "_" + suffix
-		if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities) VALUES ($1,$2,$3,'linux','amd64','/workspace','online',true,ARRAY['preview_launch']::text[])`, machine, accountID, "env_"+machine); err != nil {
+		if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities) VALUES ($1,$2,$3,'linux','amd64','/workspace','online',true,ARRAY['tunnel_host']::text[])`, machine, accountID, "env_"+machine); err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
@@ -70,7 +70,7 @@ func TestForegroundPreviewSurvivesAnOfflineOwnerOnPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		// The last renew was 20 minutes ago, past every grace.
-		if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.preview_leases SET owner_last_seen_at=$2 WHERE id=$1`, created.Lease.ID, now.Add(-20*time.Minute)); err != nil {
+		if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnel_leases SET last_renewed_at=$2 WHERE tunnel_id=$1`, created.Lease.ID, now.Add(-20*time.Minute)); err != nil {
 			t.Fatal(err)
 		}
 		var ownerSQL string
@@ -94,7 +94,7 @@ func TestForegroundPreviewSurvivesAnOfflineOwnerOnPostgres(t *testing.T) {
 		return fixture{machine: machine, lease: created.Lease}
 	}
 	lapse := func(f fixture) {
-		if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.preview_leases SET created_at=$2::timestamptz-interval '2 hours', lease_deadline=$2 WHERE id=$1`, f.lease.ID, now.Add(-time.Minute)); err != nil {
+		if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnel_leases SET lease_deadline=$2 WHERE tunnel_id=$1`, f.lease.ID, now.Add(-time.Minute)); err != nil {
 			t.Fatal(err)
 		}
 	}

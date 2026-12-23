@@ -42,7 +42,7 @@ func TestBackgroundPreviewKeepsItsURLThroughALongerOwnerGraceOnPostgres(t *testi
 		t.Fatal(err)
 	}
 	machine := "machine_bg_" + suffix
-	if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities,updated_at) VALUES ($1,$2,$3,'linux','amd64','/workspace','online',true,ARRAY['preview_launch']::text[],now()-interval '1 hour')`, machine, accountID, "env_"+machine); err != nil {
+	if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities,updated_at) VALUES ($1,$2,$3,'linux','amd64','/workspace','online',true,ARRAY['tunnel_host']::text[],now()-interval '1 hour')`, machine, accountID, "env_"+machine); err != nil {
 		t.Fatal(err)
 	}
 	defer func() {
@@ -66,7 +66,7 @@ func TestBackgroundPreviewKeepsItsURLThroughALongerOwnerGraceOnPostgres(t *testi
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.preview_leases SET owner_last_seen_at=$2 WHERE id=$1`, created.Lease.ID, now.Add(-2*time.Minute)); err != nil {
+		if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnel_leases SET last_renewed_at=$2 WHERE tunnel_id=$1`, created.Lease.ID, now.Add(-2*time.Minute)); err != nil {
 			t.Fatal(err)
 		}
 		return created.Lease
@@ -76,10 +76,10 @@ func TestBackgroundPreviewKeepsItsURLThroughALongerOwnerGraceOnPostgres(t *testi
 	background := create("background", "local_lease", &deadline)
 	stale := create("stale", "local_lease", &deadline)
 	// A foreground owner that is online is judged on the long grace too (its machine may only be asleep).
-	if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.preview_leases SET owner_last_seen_at=$2 WHERE id=$1`, foreground.ID, now.Add(-10*time.Minute)); err != nil {
+	if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnel_leases SET last_renewed_at=$2 WHERE tunnel_id=$1`, foreground.ID, now.Add(-10*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.preview_leases SET owner_last_seen_at=$2 WHERE id=$1`, stale.ID, now.Add(-10*time.Minute)); err != nil {
+	if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnel_leases SET last_renewed_at=$2 WHERE tunnel_id=$1`, stale.ID, now.Add(-10*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	result, err := store.ReconcilePreviewLeasesV1(ctx, ReconcilePreviewLeasesV1Input{

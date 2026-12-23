@@ -40,7 +40,7 @@ func TestPreviewHostHeaderOnPostgres(t *testing.T) {
 	if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.users (id, workos_subject, primary_email, status) VALUES ($1, $2, $3, 'active')`, owner, "workos_"+owner, owner+"@example.test"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities) VALUES($1,$2,$1,'linux','amd64','/workspace','online',true,ARRAY['preview_launch']::text[])`, machine, owner); err != nil {
+	if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities) VALUES($1,$2,$1,'linux','amd64','/workspace','online',true,ARRAY['tunnel_host']::text[])`, machine, owner); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -73,8 +73,5 @@ func TestPreviewHostHeaderOnPostgres(t *testing.T) {
 	}
 	if _, err := store.CreatePreviewLeaseV1(ctx, input("bad", "unix", "/tmp/app.sock", sql.NullString{String: "app.example.test", Valid: true})); err == nil {
 		t.Fatal("a unix target took a host header")
-	}
-	if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.preview_leases SET target_scheme='unix', target_address='/tmp/x.sock' WHERE id=$1`, created.Lease.ID); err == nil {
-		t.Fatal("the database let a host header ride on a unix target")
 	}
 }

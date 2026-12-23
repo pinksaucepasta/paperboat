@@ -7,17 +7,17 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"strings"
 	"testing"
 	"time"
+
+	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
 )
 
 type fakeTunnelRepository struct {
-	preview          PreviewSource
 	countCalls       int
 	managementOwner  string
 	managementShared bool
@@ -118,11 +118,11 @@ func (f *fakeTunnelRepository) SettleAddressMoves(context.Context, AddressSettle
 	return nil
 }
 
-func (f *fakeTunnelRepository) PreviewSource(context.Context, string, string) (PreviewSource, error) {
-	return f.preview, nil
+func (f *fakeTunnelRepository) MakeLasting(context.Context, LastingRecord) (MutationRecord, error) {
+	return MutationRecord{}, errors.New("not used")
 }
 
-func (f *fakeTunnelRepository) SettlePreviewHandovers(context.Context, time.Time) error { return nil }
+func (f *fakeTunnelRepository) SettleLasting(context.Context, time.Time) error { return nil }
 
 func (f *fakeTunnelRepository) ViewFacts(context.Context, string, []string) (ViewFacts, error) {
 	return ViewFacts{AddressChanges: f.addressChanges}, nil

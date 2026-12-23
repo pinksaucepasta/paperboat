@@ -1,11 +1,13 @@
 package runtimeattachment
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -20,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/privateaccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
 // PLAN 3a step 1: a preview endpoint is served over the agent's runtime carriers. Its route is
@@ -45,6 +48,41 @@ func (f *agentFixture) exec(t *testing.T, query string, args ...any) {
 	}
 }
 
+// lease creates a temporary tunnel of the fixture's machine and registers its endpoint.
+func (f *agentFixture) lease(t *testing.T, l testutil.LeasedTunnel) {
+	t.Helper()
+	f.leaseRows(t, &l)
+	f.registerLease(t, l)
+}
+
+func (f *agentFixture) leaseRows(t *testing.T, l *testutil.LeasedTunnel) {
+	t.Helper()
+	l.Account, l.Machine, l.Deadline = f.account, f.machine, time.Now().Add(10*time.Minute)
+	l.Insert(t, f.database.SQL())
+}
+
+func (f *agentFixture) registerLease(t *testing.T, l testutil.LeasedTunnel) {
+	t.Helper()
+	if err := f.database.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
+		return endpoints.RegisterLeaseTx(ctx, tx, endpoints.Lease{TunnelID: l.ID, AccountID: f.account, AgentMachineID: f.machine, AccessMode: cmp.Or(l.AccessMode, "public"), Endpoint: "https://" + l.Host})
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *agentFixture) endLease(t *testing.T, id string) {
+	t.Helper()
+	if err := f.database.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
+		n, err := endpoints.EndLeasesTx(ctx, tx, []string{id}, "stopped", time.Now().UTC())
+		if err == nil && n != 1 {
+			err = fmt.Errorf("ended %d tunnels, want 1", n)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func newAgentFixture(t *testing.T, name string) *agentFixture {
 	t.Helper()
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
@@ -65,7 +103,7 @@ func newAgentFixture(t *testing.T, name string) *agentFixture {
 	prefix := name + "_" + strings.ReplaceAll(time.Now().UTC().Format("150405.000000000"), ".", "")
 	f := &agentFixture{database: database, ctx: ctx, prefix: prefix, account: prefix + "_account", machine: prefix + "_machine", env: prefix + "_env", route: prefix + "_route", node: prefix + "_edge", backupNode: prefix + "_zbackup"}
 	t.Cleanup(func() {
-		for _, query := range []string{`DELETE FROM endpoints WHERE agent_machine_id=$1`, `DELETE FROM tunnels WHERE created_by_host_id=$1`, `DELETE FROM preview_leases WHERE owner_machine_id=$1`, `DELETE FROM runtime_carrier_attachments WHERE machine_id=$1`} {
+		for _, query := range []string{`DELETE FROM endpoints WHERE agent_machine_id=$1`, `DELETE FROM tunnels WHERE created_by_host_id=$1`, `DELETE FROM runtime_carrier_attachments WHERE machine_id=$1`} {
 			_, _ = database.SQL().ExecContext(ctx, query, f.machine)
 		}
 		_, _ = database.SQL().ExecContext(ctx, `DELETE FROM control_routes WHERE id=$1`, f.route)
@@ -105,24 +143,19 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 	f := newAgentFixture(t, "endpoint")
 	database, ctx, prefix := f.database, f.ctx, f.prefix
 	account, machine, node, backupNode := f.account, f.machine, f.node, f.backupNode
-	lease := prefix + "_preview"
+	lease := prefix + "_lease"
+	endpoint := "lease_" + lease
 	host := strings.ReplaceAll(prefix, "_", "-") + ".preview.example.test"
 	exec := func(query string, args ...any) {
 		t.Helper()
 		f.exec(t, query, args...)
 	}
-	exec(`INSERT INTO preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline)
-VALUES($1,$2,$3,$3,$4,'owner_session_endpoint','foreground','http','127.0.0.1:3000','team',now()+interval '10 minutes')`, lease, "https://"+host, account, machine)
-	if err := database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		return endpoints.RegisterPreviewTx(ctx, tx, endpoints.Preview{LeaseID: lease, AccountID: account, AgentMachineID: machine, AccessMode: "team", Endpoint: "https://" + host})
-	}); err != nil {
-		t.Fatal(err)
-	}
+	f.lease(t, testutil.LeasedTunnel{ID: lease, Host: host, Session: "owner_session_endpoint", AccessMode: "team"})
 	service, proof, request, edge := f.service, f.proof, f.request, f.edge
 	capable := []string{runtimewire.CapabilityEndpoints}
 	assignments := func() map[string]string {
 		t.Helper()
-		rows, err := database.SQL().QueryContext(ctx, `SELECT edge_node_id,desired||'/'||observed_ready FROM endpoint_edge_assignments WHERE endpoint_id=$1`, lease)
+		rows, err := database.SQL().QueryContext(ctx, `SELECT edge_node_id,desired||'/'||observed_ready FROM endpoint_edge_assignments WHERE endpoint_id=$1`, endpoint)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -144,7 +177,7 @@ VALUES($1,$2,$3,$3,$4,'owner_session_endpoint','foreground','http','127.0.0.1:30
 	}
 	served := func() []string {
 		t.Helper()
-		rows, err := database.SQL().QueryContext(ctx, `SELECT edge_node_id||'/'||state FROM preview_routes WHERE preview_id=$1 AND endpoint ORDER BY 1`, lease)
+		rows, err := database.SQL().QueryContext(ctx, `SELECT edge_node_id||'/'||CASE WHEN origin_ready THEN 'ready' ELSE 'edge_ready' END FROM leased_tunnel_routes WHERE tunnel_id=$1 ORDER BY 1`, lease)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -181,23 +214,18 @@ VALUES($1,$2,$3,$3,$4,'owner_session_endpoint','foreground','http','127.0.0.1:30
 	// A preview created while the agent already holds both carriers is assigned to both, the same assignments the full
 	// reconcile derives, without running it (it read every live lease of the agent: F21-168).
 	lease2, host2 := prefix+"_lease2", strings.ReplaceAll(prefix, "_", "-")+"-two.preview.example.test"
-	exec(`INSERT INTO preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline)
-VALUES($1,$2,$3,$3,$4,'owner_session_endpoint','foreground','http','127.0.0.1:3001','team',now()+interval '10 minutes')`, lease2, "https://"+host2, account, machine)
-	if err := database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		return endpoints.RegisterPreviewTx(ctx, tx, endpoints.Preview{LeaseID: lease2, AccountID: account, AgentMachineID: machine, AccessMode: "team", Endpoint: "https://" + host2})
-	}); err != nil {
-		t.Fatal(err)
-	}
+	f.lease(t, testutil.LeasedTunnel{ID: lease2, Host: host2, Session: "owner_session_endpoint", Target: "127.0.0.1:3001", AccessMode: "team"})
+	endpoint2 := "lease_" + lease2
 	generations := func() string {
 		t.Helper()
 		var out string
-		if err := database.SQL().QueryRowContext(ctx, `SELECT coalesce(string_agg(endpoint_id||'/'||edge_node_id||'/'||desired||'/'||observed_ready||'/'||generation,',' ORDER BY endpoint_id,edge_node_id),'') FROM endpoint_edge_assignments WHERE endpoint_id IN ($1,$2)`, lease, lease2).Scan(&out); err != nil {
+		if err := database.SQL().QueryRowContext(ctx, `SELECT coalesce(string_agg(endpoint_id||'/'||edge_node_id||'/'||desired||'/'||observed_ready||'/'||generation,',' ORDER BY endpoint_id,edge_node_id),'') FROM endpoint_edge_assignments WHERE endpoint_id IN ($1,$2)`, endpoint, endpoint2).Scan(&out); err != nil {
 			t.Fatal(err)
 		}
 		return out
 	}
 	afterCreate := generations()
-	if want := 4; strings.Count(afterCreate, ",")+1 != want || !strings.Contains(afterCreate, lease2+"/"+node+"/active/false/") || !strings.Contains(afterCreate, lease2+"/"+backupNode+"/active/false/") {
+	if want := 4; strings.Count(afterCreate, ",")+1 != want || !strings.Contains(afterCreate, endpoint2+"/"+node+"/active/false/") || !strings.Contains(afterCreate, endpoint2+"/"+backupNode+"/active/false/") {
 		t.Fatalf("assignments after creating a preview on a machine with two carriers = %s", afterCreate)
 	}
 	if err := database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return endpoints.ReconcileAgentTx(ctx, tx, machine) }); err != nil {
@@ -206,10 +234,7 @@ VALUES($1,$2,$3,$3,$4,'owner_session_endpoint','foreground','http','127.0.0.1:30
 	if afterReconcile := generations(); afterReconcile != afterCreate {
 		t.Fatalf("the full reconcile changed what creating the preview assigned:\n%s\n%s", afterCreate, afterReconcile)
 	}
-	exec(`DELETE FROM endpoint_edge_assignments WHERE endpoint_id=$1`, lease2)
-	exec(`DELETE FROM endpoint_routes WHERE endpoint_id=$1`, lease2)
-	exec(`DELETE FROM endpoints WHERE id=$1`, lease2)
-	exec(`DELETE FROM preview_leases WHERE id=$1`, lease2)
+	exec(`DELETE FROM tunnels WHERE id=$1`, lease2)
 	// No edge has advertised endpoints yet: nothing is served.
 	if a.EndpointsServed {
 		t.Fatal("endpoints served before any edge admitted them")
@@ -274,7 +299,7 @@ VALUES($1,$2,$3,$3,$4,'owner_session_endpoint','foreground','http','127.0.0.1:30
 	assignmentVersions := func() string {
 		t.Helper()
 		var v string
-		if err := database.SQL().QueryRowContext(ctx, `SELECT string_agg(edge_node_id||'='||xmin::text, ',' ORDER BY edge_node_id) FROM endpoint_edge_assignments WHERE endpoint_id=$1`, lease).Scan(&v); err != nil {
+		if err := database.SQL().QueryRowContext(ctx, `SELECT string_agg(edge_node_id||'='||xmin::text, ',' ORDER BY edge_node_id) FROM endpoint_edge_assignments WHERE endpoint_id=$1`, endpoint).Scan(&v); err != nil {
 			t.Fatal(err)
 		}
 		return v
@@ -333,7 +358,7 @@ VALUES($1,$2,$3,$3,$4,'owner_session_endpoint','foreground','http','127.0.0.1:30
 	exec(`UPDATE control_tunnel_nodes SET last_heartbeat_at=now() WHERE id=$1`, node)
 	// Served only where observed: DNS and browser access can never name the unobserved edge.
 	if got := served(); len(got) != 1 || got[0] != node+"/edge_ready" {
-		t.Fatalf("preview_routes = %v, want only %s/edge_ready", got, node)
+		t.Fatalf("routes = %v, want only %s/edge_ready", got, node)
 	}
 	// Ready means every live edge holding the route serves it (paperboat.endpoint_route_ready, the tunnels' rule):
 	// both edges answer the wildcard name and do not forward, so one serving edge is not ready.
@@ -366,7 +391,7 @@ VALUES($1,$2,$3,$3,$4,'owner_session_endpoint','foreground','http','127.0.0.1:30
 	// window of a carrier that has only just been assigned.
 	exec(`UPDATE runtime_carrier_attachments SET ever_ready=false,attached_at=now() WHERE machine_id=$1 AND edge_node_id=$2`, f.machine, backupNode)
 	var skewedReady bool
-	if err := database.SQL().QueryRowContext(ctx, `SELECT paperboat.endpoint_route_ready(er.id,now()+interval '1 minute',true) FROM endpoint_routes er WHERE er.endpoint_id=$1`, lease).Scan(&skewedReady); err != nil {
+	if err := database.SQL().QueryRowContext(ctx, `SELECT paperboat.endpoint_route_ready(er.id,now()+interval '1 minute',true) FROM endpoint_routes er WHERE er.id=$1`, lease).Scan(&skewedReady); err != nil {
 		t.Fatal(err)
 	}
 	if skewedReady {
@@ -376,33 +401,33 @@ VALUES($1,$2,$3,$3,$4,'owner_session_endpoint','foreground','http','127.0.0.1:30
 	// No carrier up anywhere past the window (no edge counts): not ready, never vacuously ready.
 	// (A carrier going down clears its routes' observed_ready, as Observe does.)
 	exec(`UPDATE runtime_carrier_attachments SET ready=false,attached_at=now()-interval '1 minute' WHERE machine_id=$1`, f.machine)
-	exec(`UPDATE endpoint_edge_assignments SET observed_ready=false WHERE endpoint_id=$1`, lease)
+	exec(`UPDATE endpoint_edge_assignments SET observed_ready=false WHERE route_id=$1`, lease)
 	if err := gate(); !errors.Is(err, endpoints.ErrNotServing) {
 		t.Fatalf("readiness with no carrier up = %v, want not serving", err)
 	}
 	exec(`UPDATE runtime_carrier_attachments SET ready=true,attached_at=now() WHERE machine_id=$1`, f.machine)
-	exec(`UPDATE endpoint_edge_assignments SET observed_ready=true,observed_at=now() WHERE endpoint_id=$1 AND edge_node_id=$2`, lease, node)
+	exec(`UPDATE endpoint_edge_assignments SET observed_ready=true,observed_at=now() WHERE route_id=$1 AND edge_node_id=$2`, lease, node)
 	exec(`UPDATE control_tunnel_nodes SET drain_deadline=now()+interval '1 hour' WHERE id=$1`, backupNode)
 	if err := gate(); err != nil {
 		t.Fatalf("readiness waited for a draining edge: %v", err)
 	}
 	exec(`UPDATE control_tunnel_nodes SET drain_deadline=NULL WHERE id=$1`, backupNode)
-	exec(`UPDATE endpoint_edge_assignments SET observed_ready=true,observed_at=now() WHERE endpoint_id=$1 AND edge_node_id=$2`, lease, backupNode)
+	exec(`UPDATE endpoint_edge_assignments SET observed_ready=true,observed_at=now() WHERE endpoint_id=$1 AND edge_node_id=$2`, endpoint, backupNode)
 	if err := gate(); err != nil {
 		t.Fatalf("readiness with every live edge serving = %v", err)
 	}
-	exec(`UPDATE endpoint_edge_assignments SET observed_ready=false WHERE endpoint_id=$1 AND edge_node_id=$2`, lease, backupNode)
-	exec(`UPDATE preview_leases SET origin_state='ready',ready_at=now() WHERE id=$1`, lease)
+	exec(`UPDATE endpoint_edge_assignments SET observed_ready=false WHERE endpoint_id=$1 AND edge_node_id=$2`, endpoint, backupNode)
+	exec(`UPDATE tunnel_leases SET origin_state='ready',ready_at=now() WHERE tunnel_id=$1`, lease)
 	if got := served(); len(got) != 1 || got[0] != node+"/ready" {
-		t.Fatalf("preview_routes after origin ready = %v", got)
+		t.Fatalf("routes after origin ready = %v", got)
 	}
 	// The app stopping does not withdraw the route: the preview shows origin_unavailable, not a
 	// pending route ("connecting"), and the app's health stays in origin_state.
-	exec(`UPDATE preview_leases SET origin_state='down' WHERE id=$1`, lease)
+	exec(`UPDATE tunnel_leases SET origin_state='down' WHERE tunnel_id=$1`, lease)
 	if got := served(); len(got) != 1 || got[0] != node+"/ready" {
-		t.Fatalf("preview_routes while the app is down = %v, want %s/ready", got, node)
+		t.Fatalf("routes while the app is down = %v, want %s/ready", got, node)
 	}
-	exec(`UPDATE preview_leases SET origin_state='ready' WHERE id=$1`, lease)
+	exec(`UPDATE tunnel_leases SET origin_state='ready' WHERE tunnel_id=$1`, lease)
 	// A managed preview's route is pending until EVERY live edge serves it: the wildcard answers with all of them
 	// and edges do not forward, so a visitor may land on any live edge.
 	store, err := previewtunnelstore.New(database)
@@ -430,9 +455,9 @@ VALUES($1,$2,$3,$3,$4,'owner_session_endpoint','foreground','http','127.0.0.1:30
 		}
 	}
 	agree(true, "a preview served by one of two live edges")
-	exec(`UPDATE endpoint_edge_assignments SET observed_ready=true,observed_at=now() WHERE endpoint_id=$1 AND edge_node_id=$2`, lease, backupNode)
+	exec(`UPDATE endpoint_edge_assignments SET observed_ready=true,observed_at=now() WHERE endpoint_id=$1 AND edge_node_id=$2`, endpoint, backupNode)
 	agree(false, "a preview served by every live edge")
-	// A private preview served by both edges has one preview_routes row per edge; the grant for the edge the
+	// A private preview served by both edges has one route row per edge; the grant for the edge the
 	// agent's carrier is on must bind that edge's row, never the other one (macOS: wrong_route, 2026-11-05).
 	resolver, err := privateaccess.NewPreviewRouteResolver(database)
 	if err != nil {
@@ -447,7 +472,7 @@ VALUES($1,$2,$3,$3,$4,'owner_session_endpoint','foreground','http','127.0.0.1:30
 			}
 		}
 	}
-	exec(`UPDATE endpoint_edge_assignments SET observed_ready=false WHERE endpoint_id=$1 AND edge_node_id=$2`, lease, backupNode)
+	exec(`UPDATE endpoint_edge_assignments SET observed_ready=false WHERE endpoint_id=$1 AND edge_node_id=$2`, endpoint, backupNode)
 	exec(`UPDATE control_tunnel_nodes SET drain_deadline=now()+interval '1 hour' WHERE id=$1`, backupNode)
 	agree(false, "a drained edge")
 	exec(`UPDATE control_tunnel_nodes SET drain_deadline=NULL WHERE id=$1`, backupNode)
@@ -463,7 +488,7 @@ VALUES($1,$2,$3,$3,$4,'owner_session_endpoint','foreground','http','127.0.0.1:30
 	cli, credential := prefix+"_cli", prefix+"_inspector"
 	exec(`INSERT INTO cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,$1,'endpoint test','desktop','test',ARRAY['machines:connect'],'active',now(),now())`, cli, account)
 	exec(`INSERT INTO inspector_credentials(credential_id,token_hash,account_id,owner_account_id,resource_kind,resource_id,route_id,action,resource_generation,route_generation,target_generation,issued_at,expires_at,native_cli_session_id,native_machine_id,native_machine_generation)
-SELECT $1::text,sha256(convert_to($1::text,'UTF8')),$2,$2,'preview',$3,$3,'inspect',x.route_generation,x.route_generation,x.route_generation,now(),now()+interval '5 minutes',$4,$5,1 FROM preview_routes x WHERE x.preview_id=$3 AND x.endpoint`, credential, account, lease, cli, machine)
+SELECT $1::text,sha256(convert_to($1::text,'UTF8')),$2,$2,'tunnel',$3,'rte_'||$3||'_default','inspect',t.generation,r.generation,r.generation,now(),now()+interval '5 minutes',$4,$5,1 FROM tunnels t JOIN tunnel_routes r ON r.tunnel_id=t.id WHERE t.id=$3::text`, credential, account, lease, cli, machine)
 	admitted := func() bool {
 		t.Helper()
 		var n int
@@ -473,29 +498,36 @@ SELECT $1::text,sha256(convert_to($1::text,'UTF8')),$2,$2,'preview',$3,$3,'inspe
 		return n == 1
 	}
 	if !admitted() {
-		t.Fatal("native inspector credential for an endpoint-route preview has no network admission")
+		t.Fatal("native inspector credential for a temporary tunnel has no network admission")
 	}
+	// A new name or access mode of the tunnel does not cut an open inspector; the end of its lease does.
+	exec(`UPDATE tunnels SET generation=generation+1 WHERE id=$1`, lease)
+	if !admitted() {
+		t.Fatal("a change of the tunnel cut its open inspector")
+	}
+	exec(`UPDATE tunnel_leases SET lease_deadline=now()-interval '1 second' WHERE tunnel_id=$1`, lease)
+	if admitted() {
+		t.Fatal("inspector admission outlived the lease")
+	}
+	exec(`UPDATE tunnel_leases SET lease_deadline=now()+interval '1 hour' WHERE tunnel_id=$1`, lease)
 	// Edge bandwidth on the endpoint route is attributed to the preview (the projection found previews
 	// only through the legacy attachments).
 	usage := prefix + "_usage"
 	t.Cleanup(func() {
 		_, _ = database.SQL().ExecContext(context.Background(), `DELETE FROM bandwidth_events WHERE operation=bandwidth_key('edge:'||$1)`, usage)
 	})
-	exec(`SELECT record_edge_bandwidth($1,'personal:'||$2,NULL,$3,$4,x.route_generation,'egress',4096,now(),now()+interval '1 second') FROM preview_routes x WHERE x.preview_id=$4 AND x.endpoint`, usage, account, node, lease)
+	exec(`SELECT record_edge_bandwidth($1,'personal:'||$2,NULL,$3,$4,x.route_generation,'egress',4096,now(),now()+interval '1 second') FROM leased_tunnel_routes x WHERE x.tunnel_id=$4`, usage, account, node, lease)
 	var attributed string
-	if err := database.SQL().QueryRowContext(ctx, `SELECT resource_kind||'/'||resource_id||'/'||machine_id FROM bandwidth_events JOIN bandwidth_paths ON id=path_id WHERE operation=bandwidth_key('edge:'||$1)`, usage).Scan(&attributed); err != nil || attributed != "preview/"+lease+"/"+machine {
-		t.Fatalf("endpoint-route bandwidth attributed as %q, %v; want preview/%s/%s", attributed, err, lease, machine)
+	if err := database.SQL().QueryRowContext(ctx, `SELECT resource_kind||'/'||resource_id||'/'||machine_id FROM bandwidth_events JOIN bandwidth_paths ON id=path_id WHERE operation=bandwidth_key('edge:'||$1)`, usage).Scan(&attributed); err != nil || attributed != "tunnel/"+lease+"/"+machine {
+		t.Fatalf("endpoint-route bandwidth attributed as %q, %v; want tunnel/%s/%s", attributed, err, lease, machine)
 	}
-	exec(`UPDATE endpoint_edge_assignments SET observed_at=now()-interval '1 day' WHERE endpoint_id=$1`, lease)
+	exec(`UPDATE endpoint_edge_assignments SET observed_at=now()-interval '1 day' WHERE endpoint_id=$1`, endpoint)
 	if got := served(); len(got) == 0 {
 		t.Fatal("a route whose state did not change for a day is not served")
 	}
 	exec(`UPDATE control_tunnel_nodes SET carriers_reported_at=now()-interval '121 seconds' WHERE id=$1`, node)
 	if got := served(); len(got) != 0 {
 		t.Fatalf("a route the edge stopped observing is still served: %v", got)
-	}
-	if admitted() {
-		t.Fatal("inspector admission outlived the served endpoint route")
 	}
 	if err := service.Observe(ctx, edge, nil); err != nil { // nothing changed, but the edge still reports
 		t.Fatal(err)
@@ -517,7 +549,7 @@ SELECT $1::text,sha256(convert_to($1::text,'UTF8')),$2,$2,'preview',$3,$3,'inspe
 		t.Fatalf("renewal reset a ready assignment: %v", got)
 	}
 	// The lease ends: the route leaves the edge snapshot at once and the next reconcile removes it.
-	exec(`UPDATE preview_leases SET terminal_state='stopped',stopped_at=now() WHERE id=$1`, lease)
+	f.endLease(t, lease)
 	if values, err := service.Pull(ctx, edge, capable); err != nil || len(values) != 1 {
 		t.Fatalf("stopped preview still pulled: %d, %v", len(values), err)
 	}

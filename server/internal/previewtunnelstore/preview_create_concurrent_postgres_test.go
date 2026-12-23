@@ -42,7 +42,7 @@ func TestCreatePreviewLeaseWaitsForATopicWritePostgres(t *testing.T) {
 	if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.users (id, workos_subject, primary_email, status) VALUES ($1, $2, $3, 'active')`, account, "workos_"+account, account+"@example.test"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities,updated_at) VALUES($1,$2,$1,'linux','amd64','/workspace','online',true,ARRAY['preview_launch']::text[],now()-interval '1 hour')`, machine, account); err != nil {
+	if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities,updated_at) VALUES($1,$2,$1,'linux','amd64','/workspace','online',true,ARRAY['tunnel_host']::text[],now()-interval '1 hour')`, machine, account); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -59,7 +59,7 @@ func TestCreatePreviewLeaseWaitsForATopicWritePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer writer.Rollback(ctx)
-	if _, err := writer.Exec(ctx, `SELECT paperboat.publish_machine_topic(ARRAY[$1::text], 'previews')`, machine); err != nil {
+	if _, err := writer.Exec(ctx, `SELECT paperboat.publish_machine_topic(ARRAY[$1::text], 'tunnels')`, machine); err != nil {
 		t.Fatal(err)
 	}
 	var pid int32

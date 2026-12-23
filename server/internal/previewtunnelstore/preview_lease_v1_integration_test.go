@@ -65,7 +65,7 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_preview_"+suffix, "preview-"+
 	// The owners have been online for long: a foreground owner that just came back gets a grace to renew first.
 	machineIDs := []string{"machine_" + suffix, "machine_expire_" + suffix, "machine_owner_" + suffix}
 	for _, id := range machineIDs {
-		if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities,updated_at) VALUES($1,$2,$1,'linux','amd64','/workspace','online',true,ARRAY['preview_launch']::text[],now()-interval '1 hour')`, id, accountID); err != nil {
+		if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities,updated_at) VALUES($1,$2,$1,'linux','amd64','/workspace','online',true,ARRAY['tunnel_host']::text[],now()-interval '1 hour')`, id, accountID); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -100,12 +100,12 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_preview_"+suffix, "preview-"+
 		t.Fatalf("owner-kind replay conflict: %v", err)
 	}
 	for _, query := range []string{
-		`UPDATE paperboat.preview_leases SET owner_session_kind='local_lease' WHERE id=$1`,
-		`UPDATE paperboat.preview_leases SET owner_session_id='session_changed' WHERE id=$1`,
-		`UPDATE paperboat.preview_leases SET owner_machine_id='machine_changed' WHERE id=$1`,
+		`UPDATE paperboat.tunnel_leases SET owner_session_kind='local_lease' WHERE tunnel_id=$1`,
+		`UPDATE paperboat.tunnel_leases SET owner_session_id='session_changed' WHERE tunnel_id=$1`,
+		`UPDATE paperboat.tunnel_leases SET owner_machine_id='machine_changed' WHERE tunnel_id=$1`,
 	} {
 		if _, err := database.SQL().ExecContext(ctx, query, created.Lease.ID); err == nil {
-			t.Fatal("immutable preview owner identity was changed")
+			t.Fatal("immutable lease owner identity was changed")
 		}
 	}
 	ready, err := store.MarkPreviewLeaseReadyV1(ctx, MarkPreviewLeaseReadyV1Input{
@@ -127,45 +127,29 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_preview_"+suffix, "preview-"+
 		t.Fatalf("create operation was not completed: %#v", operation)
 	}
 
-	renewInput := RenewPreviewLeaseV1Input{
-		OperationID: "op_renew_" + suffix, AuditEventID: "aud_renew_" + suffix, AccountID: accountID, ActorID: accountID, ActorType: "user",
-		PreviewID: created.Lease.ID, OwnerMachineID: "machine_" + suffix, OwnerSessionID: "session_" + suffix, ExpectedGeneration: 2, LeaseDeadline: now.Add(3 * time.Minute), RequestHash: sha256Bytes("preview-renew:" + suffix),
-		IdempotencyKey: "preview-renew:" + suffix, CorrelationID: "cor_renew_" + suffix, RequestID: "req_renew_" + suffix,
-		SourceMachineID: "machine_" + suffix, Now: now.Add(2 * time.Second),
-	}
-	rival := renewInput
-	rival.OperationID, rival.AuditEventID = "op_rival_renew_"+suffix, "aud_rival_renew_"+suffix
-	rival.IdempotencyKey = "preview-rival-renew:" + suffix
-	rival.RequestHash = sha256Bytes(rival.IdempotencyKey)
-	renewed, winningAuditID := racePreviewRenewals(t, ctx, database, store, renewInput, rival)
-	if renewed.Lease.Generation != 3 || !renewed.Lease.LastRenewedAt.After(ready.LastRenewedAt) {
-		t.Fatalf("renewed lease = %#v", renewed.Lease)
-	}
-	// The host's automatic renewal is not an audit event; a person's is (preview.lease_renewed was the fourth most
-	// frequent audit row on production, every one automatic).
-	if _, err := store.RenewPreviewLeaseV1(ctx, RenewPreviewLeaseV1Input{
-		OperationID: "op_host_renew_" + suffix, AuditEventID: "aud_host_renew_" + suffix, AccountID: accountID, ActorID: "machine_" + suffix, ActorType: "host",
-		PreviewID: created.Lease.ID, OwnerMachineID: "machine_" + suffix, OwnerSessionID: "session_" + suffix, ExpectedGeneration: 3, LeaseDeadline: now.Add(4 * time.Minute), RequestHash: sha256Bytes("preview-host-renew:" + suffix),
-		IdempotencyKey: "preview-host-renew:" + suffix, CorrelationID: "cor_host_renew_" + suffix, RequestID: "req_host_renew_" + suffix,
-		SourceMachineID: "machine_" + suffix, Now: now.Add(2500 * time.Millisecond),
-	}); err != nil {
+	// A renewal moves the deadline and nothing else: no generation, no operation, no audit event.
+	renewed, err := store.RenewPreviewLeaseV1(ctx, RenewPreviewLeaseV1Input{AccountID: accountID, ActorID: "machine_" + suffix, PreviewID: created.Lease.ID,
+		OwnerMachineID: "machine_" + suffix, OwnerSessionID: "session_" + suffix, LeaseDeadline: now.Add(3 * time.Minute), Now: now.Add(2 * time.Second)})
+	if err != nil {
 		t.Fatal(err)
 	}
-	var personAudits, hostAudits int
-	if err := database.SQL().QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE id=$1),count(*) FILTER (WHERE id=$2) FROM paperboat.audit_events WHERE id IN ($1,$2)`,
-		winningAuditID, "aud_host_renew_"+suffix).Scan(&personAudits, &hostAudits); err != nil || personAudits != 1 || hostAudits != 0 {
-		t.Fatalf("renewal audit events: person %d, host %d, %v; want 1 and 0", personAudits, hostAudits, err)
+	if renewed.Lease.Generation != 2 || !renewed.Lease.LeaseDeadline.Equal(now.Add(3*time.Minute)) || !renewed.Lease.LastRenewedAt.After(ready.LastRenewedAt) {
+		t.Fatalf("renewed lease = %#v", renewed.Lease)
+	}
+	if _, err := store.RenewPreviewLeaseV1(ctx, RenewPreviewLeaseV1Input{AccountID: accountID, ActorID: accountID, PreviewID: created.Lease.ID,
+		OwnerMachineID: "machine_" + suffix, OwnerSessionID: "session_other", LeaseDeadline: now.Add(4 * time.Minute), Now: now.Add(2 * time.Second)}); !errors.Is(err, ErrGenerationConflict) {
+		t.Fatalf("another session's renewal: %v", err)
 	}
 
 	stopped, err := store.StopPreviewLeaseV1(ctx, StopPreviewLeaseV1Input{
 		OperationID: "op_stop_" + suffix, AuditEventID: "aud_stop_" + suffix, AccountID: accountID, ActorID: accountID, ActorType: "user",
-		PreviewID: created.Lease.ID, OwnerMachineID: "machine_" + suffix, OwnerSessionID: "session_" + suffix, ExpectedGeneration: 4, RequestHash: sha256Bytes("preview-stop:" + suffix), IdempotencyKey: "preview-stop:" + suffix,
+		PreviewID: created.Lease.ID, OwnerMachineID: "machine_" + suffix, OwnerSessionID: "session_" + suffix, ExpectedGeneration: 2, RequestHash: sha256Bytes("preview-stop:" + suffix), IdempotencyKey: "preview-stop:" + suffix,
 		CorrelationID: "cor_stop_" + suffix, RequestID: "req_stop_" + suffix, SourceMachineID: "machine_" + suffix, Now: now.Add(3 * time.Second),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stopped.Lease.Generation != 5 || stopped.Lease.TerminalState != "stopped" || !stopped.Lease.StoppedAt.Valid {
+	if stopped.Lease.Generation != 3 || stopped.Lease.TerminalState != "stopped" || !stopped.Lease.StoppedAt.Valid {
 		t.Fatalf("stopped lease = %#v", stopped.Lease)
 	}
 	keyReplay, err := store.StopPreviewLeaseV1(ctx, StopPreviewLeaseV1Input{
@@ -242,7 +226,7 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_preview_"+suffix, "preview-"+
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.preview_leases SET owner_last_seen_at=$2 WHERE id=$1`, ownerLost.Lease.ID, now.Add(-time.Minute)); err != nil {
+	if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnel_leases SET last_renewed_at=$2 WHERE tunnel_id=$1`, ownerLost.Lease.ID, now.Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	// A still-owned lease remains active while allocation or reconnect is pending.
@@ -313,10 +297,8 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_preview_"+suffix, "preview-"+
 		t.Fatalf("owner-disconnected history count=%d err=%v", len(history), err)
 	}
 	if _, err := store.RenewPreviewLeaseV1(ctx, RenewPreviewLeaseV1Input{
-		OperationID: "op_lost_renew_" + suffix, AuditEventID: "aud_lost_renew_" + suffix, AccountID: accountID, ActorID: accountID, ActorType: "user",
-		PreviewID: ownerLost.Lease.ID, OwnerMachineID: ownerLost.Lease.OwnerMachineID, OwnerSessionID: ownerLost.Lease.OwnerSessionID,
-		ExpectedGeneration: 2, LeaseDeadline: now.Add(2 * time.Hour), RequestHash: sha256Bytes("lost-renew" + suffix),
-		IdempotencyKey: "lost-renew" + suffix, CorrelationID: "cor_lost_renew_" + suffix, RequestID: "req_lost_renew_" + suffix, Now: now.Add(11 * time.Second),
+		AccountID: accountID, ActorID: accountID, PreviewID: ownerLost.Lease.ID, OwnerMachineID: ownerLost.Lease.OwnerMachineID, OwnerSessionID: ownerLost.Lease.OwnerSessionID,
+		LeaseDeadline: now.Add(2 * time.Hour), Now: now.Add(11 * time.Second),
 	}); !errors.Is(err, ErrPreviewLeaseTerminal) {
 		t.Fatalf("owner-lost renewal: %v", err)
 	}
@@ -368,16 +350,16 @@ func TestSharedPreviewMachineAuthorityOnPostgres(t *testing.T) {
 	if _, err = tx.Exec(ctx, `INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true),($1,$3,1,'member',true)`, team, owner, member); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities) VALUES($1,$2,$1,'linux','amd64','/workspace','online',true,ARRAY['preview_launch']::text[])`, machine, owner); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities) VALUES($1,$2,$1,'linux','amd64','/workspace','online',true,ARRAY['tunnel_host']::text[])`, machine, owner); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, team, machine, owner); err != nil {
 		t.Fatal(err)
 	}
-	// The member's preview_manage rule in the team policy (stored rows only; this test
+	// The member's tunnel_manage rule in the team policy (stored rows only; this test
 	// checks the authority query inside one rolled-back transaction).
 	if _, err = tx.Exec(ctx, `WITH p AS (INSERT INTO paperboat.workspace_policies(team_id,version,source,digest) VALUES($1,1,'{}','test') RETURNING id)
-INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports) SELECT id,0,false,'account',$3,'machine',$2,'preview_manage',int4range(1,65536) FROM p`, team, machine, member); err != nil {
+INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports) SELECT id,0,false,'account',$3,'machine',$2,'tunnel_manage',int4range(1,65536) FROM p`, team, machine, member); err != nil {
 		t.Fatal(err)
 	}
 	check := func(actor, mode string, wantShared bool, wantErr error) {
@@ -400,82 +382,11 @@ INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,su
 		t.Fatal(err)
 	}
 	check(member, "private", false, ErrOwnerNotFound)
-	if _, err = tx.Exec(ctx, `UPDATE paperboat.user_machines SET configured_capabilities=ARRAY['preview_launch']::text[] WHERE id=$1`, machine); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE paperboat.user_machines SET configured_capabilities=ARRAY['tunnel_host']::text[] WHERE id=$1`, machine); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = tx.Exec(ctx, `UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, team, member); err != nil {
 		t.Fatal(err)
 	}
 	check(member, "private", false, ErrOwnerNotFound)
-}
-
-func racePreviewRenewals(t *testing.T, ctx context.Context, database *db.DB, store *Store, first, second RenewPreviewLeaseV1Input) (RenewPreviewLeaseV1Result, string) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	blocker, err := database.Pool().Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer blocker.Rollback(ctx)
-	var pid int32
-	if err := blocker.QueryRow(ctx, `SELECT pg_backend_pid() FROM paperboat.preview_leases
-WHERE id=$1 FOR NO KEY UPDATE`, first.PreviewID).Scan(&pid); err != nil {
-		t.Fatal(err)
-	}
-	type outcome struct {
-		result RenewPreviewLeaseV1Result
-		err    error
-		input  RenewPreviewLeaseV1Input
-	}
-	before := database.TransactionStats()
-	outcomes := make(chan outcome, 2)
-	for _, input := range []RenewPreviewLeaseV1Input{first, second} {
-		go func() {
-			result, err := store.RenewPreviewLeaseV1(ctx, input)
-			outcomes <- outcome{result, err, input}
-		}()
-	}
-	ticker := time.NewTicker(5 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		var waiting int
-		if err := database.Pool().QueryRow(ctx, `WITH RECURSIVE blocked(pid) AS (
- SELECT $1::integer
- UNION
- SELECT a.pid FROM pg_stat_activity a JOIN blocked b ON b.pid=ANY(pg_blocking_pids(a.pid))
- WHERE a.datname=current_database()
-) SELECT count(*)-1 FROM blocked`, pid).Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
-		if waiting == 2 {
-			break
-		}
-		select {
-		case result := <-outcomes:
-			t.Fatalf("renewal finished before the lease lock was released: %v", result.err)
-		case <-ticker.C:
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		}
-	}
-	if err := blocker.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-	winner, loser := <-outcomes, <-outcomes
-	if winner.err != nil {
-		winner, loser = loser, winner
-	}
-	if winner.err != nil || !errors.Is(loser.err, ErrGenerationConflict) {
-		t.Fatalf("expected one renewal and one generation conflict, got %v and %v", winner.err, loser.err)
-	}
-	if retries := database.TransactionStats().Serializable.Retries - before.Serializable.Retries; retries != 0 {
-		t.Fatalf("preview renewals retried %d transaction attempts (40001/40P01)", retries)
-	}
-	var operations int
-	if err := database.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.operations WHERE id IN ($1,$2)`,
-		first.OperationID, second.OperationID).Scan(&operations); err != nil || operations != 1 {
-		t.Fatalf("persisted renewal operations = %d, want 1, error = %v", operations, err)
-	}
-	return winner.result, winner.input.AuditEventID
 }

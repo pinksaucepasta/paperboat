@@ -10,7 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 )
 
-// Ended previews keep their endpoints and assignments for 30 days, so they outnumber what is served by a thousand to one:
+// Ended temporary tunnels keep their endpoints and assignments for 30 days, so they outnumber what is served by a thousand to one:
 // the edge pull's tunnel lookup and the lost-carrier update must read the partial indexes of live rows (588, 589), and the
 // takedown list a banned owner's rows by owner.
 func TestLiveEndpointLookupsUseLiveIndexesOnPostgres(t *testing.T) {
@@ -55,7 +55,7 @@ func TestLiveEndpointLookupsUseLiveIndexesOnPostgres(t *testing.T) {
 func TestHotAccessFunctionsKeepTheirPlansOnPostgres(t *testing.T) {
 	store := hotPathStore(t)
 	hot := []string{"machine_capability_allowed", "machine_management_allowed", "machine_policy_denies", "machine_policy_denies_port",
-		"machines_audience_accounts", "node_pool_eligible", "node_preview_eligible", "preview_management_allowed", "selfhost_handoff_node_held",
+		"machines_audience_accounts", "node_pool_eligible", "node_preview_eligible", "selfhost_handoff_node_held",
 		"selfhost_preview_handoff_held", "team_machine_bound_for", "team_machine_capability_allowed", "team_member_sso_ok", "team_paid_entitled",
 		"workspace_edge_set_allows", "workspace_navigation_gated", "workspace_policy_ports", "workspace_policy_rule_ports",
 		"workspace_publisher_host_capability_allowed"}

@@ -233,6 +233,38 @@ BEGIN
 END $$;
 -- +goose StatementEnd
 
+-- Who may manage a tunnel. New here: with hosting switched off on their machine, its owner still sees and stops the temporary
+-- tunnels on it (private access runs its own there); a lasting one stays hidden until hosting is on again.
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION paperboat.workspace_tunnel_management_decision(actor text, team text, tunnel_id text, tunnel_account text, tunnel_team text, access_mode text, host_user text, host_team text, host_capabilities text[], host_manage boolean)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'paperboat', 'pg_catalog'
+AS $function$
+ SELECT (CASE WHEN team IS NULL THEN tunnel_team IS NULL AND tunnel_account=actor AND host_team IS NULL AND host_user=actor
+   AND (host_capabilities @> ARRAY['tunnel_host']::text[] OR EXISTS(SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id=$3 AND l.converted_at IS NULL))
+  ELSE (host_capabilities @> ARRAY['tunnel_host']::text[] OR (tunnel_account=actor AND host_user=actor AND host_team IS NULL))
+   AND (access_mode IN ('private','team') OR (tunnel_account=actor AND host_user=actor AND host_team IS NULL))
+   AND (tunnel_team=team OR (tunnel_team IS NULL AND EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.team_id=team
+    AND b.resource_kind='tunnel' AND b.resource_id=$3 AND b.owner_account=tunnel_account AND b.active))) END)
+  AND (team IS NULL OR coalesce(host_manage, false));
+$function$;
+CREATE OR REPLACE FUNCTION paperboat.tunnel_management_decision(actor text, tunnel_id text, tunnel_account text, tunnel_team text, access_mode text, deleted boolean, host_user text, host_team text, host_capabilities text[], team_host_manage boolean, host_manage boolean)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'paperboat', 'pg_catalog'
+AS $function$
+ SELECT (tunnel_team IS NOT NULL AND workspace_tunnel_management_decision(actor, tunnel_team, $2, tunnel_account, tunnel_team,
+   access_mode, host_user, host_team, host_capabilities, team_host_manage))
+  OR (tunnel_team IS NULL AND ((tunnel_account=actor AND host_team IS NULL AND host_user=actor
+    AND (host_capabilities @> ARRAY['tunnel_host']::text[] OR EXISTS(SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id=$2 AND l.converted_at IS NULL)))
+   OR (access_mode IN ('private','team') AND NOT deleted AND host_capabilities @> ARRAY['tunnel_host']::text[]
+    AND coalesce(host_manage, false))));
+$function$;
+-- +goose StatementEnd
+
 -- One page of the tunnels an account may manage, temporary ones too. '' lists those that exist now, 'all' also the ended
 -- temporary ones (kept for the history).
 -- +goose StatementBegin

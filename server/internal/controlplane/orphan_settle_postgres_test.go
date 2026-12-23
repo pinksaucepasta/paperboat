@@ -1,7 +1,7 @@
 // TestOrphanOperationsSettledBySweepsOnPostgres proves the orphan-operation
-// sweeps: a preview.create whose lease went terminal is failed by the
-// reconcile (preview_lease_expired), a preview.create whose lease row is gone
-// is failed by the same reconcile's bounded sweep (preview_lease_gone), and
+// sweeps: a tunnel.create whose lease ran out is failed by the
+// reconcile (tunnel_expired), a tunnel.create whose lease row is gone
+// is failed by the same reconcile's bounded sweep (tunnel_lease_gone), and
 // route/tunnel operations whose resource rows are gone are failed by
 // RefreshPendingStateOperations (route_gone/tunnel_gone) — while operations
 // on live resources stay running for their readiness/drain projections.
@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 )
 
@@ -47,7 +48,7 @@ func TestOrphanOperationsSettledBySweepsOnPostgres(t *testing.T) {
 		}
 	}
 	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$2,$3,'active')`, account, "w_"+suffix, suffix+"@example.test")
-	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities,updated_at) VALUES($1,$2,$1,'linux','amd64','/workspace','online',true,ARRAY['preview_launch']::text[],now()-interval '1 hour')`, machine, account)
+	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities,updated_at) VALUES($1,$2,$1,'linux','amd64','/workspace','online',true,ARRAY['tunnel_host']::text[],now()-interval '1 hour')`, machine, account)
 	t.Cleanup(func() {
 		database.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.users WHERE id=$1`, account)
 	})
@@ -81,15 +82,16 @@ func TestOrphanOperationsSettledBySweepsOnPostgres(t *testing.T) {
 		}
 	}
 
-	// 1. preview.create open while its lease expires: the reconcile fails it.
-	exec(`INSERT INTO paperboat.preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline,user_deadline,terminal_state,created_at) VALUES('pl_exp_`+suffix+`','https://exp-`+suffix+`.example.test',$1,$1,$2,'s1','local_lease','http','127.0.0.1:3000','private',now()+interval '1 hour',now()-interval '1 minute','active',now()-interval '1 day')`, account, machine)
-	op("op_exp_"+suffix, "preview_lease", "pl_exp_"+suffix, "preview.create", "running", "connecting", 60)
-	// 2. preview.create on a lease whose row is already gone (retention /
+	// 1. tunnel.create open while its lease expires: the reconcile fails it.
+	yesterday := now.AddDate(0, 0, -1)
+	testutil.LeasedTunnel{ID: "pl_exp_" + suffix, Host: "exp-" + suffix + ".example.test", Account: account, Machine: machine, SessionKind: "local_lease", AccessMode: "private", Created: yesterday, Deadline: now.Add(-time.Minute), Expires: now.Add(-time.Minute)}.Insert(t, database.SQL())
+	op("op_exp_"+suffix, "tunnel", "pl_exp_"+suffix, "tunnel.create", "running", "connecting", 60)
+	// 2. tunnel.create on a lease whose row is already gone (retention /
 	// machine cascade took it): the reconcile's bounded sweep fails it.
-	op("op_gone_"+suffix, "preview_lease", "pl_gone_"+suffix, "preview.create", "running", "connecting", 60)
-	// 3. preview.create on a live lease: stays running for the readiness path.
-	exec(`INSERT INTO paperboat.preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline,terminal_state,created_at) VALUES('pl_live_`+suffix+`','https://live-`+suffix+`.example.test',$1,$1,$2,'s1','local_lease','http','127.0.0.1:3001','private',now()+interval '1 hour','active',now()-interval '1 day')`, account, machine)
-	op("op_live_"+suffix, "preview_lease", "pl_live_"+suffix, "preview.create", "running", "connecting", 60)
+	op("op_gone_"+suffix, "tunnel", "pl_gone_"+suffix, "tunnel.create", "running", "connecting", 60)
+	// 3. tunnel.create on a live lease: stays running for the readiness path.
+	testutil.LeasedTunnel{ID: "pl_live_" + suffix, Host: "live-" + suffix + ".example.test", Account: account, Machine: machine, SessionKind: "local_lease", AccessMode: "private", Created: yesterday}.Insert(t, database.SQL())
+	op("op_live_"+suffix, "tunnel", "pl_live_"+suffix, "tunnel.create", "running", "connecting", 60)
 
 	store, err := previewtunnelstore.New(database)
 	if err != nil {
@@ -101,8 +103,8 @@ func TestOrphanOperationsSettledBySweepsOnPostgres(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	mustFailed("op_exp_"+suffix, "preview_lease_expired")
-	mustFailed("op_gone_"+suffix, "preview_lease_gone")
+	mustFailed("op_exp_"+suffix, "tunnel_expired")
+	mustFailed("op_gone_"+suffix, "tunnel_lease_gone")
 	mustRunning("op_live_" + suffix)
 
 	// 4. route/tunnel orphans: failed by the pending-state sweep.

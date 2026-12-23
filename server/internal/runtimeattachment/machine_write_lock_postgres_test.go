@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
@@ -28,14 +28,7 @@ func TestAttachQueuesBehindAnotherWriterOfTheMachineOnPostgres(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := newAgentFixture(t, "mlock_"+strings.ReplaceAll(c.name, " ", "_"))
 			ctx := f.ctx
-			lease := f.prefix + "_preview"
-			f.exec(t, `INSERT INTO preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline)
-VALUES($1,$2,$3,$3,$4,'owner_session_mlock','foreground','http','127.0.0.1:3000','team',now()+interval '10 minutes')`, lease, "https://"+strings.ReplaceAll(f.prefix, "_", "-")+".preview.example.test", f.account, f.machine)
-			if err := f.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-				return endpoints.RegisterPreviewTx(ctx, tx, endpoints.Preview{LeaseID: lease, AccountID: f.account, AgentMachineID: f.machine, AccessMode: "team", Endpoint: "https://" + strings.ReplaceAll(f.prefix, "_", "-") + ".preview.example.test"})
-			}); err != nil {
-				t.Fatal(err)
-			}
+			f.lease(t, testutil.LeasedTunnel{ID: f.prefix + "_lease", Host: strings.ReplaceAll(f.prefix, "_", "-") + ".tunnels.example.test", AccessMode: "team"})
 			request := f.request
 			request.Capabilities = []string{runtimewire.CapabilityEndpoints}
 			if _, err := f.service.Attach(ctx, f.proof, request); err != nil { // creates the carrier row and the assignments

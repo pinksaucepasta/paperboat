@@ -73,7 +73,7 @@ func (e *e2eCore) setupTeam() {
 	})
 	e.step("team: grant the owner exact capabilities", func() error {
 		return e.teamWrite(a, "team", "machine", "grant", e2eTeam, machineID, "--member", "usr_e2e",
-			"--capability", "terminal,exec,managed_ssh,files,preview_manage,tunnel_manage")
+			"--capability", "terminal,exec,managed_ssh,files,tunnel_manage")
 	})
 	e.step("team: grant the member terminal, exec and files", func() error {
 		return e.teamWrite(a, "team", "machine", "grant", e2eTeam, machineID, "--member", e2eMember, "--capability", "terminal,exec,files")

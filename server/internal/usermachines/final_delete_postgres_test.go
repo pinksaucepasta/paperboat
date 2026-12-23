@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -146,7 +147,7 @@ type removedMachineFixture struct {
 }
 
 // newRemovedMachine inserts a removed machine with every row kind whose FK once blocked its final deletion:
-// a redeemed device grant, its token redemption, a lazy policy with an activation on a preview, and a tunnel
+// a redeemed device grant, its token redemption, a lazy policy with an activation on a temporary tunnel, and a tunnel
 // with a three-generation config chain.
 func newRemovedMachine(t *testing.T, store *db.DB, owner, name string) removedMachineFixture {
 	t.Helper()
@@ -158,16 +159,16 @@ func newRemovedMachine(t *testing.T, store *db.DB, owner, name string) removedMa
 			t.Fatal(err)
 		}
 	}
-	env, session, grant, policy, preview, tunnel := name+"_env", name+"_cli", name+"_grant", name+"_policy", name+"_preview", name+"_tunnel"
+	env, session, grant, policy, preview, tunnel := name+"_env", name+"_cli", name+"_grant", name+"_policy", name+"_temporary", name+"_tunnel"
 	f.exec(`INSERT INTO control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, env, owner)
 	f.exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,deleted_at,revoked_at) VALUES($1,$2,$3,'removed-host','linux','amd64','/workspace','revoked','released',now(),now())`, f.machine, owner, env)
 	f.exec(`INSERT INTO cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at,user_machine_id) VALUES($1,$2,$1,'final','desktop','linux',ARRAY['machines:connect'],'revoked',now(),now(),$3)`, session, owner, f.machine)
 	f.exec(`INSERT INTO device_grants(id,client_id,client_label,device_type,os,scopes,device_code_hash,user_code_hash,state,issued_at,expires_at,poll_interval_seconds,next_poll_at,created_network_hash,user_id,cli_client_session_id)
  VALUES($1,$1,'final','desktop','linux',ARRAY['machines:connect'],'dc_'||$1,'uc_'||$1,'consumed',now(),now()+interval '1 hour',5,now(),'net',$2,$3)`, grant, owner, session)
 	f.exec(`INSERT INTO device_token_redemptions(grant_id,cli_client_session_id,response_ciphertext,access_expires_at,expires_at) VALUES($1,$2,'\x00',now()+interval '1 hour',now()+interval '1 hour')`, grant, session)
-	f.exec(`INSERT INTO preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline) VALUES($1,'https://'||replace($1,'_','-')||'.example.test',$2,$2,$3,$1,'foreground','http','127.0.0.1:3000','public',now()+interval '1 hour')`, preview, owner, f.machine)
+	testutil.LeasedTunnel{ID: preview, Host: strings.ReplaceAll(preview, "_", "-") + ".example.test", Account: owner, Machine: f.machine}.Insert(t, store.SQL())
 	f.exec(`INSERT INTO lazy_access_policies(id,hostname,account_id,environment_id,machine_id,installation_generation,generation,target_scheme,target_address,access_mode,ownership_mode,expires_at) VALUES($1,replace($1,'_','-')||'.example.test',$2,$3,$4,1,1,'http','127.0.0.1:22','private','persistent_port',now()+interval '1 hour')`, policy, owner, env, f.machine)
-	f.exec(`INSERT INTO lazy_activations(policy_id,policy_generation,boot_id,activation_id,owner_session_id,deadline,preview_id,state,cooldown_until) VALUES($1,1,'boot',$1||'_activation','session_01234567-89ab-4cde-8fab-0123456789ab',now()+interval '1 hour',$2,'running',now())`, policy, preview)
+	f.exec(`INSERT INTO lazy_activations(policy_id,policy_generation,boot_id,activation_id,owner_session_id,deadline,tunnel_id,state,cooldown_until) VALUES($1,1,'boot',$1||'_activation','session_01234567-89ab-4cde-8fab-0123456789ab',now()+interval '1 hour',$2,'running',now())`, policy, preview)
 	f.exec(`INSERT INTO tunnels(id,account_id,name,desired_state,access_mode,generation,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) SELECT $1,$2,$1,'active','public',1,'endpoint_'||u,'https://'||u||'.tunnels.example.test',$3,$2 FROM (SELECT gen_random_uuid()::text u) x`, tunnel, owner, f.machine)
 	f.exec(`INSERT INTO tunnel_config_generations(tunnel_id,generation,previous_generation,content_hash,snapshot,activation_state,created_by_actor_id,retained_until)
  SELECT $1,g,CASE WHEN g>1 THEN g-1 END,sha256(convert_to($1||g,'UTF8')),'\x7b7d','pending',$2,now()+interval '1 day' FROM generate_series(1,3) g`, tunnel, owner)

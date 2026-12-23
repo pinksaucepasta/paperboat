@@ -1,14 +1,12 @@
 package runtimeattachment
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
@@ -19,13 +17,7 @@ func (f *regionFixture) registerPreview(t *testing.T, name string) string {
 	t.Helper()
 	lease := f.prefix + "_" + name
 	host := strings.ReplaceAll(lease, "_", "-") + ".preview.example.test"
-	f.exec(t, `INSERT INTO preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline)
-VALUES($1,$2,$3,$3,$4,'owner_session_moved','foreground','http','127.0.0.1:3000','public',now()+interval '10 minutes')`, lease, "https://"+host, f.account, f.machine)
-	if err := f.database.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
-		return endpoints.RegisterPreviewTx(ctx, tx, endpoints.Preview{LeaseID: lease, AccountID: f.account, AgentMachineID: f.machine, AccessMode: "public", Endpoint: "https://" + host})
-	}); err != nil {
-		t.Fatal(err)
-	}
+	f.lease(t, testutil.LeasedTunnel{ID: lease, Host: host})
 	return lease
 }
 
@@ -50,7 +42,7 @@ func newMovedFixture(t *testing.T) (f *regionFixture, preview, runtimeCursor, en
 	if err != nil || len(flatten(endpointPull)) != 1 {
 		t.Fatalf("endpoints before the move = %+v, %v", endpointPull, err)
 	}
-	f.exec(t, `UPDATE endpoint_edge_assignments SET changed_at=now()-interval '1 minute' WHERE endpoint_id=$1`, preview)
+	f.exec(t, `UPDATE endpoint_edge_assignments SET changed_at=now()-interval '1 minute' WHERE endpoint_id='lease_'||$1`, preview)
 	f.exec(t, `UPDATE workspace_edge_sets SET regions=ARRAY[$2,$3]::text[] WHERE scope_id=$1`, f.account, f.ra, "rc_"+f.prefix)
 	if nodes, _ := f.attach(t); !slices.Equal(sorted(nodes), sorted([]string{f.node, next})) {
 		t.Fatalf("carriers after the move = %v, want %s and %s", nodes, f.node, next)
@@ -95,7 +87,7 @@ func TestMovedMachineKeepsItsOldCarrierDrainingOnPostgres(t *testing.T) {
 	}
 	assigned := func(endpoint string) (there bool) {
 		t.Helper()
-		if err := f.database.SQL().QueryRowContext(f.ctx, `SELECT EXISTS(SELECT 1 FROM endpoint_edge_assignments WHERE endpoint_id=$1 AND edge_node_id=$2 AND desired='active')`, endpoint, f.backupNode).Scan(&there); err != nil {
+		if err := f.database.SQL().QueryRowContext(f.ctx, `SELECT EXISTS(SELECT 1 FROM endpoint_edge_assignments WHERE route_id=$1 AND edge_node_id=$2 AND desired='active')`, endpoint, f.backupNode).Scan(&there); err != nil {
 			t.Fatal(err)
 		}
 		return there
@@ -133,7 +125,7 @@ func TestDrainingCarrierEndsAtOnceOnPostgres(t *testing.T) {
 			if len(*carriers.Admissions) != 1 || len(flatten(routes)) != 1 {
 				t.Fatalf("while draining = %+v and %+v", carriers, routes)
 			}
-			f.exec(t, `UPDATE endpoint_edge_assignments SET changed_at=now()-interval '1 minute' WHERE endpoint_id=$1`, preview)
+			f.exec(t, `UPDATE endpoint_edge_assignments SET changed_at=now()-interval '1 minute' WHERE endpoint_id='lease_'||$1`, preview)
 			f.exec(t, query, f.machine)
 			ended, routes := f.pulls(t, carriers.Cursor, routes.Cursor)
 			if !slices.Equal(ended.RemovedRouteIDs, []string{f.route}) || len(*ended.Admissions) != 0 || !slices.Equal(routes.RemovedRouteIDs, []string{preview}) {
@@ -147,7 +139,7 @@ func TestDrainingCarrierEndsAtOnceOnPostgres(t *testing.T) {
 		if err != nil || len(flatten(routes)) != 1 {
 			t.Fatalf("while draining = %+v, %v", routes, err)
 		}
-		f.exec(t, `UPDATE preview_leases SET terminal_state='stopped',stopped_at=now() WHERE id=$1`, preview)
+		f.endLease(t, preview)
 		if routes, err = f.service.PullEndpoints(f.ctx, f.backupEdge, movedDeltas, routes.Cursor, "", 0); err != nil || !slices.Equal(routes.RemovedRouteIDs, []string{preview}) {
 			t.Fatalf("after the stop = %+v, %v", routes, err)
 		}

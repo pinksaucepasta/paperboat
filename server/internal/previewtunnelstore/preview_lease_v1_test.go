@@ -111,14 +111,14 @@ func TestValidatePreviewLeaseRequiresAuditRequestIdentity(t *testing.T) {
 }
 
 func TestTranslatePreviewLeaseCreateErrorUsesEndpointConstraint(t *testing.T) {
-	endpointError := &pgconn.PgError{Code: "23505", ConstraintName: "preview_leases_endpoint_key"}
+	endpointError := &pgconn.PgError{Code: "23505", ConstraintName: "tunnels_live_stable_endpoint"}
 	if err := translatePreviewLeaseCreateError(endpointError); !errors.Is(err, ErrEndpointConflict) {
 		t.Fatalf("endpoint constraint error = %v, want ErrEndpointConflict", err)
 	}
 
 	for _, err := range []error{
 		&pgconn.PgError{Code: "23505", ConstraintName: "other_table_endpoint_key"},
-		errors.New("duplicate key value violates unique constraint preview_leases_endpoint_key"),
+		errors.New("duplicate key value violates unique constraint tunnels_live_stable_endpoint"),
 	} {
 		if translated := translatePreviewLeaseCreateError(err); errors.Is(translated, ErrEndpointConflict) {
 			t.Fatalf("unrelated error classified as endpoint conflict: %v", translated)

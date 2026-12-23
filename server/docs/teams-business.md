@@ -197,7 +197,6 @@ Every action is `<namespace>.<verb>`. The namespaces, which a test keeps equal t
 | `peer_endpoint` | Peer certificates and enrollments of machines and the CLI. |
 | `peer_network` | Peer network keys and certificates. |
 | `personal` | The personal workspace policy (`personal.policy.updated`, …). |
-| `preview` | Previews created, ready, renewed, stopped. |
 | `private_access` | Private access to machine ports: grants, allowed, denied. |
 | `recipe` | Recipes created, updated, rotated and revoked. |
 | `release_authority` | Paperboat operations: release signing authority. |

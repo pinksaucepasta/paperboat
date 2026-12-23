@@ -113,7 +113,9 @@ func (s SQLIngressSource) Lease(ctx context.Context, node, epoch, audience, tunn
 	if len(out) == 0 {
 		return wire.IngressDecision{}, wire.ErrIngressDenied
 	}
-	return out[0], nil // a handover's overlap has two; the one the edge serves is first
+	d := out[0] // a handover's overlap has two; the one the edge serves is first
+	d.Binding.Audience = audience
+	return d, nil
 }
 
 func (s SQLIngressSource) projectLeases(ctx context.Context, node, epoch, audience, tunnel, hostname string, evidence *wire.PrivateAccessOpen) (decisions []wire.IngressDecision, resultErr error) {
@@ -151,7 +153,10 @@ func (s SQLIngressSource) projectLeases(ctx context.Context, node, epoch, audien
 			continue
 		}
 		b.Lifecycle = wire.TunnelEphemeral
-		b.Audience = audience
+		b.Audience = "public" // a viewer's decision names its viewer later (Lease, browseringress), as RestrictedRoute's does
+		if evidence != nil {
+			b.Audience = audience
+		}
 		b.ConnectionMethod = "edge"
 		b.Protocol = "http"
 		b.PathPrefix = "/"

@@ -18,9 +18,9 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewdomain"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 )
 
 type previewLeaseFake struct {
@@ -32,7 +32,6 @@ type previewLeaseFake struct {
 	operations     map[string]dbsqlc.Operation
 	createKeys     map[string]string
 	createHashes   map[string]string
-	renewKeys      map[string]previewtunnelstore.RenewPreviewLeaseV1Result
 	readyCalls     int
 	countCalls     int
 	uncertainCalls int
@@ -50,7 +49,6 @@ func newPreviewLeaseFake() *previewLeaseFake {
 	return &previewLeaseFake{
 		owners: make(map[string]bool), offline: make(map[string]bool), shared: make(map[string]bool), issuers: make(map[string]string), leases: make(map[string]previewtunnelstore.PreviewLeaseRecord),
 		operations: make(map[string]dbsqlc.Operation), createKeys: make(map[string]string), createHashes: make(map[string]string),
-		renewKeys: make(map[string]previewtunnelstore.RenewPreviewLeaseV1Result),
 	}
 }
 
@@ -82,7 +80,7 @@ func (f *previewLeaseFake) GetPreviewLeaseV1(_ context.Context, accountID, previ
 
 func (f *previewLeaseFake) GetPreviewLeaseCreateOperationV1(_ context.Context, accountID, previewID string) (dbsqlc.Operation, error) {
 	for _, operation := range f.operations {
-		if operation.AccountID == accountID && operation.OperationType == "preview.create" && operation.ResourceID.Valid && operation.ResourceID.String == previewID {
+		if operation.AccountID == accountID && operation.OperationType == "tunnel.create" && operation.ResourceID.Valid && operation.ResourceID.String == previewID {
 			return operation, nil
 		}
 	}
@@ -120,16 +118,16 @@ func (f *previewLeaseFake) CreatePreviewLeaseV1(_ context.Context, input preview
 			Lease: f.leases[input.AccountID+":"+existingID], Operation: f.operations[input.AccountID+":"+input.IdempotencyKey], Replayed: true,
 		}, nil
 	}
-	lease := previewtunnelstore.PreviewLeaseRecord{PreviewLease: dbsqlc.PreviewLease{
+	lease := previewtunnelstore.PreviewLeaseRecord{LeasedTunnel: dbsqlc.LeasedTunnel{
 		ID: input.LeaseID, Endpoint: input.Endpoint, AccountID: input.AccountID,
 		ActorID: input.ActorID, OwnerMachineID: input.OwnerMachineID, OwnerSessionID: input.OwnerSessionID, OwnerSessionKind: input.OwnerSessionKind,
 		TargetScheme: input.TargetScheme, TargetAddress: input.TargetAddress, HostHeader: input.HostHeader, AccessMode: input.AccessMode,
 		LeaseDeadline: input.LeaseDeadline, UserDeadline: input.UserDeadline, AllocationState: "pending",
 		EdgeState: "pending", OriginState: "unknown", TerminalState: "active", CreatedAt: input.Now,
-		LastRenewedAt: input.Now, Generation: 1, OwnerLastSeenAt: input.Now,
+		LastRenewedAt: input.Now, Generation: 1,
 	}}
 	op := dbsqlc.Operation{ID: input.OperationID, AccountID: input.AccountID, IdempotencyKey: input.IdempotencyKey,
-		RequestHash: input.RequestHash, OperationType: "preview.create", ResourceKind: "preview_lease",
+		RequestHash: input.RequestHash, OperationType: "tunnel.create", ResourceKind: "tunnel",
 		ResourceID: sql.NullString{String: input.LeaseID, Valid: true}, Phase: "connecting", State: "running", Progress: 60,
 		Outcome: "changed", CorrelationID: input.CorrelationID, CreatedAt: input.Now, UpdatedAt: input.Now}
 	f.leases[input.AccountID+":"+lease.ID] = lease
@@ -140,31 +138,17 @@ func (f *previewLeaseFake) CreatePreviewLeaseV1(_ context.Context, input preview
 }
 
 func (f *previewLeaseFake) RenewPreviewLeaseV1(_ context.Context, input previewtunnelstore.RenewPreviewLeaseV1Input) (previewtunnelstore.RenewPreviewLeaseV1Result, error) {
-	if result, ok := f.renewKeys[input.AccountID+":"+input.IdempotencyKey]; ok {
-		result.Replayed = true
-		return result, nil
-	}
 	key := input.AccountID + ":" + input.PreviewID
 	lease, ok := f.leases[key]
 	if !ok {
 		return previewtunnelstore.RenewPreviewLeaseV1Result{}, previewtunnelstore.ErrNotFound
 	}
-	if lease.Generation != input.ExpectedGeneration {
-		return previewtunnelstore.RenewPreviewLeaseV1Result{}, previewtunnelstore.ErrGenerationConflict
-	}
 	if lease.TerminalState != "active" {
 		return previewtunnelstore.RenewPreviewLeaseV1Result{}, previewtunnelstore.ErrPreviewLeaseTerminal
 	}
-	lease.LeaseDeadline, lease.LastRenewedAt, lease.OwnerLastSeenAt = input.LeaseDeadline, input.Now, input.Now
-	lease.Generation++
+	lease.LeaseDeadline, lease.LastRenewedAt = input.LeaseDeadline, input.Now
 	f.leases[key] = lease
-	op := dbsqlc.Operation{ID: input.OperationID, AccountID: input.AccountID, IdempotencyKey: input.IdempotencyKey,
-		RequestHash: input.RequestHash, OperationType: "preview.renew", ResourceKind: "preview_lease",
-		ResourceID: sql.NullString{String: input.PreviewID, Valid: true}, Phase: "ready", State: "succeeded", Progress: 100,
-		Outcome: "changed", CorrelationID: input.CorrelationID, CreatedAt: input.Now, UpdatedAt: input.Now, CompletedAt: sql.NullTime{Time: input.Now, Valid: true}}
-	result := previewtunnelstore.RenewPreviewLeaseV1Result{Lease: lease, Operation: op}
-	f.renewKeys[input.AccountID+":"+input.IdempotencyKey] = result
-	return result, nil
+	return previewtunnelstore.RenewPreviewLeaseV1Result{Lease: lease}, nil
 }
 
 func (f *previewLeaseFake) StopPreviewLeaseV1(_ context.Context, input previewtunnelstore.StopPreviewLeaseV1Input) (previewtunnelstore.StopPreviewLeaseV1Result, error) {
@@ -236,20 +220,10 @@ func (f *previewLeaseFake) ReconcilePreviewLeasesV1(_ context.Context, _ preview
 
 type incrementingReader struct{ next byte }
 
-type previewDomainProjectionFake struct {
-	rows []dbsqlc.PreviewDomain
-}
+type leaseDomainsFake map[string][]tunnelv1.DomainView
 
-func (f previewDomainProjectionFake) List(context.Context, string, string, *previewdomain.ListPosition, int) ([]dbsqlc.PreviewDomain, error) {
-	return append([]dbsqlc.PreviewDomain(nil), f.rows...), nil
-}
-
-func (f previewDomainProjectionFake) ListProjections(_ context.Context, previews map[string]string) (map[string][]dbsqlc.PreviewDomain, error) {
-	out := make(map[string][]dbsqlc.PreviewDomain, len(previews))
-	for previewID := range previews {
-		out[previewID] = append([]dbsqlc.PreviewDomain(nil), f.rows...)
-	}
-	return out, nil
+func (f leaseDomainsFake) LeaseDomains(context.Context, []string) (map[string][]tunnelv1.DomainView, error) {
+	return f, nil
 }
 
 type recordingDispatcher struct {
@@ -408,7 +382,7 @@ func TestCreatePersistsNormalizedPreviewDomainsInLeaseTransaction(t *testing.T) 
 	if len(fake.createInput) != 1 || len(fake.createInput[0].Domains) != 2 {
 		t.Fatalf("domain create input = %+v", fake.createInput)
 	}
-	if got := []string{fake.createInput[0].Domains[0].Hostname, fake.createInput[0].Domains[1].Hostname}; !slices.Equal(got, []string{"*.apps.example.com", "demo.example.com"}) {
+	if got := fake.createInput[0].Domains; !slices.Equal(got, []string{"*.apps.example.com", "demo.example.com"}) {
 		t.Fatalf("normalized domains = %v", got)
 	}
 	duplicate := createInput("machine_1")
@@ -422,46 +396,19 @@ func TestCreatePersistsNormalizedPreviewDomainsInLeaseTransaction(t *testing.T) 
 	}
 }
 
-func TestPreviewResourceProjectsReleasedDomainSummaryWithoutTunnelFields(t *testing.T) {
-	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
+func TestTemporaryTunnelShowsItsDomains(t *testing.T) {
 	fake := newPreviewLeaseFake()
-	fake.leases["acct_1:prv_1"] = previewtunnelstore.PreviewLeaseRecord{PreviewLease: dbsqlc.PreviewLease{
-		ID: "prv_1", AccountID: "acct_1", ActorID: "user_1", OwnerMachineID: "machine_1", OwnerSessionID: "owner_1", OwnerSessionKind: "foreground",
-		TargetScheme: "http", TargetAddress: "127.0.0.1:3000", AccessMode: "public", Endpoint: "https://a.preview.example.test", LeaseDeadline: now, AllocationState: "released",
-		EdgeState: "released", OriginState: "down", TerminalState: "stopped", Generation: 3, CreatedAt: now.Add(-time.Hour), LastRenewedAt: now,
-	}}
-	service, err := NewService(fake, Config{
-		EndpointDomain: "preview.example.test", CursorKey: []byte(strings.Repeat("k", 32)), PreviewDomains: previewDomainProjectionFake{rows: []dbsqlc.PreviewDomain{{
-			ID: "pdom_1", AccountID: "acct_1", PreviewID: "prv_1", PreviewGeneration: 2, Hostname: "*.apps.example.test",
-			MatchType: "one_label_wildcard", DnsTarget: "a.preview.example.test",
-			ObservedRecords: []byte(`[]`), DnsProvider: "generic", ExpectedRecords: []byte(`[]`), DnsNextCheckAt: now,
-			CertificateStrategy: "managed", CertificateState: "revoked", CaaState: "ready", ConflictState: "quarantined",
-			Generation: 5, CreatedAt: now.Add(-time.Hour), UpdatedAt: now,
-		}}}, Now: func() time.Time { return now },
-	})
-	if err != nil {
-		t.Fatal(err)
+	for _, id := range []string{"tun_1", "tun_2"} {
+		fake.leases["acct_1:"+id] = previewtunnelstore.PreviewLeaseRecord{LeasedTunnel: dbsqlc.LeasedTunnel{ID: id, AccountID: "acct_1", TerminalState: "active"}}
 	}
-	result, err := service.Get(context.Background(), browserRequest(), "prv_1")
-	if err != nil {
-		t.Fatal(err)
+	service := testPreviewLeaseService(t, fake, time.Now().UTC())
+	service.domains = leaseDomainsFake{"tun_1": {{Hostname: "*.apps.example.test"}}}
+	result, err := service.Get(context.Background(), browserRequest(), "tun_1")
+	if err != nil || len(result.Preview.Domains) != 1 || result.Preview.Domains[0].Hostname != "*.apps.example.test" {
+		t.Fatalf("domains = %#v, %v", result.Preview.Domains, err)
 	}
-	if len(result.Preview.Domains) != 1 || result.Preview.Domains[0].State != "quarantined" || result.Preview.Domains[0].WildcardLabels == nil || *result.Preview.Domains[0].WildcardLabels != 1 {
-		t.Fatalf("domain summaries = %#v", result.Preview.Domains)
-	}
-	encoded, err := json.Marshal(result.Preview)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var wire map[string]any
-	if err := json.Unmarshal(encoded, &wire); err != nil {
-		t.Fatal(err)
-	}
-	domain := wire["domains"].([]any)[0].(map[string]any)
-	for _, forbidden := range []string{"schema", "kind", "account_id", "tunnel_id", "route_id"} {
-		if _, exists := domain[forbidden]; exists {
-			t.Fatalf("preview domain summary exposed %s: %s", forbidden, encoded)
-		}
+	if result, err = service.Get(context.Background(), browserRequest(), "tun_2"); err != nil || result.Preview.Domains == nil || len(result.Preview.Domains) != 0 {
+		t.Fatalf("no domains = %#v, %v; want an empty list", result.Preview.Domains, err)
 	}
 }
 
@@ -510,7 +457,7 @@ func TestBrowserCannotRenewAnOwnerSessionLease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Renew(context.Background(), browserRequest(), created.Preview.ID, MutationRequest{ExpectedGeneration: 1, OwnerSessionID: "session_1", IdempotencyKey: "renew_browser"}); !errors.Is(err, ErrOwnerDenied) {
+	if _, err := service.Renew(context.Background(), browserRequest(), created.Preview.ID, "session_1"); !errors.Is(err, ErrOwnerDenied) {
 		t.Fatalf("browser renewal error = %v, want ownership denial", err)
 	}
 	if got := fake.leases["acct_1:"+created.Preview.ID].Generation; got != 1 {
@@ -536,21 +483,21 @@ func TestCreateDeadlineIsMaximumAndRenewStopUseGeneration(t *testing.T) {
 	if created.Preview.UserDeadline == nil || !created.Preview.UserDeadline.Equal(deadline) || !created.Preview.LeaseDeadline.Equal(deadline) {
 		t.Fatalf("deadline projection = %#v", created.Preview)
 	}
-	renewed, err := service.Renew(context.Background(), machineRequest("machine_1"), created.Preview.ID, MutationRequest{ExpectedGeneration: 1, OwnerSessionID: "session_1", IdempotencyKey: "renew_1"})
+	renewed, err := service.Renew(context.Background(), machineRequest("machine_1"), created.Preview.ID, "session_1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if renewed.Preview.LeaseDeadline.After(deadline) || renewed.Preview.State != "allocating" {
 		t.Fatalf("renewal exceeded deadline: %#v", renewed.Preview)
 	}
-	stopped, err := service.Stop(context.Background(), machineRequest("machine_1"), created.Preview.ID, MutationRequest{ExpectedGeneration: 2, IdempotencyKey: "stop_1"})
+	stopped, err := service.Stop(context.Background(), machineRequest("machine_1"), created.Preview.ID, MutationRequest{ExpectedGeneration: 1, IdempotencyKey: "stop_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if stopped.Preview.State != "stopped" || stopped.Preview.EdgeState != "down" || stopped.Preview.AllocationState != "released" {
 		t.Fatalf("stop projection = %#v", stopped.Preview)
 	}
-	replayed, err := service.Stop(context.Background(), machineRequest("machine_1"), created.Preview.ID, MutationRequest{ExpectedGeneration: 3, IdempotencyKey: "stop_2"})
+	replayed, err := service.Stop(context.Background(), machineRequest("machine_1"), created.Preview.ID, MutationRequest{ExpectedGeneration: 2, IdempotencyKey: "stop_2"})
 	if err != nil || !replayed.Replayed {
 		t.Fatalf("idempotent terminal stop = %#v, %v", replayed, err)
 	}
@@ -827,8 +774,8 @@ func TestObserveReadinessCompletesProjectionAndReconcileMapsTerminalStates(t *te
 		t.Fatalf("ready projection = %#v calls=%d", ready.Preview, fake.readyCalls)
 	}
 	fake.reconcile = previewtunnelstore.ReconcilePreviewLeasesV1Result{
-		Expired:   []previewtunnelstore.PreviewLeaseRecord{{PreviewLease: dbsqlc.PreviewLease{ID: "prv_exp", AccountID: "acct_1", ActorID: "user_1", OwnerMachineID: "m", OwnerSessionID: "s", OwnerSessionKind: "foreground", TargetScheme: "http", TargetAddress: "127.0.0.1:3000", AccessMode: "public", Endpoint: "https://exp.preview.example.test", LeaseDeadline: now.Add(-time.Minute), AllocationState: "released", EdgeState: "released", OriginState: "unknown", TerminalState: "expired", CreatedAt: now.Add(-time.Hour), LastRenewedAt: now.Add(-time.Hour), Generation: 2, OwnerLastSeenAt: now.Add(-time.Hour)}}},
-		OwnerLost: []previewtunnelstore.PreviewLeaseRecord{{PreviewLease: dbsqlc.PreviewLease{ID: "prv_lost", AccountID: "acct_1", ActorID: "user_1", OwnerMachineID: "m", OwnerSessionID: "s", OwnerSessionKind: "foreground", TargetScheme: "http", TargetAddress: "127.0.0.1:3000", AccessMode: "private", Endpoint: "https://lost.preview.example.test", LeaseDeadline: now.Add(time.Hour), AllocationState: "released", EdgeState: "released", OriginState: "down", TerminalState: "owner_lost", CreatedAt: now.Add(-time.Hour), LastRenewedAt: now.Add(-time.Hour), Generation: 3, OwnerLastSeenAt: now.Add(-time.Hour)}}},
+		Expired:   []previewtunnelstore.PreviewLeaseRecord{{LeasedTunnel: dbsqlc.LeasedTunnel{ID: "prv_exp", AccountID: "acct_1", ActorID: "user_1", OwnerMachineID: "m", OwnerSessionID: "s", OwnerSessionKind: "foreground", TargetScheme: "http", TargetAddress: "127.0.0.1:3000", AccessMode: "public", Endpoint: "https://exp.preview.example.test", LeaseDeadline: now.Add(-time.Minute), AllocationState: "released", EdgeState: "released", OriginState: "unknown", TerminalState: "expired", CreatedAt: now.Add(-time.Hour), LastRenewedAt: now.Add(-time.Hour), Generation: 2}}},
+		OwnerLost: []previewtunnelstore.PreviewLeaseRecord{{LeasedTunnel: dbsqlc.LeasedTunnel{ID: "prv_lost", AccountID: "acct_1", ActorID: "user_1", OwnerMachineID: "m", OwnerSessionID: "s", OwnerSessionKind: "foreground", TargetScheme: "http", TargetAddress: "127.0.0.1:3000", AccessMode: "private", Endpoint: "https://lost.preview.example.test", LeaseDeadline: now.Add(time.Hour), AllocationState: "released", EdgeState: "released", OriginState: "down", TerminalState: "owner_lost", CreatedAt: now.Add(-time.Hour), LastRenewedAt: now.Add(-time.Hour), Generation: 3}}},
 	}
 	reconciled, err := service.Reconcile(context.Background(), "worker_1", "cor_reconcile", "req_reconcile")
 	if err != nil {
@@ -917,8 +864,7 @@ func TestPreviewCursorRejectsTunnelCursorAndUnknownFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 8, 30, 12, 0, 0, 0, time.UTC)
-	// tunnelv1 signs the same account/time/id tuple with version=1 but no
-	// resource kind. A preview cursor must not accept that other family.
+	// A cursor of the same key, account, time and id without the resource kind belongs to another list.
 	tunnelPayload, err := json.Marshal(struct {
 		Version   int       `json:"version"`
 		AccountID string    `json:"account_id"`
@@ -1001,7 +947,7 @@ func TestSharedPreviewKeepsRequesterOwnershipAndBoundsRenewal(t *testing.T) {
 	proof.Actor.HostID = "machine_1"
 	proof.Actor.AccountID = "enroller"
 	proof.Actor.ActorID = "enroller"
-	renewed, err := service.Renew(context.Background(), proof, created.Preview.ID, MutationRequest{ExpectedGeneration: 1, OwnerSessionID: "session_1", IdempotencyKey: "shared_renew"})
+	renewed, err := service.Renew(context.Background(), proof, created.Preview.ID, "session_1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1009,7 +955,7 @@ func TestSharedPreviewKeepsRequesterOwnershipAndBoundsRenewal(t *testing.T) {
 		t.Fatal("renewal stole ownership or exceeded revocation bound")
 	}
 	fake.owners["acct_1:machine_1"] = false
-	if _, err = service.Renew(context.Background(), proof, created.Preview.ID, MutationRequest{ExpectedGeneration: 2, OwnerSessionID: "session_1", IdempotencyKey: "shared_revoked"}); !errors.Is(err, previewtunnelstore.ErrOwnerNotFound) {
+	if _, err = service.Renew(context.Background(), proof, created.Preview.ID, "session_1"); !errors.Is(err, previewtunnelstore.ErrOwnerNotFound) {
 		t.Fatalf("revoked member renewal: %v", err)
 	}
 	other := proof
@@ -1040,8 +986,8 @@ func TestSharedManagerReadsAndStopsExistingPreviewWithoutRenewing(t *testing.T) 
 	if err != nil || view.Preview.AccountID != "acct_1" {
 		t.Fatalf("manager read account=%q err=%v", view.Preview.AccountID, err)
 	}
-	mutation := MutationRequest{ExpectedGeneration: 1, OwnerSessionID: "session_1", IdempotencyKey: "manager_stop"}
-	if _, err := service.Renew(context.Background(), manager, created.Preview.ID, mutation); !errors.Is(err, ErrOwnerDenied) {
+	mutation := MutationRequest{ExpectedGeneration: 1, IdempotencyKey: "manager_stop"}
+	if _, err := service.Renew(context.Background(), manager, created.Preview.ID, "session_1"); !errors.Is(err, ErrOwnerDenied) {
 		t.Fatalf("manager renewal: %v", err)
 	}
 	stopped, err := service.Stop(context.Background(), manager, created.Preview.ID, mutation)
@@ -1259,20 +1205,8 @@ func TestPreviewOwnerDenialRetainsOriginalAndMixedFailure(t *testing.T) {
 	}
 }
 
-func TestPreviewDomainProjectionOverflowIsInternalAndRecovers(t *testing.T) {
-	service := testPreviewLeaseService(t, newPreviewLeaseFake(), time.Now().UTC())
-	service.previewDomains = previewDomainProjectionFake{rows: make([]dbsqlc.PreviewDomain, previewdomain.MaxDomains()+1)}
-	if _, err := service.previewView(context.Background(), previewtunnelstore.PreviewLeaseRecord{}); err != ErrDomainProjection || errors.Is(err, ErrInvalidInput) {
-		t.Fatal("stored projection overflow became client invalid input")
-	}
-	service.previewDomains = previewDomainProjectionFake{}
-	if _, err := service.previewView(context.Background(), previewtunnelstore.PreviewLeaseRecord{}); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestPreviewReadinessWaitsForManagedDNS(t *testing.T) {
-	row := previewtunnelstore.PreviewLeaseRecord{PreviewLease: dbsqlc.PreviewLease{Endpoint: "https://preview.example.test", TerminalState: "active", AllocationState: "ready", EdgeState: "ready", OriginState: "ready"}, ManagedRoutePending: true}
+	row := previewtunnelstore.PreviewLeaseRecord{LeasedTunnel: dbsqlc.LeasedTunnel{Endpoint: "https://preview.example.test", TerminalState: "active", AllocationState: "ready", EdgeState: "ready", OriginState: "ready"}, ManagedRoutePending: true}
 	if got := previewView(row); got.State != "connecting" || got.EdgeState != "pending" || got.Endpoint != row.Endpoint {
 		t.Fatal("unpublished preview reported ready")
 	}
@@ -1288,7 +1222,7 @@ func TestPreviewReadinessWaitsForManagedDNS(t *testing.T) {
 }
 
 func TestPreviewReportsAStoppedLocalAppAsOriginUnavailable(t *testing.T) {
-	row := previewtunnelstore.PreviewLeaseRecord{PreviewLease: dbsqlc.PreviewLease{Endpoint: "https://preview.example.test", TerminalState: "active", AllocationState: "ready", EdgeState: "ready", OriginState: "down"}}
+	row := previewtunnelstore.PreviewLeaseRecord{LeasedTunnel: dbsqlc.LeasedTunnel{Endpoint: "https://preview.example.test", TerminalState: "active", AllocationState: "ready", EdgeState: "ready", OriginState: "down"}}
 	if got := previewView(row); got.State != "origin_unavailable" || got.OriginState != "unavailable" || got.EdgeState != "ready" {
 		t.Fatalf("stopped app view = state %q origin %q edge %q", got.State, got.OriginState, got.EdgeState)
 	}
@@ -1355,13 +1289,13 @@ func TestForegroundRenewIsAcceptedWhileTheOwnerIsNotYetOnline(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake.offline["acct_1:machine_1"] = true
-	renewed, err := service.Renew(context.Background(), machineRequest("machine_1"), created.Preview.ID, MutationRequest{ExpectedGeneration: 1, OwnerSessionID: "session_1", IdempotencyKey: "renew_wake"})
+	renewed, err := service.Renew(context.Background(), machineRequest("machine_1"), created.Preview.ID, "session_1")
 	if err != nil || !renewed.Preview.LeaseDeadline.After(created.Preview.LeaseDeadline.Add(-time.Second)) {
 		t.Fatalf("foreground renew with an owner that is not online yet = %#v, %v", renewed.Preview, err)
 	}
 	delete(fake.owners, "acct_1:machine_1")
 	fake.owners["acct_1:other"] = true
-	if _, err = service.Renew(context.Background(), machineRequest("machine_1"), created.Preview.ID, MutationRequest{ExpectedGeneration: 2, OwnerSessionID: "session_1", IdempotencyKey: "renew_revoked"}); !errors.Is(err, previewtunnelstore.ErrOwnerNotFound) {
+	if _, err = service.Renew(context.Background(), machineRequest("machine_1"), created.Preview.ID, "session_1"); !errors.Is(err, previewtunnelstore.ErrOwnerNotFound) {
 		t.Fatalf("renew by a revoked owner = %v, want ErrOwnerNotFound", err)
 	}
 }
@@ -1381,24 +1315,16 @@ func TestBackgroundRenewStillNeedsTheOwnerOnline(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake.offline["acct_1:machine_1"] = true
-	if _, err = service.Renew(context.Background(), machineRequest("machine_1"), created.Preview.ID, MutationRequest{ExpectedGeneration: 1, OwnerSessionID: "session_1", IdempotencyKey: "renew_bg"}); !errors.Is(err, previewtunnelstore.ErrOwnerNotFound) {
+	if _, err = service.Renew(context.Background(), machineRequest("machine_1"), created.Preview.ID, "session_1"); !errors.Is(err, previewtunnelstore.ErrOwnerNotFound) {
 		t.Fatalf("background renew with an offline owner = %v, want ErrOwnerNotFound", err)
 	}
-}
-
-func (f previewDomainProjectionFake) VerifiedWorkspaceDomains(_ context.Context, ids []string) (map[string]bool, error) {
-	verified := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		verified[id] = true
-	}
-	return verified, nil
 }
 
 // A first page that is not full is every preview, so the total needs no count query; a full page or a later page still counts.
 func TestListCountsOnlyWhenThePageDoesNotHoldEverything(t *testing.T) {
 	fake := newPreviewLeaseFake()
 	for _, id := range []string{"prv_1", "prv_2"} {
-		fake.leases["acct_1:"+id] = previewtunnelstore.PreviewLeaseRecord{PreviewLease: dbsqlc.PreviewLease{ID: id, AccountID: "acct_1", Endpoint: "https://" + id + ".preview.example.test", CreatedAt: time.Date(2026, 8, 30, 11, 0, 0, 0, time.UTC)}}
+		fake.leases["acct_1:"+id] = previewtunnelstore.PreviewLeaseRecord{LeasedTunnel: dbsqlc.LeasedTunnel{ID: id, AccountID: "acct_1", Endpoint: "https://" + id + ".preview.example.test", CreatedAt: time.Date(2026, 8, 30, 11, 0, 0, 0, time.UTC)}}
 	}
 	service := testPreviewLeaseService(t, fake, time.Date(2026, 8, 30, 12, 0, 0, 0, time.UTC))
 	page, err := service.List(context.Background(), browserRequest(), "", 5)

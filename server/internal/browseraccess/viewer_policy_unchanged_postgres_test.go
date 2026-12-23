@@ -117,7 +117,7 @@ func TestNoChangeSavedViewerPoliciesReadBackIdenticallyPostgres(t *testing.T) {
 	}
 }
 
-// Without a saved policy, public, private and team previews and tunnels admit whom they admitted before.
+// Without a saved policy, public, private and team tunnels, temporary or lasting, admit whom they admitted before.
 func TestNoChangeAccessModesWithoutAnAllowListPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
 	f.pro()
@@ -126,9 +126,9 @@ func TestNoChangeAccessModesWithoutAnAllowListPostgres(t *testing.T) {
 	teamUse := map[string]bool{f.domain: true, f.other: false, f.listed: false}
 
 	for _, mode := range []string{"public", "private", "team"} {
-		previewID, previewHost := f.preview("nolist"+mode, mode, "")
+		leasedID, leasedHost := f.leased("nolist"+mode, mode, "")
 		tunnelID, route, tunnelHost := f.tunnel("nolist"+mode, mode)
-		f.unconfigured("preview", previewID, previewID, mode)
+		f.unconfigured("tunnel", leasedID, leasedRoute(leasedID), mode)
 		f.unconfigured("tunnel", tunnelID, route, mode)
 		if got := f.edgeMode(route); got != mode {
 			t.Fatalf("edge mode of a %s tunnel without a policy = %q", mode, got)
@@ -136,30 +136,30 @@ func TestNoChangeAccessModesWithoutAnAllowListPostgres(t *testing.T) {
 		want := map[string]bool{}
 		switch mode {
 		case "public":
-			f.takesNoSignIn(previewHost, ErrAccessDenied)
+			f.takesNoSignIn(leasedHost, ErrAccessDenied)
 			f.takesNoSignIn(tunnelHost, ErrAccessDenied)
 		case "private":
 			want = ownerOnly
 		case "team":
-			f.bind(team, "preview", previewID, f.domain)
+			f.bind(team, "tunnel", leasedID, f.domain)
 			f.bind(team, "tunnel", tunnelID, f.domain)
 			want = teamUse
 		}
-		f.admits(previewHost, want)
+		f.admits(leasedHost, want)
 		f.admits(tunnelHost, want)
-		if f.policies(previewID) != 0 || f.policies(tunnelID) != 0 {
+		if f.policies(leasedID) != 0 || f.policies(tunnelID) != 0 {
 			t.Fatalf("signing in saved a policy on a %s resource", mode)
 		}
 	}
 
-	// A Team's own private preview still follows the Team's grants.
-	owned, ownedHost := f.preview("nolistowned", "private", team)
-	f.bind(team, "preview", owned, f.domain)
-	f.unconfigured("preview", owned, owned, "private")
+	// A Team's own private temporary tunnel still follows the Team's grants.
+	owned, ownedHost := f.leased("nolistowned", "private", team)
+	f.bind(team, "tunnel", owned, f.domain)
+	f.unconfigured("tunnel", owned, leasedRoute(owned), "private")
 	f.admits(ownedHost, teamUse)
 }
 
-// Pro and Team public previews and tunnels stay public with no policy, and keep the choices they had.
+// Pro and Team public tunnels stay public with no policy, and keep the choices they had.
 func TestNoChangePaidPublicPublicationsPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
 	t.Cleanup(func() {
@@ -168,19 +168,19 @@ func TestNoChangePaidPublicPublicationsPostgres(t *testing.T) {
 	f.exec(`INSERT INTO paperboat.billing_workspaces(id,user_id,provider_customer_id,provider_subscription_id,product_code,state,quantity,period_start,period_end) VALUES($1,$2,$3,$4,'pro-month','active',1,$5,$6)`, "personal:"+f.owner, f.owner, "cus_nc_"+f.suffix, "sub_nc_"+f.suffix, f.now.Add(-time.Hour), f.now.Add(time.Hour))
 	team := f.paidTeam("public")
 	for _, plan := range []struct{ name, team string }{{"pro", ""}, {"team", team}} {
-		previewID, _ := f.preview("pub"+plan.name, "public", plan.team)
+		leasedID, _ := f.leased("pub"+plan.name, "public", plan.team)
 		tunnelID, route, _ := f.tunnelOwned("pub"+plan.name, "public", plan.team)
-		f.unconfigured("preview", previewID, previewID, "public")
+		f.unconfigured("tunnel", leasedID, leasedRoute(leasedID), "public")
 		f.unconfigured("tunnel", tunnelID, route, "public")
-		var previewMode string
-		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT access_mode FROM paperboat.preview_leases WHERE id=$1`, previewID).Scan(&previewMode); err != nil || previewMode != "public" {
-			t.Fatalf("%s public preview = %q, %v", plan.name, previewMode, err)
+		var leasedMode string
+		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT access_mode FROM paperboat.tunnels WHERE id=$1`, leasedID).Scan(&leasedMode); err != nil || leasedMode != "public" {
+			t.Fatalf("%s public temporary tunnel = %q, %v", plan.name, leasedMode, err)
 		}
 		if got := f.edgeMode(route); got != "public" {
 			t.Fatalf("%s public tunnel edge mode = %q", plan.name, got)
 		}
-		if _, err := f.set("preview", previewID, previewID, AudienceOwner, 0); !errors.Is(err, ErrPolicyEdgeTransition) {
-			t.Fatalf("%s public preview limited to its owner = %v, want ErrPolicyEdgeTransition", plan.name, err)
+		if _, err := f.set("tunnel", leasedID, leasedRoute(leasedID), AudienceOwner, 0); err != nil {
+			t.Fatalf("%s public temporary tunnel limited to its owner = %v", plan.name, err)
 		}
 		for generation, step := range []struct {
 			audience string
@@ -200,14 +200,14 @@ func TestNoChangePaidPublicPublicationsPostgres(t *testing.T) {
 	}
 }
 
-// A private or team preview or tunnel is never made public, or opened wider, through a viewer policy.
+// A private or team tunnel is never made public, or opened wider, through a viewer policy.
 func TestNoChangePrivateIsNeverWidenedPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
 	team := f.paidTeam("widen", f.other)
 	for _, mode := range []string{"private", "team"} {
-		previewID, previewHost := f.preview("widen"+mode, mode, "")
+		leasedID, leasedHost := f.leased("widen"+mode, mode, "")
 		tunnelID, route, tunnelHost := f.tunnel("widen"+mode, mode)
-		for _, target := range []struct{ kind, id, route, host string }{{"preview", previewID, previewID, previewHost}, {"tunnel", tunnelID, route, tunnelHost}} {
+		for _, target := range []struct{ kind, id, route, host string }{{"tunnel", leasedID, leasedRoute(leasedID), leasedHost}, {"tunnel", tunnelID, route, tunnelHost}} {
 			f.bind(team, target.kind, target.id)
 			if _, err := f.set(target.kind, target.id, target.route, AudiencePublic, 0); !errors.Is(err, ErrPolicyWidening) {
 				t.Fatalf("%s %s made public = %v, want ErrPolicyWidening", mode, target.kind, err)

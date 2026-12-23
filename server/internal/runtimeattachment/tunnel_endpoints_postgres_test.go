@@ -10,8 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -19,6 +17,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -559,16 +560,16 @@ VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'conn
 	if endpoint, routes, _ := state(); !endpoint || len(routes) != 1 {
 		t.Fatal("tunnel did not return to the engine once its TCP route was removed")
 	}
-	// A deleted tunnel leaves the engine, and so do the tunnels of an agent that stops serving them.
-	f.exec(t, `UPDATE tunnels SET desired_state='deleted',deleted_at=now() WHERE id=$1`, tunnel)
+	// A paused tunnel leaves the engine and is back once started.
+	f.exec(t, `UPDATE tunnels SET desired_state='paused' WHERE id=$1`, tunnel)
 	sync()
 	if endpoint, _, _ := state(); endpoint {
-		t.Fatal("deleted tunnel still on the engine")
+		t.Fatal("paused tunnel still on the engine")
 	}
-	f.exec(t, `UPDATE tunnels SET desired_state='active',deleted_at=NULL WHERE id=$1`, tunnel)
+	f.exec(t, `UPDATE tunnels SET desired_state='active' WHERE id=$1`, tunnel)
 	sync()
 	if endpoint, _, _ := state(); !endpoint {
-		t.Fatal("restored tunnel not back on the engine")
+		t.Fatal("started tunnel not back on the engine")
 	}
 	// A custom domain on an engine tunnel gets certificate targets from the engine's ready edge assignments:
 	// the certificate worker read only connector-path route assignments, so such a domain never got an
@@ -938,10 +939,15 @@ VALUES ($1,$2,$3,decode(repeat('42',32),'hex'),'route.create','route',$4,'connec
 		t.Fatalf("a block during a move: address change %q, want %q, address %q", got, want, endpoint())
 	}
 	f.exec(t, `DELETE FROM publication_blocks WHERE hostname=$1`, renamed)
+	attach([]string{runtimewire.CapabilityEndpoints})
+	if endpoint, _, _ := state(); endpoint {
+		t.Fatal("tunnel stayed on the engine after its agent stopped serving tunnels")
+	}
+	attach([]string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityTunnelEndpoints})
 	// A tunnel paused (or deleted) during a move has no edge to confirm the name: the move is undone at once and its
 	// operation fails, instead of waiting out the timeout (or hanging).
 	for _, state := range []string{"paused", "deleted"} {
-		f.exec(t, `UPDATE tunnels SET desired_state='active',deleted_at=NULL WHERE id=$1`, tunnel)
+		f.exec(t, `UPDATE tunnels SET desired_state='active' WHERE id=$1`, tunnel)
 		sync()
 		allReady()
 		label := state + "-" + endpointID[:8]
@@ -965,12 +971,6 @@ VALUES ($1,$2,$3,decode(repeat('42',32),'hex'),'route.create','route',$4,'connec
 		if strings.Contains(holds(), "incoming") || opState != "failed" || endpoint() != "https://"+renamed {
 			t.Fatalf("%s during a move: holds %q operation %q address %q", state, holds(), opState, endpoint())
 		}
-	}
-	f.exec(t, `UPDATE tunnels SET desired_state='active',deleted_at=NULL WHERE id=$1`, tunnel)
-	sync()
-	attach([]string{runtimewire.CapabilityEndpoints})
-	if endpoint, _, _ := state(); endpoint {
-		t.Fatal("tunnel stayed on the engine after its agent stopped serving tunnels")
 	}
 }
 

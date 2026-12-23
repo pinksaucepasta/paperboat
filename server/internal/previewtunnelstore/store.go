@@ -29,7 +29,7 @@ var (
 	ErrConstraint              = errors.New("preview tunnel persistence constraint violation")
 	ErrGenerationConflict      = errors.New("preview tunnel generation conflict")
 	ErrIdempotencyConflict     = errors.New("idempotency key reused with different input")
-	ErrInvalidInput            = errors.New("invalid preview tunnel persistence input")
+	ErrInvalidInput            = errors.New("invalid tunnel input")
 	ErrNotFound                = errors.New("preview tunnel resource not found")
 	ErrOperationNotCancellable = errors.New("preview tunnel operation cannot be cancelled safely")
 )

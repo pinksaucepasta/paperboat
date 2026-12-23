@@ -3,17 +3,19 @@ package controlplane
 import (
 	"context"
 	"fmt"
-	"github.com/google/uuid"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
-// The edge answers "machine offline" for a preview whose owner machine sleeps, so the snapshot lists exactly the
-// active foreground previews of an offline, not removed, owner, or of an online owner whose carrier dropped (no
-// live route on this edge yet before the 90 s offline mark); a served preview, a background preview, an ended lease
+// The edge answers "machine offline" for a temporary tunnel whose owner machine sleeps, so the snapshot lists exactly the
+// active foreground tunnels of an offline, not removed, owner, or of an online owner whose carrier dropped (no
+// live route on this edge yet before the 90 s offline mark); a served tunnel, a background one, an ended lease
 // and a removed owner stay out (they keep their 502/404 answers).
-func TestOfflineOwnerPreviewsListOnlyActiveForegroundWithAnOfflineOwner(t *testing.T) {
+func TestOfflineOwnersListOnlyActiveForegroundTunnelsWithAnOfflineOwner(t *testing.T) {
 	store := openControlPlaneTestDB(t)
 	ctx := context.Background()
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
@@ -29,8 +31,7 @@ func TestOfflineOwnerPreviewsListOnlyActiveForegroundWithAnOfflineOwner(t *testi
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_, _ = store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.preview_domains WHERE account_id=$1`, owner)
-		_, _ = store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.preview_leases WHERE account_id=$1`, owner)
+		_, _ = store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.tunnels WHERE account_id=$1`, owner)
 		_, _ = store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.user_machines WHERE user_id=$1`, owner)
 		_, _ = store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.users WHERE id=$1`, owner)
 		_, _ = store.SQL().ExecContext(cleanup, `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, node)
@@ -46,13 +47,15 @@ func TestOfflineOwnerPreviewsListOnlyActiveForegroundWithAnOfflineOwner(t *testi
 	}
 	exec(`UPDATE paperboat.user_machines SET revoked_at=$2 WHERE id=$1`, machines["revoked"], now)
 	lease := func(name, machine, kind, terminal string, userDeadline *time.Time) string {
-		host := name + "-" + suffix + ".preview.example.test"
-		var stopped *time.Time
+		host := name + "-" + suffix + ".tunnels.example.test"
+		l := testutil.LeasedTunnel{ID: "prv_" + name + "_" + suffix, Host: host, Account: owner, Machine: machine, SessionKind: kind, Ready: true, Created: now.Add(-2 * time.Hour)}
 		if terminal != "active" {
-			stopped = &now
+			l.EndReason = terminal
 		}
-		exec(`INSERT INTO paperboat.preview_leases(owner_session_kind,id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,target_scheme,target_address,access_mode,lease_deadline,user_deadline,allocation_state,edge_state,origin_state,terminal_state,stopped_at,created_at,last_renewed_at) VALUES($1,$2,$3,$4,$4,$5,$6,'http','127.0.0.1:3000','public',$7,$8,'ready','ready','ready',$9,$10,$11,$11)`,
-			kind, "prv_"+name+"_"+suffix, "https://"+host, owner, machine, "session_"+name+"_"+suffix, now.Add(-time.Minute+time.Hour), userDeadline, terminal, stopped, now.Add(-2*time.Hour))
+		if userDeadline != nil {
+			l.Expires = *userDeadline
+		}
+		l.Insert(t, store.SQL())
 		return host
 	}
 	deadline := now.Add(time.Hour)
@@ -61,29 +64,29 @@ func TestOfflineOwnerPreviewsListOnlyActiveForegroundWithAnOfflineOwner(t *testi
 	serving := lease("online", machines["online"], "foreground", "active", nil)
 	// Online, but its carrier dropped (no live route on this edge): listed before the machine is marked offline.
 	wantDropped := lease("dropped", machines["dropped"], "foreground", "active", nil)
-	// The online owner's preview this edge serves (a live, observed route) stays out.
-	exec(`INSERT INTO paperboat.endpoints(id,kind,account_id,agent_machine_id,access_mode,lifetime,preview_lease_id) VALUES($1,'preview',$2,$3,'public','lease',$1)`, "prv_online_"+suffix, owner, machines["online"])
-	exec(`INSERT INTO paperboat.endpoint_routes(id,endpoint_id,hostname,protocol) VALUES($1,$2,$3,'http')`, "route_online_"+suffix, "prv_online_"+suffix, serving)
-	exec(`INSERT INTO paperboat.endpoint_edge_assignments(route_id,endpoint_id,edge_node_id,edge_process_epoch,carrier_session_id,observed_ready,observed_at) VALUES($1,$2,$3,'epoch','session_online',true,now())`, "route_online_"+suffix, "prv_online_"+suffix, node)
+	// The online owner's tunnel this edge serves (a live, observed route) stays out.
+	exec(`INSERT INTO paperboat.endpoints(id,kind,account_id,agent_machine_id,access_mode,lifetime,tunnel_id) VALUES('lease_'||$1,'lease',$2,$3,'public','lease',$1)`, "prv_online_"+suffix, owner, machines["online"])
+	exec(`INSERT INTO paperboat.endpoint_routes(id,endpoint_id,hostname,protocol) VALUES($1,$2,$3,'http')`, "prv_online_"+suffix, "lease_prv_online_"+suffix, serving)
+	exec(`INSERT INTO paperboat.endpoint_edge_assignments(route_id,endpoint_id,edge_node_id,edge_process_epoch,carrier_session_id,observed_ready,observed_at) VALUES($1,$2,$3,'epoch','session_online',true,now())`, "prv_online_"+suffix, "lease_prv_online_"+suffix, node)
 	lease("background", machines["asleep"], "local_lease", "active", &deadline)
 	lease("stopped", machines["asleep"], "foreground", "stopped", nil)
 	lease("revoked", machines["revoked"], "foreground", "active", nil)
 
 	ws := strings.ReplaceAll(uuid.NewString(), "-", "")
 	exec(`INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_"+ws, owner, ws+".example.test")
-	exec(`INSERT INTO paperboat.preview_domains(id,account_id,preview_id,preview_generation,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_reference,certificate_state,caa_state,conflict_state,workspace_domain_id) VALUES($1,$2,$3,1,$4,'exact','dns:test','edge.example.test','managed','cert_ref','ready','ready','clear',$5)`, "pd_off_"+suffix, owner, "prv_asleep_"+suffix, "custom-"+suffix+".example.test", "wsd_"+ws)
+	exec(`INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_reference,certificate_state,caa_state,conflict_state,workspace_domain_id) VALUES($1,$2,$3,'rte_'||$3||'_default',$4,'exact','dns:test','edge.example.test','managed','cert_ref','ready','ready','clear',$5)`, "pd_off_"+suffix, owner, "prv_asleep_"+suffix, "custom-"+suffix+".example.test", "wsd_"+ws)
 	wantCustom := "custom-" + suffix + ".example.test"
-	got, err := offlineOwnerPreviews(ctx, store, node)
+	got, err := offlineOwners(ctx, store, node)
 	if err != nil {
 		t.Fatal(err)
 	}
 	listed := map[string]bool{}
 	for _, o := range got {
-		if strings.Contains(o.Hostname, suffix) { // the shared test database may hold other tests' previews
+		if strings.Contains(o.Hostname, suffix) { // the shared test database may hold other tests' tunnels
 			listed[o.Hostname] = true
 		}
 	}
 	if len(listed) != 4 || !listed[want] || !listed[wantLocal] || !listed[wantCustom] || !listed[wantDropped] {
-		t.Fatalf("offline owner previews = %v, want exactly %s, %s, %s and %s", got, want, wantLocal, wantCustom, wantDropped)
+		t.Fatalf("offline owners = %v, want exactly %s, %s, %s and %s", got, want, wantLocal, wantCustom, wantDropped)
 	}
 }

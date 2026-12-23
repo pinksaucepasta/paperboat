@@ -75,7 +75,7 @@ type Position struct{ Session, Route string }
 // EdgeAdmissionsPage is EdgeAdmissions from after the given position, at most limit+1 rows (the
 // extra row tells the caller there is more), with the position of the last row returned.
 func EdgeAdmissionsPage(ctx context.Context, q Querier, nodeID, epoch string, after Position, expiresAt time.Time, limit int) ([]runtimewire.Admission, Position, error) {
-	rows, err := q.Query(ctx, `SELECT x.carrier_session_id,x.route_id,a.admission,x.generation,r.hostname,r.revision,e.id,e.access_mode,true
+	rows, err := q.Query(ctx, `SELECT x.carrier_session_id,x.route_id,a.admission,x.generation,r.hostname,r.revision,e.tunnel_id,e.access_mode,true
 FROM endpoint_edge_assignments x JOIN endpoint_routes r ON r.id=x.route_id JOIN endpoints e ON e.id=x.endpoint_id
 JOIN runtime_carrier_attachments a ON a.machine_id=e.agent_machine_id AND a.edge_node_id=x.edge_node_id
  AND a.edge_process_epoch=x.edge_process_epoch AND a.session_id=x.carrier_session_id
@@ -95,7 +95,7 @@ ORDER BY x.carrier_session_id,x.route_id LIMIT $3`, nodeID, epoch, limit+1, afte
 // route id. Callers ask from a little before their last answer, so a change committed late is not
 // missed; answering a row twice is harmless.
 func EdgeAdmissionsChanged(ctx context.Context, q Querier, nodeID, epoch string, since time.Time, after Position, expiresAt time.Time, limit int) ([]runtimewire.Admission, []string, Position, error) {
-	rows, err := q.Query(ctx, `SELECT x.carrier_session_id,x.route_id,a.admission,x.generation,r.hostname,r.revision,e.id,e.access_mode,
+	rows, err := q.Query(ctx, `SELECT x.carrier_session_id,x.route_id,a.admission,x.generation,r.hostname,r.revision,e.tunnel_id,e.access_mode,
  coalesce(x.desired='active' AND a.route_id IS NOT NULL AND `+liveEndpoint+`
  AND paperboat.runtime_carrier_valid(a.route_id,a.edge_node_id,a.edge_process_epoch,false),false)
 FROM endpoint_edge_assignments x JOIN endpoint_routes r ON r.id=x.route_id JOIN endpoints e ON e.id=x.endpoint_id

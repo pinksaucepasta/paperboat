@@ -9,8 +9,7 @@ import "time"
 func newMemoryStore() *MemoryStore {
 	return &MemoryStore{
 		current: make(map[string]StoredCertificate), leafCurrent: make(map[string]StoredCertificate),
-		previewCurrent: make(map[string]StoredCertificate), previewLeafCurrent: make(map[string]StoredCertificate),
-		all: make(map[string]StoredCertificate), previewAuthorities: make(map[string]Domain),
+		all: make(map[string]StoredCertificate),
 	}
 }
 

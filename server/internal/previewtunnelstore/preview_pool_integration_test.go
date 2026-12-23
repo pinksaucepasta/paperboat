@@ -45,7 +45,7 @@ func TestPreviewLeaseScopedPoolAdmissionOnPostgres(t *testing.T) {
 	for _, user := range []string{account, other} {
 		exec(t, `INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$2,'active')`, user, user+"@example.test")
 	}
-	exec(t, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities) VALUES($1,$2,$1,'linux','amd64','/workspace','online',true,ARRAY['preview_launch']::text[])`, machine, account)
+	exec(t, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities) VALUES($1,$2,$1,'linux','amd64','/workspace','online',true,ARRAY['tunnel_host']::text[])`, machine, account)
 	// Another account's tunnel policy and this account's relay policy must
 	// not restrict its managed preview URLs.
 	exec(t, `INSERT INTO paperboat.selfhost_pool_policies(scope_kind,scope_id,capability,mode) VALUES('account',$1,'tunnel','self-hosted-only'),('account',$2,'relay','self-hosted-only')`, other, account)
@@ -68,7 +68,7 @@ func TestPreviewLeaseScopedPoolAdmissionOnPostgres(t *testing.T) {
 					t.Fatalf("self-hosted-only admission error = %v", err)
 				}
 				var persisted bool
-				if err := database.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.operations WHERE id=$1) OR EXISTS(SELECT 1 FROM paperboat.preview_leases WHERE id=$2)`, "op_pool_"+id, "prv_pool_"+id).Scan(&persisted); err != nil || persisted {
+				if err := database.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.operations WHERE id=$1) OR EXISTS(SELECT 1 FROM paperboat.tunnels WHERE id=$2)`, "op_pool_"+id, "prv_pool_"+id).Scan(&persisted); err != nil || persisted {
 					t.Fatalf("denied request persisted=%v: %v", persisted, err)
 				}
 			} else if err != nil || result.Lease.ID != "prv_pool_"+id || result.Operation.State != "running" {

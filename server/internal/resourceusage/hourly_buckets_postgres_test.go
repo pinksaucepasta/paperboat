@@ -17,7 +17,7 @@ import (
 )
 
 // The native ingest's own write: a report is cumulative per operation id, so a replay or an older copy changes nothing.
-const hourlyTestUpsert = `SELECT record_bandwidth($1,$2,'preview',$3,$3,'','m1','machine',$4,'managed','n1','node',$5,$6,$7::timestamptz-interval '30 seconds',$7,$8)`
+const hourlyTestUpsert = `SELECT record_bandwidth($1,$2,'tunnel',$3,$3,'','m1','machine',$4,'managed','n1','node',$5,$6,$7::timestamptz-interval '30 seconds',$7,$8)`
 
 func openHourlyStore(t *testing.T) (*db.DB, context.Context, string, string) {
 	t.Helper()

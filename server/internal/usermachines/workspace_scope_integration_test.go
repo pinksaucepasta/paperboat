@@ -5,12 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"testing"
+	"time"
+
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
-	"testing"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -81,7 +82,7 @@ func newWorkspaceDescriptorFixture(t *testing.T) (workspaceMachineFixture, strin
 		query string
 		args  []any
 	}{
-		{`UPDATE paperboat.user_machines SET configured_capabilities=ARRAY['terminal_host','file_receive','preview_launch'], observed_capabilities=ARRAY['terminal_host','file_receive','preview_launch'],public_identity_key=$2,worker_generation=1 WHERE id=$1`, []any{f.machine, publicKey}},
+		{`UPDATE paperboat.user_machines SET configured_capabilities=ARRAY['terminal_host','file_receive','tunnel_host'], observed_capabilities=ARRAY['terminal_host','file_receive','tunnel_host'],public_identity_key=$2,worker_generation=1 WHERE id=$1`, []any{f.machine, publicKey}},
 		{`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true)`, []any{source, f.account, "env_source_" + f.suffix}},
 		{`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id,desired_state) VALUES($1,$2,$3,'active')`, []any{env, f.machine, f.account}},
 		{`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,roles,transports,registry_expires_at,region,failure_domain,capacity_observed_at) VALUES($1,'development','1.0',$2,'ready',true,now(),ARRAY['edge'],ARRAY['http2','http3'],now()+interval '1 hour','test-region','test-domain',now())`, []any{edge, "epoch_" + f.suffix}},

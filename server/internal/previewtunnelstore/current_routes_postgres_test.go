@@ -53,8 +53,7 @@ func TestCurrentPreviewRoutesBeforeReadinessOnPostgres(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		c := context.Background()
-		_, _ = database.SQL().ExecContext(c, `DELETE FROM paperboat.endpoints WHERE id=$1`, lease)
-		_, _ = database.SQL().ExecContext(c, `DELETE FROM paperboat.preview_leases WHERE id=$1`, lease)
+		_, _ = database.SQL().ExecContext(c, `DELETE FROM paperboat.tunnels WHERE id=$1`, lease)
 		_, _ = database.SQL().ExecContext(c, `DELETE FROM paperboat.runtime_carrier_attachments WHERE machine_id=$1`, machine)
 		_, _ = database.SQL().ExecContext(c, `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, node)
 		_, _ = database.SQL().ExecContext(c, `DELETE FROM paperboat.control_environments WHERE id IN (SELECT environment_id FROM paperboat.user_machines WHERE id=$1)`, machine)
@@ -66,16 +65,16 @@ func TestCurrentPreviewRoutesBeforeReadinessOnPostgres(t *testing.T) {
 	publicKey := base64.RawURLEncoding.EncodeToString(key[:])
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,public_identity_key,installation_generation,worker_generation,worker_service_scope,connector_state) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,$4,1,1,'system','ready')`, machine, owner, "env_cr_"+suffix, publicKey)
 	exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,carrier_endpoint_host,carrier_endpoint_tcp_port,carrier_endpoint_quic_port,carrier_server_spki_sha256,carrier_server_certificate_chain_pem,state,ready,capacity,last_heartbeat_at) VALUES($1,'test','1.0',$2,'edge.example.test',24001,24002,'edge.example.test',25001,25002,'sha256:'||repeat('b',64),'test-public-certificate-chain','ready',true,'{}',$3)`, node, epoch, now)
-	exec(`INSERT INTO paperboat.preview_leases(owner_session_kind,id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,target_scheme,target_address,access_mode,lease_deadline,terminal_state,created_at,last_renewed_at) VALUES('foreground',$1,$2,$3,$3,$4,$5,'http','127.0.0.1:3000','private',$6,'active',$7,$7)`, lease, "https://cr-"+suffix+".preview.example.test", owner, machine, "owner-session-cr-"+suffix, now.Add(time.Hour), now)
-	testutil.EnginePreview{Suffix: suffix, Lease: lease, Account: owner, Machine: machine, Node: node, Epoch: epoch, PublicKey: publicKey, Now: now}.Serve(t, exec)
-	exec(`UPDATE paperboat.preview_leases SET ready_at=NULL WHERE id=$1`, lease)
+	testutil.LeasedTunnel{ID: lease, Host: "cr-" + suffix + ".tunnels.example.test", Account: owner, Machine: machine, AccessMode: "private", Created: now}.Insert(t, database.SQL())
+	testutil.ServedLease{Suffix: suffix, Tunnel: lease, Account: owner, Machine: machine, Node: node, Epoch: epoch, PublicKey: publicKey, Now: now}.Serve(t, exec)
+	exec(`UPDATE paperboat.tunnel_leases SET ready_at=NULL WHERE tunnel_id=$1`, lease)
 
 	routes, err := store.CurrentPreviewRoutes(ctx, map[string]string{lease: owner})
 	if err != nil || routes[lease] != lease {
-		t.Fatalf("route of a preview an edge serves, before readiness = %v, %v; want %s", routes, err, lease)
+		t.Fatalf("route of a tunnel an edge serves, before readiness = %v, %v; want %s", routes, err, lease)
 	}
 	exec(`UPDATE paperboat.endpoint_edge_assignments SET observed_ready=false WHERE route_id=$1`, lease)
 	if routes, err = store.CurrentPreviewRoutes(ctx, map[string]string{lease: owner}); err != nil || len(routes) != 0 {
-		t.Fatalf("route of a preview no edge serves = %v, %v; want none", routes, err)
+		t.Fatalf("route of a tunnel no edge serves = %v, %v; want none", routes, err)
 	}
 }

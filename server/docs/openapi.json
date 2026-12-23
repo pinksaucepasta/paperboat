@@ -35384,7 +35384,7 @@
     "/v1/favorites": {
       "get": {
         "summary": "List account favorites",
-        "description": "Returns up to five machine, session, and preview favorites synchronized for the authenticated user.",
+        "description": "Returns up to five machine and session favorites synchronized for the authenticated user.",
         "security": [
           {
             "cookieSession": []
@@ -35456,8 +35456,7 @@
                     "type": "string",
                     "enum": [
                       "machine",
-                      "session",
-                      "preview"
+                      "session"
                     ]
                   },
                   "resource_id": {

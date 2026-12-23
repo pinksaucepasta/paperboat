@@ -53,10 +53,10 @@ func TestWorkspaceBindingCapCountsOnlyHeldResources(t *testing.T) {
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation)
 		SELECT $1,'terminal_session','ended_'||g,$2,false,1 FROM generate_series(1,$3::int) g`, team, owner, planlimits.TeamCeiling(planlimits.BrowserTerminals))
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation)
-		SELECT $1,'preview','gone_'||g,$2,true,1 FROM generate_series(1,$3::int) g`, team, owner, planlimits.TeamCeiling(planlimits.Publications))
+		SELECT $1,'tunnel','gone_'||g,$2,true,1 FROM generate_series(1,$3::int) g`, team, owner, planlimits.TeamCeiling(planlimits.Publications))
 	bind := func(id string) error {
 		return database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-			return BindWorkspacePublisherTx(ctx, tx, team, "preview", id, owner)
+			return BindWorkspacePublisherTx(ctx, tx, team, "tunnel", id, owner)
 		})
 	}
 	if err := bind("prv_cap_ok_" + suffix); err != nil {

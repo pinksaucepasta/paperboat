@@ -8,10 +8,9 @@ import (
 
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
 type endpointPullResult struct {
@@ -62,13 +61,7 @@ func TestEndpointPullHeldUntilAnAssignmentIsWrittenOnPostgres(t *testing.T) {
 	register := func(lease string) {
 		t.Helper()
 		host := strings.ReplaceAll(lease, "_", "-") + ".preview.example.test"
-		f.exec(t, `INSERT INTO preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline)
-VALUES($1,$2,$3,$3,$4,'owner_session_wait','foreground','http','127.0.0.1:3000','public',now()+interval '10 minutes')`, lease, "https://"+host, f.account, f.machine)
-		if err := f.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-			return endpoints.RegisterPreviewTx(ctx, tx, endpoints.Preview{LeaseID: lease, AccountID: f.account, AgentMachineID: f.machine, AccessMode: "public", Endpoint: "https://" + host})
-		}); err != nil {
-			t.Fatal(err)
-		}
+		f.lease(t, testutil.LeasedTunnel{ID: lease, Host: host})
 	}
 	for node, host := range map[string]string{f.node: "edge.example.test", f.backupNode: "backup.example.test"} {
 		chain, pin := testEdgeCertificate(t, host)

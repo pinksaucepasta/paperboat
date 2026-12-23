@@ -2,7 +2,6 @@ package runtimeattachment
 
 import (
 	"bytes"
-	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -23,8 +22,8 @@ import (
 
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
 // scale matrix: an edge with endpoint deltas gets its endpoint routes only from the endpoint
@@ -36,13 +35,7 @@ func TestEndpointAdmissionDeltasOnPostgres(t *testing.T) {
 	register := func(lease string) {
 		t.Helper()
 		host := strings.ReplaceAll(lease, "_", "-") + ".preview.example.test"
-		f.exec(t, `INSERT INTO preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline)
-VALUES($1,$2,$3,$3,$4,'owner_session_delta','foreground','http','127.0.0.1:3000','public',now()+interval '10 minutes')`, lease, "https://"+host, f.account, f.machine)
-		if err := f.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-			return endpoints.RegisterPreviewTx(ctx, tx, endpoints.Preview{LeaseID: lease, AccountID: f.account, AgentMachineID: f.machine, AccessMode: "public", Endpoint: "https://" + host})
-		}); err != nil {
-			t.Fatal(err)
-		}
+		f.lease(t, testutil.LeasedTunnel{ID: lease, Host: host})
 	}
 	// Real edge carrier certificates, so the edge's own validation can read the golden answer below.
 	for node, host := range map[string]string{f.node: "edge.example.test", f.backupNode: "backup.example.test"} {
@@ -79,7 +72,7 @@ VALUES($1,$2,$3,$3,$4,'owner_session_delta','foreground','http','127.0.0.1:3000'
 	}
 	// A new preview arrives as an admission, a stopped one as a removed route.
 	register(second)
-	f.exec(t, `UPDATE preview_leases SET terminal_state='stopped',stopped_at=now() WHERE id=$1`, first)
+	f.endLease(t, first)
 	changed, err := f.service.PullEndpoints(ctx, f.edge, deltas, idle.Cursor, "", 0)
 	if err != nil || changed.Complete || len(flatten(changed)) != 1 || flatten(changed)[0].EndpointID != second ||
 		len(changed.RemovedRouteIDs) != 1 || changed.RemovedRouteIDs[0] != first {
@@ -112,7 +105,7 @@ VALUES($1,$2,$3,$3,$4,'owner_session_delta','foreground','http','127.0.0.1:3000'
 	f.exec(t, `UPDATE control_tunnel_nodes SET last_heartbeat_at=now() WHERE id=$1`, f.node)
 	// An access change arrives as the updated admission.
 	f.exec(t, `UPDATE endpoint_edge_assignments SET changed_at=now()-interval '1 minute' WHERE edge_node_id IN ($1,$2)`, f.node, f.backupNode)
-	f.exec(t, `UPDATE endpoints SET access_mode='private' WHERE id=$1`, second)
+	f.exec(t, `UPDATE endpoints SET access_mode='private' WHERE tunnel_id=$1`, second)
 	access, err := f.service.PullEndpoints(ctx, f.edge, deltas, changed.Cursor, "", 0)
 	if err != nil || len(flatten(access)) != 1 || flatten(access)[0].RouteKind != runtimewire.EndpointRestrictedRouteKind {
 		t.Fatalf("delta after an access change = %+v, %v", access, err)
@@ -229,8 +222,8 @@ func TestCarrierSessionReplacementKeepsEndpointRouteOnPostgres(t *testing.T) {
 	ctx := f.ctx
 	lease := f.prefix + "_session"
 	host := strings.ReplaceAll(lease, "_", "-") + ".preview.example.test"
-	f.exec(t, `INSERT INTO preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline)
-VALUES($1,$2,$3,$3,$4,'owner_session_s','foreground','http','127.0.0.1:3000','public',now()+interval '10 minutes')`, lease, "https://"+host, f.account, f.machine)
+	leased := testutil.LeasedTunnel{ID: lease, Host: host}
+	f.leaseRows(t, &leased)
 	deltas := []string{runtimewire.CapabilityEndpoints, runtimewire.CapabilityEndpointDeltas}
 	if _, err := f.service.Pull(ctx, f.edge, deltas); err != nil {
 		t.Fatal(err)
@@ -241,11 +234,7 @@ VALUES($1,$2,$3,$3,$4,'owner_session_s','foreground','http','127.0.0.1:3000','pu
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		return endpoints.RegisterPreviewTx(ctx, tx, endpoints.Preview{LeaseID: lease, AccountID: f.account, AgentMachineID: f.machine, AccessMode: "public", Endpoint: "https://" + host})
-	}); err != nil {
-		t.Fatal(err)
-	}
+	f.registerLease(t, leased)
 	full, err := f.service.PullEndpoints(ctx, f.edge, deltas, "", "", 0)
 	if err != nil || len(flatten(full)) != 1 {
 		t.Fatalf("full endpoint pull = %+v, %v", full, err)

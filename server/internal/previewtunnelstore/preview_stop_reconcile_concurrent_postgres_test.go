@@ -39,7 +39,7 @@ func TestStopPreviewLeaseWaitsForALeaseWritePostgres(t *testing.T) {
 	account, machine := "usr_prvstop_"+suffix, "machine_prvstop_"+suffix
 	t.Cleanup(func() {
 		cleanupCtx := context.Background()
-		database.SQL().ExecContext(cleanupCtx, `DELETE FROM paperboat.preview_leases WHERE id=$1`, "prv_"+suffix)
+		database.SQL().ExecContext(cleanupCtx, `DELETE FROM paperboat.tunnels WHERE id=$1`, "prv_"+suffix)
 		database.SQL().ExecContext(cleanupCtx, `DELETE FROM paperboat.user_machines WHERE id=$1`, machine)
 		database.SQL().ExecContext(cleanupCtx, `DELETE FROM paperboat.users WHERE id=$1`, account)
 		database.Close()
@@ -47,7 +47,7 @@ func TestStopPreviewLeaseWaitsForALeaseWritePostgres(t *testing.T) {
 	if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.users (id, workos_subject, primary_email, status) VALUES ($1, $2, $3, 'active')`, account, "workos_"+account, account+"@example.test"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities,updated_at) VALUES($1,$2,$1,'linux','amd64','/workspace','online',true,ARRAY['preview_launch']::text[],now()-interval '1 hour')`, machine, account); err != nil {
+	if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities,updated_at) VALUES($1,$2,$1,'linux','amd64','/workspace','online',true,ARRAY['tunnel_host']::text[],now()-interval '1 hour')`, machine, account); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -66,7 +66,7 @@ func TestStopPreviewLeaseWaitsForALeaseWritePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer writer.Rollback(ctx)
-	if _, err := writer.Exec(ctx, `UPDATE paperboat.preview_leases SET lease_deadline=lease_deadline WHERE id=$1`, created.Lease.ID); err != nil {
+	if _, err := writer.Exec(ctx, `UPDATE paperboat.tunnel_leases SET lease_deadline=lease_deadline WHERE tunnel_id=$1`, created.Lease.ID); err != nil {
 		t.Fatal(err)
 	}
 	var pid int32
@@ -143,7 +143,7 @@ func TestReconcilePreviewLeasesSkipsALeaseBeingWrittenPostgres(t *testing.T) {
 	account, machine := "usr_prvrecon_"+suffix, "machine_prvrecon_"+suffix
 	t.Cleanup(func() {
 		cleanupCtx := context.Background()
-		database.SQL().ExecContext(cleanupCtx, `DELETE FROM paperboat.preview_leases WHERE id=$1`, "prv_"+suffix)
+		database.SQL().ExecContext(cleanupCtx, `DELETE FROM paperboat.tunnels WHERE id=$1`, "prv_"+suffix)
 		database.SQL().ExecContext(cleanupCtx, `DELETE FROM paperboat.user_machines WHERE id=$1`, machine)
 		database.SQL().ExecContext(cleanupCtx, `DELETE FROM paperboat.users WHERE id=$1`, account)
 		database.Close()
@@ -153,7 +153,7 @@ func TestReconcilePreviewLeasesSkipsALeaseBeingWrittenPostgres(t *testing.T) {
 	}
 	// The owner has been online for long: a lapsed lease_deadline ends the
 	// lease once the owner was online for the grace and still did not renew.
-	if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities,updated_at) VALUES($1,$2,$1,'linux','amd64','/workspace','online',true,ARRAY['preview_launch']::text[],now()-interval '1 hour')`, machine, account); err != nil {
+	if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,online,configured_capabilities,updated_at) VALUES($1,$2,$1,'linux','amd64','/workspace','online',true,ARRAY['tunnel_host']::text[],now()-interval '1 hour')`, machine, account); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -167,9 +167,9 @@ func TestReconcilePreviewLeasesSkipsALeaseBeingWrittenPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Lapse the deadline (it must stay after created_at: preview_leases_check)
+	// Lapse the deadline
 	// so the lease is expired by deadline at reconcile time.
-	if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.preview_leases SET lease_deadline=$1 WHERE id=$2`, now.Add(10*time.Second), created.Lease.ID); err != nil {
+	if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnel_leases SET lease_deadline=$1 WHERE tunnel_id=$2`, now.Add(10*time.Second), created.Lease.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -178,7 +178,7 @@ func TestReconcilePreviewLeasesSkipsALeaseBeingWrittenPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer writer.Rollback(ctx)
-	if _, err := writer.Exec(ctx, `UPDATE paperboat.preview_leases SET lease_deadline=lease_deadline WHERE id=$1`, created.Lease.ID); err != nil {
+	if _, err := writer.Exec(ctx, `UPDATE paperboat.tunnel_leases SET lease_deadline=lease_deadline WHERE tunnel_id=$1`, created.Lease.ID); err != nil {
 		t.Fatal(err)
 	}
 	var pid int32

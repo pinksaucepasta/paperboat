@@ -8,11 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 
@@ -34,7 +35,7 @@ var (
 	ErrNameConflict         = errors.New("tunnel name is already in use")
 	ErrGenerationConflict   = errors.New("tunnel generation conflict")
 	ErrIdempotencyConflict  = previewtunnelstore.ErrIdempotencyConflict
-	ErrInvalidInput         = errors.New("invalid tunnel persistence input")
+	ErrInvalidInput         = previewtunnelstore.ErrInvalidInput
 	ErrNotFound             = errors.New("tunnel not found")
 	ErrHostNotFound         = errors.New("host is not owned by this account")
 	ErrTerminalState        = errors.New("tunnel is already deleted")

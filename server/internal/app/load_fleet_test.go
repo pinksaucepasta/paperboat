@@ -161,7 +161,7 @@ ON CONFLICT (id) DO UPDATE SET session_hash=excluded.session_hash,expires_at=exc
   enrolled_at, last_seen_at, alias, installation_generation, worker_generation, connector_state, configured_capabilities,
   observed_capabilities, host_service_version, public_identity_key)
 VALUES($1, $2, $3, 'linux', 'amd64', '/home/fleet', 'online', 'occupied', true, now(), now(), $4, 1, 1, 'ready',
-  ARRAY['file_receive','preview_launch','tunnel_host','terminal_host','session_host','ssh_host'], ARRAY['file_receive','preview_launch','tunnel_host','terminal_host','session_host','ssh_host'],
+  ARRAY['file_receive','tunnel_host','terminal_host','session_host','ssh_host'], ARRAY['file_receive','tunnel_host','terminal_host','session_host','ssh_host'],
   '2026.11.19.1', $5) ON CONFLICT DO NOTHING`, m.id, m.account, m.env, "fleet"+strconv.Itoa(i), base64.RawURLEncoding.EncodeToString(public))
 		m.cookie, _ = fleetSession(m.account)
 		jti, operation := "mcc_fleet_"+strconv.Itoa(i), "mc_fleet_"+strconv.Itoa(i)
@@ -326,7 +326,7 @@ func fleetLoop(ctx context.Context, base string, m fleetMachine, client *http.Cl
 			}
 			now := time.Now().UTC()
 			body, _ := json.Marshal(map[string]any{"environment_id": m.env, "resource_id": m.id, "reporter_version": "fleet-sim", "sampled_at": now,
-				"runtime_diagnostics": map[string]any{"capabilities": []string{"file_receive", "preview_launch", "terminal_host", "session_host", "ssh_host"},
+				"runtime_diagnostics": map[string]any{"capabilities": []string{"file_receive", "tunnel_host", "terminal_host", "session_host", "ssh_host"},
 					"worker_generation": 1, "os_boot_id": "boot-" + m.id, "worker_service_scope": "user", "connector_state": "ready", "connector_generation": 1, "observed_at": now}})
 			fleetDo(ctx, client, base, m, http.MethodPost, "/v1/runtime-observations", body, stats, true, nil)
 		}

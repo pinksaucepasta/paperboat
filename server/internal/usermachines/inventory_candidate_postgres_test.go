@@ -100,12 +100,12 @@ WHERE p.team_id=$1`, team, member, m("team_all"), admin)
 	// The access rule alone, as the inventory evaluated it before the candidate clause.
 	expected := func(actor string, scoped bool, teamID any) []string {
 		rows, err := store.SQL().QueryContext(ctx, `SELECT m.id FROM paperboat.user_machines m WHERE m.id LIKE 'ic_machine_%_'||$4 AND m.deleted_at IS NULL AND (
- (NOT $2::boolean AND (paperboat.machine_management_allowed($1,m.id) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) cap WHERE paperboat.machine_capability_allowed($1,m.id,cap))))
+ (NOT $2::boolean AND (paperboat.machine_management_allowed($1,m.id) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap WHERE paperboat.machine_capability_allowed($1,m.id,cap))))
  OR ($2::boolean AND $3::text IS NULL AND m.user_id=$1 AND m.owner_team_id IS NULL)
  OR ($2::boolean AND $3::text IS NOT NULL AND EXISTS(SELECT 1 FROM paperboat.teams t JOIN paperboat.team_members member USING(team_id) WHERE t.team_id=$3 AND t.deleted_at IS NULL AND NOT t.suspended AND member.account_id=$1 AND member.active)
  AND ((m.owner_team_id=$3 AND paperboat.machine_management_allowed($1,m.id))
   OR (paperboat.team_machine_bound_for($1,$3,m.id) AND ((m.owner_team_id IS NULL AND m.user_id=$1) OR EXISTS(SELECT 1 FROM paperboat.teams mt JOIN paperboat.team_members mm ON mm.team_id=mt.team_id AND mm.account_id=$1 AND mm.active WHERE mt.team_id=$3 AND (mt.owner_account=$1 OR mm.role='admin'))))
-  OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) cap WHERE paperboat.team_machine_capability_allowed($1,$3,m.id,cap)))))
+  OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap WHERE paperboat.team_machine_capability_allowed($1,$3,m.id,cap)))))
  ORDER BY m.id`, actor, scoped, teamID, s)
 		if err != nil {
 			t.Fatal(err)
@@ -127,7 +127,7 @@ WHERE p.team_id=$1`, team, member, m("team_all"), admin)
 		var raw []byte
 		if err := store.SQL().QueryRowContext(ctx, `SELECT CASE WHEN $3 THEN m.user_id=$1 AND m.owner_team_id IS NULL ELSE paperboat.machine_management_allowed($1,m.id) END,
  coalesce(json_agg(c ORDER BY n) FILTER (WHERE CASE WHEN $3 THEN m.user_id=$1 AND m.owner_team_id IS NULL AND paperboat.machine_capability_allowed($1,m.id,c) ELSE paperboat.machine_capability_allowed($1,m.id,c) END),'[]'::json)
- FROM paperboat.user_machines m CROSS JOIN unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage','private_access']) WITH ORDINALITY AS caps(c,n)
+ FROM paperboat.user_machines m CROSS JOIN unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage','private_access']) WITH ORDINALITY AS caps(c,n)
  WHERE m.id=$2 GROUP BY m.id,m.user_id,m.owner_team_id`, actor, machine, personal).Scan(&manage, &raw); err != nil {
 			t.Fatal(err)
 		}
@@ -252,8 +252,8 @@ SELECT id,2,false,'role','member','all_machines','','private_access',int4range(2
 func inventoryDifferential(t *testing.T, store *db.DB, service *Service, users []string, team, other, suffix string) int {
 	t.Helper()
 	ctx, capable := t.Context(), 0
-	const newRule = `(team_machine_bound_for($1,$3,m.id) AND EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) cap WHERE NOT isempty(workspace_policy_rule_ports($1,$3,m.id,cap))))`
-	const oldRule = `EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage']) cap WHERE team_machine_capability_allowed($1,$3,m.id,cap))`
+	const newRule = `(team_machine_bound_for($1,$3,m.id) AND EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap WHERE NOT isempty(workspace_policy_rule_ports($1,$3,m.id,cap))))`
+	const oldRule = `EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap WHERE team_machine_capability_allowed($1,$3,m.id,cap))`
 	// machine_capability_allowed looks up active shares only (810): it answers as the one that looked at every share.
 	var definition string
 	if err := store.SQL().QueryRowContext(ctx, `SELECT pg_get_functiondef('paperboat.machine_capability_allowed(text,text,text)'::regprocedure)`).Scan(&definition); err != nil {
@@ -272,7 +272,7 @@ func inventoryDifferential(t *testing.T, store *db.DB, service *Service, users [
 	var checked, allowed, differ int
 	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*),count(*) FILTER (WHERE now_allowed),count(*) FILTER (WHERE now_allowed IS DISTINCT FROM was_allowed) FROM (
  SELECT paperboat.machine_capability_allowed(a,m.id,c) now_allowed,paperboat.`+every+`(a,m.id,c) was_allowed FROM paperboat.user_machines m CROSS JOIN unnest($1::text[]) a
- CROSS JOIN unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage','private_access','exit_node']) c WHERE m.id LIKE 'ic_machine_%_'||$2) x`, users, suffix).Scan(&checked, &allowed, &differ); err != nil {
+ CROSS JOIN unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage','private_access','exit_node']) c WHERE m.id LIKE 'ic_machine_%_'||$2) x`, users, suffix).Scan(&checked, &allowed, &differ); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("machine_capability_allowed: %d answers, %d of them yes", checked, allowed)
@@ -337,7 +337,7 @@ func inventoryDifferential(t *testing.T, store *db.DB, service *Service, users [
 				if err := store.SQL().QueryRowContext(ctx, `SELECT
  CASE WHEN NOT $3::boolean THEN machine_management_allowed($1,m.id) WHEN $4::text IS NULL THEN m.user_id=$1 AND m.owner_team_id IS NULL
       ELSE coalesce(m.owner_team_id=$4 AND machine_management_allowed($1,m.id),false) END,
- coalesce((SELECT json_agg(capability) FROM unnest(ARRAY['terminal','exec','managed_ssh','files','preview_manage','tunnel_manage','private_access']) capability WHERE
+ coalesce((SELECT json_agg(capability) FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage','private_access']) capability WHERE
    CASE WHEN NOT $3::boolean THEN (m.owner_team_id IS NULL AND m.user_id=$1 AND m.revoked_at IS NULL AND m.deleted_at IS NULL) OR machine_capability_allowed($1,m.id,capability)
         WHEN $4::text IS NULL THEN m.user_id=$1 AND m.owner_team_id IS NULL AND m.revoked_at IS NULL AND m.deleted_at IS NULL
         ELSE team_machine_capability_allowed($1,$4,m.id,capability) END),'[]'::json),

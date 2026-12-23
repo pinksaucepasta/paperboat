@@ -67,7 +67,7 @@ func newPinFixture(t *testing.T, withSibling bool) *pinFixture {
 	if _, err = repo.CreateResourceDomain(ctx, tunnelv1.DomainRecord{OperationID: "op_" + f.domain, AuditEventID: "aud_" + f.domain, AccountID: f.owner, TunnelID: f.tunnel, DomainID: f.domain, RouteID: route, Hostname: "pin." + label + ".example.test", MatchType: "exact", ChallengeReference: "dns:test", DNSProvider: "generic", CertificateStrategy: "managed", IdempotencyKey: f.domain, RequestHash: hash, ActorID: f.owner, ActorType: "user", CorrelationID: f.domain, Now: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.service.SetPlacement(ctx, f.owner, "tunnel", f.tunnel, &f.first.InstallationID); err != nil {
+	if _, err = f.service.SetPlacement(ctx, f.owner, f.tunnel, &f.first.InstallationID); err != nil {
 		t.Fatal(err)
 	}
 	return f
@@ -75,7 +75,7 @@ func newPinFixture(t *testing.T, withSibling bool) *pinFixture {
 
 func (f *pinFixture) pinnedInstallation() string {
 	f.t.Helper()
-	p, err := f.service.Placement(f.t.Context(), f.owner, "tunnel", f.tunnel)
+	p, err := f.service.Placement(f.t.Context(), f.owner, f.tunnel)
 	if err != nil || p.InstallationID == nil {
 		f.t.Fatalf("placement: %+v %v", p, err)
 	}
@@ -225,7 +225,7 @@ func TestPlacementRetargetsWhenOnlyTheSecondAddressChanges(t *testing.T) {
 		t.Fatalf("records before: %v", got)
 	}
 	f.exec(`UPDATE paperboat.control_tunnel_nodes SET public_ingress_ipv6='2606:4700::41' WHERE id=$1`, f.first.NodeID)
-	if _, err := f.service.SetPlacement(t.Context(), f.owner, "tunnel", f.tunnel, &f.first.InstallationID); err != nil {
+	if _, err := f.service.SetPlacement(t.Context(), f.owner, f.tunnel, &f.first.InstallationID); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.expectedValues(); !slices.Equal(got, []string{"93.184.216.41", "2606:4700::41"}) {

@@ -1,7 +1,6 @@
 package runtimeattachment
 
 import (
-	"context"
 	"encoding/hex"
 	"net/http"
 	"strings"
@@ -14,9 +13,8 @@ import (
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
-	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/ingressprojection"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
 // Edge phases of a worker handover: the route is on the old carrier only; on both (from the new worker's
@@ -41,13 +39,7 @@ func checkWorkerHandover(t *testing.T, f *agentFixture, control *controlplane.Ed
 	host := "handover-" + strings.ReplaceAll(f.prefix, "_", "-") + ".preview.example.test"
 	// Not ready yet (ready_at NULL): the host reports readiness only once every holder serves the route, so an edge's
 	// decision must not wait for it (see "before readiness" below).
-	f.exec(t, `INSERT INTO preview_leases(id,endpoint,account_id,actor_id,owner_machine_id,owner_session_id,owner_session_kind,target_scheme,target_address,access_mode,lease_deadline)
-VALUES($1,$2,$3,$3,$4,'owner_session_handover','foreground','http','127.0.0.1:3000','public',now()+interval '10 minutes')`, lease, "https://"+host, f.account, f.machine)
-	if err := f.database.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
-		return endpoints.RegisterPreviewTx(ctx, tx, endpoints.Preview{LeaseID: lease, AccountID: f.account, AgentMachineID: f.machine, AccessMode: "public", Endpoint: "https://" + host})
-	}); err != nil {
-		t.Fatal(err)
-	}
+	f.lease(t, testutil.LeasedTunnel{ID: lease, Host: host})
 	carrierOn := func(a runtimewire.HostAdmission) runtimewire.Admission {
 		t.Helper()
 		if a.Backup != nil && a.Backup.Binding.EdgeNodeID == f.node {
@@ -137,7 +129,7 @@ VALUES($1,$2,$3,$3,$4,'owner_session_handover','foreground','http','127.0.0.1:30
 			t.Fatalf("an edge that has not reported serving the preview got its decision: %+v", d)
 		}
 	}
-	f.exec(t, `UPDATE preview_leases SET origin_state='ready',ready_at=now() WHERE id=$1`, lease)
+	f.exec(t, `UPDATE tunnel_leases SET origin_state='ready',ready_at=now() WHERE tunnel_id=$1`, lease)
 
 	var phase, samples atomic.Int32
 	var next atomic.Value
@@ -213,7 +205,7 @@ VALUES($1,$2,$3,$3,$4,'owner_session_handover','foreground','http','127.0.0.1:30
 		}
 	}
 	privateWindow.Lock()
-	f.exec(t, `UPDATE preview_leases SET access_mode='private' WHERE id=$1`, lease)
+	f.exec(t, `UPDATE tunnels SET access_mode='private' WHERE id=$1`, lease)
 	time.Sleep(120 * time.Millisecond) // spans two sampler ticks, so a sample in this window would always fail
 	for _, session := range []string{old.Binding.SessionID, fresh.Binding.SessionID} {
 		d, ok := carriers[session]
@@ -234,7 +226,7 @@ VALUES($1,$2,$3,$3,$4,'owner_session_handover','foreground','http','127.0.0.1:30
 			t.Fatalf("private preview stream on carrier %s in the handover overlap: session %q, %v", session, got.SessionID, err)
 		}
 	}
-	f.exec(t, `UPDATE preview_leases SET access_mode='public' WHERE id=$1`, lease)
+	f.exec(t, `UPDATE tunnels SET access_mode='public' WHERE id=$1`, lease)
 	privateWindow.Unlock()
 	// The new carrier is up at the edge.
 	serve(fresh, false)
@@ -260,6 +252,5 @@ VALUES($1,$2,$3,$3,$4,'owner_session_handover','foreground','http','127.0.0.1:30
 	if got, err := authorized(); err != nil || got[lease][old.Binding.SessionID] || got[tunnelRoute][old.Binding.SessionID] || !got[lease][fresh.Binding.SessionID] || !got[tunnelRoute][fresh.Binding.SessionID] {
 		t.Fatalf("after the overlap: %v, %v; want only the new carrier", got, err)
 	}
-	f.exec(t, `DELETE FROM endpoints WHERE id=$1`, lease)
-	f.exec(t, `DELETE FROM preview_leases WHERE id=$1`, lease)
+	f.exec(t, `DELETE FROM tunnels WHERE id=$1`, lease)
 }
