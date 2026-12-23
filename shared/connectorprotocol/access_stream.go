@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	PrivateAccessSchema = "paperboat.preview-tunnel/v1"
+	PrivateAccessSchema = "paperboat.tunnel/v1"
 	PrivateAccessKind   = "private_access_stream"
 
 	PrivateAccessHTTP = "private_access_http"
@@ -55,19 +55,23 @@ type PrivateAccessRequest struct {
 	CorrelationID          string    `json:"correlation_id"`
 }
 
+// LeasedRoute reports whether a route is the one of a temporary tunnel: its owner's lease carries it instead of a
+// connector, and it is named by the tunnel itself.
+func LeasedRoute(tunnelID, routeID string) bool { return tunnelID != "" && tunnelID == routeID }
+
 func (r PrivateAccessRequest) Validate(now time.Time) error {
 	for _, value := range []string{r.AccountID, r.ResourceID, r.RouteID, r.Audience, r.MachineID, r.SessionID, r.Nonce, r.CarrierSessionID, r.EdgeNodeID, r.EdgeProcessEpoch, r.IdempotencyKey, r.RequestID, r.CorrelationID} {
 		if ValidateIdentifier(value) != nil {
 			return ErrInvalidInput
 		}
 	}
-	if r.ResourceKind != "preview" && r.ResourceKind != "tunnel" || r.Protocol != "http" && r.Protocol != "tcp" || r.ExpiresAt.IsZero() || !now.IsZero() && !r.ExpiresAt.After(now) || r.InstallationGeneration == 0 || r.RouteGeneration == 0 || r.ProcessGeneration == 0 || r.ConfigGeneration == 0 || r.SessionGeneration == 0 || r.AssignmentGeneration == 0 {
+	if r.ResourceKind != "tunnel" || r.Protocol != "http" && r.Protocol != "tcp" || r.ExpiresAt.IsZero() || !now.IsZero() && !r.ExpiresAt.After(now) || r.InstallationGeneration == 0 || r.RouteGeneration == 0 || r.ProcessGeneration == 0 || r.ConfigGeneration == 0 || r.SessionGeneration == 0 || r.AssignmentGeneration == 0 {
 		return ErrInvalidInput
 	}
 	if len(r.RequestID) < 3 || len(r.CorrelationID) < 3 {
 		return ErrInvalidInput
 	}
-	if r.ResourceKind == "preview" {
+	if LeasedRoute(r.ResourceID, r.RouteID) {
 		if ValidateIdentifier(r.OperationID) != nil || r.ConnectorID != "" {
 			return ErrInvalidInput
 		}
@@ -77,9 +81,6 @@ func (r PrivateAccessRequest) Validate(now time.Time) error {
 	wantAudience := "paperboat-tunnel-tcp"
 	if r.Protocol == "http" {
 		wantAudience = "paperboat-tunnel-http"
-		if r.ResourceKind == "preview" {
-			wantAudience = "paperboat-preview-http"
-		}
 		if r.Method == "" || len(r.Method) > 32 || strings.ContainsAny(r.Method, " \t\r\n\x00") || r.Host == "" || len(r.Host) > 512 || strings.TrimSpace(r.Host) != r.Host || strings.ContainsAny(r.Host, "\r\n\x00") || r.Path == "" || len(r.Path) > 4096 || !strings.HasPrefix(r.Path, "/") || strings.ContainsAny(r.Path, "\r\n\x00") {
 			return ErrInvalidInput
 		}

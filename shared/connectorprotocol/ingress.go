@@ -387,15 +387,16 @@ func (d IngressDecision) validateNativeAuthorization(now time.Time, admitted boo
 	}
 	q := a.Request
 	b := d.Binding
-	resourceMatches := b.Lifecycle == TunnelDurable && q.ResourceKind == "tunnel" && q.ResourceID == b.TunnelID && q.Audience == "paperboat-tunnel-http"
+	leased := LeasedRoute(q.ResourceID, q.RouteID)
+	resourceMatches := b.Lifecycle == TunnelDurable && !leased && q.ResourceID == b.TunnelID
 	if b.Lifecycle == TunnelEphemeral {
-		resourceMatches = q.ResourceKind == "preview" && q.ResourceID == b.PublicationID && ValidateIdentifier(q.OperationID) == nil && q.Audience == "paperboat-preview-http"
+		resourceMatches = leased && q.ResourceID == b.PublicationID && ValidateIdentifier(q.OperationID) == nil
 	}
 	connectorMatches := q.ConnectorID == d.ConnectorID
 	if b.Lifecycle == TunnelEphemeral {
 		connectorMatches = q.ConnectorID == ""
 	}
-	if !resourceMatches || !connectorMatches || b.Audience != "private" || b.Protocol != "http" || q.Protocol != "http" ||
+	if q.ResourceKind != "tunnel" || q.Audience != "paperboat-tunnel-http" || !resourceMatches || !connectorMatches || b.Audience != "private" || b.Protocol != "http" || q.Protocol != "http" ||
 		q.AccountID != b.AccountID || q.RouteID != b.RouteID || q.Host != b.Hostname || q.RouteGeneration != b.RouteGeneration ||
 		q.CarrierSessionID != d.SessionID || q.ProcessGeneration != d.ProcessGeneration || q.ConfigGeneration != d.ConfigGeneration || q.AssignmentGeneration != d.AssignmentGeneration ||
 		q.EdgeNodeID != d.EdgeNodeID || q.EdgeProcessEpoch != d.EdgeProcessEpoch || d.PrincipalID != q.MachineID || d.GrantID != q.Nonce || d.GrantGeneration != q.InstallationGeneration || d.MembershipGeneration != 0 || !admitted && d.ExpiresAt.After(q.ExpiresAt) {

@@ -9,13 +9,13 @@ import (
 const Schema = "paperboat.runtime-carrier/v1"
 const RouteKind = "runtime_https_wss"
 
-// Endpoint route kinds and capabilities (PLAN 3a). An agent advertises CapabilityEndpoints in
+// Endpoint route kind and capabilities (PLAN 3a). An agent advertises CapabilityEndpoints in
 // Request.Capabilities and an edge in EdgeRequest.Capabilities; the server sends endpoint routes
 // to an edge only when both did.
 const (
-	EndpointPublicRouteKind     = "preview_public_https_wss"
-	EndpointRestrictedRouteKind = "preview_private_https_wss"
-	CapabilityEndpoints         = "endpoints"
+	// TunnelRouteKind is the route of a temporary tunnel; its access mode says who may open it.
+	TunnelRouteKind     = "tunnel_http_wss"
+	CapabilityEndpoints = "endpoints"
 	// CapabilityTunnelEndpoints (with CapabilityEndpoints): an agent serves its tunnels' routes on
 	// its runtime carriers, and an edge serves tunnel routes whose replica is an agent's runtime
 	// carrier. A tunnel moves onto the engine only when its agent and every edge it holds carriers
@@ -92,7 +92,7 @@ type EngineTunnel struct {
 	// RouteGenerations are the current generations an inspector credential binds a capture to; the agent stamps
 	// them on each route's captures so replay authorizes.
 	RouteGenerations map[string]uint64 `json:"route_generations"`
-	// Snapshot is the tunnel's active config snapshot (paperboat.preview-tunnel/v1), as a
+	// Snapshot is the tunnel's active config snapshot (paperboat.tunnel/v1), as a
 	// connector would receive it.
 	Snapshot json.RawMessage `json:"snapshot"`
 }
@@ -167,7 +167,7 @@ type Admission struct {
 	RouteRevision uint64    `json:"route_revision"`
 	ExpiresAt     time.Time `json:"expires_at"`
 	// Endpoint routes (PLAN 3a) ride on the agent's runtime carrier: same Binding identity, their
-	// own route id, hostname and kind (EndpointPublicRouteKind or EndpointRestrictedRouteKind).
+	// own route id, hostname and kind (TunnelRouteKind).
 	EndpointID string `json:"endpoint_id,omitempty"`
 	AccessMode string `json:"access_mode,omitempty"`
 	// Draining: the machine moved to other edges and this carrier is kept only for what it already serves, for at most
@@ -329,10 +329,7 @@ func (c EndpointCarrier) Admissions() []Admission {
 		a.Binding.RouteID, a.Binding.RouteGeneration = r.RouteID, r.Revision
 		a.RouteRevision, a.AttachmentGeneration = r.Revision, r.AttachmentGeneration
 		a.Hostname, a.EndpointID, a.AccessMode = r.Hostname, r.EndpointID, r.AccessMode
-		a.RouteKind = EndpointPublicRouteKind
-		if r.AccessMode != "public" {
-			a.RouteKind = EndpointRestrictedRouteKind
-		}
+		a.RouteKind = TunnelRouteKind
 		out = append(out, a)
 	}
 	return out

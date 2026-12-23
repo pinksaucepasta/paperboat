@@ -15,7 +15,7 @@ import (
 
 // ContractSchemaV1 is the language-neutral resource schema shared by the
 // server, host runtime, edge and dashboard.
-const ContractSchemaV1 = "paperboat.preview-tunnel/v1"
+const ContractSchemaV1 = "paperboat.tunnel/v1"
 
 const (
 	KindHealth         = "health"
@@ -174,7 +174,6 @@ type LogEntry struct {
 	Kind          string         `json:"kind"`
 	ID            string         `json:"id"`
 	TunnelID      string         `json:"tunnel_id,omitempty"`
-	PreviewID     string         `json:"preview_id,omitempty"`
 	RouteID       string         `json:"route_id,omitempty"`
 	ConnectorID   string         `json:"connector_id,omitempty"`
 	SessionID     string         `json:"session_id,omitempty"`
@@ -193,19 +192,19 @@ type LogEntry struct {
 }
 
 type LogEntryInput struct {
-	ID, TunnelID, PreviewID, RouteID, ConnectorID, SessionID string
-	RequestID, OperationID, ResourceKind, ResourceID         string
-	Level                                                    EventSeverity
-	Component, Code, Message, CorrelationID, Cursor          string
-	Metadata                                                 map[string]any
-	OccurredAt                                               time.Time
+	ID, TunnelID, RouteID, ConnectorID, SessionID    string
+	RequestID, OperationID, ResourceKind, ResourceID string
+	Level                                            EventSeverity
+	Component, Code, Message, CorrelationID, Cursor  string
+	Metadata                                         map[string]any
+	OccurredAt                                       time.Time
 }
 
 func (e LogEntry) Validate() error {
 	if e.Schema != ContractSchemaV1 || e.Kind != KindLog || !ValidOpaqueID(e.ID) || !ValidEventSeverity(e.Level) || !componentPattern.MatchString(e.Component) || !canonicalEventTypePattern.MatchString(e.Code) || e.Message == "" || !safe.CorrelationID(e.CorrelationID) || e.OccurredAt.IsZero() || !ValidOpaqueID(e.Cursor) || !ValidOptionalLogIdentity(e.RequestID, "request_", "req_") || !ValidOptionalLogIdentity(e.OperationID, "operation_", "op_") || (e.ResourceKind != "" && !ValidEventResourceKind(e.ResourceKind)) || (e.ResourceID != "" && !ValidOpaqueID(e.ResourceID)) {
 		return safe.NewError(safe.ErrorInvalidEvent, "validate log entry")
 	}
-	for _, id := range []string{e.TunnelID, e.PreviewID, e.RouteID, e.ConnectorID, e.SessionID} {
+	for _, id := range []string{e.TunnelID, e.RouteID, e.ConnectorID, e.SessionID} {
 		if id != "" && !ValidOpaqueID(id) {
 			return safe.NewError(safe.ErrorInvalidID, "validate log entry")
 		}

@@ -7,7 +7,7 @@
     { "$ref": "#/definitions/dispatch_outcome" }
   ],
   "definitions": {
-    "schema": { "const": "paperboat.preview-tunnel/v1" },
+    "schema": { "const": "paperboat.tunnel/v1" },
     "id": { "type": "string", "minLength": 3, "maxLength": 128 },
     "trace_key": {
       "type": "string",

@@ -5540,7 +5540,7 @@ preview_lease_expired
 preview_leases
 preview_leases_endpoint_key
 preview_leases_endpoint_reserved
-preview_limit_reached
+tunnel_limit_reached
 preview_list
 preview_manage
 preview_not_active
@@ -5577,7 +5577,7 @@ previewattachment
 previewdispatch
 previewdomain
 previews
-previews_running
+tunnels_running
 previewtunnelapi
 previewtunnelstore
 previewv1

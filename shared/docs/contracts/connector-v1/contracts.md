@@ -154,7 +154,7 @@ The payload is exactly a `tunnel_config_snapshot` object:
 
 ```json
 {
-  "schema":"paperboat.preview-tunnel/v1",
+  "schema":"paperboat.tunnel/v1",
   "kind":"tunnel_config_snapshot",
   "tunnel_id":"...",
   "generation":1,

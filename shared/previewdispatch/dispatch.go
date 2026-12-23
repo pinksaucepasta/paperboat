@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 // LazyBinding pins activation to the current policy, installation and runtime boot.
@@ -22,12 +24,7 @@ type LazyBinding struct {
 }
 
 // Target is the preview's origin as the owner machine dials it.
-type Target struct {
-	Scheme  string `json:"scheme"`
-	Address string `json:"address"`
-	// HostHeader is the Host the origin receives instead of the public one (http, https and h2c targets).
-	HostHeader string `json:"host_header,omitempty"`
-}
+type Target = tunnelv1.Target
 
 // Request is the secret-free, operation-bound lease projection sent to the selected host. RequestHash
 // excludes itself and covers every other field, including LeaseETag.

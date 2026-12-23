@@ -12,17 +12,17 @@ func GoldenRequest() Request {
 	deadline := time.Date(2030, 1, 1, 0, 30, 0, 0, time.UTC)
 	return Request{
 		Lazy:   &LazyBinding{PolicyID: "pol_1", PolicyGeneration: 2, InstallationGeneration: 3, BootID: "boot_0123456789abcdef"},
-		Schema: "paperboat.preview-tunnel/v1", Kind: "preview_dispatch", PreviewID: "prv_1", OperationID: "op_1", AccountID: "acct_1", ActorID: "actor_1",
+		Schema: "paperboat.tunnel/v1", Kind: "preview_dispatch", PreviewID: "prv_1", OperationID: "op_1", AccountID: "acct_1", ActorID: "actor_1",
 		OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "lazy_runtime",
 		Target:     Target{Scheme: "http", Address: "127.0.0.1:3000", HostHeader: "app.local"},
 		AccessMode: "private", Endpoint: "https://app.example.test", LeaseDeadline: time.Date(2030, 1, 1, 1, 0, 0, 0, time.UTC), UserDeadline: &deadline,
-		LeaseETag: `"ptv1:preview_lease:cHJ2XzE:7"`, State: "connecting", AllocationState: "ready", EdgeState: "ready", OriginState: "unknown",
+		LeaseETag: `"ptv1:tunnel:cHJ2XzE:7"`, State: "connecting", AllocationState: "ready", EdgeState: "ready", OriginState: "unknown",
 		CreatedAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), LastRenewedAt: time.Date(2030, 1, 1, 0, 10, 0, 0, time.UTC), ExpectedGeneration: 7,
 		IdempotencyKey: "idem_1", RequestID: "req_1", CorrelationID: "cor_1", RequestHash: "ignored",
 	}
 }
 
-const GoldenHash = "e142084de5fe437e40d9db15cff56f406aed2a4af2c98d314a658b3d3769e1dc"
+const GoldenHash = "7165337b975e98052281094974837d2859edcfd8f63043d53f66d8ec02767d82"
 
 func TestHashInputIsByteStable(t *testing.T) {
 	input, err := MarshalHashInput(Normalize(GoldenRequest()))

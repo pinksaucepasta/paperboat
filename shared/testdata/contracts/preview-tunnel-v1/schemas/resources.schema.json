@@ -45,7 +45,7 @@
   ],
   "definitions": {
     "schema": {
-      "const": "paperboat.preview-tunnel/v1"
+      "const": "paperboat.tunnel/v1"
     },
     "id": {
       "type": "string",

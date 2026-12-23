@@ -230,7 +230,6 @@ type LogEntry struct {
 	Kind          string         `json:"kind"`
 	ID            string         `json:"id"`
 	TunnelID      string         `json:"tunnel_id,omitempty"`
-	PreviewID     string         `json:"preview_id,omitempty"`
 	RouteID       string         `json:"route_id,omitempty"`
 	ConnectorID   string         `json:"connector_id,omitempty"`
 	SessionID     string         `json:"session_id,omitempty"`

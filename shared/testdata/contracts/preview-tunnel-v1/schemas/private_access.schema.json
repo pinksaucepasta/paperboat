@@ -12,7 +12,7 @@
     { "$ref": "#/definitions/error" }
   ],
   "definitions": {
-    "schema": { "const": "paperboat.preview-tunnel/v1" },
+    "schema": { "const": "paperboat.tunnel/v1" },
     "kind": { "const": "private_access_authorization" },
     "id": {
       "type": "string",

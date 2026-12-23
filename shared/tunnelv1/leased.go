@@ -12,6 +12,9 @@ const (
 	Kind   = "tunnel"
 )
 
+// DefaultRouteID is the route every tunnel is created with, and the only one of a temporary tunnel.
+func DefaultRouteID(tunnelID string) string { return "rte_" + tunnelID + "_default" }
+
 // Lease is what keeps a temporary tunnel: the pb command or daemon that renews it. A lasting tunnel has none.
 type Lease struct {
 	OwnerSessionID   string    `json:"owner_session_id"`
@@ -26,8 +29,8 @@ type Lease struct {
 	OriginState     string `json:"origin_state"`
 	// EndpointState is ready, custom_domain_not_ready or ended: the last two have no address.
 	EndpointState string `json:"endpoint_state"`
-	// RouteID is the route's id on the edges that serve it now.
-	RouteID string `json:"route_id,omitempty"`
+	// RouteID is its one route.
+	RouteID string `json:"route_id"`
 	// Permanent: the tunnel was made lasting; the lease only serves until every edge serves the tunnel itself.
 	Permanent bool `json:"permanent,omitempty"`
 }

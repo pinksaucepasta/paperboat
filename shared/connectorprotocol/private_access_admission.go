@@ -154,17 +154,17 @@ func (a PrivateAccessAdmission) Validate(now time.Time) error {
 	if !ValidAccessorMatch(a.Protocol, a.Hostname, a.MatchType, a.WildcardSuffix) {
 		return ErrInvalidInput
 	}
-	switch a.ResourceKind {
-	case "preview":
+	switch {
+	case a.ResourceKind != "tunnel":
+		return ErrInvalidInput
+	case LeasedRoute(a.ResourceID, a.RouteID):
 		if a.TunnelName != "" || a.RouteName != "" || ValidateIdentifier(a.OperationID) != nil || a.ConnectorID != "" || a.Protocol != "http" {
 			return ErrInvalidInput
 		}
-	case "tunnel":
+	default:
 		if !ValidAccessorName(a.TunnelName, 63) || !ValidAccessorName(a.RouteName, 80) || ValidateIdentifier(a.ConnectorID) != nil || a.OperationID != "" {
 			return ErrInvalidInput
 		}
-	default:
-		return ErrInvalidInput
 	}
 	return nil
 }

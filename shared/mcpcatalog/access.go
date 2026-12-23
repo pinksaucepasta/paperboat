@@ -12,11 +12,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/viewerallow"
 )
 
-// Who can open a link, with the rules of `pb tunnel access` and `pb preview access` (cli/cmd/pb/link_access.go).
+// Who can open a link, with the rules of `pb tunnel access` (cli/cmd/pb/link_access.go).
 
 type linkInput struct {
 	Workspace
-	Link  string `json:"link" jsonschema:"tunnel name, ID or address, or the ID of a temporary one"`
+	Link  string `json:"link" jsonschema:"tunnel name, ID or address"`
 	Route string `json:"route,omitempty" jsonschema:"route name or ID, for a tunnel with several HTTP routes: each has its own list"`
 }
 
@@ -28,11 +28,11 @@ type accessInput struct {
 }
 
 type linkAccess struct {
-	kind, id, mode, route string
-	signIn                bool
-	tunnel                row
-	routes                []row // every HTTP route of a tunnel, also when the call names one
-	policy                struct {
+	id, mode, route string
+	signIn          bool
+	tunnel          row
+	routes          []row // every HTTP route of a tunnel, also when the call names one
+	policy          struct {
 		Audience      string   `json:"audience"`
 		AllowedEmails []string `json:"allowed_emails"`
 		EmailDomain   string   `json:"email_domain"`
@@ -53,7 +53,7 @@ func (a linkAccess) people() []string {
 }
 
 func (a linkAccess) show() row {
-	out := row{"kind": a.kind, "id": a.id, "access": a.mode}
+	out := row{"id": a.id, "access": a.mode}
 	people := a.people()
 	if len(people) > 0 && a.mode != "team" {
 		out["people"] = people
@@ -76,23 +76,11 @@ func (a linkAccess) limited() bool { return a.policy.Configured && a.policy.Audi
 
 // access reads a link and the list of the one HTTP route meant.
 func (c *Caller) access(ctx context.Context, in linkInput) (linkAccess, error) {
-	var missing notFound
 	tunnel, err := c.tunnel(ctx, in.Link)
-	if errors.As(err, &missing) {
-		preview, previewErr := c.preview(ctx, in.Link)
-		if previewErr != nil {
-			return linkAccess{}, errors.New("there is no tunnel " + in.Link + " in this workspace; tunnel_list and preview_list show them")
-		}
-		a := linkAccess{kind: "preview", id: text(preview, "id"), mode: text(preview, "access_mode"), route: text(preview, "route_id"), signIn: text(preview, "effective_access") == signInFree}
-		if text(sub(preview, "target"), "scheme") == "tcp" {
-			a.route = ""
-		}
-		return a, c.readPolicy(ctx, &a)
-	}
 	if err != nil {
 		return linkAccess{}, err
 	}
-	a := linkAccess{kind: "tunnel", id: text(tunnel, "id"), mode: text(tunnel, "access_mode"), signIn: text(tunnel, "effective_access") == signInFree, tunnel: tunnel}
+	a := linkAccess{id: text(tunnel, "id"), mode: text(tunnel, "access_mode"), signIn: text(tunnel, "effective_access") == signInFree, tunnel: tunnel}
 	all, err := c.routes(ctx, a.id)
 	if err != nil {
 		return a, err
@@ -136,7 +124,7 @@ func (c *Caller) accessKeys(ctx context.Context, a linkAccess) ([]row, error) {
 	var page struct {
 		Items []row `json:"items"`
 	}
-	err := c.get(ctx, &page, nil, a.kind+"s", a.id, "access-keys")
+	err := c.get(ctx, &page, nil, "tunnels", a.id, "access-keys")
 	var refused *Error
 	if errors.As(err, &refused) && refused.Status == http.StatusNotFound {
 		return nil, nil
@@ -164,7 +152,7 @@ func deleteAccessKey(ctx context.Context, c *Caller, in accessKeyInput) (any, er
 	}
 	for _, key := range keys {
 		if text(key, "id") == in.Key || text(key, "name") == in.Key {
-			err := c.send(ctx, Request{Method: http.MethodDelete, Path: Path(a.kind+"s", a.id, "access-keys", text(key, "id"))}, nil)
+			err := c.send(ctx, Request{Method: http.MethodDelete, Path: Path("tunnels", a.id, "access-keys", text(key, "id"))}, nil)
 			return row{"id": text(key, "id"), "name": text(key, "name"), "state": "deleted"}, err
 		}
 	}
@@ -172,7 +160,7 @@ func deleteAccessKey(ctx context.Context, c *Caller, in accessKeyInput) (any, er
 }
 
 func (a linkAccess) policyPath() string {
-	return Path("browser-access", "policies", a.kind, a.id, a.route)
+	return Path("browser-access", "policies", "tunnel", a.id, a.route)
 }
 
 func (c *Caller) readPolicy(ctx context.Context, a *linkAccess) error {
@@ -214,12 +202,7 @@ func setAccess(ctx context.Context, c *Caller, in accessInput) (any, error) {
 		}
 	}
 	if in.Access != "" && in.Access != a.mode {
-		if a.kind == "tunnel" {
-			err = c.changeTunnel(ctx, a.tunnel, http.MethodPatch, "", row{"access_mode": in.Access}, nil)
-		} else {
-			err = c.send(ctx, Request{Method: http.MethodPatch, Path: Path("previews", a.id), Body: row{"access_mode": in.Access}}, nil)
-		}
-		if err != nil {
+		if err := c.changeTunnel(ctx, a.tunnel, http.MethodPatch, "", row{"access_mode": in.Access}, nil); err != nil {
 			return nil, err
 		}
 		if a, err = c.access(ctx, in.linkInput); err != nil {
@@ -242,11 +225,7 @@ func setAccess(ctx context.Context, c *Caller, in accessInput) (any, error) {
 // refuseKeptPeople: a list kept from before the link was a team one counts again on a private link, on every HTTP route.
 // That lets those people in, so they must be in the call the person approved.
 func (c *Caller) refuseKeptPeople(ctx context.Context, a linkAccess, add []string) error {
-	routes := a.routes
-	if a.kind == "preview" && a.route != "" {
-		routes = []row{{"id": a.route}}
-	}
-	for _, route := range routes {
+	for _, route := range a.routes {
 		kept := a
 		kept.mode, kept.route = "private", text(route, "id")
 		if err := c.readPolicy(ctx, &kept); err != nil {
