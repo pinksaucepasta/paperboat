@@ -17,13 +17,16 @@ import (
 func TestTunnelAccessKeyCommands(t *testing.T) {
 	const at = "2026-12-23T09:00:00Z"
 	secret := "pbk_" + strings.Repeat("a", 43)
+	tunnel := validCommandTunnel()
+	tunnel.ID, tunnel.StableEndpoint = "tun_1", "https://web.example.test"
 	var writes []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		answer := func(value any) { _ = json.NewEncoder(w).Encode(map[string]any{"data": value}) }
 		switch r.Method + " " + r.URL.Path {
 		case "GET /v1/tunnels/tun_1":
-			answer(map[string]any{"id": "tun_1", "name": "web", "stable_endpoint": "https://web.example.test", "access_mode": "private"})
+			w.Header().Set("ETag", tunnel.ETag)
+			answer(tunnel)
 		case "GET /v1/tunnels/tun_1/access-keys":
 			answer(map[string]any{"items": []map[string]any{{"id": "accesskey_1", "name": "deploy hook", "created_at": at}, {"id": "accesskey_2", "name": "old", "created_at": at, "last_used_at": at, "stopped": true}}})
 		case "POST /v1/tunnels/tun_1/access-keys":
