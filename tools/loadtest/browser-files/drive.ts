@@ -60,8 +60,8 @@ for (const [name, delay, mbit] of scenarios) {
   if (mbit && label === "new") {
     // The way from the browser to the edge is gone for 5 seconds, and every connection on it with it.
     const cut = ["INPUT", "-p", "tcp", "--dport", new URL(browser_url.replace("wss:", "https:")).port, "-j", "REJECT", "--reject-with", "tcp-reset"]
-    setTimeout(() => void $`sudo iptables -I ${cut}`, 4000)
-    setTimeout(() => void $`sudo iptables -D ${cut}`, 9000)
+    setTimeout(() => $`sudo iptables -I ${cut}`.then(() => undefined), 4000) // a shell command starts when it is awaited
+    setTimeout(() => $`sudo iptables -D ${cut}`.then(() => undefined), 9000)
     await run("cut", 50 * MB)
   }
   await page.close()
