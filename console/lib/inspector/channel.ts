@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { api, ApiError, type Data } from "@/lib/api"
-import { verifyTicketKey } from "@/lib/terminal/browser-root-key"
+import { connectConfig, verifyTicketKey } from "@/lib/terminal/browser-root-key"
 import { validTicketSubprotocols } from "@/lib/terminal/browser-ticket"
 import {
   loadBrowserTerminal,
@@ -243,17 +243,7 @@ export function useInspectorChannel(
       let started = ""
       const result = await runtime.connect(
         identity.id,
-        {
-          url: url.href,
-          subprotocols: ticket.subprotocols,
-          owner_account_id: ticket.owner_account_id,
-          machine_id: machineId,
-          root_key_id: pin.rootKeyID,
-          root_public_key: pin.publicKey,
-          root_fingerprint: pin.fingerprint,
-          role: "inspector",
-          mode: "inspector",
-        },
+        connectConfig(url.href, ticket.subprotocols, machineId, pin, { mode: "inspector" }),
         (event) => onEvent(started, event),
       )
       identityID = ""

@@ -18,6 +18,18 @@ func TestMachineModeOffersOnlyMachineRequests(t *testing.T) {
 	}
 }
 
+// The console connects with mode "machine" for a machine's Inbox; the connect check once refused it.
+func TestEveryConnectionModeIsAccepted(t *testing.T) {
+	for _, mode := range []string{"terminal", "inspector", "recording", "machine"} {
+		if !validConnectionMode(mode) {
+			t.Errorf("mode %q refused", mode)
+		}
+	}
+	if validConnectionMode("other") || validConnectionMode("") {
+		t.Error("an unknown mode was accepted")
+	}
+}
+
 // A range is whole only when exactly the declared bytes arrived in order.
 func TestMachineRangeTakesExactlyItsBytes(t *testing.T) {
 	answer := machinechannel.InboxRange{Name: "a", Size: 10, Etag: "e", Offset: 4, Length: 6}

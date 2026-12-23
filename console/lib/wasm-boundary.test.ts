@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { join } from "node:path"
 import { recordingVaultRequest, toBase64 } from "@/lib/recordings"
-import { recordingArgs } from "@/lib/terminal/browser-terminal-wasm"
+import { channelModes, connectConfig, verifyTicketKey } from "@/lib/terminal/browser-root-key"
+import { BROWSER_E2EE_SUBPROTOCOL, TICKET_PREFIX } from "@/lib/terminal/browser-ticket"
+import { recordingArgs, type BrowserTerminalAPI } from "@/lib/terminal/browser-terminal-wasm"
 
 // The console talks to two Go WASM modules (cli/cmd/browserterminal-wasm, cli/cmd/environmentvault-wasm) through
 // untyped calls. These load the modules `bun run check` builds and call them exactly as the console does, so a
@@ -51,6 +53,27 @@ test("the terminal module takes machineRequest and machineRead with the console'
     etag: '"e"',
   })) as Reply
   expect(read.error).toBe("connection_closed")
+})
+
+test("the terminal module starts a connection of every kind the console opens", async () => {
+  const api = terminal() as unknown as BrowserTerminalAPI
+  const random = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url")
+  const key = random()
+  const root = await api.inspectRoot(key)
+  if ("error" in root) throw new Error(root.message)
+  const pin = await verifyTicketKey(api, "acct_1", key, root.fingerprint, root.root_key_id)
+  const shell = { terminal_session_id: "term_1", role: "owner", from_sequence: "0", at_live_boundary: true }
+  const connect = async (use: Parameters<typeof connectConfig>[4]) => {
+    const identity = await api.createIdentity()
+    if ("error" in identity) throw new Error(identity.message)
+    // Nothing answers at this address: a config the module accepts gets an id, and the connection is left at once.
+    const url = "wss://127.0.0.1:1/v1/browser-terminal"
+    const started = await api.connect(identity.id, connectConfig(url, [BROWSER_E2EE_SUBPROTOCOL, TICKET_PREFIX + random()], "machine_1", pin, use), () => undefined)
+    if (started.id) api.leave(started.id)
+    return started
+  }
+  for (const use of [shell, ...channelModes.map((mode) => ({ mode }))]) expect(await connect(use)).toEqual({ id: expect.stringMatching(/^connection_/) })
+  expect(await connect({ mode: "other" as never })).toMatchObject({ error: "invalid_request" })
 })
 
 test("the vault module makes a recording key from the console's request and answers in base64url", async () => {

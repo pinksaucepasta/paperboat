@@ -1,5 +1,5 @@
 import { api, apiAction, ApiError } from "@/lib/api"
-import { identityMatchesPin, verifyTicketKey, type RootPin } from "@/lib/terminal/browser-root-key"
+import { connectConfig, identityMatchesPin, verifyTicketKey, type RootPin } from "@/lib/terminal/browser-root-key"
 import { validTicketSubprotocols } from "@/lib/terminal/browser-ticket"
 import { loadBrowserTerminal, type BrowserTerminalAPI, type BrowserTerminalEvent } from "@/lib/terminal/browser-terminal-wasm"
 import { terminalCloseCodes, ticketCloseCode, workerCloseCode } from "@/lib/terminal/close-codes"
@@ -70,15 +70,12 @@ async function ticketConnectConfig(
     throw new Error("The terminal service did not provide a secure address.")
   return {
     pin,
-    config: {
-      url: streamURL.href,
-      subprotocols: ticket.subprotocols,
-      owner_account_id: ticket.owner_account_id,
-      machine_id: session.machineId,
-      root_key_id: pin.rootKeyID,
-      root_public_key: pin.publicKey,
-      root_fingerprint: pin.fingerprint,
-      ...(session.id
+    config: connectConfig(
+      streamURL.href,
+      ticket.subprotocols,
+      session.machineId,
+      pin,
+      session.id
         ? {
             terminal_session_id: session.id,
             role: ticket.role,
@@ -86,8 +83,8 @@ async function ticketConnectConfig(
             // A first attach joins at the live boundary; a reattach from the page's sequence asks the host to resume.
             at_live_boundary: fromSequence === "0",
           }
-        : { mode: "machine" }),
-    },
+        : { mode: "machine" },
+    ),
   }
 }
 
