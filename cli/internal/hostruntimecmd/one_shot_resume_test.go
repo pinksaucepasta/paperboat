@@ -25,9 +25,6 @@ func TestOneShotResumeRecoversAmbiguousPairingCommitWithoutToken(t *testing.T) {
 	operations := testOneShotResumeOperations(now)
 	operations.WaitForMaterial = func(context.Context, bootstrap.Config, time.Time, time.Duration) (bootstrap.Material, error) {
 		waitCalls++
-		if waitCalls == 1 {
-			return bootstrap.Material{}, bootstrap.ErrInstallationUnavailable
-		}
 		return testClientBootstrapMaterial(server, now.Add(time.Hour)), nil
 	}
 	operations.CreatePairing = func(context.Context, bootstrap.Config) (bootstrap.Pairing, error) {
@@ -42,6 +39,9 @@ func TestOneShotResumeRecoversAmbiguousPairingCommitWithoutToken(t *testing.T) {
 	if _, _, err := resumeOneShotEnrollment(context.Background(), input, operations); err == nil || err.Error() != "pairing response was lost" {
 		t.Fatalf("first run error = %v", err)
 	}
+	if waitCalls != 0 {
+		t.Fatal("a pairing never sent was asked for")
+	}
 	journal, err := bootstrap.LoadResume(root, server, publicKey, "", "Laptop", now)
 	if err != nil || !journal.PairingStarted || journal.Material != nil {
 		t.Fatalf("paired journal = %#v, err=%v", journal, err)
@@ -53,7 +53,7 @@ func TestOneShotResumeRecoversAmbiguousPairingCommitWithoutToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if material.UserMachineID != "mch_client" || journal.Verifier != verifier || createCalls != 1 || consumeCalls != 0 {
+	if material.UserMachineID != "mch_client" || journal.Verifier != verifier || createCalls != 1 || waitCalls != 1 || consumeCalls != 0 {
 		t.Fatalf("material=%#v verifier=%q create=%d consume=%d", material, journal.Verifier, createCalls, consumeCalls)
 	}
 }
@@ -86,7 +86,14 @@ func TestOneShotResumeReplacesOnlyServerClosedPairing(t *testing.T) {
 		return bootstrap.Material{}, bootstrap.ErrPairingExpired
 	}
 	operations.WaitForMaterial = func(context.Context, bootstrap.Config, time.Time, time.Duration) (bootstrap.Material, error) {
-		return bootstrap.Material{}, context.Canceled
+		t.Error("a pairing never sent was asked for")
+		return bootstrap.Material{}, bootstrap.ErrInstallationUnavailable
+	}
+	operations.CreatePairing = func(_ context.Context, config bootstrap.Config) (bootstrap.Pairing, error) {
+		if config.Verifier == record.Verifier || config.EnrollmentToken != newToken {
+			t.Error("the replacement pairing kept the old binding")
+		}
+		return bootstrap.Pairing{}, context.Canceled
 	}
 	_, _, err := resumeOneShotEnrollment(context.Background(), input, operations)
 	if !errors.Is(err, context.Canceled) || probes != 1 {
@@ -138,8 +145,6 @@ func TestOneShotResumeContinuesAfterTokenConsumptionAndApprovalTimeout(t *testin
 		waitCalls++
 		switch waitCalls {
 		case 1:
-			return bootstrap.Material{}, bootstrap.ErrInstallationUnavailable
-		case 2:
 			return bootstrap.Material{}, context.DeadlineExceeded
 		default:
 			return testClientBootstrapMaterial(server, now.Add(time.Hour)), nil

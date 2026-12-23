@@ -73,6 +73,8 @@ type ExpectedAdmission struct {
 	// pending first; only a successful durable server ACK flips it true. TLS
 	// peer binding and stream authorization reject pending entries.
 	Admitted bool
+	// Draining: the machine moved to other edges; this carrier only finishes what it serves (runtimewire.Admission).
+	Draining bool
 }
 
 func restrictedPreviewAccess(mode string) bool {

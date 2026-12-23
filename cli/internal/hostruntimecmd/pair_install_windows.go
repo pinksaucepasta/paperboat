@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
@@ -25,7 +26,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
-	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 )
 
 type windowsPairRequest struct {
@@ -203,7 +203,7 @@ func waitWindowsEnrolled(ctx context.Context, stateRoot string, generation uint6
 
 // pairEnvironment is hostruntime.PreparePairEnvironment; a variable for tests.
 var pairEnvironment = func(ctx context.Context, stateRoot, controlURL string) error {
-	return hostruntime.PreparePairEnvironment(ctx, stateRoot, controlURL, httptransport.Default())
+	return hostruntime.PreparePairEnvironment(ctx, stateRoot, controlURL, api.SharedTransport())
 }
 
 // pairAccountSID is this process's account (currentBootstrapSID); a variable for tests.

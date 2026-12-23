@@ -22,8 +22,6 @@ export type ListFilter = {
   label: string
   /** The applied value; undefined when the filter is off. */
   value?: string
-  /** The option that is in force while the filter is off, marked in its menu (a list that starts on Live). */
-  initial?: string
   /** What the chip says for a value that is not one of the options. */
   valueLabel?: string
   /** Value → what it is called. With none the filter is not offered in the menu, only shown while applied. */
@@ -41,7 +39,7 @@ const menu = "max-h-(--available-height) w-max max-w-72 min-w-40 overflow-y-auto
 
 function Options({ filter }: { filter: ListFilter }) {
   return (
-    <DropdownMenuRadioGroup value={filter.value ?? filter.initial ?? ""} onValueChange={(next) => filter.onChange(String(next))}>
+    <DropdownMenuRadioGroup value={filter.value ?? ""} onValueChange={(next) => filter.onChange(String(next))}>
       {Object.entries(filter.options).map(([value, label]) => (
         <DropdownMenuRadioItem key={value} value={value} closeOnClick>
           <span className="min-w-0 truncate">{label}</span>

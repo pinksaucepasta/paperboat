@@ -23,8 +23,7 @@ await drive(async (h) => {
   })
   const pages = [
     { path: "/", data: () => see(page, names(main(page)), "home lists the machine") },
-    ...["", "terminals", "previews", "tunnels", "files", "environment", "config", "usage", "logs"].map(machine),
-    { path: "/previews", expect: ["Previews"] },
+    ...["", "terminals", "tunnels", "files", "environment", "config", "usage", "logs"].map(machine),
     { path: "/tunnels", expect: ["Tunnels"] },
     { path: "/files", expect: ["Files"] },
     { path: "/terminals", expect: ["Terminal"] },

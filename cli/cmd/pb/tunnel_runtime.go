@@ -71,7 +71,7 @@ func productionTunnelClientForCommand(command *cobra.Command) (*api.Client, erro
 	}
 	registration, err := store.Registration()
 	if err != nil || registration.InstallationGeneration < 1 {
-		return nil, errors.New("durable tunnels require this machine to be enrolled with Paperboat; run `pb pair` once, then retry")
+		return nil, errors.New("tunnels need this machine to be enrolled with Paperboat; run `pb pair` once, then retry")
 	}
 	configured, err := configuredTunnelServer(command)
 	if err != nil {

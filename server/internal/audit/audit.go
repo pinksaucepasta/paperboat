@@ -1,7 +1,7 @@
 // Package audit records who did what in the audit log. A Writer stores Events (actor, target, result
 // and, for a denial, a stable reason code), either on its own or inside the caller's transaction;
-// request context carries the client, API token or recipe an event is attributed to; List reads back
-// the events matching a Query.
+// request context carries the client, API token or recipe an event is attributed to. Read selects events,
+// from the recent rows and from the compressed chunks Pack moves older ones into.
 package audit
 
 import (
@@ -134,33 +134,6 @@ func write(ctx context.Context, q *dbsqlc.Queries, event Event) error {
 		return fmt.Errorf("insert audit event: %w", err)
 	}
 	return nil
-}
-
-type Query struct {
-	Limit        int
-	ResourceType string
-	ResourceID   string
-	ActorUserID  string
-}
-
-func (w *Writer) List(ctx context.Context, query Query) ([]Event, error) {
-	limit := query.Limit
-	if limit <= 0 || limit > 200 {
-		limit = 50
-	}
-	rows, err := w.db.Queries().ListAuditEvents(ctx, dbsqlc.ListAuditEventsParams{ResourceType: query.ResourceType, ResourceID: query.ResourceID, ActorUserID: query.ActorUserID, RowLimit: int32(limit)})
-	if err != nil {
-		return nil, fmt.Errorf("query audit events: %w", err)
-	}
-	events := make([]Event, 0, len(rows))
-	for _, row := range rows {
-		event := Event{ID: row.ID, ActorUserID: row.ActorUserID, ActorType: ActorType(row.ActorType), EventType: row.EventType, ResourceType: row.ResourceType, ResourceID: row.ResourceID, IdempotencyKey: row.IdempotencyKey, CreatedAt: row.CreatedAt}
-		if err := json.Unmarshal(row.Metadata, &event.Metadata); err != nil {
-			return nil, fmt.Errorf("unmarshal audit metadata: %w", err)
-		}
-		events = append(events, event)
-	}
-	return events, nil
 }
 
 // Client describes the signed-in request an event came from. HTTP middleware stores it in the

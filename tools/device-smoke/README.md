@@ -101,7 +101,7 @@ opened through each address. It runs the browser canary's own code (`tools/probe
 | --- | --- |
 | `browser-tunnel-signed-out`, `browser-preview-signed-out` | the visit ends on the sign-in page, with no Paperboat error page and no 5xx |
 | `browser-tunnel-owner`, `browser-preview-owner` | the signed-in owner ends on the app (the run's marker), HTTP 200 |
-| `browser-console-status` | the console calls no link "Live"/"Healthy" while its visitors get a 5xx |
+| `browser-console-status` | the console calls no link "Live" while its visitors get a 5xx |
 
 ## Sign-in preflight
 

@@ -13,7 +13,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/reattach"
+	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/pinksaucepasta/paperboat/shared/remotepath"
+	"github.com/spf13/cobra"
 	"golang.org/x/term"
 	"net/url"
 	"os"
@@ -26,7 +28,7 @@ import (
 	"time"
 )
 
-func actionRemoteExec(c *command.Context, requested string, request tunnel.ExecRequest, jsonOutput bool) (returnErr error) {
+func actionRemoteExec(cobraCommand *cobra.Command, c *command.Context, requested string, request tunnel.ExecRequest, jsonOutput bool) (returnErr error) {
 	if c.Reader == nil {
 		return errors.New("remote execution requires an explicit input reader")
 	}
@@ -38,7 +40,11 @@ func actionRemoteExec(c *command.Context, requested string, request tunnel.ExecR
 		if !jsonOutput {
 			return execCommandFailure{cause: err, code: code}
 		}
-		if encodeErr := writeExecJSONFailure(c.Writer, request.OperationID, errorCode, safeExecError(err), changed, uncertain); encodeErr != nil {
+		detail := safeExecError(err)
+		if errorCode == "recording_setup_failed" { // before the command: its outcome is not in doubt
+			detail = commandFailureMessage(err, classifyCommandFailure(err))
+		}
+		if encodeErr := writeExecJSONFailure(c.Writer, request.OperationID, errorCode, detail, changed, uncertain); encodeErr != nil {
 			return encodeErr
 		}
 		return execCommandFailure{cause: err, code: code, presented: true}
@@ -156,10 +162,33 @@ func actionRemoteExec(c *command.Context, requested string, request tunnel.ExecR
 			return d.peerApplications.DialExec(ctx, execConnectInfo(machine, current, client.Workspace()), request)
 		})
 	}
-	defer releaseOperationCredentials(c.Context, d, machine.ID, request.OperationID, "exec")
-	connection, initialUncertain, err := startExec(c.Context, request.Timeout, func(ctx context.Context) (tunnel.ExecConn, error) {
-		return dial(ctx, descriptor)
-	})
+	defer func() { releaseOperationCredentials(c.Context, d, machine.ID, request.OperationID, "exec") }()
+	start := func() (tunnel.ExecConn, bool, error) {
+		return startExec(c.Context, request.Timeout, func(ctx context.Context) (tunnel.ExecConn, error) {
+			return dial(ctx, descriptor)
+		})
+	}
+	connection, initialUncertain, err := start()
+	if refusal := execRecordingRefusal(err); wire.SetupRefusal(refusal) {
+		refusal, setupErr := setUpRecording(cobraCommand, client, machine.ID, refusal, func() (string, error) {
+			// The refused operation is over: its id keeps that answer on the machine.
+			releaseOperationCredentials(c.Context, d, machine.ID, request.OperationID, "exec")
+			request.OperationID = newExecOperationID()
+			descriptor = placeholder()
+			connection, initialUncertain, err = start()
+			return execRecordingRefusal(err), nil
+		})
+		switch {
+		case setupErr != nil:
+			code := "recording_setup_failed"
+			if refused, ok := setupErr.(*localapi.RemoteError); ok {
+				code = refused.Code
+			}
+			return fail(125, code, false, false, setupErr)
+		case refusal != "":
+			err = recordingRefused(refusal)
+		}
+	}
 	if err != nil {
 		if skew := explainMachineVersionSkew(c.Context, client, machine, client.Workspace(), err); skew != err {
 			return fail(255, "machine_version_skew", false, false, skew)
@@ -174,13 +203,15 @@ func actionRemoteExec(c *command.Context, requested string, request tunnel.ExecR
 		if remote, ok := err.(*localapi.RemoteError); ok && localapi.Refusal(remote.Code) {
 			return fail(255, remote.Code, false, false, err)
 		}
-		if remote, ok := err.(*localapi.RemoteError); ok && execRecordingRefusal(remote.Code) {
-			// --record was refused: the command did not run. A refusal, not a usage error: exit 125 and pb recordings
-			// start's wording (execRecordRefusalMessage), no command usage.
-			return fail(125, remote.Code, false, false, remote)
+		if refusal := execRecordingRefusal(err); refusal != "" {
+			return fail(125, refusal, false, false, err) // --record was refused: the command did not run
 		}
 		// The connection never opened, so nothing was started on the machine.
 		return fail(255, "transport_unavailable", false, false, withTargetUserMachine(&execNotStartedError{err}, machine))
+	}
+	recordingID := ""
+	if request.Record && !jsonOutput {
+		defer func() { printRecorded(c.ErrWriter, recordingID) }() // after the terminal is restored
 	}
 	connectionRef := newExecConnectionRef(connection)
 	workerCtx, stopWorkers := context.WithCancel(context.WithoutCancel(c.Context))
@@ -328,6 +359,9 @@ func actionRemoteExec(c *command.Context, requested string, request tunnel.ExecR
 				}
 				if event.EventSequence > lastEventSequence {
 					lastEventSequence = event.EventSequence
+				}
+				if event.Recording != nil {
+					recordingID = event.Recording.ID
 				}
 				if event.State == "started" {
 					if emittedStarted {
@@ -595,14 +629,12 @@ func safeExecError(err error) string {
 	if remote, ok := err.(*localapi.RemoteError); ok && localapi.Refusal(remote.Code) {
 		return remote.Message
 	}
-	if remote, ok := err.(*localapi.RemoteError); ok {
-		if message, refused := execRecordRefusalMessage(remote.Code); refused {
-			return message
-		}
+	if remote, ok := err.(*localapi.RemoteError); ok && recordingRefusals[remote.Code] != "" {
+		return recordingRefusals[remote.Code]
 	}
 	if remote, ok := soleExecRemoteError(err); ok {
-		if message, refused := execRecordRefusalMessage(remote.Code); refused {
-			return message // --record asked for a recording the machine could not start
+		if wire.StartRefusal(remote.Code) {
+			return recordingRefusals[remote.Code] // --record asked for a recording the machine could not start
 		}
 		switch remote.Code {
 		case "environment_unavailable":
@@ -626,6 +658,14 @@ func safeExecError(err error) string {
 		return "Paperboat could not open a connection to the machine, so the command did not run. Retry; run `pb doctor` if this continues."
 	}
 	return "Remote execution did not finish. Check the machine connection and retry; the remote outcome may be unknown."
+}
+
+// execRecordingRefusal is the machine's refusal to record in err, a start of pb exec --record, or "".
+func execRecordingRefusal(err error) string {
+	if remote, ok := err.(*localapi.RemoteError); ok && wire.StartRefusal(remote.Code) {
+		return remote.Code
+	}
+	return ""
 }
 
 // noSignIn is an error leaf that means this computer holds no sign-in.

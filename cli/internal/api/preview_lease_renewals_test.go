@@ -59,7 +59,7 @@ func TestRenewPreviewLeasesAnswersEachItemAlone(t *testing.T) {
 				t.Errorf("item = %+v", item)
 			}
 			if i == 1 {
-				results = append(results, map[string]any{"preview_id": item.PreviewID, "status": 412, "error": map[string]any{"code": "generation_conflict", "message": "The preview changed; refresh it and retry."}})
+				results = append(results, map[string]any{"preview_id": item.PreviewID, "status": 412, "error": map[string]any{"code": "generation_conflict", "message": "The tunnel changed; refresh it and retry."}})
 				continue
 			}
 			renewed := renewalTestLease(item.PreviewID)

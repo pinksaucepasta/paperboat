@@ -30,6 +30,8 @@ export const queryKeys = {
   githubStatus: ["github-status"],
   /** A tunnels page; `options` as tunnelsPageQuery takes them (lib/tunnels.ts). */
   tunnelsPage: (workspace: string, options: object) => ["tunnels", workspace, "page", options],
+  /** A page of tunnels and previews; `options` as publicationsQuery takes them (lib/tunnels.ts). */
+  publications: (workspace: string, options: object) => ["tunnels", workspace, "all", options],
   /** A config-sync status page; `options` as configStatusQuery takes them (lib/config-sync.ts). */
   configStatus: (options: { workspace: string; q?: string; state?: string; machine?: string; page?: number }) => ["config-sync", options],
   configRepositories: (page: number, workspace: string) => ["config-sync", "repositories", page, workspace] as const,

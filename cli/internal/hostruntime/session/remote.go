@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/history"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"sync"
 )
 
@@ -56,7 +57,8 @@ func (m *RemoteManager) Create(ctx context.Context, request CreateRequest) (Snap
 	err := m.invoke(ctx, "Create", struct {
 		Request            CreateRequest
 		ManagedEnvironment []string
-	}{request, LaunchEnvironment(ctx)}, &out)
+		Record             *recordings.StartRequest
+	}{request, LaunchEnvironment(ctx), recordings.RequestFrom(ctx)}, &out)
 	return out.V0, err
 }
 
@@ -349,7 +351,8 @@ func (m *RemoteManager) RestartContext(ctx context.Context, id string) (Snapshot
 	err := m.invoke(ctx, "RestartContext", struct {
 		Sessionid          string
 		ManagedEnvironment []string
-	}{id, LaunchEnvironment(ctx)}, &out)
+		Record             *recordings.StartRequest
+	}{id, LaunchEnvironment(ctx), recordings.RequestFrom(ctx)}, &out)
 	return out.V0, err
 }
 func (m *RemoteManager) RestartAtGenerationContext(ctx context.Context, id string, generation uint64) (Snapshot, error) {

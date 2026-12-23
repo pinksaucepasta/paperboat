@@ -66,6 +66,7 @@ func fleetConfig(t *testing.T, dsn string) config.Config {
 	cfg.Preview.BaseDomain, cfg.Tunnel.BaseDomain = "preview.example.test", "tunnel.example.test"
 	cfg.Secrets.MintSigningKeys = []string{fleetKeyID + ":" + base64.RawURLEncoding.EncodeToString(fleetSeed[:])}
 	cfg.CLIAuth.MintActiveKeyID = fleetKeyID
+	cfg.Secrets.EdgeControlCredential = capacityEdgeCredential // the capacity run's edges (load_capacity_test.go)
 	return cfg
 }
 
@@ -183,7 +184,6 @@ VALUES($1,1,1,$2,$3,$4,$5) ON CONFLICT (machine_id) DO UPDATE SET operation_id=e
 
 // proof is the signed request proof of cli/internal/hostruntime/identity.Store.MachineProof.
 func fleetProof(m fleetMachine, method, path string, body []byte) (string, string) {
-	private := m.key
 	nonce := make([]byte, 16)
 	_, _ = rand.Read(nonce)
 	suffix, _ := rand.Int(rand.Reader, big.NewInt(1<<62))
@@ -193,9 +193,13 @@ func fleetProof(m fleetMachine, method, path string, body []byte) (string, strin
 	payload, _ := json.Marshal(map[string]any{"machine_id": m.id, "environment_id": m.env, "installation_generation": 1, "operation_id": operation,
 		"method": method, "path": path, "body_sha256": base64.RawURLEncoding.EncodeToString(digest[:]), "issued_at": now, "expires_at": now.Add(time.Minute),
 		"nonce": base64.RawURLEncoding.EncodeToString(nonce)})
+	return signFleetPayload(m, payload), operation
+}
+
+func signFleetPayload(m fleetMachine, payload []byte) string {
 	envelope, _ := json.Marshal(map[string]string{"alg": "EdDSA", "payload": base64.RawURLEncoding.EncodeToString(payload),
-		"signature": base64.RawURLEncoding.EncodeToString(ed25519.Sign(private, payload))})
-	return base64.RawURLEncoding.EncodeToString(envelope), operation
+		"signature": base64.RawURLEncoding.EncodeToString(ed25519.Sign(m.key, payload))})
+	return base64.RawURLEncoding.EncodeToString(envelope)
 }
 
 // fleetEdges registers managed edge nodes (the real worker sweeps every workspace against them) and keeps their
@@ -205,9 +209,9 @@ func fleetEdges(ctx context.Context, t *testing.T, store *db.DB, count int) {
 	beat := func() {
 		for i := 1; i <= count; i++ {
 			_, err := store.SQL().ExecContext(context.Background(), `INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,carrier_endpoint_host,carrier_endpoint_tcp_port,carrier_endpoint_quic_port,carrier_server_spki_sha256,carrier_server_certificate_chain_pem,tls_spki_sha256,public_ingress_verified_at)
-VALUES($1,'default','1.0','epoch','ready',true,now(),'region',$2,ARRAY['edge'],ARRAY['http3','http2'],0,now(),now()+interval '1 hour','edge.example.test',7272,7273,'sha256:' || repeat('ab',32),'pem',decode(repeat('ab',32),'hex'),now())
+VALUES($1,'default','1.0',$3,'ready',true,now(),'region',$2,ARRAY['edge'],ARRAY['http3','http2'],0,now(),now()+interval '1 hour',replace($1,'_','-')||'.example.test',7272,7273,'sha256:' || repeat('ab',32),'pem',decode(repeat('ab',32),'hex'),now())
 ON CONFLICT (id) DO UPDATE SET last_heartbeat_at=now(),registry_expires_at=now()+interval '1 hour',capacity_observed_at=now(),ready=true,state='ready'`,
-				"fleet_edge_"+strconv.Itoa(i), "domain-"+strconv.Itoa(i))
+				"fleet_edge_"+strconv.Itoa(i), "domain-"+strconv.Itoa(i), capacityEdgeEpoch)
 			if err != nil {
 				t.Error(err)
 				return

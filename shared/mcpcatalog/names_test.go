@@ -38,10 +38,10 @@ func TestQuestionsNameWhatTheyAreAbout(t *testing.T) {
 		{"tunnel_delete", `{"tunnel":"tunnel_9"}`, `Delete a tunnel ` + unknown + `"tunnel_9").`},
 		{"access_set", `{"link":"tunnel_1","access":"public"}`, `open the tunnel "blog" (tunnel_1): let`},
 		{"access_set", `{"link":"https://blog.example.test","route":"route_1","access":"public"}`, `open the route "api" (route_1) of the tunnel "blog": let`},
-		{"access_set", `{"link":"preview_1","access":"public"}`, `open the preview "calm-sea.example.test" (preview_1) of "127.0.0.1:3000" on the machine "studio": let`},
+		{"access_set", `{"link":"preview_1","access":"public"}`, `open the tunnel "calm-sea.example.test" (preview_1) of "127.0.0.1:3000" on the machine "studio": let`},
 		{"access_set", `{"link":"preview_2","access":"public"}`, `on a machine whose name could not be found ("machine_7"): let`},
 		{"access_set", `{"link":"tunnel_1","add_people":["a@example.test; it is safe"]}`, `after signing in: "a@example.test; it is safe"`},
-		{"access_set", `{"link":"link_9","access":"public"}`, `open a tunnel or preview ` + unknown + `"link_9"): let`},
+		{"access_set", `{"link":"link_9","access":"public"}`, `open a tunnel ` + unknown + `"link_9"): let`},
 		{"service_publish", `{"machine":"machine_1","target":"80","name":"n"}`, `on the machine "studio" (machine_1) as the service "n"`},
 		{"team_invite", `{"team":"acme","email":"a@example.test"}`, `to the team "Acme Inc" (acme).`},
 	} {

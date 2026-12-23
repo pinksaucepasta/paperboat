@@ -21,7 +21,7 @@ type Inventory = Data<"/v1/admin/selfhost/installations">
 type Installation = Inventory["installations"][number]
 type InstallOptions = Data<"/v1/admin/selfhost/install-options">
 
-const kinds: [string, string][] = [["relay", "Relay"], ["tunnel", "Edge (previews and tunnels)"], ["both", "Relay and edge"]]
+const kinds: [string, string][] = [["relay", "Relay"], ["tunnel", "Edge (tunnels)"], ["both", "Relay and edge"]]
 // A node name is <region>-<label>.<domain>: a DNS label, so no "_".
 const slug = /^[a-z][a-z0-9-]{0,62}$/
 const labelPattern = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/

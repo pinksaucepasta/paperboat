@@ -421,7 +421,7 @@ func (s *Service) transferSessionHost(ctx context.Context, userID, sessionID str
 	boundContext := ctx
 	var host dbsqlc.UserMachine
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := teams.Lock(ctx, tx); err != nil {
+		if err := teams.LockReads(ctx, tx); err != nil {
 			return err
 		}
 		var ownerTeam sql.NullString
@@ -488,9 +488,9 @@ func (s *Service) terminalSessionContext(ctx context.Context, userID, sessionID 
 }
 
 // lockTransferSession applies the selected scope (or the scope derived from
-// the persisted terminal session) while holding the team mutation lock.
+// the persisted terminal session) while no team can change.
 func lockTransferSession(ctx context.Context, tx *db.Tx, userID, sessionID string) (string, error) {
-	if err := teams.Lock(ctx, tx); err != nil {
+	if err := teams.LockReads(ctx, tx); err != nil {
 		return "", err
 	}
 	scope, ok := workspace.FromContext(ctx)

@@ -139,6 +139,11 @@ func validateTunnelCreateInput(in TunnelCreateInput) error {
 	if in.Origin.HostOverride != nil && !validTunnelOriginHost(*in.Origin.HostOverride) {
 		return errors.New("origin host override is invalid")
 	}
+	if in.UDPOrigin != nil {
+		if err := validateTunnelOrigin(in.UDPOrigin.Scheme, in.UDPOrigin.Address); err != nil {
+			return err
+		}
+	}
 	if in.ExpiresAt != nil && in.ExpiresAt.IsZero() {
 		return errors.New("expiry is invalid")
 	}
@@ -236,8 +241,9 @@ func validateTunnelRouteInput(in TunnelRouteInput, allowDefaults bool) error {
 		return errors.New("proxy protocol must be off, first or every")
 	}
 	publicPort := in.Protocol == "tcp" || in.Protocol == "udp" || in.Protocol == "tls"
-	// A request for a public TCP or UDP route names no host: the server owns the tunnel's managed hostname.
-	serverNamed := allowDefaults && publicPort && in.HostMatch.Type == "managed_exact" && in.HostMatch.Hostname == ""
+	// A request for a route at the tunnel's own address names no host: the server owns the tunnel's managed hostname.
+	// A response names none for a port whose region is gone.
+	serverNamed := (allowDefaults && (publicPort || in.Protocol == "http") || in.Protocol == "tcp" || in.Protocol == "udp") && in.HostMatch.Type == "managed_exact" && in.HostMatch.Hostname == ""
 	if err := validateHostMatch(in.HostMatch); err != nil && !serverNamed {
 		return err
 	}

@@ -191,9 +191,10 @@ port, a dedicated IP, or HTTP edge TLS. The edge passes application TLS bytes
 unchanged and never uses client SNI to select the Paperboat route.
 
 A `udp` route publishes a UDP service at a `public_udp_port` in the same range. A
-public number belongs to one tunnel for TCP and UDP together: a tunnel's second
-protocol always gets the number of its first, and the number is free again when
-neither route exists. `proxy_protocol` (`off`, `first`, `every`) puts a PROXY
+public number belongs to one tunnel for TCP and UDP together, within the region the
+tunnel comes in on (`region`, named in its address): a tunnel's second protocol always
+gets the number of its first. When neither route exists the number stays with its last
+workspace for 24 hours. `proxy_protocol` (`off`, `first`, `every`) puts a PROXY
 protocol v2 header with the client's address in front of the first or of every
 packet the service receives. A target whose local port is that of a service
 attackers bounce floods off (DNS, NTP, SNMP, Memcached and similar) is refused with

@@ -44,13 +44,16 @@ func TestPostgresRecordingKinds(t *testing.T) {
 	)
 	command := []byte("sealed command line")
 	apply(recording.KindStarted, recording.Report{RecordingID: terminalID, SessionID: "sess_1", Trigger: recording.TriggerRule, KeyGeneration: 1, StartedAt: now.Add(-3 * time.Second)})
-	apply(recording.KindStarted, recording.Report{RecordingID: namedID, SessionID: "sess_2", Kind: recording.KindTerminal, Trigger: recording.TriggerRule, KeyGeneration: 1, StartedAt: now.Add(-2 * time.Second)})
+	name, title, dataKey := []byte("sealed name"), []byte("sealed title"), bytes.Repeat([]byte{7}, recording.KeySealedBytes)
+	apply(recording.KindStarted, recording.Report{RecordingID: namedID, SessionID: "sess_2", Kind: recording.KindTerminal, NameSealed: name, CommandSealed: []byte("first title"), KeySealed: dataKey, Trigger: recording.TriggerRule, KeyGeneration: 1, StartedAt: now.Add(-2 * time.Second)})
 	execStarted := recording.Report{RecordingID: execID, SessionID: "op_12345678", Kind: recording.KindExec, CommandSealed: command, RunAs: "deploy",
 		Trigger: recording.TriggerManual, ActorAccountID: f.member, KeyGeneration: 1, StartedAt: now.Add(-time.Second)}
 	apply(recording.KindStarted, execStarted)
 	apply(recording.KindStarted, execStarted) // a retried upload changes nothing
 	apply(recording.KindStopped, recording.Report{RecordingID: execID, ExitCode: new(int32(3)), Reason: recording.ReasonSessionEnded, Bytes: 10, Segments: 1, EndedAt: now})
 	apply(recording.KindStopped, recording.Report{RecordingID: terminalID, ExitCode: new(int32(0)), Reason: recording.ReasonSessionEnded, EndedAt: now}) // not kept
+
+	apply(recording.KindStopped, recording.Report{RecordingID: namedID, CommandSealed: title, Reason: recording.ReasonSessionEnded, EndedAt: now})
 
 	list, err := f.s.List(f.ctx, f.member, f.team, Filter{})
 	if err != nil || list.Total != 3 {
@@ -60,8 +63,14 @@ func TestPostgresRecordingKinds(t *testing.T) {
 	for _, r := range list.Recordings {
 		byID[r.ID] = r
 	}
+	if r := byID[terminalID]; r.NameSealed != nil || r.CommandSealed != nil {
+		t.Fatalf("a terminal without a name or title = %+v", r)
+	}
+	if r := byID[namedID]; !bytes.Equal(r.NameSealed, name) || !bytes.Equal(r.CommandSealed, title) {
+		t.Fatalf("a named terminal = %+v", r)
+	}
 	for _, id := range []string{terminalID, namedID} {
-		if r := byID[id]; r.Kind != recording.KindTerminal || r.CommandSealed != nil || r.RunAs != nil || r.ExitCode != nil || r.KeyGeneration != 1 {
+		if r := byID[id]; r.Kind != recording.KindTerminal || r.RunAs != nil || r.ExitCode != nil || r.KeyGeneration != 1 {
 			t.Fatalf("terminal %s = %+v", id, r)
 		}
 	}
@@ -114,8 +123,8 @@ func TestPostgresRecordingKinds(t *testing.T) {
 				t.Fatalf("kind %s listed %+v", kind, r)
 			}
 		}
-		if (l.ViewerKey != nil) != (kind == recording.KindExec) {
-			t.Fatalf("kind %s key = %+v", kind, l.ViewerKey)
+		if l.ViewerKey == nil { // both kinds list something sealed
+			t.Fatalf("kind %s lists no key", kind)
 		}
 	}
 	if _, err := f.s.List(f.ctx, f.member, f.team, Filter{Kind: "ssh"}); !errors.Is(err, ErrInvalid) {
@@ -185,14 +194,28 @@ func TestPostgresRecordingKinds(t *testing.T) {
 		t.Fatalf("terminal replay = %+v, %v", out, err)
 	}
 
+	// Whoever may replay a recording may rename it; an admin without replay access and an unsealed name may not.
+	renamed := []byte("sealed new name")
+	if err := f.s.Rename(f.ctx, f.admin, namedID, recording.Name{NameSealed: renamed}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("rename without recording_view = %v", err)
+	}
+	if err := f.s.Rename(f.ctx, f.member, namedID, recording.Name{}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("empty rename = %v", err)
+	}
+	if err := f.s.Rename(f.ctx, f.member, namedID, recording.Name{NameSealed: renamed}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err = f.s.Replay(f.ctx, f.member, namedID, f.native()); err != nil || !bytes.Equal(out.NameSealed, renamed) || !bytes.Equal(out.CommandSealed, title) {
+		t.Fatalf("renamed replay = %+v, %v", out, err)
+	}
+
 	// The checks hold without the server's validation.
 	for name, q := range map[string]string{
-		"unknown kind":     `INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at,kind) VALUES('rec_00000000-0000-4000-8000-0000000000f1',$1,'m','m','s','rule',1,now(),'ssh')`,
-		"terminal command": `INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at,command_sealed) VALUES('rec_00000000-0000-4000-8000-0000000000f2',$1,'m','m','s','rule',1,now(),'\x01')`,
-		"terminal run_as":  `INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at,run_as) VALUES('rec_00000000-0000-4000-8000-0000000000f3',$1,'m','m','s','rule',1,now(),'root')`,
-		"terminal exit":    `INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at,exit_code) VALUES('rec_00000000-0000-4000-8000-0000000000f4',$1,'m','m','s','rule',1,now(),0)`,
-		"long command":     `INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at,kind,command_sealed) VALUES('rec_00000000-0000-4000-8000-0000000000f5',$1,'m','m','s','rule',1,now(),'exec',decode(repeat('00',2049),'hex'))`,
-		"long run_as":      `INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at,kind,run_as) VALUES('rec_00000000-0000-4000-8000-0000000000f6',$1,'m','m','s','rule',1,now(),'exec',repeat('u',129))`,
+		"unknown kind":    `INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at,kind) VALUES('rec_00000000-0000-4000-8000-0000000000f1',$1,'m','m','s','rule',1,now(),'ssh')`,
+		"terminal run_as": `INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at,run_as) VALUES('rec_00000000-0000-4000-8000-0000000000f3',$1,'m','m','s','rule',1,now(),'root')`,
+		"terminal exit":   `INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at,exit_code) VALUES('rec_00000000-0000-4000-8000-0000000000f4',$1,'m','m','s','rule',1,now(),0)`,
+		"long command":    `INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at,kind,command_sealed) VALUES('rec_00000000-0000-4000-8000-0000000000f5',$1,'m','m','s','rule',1,now(),'exec',decode(repeat('00',2049),'hex'))`,
+		"long run_as":     `INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at,kind,run_as) VALUES('rec_00000000-0000-4000-8000-0000000000f6',$1,'m','m','s','rule',1,now(),'exec',repeat('u',129))`,
 	} {
 		if _, err := f.store.SQL().ExecContext(f.ctx, q, f.team); err == nil {
 			t.Errorf("%s accepted", name)

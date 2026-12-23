@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	wire "github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
@@ -73,3 +74,23 @@ func TestPeerStreamResumeWithoutASecretIsNamedResumeUnavailable(t *testing.T) {
 		t.Fatalf("status=%d remote=%#v", response.Code, remote)
 	}
 }
+
+// A machine that refuses to record is not a failed connection: pb connect --record and pb exec --record get its reason.
+func TestPeerStreamKeepsARecordingRefusal(t *testing.T) {
+	server := &Server{config: ServerConfig{PeerStreams: peerStreamBrokerFunc(func(context.Context, Peer, PeerStreamRequest) (net.Conn, error) {
+		return nil, recordingRefusalError{}
+	})}}
+	for _, consumer := range []string{"terminal", "exec"} {
+		request := PeerStreamRequest{Workspace: "personal", Schema: PeerStreamSchemaV1, MachineID: "machine_1", EnvironmentID: "environment_1", MachineGeneration: 1, Consumer: consumer, OperationID: "operation_1", MaximumBytes: 1024, Offline: true, Deadline: serverclock.Now().Add(time.Minute).UTC()}
+		response := postPeerStream(t, server, request)
+		remote, ok := decodeRemoteErrorReader(response.Code, response.Body).(*RemoteError)
+		if response.Code != http.StatusConflict || !ok || remote.Code != wire.ErrorOwnerOnly {
+			t.Fatalf("%s: %d %+v", consumer, response.Code, remote)
+		}
+	}
+}
+
+type recordingRefusalError struct{}
+
+func (recordingRefusalError) Error() string        { return "refused" }
+func (recordingRefusalError) LocalAPICode() string { return wire.ErrorOwnerOnly }

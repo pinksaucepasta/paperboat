@@ -513,9 +513,9 @@ func clientLeft(request *http.Request) bool {
 const originRedirectLoopMessage = "This app redirects to HTTPS, but Paperboat already serves it over HTTPS, so the browser would loop forever. " +
 	"Its owner can point the route at the app's HTTPS port (for example https://localhost:443) or turn off the app's own HTTP-to-HTTPS redirect."
 
-const previewStartingMessage = "This preview is starting. Retry in a moment."
+const previewStartingMessage = "This tunnel is starting. Retry in a moment."
 const previewReconnectingMessage = "This app lost its connection to Paperboat for a moment and is reconnecting. Retry in a few seconds."
-const previewOwnerOfflineMessage = "The machine serving this preview is offline or asleep. This link comes back on the same URL when the machine wakes."
+const previewOwnerOfflineMessage = "The machine serving this tunnel is offline or asleep. This link comes back on the same URL when the machine wakes."
 const requestBodyIdleMessage = "The upload stopped sending data, so Paperboat ended the request. Check your connection and try again."
 
 // previewStartingWait bounds how long a request to an admitted preview waits for its route.

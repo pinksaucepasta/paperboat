@@ -391,7 +391,7 @@ def t_low_port(dev):
     finally:
         if ident:
             dev.pb('preview', 'stop', ident.group(0) if ident.group(0).startswith('preview_') else ident.group(1), '--json', timeout=60)
-    return 'port %d (%s): "Nothing answers on port %d yet; the preview shows App not responding until your app starts"' % (port, bind, port)
+    return 'port %d (%s): "Nothing answers on port %d yet; the address shows App not responding until your app starts"' % (port, bind, port)
 
 
 def deny_rule(dev, kind, ident, url, marker):

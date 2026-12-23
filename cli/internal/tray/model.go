@@ -462,7 +462,7 @@ func maintenanceItems(s State) []Item {
 		items = append(items, Item{Title: "Update to " + s.Update.Last.To + " failed and was undone", Disabled: true})
 	}
 	if s.Service == ServiceReady && s.TrustPending {
-		items = append(items, Item{ID: ActionTrust, Title: "Set Up Browser HTTPS…", Tooltip: "Trust this computer's certificate so previews open over HTTPS"})
+		items = append(items, Item{ID: ActionTrust, Title: "Set Up Browser HTTPS…", Tooltip: "Trust this computer's certificate so private addresses open over HTTPS"})
 	}
 	return append(items, reportItems(s.Report)...)
 }

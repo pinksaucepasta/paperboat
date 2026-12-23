@@ -6,7 +6,6 @@ import {
   CaretRightIcon,
   CircleNotchIcon,
   CopyIcon,
-  EyeIcon,
   GearSixIcon,
   GlobeIcon,
   KeyIcon,
@@ -47,12 +46,14 @@ import { copyText } from "@/lib/clipboard"
 import { vaultUnlocked } from "@/lib/envvault/crypto"
 import { readRecents } from "@/lib/recents"
 import { matches, searchHref, searchQuery, type SearchItem, type SearchType } from "@/lib/search"
-import { apiTokensPage, navigationGroups, sections } from "@/lib/sections"
+import { apiTokensPage, navigationGroups } from "@/lib/sections"
+import { exitId } from "@/lib/services"
 import { settingsIndex } from "@/lib/settings-index"
 import { useShellState } from "@/lib/use-shell-state"
 import { useHelp } from "@/components/help-links"
 import { openedUrl } from "@/components/list-toolbar"
 import { MachineOptionLabel, StatusDot } from "@/components/machine-status"
+import type { PublishDraft } from "@/components/services/publish-dialog"
 import { useSignOut } from "@/components/sign-out"
 import { canHostTerminal, openNewTerminal } from "@/components/terminal/new-terminal"
 import { Time } from "@/components/time"
@@ -70,9 +71,6 @@ import { Kbd } from "@/components/ui/kbd"
 // The windows the actions open are loaded with the first use of one, not with every page. `ssr: false` gives each its own
 // loading boundary: without one the whole page is hidden while it loads, and hiding resets it (ResetWhenHidden).
 const AddMachineWindow = dynamic(() => import("@/components/add-machine-dialog").then((m) => m.AddMachineWindow), {
-  ssr: false,
-})
-const NewPreviewDialog = dynamic(() => import("@/components/tunnels/new-preview").then((m) => m.NewPreviewDialog), {
   ssr: false,
 })
 const NewTunnelDialog = dynamic(() => import("@/components/tunnels/new-tunnel").then((m) => m.NewTunnelDialog), {
@@ -97,8 +95,8 @@ const useShortcut = () =>
 const types: Record<SearchType, { title: string; icon: Icon }> = {
   machine: { title: "Machines", icon: LaptopIcon },
   terminal: { title: "Terminals", icon: TerminalWindowIcon },
-  preview: { title: "Previews", icon: EyeIcon },
   tunnel: { title: "Tunnels", icon: PlugsIcon },
+  preview: { title: "Temporary tunnels", icon: PlugsIcon },
   port_name: { title: "Services", icon: ShareNetworkIcon },
   domain: { title: "Domains", icon: GlobeIcon },
   recording: { title: "Recordings", icon: RecordIcon },
@@ -108,14 +106,11 @@ const types: Record<SearchType, { title: string; icon: Icon }> = {
 }
 const typeOrder = Object.keys(types) as SearchType[]
 /** Results with something to copy. */
-const copyable: SearchType[] = ["machine", "preview", "tunnel", "port_name"]
+const copyable: SearchType[] = ["machine", "tunnel", "preview", "port_name"]
 const widest = 50
 
 const pages = [
-  // Previews is a tab of Tunnels, found by its own name too.
-  ...navigationGroups
-    .flatMap((group) => group.items)
-    .flatMap((page) => (page === sections.tunnels ? [page, sections.previews] : [page])),
+  ...navigationGroups.flatMap((group) => group.items),
   apiTokensPage,
   { href: "/account" as const, title: "Account", icon: UserCircleIcon },
 ]
@@ -134,7 +129,9 @@ const placeholders: Record<Mode, string> = {
 /** Modes that ask for one machine. */
 const machineModes: Mode[] = ["terminal", "scan", "exit"]
 
-type Dialog = "machine" | "preview" | "tunnel" | "send" | "publish"
+const exitHref = (machineId: string) => `/?tab=services&service=${exitId(machineId)}`
+
+type Dialog = "machine" | "tunnel" | "send" | "publish"
 /** Kept outside the open palette, so its text survives the page's shell being replaced while it is typed. */
 type PaletteState = { open: boolean; mode: Mode; search: string }
 const closed: PaletteState = { open: false, mode: "all", search: "" }
@@ -145,6 +142,7 @@ export function CommandPalette() {
   const [state, setState] = useShellState("command-palette.tsx:state", closed)
   const setOpen = (open: boolean) => setState({ ...closed, open })
   const [dialog, setDialog] = useState<Dialog | null>(null)
+  const [draft, setDraft] = useState<PublishDraft>()
   const { signOut, signOutForm } = useSignOut()
   const shortcut = useShortcut()
   const router = useRouter()
@@ -161,6 +159,11 @@ export function CommandPalette() {
   }, [setState])
 
   const close = () => setDialog(null)
+  const show = (href: string) => {
+    close()
+    router.push(href)
+    if (window.location.pathname === "/") openedUrl(href)
+  }
   return (
     <>
       <button
@@ -185,23 +188,22 @@ export function CommandPalette() {
             state={state}
             onChange={(next) => setState((current) => ({ ...current, ...next }))}
             onClose={() => setOpen(false)}
-            onDialog={setDialog}
+            onDialog={(next, about) => {
+              setDraft(about)
+              setDialog(next)
+            }}
             onSignOut={signOut}
           />
         )}
       </CommandDialog>
       {dialog === "machine" && <AddMachineWindow open onOpenChange={close} />}
-      {dialog === "preview" && <NewPreviewDialog onClose={close} />}
       {dialog === "tunnel" && <NewTunnelDialog onClose={close} />}
       {dialog === "publish" && (
         <PublishDialog
+          draft={draft}
           onClose={close}
-          onPublished={(service) => {
-            close()
-            const href = searchHref("port_name", service)
-            router.push(href)
-            if (window.location.pathname === "/") openedUrl(href)
-          }}
+          onPublished={(service) => show(searchHref("port_name", service))}
+          onOffered={(machineId) => show(exitHref(machineId))}
         />
       )}
       {dialog === "send" && <SendFilesDialog choose onClose={close} />}
@@ -221,7 +223,7 @@ function Palette({
   state: PaletteState
   onChange: (next: Partial<PaletteState>) => void
   onClose: () => void
-  onDialog: (dialog: Dialog) => void
+  onDialog: (dialog: Dialog, draft?: PublishDraft) => void
   onSignOut: () => void
 }) {
   // The type whose "More" was chosen: it alone is asked for, with as many as one search returns.
@@ -263,9 +265,9 @@ function Palette({
       done ? toast.success(`Copied ${item.address}`) : toast.error("Couldn’t copy", { description: item.address }),
     )
   }
-  const start = (next: Dialog) => {
+  const start = (next: Dialog, draft?: PublishDraft) => {
     onClose()
-    onDialog(next)
+    onDialog(next, draft)
   }
 
   const help: Action[] = useHelp().map(({ href, page, ...entry }) => ({
@@ -284,12 +286,17 @@ function Palette({
       icon: PaperPlaneTiltIcon,
       run: () => start("send"),
     },
-    { id: "preview", title: "New preview", words: "create share port", icon: EyeIcon, run: () => start("preview") },
-    { id: "tunnel", title: "New tunnel", words: "create public url", icon: PlugsIcon, run: () => start("tunnel") },
+    {
+      id: "tunnel",
+      title: "New tunnel",
+      words: "create share port public url preview tcp udp",
+      icon: PlugsIcon,
+      run: () => start("tunnel"),
+    },
     {
       id: "publish",
       title: "New service",
-      words: "publish port name host subnet lan network nas expose",
+      words: "publish port name app device host subnet lan network nas expose",
       icon: ShareNetworkIcon,
       run: () => start("publish"),
     },
@@ -383,7 +390,8 @@ function Palette({
   const otherGroups = groups.filter((group) => group.type !== "machine")
 
   const resultGroup = ({ type, items, more }: { type: SearchType; items: SearchItem[]; more: boolean }) => (
-    <CommandGroup key={type} heading={types[type].title}>
+    // Temporary tunnels go on under the tunnels' heading.
+    <CommandGroup key={type} heading={type === "preview" ? (groups.some((group) => group.type === "tunnel") ? undefined : types.tunnel.title) : types[type].title}>
       {items.map((item) => (
         <Row
           key={item.id}
@@ -457,8 +465,11 @@ function Palette({
                 className={row}
                 disabled={mode === "terminal" && !canHostTerminal(machine)}
                 onSelect={() => {
-                  if (mode !== "terminal")
-                    return go(`/machines/${machine.id}/services#${mode === "exit" ? "exit-node" : "hosts-on-its-network"}`)
+                  if (mode === "scan") return start("publish", { machineId: machine.id, kind: "host" })
+                  if (mode === "exit")
+                    return machine.exit_node_offered
+                      ? go(exitHref(machine.id))
+                      : start("publish", { machineId: machine.id, kind: "exit" })
                   onClose()
                   openNewTerminal(machine, ws || "personal")
                 }}

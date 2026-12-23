@@ -42,7 +42,7 @@ func writeTunnelTable(writer io.Writer, items []api.Tunnel, withID bool) error {
 }
 
 func tunnelListCommand() *cobra.Command {
-	command := tunnelCommand("list", "List durable tunnels", cobra.NoArgs, func(command *cobra.Command, _ []string) error {
+	command := tunnelCommand("list", "List tunnels", cobra.NoArgs, func(command *cobra.Command, _ []string) error {
 		cursor, _ := command.Flags().GetString("cursor")
 		limit, _ := command.Flags().GetInt("limit")
 		if limit < 1 || limit > 200 {
@@ -78,7 +78,7 @@ func tunnelListCommand() *cobra.Command {
 }
 
 func tunnelShowCommand() *cobra.Command {
-	command := tunnelCommand("show <tunnel>", "Show a durable tunnel", cobra.ExactArgs(1), func(command *cobra.Command, args []string) error {
+	command := tunnelCommand("show <tunnel>", "Show a tunnel", cobra.ExactArgs(1), func(command *cobra.Command, args []string) error {
 		client, ctx, err := tunnelClient(command)
 		if err != nil {
 			return err
@@ -103,7 +103,7 @@ func tunnelShowCommand() *cobra.Command {
 }
 
 func tunnelStateCommand(action string) *cobra.Command {
-	short := strings.ToUpper(action[:1]) + action[1:] + " a durable tunnel"
+	short := strings.ToUpper(action[:1]) + action[1:] + " a tunnel"
 	if action == "pause" {
 		short = "Pause new traffic while preserving tunnel identity and configuration"
 	}

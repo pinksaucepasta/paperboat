@@ -117,9 +117,9 @@ export const templates = [
   {
     id: "ci",
     title: "CI runner",
-    about: "Tests with ENV and a preview",
+    about: "Tests with ENV and a tunnel",
     name: "ci",
-    source: `// A CI runner: secrets for the tests, a 2-hour preview of the app.
+    source: `// A CI runner: secrets for the tests, a 2-hour tunnel to the app.
 {
   "tags": ["ci"],
   "max_machines": 20,
