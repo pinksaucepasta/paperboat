@@ -101,7 +101,7 @@ func (f *relayLoadFixture) candidates(regions ...string) []string {
 	f.service.nodes.mu.Lock()
 	f.service.nodes.entries = nil
 	f.service.nodes.mu.Unlock()
-	nodes, err := f.service.relayNodes(context.Background(), f.account, f.now)
+	nodes, err := f.service.relayNodes(context.Background(), f.service.store.SQL(), f.account, f.now)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestRelayAddressChangeReachesTheNextAnswerOnPostgres(t *testing.T) {
 	// read is what the next answer is signed from; the fixture's clock stands still, so only a notice ends the kept rows.
 	read := func() (address string, digest [32]byte) {
 		t.Helper()
-		nodes, err := f.service.relayNodes(ctx, f.account, f.now)
+		nodes, err := f.service.relayNodes(ctx, f.service.store.SQL(), f.account, f.now)
 		if err != nil {
 			t.Fatal(err)
 		}

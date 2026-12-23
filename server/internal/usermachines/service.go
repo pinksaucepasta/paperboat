@@ -290,41 +290,36 @@ type HelperEnrollmentGrant struct {
 	ExpiresAt    time.Time `json:"expires_at"`
 }
 
-// HelperEnrollmentAuthorityGuard is called inside the transaction that makes
-// authenticated Host helper authority durable. An empty enrollment ID locks
-// and validates the exact pairing before issuance; the issued ID is then bound
-// before that pairing lock is released. This serializes downgrade and session
-// revocation with both grant persistence and disclosure.
+// HelperEnrollmentAuthorityGuard is called inside a transaction before and after authenticated Host helper authority
+// is made durable. An empty enrollment ID locks and validates the exact pairing before issuance; the issued ID is
+// then validated the same way and bound, under the same lock a downgrade or session revocation takes.
 type HelperEnrollmentAuthorityGuard func(context.Context, *db.Tx, string) error
 
-// PersistAuthenticatedHelperEnrollment keeps the pairing locked across helper
-// grant issuance and exact binding. Read committed is required because the
-// enrollment service commits the grant in its own transaction; a serializable
-// outer snapshot cannot see that new FK target. If binding cannot commit, the
-// exact unbound pending grant is revoked before the error is returned.
+// PersistAuthenticatedHelperEnrollment checks the pairing, issues the helper grant and binds it to the pairing, each in
+// its own transaction: issuing commits its own, and holding the pairing's lock meanwhile held a second connection.
+// A grant is disclosed only once it is bound, and binding checks the pairing again. When that refuses (a downgrade or a
+// revocation came in between), the exact unbound pending grant is revoked before the error is returned. After any other
+// failure (no connection, say) it stays pending: a retry has the same operation key, is given it again and binds it,
+// and a revoked one would fail every retry.
 func PersistAuthenticatedHelperEnrollment(ctx context.Context, store *db.DB, environmentID string, guard HelperEnrollmentAuthorityGuard, issue func(context.Context) (HelperEnrollmentGrant, error)) (HelperEnrollmentGrant, error) {
 	if store == nil || strings.TrimSpace(environmentID) == "" || guard == nil || issue == nil {
 		return HelperEnrollmentGrant{}, ErrProvisioningUnavailable
 	}
-	var result HelperEnrollmentGrant
-	err := store.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := guard(ctx, tx, ""); err != nil {
-			return err
-		}
-		grant, err := issue(ctx)
-		if err != nil {
-			return err
-		}
-		if strings.TrimSpace(grant.EnrollmentID) == "" {
-			return ErrProvisioningUnavailable
-		}
-		result = grant
-		return guard(ctx, tx, grant.EnrollmentID)
-	})
+	if err := store.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error { return guard(ctx, tx, "") }); err != nil {
+		return HelperEnrollmentGrant{}, err
+	}
+	result, err := issue(ctx)
+	if err != nil {
+		return HelperEnrollmentGrant{}, err
+	}
+	if strings.TrimSpace(result.EnrollmentID) == "" {
+		return HelperEnrollmentGrant{}, ErrProvisioningUnavailable
+	}
+	err = store.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error { return guard(ctx, tx, result.EnrollmentID) })
 	if err == nil {
 		return result, nil
 	}
-	if strings.TrimSpace(result.EnrollmentID) == "" {
+	if !errors.Is(err, ErrMachineInstallationOperationConflict) && !errors.Is(err, ErrInvalidMachineInstallation) && !errors.Is(err, ErrInstallationUnavailable) {
 		return HelperEnrollmentGrant{}, err
 	}
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

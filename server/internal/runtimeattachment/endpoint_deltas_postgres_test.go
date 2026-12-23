@@ -94,6 +94,9 @@ VALUES($1,$2,$3,$3,$4,'owner_session_delta','foreground','http','127.0.0.1:3000'
 	var out bytes.Buffer
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+	logRemovals(ctx, nil, f.edge, []string{first}) // at the level production logs: no line, no query
+	silent := out.Len() == 0
+	slog.SetDefault(slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	gone := []string{first}
 	for i := range 14 {
 		gone = append(gone, fmt.Sprintf("route_gone_%02d", i))
@@ -101,7 +104,7 @@ VALUES($1,$2,$3,$3,$4,'owner_session_delta','foreground','http','127.0.0.1:3000'
 	logRemovals(ctx, f.database.Pool(), f.edge, gone)
 	slog.SetDefault(previous)
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != removalLogDetail+1 || !strings.Contains(lines[0], "reason=endpoint_not_live") || !strings.Contains(lines[1], "reason=assignment_gone") ||
+	if !silent || len(lines) != removalLogDetail+1 || !strings.Contains(lines[0], "reason=endpoint_not_live") || !strings.Contains(lines[1], "reason=assignment_gone") ||
 		!strings.Contains(lines[removalLogDetail], "removed_count=15 reasons=\"map[assignment_gone:14 endpoint_not_live:1]\"") {
 		t.Fatalf("removal log = %q", out.String())
 	}
