@@ -184,7 +184,7 @@ export const diy: Product = {
     },
     {
       q: "Can I still self-host?",
-      a: "In part. You can run your own region, which carries your tunnels and relayed traffic, on every plan. The rest is open source, but we have no installer for it yet.",
+      a: "In part. You can run your own region, which carries your tunnels and relayed traffic, on every plan. There is no installer for the server and console yet.",
     },
     {
       q: "Can I keep using my dotfiles repository?",

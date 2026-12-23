@@ -223,7 +223,7 @@ export const pangolin: Product = {
     },
     {
       q: "Can I self-host Paperboat like Pangolin?",
-      a: "In part. You can run your own region, which carries your tunnels and relayed traffic, on every plan. The rest is open source under AGPL-3.0, but we have no installer for it yet.",
+      a: "In part. You can run your own region, which carries your tunnels and relayed traffic, on every plan. There is no installer for the server and console yet. Their code is public under AGPL-3.0, except the server/ee folder (single sign-on, directory sync, our billing, audit log sending), which has a commercial licence.",
     },
     {
       q: "Do I need a client on every machine?",
