@@ -1590,6 +1590,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/publications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List tunnels and previews together
+         * @description One list of the workspace's durable tunnels and temporary previews: what is live first, newest first within that. Its rows are those of GET /v1/tunnels and GET /v1/previews, authorized exactly as they are.
+         */
+        get: operations["get_v1_publications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/machines/{machine_id}/tunnels": {
         parameters: {
             query?: never;
@@ -9616,6 +9636,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tunnels/subdomain-availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check whether a new tunnel can take a subdomain
+         * @description Says whether a tunnel created now in the workspace could take ?subdomain= as its public address (valid, not reserved, not taken by any account), and which domain its address is under. Rate limited per account together with address changes.
+         */
+        get: operations["get_v1_tunnels_subdomain_availability"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/tunnels/{tunnel_id}/subdomain-availability": {
         parameters: {
             query?: never;
@@ -11631,6 +11671,8 @@ export interface components {
              * @enum {string}
              */
             endpoint_state: "ready" | "custom_domain_not_ready" | "ended";
+            /** @description How many people and email domains its lists let in besides its owner. 0: a list lets in only the owner. Absent while no list limits it. */
+            allowed_viewers?: number;
             /** @description The teams its owner attached it to. Only on a read of one resource, and only for its owner; absent when there are none. */
             attached_team_ids?: string[];
             /**
@@ -11717,6 +11759,8 @@ export interface components {
             /** @description Owning team slug when team-owned; absent for Personal. Independent of viewer audience and persistence account. */
             owner_team_id?: string;
             address_change?: components["schemas"]["AddressChange"];
+            /** @description How many people and email domains its lists let in besides its owner. 0: a list lets in only the owner. Absent while no list limits it. */
+            allowed_viewers?: number;
             /** @description The teams its owner attached it to. Only on a read of one resource, and only for its owner; absent when there are none. */
             attached_team_ids?: string[];
             /**
@@ -11736,6 +11780,15 @@ export interface components {
                 /** @description An edge of the region serves now; without one the tunnel's ports cannot be reached and its summary_code is region_down. */
                 online: boolean;
             };
+            /** @description Where the tunnel's first route leads on its machine. On read and list responses; absent without routes. */
+            target?: {
+                scheme: string;
+                address: string;
+            };
+            /** @description How many routes the tunnel has. On read and list responses; absent without routes. */
+            route_count?: number;
+            /** @description What all the tunnel's routes serve, sorted. With target. */
+            protocols?: ("http" | "tcp" | "tls" | "udp")[];
         } & (unknown & unknown);
         TunnelPage: {
             items: components["schemas"]["Tunnel"][];
@@ -11748,6 +11801,21 @@ export interface components {
         };
         TunnelPageResponse: {
             data: components["schemas"]["TunnelPage"];
+        };
+        PublicationPage: {
+            items: (components["schemas"]["Tunnel"] | components["schemas"]["PreviewLease"])[];
+            next_cursor?: string;
+            /** @description Every row the cursor pages through with these filters. */
+            total: number;
+            /** @description How many rows each state has under the other filters (workspace, kind, q, owner, machine_id). */
+            counts: {
+                live: number;
+                paused: number;
+                ended: number;
+            };
+        };
+        PublicationPageResponse: {
+            data: components["schemas"]["PublicationPage"];
         };
         TunnelOriginRequest: {
             /** @enum {string} */
@@ -11772,6 +11840,10 @@ export interface components {
             workspace?: string;
             /** @description Public TCP and UDP tunnels of a workspace on its own edges only: the region of those edges the tunnel comes in on, by id or exact name (GET /v1/regions/own). Left out, it is the workspace's primary region. On Paperboat's edges it is always that one, and naming a region is refused. */
             region?: string;
+            /** @description The label the tunnel's address starts with. Left out, it is random. Refused with subdomain_taken, subdomain_reserved or invalid_subdomain, and with address_not_available for a tcp or udp origin, whose address is its region's name and its port, and where the workspace serves tunnels on its own edges. */
+            subdomain?: string;
+            /** @description Only with a tcp origin and public access: the tunnel serves this udp origin too, as a second route at the same address and public port number. Both are created, or neither. */
+            udp_origin?: components["schemas"]["TunnelOriginRequest"];
         };
         TunnelPatchRequest: {
             name?: string;
@@ -15124,8 +15196,11 @@ export interface components {
                 name: string;
                 type: string;
                 value: string;
-                /** @enum {string} */
-                purpose: "verification" | "routing" | "apex_routing";
+                /**
+                 * @description port_routing: one name with a TCP or UDP tunnel's port, at the name of the region the tunnel is in.
+                 * @enum {string}
+                 */
+                purpose: "verification" | "routing" | "apex_routing" | "port_routing";
                 required: boolean;
                 /**
                  * @description What DNS answers compared with this record. pending: not checked yet or the resolver failed. not_checked: an optional record nothing uses (the root-domain record without a tunnel or preview on the root domain).
@@ -16309,6 +16384,8 @@ export interface components {
             reason?: "invalid" | "reserved" | "taken" | "current" | "unavailable";
             /** @description Plain-words reason, safe to show. */
             message?: string;
+            /** @description What a new tunnel's address has after the subdomain. Absent when the workspace serves its tunnels on its own edges and domains, and for a tunnel that exists. */
+            domain?: string;
         };
         TunnelSubdomainAvailabilityResponse: {
             data: components["schemas"]["TunnelSubdomainAvailability"];
@@ -20660,6 +20737,42 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             409: components["responses"]["Error"];
+        };
+    };
+    get_v1_publications: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["EventCursor"];
+                limit?: components["parameters"]["PageLimit"];
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+                /** @description Search text, at most 160 UTF-8 bytes; NUL is rejected. */
+                q?: string;
+                /** @description live: active tunnels and live previews. paused: paused tunnels. ended: ended previews and tunnels past their time limit. Without state, everything but the ended ones, what is live first. */
+                state?: "live" | "paused" | "ended";
+                /** @description Exact owner identifier, at most 128 UTF-8 bytes; whitespace and NUL are rejected. */
+                owner?: string;
+                /** @description Only what this machine serves (exact machine id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Part of the cursor's filters. */
+                machine_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page of tunnels and previews. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationPageResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
         };
     };
     post_v1_machines_machine_id_tunnels: {
@@ -40434,6 +40547,37 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+        };
+    };
+    get_v1_tunnels_subdomain_availability: {
+        parameters: {
+            query: {
+                /** @description Empty asks only for the domain. */
+                subdomain: string;
+                /** @description What the tunnel will serve. TCP and UDP together are tcp. */
+                protocol: "http" | "tcp" | "udp";
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Availability of the subdomain. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelSubdomainAvailabilityResponse"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            429: components["responses"]["Error"];
         };
     };
     get_v1_tunnels_tunnel_id_subdomain_availability: {

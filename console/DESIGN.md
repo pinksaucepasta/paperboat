@@ -200,9 +200,8 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
   as children. Every list uses it, also when it only has a search.
 - **Filters** are a `ListFilter[]` (`components/filters.tsx`): label, value (undefined when off), options and
   `onChange` (undefined removes it). They open from one Filter button and show as chips under the toolbar only while
-  applied, so there is no "All …" option. A list that starts narrowed (previews: Live) names that option as `initial`, so the
-  menu marks it while the filter is off. A setting that always has a value (a period) is a `FilterChip` with
-  `required`.
+  applied, so there is no "All …" option. What a list leaves out until it is filtered for (ended tunnels) is counted in its
+  toolbar. A setting that always has a value (a period) is a `FilterChip` with `required`.
 
 ```tsx
 <section className="flex flex-col gap-6">
@@ -228,8 +227,11 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
 - Docs, Support and Status are in the account menu at the foot of the sidebar, and in ⌘K. No button of their own there.
 - The sidebar is global ("All machines"). A machine page has tabs for the same sections scoped to
   that machine; each tab is a route under `/machines/<id>`.
-- Tunnels holds two lists as tabs, Tunnels | Previews, there and on a machine's page: a preview is a temporary tunnel. What
-  both have is asked and shown under the same names, in the same order (`components/tunnels/link-settings.tsx`).
+- **One word: tunnel.** The interface never says "preview": that is the server's name for a tunnel that ends by itself. Tunnels
+  is one list, there and on a machine's page; Status is a filter and what runs comes first.
+- One New tunnel dialog makes every tunnel (`components/tunnels/link-settings.tsx`): Web app or TCP / UDP, then the same fields.
+- **One field style in dialogs**: a `Field` with its `FieldLabel` above and one boxed control (`Input`, `<Choice field>`,
+  `<MachinePicker field>`, `fieldBox`), all of one height. A value with a caret and no box is for a page's own line.
 - Pickers that can grow (machines) show a short smart list and search the server when typing.
 - Every breadcrumb picker (workspace, machine) is built the same way: `CrumbPickerTrigger`
   (`components/crumb-picker.tsx`; the crumb brightens on hover and while open, no box), a

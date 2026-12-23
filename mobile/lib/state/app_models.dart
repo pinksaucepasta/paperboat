@@ -240,7 +240,7 @@ class AppModels {
           unawaited(machines.load(silent: true));
         }
         if (e.kinds.contains('files')) unawaited(files.loadShared());
-        if (e.kinds.any(const {'terminals', 'previews', 'tunnels'}.contains)) {
+        if (e.kinds.any(const {'terminals', 'tunnels'}.contains)) {
           lists.refresh(e.kinds);
         }
       case final WorkspaceEvent e:

@@ -4,8 +4,8 @@ Add a tunnel route
 
 ### Synopsis
 
-Add a route to a durable tunnel. --name and --to are required: --to is the origin URL the route forwards to. --domain is
-the hostname it matches (an exact name or a one-label wildcard) and --path an optional HTTP path
+Add a route to a tunnel. --name and --to are required: --to is the origin URL the route forwards to. --domain is
+the hostname it answers at (an exact name, or for http a one-label wildcard) and --path an optional HTTP path
 prefix, which may end in *. --protocol is http (the default), tcp, udp, tls passthrough or
 tcp_private. A udp:// origin makes a udp route; it gets the same public port number as the tunnel's tcp route.
 --proxy-protocol tells a udp service each client's address (PROXY v2) on the first or every packet.

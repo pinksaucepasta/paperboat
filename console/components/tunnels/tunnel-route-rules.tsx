@@ -133,7 +133,7 @@ function HeaderRows({
                 spacing={0}
               >
                 {(["set", "add", "remove"] as const).map((op) => (
-                  <ToggleGroupItem key={op} value={op} className="h-8 px-2 text-xs">
+                  <ToggleGroupItem key={op} value={op} className="px-2">
                     {op === "set" ? "Set" : op === "add" ? "Add" : "Remove"}
                   </ToggleGroupItem>
                 ))}
@@ -317,7 +317,7 @@ export function RouteRulesDialog({
                       spacing={0}
                     >
                       {[301, 302, 307, 308].map((code) => (
-                        <ToggleGroupItem key={code} value={String(code)} className="h-8 px-2 text-xs">
+                        <ToggleGroupItem key={code} value={String(code)} className="px-2">
                           {code}
                         </ToggleGroupItem>
                       ))}

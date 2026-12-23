@@ -32,7 +32,7 @@ export const cloudflare: Product = {
   tagline: "Your own domain with two CNAME records. Your DNS stays where it is.",
   description: "Paperboat vs Cloudflare Tunnel: tunnels on any DNS provider, plus terminals, SSH, files and secrets.",
   verdict:
-    "Cloudflare Tunnel and Cloudflare One publish services and private networks through Cloudflare's network, with policies, logs and filtering for organizations. Paperboat gives developers terminals, SSH, files, secrets, previews and tunnels on their own machines; the two run side by side.",
+    "Cloudflare Tunnel and Cloudflare One publish services and private networks through Cloudflare's network, with policies, logs and filtering for organizations. Paperboat gives developers terminals, SSH, files, secrets and tunnels on their own machines; the two run side by side.",
   pickThem: [
     "You want Cloudflare's CDN, WAF and DDoS protection in front of a public site.",
     "Your domain already uses Cloudflare DNS.",
@@ -114,7 +114,7 @@ export const cloudflare: Product = {
       body: "Send files with resume, deliver end-to-end encrypted environment variables, and sync settings from your Git repository.",
     },
     {
-      title: "Previews you can inspect",
+      title: "Tunnels you can inspect",
       body: "pb preview shares a port as a public link, or one for just you or your team. Inspect and replay the requests.",
     },
     {
@@ -223,7 +223,7 @@ export const cloudflare: Product = {
     },
     {
       q: "Is a Quick Tunnel the same as pb preview?",
-      a: "Both give a link in one command. A Quick Tunnel is a random trycloudflare.com address with no uptime guarantee; a preview is a named link you can make public, private to you or open to your team.",
+      a: "Both give a link in one command. A Quick Tunnel is a random trycloudflare.com address with no uptime guarantee; pb preview gives a named link you can make public, private to you or open to your team.",
     },
     {
       q: "Is traffic end-to-end encrypted?",

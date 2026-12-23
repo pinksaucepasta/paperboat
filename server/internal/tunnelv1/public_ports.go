@@ -86,6 +86,14 @@ func checkRegionProtocol(region, protocol string) error {
 	return nil
 }
 
+// checkAddressChoice refuses what does not fit the kind of address: a port is at its region's name, a web app at a name of its own.
+func checkAddressChoice(input CreateTunnelRequest, protocol string) error {
+	if input.Subdomain != "" && publicPortProtocol(protocol) {
+		return ErrAddressUnavailable
+	}
+	return checkRegionProtocol(input.Region, protocol)
+}
+
 // chooseEntryRegionTx makes region, an id or exact name of one of the workspace's own edge regions, the tunnel's entry before its
 // first public port is claimed there. Empty leaves the default, the workspace's primary region (tunnel_port_pools_v1).
 func chooseEntryRegionTx(ctx context.Context, tx *db.Tx, tunnelID, region string) error {

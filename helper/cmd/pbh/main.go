@@ -280,7 +280,7 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 	}
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	fs.Bool("relay", false, "run a relay (the default)")
-	fs.Bool("edge", false, "run an edge for previews and tunnels")
+	fs.Bool("edge", false, "run an edge for tunnels")
 	fs.Bool("both", false, "run a relay and an edge")
 	fs.String("endpoint-host", "", "public IP or DNS name (auto-detected when omitted)")
 	fs.String("name", "", "installation name")
@@ -290,7 +290,7 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 	fs.String("preview-domain", "", "preview base domain")
 	fs.String("tunnel-domain", "", "durable tunnel base domain")
 	fs.String("runtime-domain", "", "runtime base domain")
-	fs.Bool("browser-access", true, "let browsers sign in to private previews and tunnels through the console (on by default for a new install; turn off with --browser-access=false; an existing install keeps its setting)")
+	fs.Bool("browser-access", true, "let browsers sign in to private tunnels through the console (on by default for a new install; turn off with --browser-access=false; an existing install keeps its setting)")
 	fs.String("control-ca", "", "CA certificate file for a private control plane (default: public roots)")
 	addSentryFlags(fs)
 	dir := fs.String("state-dir", defaultState, "protected installation directory")

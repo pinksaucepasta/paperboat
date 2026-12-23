@@ -5411,6 +5411,7 @@ port_name
 port_names
 port_not_allowed
 port_probe_unavailable
+port_routing
 portable
 portal
 portmapping
@@ -8104,7 +8105,8 @@ tunnel_delete
 tunnel_deleted
 tunnel_disable
 tunnel_domains
-tunnel_domains_live_hostname_unique
+tunnel_domains_live_route_hostname_unique
+tunnel_domains_live_web_hostname_unique
 tunnel_enable
 tunnel_endpoints
 tunnel_enrollment
@@ -8176,6 +8178,7 @@ udp6
 udp_forward
 udp_ipv4
 udp_ipv6
+udp_origin
 udp_over_tcp
 udp_public
 udp_services

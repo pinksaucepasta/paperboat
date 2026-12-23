@@ -17,7 +17,7 @@ type Grant = Entitlements["grants"][number]
 /** What a limit is called in the console, and which workspaces it applies to. */
 const kinds: Record<string, { label: string; team?: boolean }> = {
   machines: { label: "Machines" },
-  publications: { label: "Previews & tunnels" },
+  publications: { label: "Tunnels" },
   browser_terminals: { label: "Browser terminals" },
   raw_tunnels: { label: "TCP and UDP tunnels" },
   seats: { label: "Seats", team: true },

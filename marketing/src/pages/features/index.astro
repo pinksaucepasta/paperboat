@@ -56,7 +56,7 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
 
 <Page
   title="Features | Paperboat"
-  description="Terminals, SSH, files, private addresses, previews, tunnels, secrets, recipes and recordings, in one install."
+  description="Terminals, SSH, files, private addresses, tunnels, secrets, recipes and recordings, in one install."
   schema={[breadcrumbSchema(Astro.site, [["Features", "/features/"]])]}
 >
   <div class="d-page">
@@ -164,7 +164,7 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
                         <div class="art hosts">
                           {[
                             ["Relay", "relay.example.com", "carries encrypted traffic when a direct path fails"],
-                            ["Edge", "edge.example.com", "serves your previews and tunnels"],
+                            ["Edge", "edge.example.com", "serves your tunnels"],
                           ].map(([name, host, line]) => (
                             <div class="host">
                               <span class="host-icon">

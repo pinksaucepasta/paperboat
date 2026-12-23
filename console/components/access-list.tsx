@@ -95,7 +95,7 @@ function EmailField({ disabled, onAdd }: { disabled: boolean; onAdd: (emails: st
       <div
         onClick={() => inputRef.current?.focus()}
         className={cn(
-          "flex h-9 w-full cursor-text items-center rounded-md border border-input bg-transparent px-3 text-sm transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 dark:bg-input/30",
+          "flex h-7 w-full cursor-text items-center rounded-md border border-input bg-input/20 px-2 text-sm transition-colors md:text-xs/relaxed focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 dark:bg-input/30",
           error && "border-destructive",
         )}
       >
@@ -131,7 +131,7 @@ function EmailField({ disabled, onAdd }: { disabled: boolean; onAdd: (emails: st
           aria-label="Add people by email or *@domain"
           autoComplete="off"
           spellCheck={false}
-          className="h-6 min-w-32 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
+          className="h-full min-w-32 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
         />
       </div>
       {error && <p className="text-xs text-destructive">{error}</p>}

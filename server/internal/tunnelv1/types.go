@@ -45,7 +45,11 @@ type CreateTunnelRequest struct {
 	Name       string
 	AccessMode string
 	Origin     OriginRequest
-	ExpiresAt  *time.Time
+	// UDPOrigin makes a public TCP tunnel a UDP one as well: a second route at the same address and port number.
+	UDPOrigin *OriginRequest
+	// Subdomain is the label a web tunnel's address starts with; a random one when empty.
+	Subdomain string
+	ExpiresAt *time.Time
 	// Region is the region of the workspace's own edges a TCP or UDP tunnel is in (id or exact name); empty for the primary one.
 	Region string
 	MutationInput

@@ -104,17 +104,19 @@ SET certificate_state = CASE WHEN certificate_ciphertext IS NULL THEN 'failed' E
     certificate_retry_at = sqlc.arg(retry_at), updated_at = sqlc.arg(now)
 WHERE id = sqlc.arg(id);
 
--- The tunnels and previews that use a workspace domain's hostnames.
+-- The tunnels and previews that use a workspace domain's hostnames. port_host is set for a TCP or UDP one: the
+-- name of the tunnel's region, whose edges are the only ones that serve its port.
 -- name: ListWorkspaceDomainUses :many
 SELECT 'tunnel'::text AS kind, d.workspace_domain_id::text AS workspace_domain_id, d.id AS domain_id, d.hostname,
-       t.id AS resource_id, t.name AS resource_name, d.certificate_state
+       t.id AS resource_id, t.name AS resource_name, d.certificate_state,
+       (CASE WHEN d.port_only THEN coalesce(paperboat.tunnel_region_host_v1(t.id), '') ELSE '' END)::text AS port_host, d.created_at
 FROM tunnel_domains d JOIN tunnels t ON t.id = d.tunnel_id
 WHERE d.workspace_domain_id = ANY(sqlc.arg(ids)::text[]) AND d.deleted_at IS NULL AND t.desired_state <> 'deleted'
 UNION ALL
-SELECT 'preview', d.workspace_domain_id::text, d.id, d.hostname, p.id, p.endpoint, d.certificate_state
+SELECT 'preview', d.workspace_domain_id::text, d.id, d.hostname, p.id, p.endpoint, d.certificate_state, '', d.created_at
 FROM preview_domains d JOIN preview_leases p ON p.id = d.preview_id
 WHERE d.workspace_domain_id = ANY(sqlc.arg(ids)::text[]) AND d.deleted_at IS NULL AND p.terminal_state = 'active'
-ORDER BY 2, 4, 3;
+ORDER BY 2, 4, 9, 3;
 
 -- name: ListVerifiedWorkspaceDomainIDs :many
 SELECT id FROM workspace_domains WHERE id = ANY(sqlc.arg(ids)::text[]) AND ownership_state = 'verified';

@@ -234,10 +234,13 @@ WHERE d.id = sqlc.arg(domain_id)
   AND d.tunnel_id = sqlc.arg(tunnel_id);
 
 -- name: GetTunnelDomainByHostnameV1 :one
+-- The binding that may hold the hostname against a new one; a port_only name never does within its own workspace domain.
 SELECT tunnel_domains.*
 FROM tunnel_domains
 WHERE hostname = sqlc.arg(hostname)
-ORDER BY created_at DESC, id DESC
+  AND NOT ((port_only OR sqlc.arg(port_only)::boolean) AND route_id <> sqlc.arg(route_id)
+    AND workspace_domain_id IS NOT DISTINCT FROM sqlc.arg(workspace_domain_id)::text)
+ORDER BY (deleted_at IS NULL) DESC, created_at DESC, id DESC
 LIMIT 1;
 
 -- name: CreateTunnelDomainV1 :one
@@ -246,7 +249,7 @@ INSERT INTO tunnel_domains
    ownership_challenge_reference, dns_target,
    observed_records, certificate_strategy, certificate_state, caa_state,
    conflict_state, generation, created_at, updated_at,
-   dns_provider, expected_records, dns_next_check_at, workspace_domain_id)
+   dns_provider, expected_records, dns_next_check_at, workspace_domain_id, port_only)
 VALUES
   (sqlc.arg(id), sqlc.arg(account_id), sqlc.arg(tunnel_id), sqlc.arg(route_id),
    sqlc.arg(hostname), sqlc.arg(match_type),
@@ -255,7 +258,7 @@ VALUES
    CASE WHEN sqlc.arg(certificate_strategy) = 'none' THEN 'not_applicable' ELSE 'issuing' END, -- verified at creation: the certificate is next
    CASE WHEN sqlc.arg(certificate_strategy) = 'none' THEN 'not_applicable' ELSE 'unknown' END, 'clear',
    1, sqlc.arg(now), sqlc.arg(now), sqlc.arg(dns_provider),
-   sqlc.arg(expected_records)::jsonb, sqlc.arg(now), sqlc.arg(workspace_domain_id))
+   sqlc.arg(expected_records)::jsonb, sqlc.arg(now), sqlc.arg(workspace_domain_id), sqlc.arg(port_only))
 RETURNING *;
 
 -- name: DeleteTunnelDomainV1 :one

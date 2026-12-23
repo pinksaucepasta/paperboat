@@ -12,10 +12,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
-// The lists below page the way the console's Terminals, Previews and Tunnels pages do (console/lib/terminal/queries.ts,
-// console/lib/tunnels.ts): terminals by offset, previews and tunnels by the server's cursor, 50 a page, each answer with
+// The lists below page the way the console's Terminals and Tunnels pages do (console/lib/terminal/queries.ts,
+// console/lib/tunnels.ts): terminals by offset, tunnels by the server's cursor, 50 a page, each answer with
 // the server's total. machineId limits a list to one machine (the machine page's tabs); without it a list is global.
 const (
 	defaultListLimit = 50
@@ -157,55 +158,22 @@ func terminalDetailRows(details map[string]terminaldetails.Session) map[string]a
 	return rows
 }
 
-// previewsList is one page of previews: live ones (state "active") by default, or "ended".
-func (c *Core) previewsList(a arguments) (any, error) {
-	filters, limit, err := a.listFilters()
-	if err != nil {
-		return nil, err
-	}
-	state := a.str("state")
-	if state == "" {
-		state = "active"
-	}
-	if state != "active" && state != "ended" {
-		return nil, failure("invalid_request", "That filter is not allowed. Update the app.", nil)
-	}
-	filters.Set("state", state)
-	client, ctx, cancel, done, err := c.listClient()
-	if err != nil {
-		return nil, err
-	}
-	defer cancel()
-	page, err := client.ListPreviewLeasesFiltered(ctx, a.str("cursor"), limit, filters)
-	if err != nil {
-		return nil, apiFailure("Paperboat could not list your previews", err)
-	}
-	if err := done(); err != nil {
-		return nil, err
-	}
-	items := make([]map[string]any, 0, len(page.Items))
-	for _, p := range page.Items {
-		row := map[string]any{"id": p.ID, "url": publicURL(p.Endpoint), "target": p.Target.Address, "state": p.State, "machineId": p.OwnerMachineID, "accessMode": p.AccessMode}
-		if p.UserDeadline != nil {
-			row["endsAt"] = p.UserDeadline.UTC().Format(time.RFC3339)
-		}
-		items = append(items, row)
-	}
-	return map[string]any{"items": items, "total": page.Total, "nextCursor": page.NextCursor, "workspace": client.Workspace()}, nil
-}
-
-// tunnelsList is one page of tunnels.
+// tunnelsList is one page of the workspace's tunnels, or with "ended" of those that ended: the console's one list.
 func (c *Core) tunnelsList(a arguments) (any, error) {
 	filters, limit, err := a.listFilters()
 	if err != nil {
 		return nil, err
 	}
+	ended, _ := a["ended"].(bool)
+	if ended {
+		filters.Set("state", "ended")
+	}
 	client, ctx, cancel, done, err := c.listClient()
 	if err != nil {
 		return nil, err
 	}
 	defer cancel()
-	page, err := client.ListTunnelsV1Filtered(ctx, a.str("cursor"), limit, filters)
+	page, err := client.ListPublications(ctx, a.str("cursor"), limit, filters)
 	if err != nil {
 		return nil, apiFailure("Paperboat could not list your tunnels", err)
 	}
@@ -213,14 +181,66 @@ func (c *Core) tunnelsList(a arguments) (any, error) {
 		return nil, err
 	}
 	items := make([]map[string]any, 0, len(page.Items))
-	for _, t := range page.Items {
-		address := t.StableEndpoint // host:port when it serves only TCP or UDP ports, which no browser opens
+	for _, p := range page.Items {
+		items = append(items, tunnelRow(p, ended))
+	}
+	return map[string]any{"items": items, "total": page.Total, "nextCursor": page.NextCursor, "workspace": client.Workspace()}, nil
+}
+
+func tunnelRow(p api.Publication, ended bool) map[string]any {
+	row, endsAt := map[string]any{}, (*time.Time)(nil)
+	if t := p.Tunnel; t != nil {
+		address, target := t.StableEndpoint, "" // host:port when it serves only TCP or UDP ports, which no browser opens
 		if strings.Contains(address, "://") {
 			address = publicURL(address)
 		}
-		items = append(items, map[string]any{"id": t.ID, "name": t.Name, "url": address, "state": t.DesiredState, "status": t.SummaryCode, "accessMode": t.AccessMode})
+		if t.Target != nil {
+			target = t.Target.Address
+		}
+		port := t.Target != nil && (t.Target.Scheme == "tcp" || t.Target.Scheme == "udp")
+		row = map[string]any{"id": t.ID, "name": t.Name, "url": address, "target": target, "state": t.DesiredState, "status": t.SummaryCode, "machineId": t.CreatedByHostID,
+			"access": whoOpens(t.AccessMode, t.EffectiveAccess, t.AllowedViewers, port)}
+		endsAt = t.ExpiresAt
+	} else {
+		l := p.Preview
+		row = map[string]any{"id": l.ID, "name": "", "url": publicURL(l.Endpoint), "target": l.Target.Address, "state": "active", "status": previewStatus(l.State), "machineId": l.OwnerMachineID,
+			"access": whoOpens(l.AccessMode, l.EffectiveAccess, l.AllowedViewers, false)}
+		endsAt = l.UserDeadline
 	}
-	return map[string]any{"items": items, "total": page.Total, "nextCursor": page.NextCursor, "workspace": client.Workspace()}, nil
+	if ended {
+		row["state"], row["url"] = "ended", ""
+	}
+	if endsAt != nil {
+		row["endsAt"] = endsAt.UTC().Format(time.RFC3339)
+	}
+	return row
+}
+
+// previewStatus is a temporary tunnel's state in the summary codes tunnels have.
+func previewStatus(state string) string {
+	switch state {
+	case "allocating", "connecting":
+		return "connecting"
+	case "origin_unavailable":
+		return "origin_unreachable"
+	}
+	return state
+}
+
+// whoOpens is who can open it, as the console tells them apart (console free-browser-gate.tsx, linkAudience).
+func whoOpens(mode, effective string, allowed *int, port bool) string {
+	people := allowed != nil && *allowed > 0
+	switch {
+	case mode == "team":
+		return "team"
+	case mode == "public" && port:
+		return "anyoneAddress"
+	case mode == "public" && allowed == nil && effective != tunnelv1.EffectiveAccessSignInFree:
+		return "anyone"
+	case people:
+		return "people"
+	}
+	return "me"
 }
 
 func boolWord(b bool) string {

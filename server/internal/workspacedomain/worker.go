@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,6 +26,7 @@ const (
 	dnsRetryMin      = 30 * time.Second
 	dnsRetryMax      = 30 * time.Minute
 	dnsVerifiedEvery = time.Hour
+	dnsPortEvery     = 5 * time.Minute // while a TCP or UDP name still waits for its own record
 	// A domain that stays unproven is checked at the slowest pace until the user asks again (Check).
 	dnsFailedAfter = 8
 )
@@ -197,10 +199,14 @@ func (w *Worker) checkDNS(ctx context.Context, row dbsqlc.WorkspaceDomain, now t
 	// A failure here leaves the routing records pending in the view and the ownership result still applies.
 	if uses, err := listUses(ctx, w.db.Queries(), []string{row.ID}); err != nil {
 		workers.IterationFailure(ctx, "workspace_domain_routing", "routing_records", err)
-	} else if records, err := (&Service{db: w.db, cfg: w.cfg}).Records(ctx, row, apexInUse(uses[row.ID], row.Hostname)); err != nil {
+	} else if records, err := (&Service{db: w.db, cfg: w.cfg}).Records(ctx, row, apexInUse(uses[row.ID], row.Hostname), uses[row.ID]); err != nil {
 		workers.IterationFailure(ctx, "workspace_domain_routing", "routing_records", err)
 	} else {
 		observed = append(observed, observeRouting(ctx, w.wc.Lookup, records)...)
+		applyStatus(row, records, observed)
+		if slices.ContainsFunc(records, func(r Record) bool { return r.Purpose == portRouting && r.Status != RecordVerified }) {
+			next = now.Add(min(next.Sub(now), dnsPortEvery))
+		}
 	}
 	raw, err := json.Marshal(observed)
 	if err != nil {

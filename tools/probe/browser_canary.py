@@ -219,12 +219,12 @@ def visit_step(cfg, link, who, edge, results, seconds, utc):
 # --- what the console says ----------------------------------------------------------------------------------------
 
 def preview_live(preview):
-    """console/components/tunnels/preview-list.tsx PreviewStatus: the label "Live"."""
+    """console/components/tunnels/tunnel-status.tsx previewState: the label "Live"."""
     return preview.get("state") == "ready" and preview.get("edge_state") not in ("down", "degraded")
 
 
 def tunnel_live(tunnel):
-    """console/components/tunnels/tunnel-status.tsx tunnelState: the label "Healthy"."""
+    """console/components/tunnels/tunnel-status.tsx tunnelState: the label "Live"."""
     return tunnel.get("desired_state") != "paused" and tunnel.get("summary_code") == "ready"
 
 

@@ -20,7 +20,7 @@ const faq = [
   },
   {
     q: "What can a recipe set up?",
-    a: "A machine's tags and what it may reach, the ENV vaults it reads, the repository it takes its config from, the previews and tunnels it opens, and when it is removed.",
+    a: "A machine's tags and what it may reach, the ENV vaults it reads, the repository it takes its config from, the tunnels it opens, and when it is removed.",
   },
   {
     q: "How many machines can use one recipe?",
@@ -47,7 +47,7 @@ const faq = [
 const uses = [
   { title: "Development sandboxes", text: "A fresh machine per branch or per developer, with the secrets and config already there." },
   { title: "Agents", text: "Give each coding agent its own machine that can reach only what the recipe allows." },
-  { title: "Pull request reviews", text: "Every pull request gets a machine and a preview link reviewers can open right away." },
+  { title: "Pull request reviews", text: "Every pull request gets a machine and a public link reviewers can open right away." },
   { title: "Tests and CI", text: "Runners join, run, and clean themselves up, with secrets loaded and nobody online." },
 ]
 
@@ -68,7 +68,7 @@ const setup: [string, string][] = [
 <Feature
   slug="recipes"
   title="Set up many machines in one command | Paperboat"
-  description="Set up one machine or hundreds with one command: access, secrets, config and previews, reachable from the start."
+  description="Set up one machine or hundreds with one command: access, secrets, config and tunnels, reachable from the start."
   headline="Every new machine, ready from the start"
   faq={faq}
   related={["env", "teams", "config-sync"]}
@@ -103,7 +103,7 @@ const setup: [string, string][] = [
     </ul>
   </div>
 
-  <Row id="create-title" title="Write it once" points={["Its tags and what it may reach", "The ENV vaults it reads and the repository it takes config from", "The previews and tunnels it opens, and when it's removed"]}>
+  <Row id="create-title" title="Write it once" points={["Its tags and what it may reach", "The ENV vaults it reads and the repository it takes config from", "The tunnels it opens, and when it's removed"]}>
     <p>Say what every machine of a kind needs. Then turn it into a recipe, and every machine started from it matches.</p>
     <Fragment slot="stage">
       <div class="solo">
@@ -112,7 +112,7 @@ const setup: [string, string][] = [
           <ul class="kv">
             <li><span>Tags</span><code>sandbox</code></li>
             <li><span>ENV vaults</span><code>sandbox-env</code></li>
-            <li><span>Preview</span><code>port 3000, 2 hours</code></li>
+            <li><span>Tunnel</span><code>port 3000, 2 hours</code></li>
             <li><span>Removed after offline</span><code>30 minutes</code></li>
             <li><span>Machines</span><code>up to the plan limit</code></li>
           </ul>
@@ -127,20 +127,20 @@ const setup: [string, string][] = [
       <div class="solo">
       <Term
         title="sandbox-7"
-        lines={["$ curl -fsSL \\", `    ${installerBase} \\`, "    | PB_RECIPE=$TOKEN sh", "✓ Paired as sandbox-7", "✓ Secrets loaded from sandbox-env", "✓ Preview live for 2 hours"]}
+        lines={["$ curl -fsSL \\", `    ${installerBase} \\`, "    | PB_RECIPE=$TOKEN sh", "✓ Paired as sandbox-7", "✓ Secrets loaded from sandbox-env", "✓ Tunnel live for 2 hours"]}
       />
       </div>
     </Fragment>
   </Row>
 
-  <Row id="reach-title" title="Reachable from the first second" points={["Its terminal, its ports and its preview link", "Nothing to pair by hand", "Nothing to wait for"]}>
+  <Row id="reach-title" title="Reachable from the first second" points={["Its terminal, its ports and its public link", "Nothing to pair by hand", "Nothing to wait for"]}>
     <p>The moment a machine is up, it's in your account and ready to open.</p>
     <Fragment slot="stage">
       <div class="back d-float joined">
         <div class="fhead"><b>sandbox-7</b><span class="good">online</span></div>
         <ul class="kv">
           <li><span>Terminal</span><code>pb connect sandbox-7</code></li>
-          <li><span>Preview</span><code>port 3000, live</code></li>
+          <li><span>Tunnel</span><code>port 3000, live</code></li>
         </ul>
         <p class="d-mono since">joined 2 seconds ago, from recipe sandbox</p>
       </div>
@@ -150,7 +150,7 @@ const setup: [string, string][] = [
         </span>
         <div>
           <b>sandbox-7 joined acme</b>
-          <p>Secrets loaded, preview live</p>
+          <p>Secrets loaded, tunnel live</p>
         </div>
       </div>
     </Fragment>

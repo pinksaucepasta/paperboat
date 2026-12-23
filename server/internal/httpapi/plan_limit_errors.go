@@ -41,7 +41,7 @@ func planLimitMessage(l *planlimits.LimitError) string {
 	case planlimits.Machines:
 		return fmt.Sprintf("This workspace has reached its plan's limit of %d machines. Remove machines you no longer use, or upgrade your plan.", l.Limit)
 	case planlimits.Publications:
-		return fmt.Sprintf("This workspace has reached its plan's limit of %d active previews and tunnels. Stop one you no longer need, or upgrade your plan.", l.Limit)
+		return fmt.Sprintf("This workspace has reached its plan's limit of %d active tunnels. Stop one you no longer need, or upgrade your plan.", l.Limit)
 	case planlimits.RawTunnels:
 		if l.Limit == 0 && l.Plan == planlimits.Free {
 			return RawTunnelsNeedPro

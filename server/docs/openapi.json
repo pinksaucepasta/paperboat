@@ -4896,6 +4896,11 @@
             ],
             "description": "The public endpoint projection state. custom_domain_not_ready is used only when self-hosted customer DNS/certificate verification has not produced a usable URL. ended: the lease ended (stopped, expired or its owner disconnected); endpoint is empty."
           },
+          "allowed_viewers": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many people and email domains its lists let in besides its owner. 0: a list lets in only the owner. Absent while no list limits it."
+          },
           "attached_team_ids": {
             "type": "array",
             "items": {
@@ -5277,6 +5282,11 @@
           "address_change": {
             "$ref": "#/components/schemas/AddressChange"
           },
+          "allowed_viewers": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many people and email domains its lists let in besides its owner. 0: a list lets in only the owner. Absent while no list limits it."
+          },
           "attached_team_ids": {
             "type": "array",
             "items": {
@@ -5319,6 +5329,45 @@
                 "description": "An edge of the region serves now; without one the tunnel's ports cannot be reached and its summary_code is region_down."
               }
             }
+          },
+          "target": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "scheme",
+              "address"
+            ],
+            "description": "Where the tunnel's first route leads on its machine. On read and list responses; absent without routes.",
+            "properties": {
+              "scheme": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
+              },
+              "address": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              }
+            }
+          },
+          "route_count": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How many routes the tunnel has. On read and list responses; absent without routes."
+          },
+          "protocols": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "http",
+                "tcp",
+                "tls",
+                "udp"
+              ]
+            },
+            "description": "What all the tunnel's routes serve, sorted. With target."
           }
         },
         "allOf": [
@@ -5415,6 +5464,75 @@
           }
         }
       },
+      "PublicationPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "total",
+          "counts"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/Tunnel"
+                },
+                {
+                  "$ref": "#/components/schemas/PreviewLease"
+                }
+              ]
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "minLength": 1
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Every row the cursor pages through with these filters."
+          },
+          "counts": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "live",
+              "paused",
+              "ended"
+            ],
+            "description": "How many rows each state has under the other filters (workspace, kind, q, owner, machine_id).",
+            "properties": {
+              "live": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "paused": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "ended": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      },
+      "PublicationPageResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PublicationPage"
+          }
+        }
+      },
       "TunnelOriginRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -5506,6 +5624,21 @@
             "type": "string",
             "maxLength": 63,
             "description": "Public TCP and UDP tunnels of a workspace on its own edges only: the region of those edges the tunnel comes in on, by id or exact name (GET /v1/regions/own). Left out, it is the workspace's primary region. On Paperboat's edges it is always that one, and naming a region is refused."
+          },
+          "subdomain": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 63,
+            "pattern": "^[a-z0-9]([a-z0-9-]{1,61}[a-z0-9])$",
+            "description": "The label the tunnel's address starts with. Left out, it is random. Refused with subdomain_taken, subdomain_reserved or invalid_subdomain, and with address_not_available for a tcp or udp origin, whose address is its region's name and its port, and where the workspace serves tunnels on its own edges."
+          },
+          "udp_origin": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TunnelOriginRequest"
+              }
+            ],
+            "description": "Only with a tcp origin and public access: the tunnel serves this udp origin too, as a second route at the same address and public port number. Both are created, or neither."
           }
         }
       },
@@ -18153,8 +18286,10 @@
                   "enum": [
                     "verification",
                     "routing",
-                    "apex_routing"
-                  ]
+                    "apex_routing",
+                    "port_routing"
+                  ],
+                  "description": "port_routing: one name with a TCP or UDP tunnel's port, at the name of the region the tunnel is in."
                 },
                 "required": {
                   "type": "boolean"
@@ -22320,6 +22455,10 @@
           "message": {
             "type": "string",
             "description": "Plain-words reason, safe to show."
+          },
+          "domain": {
+            "type": "string",
+            "description": "What a new tunnel's address has after the subdomain. Absent when the workspace serves its tunnels on its own edges and domains, and for a tunnel that exists."
           }
         }
       },
@@ -31185,6 +31324,108 @@
           }
         },
         "operationId": "post_v1_tunnels"
+      }
+    },
+    "/v1/publications": {
+      "get": {
+        "summary": "List tunnels and previews together",
+        "description": "One list of the workspace's durable tunnels and temporary previews: what is live first, newest first within that. Its rows are those of GET /v1/tunnels and GET /v1/previews, authorized exactly as they are.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "tunnels:read",
+          "previews:read"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EventCursor"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "description": "Search text, at most 160 UTF-8 bytes; NUL is rejected."
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "live",
+                "paused",
+                "ended"
+              ]
+            },
+            "description": "live: active tunnels and live previews. paused: paused tunnels. ended: ended previews and tunnels past their time limit. Without state, everything but the ended ones, what is live first."
+          },
+          {
+            "name": "owner",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Exact owner identifier, at most 128 UTF-8 bytes; whitespace and NUL are rejected."
+          },
+          {
+            "name": "machine_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Only what this machine serves (exact machine id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Part of the cursor's filters."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page of tunnels and previews.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationPageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "get_v1_publications"
       }
     },
     "/v1/machines/{machine_id}/tunnels": {
@@ -69877,6 +70118,84 @@
         ],
         "x-operator-capability": "billing",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. Newest first; follow next_cursor."
+      }
+    },
+    "/v1/tunnels/subdomain-availability": {
+      "get": {
+        "summary": "Check whether a new tunnel can take a subdomain",
+        "description": "Says whether a tunnel created now in the workspace could take ?subdomain= as its public address (valid, not reserved, not taken by any account), and which domain its address is under. Rate limited per account together with address changes.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "tunnels:write"
+        ],
+        "responses": {
+          "200": {
+            "description": "Availability of the subdomain.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TunnelSubdomainAvailabilityResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "get_v1_tunnels_subdomain_availability",
+        "parameters": [
+          {
+            "name": "subdomain",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 253
+            },
+            "description": "Empty asks only for the domain."
+          },
+          {
+            "name": "protocol",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "http",
+                "tcp",
+                "udp"
+              ]
+            },
+            "description": "What the tunnel will serve. TCP and UDP together are tcp."
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ]
       }
     },
     "/v1/tunnels/{tunnel_id}/subdomain-availability": {

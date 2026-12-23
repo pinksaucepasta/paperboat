@@ -21,7 +21,7 @@ export const featureGroups: { title: string; rows: { feature: string; cells: [Pl
       { feature: "Your own edges and relays", cells: ["Unlimited", "Unlimited", "Unlimited"] },
       { feature: "Direct traffic between your machines", cells: ["Unlimited", "Unlimited", "Unlimited"] },
       { feature: "Machines", cells: limitCells("machines") },
-      { feature: "Previews and tunnels running at once", cells: limitCells("publications") },
+      { feature: "Tunnels running at once", cells: limitCells("publications") },
       { feature: "TCP and UDP tunnels", cells: [false, rawTunnels[1], rawTunnels[2]] },
       { feature: "Terminals open in the web console at once", cells: limitCells("browserTerminals") },
       { feature: "Terminals from the pb command", cells: ["Unlimited", "Unlimited", "Unlimited"] },
@@ -46,9 +46,8 @@ export const featureGroups: { title: string; rows: { feature: string; cells: [Pl
   {
     title: "Public links",
     rows: [
-      { feature: "Previews and tunnels over HTTP/1.1, HTTP/2, HTTP/3 and WebSocket", cells: [true, true, true] },
-      { feature: "Who can open a public link in a browser", cells: ["You and people you add", "Everyone", "Everyone"] },
-      { feature: "APIs and webhooks through a public link", cells: [true, true, true] },
+      { feature: "Tunnels over HTTP/1.1, HTTP/2, HTTP/3 and WebSocket", cells: [true, true, true] },
+      { feature: "Who can open a public link", cells: ["You and people you add", "Everyone", "Everyone"] },
       { feature: "Your own domains, with certificates", cells: [true, true, true] },
       { feature: "Request inspector and replay", cells: [true, true, true] },
       { feature: "Self-hosted relays and tunnel servers", cells: [true, true, true] },
@@ -57,7 +56,7 @@ export const featureGroups: { title: string; rows: { feature: string; cells: [Pl
   {
     title: "Access and people",
     rows: [
-      { feature: "Share a live terminal or a preview link", cells: [true, true, true] },
+      { feature: "Share a live terminal or a public link", cells: [true, true, true] },
       { feature: "Tags, policy file and API tokens", cells: [true, true, true] },
       { feature: "Audit log kept for", cells: [auditRetention[0], auditRetention[1], auditRetention[2]] },
       { feature: "Network flow logs kept for", cells: [false, flowLogRetention[1], flowLogRetention[2]] },
@@ -77,7 +76,7 @@ export const planNames = plans.map((plan) => plan.name)
 export const faq = [
   {
     q: "What exactly do I pay for?",
-    a: "Faster traffic through servers we run: edges, which serve your previews and tunnels, and relays, which carry traffic when two machines can't connect directly. Traffic that goes straight between your machines is never counted, on any plan.",
+    a: "Faster traffic through servers we run: edges, which serve your tunnels, and relays, which carry traffic when two machines can't connect directly. Traffic that goes straight between your machines is never counted, on any plan.",
   },
   {
     q: "What happens when I use all my bandwidth?",
@@ -85,11 +84,11 @@ export const faq = [
   },
   {
     q: "Are features locked behind a paid plan?",
-    a: `Some. Terminals, SSH, files, private access, ENV, config sync, recordings, previews and tunnels work on Free, within its limits. Pro opens public links to everyone and adds TCP and UDP tunnels, network flow logs and extra bandwidth. Team adds what a company needs: members, roles and audit log export, and, for any team size, single sign-on and directory sync as paid add-ons (${addonPrices}). A year of an add-on costs ${addons.yearlyMonths} months.`,
+    a: `Some. Terminals, SSH, files, private access, ENV, config sync, recordings and tunnels work on Free, within its limits. Pro opens public links to everyone and adds TCP and UDP tunnels, network flow logs and extra bandwidth. Team adds what a company needs: members, roles and audit log export, and, for any team size, single sign-on and directory sync as paid add-ons (${addonPrices}). A year of an add-on costs ${addons.yearlyMonths} months.`,
   },
   {
     q: "Do I need Team to share with someone?",
-    a: "No. Sharing a live terminal or a preview link works on every plan. On Free, add the people who should open the link by email. Team is for people who use each other's machines every day.",
+    a: "No. Sharing a live terminal or a public link works on every plan. On Free, add the people who should open the link by email. Team is for people who use each other's machines every day.",
   },
   {
     q: "What counts as a browser terminal?",
