@@ -520,6 +520,14 @@ class ChannelCore implements Core {
   Future<TransferMode> setTransferMode(TransferMode mode) async =>
       _mode(await _call('files.setTransferMode', {'mode': mode.name}));
 
+  @override
+  Future<String> terminalTheme() async =>
+      asText((await _call('terminal.theme'))['id']) ?? 'automatic';
+
+  @override
+  Future<void> setTerminalTheme(String id) =>
+      _call('terminal.setTheme', {'id': id});
+
   TransferMode _mode(Json j) => TransferMode.values.firstWhere(
     (m) => m.name == j['mode'],
     orElse: () => TransferMode.automatic,

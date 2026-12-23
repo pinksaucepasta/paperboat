@@ -3002,7 +3002,7 @@ export interface paths {
         };
         /**
          * Wait for a change to the signed-in person's machine list
-         * @description The console holds one long poll per tab. generation is opaque: send back the last one. The answer comes at once when it is missing or no longer current, otherwise when any machine the person can list in any workspace (their own machines and phones, their teams' machines, machines shared with them) goes online or offline, is added, renamed or removed, or changes its update state, or when the list itself changes with a membership or policy, or after 25 seconds with the same generation. It never contains machine data: the client reads the list again. A phone's online state is derived from its last use and does not wake the wait. A browser session holds at most 6 waits at once and an account 24. A session that ended while it waited is answered 401.
+         * @description The console holds one long poll per tab. generation is opaque: send back the last one. The answer comes at once when it is missing or no longer current, otherwise when any machine the person can list in any workspace (their own machines and phones, their teams' machines, machines shared with them) goes online or offline, is added, renamed or removed, or changes its update state, or when the list itself changes with a membership or policy, or one of the person's preferences changes, or after 25 seconds with the same generation. It never contains machine data: the client reads the list again. A phone's online state is derived from its last use and does not wake the wait. A browser session holds at most 6 waits at once and an account 24. A session that ended while it waited is answered 401.
          */
         get: operations["get_v1_machines_events"];
         put?: never;
@@ -15191,6 +15191,8 @@ export interface components {
             file_transfer_mode: "automatic" | "unlimited";
             /** @description Commands on your machines may list the names (never values) of your personal-workspace ENV (`pb env names`). On by default. */
             env_names_listable: boolean;
+            /** @description The account's default terminal theme: a theme's id, or automatic (Paperboat Dark or Light to suit the console's or app's appearance). A browser or phone with a choice of its own shows that instead; one that does not have the theme shows automatic. */
+            terminal_theme: string;
         };
         AccountPreferencesResponse: {
             data: components["schemas"]["AccountPreferences"];
@@ -15201,6 +15203,7 @@ export interface components {
             /** @enum {string} */
             file_transfer_mode?: "automatic" | "unlimited";
             env_names_listable?: boolean;
+            terminal_theme?: string;
         };
         WorkspaceDomain: {
             id: string;

@@ -230,6 +230,8 @@ func (c *Core) methods() map[string]handler {
 		},
 		"terminal.close":         c.terminalClose,
 		"terminal.end":           c.terminalEnd,
+		"terminal.theme":         c.terminalTheme,
+		"terminal.setTheme":      c.terminalSetTheme,
 		"phones.list":            c.phonesList, // files_phones.go
 		"files.cancel":           c.transferCancel,
 		"files.retry":            c.transferRetry,

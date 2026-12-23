@@ -19,6 +19,7 @@ import 'extra_keys.dart';
 import 'terminal_links_sheet.dart';
 import 'terminal_overlay.dart';
 import 'terminal_settings_screen.dart';
+import 'terminal_theme_sheet.dart';
 import 'terminal_themes.dart';
 import 'terminal_view.dart';
 
@@ -28,6 +29,7 @@ enum _Action {
   links,
   larger,
   smaller,
+  theme,
   settings,
   detach,
   end,
@@ -234,6 +236,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
         _controller?.selectAll();
       case _Action.links:
         _showLinks();
+      case _Action.theme:
+        showTerminalThemes(context, AppScope.read(context));
       case _Action.settings:
         Navigator.of(context).push(
           MaterialPageRoute<void>(
@@ -331,6 +335,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
           value: _Action.smaller,
           child: Text('Smaller text'),
         ),
+        const PopupMenuItem(value: _Action.theme, child: Text('Theme')),
         const PopupMenuItem(
           value: _Action.settings,
           child: Text('Terminal settings'),

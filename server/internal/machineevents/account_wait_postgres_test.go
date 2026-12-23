@@ -305,3 +305,59 @@ func TestInventoryWaitIsIdleAndBoundedOnPostgres(t *testing.T) {
 		t.Fatalf("ended waits left slots %v or subscriptions %v", hub.accountWaits, hub.subs)
 	}
 }
+
+// A changed preference answers the app's wait and an open console's at once, and another account's at neither.
+func TestPreferenceChangeWakesItsAccountOnPostgres(t *testing.T) {
+	f := newAccountWaitFixture(t)
+	hub, mine, other := f.hub, f.mine, f.other
+	console, err := hub.WaitInventory(f.ctx, mine, "s1", "", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := hub.WaitInventory(f.ctx, other, "s2", "", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := make(chan map[string]int64, 1)
+	open := make(chan string, 1)
+	go func() {
+		changed, err := hub.WaitAccount(f.ctx, mine, map[string]int64{TopicPreferences: 0}, MaxWait)
+		if err != nil {
+			t.Error(err)
+		}
+		app <- changed
+	}()
+	go func() {
+		next, err := hub.WaitInventory(f.ctx, mine, "s1", console, MaxInventoryWait)
+		if err != nil {
+			t.Error(err)
+		}
+		open <- next
+	}()
+	eventually(t, "both waits", func() bool {
+		hub.mu.Lock()
+		defer hub.mu.Unlock()
+		return len(hub.subs[appKey(mine)]) == 2
+	})
+	started := time.Now()
+	if err := f.database.InReadCommittedTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE paperboat.users SET preferences_generation=preferences_generation+1 WHERE id=$1`, mine); err != nil {
+			return err
+		}
+		return NotifyPreferences(ctx, tx, mine)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if changed := <-app; changed[TopicPreferences] != 1 || len(changed) != 1 {
+		t.Fatalf("the app's wait: %v, want preferences at 1", changed)
+	}
+	if next := <-open; next == console {
+		t.Fatal("the console's wait did not see the change")
+	}
+	if took := time.Since(started); took > 5*time.Second {
+		t.Fatalf("answered after %v, want at once", took)
+	}
+	if got, err := hub.WaitInventory(f.ctx, other, "s2", foreign, 300*time.Millisecond); err != nil || got != foreign {
+		t.Fatalf("another account: %q %v, want %q", got, err, foreign)
+	}
+}
