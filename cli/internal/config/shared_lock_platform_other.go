@@ -18,7 +18,9 @@ func createSharedLockDirectory(path string) error {
 
 func validateSharedLockDirectory(string) error { return nil }
 
-// writeSharedLockOwner publishes owner.json whole or not at all: a full disk or a crash leaves no empty owner.
+// writeSharedLockOwner publishes owner.json whole or not at all: a full disk or a crash leaves no empty owner. It is not
+// synced: the lock means something only while its process lives, and what a power cut leaves of it is stale either way
+// (sharedLockIsStale). Every credential read and write takes a lock, so the sync cost each a disk flush, 1.2 s on a slow one.
 func writeSharedLockOwner(path string, data []byte) (resultErr error) {
 	// Unique: a creator whose directory was taken away meanwhile must not publish the next creator's record. That left
 	// owner.json naming a live process that had already failed, and no credential was readable until it exited.
@@ -33,9 +35,6 @@ func writeSharedLockOwner(path string, data []byte) (resultErr error) {
 		}
 	}()
 	if _, err := tmp.Write(data); err != nil {
-		return errors.Join(err, tmp.Close())
-	}
-	if err := tmp.Sync(); err != nil {
 		return errors.Join(err, tmp.Close())
 	}
 	if err := tmp.Close(); err != nil {
