@@ -39,7 +39,7 @@ func TestTemporaryTunnelCustomDomainsOnPostgres(t *testing.T) {
 		})
 		return err
 	}
-	first, second := "tunnel-leased-1-"+plain, "tunnel-leased-2-"+plain
+	first, second := "leased-1-"+plain, "leased-2-"+plain
 	if err := create(first, "app."+base, "app.elsewhere-"+plain+".example.test"); !errors.Is(err, workspacedomain.ErrNotCovered) {
 		t.Fatalf("a hostname outside the workspace's domains: %v", err)
 	}
