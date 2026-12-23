@@ -252,12 +252,13 @@ try {
     const extra = await phone.evaluate(() => document.documentElement.scrollWidth - innerWidth)
     log(extra <= 0, `${path} fits a phone`, `${extra}px wider`)
   }
-  // Machines, From recipes and Services in one row, and the search and the tab's action in one line below.
+  // Machines, From recipes and Services in one row; below, the search on its own line as on every list with a filter, then
+  // Filter and the tab's action in one line.
   await phone.goto(origin + "/?tab=services", { waitUntil: "networkidle", timeout: 60000 })
   const bar = await phone.getByRole("tablist").evaluate((el) => ({ hidden: el.scrollWidth - el.clientWidth, tabs: el.children.length }))
   log(bar.hidden <= 0, "the tabs fit a phone", JSON.stringify(bar))
-  const [search, action] = await Promise.all([phone.getByPlaceholder("Search services").boundingBox(), button(phone, "New service").boundingBox()])
-  log(Math.abs(search.y + search.height / 2 - action.y - action.height / 2) < 4, "search and New service share a line on a phone", JSON.stringify({ search, action }))
+  const [filter, action] = await Promise.all([button(phone, "Filter").boundingBox(), button(phone, "New service").boundingBox()])
+  log(Math.abs(filter.y + filter.height / 2 - action.y - action.height / 2) < 4, "Filter and New service share a line on a phone", JSON.stringify({ filter, action }))
 } catch (error) {
   log(false, "the check ran to its end", String(error).slice(0, 600))
 } finally {
