@@ -320,16 +320,22 @@ func namesHere(ctx context.Context) sshnames.Endings {
 	return snapshot.SSHNames()
 }
 
+// namesHereOr is namesHere, or the endings the server publishes when no daemon answers.
+func namesHereOr(ctx context.Context, client *api.Client) sshnames.Endings {
+	names := namesHere(ctx)
+	if names.Canonical() == "" && client != nil {
+		names, _ = managedSSHNames(ctx, client)
+	}
+	return names
+}
+
 // bareMachineName takes a managed SSH ending off a machine's full name (homelab.<ending>), so every command takes the name
 // ssh takes. Only a dotted value costs a lookup: the daemon's snapshot, else the server when client is set.
 func bareMachineName(ctx context.Context, client *api.Client, requested string) string {
 	if !strings.Contains(requested, ".") {
 		return requested
 	}
-	names := namesHere(ctx)
-	if names.Canonical() == "" && client != nil {
-		names, _ = managedSSHNames(ctx, client)
-	}
+	names := namesHereOr(ctx, client)
 	if name, ok := names.Cut(requested); ok {
 		return name
 	}

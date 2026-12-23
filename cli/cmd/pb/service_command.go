@@ -97,7 +97,7 @@ func runServicePublish(command *cobra.Command, args []string) error {
 	}
 	var names sshnames.Endings
 	if published.Kind == wire.KindSubnet || wire.HasPort(published.Ports, 22) { // these print a name for ssh
-		names, _ = configuredManagedSSHNames(actionContext(command, args))
+		names = namesHereOr(command.Context(), client)
 	}
 	return printPublished(command.OutOrStdout(), published, machine.Alias, names)
 }

@@ -4,7 +4,7 @@ Show the domains of private addresses
 
 ### Synopsis
 
-Show the domains this computer uses for private addresses, and whether the workspace's own domain works here. This is a read-only view.
+Show the domains this computer uses for private addresses, and whether the workspace's own domain works here. This is a read-only view: it changes nothing.
 
 JSON output is supported with --json.
 
