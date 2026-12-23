@@ -61,6 +61,7 @@ type SharedTLSListener struct {
 	// our preview, tunnel or runtime domain; or one the authority snapshot names), and held bounds how many.
 	routeGrace   func() time.Duration
 	holdableName func(string) bool
+	moved        func(string) bool // PublicTCPListenerConfig.Moved
 	held         *holdSet
 	http3Held    *holdSet
 	// handshakes is the per-address TLS handshake rate. A name has no connection limit: floods are bounded per
@@ -219,6 +220,12 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 		return
 	}
 	decisions, https, infrastructureHTTPS, authorizedHTTPS, selected := adm.decisions, adm.https, adm.infrastructureHTTPS, adm.authorizedHTTPS, adm.selected
+	// The machine moved: a new visitor goes to the edge it is on now. Until that one serves the name, this one does.
+	if !forwarded && (l.moved != nil && l.moved(host) || selected != nil && l.routes.decisionCarrier(*selected).Moved()) &&
+		hooks != nil && hooks.Forwarder != nil && len(hooks.Forwarder.Holders(host)) != 0 && l.forwardVisitor(hooks, conn, replay, host, true) {
+		owned = false
+		return
+	}
 	if selected != nil {
 		owned = false
 		decision := *selected
@@ -233,7 +240,7 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 		return
 	}
 	// A name served here only by a cached decision has no carrier here: its carrier moved to a peer, which serves it.
-	if (!authorizedHTTPS || adm.decisionOnly) && !infrastructureHTTPS && !https && !forwarded && l.forwardVisitor(hooks, conn, replay, host) {
+	if (!authorizedHTTPS || adm.decisionOnly) && !infrastructureHTTPS && !https && !forwarded && l.forwardVisitor(hooks, conn, replay, host, false) {
 		owned = false
 		return
 	}

@@ -342,13 +342,44 @@ func (r *DataCarrierRouteRegistry) HeldHosts(assignments *route.Registry) []stri
 			continue
 		}
 		for _, entry := range byRoute[carrierRouteID(rule)] {
-			if readyRouteReplica(entry, rule) {
+			if readyRouteReplica(entry, rule) && !entry.server.Moved() {
 				hosts = append(hosts, key)
 				break
 			}
 		}
 	}
 	return hosts
+}
+
+// Moved reports whether every ready carrier here of host's tunnel only finishes what it serves: its machine moved.
+func (r *DataCarrierRouteRegistry) Moved(host string, assignments *route.Registry) bool {
+	if r == nil {
+		return false
+	}
+	moved := false
+	r.mu.RLock()
+	for _, entry := range r.byKey {
+		moved = moved || entry.server.Moved()
+	}
+	r.mu.RUnlock()
+	if !moved { // nearly always: no rule is read for it
+		return false
+	}
+	rules := assignments.HTTPSRules(host)
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	moved = false
+	for _, rule := range rules {
+		for _, entry := range r.byKey {
+			if readyRouteReplica(entry, rule) {
+				if !entry.server.Moved() {
+					return false
+				}
+				moved = true
+			}
+		}
+	}
+	return moved
 }
 
 // heldKey is the holder key a rule is announced under: its lower-case hostname, or the wildcard key of a one-label wildcard

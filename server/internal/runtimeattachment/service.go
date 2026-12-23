@@ -331,7 +331,7 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 			}
 			_, err = tx.Exec(ctx, `INSERT INTO runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,preview_session_id,admission,expires_at,agent_capabilities)
 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$17)
-ON CONFLICT(route_id,edge_node_id) DO UPDATE SET machine_id=EXCLUDED.machine_id,account_id=EXCLUDED.account_id,installation_generation=EXCLUDED.installation_generation,worker_generation=EXCLUDED.worker_generation,process_id=EXCLUDED.process_id,generation=EXCLUDED.generation,edge_process_epoch=EXCLUDED.edge_process_epoch,public_identity_key=EXCLUDED.public_identity_key,route_revision=EXCLUDED.route_revision,session_id=EXCLUDED.session_id,preview_session_id=EXCLUDED.preview_session_id,admission=EXCLUDED.admission,expires_at=EXCLUDED.expires_at,agent_capabilities=EXCLUDED.agent_capabilities,ready=CASE WHEN $16 THEN runtime_carrier_attachments.ready ELSE false END,observed_at=CASE WHEN $16 THEN runtime_carrier_attachments.observed_at ELSE NULL END,attached_at=CASE WHEN $16 THEN runtime_carrier_attachments.attached_at ELSE now() END,ever_ready=CASE WHEN $16 THEN runtime_carrier_attachments.ever_ready ELSE false END,
+ON CONFLICT(route_id,edge_node_id) DO UPDATE SET drain_until=NULL,machine_id=EXCLUDED.machine_id,account_id=EXCLUDED.account_id,installation_generation=EXCLUDED.installation_generation,worker_generation=EXCLUDED.worker_generation,process_id=EXCLUDED.process_id,generation=EXCLUDED.generation,edge_process_epoch=EXCLUDED.edge_process_epoch,public_identity_key=EXCLUDED.public_identity_key,route_revision=EXCLUDED.route_revision,session_id=EXCLUDED.session_id,preview_session_id=EXCLUDED.preview_session_id,admission=EXCLUDED.admission,expires_at=EXCLUDED.expires_at,agent_capabilities=EXCLUDED.agent_capabilities,ready=CASE WHEN $16 THEN runtime_carrier_attachments.ready ELSE false END,observed_at=CASE WHEN $16 THEN runtime_carrier_attachments.observed_at ELSE NULL END,attached_at=CASE WHEN $16 THEN runtime_carrier_attachments.attached_at ELSE now() END,ever_ready=CASE WHEN $16 THEN runtime_carrier_attachments.ever_ready ELSE false END,
 previous_admission=CASE WHEN runtime_carrier_attachments.session_id<>EXCLUDED.session_id AND runtime_carrier_attachments.ready AND runtime_carrier_attachments.expires_at>now() AND runtime_carrier_attachments.edge_process_epoch=EXCLUDED.edge_process_epoch AND runtime_carrier_attachments.public_identity_key=EXCLUDED.public_identity_key AND runtime_carrier_attachments.installation_generation=EXCLUDED.installation_generation THEN runtime_carrier_attachments.admission ELSE runtime_carrier_attachments.previous_admission END,
 previous_until=CASE WHEN runtime_carrier_attachments.session_id<>EXCLUDED.session_id AND runtime_carrier_attachments.ready AND runtime_carrier_attachments.expires_at>now() AND runtime_carrier_attachments.edge_process_epoch=EXCLUDED.edge_process_epoch AND runtime_carrier_attachments.public_identity_key=EXCLUDED.public_identity_key AND runtime_carrier_attachments.installation_generation=EXCLUDED.installation_generation THEN LEAST(runtime_carrier_attachments.expires_at,now()+$18::interval) ELSE runtime_carrier_attachments.previous_until END`, route, proof.MachineID, proof.UserID, request.InstallationGeneration, request.WorkerGeneration, request.ProcessID, rowGeneration, edge.node, edge.epoch, publicKey, revision, binding.SessionID, previewSessionID, encoded, admission.ExpiresAt, same, capabilities, previousCarrierGrace.String())
 			if err != nil {
@@ -432,8 +432,7 @@ previous_until=CASE WHEN runtime_carrier_attachments.session_id<>EXCLUDED.sessio
 		for _, edge := range selected {
 			kept = append(kept, edge.node)
 		}
-		if _, err = tx.Exec(ctx, `DELETE FROM runtime_carrier_attachments a WHERE a.route_id=$1 AND NOT a.active AND a.edge_node_id<>ALL($2::text[])
- AND NOT EXISTS (SELECT 1 FROM control_tunnel_nodes n WHERE n.id=a.edge_node_id AND n.state='draining' AND n.drain_deadline>now())`, route, kept); err != nil {
+		if err = releaseMovedCarriers(ctx, tx, route, kept); err != nil {
 			return err
 		}
 		out.ActiveEdgeNodeID, out.ActiveEdgeProcessEpoch = activeNode, activeEpoch
@@ -458,6 +457,23 @@ previous_until=CASE WHEN runtime_carrier_attachments.session_id<>EXCLUDED.sessio
 	})
 	diagnostics.Stage(ctx, "attach_tx")
 	return out, err
+}
+
+// releaseMovedCarriers ends a route's carriers on edges the machine no longer uses (kept are the ones it does). A
+// serving one drains: its admission says so, and what is open there may finish within DrainLimit, while every
+// check that ends a live carrier (revoked, removed, suspended) still ends it at once. The others go now. A node in its own
+// Drain keeps its carriers unmarked until its deadline.
+func releaseMovedCarriers(ctx context.Context, tx *db.Tx, route string, kept []string) error {
+	const moved = ` WHERE a.route_id=$1 AND NOT a.active AND a.edge_node_id<>ALL($2::text[])
+ AND NOT EXISTS (SELECT 1 FROM control_tunnel_nodes n WHERE n.id=a.edge_node_id AND n.state='draining' AND n.drain_deadline>now())`
+	if _, err := tx.Exec(ctx, `UPDATE runtime_carrier_attachments a SET drain_until=now()+$3::interval,expires_at=now()+$3::interval,
+ admission=jsonb_set(a.admission,'{draining}','true')`+moved+` AND a.drain_until IS NULL AND a.ready
+ AND paperboat.runtime_carrier_valid(a.route_id,a.edge_node_id,a.edge_process_epoch,false)`, route, kept, runtimewire.DrainLimit.String()); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `DELETE FROM runtime_carrier_attachments a`+moved+`
+ AND (a.drain_until IS NULL OR NOT paperboat.runtime_carrier_valid(a.route_id,a.edge_node_id,a.edge_process_epoch,false))`, route, kept)
+	return err
 }
 
 // refuseWhileReconnecting answers ErrUnavailable (503, retryable: the edge keeps what it holds) to a pull that

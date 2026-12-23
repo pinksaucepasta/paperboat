@@ -36,12 +36,12 @@ func heldKeys(strict bool) string {
 	if strict {
 		runtimeCols, endpointCols = ", a.route_id AS route, a.edge_process_epoch AS epoch", ", a.route_id, a.edge_process_epoch"
 		carrier = `JOIN runtime_carrier_attachments a ON a.machine_id=e.agent_machine_id AND a.edge_node_id=x.edge_node_id
- AND a.edge_process_epoch=x.edge_process_epoch AND a.session_id=x.carrier_session_id`
+ AND a.edge_process_epoch=x.edge_process_epoch AND a.session_id=x.carrier_session_id AND a.drain_until IS NULL`
 		endpointLive = ` AND x.observed_ready AND ` + liveEndpoint + ` AND (e.kind<>'preview' OR a.agent_capabilities @> ARRAY['endpoints']::text[])`
 	}
 	return `SELECT lower(a.admission->>'hostname') COLLATE "C" AS key, a.edge_node_id AS node` + runtimeCols + `
  FROM runtime_carrier_attachments a JOIN nodes n ON n.id=a.edge_node_id AND n.process_epoch=a.edge_process_epoch
- WHERE a.admission->>'hostname' IS NOT NULL
+ WHERE a.admission->>'hostname' IS NOT NULL AND a.drain_until IS NULL
 UNION ALL
 SELECT names.key COLLATE "C", x.edge_node_id` + endpointCols + `
  FROM endpoint_edge_assignments x JOIN nodes n ON n.id=x.edge_node_id AND n.process_epoch=x.edge_process_epoch
