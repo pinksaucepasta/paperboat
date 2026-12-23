@@ -89,7 +89,7 @@ func (e *e2eCore) assertAccessKey() {
 			keys = append(keys, made)
 		}
 		if err := waitFor(2*time.Minute, func() error { _, err := served(private, keys[0].Secret); return err }); err != nil {
-			return err
+			return fmt.Errorf("the private link with a key: %w", err)
 		}
 		for _, wrong := range []string{"", keys[0].Secret + "x"} {
 			if status, body, _, err := get(private, wrong); err != nil || status != http.StatusNotFound || strings.Contains(body, marker) {
@@ -100,7 +100,10 @@ func (e *e2eCore) assertAccessKey() {
 			return err
 		}
 		open = publicHostname(out)
-		return waitFor(2*time.Minute, func() error { _, err := served(open, ""); return err })
+		if err := waitFor(2*time.Minute, func() error { _, err := served(open, ""); return err }); err != nil {
+			return fmt.Errorf("the link open to anyone: %w", err)
+		}
+		return nil
 	})
 	e.step("access key: what it costs a request", func() error {
 		var first, kept, public []time.Duration
