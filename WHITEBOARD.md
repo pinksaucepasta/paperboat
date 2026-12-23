@@ -228,10 +228,6 @@ Until the commit that lists columns explicitly, the generated `RETURNING *` / `S
 Team writes now read only the caller's and target's member rows. Measured at 9,999 members (pool runner): ENV grant 1.65-2.16 s, role change 434-555 ms. Role change breakdown: policy member list (policyInventoryTx) loaded twice, about 122 ms each; the peer-policy triggers on `UPDATE team_members` (80 ms) and `UPDATE teams SET generation` (76 ms). Each of those triggers runs peer_policy_team_keys (migration 334), which publishes a key for every member and machine of the team. Plan, Opus-low critical: (1) publish one team-level peer-policy key and have peers/relays resolve membership, instead of one key per member; (2) compile policy from a member lookup limited to the referenced members/emails, with the same result as the full inventory. Target: a team write under 100 ms at 9,999 members; then tighten TestPostgresTeamAtTenThousandMembers to 100 ms.
 12-02 (after migration 537, statement-level team_members peer_network triggers): the 57014 in TestPostgresTeamAtTenThousandMembers is gone (0 in 20 runs under GOMAXPROCS=2 -p 8 -race pressure; before 2/2 died in the per-row trigger chain). Under that artificial pressure the ENV grant at 9,999 members still takes 6.9-7.5 s against the test's 6 s limit (large_team_postgres_test.go:149): 9/20 runs, timing only, correct results; normal suite passes. Perf item, same plan as above.
 
-### Scale: peer-network config fan-out
-Machines get deltas since the signed configuration delta landed (`ConfigurationDelta`). Left: check in production that "peer network configuration
-slow" builds and predicate-lock pressure on a 100+ machine account are really gone; if not, cap the build cost per account.
-
 ### At launch: rehearsal DB backups (30 Nov)
 At launch: clear the rehearsal DB backups on coolify.
 
@@ -249,7 +245,7 @@ Measured during the 22-26 Nov fix batch; none makes first use feel broken, so th
 - **Slow or stalled disk:** daemon syncs ~1/s at idle; cold pair on a slow disk > 100 s to first open; closing a terminal 5-9 s on a stalled disk; a new ssh session waits on its audit write.
 - **exec/ssh right after a daemon restart:** limits 5 s / 10 s; Mac peer exec once missed 5 s.
 - **Managed SSH:** a stopped sshd reaches the machine list after up to ~82 s by design (2 probes 30-35 s apart + 10 s poll); `pb ssh` itself refuses in ~2 s.
-- **Config builds:** cap per account at 4 (p99 114 -> 26 ms measured). Cached peer document up to 9 min stale for another owner's host. Team change notices 22 ms at 1,000 members.
+- **Cached peer document** up to 9 min stale for another owner's host. Team change notices 22 ms at 1,000 members.
 - **Edge with permanently refused credentials** keeps its 5 s control loop (~45 % CPU for 12 days on a stale staging edge); `edge` control loop has no backoff or exit on 401.
 - **100-session typing run** (lag fix proven at 22 sessions).
 - **Not reproduced, watch for:** `pb ssh` stalled ~115 s with the store locked (Windows not checked); 4 min "offline" after a same-version install.

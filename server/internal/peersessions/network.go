@@ -88,6 +88,7 @@ type NetworkConfigResult struct {
 type NetworkService struct {
 	endpointBuilds keyedlock.Locks
 	basisBuilds    keyedlock.Locks
+	policyBuilds   keyedlock.Locks // buildsPerAccount
 	store          *db.DB
 	signer         interface {
 		SignNetworkConfiguration(peernetwork.Configuration) (string, error)
@@ -118,7 +119,8 @@ func NewNetworkService(store *db.DB, signer interface {
 	if store == nil || signer == nil || issuer == "" {
 		return nil, ErrInvalid
 	}
-	return &NetworkService{store: store, signer: signer, issuer: issuer, now: time.Now, cache: newPolicyCache()}, nil
+	return &NetworkService{store: store, signer: signer, issuer: issuer, now: time.Now, cache: newPolicyCache(),
+		policyBuilds: keyedlock.Locks{Slots: buildsPerAccount}}, nil
 }
 
 // Register records a peer endpoint registration. Its serializable transaction is replayed after a
@@ -341,7 +343,6 @@ func (s *NetworkService) configuration(ctx context.Context, in NetworkConfigRequ
 	// woke N renewals that each bumped and re-signed; NetBird sends updates to affected peers only:
 	// ref/netbird/management/server/peer.go:1594-1622).
 	maybeUnchanged := in.BaseGeneration != 0 && in.Endpoints == nil
-	start, cacheable := s.cache.begin()
 	step := time.Now()
 	err = s.store.SQL().QueryRowContext(ctx, endpointsUpdate, now, in.UserID, in.EndpointID, endpoints, endpointPublishInterval.Seconds(), homeRelay, !maybeUnchanged).
 		Scan(&generation)
@@ -365,14 +366,10 @@ func (s *NetworkService) configuration(ctx context.Context, in NetworkConfigRequ
 	trace.hit = doc != nil
 	if doc == nil {
 		step = time.Now()
-		if doc, err = s.buildPolicy(ctx, in, live, now); err != nil {
+		if doc, err = s.buildAndStorePolicy(ctx, in, live, key, now); err != nil {
 			return NetworkConfigResult{}, err
 		}
 		trace.build = time.Since(step)
-		doc.liveKey = key
-		if cacheable {
-			s.cache.put(in.EndpointID, doc, start)
-		}
 	}
 	trace.peers = len(doc.peers)
 	if maybeUnchanged {
@@ -397,6 +394,30 @@ func (s *NetworkService) configuration(ctx context.Context, in NetworkConfigRequ
 // admitted scopes.
 func policyDocKey(in NetworkConfigRequest, live map[string][]string) string {
 	return fmt.Sprintf("%s\x02%s\x02%t\x02%s", in.UserID, in.Authority, len(in.AdmittedScopes) > 0, liveKey(live))
+}
+
+// buildsPerAccount is how many of one account's documents a server builds at once. A change to a large account wakes all
+// its endpoints together; without the bound their builds take every database connection from the other accounts. A burst
+// of 150 is done as fast at 2 as at 4, 8 or without a bound, and another account's p99 is 0.13 s, 0.26 s, 1 s and 3 s.
+const buildsPerAccount = 2
+
+// buildAndStorePolicy builds the endpoint's document in one of its account's build slots and keeps it in the cache.
+func (s *NetworkService) buildAndStorePolicy(ctx context.Context, in NetworkConfigRequest, live map[string][]string, key string, now time.Time) (*policyDoc, error) {
+	unlock, err := s.policyBuilds.Lock(ctx, in.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	start, cacheable := s.cache.begin() // before the build's snapshot: put refuses a document a later change may miss
+	doc, err := s.buildPolicy(ctx, in, live, now)
+	if err != nil {
+		return nil, err
+	}
+	doc.liveKey = key
+	if cacheable {
+		s.cache.put(in.EndpointID, doc, start)
+	}
+	return doc, nil
 }
 
 // buildPolicy is the policy part of an endpoint's configuration, read from one snapshot: its binding, every peer
