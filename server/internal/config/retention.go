@@ -41,9 +41,9 @@ type Retention struct {
 	AbandonedEnrollments time.Duration `json:"abandoned_enrollments"`
 	// AccountDeletionJobs: a finished (done or failed) provider job of an account deletion, the proof its cleanup ran.
 	AccountDeletionJobs time.Duration `json:"account_deletion_jobs"`
-	// UsageReceipts: edge usage receipts and the running totals (counters) of ended admissions, by age. A receipt only
-	// answers a replay of the same operation, which the edge delivers up to accountingauthority.DeliveryWindow (7 days)
-	// late; a later one is never billed. A day more is enough.
+	// UsageReceipts: the running totals (counters) of ended admissions after they last counted, and the receipts the
+	// previous server wrote. A counter then only answers replays, which the edge delivers up to
+	// accountingauthority.DeliveryWindow (7 days) late; a later one is never billed. A day more is enough.
 	UsageReceipts          time.Duration `json:"usage_receipts"`
 	TunnelLogs             time.Duration `json:"tunnel_logs"`
 	DecidedMachineRequests time.Duration `json:"decided_machine_requests"`

@@ -477,11 +477,8 @@ SELECT $1::text,sha256(convert_to($1::text,'UTF8')),$2,$2,'preview',$3,$3,'inspe
 	usage := prefix + "_usage"
 	t.Cleanup(func() {
 		_, _ = database.SQL().ExecContext(context.Background(), `DELETE FROM bandwidth_events WHERE operation=bandwidth_key('edge:'||$1)`, usage)
-		_, _ = database.SQL().ExecContext(context.Background(), `DELETE FROM control_usage_receipts WHERE operation_id=$1`, usage)
 	})
-	exec(`INSERT INTO control_usage_receipts(operation_id,edge_node_id,counter_epoch,environment_id,route_id,route_revision,direction,observed_bytes,delta_bytes,interval_start,interval_end,workspace_id)
-SELECT $1,$2,'epoch_usage',$3,$4,x.route_generation,'egress',4096,4096,now(),now()+interval '1 second','personal:'||$5 FROM preview_routes x WHERE x.preview_id=$4 AND x.endpoint`, usage, node, f.env, lease, account)
-	exec(`SELECT paperboat.project_edge_bandwidth($1)`, usage)
+	exec(`SELECT record_edge_bandwidth($1,'personal:'||$2,NULL,$3,$4,x.route_generation,'egress',4096,now(),now()+interval '1 second') FROM preview_routes x WHERE x.preview_id=$4 AND x.endpoint`, usage, account, node, lease)
 	var attributed string
 	if err := database.SQL().QueryRowContext(ctx, `SELECT resource_kind||'/'||resource_id||'/'||machine_id FROM bandwidth_events JOIN bandwidth_paths ON id=path_id WHERE operation=bandwidth_key('edge:'||$1)`, usage).Scan(&attributed); err != nil || attributed != "preview/"+lease+"/"+machine {
 		t.Fatalf("endpoint-route bandwidth attributed as %q, %v; want preview/%s/%s", attributed, err, lease, machine)

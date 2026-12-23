@@ -87,14 +87,14 @@ func TestScopedUsageSharedRouteDelayedCredentialAndReplay(t *testing.T) {
 			t.Fatalf("delayed team %d receipt=%+v err=%v", i, receipt, err)
 		}
 
-		var retainedActor, projectedActor string
+		var projectedActor string
 		if err := store.SQL().QueryRowContext(ctx,
-			"SELECT coalesce(r.actor_account_id,''),p.actor_account_id FROM control_usage_receipts r JOIN bandwidth_events e ON e.operation=bandwidth_key('edge:'||r.operation_id) JOIN bandwidth_paths p ON p.id=e.path_id WHERE r.operation_id=$1",
-			report.OperationID).Scan(&retainedActor, &projectedActor); err != nil {
+			"SELECT p.actor_account_id FROM bandwidth_events e JOIN bandwidth_paths p ON p.id=e.path_id WHERE e.operation=bandwidth_key('edge:'||$1)",
+			report.OperationID).Scan(&projectedActor); err != nil {
 			t.Fatal(err)
 		}
-		if retainedActor != user || projectedActor != user {
-			t.Fatal("edge receipt and history lost their authenticated member")
+		if projectedActor != user {
+			t.Fatal("the edge history lost its authenticated member")
 		}
 		receipt, err = ReconcileScopedUsage(ctx, store, report, now.Add(3*time.Hour), scopedTestDebiter{})
 		if err != nil || !receipt.Duplicate {
@@ -102,7 +102,7 @@ func TestScopedUsageSharedRouteDelayedCredentialAndReplay(t *testing.T) {
 		}
 		changed := report
 		changed.AuthorityID = "grant:wrong-team"
-		if _, err = ReconcileScopedUsage(ctx, store, changed, now.Add(3*time.Hour), scopedTestDebiter{}); !errors.Is(err, ErrUsageOperationConflict) {
+		if _, err = ReconcileScopedUsage(ctx, store, changed, now.Add(3*time.Hour), scopedTestDebiter{}); !errors.Is(err, ErrInvalidUsageReport) {
 			t.Fatalf("replay payer changed: %v", err)
 		}
 		lower := report
