@@ -12,7 +12,7 @@ export function Time({ iso, relative = false, day = false }: { iso: string; rela
   return (
     <Tooltip>
       <TooltipTrigger render={<time dateTime={iso} className="cursor-default whitespace-nowrap" />}>
-        {relative ? time.relative(iso) : day ? time.date(iso, "day") : time.dateTime(iso)}
+        {relative ? time.relative(iso) : day ? time.date(iso, "date") : time.dateTime(iso)}
       </TooltipTrigger>
       <TooltipContent side="top" className="flex-col items-start gap-0.5">
         {(relative || day) && <span>{time.exact(iso).local}</span>}
