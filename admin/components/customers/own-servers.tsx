@@ -14,7 +14,7 @@ type Installation = Schemas["SelfhostInstallation"]
 /** The servers a customer runs themselves for their own regions. A server that does both jobs is one row. */
 export function OwnServers({ scope, id }: { scope: Scope; id: string }) {
   const admin = useCan("admin")
-  const list = useCursorList<Data<"/v1/admin/selfhost/installations">>("/v1/admin/selfhost/installations", { scope_kind: scope === "team" ? "team" : "account", scope_id: id, sort: "newest" }, { cursor: "cursor" })
+  const list = useCursorList<Data<"/v1/admin/accounts/{account_id}/servers">>(`/v1/admin/${scope === "team" ? "teams" : "accounts"}/${encodeURIComponent(id)}/servers`, { sort: "newest" }, { cursor: "cursor" })
   return (
     <DataTable
       what="their servers"

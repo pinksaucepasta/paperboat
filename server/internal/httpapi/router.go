@@ -475,6 +475,8 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("POST /v1/admin/selfhost/enrollments", operatorRoute(opts, global))
 			mux.Handle("POST /v1/admin/selfhost/port-checks", operatorRoute(opts, global))
 			mux.Handle("GET /v1/admin/selfhost/installations", operatorRoute(opts, global))
+			mux.Handle("GET /v1/admin/accounts/{account_id}/servers", operatorRoute(opts, global))
+			mux.Handle("GET /v1/admin/teams/{team_id}/servers", operatorRoute(opts, global))
 			mux.Handle("GET /v1/admin/selfhost/installations/{installationID}", operatorRoute(opts, global))
 			mux.Handle("DELETE /v1/admin/selfhost/installations/{installationID}", operatorRoute(opts, global))
 			mux.Handle("POST /v1/admin/selfhost/installations/{installationID}/update", operatorRoute(opts, global))

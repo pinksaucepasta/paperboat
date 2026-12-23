@@ -80,6 +80,8 @@ var operatorPolicies = map[string]operatorPolicy{
 	"GET /v1/admin/tunnels":                                                         {"operations", "", "tunnels", "", false},
 	"GET /v1/admin/blocks":                                                          {"operations", "", "blocks", "", false},
 	"GET /v1/admin/teams/{team_id}/members":                                         {"support", "team_id", "", "customer_record.opened", false},
+	"GET /v1/admin/teams/{team_id}/servers":                                         {"support", "team_id", "", "customer_record.opened", false},
+	"GET /v1/admin/accounts/{account_id}/servers":                                   {"support", "account_id", "", "customer_record.opened", false},
 	"GET /v1/admin/accounts/{account_id}/sessions":                                  {"admin", "account_id", "", "customer_record.opened", false},
 	"GET /v1/admin/accounts":                                                        {"support", "", "accounts", "", false},
 	"GET /v1/admin/machines":                                                        {"machines", "", "machines", "", false},
@@ -220,15 +222,20 @@ func operatorGuard(writer operatorAudit, next http.Handler) http.Handler {
 			}
 			return writer.Write(ctx, event)
 		}
-		// refused records that a change did not happen. A change that did is recorded by its service, in its transaction.
-		refused := func(code string) error {
+		// refused records that a change did not happen, or that nobody knows (the server failed). A change that did is
+		// recorded by its service, in its transaction.
+		refused := func(status int, code string) error {
 			if !ok || !change || policy.event == "" {
 				return nil
 			}
-			return record(audit.Event{Result: audit.ResultDenied, Reason: code, Note: words})
+			result := audit.ResultDenied
+			if status >= 500 {
+				result = audit.ResultFailed
+			}
+			return record(audit.Event{Result: result, Reason: code, Note: words})
 		}
 		fail := func(status int, code, msg string) {
-			err := refused(code)
+			err := refused(status, code)
 			if err != nil {
 				status, code, msg = 503, "operator_audit_unavailable", "Operator audit is unavailable. Try again later."
 			}
@@ -267,7 +274,7 @@ func operatorGuard(writer operatorAudit, next http.Handler) http.Handler {
 		if status >= 400 {
 			var body ErrorResponse
 			_ = json.Unmarshal(response.body.Bytes(), &body)
-			if err := refused(body.Error.Code); err != nil {
+			if err := refused(status, body.Error.Code); err != nil {
 				writeError(w, r, 503, "operator_audit_unavailable", "Operator audit is unavailable. Try again later.", err)
 				return
 			}

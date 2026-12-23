@@ -69,7 +69,7 @@ func TestOperatorAuditReadsReachPackedEvents(t *testing.T) {
 					after = got.NextAfter
 				}
 			}
-			named, err := readAudit(ctx, tx, "action=user.signed_in&actor=maya", "", 1)
+			named, err := readAudit(ctx, tx, "action=user.signed_in&about=maya", "", 1)
 			if err != nil {
 				return err
 			}

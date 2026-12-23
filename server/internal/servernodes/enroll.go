@@ -311,7 +311,8 @@ func (e *Enroller) Enroll(ctx context.Context, actor, address, code string) (Sta
 	}
 	id := in.Region + "-" + in.Instance
 	var enrolledAt time.Time
-	err = e.DB.Pool().QueryRow(ctx, `INSERT INTO paperboat.control_server_nodes
+	err = e.DB.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := tx.QueryRow(ctx, `INSERT INTO paperboat.control_server_nodes
   (id, region, state, version, commit, started_at, last_seen_at, endpoint_host, tls_spki_sha256, enrolled_by, public_address)
 VALUES ($1,$2,'registered',$3,$4,now(),now(),$5,$6,$7,$8)
 ON CONFLICT (id) DO UPDATE SET state='registered', version=excluded.version, commit=excluded.commit, started_at=now(),
@@ -319,7 +320,11 @@ ON CONFLICT (id) DO UPDATE SET state='registered', version=excluded.version, com
   enrolled_by=excluded.enrolled_by, public_address=excluded.public_address
 WHERE control_server_nodes.state='removed'
 RETURNING started_at`,
-		id, in.Region, in.Version, in.Commit, in.EndpointHost, pin, actor, in.PublicAddress).Scan(&enrolledAt)
+			id, in.Region, in.Version, in.Commit, in.EndpointHost, pin, actor, in.PublicAddress).Scan(&enrolledAt); err != nil {
+			return err
+		}
+		return record(ctx, tx, audit.Event{ActorUserID: actor, EventType: "node.enrolled", ResourceID: id})
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Status{}, ErrUsed
 	}
@@ -328,20 +333,17 @@ RETURNING started_at`,
 	}
 	sealed, err := box.SealAnonymous(nil, bundle, boxKey, rand.Reader)
 	if err != nil {
-		return Status{}, e.forget(id, err)
+		return Status{}, e.forget(actor, id, err)
 	}
 	var got receipt
 	if err := post(ctx, client, target+claimPath, secret, claim{Nonce: in.Nonce, Sealed: sealed}, &got); err != nil {
-		return Status{}, e.forget(id, err)
+		return Status{}, e.forget(actor, id, err)
 	}
 	sum := sha256.Sum256(bundle)
 	sig := got.Signature
 	got.Signature = ""
 	if got.Nonce != in.Nonce || subtle.ConstantTimeCompare(got.BundleHash, sum[:]) != 1 || !verify(signKey, sig, got) {
-		return Status{}, e.forget(id, ErrUnauthorized)
-	}
-	if err := e.DB.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return record(ctx, tx, actor, "node.enrolled", id) }); err != nil {
-		return Status{}, err
+		return Status{}, e.forget(actor, id, ErrUnauthorized)
 	}
 	return Status{ID: id, Region: in.Region, State: "registered", PublicAddress: in.PublicAddress, Version: in.Version, Commit: in.Commit,
 		StartedAt: enrolledAt, LastSeenAt: enrolledAt}, nil
@@ -349,10 +351,15 @@ RETURNING started_at`,
 
 // forget marks a registration whose delivery failed removed, so the operator can retry with a fresh code and
 // the region's DNS is still reconciled.
-func (e *Enroller) forget(id string, cause error) error {
+func (e *Enroller) forget(actor, id string, cause error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := e.DB.Pool().Exec(ctx, `UPDATE paperboat.control_server_nodes SET state='removed' WHERE id=$1 AND state='registered'`, id); err != nil {
+	if err := e.DB.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if tag, err := tx.Exec(ctx, `UPDATE paperboat.control_server_nodes SET state='removed' WHERE id=$1 AND state='registered'`, id); err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		return record(ctx, tx, audit.Event{ActorUserID: actor, EventType: "node.removed", ResourceID: id, Reason: "configuration_not_delivered"})
+	}); err != nil {
 		return errors.Join(cause, fmt.Errorf("remove the unfinished registration %s: %w", id, err))
 	}
 	return cause

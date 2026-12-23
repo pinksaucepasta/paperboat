@@ -5837,6 +5837,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/accounts/{account_id}/servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The relay and edge servers a person runs for its own regions
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed. Stable ordering by name, capability, installation_id.
+         */
+        get: operations["get_v1_admin_accounts_account_id_servers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/teams/{team_id}": {
         parameters: {
             query?: never;
@@ -5849,6 +5869,26 @@ export interface paths {
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_teams_team_id"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/teams/{team_id}/servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The relay and edge servers a team runs for its own regions
+         * @description Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed. Stable ordering by name, capability, installation_id.
+         */
+        get: operations["get_v1_admin_teams_team_id_servers"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6646,8 +6686,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Operator-only: List authorized enrolled installations with scope and observed readiness
-         * @description Separate operator identity and staff role are required. Scope is forced global; ordinary account roles never authorize this route. Stable ordering by name, capability, installation_id. Unknown or duplicate query parameters are rejected; workspace is not accepted. Filters precede paging.
+         * Operator-only: List our own relay and edge servers with observed readiness
+         * @description Separate operator identity and staff role are required. Never a customer's: theirs are under the account or the team; ordinary account roles never authorize this route. Stable ordering by name, capability, installation_id. Unknown or duplicate query parameters are rejected; workspace is not accepted. Filters precede paging.
          */
         get: operations["get_v1_admin_selfhost_installations"];
         put?: never;
@@ -13520,7 +13560,7 @@ export interface components {
                 name: string;
             };
             /** @enum {string} */
-            result: "success" | "denied";
+            result: "success" | "denied" | "failed";
             /** @description The stable code of a refusal, or the reason the team was sent when Paperboat staff acted. */
             reason?: string;
             ip?: string;
@@ -31076,6 +31116,47 @@ export interface operations {
             };
         };
     };
+    get_v1_admin_accounts_account_id_servers: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                /** @description Literal case-insensitive substring of name, endpoint_host, installation_id or node_id. UTF-8, at most160 bytes, no NUL. */
+                q?: string;
+                /** @description Only this region's installations, by its slug. */
+                region?: string;
+                capability?: "relay" | "tunnel";
+                enrollment_state?: "pending" | "enrolled";
+                /** @description Literal true or false; observed complete claim and live node readiness. */
+                ready?: boolean;
+                /** @description name: by name, then capability and id. newest: the most recently created installation first. */
+                sort?: "name" | "newest";
+                /** @description Keyset position from pagination.next_cursor: the page after it in the list's sort order. Not with offset. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SelfhostInventoryPageEnvelope"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     get_v1_admin_teams_team_id: {
         parameters: {
             query?: never;
@@ -31143,6 +31224,47 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+        };
+    };
+    get_v1_admin_teams_team_id_servers: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                /** @description Literal case-insensitive substring of name, endpoint_host, installation_id or node_id. UTF-8, at most160 bytes, no NUL. */
+                q?: string;
+                /** @description Only this region's installations, by its slug. */
+                region?: string;
+                capability?: "relay" | "tunnel";
+                enrollment_state?: "pending" | "enrolled";
+                /** @description Literal true or false; observed complete claim and live node readiness. */
+                ready?: boolean;
+                /** @description name: by name, then capability and id. newest: the most recently created installation first. */
+                sort?: "name" | "newest";
+                /** @description Keyset position from pagination.next_cursor: the page after it in the list's sort order. Not with offset. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SelfhostInventoryPageEnvelope"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     post_v1_admin_billing_workspaces_workspace_id_grant: {
@@ -33018,8 +33140,10 @@ export interface operations {
                 enrollment_state?: "pending" | "enrolled";
                 /** @description Literal true or false; observed complete claim and live node readiness. */
                 ready?: boolean;
-                scope_kind?: "account" | "team";
-                scope_id?: string;
+                /** @description name: by name, then capability and id. newest: the most recently created installation first. */
+                sort?: "name" | "newest";
+                /** @description Keyset position from pagination.next_cursor: the page after it in the list's sort order. Not with offset. */
+                cursor?: string;
             };
             header?: never;
             path?: never;
@@ -38728,7 +38852,7 @@ export interface operations {
                 actor?: string;
                 action?: string;
                 about?: string;
-                result?: "success" | "denied";
+                result?: "success" | "denied" | "failed";
                 since?: string;
                 until?: string;
             };
@@ -38794,7 +38918,7 @@ export interface operations {
                 actor?: string;
                 action?: string;
                 about?: string;
-                result?: "success" | "denied";
+                result?: "success" | "denied" | "failed";
                 since?: string;
                 until?: string;
                 format: "csv" | "jsonl";

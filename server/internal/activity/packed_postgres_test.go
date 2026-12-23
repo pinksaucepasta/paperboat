@@ -33,7 +33,7 @@ const oldEventsSQL = `WITH events AS (SELECT * FROM audit_reference WHERE activi
   AND ($6='' OR strpos(lower(event_type||' '||coalesce(activity_target_name,'')||' '||CASE WHEN actor_type='admin' THEN 'Paperboat' ELSE coalesce(actor_email,'') END),lower($6))>0)
   AND ($7='' OR actor_type<>'admin' AND (actor_user_id=$7 OR lower(actor_email)=lower($7) OR actor_token_id=$7))
   AND ($8='' OR EXISTS(SELECT 1 FROM unnest(string_to_array($8,',')) a WHERE event_type=a OR starts_with(event_type,a||'.')))
-  AND ($9='' OR resource_id=$9 OR activity_machine_id=$9 OR EXISTS(SELECT 1 FROM jsonb_array_elements(targets) t WHERE t->>'id'=$9))
+  AND ($9='' OR resource_id=$9 OR activity_machine_id=$9 OR actor_type<>'admin' AND EXISTS(SELECT 1 FROM jsonb_array_elements(targets) t WHERE t->>'id'=$9))
   AND ($10='' OR result=$10)
   AND ($11::timestamptz IS NULL OR created_at>=$11)
   AND ($12::timestamptz IS NULL OR created_at<$12)
@@ -89,7 +89,7 @@ func oldDecode(rows interface{ Scan(...any) error }, ws string) (Event, error) {
 		event.Changes = nil
 	}
 	if event.Actor.Kind == "operator" { // a customer never sees who, from where, or what exactly
-		event.Actor, event.IP, event.UserAgent, event.RequestID, event.Changes, event.Details = Actor{Kind: "operator"}, "", "", "", nil, map[string]any{}
+		event.Actor, event.IP, event.UserAgent, event.RequestID, event.Targets, event.Changes, event.Details = Actor{Kind: "operator"}, "", "", "", nil, nil, map[string]any{}
 	}
 	return event, nil
 }

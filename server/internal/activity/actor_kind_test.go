@@ -23,7 +23,8 @@ func TestActorKindNamesDeletedUsers(t *testing.T) {
 // Of what an operator did, a customer sees that Paperboat did it and the reason they were sent. Nothing of who, from where,
 // what exactly, or the operator's own note.
 func TestCustomersSeeStaffAsPaperboat(t *testing.T) {
-	row := audit.Row{Head: audit.Head{EventType: "team.banned", ResourceType: "team", ResourceID: "team_1", ActorUserID: "operator_1", ActorEmail: "staff@example.test", ActorKind: "admin", Result: "success"},
+	row := audit.Row{Head: audit.Head{EventType: "team.banned", ResourceType: "team", ResourceID: "team_1", ActorUserID: "operator_1", ActorEmail: "staff@example.test", ActorKind: "admin", Result: "success",
+		Targets: `[{"type":"account","id":"usr_other","name":"Other"}]`},
 		ActorType: "admin", Reason: "Unpaid invoices", Note: "private note", IP: "203.0.113.9", UserAgent: "staff browser", RequestID: "req_1", Metadata: `{"request_id":"req_1","reason":"private code"}`,
 		Changes: `[{"field":"subscriptions","before":null,"after":"keep"}]`}
 	raw, err := json.Marshal(view(row, "team:team_1"))
@@ -34,7 +35,7 @@ func TestCustomersSeeStaffAsPaperboat(t *testing.T) {
 	if !strings.Contains(seen, `"actor":{"kind":"operator","id":""}`) || !strings.Contains(seen, "Unpaid invoices") {
 		t.Fatalf("customer's event = %s", seen)
 	}
-	for _, private := range []string{"operator_1", "staff", "203.0.113.9", "req_1", "private", "subscriptions"} {
+	for _, private := range []string{"operator_1", "staff", "203.0.113.9", "req_1", "private", "subscriptions", "usr_other"} {
 		if strings.Contains(seen, private) {
 			t.Errorf("a customer sees %q in %s", private, seen)
 		}

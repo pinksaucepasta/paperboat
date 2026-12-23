@@ -32,7 +32,7 @@ var auditFilters = []string{"by", "actor", "action", "about", "result", "since",
 // anything else an event names, by its id, address, e-mail or name, and what an account did itself.
 func auditRead(ctx context.Context, tx *db.Tx, target string) (read audit.Read, err error) {
 	f, err := parseFilter(target, auditFilters...)
-	if err != nil || !oneOf(f["by"], "staff") || !oneOf(f["result"], audit.ResultSuccess, audit.ResultDenied) {
+	if err != nil || !oneOf(f["by"], "staff") || !oneOf(f["result"], audit.ResultSuccess, audit.ResultDenied, audit.ResultFailed) {
 		return read, ErrInvalid
 	}
 	for key, at := range map[string]*time.Time{"since": &read.Since, "until": &read.Until} {

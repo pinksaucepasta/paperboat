@@ -63,6 +63,10 @@ func (s *Service) banAccount(ctx context.Context, tx *db.Tx, actor, target, reas
 		if err != nil {
 			return err
 		}
+		if err = s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "team.banned", ResourceType: "team", ResourceID: team.id,
+			Targets: []audit.Target{{Type: "account", ID: target}}, Reason: reason, Note: in.Note}); err != nil {
+			return err
+		}
 		out.Teams += caused.RowsAffected()
 		out.targets = append(out.targets, audit.Target{Type: "team", ID: team.id, Name: team.name})
 	}
@@ -115,6 +119,10 @@ func (s *Service) unbanAccount(ctx context.Context, tx *db.Tx, actor, target str
 		if c.restore {
 			if _, err = teams.SetOperatorSuspensionTx(ctx, tx, actor, c.team, false, c.generation); err != nil {
 				return mapTeamError(err)
+			}
+			if err = s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: "team.unbanned", ResourceType: "team", ResourceID: c.team,
+				Targets: []audit.Target{{Type: "account", ID: target}}}); err != nil {
+				return err
 			}
 			out.Teams++
 			out.targets = append(out.targets, audit.Target{Type: "team", ID: c.team, Name: c.name})

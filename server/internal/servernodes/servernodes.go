@@ -197,13 +197,14 @@ func change(ctx context.Context, d *db.DB, actor, event, update string, args ...
 			Scan(&s.ID, &s.Region, &s.State, &s.PublicAddress, &s.Version, &s.Commit, &s.StartedAt, &s.LastSeenAt); err != nil {
 			return err
 		}
-		return record(ctx, tx, actor, event, s.ID)
+		return record(ctx, tx, audit.Event{ActorUserID: actor, EventType: event, ResourceID: s.ID})
 	})
 	return s, err
 }
 
-func record(ctx context.Context, tx *db.Tx, actor, event, id string) error {
-	return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorAdmin, EventType: event, ResourceType: "node", ResourceID: id, TargetName: id})
+func record(ctx context.Context, tx *db.Tx, event audit.Event) error {
+	event.ActorType, event.ResourceType, event.TargetName = audit.ActorAdmin, "node", event.ResourceID
+	return audit.NewWriter(nil).WriteTx(ctx, tx, event)
 }
 
 func setState(ctx context.Context, d *db.DB, actor, id, event, to string, from ...string) (Status, error) {

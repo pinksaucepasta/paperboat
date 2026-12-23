@@ -159,8 +159,14 @@ func TestOperatorSecondFactorLifecycle(t *testing.T) {
 	if err = s.ChangePassword(ctx, third.Token, third.CSRF, password, "too short", fresh); !errors.Is(err, ErrPassword) {
 		t.Fatalf("a short new password: %v", err)
 	}
+	if _, err = store.Pool().Exec(ctx, `UPDATE paperboat.operator_totp SET next_secret_cipher=secret_cipher,next_expires_at=now()+interval '10 minutes'`); err != nil {
+		t.Fatal(err)
+	}
 	if err = s.ChangePassword(ctx, third.Token, third.CSRF, password, changed, fresh); err != nil {
 		t.Fatalf("change the password: %v", err)
+	}
+	if _, err = s.ReplaceConfirm(ctx, third.Token, third.CSRF, fresh); !errors.Is(err, ErrMFAState) {
+		t.Fatalf("an authenticator begun with the old password still counts: %v", err)
 	}
 	if _, err = s.Authenticate(ctx, third.Token, "", false); err != nil {
 		t.Fatalf("the session that changed it stays: %v", err)

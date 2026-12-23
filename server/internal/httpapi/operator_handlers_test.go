@@ -76,6 +76,8 @@ func TestOperatorCapability(t *testing.T) {
 		{"admin_read_installation", "GET", "GET /v1/admin/selfhost/installations/{installationID}", auth.RoleAdmin, now, 200},
 		{"support_no_installation", "GET", "GET /v1/admin/selfhost/installations/{installationID}", auth.RoleSupport, now, 403},
 		{"billing_no_installation", "GET", "GET /v1/admin/selfhost/installations/{installationID}", auth.RoleBilling, now, 403},
+		{"support_reads_a_customers_servers", "GET", "GET /v1/admin/accounts/{account_id}/servers", auth.RoleSupport, now, 200},
+		{"operations_no_customers_servers", "GET", "GET /v1/admin/accounts/{account_id}/servers", auth.RoleOperations, now, 403},
 		{"user_no_installation", "GET", "GET /v1/admin/selfhost/installations/{installationID}", auth.Role("user"), now, 403},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -103,6 +105,18 @@ func TestOperatorCapability(t *testing.T) {
 				t.Fatalf("refused change recorded as %+v", a.events[0])
 			}
 		})
+	}
+}
+
+// A change the server broke off may have happened, so the log does not say that it was refused.
+func TestOperatorGuardRecordsABrokenOffChangeAsFailed(t *testing.T) {
+	for status, want := range map[int]string{409: audit.ResultDenied, 503: audit.ResultFailed} {
+		a := &operatorAuditFake{}
+		r := operatorTestRequest("POST", "POST /v1/admin/control-operations/{operation_id}/recover", auth.RoleAdmin, time.Now())
+		operatorGuard(a, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { writeError(w, r, status, "some_code", "No.") })).ServeHTTP(httptest.NewRecorder(), r)
+		if len(a.events) != 1 || a.events[0].Result != want {
+			t.Errorf("%d recorded as %+v, want %s", status, a.events, want)
+		}
 	}
 }
 

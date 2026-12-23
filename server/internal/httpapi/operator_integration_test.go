@@ -371,6 +371,14 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	if _, err = store.Pool().Exec(ctx, `INSERT INTO selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete) VALUES($1,$1,decode(md5($1)||md5($1),'hex'),decode(md5($1)||md5($1),'hex'),'\x00','managed fixture','relay','global','global',$1,true)`, nodeID); err != nil {
 		t.Fatal(err)
 	}
+	// Ours are one list, a customer's are part of their record: the first cannot be asked for the second.
+	for path, want := range map[string]int{"/v1/admin/selfhost/installations": 200, "/v1/admin/selfhost/installations?scope_kind=account&scope_id=" + user.ID: 400,
+		"/v1/admin/accounts/" + user.ID + "/servers?limit=5": 200, "/v1/admin/teams/team_none/servers": 200} {
+		listed := request("GET", path, "", false)
+		if ours := strings.Contains(listed.Body.String(), nodeID); listed.Code != want || ours != (path == "/v1/admin/selfhost/installations") {
+			t.Fatalf("%s: %d %s", path, listed.Code, listed.Body.String())
+		}
+	}
 	if listed := request("GET", "/v1/admin/nodes", "", false); listed.Code != 200 || !strings.Contains(listed.Body.String(), nodeID) || strings.Contains(listed.Body.String(), "credential") {
 		t.Fatal("node list", listed.Code, listed.Body.String())
 	}

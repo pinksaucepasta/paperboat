@@ -41,6 +41,7 @@ const (
 const (
 	ResultSuccess = "success"
 	ResultDenied  = "denied"
+	ResultFailed  = "failed" // an operator's change the server broke off: it may have happened
 )
 
 // Event is one action, in the shape audit logs share: who, what, to what, the result, why, and before and after. When, from

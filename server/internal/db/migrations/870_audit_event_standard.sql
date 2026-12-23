@@ -2,12 +2,14 @@
 -- One event per action, in the shape the industry's audit logs share (WorkOS, GitHub, Google Cloud, OCSF): who, what, to
 -- what, from where, the result, why, and before and after. New here:
 --   note     an operator's own words. Customers never see it; reason is a refusal's code or the words a customer was sent.
+--   result   also "failed": the server broke off, and the change may have happened
 --   targets  what the event is also about: [{"type","id","name"}], besides resource_type, resource_id and its name
 --   changes  settings that changed: [{"field","before","after"}], never a secret
 SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.audit_events ADD COLUMN note text, ADD COLUMN targets jsonb, ADD COLUMN changes jsonb;
-ALTER TABLE paperboat.audit_events DROP CONSTRAINT audit_events_reason_check;
+ALTER TABLE paperboat.audit_events DROP CONSTRAINT audit_events_reason_check, DROP CONSTRAINT audit_events_result_check;
 ALTER TABLE paperboat.audit_events
+ ADD CONSTRAINT audit_events_result_known CHECK (result IN ('success', 'denied', 'failed')) NOT VALID,
  ADD CONSTRAINT audit_events_reason_length CHECK (reason IS NULL OR length(reason) <= 500) NOT VALID,
  ADD CONSTRAINT audit_events_note_length CHECK (note IS NULL OR length(note) <= 500) NOT VALID;
 
@@ -74,7 +76,7 @@ BEGIN
   SELECT o.email INTO NEW.activity_target_name FROM paperboat.operator_accounts o WHERE o.id=NEW.resource_id;
  END IF;
  -- What staff only looked at or was refused is no part of the customer's log.
- IF NEW.actor_type='admin' AND (NEW.result='denied' OR NEW.event_type='customer_record.opened') THEN
+ IF NEW.actor_type='admin' AND (NEW.result<>'success' OR NEW.event_type='customer_record.opened') THEN
   NEW.activity_workspace_id := NULL;
  END IF;
  -- Accounts get no name here: readers look their email up, so that it goes when the account is deleted.

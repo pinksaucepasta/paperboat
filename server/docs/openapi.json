@@ -12966,7 +12966,8 @@
             "type": "string",
             "enum": [
               "success",
-              "denied"
+              "denied",
+              "failed"
             ]
           },
           "reason": {
@@ -51165,6 +51166,145 @@
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
       }
     },
+    "/v1/admin/accounts/{account_id}/servers": {
+      "get": {
+        "operationId": "get_v1_admin_accounts_account_id_servers",
+        "summary": "The relay and edge servers a person runs for its own regions",
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SelfhostInventoryPageEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647,
+              "default": 0
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "description": "Literal case-insensitive substring of name, endpoint_host, installation_id or node_id. UTF-8, at most160 bytes, no NUL."
+          },
+          {
+            "name": "region",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Only this region's installations, by its slug."
+          },
+          {
+            "name": "capability",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "relay",
+                "tunnel"
+              ]
+            }
+          },
+          {
+            "name": "enrollment_state",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "enrolled"
+              ]
+            }
+          },
+          {
+            "name": "ready",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Literal true or false; observed complete claim and live node readiness."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "name",
+                "newest"
+              ],
+              "default": "name"
+            },
+            "description": "name: by name, then capability and id. newest: the most recently created installation first."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "description": "Keyset position from pagination.next_cursor: the page after it in the list's sort order. Not with offset."
+          }
+        ],
+        "description": "Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed. Stable ordering by name, capability, installation_id.",
+        "x-operator-capability": "support"
+      }
+    },
     "/v1/admin/teams/{team_id}": {
       "get": {
         "operationId": "get_v1_admin_teams_team_id",
@@ -51256,6 +51396,145 @@
         ],
         "x-operator-capability": "support",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
+      }
+    },
+    "/v1/admin/teams/{team_id}/servers": {
+      "get": {
+        "operationId": "get_v1_admin_teams_team_id_servers",
+        "summary": "The relay and edge servers a team runs for its own regions",
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SelfhostInventoryPageEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647,
+              "default": 0
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "description": "Literal case-insensitive substring of name, endpoint_host, installation_id or node_id. UTF-8, at most160 bytes, no NUL."
+          },
+          {
+            "name": "region",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Only this region's installations, by its slug."
+          },
+          {
+            "name": "capability",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "relay",
+                "tunnel"
+              ]
+            }
+          },
+          {
+            "name": "enrollment_state",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "enrolled"
+              ]
+            }
+          },
+          {
+            "name": "ready",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Literal true or false; observed complete claim and live node readiness."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "name",
+                "newest"
+              ],
+              "default": "name"
+            },
+            "description": "name: by name, then capability and id. newest: the most recently created installation first."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "description": "Keyset position from pagination.next_cursor: the page after it in the list's sort order. Not with offset."
+          }
+        ],
+        "description": "Current active operator account and separate operator session required. Audited before disclosure; unavailable auditing fails closed. Stable ordering by name, capability, installation_id.",
+        "x-operator-capability": "support"
       }
     },
     "/v1/admin/billing/workspaces/{workspace_id}/grant": {
@@ -55175,7 +55454,7 @@
     "/v1/admin/selfhost/installations": {
       "get": {
         "operationId": "get_v1_admin_selfhost_installations",
-        "summary": "Operator-only: List authorized enrolled installations with scope and observed readiness",
+        "summary": "Operator-only: List our own relay and edge servers with observed readiness",
         "security": [
           {
             "operatorCookie": []
@@ -55272,30 +55551,31 @@
             "description": "Literal true or false; observed complete claim and live node readiness."
           },
           {
-            "name": "scope_kind",
+            "name": "sort",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128,
               "enum": [
-                "account",
-                "team"
+                "name",
+                "newest"
               ],
-              "description": "Whose servers: without it, Paperboat's own."
-            }
+              "default": "name"
+            },
+            "description": "name: by name, then capability and id. newest: the most recently created installation first."
           },
           {
-            "name": "scope_id",
+            "name": "cursor",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
-              "maxLength": 128
-            }
+              "maxLength": 512
+            },
+            "description": "Keyset position from pagination.next_cursor: the page after it in the list's sort order. Not with offset."
           }
         ],
-        "description": "Separate operator identity and staff role are required. Scope is forced global; ordinary account roles never authorize this route. Stable ordering by name, capability, installation_id. Unknown or duplicate query parameters are rejected; workspace is not accepted. Filters precede paging.",
+        "description": "Separate operator identity and staff role are required. Never a customer's: theirs are under the account or the team; ordinary account roles never authorize this route. Stable ordering by name, capability, installation_id. Unknown or duplicate query parameters are rejected; workspace is not accepted. Filters precede paging.",
         "x-operator-capability": "operations"
       }
     },
@@ -67445,7 +67725,8 @@
               "type": "string",
               "enum": [
                 "success",
-                "denied"
+                "denied",
+                "failed"
               ]
             }
           },
@@ -67589,7 +67870,8 @@
               "type": "string",
               "enum": [
                 "success",
-                "denied"
+                "denied",
+                "failed"
               ]
             }
           },

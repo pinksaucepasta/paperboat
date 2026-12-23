@@ -128,6 +128,10 @@ func (s *Service) ChangePassword(ctx context.Context, token, csrf, present, next
 		if tag.RowsAffected() == 0 {
 			return ErrInvalid // changed in another window meanwhile
 		}
+		// A next authenticator somebody else began with the old password goes with it.
+		if _, err = tx.Exec(ctx, `UPDATE paperboat.operator_totp SET next_secret_cipher=NULL,next_expires_at=NULL WHERE operator_id=$1`, p.operatorID); err != nil {
+			return err
+		}
 		if err = endOthers(ctx, tx, p.operatorID, token); err != nil {
 			return err
 		}

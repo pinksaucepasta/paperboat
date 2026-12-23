@@ -165,17 +165,23 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 		selfhostError(w, r, selfhost.ErrInvalid)
 		return
 	}
-	isInventory := r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/installations")
+	isInventory := r.Method == "GET" && (strings.HasSuffix(r.URL.Path, "/installations") || strings.HasSuffix(r.URL.Path, "/servers"))
 	for key, values := range q {
 		inventoryKey := key == "limit" || key == "offset" || key == "cursor" || key == "q" || key == "region" || key == "capability" || key == "enrollment_state" || key == "ready" || key == "sort"
-		if (key != "scope_kind" && key != "scope_id" && !(isInventory && inventoryKey)) || len(values) != 1 {
+		if ((operator || key != "scope_kind" && key != "scope_id") && !(isInventory && inventoryKey)) || len(values) != 1 {
 			selfhostError(w, r, selfhost.ErrInvalid)
 			return
 		}
 	}
 	scope := selfhost.Scope{Kind: q.Get("scope_kind"), ID: q.Get("scope_id")}
-	if operator && (!isInventory || scope.Kind == "") {
-		scope = selfhost.Scope{Kind: "global", ID: "global"} // a list may name a customer; what changes a server is for ours alone
+	if operator {
+		scope = selfhost.Scope{Kind: "global", ID: "global"}
+		// A customer's own servers have their own paths, so that opening them is recorded as opening their record.
+		if account, team := r.PathValue("account_id"), r.PathValue("team_id"); account != "" {
+			scope = selfhost.Scope{Kind: "account", ID: account}
+		} else if team != "" {
+			scope = selfhost.Scope{Kind: "team", ID: team}
+		}
 	}
 	var out any = map[string]any{}
 	var e error
@@ -228,7 +234,7 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 			list, e = h.Service.Enroll(r.Context(), actor, in, operator)
 			out = map[string]any{"installations": list}
 		}
-	case r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/installations"):
+	case isInventory:
 		var options selfhost.InventoryOptions
 		options, e = selfhostInventoryOptions(r)
 		if e == nil {

@@ -2,7 +2,6 @@
 
 import { DownloadSimpleIcon } from "@phosphor-icons/react"
 import { AuditList } from "@/components/audit-list"
-import { operatorName } from "@/components/links"
 import { ListToolbar } from "@/components/list-toolbar"
 import { Page } from "@/components/page"
 import { Button } from "@/components/ui/button"
@@ -45,7 +44,7 @@ export default function AuditPage() {
   // To the hour, so the list's address stays the same while it is open.
   const hour = Math.floor(useNow(60_000) / 3_600_000) * 3_600_000
   const operators = useAllPages<Schemas["OperatorSummary"]>("/v1/admin/operators", "operators")
-  const names: Record<string, string> = { staff: "Any operator", ...Object.fromEntries((operators.data ?? []).map((o) => [o.email, operatorName(o)])) }
+  const names: Record<string, string> = { staff: "Any operator", ...Object.fromEntries((operators.data ?? []).map((o) => [o.email, o.name ? `${o.name} (${o.email})` : o.email])) }
   const filters = {
     about,
     by: who === "staff" ? "staff" : "",
@@ -85,7 +84,7 @@ export default function AuditPage() {
                 </span>
               ),
             },
-            { key: "result", label: "Result", value: result || undefined, onChange: (v) => setResult(v ?? ""), options: { success: "Done", denied: "Refused" } },
+            { key: "result", label: "Result", value: result || undefined, onChange: (v) => setResult(v ?? ""), options: { success: "Done", denied: "Refused", failed: "Failed" } },
           ]}
         >
           <DropdownMenu>

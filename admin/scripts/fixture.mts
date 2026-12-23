@@ -304,6 +304,10 @@ function paged<K extends string, T>(key: K, items: T[], url: URL, id: (item: T) 
 }
 const matches = (q: string | null, ...fields: string[]) => !q || fields.some((f) => f.toLowerCase().includes(q.toLowerCase()))
 
+const installationsPage = (rows: S["SelfhostInstallation"][]) => ({ installations: rows, pagination: { limit: 200, offset: 0, total: rows.length, next_offset: null }, counts: { ready: rows.length, enrolled: rows.length, pending: 0 } })
+/** The server a customer runs for their own region. */
+const customerServers = () => [installation("inst_own", "relay_own", "relay.customer.example.com", { name: "oslo-1", scope_kind: "account", scope_id: "usr_1000", region: "Office", version: "2026.11.28.1", update_available: "2026.12.20.1" })]
+
 function read(w: World, url: URL): unknown {
   const q = (name: string) => url.searchParams.get(name)
   const p = url.pathname.replace("/v1/admin/", "")
@@ -313,6 +317,7 @@ function read(w: World, url: URL): unknown {
       if (!id) return paged("accounts", w.users.filter((u) => matches(q("q"), u.display_name, u.primary_email) && (!q("state") || (q("state") === "banned") === (u.status === "suspended")) && (!q("plan") || (q("plan") === "free") === !u.plan)), url, (u) => u.id)
       const found = w.users.find((u) => u.id === id)
       if (!found) return missing
+      if (sub === "servers") return installationsPage(customerServers())
       if (sub === "sessions")
         return paged("sessions", [
           { id: "s1", kind: "browser", name: "Firefox on macOS", os: "darwin", used_at: ago(3 * minute), created_at: ago(9 * day) },
@@ -331,6 +336,7 @@ function read(w: World, url: URL): unknown {
       if (!id) return paged("teams", w.teams.filter((t) => matches(q("q"), t.name, t.owner.email, t.owner.name)), url, (t) => t.id)
       const found = w.teams.find((t) => t.id === id)
       if (!found) return missing
+      if (sub === "servers") return installationsPage(customerServers())
       if (sub === "members") return paged("members", Array.from({ length: found.members }, (_, i): S["OperatorTeamMember"] => ({ ...person(i), role: i === 1 ? "owner" : i % 4 ? "member" : "admin", joined_at: ago(i * 6 * day) })), url, (m) => m.id)
       return { ...found, open_abuse_reports: 0, ...(found.plan && { billing: { workspace_id: `team:${id}`, product_code: found.plan, state: found.billing_state, quantity: found.seats, period_start: ago(4 * day), period_end: new Date(Date.now() + 26 * day).toISOString(), cancel_at_period_end: false, granted: false, revision: 1, stripe_customer_id: "cus_T77" } }) } satisfies S["OperatorTeamRecord"]
     }
@@ -358,9 +364,8 @@ function read(w: World, url: URL): unknown {
       return paged("nodes", w.mainServers, url, (n) => n.id)
     case "selfhost": {
       if (id === "install-options") return { installer_url: "https://get.example.test/selfhost", node_domain: "nodes.example.test", server_flags: ["--preview-domain", "tunnels.example.test"], claim_port: 7277, inbound: { relay: [], edge: [], both: [] } } satisfies S["SelfhostInstallOptions"]
-      const own = [installation("inst_own", "relay_own", "relay.customer.example.com", { name: "oslo-1", scope_kind: "account", scope_id: "usr_1000", region: "Office", version: "2026.11.28.1", update_available: "2026.12.20.1" })]
-      const rows = q("scope_id") ? (w.size === "none" ? [] : own) : w.installations.filter((i) => !q("region") || i.region === q("region"))
-      return { installations: rows, pagination: { limit: 200, offset: 0, total: rows.length, next_offset: null }, counts: { ready: rows.length, enrolled: rows.length, pending: 0 } }
+      const rows = w.installations.filter((i) => !q("region") || i.region === q("region"))
+      return installationsPage(rows)
     }
     case "fleet": {
       const rows = versionsRows(w)

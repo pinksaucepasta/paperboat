@@ -246,8 +246,11 @@ func (q Query) read(ws string, retention time.Duration, before int64) audit.Read
 		}, terms...)
 	}
 	if q.Target != "" {
-		r.Filter(`(resource_id=? OR activity_machine_id=? OR targets @> jsonb_build_array(jsonb_build_object('id',?::text)))`, q.Target,
-			func(e *audit.Head) bool { return e.MachineID == q.Target || e.About(q.Target) },
+		// Never by what else an operator's event is about: the customer does not see it.
+		r.Filter(`(resource_id=? OR activity_machine_id=? OR (actor_type<>'admin' AND targets @> jsonb_build_array(jsonb_build_object('id',?::text))))`, q.Target,
+			func(e *audit.Head) bool {
+				return e.MachineID == q.Target || e.ResourceID == q.Target || !e.Staff() && e.About(q.Target)
+			},
 			audit.Term(audit.TermResource, q.Target), audit.Term(audit.TermMachine, q.Target))
 	}
 	if q.Result != "" {
@@ -257,13 +260,13 @@ func (q Query) read(ws string, retention time.Duration, before int64) audit.Read
 }
 
 // view is the documented form of a stored event of workspace ws, as its people see it. Of what an operator did they see
-// that Paperboat did it and what they were told, never who, from where, or the operator's note.
+// that Paperboat did it and what they were told, never who, from where, what else it touched, or the operator's note.
 func view(e audit.Row, ws string) Event {
 	event := OperatorView(e)
 	event.Workspace, event.Note = ws, ""
 	if event.Actor.Kind == "operator" {
 		event.Actor, event.IP, event.UserAgent, event.RequestID = Actor{Kind: "operator"}, "", "", ""
-		event.Changes, event.Details = nil, map[string]any{}
+		event.Targets, event.Changes, event.Details = nil, nil, map[string]any{}
 	}
 	event.Details = teams.ProjectActivityMetadata(event.Details)
 	return event

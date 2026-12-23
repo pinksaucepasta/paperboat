@@ -189,7 +189,11 @@ a test keeps equal to the server:
 <!-- event-catalog:end -->
 
 What Paperboat's own staff does to a team or its machines, tunnels or plan is in the same log, with `Paperboat` as the
-actor and, when the team was sent one, the reason.
+actor and, when the team was sent one, the reason. What it does to a person's account (a ban, signing them out) is
+in no workspace's log; a ban is mailed to the person.
+
+When an account is deleted, its events stay and its email goes from them. Its account ID stays, also where the account is
+the target.
 
 ### Retention
 

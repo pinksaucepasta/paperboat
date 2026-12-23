@@ -75,9 +75,9 @@ export function AuditList({ filters, empty = "Nothing yet." }: { filters: Record
                 onOpen={() => setOpen(e)}
                 below={why(e) || undefined}
                 mark={
-                  e.result === "denied" && (
+                  e.result !== "success" && (
                     <Badge variant="outline" className="trim-cap font-normal text-destructive">
-                      Refused
+                      {e.result === "denied" ? "Refused" : "Failed"}
                     </Badge>
                   )
                 }
@@ -117,6 +117,7 @@ function EventDialog({ event: e, close }: { event: AuditEvent; close: () => void
             Boolean(e.actor.display_name && e.actor.email) && ["Email", e.actor.email],
             ["When", <Time key="t" iso={e.occurred_at} />],
             e.result === "denied" && ["Result", "Refused, nothing changed"],
+            e.result === "failed" && ["Result", "Failed. Check whether it changed."],
             why(e) !== "" && ["Reason", why(e)],
             Boolean(e.note) && ["Internal note", e.note],
             Boolean(e.target.id) && ["About", <TargetName key="a" target={e.target} />],

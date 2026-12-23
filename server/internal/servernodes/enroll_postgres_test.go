@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -18,12 +19,17 @@ import (
 
 func startUnenrolled(t *testing.T, instance string) (*Unenrolled, string, string) {
 	t.Helper()
+	return serveUnenrolled(t, instance, func(u *Unenrolled) http.Handler { return u })
+}
+
+func serveUnenrolled(t *testing.T, instance string, handler func(*Unenrolled) http.Handler) (*Unenrolled, string, string) {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "node-config.json")
 	u, code, err := NewUnenrolled("mumbai", instance, "127.0.0.1", "203.0.113.20", "v-test", "c-test", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewUnstartedServer(u)
+	srv := httptest.NewUnstartedServer(handler(u))
 	srv.TLS = u.TLSConfig()
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
@@ -118,6 +124,24 @@ func TestServerNodeEnrollmentDeliversSealedConfigOnPostgres(t *testing.T) {
 	}
 	if err := Heartbeat(ctx, store, Node{ID: id, Region: "mumbai", Version: "v", Commit: "c", StartedAt: time.Now()}); !errors.Is(err, ErrRemoved) {
 		t.Fatalf("a removed node rejoined: %v", err)
+	}
+	// The bundle may have arrived although the answer did not: the log says that it was sent and that it failed.
+	_, broken, brokenAddr := serveUnenrolled(t, slot, func(u *Unenrolled) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == claimPath {
+				http.Error(w, "gone", http.StatusBadGateway)
+				return
+			}
+			u.ServeHTTP(w, r)
+		})
+	})
+	if _, err := e.Enroll(ctx, "operator-test", brokenAddr, broken); err == nil {
+		t.Fatal("an undelivered configuration counts as enrolled")
+	}
+	var events string
+	if err := store.Pool().QueryRow(ctx, `SELECT string_agg(event_type||' '||coalesce(reason,''),',' ORDER BY cursor_sequence) FROM (SELECT * FROM paperboat.audit_events
+ WHERE resource_type='node' AND resource_id=$1 AND actor_user_id='operator-test' ORDER BY cursor_sequence DESC LIMIT 2) e`, id).Scan(&events); err != nil || events != "node.enrolled ,node.removed configuration_not_delivered" {
+		t.Fatalf("the failed delivery is recorded as %q %v", events, err)
 	}
 	_, code3, addr3 := startUnenrolled(t, slot)
 	if got, err := e.Enroll(ctx, "operator-test", addr3, code3); err != nil || got.State != "registered" {

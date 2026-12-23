@@ -135,6 +135,9 @@ VALUES(sha256(convert_to($1,'UTF8')),$1,'machine_'||$1,'machine',1,1,decode(repe
 	if n := count(`SELECT count(*) FROM paperboat.audit_events WHERE event_type='user.banned' AND resource_id=$1 AND metadata->>'subscriptions'='period_end'`, user); n != 1 {
 		t.Fatalf("%d audit events", n)
 	}
+	if n := count(`SELECT count(*) FROM paperboat.audit_events WHERE event_type='team.banned' AND reason=$3 AND targets->0->>'id'=$4 AND activity_workspace_id IN ('team:'||$1,'team:'||$2)`, team, solo, "ban:"+x, user); n != 2 {
+		t.Fatalf("%d of the two teams' logs say that they were banned", n)
+	}
 
 	// A team deleted while its owner was banned does not keep a running ban once the owner is unbanned.
 	exec(`UPDATE paperboat.teams SET deleted_at=now() WHERE team_id=$1`, solo)
@@ -145,6 +148,9 @@ VALUES(sha256(convert_to($1,'UTF8')),$1,'machine_'||$1,'machine',1,1,decode(repe
 	}
 	if n := count(`SELECT count(*) FROM paperboat.bans WHERE subject_id IN ($1,$2,$3) AND lifted_at IS NULL`, user, team, solo); n != 0 {
 		t.Fatalf("%d bans still running", n)
+	}
+	if n := count(`SELECT count(*) FROM paperboat.audit_events WHERE event_type='team.unbanned' AND activity_workspace_id='team:'||$1`, team); n != 1 {
+		t.Fatalf("the team's log says %d times that its ban was lifted", n)
 	}
 	if n := count(`SELECT count(*) FROM paperboat.teams WHERE owner_account=$1 AND suspended AND deleted_at IS NULL`, user); n != 0 {
 		t.Fatalf("%d teams still suspended", n)
