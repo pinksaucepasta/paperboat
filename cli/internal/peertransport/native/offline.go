@@ -65,7 +65,7 @@ func (s *Session) acceptOffline(ctx context.Context, connection net.Conn, header
 	}
 	if s.owner.maintenance != nil {
 		if err := s.owner.maintenance(ctx); err != nil {
-			if header.Consumer == "ssh" {
+			if header.Consumer == "ssh" && ctx.Err() == nil {
 				_ = streamauth.WriteSSHRefusal(connection, maintenance.Code)
 			}
 			return nil, DenyUnavailable, errors.Join(ErrOfflineRefused, err)

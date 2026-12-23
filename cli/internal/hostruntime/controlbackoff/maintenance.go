@@ -21,11 +21,11 @@ const (
 	askAgain = 5 * time.Second
 	// maintenanceWait holds when the answer named no time, or when the server gave none at all (it is being updated).
 	maintenanceWait    = time.Minute
-	maximumWait        = time.Hour
+	maximumWait        = 5 * time.Minute
 	maintenanceTimeout = 10 * time.Second
 	maximumAnswer      = 64 << 10
-	// maintenanceProbe needs no sign-in: any answer of the server but the maintenance one says that it is over.
-	maintenanceProbe = "/v1/peer-keys"
+	// maintenanceProbe needs no sign-in. Only its 200 says that maintenance is over: another answer may come from a proxy.
+	maintenanceProbe = "/v1/client-configuration"
 )
 
 // maintenanceHold is the server's maintenance answer, repeated to every request of this computer until its Retry-After has
@@ -146,7 +146,7 @@ func (t *Transport) ask(server url.URL) bool {
 		return true
 	}
 	defer response.Body.Close()
-	return t.noteMaintenance(&server, response) || response.StatusCode >= http.StatusInternalServerError
+	return t.noteMaintenance(&server, response) || response.StatusCode != http.StatusOK
 }
 
 // noteMaintenance starts or prolongs the hold when response is the maintenance answer. The body stays readable.

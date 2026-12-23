@@ -22,7 +22,7 @@ const RecipeReachCode = "outside_recipe_reach"
 const UpdateRequiredCode = "update_required"
 
 // maximumText is the longest text of the local API, in bytes (safeText).
-const maximumText = 512
+const maximumText = 2200 // the longest maintenance text, 500 characters, and its sentence
 
 // FitText cuts text the server sent to what the local API carries.
 func FitText(text string) string {

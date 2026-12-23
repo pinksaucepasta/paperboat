@@ -127,10 +127,10 @@ func maintenanceOff(ctx context.Context, store *db.DB, directory string, stdout 
 func maintenanceStatus(ctx context.Context, store *db.DB, directory string, stdout io.Writer) error {
 	var out strings.Builder
 	file, err := maintenance.ReadFile(directory)
-	if err != nil {
-		return err
-	}
-	if file != nil {
+	switch {
+	case err != nil:
+		fmt.Fprintf(&out, "This machine is in maintenance: it has a maintenance file, or a state directory, that cannot be read (%v).\n", err)
+	case file != nil:
 		fmt.Fprintf(&out, "This machine is in maintenance by its own file since %s. End it here with: paperboat-server maintenance off\n", file.Since.Format(time.RFC3339))
 	}
 	status, err := maintenance.ReadStatus(ctx, store)

@@ -16,4 +16,5 @@ CREATE TABLE paperboat.maintenance (
 );
 
 -- +goose Down
+SET LOCAL lock_timeout = '5s';
 DROP TABLE paperboat.maintenance;

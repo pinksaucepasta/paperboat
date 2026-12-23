@@ -186,8 +186,15 @@ func TestTheFileWorksWithoutTheDatabase(t *testing.T) {
 	if removed, err := RemoveFile(dir); err != nil || !removed {
 		t.Fatalf("remove = %t, %v", removed, err)
 	}
+	// The row still names the end of a maintenance long ago.
+	if _, err = store.Pool().Exec(ctx, `UPDATE paperboat.maintenance SET ended_at=now()-interval '30 days'`); err != nil {
+		t.Fatal(err)
+	}
 	if err = s.Refresh(ctx); err != nil || on(s) {
 		t.Fatalf("without the file: on %t, %v", on(s), err)
+	}
+	if !s.Settling() {
+		t.Fatal("computers would be marked as gone right after the end of a file's maintenance")
 	}
 	// Another server, and the worker that fetches missed payments, know it from the database.
 	other := New(store, "", quiet)

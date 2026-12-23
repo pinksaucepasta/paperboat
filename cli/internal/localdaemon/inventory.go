@@ -495,13 +495,19 @@ func (i *Inventory) captivePortalBlocks(ctx context.Context, causes ...error) bo
 		return false
 	}
 	for _, cause := range causes {
-		if cause != nil && controlPlaneUnreachable(cause, i.apiHost()) {
+		if _, maintained := maintenanceRefusal(cause); cause != nil && !maintained && controlPlaneUnreachable(cause, i.apiHost()) {
 			probeCtx, cancel := context.WithTimeout(ctx, i.requestTimeout)
 			defer cancel()
 			return source.CaptivePortal(probeCtx)
 		}
 	}
 	return false
+}
+
+func maintenanceRefusal(err error) (*api.APIError, bool) {
+	var refused *api.APIError
+	ok := errors.As(err, &refused) && refused.Code == maintenance.Code
+	return refused, ok
 }
 
 func controlPlaneUnavailableHealth(current *localapi.Snapshot, now time.Time, cause error, portal bool) []localapi.HealthItem {
@@ -511,8 +517,7 @@ func controlPlaneUnavailableHealth(current *localapi.Snapshot, now time.Time, ca
 		Title:    "Control plane is unavailable",
 		Recovery: "Check network access and Paperboat authentication",
 	}
-	var refused *api.APIError
-	if errors.As(cause, &refused) && refused.Code == maintenance.Code {
+	if refused, ok := maintenanceRefusal(cause); ok {
 		details, _ := json.Marshal(refused.Details)
 		notice := maintenance.FromDetails(details)
 		return []localapi.HealthItem{healthSince(current, now, localapi.HealthItem{Code: maintenance.Code, Severity: "warning",

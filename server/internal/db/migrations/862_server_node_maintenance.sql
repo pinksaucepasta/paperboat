@@ -4,4 +4,5 @@ SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.control_server_nodes ADD COLUMN maintenance text NOT NULL DEFAULT '';
 
 -- +goose Down
+SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.control_server_nodes DROP COLUMN maintenance;

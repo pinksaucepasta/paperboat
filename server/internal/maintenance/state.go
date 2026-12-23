@@ -129,8 +129,11 @@ func (s *State) apply(r *row, file *File, fileRead bool) {
 	before, beforeFile := s.row, s.file
 	if r != nil {
 		s.row = *r
+		// The latest end counts: the row may still name an older one than the end of this machine's own file.
 		if r.endedAgo != nil {
-			s.endedAt = time.Now().Add(-*r.endedAgo)
+			if at := time.Now().Add(-*r.endedAgo); at.After(s.endedAt) {
+				s.endedAt = at
+			}
 		}
 	}
 	if fileRead {

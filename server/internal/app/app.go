@@ -1069,8 +1069,9 @@ func New(opts Options) (*App, error) {
 		return ctx.Err()
 	}), progress))
 	if stripeClient != nil {
+		catchUp := catchUpPayments(store, workspaceBilling)
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_team_billing", periodicPreviewTunnelWorker(time.Minute, func(ctx context.Context) error {
-			missed := catchUpPayments(ctx, store, workspaceBilling)
+			missed := catchUp(ctx)
 			billingContext, cancel := context.WithTimeout(ctx, opts.Config.HTTP.RequestTimeout)
 			defer cancel()
 			err := errors.Join(missed, workspaceBilling.ReconcileMemberships(billingContext, 128))

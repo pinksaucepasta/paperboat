@@ -58,9 +58,7 @@ func WriteFile(dir string, file File) error {
 	if err != nil {
 		return err
 	}
-	if err = os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("write the maintenance file: %w", err)
-	}
+	// A directory that is missing is not made here: made by another user than the server's, the server could not read it.
 	tmp, err := os.CreateTemp(dir, ".maintenance-*") // 0600
 	if err != nil {
 		return fmt.Errorf("write the maintenance file: %w", err)
