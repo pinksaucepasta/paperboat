@@ -369,10 +369,9 @@ func validate(config Config) (string, error) {
 func client(config Config) *http.Client {
 	base := config.HTTP
 	if base == nil {
-		base = &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return ErrInvalid }}
+		base = &http.Client{Transport: api.SharedTransport(), Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return ErrInvalid }}
 	}
 	copyClient := *base
-	// Without a transport of its own the client uses the process's shared one: one connection for the whole pairing.
 	copyClient.Transport = errorreport.TransportOperation(base.Transport, config.ServerURL, "machine_pairing")
 	return &copyClient
 }

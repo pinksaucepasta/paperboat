@@ -22,6 +22,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/bootstrap"
@@ -29,12 +30,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machinecontrol"
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/usermode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
-	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/machinename"
 )
 
@@ -187,7 +186,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	settingUp := newPairStep(stderr, "Setting up the machine service...")
 	settingUp.spin()
 	defer settingUp.end(false) // every early return stops this step's output
-	client, err := enrollment.NewClient(nil, 15*time.Second)
+	client, err := enrollment.NewClient(api.SharedTransport(), 15*time.Second)
 	if err != nil {
 		return failBootstrapBeforeRuntime(ctx, err, material, *stateRoot, "artifact_verification")
 	}
@@ -214,14 +213,17 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 		}
 		return failBootstrapInstallation(ctx, err, material, *stateRoot, "artifact_verification")
 	}
-	{
-		controlSource, err := machinecontrol.NewSource(machinecontrol.Config{ControlURL: material.ControlURL, StateRoot: *stateRoot, Timeout: 15 * time.Second})
-		if err != nil {
-			return fmt.Errorf("initialize machine control credential source: %w", err)
-		}
-		if _, err := controlSource.EnsureInitial(ctx); err != nil {
-			return fmt.Errorf("persist machine control credential: %w", err)
-		}
+	// ENV is set up beside the next steps; its result is shown once the machine is online.
+	environmentReady := make(chan error, 1)
+	environmentCtx, stopEnvironment := context.WithCancel(ctx)
+	defer stopEnvironment()
+	if !*enrollOnly && !NoSystemd() {
+		go func() {
+			environmentReady <- hostruntime.PreparePairEnvironment(environmentCtx, *stateRoot, material.ControlURL, api.SharedTransport())
+		}()
+	}
+	if err := ensurePairCredentials(ctx, *stateRoot, material.ControlURL); err != nil {
+		return fmt.Errorf("persist machine control credential: %w", err)
 	}
 	settingUp.end(true)
 
@@ -248,7 +250,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	paired := namedReadyMessage(pairedMessage(ctx, localdaemon.ProbeCurrentUserForUpdate), material.Alias)
 	environment := newPairStep(stderr, "Setting up encrypted environment...")
 	environment.spin()
-	environmentErr := hostruntime.PreparePairEnvironment(ctx, *stateRoot, material.ControlURL, httptransport.Default())
+	environmentErr := <-environmentReady
 	environment.endPending(environmentErr != nil) // pending ENV is not a pairing failure
 	if err := bootstrap.ClearResume(*stateRoot); err != nil {
 		return fmt.Errorf("clear completed machine enrollment resume state: %w", err)
@@ -411,7 +413,7 @@ func canonicalUserHome() (string, error) {
 }
 
 func reportInstallationFailure(ctx context.Context, material bootstrap.Material, stateRoot, stage string) error {
-	return reportInstallationFailureWithClient(ctx, material, stateRoot, stage, &http.Client{Transport: httptransport.Default(), Timeout: 5 * time.Second})
+	return reportInstallationFailureWithClient(ctx, material, stateRoot, stage, &http.Client{Transport: api.SharedTransport(), Timeout: 5 * time.Second})
 }
 
 func reportInstallationFailureWithClient(ctx context.Context, material bootstrap.Material, stateRoot, stage string, client *http.Client) (resultErr error) {
@@ -462,7 +464,7 @@ func reportInstallationFailureWithClient(ctx context.Context, material bootstrap
 }
 
 func reportInstallationFailureWithEnrollmentCredential(ctx context.Context, material bootstrap.Material, stage string) error {
-	return reportInstallationFailureWithEnrollmentCredentialClient(ctx, material, stage, &http.Client{Transport: httptransport.Default(), Timeout: 5 * time.Second})
+	return reportInstallationFailureWithEnrollmentCredentialClient(ctx, material, stage, &http.Client{Transport: api.SharedTransport(), Timeout: 5 * time.Second})
 }
 
 func reportInstallationFailureWithEnrollmentCredentialClient(ctx context.Context, material bootstrap.Material, stage string, client *http.Client) (resultErr error) {
