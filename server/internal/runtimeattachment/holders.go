@@ -68,7 +68,7 @@ SELECT names.key COLLATE "C", x.edge_node_id` + endpointCols + `
    AND (pl.user_deadline IS NULL OR pl.user_deadline>now())) names
  WHERE x.desired='active' AND r.protocol<>'private_tcp' AND (r.protocol NOT IN ('tcp','udp')
   -- the same number can be another tunnel's on a workspace's own edges: only a claim among Paperboat's edges is held here
-  OR EXISTS(SELECT 1 FROM tunnel_public_ports claim WHERE claim.port=tr.public_tcp_port AND claim.pool='global' AND claim.released_at IS NULL AND claim.tunnel_id=tr.tunnel_id))` + endpointLive
+  OR EXISTS(SELECT 1 FROM tunnel_public_ports claim WHERE claim.port=tr.public_tcp_port AND claim.pool=(SELECT t.public_port_pool FROM tunnels t WHERE t.id=tr.tunnel_id) AND claim.released_at IS NULL AND claim.tunnel_id=tr.tunnel_id))` + endpointLive
 }
 
 // keyPage is the next limit+1 distinct keys after $1 of the superset: the page's keys, and whether more follow.

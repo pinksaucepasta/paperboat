@@ -112,7 +112,7 @@ func TestPublicPortPoolsOnPostgres(t *testing.T) {
 	ok("a's number", p.add(p.ta, port))
 	ok("the same number on Paperboat's edges", p.add(p.tb, port))
 	ok("the same number on a team's own edges", errors.Join(p.edges("team", p.team, "self-hosted-only", p.teamServer), p.add(p.tteam, port)))
-	if a, b, team := p.pools(p.ta, port), p.pools(p.tb, port), p.pools(p.tteam, port); a != "account:"+p.a || b != "global" || team != "team:"+p.team {
+	if a, b, team := p.pools(p.ta, port), p.pools(p.tb, port), p.pools(p.tteam, port); a != "account:"+p.a || b != "paperboat-1" || team != "team:"+p.team {
 		t.Fatalf("pools: a %q, b %q, team %q", a, b, team)
 	}
 
@@ -141,7 +141,7 @@ func TestPublicPortPoolsOnPostgres(t *testing.T) {
 	// Back to Paperboat's edges: the number moves whole, and the own pools let go of it (held for its owner).
 	p.drop(p.tb)
 	ok("to Paperboat's edges once the number is free there", p.edges("account", p.a, "managed-only"))
-	if got := p.pools(p.ta, port); got != "global" {
+	if got := p.pools(p.ta, port); got != "paperboat-1" {
 		t.Fatalf("pools after the change: %q", got)
 	}
 	if err := p.add(p.tb, port); !portRefused(err) {
@@ -169,6 +169,17 @@ func TestPublicPortPoolsOnPostgres(t *testing.T) {
 	p.must(`UPDATE paperboat.tunnel_public_ports SET released_at=now()-interval '25 hours' WHERE tunnel_id=$1 AND released_at IS NOT NULL`, p.ta)
 	if n := free(p.tteam, port); n == nil || *n != port {
 		t.Fatalf("another pool's number is the only one left: %v", n)
+	}
+
+	// A second pool of Paperboat's: the same number again, and the tunnel is still in that pool after its own edges and back.
+	p.must(`UPDATE paperboat.tunnels SET public_port_pool='paperboat-2' WHERE id=$1`, p.tb)
+	if n := free(p.tb, port); n == nil || *n != port {
+		t.Fatalf("the second pool's number: %v", n)
+	}
+	ok("the number in the second pool", p.add(p.tb, port))
+	ok("to own edges and back", errors.Join(p.edges("account", p.b, "self-hosted-only"), p.edges("account", p.b, "managed-only")))
+	if a, b := p.pools(p.ta, port), p.pools(p.tb, port); a != "paperboat-1" || b != "paperboat-2" {
+		t.Fatalf("two of Paperboat's pools: a %q, b %q", a, b)
 	}
 }
 

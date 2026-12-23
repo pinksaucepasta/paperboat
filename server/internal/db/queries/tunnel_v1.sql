@@ -5,7 +5,7 @@
 -- One page of the tunnels the account may manage (manageable_tunnel_ids, migration 174).
 SELECT c.id, c.account_id, c.name, c.desired_state, c.access_mode, c.generation, c.stable_endpoint_id, c.stable_endpoint,
        c.created_by_host_id, c.created_by_actor_id, c.expires_at, c.summary_code, c.summary_transitioned_at, c.created_at,
-       c.updated_at, c.deleted_at, c.access_generation, c.owner_team_id
+       c.updated_at, c.deleted_at, c.access_generation, c.owner_team_id, c.public_port_pool
 FROM tunnels AS c
 WHERE c.id IN (SELECT paperboat.manageable_tunnel_ids(sqlc.arg(account_id)::text, sqlc.arg(workspace_set)::boolean, sqlc.narg(workspace_team_id)::text,
   sqlc.arg(q)::text, sqlc.arg(state)::text, sqlc.arg(owner)::text, sqlc.arg(machine_id)::text,

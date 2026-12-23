@@ -70173,7 +70173,7 @@
         "x-operator-capability": "operations",
         "responses": {
           "200": {
-            "description": "The latest report of each source; a source that never reported is absent.",
+            "description": "The latest report of each source; a source that never reported is absent. The server adds ports: how full each pool of Paperboat's public port numbers is.",
             "content": {
               "application/json": {
                 "schema": {
@@ -70203,7 +70203,7 @@
                             "properties": {
                               "source": {
                                 "type": "string",
-                                "pattern": "^(hosts|canary|deploy)$"
+                                "pattern": "^(hosts|canary|deploy|ports)$"
                               },
                               "payload": {
                                 "type": "object",

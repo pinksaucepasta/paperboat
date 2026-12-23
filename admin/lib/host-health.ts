@@ -3,6 +3,7 @@ import type { Data } from "@/lib/api"
 export type Level = "normal" | "warning" | "critical"
 export type HostResource = { percent: number; level: Level }
 export type HostsPayload = { hosts: Record<string, { resources: Record<string, HostResource>; unreachable: boolean }>; stale_after_seconds: number }
+export type PortsPayload = { pools: Record<string, HostResource> }
 export type CanaryStep = { step: string; ok: boolean; error: string }
 export type CanaryRun = { started: string; finished: string; ok: boolean; steps: CanaryStep[] }
 export type DeployPayload = { rolled_back: boolean; kept_migrated: boolean; what: string; reason?: string; deploy_failed?: boolean; green_after?: boolean; rollback_ok?: boolean; at?: string }
@@ -19,15 +20,20 @@ const text = (v: unknown, max = 300) => (typeof v === "string" ? v.slice(0, max)
 const when = (v: unknown) => (typeof v === "string" && Number.isFinite(Date.parse(v)) ? v : undefined)
 const LEVELS = ["normal", "warning", "critical"]
 
+function resourceLevels(v: unknown): Record<string, HostResource> {
+  const resources: Record<string, HostResource> = {}
+  for (const [key, r] of Object.entries(rec(v))) {
+    const x = rec(r)
+    if (typeof x.percent === "number" && Number.isFinite(x.percent) && LEVELS.includes(x.level as string)) resources[key] = { percent: Math.min(100, Math.max(0, x.percent)), level: x.level as Level }
+  }
+  return resources
+}
+
 function hostsPayload(p: Record<string, unknown>): HostsPayload {
   const hosts: HostsPayload["hosts"] = {}
   for (const [name, raw] of Object.entries(rec(p.hosts))) {
-    const h = rec(raw), resources: Record<string, HostResource> = {}
-    for (const [key, r] of Object.entries(rec(h.resources))) {
-      const x = rec(r)
-      if (typeof x.percent === "number" && Number.isFinite(x.percent) && LEVELS.includes(x.level as string)) resources[key] = { percent: Math.min(100, Math.max(0, x.percent)), level: x.level as Level }
-    }
-    hosts[name] = { resources, unreachable: h.unreachable === true }
+    const h = rec(raw)
+    hosts[name] = { resources: resourceLevels(h.resources), unreachable: h.unreachable === true }
   }
   return { hosts, stale_after_seconds: staleAfter(p) }
 }
@@ -53,7 +59,7 @@ function deployPayload(p: Record<string, unknown>): DeployPayload {
     green_after: flag(p.green_after), rollback_ok: flag(p.rollback_ok), at: when(p.at) }
 }
 
-const NORMALIZE = { hosts: hostsPayload, canary: canaryPayload, deploy: deployPayload } as const
+const NORMALIZE = { hosts: hostsPayload, canary: canaryPayload, deploy: deployPayload, ports: (p: Record<string, unknown>): PortsPayload => ({ pools: resourceLevels(p.pools) }) } as const
 
 /** The report of one source, typed. The server stores whatever the reporter sent (one token writes all three sources), so the payload is
  *  rebuilt field by field: anything that is not the expected shape is dropped or defaulted, and nothing a reporter sends can throw in the panel. */
@@ -81,6 +87,8 @@ export function openAlerts(reports: Reports | undefined, now: number): Alert[] {
       if (r.level !== "normal") alerts.push({ id: `${host}:${name}`, level: r.level, title: `${host} ${name} ${r.level}`, body: `${name} is at ${r.percent}% of this host's capacity.` })
     }
   }
+  for (const [pool, r] of Object.entries(pick(reports, "ports")?.payload.pools ?? {}))
+    if (r.level !== "normal") alerts.push({ id: `ports:${pool}`, level: r.level, title: `Public port numbers ${r.level} (${pool})`, body: `${r.percent}% of this pool's TCP and UDP port numbers are in use. When it is full, no new TCP or UDP tunnel can start on our edges.` })
   if (canary && isStale(canary, now)) alerts.push({ id: "canary-stale", level: "critical", title: "The production canary is not reporting", body: "No canary result has arrived.", since: canary.reported_at })
   if (canary?.payload.red) {
     for (const [step, runs] of Object.entries(canary.payload.failing)) {

@@ -6733,6 +6733,7 @@ runtime_api_min
 runtime_attachment
 runtime_base_domain
 runtime_carrier_ended
+runtime_carrier_moved
 runtime_carrier_stale
 runtime_carrier_unavailable
 runtime_ciphertext
@@ -8076,6 +8077,8 @@ tunnel_origin_unreachable
 tunnel_paused
 tunnel_pending
 tunnel_private_tcp
+tunnel_public_ports
+tunnel_public_ports_owner
 tunnel_routes
 tunnel_routes_id_tunnel_unique
 tunnel_routes_public_listener_capacity_check

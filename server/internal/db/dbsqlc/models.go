@@ -3391,6 +3391,7 @@ type Tunnel struct {
 	DeletedAt             sql.NullTime
 	AccessGeneration      int64
 	OwnerTeamID           sql.NullString
+	PublicPortPool        string
 }
 
 type TunnelAddressHold struct {
