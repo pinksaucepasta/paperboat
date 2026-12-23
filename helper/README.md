@@ -54,14 +54,19 @@ PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=/root/secrets/s3-secret
 - **Secrets** (the server reads each as `NAME` or `NAME_FILE`): give the value inline or a file path. Either way pbh
   copies the value owner-only into `/var/lib/paperboat-selfhost/server/secrets` and passes the server only its path,
   so no secret is in the container's environment or on a command line.
-- **pbh's own settings** are refused in the file: `PAPERBOAT_ENV`, `PAPERBOAT_HTTP_ADDRESS`,
-  `PAPERBOAT_STATE_DIRECTORY`, `PAPERBOAT_RELEASE_BASE_URL`, `PAPERBOAT_RELEASE_DIRECTORY`,
+- **What pbh sets itself** is refused in the file: `PAPERBOAT_ENV`, `PAPERBOAT_HTTP_ADDRESS`,
+  `PAPERBOAT_STATE_DIRECTORY`, `PAPERBOAT_RELEASE_DIRECTORY`,
   `PAPERBOAT_TRUSTED_PROXY_CIDRS` and `PAPERBOAT_SENTRY_ENABLED` (on only when the file gives `PAPERBOAT_SENTRY_DSN`,
-  your own Sentry or GlitchTip). A name the server does not read is refused too, so a typo stops the install.
+  your own Sentry or GlitchTip). A name neither pbh nor
+  the server image reads is refused too, so a typo stops there; pbh asks the image (`paperboat-server settings`).
+- **Another server image:** `PAPERBOAT_SERVER_IMAGE` names it without a version; it must be one this release lists, and
+  the version always comes from that signed list. `PAPERBOAT_REGISTRY_USER` and `PAPERBOAT_REGISTRY_TOKEN` (or `_FILE`)
+  sign in to a private registry for the download only; the login never joins the machine's Docker login.
+- **`PAPERBOAT_RELEASE_CHANNEL=next`** makes `pbh update` find releases before they are stable.
 - **Checked before anything changes:** the new server image checks the whole file with the database
   (`paperboat-server schema`); a missing or invalid setting stops there with the server's own message.
-- `PAPERBOAT_DOMAIN` is kept for good: the API answers on `api.<domain>`, release
-  downloads on `get.<domain>`, and Caddy takes their certificates with that email. Both names must resolve to the
+- `PAPERBOAT_DOMAIN` is kept for good: the API answers on `api.<domain>`, and
+  Caddy takes its certificate with that email. The name must resolve to the
   host and ports 80 and 443 be open to the internet (Let's Encrypt connects to them).
 - To change a setting, edit the file and run `pbh apply`. Secrets the file no longer names are deleted before the new
   server starts (a failed upgrade puts them back). pbh itself keeps your comments when it writes a setting.
@@ -132,7 +137,7 @@ Run `pbh help` for the list and `pbh <command> --help` for flags and examples.
 | `pbh logs [--follow] [relay\|edge]` | Show the relay and edge container logs, bounded by `--lines` and `--since`. |
 | `pbh journal [server\|edge\|relay]` | Size the host journal that keeps the logs (`PAPERBOAT_LOG_MAX_SIZE`, default 32G; `PAPERBOAT_LOG_KEEP_FREE`, default 10G); install runs it too. Named a component, print its Docker logging as JSON. |
 | `pbh restart [relay\|edge]` | Restart the service, or only the relay or the edge. |
-| `pbh update` | Update to the latest (or `--to`) signed release (the dashboard's Update button runs the same steps); shows current → target, asks to confirm, rolls back on failure. On a server: the upgrade above; `--server-image`, `--abort`. |
+| `pbh update` | Update to the newest signed release on a server, to the version its server runs on a node, or to `--to`; every stable version stays installable (the dashboard's Update button runs the same steps); shows current → target, asks to confirm, rolls back on failure. On a server: the upgrade above; `--server-image`, `--abort`. |
 | `pbh doctor` | Check that the host can serve public tunnel ports (firewall, connection limits, reachability from the control plane). |
 | `pbh uninstall` | Remove the service and containers, keeping identity and configuration unless you confirm deleting them. |
 | `pbh serve` | Run the node in the foreground; the systemd unit runs this. |

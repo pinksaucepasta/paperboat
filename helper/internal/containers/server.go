@@ -61,9 +61,6 @@ type ServerConfig struct {
 	BehindEdge bool `json:"behind_edge,omitempty"`
 }
 
-// Hosts are the names the proxy serves.
-func (c ServerConfig) Hosts() []string { return []string{c.APIHost(), c.DownloadHost()} }
-
 // localHTTPS is where the proxy listens behind the edge.
 var localHTTPS = net.JoinHostPort("127.0.0.1", strconv.Itoa(edgeports.LocalHTTPS))
 
@@ -113,8 +110,19 @@ func caddyfilePath(dir string) string { return filepath.Join(dir, "server", "Cad
 // APIHost is the public name of the server's API under the base domain (the server derives the same name).
 func (c ServerConfig) APIHost() string { return "api." + c.Domain }
 
-// DownloadHost serves the installer and release metadata (the server's derived release base URL).
-func (c ServerConfig) DownloadHost() string { return "get." + c.Domain }
+// Hosts are the names the proxy serves. get.<domain> hands out the installer and the signed releases: only Paperboat's own
+// server, where the release workflow publishes them, has it. Every other installation gets releases from there.
+func (c ServerConfig) Hosts() []string {
+	if publishesReleases() {
+		return []string{c.APIHost(), "get." + c.Domain}
+	}
+	return []string{c.APIHost()}
+}
+
+func publishesReleases() bool {
+	info, err := os.Stat(filepath.Join(ReleasesRoot, "current", "tuf"))
+	return err == nil && info.IsDir()
+}
 
 // ReleasesRoot is the host directory the release workflow publishes the signed TUF origin into
 // (.github/workflows/release.yml, as releases/current, swapped atomically). The server and the proxy mount the parent,
@@ -269,11 +277,10 @@ func serverEnvironment(dir string, c ServerConfig, address string, in ServerInpu
 		"PAPERBOAT_ENV=production",
 		"PAPERBOAT_HTTP_ADDRESS=" + address,
 		"PAPERBOAT_STATE_DIRECTORY=" + serverDataDir(dir),
-		"PAPERBOAT_RELEASE_BASE_URL=https://" + c.DownloadHost(), // the host Caddy serves the signed origin on
 	}
 	// The signed origin the release workflow publishes (/tuf metadata, client update floors), mounted read-only. Only
 	// once one is published (production): a self-hosted server has none, and would report its metadata unreadable.
-	if info, err := os.Stat(filepath.Join(ReleasesRoot, "current", "tuf")); err == nil && info.IsDir() {
+	if publishesReleases() {
 		env = append(env, "PAPERBOAT_RELEASE_DIRECTORY="+releasesInContainer+"/current")
 	}
 	// The proxy is pbh's own Caddy on loopback and it replaces X-Forwarded-For with its direct peer (no trusted_proxies),
@@ -374,10 +381,10 @@ log edge_control {
 }
 `
 
-// caddyfile is the proxy's whole configuration: automatic HTTPS (HTTP-01/TLS-ALPN, so both names must resolve to this
-// host) for the API, forwarded to the server on loopback, and for the download host, whose signed release targets
-// come straight from the published origin. Long edge streams outlive a reload, and Caddy drops an idle upstream
-// connection before the server's 60 s idle timeout does (deploy/test_proxy_keepalive.py).
+// caddyfile is the proxy's whole configuration: automatic HTTPS (HTTP-01/TLS-ALPN, so the names must resolve to this
+// host) for the API, forwarded to the server on loopback, and where releases are published (Hosts) for the download host,
+// whose signed release targets come straight from the published origin. Long edge streams outlive a reload, and Caddy
+// drops an idle upstream connection before the server's 60 s idle timeout does (deploy/test_proxy_keepalive.py).
 func caddyfile(c ServerConfig, route serverRoute) string {
 	upstream := strings.ReplaceAll(route.upstream(), "\n", "\n\t")
 	api := strings.ReplaceAll(apiRules, "\n", "\n\t") + upstream
@@ -403,13 +410,11 @@ func caddyfile(c ServerConfig, route serverRoute) string {
 		}
 	}`, edgeports.LocalHTTPS)
 	}
-	return fmt.Sprintf(`{
-	%s
-}
-%s {
-	%s
-}
-%s {
+	file := fmt.Sprintf("{\n\t%s\n}\n%s {\n\t%s\n}\n", global, c.APIHost(), api)
+	if !publishesReleases() {
+		return file
+	}
+	return file + fmt.Sprintf(`%s {
 	@targets path /tuf/targets/*
 	handle @targets {
 		root * %s/current
@@ -420,5 +425,5 @@ func caddyfile(c ServerConfig, route serverRoute) string {
 		%s
 	}
 }
-`, global, c.APIHost(), api, c.DownloadHost(), releasesInContainer, strings.ReplaceAll(upstream, "\n", "\n\t"))
+`, c.Hosts()[1], releasesInContainer, strings.ReplaceAll(upstream, "\n", "\n\t"))
 }

@@ -10,16 +10,14 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"syscall"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/selfupdate"
-	"github.com/pinksaucepasta/paperboat/shared/tufroot"
 )
 
-// updateCommand is `pbh update`: it finds the newest signed release (or the one --to names), shows current → target,
+// updateCommand is `pbh update`: it finds the version to run (wantedVersion, or the one --to names), shows current → target,
 // asks on a terminal, then runs the same steps as the console's Update button (updateStepsFor + runUpdate), including
 // the rollback. On a server installation the install it runs rolls the new server out beside the serving one
 // (containers.UpgradeRequest); --server-image names a build that is not a signed release, and --abort sends a
@@ -28,7 +26,7 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("update", flag.ContinueOnError)
 	dir := fs.String("state-dir", defaultState, "installation state directory")
 	yes := fs.Bool("yes", false, "update without asking")
-	target := fs.String("to", "", "the signed release VERSION to update to (default: the newest; an older one goes back)")
+	target := fs.String("to", "", "the signed release VERSION to update to (default: the newest on a server's machine, the server's own version on a node; an older one goes back)")
 	serverImage := fs.String("server-image", "", "server installations: roll out this server image, a build that is not a signed release")
 	abort := fs.Bool("abort", false, "server installations: stop the running upgrade; every request goes back to the serving server")
 	addUpgradeFlags(fs)
@@ -74,16 +72,16 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 			return err
 		}
 	}
-	feed, err := installationFeed(*dir)
+	feed, err := defaultFeed()
 	if err != nil {
 		return err
 	}
 	if *target == "" {
 		check, cancel := context.WithTimeout(ctx, time.Minute)
-		latest, err := selfupdate.Latest(check, feed.url, tufroot.TrustedRoot, filepath.Join(*dir, "update", "tuf"), runtime.GOARCH, feed.client)
+		latest, err := wantedVersion(check, feed, *dir)
 		cancel()
 		if err != nil {
-			return withMessage("could not find the latest signed release; check this host's network and retry", err)
+			return err
 		}
 		if latest == version || selfupdate.Newer(version, latest) {
 			if len(install) == 0 {
