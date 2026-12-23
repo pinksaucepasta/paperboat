@@ -25,6 +25,7 @@ import android.widget.OverScroller
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 // JetBrains Mono ships as app assets (assets/fonts); the system monospace face is the fallback.
 private class TerminalTypefaces(context: Context) {
@@ -32,6 +33,15 @@ private class TerminalTypefaces(context: Context) {
   val bold: Typeface = load(context, "Bold", Typeface.BOLD)
   val italic: Typeface = load(context, "Italic", Typeface.ITALIC)
   val boldItalic: Typeface = load(context, "BoldItalic", Typeface.BOLD_ITALIC)
+
+  fun of(flags: Int): Typeface {
+    val italic = flags and TerminalCanvasView.FLAG_ITALIC != 0
+    return if (flags and TerminalCanvasView.FLAG_BOLD != 0) {
+      if (italic) boldItalic else bold
+    } else {
+      if (italic) this.italic else regular
+    }
+  }
 
   private fun load(context: Context, name: String, style: Int): Typeface =
     try {
@@ -59,7 +69,8 @@ internal interface TerminalSelectionDelegate {
 }
 
 // Adapted from T3 Code (MIT): apps/mobile/modules/t3-terminal/android/src/main/java/expo/modules/t3terminal/TerminalCanvasView.kt
-// Changes: JetBrains Mono assets instead of ReactFontManager, theme selection color, pinch-to-zoom.
+// Changes: JetBrains Mono assets instead of ReactFontManager, theme selection color, pinch-to-zoom, cells on whole pixels,
+// TerminalGlyphs.
 internal class TerminalCanvasView(context: Context) : View(context) {
   companion object {
     const val FLAG_BOLD = 1 shl 0
@@ -84,7 +95,8 @@ internal class TerminalCanvasView(context: Context) : View(context) {
 
   private val typefaces = TerminalTypefaces(context)
   private val gestureDetector = GestureDetector(context, TerminalGestureListener())
-  private val contentPadding = 8f * density
+  private val contentPadding = (8f * density).roundToInt().toFloat()
+  private val glyphs = TerminalGlyphs()
   private var frame: TerminalFrame? = null
   private var scrollRemainder = 0f
   private val scroller = OverScroller(context)
@@ -324,7 +336,21 @@ internal class TerminalCanvasView(context: Context) : View(context) {
     return min(1f, min(usableWidth() / (shown.cols * cellWidthPx), usableHeight(coveredPx) / (shown.rows * cellHeightPx)))
   }
 
-  @Suppress("NestedBlockDepth", "ComplexCondition")
+  /**
+   * Where each cell is drawn. Its edges are whole pixels, also when a hosted grid's cells are not: neighbours share an
+   * edge, so nothing shows between them. [cell] is reused, for a screen is thousands of cells a frame.
+   */
+  private inner class Cells(private val width: Float, private val height: Float) {
+    private val cell = Rect()
+
+    fun x(column: Int): Int = (contentPadding + column * width).roundToInt()
+
+    fun y(row: Int): Int = (contentPadding + row * height).roundToInt()
+
+    fun at(column: Int, row: Int): Rect = cell.apply { set(x(column), y(row), x(column + 1), y(row + 1)) }
+  }
+
+  @Suppress("ComplexCondition")
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
     val currentFrame = frame
@@ -341,33 +367,14 @@ internal class TerminalCanvasView(context: Context) : View(context) {
       height - contentPadding,
     )
     val scale = hostedScale(currentFrame)
-    if (scale < 1f) canvas.scale(scale, scale, contentPadding, contentPadding)
-
+    paint.textSize = fontSizeSp * scaledDensity * scale
+    val cells = Cells(cellWidthPx * scale, cellHeightPx * scale)
+    drawBackgrounds(canvas, currentFrame, cells)
+    // After every background: a wide character and an italic one reach into the next cell.
     for (row in 0 until currentFrame.rows) {
-      val top = contentPadding + row * cellHeightPx
-      val bottom = top + cellHeightPx
       for (column in 0 until currentFrame.cols) {
         val index = row * currentFrame.cols + column
-        val left = contentPadding + column * cellWidthPx
-        val right = left + cellWidthPx
-        val background = currentFrame.cellBackgrounds[index]
-        val flags = currentFrame.cellFlags[index]
-        paint.style = Paint.Style.FILL
-        paint.color = if (flags and FLAG_SELECTED != 0) {
-          selectionColor
-        } else {
-          background
-        }
-        if (paint.color != currentFrame.background || flags and FLAG_SELECTED != 0) {
-          canvas.drawRect(left, top, right + 0.5f, bottom + 0.5f, paint)
-        }
-
-        val text = currentFrame.cellText[index]
-        if (text.isNotEmpty() && flags and FLAG_INVISIBLE == 0) {
-          configureTextPaint(flags, currentFrame.cellForegrounds[index])
-          canvas.drawText(text, left, top + baselineOffsetPx, paint)
-          drawOverline(canvas, flags, left, top, right)
-        }
+        drawCell(canvas, currentFrame, index, currentFrame.cellForegrounds[index], cells.at(column, row))
       }
     }
 
@@ -375,10 +382,61 @@ internal class TerminalCanvasView(context: Context) : View(context) {
       currentFrame.cursorX in 0 until currentFrame.cols &&
       currentFrame.cursorY in 0 until currentFrame.rows
     ) {
-      drawCursor(canvas, currentFrame)
+      drawCursor(canvas, currentFrame, cells)
     }
     canvas.restore()
     drawSelectionHandles(canvas)
+  }
+
+  /** Cells of one colour side by side are one rectangle. */
+  private fun drawBackgrounds(canvas: Canvas, shown: TerminalFrame, cells: Cells) {
+    fun colorAt(index: Int): Int =
+      if (shown.cellFlags[index] and FLAG_SELECTED != 0) selectionColor else shown.cellBackgrounds[index]
+
+    paint.style = Paint.Style.FILL
+    for (row in 0 until shown.rows) {
+      var start = 0
+      while (start < shown.cols) {
+        val color = colorAt(row * shown.cols + start)
+        var end = start + 1
+        while (end < shown.cols && colorAt(row * shown.cols + end) == color) end += 1
+        if (color != shown.background) {
+          paint.color = color
+          canvas.drawRect(cells.x(start).toFloat(), cells.y(row).toFloat(), cells.x(end).toFloat(), cells.y(row + 1).toFloat(), paint)
+        }
+        start = end
+      }
+    }
+  }
+
+  private fun drawCell(canvas: Canvas, shown: TerminalFrame, index: Int, color: Int, cell: Rect) {
+    val text = shown.cellText[index]
+    val flags = shown.cellFlags[index]
+    if (text.isEmpty() || flags and FLAG_INVISIBLE != 0) return
+    paint.style = Paint.Style.FILL
+    paint.color = color
+    val glyph = glyphs.mask(text, cell.width(), cell.height(), bold = flags and FLAG_BOLD != 0)
+    val baseline = cell.top + (baselineOffsetPx * cell.height() / cellHeightPx).roundToInt()
+    if (glyph != null) {
+      canvas.drawBitmap(glyph, cell.left.toFloat(), cell.top.toFloat(), paint)
+    } else if (text != " ") {
+      paint.typeface = typefaces.of(flags)
+      canvas.drawText(text, cell.left.toFloat(), baseline.toFloat(), paint)
+    }
+    drawLines(canvas, flags, cell, baseline)
+  }
+
+  /** Under, through and over the text, from edge to edge so that they do not break between cells. */
+  private fun drawLines(canvas: Canvas, flags: Int, cell: Rect, baseline: Int) {
+    if (flags and (FLAG_UNDERLINE or FLAG_STRIKETHROUGH or FLAG_OVERLINE) == 0) return
+    val thickness = max(1, (paint.textSize / 18f).roundToInt())
+
+    fun line(top: Int) =
+      canvas.drawRect(cell.left.toFloat(), top.toFloat(), cell.right.toFloat(), (top + thickness).toFloat(), paint)
+
+    if (flags and FLAG_UNDERLINE != 0) line(min(baseline + 2 * thickness, cell.bottom - thickness))
+    if (flags and FLAG_STRIKETHROUGH != 0) line(baseline - (paint.textSize * 0.3f).roundToInt())
+    if (flags and FLAG_OVERLINE != 0) line(cell.top)
   }
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -422,66 +480,41 @@ internal class TerminalCanvasView(context: Context) : View(context) {
   private fun updateCellMetrics() {
     paint.textSize = fontSizeSp * scaledDensity
     paint.typeface = typefaces.regular
-    cellWidthPx = ceil(paint.measureText("M").toDouble()).toFloat().coerceAtLeast(1f)
+    // The console's cell (wterm.js _measureCharSize, _setRowHeight): the letter's width to the nearest pixel, 1.2 em high.
+    cellWidthPx = paint.measureText("M").roundToInt().toFloat().coerceAtLeast(1f)
     val metrics = paint.fontMetrics
     val glyphHeight = metrics.descent - metrics.ascent
-    cellHeightPx = ceil((glyphHeight * 1.12f).toDouble()).toFloat().coerceAtLeast(1f)
-    baselineOffsetPx = (cellHeightPx - glyphHeight) / 2f - metrics.ascent
+    cellHeightPx = ceil(paint.textSize * 1.2f).coerceAtLeast(1f)
+    baselineOffsetPx = ((cellHeightPx - glyphHeight) / 2f - metrics.ascent).roundToInt().toFloat()
     onCellMetricsChanged?.invoke()
     invalidate()
   }
 
-  private fun configureTextPaint(flags: Int, color: Int) {
-    val bold = flags and FLAG_BOLD != 0
-    val italic = flags and FLAG_ITALIC != 0
-    paint.typeface = when {
-      bold && italic -> typefaces.boldItalic
-      bold -> typefaces.bold
-      italic -> typefaces.italic
-      else -> typefaces.regular
-    }
-    paint.textSize = fontSizeSp * scaledDensity
-    paint.color = color
+  private fun drawCursor(canvas: Canvas, currentFrame: TerminalFrame, cells: Cells) {
+    val index = currentFrame.cursorY * currentFrame.cols + currentFrame.cursorX
+    val text = currentFrame.cellText[index]
+    val cell = cells.at(currentFrame.cursorX, currentFrame.cursorY)
+    val covered = Rect(cell)
+    paint.typeface = typefaces.regular
+    // The frame does not say which characters are two cells wide; the font does.
+    if (paint.measureText(text) > cell.width() * 1.5f) covered.right += cell.width()
+    val thickness = max(2f * density, 2f).roundToInt()
     paint.style = Paint.Style.FILL
-    paint.isUnderlineText = flags and FLAG_UNDERLINE != 0
-    paint.isStrikeThruText = flags and FLAG_STRIKETHROUGH != 0
-  }
-
-  private fun drawCursor(canvas: Canvas, currentFrame: TerminalFrame) {
-    val left = contentPadding + currentFrame.cursorX * cellWidthPx
-    val top = contentPadding + currentFrame.cursorY * cellHeightPx
-    val right = left + cellWidthPx
-    val bottom = top + cellHeightPx
     paint.color = currentFrame.cursorColor
-    paint.isUnderlineText = false
-    paint.isStrikeThruText = false
     when (currentFrame.cursorStyle) {
-      0 -> canvas.drawRect(left, top, left + max(2f * density, 2f), bottom, paint)
-      2 -> canvas.drawRect(left, bottom - max(2f * density, 2f), right, bottom, paint)
+      0 -> covered.right = covered.left + thickness
+      2 -> covered.top = covered.bottom - thickness
       3 -> {
+        val line = max(density, 1f).roundToInt()
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = max(density, 1f)
-        canvas.drawRect(left, top, right, bottom, paint)
-      }
-      else -> {
-        paint.style = Paint.Style.FILL
-        canvas.drawRect(left, top, right, bottom, paint)
-        val index = currentFrame.cursorY * currentFrame.cols + currentFrame.cursorX
-        val text = currentFrame.cellText[index]
-        val flags = currentFrame.cellFlags[index]
-        if (text.isNotEmpty() && flags and FLAG_INVISIBLE == 0) {
-          configureTextPaint(flags, currentFrame.background)
-          canvas.drawText(text, left, top + baselineOffsetPx, paint)
-          drawOverline(canvas, flags, left, top, right)
-        }
+        paint.strokeWidth = line.toFloat()
+        val inset = line / 2f // inside the cell, on whole pixels
+        canvas.drawRect(covered.left + inset, covered.top + inset, covered.right - inset, covered.bottom - inset, paint)
+        return
       }
     }
-  }
-
-  private fun drawOverline(canvas: Canvas, flags: Int, left: Float, top: Float, right: Float) {
-    if (flags and FLAG_OVERLINE != 0) {
-      canvas.drawRect(left, top + 1f, right, top + max(2f, density), paint)
-    }
+    canvas.drawRect(covered, paint)
+    if (currentFrame.cursorStyle != 0 && currentFrame.cursorStyle != 2) drawCell(canvas, currentFrame, index, currentFrame.background, cell)
   }
 
   private fun columnAt(px: Float): Int {
