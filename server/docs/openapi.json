@@ -12908,6 +12908,10 @@
               "token_id": {
                 "type": "string",
                 "description": "The API token or the AI agent's connection the person acted through."
+              },
+              "display_name": {
+                "type": "string",
+                "description": "What the person is called now; left out when they gave no name."
               }
             },
             "required": [
@@ -12927,6 +12931,10 @@
               },
               "name": {
                 "type": "string"
+              },
+              "display_name": {
+                "type": "string",
+                "description": "For a person, whose name is the e-mail: what they are called now."
               }
             },
             "required": [
@@ -12989,6 +12997,10 @@
                 },
                 "name": {
                   "type": "string"
+                },
+                "display_name": {
+                  "type": "string",
+                  "description": "For a person, whose name is the e-mail: what they are called now."
                 }
               },
               "required": [
@@ -16629,6 +16641,10 @@
               "token_id": {
                 "type": "string",
                 "description": "The API token or the AI agent's connection the person acted through."
+              },
+              "display_name": {
+                "type": "string",
+                "description": "What the person is called now; left out when they gave no name."
               }
             },
             "required": [
@@ -16648,6 +16664,10 @@
               },
               "name": {
                 "type": "string"
+              },
+              "display_name": {
+                "type": "string",
+                "description": "For a person, whose name is the e-mail: what they are called now."
               }
             },
             "required": [
@@ -16710,6 +16730,10 @@
                 },
                 "name": {
                   "type": "string"
+                },
+                "display_name": {
+                  "type": "string",
+                  "description": "For a person, whose name is the e-mail: what they are called now."
                 }
               },
               "required": [
@@ -47846,7 +47870,7 @@
             "operatorCookie": []
           }
         ],
-        "x-operator-capability": "support",
+        "x-operator-capability": "billing",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
       }
     },
@@ -47958,7 +47982,7 @@
             "operatorCookie": []
           }
         ],
-        "x-operator-capability": "support",
+        "x-operator-capability": "operations",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
       }
     },
@@ -67227,7 +67251,7 @@
             "operatorCookie": []
           }
         ],
-        "x-operator-capability": "support",
+        "x-operator-capability": "machines",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
       }
     },
@@ -67320,7 +67344,7 @@
             "operatorCookie": []
           }
         ],
-        "x-operator-capability": "support",
+        "x-operator-capability": "machines",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
       }
     },
@@ -70143,7 +70167,7 @@
             "operatorCookie": []
           }
         ],
-        "x-operator-capability": "support",
+        "x-operator-capability": "operations",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
       }
     },
@@ -71553,7 +71577,7 @@
             "operatorCookie": []
           }
         ],
-        "x-operator-capability": "support",
+        "x-operator-capability": "machines",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
       }
     },
@@ -71666,7 +71690,7 @@
             "operatorCookie": []
           }
         ],
-        "x-operator-capability": "support",
+        "x-operator-capability": "admin",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
       }
     },
@@ -71901,7 +71925,7 @@
             "operatorCookie": []
           }
         ],
-        "x-operator-capability": "support",
+        "x-operator-capability": "operations",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
       }
     },
@@ -72019,7 +72043,7 @@
             "operatorCookie": []
           }
         ],
-        "x-operator-capability": "support",
+        "x-operator-capability": "operations",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
       }
     },

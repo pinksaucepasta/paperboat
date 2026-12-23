@@ -88,12 +88,12 @@ func auditRead(ctx context.Context, tx *db.Tx, target string) (read audit.Read, 
 	return read, nil
 }
 
-// auditSubjects is what a word typed into the log may mean: the id, address or IP range itself, the person or operator with
-// that e-mail, and the teams and machines with that name. A plan's events name its owner as personal:<id> or team:<id>.
+// auditSubjects is what a word typed into the log may mean: the id, address or IP range itself, the person with that
+// e-mail or name, the operator with that e-mail, and the teams and machines with that name. A plan's events name its owner as personal:<id> or team:<id>.
 func auditSubjects(ctx context.Context, tx *db.Tx, word string) ([]string, error) {
 	rows, err := tx.Query(ctx, `SELECT i FROM (SELECT $1::text AS i UNION SELECT 'personal:'||$1 UNION SELECT 'team:'||$1
  UNION SELECT id FROM operator_accounts WHERE lower(email)=lower($1)
- UNION (SELECT unnest(ARRAY[id,'personal:'||id]) FROM users WHERE primary_email ILIKE $2 ESCAPE '\' LIMIT 10)
+ UNION (SELECT unnest(ARRAY[id,'personal:'||id]) FROM users WHERE primary_email ILIKE $2 ESCAPE '\' OR display_name ILIKE $2 ESCAPE '\' LIMIT 10)
  UNION (SELECT unnest(ARRAY[team_id,'team:'||team_id]) FROM teams WHERE display_name ILIKE $2 ESCAPE '\' LIMIT 10)
  UNION (SELECT id FROM user_machines WHERE alias ILIKE $2 ESCAPE '\' LIMIT 10)) x`, word, literal(word))
 	if err != nil {

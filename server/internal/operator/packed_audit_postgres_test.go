@@ -40,7 +40,7 @@ func TestOperatorAuditReadsReachPackedEvents(t *testing.T) {
 	}
 	exec(`TRUNCATE audit_events,audit_chunks`)
 	defer exec(`TRUNCATE audit_events,audit_chunks`)
-	exec(`INSERT INTO users(id,workos_subject,primary_email,status) VALUES('po_1','po_1','po_1@example.test','active'),('po_2','po_2','po_2@example.test','active') ON CONFLICT DO NOTHING`)
+	exec(`INSERT INTO users(id,workos_subject,primary_email,display_name,status) VALUES('po_1','po_1','po_1@example.test','Maya','active'),('po_2','po_2','po_2@example.test','','active') ON CONFLICT DO NOTHING`)
 	audittest.Log{Workspaces: []string{"team:a", "team:b", "personal:po_1", ""}, Accounts: []string{"po_1", "po_2"}, Events: 1500, Days: 100}.Seed(t, store)
 	exec(`INSERT INTO audit_events(id,actor_user_id,actor_type,event_type,resource_type,resource_id,client_ip,created_at)
  SELECT 'login_'||g,'po_1','user',(ARRAY['user.signed_in','cli.approved'])[1+g%2],'user','po_1','198.51.100.'||g%30,now()-g*interval '1 day' FROM generate_series(1,90) g`)
@@ -68,6 +68,13 @@ func TestOperatorAuditReadsReachPackedEvents(t *testing.T) {
 					out[filter.Encode()+" after "+after] = string(raw)
 					after = got.NextAfter
 				}
+			}
+			named, err := readAudit(ctx, tx, "action=user.signed_in&actor=maya", "", 1)
+			if err != nil {
+				return err
+			}
+			if len(named.Events) != 1 || named.Events[0].Actor.DisplayName != "Maya" || named.Events[0].Target.DisplayName != "Maya" || named.Events[0].Target.Name != "po_1@example.test" {
+				t.Fatalf("a person is not found and shown by name: %+v", named.Events)
 			}
 			got, err := readAccountIPs(ctx, tx, "po_1")
 			raw, _ := json.Marshal(got)

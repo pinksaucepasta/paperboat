@@ -135,7 +135,7 @@ The same shape in the API, the export and the stream:
 | `area` | Where the action is filed: `account`, `machines`, `sessions`, `network`, `files`, `environment`, `team`, `agents`, `billing`, `support`, or `other` for an action the catalog (`server/internal/audit/catalog.go`) does not name. |
 | `phrase` | What happened as the middle of a sentence (`<actor> <phrase> <target>`), from the same catalog. |
 | `actor.kind` | `user`, `api_token` (a user acting through an API token), `recipe` (a machine paired from a recipe acting as its creator), `agent` (an AI agent acting for its user), `directory` (directory sync), `operator` (Paperboat staff), `system`. |
-| `actor.id`, `actor.email` | The account and its email when the event happened. Paperboat staff is only ever `Paperboat`. |
+| `actor.id`, `actor.email`, `actor.display_name` | The account, its email when the event happened, and what the person is called now (left out when they gave no name; a person as the target has it too). Paperboat staff is only ever `Paperboat`. |
 | `actor.token_id` | The API token used, or the AI agent's connection, when there was one. |
 | `actor.recipe_id` | The recipe whose machine acted, when one did. |
 | `target.kind`, `target.id`, `target.name` | What it happened to, with its name at that time. |

@@ -13526,11 +13526,15 @@ export interface components {
                 recipe_id?: string;
                 /** @description The API token or the AI agent's connection the person acted through. */
                 token_id?: string;
+                /** @description What the person is called now; left out when they gave no name. */
+                display_name?: string;
             };
             target: {
                 kind: string;
                 id: string;
                 name?: string;
+                /** @description For a person, whose name is the e-mail: what they are called now. */
+                display_name?: string;
             };
             machine?: {
                 id: string;
@@ -13552,6 +13556,8 @@ export interface components {
                 kind: string;
                 id: string;
                 name?: string;
+                /** @description For a person, whose name is the e-mail: what they are called now. */
+                display_name?: string;
             }[];
             /** @description Settings that changed. */
             changes?: components["schemas"]["AuditChange"][];
@@ -14547,11 +14553,15 @@ export interface components {
                 recipe_id?: string;
                 /** @description The API token or the AI agent's connection the person acted through. */
                 token_id?: string;
+                /** @description What the person is called now; left out when they gave no name. */
+                display_name?: string;
             };
             target: {
                 kind: string;
                 id: string;
                 name?: string;
+                /** @description For a person, whose name is the e-mail: what they are called now. */
+                display_name?: string;
             };
             machine?: {
                 id: string;
@@ -14573,6 +14583,8 @@ export interface components {
                 kind: string;
                 id: string;
                 name?: string;
+                /** @description For a person, whose name is the e-mail: what they are called now. */
+                display_name?: string;
             }[];
             /** @description Settings that changed. */
             changes?: components["schemas"]["AuditChange"][];

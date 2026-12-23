@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,11 +45,15 @@ type Actor struct {
 	Email    string `json:"email,omitempty"`
 	TokenID  string `json:"token_id,omitempty"`
 	RecipeID string `json:"recipe_id,omitempty"`
+	// DisplayName is what the person is called now; empty when they gave no name.
+	DisplayName string `json:"display_name,omitempty"`
 }
 type Target struct {
 	Kind string `json:"kind"`
 	ID   string `json:"id"`
 	Name string `json:"name,omitempty"`
+	// DisplayName is what a person is called now, whose Name is the e-mail.
+	DisplayName string `json:"display_name,omitempty"`
 }
 type Machine struct {
 	ID   string `json:"id"`
@@ -304,44 +309,46 @@ func OperatorView(e audit.Row) Event {
 	return event
 }
 
-// NameUsersTx gives the accounts events are about their e-mail. It is not stored with the event, so that it goes when the
-// account is deleted.
+// NameUsersTx gives the people events are by and about their e-mail and what they are called. An account's e-mail as a
+// target and every name are not stored with the event, so that they go when the account is deleted.
 func NameUsersTx(ctx context.Context, tx *db.Tx, events []Event) error {
-	var ids []string
-	unnamed := func(visit func(*Target, string)) {
-		for i := range events {
-			for j := range events[i].Targets {
-				visit(&events[i].Targets[j], events[i].Targets[j].ID)
+	targets := map[string][]*Target{}
+	actors := map[string][]*Actor{}
+	for i := range events {
+		e := &events[i]
+		if e.Actor.ID != "" && e.Actor.Kind != "operator" {
+			actors[e.Actor.ID] = append(actors[e.Actor.ID], &e.Actor)
+		}
+		about := []*Target{&e.Target}
+		for j := range e.Targets {
+			about = append(about, &e.Targets[j])
+		}
+		for _, t := range about {
+			id, personal := strings.CutPrefix(t.ID, "personal:")
+			if t.Name == "" && (t.Kind == "user" || t.Kind == "account" || t.Kind == "billing_workspace" && personal) {
+				targets[id] = append(targets[id], t)
 			}
-			visit(&events[i].Target, strings.TrimPrefix(events[i].Target.ID, "personal:"))
 		}
 	}
-	isUser := func(t *Target) bool {
-		return t.Name == "" && (t.Kind == "user" || t.Kind == "account" || t.Kind == "billing_workspace" && strings.HasPrefix(t.ID, "personal:"))
-	}
-	unnamed(func(t *Target, id string) {
-		if isUser(t) {
-			ids = append(ids, id)
-		}
-	})
+	ids := slices.AppendSeq(slices.Collect(maps.Keys(targets)), maps.Keys(actors))
 	if len(ids) == 0 {
 		return nil
 	}
-	rows, err := tx.Query(ctx, `SELECT id,primary_email FROM users WHERE id=ANY($1::text[]) AND status<>'deleted'`, ids)
+	rows, err := tx.Query(ctx, `SELECT id,primary_email,display_name FROM users WHERE id=ANY($1::text[]) AND status<>'deleted'`, ids)
 	if err != nil {
 		return err
 	}
-	names := map[string]string{}
-	var id, email string
-	if _, err = pgx.ForEachRow(rows, []any{&id, &email}, func() error { names[id] = email; return nil }); err != nil {
-		return err
-	}
-	unnamed(func(t *Target, id string) {
-		if isUser(t) {
-			t.Name = names[id]
+	var id, email, name string
+	_, err = pgx.ForEachRow(rows, []any{&id, &email, &name}, func() error {
+		for _, t := range targets[id] {
+			t.Name, t.DisplayName = email, name
 		}
+		for _, a := range actors[id] {
+			a.DisplayName = name
+		}
+		return nil
 	})
-	return nil
+	return err
 }
 
 // actorKind maps the stored actor type to the documented one.
