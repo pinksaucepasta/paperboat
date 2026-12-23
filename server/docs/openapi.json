@@ -12420,7 +12420,8 @@
           "machine_id",
           "platform",
           "fetched_at",
-          "picked_up"
+          "picked_up",
+          "name"
         ],
         "properties": {
           "machine_id": {
@@ -12435,6 +12436,9 @@
           },
           "picked_up": {
             "type": "boolean"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },

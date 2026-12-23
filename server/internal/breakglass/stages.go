@@ -19,6 +19,7 @@ const stepBatches = 20
 // MachinePickup is one machine and whether it fetched its CA set since the keys were published.
 type MachinePickup struct {
 	MachineID string    `json:"machine_id"`
+	Name      string    `json:"name"`
 	Platform  string    `json:"platform"`
 	FetchedAt time.Time `json:"fetched_at"`
 	PickedUp  bool      `json:"picked_up"`
@@ -178,7 +179,7 @@ func (s *Service) pickup(ctx context.Context, since time.Time, onlyPending bool)
 	if onlyPending {
 		held, join, args = `f.fetched_at >= c.state_changed_at`, ` JOIN paperboat.managed_ssh_user_cas c ON c.account_id = m.user_id AND c.state = 'pending'`, args[:1]
 	}
-	rows, err := s.cfg.Store.Pool().Query(ctx, `SELECT f.machine_id, m.platform, f.fetched_at, `+held+`
+	rows, err := s.cfg.Store.Pool().Query(ctx, `SELECT f.machine_id, coalesce(m.alias,''), m.platform, f.fetched_at, `+held+`
 		FROM paperboat.managed_ssh_ca_fetches f JOIN paperboat.user_machines m ON m.id = f.machine_id`+join+`
 		WHERE m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.online AND f.fetched_at >= $1 ORDER BY `+held+`, f.machine_id`, args...)
 	if err != nil {
@@ -187,7 +188,7 @@ func (s *Service) pickup(ctx context.Context, since time.Time, onlyPending bool)
 	defer rows.Close()
 	for rows.Next() {
 		var machine MachinePickup
-		if err := rows.Scan(&machine.MachineID, &machine.Platform, &machine.FetchedAt, &machine.PickedUp); err != nil {
+		if err := rows.Scan(&machine.MachineID, &machine.Name, &machine.Platform, &machine.FetchedAt, &machine.PickedUp); err != nil {
 			return state, err
 		}
 		state.Expected++

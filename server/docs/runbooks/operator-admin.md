@@ -66,7 +66,7 @@ prior art: Teleport `lib/auth/password.go` checkOTP and its used-token store).
 
 ### Managing operators (admin only)
 
-The panel's Operators page (and these routes) let an admin run the staff list. Every write is in the audit
+The panel's Settings, Operators tab (and these routes) let an admin run the staff list. Every write is in the audit
 log (`operator.invited`, `operator.disabled`, …) and needs the usual `Operator-Target`,
 `Operator-Reason` and `Idempotency-Key` headers.
 

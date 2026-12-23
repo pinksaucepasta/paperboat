@@ -32,7 +32,7 @@ requests, or the workspace.
 
 ## After a server breach: break-glass
 
-Admin panel, Security, Break glass (`internal/breakglass`). It rotates what the server can rotate in one staged run
+Admin panel, Settings, Emergency (`internal/breakglass`). It rotates what the server can rotate in one staged run
 and signs everyone out. Keys held in server configuration are deployed ahead, by the steps above and below; the
 preview refuses to start until they are, and says which are missing:
 

@@ -13385,6 +13385,7 @@ export interface components {
             /** Format: date-time */
             fetched_at: string;
             picked_up: boolean;
+            name: string;
         };
         /** @description Online machines and whether each fetched its key set since it was published (not yet first). */
         BreakGlassPickup: {
