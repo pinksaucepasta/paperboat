@@ -4,7 +4,7 @@ import { LaptopIcon, PlusIcon, ShareNetworkIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useParams, usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation"
 import { createContext, useContext } from "react"
-import { ApiError, meQuery, readsLogs, useApiQuery, useMachine, useWorkspace, type Machine } from "@/lib/api"
+import { ApiError, meQuery, useApiQuery, useMachine, type Machine } from "@/lib/api"
 import { isPhone } from "@/lib/phones"
 import { reachLabel } from "@/lib/machine-reach"
 import { useRemember } from "@/lib/recents"
@@ -181,12 +181,11 @@ function ReachPage({ machine, reach }: { machine: Machine; reach: NonNullable<Ma
 
 /** The machine page's tabs. Without a machine yet (the prerendered shell) they keep their place as labels. */
 function MachineTabs({ base, tab }: { base?: string; tab?: string }) {
-  const logs = readsLogs(useWorkspace())
   return (
     <PageTabs
       label="Machine"
       value={tab}
-      tabs={machineTabs.filter(({ slug }) => logs || slug !== "logs").map(({ slug, title }) => ({
+      tabs={machineTabs.map(({ slug, title }) => ({
         id: slug,
         title,
         href: base && (slug ? `${base}/${slug}` : base),

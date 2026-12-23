@@ -2,8 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { readsLogs, useWorkspace } from "@/lib/api"
-import { navigationGroups, sections, type Section } from "@/lib/sections"
+import { navigationGroups, type Section } from "@/lib/sections"
 import { BrandBar } from "@/components/brand-bar"
 import {
   Sidebar,
@@ -49,7 +48,6 @@ export function ActiveNavigation() {
 
 export function Navigation({ pathname }: { pathname: string | null }) {
   const { setOpenMobile } = useSidebar()
-  const logs = readsLogs(useWorkspace())
   const isActive = (href: string) =>
     pathname !== null &&
     (href === "/"
@@ -71,7 +69,7 @@ export function Navigation({ pathname }: { pathname: string | null }) {
   return navigationGroups.map((group, index) => (
     <SidebarGroup key={group.label ?? index} className="px-2 py-1">
       {group.label && <SidebarGroupLabel>{group.label}</SidebarGroupLabel>}
-      <SidebarMenu>{group.items.filter((section) => logs || section !== sections.logs).map(item)}</SidebarMenu>
+      <SidebarMenu>{group.items.map(item)}</SidebarMenu>
     </SidebarGroup>
   ))
 }
