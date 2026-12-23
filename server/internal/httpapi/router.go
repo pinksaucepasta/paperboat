@@ -199,6 +199,7 @@ type Options struct {
 
 	// InstallationMachines are the machines that run this installation.
 	InstallationMachines *installed.Machines
+	InstallationHealth   InstallationHealthAPI
 }
 
 // tunnelMachineAuth mirrors the preview machine-auth boundary: machine
@@ -250,6 +251,9 @@ func NewRouter(opts Options) http.Handler {
 		registerOperatorRoutes(mux, opts)
 		if opts.InstallationMachines != nil {
 			registerInstallationMachines(mux, opts)
+		}
+		if opts.InstallationHealth != nil {
+			registerInstallationHealth(mux, opts)
 		}
 		registerOperatorAuthentication(mux, opts)
 		if opts.Extend != nil {

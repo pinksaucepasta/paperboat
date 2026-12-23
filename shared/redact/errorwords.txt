@@ -451,6 +451,7 @@ assembly
 assertion
 asset
 asset_name
+assets
 assign
 assigned
 assigned_ip
@@ -1595,6 +1596,7 @@ counter
 counter_epoch
 counts
 cover
+cpu_high
 cpu_percent
 cpu_sustained_seconds
 cpu_usage_ns
@@ -1716,6 +1718,7 @@ data-carrier
 data_dir
 database
 database_busy
+database_disk_full
 database_operation
 datacarrier
 datagram
@@ -1947,6 +1950,7 @@ disconnected
 discover
 discovery
 disk
+disk_high
 disk_quota_mb
 disks
 diskspace
@@ -2574,6 +2578,7 @@ few
 fewer
 field
 fields
+figures
 file
 file-nr
 file-secret
@@ -2611,6 +2616,7 @@ file_write
 fileindex
 filelock
 files
+files_high
 filesystem
 filetransfer
 fill
@@ -3333,6 +3339,8 @@ installation_id
 installation_ids
 installation_key
 installation_not_found
+installation_report_stale
+installation_report_unavailable
 installation_revoked
 installation_signature_refused
 installation_unauthorized
@@ -3343,7 +3351,9 @@ installed_unknown
 installed_version
 installer
 installer_base_url
+installer_server_url
 installer_url
+installer_version
 installing
 installing_service
 installlock
@@ -3951,6 +3961,7 @@ machine_count
 machine_credentials
 machine_decline
 machine_device_type_failed
+machine_down
 machine_edge_unavailable
 machine_enrolled
 machine_enrollment
@@ -4284,6 +4295,8 @@ membership_generation
 memberships
 memory
 memory_bytes
+memory_high
+memory_used_bytes
 menu
 meow_acked
 meow_admitted
@@ -4412,6 +4425,7 @@ mutate
 mutation
 mutation_wait
 mutations
+mute
 mutual
 mutually
 mux
@@ -4567,6 +4581,7 @@ node
 node_capacity
 node_capacity_daily
 node_domain
+node_down
 node_generation
 node_heartbeat
 node_heartbeat_failed
@@ -5507,6 +5522,8 @@ portal
 portmapping
 ports
 ports_checking
+ports_full
+ports_high
 ports_need_private_access
 ports_unreachable
 positional
@@ -5763,6 +5780,9 @@ probe_interval_seconds
 probe_selected
 probe_timeouts
 prober
+problem
+problem_id
+problems
 proc_pidinfo
 procdiag
 process
@@ -6335,6 +6355,7 @@ relay_web
 relay_wss
 relaylimits
 relayload
+relays
 relayshare
 release
 release-plan
@@ -6455,6 +6476,7 @@ report
 report_cleanup
 report_error
 report_id
+report_stopped
 report_test
 reportcause
 reported
@@ -6469,6 +6491,7 @@ reporting_shutdown
 reporting_unavailable
 reporting_unconfigured
 reports
+reports_refused
 repositories
 repository
 repository-scoped
@@ -7576,6 +7599,7 @@ stopped_by_owner
 stopping
 stops
 storage
+storage_down
 storage_failures
 storage_unavailable
 store
@@ -8518,6 +8542,7 @@ used
 used_at
 used_by
 used_by_others
+used_bytes
 user
 user-machine
 user_action
@@ -8636,6 +8661,7 @@ verify-ingress
 verify-published
 verify_workspace_domain
 version
+version-file
 version_conflict
 versions
 versions_kept
@@ -8796,6 +8822,7 @@ worker_fenced
 worker_fleet_snapshot
 worker_generation
 worker_id
+worker_installation_health
 worker_interval
 worker_iteration
 worker_iteration_failed

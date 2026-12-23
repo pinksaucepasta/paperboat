@@ -341,6 +341,8 @@ func init() {
 			"main_server.line_created":         "made a line that adds a machine with",
 			"main_server.joined":               "added the machine",
 			"main_server.removed":              "removed the machine",
+			"problem.muted":                    "muted the problem",
+			"problem.unmuted":                  "unmuted the problem",
 		},
 	} {
 		for eventType, phrase := range kinds {

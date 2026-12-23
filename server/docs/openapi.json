@@ -70623,6 +70623,248 @@
         }
       }
     },
+    "/v1/selfhost/installation/report": {
+      "post": {
+        "operationId": "selfhost_installation_report",
+        "summary": "pbh of a machine of the installation reports once a minute",
+        "description": "Signed with the key the machine joined with, in the Paperboat-Machine, Paperboat-Time and Paperboat-Signature headers; there is no other credential. A report signed no later than the stored one is refused (installation_report_stale). The answer holds the mail server and recipients only for a machine that runs the watcher.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "version",
+                  "memory_used_bytes",
+                  "memory_bytes"
+                ],
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "maxLength": 32
+                  },
+                  "address": {
+                    "type": "string",
+                    "maxLength": 255
+                  },
+                  "nodes": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 128
+                    }
+                  },
+                  "cpu": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "files": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "memory_used_bytes": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "memory_bytes": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "disks": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "path",
+                        "used_bytes",
+                        "bytes"
+                      ],
+                      "properties": {
+                        "path": {
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "used_bytes": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "bytes": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    }
+                  },
+                  "certificates": {
+                    "type": "array",
+                    "maxItems": 32,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "name",
+                        "issued_at",
+                        "expires_at"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "maxLength": 255
+                        },
+                        "issued_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "expires_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    }
+                  },
+                  "backup": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "checked_at"
+                    ],
+                    "properties": {
+                      "checked_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "last_good_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "failed_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "message": {
+                        "type": "string",
+                        "maxLength": 400
+                      },
+                      "problems": {
+                        "type": "object",
+                        "maxProperties": 8,
+                        "additionalProperties": {
+                          "type": "string",
+                          "maxLength": 300
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What the machine needs to know, in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "watch": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "mail",
+                            "to"
+                          ],
+                          "properties": {
+                            "mail": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "host",
+                                "port",
+                                "username",
+                                "password",
+                                "from"
+                              ],
+                              "properties": {
+                                "host": {
+                                  "type": "string",
+                                  "maxLength": 255
+                                },
+                                "port": {
+                                  "type": "integer"
+                                },
+                                "username": {
+                                  "type": "string",
+                                  "maxLength": 320
+                                },
+                                "password": {
+                                  "type": "string",
+                                  "maxLength": 1024
+                                },
+                                "idempotency_header": {
+                                  "type": "string",
+                                  "maxLength": 128
+                                },
+                                "from": {
+                                  "type": "string",
+                                  "maxLength": 320
+                                }
+                              }
+                            },
+                            "to": {
+                              "type": "array",
+                              "maxItems": 20,
+                              "items": {
+                                "type": "string",
+                                "maxLength": 320
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/billing/workspaces/teams/{team_id}/addon": {
       "put": {
         "operationId": "workspace_team_addon_change",
@@ -75484,7 +75726,6 @@
       "get": {
         "operationId": "get_v1_admin_main_servers",
         "summary": "List the machines of this installation",
-        "x-planned": "lane 7",
         "security": [
           {
             "operatorCookie": []
@@ -75538,7 +75779,6 @@
       "get": {
         "operationId": "get_v1_admin_problems",
         "summary": "List what is wrong with this installation",
-        "x-planned": "lane 7",
         "security": [
           {
             "operatorCookie": []
@@ -75592,7 +75832,6 @@
       "post": {
         "operationId": "post_v1_admin_problems_problem_id_mute",
         "summary": "Say nothing about a problem for a while",
-        "x-planned": "lane 7",
         "security": [
           {
             "operatorCookie": [],
@@ -75627,6 +75866,9 @@
               "type": "string",
               "maxLength": 300
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
