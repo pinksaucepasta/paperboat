@@ -8,6 +8,7 @@ import { spawn } from "node:child_process"
 import { createHash, createHmac } from "node:crypto"
 import { mkdirSync, readFileSync } from "node:fs"
 import http from "node:http"
+import { limit, measure } from "../../console/scripts/text-centering.mjs"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const APP_PORT = Number(process.env.APP_PORT ?? 3199)
@@ -639,12 +640,19 @@ try {
   await step("search from any page finds a user, keeps to the keyboard, and opens the record", async () => {
     await p.goto(`${ORIGIN}/machines`)
     await waitReady("machines")
+    // The users answer last, as they may: the row on top must still be the one Enter opens.
+    const accounts = /\/api\/v1\/admin\/accounts\?q=/
+    await p.route(accounts, async (route) => {
+      await new Promise((r) => setTimeout(r, 400))
+      await route.continue()
+    })
     await p.keyboard.press("Control+k")
     const box = p.locator('[data-slot="command-input"]')
     await box.fill("person11@")
     await p.getByRole("option", { name: /person11@example.test/ }).waitFor()
     await p.keyboard.press("Enter")
     await p.waitForURL(/\/users\/usr_011/)
+    await p.unroute(accounts)
     await p.locator("[data-search-open]").click()
     await box.fill(ref)
     await p.getByRole("option", { name: "Look up this reference" }).click()
@@ -1588,6 +1596,25 @@ try {
     await p.screenshot({ path: `${shots}/users-phone.png`, fullPage: true })
     expect(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "page scrolls sideways at 390px")
     await p.setViewportSize({ width: 1280, height: 800 })
+  })
+  await step("text sits in the middle of its box on every page, desktop and phone", async () => {
+    const names = ["overview", "users", "users/usr_001", "teams", "machines", "money", "billing", "analytics", "fleet", "infrastructure", "health", "status", "keys", "security", "abuse", "support", "announcements", "operators", "audit", "sentry"]
+    const rows = []
+    await Promise.all(names.map(async (name) => {
+      const page = await context.newPage()
+      await page.goto(`${ORIGIN}/${name}`)
+      await page.evaluate(() => document.fonts.ready)
+      await page.waitForTimeout(3000)
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 800 })
+        await page.waitForTimeout(300)
+        rows.push(...(await page.evaluate(measure)).map((row) => ({ name, width, ...row })))
+      }
+      await page.close()
+    }))
+    const off = rows.filter((row) => Math.abs(row.off) > limit)
+    console.log(`      ${off.length} of ${rows.length} texts are off the middle`)
+    expect(rows.length > 100 && !off.length, `${off.length} of ${rows.length} are off: ${[...new Set(off.map((row) => `${row.kind} ${row.family} ${row.size}px in ${row.height}px ${row.off} (${row.name}: ${row.text})`))].slice(0, 8).join("; ")}`)
   })
   await step("sign-out sends the CSRF token and ends the session", async () => {
     await p.goto(`${ORIGIN}/overview`)
