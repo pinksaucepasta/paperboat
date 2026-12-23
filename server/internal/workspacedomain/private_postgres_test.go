@@ -171,11 +171,14 @@ func TestPrivateDomainLifecycleOnPostgres(t *testing.T) {
 		t.Error("a resolver failure was reported as an answer")
 	}
 	broken = false
-	service.nameChecks = make(chan struct{}) // every slot is taken
-	if _, err := service.CheckPrivateName(ctx, "laptop."+host); err == nil {
-		t.Error("a check waited although too many are running")
+	lanes := service.nameChecks
+	service.nameChecks = []chan struct{}{make(chan struct{})} // no place is ever free
+	soon, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	if _, err := service.CheckPrivateName(soon, "laptop."+host); err == nil {
+		t.Error("a check ran although too many are running")
 	}
-	service.nameChecks = make(chan struct{}, 1)
+	cancel()
+	service.nameChecks = lanes
 
 	// Never public: no certificate order, no tunnel or preview name, no change of purpose.
 	if len(issuer.names) != 0 {

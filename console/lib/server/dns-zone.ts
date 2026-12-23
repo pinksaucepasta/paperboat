@@ -17,9 +17,11 @@ export async function dnsZone(request: Request): Promise<Response> {
   if (me?.status === 401) return problem(401, "unauthenticated", "Authentication is required.")
   if (!me?.ok) return problem(503, "unavailable", "Paperboat is temporarily unavailable.")
   const resolver = new Resolver({ timeout: 2_000, tries: 2 })
-  // cancel ends the lookup in flight, which ends the walk.
-  const deadline = setTimeout(() => resolver.cancel(), 4_000)
-  const zone = await findZone(domain, (name) => resolver.resolveSoa(name)).finally(() => clearTimeout(deadline))
+  const deadline = Date.now() + 4_000
+  const zone = await findZone(domain, async (name) => {
+    if (Date.now() > deadline) throw new Error("DNS took too long")
+    return resolver.resolveSoa(name)
+  })
   return Response.json({ data: { zone } }, { headers: { "cache-control": "no-store" } })
 }
 

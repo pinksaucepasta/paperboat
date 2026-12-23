@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"net"
 	"regexp"
 	"slices"
@@ -61,11 +62,12 @@ type Service struct {
 	now func() time.Time
 	// lookup answers CheckPrivateName, nameChecks bounds how many run at once; tests replace both.
 	lookup     DNSLookup
-	nameChecks chan struct{}
+	nameChecks []chan struct{}
+	laneSeed   maphash.Seed
 }
 
 func New(database *db.DB, cfg Config) *Service {
-	return &Service{db: database, cfg: cfg, now: func() time.Time { return time.Now().UTC() }, lookup: SystemDNS, nameChecks: make(chan struct{}, nameChecksAtOnce)}
+	return &Service{db: database, cfg: cfg, now: func() time.Time { return time.Now().UTC() }, lookup: SystemDNS, nameChecks: newNameCheckLanes(), laneSeed: maphash.MakeSeed()}
 }
 
 // Record is one DNS record the user adds at their provider.

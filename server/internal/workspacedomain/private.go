@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"slices"
 	"strings"
 	"time"
@@ -76,11 +77,21 @@ func privateReady(row dbsqlc.WorkspaceDomain, records []Record) bool {
 	return false
 }
 
-// Bounds of CheckPrivateName, which anybody may ask and which waits for the DNS servers of somebody else's domain.
+// Bounds of CheckPrivateName, which anybody may ask and which waits for the DNS servers of somebody else's domain. A domain's
+// checks share one lane with few others, so servers that never answer hold up only that lane.
 const (
 	nameCheckTimeout = 3 * time.Second // below the machine guard's own (cli/internal/machineguard privateCheckTimeout)
-	nameChecksAtOnce = 64
+	nameCheckLanes   = 64
+	nameCheckLane    = 8 // at once
 )
+
+func newNameCheckLanes() []chan struct{} {
+	lanes := make([]chan struct{}, nameCheckLanes)
+	for i := range lanes {
+		lanes[i] = make(chan struct{}, nameCheckLane)
+	}
+	return lanes
+}
 
 // CheckPrivateName reports whether name is one label under a private domain verified here that public DNS answers with
 // PrivateAddress and nothing else: what a computer's machine guard asks before it signs a certificate for the name. Any other name
@@ -94,14 +105,15 @@ func (s *Service) CheckPrivateName(ctx context.Context, name string) (bool, erro
 	if err != nil || !verified {
 		return false, err
 	}
-	select {
-	case s.nameChecks <- struct{}{}:
-		defer func() { <-s.nameChecks }()
-	default:
-		return false, errors.New("too many private names are being checked")
-	}
 	ctx, cancel := context.WithTimeout(ctx, nameCheckTimeout)
 	defer cancel()
+	lane := s.nameChecks[maphash.String(s.laneSeed, domain)%uint64(len(s.nameChecks))]
+	select {
+	case lane <- struct{}{}:
+		defer func() { <-lane }()
+	case <-ctx.Done():
+		return false, errors.New("too many private names are being checked")
+	}
 	want := map[uint16][]string{dns.TypeA: {PrivateAddress}, dns.TypeAAAA: nil, dns.TypeCNAME: nil}
 	for qtype, values := range want {
 		got, err := s.lookup(ctx, name, qtype)
