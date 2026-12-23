@@ -667,7 +667,7 @@ const billing = (over) =>
     ...over,
   })
 const freeBilling = billing({ id: "personal:acc_0", state: "active", browser_sign_in_required: true })
-Object.assign(freeBilling.limits, { public_tcp: { used: 0, limit: 0 }, public_udp: { used: 0, limit: 0 } })
+Object.assign(freeBilling.limits, { raw_tunnels: { used: 0, limit: 0 } })
 const teamBilling = billing({
   id: "team:acme",
   product_code: "team-month",
@@ -1162,7 +1162,7 @@ function answer(path, url, scenario, wrote) {
                 : hostedOf(usageOf(new URL(`http://stub/?start=${freeBilling.allowance_period_start}`), { empty })),
             ...(scenario === "slowed" && { throttled: true }),
             ...(scenario === "own" && {
-              limits: { ...freeBilling.limits, publications: { used: 7, limit: null, self_hosted: true }, public_tcp: { used: 1, limit: null, self_hosted: true }, public_udp: { used: 1, limit: null, self_hosted: true } },
+              limits: { ...freeBilling.limits, publications: { used: 7, limit: null, self_hosted: true }, raw_tunnels: { used: 1, limit: null, self_hosted: true } },
             }),
           }
     case "billing/workspaces/personal/products":

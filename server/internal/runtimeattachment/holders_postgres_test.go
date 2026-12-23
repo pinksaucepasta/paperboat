@@ -309,14 +309,19 @@ VALUES($1,$1,'db',5,'tcp','managed',$2,'tcp','127.0.0.1:1','not_applicable',1,'a
 	for node, epoch := range map[string]string{f.node: "epoch_endpoint", f.backupNode: "epoch_backup"} {
 		f.exec(t, `INSERT INTO endpoint_edge_assignments(route_id,endpoint_id,edge_node_id,edge_process_epoch,carrier_session_id,generation,observed_ready,observed_at) VALUES($1,$1,$2,$3,$4,1,true,now())`, tunnel, node, epoch, sessions[node])
 	}
+	var region string
+	if err := f.database.SQL().QueryRowContext(f.ctx, `SELECT entry_region FROM tunnels WHERE id=$1`, tunnel).Scan(&region); err != nil {
+		t.Fatal(err)
+	}
+	key := nodemesh.TCPKey(nodemesh.EntryPort{Entry: region, Port: 24077})
 	got, _ := allHolders(t, f, f.node, 0)
-	if nodes := got[nodemesh.TCPKey(24077)]; len(got) != 1 || len(nodes) != 2 || !slices.Contains(nodes, f.node) || !slices.Contains(nodes, f.backupNode) {
+	if nodes := got[key]; len(got) != 1 || len(nodes) != 2 || !slices.Contains(nodes, f.node) || !slices.Contains(nodes, f.backupNode) {
 		t.Fatalf("holders = %v, want the port on both edges", got)
 	}
 	f.exec(t, `UPDATE runtime_carrier_attachments SET active=false,drain_until=now()+interval '1 hour' WHERE edge_node_id=$1`, f.node)
 	f.exec(t, `UPDATE runtime_carrier_attachments SET active=true WHERE edge_node_id=$1`, f.backupNode)
 	got, _ = allHolders(t, f, f.node, 0)
-	if nodes := got[nodemesh.TCPKey(24077)]; len(got) != 1 || len(nodes) != 1 || nodes[0] != f.backupNode {
+	if nodes := got[key]; len(got) != 1 || len(nodes) != 1 || nodes[0] != f.backupNode {
 		t.Fatalf("after the move holders = %v, want the same port on the other edge", got)
 	}
 }

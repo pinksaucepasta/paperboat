@@ -78,7 +78,7 @@ func TestRawTunnelLimitHoldsWhenPortsComeBackOnPostgres(t *testing.T) {
 	refused("enable the second's route", route(two, DesiredActive), planlimits.Pro, 1)
 	ok("pause the first again", tunnel(one, DesiredPaused))
 	ok("enable the second's route in its place", route(two, DesiredActive))
-	p.must(`UPDATE paperboat.tunnels SET desired_state='active',expires_at=now()-interval '1 hour' WHERE id=$1`, one)
+	p.must(`UPDATE paperboat.tunnels SET desired_state='active',created_at=now()-interval '2 hours',expires_at=now()-interval '1 hour' WHERE id=$1`, one)
 	refused("extend the expired first", extend(one), planlimits.Pro, 1)
 	ok("pause the second", tunnel(two, DesiredPaused))
 	ok("extend the first in its place", extend(one))
