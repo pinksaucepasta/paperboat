@@ -61,10 +61,45 @@ VALUES($1,'https://'||$2,$3,$3,$4,'session_preview','foreground','http','127.0.0
 		t.Fatalf("independent preview commit: %v", err)
 	}
 
-	conflicting := begin()
-	_, err := conflicting.Exec(ctx, insert, "preview_conflict_"+f.suffix, conflictHost, other, otherHost)
-	var conflict *pgconn.PgError
-	if !errors.As(err, &conflict) || conflict.Code != "23505" || conflict.ConstraintName != "shared_443_hostname_mode_conflict" {
-		t.Fatalf("preview taking a passthrough hostname: %v", err)
+	refused := func(what, statement string, args ...any) {
+		t.Helper()
+		_, err := begin().Exec(ctx, statement, args...)
+		var conflict *pgconn.PgError
+		if !errors.As(err, &conflict) || conflict.Code != "23505" || conflict.ConstraintName != "shared_443_hostname_mode_conflict" {
+			t.Fatalf("%s: %v", what, err)
+		}
 	}
+	refused("preview taking a passthrough hostname", insert, "preview_conflict_"+f.suffix, conflictHost, other, otherHost)
+	refused("preview moved to a passthrough hostname", `UPDATE preview_leases SET endpoint='https://'||$2 WHERE id=$1`,
+		"preview_second_"+f.suffix, conflictHost)
+	refused("route taking a preview's hostname", `UPDATE tunnel_routes SET match_hostname=$2 WHERE tunnel_id=$1`,
+		tunnel, "preview-second-"+hostSuffix)
+
+	// A preview that ends, or reports itself ready, adds no name: it does not wait for the holder of the names lock.
+	holder := begin()
+	if _, err := holder.Exec(ctx, `SELECT pg_advisory_xact_lock(1885686843)`); err != nil {
+		t.Fatal(err)
+	}
+	end := begin()
+	if _, err := end.Exec(ctx, `SET LOCAL lock_timeout='2s'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []string{`origin_state='ready',terminal_state=terminal_state`, `terminal_state='stopped',stopped_at=now()`} {
+		if _, err := end.Exec(ctx, `UPDATE preview_leases SET `+change+` WHERE id=$1`, "preview_first_"+f.suffix); err != nil {
+			t.Fatalf("%s waited for the names lock: %v", change, err)
+		}
+	}
+	if err := end.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := holder.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Its name is free again, and the preview cannot come back over the route that took it.
+	if _, err := f.database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnel_routes SET match_hostname=$2 WHERE tunnel_id=$1`,
+		tunnel, "preview-first-"+hostSuffix); err != nil {
+		t.Fatal(err)
+	}
+	refused("ended preview made active again", `UPDATE preview_leases SET terminal_state='active',stopped_at=NULL WHERE id=$1`,
+		"preview_first_"+f.suffix)
 }

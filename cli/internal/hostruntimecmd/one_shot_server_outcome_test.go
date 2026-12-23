@@ -30,7 +30,42 @@ func serverBootstrapOutcome(t *testing.T, status int, code string) error {
 	return err
 }
 
-func TestOneShotFreshPairingCreatesPairingAfterServerUnknownVerifier(t *testing.T) {
+// A fresh pairing is one request when its answer carries the installation; an answer without it is followed by the
+// request for it. A journal whose pairing the server never got (unknown verifier) creates it.
+func TestOneShotFreshPairingTakesTheInstallationOfItsAnswer(t *testing.T) {
+	now := time.Now().UTC()
+	server := "https://api.example.test"
+	publicKey := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+	token := "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOP"
+	for _, answered := range []bool{true, false} {
+		root := shorttemp.Dir(t)
+		resume, resumeErr := bootstrap.LoadResume(root, server, publicKey, token, "Laptop", now)
+		requests := ""
+		operations := testOneShotResumeOperations(now)
+		issued := testClientBootstrapMaterial(server, now.Add(time.Hour))
+		operations.WaitForMaterial = func(context.Context, bootstrap.Config, time.Time, time.Duration) (bootstrap.Material, error) {
+			requests += "wait "
+			return issued, nil
+		}
+		operations.CreatePairing = func(context.Context, bootstrap.Config) (bootstrap.Pairing, error) {
+			requests += "create "
+			pairing := bootstrap.Pairing{ID: "pairing", UserCode: "CODE", ExpiresAt: now.Add(time.Hour)}
+			if answered {
+				pairing.Installation = &issued
+			}
+			return pairing, nil
+		}
+		material, journal, err := resumeOneShotEnrollment(context.Background(), testOneShotResumeInput(root, server, publicKey, token, resume, resumeErr), operations)
+		if err != nil || material.UserMachineID != "mch_client" || journal.Material == nil {
+			t.Fatalf("answered=%t: material=%q journaled=%t err=%v", answered, material.UserMachineID, journal.Material != nil, err)
+		}
+		if want := map[bool]string{true: "create ", false: "create wait "}[answered]; requests != want {
+			t.Fatalf("answered=%t: requests %q, want %q", answered, requests, want)
+		}
+	}
+}
+
+func TestOneShotResumeCreatesPairingAfterServerUnknownVerifier(t *testing.T) {
 	now := time.Now().UTC()
 	root := shorttemp.Dir(t)
 	server := "https://api.example.test"
@@ -38,6 +73,11 @@ func TestOneShotFreshPairingCreatesPairingAfterServerUnknownVerifier(t *testing.
 	token := "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOP"
 	unknown := serverBootstrapOutcome(t, http.StatusGone, "user_machine_installation_unavailable")
 	resume, resumeErr := bootstrap.LoadResume(root, server, publicKey, token, "Laptop", now)
+	if !bootstrap.OnlyOutcome(resumeErr, bootstrap.ErrResumeNotFound) {
+		t.Fatalf("resume error = %v", resumeErr)
+	}
+	resume = bootstrap.NewResumeRecord(server, publicKey, token, "Laptop", "verifier-012345678901234567890123456789", now.Add(15*time.Minute))
+	resume.PairingStarted, resumeErr = true, nil
 	createCalls, waitCalls := 0, 0
 	operations := testOneShotResumeOperations(now)
 	operations.WaitForMaterial = func(context.Context, bootstrap.Config, time.Time, time.Duration) (bootstrap.Material, error) {
@@ -54,7 +94,7 @@ func TestOneShotFreshPairingCreatesPairingAfterServerUnknownVerifier(t *testing.
 	input := testOneShotResumeInput(root, server, publicKey, token, resume, resumeErr)
 	material, _, err := resumeOneShotEnrollment(context.Background(), input, operations)
 	if err != nil {
-		t.Fatalf("fresh pairing stopped at the first server poll: %v", err)
+		t.Fatalf("resumed pairing stopped at the first server poll: %v", err)
 	}
 	if material.UserMachineID != "mch_client" || createCalls != 1 {
 		t.Fatalf("material=%#v create=%d", material, createCalls)

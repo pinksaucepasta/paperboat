@@ -147,6 +147,7 @@ def preview_and_tunnel(t, rigged, env):
     live_preview = [preview_id]
     t.cleanup(lambda: live_preview and common.pb_json(t, rigged, 'preview', 'stop', live_preview[0], '--json',
                                                       timeout=120, env=env), f'preview {preview_id}')
+    common.access_key(t, rigged, 'preview', preview_id, preview_url, env=env)
     if t.broken('origin-down'):
         rigged.stop_http(port)
     t.wait_until(common.serves(preview_url + '/', body), SERVE_BOUND, f'{preview_url} to serve', interval=3)
@@ -161,6 +162,7 @@ def preview_and_tunnel(t, rigged, env):
     live_tunnel = [tun_id]
     t.cleanup(lambda: live_tunnel and common.pb_json(t, rigged, 'tunnel', 'delete', live_tunnel[0], '--yes', '--json',
                                                      timeout=150, env=env), f'tunnel {tun_id}')
+    common.access_key(t, rigged, 'tunnel', tun_id, tun_url, env=env)
     t.wait_until(common.serves(tun_url + '/', body), SERVE_BOUND, f'{tun_url} to serve', interval=3)
     common.pb_json(t, rigged, 'tunnel', 'delete', tun_id, '--yes', '--json', timeout=150, env=env)
     live_tunnel.clear()

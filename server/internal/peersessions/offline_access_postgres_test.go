@@ -337,6 +337,44 @@ func TestOfflineSessionRightsEqualTheDescriptorDecisionOnPostgres(t *testing.T) 
 			t.Errorf("%s: host peer_network moved=%v, want %v", what, moved, want)
 		}
 	}
+	// What a role allows ends with the role, and so does what an SSO exemption or optional SSO allowed (821): the host is
+	// told at once and its next document lacks the scope.
+	exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
+ SELECT id,900,false,'role','admin','machine',$2,'files','[1,65536)' FROM paperboat.workspace_policies WHERE team_id=$1`, team, host)
+	setMember := func(assignment string, value any) func() {
+		return func() {
+			exec(`UPDATE paperboat.team_members SET `+assignment+` WHERE team_id=$1 AND account_id=$2`, team, shellMember, value)
+		}
+	}
+	requireSSO := func(required bool) func() {
+		return func() {
+			exec(`UPDATE paperboat.teams SET sso_required=$2,sso_session_seconds=3600,generation=generation+1 WHERE team_id=$1`, team, required)
+		}
+	}
+	granted := []string{"exec", "managed_ssh"}
+	for _, step := range []struct {
+		what   string
+		change func()
+		want   []string
+	}{
+		{"made an admin", setMember("role=$3", "admin"), []string{"exec", "file_transfer", "managed_ssh"}},
+		{"admin demoted", setMember("role=$3", "member"), granted},
+		{"exempted from SSO", setMember("sso_exempt=$3", true), granted},
+		{"SSO required, exempted", requireSSO(true), granted},
+		{"exemption removed", setMember("sso_exempt=$3", false), nil},
+		{"SSO optional again", requireSSO(false), granted},
+		{"SSO required", requireSSO(true), nil},
+		{"SSO optional", requireSSO(false), granted},
+	} {
+		moves(step.what, true, step.change)
+		scopes, _ := read(AuthorityUntilRevoked)
+		if got := scopes["offline_cli_"+shellMember]; !slices.Equal(got, step.want) {
+			t.Errorf("%s: the host's document allows %v, want %v", step.what, got, step.want)
+		}
+	}
+	moves("same role written again", false, setMember("role=$3", "member"))
+	moves("new owner", true, func() { exec(`UPDATE paperboat.teams SET owner_account=$2 WHERE team_id=$1`, team, suspendedMember) })
+	exec(`UPDATE paperboat.teams SET owner_account=$2 WHERE team_id=$1`, team, owner)
 	moves("same status written again", false, func() { exec(`UPDATE paperboat.users SET status=status WHERE id=$1`, member) })
 	moves("same suspension written again", false, func() { exec(`UPDATE paperboat.teams SET suspended=suspended WHERE team_id=$1`, team) })
 	// A disabled account has no offline rights (online, its sessions are refused).

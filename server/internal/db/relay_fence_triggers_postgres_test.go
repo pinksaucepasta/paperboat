@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -55,14 +56,14 @@ func TestRelayFenceMovesOnlyOnRemovalOnPostgres(t *testing.T) {
 		before := map[string]gens{machine: read(machine), cli: read(cli)}
 		exec(query, user)
 		for _, endpoint := range []string{machine, cli} {
-			after, want := read(endpoint), before[endpoint].relay
-			for _, f := range fenced {
-				if f == endpoint {
-					want = after.config
-				}
+			was, after := before[endpoint], read(endpoint)
+			// The fence is the first generation still valid: it must lie above every one handed out before the change.
+			ok := after.relay == was.relay
+			if slices.Contains(fenced, endpoint) {
+				ok = after.relay > was.config && after.relay <= after.config
 			}
-			if after.config <= before[endpoint].config || after.relay != want {
-				t.Fatalf("%s: %s generations %+v -> %+v, want configuration advanced and relay fence %d", name, endpoint, before[endpoint], after, want)
+			if after.config <= was.config || !ok {
+				t.Fatalf("%s: %s generations %+v -> %+v, want configuration advanced and fenced=%v", name, endpoint, was, after, slices.Contains(fenced, endpoint))
 			}
 		}
 	}
@@ -111,7 +112,7 @@ revocation_reason=CASE WHEN id=$1||'_cut' THEN 'machine_permission_revoked' ELSE
 	exec(`INSERT INTO paperboat.account_e2ee_keys(key_id,user_id,public_key,fingerprint,cli_client_session_id) VALUES('aek_'||md5($1),$1,sha256(convert_to('pk'||$1,'UTF8')),sha256(convert_to('fp'||$1,'UTF8')),$2)`, user, cli)
 	step("CLI's E2EE key revoked", `UPDATE paperboat.account_e2ee_keys SET revoked_at=now(),revocation_reason='machine_removed' WHERE user_id=$1`, cli)
 	step("machine reinstalled", `UPDATE paperboat.user_machines SET installation_generation=2 WHERE user_id=$1`, machine)
-	// Revoking the session also revokes its access sessions (revoke_access_sessions_on_client_revocation): an
+	// Revoking the session also revokes its access sessions (end_cli_sessions): an
 	// explicit pair revocation, which fences both ends.
 	step("CLI session revoked", `UPDATE paperboat.cli_client_sessions SET state='revoked',revoked_at=now() WHERE user_id=$1`, cli, machine)
 	// Revoking the machine revokes its environment too (revoke_machine_environment), which fences both ends.

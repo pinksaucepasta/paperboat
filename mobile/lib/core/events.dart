@@ -121,7 +121,7 @@ final class NetworkEvent extends CoreEvent {
   final bool online;
 }
 
-/// The server says some of the account's data moved: [kinds] names it ('machines', 'terminals', 'previews',
+/// The server says some of the account's data moved: [kinds] names it ('machines', 'terminals',
 /// 'tunnels'); the app reads those again.
 final class DataChangedEvent extends CoreEvent {
   const DataChangedEvent(this.kinds);

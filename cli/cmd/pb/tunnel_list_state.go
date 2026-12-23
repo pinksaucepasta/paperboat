@@ -16,9 +16,18 @@ import (
 // The name is only a label: renaming never changes the address.
 func tunnelAddress(tunnel api.Tunnel) string {
 	if tunnel.StableEndpoint == "" {
-		return "-"
+		return missingPortAddress(tunnel)
 	}
 	return tunnel.StableEndpoint
+}
+
+// missingPortAddress is what stands in for the address of a TCP or UDP tunnel in a region of the workspace's own edges that has none:
+// its server's IP address is checked before it is shown.
+func missingPortAddress(tunnel api.Tunnel) string {
+	if tunnel.SummaryCode == "address_pending" {
+		return "checking the server's address"
+	}
+	return "-"
 }
 
 // writeTunnelTable leaves the ID out of a list, where the name says which tunnel it is.
@@ -42,7 +51,7 @@ func writeTunnelTable(writer io.Writer, items []api.Tunnel, withID bool) error {
 }
 
 func tunnelListCommand() *cobra.Command {
-	command := tunnelCommand("list", "List durable tunnels", cobra.NoArgs, func(command *cobra.Command, _ []string) error {
+	command := tunnelCommand("list", "List tunnels", cobra.NoArgs, func(command *cobra.Command, _ []string) error {
 		cursor, _ := command.Flags().GetString("cursor")
 		limit, _ := command.Flags().GetInt("limit")
 		if limit < 1 || limit > 200 {
@@ -78,7 +87,7 @@ func tunnelListCommand() *cobra.Command {
 }
 
 func tunnelShowCommand() *cobra.Command {
-	command := tunnelCommand("show <tunnel>", "Show a durable tunnel", cobra.ExactArgs(1), func(command *cobra.Command, args []string) error {
+	command := tunnelCommand("show <tunnel>", "Show a tunnel", cobra.ExactArgs(1), func(command *cobra.Command, args []string) error {
 		client, ctx, err := tunnelClient(command)
 		if err != nil {
 			return err
@@ -103,7 +112,7 @@ func tunnelShowCommand() *cobra.Command {
 }
 
 func tunnelStateCommand(action string) *cobra.Command {
-	short := strings.ToUpper(action[:1]) + action[1:] + " a durable tunnel"
+	short := strings.ToUpper(action[:1]) + action[1:] + " a tunnel"
 	if action == "pause" {
 		short = "Pause new traffic while preserving tunnel identity and configuration"
 	}

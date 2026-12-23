@@ -1,6 +1,7 @@
 // A stateful stub control plane for the Network browser checks, and the console started against it.
 // Exports startNetworkStub(): { origin, apiOrigin, state, stop }. Nothing real is read or sent.
-//   - Services: ports, hosts and a subnet with its hosts, a scan, wake, the exit node (state.services, .hosts, .scan).
+//   - Services: ports, hosts and a subnet with its hosts, the listening ports, a scan, wake, the exit node
+//     (state.services, .hosts, .listening, .scan, .exit).
 //   - Network: your regions (home-lab with 2 edges and 2 relays, office empty), Paperboat's regions (so a check can
 //     see they are not shown), the workspace's pair, pools, domains, one managed machine with its front desk.
 //   - Everything else a page reads is answered from the OpenAPI response schemas (required fields filled with samples).
@@ -139,6 +140,8 @@ export async function startNetworkStub() {
       neighbor(77, []),
     ],
     scan: { state: "idle" },
+    // What homelab says is listening on it.
+    listening: [3000, 5432, 8080, 8096, 11434],
     online: true,
     exit: false,
     policy: '{\n  // Who can use what.\n  "allow_private_access": true,\n  "rules": [\n    {"src": ["role:member"], "dst": ["machine:*"], "allow": ["terminal"]},\n  ],\n}\n',
@@ -194,7 +197,7 @@ export async function startNetworkStub() {
       }),
     }
   }
-  const others = () => [["m2", "victus", true], ["m3", "old-laptop", false]].map(([id, alias, online]) => ({ ...machine(), id, alias, name: alias, online }))
+  const others = () => [["m2", "victus", true], ["m3", "old-laptop", false]].map(([id, alias, online]) => ({ ...machine(), id, alias, name: alias, online, exit_node_offered: false }))
   const regions = () =>
     state.noRegions
       ? []
@@ -297,6 +300,27 @@ export async function startNetworkStub() {
         const items = state.hosts.filter((h) => `${h.ip} ${h.address} ${h.name ?? ""}`.toLowerCase().includes(q))
         return ok(response, { items, total: items.length, pagination: page(items.length) })
       }
+      if (path === "machine-services") {
+        const own = state.services.filter((s) => s.workspace === "personal" && s.kind === "port" && s.machine_id === "m1")
+        const names = (scope) => own.filter((s) => s.scope === scope).map(({ name, port }) => ({ name, port }))
+        const item = {
+          machine_id: "m1",
+          alias: state.alias,
+          installation_generation: 1,
+          boot_id: "boot-1",
+          policy_generation: 1,
+          announcement_generation: 1,
+          expires_at: iso(-60_000),
+          services: state.listening.flatMap((port) => ["ipv4", "ipv6"].map((address_family) => ({ port, address_family }))),
+          udp_services: [],
+          port_names: names("machine"),
+          top_level_names: names("top_level"),
+          front_desk: state.desk,
+          lan_services: [],
+          exit_node: state.exit,
+        }
+        return ok(response, { items: state.online ? [item] : [] })
+      }
       if (path === "machines/m1/discovered") return ok(response, discovery())
       if (/^workspaces\/[^/]+\/policy$/.test(path))
         return ok(response, { ...answerFor(path), policy: state.policy, version: 3, can_edit: "all", updated_at: iso(60_000) })
@@ -312,6 +336,8 @@ export async function startNetworkStub() {
         return ok(response, { ...answerFor(path), totals: { upload_bytes: 45e6, download_bytes: 69e6, by_path } })
       }
       if (path === "machines/m1") return ok(response, machine())
+      const other = others().find((each) => path === `machines/${each.id}`)
+      if (other) return ok(response, other)
       if (path === "machines/m1/front-desk") return ok(response, state.desk)
       if (path === "machines/m1/network-latency")
         return ok(response, {

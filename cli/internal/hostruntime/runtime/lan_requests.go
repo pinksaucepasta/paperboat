@@ -87,7 +87,11 @@ func (s *lanRequestService) Start(ctx context.Context) error {
 			} else {
 				failures = 0
 			}
-			if !s.events.Wait(run, interval) {
+			wait := s.events.Wait
+			if err != nil {
+				wait = s.events.Retry
+			}
+			if !wait(run, interval) {
 				return
 			}
 		}

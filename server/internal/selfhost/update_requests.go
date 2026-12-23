@@ -3,6 +3,7 @@ package selfhost
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 )
 
 // ErrUpdateRunning means the node is already updating; one request at a time.
@@ -88,11 +90,17 @@ WHERE i.runtime_hash=$1 AND i.state='active' AND i.claim_complete AND (i.expires
 	return node, err
 }
 
-// UpdateCheck is a node's check-in: the update it should run, or nil.
-func (s *Service) UpdateCheck(ctx context.Context, credential string) (*UpdateStatus, error) {
+// UpdateCheck is a node's check-in: the update it should run, or nil. The usage a machine reports is kept only when
+// Paperboat runs it; usage that is invalid or cannot be stored is logged and never holds back an update.
+func (s *Service) UpdateCheck(ctx context.Context, credential string, usage *nodemetrics.HostUsage) (*UpdateStatus, error) {
 	node, err := s.runtimeNode(ctx, credential)
 	if err != nil {
 		return nil, err
+	}
+	if usage != nil {
+		if err := s.recordHostUsage(ctx, node, *usage); err != nil {
+			slog.Warn("managed_host_usage_not_recorded", "node", node, "error", err)
+		}
 	}
 	var out UpdateStatus
 	err = s.database.SQL().QueryRowContext(ctx, `SELECT id,target_version,state,updated_at FROM paperboat.selfhost_update_requests
@@ -104,6 +112,20 @@ WHERE node_id=$1 AND state NOT IN `+finishedUpdateStates, node).Scan(&out.ID, &o
 		return nil, err
 	}
 	return &out, nil
+}
+
+func (s *Service) recordHostUsage(ctx context.Context, node string, usage nodemetrics.HostUsage) error {
+	if err := usage.Validate(); err != nil {
+		return err
+	}
+	body, err := json.Marshal(usage)
+	if err != nil {
+		return err
+	}
+	_, err = s.database.SQL().ExecContext(ctx, `INSERT INTO paperboat.managed_host_usage(node_id,usage,reported_at)
+SELECT m.node_id,$2::jsonb,$3 FROM paperboat.managed_node_authority m WHERE m.node_id=$1 AND m.retired_at IS NULL
+ON CONFLICT(node_id) DO UPDATE SET usage=EXCLUDED.usage,reported_at=EXCLUDED.reported_at`, node, string(body), s.now().UTC())
+	return err
 }
 
 // UpdateReport records one step of the node's running update. A report for another node's request or for a
