@@ -16,7 +16,7 @@ import {
   type TeamRole,
   type TeamSummary,
 } from "@/lib/teams"
-import { CopyText } from "@/components/copy-button"
+import { CopyRow } from "@/components/copy-button"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -168,9 +168,10 @@ function InviteForm({
         </span>
       </Field>
       {mailOff && (
-        <p className="text-sm">
-          This server sends no email. After inviting, send them this link yourself: <CopyText value={teamPageLink()} />
-        </p>
+        <div className="text-sm">
+          This server sends no email. After inviting, send them this link yourself:
+          <CopyRow value={teamPageLink()} />
+        </div>
       )}
       {freeSeats !== undefined && (
         <p className={seatShort ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>

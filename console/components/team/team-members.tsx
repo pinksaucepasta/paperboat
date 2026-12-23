@@ -28,7 +28,7 @@ import {
 } from "@/lib/teams"
 import { setWorkspace } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
-import { CopyButton, CopyText } from "@/components/copy-button"
+import { CopyButton, useCopy } from "@/components/copy-button"
 import { InviteDialog } from "@/components/team/invite-dialog"
 import { TeamConfigDefault } from "@/components/team/team-config-default"
 import { TeamSecurity } from "@/components/team/team-security"
@@ -583,7 +583,7 @@ function InvitationsTable({
         <col className="hidden w-28 sm:table-column" />
         <col className="hidden w-28 md:table-column" />
         <col className="hidden w-28 md:table-column" />
-        <col className="w-40" />
+        <col className="w-44" />
       </colgroup>
       <thead className="border-b border-divider text-left text-xs text-muted-foreground">
         <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
@@ -617,20 +617,18 @@ function InvitationsTable({
                 <Time iso={invitation.expires_at} relative />
               </td>
               <td className="text-right">
-                <Button
-                  variant="ghost"
-                  disabled={!teamLive.mail || mailOff || resend.isPending}
-                  title={
-                    mailOff
-                      ? "This server sends no email. Send them the link yourself."
-                      : teamLive.mail
-                        ? "Send the email again; the invitation gets 30 more days"
-                        : notLiveTitle
-                  }
-                  onClick={() => resend.mutate(invitation.invitation_id)}
-                >
-                  Resend
-                </Button>
+                {mailOff ? (
+                  <CopyInviteLink />
+                ) : (
+                  <Button
+                    variant="ghost"
+                    disabled={!teamLive.mail || resend.isPending}
+                    title={teamLive.mail ? "Send the email again; the invitation gets 30 more days" : notLiveTitle}
+                    onClick={() => resend.mutate(invitation.invitation_id)}
+                  >
+                    Resend
+                  </Button>
+                )}
                 <Button
                   variant="ghost"
                   disabled={revoke.isPending}
@@ -650,11 +648,21 @@ function InvitationsTable({
   )
 }
 
+/** In place of Resend on a server that sends no email. */
+function CopyInviteLink() {
+  const { copied, copy } = useCopy(teamPageLink())
+  return (
+    <Button variant="ghost" onClick={copy}>
+      {copied ? "Copied" : "Copy link"}
+    </Button>
+  )
+}
+
 const deliveryLabels = {
   queued: "Sending email…",
   sent: "Email sent",
   failed: "Email failed, resend it",
-  unconfigured: "No email here, copy the link for them",
+  unconfigured: "Not emailed",
 } as const
 
 /** Whether the invitation email went out, under the address (Resend via the server's outbox). */
@@ -667,11 +675,7 @@ function Delivery({ invitation }: { invitation: TeamInvitation }) {
         invitation.delivery_state === "failed" ? "text-destructive" : "text-muted-foreground",
       )}
     >
-      {invitation.delivery_state === "unconfigured" ? (
-        <CopyText value={teamPageLink()}>{deliveryLabels.unconfigured}</CopyText>
-      ) : (
-        deliveryLabels[invitation.delivery_state]
-      )}
+      {deliveryLabels[invitation.delivery_state]}
       {invitation.delivery_state === "sent" && invitation.last_sent_at && (
         <>
           {" "}
