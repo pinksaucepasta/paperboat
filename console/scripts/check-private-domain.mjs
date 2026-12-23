@@ -55,9 +55,10 @@ try {
     log(`${name}: a private domain has no certificate of ours`, !/^Certificate$/m.test(text) && !/^Used by$/m.test(text), text)
     await shot("records-waiting")
 
-    // Names stay as they are until DNS leads there.
-    await goto("/")
-    log(`${name}: machines keep their Paperboat name while DNS is missing`, (await body()).includes(`homelab.${theirs}`) && !(await body()).includes(own))
+    // Names stay as they are until DNS leads there. The list has no addresses at a phone's width: a machine's page does.
+    const [homelab, victus] = name === "desktop" ? ["/", "/"] : ["/machines/m1", "/machines/m2"]
+    await goto(homelab)
+    log(`${name}: machines keep their Paperboat name while DNS is missing`, (await seen(`homelab.${theirs}`)) && !(await body()).includes(own))
 
     state.own.ready = true
     await goto("/network/domains")
@@ -67,10 +68,11 @@ try {
     await panel.waitFor()
     await shot("records-ready")
 
-    await goto("/")
+    await goto(homelab)
     log(`${name}: a machine is shown under the own domain`, await seen(`homelab.${own}`), await body())
+    await goto(victus)
     log(`${name}: a machine whose name has its own DNS record keeps the Paperboat name`, (await seen(`victus.${theirs}`)) && !(await body()).includes(`victus.${own}`))
-    await shot("machines")
+    if (name === "desktop") await shot("machines")
     await goto("/machines/m1")
     await page.getByRole("button", { name: `homelab.${own}` }).last().click()
     log(`${name}: a machine's page lists both addresses`, await seen(`homelab.${theirs}`))
@@ -90,7 +92,7 @@ try {
     await page.getByRole("alertdialog").waitFor()
     await shot("remove")
     await page.getByRole("alertdialog").getByRole("button", { name: "Remove domain" }).click()
-    await goto("/")
+    await goto(homelab)
     log(`${name}: once removed, only Paperboat names are shown`, (await seen(`homelab.${theirs}`)) && !(await body()).includes(own))
     await context.close()
   }
