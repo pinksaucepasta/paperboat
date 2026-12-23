@@ -139,7 +139,10 @@ export function useShellState<T>(key: string, initial?: T | (() => T)): [T, (nex
   const replaced = useRef(false)
   const set = useCallback(
     (next: SetStateAction<T>) => {
-      if (replaced.current) return (live.get(key) as typeof set | undefined)?.(next)
+      if (replaced.current) {
+        live.get(key)?.(next as never)
+        return
+      }
       touched.current = true
       setValue(next)
     },
