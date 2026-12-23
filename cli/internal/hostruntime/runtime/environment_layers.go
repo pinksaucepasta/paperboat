@@ -195,16 +195,23 @@ const cachedLookupBudget = time.Second
 type layerAnswer struct {
 	bundle api.VaultLayerContext
 	err    error
+	order  uint64 // the lookup's
 }
 
 // layerLookup is one layer-context request, shared by every launch of the same launch context that came before it was
 // sent. A launch that comes while it runs waits for next: the running one may have been answered before a change that
 // `pb env set` has already confirmed.
 type layerLookup struct {
+	sent   chan struct{} // closed when it is sent
 	done   chan struct{}
 	bundle api.VaultLayerContext
 	err    error
+	order  uint64       // of sending
 	next   *layerLookup // guarded by lookupMu
+}
+
+func newLayerLookup() *layerLookup {
+	return &layerLookup{sent: make(chan struct{}), done: make(chan struct{})}
 }
 
 // currentLayerContext returns the layer context for a launch and whether Paperboat answered it now. When Paperboat
@@ -233,23 +240,23 @@ func (s *layerEnvironmentService) currentLayerContext(ctx context.Context, bindi
 		}
 		return api.VaultLayerContext{}, false, controlDownError{}
 	}
-	budget := environmentBudget(s.transport)
-	var lookup *layerLookup
+	lookup := newLayerLookup()
 	if running := s.lookups[binding]; running == nil {
-		lookup = &layerLookup{done: make(chan struct{})}
-		if s.lookups == nil {
-			s.lookups = map[envinject.LaunchContext]*layerLookup{}
-		}
-		s.lookups[binding] = lookup
-		go s.runLayerLookup(context.WithoutCancel(ctx), budget, binding, lookup)
+		s.sendLayerLookup(context.WithoutCancel(ctx), binding, lookup)
 	} else {
 		if running.next == nil {
-			running.next = &layerLookup{done: make(chan struct{})}
+			running.next = lookup
 		}
 		lookup = running.next
 	}
 	s.lookupMu.Unlock()
-	if cached {
+	select {
+	case <-lookup.sent: // at most cachedLookupBudget: see runLayerLookup
+	case <-ctx.Done():
+		return api.VaultLayerContext{}, false, ctx.Err()
+	}
+	budget := environmentBudget(s.transport)
+	if _, cached = s.lastAnswer(binding); cached {
 		budget = min(budget, cachedLookupBudget)
 	}
 	timer := time.NewTimer(budget)
@@ -259,12 +266,14 @@ func (s *layerEnvironmentService) currentLayerContext(ctx context.Context, bindi
 		if lookup.err == nil {
 			return lookup.bundle, true, nil
 		}
-		if cached && envinject.LaunchNoticeFor(lookup.err) == envinject.LaunchNoticeOffline {
-			return last.bundle, false, last.err
+		if envinject.LaunchNoticeFor(lookup.err) == envinject.LaunchNoticeOffline {
+			if last, cached := s.lastAnswer(binding); cached {
+				return last.bundle, false, last.err
+			}
 		}
 		return api.VaultLayerContext{}, false, lookup.err
 	case <-timer.C:
-		if cached {
+		if last, cached := s.lastAnswer(binding); cached { // read now: another lookup may have brought a newer one meanwhile
 			return last.bundle, false, last.err
 		}
 		return api.VaultLayerContext{}, false, context.DeadlineExceeded
@@ -273,33 +282,67 @@ func (s *layerEnvironmentService) currentLayerContext(ctx context.Context, bindi
 	}
 }
 
+func (s *layerEnvironmentService) lastAnswer(binding envinject.LaunchContext) (layerAnswer, bool) {
+	s.lookupMu.Lock()
+	defer s.lookupMu.Unlock()
+	last, ok := s.lastLayers[binding]
+	return last, ok
+}
+
+// sendLayerLookup sends lookup as the running one for binding. The caller holds lookupMu.
+func (s *layerEnvironmentService) sendLayerLookup(launch context.Context, binding envinject.LaunchContext, lookup *layerLookup) {
+	if s.lookups == nil {
+		s.lookups = map[envinject.LaunchContext]*layerLookup{}
+	}
+	s.lookups[binding] = lookup
+	s.lookupOrder++
+	lookup.order = s.lookupOrder
+	close(lookup.sent)
+	go s.runLayerLookup(launch, environmentBudget(s.transport), binding, lookup)
+}
+
+// releaseLayerLookup lets later launches send their own lookup, and sends the one already waited for. The caller
+// holds lookupMu.
+func (s *layerEnvironmentService) releaseLayerLookup(launch context.Context, binding envinject.LaunchContext, lookup *layerLookup) {
+	if s.lookups[binding] != lookup {
+		return
+	}
+	delete(s.lookups, binding)
+	if lookup.next != nil {
+		s.sendLayerLookup(launch, binding, lookup.next)
+	}
+}
+
 // runLayerLookup registers the recipient when needed and fetches the layer context, bounded by budget, then records
-// Paperboat's answer for binding and starts the lookup that launches asked for meanwhile.
+// Paperboat's answer for binding. Launches wait behind it until it ends, or for cachedLookupBudget when it is slow.
 func (s *layerEnvironmentService) runLayerLookup(launch context.Context, budget time.Duration, binding envinject.LaunchContext, lookup *layerLookup) {
 	ctx, cancel := context.WithTimeout(launch, budget)
 	defer cancel()
+	slow := time.AfterFunc(cachedLookupBudget, func() {
+		s.lookupMu.Lock()
+		defer s.lookupMu.Unlock()
+		s.releaseLayerLookup(launch, binding, lookup)
+	})
+	defer slow.Stop()
 	lookup.err = s.registerLayerRecipient(ctx)
 	if lookup.err == nil {
 		lookup.bundle, lookup.err = s.fetchLayerContext(ctx, binding)
 	}
 	s.lookupMu.Lock()
 	defer s.lookupMu.Unlock()
-	if lookup.next != nil {
-		s.lookups[binding] = lookup.next
-		go s.runLayerLookup(launch, environmentBudget(s.transport), binding, lookup.next)
-	} else {
-		delete(s.lookups, binding)
-	}
 	// a refusal (pending, or final) is an answer; a failure to read or verify one is not, and must not replace a good answer.
 	// A later good answer replaces a kept refusal the same way, so a user added back to the workspace is seen at once.
+	// A slow lookup's answer never replaces that of one sent after it.
 	_, ended := environmentAccessEnded(lookup.err)
-	if lookup.err == nil || ended || envinject.LaunchNoticeFor(lookup.err) == envinject.LaunchNoticePending {
+	answered := lookup.err == nil || ended || envinject.LaunchNoticeFor(lookup.err) == envinject.LaunchNoticePending
+	if answered && lookup.order > s.lastLayers[binding].order {
 		if s.lastLayers == nil {
 			s.lastLayers = map[envinject.LaunchContext]layerAnswer{}
 		}
-		s.lastLayers[binding] = layerAnswer{lookup.bundle, lookup.err}
+		s.lastLayers[binding] = layerAnswer{lookup.bundle, lookup.err, lookup.order}
 	}
 	close(lookup.done)
+	s.releaseLayerLookup(launch, binding, lookup)
 }
 
 // fetchLayerContext asks the control plane what this launch's layers are. It holds no lock: one round
