@@ -19,7 +19,8 @@ import (
 // idempotency store answers it), but the same proof with another key or none is a replay. The proof
 // does not sign the key, so letting any key skip the reservation let a captured proof be replayed.
 // A proof without a nonce is refused. Every verifier of a machine or helper proof uses this one
-// implementation (controlplane and the machine-control renewal).
+// implementation (controlplane and the machine-control renewal). The table is unlogged (migration 750): a database crash
+// forgets the reservations of the last minute.
 
 type idempotencyKeyCtx struct{}
 
