@@ -28,7 +28,7 @@ func TestMachinesAudienceIsToldExactlyOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	if err := Migrate(ctx, store); err != nil {
+	if err := Migrate(context.Background(), store); err != nil {
 		t.Fatal(err)
 	}
 	tx, err := store.SQL().BeginTx(ctx, nil)

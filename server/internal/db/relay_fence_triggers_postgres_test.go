@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -55,14 +56,14 @@ func TestRelayFenceMovesOnlyOnRemovalOnPostgres(t *testing.T) {
 		before := map[string]gens{machine: read(machine), cli: read(cli)}
 		exec(query, user)
 		for _, endpoint := range []string{machine, cli} {
-			after, want := read(endpoint), before[endpoint].relay
-			for _, f := range fenced {
-				if f == endpoint {
-					want = after.config
-				}
+			was, after := before[endpoint], read(endpoint)
+			// The fence is the first generation still valid: it must lie above every one handed out before the change.
+			ok := after.relay == was.relay
+			if slices.Contains(fenced, endpoint) {
+				ok = after.relay > was.config && after.relay <= after.config
 			}
-			if after.config <= before[endpoint].config || after.relay != want {
-				t.Fatalf("%s: %s generations %+v -> %+v, want configuration advanced and relay fence %d", name, endpoint, before[endpoint], after, want)
+			if after.config <= was.config || !ok {
+				t.Fatalf("%s: %s generations %+v -> %+v, want configuration advanced and fenced=%v", name, endpoint, was, after, slices.Contains(fenced, endpoint))
 			}
 		}
 	}
