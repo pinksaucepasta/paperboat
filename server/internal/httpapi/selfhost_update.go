@@ -9,6 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/clientupdate"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
+	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 )
 
 // UpdateCheck is pbh's check-in (its node's runtime credential): it reports its own version and learns the update
@@ -21,13 +22,14 @@ func (h *SelfhostHandlers) UpdateCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Version string `json:"version"`
+		Version string                 `json:"version"`
+		Usage   *nodemetrics.HostUsage `json:"usage"`
 	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&in) != nil {
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in) != nil {
 		writeError(w, r, 400, "invalid_request", `Send {"version": <this pbh release>}.`, nil)
 		return
 	}
-	request, err := h.Service.UpdateCheck(r.Context(), credential)
+	request, err := h.Service.UpdateCheck(r.Context(), credential, in.Usage)
 	switch {
 	case errors.Is(err, selfhost.ErrUnauthorized):
 		writeError(w, r, 401, "runtime_unauthorized", "This node's credential is no longer accepted; contact its operator.", nil)

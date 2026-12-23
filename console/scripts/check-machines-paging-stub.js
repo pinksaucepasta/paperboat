@@ -40,7 +40,7 @@
     if (url.pathname === "/api/v1/machines/summary") {
       const online = live.filter((m) => m.online).length
       const by_state = { online, offline: live.length - online, pending: 0, revoked: machines.length - live.length }
-      return Response.json({ data: { total: live.length, by_state, by_platform: { linux: live.length, macos: 0, windows: 0 } } })
+      return Response.json({ data: { total: live.length, by_state, by_platform: { linux: live.length, macos: 0, windows: 0, android: 0 } } })
     }
     if (url.pathname !== "/api/v1/machines") return realFetch(input, init)
     // The cursor contract (PQ-04 C1): state and q filter on the server, total counts them.
@@ -65,9 +65,9 @@
     const first = await until(() => range()?.endsWith("of 130") && range())
     pass("the stubbed 130 live machines are paged", first === "1–50 of 130" && rows() === 50, `${first ?? range() ?? "none"}, ${rows()} rows`)
     const card = [...document.querySelectorAll("section > div")].find((c) => /^Machines/.test(c.innerText.trim()))
-    // The card refreshes on its own 15-second interval, apart from the table.
+    // The card refreshes on its own one-minute interval, apart from the table.
     const read = () => card?.innerText.match(/(\d+)\s*Online[\s\S]*?(\d+)\s*Offline/)
-    const numbers = (await until(() => read()?.[1] === "40" && read())) ?? read()
+    const numbers = (await until(() => read()?.[1] === "40" && read(), 75000)) ?? read()
     pass("the card shows 40 online / 90 offline (revoked left out)", numbers?.[1] === "40" && numbers?.[2] === "90", numbers ? `${numbers[1]}/${numbers[2]}` : "none")
 
     button("Next")?.click()

@@ -75,7 +75,7 @@ func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"data":{"grants":[]}}`)
 	case r.URL.Path == "/v1/terminal-sessions":
 		_, _ = io.WriteString(w, `{"data":{"sessions":[],"pagination":{"limit":`+r.URL.Query().Get("limit")+`,"offset":0,"total":0,"next_offset":null}}}`)
-	case r.URL.Path == "/v1/previews" || r.URL.Path == "/v1/tunnels":
+	case r.URL.Path == "/v1/publications":
 		_, _ = io.WriteString(w, `{"data":{"items":[],"total":0}}`)
 	case r.URL.Path == "/v1/team-inbox/requests":
 		_, _ = io.WriteString(w, `{"data":{"requests":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`)
@@ -559,8 +559,7 @@ func TestListRepliesInFlightAtSignOutAreRefused(t *testing.T) {
 		{"machines.list", `{}`, "/v1/machines"},
 		{"terminals.list", `{}`, "/v1/terminal-sessions"},
 		{"terminals.details", `{"ids":["ts_1"]}`, "/v1/terminal-sessions/details"},
-		{"previews.list", `{}`, "/v1/previews"},
-		{"tunnels.list", `{}`, "/v1/tunnels"},
+		{"tunnels.list", `{}`, "/v1/publications"},
 		{"teamInbox.requests", `{}`, "/v1/team-inbox/requests"},
 		{"teamInbox.transfers", `{}`, "/v1/team-inbox/requests"},
 		{"machines.inbox", `{"machineId":"mch_p"}`, "/v1/machines/mch_p/inbox/native"},

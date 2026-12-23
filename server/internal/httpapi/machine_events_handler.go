@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
@@ -59,6 +60,11 @@ func (s MachineEventSigning) sign(machineID string, body []byte, changed map[str
 	return s.signer.SignMachineEvents(mint.MachineEventsAnswer{Issuer: s.issuer, MachineID: machineID, RequestSHA256: hex.EncodeToString(sum[:]), Topics: changed, IssuedAt: time.Now().UTC()})
 }
 
+// machineWaitVerifier is controlplane.EnrollmentService: the check of a machine's own wait.
+type machineWaitVerifier interface {
+	VerifyMachineWait(context.Context, string, []byte, string, string, []byte) (controlplane.MachineRequestClaims, error)
+}
+
 type machineEventWaiter interface {
 	Wait(ctx context.Context, machineID string, known map[string]int64, maxWait time.Duration) (map[string]int64, error)
 }
@@ -81,7 +87,7 @@ type machineEventsResponse struct {
 // generation it last saw per topic; the answer is 200 with the topics that moved past it as soon as
 // there are any, or 204 after 30 seconds without a change. It carries no data, only generations.
 // Authentication is the renewable machine identity and a detached proof, as for other host calls.
-func machineEventsWait(waiter machineEventWaiter, identities machineRequestVerifier, signing MachineEventSigning, presence machinePresenceToucher) http.HandlerFunc {
+func machineEventsWait(waiter machineEventWaiter, identities machineWaitVerifier, signing MachineEventSigning, presence machinePresenceToucher) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		request, body, ok := readMachineEventsRequest(w, r, machineevents.ValidTopic)
 		if !ok {
@@ -99,7 +105,7 @@ func machineEventsWait(waiter machineEventWaiter, identities machineRequestVerif
 			writePreviewTunnelError(w, r, http.StatusUnauthorized, "machine_identity_invalid", "The machine identity could not be verified.", "unchanged", false, "reauthenticate")
 			return
 		}
-		claims, err := identities.VerifyMachineRequest(r.Context(), strings.TrimSpace(identityValues[0]), proof, r.Method, r.URL.Path, body)
+		claims, err := identities.VerifyMachineWait(r.Context(), strings.TrimSpace(identityValues[0]), proof, r.Method, r.URL.Path, body)
 		if err != nil {
 			writeMachineProofFailure(w, r, err, "machine_identity_invalid", "The machine identity could not be verified.")
 			return
@@ -323,7 +329,7 @@ func isMachineEventsWait(path string) bool {
 }
 
 // NewMachineEventsHandler mounts the host's event wait on the machine identity verifier.
-func NewMachineEventsHandler(waiter machineEventWaiter, identities machineRequestVerifier, signing MachineEventSigning, presence machinePresenceToucher) (http.Handler, error) {
+func NewMachineEventsHandler(waiter machineEventWaiter, identities machineWaitVerifier, signing MachineEventSigning, presence machinePresenceToucher) (http.Handler, error) {
 	if waiter == nil || identities == nil || signing.signer == nil || presence == nil {
 		return nil, errors.New("machine events dependencies are required")
 	}

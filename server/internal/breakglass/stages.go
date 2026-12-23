@@ -180,7 +180,7 @@ func (s *Service) pickup(ctx context.Context, since time.Time, onlyPending bool)
 	}
 	rows, err := s.cfg.Store.Pool().Query(ctx, `SELECT f.machine_id, m.platform, f.fetched_at, `+held+`
 		FROM paperboat.managed_ssh_ca_fetches f JOIN paperboat.user_machines m ON m.id = f.machine_id`+join+`
-		WHERE m.revoked_at IS NULL AND m.deleted_at IS NULL AND f.fetched_at >= $1 ORDER BY `+held+`, f.machine_id`, args...)
+		WHERE m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.online AND f.fetched_at >= $1 ORDER BY `+held+`, f.machine_id`, args...)
 	if err != nil {
 		return state, err
 	}

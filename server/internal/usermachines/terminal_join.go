@@ -26,7 +26,7 @@ func (s *Service) RecordTerminalJoin(ctx context.Context, environment, machine s
 		return ErrTerminalJoinInvalid
 	}
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := teams.Lock(ctx, tx); err != nil {
+		if err := teams.LockReads(ctx, tx); err != nil {
 			return err
 		}
 		var actor, team, role string

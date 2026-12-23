@@ -209,7 +209,7 @@ func (s *Service) ListIssues(ctx context.Context, actor auth.User, cursor string
 	if err != nil {
 		return page, err
 	}
-	q := url.Values{"limit": {strconv.Itoa(limit)}, "collapse": {"stats"}}
+	q := url.Values{"limit": {strconv.Itoa(limit)}}
 	for _, p := range projects {
 		q.Add("project", p.ID)
 	}

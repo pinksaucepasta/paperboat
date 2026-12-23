@@ -58,7 +58,7 @@ var homePathRule = redact.Rule{Pattern: lazyre.New(`(?i)(?:/Users/|/home/|[A-Z]:
 // agentTextRedactions are Paperboat's own secret formats and the password in a URL: kept out of secretStringRedactions
 // because OpaqueID must still accept minted IDs, and these shapes could spell one.
 var agentTextRedactions = append(append([]redact.Rule(nil), secretStringRedactions...), []redact.Rule{
-	{Pattern: lazyre.New(`\bpb(?:at|r|ce|native|sig|tok)_[A-Za-z0-9_-]{16,}`), Replacement: RedactedValue},
+	{Pattern: lazyre.New(`\bpb(?:at|k|r|ce|native|sig|tok)_[A-Za-z0-9_-]{16,}`), Replacement: RedactedValue},
 	{Pattern: lazyre.New(`(?i)(\b[a-z][a-z0-9+.-]*://)[^\s/@:]*:[^\s/@]+@`), Replacement: `${1}` + RedactedValue + `@`},
 }...)
 

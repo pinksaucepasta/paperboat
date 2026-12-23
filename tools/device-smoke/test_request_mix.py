@@ -9,11 +9,11 @@ request_mix = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(request_mix)
 
 LOG = '\n'.join([
-    'level=INFO msg=http_request method=POST path=/v1/machines/machine_8f9e-1/events/wait status=204 client=paperboat',
-    'level=INFO msg=http_request method=POST path=/v1/machines/machine_77aa-2/events/wait status=204 client=paperboat',
-    'level=INFO msg=http_request method=POST path=/v1/machine-peer-network/config status=200 client=paperboat',
-    'level=INFO msg=http_request method=POST path=/v1/edge/runtime/endpoint-admissions status=200 client=Go-http-client/1.1',
-    'level=INFO msg=http_request method=POST path=/v1/nodes/heartbeat status=200 client=paperboat',
+    'level=DEBUG msg=http_request method=POST path=/v1/machines/machine_8f9e-1/events/wait status=204 client=paperboat',
+    'level=DEBUG msg=http_request method=POST path=/v1/machines/machine_77aa-2/events/wait status=204 client=paperboat',
+    'level=DEBUG msg=http_request method=POST path=/v1/machine-peer-network/config status=200 client=paperboat',
+    'level=DEBUG msg=http_request method=POST path=/v1/edge/runtime/endpoint-admissions status=200 client=Go-http-client/1.1',
+    'level=DEBUG msg=http_request method=POST path=/v1/nodes/heartbeat status=200 client=paperboat',
     'level=INFO msg=other path=/v1/machine-services',
 ])
 

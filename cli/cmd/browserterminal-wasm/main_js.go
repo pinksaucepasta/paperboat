@@ -43,6 +43,7 @@ type terminalConfig struct {
 	RootPublicKey     string
 	RootFingerprint   string
 	TerminalSessionID string
+	TerminalName      string // what the person calls it, for a recording made of it
 	Role              string
 	FromSequence      uint64
 	AtLiveBoundary    bool

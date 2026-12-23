@@ -7,7 +7,7 @@
 // LIVE MODE (read-only, set ORIGIN, or LIVE=1): no stub and no `next dev`; ORIGIN=<real console> DOMAIN=<real test domain, with at least
 // one tunnel or preview bound to a name under it> STATE=<storage state of the signed-in test account> (or EMAIL + PASSWORD_FILE, the stored
 // WorkOS password) [EXPECT_HEALTH=healthy] node scripts/check-dns-binding-badges.mjs. It reads the domain's badge in the Domains list, then
-// the badge on every tunnel page (and the Previews page) that the domain's "Used by" list names, and requires them to agree.
+// the badge on every tunnel and preview page that the domain's "Used by" list names, and requires them to agree.
 import { createServer } from "node:http"
 import { readFileSync } from "node:fs"
 import { spawn } from "node:child_process"
@@ -31,23 +31,18 @@ if (live.liveMode()) {
       const r = await live.readPanel(panel)
       verdict(`live/domains list: the entry shows a known DNS health`, live.HEALTHS.includes(r.health), String(r.health))
       if (cfg.expect) verdict(`live/domains list: the entry says ${cfg.expect}`, r.health === cfg.expect, String(r.health))
-      verdict(`live/domains list: a tunnel or a preview is bound under the domain`, r.tunnelLinks.length > 0 || r.usesPreview, "the test domain's Used by list is empty: bind a tunnel or preview name under it")
-      // The panel's preview link has no id: find the preview pages from the Previews list and keep those that name the domain.
-      const previewPaths = []
-      if (r.usesPreview) {
-        const list = await context.newPage()
-        await list.goto(`${cfg.origin}/previews`, { timeout: 120_000 })
-        await list.waitForLoadState("networkidle").catch(() => {})
-        previewPaths.push(...(await list.$$eval('a[href^="/previews/"]', (a) => [...new Set(a.map((x) => x.getAttribute("href")))])).slice(0, 20))
-        await list.close()
-      }
-      const pages = [...r.tunnelLinks.map((href) => ["tunnel", href]), ...previewPaths.map((href) => ["preview", href])]
+      verdict(`live/domains list: a tunnel or a preview is bound under the domain`, r.tunnelLinks.length + r.previewLinks.length > 0, "the test domain's Used by list is empty: bind a tunnel or preview name under it")
+      const pages = [...r.tunnelLinks.map((href) => ["tunnel", href]), ...r.previewLinks.map((href) => ["preview", href])]
       for (const [kind, path] of pages) {
         const page = await context.newPage()
         await page.goto(`${cfg.origin}${path}`, { timeout: 120_000 })
-        if (kind === "preview") {
-          await page.waitForLoadState("networkidle").catch(() => {})
-          if (!(await page.locator("main").innerText().catch(() => "")).includes(cfg.domain)) { await page.close(); continue } // another preview
+        // Healthy DNS shows no badge.
+        if (r.health === "healthy") {
+          await page.getByText(cfg.domain).filter({ visible: true }).first().waitFor({ timeout: 60_000 }).catch(() => {})
+          await page.waitForTimeout(3000)
+          verdict(`live/${kind} ${path}: no DNS badge while the Domains list says healthy`, (await page.locator("[data-dns-health], [data-dns-not-added]").count()) === 0)
+          await page.close()
+          continue
         }
         const first = await page.waitForSelector("[data-dns-health]", { timeout: 60_000 }).catch(() => null)
         verdict(`live/${kind} ${path}: the domain row shows a DNS badge`, Boolean(first), first ? "" : live.squash((await page.locator("main").innerText().catch(() => "")).slice(0, 300)))
@@ -146,7 +141,17 @@ try {
       const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
       await context.addCookies([{ name: "pb-dev-session", value: "stub", url: origin }])
       const page = await context.newPage()
+      const listed = page.waitForResponse((response) => /\/api\/v1\/domains\b/.test(response.url()), { timeout: 120_000 })
       await page.goto(`${origin}${path}`, { timeout: 120_000 })
+      if (s === "healthy") {
+        await page.getByText(kind === "tunnel" ? HOST : `app.${HOST}`, { exact: true }).filter({ visible: true }).first().waitFor({ timeout: 60_000 })
+        await listed
+        await page.waitForTimeout(1000)
+        check(`${s}/${kind}: a working name has no DNS badge`, (await page.locator("[data-dns-health], [data-dns-not-added]").count()) === 0)
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/binding-${s}-${kind}.png` })
+        await context.close()
+        continue
+      }
       const badge = await page.waitForSelector(s === "notadded" ? "[data-dns-not-added]" : "[data-dns-health]", { timeout: 60_000 }).catch(() => null)
       check(`${s}/${kind}: the domain row shows a DNS badge`, Boolean(badge), badge ? "" : squash((await page.locator("main").innerText().catch(() => "")).slice(0, 300)))
       if (badge) {
@@ -156,7 +161,6 @@ try {
           const [health, label] = [await badge.getAttribute("data-dns-health"), squash(await badge.innerText())]
           check(`${s}/${kind}: it says ${expected[s][1]}, like the Domains list${kind === "preview" ? " (the name sits under the listed domain)" : ""}`, health === expected[s][0] && label === expected[s][1], `${health} ${label}`)
         }
-        if (s === "healthy" && kind === "tunnel") check(`${s}/${kind}: a ready hostname carries that one status`, (await page.locator("main").getByLabel("Ready").count()) === 0)
         const href = await page.locator("a:has([data-dns-health], [data-dns-not-added])").first().getAttribute("href")
         check(`${s}/${kind}: the badge opens the Domains list`, href === "/network/domains#domains", String(href))
       }

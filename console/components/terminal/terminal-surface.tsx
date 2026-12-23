@@ -1,6 +1,16 @@
 "use client"
 
-import { CircleNotchIcon, UploadSimpleIcon, XIcon } from "@phosphor-icons/react"
+import Link from "next/link"
+import type { ReactNode } from "react"
+import {
+  ArrowDownIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ArrowUpIcon,
+  CircleNotchIcon,
+  UploadSimpleIcon,
+  XIcon,
+} from "@phosphor-icons/react"
 import { cn } from "@/lib/utils"
 import type { TerminalConnection } from "@/lib/terminal/use-terminal-connection"
 import type { MobileKey } from "@/lib/terminal/mobile-keys"
@@ -8,15 +18,15 @@ import { terminalThemeStyle, type TerminalTheme } from "@/lib/terminal/themes"
 import { LimitReached } from "@/components/limit-reached"
 import { Button } from "@/components/ui/button"
 
-const mobileKeys: { label: string; key: MobileKey | "CTRL" | "ALT"; description: string }[] = [
+const mobileKeys: { label: ReactNode; key: MobileKey | "CTRL" | "ALT"; description: string }[] = [
   { label: "esc", key: "ESC", description: "Escape" },
   { label: "tab", key: "TAB", description: "Tab" },
   { label: "ctrl", key: "CTRL", description: "Control for the next key" },
   { label: "alt", key: "ALT", description: "Alt for the next key" },
-  { label: "←", key: "LEFT", description: "Left arrow" },
-  { label: "↑", key: "UP", description: "Up arrow" },
-  { label: "↓", key: "DOWN", description: "Down arrow" },
-  { label: "→", key: "RIGHT", description: "Right arrow" },
+  { label: <ArrowLeftIcon className="mx-auto size-3.5" />, key: "LEFT", description: "Left arrow" },
+  { label: <ArrowUpIcon className="mx-auto size-3.5" />, key: "UP", description: "Up arrow" },
+  { label: <ArrowDownIcon className="mx-auto size-3.5" />, key: "DOWN", description: "Down arrow" },
+  { label: <ArrowRightIcon className="mx-auto size-3.5" />, key: "RIGHT", description: "Right arrow" },
   { label: "/", key: "/", description: "Slash" },
   { label: "-", key: "-", description: "Hyphen" },
   { label: "home", key: "HOME", description: "Home" },
@@ -36,6 +46,7 @@ export function TerminalSurface({
   theme,
   machineName,
   onLeave,
+  recordingId,
   className,
 }: {
   connection: TerminalConnection
@@ -44,6 +55,8 @@ export function TerminalSurface({
   machineName: string
   /** Where "stopped" states send people, such as back to the terminal list. */
   onLeave?: { label: string; action: () => void }
+  /** A recording made in this terminal, to play once it has closed. */
+  recordingId?: string
   className?: string
 }) {
   const { phase, error, upload, role, mobile, paste } = connection
@@ -126,6 +139,11 @@ export function TerminalSurface({
                 {phase === "transport-error" && (
                   <Button size="sm" onClick={connection.reconnect}>
                     Reconnect
+                  </Button>
+                )}
+                {phase === "closed" && recordingId && (
+                  <Button size="sm" nativeButton={false} render={<Link href={`/recordings/${encodeURIComponent(recordingId)}`} />}>
+                    Play recording
                   </Button>
                 )}
                 {onLeave && (

@@ -50,10 +50,6 @@ func TestRetentionBoundsEveryPerOperationTableOnPostgres(t *testing.T) {
 	}
 	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, user)
 	// old: past its window; live: inside it.
-	exec(`INSERT INTO paperboat.browser_machine_credentials(credential_id,token_hash,account_id,hostname,resource_kind,resource_id,route_id,action,
-resource_generation,owner_account_id,access_mode,issued_at,expires_at)
-SELECT $1||k,sha256(convert_to($1||k,'UTF8')),$1,'h.example.test','preview','p','r','use',1,$1,'private',t-interval '1 minute',t
-FROM (VALUES('_old',now()-interval '2 hours'),('_live',now()+interval '1 minute')) v(k,t)`, user)
 	exec(`INSERT INTO paperboat.control_operations(id,operation_key,operation_type,request_hash,state,completed_at)
 SELECT $1||k,$1||k,'t',sha256(convert_to(k,'UTF8')),st,c FROM (VALUES('_old','succeeded',now()-interval '8 days'),('_live','succeeded',now()),('_running','running',NULL::timestamptz)) v(k,st,c)`, user)
 	exec(`INSERT INTO paperboat.transactional_mail_outbox(mail_id,payload,state,created_at)
@@ -156,26 +152,25 @@ FROM generate_series(1,5) g`, user)
 		return out
 	}
 	for name, test := range map[string]struct{ query, want string }{
-		"browser_machine_credentials": {`SELECT string_agg(replace(credential_id,$1,''),',' ORDER BY credential_id) FROM paperboat.browser_machine_credentials WHERE account_id=$1`, "_live"},
-		"control_operations":          {`SELECT string_agg(replace(id,$1,''),',' ORDER BY id) FROM paperboat.control_operations WHERE id LIKE $1||'%'`, "_live,_running"},
-		"transactional_mail_outbox":   {`SELECT string_agg(replace(mail_id,$1,''),',' ORDER BY mail_id) FROM paperboat.transactional_mail_outbox WHERE mail_id LIKE $1||'%'`, "_live,_queued,_rec_live"},
-		"certificate_holders":         {`SELECT string_agg(replace(cli_client_session_id,$1,''),',') FROM paperboat.managed_ssh_certificate_holders WHERE user_id=$1`, "_live"},
-		"managed_ssh_client_keys":     {`SELECT count(*)::text FROM paperboat.managed_ssh_client_keys WHERE user_id=$1`, "2"},
-		"peer_endpoint_certificates":  {`SELECT string_agg(replace(endpoint_id,$1,''),',' ORDER BY endpoint_id) FROM paperboat.peer_endpoint_certificates WHERE user_id=$1`, "_live,_named"},
-		"revocations":                 {`SELECT count(*)::text FROM paperboat.peer_endpoint_certificate_revocations WHERE user_id=$1`, "0"},
-		"preview_leases":              {`SELECT string_agg(replace(id,$1,''),',' ORDER BY id) FROM paperboat.preview_leases WHERE account_id=$1`, "_active,_permanent,_recent"},
-		"tunnels":                     {`SELECT string_agg(replace(id,$1,''),',' ORDER BY id) FROM paperboat.tunnels WHERE account_id=$1`, "_t_gens,_t_live,_t_recent"},
-		"tunnel_routes":               {`SELECT string_agg(replace(id,$1,''),',' ORDER BY id) FROM paperboat.tunnel_routes WHERE id LIKE $1||'%'`, "_r_live"},
-		"control_route_operations":    {`SELECT string_agg(replace(operation_key,$1,''),',' ORDER BY operation_key) FROM paperboat.control_route_operations WHERE operation_key LIKE $1||'%'`, "_pending,_recent"},
-		"vault_operations":            {`SELECT string_agg(replace(operation_id,$1,''),',' ORDER BY operation_id) FROM paperboat.environment_vault_operations WHERE account_id=$1`, "_recent"},
-		"capability_operations":       {`SELECT string_agg(idempotency_key,',' ORDER BY idempotency_key) FROM paperboat.user_machine_capability_operations WHERE user_id=$1`, "recent"},
-		"reconciliation_attempts":     {`SELECT string_agg(replace(id,$1,''),',' ORDER BY id) FROM paperboat.control_reconciliation_attempts WHERE environment_id=$1||'_env'`, "_recent,_started"},
-		"edge_dns_publications":       {`SELECT string_agg(replace(replace(hostname,'.example.test',''),$1,''),',' ORDER BY hostname) FROM paperboat.edge_dns_publications WHERE owner_id=$1`, "_held,_recent"},
-		"terminal_sessions":           {`SELECT string_agg(replace(id,$1,''),',' ORDER BY id) FROM paperboat.user_machine_terminal_sessions WHERE owner_account=$1`, "_s_live,_s_pending,_s_recent"},
-		"terminal_operations":         {`SELECT string_agg(replace(id,$1,''),',' ORDER BY id) FROM paperboat.user_machine_terminal_session_operations WHERE id LIKE $1||'%'`, "_o_pending"},
-		"control_routes":              {`SELECT string_agg(replace(id,$1,''),',' ORDER BY id) FROM paperboat.control_routes WHERE id LIKE $1||'%'`, "_cr_new,_cr_only,_cr_recent,_cr_recent_new"},
-		"tunnel_config_generations":   {`SELECT string_agg(generation::text,',' ORDER BY generation) FROM paperboat.tunnel_config_generations WHERE tunnel_id=$1||'_t_gens'`, "3,4,5"},
-		"peer_mesh_log":               {`SELECT string_agg(mesh_seq::text,',' ORDER BY mesh_seq) FROM paperboat.peer_mesh_log WHERE account_id=$1`, "2,5,6"},
+		"control_operations":         {`SELECT string_agg(replace(id,$1,''),',' ORDER BY id) FROM paperboat.control_operations WHERE id LIKE $1||'%'`, "_live,_running"},
+		"transactional_mail_outbox":  {`SELECT string_agg(replace(mail_id,$1,''),',' ORDER BY mail_id) FROM paperboat.transactional_mail_outbox WHERE mail_id LIKE $1||'%'`, "_live,_queued,_rec_live"},
+		"certificate_holders":        {`SELECT string_agg(replace(cli_client_session_id,$1,''),',') FROM paperboat.managed_ssh_certificate_holders WHERE user_id=$1`, "_live"},
+		"managed_ssh_client_keys":    {`SELECT count(*)::text FROM paperboat.managed_ssh_client_keys WHERE user_id=$1`, "2"},
+		"peer_endpoint_certificates": {`SELECT string_agg(replace(endpoint_id,$1,''),',' ORDER BY endpoint_id) FROM paperboat.peer_endpoint_certificates WHERE user_id=$1`, "_live,_named"},
+		"revocations":                {`SELECT count(*)::text FROM paperboat.peer_endpoint_certificate_revocations WHERE user_id=$1`, "0"},
+		"preview_leases":             {`SELECT string_agg(replace(id,$1,''),',' ORDER BY id) FROM paperboat.preview_leases WHERE account_id=$1`, "_active,_permanent,_recent"},
+		"tunnels":                    {`SELECT string_agg(replace(id,$1,''),',' ORDER BY id) FROM paperboat.tunnels WHERE account_id=$1`, "_t_gens,_t_live,_t_recent"},
+		"tunnel_routes":              {`SELECT string_agg(replace(id,$1,''),',' ORDER BY id) FROM paperboat.tunnel_routes WHERE id LIKE $1||'%'`, "_r_live"},
+		"control_route_operations":   {`SELECT string_agg(replace(operation_key,$1,''),',' ORDER BY operation_key) FROM paperboat.control_route_operations WHERE operation_key LIKE $1||'%'`, "_pending,_recent"},
+		"vault_operations":           {`SELECT string_agg(replace(operation_id,$1,''),',' ORDER BY operation_id) FROM paperboat.environment_vault_operations WHERE account_id=$1`, "_recent"},
+		"capability_operations":      {`SELECT string_agg(idempotency_key,',' ORDER BY idempotency_key) FROM paperboat.user_machine_capability_operations WHERE user_id=$1`, "recent"},
+		"reconciliation_attempts":    {`SELECT string_agg(replace(id,$1,''),',' ORDER BY id) FROM paperboat.control_reconciliation_attempts WHERE environment_id=$1||'_env'`, "_recent,_started"},
+		"edge_dns_publications":      {`SELECT string_agg(replace(replace(hostname,'.example.test',''),$1,''),',' ORDER BY hostname) FROM paperboat.edge_dns_publications WHERE owner_id=$1`, "_held,_recent"},
+		"terminal_sessions":          {`SELECT string_agg(replace(id,$1,''),',' ORDER BY id) FROM paperboat.user_machine_terminal_sessions WHERE owner_account=$1`, "_s_live,_s_pending,_s_recent"},
+		"terminal_operations":        {`SELECT string_agg(replace(id,$1,''),',' ORDER BY id) FROM paperboat.user_machine_terminal_session_operations WHERE id LIKE $1||'%'`, "_o_pending"},
+		"control_routes":             {`SELECT string_agg(replace(id,$1,''),',' ORDER BY id) FROM paperboat.control_routes WHERE id LIKE $1||'%'`, "_cr_new,_cr_only,_cr_recent,_cr_recent_new"},
+		"tunnel_config_generations":  {`SELECT string_agg(generation::text,',' ORDER BY generation) FROM paperboat.tunnel_config_generations WHERE tunnel_id=$1||'_t_gens'`, "3,4,5"},
+		"peer_mesh_log":              {`SELECT string_agg(mesh_seq::text,',' ORDER BY mesh_seq) FROM paperboat.peer_mesh_log WHERE account_id=$1`, "2,5,6"},
 	} {
 		if got := left(test.query); got != test.want {
 			t.Errorf("%s: left %q, want %q", name, got, test.want)

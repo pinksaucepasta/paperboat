@@ -105,7 +105,7 @@ func TestNoChangeSavedViewerPoliciesReadBackIdenticallyPostgres(t *testing.T) {
 				!slices.Equal(policy.AllowedEmails, emails) || policy.Generation != 7 || !policy.UpdatedAt.Equal(saved) || policy.OwnerAccountID != g.owner || policy.NativeAccessMode != "public" {
 				t.Fatalf("saved policy read back = %#v, %v", policy, err)
 			}
-			// A list on a public link gates its pages only: APIs and webhooks keep passing, so the edge keeps serving it as public.
+			// A list on a public link is the edge's gate, so the edge keeps serving it as public.
 			if mode := g.edgeMode(route); mode != "public" {
 				t.Fatalf("edge mode = %q, want public", mode)
 			}
@@ -122,10 +122,6 @@ func TestNoChangeAccessModesWithoutAnAllowListPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
 	f.pro()
 	team := f.paidTeam("modes", f.domain, f.other)
-	machineCredential := func(kind, account, host, id, route string) error {
-		_, err := f.svc.IssueMachineCredential(f.ctx, MachineCredentialRequest{AccountID: account, Host: host, ResourceKind: kind, ResourceID: id, RouteID: route, Action: "use", TTL: time.Minute})
-		return err
-	}
 	ownerOnly := map[string]bool{f.owner: true, f.listed: false, f.domain: false, f.other: false}
 	teamUse := map[string]bool{f.domain: true, f.other: false, f.listed: false}
 
@@ -151,14 +147,6 @@ func TestNoChangeAccessModesWithoutAnAllowListPostgres(t *testing.T) {
 		}
 		f.admits(previewHost, want)
 		f.admits(tunnelHost, want)
-		if mode == "private" {
-			if err := machineCredential("preview", f.owner, previewHost, previewID, previewID); err != nil {
-				t.Fatalf("owner machine credential on a private preview = %v", err)
-			}
-			if err := machineCredential("preview", f.other, previewHost, previewID, previewID); !errors.Is(err, ErrNotAuthorized) {
-				t.Fatalf("stranger machine credential on a private preview = %v", err)
-			}
-		}
 		if f.policies(previewID) != 0 || f.policies(tunnelID) != 0 {
 			t.Fatalf("signing in saved a policy on a %s resource", mode)
 		}

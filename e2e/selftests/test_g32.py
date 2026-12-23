@@ -594,6 +594,8 @@ class Product:
         if args[:2] == ('edge', 'list'):
             return {'regions': [{'id': r, 'name': r.upper() + ' edge region', 'source': 'paperboat', 'status': 'ready'}
                                 for r in ('eu', 'us')]}
+        if args[1:3] == ('key', 'create'):
+            return {'secret': 'pbk_fixture'}
         if args[:2] == ('tunnel', 'create'):
             return {'tunnel': {'id': 'tun_1', 'stable_endpoint': 'https://t.example.test'}}
         if args[0] == 'preview':

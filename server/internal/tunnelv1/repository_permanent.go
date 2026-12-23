@@ -18,9 +18,9 @@ var (
 	// ErrPreviewEnded: the preview stopped, or somebody made it permanent already.
 	ErrPreviewEnded = errors.New("preview has ended")
 	// ErrPreviewNotPermanent: its target or kind has no tunnel counterpart.
-	ErrPreviewNotPermanent = errors.New("this preview cannot be made permanent")
+	ErrPreviewNotPermanent = errors.New("this tunnel cannot be made permanent")
 	// ErrPreviewOwnerOnly: the tunnel belongs to the account that shared the preview, so only it creates one.
-	ErrPreviewOwnerOnly = errors.New("only the person who shared this preview can make it permanent")
+	ErrPreviewOwnerOnly = errors.New("only the person who shared this tunnel can make it permanent")
 )
 
 // PreviewSource is the part of a preview the tunnel it becomes is created from. Create checks it again under the
@@ -133,6 +133,7 @@ WHERE v.resource_kind='preview' AND v.resource_id=$1 AND v.route_id=$1 AND $4='h
 		{`UPDATE preview_handovers SET tunnel_policy_generation=(SELECT viewer_policy_generation FROM current_tunnel_route_viewer_policy WHERE route_id=$2) WHERE preview_id=$1`, []any{previewID, route.ID}},
 		{`INSERT INTO access_ip_rules(resource_kind,resource_id,allow_cidrs,deny_cidrs,updated_by)
 SELECT 'tunnel',$2,allow_cidrs,deny_cidrs,updated_by FROM access_ip_rules WHERE resource_kind='preview' AND resource_id=$1`, []any{previewID, tunnel.ID}},
+		{`UPDATE access_keys SET resource_kind='tunnel',resource_id=$2 WHERE resource_kind='preview' AND resource_id=$1`, []any{previewID, tunnel.ID}},
 		{`INSERT INTO selfhost_placements(resource_kind,resource_id,installation_id)
 SELECT 'tunnel',$2,installation_id FROM selfhost_placements WHERE resource_kind='preview' AND resource_id=$1`, []any{previewID, tunnel.ID}},
 		// The domain keeps its id (an edge refuses another domain's certificate for a name it serves); the higher

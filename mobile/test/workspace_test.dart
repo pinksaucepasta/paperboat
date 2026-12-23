@@ -486,7 +486,7 @@ void main() {
     expect(find.text('build'), findsNothing);
 
     core.listStamp = null;
-    await openDrawerTo(tester, 'Previews');
+    await openDrawerTo(tester, 'Tunnels');
     await openDrawerTo(tester, 'Terminals');
     expect(find.text('build'), findsOneWidget);
   });

@@ -38,11 +38,13 @@ const (
 	// completed a name from a list older than this.
 	inventoryProjectionFreshness = 15 * time.Second
 	// While the server's change stream is healthy the periodic refresh is only a safety net.
-	defaultEventFallback = 5 * time.Minute
-	// The safety net re-lists machines (peer presence flips publish no event) but reads nothing else for an
-	// unchanged list for this long: every part of them is event-driven, on-demand or has its own expiry
-	// (PR-03: they were 7 of the 8 requests per 5 minutes of an idle Mac).
-	healthyProjectionFreshness = 30 * time.Minute
+	defaultEventFallback = machineevents.DefaultFallbackInterval
+	// The safety net re-lists machines but reads nothing else for an unchanged list for this long: every part of them is
+	// event-driven, on-demand or has its own expiry.
+	healthyProjectionFreshness = 4 * time.Hour
+	// presenceSpacing is the least time between two lists read because machines came or went: the first is told at once,
+	// and a big team whose machines come and go all day costs no more than a list every five minutes did.
+	presenceSpacing = 5 * time.Minute
 	// requestedRefreshSpacing bounds retries while a local access step is pending. Ordinary wakes
 	// use the debounce, so reconciliation cannot start a one-second refresh loop.
 	requestedRefreshSpacing = time.Second
@@ -104,6 +106,9 @@ type InventoryConfig struct {
 	Events *machineevents.Subscription
 	// AccessEvents joins the inventory debounce for access changes; nil: none.
 	AccessEvents *machineevents.Subscription
+	// PresenceEvents reads the machine list again when one came online or went offline, at most every presenceSpacing;
+	// nil: none.
+	PresenceEvents *machineevents.Subscription
 	// InboxEvents reads the Team Inbox counts of the menu bar app again; nil: none.
 	InboxEvents *machineevents.Subscription
 	// Nudge joins the debounce, or advances a pending local access step at requestedRefreshSpacing.
@@ -131,6 +136,7 @@ type Inventory struct {
 	onRefresh         func(error)
 	events            *machineevents.Subscription
 	accessEvents      *machineevents.Subscription
+	presenceEvents    *machineevents.Subscription
 	inboxEvents       *machineevents.Subscription
 	nudge             <-chan struct{}
 	eventSpacing      time.Duration
@@ -158,6 +164,7 @@ type Inventory struct {
 	projectionMachines []api.UserMachine
 	held               bool
 	failed             atomic.Bool
+	accountFailed      atomic.Bool // the last account read failed: the timer repeats it
 	warmed             bool
 	readAllAt          time.Time
 	completionAt       time.Time // guarded by completionMu
@@ -202,6 +209,7 @@ func NewInventory(config InventoryConfig) (*Inventory, error) {
 		onRefresh:         config.OnRefresh,
 		events:            config.Events,
 		accessEvents:      config.AccessEvents,
+		presenceEvents:    config.PresenceEvents,
 		inboxEvents:       config.InboxEvents,
 		nudge:             config.Nudge,
 		eventSpacing:      config.EventRefreshSpacing,
@@ -923,6 +931,7 @@ func (i *Inventory) publishAccount(stage func(func(context.Context)), readInbox 
 	var account *localapi.AccountStatus
 	var err error
 	stage(func(ctx context.Context) { account, err = source.ReadAccount(ctx, readInbox) })
+	i.accountFailed.Store(err != nil)
 	if err != nil {
 		return
 	}

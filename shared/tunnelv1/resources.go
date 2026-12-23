@@ -33,13 +33,37 @@ type Tunnel struct {
 	// AddressChange is present while the tunnel is moving to a new address, and after a move that was undone, until
 	// the next change to the tunnel's operations.
 	AddressChange *AddressChange `json:"address_change,omitempty"`
-	// EffectiveAccess is who a browser page load reaches: public, signin_required_free (a public tunnel on the Free
-	// plan: browser visitors sign in first; APIs and webhooks still pass), private or team. UpgradeURL is the console
+	// EffectiveAccess is who can open it: public, signin_required_free (a public tunnel on the Free
+	// plan: its owner and the people they add, signed in, or an access key), private or team. UpgradeURL is the console
 	// Billing page that lifts the Free gate, set only with signin_required_free.
 	EffectiveAccess string `json:"effective_access,omitempty"`
 	UpgradeURL      string `json:"upgrade_url,omitempty"`
+	// AllowedViewers is how many people and email domains its lists let in besides its owner; absent while no list
+	// limits it.
+	AllowedViewers *int `json:"allowed_viewers,omitempty"`
 	// AttachedTeamIDs are the teams its owner attached it to. Read responses only, and only to the owner.
 	AttachedTeamIDs []string `json:"attached_team_ids,omitempty"`
+	// Region is where visitors of its public TCP and UDP ports come in; absent for a tunnel without any.
+	Region *Region `json:"region,omitempty"`
+	// Target is where the tunnel's first route leads on its machine; RouteCount is how many routes it has. Read and list
+	// responses only, absent for a tunnel without routes.
+	Target     *Target `json:"target,omitempty"`
+	RouteCount int     `json:"route_count,omitempty"`
+	// Protocols are what all its routes serve, sorted: http, tcp, tls and udp. With Target.
+	Protocols []string `json:"protocols,omitempty"`
+}
+
+// Region is a region of Paperboat's edges or of the workspace's own. Online: an edge of it serves now.
+type Region struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Online bool   `json:"online"`
+}
+
+// Target is a service on a machine: "http" and "127.0.0.1:3000".
+type Target struct {
+	Scheme  string `json:"scheme"`
+	Address string `json:"address"`
 }
 
 // EffectiveAccessSignInFree is a public preview or HTTP tunnel on the Free plan: browser page loads sign in first.

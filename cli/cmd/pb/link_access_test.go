@@ -59,13 +59,13 @@ func TestChangingWhoCanOpenALink(t *testing.T) {
 
 func TestWhoCanOpenALinkIsSaidPlainly(t *testing.T) {
 	for want, access := range map[string]linkAccess{
-		"anyone with the link":       {AccessMode: "public"},
-		"only you":                   {AccessMode: "private"},
-		"teammates you grant access": {AccessMode: "team"},
-		"APIs and webhooks pass":     {AccessMode: "public", SignIn: true},
-		"browser: you, a@example.test, after signing in. The link is public: APIs and webhooks pass": {AccessMode: "public", SignIn: true, People: []string{"a@example.test"}, policy: listed("a@example.test")},
-		"you, a@example.test, after":  {AccessMode: "private", People: []string{"a@example.test"}, policy: listed("a@example.test")},
-		"you, b@example.test, after ": {AccessMode: "public", People: []string{"b@example.test"}, policy: listed("b@example.test")},
+		"anyone with the link":                  {AccessMode: "public"},
+		"only you":                              {AccessMode: "private"},
+		"teammates you grant access":            {AccessMode: "team"},
+		"open it: only you":                     {AccessMode: "public", SignIn: true},
+		"you, a@example.test, after signing in": {AccessMode: "public", SignIn: true, People: []string{"a@example.test"}, policy: listed("a@example.test")},
+		"you, a@example.test, after":            {AccessMode: "private", People: []string{"a@example.test"}, policy: listed("a@example.test")},
+		"you, b@example.test, after ":           {AccessMode: "public", People: []string{"b@example.test"}, policy: listed("b@example.test")},
 	} {
 		if got := access.text(); !strings.Contains(got, want) {
 			t.Errorf("%+v: %q, want %q", access, got, want)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"slices"
+	"strings"
 )
 
 // LockTeamWrites serializes team-touching writes (membership, grants, policy, access sessions). It must be
@@ -38,6 +39,22 @@ func LockTeamWritesFor(ctx context.Context, tx *Tx, team string) error {
 	_, err := tx.Exec(ctx, fmt.Sprintf(`LOCK TABLE paperboat.team_write_fence_%02d IN EXCLUSIVE MODE`, TeamWriteFenceBucket(team)))
 	return err
 }
+
+// LockTeamReads orders a transaction that reads any team's state (membership, policy, grants) and writes only rows of its
+// own (a terminal, an access session) against every team's writers, but not against other such readers: with the global
+// lock instead, one terminal opened at a time in the whole product. It must be the first statement of the transaction.
+func LockTeamReads(ctx context.Context, tx *Tx) error {
+	_, err := tx.Exec(ctx, lockTeamReads)
+	return err
+}
+
+var lockTeamReads = func() string {
+	tables := []string{"paperboat.team_write_fence"}
+	for bucket := range TeamWriteFenceBuckets {
+		tables = append(tables, fmt.Sprintf("paperboat.team_write_fence_%02d", bucket))
+	}
+	return `LOCK TABLE ` + strings.Join(tables, ", ") + ` IN ROW SHARE MODE`
+}()
 
 // LockTeamReadsFor orders a transaction that reads this team's state (membership, policy) and writes only rows
 // of its own against the team's writers, but not against other such readers of any team: ROW SHARE conflicts

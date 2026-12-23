@@ -4,7 +4,7 @@ Remove a tunnel route
 
 ### Synopsis
 
-Remove one route from a durable tunnel. The tunnel and its other routes keep serving.
+Remove one route from a tunnel. The tunnel and its other routes keep serving.
 
 Asks before changing anything (y/N). Pass --yes to skip the question; without a terminal
 the command needs --yes.

@@ -93,12 +93,15 @@ Future<List<String>> sizesFlow(
           lastActiveAt: DateTime.now().subtract(Duration(minutes: i)),
         ),
     ]
-    ..previews = [
-      PreviewLink(
+    ..tunnels = [
+      TunnelLink(
         id: 'p1',
-        url: 'https://3000-$_long.preview.example.test',
+        name: '',
+        url: 'https://3000-$_long.tunnel.example.test',
         target: 'localhost:3000',
-        state: 'origin_unavailable',
+        state: 'active',
+        status: 'origin_unreachable',
+        access: 'peopleWebhooks',
         machineId: 'm1',
         endsAt: DateTime.now().add(const Duration(hours: 3, minutes: 5)),
       ),
@@ -149,8 +152,8 @@ Future<List<String>> sizesFlow(
     }
     await goTo('Terminals');
     await shot('05-terminals');
-    await goTo('Previews');
-    await shot('06-previews');
+    await goTo('Tunnels');
+    await shot('06-tunnels');
     await goTo('Files');
     await shot('07-files');
     await tap(find.text('Send files'));

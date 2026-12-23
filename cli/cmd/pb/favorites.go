@@ -57,7 +57,7 @@ func setFavorite(ctx context.Context, client *api.Client, kind, id string, favor
 	}
 	var apiErr *api.APIError
 	if errors.As(err, &apiErr) && apiErr.Code == "favorite_limit_reached" {
-		return errors.New("you can favorite up to five items; unfavorite another machine, session, or preview first")
+		return errors.New("you can favorite up to five items; unfavorite another machine, session, or tunnel first")
 	}
 	return friendlyCommandError(err)
 }
