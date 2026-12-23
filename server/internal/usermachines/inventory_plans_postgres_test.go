@@ -119,9 +119,14 @@ func TestMachineListKeptPlansServeTheExtremesOnPostgres(t *testing.T) {
 			{"page", `WITH rules AS (%SELECT x.id,x.total,%`, page},
 			{"access", `SELECT m.id,%CASE WHEN NOT $3::boolean THEN (m.owner_team_id%`, []any{list.account, ids, filter[1], filter[2]}},
 		} {
-			kept, keptScans := explainPrepared(t, store, "force_generic_plan", statement.like, statement.args)
-			fresh, freshScans := explainPrepared(t, store, "force_custom_plan", statement.like, statement.args)
-			t.Logf("%-36s %-7s kept %6.1f ms   fresh %6.1f ms (%.1f of it planning)", list.name, statement.name, kept[1], fresh[0]+fresh[1], fresh[0])
+			kept, pages, keptScans := explainPrepared(t, store, "force_generic_plan", statement.like, statement.args)
+			fresh, _, freshScans := explainPrepared(t, store, "force_custom_plan", statement.like, statement.args)
+			t.Logf("%-36s %-7s kept %6.1f ms   fresh %6.1f ms (%.1f of it planning)   %7d pages", list.name, statement.name, kept[1], fresh[0]+fresh[1], fresh[0], pages)
+			// Reading 100 machines takes up to 39,000 pages, whatever else the database holds. An access function whose lookup fits no
+			// index reads far more: one that walked every team's shares took 1.4 s here.
+			if pages > 60_000 {
+				t.Errorf("%s, %s: read %d pages, want what the account's own machines need", list.name, statement.name, pages)
+			}
 			if len(keptScans) != 0 {
 				t.Errorf("%s, %s: the kept plan reads whole tables: %v (a fresh one: %v)", list.name, statement.name, keptScans, freshScans)
 			}
@@ -133,8 +138,8 @@ func TestMachineListKeptPlansServeTheExtremesOnPostgres(t *testing.T) {
 }
 
 // explainPrepared runs the statement the service prepared on the store's one connection and returns its planning and run time
-// (the middle one of five) and the large tables it scans whole.
-func explainPrepared(t *testing.T, store *db.DB, mode, like string, args []any) (ms [2]float64, scans []string) {
+// (the middle one of five), the pages it read (those of the access functions it calls included) and the large tables it scans whole.
+func explainPrepared(t *testing.T, store *db.DB, mode, like string, args []any) (ms [2]float64, pages int, scans []string) {
 	t.Helper()
 	literals := make([]string, len(args))
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
@@ -164,7 +169,7 @@ func explainPrepared(t *testing.T, store *db.DB, mode, like string, args []any) 
 		}
 		for range 5 {
 			var raw []byte
-			if err := tx.QueryRow(ctx, `EXPLAIN (ANALYZE,FORMAT JSON) EXECUTE "`+name+`"(`+strings.Join(literals, ",")+`)`).Scan(&raw); err != nil {
+			if err := tx.QueryRow(ctx, `EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) EXECUTE "`+name+`"(`+strings.Join(literals, ",")+`)`).Scan(&raw); err != nil {
 				return err
 			}
 			var out []struct {
@@ -177,6 +182,9 @@ func explainPrepared(t *testing.T, store *db.DB, mode, like string, args []any) 
 			}
 			runs = append(runs, [2]float64{out[0].Planning, out[0].Execution})
 			scans = wholeTableScans(out[0].Plan)
+			hit, _ := out[0].Plan["Shared Hit Blocks"].(float64)
+			read, _ := out[0].Plan["Shared Read Blocks"].(float64)
+			pages = int(hit + read)
 		}
 		return nil
 	})
@@ -184,7 +192,7 @@ func explainPrepared(t *testing.T, store *db.DB, mode, like string, args []any) 
 		t.Fatal(err)
 	}
 	slices.SortFunc(runs, func(a, b [2]float64) int { return int((a[0] + a[1] - b[0] - b[1]) * 1000) })
-	return runs[len(runs)/2], scans
+	return runs[len(runs)/2], pages, scans
 }
 
 func wholeTableScans(node map[string]any) (scans []string) {
