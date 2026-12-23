@@ -480,15 +480,17 @@ func TestCapacityRun(t *testing.T) {
 	var wg sync.WaitGroup
 	attached := time.Now()
 	attachers := make(chan struct{}, 32)
-	for _, m := range fleet {
+	var attaching sync.WaitGroup
+	for i, m := range fleet {
 		attachers <- struct{}{}
-		wg.Go(func() {
+		attaching.Go(func() {
 			defer func() { <-attachers }()
 			c.attach(ctx, m)
-			c.observe(ctx, m) // the seeded row learns what this machine reports, so its later reports are unchanged
+			c.observe(ctx, m)                   // the seeded row learns what this machine reports, so its later reports are unchanged
+			wg.Go(func() { c.hold(ctx, i, m) }) // at once: a machine nobody hears for two minutes goes offline
 		})
 	}
-	wg.Wait()
+	attaching.Wait()
 	c.report(t, "first attachment of every machine", time.Since(attached), 0, 0, machines)
 	var carriers int
 	if err := store.SQL().QueryRow(`SELECT count(*) FROM paperboat.runtime_carrier_attachments`).Scan(&carriers); err != nil || carriers < machines {
@@ -498,7 +500,6 @@ func TestCapacityRun(t *testing.T) {
 		wg.Go(func() { c.edge(ctx, "fleet_edge_"+strconv.Itoa(i+1)) })
 	}
 	for i, m := range fleet {
-		wg.Go(func() { c.hold(ctx, i, m) })
 		wg.Go(func() {
 			for sleepFor(ctx, rand.N(capacityHourly)); ctx.Err() == nil; sleepFor(ctx, backoff.Spread(capacityHourly)) {
 				c.hourly(ctx, m)
@@ -603,6 +604,12 @@ func TestCapacityRun(t *testing.T) {
 		}
 	}
 	sleepFor(ctx, 20*time.Second)
+	online := func(when string) {
+		if n := queryInt(t, store, `SELECT count(*) FROM paperboat.user_machines WHERE online`); n < int64(machines)*99/100 {
+			t.Errorf("%s: only %d of %d machines are online, and an offline one refuses what a busy hour does", when, n, machines)
+		}
+	}
+	online("before the measurement")
 	measure("at rest", window, nil)
 	if os.Getenv("PAPERBOAT_CAPACITY_REST_ONLY") != "" {
 		cancel()
@@ -662,6 +669,7 @@ func TestCapacityRun(t *testing.T) {
 		}
 	}
 	measureBusy("busy hour", "")
+	online("after the busy hour")
 	if os.Getenv("PAPERBOAT_CAPACITY_FEATURES") != "" {
 		for _, only := range capacityActivities {
 			measureBusy("only "+only, only)
