@@ -59,6 +59,11 @@ type Target struct {
 	Protocol               string `json:"protocol"`
 	TargetScheme           string `json:"target_scheme"`
 	TargetAddress          string `json:"target_address"`
+	// Email and Name are the person who connects, TokenName the API token or recipe that does instead. Only a grant for
+	// the machine's own port carries them, inside its credential.
+	Email     string `json:"-"`
+	Name      string `json:"-"`
+	TokenName string `json:"-"`
 }
 
 // Request asks for one grant. ResourceKind is machine_service (a port of the machine), machine_lan_service (ServiceID,
@@ -165,7 +170,8 @@ func (s Service) Issue(ctx context.Context, request Request) (grant Grant, retur
 	if scope, ok := workspace.FromContext(ctx); ok && scope.TeamID != "" {
 		selected = scope.TeamID
 	}
-	credential, err := issuer.Issue(mint.CredentialInput{WorkspaceID: selected, ActorAccountID: target.UserID, Issuer: s.Issuer, Audience: "paperboat-machine", Subject: target.UserID, JTI: "token_" + uuid.NewString(), IssuedAt: now, CredentialClass: "native_private", Scopes: []string{"private:native"}, EnvironmentID: target.EnvironmentID, AccountID: target.AccountID, MachineID: target.MachineID, UserID: target.UserID, CLIClientSessionID: request.CLIClientSessionID, AssignmentID: target.AccessSessionID, OperationID: request.OperationID, ResourceKind: target.ResourceKind, ResourceID: target.ResourceID, RouteID: target.RouteID, Protocol: target.Protocol, TargetScheme: target.TargetScheme, TargetAddress: target.TargetAddress, ExpectedGeneration: target.ResourceGeneration, RouteGeneration: target.RouteGeneration, TargetGeneration: target.TargetGeneration, InstallationGeneration: target.InstallationGeneration, BootID: target.BootID, PolicyGeneration: target.PolicyGeneration, AnnouncementGeneration: target.AnnouncementGeneration})
+	credential, err := issuer.Issue(mint.CredentialInput{WorkspaceID: selected, ActorAccountID: target.UserID, Issuer: s.Issuer, Audience: "paperboat-machine", Subject: target.UserID, JTI: "token_" + uuid.NewString(), IssuedAt: now, CredentialClass: "native_private", Scopes: []string{"private:native"}, EnvironmentID: target.EnvironmentID, AccountID: target.AccountID, MachineID: target.MachineID, UserID: target.UserID, CLIClientSessionID: request.CLIClientSessionID, AssignmentID: target.AccessSessionID, OperationID: request.OperationID, ResourceKind: target.ResourceKind, ResourceID: target.ResourceID, RouteID: target.RouteID, Protocol: target.Protocol, TargetScheme: target.TargetScheme, TargetAddress: target.TargetAddress, ExpectedGeneration: target.ResourceGeneration, RouteGeneration: target.RouteGeneration, TargetGeneration: target.TargetGeneration, InstallationGeneration: target.InstallationGeneration, BootID: target.BootID, PolicyGeneration: target.PolicyGeneration, AnnouncementGeneration: target.AnnouncementGeneration,
+		Email: target.Email, Name: target.Name, TokenName: target.TokenName})
 	if err != nil {
 		return Grant{}, err
 	}

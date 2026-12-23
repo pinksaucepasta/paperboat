@@ -1,0 +1,555 @@
+package appidentity
+
+import (
+	"bufio"
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strings"
+	"testing"
+	"time"
+)
+
+var (
+	ada = Visitor{UserID: "usr_1", Email: "ada@example.test", Name: "Ada"}
+	bob = Visitor{UserID: "usr_2", Email: "bob@example.test", Name: "Bob"}
+)
+
+// connect opens one private connection of who to the app at address and returns the other side's end of it. cancel is a
+// revocation.
+func connect(t testing.TB, address string, who Visitor) (net.Conn, context.CancelFunc) {
+	t.Helper()
+	peer, client := tcpPair(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	open := func(dialCtx context.Context) (net.Conn, error) {
+		return Dial(ctx, "tcp", who, func() (net.Conn, error) { return new(net.Dialer).DialContext(dialCtx, "tcp", address) })
+	}
+	app, err := open(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	context.AfterFunc(ctx, func() { _ = client.Close() })
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = Serve(ctx, client, app, open, who)
+		_ = client.Close()
+		_ = app.Close()
+	}()
+	t.Cleanup(func() {
+		_ = peer.Close()
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Error("the connection was still served after both sides ended")
+		}
+	})
+	_ = peer.SetDeadline(time.Now().Add(20 * time.Second))
+	return peer, cancel
+}
+
+// tcpApp runs serve for each connection to an app and returns its address.
+func tcpApp(t testing.TB, serve func(net.Conn)) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func() { defer conn.Close(); serve(conn) }()
+		}
+	}()
+	return listener.Addr().String()
+}
+
+// webApp answers each request with the Paperboat headers and trailers it got.
+func webApp(t testing.TB) string {
+	t.Helper()
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var seen []string
+		for _, headers := range []http.Header{r.Header, r.Trailer} {
+			for name, values := range headers {
+				if strings.Contains(strings.ToLower(name), "paperboat") || name == "X-Sum" {
+					seen = append(seen, fmt.Sprintf("%s=%s", name, strings.Join(values, ",")))
+				}
+			}
+		}
+		fmt.Fprintf(w, "%s %s host=%s body=%s [%s]", r.Method, r.RequestURI, r.Host, body, strings.Join(seen, " "))
+	}))
+	server.Config.Protocols = new(http.Protocols)
+	server.Config.Protocols.SetHTTP1(true)
+	server.Config.Protocols.SetUnencryptedHTTP2(true)
+	server.Start()
+	t.Cleanup(server.Close)
+	return server.Listener.Addr().String()
+}
+
+func answer(t *testing.T, reader *bufio.Reader) (*http.Response, string) {
+	t.Helper()
+	response, err := http.ReadResponse(reader, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response, string(body)
+}
+
+func namesOnly(t *testing.T, body string, who Visitor) {
+	t.Helper()
+	for _, want := range []string{"Paperboat-User-Id=" + who.UserID, "Paperboat-User-Email=" + who.Email, "Paperboat-User-Name=" + who.Name} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %s in %s", want, body)
+		}
+	}
+	if strings.Contains(strings.ToLower(body), "mallory") {
+		t.Errorf("a forged name reached the app: %s", body)
+	}
+}
+
+func TestForgedHeadersNeverReachTheApp(t *testing.T) {
+	app := webApp(t)
+	peer, _ := connect(t, app, ada)
+	reader := bufio.NewReader(peer)
+	const forged = "Paperboat-User-Email: mallory\r\npaperboat_user_name: mallory\r\nPAPERBOAT-User-Id: mallory\r\nPaperboat.Token.Name: mallory\r\nPaperboat-Visitor-Assertion: mallory\r\n"
+	// Every request of a kept connection is checked, not only the first.
+	for i := range 3 {
+		fmt.Fprintf(peer, "GET /%d?a=1;b=2 HTTP/1.1\r\nHost: app.example.test\r\n%s\r\n", i, forged)
+		_, body := answer(t, reader)
+		namesOnly(t, body, ada)
+		if want := fmt.Sprintf("GET /%d?a=1;b=2 host=app.example.test", i); !strings.HasPrefix(body, want) {
+			t.Errorf("request changed: %s", body)
+		}
+	}
+	// Hidden behind Connection, and as trailers.
+	fmt.Fprintf(peer, "POST /t HTTP/1.1\r\nHost: a\r\nConnection: Paperboat-User-Email\r\nTransfer-Encoding: chunked\r\nTrailer: X-Sum, Paperboat-User-Email, paperboat_user_name\r\n\r\n5\r\nhello\r\n0\r\nX-Sum: 7\r\nPaperboat-User-Email: mallory\r\npaperboat_user_name: mallory\r\n\r\n")
+	_, body := answer(t, reader)
+	namesOnly(t, body, ada)
+	if !strings.Contains(body, "body=hello") || !strings.Contains(body, "X-Sum=7") {
+		t.Errorf("the body or an honest trailer was lost: %s", body)
+	}
+}
+
+func TestHTTP2RequestsNameTheVisitor(t *testing.T) {
+	peer, _ := connect(t, webApp(t), ada)
+	protocols := new(http.Protocols)
+	protocols.SetUnencryptedHTTP2(true)
+	transport := &http.Transport{Protocols: protocols, DialContext: func(context.Context, string, string) (net.Conn, error) { return peer, nil }}
+	defer transport.CloseIdleConnections()
+	for range 2 {
+		request, _ := http.NewRequest("POST", "http://app.example.test/x", strings.NewReader("hello"))
+		request.Header.Set("Paperboat-User-Email", "mallory")
+		response, err := transport.RoundTrip(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(response.Body)
+		_ = response.Body.Close()
+		if response.ProtoMajor != 2 {
+			t.Fatalf("answered in %s", response.Proto)
+		}
+		namesOnly(t, string(body), ada)
+	}
+}
+
+func TestTwoPeopleOnOneApp(t *testing.T) {
+	app := webApp(t)
+	first, _ := connect(t, app, ada)
+	second, _ := connect(t, app, bob)
+	readers := map[net.Conn]*bufio.Reader{first: bufio.NewReader(first), second: bufio.NewReader(second)}
+	for range 5 {
+		for conn, who := range map[net.Conn]Visitor{first: ada, second: bob} {
+			fmt.Fprint(conn, "GET / HTTP/1.1\r\nHost: a\r\n\r\n")
+			_, body := answer(t, readers[conn])
+			namesOnly(t, body, who)
+			if other := map[Visitor]string{ada: bob.Email, bob: ada.Email}[who]; strings.Contains(body, other) {
+				t.Fatalf("%s got the other person's request: %s", who.Email, body)
+			}
+		}
+	}
+}
+
+func TestTokenIsNoPerson(t *testing.T) {
+	peer, _ := connect(t, webApp(t), Visitor{Token: "nightly"})
+	fmt.Fprint(peer, "GET / HTTP/1.1\r\nHost: a\r\nPaperboat-User-Email: mallory\r\n\r\n")
+	_, body := answer(t, bufio.NewReader(peer))
+	if !strings.Contains(body, "[Paperboat-Token-Name=nightly]") {
+		t.Fatalf("a token's request = %s", body)
+	}
+}
+
+// A WebSocket's handshake names the visitor, its bytes pass both ways, and a revocation ends it.
+func TestWebSocketAndRevocation(t *testing.T) {
+	ended := make(chan struct{})
+	app := tcpApp(t, func(conn net.Conn) {
+		reader := bufio.NewReader(conn)
+		request, err := http.ReadRequest(reader)
+		if err != nil {
+			return
+		}
+		defer close(ended)
+		fmt.Fprintf(conn, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: %s\r\nX-Seen: %s\r\n\r\n", request.Header.Get("Upgrade"), request.Header.Values("Paperboat-User-Email"))
+		_, _ = io.Copy(conn, reader)
+	})
+	peer, revoke := connect(t, app, ada)
+	fmt.Fprint(peer, "GET /ws HTTP/1.1\r\nHost: a\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nPaperboat-User-Email: mallory\r\n\r\n")
+	reader := bufio.NewReader(peer)
+	response, err := http.ReadResponse(reader, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != 101 || response.Header.Get("X-Seen") != "[ada@example.test]" {
+		t.Fatalf("handshake = %d %v", response.StatusCode, response.Header)
+	}
+	for range 3 {
+		fmt.Fprint(peer, "ping")
+		echo := make([]byte, 4)
+		if _, err := io.ReadFull(reader, echo); err != nil || string(echo) != "ping" {
+			t.Fatalf("echo = %q, %v", echo, err)
+		}
+	}
+	revoke()
+	if _, err := reader.ReadByte(); err == nil {
+		t.Fatal("the WebSocket was open after the revocation")
+	}
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the app's side stayed open after the revocation")
+	}
+}
+
+// Bytes that are streamed arrive as they are sent, in both directions.
+func TestStreamingIsNotHeldBack(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = http.NewResponseController(w).EnableFullDuplex()
+		buffer := make([]byte, 16)
+		for {
+			n, err := r.Body.Read(buffer)
+			if n > 0 {
+				_, _ = w.Write(buffer[:n])
+				_ = http.NewResponseController(w).Flush()
+			}
+			if err != nil {
+				return
+			}
+		}
+	}))
+	defer server.Close()
+	peer, _ := connect(t, server.Listener.Addr().String(), ada)
+	reader := bufio.NewReader(peer)
+	fmt.Fprint(peer, "POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n3\r\none\r\n")
+	response, err := http.ReadResponse(reader, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, 3)
+	for _, next := range []string{"one", "two"} {
+		if next != "one" {
+			fmt.Fprintf(peer, "3\r\n%s\r\n", next)
+		}
+		if _, err := io.ReadFull(response.Body, got); err != nil || string(got) != next {
+			t.Fatalf("streamed %q, %v; want %q", got, err, next)
+		}
+	}
+	fmt.Fprint(peer, "0\r\n\r\n")
+	if rest, err := io.ReadAll(response.Body); err != nil || len(rest) != 0 {
+		t.Fatalf("end of the stream = %q, %v", rest, err)
+	}
+}
+
+// Every protocol that is not HTTP passes byte for byte, whoever speaks first, and whois answers for it while it is open.
+func TestOtherProtocolsAreUntouched(t *testing.T) {
+	for name, sent := range map[string]string{
+		"tls": "\x16\x03\x01\x02\x00\x01\x00", "postgres": "\x00\x00\x00\x08\x04\xd2\x16\x2f", "ssh": "SSH-2.0-OpenSSH_9.9\r\n",
+		"redis": "*1\r\n$4\r\nPING\r\n", "redis inline": "GET key\r\n", "memcached": "get key\r\n", "no line end": "hello",
+		"text like a header": "note\r\nPaperboat-User-Email: x\r\n", "binary": "\xff\x00\x80GET / HTTP/1.1\r\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			remote := make(chan string, 1)
+			app := tcpApp(t, func(conn net.Conn) {
+				remote <- conn.RemoteAddr().String()
+				_, _ = io.Copy(conn, conn)
+			})
+			peer, _ := connect(t, app, ada)
+			fmt.Fprint(peer, sent)
+			got := make([]byte, len(sent))
+			if _, err := io.ReadFull(peer, got); err != nil || string(got) != sent {
+				t.Fatalf("echo = %q, %v; want %q", got, err, sent)
+			}
+			address := netip.MustParseAddrPort(<-remote)
+			if who, ok := Lookup("tcp", address); !ok || who != ada {
+				t.Fatalf("Lookup = %+v, %v", who, ok)
+			}
+			if _, ok := Lookup("udp", address); ok {
+				t.Fatal("a TCP connection was found as UDP")
+			}
+			_ = peer.(*net.TCPConn).CloseWrite()
+			if rest, err := io.ReadAll(peer); err != nil || len(rest) != 0 {
+				t.Fatalf("after the half close: %q, %v", rest, err)
+			}
+			for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+				if _, ok := Lookup("tcp", address); !ok {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("Lookup still names a closed connection")
+				}
+			}
+		})
+	}
+}
+
+func TestAppThatSpeaksFirst(t *testing.T) {
+	app := tcpApp(t, func(conn net.Conn) {
+		fmt.Fprint(conn, "220 ready\r\n")
+		line, _ := bufio.NewReader(conn).ReadString('\n')
+		fmt.Fprint(conn, "got "+line)
+	})
+	peer, _ := connect(t, app, ada)
+	reader := bufio.NewReader(peer)
+	if line, err := reader.ReadString('\n'); err != nil || line != "220 ready\r\n" {
+		t.Fatalf("greeting = %q, %v", line, err)
+	}
+	fmt.Fprint(peer, "HELO me\r\n")
+	if line, err := reader.ReadString('\n'); err != nil || line != "got HELO me\r\n" {
+		t.Fatalf("answer = %q, %v", line, err)
+	}
+}
+
+// A request that is disguised or sent in pieces, so that it is not recognised at once, never reaches the app with a
+// forged name.
+func TestDisguisedRequestsAreRefused(t *testing.T) {
+	const forged = "Host: a\r\nPaperboat-User-Email: mallory\r\n\r\n"
+	for name, pieces := range map[string][]string{
+		"a slow first line":    {"GE", "T / HTTP/1.1\r\n" + forged},
+		"a paused method":      {"BREW", " / HTTP/1.1\r\n" + forged},
+		"blank lines first":    {"\r\n\r\nGET / HTTP/1.1\r\n" + forged},
+		"tabs as separators":   {"GET\t/\tHTTP/1.1\r\n" + forged},
+		"a bare CR":            {"GET / HTTP/1.1\r" + forged},
+		"lower case version":   {"GET / http/1.1\r\n" + forged},
+		"no version":           {"GET /\r\n" + forged},
+		"no version, in steps": {"GET /\r\n", "Paperboat-User", "-Email: mallory\r\n\r\n"},
+		"a Latin-1 space":      {"GET\xa0/\xa0HTTP/1.1\r\n" + forged},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			seen := make(chan string, 1)
+			app := tcpApp(t, func(conn net.Conn) {
+				_ = conn.SetReadDeadline(time.Now().Add(4 * time.Second))
+				all, _ := io.ReadAll(conn)
+				seen <- string(all)
+			})
+			peer, _ := connect(t, app, ada)
+			for i, piece := range pieces {
+				if i > 0 {
+					time.Sleep(holdPause + 200*time.Millisecond)
+				}
+				fmt.Fprint(peer, piece)
+			}
+			if got := <-seen; strings.Contains(got, "mallory") {
+				t.Fatalf("the app got %q", got)
+			}
+		})
+	}
+}
+
+// After an upgrade nothing is read any more, so HTTP/2, which would carry further requests, is not offered to the app.
+func TestUpgradeToHTTP2IsNotOffered(t *testing.T) {
+	seen := make(chan http.Header, 1)
+	app := tcpApp(t, func(conn net.Conn) {
+		if request, err := http.ReadRequest(bufio.NewReader(conn)); err == nil {
+			seen <- request.Header
+			fmt.Fprint(conn, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+		}
+	})
+	peer, _ := connect(t, app, ada)
+	fmt.Fprint(peer, "GET / HTTP/1.1\r\nHost: a\r\nConnection: Upgrade, HTTP2-Settings\r\nUpgrade: h2c\r\nHTTP2-Settings: AAMAAABkAAQAAP__\r\n\r\n")
+	if response, _ := answer(t, bufio.NewReader(peer)); response.StatusCode != 200 {
+		t.Fatalf("status = %d", response.StatusCode)
+	}
+	if header := <-seen; header.Get("Upgrade") != "" || header.Get("Http2-Settings") != "" {
+		t.Fatalf("the app was offered HTTP/2: %v", header)
+	}
+}
+
+// A request inside a CONNECT tunnel names nobody, forged or real: the app may be no proxy at all.
+func TestConnectCarriesNoNames(t *testing.T) {
+	inner := make(chan http.Header, 1)
+	app := tcpApp(t, func(conn net.Conn) {
+		reader := bufio.NewReader(conn)
+		if _, err := http.ReadRequest(reader); err != nil {
+			return
+		}
+		fmt.Fprint(conn, "HTTP/1.1 200 OK\r\n\r\n")
+		if request, err := http.ReadRequest(reader); err == nil {
+			inner <- request.Header
+			fmt.Fprint(conn, "HTTP/1.1 204 No Content\r\n\r\n")
+		}
+	})
+	peer, _ := connect(t, app, ada)
+	reader := bufio.NewReader(peer)
+	fmt.Fprint(peer, "CONNECT db:80 HTTP/1.1\r\nHost: db:80\r\n\r\n")
+	if response, err := http.ReadResponse(reader, &http.Request{Method: http.MethodConnect}); err != nil || response.StatusCode != 200 {
+		t.Fatalf("CONNECT = %v, %v", response, err)
+	}
+	fmt.Fprint(peer, "GET / HTTP/1.1\r\nHost: db\r\nPaperboat-User-Email: mallory\r\n\r\n")
+	if header := <-inner; header.Get("Paperboat-User-Email") != "" {
+		t.Fatalf("inside the tunnel: %v", header)
+	}
+}
+
+func TestAppThatIsDownGivesNoAnswer(t *testing.T) {
+	app := tcpApp(t, func(net.Conn) {}) // accepts and closes
+	peer, _ := connect(t, app, ada)
+	fmt.Fprint(peer, "GET / HTTP/1.1\r\nHost: a\r\n\r\n")
+	if got, _ := io.ReadAll(peer); len(got) != 0 {
+		t.Fatalf("an answer nobody gave: %q", got)
+	}
+}
+
+func TestFromClaims(t *testing.T) {
+	token := func(claims string) string {
+		return "h." + base64.RawURLEncoding.EncodeToString([]byte(claims)) + ".s"
+	}
+	for claims, want := range map[string]Visitor{
+		`{"sub":"usr_1","email":"ada@example.test","name":"Ada"}`: ada,
+		`{"sub":"usr_1","token_name":"nightly"}`:                  {Token: "nightly"},
+		`not json`:                                                {},
+	} {
+		if got := FromClaims(token(claims)); got != want {
+			t.Errorf("FromClaims(%s) = %+v", claims, got)
+		}
+	}
+	if FromClaims("credential") != (Visitor{}) {
+		t.Error("a string that is no token named somebody")
+	}
+	header := http.Header{}
+	Visitor{UserID: "usr_1", Name: "Zoë\r\nX: y"}.Set(header)
+	if got := header.Get("Paperboat-User-Name"); strings.ContainsAny(got, "\r\në") || !strings.HasPrefix(got, "=?utf-8?q?") {
+		t.Errorf("name header = %q", got)
+	}
+}
+
+// Two connections can come from one address when they go to different apps; each must have an address of its own.
+func TestDialNeverSharesAnAddress(t *testing.T) {
+	first, second := tcpApp(t, func(conn net.Conn) { _, _ = io.Copy(io.Discard, conn) }), tcpApp(t, func(conn net.Conn) { _, _ = io.Copy(io.Discard, conn) })
+	one, err := Dial(t.Context(), "tcp", ada, func() (net.Conn, error) { return net.Dial("tcp", first) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer one.Close()
+	taken := &sameAddress{address: one.LocalAddr()}
+	dials := 0
+	two, err := Dial(t.Context(), "tcp", bob, func() (net.Conn, error) {
+		conn, err := net.Dial("tcp", second)
+		if dials++; dials == 1 && err == nil {
+			taken.Conn = conn
+			return taken, nil
+		}
+		return conn, err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer two.Close()
+	if who, _ := Lookup("tcp", netip.MustParseAddrPort(one.LocalAddr().String())); who != ada || dials != 2 {
+		t.Fatalf("the first connection is %+v after %d dials", who, dials)
+	}
+	if _, err := taken.Conn.Write([]byte("x")); !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("the connection with the taken address was kept: %v", err)
+	}
+}
+
+type sameAddress struct {
+	net.Conn
+	address net.Addr
+}
+
+func (c *sameAddress) LocalAddr() net.Addr { return c.address }
+
+// BenchmarkTransfer compares a big download through Serve with a plain copy (Join), as it was before.
+func BenchmarkTransfer(b *testing.B) {
+	const size = 256 << 20
+	block := make([]byte, 64<<10)
+	send := func(w io.Writer) {
+		for sent := 0; sent < size; sent += len(block) {
+			if _, err := w.Write(block); err != nil {
+				return
+			}
+		}
+	}
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", fmt.Sprint(size))
+		send(w)
+	}))
+	defer web.Close()
+	raw := tcpApp(b, func(conn net.Conn) { _, _ = conn.Read(make([]byte, 1)); send(conn) })
+	for _, test := range []struct {
+		name, address, request string
+		serve                  bool
+	}{
+		{"http/plain-copy", web.Listener.Addr().String(), "GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n", false},
+		{"http/serve", web.Listener.Addr().String(), "GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n", true},
+		{"tcp/plain-copy", raw, "\x00", false},
+		{"tcp/serve", raw, "\x00", true},
+	} {
+		b.Run(test.name, func(b *testing.B) {
+			b.SetBytes(size)
+			for b.Loop() {
+				peer, client := tcpPair(b)
+				app, err := net.Dial("tcp", test.address)
+				if err != nil {
+					b.Fatal(err)
+				}
+				go func() {
+					if test.serve {
+						_ = Serve(context.Background(), client, app, func(context.Context) (net.Conn, error) { return net.Dial("tcp", test.address) }, ada)
+					} else {
+						_ = Join(client, app)
+					}
+					_ = client.Close()
+					_ = app.Close()
+				}()
+				fmt.Fprint(peer, test.request)
+				if n, err := io.Copy(io.Discard, peer); err != nil || n < size {
+					b.Fatalf("got %d bytes, %v", n, err)
+				}
+				_ = peer.Close()
+			}
+		})
+	}
+}
+
+func tcpPair(t testing.TB) (peer, client net.Conn) {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	if peer, err = net.Dial("tcp", listener.Addr().String()); err != nil {
+		t.Fatal(err)
+	}
+	if client, err = listener.Accept(); err != nil {
+		t.Fatal(err)
+	}
+	return peer, client
+}
