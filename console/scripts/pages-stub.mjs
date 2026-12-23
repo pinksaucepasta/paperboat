@@ -897,7 +897,7 @@ const refusedReads = [
 ]
 function asRole(role, path, data) {
   const admin = role === "admin"
-  if (refusedReads.some(([pattern, roles]) => pattern.test(path) && roles.includes(role))) return { refused: 403, code: "forbidden", message: "Your role in this team cannot see this." }
+  if (refusedReads.some(([pattern, roles]) => pattern.test(path) && roles.includes(role))) return { refused: 403, code: path.endsWith("policy") ? "policy_read_forbidden" : "forbidden", message: "Your role in this team cannot see this." }
   if (path === "workspaces") return { ...data, items: data.items.map((row) => (row.id === "acme" ? { ...row, role } : row)) }
   if (path === "teams/acme") return { ...data, my_role: role, owner_account: "acc_1" }
   if (path === "teams/acme/members") return { ...data, items: data.items.map((row) => ({ ...row, role: row.account_id === me.id ? role : row.account_id === "acc_1" ? "owner" : row.role })) }
