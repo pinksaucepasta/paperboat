@@ -28,7 +28,9 @@ import (
 // The public UDP range is open in the host firewall, but a packet to a port where nothing listens is dropped here: accepted,
 // it leaves a conntrack entry, and the NAT for this host's containers then moves their connection from that peer to another
 // outside port, so a pb in a container loses its direct connections (canary-b to canary-eu and canary-us, 2026-12-23). The
-// drop holds whatever the host firewall allows, also on a host without one.
+// drop holds whatever the host firewall allows, also on a host without one. "socket transparent { 0, 1 }" is true for any
+// socket that takes the packet (kernel 4.19, nft 0.9.0); "socket wildcard" says the same but needs 5.10 and 0.9.7, and an
+// older nft refuses the whole file, the TCP limits with it.
 
 const edgeGuardTable = "paperboat_edge_guard"
 
@@ -50,7 +52,7 @@ table inet %[1]s {
 	chain input {
 		type filter hook input priority filter - 10; policy accept;
 		iifname != { %[4]s } accept
-		udp dport %[2]d-%[3]d ct state new socket wildcard { 0, 1 } accept
+		udp dport %[2]d-%[3]d ct state new socket transparent { 0, 1 } accept
 		udp dport %[2]d-%[3]d ct state new drop
 		tcp dport { 443, %[5]d-%[6]d, %[2]d-%[3]d } ct state new jump edge_new
 		udp dport { 443, %[5]d-%[6]d } ct state new jump edge_new
