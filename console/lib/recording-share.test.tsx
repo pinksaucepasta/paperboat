@@ -1,4 +1,4 @@
-import { afterEach, expect, mock, test } from "bun:test"
+import { afterEach, expect, test } from "bun:test"
 import { lockVault } from "@/lib/envvault/crypto"
 import { createShare, openShareLink, sharedReplay, validSecret, type RecordingShare, type SharedAbout, type ShareState } from "@/lib/recording-share"
 import { renameRecording } from "@/lib/recordings"
@@ -129,9 +129,9 @@ test("only a whole secret is one", () => {
 })
 
 test("a shared recording's page opens without a session and tells nobody its address", async () => {
-  void mock.module("server-only", () => ({}))
-  const { config: proxyConfig } = await import("../proxy")
-  const gated = new RegExp(`^${proxyConfig.matcher[0]}$`)
+  // Read, not imported: other tests of the run replace next/server for good.
+  const [, matcher] = /matcher: \["(.+)"\]/.exec(await Bun.file(new URL("../proxy.ts", import.meta.url)).text())!
+  const gated = new RegExp(`^${matcher}$`)
   expect(gated.test("/r/rsh_1")).toBe(false)
   expect(gated.test("/recordings/rec_1")).toBe(true)
   const rule = (await nextConfig.headers!()).findLast((each) => each.source === "/r/:path*")!
