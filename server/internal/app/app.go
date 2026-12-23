@@ -143,7 +143,10 @@ func New(opts Options) (*App, error) {
 	auditWriter := audit.NewWriter(store)
 	var parts Parts
 	if opts.Edition.Parts != nil {
-		if parts, err = opts.Edition.Parts(Core{Config: opts.Config, Store: store, Audit: auditWriter}); err != nil {
+		if parts, err = opts.Edition.Parts(Core{Config: opts.Config, Store: store, Audit: auditWriter}); err == nil {
+			err = parts.check()
+		}
+		if err != nil {
 			_ = store.Close()
 			return nil, err
 		}
