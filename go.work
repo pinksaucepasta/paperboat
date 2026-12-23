@@ -8,3 +8,6 @@ use (
 	./server
 	./edge
 )
+
+// libdns/vultr does not build with later versions, which a module of ours names without compiling them.
+replace github.com/vultr/govultr/v3 => github.com/vultr/govultr/v3 v3.20.0

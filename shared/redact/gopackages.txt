@@ -390,6 +390,7 @@ github.com/pinksaucepasta/paperboat/shared/connectorprotocol
 github.com/pinksaucepasta/paperboat/shared/devicetype
 github.com/pinksaucepasta/paperboat/shared/diagnosticlog
 github.com/pinksaucepasta/paperboat/shared/dnscap
+github.com/pinksaucepasta/paperboat/shared/dnsrecords
 github.com/pinksaucepasta/paperboat/shared/edgelimits
 github.com/pinksaucepasta/paperboat/shared/edgeports
 github.com/pinksaucepasta/paperboat/shared/envname
