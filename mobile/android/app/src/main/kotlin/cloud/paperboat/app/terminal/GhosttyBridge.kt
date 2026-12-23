@@ -80,4 +80,5 @@ internal object GhosttyBridge {
   // Mode ids understood by nativeModeEnabled.
   const val MODE_CURSOR_KEYS = 1
   const val MODE_BRACKETED_PASTE = 2
+  const val MODE_SYNCHRONIZED_OUTPUT = 3
 }
