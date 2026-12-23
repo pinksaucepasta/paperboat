@@ -94,7 +94,7 @@ export function NewToken() {
 
   return (
     <form
-      className="flex max-w-2xl flex-col gap-8"
+      className="flex flex-col gap-8"
       noValidate
       onSubmit={(event) => {
         event.preventDefault()
@@ -300,7 +300,7 @@ function MachinesBlock({
         ))}
       </div>
       {form.machines === "selected" && (
-        <div className="max-w-md pl-7">
+        <div className="pl-7">
           <TokenMachines
             labelledBy={labelId}
             tags={tags}
@@ -319,8 +319,8 @@ function PermissionList({ actions, onChange }: { actions: string[]; onChange: (a
   const all = actions.length === machineActions.length
   const row = "flex min-h-12 cursor-pointer items-center gap-3 border-b border-divider py-2 text-sm hover:bg-surface"
   return (
-    <div className="flex flex-col border-t border-divider">
-      <label className={row}>
+    <div className="grid border-t border-divider lg:grid-cols-2 lg:gap-x-8">
+      <label className={`${row} lg:col-span-2`}>
         <Checkbox
           checked={all}
           indeterminate={actions.length > 0 && !all}
@@ -349,7 +349,7 @@ function PermissionList({ actions, onChange }: { actions: string[]; onChange: (a
 function Created({ name, secret }: { name: string; secret: string }) {
   const api = useApiQuery(clientConfigQuery).data?.issuer
   return (
-    <div className="flex max-w-2xl flex-col gap-6">
+    <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-3">
         <SectionHeading title={`Token ${name} created`} />
         <div data-token-secret>
