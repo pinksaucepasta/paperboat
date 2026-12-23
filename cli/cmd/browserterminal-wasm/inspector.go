@@ -20,6 +20,14 @@ const (
 	callRequestMax      = 64 << 10
 )
 
+func validConnectionMode(mode string) bool {
+	switch mode {
+	case connectionModeTerminal, connectionModeInspector, connectionModeRecording, connectionModeMachine:
+		return true
+	}
+	return false
+}
+
 // helloPayload offers the capabilities a connection mode uses. terminal.v1
 // and health.v1 are required by every daemon handshake.
 func helloPayload(mode string) json.RawMessage {

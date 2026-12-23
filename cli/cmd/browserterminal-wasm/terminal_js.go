@@ -56,7 +56,7 @@ func parseTerminalConfig(value js.Value) (terminalConfig, error) {
 	if config.Mode == "" {
 		config.Mode = connectionModeTerminal
 	}
-	if config.Mode != connectionModeTerminal && config.Mode != connectionModeInspector && config.Mode != connectionModeRecording {
+	if !validConnectionMode(config.Mode) {
 		return terminalConfig{}, errors.New("invalid connection mode")
 	}
 	if config.Mode != connectionModeTerminal {
