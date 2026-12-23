@@ -656,7 +656,7 @@ func (h *Hub) current(ctx context.Context, machineID, account string) (map[strin
 }
 
 // IdentityKey is notified when what a machine signs its requests with, its owner or whether it may still use them changes
-// (migrations 761 and 762).
+// (migrations 781 and 782).
 func IdentityKey(machineID string) string { return "identity:" + machineID }
 
 // Watch is a subscription to one notification key (a payload of the machine_events channel) for a caller

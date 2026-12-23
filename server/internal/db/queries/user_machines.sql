@@ -684,7 +684,7 @@ SELECT EXISTS(SELECT 1 FROM present)::boolean AS eligible,
 
 -- name: ClaimUserMachinesPresence :many
 -- The held machine-events wait is a machine's presence signal: from here on the server process vouches for the online
--- ones (presence_server, migration 776), and their row is not written again while they stay. It never brings an offline
+-- ones (presence_server, migration 796), and their row is not written again while they stay. It never brings an offline
 -- machine online: that takes an observation, which also restores its capabilities.
 -- Rows are locked in id order and a row another transaction holds is skipped, so two statements touching many machines
 -- cannot deadlock; a skipped one is answered with held = false.

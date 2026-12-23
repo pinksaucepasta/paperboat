@@ -1,5 +1,5 @@
 -- +goose Up
--- See migration 780.
+-- See migration 800.
 SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.account_topic_bumps DROP CONSTRAINT account_topic_bumps_topic_check;
 ALTER TABLE paperboat.account_topic_bumps ADD CONSTRAINT account_topic_bumps_topic_check

@@ -40,7 +40,7 @@ type heldCarrier struct {
 }
 
 const (
-	// carrierChanges is the notification prefix of a route's carrier; migrations 765-773 send it for everything
+	// carrierChanges is the notification prefix of a route's carrier; migrations 785-793 send it for everything
 	// runtime_carrier_valid reads, and the prefix alone for what concerns many routes at once.
 	carrierChanges = "carrier:"
 	// pullRecheck is how often a pull reads the whole set although no notification asks for it.

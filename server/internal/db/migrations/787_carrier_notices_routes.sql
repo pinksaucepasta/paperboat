@@ -1,5 +1,5 @@
 -- +goose Up
--- See migration 765.
+-- See migration 785.
 SET LOCAL lock_timeout = '5s';
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.notify_route_carrier() RETURNS trigger LANGUAGE plpgsql AS $$
