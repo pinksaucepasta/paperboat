@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
@@ -49,13 +50,15 @@ func deviceToken(service *auth.DeviceService, requestNetwork func(*http.Request)
 	type request struct {
 		ClientID   string `json:"client_id"`
 		DeviceCode string `json:"device_code"`
+		// WaitSeconds asks to hold the answer while the approval is pending, at most auth.MaxDevicePollWait.
+		WaitSeconds int `json:"wait_seconds"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body request
 		if !decodeClientJSON(w, r, &body) {
 			return
 		}
-		out, err := service.Poll(r.Context(), auth.DeviceTokenInput{ClientID: body.ClientID, DeviceCode: body.DeviceCode, Network: requestNetwork(r)})
+		out, err := service.Poll(r.Context(), auth.DeviceTokenInput{ClientID: body.ClientID, DeviceCode: body.DeviceCode, Network: requestNetwork(r), Wait: time.Duration(min(max(body.WaitSeconds, 0), 60)) * time.Second})
 		if writeDeviceError(w, r, err) {
 			return
 		}

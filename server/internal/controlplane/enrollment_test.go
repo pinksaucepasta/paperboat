@@ -11,9 +11,11 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 )
 
@@ -196,6 +198,97 @@ func TestMachineControlRequestRejectsSupersededAndRevokedSessions(t *testing.T) 
 	setSuperseded(now.Add(-time.Minute))
 	if _, err := service.VerifyMachineControlRequest(ctx, sign("mcc_old_"+suffix, 1), freshProof(), "POST", GrantPathForMachineProofTest, body); !errors.Is(err, ErrHelperProof) || ProofRejectionReason(err) != "control_session_superseded" {
 		t.Fatalf("credential replaced a minute ago err=%v reason=%q", err, ProofRejectionReason(err))
+	}
+	// The events wait: the machine and its session are read once, then taken from memory until they change.
+	hub := machineevents.NewHub(store.Pool(), store.Direct())
+	service.RememberWaitIdentities(hub)
+	listenCtx, stopListening := context.WithCancel(ctx)
+	defer stopListening()
+	listening := hub.Watch("wait-identity-test")
+	defer listening.Close()
+	go func() {
+		for listenCtx.Err() == nil {
+			_ = hub.ListenFor(listenCtx, 10*time.Second)
+		}
+	}()
+	if woken, err := listening.Wait(ctx, 10*time.Second); err != nil || !woken {
+		t.Fatalf("the hub did not listen: %v", err)
+	}
+	wait := func(jti string, generation int64) (reads int64, err error) {
+		t.Helper()
+		var statements atomic.Int64
+		store.SetQueryObserver(func(ctx context.Context) (context.Context, func(string)) {
+			statements.Add(1)
+			return ctx, func(string) {}
+		})
+		defer store.SetQueryObserver(nil)
+		claims, err := service.VerifyMachineWait(ctx, sign(jti, generation), freshProof(), "POST", GrantPathForMachineProofTest, body)
+		if err == nil && (claims.MachineID != machineID || claims.CredentialJTI != jti || claims.SessionGeneration != generation) {
+			t.Fatalf("wait claims = %+v", claims)
+		}
+		return statements.Load(), err
+	}
+	refusedSoon := func(jti string, generation int64, reason string) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			_, err := wait(jti, generation)
+			// The refusal is VerifyMachineRequest's, which names the control credential's reason first and then its own.
+			if errors.Is(err, ErrHelperProof) && strings.HasPrefix(ProofRejectionReason(err), reason) {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("wait of %s: %v (%q), want %s", jti, err, ProofRejectionReason(err), reason)
+			}
+		}
+	}
+	setSuperseded(now.Add(-5 * time.Second))
+	for range 2 { // accepted for the seconds after its renewal, never remembered
+		if reads, err := wait("mcc_old_"+suffix, 1); err != nil || reads == 0 {
+			t.Fatalf("just replaced credential: %d reads, %v; want it read each time", reads, err)
+		}
+	}
+	setSuperseded(now.Add(-time.Minute))
+	if _, err := wait("mcc_old_"+suffix, 1); ProofRejectionReason(err) == "" {
+		t.Fatalf("a replaced credential outlived its grace: %v", err)
+	}
+	if reads, err := wait("mcc_current_"+suffix, 2); err != nil || reads == 0 {
+		t.Fatalf("first wait: %d reads, %v", reads, err)
+	}
+	if reads, err := wait("mcc_current_"+suffix, 2); err != nil || reads != 0 {
+		t.Fatalf("second wait: %d statements, %v; want none", reads, err)
+	}
+	forged := bytes.Replace(freshProof(), []byte(`"signature":"`), []byte(`"signature":"AAAA`), 1)
+	if _, err := service.VerifyMachineWait(ctx, sign("mcc_current_"+suffix, 2), forged, "POST", GrantPathForMachineProofTest, body); !errors.Is(err, ErrHelperProof) {
+		t.Fatalf("a remembered machine's forged proof: %v", err)
+	}
+	set := func(query string, args ...any) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(`UPDATE paperboat.user_machines SET seat_state='released' WHERE id=$1`, machineID)
+	refusedSoon("mcc_current_"+suffix, 2, "machine_not_active")
+	set(`UPDATE paperboat.user_machines SET seat_state='occupied' WHERE id=$1`, machineID)
+	if _, err := wait("mcc_current_"+suffix, 2); err != nil {
+		t.Fatal(err)
+	}
+	set(`UPDATE paperboat.machine_control_sessions SET issued_at=$2::timestamptz-interval '1 hour',expires_at=$2 WHERE machine_id=$1`, machineID, now.Add(-time.Second))
+	refusedSoon("mcc_current_"+suffix, 2, "control_session_superseded")
+	set(`UPDATE paperboat.machine_control_sessions SET expires_at=$2 WHERE machine_id=$1`, machineID, now.Add(time.Hour))
+	if _, err := wait("mcc_current_"+suffix, 2); err != nil {
+		t.Fatal(err)
+	}
+	stopListening() // the stream is lost: nothing is taken from memory
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if reads, err := wait("mcc_current_"+suffix, 2); err != nil {
+			t.Fatal(err)
+		} else if reads != 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("waits are still answered from memory without a LISTEN session")
+		}
 	}
 	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machines SET revoked_at=$2,state='revoked',online=false WHERE id=$1`, machineID, now); err != nil {
 		t.Fatal(err)

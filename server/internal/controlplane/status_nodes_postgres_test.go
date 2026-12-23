@@ -88,6 +88,37 @@ VALUES($1,'default','1.0','epoch',$2,$2='ready',now(),$3,'domain',$4::text[],ARR
 			t.Fatalf("fields: %+v", n)
 		}
 	}
+	// The machines behind them: an edge and a relay with one installation key are one, new ones count from their enrolment,
+	// and a self-hosted one is never listed.
+	exec(`UPDATE paperboat.selfhost_installations SET installation_public_key=(SELECT installation_public_key FROM paperboat.selfhost_installations WHERE node_id=$1), capability='tunnel' WHERE node_id=$2`, prefix+"both", prefix+"new")
+	exec(`UPDATE paperboat.selfhost_installations SET created_at=now()-interval '1 hour' WHERE node_id LIKE $1`, prefix+"%")
+	exec(`INSERT INTO paperboat.managed_host_usage(node_id,usage,reported_at) VALUES($1,'{"memory":41,"files":1,"disks":{"/":60}}',now()-interval '30 seconds')`, prefix+"new")
+	machines := func() map[string]StatusMachine {
+		t.Helper()
+		list, err := service.ListStatusMachines(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]StatusMachine{}
+		for _, m := range list {
+			if strings.HasPrefix(m.ID, prefix) {
+				out[strings.TrimPrefix(m.ID, prefix)] = m
+			}
+		}
+		return out
+	}
+	got := machines()
+	pair, silent := got["both"], got["down"]
+	if len(got) != 4 || !slices.Equal(pair.Nodes, []string{prefix + "both", prefix + "new"}) || pair.Name != "Frankfurt · site-new" ||
+		pair.AgeSeconds < 30 || pair.AgeSeconds > 300 || !strings.Contains(string(pair.Usage), `"memory": 41`) {
+		t.Fatalf("machines: %+v", got)
+	}
+	if silent.AgeSeconds < 3600 || string(silent.Usage) != "{}" {
+		t.Fatalf("a machine that never reported: %+v", silent)
+	}
+	if _, listed := got["mine"]; listed {
+		t.Fatal("a self-hosted machine is listed")
+	}
 	exec(`UPDATE paperboat.control_tunnel_nodes SET state='draining' WHERE id=$1`, prefix+"down")
 	exec(`UPDATE paperboat.control_tunnel_nodes SET state='retired' WHERE id=$1`, prefix+"both")
 	if got := list(); len(got) != 0 {

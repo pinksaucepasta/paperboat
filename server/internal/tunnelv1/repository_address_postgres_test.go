@@ -156,7 +156,7 @@ func TestSQLRepositoryRefusesAnAddressChangeInASelfHostedWorkspaceOnPostgres(t *
 	if _, err := f.changeAddress(t, account, tunnelID, "hello"+f.suffix[len(f.suffix)-6:], created.Tunnel.Generation); !errors.Is(err, ErrAddressUnavailable) {
 		t.Fatalf("changing the address of a self-hosted tunnel = %v, want ErrAddressUnavailable", err)
 	}
-	if c, err := f.repository.CheckAddress(ctx, account, tunnelID, "helloworld"); err != nil || !c.SelfHosted {
+	if c, err := f.repository.CheckAddress(ctx, account, tunnelID, "helloworld"); err != nil || !c.Fixed {
 		t.Fatalf("availability for a self-hosted tunnel = %+v, %v", c, err)
 	}
 }
@@ -201,7 +201,7 @@ func TestSQLRepositoryRefusesAnAddressChangeInASelfHostedTeamWorkspaceOnPostgres
 	if _, err := f.changeAddress(t, owner, id, "hello"+f.suffix[len(f.suffix)-6:], created.Tunnel.Generation); !errors.Is(err, ErrAddressUnavailable) {
 		t.Fatalf("changing the address of a self-hosted team tunnel = %v, want ErrAddressUnavailable", err)
 	}
-	if c, err := f.repository.CheckAddress(ctx, owner, id, "helloworld"); err != nil || !c.SelfHosted {
+	if c, err := f.repository.CheckAddress(ctx, owner, id, "helloworld"); err != nil || !c.Fixed {
 		t.Fatalf("availability for a self-hosted team tunnel = %+v, %v", c, err)
 	}
 }

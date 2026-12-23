@@ -78,8 +78,9 @@ func (l *SharedTLSListener) Inject(conn net.Conn, visitor net.Addr) error {
 }
 
 // forwardVisitor passes the visitor to the node that holds host. It reports whether it took ownership of the
-// connection; false (no forwarding, no holder) leaves the visitor to the local paths.
-func (l *SharedTLSListener) forwardVisitor(hooks *ForwardHooks, conn, replay net.Conn, host string) bool {
+// connection; false (no forwarding, no holder) leaves the visitor to the local paths. servedHere: this node can still
+// serve host itself, and does when no holder takes the visitor.
+func (l *SharedTLSListener) forwardVisitor(hooks *ForwardHooks, conn, replay net.Conn, host string, servedHere bool) bool {
 	if hooks == nil || hooks.Forwarder == nil {
 		return false
 	}
@@ -101,8 +102,17 @@ func (l *SharedTLSListener) forwardVisitor(hooks *ForwardHooks, conn, replay net
 	// drain (the mesh ends it, not the listener).
 	go func() {
 		defer safego.Report()
-		defer conn.Close()
+		owned := true
+		defer func() {
+			if owned {
+				_ = conn.Close()
+			}
+		}()
 		if err := hooks.Forwarder.Forward(l.ctx, replay, host); err != nil {
+			if servedHere && l.Inject(replay, conn.RemoteAddr()) == nil {
+				owned = false
+				return
+			}
 			l.forwardFailed(replay, host, err)
 		}
 	}()

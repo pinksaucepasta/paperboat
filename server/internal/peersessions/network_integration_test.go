@@ -707,7 +707,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		t.Fatalf("join after a restart: connectable=%v err=%v", stale.Connectable, staleErr)
 	}
 	// Sharing needs no edge either: with the edge still unreachable, a new share binds the generation the host
-	// last reported, while that report is fresh (15 minutes, as for the running state).
+	// last reported, while that report is fresh (3 hours, as for the running state).
 	regrant := func(operation string) error {
 		t.Helper()
 		team, teamErr := teams.NewService(store).Get(ctx, userID, teamID)
@@ -717,7 +717,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		_, grantErr := machineService.GrantTerminalSessionSharing(ctx, userID, teamID, ownerSharedTerminalID, teams.TerminalSessionGrantRequest{OperationID: operation + suffix, ExpectedGeneration: team.Generation, Audience: "selected_member", AccountID: sharedUser, Role: "viewer", Active: true})
 		return grantErr
 	}
-	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machine_terminal_sessions SET last_runtime_sync_at=now()-interval '20 minutes' WHERE id=$1`, ownerSharedTerminalID); err != nil {
+	if _, err = store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machine_terminal_sessions SET last_runtime_sync_at=now()-interval '4 hours' WHERE id=$1`, ownerSharedTerminalID); err != nil {
 		t.Fatal(err)
 	}
 	if err = regrant("operation_terminal_stale_report_"); !errors.Is(err, usermachines.ErrMachineCapabilityUnavailable) {

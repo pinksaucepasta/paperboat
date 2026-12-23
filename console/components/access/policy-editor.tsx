@@ -19,8 +19,9 @@ import { ChangesDialog } from "@/components/access/changes-dialog"
 import { Choice } from "@/components/choice"
 import { SchemaHelp } from "@/components/schema-help"
 import { Time } from "@/components/time"
-import { audiences, useBrowserGated } from "@/components/tunnels/free-browser-gate"
+import { audienceOf, audiences, useBrowserGated } from "@/components/tunnels/free-browser-gate"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
 import { cn } from "@/lib/utils"
 import { useShellState } from "@/lib/use-shell-state"
@@ -133,31 +134,60 @@ export function PolicyEditor({
   )
 }
 
-/** Who can open new previews and tunnels when nobody chooses: the file's "default_access", changed in its text. */
-function DefaultAccessRow({ text, onChange }: { text: string; onChange?: (text: string) => void }) {
-  const file = parsePolicy(text)
-  const accessOptions = Object.entries(audiences(useBrowserGated())).map(([value, { label }]) => ({ value, label }))
+/** The editor before its file is known: its own buttons and labels, with placeholders for what the file says. */
+export function PolicyEditorSkeleton() {
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="min-w-40 flex-1">
+          <Skeleton className="h-3 w-64 max-w-full" />
+        </span>
+        <SchemaHelp file="policy" />
+        {["Format", "Validate", "Discard"].map((label) => (
+          <Button key={label} variant="outline" size="lg" disabled>
+            {label}
+          </Button>
+        ))}
+        <Button size="lg" disabled>
+          Review changes
+        </Button>
+      </div>
+      <DefaultAccessRow />
+      <Skeleton className="h-[32rem] rounded-lg" />
+    </div>
+  )
+}
+
+/**
+ * Who can open a new tunnel when nobody chooses: the file's "default_access", changed in its text (absent while it loads).
+ * The file has it for tunnels with and without a time limit; here they are one, and set together.
+ */
+function DefaultAccessRow({ text, onChange }: { text?: string; onChange?: (text: string) => void }) {
+  const gated = useBrowserGated()
+  const file = text === undefined ? undefined : parsePolicy(text)
+  const { previews = "public", tunnels = "public" } = file?.default_access ?? {}
+  // Where the plan limits browsers, private and public are both "Only me": the one the file has is offered.
+  const modes = gated ? ([tunnels === "private" ? "private" : "public", "team"] as const) : (["private", "public", "team"] as const)
+  const options = modes.map((mode) => ({ value: mode, ...audiences[audienceOf(mode, gated)] }))
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm" data-default-access>
-      <span className="text-muted-foreground">Who can open new links, unless their creator chooses</span>
-      {(["previews", "tunnels"] as const).map((kind) => {
-        const value = file?.default_access?.[kind] ?? "public"
-        return (
-          <span key={kind} className="flex items-center gap-2">
-            {kind === "previews" ? "Previews" : "Tunnels"}
-            <Choice
-              name={`default-access-${kind}`}
-              label={accessOptions.find((option) => option.value === value)?.label ?? String(value)}
-              value={value}
-              options={onChange && file ? accessOptions : []}
-              onChange={(mode) => {
-                const next = setDefaultAccess(text, kind, mode as DefaultAccess["previews"])
-                if (next !== undefined) onChange?.(next)
-              }}
-            />
-          </span>
-        )
-      })}
+      <span className="text-muted-foreground">Who can open a new tunnel, unless its creator chooses</span>
+      {text === undefined ? (
+        <Skeleton className="h-3 w-40" />
+      ) : (
+        <Choice
+          name="default-access"
+          title="Who can open a new tunnel"
+          label={previews === tunnels ? undefined : "Set apart in the file"}
+          value={previews === tunnels ? tunnels : ""}
+          options={onChange && file ? options : options.filter((option) => option.value === tunnels)}
+          onChange={(mode) => {
+            const once = setDefaultAccess(text, "previews", mode as DefaultAccess["previews"])
+            const next = once && setDefaultAccess(once, "tunnels", mode as DefaultAccess["previews"])
+            if (next !== undefined) onChange?.(next)
+          }}
+        />
+      )}
     </div>
   )
 }

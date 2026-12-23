@@ -135,6 +135,10 @@ func TestSQLRepositoryManagedSSHAuthorityLifecycle(t *testing.T) {
 			t.Fatalf("rotation at +%s: states=%v error=%v", step.at, states, err)
 		}
 	}
+	var told int64
+	if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(sum(generation),0) FROM paperboat.account_topic_generations WHERE account_id=$1 AND topic='machine_access'`, userA).Scan(&told); err != nil || told < 4 {
+		t.Fatalf("the owner's machines were told of %d of 4 rotation steps: %v", told, err)
+	}
 	rotated, err := service.TrustedUserCAs(ctx, UserCAsRequest{ActorUserID: userA, UserMachineID: machineA, MachineGeneration: 1, Now: now})
 	if err != nil || len(rotated.Keys) != 2 || slices.Contains(rotated.Keys, trusted[0]) || rotated.Version <= set.Version {
 		t.Fatalf("after a full rotation the first CA is still trusted: %v %v", rotated, err)

@@ -17,6 +17,9 @@ import (
 // ErrNoBucket means the team has no bucket.
 var ErrNoBucket = errors.New("the team has no bucket for recordings")
 
+// ErrPersonal means the recording is personal: it stays on its machine and never has a bucket.
+var ErrPersonal = errors.New("a personal recording is not copied to a bucket")
+
 // ErrNotArchived means no segment of the recording is in the bucket.
 var ErrNotArchived = errors.New("the recording is not archived in the team bucket")
 
@@ -55,8 +58,8 @@ func (s *Service) UploadURLs(ctx context.Context, machineID, id string, in share
 		// A replayed transaction (40001) starts from the state before the first attempt.
 		out = shared.UploadURLs{}
 		var team, state string
-		err := tx.QueryRow(ctx, `SELECT r.team_id, r.state FROM session_recordings r JOIN teams t ON t.team_id = r.team_id
- WHERE r.id = $1 AND r.machine_id = $2 AND t.deleted_at IS NULL AND NOT t.suspended AND team_paid_entitled(t.team_id)`, id, machineID).Scan(&team, &state)
+		err := tx.QueryRow(ctx, `SELECT r.team_id, r.state FROM session_recordings r LEFT JOIN teams t ON t.team_id = r.team_id
+ WHERE r.id = $1 AND r.machine_id = $2 AND (starts_with(r.team_id, $3) OR t.deleted_at IS NULL AND NOT t.suspended AND team_paid_entitled(t.team_id))`, id, machineID, personalPrefix).Scan(&team, &state)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -65,6 +68,9 @@ func (s *Service) UploadURLs(ctx context.Context, machineID, id string, in share
 		}
 		if state == recording.StateDeleted {
 			return ErrDeleted
+		}
+		if isPersonalScope(team) {
+			return ErrPersonal
 		}
 		store, err := s.storeTx(ctx, tx, team)
 		if err != nil {

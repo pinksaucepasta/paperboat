@@ -80,6 +80,7 @@ func (r *AccessorRepository) MachineRoutes(ctx context.Context, accountID, machi
 		if err != nil {
 			return nil, err
 		}
+		a.EdgeAddress = v.EdgeAddress
 		out = append(out, a)
 	}
 	return out, nil
@@ -100,6 +101,7 @@ func (r *AccessorRepository) EdgeAdmissions(ctx context.Context, nodeID, epoch s
 		if e != nil {
 			return nil, e
 		}
+		a.EdgeAddress = v.EdgeAddress
 		out = append(out, a)
 	}
 	return out, nil

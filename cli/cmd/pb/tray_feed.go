@@ -415,7 +415,7 @@ func defaultTrayFeedDeps(command *cobra.Command) trayFeedDeps {
 		pb:    runTrayPB,
 		guard: func(ctx context.Context) (bool, error) {
 			status, err := installedGuardStatus(ctx)
-			return err == nil && status.Ready && !status.TrustReady && status.DefaultBrowserDomain != "", err
+			return err == nil && status.Ready && !status.TrustReady && status.BrowserDomain != "", err
 		},
 		workspace: func() (string, error) { return resolveWorkspaceInvocation(command) },
 		snapshots: func(ctx context.Context) (<-chan localapi.Snapshot, <-chan error) {

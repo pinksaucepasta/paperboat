@@ -70,7 +70,7 @@ func (s *Service) Resolve(ctx context.Context, a browseraccess.Authorization, no
 		policyGeneration = a.ViewerPolicyGeneration
 		source := ingressprojection.SQLIngressSource{DB: s.DB}
 		if a.NavigationGated {
-			// Free plan: the route is public at the edge; this sign-in only lets a page load through its gate. The
+			// Free plan: the route is public at the edge; this sign-in or key only lets the request through its gate. The
 			// public projection keeps its entitlement check but records no public accounting binding here (ReadOnly):
 			// this decision's own grant binding is recorded below (recordUsage). Without it the projection asked an
 			// accounting authority it has no quota checker for, and every owner sign-in on a Free tunnel answered 503
@@ -136,7 +136,7 @@ func (s *Service) Resolve(ctx context.Context, a browseraccess.Authorization, no
 		}
 		return wire.IngressDecision{}, failed(ctx, a, "usage", err)
 	}
-	if s.Visitor != nil && a.AccessMode != "public" && a.AccountID != "" {
+	if s.Visitor != nil && a.AccessMode != "public" && a.AccountID != "" && !a.AccessKey {
 		var email string
 		if err := s.DB.Pool().QueryRow(ctx, `SELECT primary_email FROM users WHERE id=$1`, a.AccountID).Scan(&email); err != nil && err != pgx.ErrNoRows {
 			return wire.IngressDecision{}, err
@@ -215,8 +215,8 @@ func (s *Service) preview(ctx context.Context, a browseraccess.Authorization, no
 	return d, nil
 }
 
-// A public preview's grant signs in page loads only (NavigationGated, $7): on the Free plan, and wherever its owner
-// saved a list of people (public_link_limited). A private or team preview's grant restricts every request.
+// A public preview's grant only opens the edge's gate (NavigationGated, $7): on the Free plan, and wherever its owner
+// saved a list of people (public_link_limited).
 // The edge's own served report (its preview_routes row) is the readiness that counts, never the preview's ready_at, which
 // waits for every holder (ingressprojection.publicPreviewIngressSQL, same rule).
 // Readiness and renewals advance the immutable lease revision. An active

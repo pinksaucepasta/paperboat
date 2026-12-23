@@ -67,6 +67,8 @@ type DaemonConfig struct {
 	InventoryEvents *machineevents.Subscription
 	// AccessEvents wakes it at once for an access change (see InventoryConfig.AccessEvents).
 	AccessEvents *machineevents.Subscription
+	// PresenceEvents: see InventoryConfig.PresenceEvents.
+	PresenceEvents *machineevents.Subscription
 	// InboxEvents reads the Team Inbox counts again (see InventoryConfig.InboxEvents).
 	InboxEvents *machineevents.Subscription
 	// LocalAccessChanged wakes it when a local access step clears or fails (see InventoryConfig.Nudge).
@@ -145,7 +147,7 @@ func Run(ctx context.Context, config DaemonConfig) (runErr error) {
 		return err
 	}
 	diagnosticAPI := &diagnosticService{recorder: recorder, snapshots: store, stateRoot: config.Paths.StateRoot, ownerUID: config.OwnerUID, clock: diagnosticClock, peer: config.PeerDiagnostics}
-	inventory, err := NewInventory(InventoryConfig{Source: config.Source, Store: store, RefreshInterval: config.RefreshInterval, RequestTimeout: config.RequestTimeout, Clock: config.Clock, ReconcileMachines: config.ReconcileMachines, ApplyWorkspace: config.ApplyWorkspace, Events: config.InventoryEvents, AccessEvents: config.AccessEvents, InboxEvents: config.InboxEvents, WarmPeers: peerWarmer(config.WarmPeerMetadata, config.RequestTimeout, observePeerMetadata), Nudge: config.LocalAccessChanged, CachePath: inventoryCachePath(config.Paths.StateRoot), OnRefresh: inventoryRefreshObserver(ctx, recorder), OnMachines: func(refreshCtx context.Context, machines []api.UserMachine) {
+	inventory, err := NewInventory(InventoryConfig{Source: config.Source, Store: store, RefreshInterval: config.RefreshInterval, RequestTimeout: config.RequestTimeout, Clock: config.Clock, ReconcileMachines: config.ReconcileMachines, ApplyWorkspace: config.ApplyWorkspace, Events: config.InventoryEvents, AccessEvents: config.AccessEvents, PresenceEvents: config.PresenceEvents, InboxEvents: config.InboxEvents, WarmPeers: peerWarmer(config.WarmPeerMetadata, config.RequestTimeout, observePeerMetadata), Nudge: config.LocalAccessChanged, CachePath: inventoryCachePath(config.Paths.StateRoot), OnRefresh: inventoryRefreshObserver(ctx, recorder), OnMachines: func(refreshCtx context.Context, machines []api.UserMachine) {
 		if config.OnMachines != nil {
 			config.OnMachines(refreshCtx, machines)
 		}

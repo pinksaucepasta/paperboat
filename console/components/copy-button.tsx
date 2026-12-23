@@ -86,8 +86,11 @@ export function CopyRow({
   )
 }
 
+/** For a CopyText that wraps, where cutting its end off would leave out the part people need. */
+export const wholeAddress = "[&>span]:wrap-anywhere [&>span]:whitespace-normal"
+
 /** Inline text that copies itself when clicked; the icon appears on hover and confirms the copy. */
-export function CopyText({ value, className }: { value: string; className?: string }) {
+export function CopyText({ value, children, className }: { value: string; children?: React.ReactNode; className?: string }) {
   const { copied, copy } = useCopy(value)
   return (
     <button
@@ -99,7 +102,7 @@ export function CopyText({ value, className }: { value: string; className?: stri
         className,
       )}
     >
-      <span className="truncate">{value}</span>
+      <span className="truncate">{children || value}</span>
       <CopyIcons
         copied={copied}
         className={cn(

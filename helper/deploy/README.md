@@ -26,7 +26,7 @@ required to install or claim. Public browser and runtime routes require customer
 domain configuration in the dashboard before publication; do not use a Paperboat-managed
 domain for a self-hosted route.
 
-Paste the printed claim address and expiring code into **Dashboard → Network →
+Paste the printed claim address and expiring code into **Dashboard > Network >
 Add self-hosted node**, then choose the owning personal workspace or team.
 Paperboat global nodes use the separate authenticated operator enrollment API with Operator-Target set to the claim address, an opaque Operator-Reason reference and an Idempotency-Key. The bootstrap TLS key is pinned by the code; ownership
 is assigned only by the authenticated control-plane claim. The code lasts fifteen
@@ -43,7 +43,7 @@ Set each self-hosted hostname's A/AAAA records to exactly the verified public
 ingress addresses Paperboat selects for that publication. After changing a pool
 or placement, explicitly verify DNS again in the dashboard (or run
 `pb domain verify <domain>`) and wait for the
-certificate to become ready. Stop active previews and tunnels in that workspace
+certificate to become ready. Stop active tunnels in that workspace
 before switching between managed-only and self-hosted-only; the control plane
 rejects a live mode change.
 

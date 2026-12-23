@@ -427,7 +427,13 @@ func signInLimitWith(limiter *ratelimit.Limiter, renewals *renewalRefusals, next
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/helper-identity-renewals" && renewals.serve(w, r, next) {
 			return
 		}
-		if signInRoutes[r.Method+" "+r.URL.Path] {
+		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v1/recording-shares/") {
+			// Anybody may open a shared recording, and each open reaches its owner's machine.
+			if ok, wait := limiter.Allow("recording-share:" + limitedAddress(r)); !ok {
+				writeRateLimited(w, r, wait)
+				return
+			}
+		} else if signInRoutes[r.Method+" "+r.URL.Path] {
 			if ok, wait := limiter.Allow("sign-in:" + limitedAddress(r)); !ok {
 				writeRateLimited(w, r, wait)
 				return

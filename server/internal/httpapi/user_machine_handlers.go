@@ -69,7 +69,19 @@ func userMachinePairings(service *usermachines.Service) http.HandlerFunc {
 			}
 			return
 		}
-		writeJSON(w, http.StatusCreated, SuccessResponse{Data: pairing})
+		answer := struct {
+			usermachines.Pairing
+			// Installation is what POST /v1/machines/pairings/installation answers for this verifier and key.
+			Installation json.RawMessage `json:"installation,omitempty"`
+		}{Pairing: pairing}
+		if strings.TrimSpace(body.EnrollmentToken) != "" {
+			// The token approved this pairing: its material goes with the answer. If it cannot be read now, or this
+			// answer is lost, the machine asks for it with its verifier.
+			if material, err := service.ConsumeInstallationForIdentityState(r.Context(), body.Verifier, body.PublicIdentityKey, false); err == nil {
+				answer.Installation = material
+			}
+		}
+		writeJSON(w, http.StatusCreated, SuccessResponse{Data: answer})
 	}
 }
 

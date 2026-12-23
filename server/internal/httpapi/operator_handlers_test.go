@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -22,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/operator"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorinfra"
+	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogquery"
 )
 
@@ -219,6 +221,7 @@ func TestOperatorMutationErrorReportsMixedFailureOnceAndSafely(t *testing.T) {
 		{name: "invalid", err: operatoractions.ErrInvalid, status: http.StatusBadRequest},
 		{name: "not found", err: operatoractions.ErrNotFound, status: http.StatusNotFound},
 		{name: "conflict", err: operatoractions.ErrConflict, status: http.StatusConflict},
+		{name: "plan limit", err: fmt.Errorf("enable: %w", &planlimits.LimitError{Kind: planlimits.RawTunnels, Plan: planlimits.Pro, Limit: 10, Used: 10}), status: http.StatusConflict},
 		{name: "billing forbidden", err: billing.ErrOperatorBillingForbidden, status: http.StatusForbidden},
 		{name: "billing invalid", err: billing.ErrOperatorBillingInvalid, status: http.StatusBadRequest},
 		{name: "billing not found", err: billing.ErrOperatorBillingNotFound, status: http.StatusNotFound},

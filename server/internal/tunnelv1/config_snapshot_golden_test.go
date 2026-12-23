@@ -20,7 +20,7 @@ func TestInitialConfigSnapshotBytesAreStable(t *testing.T) {
 	route := dbsqlc.TunnelRoute{ID: "route_1", Name: "main", Protocol: "http", MatchType: "managed", MatchHostname: sql.NullString{String: "demo.example.test", Valid: true},
 		OriginScheme: "http", OriginAddress: "127.0.0.1:3000", PreserveHost: true, TlsVerification: "not_applicable",
 		ConnectTimeoutMs: 10000, IdleTimeoutMs: 300000, MaxConcurrentStreams: 1024, DesiredState: "active"}
-	got, err := initialConfigSnapshot(tunnel, route)
+	got, err := resourceConfigSnapshot(tunnel, []dbsqlc.TunnelRoute{route})
 	want := `{"access_mode":"public","desired_state":"active","expires_at":null,"generation":1,"kind":"tunnel_config_snapshot","name":"demo","routes":[{"connect_timeout_ms":10000,"desired_state":"active","host_override":null,"id":"route_1","idle_timeout_ms":300000,"match_hostname":"demo.example.test","match_type":"managed_exact","max_concurrent_streams":1024,"mtls_credential_reference":null,"name":"main","origin_address":"127.0.0.1:3000","origin_scheme":"http","path_prefix":null,"preserve_host":true,"protocol":"http","tls_pin":null,"tls_server_name":null,"tls_verification":"not_applicable"}],"schema":"paperboat.preview-tunnel/v1","stable_endpoint":"https://demo.example.test","stable_endpoint_id":"endpoint_11111111-2222-4333-8444-555555555555","tunnel_id":"tunnel_1"}`
 	if err != nil || string(got) != want {
 		t.Fatalf("snapshot = %s, %v", got, err)
@@ -37,7 +37,7 @@ func TestInitialConfigSnapshotRefusesWhatConsumersRefuse(t *testing.T) {
 		StableEndpointID: "not-an-endpoint-id", StableEndpoint: "https://demo.example.test"}
 	route := dbsqlc.TunnelRoute{ID: "route_1", Name: "main", Protocol: "http", MatchType: "managed", MatchHostname: sql.NullString{String: "demo.example.test", Valid: true},
 		OriginScheme: "http", OriginAddress: "127.0.0.1:3000", TlsVerification: "not_applicable", ConnectTimeoutMs: 10000, IdleTimeoutMs: 300000, MaxConcurrentStreams: 1024, DesiredState: "active"}
-	if _, err := initialConfigSnapshot(tunnel, route); err == nil {
+	if _, err := resourceConfigSnapshot(tunnel, []dbsqlc.TunnelRoute{route}); err == nil {
 		t.Fatal("a snapshot with an invalid stable endpoint id was produced")
 	}
 }

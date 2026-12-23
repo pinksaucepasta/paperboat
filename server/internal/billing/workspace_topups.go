@@ -247,10 +247,7 @@ func topupExpiryTx(ctx context.Context, tx *db.Tx, workspaceID string, at time.T
 // WorkspaceTopupsTx lists the unexpired purchases (newest last, at most 100) and their totals for the
 // current allowance month: bytes bought (including spent ones) and bytes still unspent.
 func WorkspaceTopupsTx(ctx context.Context, tx *db.Tx, workspaceID string, at time.Time) (items []WorkspaceTopup, purchased, remaining int64, err error) {
-	if err = tx.QueryRow(ctx, `SELECT coalesce(sum(purchased_bytes),0),coalesce(sum(remaining_bytes),0) FROM billing_workspace_topups WHERE workspace_id=$1 AND purchased_at<=$2 AND expires_at>$2`, workspaceID, at).Scan(&purchased, &remaining); err != nil {
-		return nil, 0, 0, err
-	}
-	rows, err := tx.Query(ctx, `SELECT purchased_bytes,remaining_bytes,purchased_at,expires_at FROM billing_workspace_topups WHERE workspace_id=$1 AND purchased_at<=$2 AND expires_at>$2 ORDER BY purchased_at,provider_session_id LIMIT 100`, workspaceID, at)
+	rows, err := tx.Query(ctx, `SELECT purchased_bytes,remaining_bytes,purchased_at,expires_at,(sum(purchased_bytes) OVER ())::bigint,(sum(remaining_bytes) OVER ())::bigint FROM billing_workspace_topups WHERE workspace_id=$1 AND purchased_at<=$2 AND expires_at>$2 ORDER BY purchased_at,provider_session_id LIMIT 100`, workspaceID, at)
 	if err != nil {
 		return nil, 0, 0, err
 	}
@@ -258,7 +255,7 @@ func WorkspaceTopupsTx(ctx context.Context, tx *db.Tx, workspaceID string, at ti
 	items = []WorkspaceTopup{}
 	for rows.Next() {
 		var t WorkspaceTopup
-		if err = rows.Scan(&t.PurchasedBytes, &t.RemainingBytes, &t.PurchasedAt, &t.ExpiresAt); err != nil {
+		if err = rows.Scan(&t.PurchasedBytes, &t.RemainingBytes, &t.PurchasedAt, &t.ExpiresAt, &purchased, &remaining); err != nil {
 			return nil, 0, 0, err
 		}
 		items = append(items, t)

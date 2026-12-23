@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Browser canary: the canary tunnel and a fresh preview as a person's browser sees them (CHECKLIST F9-08).
 
-The access canary (canary.py) and every scripted row fetch with curl, and the Free plan sign-in gate acts only on browser
+The access canary (canary.py) and every scripted row fetch with curl, which never signs in like a browser does on
 page loads, so a link that 404s its own owner in a browser stayed green. This opens both links in headless Chromium (one engine: it catches a broken deploy,
 the E2E suite covers browser compatibility) through EACH address in CANARY_EDGES (a container per edge whose hosts file pins the link hosts), signed out and signed in
 as the owner, and then asks the console API what it says about the links: "Live" while a visitor got a 5xx is a failure.
@@ -219,12 +219,12 @@ def visit_step(cfg, link, who, edge, results, seconds, utc):
 # --- what the console says ----------------------------------------------------------------------------------------
 
 def preview_live(preview):
-    """console/components/tunnels/preview-list.tsx PreviewStatus: the label "Live"."""
+    """console/components/tunnels/tunnel-status.tsx previewState: the label "Live"."""
     return preview.get("state") == "ready" and preview.get("edge_state") not in ("down", "degraded")
 
 
 def tunnel_live(tunnel):
-    """console/components/tunnels/tunnel-status.tsx tunnelState: the label "Healthy"."""
+    """console/components/tunnels/tunnel-status.tsx tunnelState: the label "Live"."""
     return tunnel.get("desired_state") != "paused" and tunnel.get("summary_code") == "ready"
 
 
