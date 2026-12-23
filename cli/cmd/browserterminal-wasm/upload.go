@@ -17,22 +17,24 @@ const (
 	uploadBaseAge = 30 * time.Second
 )
 
-// uploadPace decides how many bytes of an upload are on the way. Once a round trip it moves the window to what the line
-// carries in its own delay plus uploadQueueTarget: a short round trip grows it (at most twofold), a queue shrinks it.
-// It opens the line first: until a queue shows, the window doubles. The edge's own congestion control finds the second
-// leg's rate only while it is given more than that leg carries, and smears each larger window over a part of the round
-// trip meanwhile, so on a long line half of it more is not a queue yet.
-// Prior art: slow start, FAST TCP's window equation (w = min(2w, w * base/rtt + a)) with the target in time, and BBR's timed probe
-// of the base delay.
+// uploadPace decides how many bytes of an upload are on the way, once a round trip. While no queue shows, the window
+// doubles; from then on it is what the machine received in the last round trip, for the line's own delay plus
+// uploadQueueTarget. The edge's own congestion control finds the second leg's rate only while it is given more than
+// that leg carries, and smears each larger window over a part of the round trip meanwhile, so on a long line half of it
+// more is not a queue yet.
+// Prior art: slow start; BBR's window from the delivered rate and its timed probe of the base delay; FAST TCP's target
+// for the queue, here in time.
 type uploadPace struct {
 	window  int64
-	opened  bool          // the line has shown a queue: the equation takes over from doubling
+	queued  bool          // the line shows a queue: the window follows the rate instead of doubling
 	base    time.Duration // the line's own round trip
 	baseAt  time.Time     // when it was last seen
 	probing int           // rounds left of measuring base again
 	resume  int64         // the window to return to after that
 
-	roundEnd int64         // the round ends when the machine has this offset
+	roundEnd int64 // the round ends when the machine has this offset
+	roundOff int64 // what the machine had when it began, and when that was
+	roundAt  time.Time
 	total    time.Duration // of the round trips of this round, and how many
 	trips    int
 	least    time.Duration // the shortest of them
@@ -53,10 +55,14 @@ func (p *uploadPace) begin(offset int64) {
 	if p.probing > 0 {
 		p.probing, p.window = 0, max(p.window, p.resume)
 	}
-	p.roundEnd, p.total, p.trips, p.full, p.sent = offset, 0, 0, false, nil
+	p.roundEnd, p.roundOff, p.roundAt = offset, offset, time.Time{}
+	p.total, p.trips, p.full, p.sent = 0, 0, false, nil
 }
 
 func (p *uploadPace) sending(end int64, now time.Time) {
+	if p.roundAt.IsZero() {
+		p.roundAt = now
+	}
 	p.sent = append(p.sent, uploadFrame{end, now})
 }
 
@@ -90,12 +96,18 @@ func (p *uploadPace) received(offset, sent int64, now time.Time) {
 		p.probing, p.resume, p.window = 3, p.window, uploadFrameBytes // a round empties the line, one measures it, one fills it again
 	}
 	if steady && p.probing == 0 && p.full {
-		p.opened = p.opened || rtt > p.base+max(uploadQueueTarget, p.base/2)
+		if rtt > p.base+max(uploadQueueTarget, p.base/2) {
+			p.queued = true
+		} else if rtt <= p.base+uploadQueueTarget/4 {
+			p.queued = false
+		}
 		next := 2 * p.window
-		if p.opened {
-			next = int64(float64(p.window) * float64(p.base+uploadQueueTarget) / float64(rtt))
+		if p.queued {
+			rate := float64(offset-p.roundOff) / float64(max(now.Sub(p.roundAt), time.Millisecond))
+			next = int64(rate * float64(p.base+uploadQueueTarget))
 		}
 		p.window = min(max(next, uploadWindowMin), 2*p.window, uploadWindowMax)
 	}
+	p.roundOff, p.roundAt = offset, now
 	p.roundEnd, p.total, p.trips, p.full = sent, 0, 0, false
 }
