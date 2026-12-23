@@ -29,8 +29,8 @@ class E2EShards(unittest.TestCase):
     circle.__spec__.loader.exec_module(circle)
 
     def go_cells(self):
-        """The update-matrix cells of server/internal/app/e2e_update_matrix_test.go: paths all = P1-P3, none = P1,P2, else the list."""
-        source = (Path(__file__).parent.parent / "server/internal/app/e2e_update_matrix_test.go").read_text()
+        """The update-matrix cells of server/ee/e2e/e2e_update_matrix_test.go: paths all = P1-P3, none = P1,P2, else the list."""
+        source = (Path(__file__).parent.parent / "server/ee/e2e/e2e_update_matrix_test.go").read_text()
         cells = set()
         for match in re.finditer(r'\{id: "(S\w+)", name: "(\w+)"[^\n]*', source):
             state, name, text = match.group(1), match.group(2), match.group(0)

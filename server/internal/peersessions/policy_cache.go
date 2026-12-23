@@ -2,6 +2,7 @@ package peersessions
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"slices"
 	"strings"
@@ -21,8 +22,9 @@ import (
 // account's route and preview churn dropped all of its documents about once a second); migration 334 adds
 // paperboat.publish_peer_policy, which sends "policy:<key>" from a trigger on every table the
 // document reads (TestPeerPolicyInvalidationCoversEveryMutationPathOnPostgres checks each write). A cached document
-// depends on its own endpoint and account and on every peer's endpoint, machine and account; a notification naming
-// any of them drops it. Every server replica runs its own LISTEN session, so replicas stay in sync without talking
+// depends on its own endpoint and account, on every peer's endpoint, machine and account, and on every team one of
+// these accounts or machines belongs to ("team:<id>", teamKeys); a notification naming any of them drops it.
+// Every server replica runs its own LISTEN session, so replicas stay in sync without talking
 // to each other. A document also ends at the earliest time-based input it was built from (a grant or certificate
 // expiry, a team's paid period) and after maxPolicyAge at most. Configuration requests still allocate their
 // generation (one row update) and sign per request; relay rows are reused for relayNodeTTL (relay_nodes.go).
@@ -64,9 +66,9 @@ type accountSignal struct {
 }
 
 // current reports whether the accounts d was built from have not changed since.
-func (s *NetworkService) current(ctx context.Context, d *policyDoc) bool {
+func (s *NetworkService) current(ctx context.Context, conn dbConn, d *policyDoc) bool {
 	for _, built := range d.signals {
-		if signal, err := meshSignal(ctx, s.store.SQL(), built.accounts...); err != nil || signal != built.signal {
+		if signal, err := meshSignal(ctx, conn, built.accounts...); err != nil || signal != built.signal {
 			return false
 		}
 	}
@@ -130,15 +132,8 @@ func (c *policyCache) shared(key string, now time.Time) *policyDoc {
 func (c *policyCache) put(endpoint string, d *policyDoc, start uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.listening || c.seq-start >= recentNotices {
+	if !c.listening || c.noticedLocked(start, d.keys) {
 		return
-	}
-	for seq := start + 1; seq <= c.seq; seq++ {
-		if n := c.recent[seq%recentNotices]; n.seq == seq {
-			if _, found := slices.BinarySearch(d.keys, n.key); found {
-				return
-			}
-		}
 	}
 	c.dropLocked(endpoint)
 	if len(c.docs) >= maxCachedPolicies {
@@ -156,6 +151,28 @@ func (c *policyCache) put(endpoint string, d *policyDoc, start uint64) {
 	}
 }
 
+// noticedLocked reports whether a notification for one of keys (sorted) may have arrived after start.
+func (c *policyCache) noticedLocked(start uint64, keys []string) bool {
+	if c.seq-start >= recentNotices {
+		return true
+	}
+	for seq := start + 1; seq <= c.seq; seq++ {
+		if n := c.recent[seq%recentNotices]; n.seq == seq {
+			if _, found := slices.BinarySearch(keys, n.key); found {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// noticed is noticedLocked for one key; without a listener nothing is known, and the caller's own bound holds.
+func (c *policyCache) noticed(start uint64, key string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.listening && c.noticedLocked(start, []string{key})
+}
+
 func (c *policyCache) dropLocked(endpoint string) {
 	d := c.docs[endpoint]
 	if d == nil {
@@ -170,7 +187,7 @@ func (c *policyCache) dropLocked(endpoint string) {
 	}
 }
 
-// notify drops every document that depends on key (an endpoint or machine id, "self:<id>" or "account:<id>").
+// notify drops every document that depends on key (an endpoint or machine id, "self:<id>", "account:<id>" or "team:<id>").
 func (c *policyCache) notify(key string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -194,11 +211,10 @@ func (c *policyCache) reset(listening bool) {
 	c.byKey = map[string]map[string]struct{}{}
 }
 
-// policyKeys are the notification keys a document depends on: its own endpoint and account and every peer's
-// endpoint, machine and account. A team change notifies the accounts of the members it affects (the audience
-// functions of migration 150), which include the endpoint's own account. "self:" keys are its own endpoint's only:
+// policyKeys are the notification keys a document depends on, besides its teams (teamKeys): its own endpoint and
+// account and every peer's endpoint, machine and account. "self:" keys are its own endpoint's only:
 // an access session is read by the documents of its two endpoints and no peer's (migration 513).
-func policyKeys(self networkBinding, peers []networkPeer) []string {
+func policyKeys(self networkBinding, peers map[string]*networkPeer) []string {
 	keys := []string{self.EndpointID, "self:" + self.EndpointID, "account:" + self.AccountID}
 	if self.MachineID != "" {
 		keys = append(keys, self.MachineID, "self:"+self.MachineID)
@@ -209,8 +225,40 @@ func policyKeys(self networkBinding, peers []networkPeer) []string {
 			keys = append(keys, p.Identity.MachineID)
 		}
 	}
-	slices.Sort(keys)
-	return slices.Compact(keys)
+	return keys
+}
+
+// teamKeys are the keys of the teams the accounts and machines among keys belong to, read from the snapshot tx the
+// document is built from: a team's change is notified once, as "team:<id>" (migration 817). A write that adds one of
+// these relations after the snapshot also names its account or machine, so the document falls with that.
+func teamKeys(ctx context.Context, tx *sql.Tx, keys []string) ([]string, error) {
+	var accounts, machines []string
+	for _, key := range keys {
+		if account, ok := strings.CutPrefix(key, "account:"); ok {
+			accounts = append(accounts, account)
+		} else if !strings.HasPrefix(key, "self:") {
+			machines = append(machines, key)
+		}
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT 'team:'||team_id FROM (
+ SELECT team_id FROM paperboat.team_members WHERE account_id=ANY($1::text[]) AND active
+ UNION SELECT team_id FROM paperboat.team_resource_bindings WHERE resource_kind='machine' AND resource_id=ANY($2::text[]) AND active
+ UNION SELECT b.team_id FROM paperboat.user_machines m JOIN paperboat.team_resource_bindings b ON b.resource_kind='machine' AND b.resource_id=m.id AND b.active WHERE m.user_id=ANY($1::text[])
+ UNION SELECT owner_team_id FROM paperboat.user_machines WHERE id=ANY($2::text[])
+ UNION SELECT owner_team_id FROM paperboat.user_machines WHERE user_id=ANY($1::text[])) t WHERE team_id IS NOT NULL`, accounts, machines)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var teams []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		teams = append(teams, key)
+	}
+	return teams, rows.Err()
 }
 
 // liveKey is the canonical form of the admitted scopes a request reports: they decide which expired grants a

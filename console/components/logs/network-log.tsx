@@ -88,7 +88,7 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
             <td className="hidden truncate md:table-cell">{protocolText(flow.protocol)}</td>
             <td className="hidden truncate text-muted-foreground lg:table-cell">{pathText(flow.path)}</td>
             <td className="hidden text-right whitespace-nowrap text-muted-foreground tabular-nums lg:table-cell">
-              ↑ {formatBytes(flow.bytes_up)} ↓ {formatBytes(flow.bytes_down)}
+              {formatBytes(flow.bytes_up)} up, {formatBytes(flow.bytes_down)} down
             </td>
             <td className="hidden text-right text-muted-foreground tabular-nums md:table-cell">
               {flow.open ? "Open" : formatDuration(flow.duration_ms / 1000)}
@@ -105,8 +105,9 @@ export function NetworkLog({ place, query }: { place: LogPlace; query: LogQuery<
 }
 
 function source(flow: Flow, place: LogPlace) {
+  if (place.personal && flow.source.machine_name) return flow.source.machine_name
   const who =
-    flow.source.email || (flow.source.account_id && place.memberNames.get(flow.source.account_id)) || "Unknown user"
+    (flow.source.account_id && place.memberNames.get(flow.source.account_id)) || flow.source.email || "Unknown user"
   return flow.source.machine_name ? `${who} · ${flow.source.machine_name}` : who
 }
 

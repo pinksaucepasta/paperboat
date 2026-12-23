@@ -1,8 +1,10 @@
 package localdaemon
 
 import (
+	"cmp"
 	"context"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"math/rand/v2"
 	"net/url"
@@ -23,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 )
 
 const (
@@ -38,11 +41,13 @@ const (
 	// completed a name from a list older than this.
 	inventoryProjectionFreshness = 15 * time.Second
 	// While the server's change stream is healthy the periodic refresh is only a safety net.
-	defaultEventFallback = 5 * time.Minute
-	// The safety net re-lists machines (peer presence flips publish no event) but reads nothing else for an
-	// unchanged list for this long: every part of them is event-driven, on-demand or has its own expiry
-	// (PR-03: they were 7 of the 8 requests per 5 minutes of an idle Mac).
-	healthyProjectionFreshness = 30 * time.Minute
+	defaultEventFallback = machineevents.DefaultFallbackInterval
+	// The safety net re-lists machines but reads nothing else for an unchanged list for this long: every part of them is
+	// event-driven, on-demand or has its own expiry.
+	healthyProjectionFreshness = 4 * time.Hour
+	// presenceSpacing is the least time between two lists read because machines came or went: the first is told at once,
+	// and a big team whose machines come and go all day costs no more than a list every five minutes did.
+	presenceSpacing = 5 * time.Minute
 	// requestedRefreshSpacing bounds retries while a local access step is pending. Ordinary wakes
 	// use the debounce, so reconciliation cannot start a one-second refresh loop.
 	requestedRefreshSpacing = time.Second
@@ -104,6 +109,9 @@ type InventoryConfig struct {
 	Events *machineevents.Subscription
 	// AccessEvents joins the inventory debounce for access changes; nil: none.
 	AccessEvents *machineevents.Subscription
+	// PresenceEvents reads the machine list again when one came online or went offline, at most every presenceSpacing;
+	// nil: none.
+	PresenceEvents *machineevents.Subscription
 	// InboxEvents reads the Team Inbox counts of the menu bar app again; nil: none.
 	InboxEvents *machineevents.Subscription
 	// Nudge joins the debounce, or advances a pending local access step at requestedRefreshSpacing.
@@ -131,6 +139,7 @@ type Inventory struct {
 	onRefresh         func(error)
 	events            *machineevents.Subscription
 	accessEvents      *machineevents.Subscription
+	presenceEvents    *machineevents.Subscription
 	inboxEvents       *machineevents.Subscription
 	nudge             <-chan struct{}
 	eventSpacing      time.Duration
@@ -158,6 +167,7 @@ type Inventory struct {
 	projectionMachines []api.UserMachine
 	held               bool
 	failed             atomic.Bool
+	accountFailed      atomic.Bool // the last account read failed: the timer repeats it
 	warmed             bool
 	readAllAt          time.Time
 	completionAt       time.Time // guarded by completionMu
@@ -202,6 +212,7 @@ func NewInventory(config InventoryConfig) (*Inventory, error) {
 		onRefresh:         config.OnRefresh,
 		events:            config.Events,
 		accessEvents:      config.AccessEvents,
+		presenceEvents:    config.PresenceEvents,
 		inboxEvents:       config.InboxEvents,
 		nudge:             config.Nudge,
 		eventSpacing:      config.EventRefreshSpacing,
@@ -344,6 +355,7 @@ func (i *Inventory) refresh(ctx context.Context, reads Reads) (refreshErr error)
 		if current != nil {
 			desired.Machines, desired.Account = current.Machines, current.Account
 			desired.SSHDomain, desired.SSHEndings = current.SSHDomain, current.SSHEndings
+			desired.OwnDomain, desired.OwnNames = current.OwnDomain, current.OwnNames
 		}
 		if sourceErr == nil {
 			desired.Machines = preserveLocalObservations(mapMachines(machines), current)
@@ -483,7 +495,7 @@ func (i *Inventory) captivePortalBlocks(ctx context.Context, causes ...error) bo
 		return false
 	}
 	for _, cause := range causes {
-		if cause != nil && controlPlaneUnreachable(cause, i.apiHost()) {
+		if _, maintained := maintenanceRefusal(cause); cause != nil && !maintained && controlPlaneUnreachable(cause, i.apiHost()) {
 			probeCtx, cancel := context.WithTimeout(ctx, i.requestTimeout)
 			defer cancel()
 			return source.CaptivePortal(probeCtx)
@@ -492,12 +504,24 @@ func (i *Inventory) captivePortalBlocks(ctx context.Context, causes ...error) bo
 	return false
 }
 
+func maintenanceRefusal(err error) (*api.APIError, bool) {
+	var refused *api.APIError
+	ok := errors.As(err, &refused) && refused.Code == maintenance.Code
+	return refused, ok
+}
+
 func controlPlaneUnavailableHealth(current *localapi.Snapshot, now time.Time, cause error, portal bool) []localapi.HealthItem {
 	item := localapi.HealthItem{
 		Code:     "control_plane_unavailable",
 		Severity: "error",
 		Title:    "Control plane is unavailable",
 		Recovery: "Check network access and Paperboat authentication",
+	}
+	if refused, ok := maintenanceRefusal(cause); ok {
+		details, _ := json.Marshal(refused.Details)
+		notice := maintenance.FromDetails(details)
+		return []localapi.HealthItem{healthSince(current, now, localapi.HealthItem{Code: maintenance.Code, Severity: "warning",
+			Title: notice.Sentence(now.Local()), Recovery: localapi.FitText(cmp.Or(notice.Text, "Paperboat connects again on its own."))})}
 	}
 	if portal { // same item (the updater and local access gates key on its code), named cause
 		item.Title, item.Recovery = api.CaptivePortalMessage, "Sign in to the network in a browser; Paperboat reconnects on its own once the network is open."
@@ -923,6 +947,7 @@ func (i *Inventory) publishAccount(stage func(func(context.Context)), readInbox 
 	var account *localapi.AccountStatus
 	var err error
 	stage(func(ctx context.Context) { account, err = source.ReadAccount(ctx, readInbox) })
+	i.accountFailed.Store(err != nil)
 	if err != nil {
 		return
 	}

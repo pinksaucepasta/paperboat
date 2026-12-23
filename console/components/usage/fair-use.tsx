@@ -16,11 +16,11 @@ type Fair = NonNullable<ReturnType<typeof fairUse>>
 /** What the allowance covers and what happens past it: the card's one explanation, kept in its ⓘ. */
 function explanation(fair: Fair) {
   if (fair.ownEdges)
-    return "Traffic through your own edges and relays is never counted or limited. Previews and tunnels on them have no plan limits."
+    return "Traffic through your own edges and relays is never counted or limited. Tunnels on them have no plan limits."
   const seats = fair.seats
     ? ` (${formatBytes(fair.seats.perSeat)} × ${fair.seats.count} seat${fair.seats.count === 1 ? "" : "s"}, shared by the team)`
     : ""
-  return `${formatBytes(fair.amount)} a month${seats}, shared by previews, tunnels and relayed connections, plus files uploaded through a console terminal. Direct connections and terminal typing are not counted. Past it, speed drops to ${formatSpeed(fair.mbit)} until the next billing date; nothing is cut off or billed extra. Until then relays run at up to ${formatSpeed(fair.relay.mbit)}, edges at full speed.`
+  return `${formatBytes(fair.amount)} a month${seats}, shared by tunnels and relayed connections, plus files uploaded through a console terminal. Direct connections and terminal typing are not counted. Past it, speed drops to ${formatSpeed(fair.mbit)} until the next billing date; nothing is cut off or billed extra. Until then relays run at up to ${formatSpeed(fair.relay.mbit)}, edges at full speed.`
 }
 
 /**
@@ -39,7 +39,7 @@ export function FairUse() {
   const fair = fairUse(data)
   if (!fair) return null
   const until = fair.ends ? time.date(fair.ends, "day") : undefined
-  const canBuy = workspace.kind === "personal" || workspace.role === "owner" || workspace.role === "admin"
+  const canBuy = workspace.kind === "personal" || workspace.role === "owner" || workspace.role === "billing"
   const nearly = !fair.ownEdges && (fair.throttled || fair.share >= 0.8)
   return (
     <section

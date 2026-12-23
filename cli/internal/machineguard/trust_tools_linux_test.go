@@ -90,7 +90,7 @@ func TestInstallLocalTrustEnsuresToolsAndKeepsTheSystemError(t *testing.T) {
 	linuxSystemTrustDirectory = t.TempDir()
 	systemFailure := errors.New("system store unavailable")
 	runLinuxTrust = func(context.Context, string, ...string) ([]byte, error) { return nil, systemFailure }
-	_, _, rootPEM := renewalFixture(t, 365)
+	rootPEM := localRootPEM(t)
 	err := installLocalTrust(t.Context(), Config{}, rootPEM)
 	if ensured != 1 || err == nil || strings.Contains(err.Error(), "no package manager") {
 		t.Fatalf("ensured=%d err=%v", ensured, err)

@@ -102,7 +102,7 @@ export function flowParams({ workspace, machineId, filters, since, until }: LogS
 }
 
 /** The download address of the filtered log (team workspaces; owners, admins, auditors). */
-export function exportHref(scope: LogScope, format: "csv" | "json") {
+export function exportHref(scope: LogScope, format: "csv" | "jsonl") {
   const network = scope.filters.view === "network"
   const params = network ? flowParams(scope) : activityParams(scope)
   params.set("format", format)
@@ -138,18 +138,32 @@ export const flowsQuery = (scope: LogScope) =>
   })
 
 /** Who did it, in words. */
-export function actorName(event: ActivityEvent, meId?: string, memberNames?: ReadonlyMap<string, string | undefined>) {
+export function actorName(event: ActivityEvent, meId?: string, memberNames?: ReadonlyMap<string, string>) {
   const { actor } = event
-  if (actor.kind === "user" && actor.id === meId) return "You"
-  if (actor.kind === "system") return "Paperboat"
+  if (actor.kind === "system") return event.action === "recording.share_opened" ? "Someone with the link" : "Paperboat"
   if (actor.kind === "directory") return "Directory sync"
-  if (actor.kind === "operator") return "Paperboat support"
+  if (actor.kind === "operator") return "Paperboat"
   if (actor.kind === "deleted_user") return "Deleted user"
-  const person = actor.email ?? memberNames?.get(actor.id)
+  const person = actor.id === meId ? "You" : (memberNames?.get(actor.id) ?? actor.email)
   if (actor.kind === "api_token") return person ? `${person} (API token)` : "API token"
   if (actor.kind === "recipe") return person ? `${person} (recipe)` : "Recipe"
+  if (actor.kind === "agent") return person ? `${person} (AI agent)` : "AI agent"
   return person ?? "Unknown user"
 }
+
+/** A setting's value in words. */
+function settingValue(value: unknown) {
+  if (value === null || value === undefined || value === "") return "none"
+  if (typeof value === "boolean") return value ? "on" : "off"
+  return typeof value === "object" ? JSON.stringify(value) : String(value)
+}
+
+/** What an event changed: "Role", "member to admin". */
+export const changeLines = (event: ActivityEvent) =>
+  (event.changes ?? []).map((change): [string, string] => {
+    const field = change.field.replaceAll("_", " ")
+    return [field.charAt(0).toUpperCase() + field.slice(1), `${settingValue(change.before)} to ${settingValue(change.after)}`]
+  })
 
 /** The event's own words, starting with a capital. */
 export const eventPhrase = (event: ActivityEvent) => {
@@ -171,7 +185,7 @@ export function targetHref(target: ActivityEvent["target"] | undefined): string 
     case "tunnel":
       return `/tunnels/${id}`
     case "preview":
-      return "/previews"
+      return `/previews/${id}`
     case "domain":
       return "/network/domains#domains"
     case "environment":

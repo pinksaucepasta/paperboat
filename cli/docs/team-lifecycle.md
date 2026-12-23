@@ -19,9 +19,7 @@ A surviving team-owned machine keeps its recorded original enroller identity. If
 enroller leaves, Paperboat does not redirect Inbox delivery to a new owner or another member:
 new requests are denied and pending, approved, or consumed authorization is revoked.
 
-Removing a member revokes their adopted team config assignment and deletes that adoption.
-Rejoining the team does not revive it; the member must explicitly adopt the current default
-again. Paperboat membership controls the team default and its adoption. Access granted
+Removing a member stops their machines reading the team's config repositories. Access granted
 directly by a Git provider remains external and is not revoked or represented as revoked by
 Paperboat.
 

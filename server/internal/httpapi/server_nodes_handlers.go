@@ -48,14 +48,15 @@ func registerServerNodes(mux *http.ServeMux, opts Options) {
 		}
 		writeJSON(w, 200, SuccessResponse{Data: node})
 	})))
-	for action, apply := range map[string]func(context.Context, *db.DB, string) (servernodes.Status, error){"drain": servernodes.Drain, "resume": servernodes.Resume, "remove": servernodes.Remove} {
+	for action, apply := range map[string]func(context.Context, *db.DB, string, string) (servernodes.Status, error){"drain": servernodes.Drain, "resume": servernodes.Resume, "remove": servernodes.Remove} {
 		mux.Handle("POST /v1/admin/server-nodes/{node_id}/"+action, operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			r.Body = http.MaxBytesReader(w, r.Body, 1024)
 			var in struct{}
 			if !decodeStrictJSON(w, r, &in) {
 				return
 			}
-			node, err := apply(r.Context(), enroller.DB, r.PathValue("node_id"))
+			p, _ := principalFromContext(r.Context())
+			node, err := apply(r.Context(), enroller.DB, p.User.ID, r.PathValue("node_id"))
 			if err != nil {
 				serverNodeError(w, r, err)
 				return

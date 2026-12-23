@@ -210,11 +210,12 @@ func TestConfigDirectoryCreatedFromElevatedTokenIsOwnedByTheUser(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertSharedLockParentPrivate(t, filepath.Dir(cfg.Path()))
-	unlock, err := cfg.LockLocalAccess()
+	lock := newSharedLock(cfg.Path() + ".test.lock")
+	err = lock.Lock()
 	if err != nil {
 		t.Fatalf("lock beside a config saved from an elevated token: %v", err)
 	}
-	if err := unlock(); err != nil {
+	if err := lock.Unlock(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -246,11 +247,12 @@ func TestSharedLockParentOwnedByAdministratorsIsRepairedToTheUser(t *testing.T) 
 			if err != nil {
 				t.Fatal(err)
 			}
-			unlock, err := cfg.LockLocalAccess()
+			lock := newSharedLock(cfg.Path() + ".test.lock")
+			err = lock.Lock()
 			if err != nil {
 				t.Fatalf("lock beside an Administrators-owned config directory: %v", err)
 			}
-			if err := unlock(); err != nil {
+			if err := lock.Unlock(); err != nil {
 				t.Fatal(err)
 			}
 			assertSharedLockParentPrivate(t, directory)
@@ -292,7 +294,7 @@ func TestSharedLockParentWithAForeignOwnerIsRefusedUnchanged(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := cfg.LockLocalAccess(); !errors.Is(err, ErrCredentialStoreUnavailable) {
+			if err := newSharedLock(cfg.Path() + ".test.lock").Lock(); !errors.Is(err, ErrCredentialStoreUnavailable) {
 				t.Fatalf("lock beside a foreign-owned directory: %v", err)
 			}
 			if !windowssecurity.OwnerMatchesSID(directory, foreign) {

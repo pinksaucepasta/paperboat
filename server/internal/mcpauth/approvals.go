@@ -82,7 +82,7 @@ func (a *Authorizer) Gate(ctx context.Context, g Grant, tool, question string, a
  ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id`, g.ConsentID, tool, hash, now, now).Scan(&id)
 		if err == nil {
 			status = GateApproved
-			return a.approvalEvent(ctx, tx, g.User.ID, "mcp.approval.used", id, tool, g.ConsentID, audit.ActorUser)
+			return a.approvalEvent(ctx, tx, g.User.ID, "agent_approval.used", id, tool, g.ConsentID, audit.ActorUser)
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("claim the MCP approval: %w", err)
@@ -116,7 +116,7 @@ func (a *Authorizer) Gate(ctx context.Context, g Grant, tool, question string, a
 			return fmt.Errorf("create the MCP approval: %w", err)
 		}
 		status = GatePending
-		return a.approvalEvent(ctx, tx, g.User.ID, "mcp.approval.requested", id, tool, g.ConsentID, audit.ActorUser)
+		return a.approvalEvent(ctx, tx, g.User.ID, "agent_approval.requested", id, tool, g.ConsentID, audit.ActorUser)
 	})
 	return status, id, err
 }
@@ -143,7 +143,7 @@ func (a *Authorizer) expireStale(ctx context.Context, tx *db.Tx, userID string, 
 		return err
 	}
 	for _, e := range all {
-		if err := a.approvalEvent(ctx, tx, userID, "mcp.approval.expired", e.id, e.tool, e.consent, audit.ActorSystem); err != nil {
+		if err := a.approvalEvent(ctx, tx, userID, "agent_approval.expired", e.id, e.tool, e.consent, audit.ActorSystem); err != nil {
 			return err
 		}
 	}
@@ -204,9 +204,9 @@ func (a *Authorizer) Decide(ctx context.Context, userID, id string, approve bool
 		if ap.State != "pending" || !live {
 			return ErrApprovalState
 		}
-		state, eventType := "denied", "mcp.approval.denied"
+		state, eventType := "denied", "agent_approval.denied"
 		if approve {
-			state, eventType = "approved", "mcp.approval.approved"
+			state, eventType = "approved", "agent_approval.approved"
 		}
 		now := a.now()
 		if _, err := tx.Exec(ctx, `UPDATE paperboat.mcp_approvals SET state=$2, decided_at=$3 WHERE id=$1`, id, state, now); err != nil {

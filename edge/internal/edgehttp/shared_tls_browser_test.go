@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 	"io"
 	"net"
@@ -59,7 +60,7 @@ func TestSharedTLSBrowserAuthorization(t *testing.T) {
 			// The logical route matcher does not know this customer alias.
 			shared := newTestSharedTLSListener(t, raw, ingress, registry, func(string) bool { return false }, "")
 			server := &http.Server{TLSConfig: serverTLS, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				_, finish, ok := browser.authorize(w, r, match)
+				_, finish, ok := browser.authorize(w, r, match, "")
 				defer finish()
 				if ok {
 					_, _ = io.WriteString(w, "authorized application")
@@ -966,6 +967,60 @@ func TestSharedTLSCarrierTunnelNameIsServedHere(t *testing.T) {
 			defer response.Body.Close()
 			if body, _ := io.ReadAll(response.Body); string(body) != "ready" {
 				t.Fatalf("tunnel name answered %q, want this node's HTTPS handler", body)
+			}
+		})
+	}
+}
+
+// A machine that asks for this node's relay gets it unopened, without a name and during a control outage; without a relay here,
+// or without asking, the connection is an ordinary visitor's.
+func TestSharedTLSPassesTheRelayOnUnopened(t *testing.T) {
+	const name = "relay.test"
+	clientTLS, relayTLS, _, _, _ := task24Certificates(t, name)
+	for _, c := range []struct {
+		protocol string
+		relay    bool
+		reached  bool
+	}{{nodemesh.RelayWSSALPN, true, true}, {nodemesh.RelayWSSALPN, false, false}, {"http/1.1", true, false}} {
+		t.Run(fmt.Sprintf("%s relay=%v", c.protocol, c.relay), func(t *testing.T) {
+			raw, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
+			defer registry.Close()
+			authority := &sharedTLSOutageAuthority{}
+			authority.unavailable.Store(true)
+			config := PublicTCPListenerConfig{ListenHost: "127.0.0.1", InfrastructureHostname: "infrastructure.test", Authority: authority, Routes: registry}
+			if c.relay {
+				config.Relay = func(_ context.Context, conn net.Conn) { // the relay, with its own certificate
+					inner := tls.Server(conn, &tls.Config{Certificates: relayTLS.Certificates, MinVersion: tls.VersionTLS13})
+					_, _ = io.WriteString(inner, "relay")
+					_ = inner.Close()
+				}
+			}
+			manager, err := NewPublicTCPListeners(config)
+			if err != nil {
+				raw.Close()
+				t.Fatal(err)
+			}
+			shared, err := manager.WrapTLSListener(raw, func(string) bool { return false }, func(string) bool { return false })
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer shared.Close()
+			offer := clientTLS.Clone()
+			offer.ServerName, offer.NextProtos = "127.0.0.1", []string{c.protocol} // an address: no name in the hello
+			offer.InsecureSkipVerify = true                                        // which relay answers is the client's pin's business
+			conn, err := net.Dial("tcp", raw.Addr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			_ = conn.SetDeadline(time.Now().Add(exchangeBudget))
+			answer, _ := io.ReadAll(tls.Client(conn, offer))
+			if (string(answer) == "relay") != c.reached {
+				t.Fatalf("answered %q, want the relay reached: %v", answer, c.reached)
 			}
 		})
 	}

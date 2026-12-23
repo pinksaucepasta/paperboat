@@ -78,17 +78,12 @@ AND preview_management_allowed($3,id) AND (NOT $4 OR workspace_preview_managemen
 					return translate(err)
 				}
 			}
-			for _, statement := range []string{
-				`UPDATE browser_access_sessions SET revoked_at=$2 WHERE resource_kind='preview' AND resource_id=$1 AND revoked_at IS NULL`,
-				`UPDATE browser_machine_credentials SET revoked_at=$2 WHERE resource_kind='preview' AND resource_id=$1 AND revoked_at IS NULL`,
-			} {
-				if _, err := tx.Exec(ctx, statement, input.PreviewID, now); err != nil {
-					return translate(err)
-				}
+			if _, err := tx.Exec(ctx, `UPDATE browser_access_sessions SET revoked_at=$2 WHERE resource_kind='preview' AND resource_id=$1 AND revoked_at IS NULL`, input.PreviewID, now); err != nil {
+				return translate(err)
 			}
 			if err := insertPreviewLeaseAudit(ctx, q, previewLeaseAuditInput{
 				ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-				EventType: "preview.access_changed", ChangeType: "update", Outcome: "changed", ResourceID: input.PreviewID,
+				EventType: "tunnel.access_changed", ChangeType: "update", Outcome: "changed", ResourceID: input.PreviewID,
 				IdempotencyKey: "preview.access:" + input.AuditEventID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
 				SourceMachineID: input.SourceMachineID, Metadata: map[string]any{"from": previous, "access_mode": input.AccessMode}, CreatedAt: now,
 			}); err != nil {

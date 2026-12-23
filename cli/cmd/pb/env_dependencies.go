@@ -15,6 +15,7 @@ type envDependencies struct {
 	resolveMachine    func(context.Context, *api.Client, string) (api.UserMachine, error)
 	passwordVault     func(*cobra.Command) (environmentmanager.PasswordVault, error)
 	passwordPrompt    func(command *cobra.Command, title string) ([]byte, error)
+	promptTerminal    func(*cobra.Command) bool // whether the password can be asked for
 	namedVaultSession func(*cobra.Command) (namedVaultSession, error)
 	// hookTerminal is where the hook's one-line notice goes. The hook line discards pb's stderr so an old or
 	// broken pb never adds noise to shell startup; the notice goes to the controlling terminal, which
@@ -28,6 +29,7 @@ func defaultEnvDependencies() envDependencies {
 		resolveMachine:    resolveUserMachine,
 		passwordVault:     defaultPasswordVault,
 		passwordPrompt:    defaultPasswordPrompt,
+		promptTerminal:    environmentVariableTerminal,
 		namedVaultSession: defaultNamedVaultSession,
 		hookTerminal:      envHookConsole,
 	}

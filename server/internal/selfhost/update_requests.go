@@ -3,6 +3,7 @@ package selfhost
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
@@ -10,6 +11,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 )
 
 // ErrUpdateRunning means the node is already updating; one request at a time.
@@ -38,8 +41,7 @@ const finishedUpdateStates = `('succeeded','rolled_back','failed')`
 
 // RequestUpdate asks the node behind an installation to update to target at its next check-in. Only someone who
 // may change the installation (its scope's owner or admin; an operator for global nodes) may ask.
-func (s *Service) RequestUpdate(ctx context.Context, actor, installationID string, operator bool, target string) (UpdateStatus, error) {
-	var out UpdateStatus
+func (s *Service) RequestUpdate(ctx context.Context, actor, installationID string, operator bool, target string) (out UpdateStatus, returnErr error) {
 	if actor == "" {
 		return out, ErrUnauthorized
 	}
@@ -62,7 +64,12 @@ func (s *Service) RequestUpdate(ctx context.Context, actor, installationID strin
 		return out, err
 	}
 	now := s.now().UTC()
-	err = s.database.SQL().QueryRowContext(ctx, `INSERT INTO paperboat.selfhost_update_requests(node_id,id,target_version,requested_by,state,created_at,updated_at)
+	tx, err := s.database.SQL().BeginTx(ctx, nil)
+	if err != nil {
+		return out, err
+	}
+	defer func() { returnErr = withTransactionRollbackFailure("request_update", returnErr, tx.Rollback()) }()
+	err = tx.QueryRowContext(ctx, `INSERT INTO paperboat.selfhost_update_requests(node_id,id,target_version,requested_by,state,created_at,updated_at)
 VALUES($1,$2,$3,$4,'requested',$5,$5)
 ON CONFLICT (node_id) DO UPDATE SET id=EXCLUDED.id,target_version=EXCLUDED.target_version,requested_by=EXCLUDED.requested_by,
  state='requested',detail='',support_reference='',created_at=EXCLUDED.created_at,updated_at=EXCLUDED.updated_at
@@ -71,7 +78,13 @@ RETURNING id,target_version,state,updated_at`, node, "upd_"+uuid.NewString(), ta
 	if errors.Is(err, sql.ErrNoRows) {
 		return UpdateStatus{}, ErrUpdateRunning
 	}
-	return out, err
+	if err != nil {
+		return out, err
+	}
+	if err = auditServer(ctx, tx, "server.update_requested", installationID, actor, audit.Change{Field: "version", After: target}); err != nil {
+		return out, err
+	}
+	return out, tx.Commit()
 }
 
 // runtimeNode is the node a runtime credential belongs to (the same rule as RuntimeReadiness).
@@ -88,22 +101,52 @@ WHERE i.runtime_hash=$1 AND i.state='active' AND i.claim_complete AND (i.expires
 	return node, err
 }
 
-// UpdateCheck is a node's check-in: the update it should run, or nil.
-func (s *Service) UpdateCheck(ctx context.Context, credential string) (*UpdateStatus, error) {
+// NodeCheck answers a node's check-in: the update it should run, and on a workspace's own server what to run (nil on Paperboat's).
+type NodeCheck struct {
+	Update *UpdateStatus `json:"update"`
+	Run    *ServerRun    `json:"run,omitempty"`
+}
+
+// UpdateCheck is a node's check-in. The usage a machine reports is kept only when
+// Paperboat runs it; usage that is invalid or cannot be stored is logged and never holds back an update.
+func (s *Service) UpdateCheck(ctx context.Context, credential string, usage *nodemetrics.HostUsage) (NodeCheck, error) {
+	var out NodeCheck
 	node, err := s.runtimeNode(ctx, credential)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
-	var out UpdateStatus
+	if usage != nil {
+		if err := s.recordHostUsage(ctx, node, *usage); err != nil {
+			slog.Warn("managed_host_usage_not_recorded", "node", node, "error", err)
+		}
+	}
+	if out.Run, err = s.serverRun(ctx, node); err != nil {
+		return out, err
+	}
+	var update UpdateStatus
 	err = s.database.SQL().QueryRowContext(ctx, `SELECT id,target_version,state,updated_at FROM paperboat.selfhost_update_requests
-WHERE node_id=$1 AND state NOT IN `+finishedUpdateStates, node).Scan(&out.ID, &out.TargetVersion, &out.State, &out.UpdatedAt)
+WHERE node_id=$1 AND state NOT IN `+finishedUpdateStates, node).Scan(&update.ID, &update.TargetVersion, &update.State, &update.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return out, nil
 	}
+	if err == nil {
+		out.Update = &update
+	}
+	return out, err
+}
+
+func (s *Service) recordHostUsage(ctx context.Context, node string, usage nodemetrics.HostUsage) error {
+	if err := usage.Validate(); err != nil {
+		return err
+	}
+	body, err := json.Marshal(usage)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return &out, nil
+	_, err = s.database.SQL().ExecContext(ctx, `INSERT INTO paperboat.managed_host_usage(node_id,usage,reported_at)
+SELECT m.node_id,$2::jsonb,$3 FROM paperboat.managed_node_authority m WHERE m.node_id=$1 AND m.retired_at IS NULL
+ON CONFLICT(node_id) DO UPDATE SET usage=EXCLUDED.usage,reported_at=EXCLUDED.reported_at`, node, string(body), s.now().UTC())
+	return err
 }
 
 // UpdateReport records one step of the node's running update. A report for another node's request or for a

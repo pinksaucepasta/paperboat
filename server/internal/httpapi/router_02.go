@@ -372,9 +372,14 @@ var signInRoutes = map[string]bool{
 	"POST /v1/operator/email":          true,
 	"POST /v1/operator/setup":          true,
 	// Second-factor codes are guessable at six digits, so they are limited like passwords.
-	"POST /v1/operator/mfa/verify":         true,
-	"POST /v1/operator/mfa/enroll/confirm": true,
-	"POST /v1/operator/mfa/recovery-codes": true,
+	"POST /v1/operator/mfa/verify":          true,
+	"POST /v1/operator/mfa/enroll/confirm":  true,
+	"POST /v1/operator/mfa/recovery-codes":  true,
+	"POST /v1/operator/mfa/replace":         true,
+	"POST /v1/operator/mfa/replace/confirm": true,
+	"POST /v1/operator/password":            true,
+	// Each join with a good token makes this server dial an address.
+	"POST /v1/selfhost/join": true,
 }
 
 // failureLimitedRoutes exchange a secret (enrollment token, pairing verifier, join code) before
@@ -427,7 +432,13 @@ func signInLimitWith(limiter *ratelimit.Limiter, renewals *renewalRefusals, next
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/helper-identity-renewals" && renewals.serve(w, r, next) {
 			return
 		}
-		if signInRoutes[r.Method+" "+r.URL.Path] {
+		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v1/recording-shares/") {
+			// Anybody may open a shared recording, and each open reaches its owner's machine.
+			if ok, wait := limiter.Allow("recording-share:" + limitedAddress(r)); !ok {
+				writeRateLimited(w, r, wait)
+				return
+			}
+		} else if signInRoutes[r.Method+" "+r.URL.Path] {
 			if ok, wait := limiter.Allow("sign-in:" + limitedAddress(r)); !ok {
 				writeRateLimited(w, r, wait)
 				return

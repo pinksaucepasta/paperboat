@@ -33,9 +33,6 @@ func configCobraCommand() *cobra.Command {
 			addYesFlag(c)
 		}},
 		{"approve <machine>", "Approve the currently reviewed pull revision", cobra.ExactArgs(1), configApproveRevision, jsonFlag},
-		{"team-default-set <team> <repository>", "Set a team's default pull repository", cobra.ExactArgs(2), configTeamDefaultSet, jsonFlag},
-		{"team-default-adopt <team>", "Adopt a team default using your provider access", cobra.ExactArgs(1), configTeamDefaultAdopt, jsonFlag},
-		{"team-default-unadopt <team>", "Stop inheriting a team configuration default", cobra.ExactArgs(1), configTeamDefaultUnadopt, jsonFlag},
 		{"set <key> <value>", "Set a local configuration value", cobra.ExactArgs(2), configSet, jsonFlag},
 		{"unset server", "Remove a local configuration value", cobra.ExactArgs(1), configUnset, jsonFlag},
 		{"path", "Print the config file path", cobra.NoArgs, configPath, jsonFlag},
@@ -166,7 +163,8 @@ func configShow(c *command.Context) error {
 	fmt.Fprintf(c.Writer, "status_bar.mode: %s\n", d.cfg.StatusBar.Mode)
 	fmt.Fprintf(c.Writer, "status_bar.fullscreen: %s\n", d.cfg.StatusBar.Fullscreen)
 	fmt.Fprintf(c.Writer, "status_bar.theme: %s\n", d.cfg.StatusBar.Theme)
-	fmt.Fprintf(c.Writer, "local_access.domain: %s\n", orNone(localAccessDomain(c.Context)))
+	own, _ := namesHere(c.Context).Own()
+	fmt.Fprintf(c.Writer, "local_access.domain: %s\n", orNone(cmp.Or(own, localAccessDomain(c.Context))))
 	fmt.Fprintf(c.Writer, "telemetry: %s\n", orNone(d.cfg.Diagnostics.Telemetry))
 	fmt.Fprintf(c.Writer, "agent_skill: %s\n", cmp.Or(d.cfg.AgentSkill, "on"))
 	return nil

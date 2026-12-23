@@ -28,11 +28,11 @@ const [width, height] = (process.env.VIEWPORT ?? "1440x900").split("x").map(Numb
 const scheme = process.env.SCHEME ?? "light"
 const machine = process.env.MACHINE
 const region = process.env.REGION
-const tabs = ["", "/terminals", "/previews", "/tunnels", "/files", "/environment", "/config", "/usage", "/logs"]
+const tabs = ["", "/terminals", "/tunnels", "/files", "/environment", "/config", "/usage", "/logs"]
 const routes = process.argv.slice(2).length
   ? process.argv.slice(2)
   : [
-      "/", "/?tab=services", "/terminals", "/previews", "/tunnels", "/files", "/environment", "/environment/vaults", "/environment/settings", "/config", "/network/domains", "/network/regions",
+      "/", "/?tab=services", "/terminals", "/tunnels", "/files", "/environment", "/environment/vaults", "/environment/settings", "/config", "/network/domains", "/network/regions",
       "/usage", "/logs", "/team", "/access", "/access?tab=tokens", "/recipes", "/billing", "/account",
       ...(region ? [`/network/regions/${region}`] : []),
       ...(machine ? tabs.map((tab) => `/machines/${machine}${tab}`) : []),
@@ -59,7 +59,7 @@ await context.addInitScript(() => {
 // can be data in one place even where it is a label in another.
 const fixed = new Set()
 const values = new Set()
-for (const dir of ["components", "app", "lib"]) {
+for (const dir of ["components", "app", "lib", "../packages/ui/components", "../packages/ui/lib"]) {
   const root = new URL(`../${dir}/`, import.meta.url)
   for (const file of readdirSync(root, { recursive: true }).filter((f) => /\.tsx?$/.test(f))) {
     const src = readFileSync(new URL(file, root), "utf8")

@@ -44,6 +44,7 @@ type IngressAuthority struct {
 	tunnelOffline map[string]bool                              // tunnel hostnames whose machine stopped serving them, from the same fetch
 	unavailable   map[string]bool                              // hostnames the server withheld for its own failure, from the same fetch
 	http01        map[string]connectorprotocol.HTTP01Response  // by token, from the same fetch
+	entry         string                                       // this edge's region, from the same fetch
 	fetched       time.Time
 	invalidated   bool
 	invalidations uint64 // a fetch started before the latest Invalidate does not clear it
@@ -163,6 +164,13 @@ func (a *IngressAuthority) Snapshot(ctx context.Context) ([]connectorprotocol.In
 	return a.snapshot(ctx, false)
 }
 
+// Entry is this edge's region, the one of the TCP and UDP tunnels it listens for.
+func (a *IngressAuthority) Entry() string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.entry
+}
+
 // SnapshotForHost returns every binding for the exact hostname in the current authority.
 func (a *IngressAuthority) SnapshotForHost(ctx context.Context, hostname string) ([]connectorprotocol.IngressDecision, error) {
 	if a == nil || a.Client == nil || ctx == nil || hostname == "" {
@@ -195,11 +203,19 @@ func (a *IngressAuthority) Start(ctx context.Context) error {
 		defer ticker.Stop()
 		_, _ = a.refresh(runCtx, false)
 		for {
+			a.mu.Lock()
+			wait := time.Until(a.retryAt)
+			a.mu.Unlock()
+			var retry <-chan time.Time
+			if wait > 0 {
+				retry = time.After(wait) // the end of a backoff, not up to a tick later
+			}
 			select {
 			case <-runCtx.Done():
 				return
 			case <-ticker.C:
 			case <-wake:
+			case <-retry:
 			}
 			a.mu.Lock()
 			// Out of sync: retry as soon as the backoff allows (refresh honours retryAt); a forced preview miss is
@@ -305,7 +321,9 @@ func (a *IngressAuthority) refresh(ctx context.Context, force bool) ([]connector
 			}
 		}
 		if !need || now.Before(a.retryAt) {
-			if !a.fetched.IsZero() && now.Sub(a.fetched) >= connectorprotocol.IngressRefreshInterval {
+			// Never while backing off: the loop itself refreshes here, so it woke itself without pause and burned a whole
+			// core for as long as the control plane failed. The loop asks again at retryAt.
+			if !now.Before(a.retryAt) && !a.fetched.IsZero() && now.Sub(a.fetched) >= connectorprotocol.IngressRefreshInterval {
 				a.kickLocked()
 			}
 			defer a.mu.Unlock()
@@ -401,6 +419,7 @@ func (a *IngressAuthority) recordLocked(now time.Time, snapshot IngressSnapshot,
 		return
 	}
 	a.decisions, a.fetched, a.version = snapshot.Decisions, now, snapshot.Version
+	a.entry = snapshot.Entry
 	a.indexDecisionsLocked()
 	a.markWarmLocked()
 	if fenced {
@@ -1015,4 +1034,16 @@ func (a *IngressAuthority) SnapshotAge() time.Duration {
 		return -1
 	}
 	return time.Since(a.fetched)
+}
+
+// RetryNow ends the backoff after failures and asks at once: the server is known to answer again.
+func (a *IngressAuthority) RetryNow() {
+	a.mu.Lock()
+	a.failures, a.retryAt = 0, time.Time{}
+	wake := a.wake
+	a.mu.Unlock()
+	select {
+	case wake <- struct{}{}:
+	default: // not started, or a wake is pending
+	}
 }

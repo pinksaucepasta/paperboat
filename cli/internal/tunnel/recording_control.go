@@ -48,7 +48,7 @@ func (c *helperTerminalConn) RecordingControl(ctx context.Context, action string
 		delete(c.responses, id)
 		c.pendingMu.Unlock()
 	}()
-	payload, err := json.Marshal(map[string]string{"action": action, "session_id": c.target.SessionID})
+	payload, err := json.Marshal(map[string]string{"action": action, "session_id": c.target.SessionID, "name": c.target.SessionName})
 	if err != nil {
 		return nil, err
 	}

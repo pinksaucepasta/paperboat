@@ -342,3 +342,19 @@ func lowerHex(value string) bool {
 	_, err := hex.DecodeString(value)
 	return err == nil && value == strings.ToLower(value)
 }
+
+// VersionTargetPath is the signed TUF target name of one version of a platform's pb. It stays as long as the version may be
+// installed; TargetPath always names the newest one of a channel.
+func VersionTargetPath(version, platform, architecture string) string {
+	return "pb/" + version + "/" + AssetName(platform, architecture)
+}
+
+// ImagesFile is the file in the signed self-host bundle that names the container images of its version.
+const ImagesFile = "images.json"
+
+// Images are the container images of one release, by part ("server", "server-ee", "console", "admin", "edge", "relay" and the
+// images of others that pbh runs): each the image with its sha256 digest, never a tag alone. pbh runs only these.
+type Images struct {
+	Version string            `json:"version"`
+	Images  map[string]string `json:"images"`
+}

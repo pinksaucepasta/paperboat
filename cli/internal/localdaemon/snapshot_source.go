@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 )
 
 // snapshotSource adds what only the daemon's live runtime knows to the stored snapshot, at read time:
@@ -172,7 +173,7 @@ const NetworkDownCode = "network_down"
 func hideBehindNetworkDown(snapshot *localapi.Snapshot) {
 	kept := snapshot.Health[:0]
 	for _, item := range snapshot.Health {
-		if item.Code != RelayFailoverCode && item.Code != "control_plane_unavailable" {
+		if item.Code != RelayFailoverCode && item.Code != "control_plane_unavailable" && item.Code != maintenance.Code {
 			kept = append(kept, item)
 		}
 	}

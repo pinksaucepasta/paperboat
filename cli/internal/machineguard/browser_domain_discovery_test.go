@@ -17,7 +17,7 @@ func TestGuardDomainDiscoveryRestoresLocalAccessAfterUninstall(t *testing.T) {
 	if err := removeBrowserDomainSelection(state); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := selectedBrowserDomain(state, "1000"); !errors.Is(err, ErrBrowserDomainUnset) {
+	if _, err := localBrowserDomain(state); !errors.Is(err, ErrBrowserDomainUnset) {
 		t.Fatalf("uninstalled local access: %v", err)
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -37,11 +37,11 @@ func TestGuardDomainDiscoveryRestoresLocalAccessAfterUninstall(t *testing.T) {
 	if err := recordDefaultBrowserDomain(state, domain); err != nil {
 		t.Fatal(err)
 	}
-	if selected, err := selectedBrowserDomain(state, "1000"); err != nil || selected != testBrowserDomain {
+	if selected, err := localBrowserDomain(state); err != nil || selected != testBrowserDomain {
 		t.Fatalf("reinstalled local access domain = %q, %v", selected, err)
 	}
 	status := (&guardServer{cfg: Config{StateDir: state}, trustReady: true}).runtimeStatus("1000")
-	if status.DefaultBrowserDomain != testBrowserDomain || status.BrowserDomain != testBrowserDomain {
+	if status.BrowserDomain != testBrowserDomain {
 		t.Fatalf("reinstalled local access status = %+v", status)
 	}
 }

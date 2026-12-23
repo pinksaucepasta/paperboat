@@ -276,7 +276,6 @@ class _HomeShellState extends State<HomeShell> {
       onAllTerminals: () => _show(Destination.terminals),
     ),
     Destination.terminals => const TerminalsList(),
-    Destination.previews => const PreviewsList(),
     Destination.tunnels => const TunnelsList(),
     Destination.files => const FilesScreen(),
     Destination.usage => const UsageScreen(),
@@ -362,6 +361,8 @@ class _HomeShellState extends State<HomeShell> {
                 : const OfflineBanner(),
           ),
           if (_models.session.updateRequired) const UpdateBanner(),
+          if (_models.session.maintenance case final m?)
+            MaintenanceBanner(text: m.text, expectedEnd: m.expectedEnd),
           Expanded(
             child: DrawerSwipe(
               child: Center(

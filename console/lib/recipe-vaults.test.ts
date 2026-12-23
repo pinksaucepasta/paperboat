@@ -63,7 +63,8 @@ test("the server's refusals name the vault", () => {
 })
 
 // The vault engine is a worker; a stand-in answers its actions so the calls the console makes can be read.
-const accountVault = sampleFor("GET /v1/environment-vault")
+const vaultState = sampleFor("GET /v1/environment-vault")
+const accountVault = vaultState.vault
 const realFetch = globalThis.fetch
 const realWorker = (globalThis as { Worker?: unknown }).Worker
 let requests: Record<string, unknown>[]
@@ -94,7 +95,7 @@ beforeEach(() => {
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://console.example.test")
     // The account's password vault, which every engine call carries.
-    if (url.pathname === "/api/v1/environment-vault") return Response.json({ data: accountVault })
+    if (url.pathname === "/api/v1/environment-vault") return Response.json({ data: vaultState })
     fetched.push({
       url: url.pathname,
       method: init?.method ?? "GET",

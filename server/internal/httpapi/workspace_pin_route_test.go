@@ -13,27 +13,25 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
-	"github.com/pinksaucepasta/paperboat/server/internal/auditstream"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
-	"github.com/pinksaucepasta/paperboat/server/internal/teamidentity"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
 // pathParametersOfNoWorkspace are the path parameters that name something other than a workspace. An API token may use
 // them for whatever its creator may reach in the token's workspace; the owning service decides that.
 var pathParametersOfNoWorkspace = []string{"account_id", "announcement_id", "app_id", "approval_id", "capability", "cli_client_session_id",
 	"conflict_revision", "credential_id", "delivery_id", "document_id", "domain_id", "endpoint_id", "enrollment_id", "environment_id", "file_id",
-	"generation", "helper_id", "id", "installationID", "intent_id", "invitation_id", "kind", "link_id", "machine", "machine_id", "name", "operation",
+	"generation", "helper_id", "id", "installationID", "joinID", "serverID", "intent_id", "invitation_id", "key_id", "kind", "link_id", "machine", "machine_id", "name", "operation",
 	"operation_id", "owner_kind", "policy_id", "preview_id", "record_id", "recording_id", "reference", "regionID", "repository_id", "request_id",
-	"resourceID", "resourceKind", "resource_id", "resource_kind", "route_id", "service_id", "session_id", "set_id", "tunnel_id", "user_code"}
+	"resourceID", "resourceKind", "resource_id", "resource_kind", "route_id", "service_id", "session_id", "set_id", "share_id", "tunnel_id", "user_code"}
 
 // workspacePaths are the routes of the router's source whose path names a workspace, as "METHOD /path".
 func workspacePaths(t *testing.T) []string {
@@ -41,7 +39,10 @@ func workspacePaths(t *testing.T) []string {
 	var out []string
 	for _, line := range routerSource(t) {
 		m := routePathPattern.FindStringSubmatch(line.text)
-		if m == nil || strings.HasPrefix(m[2], "/v1/admin/") {
+		// The areas of an API token (api_token_permissions.go) name whole groups of routes by a prefix, not a route.
+		// The routes of server/ee are not on this test's router: TestEveryWorkspaceInAPathIsHeldToThePin there.
+		if m == nil || strings.HasPrefix(m[2], "/v1/admin/") || strings.HasPrefix(line.file, "../../ee/") ||
+			strings.HasSuffix(m[2], "/") && strings.HasSuffix(line.file, "api_token_permissions.go") {
 			continue
 		}
 		names := false
@@ -68,8 +69,8 @@ func TestEveryWorkspaceInAPathIsHeldToThePin(t *testing.T) {
 			teamAPI
 			teamInvitationAPI
 		}{}, TeamInbox: &teaminbox.Service{}, Policy: struct{ policyAPI }{}, APITokens: &apitokens.Service{}, Recipes: &recipes.Service{},
-		AuditStreams: &auditstream.Service{}, Recordings: &recordings.Service{}, TeamBuckets: &teambucket.Service{}, TeamIdentity: &teamidentity.Service{},
-		ConfigAssignments: &controlplane.ConfigAssignmentService{}, EnvironmentVariables: &environment.Service{}, WorkspaceBilling: &billing.WorkspaceService{},
+		Recordings: &recordings.Service{}, TeamBuckets: &teambucket.Service{},
+		ConfigAssignments: &controlplane.ConfigAssignmentService{}, EnvironmentVariables: &environment.Service{},
 	})
 	answer := func(route, id string, pin workspace.Scope) (out string) {
 		defer func() {
@@ -96,7 +97,7 @@ func TestEveryWorkspaceInAPathIsHeldToThePin(t *testing.T) {
 		router.ServeHTTP(recorder, request)
 		var body ErrorResponse
 		_ = json.Unmarshal(recorder.Body.Bytes(), &body)
-		if recorder.Code == http.StatusNotFound && body.Error.Message == "The requested endpoint was not found." {
+		if recorder.Code == http.StatusNotFound && body.Error.Code == serverfeature.MissingCode {
 			return "not registered"
 		}
 		return body.Error.Code
@@ -115,8 +116,8 @@ func TestEveryWorkspaceInAPathIsHeldToThePin(t *testing.T) {
 			t.Errorf("%s with a token of another workspace = %q, want workspace_unavailable: pathWorkspace must read the id", route, got)
 		}
 	}
-	for _, route := range []string{"GET /v1/billing/workspaces/personal", "POST /v1/billing/workspaces/personal/portal", "GET /v1/workspaces/{ws}/policy"} {
-		if got := answer(route, "personal", own); got != "workspace_unavailable" {
+	for _, route := range []string{"GET /v1/workspaces/{ws}/policy"} {
+		if got := answer(route, "personal", own); got != "workspace_unavailable" && got != "browser_session_required" {
 			t.Errorf("%s with a team's token = %q", route, got)
 		}
 	}

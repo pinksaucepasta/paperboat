@@ -37,7 +37,7 @@ pb config [flags]
 * [pb config conflict](pb_config_conflict.md)	 - Inspect and resolve configuration conflicts
 * [pb config customize](pb_config_customize.md)	 - Customize local shortcuts, command defaults, and TUI appearance
 * [pb config force](pb_config_force.md)	 - Force a scoped configuration direction
-* [pb config local-access](pb_config_local-access.md)	 - Configure the local browser domain
+* [pb config local-access](pb_config_local-access.md)	 - Show the domains of private addresses
 * [pb config path](pb_config_path.md)	 - Print the config file path
 * [pb config repository](pb_config_repository.md)	 - Connect custom Git repositories and manage machine credentials
 * [pb config set](pb_config_set.md)	 - Set a local configuration value
@@ -45,9 +45,6 @@ pb config [flags]
 * [pb config status](pb_config_status.md)	 - Show configuration synchronization status
 * [pb config status-bar](pb_config_status-bar.md)	 - Configure the interactive terminal status bar
 * [pb config sync](pb_config_sync.md)	 - Validate and apply this machine's configuration file
-* [pb config team-default-adopt](pb_config_team-default-adopt.md)	 - Adopt a team default using your provider access
-* [pb config team-default-set](pb_config_team-default-set.md)	 - Set a team's default pull repository
-* [pb config team-default-unadopt](pb_config_team-default-unadopt.md)	 - Stop inheriting a team configuration default
 * [pb config unassign](pb_config_unassign.md)	 - Remove a config repository assignment
 * [pb config unset](pb_config_unset.md)	 - Remove a local configuration value
 

@@ -1,7 +1,7 @@
 ---
 import Icon from "./Icon.astro"
-/** Product moments on a three-column grid: terminals, private access, previews, recipes, and a full-width strip comparing it to Tailscale and NetBird. */
-import { installerBase, localDomain, previewDomain } from "../site"
+/** Product moments on a three-column grid: terminals, private access, tunnels, recipes, and a full-width strip comparing it to Tailscale and NetBird. */
+import { installerBase, localDomain, tunnelDomain } from "../site"
 const addresses = [`3000.studio.${localDomain}`, `grafana.homelab.${localDomain}`, `jellyfin.${localDomain}`, `studio.${localDomain}`]
 const requests = [
   ["GET", "/", "200"],
@@ -26,7 +26,7 @@ const networks = [
 const checks = [
   ["Paired as ", "sandbox-7"],
   ["Secrets loaded from ", "sandbox-env"],
-  ["Preview live for ", "2 hours"],
+  ["Tunnel live for ", "2 hours"],
 ]
 ---
 
@@ -43,7 +43,7 @@ const checks = [
       <div class="term">
         <div class="d-dots"><i></i><i></i><i></i><span class="d-mono">studio · default · 3h 12m</span></div>
 <pre><span class="dim">you@macbook ~</span> pb connect studio
-<span class="dim">↳ reattached · python train.py · ~/train</span>
+<span class="dim">reattached · python train.py · ~/train</span>
 epoch 31/40  <span class="ok">━━━━━━━━━━━━━━━━━━━━━━</span><span class="off">━━━━━━</span>  loss 0.0412
 epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━━━━━━━━</span><span class="off">━━━━━</span>  loss 0.0398</pre>
       </div>
@@ -68,15 +68,15 @@ epoch 32/40  <span class="ok">━━━━━━━━━━━━━━━━�
       <div>
         <h3>Share what you're building.</h3>
         <p>Localhost on a public link in one command. Turn on capture and every request is kept, so you can replay it.</p>
-        <a class="d-link" href="/features/previews/">Previews <Icon name="arrow-right" class="link-arrow" /></a>
+        <a class="d-link" href="/features/tunnels/">Tunnels <Icon name="arrow-right" class="link-arrow" /></a>
       </div>
     </div>
     <div class="art g-tide prev-art">
       <div class="browser">
-        <div class="url"><i></i><code>quiet-river-4821.{previewDomain}</code></div>
+        <div class="url"><i></i><code>quiet-river-4821.{tunnelDomain}</code></div>
         <ul class="d-mono">
           {requests.map(([method, path, status]) => <li><span class="get">{method}</span><span class="path">{path}</span><span class="status">{status}</span></li>)}
-          <li class="replay"><span class="post">POST</span><span class="path">/api/signup</span><span class="re">↻ Replay</span></li>
+          <li class="replay"><span class="post">POST</span><span class="path">/api/signup</span><span class="re">Replay</span></li>
         </ul>
       </div>
     </div>

@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-var progressNames = strings.Fields(`worker_breakglass worker_machines worker_config_warnings worker_config_revocation worker_preview_leases worker_tunnel_expiry worker_team_retention worker_recipe_machines worker_transactional_mail worker_team_entitlements worker_team_billing worker_team_inbox worker_stale_nodes worker_edge_dns worker_diagnostic_uploads worker_certificates worker_platform_certificates worker_selfhost_ingress worker_managed_ingress worker_account_deletion worker_peer_endpoints worker_audit_streams worker_team_identity worker_edge_sets worker_mint_withdrawals worker_machine_events worker_peer_policy worker_operational_health worker_workspace_domains worker_node_capacity worker_node_load worker_node_update_notices worker_release_expiry_notices worker_fleet_snapshot worker_presence`)
+var progressNames = strings.Fields(`worker_breakglass worker_machines worker_config_warnings worker_config_revocation worker_preview_leases worker_tunnel_expiry worker_team_retention worker_recipe_machines worker_transactional_mail worker_team_entitlements worker_team_billing worker_team_inbox worker_stale_nodes worker_edge_dns worker_diagnostic_uploads worker_certificates worker_platform_certificates worker_selfhost_ingress worker_managed_ingress worker_account_deletion worker_peer_endpoints worker_audit_streams worker_team_identity worker_edge_sets worker_mint_withdrawals worker_machine_events worker_peer_policy worker_operational_health worker_workspace_domains worker_domain_certificates worker_node_capacity worker_node_load worker_node_update_notices worker_fleet_snapshot worker_presence worker_plans worker_catalogue worker_maintenance`)
 
 // maxProgressWorkers bounds the worker registry (and the metric labels it feeds); raise it with progressNames.
 const maxProgressWorkers = 48
@@ -40,6 +40,7 @@ type progressEntry struct {
 	iterationFailed               bool
 	lastSucceeded                 bool
 	iterationFailure              *IterationFault
+	held                          bool
 }
 type Progress struct {
 	mu      sync.Mutex
@@ -48,6 +49,8 @@ type Progress struct {
 	now     func() time.Time
 	// OnIteration, when set before the workers start, sees every iteration begin (multi-instance run counts).
 	OnIteration func(name string, interval time.Duration)
+	// Gate, when set before the workers start, wraps every worker (maintenance mode pauses them with it).
+	Gate func(name string, worker Worker) Worker
 }
 type progressContextKey struct{}
 type progressContext struct {
@@ -262,6 +265,21 @@ func (p *Progress) Exit(name string, canceled bool) {
 		}
 	}
 }
+
+// Hold says that a worker is paused on purpose, which is healthy, or that it runs again: it then starts as a new one.
+func (p *Progress) Hold(name string, held bool) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if e := p.entries[name]; e != nil {
+		e.held = held
+		if !held {
+			e.registered, e.finished, e.state = p.now(), time.Time{}, ProgressUnknown
+		}
+	}
+}
 func (p *Progress) Snapshot() []ProgressSample {
 	if p == nil {
 		return nil
@@ -278,6 +296,11 @@ func (p *Progress) Snapshot() []ProgressSample {
 				age = 0
 			}
 			s.AgeSeconds = &age
+		}
+		if e.held {
+			s.State, s.Healthy = ProgressCurrent, true
+			out = append(out, s)
+			continue
 		}
 		switch e.state {
 		case ProgressUnknown:

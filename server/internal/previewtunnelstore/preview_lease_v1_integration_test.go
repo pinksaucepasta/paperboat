@@ -141,7 +141,7 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_preview_"+suffix, "preview-"+
 	if renewed.Lease.Generation != 3 || !renewed.Lease.LastRenewedAt.After(ready.LastRenewedAt) {
 		t.Fatalf("renewed lease = %#v", renewed.Lease)
 	}
-	// The host's automatic renewal is not an audit event; a person's is (preview.lease_renewed was the fourth most
+	// The host's automatic renewal is not an audit event; a person's is (tunnel.renewed was the fourth most
 	// frequent audit row on production, every one automatic).
 	if _, err := store.RenewPreviewLeaseV1(ctx, RenewPreviewLeaseV1Input{
 		OperationID: "op_host_renew_" + suffix, AuditEventID: "aud_host_renew_" + suffix, AccountID: accountID, ActorID: "machine_" + suffix, ActorType: "host",

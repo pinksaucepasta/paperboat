@@ -62,14 +62,7 @@ func (s *SQLStore) Lookup(ctx context.Context, actor, owner, ref string, operato
 		} else if actor != owner {
 			return ErrInvalid
 		}
-		eventType := "support.self_lookup"
-		actorType := audit.ActorUser
-		if operator {
-			eventType = "support.operator_lookup"
-			actorType = audit.ActorAdmin
-		}
 
-		// Use the same transaction for lookup and audit.
 		rows, err := tx.Query(ctx, `SELECT o.id,o.support_reference,o.owner_id,o.request_id,g.component,o.release,g.stage,g.code,o.created_at,o.expires_at,o.sentry_event_id,g.source_file,g.source_function,g.source_line,o.reporting,g.operation,o.correlation_id,g.cause,g.error_type,g.error_chain,g.errno,g.http_status,g.outcome,g.severity,g.first_seen,g.last_seen,g.occurrences FROM support_report_occurrences o JOIN support_report_groups g ON g.owner_id=o.owner_id AND g.fingerprint=o.fingerprint WHERE (o.owner_id=$1 OR $3) AND o.support_reference=$2 AND o.expires_at>now() ORDER BY o.created_at,o.id LIMIT 129`, owner, ref, operator && owner == "")
 		if err != nil {
 			return err
@@ -87,11 +80,14 @@ func (s *SQLStore) Lookup(ctx context.Context, actor, owner, ref string, operato
 			return err
 		}
 		rows.Close()
+		if operator {
+			return nil // the admin panel records that the customer's record was opened
+		}
 		outcome := "found"
 		if len(records) == 0 {
 			outcome = "unavailable"
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: actorType, EventType: eventType, ResourceType: "support_reference", ResourceID: ref, IdempotencyKey: NewReference(), Metadata: map[string]any{"owner_id": owner, "outcome": outcome}})
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "support_reference.looked_up", ResourceType: "support_reference", ResourceID: ref, IdempotencyKey: NewReference(), Metadata: map[string]any{"owner_id": owner, "outcome": outcome}})
 	})
 	if err != nil {
 		return nil, err

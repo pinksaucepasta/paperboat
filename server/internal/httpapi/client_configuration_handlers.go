@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
-	"github.com/pinksaucepasta/paperboat/server/internal/legalconsent"
 )
 
 type clientConfigurationResponse struct {
@@ -25,11 +24,13 @@ type clientConfigurationResponse struct {
 	AbuseMailbox string `json:"abuse_mailbox,omitempty"`
 	// PrivacyURL is the privacy policy page of the marketing site (mail.site_url); the mobile app's About page links it.
 	PrivacyURL string `json:"privacy_url,omitempty"`
+	// Features are the optional things this server has (shared/serverfeature). A client ignores a name it does not know.
+	Features []string `json:"features"`
 	// PurchaseConsent is the wording and version a buyer accepts before any purchase (console and CLI show it).
-	PurchaseConsent purchaseConsent `json:"purchase_consent"`
+	PurchaseConsent *PurchaseConsent `json:"purchase_consent,omitempty"`
 }
 
-type purchaseConsent struct {
+type PurchaseConsent struct {
 	Version string `json:"version"`
 	Text    string `json:"text"`
 }
@@ -42,7 +43,8 @@ func privacyURL(siteURL string) string {
 	return strings.TrimRight(siteURL, "/") + "/legal/privacy/"
 }
 
-func clientConfiguration(cfg config.Config) http.HandlerFunc {
+func clientConfiguration(opts Options) http.HandlerFunc {
+	cfg := opts.Config
 	response := clientConfigurationResponse{
 		Version:               "1",
 		Issuer:                config.NormalizeIssuer(cfg.HTTP.PublicBaseURL),
@@ -57,7 +59,8 @@ func clientConfiguration(cfg config.Config) http.HandlerFunc {
 		MachinesURL:           cfg.CLIAuth.MachinesURL,
 		AbuseMailbox:          cfg.Mail.AbuseMailbox,
 		PrivacyURL:            privacyURL(cfg.Mail.SiteURL),
-		PurchaseConsent:       purchaseConsent{Version: legalconsent.Version, Text: legalconsent.Text},
+		Features:              opts.Features,
+		PurchaseConsent:       opts.PurchaseConsent,
 	}
 	configurationErr := cfg.ValidateClientDiscovery()
 	return func(w http.ResponseWriter, r *http.Request) {

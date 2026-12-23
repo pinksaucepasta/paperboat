@@ -47,6 +47,7 @@ func (m *Manager) capture(session *managedSession, process PTYProcess) {
 					}
 					if session.recordings != nil {
 						session.recordings.Output(session.id, readAt, event.Data) // copies; never blocks
+						session.recordings.Title(session.id, session.identification.title)
 					}
 					_, deliveryErr = session.fanout.PublishOwned(event)
 					m.queueOutputPersistence(session, event)

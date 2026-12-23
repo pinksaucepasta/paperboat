@@ -48,7 +48,7 @@ for (const [path, html] of pages) {
   const title = first(html, /<title>([^<]*)<\/title>/)
   const description = first(html, /<meta name="description" content="([^"]*)"/)
   if (!title || title.length < 20 || title.length > 80) fail(path, `title length ${title?.length ?? 0} (want 20-80): ${title}`)
-  // Social previews show about 125 characters, on phones less; search results about 155.
+  // Shared links show about 125 characters, on phones less; search results about 155.
   if (!description || description.length < 70 || description.length > 125) fail(path, `description length ${description?.length ?? 0} (want 70-125)`)
   if (titles.has(title)) fail(path, `same title as ${titles.get(title)}`)
   if (descriptions.has(description)) fail(path, `same description as ${descriptions.get(description)}`)
@@ -102,7 +102,7 @@ for (const [path, html] of pages) {
   // An em dash now and then is fine; a page full of them reads as machine-written.
   const dashes = (body.match(/—/g) ?? []).length
   if (dashes > 3) fail(path, `${dashes} em dashes (at most 3 per page)`)
-  if (/\.local\.pprbt\.dev|preview\.pprbt\.dev|tunnels\.pprbt\.dev/.test(html)) fail(path, "removed domain")
+  if (/\.local\.pprbt\.dev|tunnels\.pprbt\.dev/.test(html)) fail(path, "removed domain")
 }
 
 // Every feature and use-case page shows a real command.
@@ -115,7 +115,7 @@ const pricing = text(pages.get("/pricing/")).replace(/\s+/g, " ")
 if (!home.includes(`data-copy="curl -fsSL ${config.installer_base_url} | sh"`)) fail("/", "install command does not use the configured installer host")
 if (!home.includes(`data-copy="irm ${config.installer_base_url} | iex"`)) fail("/", "Windows install command does not use the configured installer host")
 if (!home.includes(`href="${config.console_url}"`)) fail("/", "sign-in link is not the configured console")
-if (!text(home).includes(`.${config.preview_base_domain}`)) fail("/", "the example preview address is not on the configured domain")
+if (!text(home).includes(`.${config.tunnel_base_domain}`)) fail("/", "the example tunnel address is not on the configured domain")
 if (!text(pages.get("/features/private-access/")).includes(`.${config.local_access_base_domain}`)) fail("/features/private-access/", "example addresses are not on the configured local domain")
 if (!text(pages.get("/features/ssh/")).includes(`studio.${config.ssh_endings[0]}`)) fail("/features/ssh/", "example SSH names do not use the ending the server lists first")
 for (const claim of ["$0", "$8", "$80 a year", "$15", "$150 a seat a year", "5 GB", "100 GB", "1,000", "Unlimited", "$5 per 100 GB", "90 days", "365 days"])
@@ -131,14 +131,12 @@ if (existsSync(join(repo, "cli/cmd/pb"))) {
 }
 
 // Numbers that have a source in the code are compared with it, when this build runs inside the repository.
-//   Checked here: machine, preview/tunnel, browser-terminal and public-TCP limits and shared-terminal viewers
-//   (server/internal/limits/limits.go); the free bandwidth
-//   allowance (server/internal/config/config.go); audit log
+//   Checked here: machine, tunnel, browser-terminal and TCP-and-UDP tunnel limits and shared-terminal viewers
+//   and the traffic included (server/internal/limits/limits.go: the values the plans start with; an admin can change them, and
+//   then this page is changed by hand); the prices of the plans (server/ee/billing/catalogue.go, the same); audit log
 //   retention and the SSO and SCIM add-on prices (config/business.go); the top-up size (billing/workspace_topups.go);
 //   the file-send limits (config.go).
-//   NOT checked, because no code holds them (they live in Stripe or the database): the prices ($8, $80,
-//   $15, $150), the 100 GB of Pro and Team, the top-up price ($5), the 7-day grace after a failed payment.
-//   Those follow PLAN.md 1.3 and are only asserted to be on the page.
+//   NOT checked: the 7-day grace after a failed payment. It follows PLAN.md 1.3.
 const source = (path) => (existsSync(join(repo, path)) ? readFileSync(join(repo, path), "utf8") : "")
 const serverConfig = source("server/internal/config/config.go")
 const limitsSource = source("server/internal/limits/limits.go")
@@ -150,20 +148,18 @@ if (serverConfig) {
   const expect = (page, wanted, what) => {
     if (wanted.includes("NaN") || !pageText(page).includes(wanted)) fail(page, `${what} differs from the server's (expected "${wanted}")`)
   }
-  // Plan counts live in server/internal/limits (defaults), one assignment line per plan (after any comments).
-  const planLine = (plan) => (limitsSource.match(new RegExp(`case ${plan}:\\n(?:\\s*//.*\\n)*\\s*l\\.Machines, l\\.Publications, l\\.BrowserTerminals, l\\.PublicTCP, l\\.PublicUDP = ([\\d, ]+)`)) ?? [])[1]?.split(", ").map(Number) ?? []
-  const fields = ["Machines", "Publications", "BrowserTerminals", "PublicTCP", "PublicUDP"]
-  const limit = (name) => ["Free", "Pro", "Team"].map((plan) => planLine(plan)[fields.indexOf(name)] ?? NaN)
-  for (const [row, name] of [["Machines", "Machines"], ["Previews and tunnels running at once", "Publications"], ["Terminals open in the web console at once", "BrowserTerminals"]]) {
+  // What a plan starts with is one PlanSet line per plan in server/internal/limits.
+  const limit = (name) => ["Free", "Pro", "Team"].map((plan) => number(limitsSource, new RegExp(`case ${plan}:\\n\\s*l\\.PlanSet = PlanSet\\{.*\\b${name}: ([\\d_]+)`)))
+  for (const [row, name] of [["Machines", "Machines"], ["Tunnels running at once", "Publications"], ["Terminals open in the web console at once", "BrowserTerminals"]]) {
     const [free, pro] = limit(name)
     expect("/pricing/", `${row} ${shown(free)} ${shown(pro)} Unlimited`, `${name} limits`)
   }
   // Free has none, so the page shows a dash there.
-  for (const protocol of ["TCP", "UDP"]) {
-    const [free, pro, team] = limit(`Public${protocol}`)
-    expect("/pricing/", `Public ${protocol} tunnel addresses ${free == 0 ? "– Not included" : free} ${pro} ${team} per seat`, `public ${protocol} limits`)
-  }
-  expect("/pricing/", `${number(serverConfig, /PersonalAllowanceBytes: new\(int64\(([\d_]+)/) / 1e9} GB`, "free bandwidth")
+  const [freeRaw, proRaw, teamRaw] = limit("RawTunnels")
+  expect("/pricing/", `TCP and UDP tunnels ${freeRaw == 0 ? "– Not included" : freeRaw} ${proRaw} ${teamRaw} per seat`, "TCP and UDP tunnel limits")
+  for (const bytes of limit("TrafficBytes")) expect("/pricing/", `${bytes / 1e9} GB`, "traffic included")
+  const catalogue = source("server/ee/billing/catalogue.go")
+  for (const code of ["pro-month", "pro-year", "team-month", "team-year", "topup"]) expect("/pricing/", `$${number(catalogue, new RegExp(`Code: "${code}".* Cents: (\\d+)`)) / 100}`, `the price ${code}`)
   expect("/pricing/", `${number(limitsSource, /ViewersPerSharedTerminal: +(\d+)/)} possible viewers`, "shared terminal viewers")
   const days = (plan) => number(business, new RegExp(`AuditRetention${plan}: +(\\d+) \\* day`))
   expect("/pricing/", `Audit log kept for ${days("Free")} days ${days("Pro")} days ${days("Team")} days`, "audit log retention")
@@ -173,9 +169,9 @@ if (serverConfig) {
   const dollars = (name) => number(business, new RegExp(`${name}: (\\d+)`)) / 100
   expect("/pricing/", `SSO $${dollars("SSOAddonCents")}/mo, SCIM $${dollars("SCIMAddonCents")}/mo, both $${dollars("SSOSCIMAddonCents")}/mo`, "add-on prices")
   expect("/pricing/", `costs ${number(business, /AddonYearlyMonths: (\d+)/)} months`, "add-on yearly price")
-  expect("/pricing/", `per ${number(source("server/internal/billing/workspace_topups.go"), /TopupUnitBytes int64 = ([\d_]+)/) / 1e9} GB`, "top-up size")
+  expect("/pricing/", `per ${number(source("server/ee/billing/workspace_topups.go"), /TopupUnitBytes int64 = ([\d_]+)/) / 1e9} GB`, "top-up size")
   expect("/features/files/", `Up to ${number(serverConfig, /AutomaticMaxBatchBytes: ([\d_]+)/) / 1e9} GB per send`, "file size limit")
-  expect("/features/files/", `Up to ${number(serverConfig, /MaxBatchFiles: (\d+)/)} per send`, "files per send")
+  expect("/features/files/", `Up to ${shown(number(serverConfig, /MaxBatchFiles: ([\d_]+)/))} per send`, "files per send")
 }
 
 // One type scale: every font size in the source is a token (the lockup follows the brand's mark-height rule).

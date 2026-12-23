@@ -904,28 +904,6 @@ $parent"
   done
 }
 
-test_local_access_settings() {
-  skipped local-access-settings && return
-  local device id out status t0 password
-  for device in "${TLIST[@]}"; do
-    id="local-access-settings:$device"
-    skipped "$id" && continue
-    t0=$(now)
-    if ! stage_terminal_fixtures "$device"; then
-      record "$id" FAIL 0 "could not stage local settings fixture"
-      continue
-    fi
-    password="${SMOKE_LINUX_PASSWORD:-}"
-    [ "$device" != "$MACOS_TARGET" ] || password="$SMOKE_MACOS_PASSWORD"
-    out=$(printf '%s\n' "$password" | device_py "$device" local_access_settings.py 2>&1); status=$?
-    if [ "$status" = 0 ] && python3 -c 'import json,sys;r=json.loads(sys.argv[1]);assert r["check"]=="local-access-settings" and r["status"]=="PASS" and r["domain_set_reset"] and r["enrollment_preserved"]' "$out" 2>/dev/null; then
-      record "$id" PASS $(( $(now)-t0 )) "domain set/reset; original domain restored"
-    else
-      record_command_failure "$id" $(( $(now)-t0 )) "$out"
-    fi
-  done
-}
-
 # Operator-side edge checks (run from this host against the live admin API; no device). The operator credential is a file
 # (SMOKE_OPERATOR_CRED: line 1 email, line 2 password, line 3 base32 authenticator key) that is never printed; SMOKE_OPERATOR_API is
 # the server API base URL. One row per region, so each region with two edges is judged on its own (Mumbai, Europe):
@@ -1492,7 +1470,7 @@ $parent"
   rm -rf "$probe_root"
 }
 
-# fixture_check ID: the console-* rows (console_rows.py), billing-console, bandwidth-throttle-send, plus-alias-signup (billing_checks.py), free-plan, config-team-default, team-business, recording-key-rotation (PB-R1: C307, C308, F25-11, F25-12; fixture_checks.py:
+# fixture_check ID: the console-* rows (console_rows.py), billing-console, bandwidth-throttle-send, plus-alias-signup (billing_checks.py), free-plan, config-team-rule, team-business, recording-key-rotation (PB-R1: C307, C308, F25-11, F25-12; fixture_checks.py:
 # their own throwaway machines on SMOKE_FIXTURE_HOST as the Free fixture account, the smoke team's owner or new throwaway accounts;
 # preflight_fixtures.py verified the fixtures).
 fixture_check() {
@@ -1548,7 +1526,7 @@ CONSOLE_PAGE_CHECKS="console-public console-account console-account-delete conso
 
 # ---------------------------------------------------------------- run
 # Preflight: every operator fixture of the checks about to run exists, or nothing starts (preflight_fixtures.py names what is missing).
-fixture_ids=$(for id in config-team-default free-plan team-business recording-key-rotation console-team-admin console-signout-switch console-invite-mail console-recording-replay billing-console bandwidth-throttle-send plus-alias-signup billing-team-lifecycle policy-capabilities policy-cli policy-token machine-tags policy-team tunnel-create tunnel-route-rules tunnel-ip-rules preview-ip-rules tunnel-origin tunnel-origin-proxies billing-renewal-failure billing-team-yearly billing-usage-categories billing-sandbox-purchase billing-declined-card billing-topup $CONSOLE_PAGE_CHECKS $RECIPE_CHECKS $RECIPE_MACHINE_CHECKS $ACCOUNT_CHECKS $ACCOUNT_MACHINE_CHECKS $BROWSER_LINK_CHECKS; do skipped "$id" || printf '%s,' "$id"; done)
+fixture_ids=$(for id in config-team-rule free-plan team-business recording-key-rotation console-team-admin console-signout-switch console-invite-mail console-recording-replay billing-console bandwidth-throttle-send plus-alias-signup billing-team-lifecycle policy-capabilities policy-cli policy-token machine-tags policy-team tunnel-create tunnel-route-rules tunnel-ip-rules preview-ip-rules tunnel-origin tunnel-origin-proxies billing-renewal-failure billing-team-yearly billing-usage-categories billing-sandbox-purchase billing-declined-card billing-topup $CONSOLE_PAGE_CHECKS $RECIPE_CHECKS $RECIPE_MACHINE_CHECKS $ACCOUNT_CHECKS $ACCOUNT_MACHINE_CHECKS $BROWSER_LINK_CHECKS; do skipped "$id" || printf '%s,' "$id"; done)
 [ -z "$fixture_ids" ] || python3 "$HERE/preflight_fixtures.py" --checks "${fixture_ids%,}" || exit 2
 IFS=, read -r -a TLIST <<<"$TARGETS"
 echo "Paperboat device smoke  run=$RUN_ID  expect=$EXPECT_VERSION  targets=$TARGETS"
@@ -1626,7 +1604,6 @@ test_device_application tunnel-survival tunnel_survival.py
 test_device_application tunnel-failures tunnel_failures.py
 test_device_application tunnel-transfer tunnel_transfer.py
 test_device_application tunnel-address tunnel_address.py
-test_local_access_settings
 test_device_application doctor-lifecycle doctor_lifecycle.py
 test_device_application session-limit session_limit.py
 test_device_application network-inventory network_inventory.py
@@ -1652,7 +1629,7 @@ fi
 test_update_crossbuild
 test_env_scopes
 fixture_check free-plan
-fixture_check config-team-default
+fixture_check config-team-rule
 fixture_check team-business
 fixture_check recording-key-rotation
 # Console browser rows (console_rows.py), one headless browser at a time: F19-13, F2-07, F12-02-mail-live, F25-05.

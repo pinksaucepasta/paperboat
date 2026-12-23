@@ -488,6 +488,7 @@ func newTRK07PostgresFixture(t *testing.T) *trk07PostgresFixture {
 		ctx := context.Background()
 		for index := len(fixture.accounts) - 1; index >= 0; index-- {
 			_, _ = database.SQL().ExecContext(ctx, `DELETE FROM paperboat.users WHERE id=$1`, fixture.accounts[index])
+			_, _ = database.SQL().ExecContext(ctx, `DELETE FROM paperboat.tunnel_public_ports WHERE owner='account:'||$1`, fixture.accounts[index])
 		}
 		_ = database.Close()
 	})

@@ -754,6 +754,9 @@ func TestInventoryReconcileDoesNotInheritTheListingsTimeBudget(t *testing.T) {
 // failure stays local.
 func TestControlPlaneUnavailableNamesAnUnreachableProxy(t *testing.T) {
 	proxy := &url.Error{Op: "Get", URL: "https://api.example.test/v1/me", Err: &httptransport.ProxyError{Failure: httptransport.ProxyUnreachable}}
+	if item := controlPlaneUnavailableHealth(nil, time.Unix(1, 0), api.MaintenanceRefusal(503, "maintenance", map[string]any{"text": "New machines."}), false)[0]; item.Code != "maintenance" || item.Title != "Paperboat is under maintenance." || item.Recovery != "New machines." {
+		t.Fatalf("maintenance is shown as %+v", item)
+	}
 	named := controlPlaneUnavailableHealth(nil, time.Unix(1, 0), fmt.Errorf("refresh: %w", proxy), false)[0]
 	plain := controlPlaneUnavailableHealth(nil, time.Unix(1, 0), &url.Error{Op: "Get", URL: "https://api.example.test/v1/me", Err: context.DeadlineExceeded}, false)[0]
 	if named.Code != "control_plane_unavailable" || !strings.Contains(named.Title, "proxy") || !strings.Contains(named.Recovery, "PAPERBOAT_HTTPS_PROXY") {
@@ -871,8 +874,8 @@ func TestInventoryMakesNoListingWhileTheChangeStreamIsHealthyAndIdle(t *testing.
 	}
 }
 
-// PR-03: the safety-net refresh of a healthy stream re-lists machines (a peer going offline publishes no event) but
-// reconciles and re-projects only when the list changed, not every five minutes.
+// PR-03: the safety-net refresh of a healthy stream re-lists machines but reconciles and re-projects only when the list
+// changed.
 func TestHealthyFallbackRelistsButReconcilesOnlyAChangedList(t *testing.T) {
 	online, offline := api.UserMachine{ID: "machine_1", Alias: "studio", Online: true}, api.UserMachine{ID: "machine_1", Alias: "studio"}
 	source := &scriptedMachineSource{results: []machineResult{{machines: []api.UserMachine{online}}, {machines: []api.UserMachine{online}}, {machines: []api.UserMachine{online}}, {machines: []api.UserMachine{offline}}}}

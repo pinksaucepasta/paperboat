@@ -6,8 +6,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/jobmonitor"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
+	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
+	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
-	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
@@ -23,6 +24,8 @@ import (
 type Options struct {
 	Config config.Config
 	Logger *slog.Logger
+	// Edition is what this build adds to the core.
+	Edition Edition
 	// CertificateRuntime is a fully composed managed-certificate lifecycle.
 	// App owns it after New succeeds and closes it before the database on
 	// shutdown. Supplying this is mutually exclusive with the legacy worker
@@ -37,19 +40,17 @@ type Options struct {
 	// transport used by the certificate worker's distributor. It is mounted
 	// only on the edge-control handler and never exposed by the public API.
 	CertificateDistribution http.Handler
-	// ReceiptEmailSender is the existing deployment-owned email delivery
-	// integration. Nil keeps receipt notifications queued and visible without
-	// sending user email.
-	ReceiptEmailSender teaminbox.ReceiptSender
 }
 
 type App struct {
-	draining *atomic.Bool
+	maintenance *maintenance.State
+	draining    *atomic.Bool
 	// warmed turns true once warm has run (readinessChecker reports not ready until then); warm primes the
 	// pool and the heavy cutover queries.
 	warmed               *atomic.Bool
 	warm                 func(context.Context)
 	machineEvents        *machineevents.Hub
+	serverNodes          *servernodes.Enroller
 	supportReports       *supportreport.Service
 	healthMonitor        *jobmonitor.Monitor
 	cfg                  config.Config
@@ -67,3 +68,7 @@ type App struct {
 	telemetryProducer    *telemetry.Producer
 	telemetryStartedAt   time.Time
 }
+
+// Handler and Store are the running server's API and database (server/ee/e2e measures them in process).
+func (a *App) Handler() http.Handler { return a.server.Handler }
+func (a *App) Store() *db.DB         { return a.db }

@@ -43,7 +43,7 @@ import { ErrorMessage } from "@/components/error-reference"
  * sign-in, exemptions) and directory sync (which groups give which role). Setting up the identity
  * provider happens in WorkOS's Admin Portal, opened from here; it returns to this tab.
  */
-export function TeamSecurity({ team, emails }: { team: Team; emails: Map<string, string> }) {
+export function TeamSecurity({ team, names }: { team: Team; names: Map<string, string> }) {
   const identity = useApiQuery(identityQuery(team.team_id))
   if (identity.isPending) return <SecuritySkeleton />
   if (identity.isError) return <LoadError what="security settings" error={identity.error} retry={() => identity.refetch()} />
@@ -61,7 +61,7 @@ export function TeamSecurity({ team, emails }: { team: Team; emails: Map<string,
       {data.sso_addon ? (
         <>
           <Domains team={team} identity={data} />
-          <SingleSignOn team={team} identity={data} emails={emails} />
+          <SingleSignOn team={team} identity={data} names={names} />
         </>
       ) : (
         needs("Single sign-on", "SSO")
@@ -121,13 +121,10 @@ function Domains({ team, identity }: { team: Team; identity: TeamIdentity }) {
   const domains = identity.sso.domains
   return (
     <Section
-      title="Domains"
-      info={{
-        title: "Verified domains",
-        body: "People with an email at a verified domain sign in through your identity provider.",
-      }}
+      title="Email domains"
       action={identity.can_manage && <PortalButton team={team} intent="domain_verification">Verify a domain</PortalButton>}
     >
+      <EmailDomainsAbout />
       {domains.length ? (
         domains.map((domain) => (
           <Row key={domain.domain} label={domain.domain}>
@@ -141,6 +138,14 @@ function Domains({ team, identity }: { team: Team; identity: TeamIdentity }) {
   )
 }
 
+function EmailDomainsAbout() {
+  return (
+    <p className="border-b border-divider py-3 text-sm text-muted-foreground">
+      They decide who signs in through your company’s identity provider. They are not addresses for tunnels.
+    </p>
+  )
+}
+
 const hour = 3600
 const requireSsoAbout = "Members sign in only through your identity provider, except those you exempt."
 const joinAbout = "People from your verified domains become members the first time they sign in with SSO."
@@ -151,7 +156,8 @@ function SecuritySkeleton() {
   const toggle = <Switch disabled aria-hidden tabIndex={-1} />
   return (
     <div className="flex flex-col gap-10">
-      <Section title="Domains">
+      <Section title="Email domains">
+        <EmailDomainsAbout />
         <div className="flex min-h-11 items-center border-b border-divider py-1">{value}</div>
       </Section>
       <Section title="Single sign-on">
@@ -178,7 +184,7 @@ const sessionLabel = (seconds: number) =>
     ? `${seconds / (24 * hour)} ${seconds === 24 * hour ? "day" : "days"}`
     : `${seconds / hour} ${seconds === hour ? "hour" : "hours"}`
 
-function SingleSignOn({ team, identity, emails }: { team: Team; identity: TeamIdentity; emails: Map<string, string> }) {
+function SingleSignOn({ team, identity, names }: { team: Team; identity: TeamIdentity; names: Map<string, string> }) {
   const save = useSaveIdentity(team)
   const sso = identity.sso
   const [review, setReview] = useState<SsoReview>()
@@ -249,7 +255,7 @@ function SingleSignOn({ team, identity, emails }: { team: Team; identity: TeamId
           <ErrorMessage error={change.error} />
         </p>
       )}
-      <Exemptions team={team} identity={identity} emails={emails} />
+      <Exemptions team={team} identity={identity} names={names} />
 
       <AlertDialog open={Boolean(review)} onOpenChange={(open) => !open && setReview(undefined)}>
         <AlertDialogContent>
@@ -263,7 +269,7 @@ function SingleSignOn({ team, identity, emails }: { team: Team; identity: TeamId
           <ul className="max-h-48 overflow-y-auto text-sm">
             {review?.members.map((member) => (
               <li key={member.account_id} className="py-0.5">
-                {member.email}
+                {names.get(member.account_id) ?? member.email}
               </li>
             ))}
           </ul>
@@ -300,7 +306,7 @@ function Toggle({
 }
 
 /** Up to `exempt_max` members may still sign in without SSO (break-glass access). */
-function Exemptions({ team, identity, emails }: { team: Team; identity: TeamIdentity; emails: Map<string, string> }) {
+function Exemptions({ team, identity, names }: { team: Team; identity: TeamIdentity; names: Map<string, string> }) {
   const save = useSaveIdentity(team)
   const exempt = identity.sso.exempt
   const change = useMutation({
@@ -308,7 +314,7 @@ function Exemptions({ team, identity, emails }: { team: Team; identity: TeamIden
     onSuccess: save,
   })
   const others = team.members.filter((member) => member.active && !exempt.includes(member.account_id))
-  const name = (account: string) => emails.get(account) ?? team.members.find((m) => m.account_id === account)?.display_name ?? account
+  const name = (account: string) => names.get(account) ?? account
   return (
     <div className="flex flex-col gap-2 border-b border-divider py-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">

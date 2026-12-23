@@ -14,7 +14,7 @@ cli)
 	# slash excludes our repository's packages, not similarly named external repos.
 	set -- "--ignore=$own_module/" ./cmd/pb ./cmd/pb-tray
 	;;
-server) set -- --ignore=github.com/pinksaucepasta/paperboat ./cmd/paperboat-server ;;
+server) set -- --ignore=github.com/pinksaucepasta/paperboat ./ee/cmd/paperboat-server ;;
 *) echo "license analysis: no entry point defined for $module" >&2; exit 64 ;;
 esac
 

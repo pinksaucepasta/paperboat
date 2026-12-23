@@ -4,7 +4,10 @@ package machineguard
 
 import (
 	"os"
+	"runtime"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
 
 // testBrowserDomain is the local access domain the tests configure.
@@ -37,4 +40,22 @@ func recordTestDefaultDomain(t *testing.T, state string) {
 	if err := recordDefaultBrowserDomain(state, testBrowserDomain); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// localRootPEM is a new root as the guard makes it.
+func localRootPEM(t *testing.T) []byte {
+	t.Helper()
+	ca, err := splitdns.LoadOrCreateRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ca.CertPEM()
+}
+
+// testOwners are two OS users as the platform's control connection names them.
+func testOwners() (string, string) {
+	if runtime.GOOS == "windows" {
+		return "S-1-5-21-1-2-3-1000", "S-1-5-21-1-2-3-1001"
+	}
+	return "1000", "1001"
 }

@@ -4,7 +4,7 @@
 //   PAPERBOAT_SERVER_URL=http://127.0.0.1:4171 WORKOS_REDIRECT_URI=http://127.0.0.1:3171/auth/callback bunx next dev -p 3171
 // The pb-dev-session cookie picks the scenario: "rows" (default), "empty" (a new account), "many" (long names, several
 // pages), "large" (1000 machines, terminals and the like), "failing" (every list answers 503), "slow" (reads never answer), "teams" (several teams: long name, needs approval, SSO, suspended,
-// at its limit), "noteam", "slowed" (past the included traffic), "own" (on its own edges). Selecting the workspace works as in production
+// at its limit), "noteam", "slowed" (past the included traffic), "own" (on its own edges), "member" (may not see the policy; in Acme a member), "admin", "billing", "auditor" (that role in Acme). Selecting the workspace works as in production
 // (pb-workspace: "personal" or "acme").
 import { createServer } from "node:http"
 import { readFileSync } from "node:fs"
@@ -106,7 +106,7 @@ const machine = (id, alias, platform, online, over = {}) =>
       keep_awake: cap,
       environment_injection: cap,
     },
-    assigned_ip: `100.64.0.${id.slice(1)}`,
+    assigned_ip: `127.100.1.${id.slice(1)}`,
     last_seen_at: online ? ago(5_000) : ago(26 * hour),
     enrolled_at: ago(40 * day),
     tags: [],
@@ -222,13 +222,30 @@ const tunnel = (id, name, over = {}) =>
     created_at: ago(20 * day),
     updated_at: ago(day),
     expires_at: null,
+    target: { scheme: "http", address: "localhost:3000" },
+    route_count: 1,
+    protocols: ["http"],
     ...over,
   })
 const tunnels = [
-  tunnel("t1", "grafana"),
-  tunnel("t2", "home-assistant", { access_mode: "private" }),
-  tunnel("t3", "staging-api", { created_by_host_id: "m3", summary_code: "origin_unreachable" }),
+  tunnel("t1", "grafana", { route_count: 2 }),
+  tunnel("t2", "home-assistant", { access_mode: "private", target: { scheme: "http", address: "localhost:8123" } }),
+  tunnel("t3", "staging-api", { created_by_host_id: "m3", summary_code: "origin_unreachable", expires_at: ahead(8 * hour) }),
   tunnel("t4", "webhooks", { desired_state: "paused", created_by_host_id: "m2" }),
+  tunnel("t5", "minecraft", {
+    stable_endpoint: "eu.tunnel.example.test:25565",
+    target: { scheme: "tcp", address: "localhost:25565" },
+    route_count: 2,
+    protocols: ["tcp", "udp"],
+    region: { id: "reg_eu", name: "Europe", online: true },
+  }),
+  tunnel("t6", "factorio", {
+    stable_endpoint: "eu.tunnel.example.test:24999",
+    created_by_host_id: "m3",
+    target: { scheme: "udp", address: "localhost:34197" },
+    protocols: ["udp"],
+    region: { id: "reg_eu", name: "Europe", online: true },
+  }),
 ]
 const route = (id, host, over = {}) =>
   named("TunnelRoute", {
@@ -255,6 +272,19 @@ const routes = [
       path_prefix: "/api",
       origin: { scheme: "http", address: "localhost:9090", preserve_host: false },
     },
+  ),
+  ...["tcp", "udp"].map((protocol) =>
+    route(
+      `r5_${protocol}`,
+      { type: "managed_exact", hostname: "eu.tunnel.example.test" },
+      {
+        tunnel_id: "tunnel_t5",
+        name: protocol,
+        protocol,
+        origin: { scheme: protocol, address: "localhost:25565", preserve_host: false },
+        [`public_${protocol}_port`]: 25565,
+      },
+    ),
   ),
 ]
 const routeDomains = [
@@ -335,7 +365,8 @@ const recording = (i, kind, over = {}) =>
     machine_name: "homelab",
     session_id: `term_${i}`,
     kind,
-    command_sealed: kind === "exec" ? "c2VhbGVk" : null,
+    name_sealed: kind === "exec" ? null : "c2VhbGVk",
+    command_sealed: "c2VhbGVk",
     run_as: kind === "exec" ? "ana" : null,
     exit_code: kind === "exec" ? 0 : null,
     key_generation: 1,
@@ -348,13 +379,32 @@ const recording = (i, kind, over = {}) =>
     segments: 1,
     state: "ended",
     archived_segments: 0,
+    shareable: (over.state ?? "ended") === "ended",
+    share: null,
+    ...over,
+  })
+const recordingShare = (audience, over = {}) =>
+  named("RecordingShare", {
+    id: "rsh_AAAAAAAAAAAAAAAAAAAAAA",
+    audience,
+    allowed_emails: audience === "public" ? [] : ["bo@example.test", "*@partner.example.test"],
+    expires_at: ago(-6 * day),
+    created_by: me.id,
+    created_at: ago(day),
+    secret_sealed: "c2VhbGVk",
     ...over,
   })
 const recordings = [
   recording(1, "terminal", { state: "recording", ended_at: undefined, started_at: ago(6 * minute) }),
   recording(2, "exec"),
   recording(3, "exec", { exit_code: 1, machine_id: "m3", machine_name: "build-runner", run_as: "root" }),
-  recording(4, "terminal", { machine_id: "m2", machine_name: "macbook", started_by: "acc_1", accounts: ["acc_1"] }),
+  recording(4, "terminal", {
+    machine_id: "m2",
+    machine_name: "macbook",
+    started_by: "acc_1",
+    accounts: ["acc_1"],
+    share: { audience: "specific_emails", expires_at: ago(-6 * day) },
+  }),
   recording(5, "terminal", { state: "deleted" }),
   recording(6, "exec", { machine_id: "m3", machine_name: "build-runner" }),
 ]
@@ -379,6 +429,25 @@ const members = emails.map((email, i) =>
     joined_at: ago((60 - i * 9) * day),
   }),
 )
+const apiToken = (id, name, over) =>
+  named("ApiToken", {
+    id,
+    name,
+    workspace: "acme",
+    created_by: me.id,
+    created_by_name: "Ana Kovač",
+    created_at: ago(9 * day),
+    expires_at: ago(-80 * day),
+    last_used_at: ago(2 * hour),
+    ...over,
+  })
+const apiTokens = [
+  apiToken("tok_1", "ci-runner", {
+    scope: [{ dst: ["tag:prod"], allow: ["terminal", "exec"] }],
+    permissions: { machines: "read", tunnels: "change", config_sync: "read", logs: "read" },
+  }),
+  apiToken("tok_2", "backup-job", {}),
+]
 const team = named("TeamTeam", {
   env_status: "ready",
   team_id: "acme",
@@ -468,6 +537,7 @@ const invitations = [
     email: "farah@example.test",
     created_by: me.id,
     created_by_email: me.email,
+    created_by_name: me.display_name,
     expires_at: ahead(12 * day),
     created_at: ago(2 * day),
     last_sent_at: ago(2 * day),
@@ -481,6 +551,7 @@ const invitations = [
     email: "gus.with.a.long.address@engineering.example.test",
     created_by: "acc_1",
     created_by_email: "ben@example.test",
+    created_by_name: "Ben Osei",
     expires_at: ahead(3 * day),
     created_at: ago(5 * day),
     last_sent_at: null,
@@ -514,7 +585,8 @@ const syncs = [
     mode: "pull_only",
     repository_name: "acme/server-config",
     managed_path_count: 3,
-    source: "team_default",
+    source: "team",
+    adopted_team_id: "acme",
     last: 20 * minute,
   },
 ].map(({ last, ...row }) => ({
@@ -563,15 +635,13 @@ const proPlan = plan(100 * GB, {
   machines: 1000,
   publications: 100,
   browser_terminals: 100,
-  public_tcp: 10,
-  public_udp: 10,
+  raw_tunnels: 10,
 })
 const teamPlan = plan(100 * GB, {
   machines: null,
   publications: null,
   browser_terminals: null,
-  public_tcp: 10,
-  public_udp: 10,
+  raw_tunnels: 10,
 })
 const personalProducts = [
   product("pro-month", "Paperboat Pro (month)", "personal_subscription", 800, "month", proPlan),
@@ -603,12 +673,12 @@ const billing = (over) =>
       machines: { used: 4, limit: 100 },
       publications: { used: 7, limit: 100 },
       browser_terminals: { used: 2, limit: 10 },
-      public_tcp: { used: 0, limit: 1 },
-      public_udp: { used: 0, limit: 1 },
+      raw_tunnels: { used: 0, limit: 1 },
     },
     ...over,
   })
 const freeBilling = billing({ id: "personal:acc_0", state: "active", browser_sign_in_required: true })
+Object.assign(freeBilling.limits, { raw_tunnels: { used: 0, limit: 0 } })
 const teamBilling = billing({
   id: "team:acme",
   product_code: "team-month",
@@ -626,8 +696,7 @@ const teamBilling = billing({
     machines: { used: 4, limit: null },
     publications: { used: 7, limit: null },
     browser_terminals: { used: 2, limit: null },
-    public_tcp: { used: 0, limit: null },
-    public_udp: { used: 0, limit: null },
+    raw_tunnels: { used: 0, limit: null },
   },
 })
 
@@ -754,7 +823,7 @@ const thousand = (rows, change) => spread(rows, 1000, (row, i) => ({ id: `${row.
 const large = {
   machines: thousand(machines, (row, i) => ({
     alias: `${row.alias}-${i}`,
-    assigned_ip: `100.64.${1 + (i >> 8)}.${i & 255}`,
+    assigned_ip: `127.100.${1 + (i >> 8)}.${i & 255}`,
   })),
   previews: thousand(previews, (_, i) => ({ endpoint: `https://brave-otter-${i}.preview.example.test` })),
   tunnels: thousand(tunnels, (row, i) => ({
@@ -791,6 +860,7 @@ const policyFile = (rules) => `{
   "tags": { "tag:prod": ["role:admin"], "tag:staging": ["group:platform"] },
   "default_access": { "previews": "public", "tunnels": "public" },
   "allow_private_access": true,
+  "approve_new_machines": true,
   "rules": [
 ${rules.map((rule) => `    ${rule},`).join("\n")}
   ],
@@ -814,7 +884,7 @@ const versionRows = [3, 2, 1].map((version) => ({
   version,
   digest: `d${version}`,
   created_at: ago((4 - version) * day),
-  author: "user:sam@example.test",
+  author: `user:${emails[1]}`,
   message: version === 2 ? "Staging only" : "",
   gained: version === 2 ? 1 : 0,
   lost: 0,
@@ -827,15 +897,38 @@ const policyView = (workspace, policy = defaultPolicy) =>
     policy,
     digest: "x",
     updated_at: ago(day),
-    updated_by: me.id,
+    updated_by: `user:${emails[1]}`,
     can_edit: "all",
     names: {
-      users: emails.map((e) => `user:${e}`),
+      users: emails,
+      user_names: Object.fromEntries(members.filter((row) => row.display_name).map((row) => [row.email, row.display_name])),
       groups: ["group:platform"],
       tags: ["tag:prod"],
       machines: machines.map((row) => `machine:${row.alias}`),
     },
   })
+
+/** What a role of Acme other than its owner is told differently (server/ee/roles_postgres_test.go says who is refused). */
+const teamRoles = ["admin", "billing", "auditor", "member"]
+const refusedReads = [
+  [/^workspaces\/acme\/policy/, ["billing", "member"]],
+  [/^teams\/acme\/(identity|audit-streams)$/, ["billing", "member"]],
+  [/^teams\/acme\/(bucket|receipt-smtp)$/, ["billing", "auditor", "member"]],
+]
+function asRole(role, path, data) {
+  const admin = role === "admin"
+  if (refusedReads.some(([pattern, roles]) => pattern.test(path) && roles.includes(role))) return { refused: 403, code: path.endsWith("policy") ? "policy_read_forbidden" : "forbidden", message: "Your role in this team cannot see this." }
+  if (path === "workspaces") return { ...data, items: data.items.map((row) => (row.id === "acme" ? { ...row, role } : row)) }
+  if (path === "teams/acme") return { ...data, my_role: role, owner_account: "acc_1" }
+  if (path === "teams/acme/members") return { ...data, items: data.items.map((row) => ({ ...row, role: row.account_id === me.id ? role : row.account_id === "acc_1" ? "owner" : row.role })) }
+  if (path === "billing/workspaces/teams/acme") return { ...data, can_manage: role === "billing" }
+  if (path === "teams/acme/identity") return { ...data, can_manage: admin }
+  if (path === "workspaces/acme/policy") return { ...data, can_edit: admin ? "all" : "none" }
+  if (path === "workspaces/acme/tags") return { ...data, can_edit: admin ? "all" : "none" }
+  if (path === "machines" && !admin) return { ...data, items: data.items.map((row) => ({ ...row, can_manage: false })) }
+  if (/^machines\/[^/]+$/.test(path) && !admin) return { ...data, can_manage: false }
+  return data
+}
 
 function answer(path, url, scenario, wrote) {
   const empty = scenario === "empty"
@@ -892,6 +985,7 @@ function answer(path, url, scenario, wrote) {
       return {
         ...answerFor(path),
         installer_base_url: "https://get.example.test",
+        features: ["billing", "team_sso", "team_scim", "audit_streams", "config_sync", "mail"],
         local_access_base_domain: "boats.example.test",
         preview_base_domain: "preview.example.test",
         tunnel_base_domain: "tunnel.example.test",
@@ -944,6 +1038,33 @@ function answer(path, url, scenario, wrote) {
         by_platform: many
           ? { linux: 3000, macos: 96, windows: 1000, android: 0 }
           : { linux: on("linux"), macos: on("darwin"), windows: on("windows"), android: on("android") },
+      }
+    }
+    // Both lists as one, what runs first, as server/internal/httpapi/publication_handlers.go merges them.
+    case "publications": {
+      const kind = url.searchParams.get("kind")
+      const machineOf = (row) => row.owner_machine_id ?? row.created_by_host_id
+      const found = (rows, longer) =>
+        pick(rows, longer, machineOf)
+          // Each row is completed by its own schema: which one it is, is told by its kind.
+          .map((row) => complete({ $ref: `#/components/schemas/${row.stable_endpoint ? "Tunnel" : "PreviewLease"}` }, gate(row)))
+          .filter((row) => !kind || (row.kind === "tunnel") === (kind === "tunnel"))
+          .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      const over = state.previews.filter((row) => row.state === "stopped")
+      const at = (wanted) => (row) => (row.desired_state === "paused") === (wanted === "paused")
+      const every = found([...state.previews, ...tunnels], [
+        ...(big?.previews ?? manyPreviews),
+        ...(big?.tunnels ?? manyTunnels),
+      ]).filter((row) => row.state !== "stopped")
+      const groups = {
+        live: every.filter(at("live")),
+        paused: every.filter(at("paused")),
+        ended: found([...over, ...endedPreviews], endedPreviews),
+      }
+      const wanted = url.searchParams.get("state")
+      return {
+        ...paged(wanted ? groups[wanted] : [...groups.live, ...groups.paused], url),
+        counts: { live: groups.live.length, paused: groups.paused.length, ended: groups.ended.length },
       }
     }
     case "previews": {
@@ -1042,6 +1163,7 @@ function answer(path, url, scenario, wrote) {
                 workspace: "personal",
                 state: "verified",
                 certificate: { state: "ready" },
+                dns_health: "healthy",
                 records: [],
                 observed_records: [],
                 used_by: [{ kind: "tunnel", id: "tunnel_t1", name: "grafana", hostname: "status.example.test" }],
@@ -1068,11 +1190,11 @@ function answer(path, url, scenario, wrote) {
                 : hostedOf(usageOf(new URL(`http://stub/?start=${freeBilling.allowance_period_start}`), { empty })),
             ...(scenario === "slowed" && { throttled: true }),
             ...(scenario === "own" && {
-              limits: { ...freeBilling.limits, publications: { used: 7, limit: null, self_hosted: true } },
+              limits: { ...freeBilling.limits, publications: { used: 7, limit: null, self_hosted: true }, raw_tunnels: { used: 1, limit: null, self_hosted: true } },
             }),
           }
     case "billing/workspaces/personal/products":
-      return { items: personalProducts }
+      return { items: [...personalProducts, ...teamProducts.filter((p) => p.catalog_type === "team_subscription")] }
     case "billing/workspaces/teams/acme":
       return teamBilling
     case "billing/workspaces/teams/acme/products":
@@ -1094,6 +1216,10 @@ function answer(path, url, scenario, wrote) {
       })
     case "teams/acme":
       return team
+    case "workspaces/acme/api-tokens": {
+      const rows = empty || url.searchParams.get("state") === "ended" ? [] : apiTokens
+      return { api_tokens: rows, total: empty ? 0 : apiTokens.length, ended_total: 0, next_cursor: "" }
+    }
     case "teams/acme/members":
       return { items: members, next_cursor: "", total: members.length }
     case "teams/acme/machines":
@@ -1117,21 +1243,33 @@ function answer(path, url, scenario, wrote) {
     case "teams/acme/recording-key":
     case "teams/personal/recording-key":
       return {
-        key: empty ? null : named("RecordingKey", { generation: 1, created_at: ago(9 * day) }),
-        manual_start: state.manualStart,
+        key: empty ? null : named("RecordingKey", { generation: 1, created_at: ago(9 * day), reset_public_key: "cms=" }),
+        ...(empty ? {} : { my_key: { generation: 1, sealed: "c2s=" } }),
         viewers: [
           { account_id: me.id, sharing_public_key: "cGs=", has_grant: true },
           ...(path.includes("acme") ? [{ account_id: "acc_1", has_grant: false }] : []),
         ],
       }
-    case "teams/acme/config-default":
-      return named("ConfigTeamDefault", {
-        provider: "github",
-        external_repository_id: "gh_acme",
-        display_name: "acme/dotfiles",
-        branch: "main",
-        version: 1,
-      })
+    case "teams/acme/config-repositories":
+      return {
+        items: empty
+          ? []
+          : [
+              ["101", "acme/dotfiles", "Ana Kovač", 40, "connected", 4],
+              ["102", "acme/server-config", "Ben Osei", 12, "ended", 1],
+            ].map(([repository_id, display_name, connected_by, age, state, machine_count]) =>
+              named("TeamConfigRepository", {
+                repository_id,
+                display_name,
+                url: `https://github.example.test/${display_name}.git`,
+                default_branch: "main",
+                connected_by,
+                connected_at: ago(age * day),
+                state,
+                machine_count,
+              }),
+            ),
+      }
     case "teams/acme/bucket":
       return { refused: 404, code: "bucket_not_configured", message: "This team has no bucket." }
     case "teams/acme/identity":
@@ -1199,13 +1337,47 @@ function answer(path, url, scenario, wrote) {
     )
   }
   if ((m = path.match(/^machines\/([^/]+)\/browser-ticket$/))) return machineTicket(m[1])
-  if ((m = path.match(/^machines\/([^/]+)\/config-rule$/))) return { ...answerFor(path), matched: false }
+  if ((m = path.match(/^machines\/([^/]+)\/config-rule$/)))
+    return m[1] === "m3"
+      ? {
+          matched: true,
+          team_id: "acme",
+          target: "machine:*",
+          repository: "https://github.example.test/acme/server-config.git",
+          branch: "main",
+          state: "connected",
+          allow_other_repository: false,
+          read_only: true,
+        }
+      : { ...answerFor(path), matched: false }
   if ((m = path.match(/^teams\/(personal|acme)\/recordings$/))) {
     const kind = url.searchParams.get("kind")
     const rows = pick(recordings, big?.recordings ?? manyRecordings, (row) => row.machine_id).filter(
       (row) => !kind || row.kind === kind,
     )
-    return { recordings: paged(rows, url).items, total: rows.length }
+    return {
+      recordings: paged(rows, url).items,
+      total: rows.length,
+      team_id: m[1] === "personal" ? `personal:${me.id}` : m[1],
+      viewer_key: { generation: 1, sealed: "c2VhbGVk" },
+      chain: [],
+    }
+  }
+  if ((m = path.match(/^recordings\/(rec_\d+)\/share$/))) {
+    const listed = recordings.find((row) => row.id === m[1])
+    if (!(m[1] in state.recordingShares)) state.recordingShares[m[1]] = listed?.share ? recordingShare(listed.share.audience) : null
+    return named("RecordingShareState", {
+      share: state.recordingShares[m[1]],
+      public_refused: url.searchParams.get("plan") === "free" ? "plan" : "",
+      emails_refused: "",
+      team_id: `personal:${me.id}`,
+      key_generation: 1,
+      key_sealed: "c2VhbGVk",
+      name_sealed: "c2VhbGVk",
+      command_sealed: null,
+      viewer_key: { generation: 1, sealed: "c2VhbGVk" },
+      chain: [],
+    })
   }
   if ((m = path.match(/^previews\/([^/]+)$/)))
     return one(
@@ -1213,6 +1385,27 @@ function answer(path, url, scenario, wrote) {
         (row) => row.id === m[1],
       ),
     )
+  if (path === "regions/own")
+    return {
+      default_hostname: scenario === "own" ? "203.0.113.7" : "eu.tunnel.example.test",
+      regions: scenario !== "own" ? [] : [
+        { id: "reg_ams", name: "Amsterdam", hostname: "203.0.113.7", online: true, primary: true },
+        { id: "reg_del", name: "Delhi", hostname: "2001:db8:85a3:8d3:1319:8a2e:370:7348", online: true, primary: false },
+        { id: "reg_nyc", name: "New York", hostname: "", online: false, primary: false },
+      ],
+    }
+  if ((m = path.match(/^tunnels\/(?:[^/]+\/)?subdomain-availability$/))) {
+    const subdomain = url.searchParams.get("subdomain")
+    const taken = [...tunnels, ...state.previews].some((row) =>
+      (row.stable_endpoint ?? row.endpoint).replace("https://", "").startsWith(`${subdomain}.`),
+    )
+    // A name alone is asked for with the domain a new tunnel's address will be under.
+    const fresh = path === "tunnels/subdomain-availability" && scenario !== "own" && { domain: "tunnel.example.test" }
+    if (subdomain === "") return { subdomain, available: true, ...fresh }
+    if (subdomain === "www") return { subdomain, available: false, reason: "reserved", message: "This name is reserved.", ...fresh }
+    if (taken) return { subdomain, available: false, reason: "taken", message: "This name is already taken.", ...fresh }
+    return { subdomain, available: true, ...fresh }
+  }
   if ((m = path.match(/^tunnels\/([^/]+)$/))) return one([...tunnels, ...manyTunnels].find((row) => row.id === m[1]))
   if ((m = path.match(/^tunnels\/([^/]+)\/routes$/)))
     return { items: routes.filter((row) => row.tunnel_id === m[1]), next_cursor: "", total: 2 }
@@ -1231,6 +1424,7 @@ function answer(path, url, scenario, wrote) {
   if (path.endsWith("/policy/validate")) return named("PolicyValidation", { valid: true })
   if (path.endsWith("/content")) return {}
   if (path.endsWith("/ip-rules")) return state.rules[path] ?? { allow: [], deny: [], notes: [] }
+  if (path.endsWith("/access-keys")) return { items: state.keys }
   if (path.startsWith("browser-access/policies/"))
     return named("BrowserViewerPolicy", {
       configured: false,
@@ -1288,9 +1482,13 @@ function answer(path, url, scenario, wrote) {
 
 const state = {
   previews: [...previews],
+  keys: [
+    { id: "accesskey_1", name: "GitHub webhook", created_at: "2026-12-01T09:00:00Z", last_used_at: new Date(Date.now() - 4 * 60_000).toISOString() },
+    { id: "accesskey_2", name: "Nightly report", created_at: "2026-12-18T09:00:00Z" },
+  ],
   /** Those made into tunnels: read by ID, in no list. */ permanent: [],
   rules: {},
-  manualStart: "anyone",
+  recordingShares: {},
   policy: {},
   shares: ["m1", "m2", "m3"].map((machine) => ({ team: "acme", machine })),
 }
@@ -1333,7 +1531,7 @@ function change(method, path, body) {
         refused: 409,
         code: "preview_limit_reached",
         message:
-          "This workspace has reached its plan's limit of 5 active previews and tunnels. Stop one you no longer need, or upgrade your plan.",
+          "This workspace has reached its plan's limit of 5 active tunnels. Stop one you no longer need, or upgrade your plan.",
       }
     const made = tunnel(`kept${tunnels.length}`, body.name, {
       access_mode: row.access_mode,
@@ -1353,9 +1551,13 @@ function change(method, path, body) {
     state.permanent.push({ ...row, tunnel_id: made.id })
     return made
   }
+  if (method === "DELETE" && (m = path.match(/^tunnels\/[^/]+\/domains\/([^/]+)$/)))
+    return routeDomains.splice(routeDomains.findIndex((row) => row.id === m[1]), 1)[0]
   if (method === "POST" && (m = path.match(/^tunnels\/([^/]+)\/domains$/))) {
     if (body.hostname.startsWith("taken."))
       return { refused: 409, code: "domain_conflict", message: `${body.hostname} is used by another tunnel.` }
+    if (["tcp", "udp"].includes(routes.find((row) => row.id === body.route_id)?.protocol))
+      return { refused: 400, code: "hostname_not_available", message: "A TCP or UDP tunnel has no custom name." }
     routeDomains.push(
       named("TunnelDomain", {
         id: `d${routeDomains.length + 1}`,
@@ -1394,35 +1596,55 @@ function change(method, path, body) {
         code: "tunnel_name_conflict",
         message: "A tunnel with this name already exists in the account.",
       }
-    const udp = body.origin.scheme === "udp"
-    if (udp && body.origin.address.endsWith(":53") && !body.origin.acknowledge_abuse_risk)
+    const scheme = body.origin.scheme
+    const udp = scheme === "udp"
+    // Every port of a region is under the region's one name; one of your own regions without its DNS record has its IP address.
+    if ("own_domain" in body) return { refused: 400, code: "invalid_request", message: "Unknown field own_domain." }
+    const region = { reg_ams: "203.0.113.7", reg_del: "[2001:db8:85a3:8d3:1319:8a2e:370:7348]" }[body.region]
+    const host = region ?? `${scheme === "http" ? (body.subdomain ?? "calm-river-4821") : "eu"}.tunnel.example.test`
+    if ((udp || body.udp_origin) && body.origin.address.endsWith(":53") && !body.origin.acknowledge_abuse_risk)
       return {
         refused: 409,
         code: "confirm_abused_service",
         message:
           "Local port 53 on your machine is usually DNS, a service that is often abused to flood other people. Share it only if you mean to.",
       }
+    const open = (udp || scheme === "tcp") && body.access_mode === "public"
     const created = tunnel(`new${tunnels.length}`, body.name, {
       access_mode: body.access_mode,
       created_by_host_id: m[1],
       summary_code: "pending",
       created_at: new Date().toISOString(),
       expires_at: body.expires_at ?? null,
-      ...(udp && { stable_endpoint: `${body.name}.tunnel.example.test:24567` }),
+      target: { scheme, address: body.origin.address },
+      protocols: body.udp_origin ? ["tcp", "udp"] : [scheme],
+      route_count: body.udp_origin ? 2 : 1,
+      stable_endpoint: open ? `${host}:24567` : `https://${host}`,
     })
     tunnels.unshift(created)
     routes.push(
       route(
         `r_${created.id}`,
-        { type: "managed_exact", hostname: `${body.name}.tunnel.example.test` },
+        scheme === "tcp" && !open
+          ? { type: "catch_all" }
+          : { type: "managed_exact", hostname: host.replace(/[[\]]/g, "") },
         {
           tunnel_id: created.id,
-          protocol: udp ? "udp" : "http",
+          protocol: udp ? "udp" : scheme === "tcp" ? (open ? "tcp" : "tcp_private") : "http",
           origin: body.origin,
           ...(udp && { public_udp_port: 24567 }),
+          ...(scheme === "tcp" && open && { public_tcp_port: 24567 }),
         },
       ),
     )
+    if (body.udp_origin)
+      routes.push(
+        route(
+          `u_${created.id}`,
+          { type: "managed_exact", hostname: host.replace(/[[\]]/g, "") },
+          { tunnel_id: created.id, protocol: "udp", origin: body.udp_origin, public_udp_port: 24567 },
+        ),
+      )
     setTimeout(() => (created.summary_code = "ready"), 1500)
     return created
   }
@@ -1439,11 +1661,22 @@ function change(method, path, body) {
   if ((m = path.match(/^tunnels\/([^/]+)\/routes(?:\/([^/]+))?$/))) {
     const at = routes.findIndex((row) => row.id === m[2])
     if (method === "POST") {
-      routes.push(route(`r${Date.now()}`, body.host_match, { ...body, tunnel_id: m[1] }))
+      const port = ["tcp", "udp"].includes(body.protocol) && { host_match: { type: "managed_exact", hostname: "eu.tunnel.example.test" }, [`public_${body.protocol}_port`]: 24570 }
+      routes.push(route(`r${Date.now()}_${routes.length}`, body.host_match, { ...body, tunnel_id: m[1], ...port }))
       return routes.at(-1)
     }
     if (method === "PATCH") return Object.assign(routes[at], body)
     if (method === "DELETE") return routes.splice(at, 1)[0]
+  }
+  if (method === "POST" && path.endsWith("/access-keys")) {
+    if (state.keys.some((key) => key.name === body.name)) return { refused: 409, code: "access_key_name_taken", message: "This tunnel already has an access key with this name." }
+    const key = { id: `accesskey_${Date.now()}`, name: body.name, created_at: new Date().toISOString() }
+    state.keys.push(key)
+    return { ...key, secret: "pbk_" + "fixture".repeat(6) }
+  }
+  if (method === "DELETE" && (m = path.match(/\/access-keys\/([^/]+)$/))) {
+    state.keys = state.keys.filter((key) => key.id !== m[1])
+    return {}
   }
   if (method === "PUT" && path.endsWith("/ip-rules")) {
     const bad = [...body.allow, ...body.deny].find((entry) => !/^[\d.]+(\/\d+)?$/.test(entry))
@@ -1454,8 +1687,35 @@ function change(method, path, body) {
       notes: body.allow.length ? ["Visitors who arrive over IPv6 are refused."] : [],
     })
   }
-  if (method === "PUT" && path.endsWith("/recording-settings"))
-    return { manual_start: (state.manualStart = body.manual_start) }
+  // A visitor's page: rsh_people asks for sign-in, rsh_other is for somebody else, rsh_offline's machine is off.
+  if ((m = path.match(/^recording-shares\/(rsh_\w+)\/open$/))) {
+    const no = { rsh_people: [401, "sign_in"], rsh_other: [403, "not_allowed"], rsh_gone: [404, "ended"] }[m[1]]
+    if (no) return { refused: no[0], code: `recording_share_${no[1]}`, message: "No." }
+    if (body.source && m[1] === "rsh_offline") return { refused: 409, code: "recording_not_archived", message: "No copy." }
+    return {
+      recording_id: "rec_2",
+      key_generation: 1,
+      key_sealed: "c2VhbGVk",
+      name_sealed: "c2VhbGVk",
+      kind: "terminal",
+      started_at: ago(3 * hour),
+      ended_at: ago(3 * hour - 95_000),
+      archived: m[1] !== "rsh_offline",
+      ...(body.source && { segments: [{ url: "https://bucket.example.test/segment", headers: {} }], final: true }),
+    }
+  }
+  if ((m = path.match(/^recordings\/(rec_\d+)\/share$/))) {
+    if (method === "DELETE") {
+      state.recordingShares[m[1]] = null
+      return { stopped: true }
+    }
+    const ends = body.ttl_seconds === undefined ? {} : { expires_at: body.ttl_seconds ? ago(-body.ttl_seconds * 1000) : null }
+    return (state.recordingShares[m[1]] = {
+      ...(state.recordingShares[m[1]] ?? recordingShare(body.audience)),
+      ...(body.audience && { audience: body.audience, allowed_emails: body.allowed_emails ?? [] }),
+      ...ends,
+    })
+  }
   if ((m = path.match(/^workspaces\/([^/]+)\/policy$/)) && method === "PUT")
     return policyView(m[1], (state.policy[m[1]] = body.policy))
   if (
@@ -1475,10 +1735,8 @@ function change(method, path, body) {
     return m[1] === "acme" ? team : otherTeam(m[1])
   }
   if (method === "POST" && path === "teams/acme/actions") {
-    const { action, name, approve_new_machines, allow_private_access } = body
+    const { action, name } = body
     if (action === "rename") team.display_name = team.name = name
-    if (action === "machine_approval") team.approve_new_machines = approve_new_machines
-    if (action === "private_access") team.allow_private_access = allow_private_access
     return team
   }
 }
@@ -1501,13 +1759,16 @@ export const server = createServer((request, response) => {
       return send(503, {
         error: { code: "internal_error", message: "Paperboat hit a problem. Try again in a moment." },
       })
+    if (scenario === "member" && !wrote && /^workspaces\/[^/]+\/policy$/.test(path))
+      return send(403, { error: { code: "policy_read_forbidden", message: "Only owners, admins and auditors can see the policy." } })
     if (wrote) {
       const changed = change(request.method, path, raw ? JSON.parse(raw) : {})
       if (changed?.refused) return send(changed.refused, { error: { code: changed.code, message: changed.message } })
       if (changed) return send(200, complete(schemaOf(path, request.method.toLowerCase()), { data: changed }))
     }
     if (path === "stub/last-preview") return send(200, { data: state.lastPreview ?? null })
-    const data = answer(path, url, scenario, wrote)
+    const plain = answer(path, url, scenario, wrote)
+    const data = plain && !wrote && teamRoles.includes(scenario) && !/pb-workspace=personal/.test(request.headers.cookie ?? "") ? asRole(scenario, path, plain) : plain
     if (data?.refused)
       return send(data.refused, {
         error: { code: data.code ?? "expired", message: data.message ?? "This code expired." },

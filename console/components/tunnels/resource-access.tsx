@@ -4,7 +4,7 @@ import { PlusIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { useApiQuery } from "@/lib/api"
-import { grantPermissions, memberEmails, setResourceGrant, teamQuery, type Team } from "@/lib/teams"
+import { grantPermissions, memberNames, setResourceGrant, teamQuery, type Team } from "@/lib/teams"
 import { NativeSelect } from "@/components/native-select"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { ErrorMessage } from "@/components/error-reference"
@@ -25,8 +25,8 @@ export function ResourceAccess({ kind, id, team }: { kind: Kind; id: string; tea
   const [adding, setAdding] = useState(false)
   const [revoking, setRevoking] = useState<string | null>(null)
   if (!data) return <Skeleton className="my-3 h-12 w-full" />
-  const emails = memberEmails(data, undefined)
-  const email = (account: string) => emails.get(account) ?? account
+  const names = memberNames(data)
+  const name = (account: string) => names.get(account) ?? account
   const label = (permission: string) =>
     grantPermissions[kind].find((entry) => entry.id === permission)?.label ?? permission
   const rows = new Map<string, string[]>()
@@ -39,7 +39,7 @@ export function ResourceAccess({ kind, id, team }: { kind: Kind; id: string; tea
       {[...rows].map(([account, permissions]) => (
         <div key={account} className="flex min-h-12 items-center justify-between gap-4 border-b border-divider text-sm">
           <div className="flex min-w-0 flex-col sm:flex-row sm:items-baseline sm:gap-4">
-            <span className="truncate">{email(account)}</span>
+            <span className="truncate">{name(account)}</span>
             <span className="truncate text-muted-foreground">{permissions.map(label).join(", ")}</span>
           </div>
           <Button variant="outline" size="sm" onClick={() => setRevoking(account)}>
@@ -49,20 +49,20 @@ export function ResourceAccess({ kind, id, team }: { kind: Kind; id: string; tea
       ))}
       <div className="flex items-center justify-between gap-4 py-3 text-sm text-muted-foreground">
         {rows.size === 0 ? "No member has access yet." : <span />}
-        <Button variant="outline" onClick={() => setAdding(true)}>
+        <Button variant="outline" size="lg" onClick={() => setAdding(true)}>
           <PlusIcon data-icon="inline-start" />
           Give access
         </Button>
       </div>
       {adding && (
-        <GiveAccess kind={kind} id={id} team={data} emails={emails} onClose={() => setAdding(false)} onDone={refresh} />
+        <GiveAccess kind={kind} id={id} team={data} names={names} onClose={() => setAdding(false)} onDone={refresh} />
       )}
       {revoking && (
         <ConfirmAction
           open
           onOpenChange={(open) => !open && setRevoking(null)}
-          title={`Revoke ${email(revoking)}'s access?`}
-          description={`${email(revoking)} loses ${(rows.get(revoking) ?? []).map(label).join(", ").toLowerCase()} on this ${kind}.`}
+          title={`Revoke ${name(revoking)}'s access?`}
+          description={`${name(revoking)} loses ${(rows.get(revoking) ?? []).map(label).join(", ").toLowerCase()} on this ${kind}.`}
           action="Revoke"
           pending="Revoking…"
           mutation={{
@@ -82,14 +82,14 @@ function GiveAccess({
   kind,
   id,
   team,
-  emails,
+  names,
   onClose,
   onDone,
 }: {
   kind: Kind
   id: string
   team: Team
-  emails: Map<string, string>
+  names: Map<string, string>
   onClose: () => void
   onDone: () => void
 }) {
@@ -127,7 +127,7 @@ function GiveAccess({
                 .filter((member) => member.active)
                 .map((member) => (
                   <option key={member.account_id} value={member.account_id}>
-                    {emails.get(member.account_id) ?? member.display_name ?? member.account_id}
+                    {names.get(member.account_id)}
                   </option>
                 ))}
             </NativeSelect>

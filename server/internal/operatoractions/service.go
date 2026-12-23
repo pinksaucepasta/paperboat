@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"reflect"
 
 	"strings"
@@ -31,7 +32,8 @@ type Input struct {
 	Revision int64 `json:"revision"`
 	// Legal marks a publication_block as a legal takedown: the edge answers 451 instead of 403.
 	Legal bool `json:"legal,omitempty"`
-	// Operator management: operator_create takes Email and Role, operator_sessions_revoke a SessionID (or "all").
+	// Operator management: operator_create takes Email and Role, operator_sessions_revoke a SessionID (or "all");
+	// account_sessions_revoke takes one too, and ends every sign-in without it.
 	Email     string `json:"email,omitempty"`
 	Role      string `json:"role,omitempty"`
 	SessionID string `json:"session_id,omitempty"`
@@ -49,8 +51,13 @@ type Input struct {
 	CIDR string `json:"cidr,omitempty"`
 	// Subscriptions and BlockIPs only ride an account_ban: what happens to the account's paid subscriptions (keep, period_end
 	// or immediate; empty keeps them) and the networks to block along with it.
-	Subscriptions string   `json:"subscriptions,omitempty"`
-	BlockIPs      []string `json:"block_ips,omitempty"`
+	Subscriptions string `json:"subscriptions,omitempty"`
+	// Note rides the actions whose reason is mailed to the customer (account_ban, team_ban, publication_block): what the
+	// operator adds for the audit log alone.
+	Note string `json:"note,omitempty"`
+	// ReportID rides a publication_block: the abuse report it answers.
+	ReportID string   `json:"report_id,omitempty"`
+	BlockIPs []string `json:"block_ips,omitempty"`
 }
 type Result struct {
 	ResourceID string `json:"resource_id"`
@@ -65,8 +72,20 @@ type Result struct {
 	GrantID string `json:"grant_id,omitempty"`
 	// Teams counts the teams an account ban suspended along with it, or the unban restored.
 	Teams int64 `json:"teams,omitempty"`
+
+	name    string         // what the target is called, for the audit event of what no table names
+	targets []audit.Target // what else the action reached
+}
+
+// Action is a kind of action an edition adds. Only an admin runs one, and it always needs a reason.
+type Action struct {
+	Event, Resource string
+	Fits            func(Input) bool
+	Run             func(ctx context.Context, tx *db.Tx, actor, target, reason string, in Input, out *Result) error
+	Metadata        func(Input, Result) map[string]any // what its audit event says besides state and version; may be nil
 }
 type Service struct {
+	added       map[string]Action // filled while routes are registered, before serving
 	store       *db.DB
 	audit       *audit.Writer
 	mail        config.TransactionalMail
@@ -81,10 +100,30 @@ func (s *Service) ConfigureMail(policy config.TransactionalMail, enabled bool) {
 	s.mail, s.mailEnabled = policy, enabled
 }
 
+// Add adds a kind of action to the core's.
+func (s *Service) Add(kind string, action Action) {
+	if s.added == nil {
+		s.added = map[string]Action{}
+	}
+	s.added[kind] = action
+}
+
 func (s *Service) Execute(ctx context.Context, actorID, key, kind, target, reason string, input Input) (Result, error) {
 	actorID, key, kind, target, reason = strings.TrimSpace(actorID), strings.TrimSpace(key), strings.TrimSpace(kind), strings.TrimSpace(target), strings.TrimSpace(reason)
-	if s == nil || s.store == nil || actorID == "" || len(key) < 8 || len(key) > 256 || target == "" || len(target) > 256 || reason == "" || len(reason) > 512 || !validKind(kind) || !inputFits(kind, input) {
+	if s == nil || s.store == nil || actorID == "" || len(key) < 8 || len(key) > 256 || target == "" || len(target) > 256 || len(reason) > audit.MaxText || len(input.Note) > audit.MaxText {
 		return Result{}, ErrInvalid
+	}
+	core := validKind(kind)
+	var added Action
+	if core {
+		if reason == "" && events[kind].reason || !inputFits(kind, input) {
+			return Result{}, ErrInvalid
+		}
+	} else {
+		var known bool
+		if added, known = s.added[kind]; !known || reason == "" || !added.Fits(input) {
+			return Result{}, ErrInvalid
+		}
 	}
 	request, _ := json.Marshal(struct {
 		Kind, Target, Reason string
@@ -104,7 +143,7 @@ func (s *Service) Execute(ctx context.Context, actorID, key, kind, target, reaso
 			}
 			return err
 		}
-		if status != "active" || !allowed(role, kind) {
+		if status != "active" || core && !allowed(role, kind) || !core && role != "admin" {
 			return ErrForbidden
 		}
 		var oldHash, raw []byte
@@ -134,20 +173,12 @@ func (s *Service) Execute(ctx context.Context, actorID, key, kind, target, reaso
 			if err != nil {
 				return err
 			}
-		case "entitlement_grant", "entitlement_revoke":
-			if err = entitlementAction(ctx, tx, actorID, kind, target, reason, input, &result); err != nil {
-				return err
-			}
 		case "ip_block_add", "ip_block_remove":
 			if err = ipBlockAction(ctx, tx, actorID, kind, target, reason, input, &result); err != nil {
 				return err
 			}
-		case "plan_grant", "plan_revoke":
-			if err = grantAction(ctx, tx, kind, target, input, &result); err != nil {
-				return err
-			}
 		case "account_sessions_revoke":
-			if err = sessionsRevokeAction(ctx, tx, target, input.Revision, &result); err != nil {
+			if err = sessionsRevokeAction(ctx, tx, target, input.SessionID, input.Revision, &result); err != nil {
 				return err
 			}
 		case "team_ban", "team_unban":
@@ -172,10 +203,6 @@ func (s *Service) Execute(ctx context.Context, actorID, key, kind, target, reaso
 			if err = staffAction(ctx, tx, actorID, kind, target, input, &result); err != nil {
 				return err
 			}
-		case "relay_drain", "relay_resume":
-			if err = relayAction(ctx, tx, target, kind == "relay_drain", input.Revision, &result); err != nil {
-				return err
-			}
 		case "publication_block", "publication_unblock":
 			if err = s.publicationAction(ctx, tx, actorID, target, reason, kind == "publication_block", input, &result); err != nil {
 				return err
@@ -190,6 +217,10 @@ func (s *Service) Execute(ctx context.Context, actorID, key, kind, target, reaso
 				return mapTunnelError(transitionErr)
 			}
 			result = Result{ResourceID: record.Tunnel.ID, State: record.Tunnel.DesiredState, Version: record.Tunnel.Generation}
+		default:
+			if err = added.Run(ctx, tx, actorID, target, reason, input, &result); err != nil {
+				return err
+			}
 		}
 		receipt := result
 		receipt.SetupToken = ""
@@ -197,7 +228,24 @@ func (s *Service) Execute(ctx context.Context, actorID, key, kind, target, reaso
 		if _, err = tx.Exec(ctx, `INSERT INTO operator_actions(actor_user_id,idempotency_key,kind,target,request_hash,result) VALUES($1,$2,$3,$4,$5,$6)`, actorID, key, kind, target, hash[:], raw); err != nil {
 			return err
 		}
-		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actorID, ActorType: audit.ActorAdmin, EventType: "operator." + kind, ResourceType: resourceType(kind), ResourceID: auditResource(kind, target, result), IdempotencyKey: key, Metadata: auditMetadata(kind, reason, input, result)})
+		event := audit.Event{ActorUserID: actorID, ActorType: audit.ActorAdmin, EventType: events[kind].name, ResourceType: resourceType(kind), ResourceID: auditResource(kind, target, result),
+			TargetName: result.name, Targets: result.targets, IdempotencyKey: key, Note: input.Note, Metadata: auditMetadata(kind, input, result)}
+		if kind == "account_sessions_revoke" && input.SessionID != "" {
+			event.EventType = "user.session_ended"
+			event.Targets = []audit.Target{{Type: "session", ID: input.SessionID}}
+		}
+		if !core {
+			event.EventType, event.ResourceType, event.ResourceID = added.Event, added.Resource, target
+			if added.Metadata != nil {
+				maps.Copy(event.Metadata, added.Metadata(input, result))
+			}
+		}
+		if events[kind].sent {
+			event.Reason = reason
+		} else {
+			event.Note = reason
+		}
+		return s.audit.WriteTx(ctx, tx, event)
 	})
 	return result, err
 }
@@ -266,6 +314,9 @@ func sameOperatorError(current, sentinel error) bool {
 func operatorNoRowsOnly(err error) bool {
 	return operatorExpectedErrorOnly(err, pgx.ErrNoRows)
 }
+
+// NoRowsOnly is shared with the actions an edition adds: err says there is no row, and nothing else.
+var NoRowsOnly = operatorNoRowsOnly
 
 func accountAction(ctx context.Context, tx *db.Tx, actor, target string, ban bool, revision int64, out *Result) error {
 	if ban && actor == target {
@@ -338,8 +389,9 @@ func revokeUserAuthority(ctx context.Context, tx *db.Tx, target, reason string) 
 }
 
 // sessionsRevokeAction ends all of the account's sessions and tokens and leaves the account usable: it can sign
-// in again at once. The revision is the account's version, so a page that read an older state is refused.
-func sessionsRevokeAction(ctx context.Context, tx *db.Tx, target string, revision int64, out *Result) error {
+// in again at once. The revision is the account's version, so a page that read an older state is refused. With a session it
+// ends only that one: a browser, the app or pb (a machine's own login ends with the machine).
+func sessionsRevokeAction(ctx context.Context, tx *db.Tx, target, session string, revision int64, out *Result) error {
 	var status string
 	var version int64
 	if err := tx.QueryRow(ctx, `SELECT status,version FROM users WHERE id=$1 FOR UPDATE`, target).Scan(&status, &version); err != nil {
@@ -351,6 +403,10 @@ func sessionsRevokeAction(ctx context.Context, tx *db.Tx, target string, revisio
 	if (status != "active" && status != "suspended") || revision != version {
 		return ErrConflict
 	}
+	if session != "" {
+		*out = Result{ResourceID: target, State: status, Version: version}
+		return endSession(ctx, tx, target, session)
+	}
 	if err := revokeUserAuthority(ctx, tx, target, "operator_revoked"); err != nil {
 		return err
 	}
@@ -361,61 +417,62 @@ func sessionsRevokeAction(ctx context.Context, tx *db.Tx, target string, revisio
 	return nil
 }
 
-func relayAction(ctx context.Context, tx *db.Tx, target string, drain bool, revision int64, out *Result) error {
-	// Managed nodes have a configuration revision independent of runtime heartbeats.
-	// All their operator transitions go through that owner, avoiding competing CAS paths.
-	var managed bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM managed_node_authority WHERE node_id=$1)`, target).Scan(&managed); err != nil {
-		return err
-	}
-	if managed {
-		return ErrConflict
-	}
-
-	var state string
-	var version int64
-	var drained bool // offline with the drain's deadline still set: an operator drain whose grace ended
-	if err := tx.QueryRow(ctx, `SELECT state,version,state='offline' AND drain_deadline IS NOT NULL FROM control_tunnel_nodes WHERE id=$1 AND roles @> ARRAY['relay']::text[] FOR UPDATE`, target).Scan(&state, &version, &drained); err != nil {
-		if operatorNoRowsOnly(err) {
-			return ErrNotFound
-		}
-		return err
-	}
-	if revision != version {
-		return ErrConflict
-	}
-	wanted := "registered"
-	if drain {
-		wanted = "draining"
-	}
-	if state != wanted {
-		if drain && state != "ready" && state != "registered" {
-			return ErrConflict
-		}
-		if !drain && state != "draining" && !drained {
-			return ErrConflict
-		}
-		if _, err := tx.Exec(ctx, `UPDATE control_tunnel_nodes SET state=$2,ready=false,drain_deadline=CASE WHEN $2='draining' THEN now()+interval '30 seconds' ELSE NULL END,version=version+1,updated_at=now() WHERE id=$1`, target, wanted); err != nil {
+func endSession(ctx context.Context, tx *db.Tx, account, session string) error {
+	var ended int64
+	for _, statement := range []string{
+		`UPDATE sessions SET revoked_at=now(),workos_refresh_token_ciphertext=NULL,updated_at=now(),version=version+1 WHERE user_id=$1 AND id=$2 AND revoked_at IS NULL`,
+		`UPDATE cli_client_sessions SET state='revoked',revoked_at=now(),revocation_reason='operator_revoked',version=version+1 WHERE user_id=$1 AND id=$2 AND state='active' AND user_machine_id IS NULL`,
+	} {
+		done, err := tx.Exec(ctx, statement, account, session)
+		if err != nil {
 			return err
 		}
-		version++
+		ended += done.RowsAffected()
 	}
-	*out = Result{ResourceID: target, State: wanted, Version: version}
+	if ended == 0 {
+		return ErrNotFound
+	}
+	for _, statement := range []string{
+		`UPDATE cli_access_tokens SET revoked_at=coalesce(revoked_at,now()) WHERE cli_client_session_id=$1`,
+		`UPDATE cli_refresh_tokens SET state='revoked',revoked_at=coalesce(revoked_at,now()) WHERE cli_client_session_id=$1 AND state<>'revoked'`,
+	} {
+		if _, err := tx.Exec(ctx, statement, session); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
-func validKind(v string) bool {
-	switch v {
-	case "account_ban", "account_unban", "account_sessions_revoke", "plan_grant", "plan_revoke", "entitlement_grant", "entitlement_revoke", "ip_block_add", "ip_block_remove", "team_ban", "team_unban", "relay_drain", "relay_resume", "tunnel_disable", "tunnel_enable", "publication_block", "publication_unblock", "operator_create", "operator_disable", "operator_enable", "operator_mfa_reset", "operator_sessions_revoke":
-		return true
-	}
-	return false
+// events is what each kind of action is called in the audit log, whether the operator must say why, and whether the customer
+// is told: then the reason is what the mail says, and Input.Note is the operator's own.
+var events = map[string]struct {
+	name         string
+	reason, sent bool
+}{
+	"account_ban":              {"user.banned", true, true},
+	"account_unban":            {"user.unbanned", false, false},
+	"account_sessions_revoke":  {"user.signed_out_everywhere", true, false},
+	"ip_block_add":             {"ip.blocked", true, false},
+	"ip_block_remove":          {"ip.unblocked", false, false},
+	"team_ban":                 {"team.banned", true, true},
+	"team_unban":               {"team.unbanned", false, false},
+	"tunnel_disable":           {"tunnel.paused", true, false},
+	"tunnel_enable":            {"tunnel.resumed", false, false},
+	"publication_block":        {"hostname.blocked", true, true},
+	"publication_unblock":      {"hostname.unblocked", false, false},
+	"operator_create":          {"operator.invited", false, false},
+	"operator_disable":         {"operator.disabled", true, false},
+	"operator_enable":          {"operator.enabled", false, false},
+	"operator_mfa_reset":       {"operator.authenticator_reset", true, false},
+	"operator_sessions_revoke": {"operator.signed_out", true, false},
 }
+
+func validKind(v string) bool { return events[v].name != "" }
 func allowed(role, kind string) bool {
 	if isStaffKind(kind) {
 		return role == "admin"
 	}
-	if kind == "account_ban" || kind == "account_unban" || kind == "account_sessions_revoke" || isGrantKind(kind) || isEntitlementKind(kind) || isIPBlockKind(kind) || kind == "team_ban" || kind == "team_unban" {
+	if kind == "account_ban" || kind == "account_unban" || kind == "account_sessions_revoke" || isIPBlockKind(kind) || kind == "team_ban" || kind == "team_unban" {
 		return role == "admin"
 	}
 	return role == "admin" || role == "operations"
@@ -425,13 +482,10 @@ func resourceType(kind string) string {
 		return "operator_account"
 	}
 	if strings.HasPrefix(kind, "publication_") {
-		return "publication"
+		return "hostname"
 	}
 	if strings.HasPrefix(kind, "account_") {
 		return "account"
-	}
-	if isGrantKind(kind) || isEntitlementKind(kind) {
-		return "billing_workspace"
 	}
 	if isIPBlockKind(kind) {
 		return "ip_block"
@@ -439,10 +493,19 @@ func resourceType(kind string) string {
 	if strings.HasPrefix(kind, "team_") {
 		return "team"
 	}
-	if strings.HasPrefix(kind, "relay_") {
-		return "relay"
-	}
 	return "tunnel"
+}
+
+// auditMetadata is what the audit event says besides who, what and why.
+func auditMetadata(kind string, in Input, result Result) map[string]any {
+	metadata := map[string]any{"state": result.State, "version": result.Version}
+	if kind == "ip_block_add" {
+		metadata["ends_at"] = in.EndsAt
+	}
+	if kind == "account_ban" || kind == "team_ban" {
+		metadata["subscriptions"] = subscriptionsMode(in)
+	}
+	return metadata
 }
 func mapTeamError(err error) error {
 	switch {

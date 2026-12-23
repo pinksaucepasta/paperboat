@@ -47,7 +47,7 @@ VALUES($1,$2,1,'test',now(),1,'["192.0.2.20"]','verified',now(),now())`, host, "
 		f.service.nodes.mu.Lock()
 		delete(f.service.nodes.entries, f.account) // relayNodes caches per account
 		f.service.nodes.mu.Unlock()
-		rows, err := f.service.relayNodes(context.Background(), f.account, f.now)
+		rows, err := f.service.relayNodes(context.Background(), f.service.store.SQL(), f.account, f.now)
 		if err != nil {
 			t.Fatal(err)
 		}
