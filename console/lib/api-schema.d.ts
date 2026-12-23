@@ -12470,6 +12470,8 @@ export interface components {
             match_type: "exact" | "managed_exact" | "one_label_wildcard" | "catch_all";
             wildcard_suffix?: string;
             edge_endpoints: string[];
+            /** @description Where the server verified that a workspace's own edge answers; dialed before the host of edge_endpoints, which TLS verifies. Absent for Paperboat's edges. */
+            edge_address?: string;
             edge_carrier_server_spki_sha256: string;
             edge_carrier_server_certificate_chain_pem: string;
             /** Format: date-time */

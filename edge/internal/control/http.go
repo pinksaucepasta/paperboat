@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/capver"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
+	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 	"github.com/pinksaucepasta/paperboat/shared/strictjson"
@@ -196,6 +197,7 @@ const controlIdleConnTimeout = 90 * time.Second
 // controlTransport is the transport of every control request: HTTP/1.1 as before, with idle connections kept warm.
 func controlTransport(tlsConfig *tls.Config) *http.Transport {
 	return &http.Transport{
+		DialContext:         httptransport.DialIPv4First,
 		TLSClientConfig:     tlsConfig,
 		MaxIdleConns:        controlIdleConnsPerHost,
 		MaxIdleConnsPerHost: controlIdleConnsPerHost,

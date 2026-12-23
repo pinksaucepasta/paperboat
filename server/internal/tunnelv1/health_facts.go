@@ -153,7 +153,7 @@ func explainHealth(view HealthView, facts HealthFacts) HealthView {
 	if facts.RegionDown != "" {
 		view.Dimensions.Edge = HealthDimension{Status: "down", Code: "region_down"}
 		return set("region_down", "The region "+facts.RegionDown+" is down, so this tunnel's TCP and UDP ports can't be reached.",
-			"The tunnel comes back by itself, at the same address, when an edge of the region does.", true)
+			"The tunnel comes back by itself, with the same port, when an edge of the region does. If the edge is your own, check that it is on and that its ports are open to the internet (`pbh doctor`).", true)
 	}
 	if facts.AddressPending {
 		view.Dimensions.Edge = HealthDimension{Status: "unknown", Code: "address_pending"}

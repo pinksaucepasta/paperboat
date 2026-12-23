@@ -132,15 +132,8 @@ func (c *policyCache) shared(key string, now time.Time) *policyDoc {
 func (c *policyCache) put(endpoint string, d *policyDoc, start uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.listening || c.seq-start >= recentNotices {
+	if !c.listening || c.noticedLocked(start, d.keys) {
 		return
-	}
-	for seq := start + 1; seq <= c.seq; seq++ {
-		if n := c.recent[seq%recentNotices]; n.seq == seq {
-			if _, found := slices.BinarySearch(d.keys, n.key); found {
-				return
-			}
-		}
 	}
 	c.dropLocked(endpoint)
 	if len(c.docs) >= maxCachedPolicies {
@@ -156,6 +149,28 @@ func (c *policyCache) put(endpoint string, d *policyDoc, start uint64) {
 		}
 		c.byKey[k][endpoint] = struct{}{}
 	}
+}
+
+// noticedLocked reports whether a notification for one of keys (sorted) may have arrived after start.
+func (c *policyCache) noticedLocked(start uint64, keys []string) bool {
+	if c.seq-start >= recentNotices {
+		return true
+	}
+	for seq := start + 1; seq <= c.seq; seq++ {
+		if n := c.recent[seq%recentNotices]; n.seq == seq {
+			if _, found := slices.BinarySearch(keys, n.key); found {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// noticed is noticedLocked for one key; without a listener nothing is known, and the caller's own bound holds.
+func (c *policyCache) noticed(start uint64, key string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.listening && c.noticedLocked(start, []string{key})
 }
 
 func (c *policyCache) dropLocked(endpoint string) {

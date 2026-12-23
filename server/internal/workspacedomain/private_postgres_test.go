@@ -99,7 +99,7 @@ func TestPrivateDomainLifecycleOnPostgres(t *testing.T) {
 		t.Helper()
 		_, err := service.Check(teamCtx, owner, view.ID)
 		must(err)
-		must(worker.Run(ctx, 500))
+		must(runPass(ctx, worker))
 		items, err := workspaces.List(ctx, member)
 		must(err)
 		if len(items) != 2 || items[0].PrivateDomain != "" {
@@ -211,7 +211,7 @@ func TestPrivateDomainLifecycleOnPostgres(t *testing.T) {
 		t.Fatalf("taking a private domain in use = %v", err)
 	}
 	must(exec(`UPDATE paperboat.workspace_domains SET verification_attempts=7,dns_next_check_at=now()-interval '1 minute' WHERE id=$1`, view.ID))
-	must(worker.Run(ctx, 500))
+	must(runPass(ctx, worker))
 	if got, err := service.CheckPrivateName(ctx, "laptop."+host); err != nil || got {
 		t.Fatalf("a domain that failed for good = %v, %v", got, err)
 	}

@@ -222,6 +222,9 @@ func (g *guardServer) certificateAlias(conn controlConn, name, domain string) (s
 // prepareRoot loads the computer's root, or makes it on the first start.
 func prepareRoot(ctx context.Context, state string) (*splitdns.CA, error) {
 	directory := filepath.Join(state, "certificates", localRootName)
+	if info, err := os.Lstat(directory); err == nil && !info.IsDir() || err != nil && !os.IsNotExist(err) {
+		return nil, errors.New("unsafe local browser CA state; preserved")
+	}
 	if err := protectedDirectory(directory, 0700); err != nil {
 		return nil, err
 	}

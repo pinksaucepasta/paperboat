@@ -91,7 +91,7 @@ func (s *Service) VerifyIngress(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	result, err := s.database.SQL().ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes n SET public_ingress_ipv4=$3::inet,public_ingress_ipv6=$4::inet,public_ingress_verified_at=now() WHERE n.id=$1 AND n.process_epoch=$2 AND n.endpoint_host=$5 AND EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.id=$6 AND i.node_id=n.id AND i.state='active' AND i.runtime_hash=$7)`, node, epoch, v4, v6, host, id, digest(credential))
+	result, err := s.database.SQL().ExecContext(ctx, `UPDATE paperboat.control_tunnel_nodes n SET public_ingress_ipv4=$3::inet,public_ingress_ipv6=$4::inet,public_ingress_verified_at=now(),public_ingress_failed_at=NULL WHERE n.id=$1 AND n.process_epoch=$2 AND n.endpoint_host=$5 AND EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.id=$6 AND i.node_id=n.id AND i.state='active' AND i.runtime_hash=$7)`, node, epoch, v4, v6, host, id, digest(credential))
 	if err != nil {
 		return err
 	}

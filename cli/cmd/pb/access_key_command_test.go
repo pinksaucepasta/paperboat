@@ -67,8 +67,11 @@ func TestTunnelAccessKeyCommands(t *testing.T) {
 	if out, err := run("create", "web", "ci / nightly"); err != nil || !strings.Contains(out, "curl -H 'Paperboat-Access-Token: "+secret+"' https://web.example.test\n") || !strings.Contains(out, link) || strings.Join(writes, ",") != "create ci / nightly" {
 		t.Fatalf("create: %q %v %v", out, err, writes)
 	}
-	var created struct{ Secret, Webhook_URL string }
-	if out, err := run("create", "web", "again", "--json"); err != nil || json.Unmarshal([]byte(out), &created) != nil || created.Secret != secret || created.Webhook_URL != link {
+	var created struct {
+		Secret     string
+		WebhookURL string `json:"webhook_url"`
+	}
+	if out, err := run("create", "web", "again", "--json"); err != nil || json.Unmarshal([]byte(out), &created) != nil || created.Secret != secret || created.WebhookURL != link {
 		t.Fatalf("create --json: %q %v", out, err)
 	}
 	writes = nil
