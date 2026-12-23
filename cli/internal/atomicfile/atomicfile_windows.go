@@ -51,6 +51,8 @@ type Options struct {
 	// Windows does not have meaningful POSIX UID/GID ownership, so callers must
 	// leave OwnerUID and OwnerGID as -1 and use a security descriptor instead.
 	SecurityDescriptor string
+	// Volatile skips the disk flushes for a file its writer makes again after a power cut; see the Unix Options.
+	Volatile bool
 }
 
 // Write creates a same-directory temporary file with its final protected
@@ -102,8 +104,12 @@ func Write(path string, data []byte, options Options) (resultErr error) {
 	if _, err := temporary.Write(data); err != nil {
 		return &Error{Stage: StageWrite, Path: path, Err: err}
 	}
-	if err := temporary.Sync(); err != nil {
-		return &Error{Stage: StageWrite, Path: path, Err: err}
+	flags := uint32(windows.MOVEFILE_REPLACE_EXISTING)
+	if !options.Volatile {
+		flags |= windows.MOVEFILE_WRITE_THROUGH
+		if err := temporary.Sync(); err != nil {
+			return &Error{Stage: StageWrite, Path: path, Err: err}
+		}
 	}
 	closeErr := temporary.Close()
 	temporary = nil
@@ -118,20 +124,32 @@ func Write(path string, data []byte, options Options) (resultErr error) {
 	if err != nil {
 		return &Error{Stage: StageReplace, Path: path, Err: err}
 	}
-	if err := replaceRetrying(from, to); err != nil {
+	if err := replaceRetrying(from, to, flags); err != nil {
 		return &Error{Stage: StageReplace, Path: path, Err: err}
 	}
 	published = true
 	return nil
 }
 
+// Flush puts a file written with Volatile on the disk as it is now. A file that is gone needs none.
+func Flush(path string) error {
+	file, err := os.OpenFile(path, os.O_RDWR, 0) // FlushFileBuffers needs write access
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return errors.Join(file.Sync(), file.Close())
+}
+
 // replaceRetrying survives a reader (a scanner, an indexer, another pb process) holding the destination for a moment:
 // Windows reports that as access denied or a sharing violation. Same bound as the other Windows file replacements
 // (updated/activation_windows.go retryWindowsFileOperation, machineguard/server_windows.go).
-func replaceRetrying(from, to *uint16) error {
+func replaceRetrying(from, to *uint16, flags uint32) error {
 	deadline := time.Now().Add(replaceRetryBudget)
 	for {
-		err := windows.MoveFileEx(from, to, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
+		err := windows.MoveFileEx(from, to, flags)
 		busy := errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_LOCK_VIOLATION)
 		if err == nil || !busy || time.Now().After(deadline) {
 			return err

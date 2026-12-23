@@ -3,6 +3,7 @@
 package atomicfile
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -65,5 +66,24 @@ func TestWriteTransfersTrustedCreationOwnerToSystemBeforeReplacement(t *testing.
 	}
 	if !windowssecurity.ProtectedDACLMatches(path, descriptor) {
 		t.Fatal("atomic replacement did not retain the explicit protected DACL")
+	}
+}
+
+func TestVolatileWriteIsReplacedAndFlushed(t *testing.T) {
+	directory := t.TempDir()
+	path := filepath.Join(directory, "state.json")
+	for _, content := range []string{"first", "second"} {
+		if err := Write(path, []byte(content), Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true}); err != nil {
+			t.Fatal(err)
+		}
+		if data, err := os.ReadFile(path); err != nil || string(data) != content {
+			t.Fatalf("%q %v", data, err)
+		}
+		if err := errors.Join(Flush(path), Flush(filepath.Join(directory, "gone"))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if entries, err := os.ReadDir(directory); err != nil || len(entries) != 1 {
+		t.Fatalf("left %v %v", entries, err)
 	}
 }
