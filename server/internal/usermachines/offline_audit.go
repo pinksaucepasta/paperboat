@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
@@ -185,7 +186,7 @@ FOR NO KEY UPDATE`, machineID, installationGeneration).Scan(&current)
 				if !known[actor] {
 					actor, actorType = "", audit.ActorSystem
 				}
-				if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: actorType, EventType: "machine." + e.Kind, Result: audit.ResultSuccess,
+				if err := s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: actorType, EventType: strings.Replace(e.Kind, "_", ".", 1), Result: audit.ResultSuccess,
 					ResourceType: "user_machine", ResourceID: machineID, IdempotencyKey: key, Metadata: recordingAuditMetadata(e, installationGeneration)}); err != nil {
 					return err
 				}

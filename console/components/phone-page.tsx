@@ -6,7 +6,7 @@ import { phoneSystem, waitingFiles, type PhoneMachine } from "@/lib/phones"
 import { formatBytes } from "@/lib/format"
 import { useShellState } from "@/lib/use-shell-state"
 import { PhoneDot, RemovePhone, useRenamePhone } from "@/components/phone-rows"
-import { Detail } from "@/components/machine-overview"
+import { Detail } from "@/components/detail"
 import { DeviceIcon } from "@/components/device-icon"
 import { SendFilesButton } from "@/components/files/file-dialogs"
 import { InfoTip } from "@/components/info-tip"
@@ -15,6 +15,7 @@ import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ErrorMessage } from "@/components/error-reference"
+import { PageTitle } from "@/components/page-main"
 
 function Details({ children }: { children: React.ReactNode }) {
   return (
@@ -101,7 +102,7 @@ function PhoneTitle({ phone }: { phone: PhoneMachine }) {
     return (
       <div className="group/title flex min-w-0 items-center gap-1">
         <DeviceIcon type={phone.device_type} className="mr-1 size-6" />
-        <h1 className="min-w-0 font-heading text-2xl font-semibold tracking-tight wrap-anywhere">{phone.alias}</h1>
+        <PageTitle>{phone.alias}</PageTitle>
         <PhoneDot phone={phone} letters={/^[a-z]/.test(phone.alias) ? "small" : undefined} className="ml-1.5 text-2xl" />
         <Button
           variant="ghost"

@@ -3,30 +3,24 @@ package servercmd
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/app"
-	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
-	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/mintwithdrawal"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
-	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/shared/logging"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -69,6 +63,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runSchema(args[2:], stdout, stderr)
 	case "admin":
 		return runAdmin(args[2:], stdout, stderr)
+	case "maintenance":
+		return runMaintenance(args[2:], stdout, stderr)
 	case "enroll-node":
 		return runEnrollNode(args[2:], stdout, stderr)
 	case "help", "-h", "--help":
@@ -79,7 +75,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}
 }
 
-const adminUsage = "usage: paperboat-server admin usage-key provision [flags] | admin mint-key withdraw [flags] | admin operator-setup-token [-config path]"
+const adminUsage = "usage: paperboat-server admin mint-key withdraw [flags] | admin operator-setup-token [-config path]"
 
 // runAdminWithdrawMintKey takes a mint signing key out of service on every running server (F21-08).
 func runAdminWithdrawMintKey(args []string, stdout, stderr io.Writer) error {
@@ -122,8 +118,6 @@ func runAdmin(args []string, stdout, stderr io.Writer) error {
 		return errors.New(adminUsage)
 	}
 	switch args[0] + " " + args[1] {
-	case "usage-key provision":
-		return runAdminProvisionUsageKey(args[2:], stdout, stderr)
 	case "mint-key withdraw":
 		return runAdminWithdrawMintKey(args[2:], stdout, stderr)
 	default:
@@ -151,56 +145,6 @@ func runAdminOperatorSetupToken(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	_, err = fmt.Fprintln(stdout, token)
-	return err
-}
-
-func runAdminProvisionUsageKey(args []string, stdout, stderr io.Writer) error {
-	fs := flag.NewFlagSet("admin usage-key provision", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	configPath := fs.String("config", "", "path to JSON config file")
-	actorID := fs.String("actor-user-id", "", "administrator user ID")
-	idempotencyKey := fs.String("idempotency-key", "", "unique operation key")
-	keyID := fs.String("key-id", "", "usage signing key ID")
-	nodeID := fs.String("edge-node-id", "", "edge node ID")
-	publicKeyValue := fs.String("public-key", "", "base64url Ed25519 public key")
-	notBeforeValue := fs.String("not-before", "", "RFC3339 validity start")
-	expiresAtValue := fs.String("expires-at", "", "RFC3339 validity end")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if fs.NArg() != 0 {
-		return errors.New("admin usage-key provision does not accept positional arguments")
-	}
-	publicKey, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(*publicKeyValue))
-	if err != nil {
-		return errors.New("public-key must be unpadded base64url")
-	}
-	notBefore, err := time.Parse(time.RFC3339, strings.TrimSpace(*notBeforeValue))
-	if err != nil {
-		return errors.New("not-before must be RFC3339")
-	}
-	expiresAt, err := time.Parse(time.RFC3339, strings.TrimSpace(*expiresAtValue))
-	if err != nil {
-		return errors.New("expires-at must be RFC3339")
-	}
-	cfg, err := loadConfig(*configPath)
-	if err != nil {
-		return err
-	}
-	if err := cfg.Validate(); err != nil {
-		return err
-	}
-	store, err := db.Open(cfg.Database)
-	if err != nil {
-		return err
-	}
-	defer store.Close()
-	service := controlplane.NewEdgeService(store, cfg.Secrets.EdgeControlCredential)
-	service.SetAuditWriter(audit.NewWriter(store))
-	if err := service.ProvisionUsageKey(context.Background(), strings.TrimSpace(*actorID), strings.TrimSpace(*idempotencyKey), strings.TrimSpace(*keyID), strings.TrimSpace(*nodeID), publicKey, notBefore.UTC(), expiresAt.UTC()); err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(stdout, "usage verification key %s provisioned for %s\n", strings.TrimSpace(*keyID), strings.TrimSpace(*nodeID))
 	return err
 }
 
@@ -341,18 +285,8 @@ func runServe(args []string, stdout, stderr io.Writer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	var receiptSender teaminbox.ReceiptSender
-	if cfg.Notifications.ReceiptEmailEndpoint != "" {
-		receiptSender, err = teaminbox.NewHTTPReceiptSender(cfg.Notifications.ReceiptEmailEndpoint, cfg.Secrets.ReceiptEmailToken, cfg.Notifications.ReceiptEmailFrom, &http.Client{Timeout: cfg.HTTP.RequestTimeout})
-		if err != nil {
-			return fmt.Errorf("configure receipt email delivery: %w", err)
-		}
-	}
-	server, err := app.New(app.Options{
-		Config:             cfg,
-		Edition:            edition,
-		Logger:             logger,
-		ReceiptEmailSender: receiptSender,
+	server, err := app.StartInMaintenance(ctx, cfg, logger, func() (*app.App, error) {
+		return app.New(app.Options{Config: cfg, Edition: edition, Logger: logger})
 	})
 	if err != nil {
 		return err
@@ -372,8 +306,9 @@ Usage:
   paperboat-server migrate [--pre-deploy] [-config path]
   paperboat-server db-role-defaults [-config path]
   paperboat-server schema [-config path]
-  paperboat-server admin usage-key provision [flags]
+  paperboat-server admin mint-key withdraw [flags]
   paperboat-server admin operator-setup-token [-config path]
+  paperboat-server maintenance on|off|status [-text TEXT] [-until TIME] [-config path]
   paperboat-server enroll-node -region R -instance slot-NN -host H -config-out PATH
 `)
 }

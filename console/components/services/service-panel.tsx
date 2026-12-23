@@ -32,13 +32,13 @@ import {
 } from "@/lib/services"
 import { sshName } from "@/lib/ssh-names"
 import { useTimeFormat } from "@/lib/use-time-format"
-import { CommandBlock } from "@/components/add-machine-dialog"
+import { CommandBlock } from "@/components/command-block"
 import { CopyRow, CopyText } from "@/components/copy-button"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { ListPager } from "@/components/list-pager"
 import { SearchField } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
-import { StatusDot } from "@/components/machine-status"
+import { StatusDot } from "@/components/status-dot"
 import { PanelSection } from "@/components/services/panel-section"
 import type { PublishDraft } from "@/components/services/publish-dialog"
 import { typeLabels } from "@/components/services/service-types"
@@ -371,7 +371,7 @@ function Access({ service, denied }: { service: Service; denied?: boolean }) {
         )}
       </div>
       <p className="text-xs text-muted-foreground">
-        {who} published it on {date(service.created_at, "day")}
+        {team ? `${who} published it on` : "Published on"} {date(service.created_at, "day")}
       </p>
     </PanelSection>
   )

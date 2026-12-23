@@ -64,6 +64,9 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 				if !decodeStrictJSON(w, r, &in) {
 					return
 				}
+				if !tokenTeamAction(w, r, in.Action) {
+					return
+				}
 				out, err = service.Mutate(r.Context(), account, team, in)
 			case "invite":
 				var in teams.InviteRequest

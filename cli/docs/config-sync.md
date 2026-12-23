@@ -135,9 +135,11 @@ A private recovery journal restores interrupted writes before proceeding. Unrela
 managed files can continue while a conflicting file remains unchanged. Arbitrary local
 files do not become visible atomically to other applications.
 
-Team defaults select bootstrap repository metadata, not approved machine paths. A member
-uses their own provider access to adopt a team default, then applies the machine/shared
-files before sync can activate. Personal repository choices take precedence.
+A team's owners and admins can connect GitHub repositories for the team on the console's Config
+sync page. A `config_sync` rule in the team's access policy gives one to machines: they read it
+through the team's GitHub connection, so their owners need no GitHub, and nothing is written to it.
+A machine's own choice comes first unless the rule says `"allow_other_repository": false`; then
+`pb config sync apply --repository` is refused with `repository_not_allowed`.
 
 ## Custom Git repositories
 

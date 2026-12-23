@@ -197,14 +197,24 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 	}
 	switch args[0] {
 	case "check-host":
-		if len(args) != 1 {
-			return usage("check-host accepts no arguments")
+		fs := flag.NewFlagSet("check-host", flag.ContinueOnError)
+		addJoinFlags(fs)
+		if done, err := parseFlags(fs, args[1:], out); done {
+			return err
+		}
+		if fs.NArg() != 0 {
+			return usage("unexpected check-host arguments")
 		}
 		if err := containers.CheckHost(); err != nil {
 			return fmt.Errorf("%w: %w", commandError("unsupported self-host operating system"), err)
 		}
 		fmt.Fprintln(out, "Supported self-host operating system and architecture.")
-		return nil
+		joiner, err := joinerFromFlags(fs)
+		if err != nil || joiner == nil {
+			return err
+		}
+		_, err = joiner.Target(ctx) // an install line that cannot be used changes nothing here
+		return joinError(err)
 	case "version", "--version":
 		fmt.Fprintln(out, versionLine())
 		return nil
@@ -231,7 +241,7 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "Claim address: %s\nSelf-host code: %s\nExpires: %s\nPaste the address and code into Dashboard > Network > Add self-hosted node.\n", address, code, expires.UTC().Format(time.RFC3339))
+		fmt.Fprintf(out, "Claim address: %s\nSelf-host code: %s\nExpires: %s\nPaste the address and code into the admin panel, Enrol a node.\n", address, code, expires.UTC().Format(time.RFC3339))
 		return nil
 	case "serve":
 		fs := flag.NewFlagSet("serve", flag.ContinueOnError)
@@ -295,6 +305,7 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 	fs.Bool("browser-access", true, "let browsers sign in to private tunnels through the console (on by default for a new install; turn off with --browser-access=false; an existing install keeps its setting)")
 	fs.String("control-ca", "", "CA certificate file for a private control plane (default: public roots)")
 	addSentryFlags(fs)
+	addJoinFlags(fs)
 	dir := fs.String("state-dir", defaultState, "protected installation directory")
 	noService := fs.Bool("no-service", false, "initialize without systemd (isolated testing)")
 	relayImage := fs.String("relay-image", defaultRelayImage, "configured relay container image")
@@ -305,8 +316,7 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 	if fs.NArg() != 0 {
 		return usage("unexpected install arguments")
 	}
-	enable, err := selectedMode(fs)
-	if err != nil {
+	if _, err := selectedMode(fs); err != nil {
 		return err
 	}
 	if err := containers.CheckHost(); err != nil {
@@ -327,6 +337,19 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 		}
 	}
 	sentry, err := sentryFromFlags(fs)
+	if err != nil {
+		return err
+	}
+	joiner, err := joinerFromFlags(fs)
+	if err != nil {
+		return err
+	}
+	if joiner != nil {
+		if err := prepareJoin(ctx, joiner, fs, *dir); err != nil {
+			return err
+		}
+	}
+	enable, err := selectedMode(fs)
 	if err != nil {
 		return err
 	}
@@ -419,6 +442,9 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 		fmt.Fprintln(out, "Paperboat self-host service installed; existing ownership and runtime configuration preserved.")
 		return nil
 	}
+	if joiner != nil {
+		return completeJoin(ctx, joiner, *dir, out)
+	}
 	fmt.Fprintln(out, "Paperboat self-host installed. No account or workspace is assigned yet.")
 	return run(ctx, []string{"selfhost", "code", "--state-dir", *dir}, out)
 }
@@ -430,8 +456,9 @@ func serve(ctx context.Context, dir string, out io.Writer, observe func(context.
 		return containers.ServeServer(ctx, dir, out)
 	}
 	reapplyHostFirewall(ctx, execCommander, defaultHostPaths(dir), out)
-	go updateLoop(ctx, dir, out)
-	err := containers.Serve(ctx, dir, version, out, observe)
+	roles := make(chan struct{}, 1)
+	go updateLoop(ctx, dir, out, roles)
+	err := containers.Serve(ctx, dir, version, out, roles, observe)
 	if errors.Is(err, syscall.EADDRINUSE) {
 		if c, readErr := selfhost.ReadConfig(dir); readErr == nil {
 			return claimListenError(c.Listen, err)

@@ -9,6 +9,7 @@ import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), ".."))
+const shared = join(root, "../packages/ui")
 const exts = [".ts", ".tsx", ".js", ".jsx", ".mjs"]
 const useClient = /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*["']use client["']/
 const importPattern = /import\s+((?:type\s+)?)([\s\S]*?)\s+from\s+["']([^"']+)["']/g
@@ -23,9 +24,9 @@ const sourceFiles = (dir) =>
 const isFile = (path) => existsSync(path) && statSync(path).isFile()
 
 function resolveModule(from, spec) {
-  const base = spec.startsWith("@/") ? join(root, spec.slice(2)) : spec.startsWith(".") ? resolve(dirname(from), spec) : null
-  if (!base) return null
-  const candidates = [base, ...exts.map((ext) => base + ext), ...exts.map((ext) => join(base, "index" + ext))]
+  // `@/` is this app, then the shared package, as in tsconfig.json.
+  const bases = spec.startsWith("@/") ? [root, shared].map((dir) => join(dir, spec.slice(2))) : spec.startsWith(".") ? [resolve(dirname(from), spec)] : []
+  const candidates = bases.flatMap((base) => [base, ...exts.map((ext) => base + ext), ...exts.map((ext) => join(base, "index" + ext))])
   return candidates.find(isFile) ?? null
 }
 

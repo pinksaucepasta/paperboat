@@ -44,19 +44,6 @@ func registerOperatorInfrastructure(mux *http.ServeMux, opts Options) {
 			writeJSON(w, 200, SuccessResponse{Data: out})
 		})))
 	}
-	mux.Handle("GET /v1/admin/publications", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		limit, ok := operatorPageLimit(w, r, 100)
-		if !ok {
-			return
-		}
-		p, _ := principalFromContext(r.Context())
-		out, err := service.ListPublicationBlocks(r.Context(), p.User.ID, r.URL.Query().Get("blocked"), r.URL.Query().Get("after"), limit)
-		if err != nil {
-			operatorInfrastructureError(w, r, err)
-			return
-		}
-		writeJSON(w, 200, SuccessResponse{Data: out})
-	})))
 	for _, action := range []string{"create", "update", "enable", "disable", "replace"} {
 		mux.Handle("POST /v1/admin/regions/{region_id}/"+action, operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var in operatorRegionInput

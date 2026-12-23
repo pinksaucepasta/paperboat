@@ -130,7 +130,7 @@ func installationFeed(dir string) (releaseFeed, error) {
 	}
 	node, err := containers.OpenUpdateNode(dir)
 	if err != nil {
-		return releaseFeed{}, withMessage("this node is not claimed yet: claim it in Dashboard > Network (pbh selfhost code prints the code), then run pbh update again", err)
+		return releaseFeed{}, withMessage("this node is not claimed yet: add it in the console first (Network, your region, Add server), then run pbh update again", err)
 	}
 	return nodeFeed(node), nil
 }
@@ -375,9 +375,39 @@ func managedUsage(dir string, sampler *nodemetrics.HostSampler, out io.Writer) *
 	return &usage
 }
 
-// updateLoop is pbh's check-in: every minute it reports its version and starts an update an operator asked for.
+// followRun runs what the owner of this server chose in the console (roles wakes the supervisor), and does this host's part of a
+// port check that is asked for.
+func followRun(ctx context.Context, dir string, node *containers.UpdateNode, run containers.ServerRun, roles chan<- struct{}, out io.Writer) {
+	changed, err := selfhost.SetRoles(dir, run.Tunnels, run.Relay)
+	if err != nil {
+		fmt.Fprintf(out, "changing what this server runs failed; trying again in a minute: %s\n", err)
+	}
+	if changed {
+		fmt.Fprintf(out, "this server now runs: tunnels %s, relay %s\n", onOff(run.Tunnels), onOff(run.Relay))
+		select {
+		case roles <- struct{}{}:
+		default:
+		}
+	}
+	if !run.CheckPorts {
+		return
+	}
+	if err := reportPorts(ctx, dir, node, run.Tunnels); err != nil {
+		fmt.Fprintf(out, "port check failed: %s\n", shown(err))
+	}
+}
+
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
+}
+
+// updateLoop is pbh's check-in: every minute it reports its version, starts an update an operator asked for and follows
+// what its owner wants it to run.
 // No inbound connection: the node asks. An update that stopped (pbh restarted, the host rebooted) is reported failed.
-func updateLoop(ctx context.Context, dir string, out io.Writer) {
+func updateLoop(ctx context.Context, dir string, out io.Writer, roles chan<- struct{}) {
 	timer := time.NewTimer(30 * time.Second)
 	defer timer.Stop()
 	var failures checkFailures
@@ -391,14 +421,19 @@ func updateLoop(ctx context.Context, dir string, out io.Writer) {
 		timer.Reset(time.Minute)
 		node, err := containers.OpenUpdateNode(dir)
 		if err != nil {
-			continue // not claimed yet
+			timer.Reset(5 * time.Second) // not claimed yet: whoever is adding it is waiting for its first report
+			continue
 		}
 		check, cancel := context.WithTimeout(ctx, 15*time.Second)
-		request, err := node.Check(check, version, managedUsage(dir, &sampler, out))
+		answer, err := node.Check(check, version, managedUsage(dir, &sampler, out))
 		cancel()
 		if err != nil && failures.due(err, time.Now()) {
 			fmt.Fprintf(out, "update check failed: %s\n", shown(err))
 		}
+		if err == nil && answer.Run != nil {
+			followRun(ctx, dir, node, *answer.Run, roles, out)
+		}
+		request := answer.Update
 		if err != nil || request == nil {
 			continue
 		}

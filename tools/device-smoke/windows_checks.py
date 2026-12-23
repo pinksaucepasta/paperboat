@@ -49,6 +49,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+from urllib.parse import urlsplit
 
 import dev_targets
 import install_path
@@ -67,7 +68,7 @@ def checks(args):
     table = {
         'account-inventory': (['account_inventory.py'], []),
         'command-rows': (['command_rows.py', args.machine, '--peer', args.peer], ['--machine', '--peer']),
-        'team-commands': (['team_commands.py', '--team', team], ['--team']),
+        'team-commands': (['team_commands.py', '--team', team, '--mail-domain', urlsplit(os.environ.get('SMOKE_MAIL_URL', '')).hostname or ''], ['--team', 'SMOKE_MAIL_URL']),
         'team-machines': (['team_machines.py', team], ['--team']),
         'team-lifecycle': (['team_lifecycle.py', '--team', team], ['--team']),
         'team-roles': (['team_lifecycle.py', '--roles', '--team', team], ['--team']),
@@ -225,7 +226,7 @@ def checks(args):
     table['send-self'] = (['send_self.py', args.machine], ['--machine'])
     table['workspace-switch'] = (['workspace_lifecycle.py'], ['--empty_team'])  # PAPERBOAT_SMOKE_TEAM = --empty-team
     table['config-sync-lifecycle'] = (['config_sync_lifecycle.py', args.machine], ['--machine'])  # about 15 min
-    table['config-team-default'] = (['config_team_default.py', team, args.config_repository or ''], ['--team', '--config_repository'])
+    table['config-team-rule'] = (['config_team_rule.py', team], ['--team'])
     # Logs the device out and in again; the link is approved here in headless Chromium with the stored console session.
     table['auth-lifecycle'] = (['auth_lifecycle_approved.py', 'windows', peer], ['--peer', 'STATE', 'PW_CHROMIUM'])
     return table
@@ -308,7 +309,7 @@ def verdict(returncode, stdout):
         if isinstance(record, dict) and 'status' in record:
             statuses.append(record['status'])
     statuses += [line.split()[1] for line in stdout.splitlines() if line.startswith('RESULT ')]  # policy_team.py
-    # team_two_account.py, config_team_default.py and the policy checks print one `PASS name` / `FAIL name` line a step
+    # team_two_account.py, config_team_rule.py and the policy checks print one `PASS name` / `FAIL name` line a step
     statuses += [line[:4] for line in stdout.splitlines() if line.startswith(('PASS ', 'FAIL '))]
     return 'PASS' if returncode == 0 and statuses and set(statuses) == {'PASS'} else 'FAIL'
 
@@ -529,8 +530,6 @@ def build_parser():
     parser.add_argument('--suspend-cmd', help='team-suspension: controller command that runs SQL from stdin on the server database')
     parser.add_argument('--sso-team', help='team-identity-commands: a team the device account owns, with SSO and a directory group')
     parser.add_argument('--empty-team', help='workspace-switch: a team of the device account without machines')
-    parser.add_argument('--config-repository', default=dev_targets.smoke_value('SMOKE_CONFIG_REPO'),
-                        help='config-team-default: a GitHub config repository connected to the account (default: SMOKE_CONFIG_REPO)')
     parser.add_argument('--pair-repo-shell', help='config-sync-pair: shell prefix of the host that serves the repository')
     parser.add_argument('--pair-repo-addr', help='config-sync-pair: that host as the controller and the peer reach it')
     parser.add_argument('--pair-peer-shell', help='config-sync-pair: shell prefix of the Unix peer')

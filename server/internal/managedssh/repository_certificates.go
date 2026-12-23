@@ -156,7 +156,7 @@ func (r *SQLRepository) RotateUserCA(ctx context.Context, request RotateUserCARe
 			return err
 		}
 		if step != "" {
-			if err := r.audit.WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorAdmin, EventType: "managed_ssh.user_ca_rotation", ResourceType: "managed_ssh_user_ca", ResourceID: request.AccountID, Metadata: map[string]any{"step": step}}); err != nil {
+			if err := r.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: request.OperatorID, ActorType: audit.ActorAdmin, EventType: "ssh.user_key_rotated", ResourceType: "account", ResourceID: request.AccountID, Metadata: map[string]any{"step": step}}); err != nil {
 				return err
 			}
 			// The account's hosts fetch the set they trust now: a pending CA signs once CAPropagation has passed.

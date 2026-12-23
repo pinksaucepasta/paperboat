@@ -15,6 +15,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	edgetelemetry "github.com/pinksaucepasta/paperboat/edge/internal/telemetry"
+	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
 	"github.com/pinksaucepasta/paperboat/shared/carriertunnel"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
@@ -145,6 +146,35 @@ func serveRelayTunnel(ctx context.Context, conn net.Conn, address string, note f
 	_ = relay.SetWriteDeadline(time.Time{})
 	note("relay", "opened")
 	splice(ctx, conn, relay)
+}
+
+// ownRelay carries a machine that asks public 443 for this node's relay (nodemesh.RelayWSSALPN) to it: how a workspace's own
+// server, which has no tunnel name, is reached where only 443 gets out. nil on Paperboat's nodes, which have the tunnel.
+func ownRelay(selfHosted bool, metrics *sharedmetrics.Metrics) func(context.Context, net.Conn) {
+	if !selfHosted {
+		return nil
+	}
+	note := func(target, outcome string) {
+		_ = metrics.IncCounter(edgetelemetry.MetricCarrierTunnel, sharedmetrics.Labels{"target": target, "outcome": outcome})
+	}
+	// Bounded like the carrier tunnel.
+	addresses, open := addrlimit.NewInFlight(carriertunnel.DefaultMaxPerAddress), make(chan struct{}, carriertunnel.DefaultMaxTotal)
+	return func(ctx context.Context, conn net.Conn) {
+		release, ok := addresses.Admit(remoteHost(conn.RemoteAddr().String()), false)
+		if !ok {
+			note("none", "address_limit")
+			return
+		}
+		defer release()
+		select {
+		case open <- struct{}{}:
+			defer func() { <-open }()
+		default:
+			note("none", "limit")
+			return
+		}
+		serveRelayTunnel(ctx, conn, relayTunnelAddress, note)
+	}
 }
 
 // splice copies both ways until both directions end; one side's EOF half-closes the other's write side, so the inner

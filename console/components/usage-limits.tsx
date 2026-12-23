@@ -2,8 +2,6 @@
 
 import {
   AppleLogoIcon,
-  ArrowDownIcon,
-  ArrowUpIcon,
   CaretDownIcon,
   CaretRightIcon,
   DeviceMobileIcon,
@@ -13,8 +11,8 @@ import {
 } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useApiQuery, machineSummaryQuery, trafficBreakdown, useWorkspace, type MachineSummary, type Usage } from "@/lib/api"
-import { billingQuery, fairUse, formatCount, formatSpeed, type BillingWorkspace } from "@/lib/billing"
-import { formatBytes } from "@/lib/format"
+import { billingQuery, fairUse, formatSpeed, type BillingWorkspace } from "@/lib/billing"
+import { formatBytes, formatCount } from "@/lib/format"
 import { filterKeys, parseQuery, withFilter, type FilterKey } from "@/lib/machine-filter"
 import { cn } from "@/lib/utils"
 import {
@@ -30,7 +28,8 @@ import { useTimeFormat } from "@/lib/use-time-format"
 import { useShellState } from "@/lib/use-shell-state"
 import { StripedPanel } from "@/components/striped-panel"
 import { AllowanceBar, AllowanceLegend, allowanceLoading, useHostedSplit } from "@/components/usage/allowance"
-import { bucketsOf, namedPaths, PathName, TrafficChart, TrafficChartFrame, useTraffic } from "@/components/usage/traffic"
+import { BarChartFrame } from "@/components/bar-chart"
+import { bucketsOf, namedPaths, PathName, TrafficChart, useTraffic } from "@/components/usage/traffic"
 import { LoadError } from "@/components/load-error"
 import { loadState } from "@/lib/load-state"
 
@@ -143,9 +142,7 @@ function Machines({ summary }: { summary?: MachineSummary }) {
         {state("offline", (summary?.total ?? 0) - online, "bg-muted-foreground/40")}
       </div>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:gap-x-4" data-machine-platforms>
-        {systems
-          .filter(({ key }) => key !== "android" || counts.android > 0)
-          .map(({ key, name, icon: SystemIcon }) => (
+        {systems.map(({ key, name, icon: SystemIcon }) => (
             <button key={key} aria-label={`${name}: ${counts[key] ?? 0}`} {...filter("os", key, counts[key] ?? 0, name)}>
               <span className="flex items-center gap-1">
                 <SystemIcon weight="fill" className="size-4" />
@@ -256,17 +253,13 @@ function IncludedSkeleton() {
 const amount = (bytes: number | undefined) =>
   bytes === undefined ? <Placeholder className="h-2.5 w-11" /> : <span className="text-foreground">{formatBytes(bytes)}</span>
 
-/** Upload and download, beside the period. */
+/** What the machines sent and received, beside the period: download is what others get from them, so it is what they sent. */
 function Ways({ usage }: { usage?: Usage }) {
   const traffic = usage && trafficBreakdown(usage.totals, "all")
   return (
     <span className="mr-auto ml-3 flex gap-3 whitespace-nowrap max-xl:hidden">
-      <span className="flex items-center gap-1">
-        <ArrowUpIcon className="size-3" aria-label="Up" /> {amount(traffic?.upload)}
-      </span>
-      <span className="flex items-center gap-1">
-        <ArrowDownIcon className="size-3" aria-label="Down" /> {amount(traffic?.download)}
-      </span>
+      <span className="flex items-center gap-1">Sent {amount(traffic?.download)}</span>
+      <span className="flex items-center gap-1">Received {amount(traffic?.upload)}</span>
     </span>
   )
 }
@@ -292,7 +285,7 @@ function Bandwidth({ usage, stale }: { usage?: Usage; stale?: boolean }) {
         {usage ? (
           <TrafficChart buckets={bucketsOf(usage, "all")} className="h-17" />
         ) : (
-          <TrafficChartFrame className="h-17" />
+          <BarChartFrame className="h-17" />
         )}
       </div>
     </div>

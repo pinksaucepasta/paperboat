@@ -22,10 +22,13 @@ func (s *Service) Since(ctx context.Context, ws string, after int64, limit int, 
 		// The database's clock wrote created_at; packed events settled long ago.
 		r.Filter(`created_at<now()-make_interval(secs=>?)`, settle.Seconds(), func(*audit.Head) bool { return true })
 		events, err := r.PageTx(ctx, tx, limit)
+		if err != nil {
+			return err
+		}
 		for _, e := range events {
 			out = append(out, view(e, ws))
 		}
-		return err
+		return NameUsersTx(ctx, tx, out)
 	})
 	return out, err
 }

@@ -50,6 +50,14 @@ func TestMenuForEveryState(t *testing.T) {
 	}
 }
 
+// Maintenance is the menu's state line, whole and narrow, without the look of an error.
+func TestMaintenanceIsAState(t *testing.T) {
+	menu := Build(DemoStates()["maintenance"])
+	if menu.Icon != IconConnecting || menu.Items[0].Subtitle != "Paperboat is under maintenance." || menu.Items[1].Title != "We expect to be back around 14:30." {
+		t.Fatalf("menu = %q", menu.Text())
+	}
+}
+
 func findItem(items []Item, id string) (Item, bool) {
 	for _, item := range items {
 		if item.ID == id {

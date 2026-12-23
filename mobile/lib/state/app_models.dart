@@ -246,6 +246,8 @@ class AppModels {
         session.setUpdateRequired(true);
       case final NetworkEvent e:
         session.setOnline(e.online);
+      case final MaintenanceEvent e:
+        session.setMaintenance(e);
       case final DataChangedEvent e:
         if (e.kinds.contains('machines')) {
           unawaited(machines.load(silent: true));

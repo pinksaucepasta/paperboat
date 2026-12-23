@@ -13,7 +13,7 @@ type Provider struct {
 func ThirdParty() []Provider {
 	return []Provider{
 		{"GitHub App and OAuth", "App private key, OAuth client secret", "GitHub, Developer settings", "https://github.com/settings/apps"},
-		{"Resend", "API key", "Resend, API keys", "https://resend.com/api-keys"},
+		{"Mail server", "password of the mail account", "the mail service, then PAPERBOAT_SMTP_PASSWORD", ""},
 		{"Cloudflare and ACME", "DNS API token, ACME account key", "Cloudflare, My Profile, API tokens", "https://dash.cloudflare.com/profile/api-tokens"},
 		{"Diagnostics S3", "access key pair of the diagnostics bucket", "the object storage provider's access keys", ""},
 		{"GlitchTip", "API token, DSNs", "the GlitchTip web UI, Profile, Auth tokens", ""},

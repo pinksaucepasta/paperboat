@@ -1,7 +1,7 @@
 "use client"
 
 import { queryOptions } from "@tanstack/react-query"
-import { formatBytes } from "@/lib/format"
+import { formatBytes, formatCount } from "@/lib/format"
 import { queryKeys } from "@/lib/query-keys"
 import { api, idempotencyKey, type Data, type Schemas, type Workspace } from "@/lib/api"
 import type { components } from "@/lib/api-schema"
@@ -22,9 +22,6 @@ type ProductLimitKind =
 export type BillingWorkspace = components["schemas"]["BillingWorkspace"] & {
   limits: Partial<Record<ProductLimitKind, Limit & { min?: number }>>
 }
-
-/** "10,000": a cap or count, grouped the same way everywhere in billing text. */
-export const formatCount = (count: number) => count.toLocaleString("en-US")
 
 /** "2 of 10 seats used": seats bought and used, never the product's seat cap (an internal bound, not a plan fact). */
 export const seatsUsedLabel = (used: number, bought: number) => `${formatCount(used)} of ${formatCount(bought)} seats used`
@@ -210,7 +207,7 @@ export const currentPlanRows = (billing: BillingWorkspace) =>
 export function productRows({ plan, catalog_type }: BillingProduct) {
   if (!plan) return []
   const seat = catalog_type === "team_subscription" ? "/seat" : ""
-  return planRow(plan.allowance_bytes === null ? "Unlimited" : `${formatBytes(plan.allowance_bytes)}${seat}/month`, plan.relay_mbit, (kind) => {
+  return planRow(`${formatBytes(plan.allowance_bytes)}${seat}/month`, plan.relay_mbit, (kind) => {
     const limit = plan.limits[kind]
     return limit === null ? "Unlimited" : `${formatCount(limit)}${kind === "raw_tunnels" ? seat : ""}`
   })
