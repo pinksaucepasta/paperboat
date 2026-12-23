@@ -9,18 +9,19 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/testfixtures"
+	"github.com/pinksaucepasta/paperboat/shared/dnsrecords"
 )
 
 type routeDNS struct {
-	records map[string]testfixtures.Record
+	records map[string]dnsrecords.Record
 }
 
-func (d *routeDNS) Create(_ context.Context, _ string, r testfixtures.Record) (string, error) {
+func (d *routeDNS) Create(_ context.Context, _ string, r dnsrecords.Record) (string, error) {
 	id := strings.Repeat("a", 32)
 	d.records[id] = r
 	return id, nil
 }
-func (d *routeDNS) Get(_ context.Context, _, id string) (testfixtures.Record, bool, error) {
+func (d *routeDNS) Made(_ context.Context, _, id string) (dnsrecords.Record, bool, error) {
 	r, ok := d.records[id]
 	return r, ok, nil
 }
@@ -28,7 +29,7 @@ func (d *routeDNS) Delete(_ context.Context, _, id string) error { delete(d.reco
 
 func TestTestFixtureRoutesAreTokenGuardedAndConfined(t *testing.T) {
 	token := strings.Repeat("f", 40)
-	service, err := testfixtures.New(testfixtures.Config{Audit: audit.NewWriter(nil), Token: token, Domain: "smoke.example.test", ZoneID: "zone", DNS: &routeDNS{records: map[string]testfixtures.Record{}}})
+	service, err := testfixtures.New(testfixtures.Config{Audit: audit.NewWriter(nil), Token: token, Domain: "smoke.example.test", DNS: &routeDNS{records: map[string]dnsrecords.Record{}}})
 	if err != nil {
 		t.Fatal(err)
 	}

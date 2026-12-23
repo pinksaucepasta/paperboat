@@ -118,7 +118,7 @@ func parseCode(code string) ([]byte, string, error) {
 	}
 	return pin, parts[2], nil
 }
-func (s *Service) claimTarget(ctx context.Context, address string) (host, addressPort string, err error) {
+func (s *Service) claimTarget(ctx context.Context, address, scopeKind string) (host, addressPort string, err error) {
 	if address == "" || len(address) > 300 || strings.ContainsAny(address, "/@?#\\ ") {
 		return "", "", ErrInvalid
 	}
@@ -141,7 +141,7 @@ func (s *Service) claimTarget(ctx context.Context, address string) (host, addres
 		return "", "", ErrUnreachable
 	}
 	for _, ip := range ips {
-		if !s.ingressIP(ip) {
+		if !s.ingressIP(ip, scopeKind) {
 			return "", "", ErrInvalid
 		}
 	}
@@ -298,7 +298,7 @@ func (s *Service) inspect(ctx context.Context, actor string, in EnrollRequest, o
 	if e != nil {
 		return nil, e
 	}
-	host, address, e := s.claimTarget(ctx, in.Address)
+	host, address, e := s.claimTarget(ctx, in.Address, scope.Kind)
 	claimAddress := address
 	if s.DialAddress != nil {
 		address, e = s.DialAddress(ctx, in.Address)
@@ -326,7 +326,7 @@ func (s *Service) inspect(ctx context.Context, actor string, in EnrollRequest, o
 		return nil, e
 	}
 	inspection.Signature = sig
-	if inspection.Version != 1 || inspection.Nonce != nonce || !validLabel(inspection.Name, 80) || !s.validHost(inspection.EndpointHost) || len(inspection.Components) < 1 || len(inspection.Components) > 2 {
+	if inspection.Version != 1 || inspection.Nonce != nonce || !validLabel(inspection.Name, 80) || !s.validHost(inspection.EndpointHost, scope.Kind) || len(inspection.Components) < 1 || len(inspection.Components) > 2 {
 		return nil, ErrInvalid
 	}
 	block, _ := pem.Decode([]byte(inspection.InfrastructureTLSCertificate))

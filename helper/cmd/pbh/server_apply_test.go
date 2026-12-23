@@ -99,7 +99,7 @@ func (h *serverHarness) install(ctx context.Context, image string, existing bool
 }
 
 func installSecrets(workos string) map[string]string {
-	return map[string]string{"workos-client-id": "client_1", "workos-api-key": workos, "certificates-dns-token": "cf_token", "database-dsn": testDatabaseURL,
+	return map[string]string{"workos-client-id": "client_1", "workos-api-key": workos, "certificates-dns-settings": "cf_token", "database-dsn": testDatabaseURL,
 		"diagnostics-access-key": "access", "diagnostics-secret-key": "secret-key"}
 }
 

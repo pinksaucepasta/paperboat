@@ -180,7 +180,7 @@ func (s *Service) recheckEdge(ctx context.Context, e verifiedEdge, last ingressC
 func (s *Service) answering(ctx context.Context, e verifiedEdge, credential string) (v4, v6 string, byName bool) {
 	var candidates []netip.Addr
 	add := func(ip netip.Addr) {
-		if ip = ip.Unmap(); s.ingressIP(ip) && !slices.Contains(candidates, ip) {
+		if ip = ip.Unmap(); s.ingressIP(ip, "") && !slices.Contains(candidates, ip) {
 			candidates = append(candidates, ip)
 		}
 	}
@@ -197,7 +197,7 @@ func (s *Service) answering(ctx context.Context, e verifiedEdge, credential stri
 		named[i] = ip.Unmap()
 		add(ip)
 	}
-	if e.relayPort != 0 && (lookupErr != nil && e.v4 == "" && e.v6 == "" || slices.ContainsFunc(named, func(ip netip.Addr) bool { return !s.ingressIP(ip) })) {
+	if e.relayPort != 0 && (lookupErr != nil && e.v4 == "" && e.v6 == "" || slices.ContainsFunc(named, func(ip netip.Addr) bool { return !s.ingressIP(ip, "") })) {
 		return "", "", true
 	}
 	answers := make([]bool, len(candidates))
@@ -241,6 +241,6 @@ func (s *Service) answersAt(ctx context.Context, e verifiedEdge, credential stri
 		_ = conn.Close()
 		return true
 	}
-	_, _, err := probeAddresses(ctx, e.host, []netip.Addr{ip}, e.node, credential, false, s.ingressIP, func(ip netip.Addr) *http.Transport { return pinnedIngressTransport(e.pin, ip) })
+	_, _, err := probeAddresses(ctx, e.host, []netip.Addr{ip}, e.node, credential, false, func(ip netip.Addr) bool { return s.ingressIP(ip, "") }, func(ip netip.Addr) *http.Transport { return pinnedIngressTransport(e.pin, ip) })
 	return err == nil
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/nodeauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"net"
 	"net/netip"
 	"strings"
@@ -35,7 +36,7 @@ var (
 	ErrNodeName      = fmt.Errorf("%w: install a Paperboat node with the command from the admin panel; its endpoint host must be <region>-<label> in the node domain", ErrInvalid)
 	ErrNodeNameTaken = fmt.Errorf("%w: a workspace's own server already has this name; pick another label", ErrUsed)
 	ErrNodeReplaced  = fmt.Errorf("%w: another enrolment installed a node under this name meanwhile; enrol again", ErrUsed)
-	ErrNodeAddress   = fmt.Errorf("%w: enter the node's public IP address as the claim address", ErrInvalid)
+	ErrNodeAddress   = fmt.Errorf("%w: enter the node's IPv4 address as the claim address", ErrInvalid)
 )
 
 type Service struct {
@@ -67,14 +68,15 @@ func New(database *db.DB, encryptionKey string) *Service {
 	return &Service{database: database, key: encryptionKey, now: time.Now}
 }
 
-// AllowPrivateIngress accepts private node addresses for claim and ingress verification. Addresses are
+// AllowPrivateIngress accepts private addresses of every node, not only those an admin added, for claim and ingress verification. Addresses are
 // still resolved once and pinned, and every node still proves its credential.
 func (s *Service) AllowPrivateIngress() { s.allowPrivateIngress = true }
 
-// ingressIP reports whether a node may be reached at ip: a public address, or a private one when allowed.
-func (s *Service) ingressIP(ip netip.Addr) bool {
+// ingressIP reports whether a node may be reached at ip: a public address, or one of a private network when an admin added the node
+// (scope global) or the deployment allows it. Loopback, link-local and cloud metadata addresses are never one.
+func (s *Service) ingressIP(ip netip.Addr, scopeKind string) bool {
 	ip = ip.Unmap()
-	return publicIngressIP(ip) || s.allowPrivateIngress && ip.IsPrivate()
+	return publicIngressIP(ip) || (scopeKind == "global" || s.allowPrivateIngress) && tunnelcert.PrivateAddress(ip)
 }
 
 func (s *Service) available() bool {
@@ -109,12 +111,12 @@ func publicKey(v string) (ed25519.PublicKey, error) {
 func validLabel(v string, max int) bool {
 	return len(v) > 0 && len(v) <= max && strings.TrimSpace(v) == v && strings.IndexFunc(v, func(r rune) bool { return unicode.IsControl(r) || unicode.In(r, unicode.Cf) }) < 0
 }
-func (s *Service) validHost(v string) bool {
+func (s *Service) validHost(v, scopeKind string) bool {
 	if !validLabel(v, 253) {
 		return false
 	}
 	if ip, e := netip.ParseAddr(v); e == nil {
-		return s.ingressIP(ip)
+		return s.ingressIP(ip, scopeKind)
 	}
 	if strings.ContainsAny(v, " /:@?#\\") {
 		return false

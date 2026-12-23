@@ -18,32 +18,36 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
 )
 
-// DNS publication is part of the existing server reconciliation lifecycle.
-// Deployment-owned verified public address metadata is required before the
-// first write. Registration/heartbeats cannot populate that metadata.
-func newEdgeDNSReconciler(database *db.DB, cfg config.Config, zoneID string) (*tunnelcert.AddressReconciler, error) {
-	admission, err := tunnelcert.NewDatabaseCloudflareAddressAdmission(database, zoneID)
+// newDNSRecords makes this server's records at its DNS company, in the domains it publishes names or answers certificate
+// challenges under.
+func newDNSRecords(database *db.DB, cfg config.Config) (*tunnelcert.DNSRecords, error) {
+	settings, err := cfg.DNSSettings()
 	if err != nil {
 		return nil, err
 	}
-	provider, err := tunnelcert.NewCloudflareDNSProvider(tunnelcert.CloudflareDNSConfig{
-		AddressAdmission: admission, BaseURL: cfg.Certificates.CloudflareAPIURL, ZoneID: zoneID, TokenReference: cfg.Certificates.DNSTokenReference,
-		TokenSource: tunnelcert.DerivedReferenceSource(cfg.Secrets.CertificateReferences),
-		HTTPClient:  ProviderHTTPClient("cloudflare-edge-dns", 5*time.Second),
-		WriteBase:   cfg.Certificates.DNSWriteBase,
+	var bases []string
+	for _, base := range []string{cfg.Preview.BaseDomain, cfg.Tunnel.BaseDomain, cfg.RuntimeBaseDomain, cfg.Certificates.ChallengeZone, infrastructureDomain(cfg), cfg.RegionalDomain, cfg.TestFixtures.Domain} {
+		if base != "" {
+			bases = append(bases, base)
+		}
+	}
+	return tunnelcert.NewDNSRecords(tunnelcert.DNSRecordsConfig{
+		Company: cfg.Certificates.DNSProvider, Settings: settings, Database: database, Bases: bases,
+		NameServers: net.DefaultResolver.LookupNS, Resolver: zoneResolver,
+		HTTPClient: ProviderHTTPClient("dns", cfg.HTTP.RequestTimeout), WriteBase: cfg.Certificates.DNSWriteBase,
 	})
+}
+
+func newEdgeDNSReconciler(database *db.DB, cfg config.Config) (*tunnelcert.AddressReconciler, error) {
+	records, err := newDNSRecords(database, cfg)
 	if err != nil {
 		return nil, err
 	}
-	return tunnelcert.NewAddressReconciler(database, provider, zoneResolver)
+	return tunnelcert.NewAddressReconciler(database, records, zoneResolver)
 }
 
 func newEdgeDNSWorker(database *db.DB, cfg config.Config) (func(context.Context) error, error) {
-	public, err := newEdgeDNSReconciler(database, cfg, cfg.Certificates.PublicDNSZoneID)
-	if err != nil {
-		return nil, err
-	}
-	runtime, err := newEdgeDNSReconciler(database, cfg, cfg.Certificates.DNSZoneID)
+	publisher, err := newEdgeDNSReconciler(database, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -51,18 +55,18 @@ func newEdgeDNSWorker(database *db.DB, cfg config.Config) (func(context.Context)
 	if err != nil {
 		return nil, err
 	}
-	return edgeDNSWorker(database, public, runtime, regional, newEdgeWildcards(database, cfg, public, runtime), newNodeNames(database, cfg, runtime, public)), nil
+	return edgeDNSWorker(database, publisher, regional, newEdgeWildcards(database, cfg, publisher), newNodeNames(database, cfg, publisher)), nil
 }
 
-// newNodeNames names global nodes under the domain the API host lives in, which the platform DNS zone holds; nil unless
+// newNodeNames names global nodes under the domain the API host lives in; nil unless
 // this server already publishes edge names there (Certificates.ManageEdgeWildcards).
-func newNodeNames(database *db.DB, cfg config.Config, publisher, tunnels *tunnelcert.AddressReconciler) *selfhost.NodeNames {
+func newNodeNames(database *db.DB, cfg config.Config, publisher *tunnelcert.AddressReconciler) *selfhost.NodeNames {
 	domain := infrastructureDomain(cfg)
-	if !cfg.Certificates.ManageEdgeWildcards || cfg.Certificates.DNSZoneID == "" || domain == "" {
+	if !cfg.Certificates.ManageEdgeWildcards || !cfg.UsesDNS() || domain == "" {
 		return nil
 	}
 	return &selfhost.NodeNames{DB: database, Publisher: publisher, Domain: domain, RuntimeBaseDomain: cfg.RuntimeBaseDomain,
-		TunnelBaseDomain: cfg.Tunnel.BaseDomain, TunnelPublisher: tunnels, Served: func(ctx context.Context, name string, addresses []string) error {
+		TunnelBaseDomain: cfg.Tunnel.BaseDomain, Served: func(ctx context.Context, name string, addresses []string) error {
 			return selfhost.AuthoritativeServed(ctx, domain, name, addresses)
 		}}
 }
@@ -83,14 +87,14 @@ func infrastructureDomain(cfg config.Config) string {
 
 // newRegionalDNS is the regional server-node name loop (certificate + DNS), nil when not configured.
 func newRegionalDNS(database *db.DB, cfg config.Config) (*servernodes.RegionalDNS, error) {
-	if cfg.RegionalDomain == "" || cfg.RegionalDNSZoneID == "" {
+	if cfg.RegionalDomain == "" || cfg.Secrets.CertificateDNSSettings == "" {
 		return nil, nil
 	}
-	publisher, err := newEdgeDNSReconciler(database, cfg, cfg.RegionalDNSZoneID)
+	publisher, err := newEdgeDNSReconciler(database, cfg)
 	if err != nil {
 		return nil, err
 	}
-	issuer, err := newRegionalCertificateIssuer(cfg)
+	issuer, err := newRegionalCertificateIssuer(database, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("regional certificate issuer: %w", err)
 	}
@@ -128,7 +132,7 @@ func newRegionalDNSWorker(database *db.DB, cfg config.Config) (func(context.Cont
 // deleted by exact provider id and ends up verified with none.
 // The same leader loop also points each server-node region's name at its serving nodes and, when configured, the
 // preview and runtime wildcard names at every ready managed edge, every 10 s.
-func edgeDNSWorker(database *db.DB, public, runtime *tunnelcert.AddressReconciler, regional *servernodes.RegionalDNS, wildcards *edgeWildcards, names *selfhost.NodeNames) func(context.Context) error {
+func edgeDNSWorker(database *db.DB, publisher *tunnelcert.AddressReconciler, regional *servernodes.RegionalDNS, wildcards *edgeWildcards, names *selfhost.NodeNames) func(context.Context) error {
 	return func(ctx context.Context) error {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
@@ -143,7 +147,7 @@ func edgeDNSWorker(database *db.DB, public, runtime *tunnelcert.AddressReconcile
 				}
 				for _, owner := range rows {
 					cursor = owner.ID
-					err = withdrawEdgeDNSOwner(ctx, database, public, runtime, owner.ID, uint64(owner.Generation))
+					err = withdrawEdgeDNSOwner(ctx, publisher, owner.ID, uint64(owner.Generation))
 					if err != nil {
 						break
 					}
@@ -184,15 +188,7 @@ func edgeDNSWorker(database *db.DB, public, runtime *tunnelcert.AddressReconcile
 	}
 }
 
-func withdrawEdgeDNSOwner(ctx context.Context, database *db.DB, public, runtime *tunnelcert.AddressReconciler, owner string, generation uint64) error {
-	var runtimeRoute bool
-	if err := database.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.control_routes WHERE id=$1 AND kind='runtime_https_wss')`, owner).Scan(&runtimeRoute); err != nil {
-		return err
-	}
-	reconciler := public
-	if runtimeRoute {
-		reconciler = runtime
-	}
+func withdrawEdgeDNSOwner(ctx context.Context, reconciler *tunnelcert.AddressReconciler, owner string, generation uint64) error {
 	hosts, err := reconciler.OwnedHostnames(ctx, owner)
 	if err != nil {
 		return err

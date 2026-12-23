@@ -531,12 +531,12 @@ func New(opts Options) (*App, error) {
 		selfhostService.AllowPrivateIngress()
 	}
 	selfhostService.ControlURL = publicBaseURL
-	if opts.Config.Certificates.Enabled && opts.Config.Certificates.ManageEdgeWildcards && opts.Config.Certificates.DNSZoneID != "" {
-		publisher, err := newEdgeDNSReconciler(store, opts.Config, opts.Config.Certificates.DNSZoneID)
+	if opts.Config.Certificates.ManageEdgeWildcards && opts.Config.UsesDNS() {
+		publisher, err := newEdgeDNSReconciler(store, opts.Config)
 		if err != nil {
 			return nil, err
 		}
-		selfhostService.Names = newNodeNames(store, opts.Config, publisher, nil)
+		selfhostService.Names = newNodeNames(store, opts.Config, publisher)
 	}
 	trustService := controlplane.NewEdgeService(store, opts.Config.Secrets.EdgeControlCredential)
 	trustService.SetSigner(mintKeys)
@@ -1123,14 +1123,14 @@ func New(opts Options) (*App, error) {
 		supportService.Operation(ctx, "worker_edge_sets", outcome, "", -1)
 		return ctx.Err()
 	}), progress))
-	if opts.Config.Certificates.Enabled && opts.Config.Certificates.DNSZoneID != "" {
+	if opts.Config.UsesDNS() {
 		dnsWorker, dnsErr := newEdgeDNSWorker(store, opts.Config)
 		if dnsErr != nil {
 			_ = store.Close()
 			return nil, dnsErr
 		}
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_edge_dns", dnsWorker, progress))
-	} else if opts.Config.RegionalDomain != "" && opts.Config.RegionalDNSZoneID != "" {
+	} else if opts.Config.RegionalDomain != "" && opts.Config.Secrets.CertificateDNSSettings != "" {
 		// Server nodes without the edge certificate runtime (a staging stack): only the regional name loop.
 		regionalWorker, regionalErr := newRegionalDNSWorker(store, opts.Config)
 		if regionalErr != nil {

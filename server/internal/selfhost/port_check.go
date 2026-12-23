@@ -94,7 +94,7 @@ func (s *Service) checkNodePorts(ctx context.Context, role string, v4, v6 netip.
 			if c.Protocol == "udp" {
 				check = answersSTUN
 			}
-			probe := probeNodePort(ctx, []netip.Addr{ip}, c.Protocol, c.Port, check, s.ingressIP, dial)
+			probe := probeNodePort(ctx, []netip.Addr{ip}, c.Protocol, c.Port, check, func(ip netip.Addr) bool { return s.ingressIP(ip, "global") }, dial)
 			c.Detail = probe.Detail
 			c.Reachable = probe.Reachable || probe.Detail == "refused" || probe.Detail == "nonce_mismatch"
 		})

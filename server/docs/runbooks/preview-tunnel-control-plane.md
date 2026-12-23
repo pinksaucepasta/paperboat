@@ -75,8 +75,7 @@ worker publishes within its 10 s loop) and not a redeploy.
 2. Admin panel, Infrastructure, Nodes: every managed edge shows State `ready` and Ingress verified (run Verify ingress
    on any that does not); the Load column fills in within a minute.
 3. In the DNS provider zone of each name (the public zone for the preview wildcard under the preview base domain, the
-   runtime zone for the runtime wildcard under the runtime base domain; the zone ids are the server's
-   `PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID` and `PAPERBOAT_CERTIFICATES_DNS_ZONE_ID`) delete every A and AAAA
+   runtime zone for the runtime wildcard under the runtime base domain) delete every A and AAAA
    record whose name is exactly the wildcard (`*.<base domain>`). Keep everything else.
 4. Within 30 s: `dig +short A x.<preview base domain>` and `dig +short A x.<runtime base domain>` return one address
    per ready managed edge, the server log shows `edge_wildcard_dns_published`, and there are no further conflicts.
@@ -243,11 +242,11 @@ distribution handler, and edge broker must all be composed together.
    Never set it to `false` while waiting for a reference, issuance, or
    distribution to recover. A missing reference or a startup error is a
    rollout blocker, not a reason to add a plaintext fallback.
-5. Configure `PAPERBOAT_CERTIFICATES_PUBLIC_DNS_ZONE_ID` for the shared preview/tunnel
-   base and `PAPERBOAT_CERTIFICATES_DNS_ZONE_ID` for the runtime base and delegated
-   challenge zone. The server routes TXT issuance/cleanup and owned address
-   publication to their matching authoritative zone; unknown suffixes fail closed.
-   Grant the token DNS Edit on these zones, plus Zone Read for deployment discovery.
+5. Configure `PAPERBOAT_CERTIFICATES_DNS_PROVIDER` and the company's key as JSON in
+   `PAPERBOAT_CERTIFICATES_DNS_SETTINGS_FILE` (Cloudflare: `{"api_token":"..."}`). The
+   server finds the zone of each of its domains itself and refuses names outside them.
+   Grant a Cloudflare token DNS Edit and Zone Read on every one of these zones.
+   Records are noted in `paperboat.dns_records`; one that is not there is never deleted.
    Do not add platform `_acme-challenge` CNAMEs or grant DNS credentials to an edge.
 
 ### Read-only rollout gates

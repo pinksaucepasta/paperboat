@@ -4,13 +4,14 @@ import (
 	"context"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/shared/dnsrecords"
 	"net/netip"
 	"regexp"
 	"strings"
 )
 
-// Comment marks every record this service creates; it only ever reads or deletes records that carry it.
-const Comment = "paperboat-test-fixture"
+// Owner owns every record this service creates; it only ever reads or deletes records of this owner.
+const Owner = "test_fixture"
 
 var (
 	labelPattern    = regexp.MustCompile(`^_?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -22,12 +23,11 @@ type Record struct {
 	Type    string
 	Name    string
 	Content string
-	Comment string
 }
 
 // Zone is the confined test domain.
 func (s *Service) Zone() (string, error) {
-	if s.cfg.Domain == "" || s.cfg.ZoneID == "" || s.cfg.DNS == nil {
+	if s.cfg.Domain == "" || s.cfg.DNS == nil {
 		return "", ErrNotConfigured
 	}
 	return s.cfg.Domain, nil
@@ -78,7 +78,7 @@ func validContent(typ, content string) bool {
 	return false
 }
 
-// CreateRecord writes one record (ttl 60, not proxied) named under the test domain.
+// CreateRecord writes one record named under the test domain.
 func (s *Service) CreateRecord(ctx context.Context, typ, name, content string) (Record, error) {
 	if _, err := s.Zone(); err != nil {
 		return Record{}, err
@@ -87,8 +87,8 @@ func (s *Service) CreateRecord(ctx context.Context, typ, name, content string) (
 	if !s.underDomain(name) || !validContent(typ, content) {
 		return Record{}, fmt.Errorf("%w: type %q name %q must be a CNAME, TXT or A record under %s", ErrInvalid, typ, name, s.cfg.Domain)
 	}
-	record := Record{Type: typ, Name: name, Content: content, Comment: Comment}
-	id, err := s.cfg.DNS.Create(ctx, s.cfg.ZoneID, record)
+	record := Record{Type: typ, Name: name, Content: content}
+	id, err := s.cfg.DNS.Create(ctx, Owner, dnsrecords.Record{Name: name, Type: typ, Value: content})
 	if err != nil {
 		return Record{}, err
 	}
@@ -104,15 +104,14 @@ func (s *Service) own(ctx context.Context, id string) (Record, error) {
 	if !recordIDPattern.MatchString(id) {
 		return Record{}, ErrInvalid
 	}
-	record, found, err := s.cfg.DNS.Get(ctx, s.cfg.ZoneID, id)
+	made, found, err := s.cfg.DNS.Made(ctx, Owner, id)
 	if err != nil {
 		return Record{}, err
 	}
-	if !found || record.Comment != Comment || !s.underDomain(strings.ToLower(record.Name)) {
+	if !found || !s.underDomain(made.Name) {
 		return Record{}, ErrRecordNotFound
 	}
-	record.ID = id
-	return record, nil
+	return Record{ID: id, Type: made.Type, Name: made.Name, Content: made.Value}, nil
 }
 
 func (s *Service) Record(ctx context.Context, id string) (Record, error) { return s.own(ctx, id) }
@@ -123,7 +122,7 @@ func (s *Service) DeleteRecord(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.cfg.DNS.Delete(ctx, s.cfg.ZoneID, id); err != nil {
+	if err := s.cfg.DNS.Delete(ctx, Owner, id); err != nil {
 		return err
 	}
 	return s.auditDNS(ctx, "test_fixture_dns_deleted", record.Name, map[string]any{"type": record.Type, "record_id": id})

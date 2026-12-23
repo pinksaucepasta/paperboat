@@ -131,7 +131,7 @@ func TestServerContainersTakeSecretsByPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := testServerConfig()
-	for name, value := range map[string]string{"workos-api-key": "sk_live_value", "certificates-dns-token": "cf_token_value",
+	for name, value := range map[string]string{"workos-api-key": "sk_live_value", "certificates-dns-settings": "cf_token_value",
 		"database-dsn": "postgres://paperboat:pgpassvalue@db.example.test/paperboat", "diagnostics-access-key": "diagaccessvalue"} {
 		if err := WriteServerSecret(dir, name, value); err != nil {
 			t.Fatal(err)

@@ -119,6 +119,7 @@ acl
 acme
 acme_account_key
 acme_behind_tunnel
+acme_challenge
 acme_timeout
 acquire
 acquire_timeout
@@ -1250,7 +1251,6 @@ closed_to_make_room
 closing
 cloud
 cloudflare
-cloudflare_api_url
 cmd
 cname
 code
@@ -1612,7 +1612,6 @@ created_by
 created_by_actor_id
 created_by_email
 created_by_host_id
-created_on
 createengine
 createrestrictedtoken
 creates
@@ -2000,11 +1999,9 @@ dns_record
 dns_sanity
 dns_temporary
 dns_timeout
-dns_token_reference
 dns_unavailable
 dns_verification
 dns_write_base
-dns_zone_id
 dnscap
 dnsfile
 dnsrecords
@@ -5822,7 +5819,6 @@ public_address
 public_api
 public_base_url
 public_browser
-public_dns_zone_id
 public_host
 public_http_listen_address
 public_https_listen_address
@@ -6229,7 +6225,6 @@ region_routing
 region_write
 regional
 regional_admission_denied
-regional_dns_zone_id
 regional_domain
 regional_https_address
 regional_prepare
@@ -6533,6 +6528,7 @@ resolution_id
 resolve
 resolved
 resolver
+resolvers
 resolves
 resolving
 resource
@@ -6602,7 +6598,6 @@ result
 result-file
 result_ciphertext
 result_code
-result_info
 results
 resume
 resume_attachment
@@ -7910,6 +7905,7 @@ terms_version
 test
 test_dns_not_configured
 test_failed
+test_fixture
 test_fixture_dns_created
 test_fixture_dns_deleted
 test_fixture_team_created
@@ -8054,7 +8050,6 @@ total_gaps_over_100_ms
 total_gaps_over_33_ms
 total_gaps_over_50_ms
 total_ms
-total_pages
 total_responses_over_200_ms
 total_responses_over_500_ms
 total_segments
@@ -8882,9 +8877,7 @@ your
 zero
 zip
 zone
-zone_id
 zone_token
-zones
 zsh
 zstd
 zstd_frames
