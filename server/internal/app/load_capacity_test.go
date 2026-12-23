@@ -427,8 +427,7 @@ func TestCapacityRun(t *testing.T) {
 	}
 	sleepFor(ctx, 20*time.Second)
 	measure("at rest", window, nil)
-	if os.Getenv("PAPERBOAT_CAPACITY_RESTART") == "0" {
-		t.Log("CAPACITY rest only")
+	if os.Getenv("PAPERBOAT_CAPACITY_REST_ONLY") != "" {
 		cancel()
 		wg.Wait()
 		return
