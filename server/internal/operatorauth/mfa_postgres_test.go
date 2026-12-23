@@ -258,7 +258,7 @@ func codeTestOperator(t *testing.T) (s *Service, id string, clock *time.Time, co
 	if err = db.Migrate(ctx, store); err != nil {
 		t.Fatal(err)
 	}
-	id := fmt.Sprintf("op_check_%d", time.Now().UnixNano())
+	id = fmt.Sprintf("op_check_%d", time.Now().UnixNano())
 	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.operator_accounts(id,email,role,password_hash,status) VALUES($1,$1||'@example.test','admin','unused','active')`, id); err != nil {
 		t.Fatal(err)
 	}
