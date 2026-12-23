@@ -4,6 +4,7 @@ import {
   ClockCounterClockwiseIcon,
   GearIcon,
   GlobeHemisphereWestIcon,
+  HardDrivesIcon,
   HouseIcon,
   LaptopIcon,
   MegaphoneIcon,
@@ -40,6 +41,7 @@ const groups: { label?: string; items: Page[] }[] = [
     label: "Service",
     items: [
       { href: "/regions", title: "Regions", icon: GlobeHemisphereWestIcon, roles: can.operate },
+      { href: "/servers", title: "Main servers", icon: HardDrivesIcon, roles: can.operate },
       { href: "/releases", title: "Releases", icon: PackageIcon, roles: can.operate },
       { href: "/announcements", title: "Announcements", icon: MegaphoneIcon, roles: can.admin },
     ],
@@ -54,8 +56,13 @@ const groups: { label?: string; items: Page[] }[] = [
   },
 ]
 
-/** The groups with only the pages this role can open. */
-export const navigationFor = (role: Role) =>
-  groups.map((group) => ({ ...group, items: group.items.filter((page) => page.roles.includes(role)) })).filter((group) => group.items.length > 0)
+/** A server that publishes no releases of pb and pbh calls that page Updates. */
+const named = (page: Page, features?: string[]) => (page.href === "/releases" && features && !features.includes("releases") ? { ...page, title: "Updates" } : page)
 
-export const pagesFor = (role: Role) => navigationFor(role).flatMap((group) => group.items)
+/** The groups with only the pages this role can open. */
+export const navigationFor = (role: Role, features?: string[]) =>
+  groups
+    .map((group) => ({ ...group, items: group.items.filter((page) => page.roles.includes(role)).map((page) => named(page, features)) }))
+    .filter((group) => group.items.length > 0)
+
+export const pagesFor = (role: Role, features?: string[]) => navigationFor(role, features).flatMap((group) => group.items)

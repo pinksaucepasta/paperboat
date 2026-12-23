@@ -145,7 +145,7 @@ try {
     await p.waitForURL(`${ORIGIN}/overview`)
     await has("Server in Frankfurt is not answering")
     const titles = await p.locator("nav a, [data-sidebar] a").evaluateAll((links) => [...new Set(links.map((a) => new URL(a.href).pathname))].filter((path) => path !== "/"))
-    const wanted = ["overview", "errors", "users", "teams", "machines", "abuse", "regions", "releases", "announcements", "analytics", "audit", "settings"].map((x) => `/${x}`)
+    const wanted = ["overview", "errors", "users", "teams", "machines", "abuse", "regions", "servers", "releases", "announcements", "analytics", "audit", "settings"].map((x) => `/${x}`)
     expect(wanted.every((x) => titles.includes(x)), `the menu has ${titles}`)
     for (const path of wanted) {
       await p.locator(`a[href="${path}"]`).first().click()

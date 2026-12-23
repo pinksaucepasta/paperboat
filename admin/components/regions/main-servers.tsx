@@ -19,7 +19,7 @@ type Row = { key: string; name: string; below?: string; version?: string; state:
 
 const states: Record<ServerNode["state"], string> = { registered: "Being added", active: "Running", draining: "Being emptied", removed: "Removed" }
 
-/** What every region depends on: our own servers, the database and the console. */
+/** An installation with several server machines: they, the database and the console. */
 export function MainServers() {
   const admin = useCan("admin")
   const [adding, setAdding] = useState(false)
@@ -41,7 +41,7 @@ export function MainServers() {
   ]
   return (
     <Panel
-      title="Main servers"
+      title="Server machines"
       action={
         admin && (
           <Button size="lg" variant="outline" onClick={() => setAdding(true)}>
@@ -50,7 +50,6 @@ export function MainServers() {
         )
       }
     >
-      <p className="-mt-2 text-sm text-muted-foreground">The server, database and console behind every region.</p>
       {servers.isError && !servers.data ? (
         <ErrorBlock what="the main servers" error={servers.error} retry={() => servers.refetch()} />
       ) : (

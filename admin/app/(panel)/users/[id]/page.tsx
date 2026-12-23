@@ -1,5 +1,6 @@
 "use client"
 
+import { ResetLink } from "@/components/customers/accounts"
 import { useParams } from "next/navigation"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
@@ -25,7 +26,7 @@ import { planName } from "@/lib/customers"
 import { useTab } from "@/lib/url-state"
 
 type User = Schemas["OperatorAccountRecord"]
-type Dialog = "ban" | "unban" | "give" | "sign-out" | "keys"
+type Dialog = "ban" | "unban" | "give" | "sign-out" | "keys" | "reset"
 
 const tabs = ["overview", "machines", "tunnels", "servers", "sign-ins", "errors", "history"] as const
 const adminTabs: (typeof tabs)[number][] = ["tunnels", "servers", "sign-ins", "history"]
@@ -36,6 +37,7 @@ export default function UserPage() {
   const admin = useCan("admin")
   const billing = useCan("billing")
   const sells = useFeature("billing")
+  const own = useFeature("own_accounts")
   const user = useApiQuery<User>(["account", id], `/v1/admin/accounts/${encodeURIComponent(id)}`)
   const entitlements = useApiQuery<Data<"/v1/admin/billing/workspaces/{workspace_id}/entitlements">>(
     ["entitlements", id],
@@ -76,6 +78,11 @@ export default function UserPage() {
                     <DangerRow title="Sign out everywhere" description="Every browser, app and pb is signed out. They can sign in again.">
                       <Chip open={() => setDialog("sign-out")}>Sign out</Chip>
                     </DangerRow>
+                    {own && u.status === "active" && (
+                      <DangerRow title="New password" description="Makes a link with which they choose another one.">
+                        <Chip open={() => setDialog("reset")}>Make a reset link</Chip>
+                      </DangerRow>
+                    )}
                     <DangerRow title="Replace SSH keys" description="Their machines get new keys within minutes. Open SSH sessions stay.">
                       <Chip open={() => setDialog("keys")}>Replace keys</Chip>
                     </DangerRow>
@@ -114,6 +121,7 @@ export default function UserPage() {
               run={(h) => operatorAction("POST", `/v1/admin/accounts/${encodeURIComponent(id)}/sessions/revoke`, h, { revision: u.version })}
             />
           )}
+          {dialog === "reset" && <ResetLink {...control} id={id} name={name} />}
           {dialog === "keys" && (
             <ActionDialog
               {...control}
