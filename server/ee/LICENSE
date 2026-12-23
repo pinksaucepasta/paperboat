@@ -5,21 +5,22 @@ With regard to the Paperboat software in this directory and its subdirectories:
 
 This software and associated documentation files (the "Software") may only be
 used in production if you (and any entity that you represent) have agreed to,
-and are in compliance with, the Paperboat terms, or another agreement governing
-the use of the Software agreed between you and Paperboat, and otherwise have a
-valid paid Paperboat subscription that covers your use of the Software. Subject
-to the foregoing sentence, you are free to modify the Software and publish
-patches to the Software. You agree that Paperboat and/or its licensors (as
-applicable) retain all right, title and interest in and to all such
-modifications and/or patches, and all such modifications and/or patches may only
-be used, copied, modified, displayed, distributed, or otherwise exploited with a
-valid paid Paperboat subscription that covers such use. Notwithstanding the
-foregoing, you may copy and modify the Software for development and testing
-purposes, without requiring a subscription. You agree that Paperboat and/or its
-licensors (as applicable) retain all right, title and interest in and to all
-such modifications. You are not granted any other rights beyond what is
-expressly stated herein. Subject to the foregoing, it is forbidden to copy,
-merge, publish, distribute, sublicense, and/or sell the Software.
+and are in compliance with, an agreement governing the use of the Software, as
+mutually agreed by you and Paperboat, and otherwise have a valid commercial
+subscription for the Software ("Commercial Subscription"). A plan of the hosted
+Paperboat service is not a Commercial Subscription. Subject to the foregoing
+sentences, you are free to modify the Software and publish patches to the
+Software. You agree that Paperboat and/or its licensors (as applicable) retain
+all right, title and interest in and to all such modifications and/or patches,
+and all such modifications and/or patches may only be used, copied, modified,
+displayed, distributed, or otherwise exploited with a valid Commercial
+Subscription. Notwithstanding the foregoing, you may read, copy and modify the
+Software for development and testing purposes, without requiring a subscription.
+You agree that Paperboat and/or its licensors (as applicable) retain all right,
+title and interest in and to all such modifications. You are not granted any
+other rights beyond what is expressly stated herein. Subject to the foregoing,
+it is forbidden to copy, merge, publish, distribute, sublicense, and/or sell the
+Software.
 
 This Commercial License applies only to the contents of this directory and its
 subdirectories. The rest of the server is licensed under the GNU Affero General

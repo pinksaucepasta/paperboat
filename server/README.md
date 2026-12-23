@@ -238,7 +238,7 @@ this migration set.
 
 ## License
 
-AGPL-3.0, see [LICENSE](LICENSE), except [`ee/`](ee): using that folder in production needs a paid Paperboat
+AGPL-3.0, see [LICENSE](LICENSE), except [`ee/`](ee): using that folder in production needs a commercial
 subscription, see [ee/LICENSE](ee/LICENSE).
 
 ### Browser session policy
