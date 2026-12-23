@@ -136,16 +136,22 @@ func WorkspaceTx(ctx context.Context, tx *db.Tx, account, team string, manage bo
 		}
 		out.ID, out.UserID, out.TeamID = "team:"+team, "", team
 	}
-	// NOT EXISTS: an INSERT .. ON CONFLICT DO NOTHING against a row another transaction updated after this snapshot is a 40001
-	// (usage writes touch the row constantly); a row already visible is not touched at all.
-	if _, err := tx.Exec(ctx, `INSERT INTO billing_workspaces(id,user_id,team_id) SELECT $1::text,NULLIF($2::text,''),NULLIF($3::text,'') WHERE NOT EXISTS(SELECT 1 FROM billing_workspaces WHERE id=$1) ON CONFLICT DO NOTHING`, out.ID, out.UserID, out.TeamID); err != nil {
-		return out, err
-	}
 	var customer, subscription, item, product sql.NullString
 	var start, end, grace, paidUntil, scheduledAt sql.NullTime
 	var scheduled sql.NullInt32
-	var grantedUntil sql.NullTime
-	err := tx.QueryRow(ctx, `SELECT id,provider_customer_id,provider_subscription_id,provider_item_id,product_code,state,quantity,period_start,period_end,cancel_at_period_end,revision,renewal_grace_until,billing_workspace_paid_until(billing_workspaces),scheduled_quantity,scheduled_quantity_at,CASE WHEN grant_until>now() AND state='active' AND provider_subscription_id IS NULL THEN grant_until END FROM billing_workspaces WHERE (team_id=$1 AND $1<>'' AND user_id IS NULL) OR (user_id=$2 AND $1='' AND team_id IS NULL)`+lockClause(manage), out.TeamID, out.UserID).Scan(&out.ID, &customer, &subscription, &item, &product, &out.State, &out.Quantity, &start, &end, &out.CancelAtPeriodEnd, &out.Revision, &grace, &paidUntil, &scheduled, &scheduledAt, &grantedUntil)
+	var grantedUntil, addonUntil sql.NullTime
+	var addon string
+	read := func() error {
+		return tx.QueryRow(ctx, `SELECT id,provider_customer_id,provider_subscription_id,provider_item_id,product_code,state,quantity,period_start,period_end,cancel_at_period_end,revision,renewal_grace_until,billing_workspace_paid_until(billing_workspaces),scheduled_quantity,scheduled_quantity_at,CASE WHEN grant_until>now() AND state='active' AND provider_subscription_id IS NULL THEN grant_until END,coalesce(addon,''),addon_until FROM billing_workspaces WHERE (team_id=$1 AND $1<>'' AND user_id IS NULL) OR (user_id=$2 AND $1='' AND team_id IS NULL)`+lockClause(manage), out.TeamID, out.UserID).Scan(&out.ID, &customer, &subscription, &item, &product, &out.State, &out.Quantity, &start, &end, &out.CancelAtPeriodEnd, &out.Revision, &grace, &paidUntil, &scheduled, &scheduledAt, &grantedUntil, &addon, &addonUntil)
+	}
+	err := read()
+	if err == pgx.ErrNoRows {
+		// Only then: an INSERT .. ON CONFLICT DO NOTHING against a row another transaction updated after this snapshot is a
+		// 40001, and usage writes touch the row constantly.
+		if _, err = tx.Exec(ctx, `INSERT INTO billing_workspaces(id,user_id,team_id) VALUES($1,NULLIF($2::text,''),NULLIF($3::text,'')) ON CONFLICT DO NOTHING`, out.ID, out.UserID, out.TeamID); err == nil {
+			err = read()
+		}
+	}
 	out.CustomerID, out.SubscriptionID, out.ItemID, out.ProductCode = customer.String, subscription.String, item.String, product.String
 	if start.Valid {
 		out.PeriodStart = &start.Time
@@ -166,6 +172,9 @@ func WorkspaceTx(ctx context.Context, tx *db.Tx, account, team string, manage bo
 		return out, err
 	}
 	if out.TeamID != "" {
+		if out.Addon = addon; addonUntil.Valid {
+			out.AddonUntil = &addonUntil.Time
+		}
 		if scheduled.Valid {
 			n := int(scheduled.Int32)
 			out.ScheduledQuantity = &n

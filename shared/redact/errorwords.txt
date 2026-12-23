@@ -1708,6 +1708,7 @@ deadline_unix
 deadlock
 debian
 debit
+debug
 decided_at
 decided_machine_requests
 decision
@@ -5050,6 +5051,7 @@ paperboat_edge_watchdog_failures_total
 paperboat_encryption_key
 paperboat_github_client_id
 paperboat_github_client_secret
+paperboat_log_level
 paperboat_machine_id
 paperboat_machineguard
 paperboat_mail_record_only
@@ -7755,6 +7757,8 @@ team_subscription
 team_subscription_active
 team_subscription_required
 team_suspended
+team_topic_base
+team_topic_bumps
 team_unban
 teambucket
 teamidentity
@@ -8599,6 +8603,7 @@ warm-up
 warming
 warmup_attempts
 warmup_timeouts
+warn
 warning
 warning_revision
 warnings

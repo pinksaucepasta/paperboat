@@ -61,6 +61,9 @@ func insertDeletedTeamRows(t *testing.T, exec func(string, ...any), team, user s
 	exec(`INSERT INTO paperboat.team_buckets(team_id,endpoint,region,bucket,access_key_id,secret,checked_at) VALUES($1,'https://bucket.example.test','test-region',$2,'test-access',decode('00','hex'),now())`, team, "bkt-"+safe)
 	exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest) VALUES($1,1,'{}','sha256:test')`, team)
 
+	exec(`INSERT INTO paperboat.team_topic_base(team_id,topic,generation) VALUES($1,'inventory',3)`, team)
+	exec(`INSERT INTO paperboat.team_topic_bumps(team_id,topic) VALUES($1,'inventory')`, team)
+
 	// Rows that cascade from the purged tables.
 	exec(`INSERT INTO paperboat.team_resource_grants(team_id,account_id,resource_kind,resource_id,permission,generation,active) VALUES($1,$2,'env',$3,'read',1,true)`, team, user, envRes)
 	exec(`INSERT INTO paperboat.team_terminal_session_grants(team_id,terminal_session_id,audience,role,generation,active) VALUES($1,$2,'all_members','viewer',1,true)`, team, session)

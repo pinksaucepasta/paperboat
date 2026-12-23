@@ -36,6 +36,17 @@ type AccessIpRule struct {
 	UpdatedAt    time.Time
 }
 
+type AccessKey struct {
+	ID           string
+	TokenHash    []byte
+	ResourceKind string
+	ResourceID   string
+	Name         string
+	CreatedBy    string
+	CreatedAt    time.Time
+	LastUsedAt   sql.NullTime
+}
+
 type AccountDeletionJob struct {
 	ID            string
 	UserID        string
@@ -86,6 +97,7 @@ type AccountTopicBump struct {
 	ID        int64
 	AccountID string
 	Topic     string
+	Amount    int64
 }
 
 type AccountTopicGeneration struct {
@@ -1111,7 +1123,6 @@ type ControlTunnelNode struct {
 	FailureDomain                    sql.NullString
 	Roles                            []string
 	Transports                       []string
-	CapacityLimit                    int64
 	CapacityUsed                     int64
 	CapacityObservedAt               sql.NullTime
 	RegistryExpiresAt                sql.NullTime
@@ -3369,6 +3380,18 @@ type TeamTerminalSessionGrant struct {
 	Role              string
 	Generation        int64
 	Active            bool
+}
+
+type TeamTopicBase struct {
+	TeamID     string
+	Topic      string
+	Generation int64
+}
+
+type TeamTopicBump struct {
+	ID     int64
+	TeamID string
+	Topic  string
 }
 
 type TeamWriteFence struct {
