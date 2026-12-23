@@ -208,7 +208,7 @@ func TestWhoMayStartAndStop(t *testing.T) {
 	if sessions.snapshots["s1"].Recording != nil || sessions.stopped[len(sessions.stopped)-1] != "s1:"+recordings.ReasonPolicy {
 		t.Fatalf("a team that stopped recording did not stop the recordings: %v", sessions.stopped)
 	}
-	if _, err := controller.StartRecording("s1", "admin"); !errors.Is(err, ErrUnavailable) {
+	if _, err := controller.StartRecording("s1", "admin"); !errors.Is(err, ErrOff) {
 		t.Fatalf("start without the plan: %v", err)
 	}
 }
