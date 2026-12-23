@@ -5,11 +5,12 @@ SET LOCAL lock_timeout = '5s';
 
 -- Records one report of a machine and returns the bytes it adds to what was recorded of the same stream and minute: a replayed
 -- or older report adds nothing. NULL: the machine already has 8192 reports of that minute, and nothing was recorded. The caller
--- holds the machine's lock (resourceusage.RecordNative).
+-- holds the machine's lock (resourceusage.RecordNative). enable_seqscan = off as in 131: a session that planned this while the
+-- reports were none, as after a quiet hour is packed, read all that came later for each of them.
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.record_native_bandwidth(p_operation text,p_workspace text,p_kind text,p_resource text,p_resource_name text,p_route text,p_machine text,p_machine_name text,
  p_mode text,p_hosting text,p_node text,p_node_name text,p_upload bigint,p_download bigint,p_start timestamptz,p_end timestamptz,p_actor text)
- RETURNS bigint LANGUAGE plpgsql SET plan_cache_mode TO 'force_generic_plan' AS $$
+ RETURNS bigint LANGUAGE plpgsql SET plan_cache_mode TO 'force_generic_plan' SET enable_seqscan TO off AS $$
 DECLARE up bigint; down bigint; machine bigint := hashtextextended(p_machine,0);
 BEGIN
  SELECT upload_bytes,download_bytes INTO up,down FROM paperboat.bandwidth_events WHERE operation=paperboat.bandwidth_key(p_operation);
@@ -25,6 +26,7 @@ BEGIN
  RETURN greatest(up,p_upload)-up+greatest(down,p_download)-down;
 END $$;
 -- +goose StatementEnd
+ALTER FUNCTION paperboat.record_bandwidth(text,text,text,text,text,text,text,text,text,text,text,text,bigint,bigint,timestamptz,timestamptz,text) SET enable_seqscan TO off;
 
 -- 746's function with the shard chosen by machine, not by report: the reports of one batch touched several shards in any order,
 -- so two machines' batches could each wait for a shard the other held. A batch of two hours still takes a row of each; it records
@@ -55,4 +57,5 @@ BEGIN
  RETURN NULL;
 END $$;
 -- +goose StatementEnd
+ALTER FUNCTION paperboat.record_bandwidth(text,text,text,text,text,text,text,text,text,text,text,text,bigint,bigint,timestamptz,timestamptz,text) RESET enable_seqscan;
 DROP FUNCTION paperboat.record_native_bandwidth(text,text,text,text,text,text,text,text,text,text,text,text,bigint,bigint,timestamptz,timestamptz,text);
