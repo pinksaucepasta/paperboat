@@ -44,7 +44,7 @@ Exit Node: None  >
     [ ] studio  <exit-node:m_studio>
     [ ] win-box (offline)  (disabled)
 ----
-Update to 2026.12.18.0  <update>
+Update waiting: 2026.12.18.0  <update>
 ----
 Settings  >
     [x] Open at Login  <open-at-login>

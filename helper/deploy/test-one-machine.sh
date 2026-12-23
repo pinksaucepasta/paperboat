@@ -6,7 +6,8 @@ set -euo pipefail
 [ -n "${CIRCLECI:-}" ] || { echo "only on a throwaway CI machine: it installs a system service" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd) work=$(mktemp -d)
 domain=boat.example.test settings=/etc/paperboat/paperboat.env state=/var/lib/paperboat-selfhost
-proxy=$(sed -n 's/.*PAPERBOAT_SELFHOST_PROXY_IMAGE="\(.*\)"$/\1/p' "$root/.github/workflows/release.yml")
+proxy=$(sed -n 's/.*echo "caddy \(caddy:2@sha256:[0-9a-f]\{64\}\)".*/\1/p' "$root/.github/workflows/release.yml")
+[ -n "$proxy" ] || { echo "release.yml names no caddy image" >&2; exit 2; }
 step() { printf '\n== %s\n' "$*"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 diagnose() {
@@ -14,29 +15,48 @@ diagnose() {
   for c in $(docker ps -aq); do docker inspect -f '--- {{.Name}} {{.State.Status}}' "$c"; done || true
   sudo journalctl --no-pager -t paperboat-server -t paperboat-proxy -n 60 | cut -c1-400 || true
 }
-trap 'rc=$?; [ $rc -eq 0 ] || diagnose; docker rm -f pb-test-postgres >/dev/null 2>&1 || true; exit $rc' EXIT
+trap 'rc=$?; [ $rc -eq 0 ] || diagnose; docker rm -f pb-test-postgres pb-test-registry >/dev/null 2>&1 || true; exit $rc' EXIT
 answers() { # over HTTPS on this machine's port 443, with the certificate checked
   sudo curl -fsS --max-time 10 --cacert "$state/server/internal-ca.crt" --resolve "api.$domain:443:127.0.0.1" "https://api.$domain/healthz" >/dev/null
 }
 
 step "build pbh and the core server"
-(cd "$root/server" && CGO_ENABLED=0 go build -trimpath -o "$work/paperboat-server" ./cmd/paperboat-server)
+(cd "$root/server" && CGO_ENABLED=0 go build -trimpath \
+  -ldflags "-X github.com/pinksaucepasta/paperboat/server/internal/config.DefaultReleaseBaseURL=https://get.example.test" -o "$work/paperboat-server" ./cmd/paperboat-server)
 printf 'FROM debian:bookworm-slim\nRUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tini\nCOPY paperboat-server /usr/local/bin/\nENTRYPOINT ["/usr/bin/tini", "--"]\n' >"$work/Dockerfile"
-docker build -q -t pb-test/server:1 "$work" >/dev/null
-docker tag pb-test/server:1 pb-test/server:2
+# A registry that asks for a login, as a private image's does; an image has a digest once a registry holds it.
+docker run --rm --entrypoint htpasswd httpd:2 -Bbn reader registry-token >"$work/htpasswd"
+docker run -d --name pb-test-registry -p 127.0.0.1:5000:5000 -v "$work/htpasswd:/htpasswd:ro" -e REGISTRY_AUTH=htpasswd \
+  -e REGISTRY_AUTH_HTPASSWD_REALM=test -e REGISTRY_AUTH_HTPASSWD_PATH=/htpasswd registry:2 >/dev/null
+registry=127.0.0.1:5000/pb-test image=$registry/server
 for role in relay edge; do
   mkdir -p "$work/$role"
   (cd "$root/$role" && CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=2026.12.24.1 -X main.commit=$(git rev-parse HEAD)" -o "$work/$role/paperboat-$role" "./cmd/paperboat-$role")
   # the published image's last stage around the binary that was just built
   sed -n '/ AS runtime$/,$p' "$root/$role/deploy/Dockerfile" | sed -E '/tailscale.LICENSE/d; s#^COPY --from=[a-z-]+ /out/#COPY #' >"$work/$role/Dockerfile"
-  docker build -q -t "pb-test/$role:1" --build-arg PAPERBOAT_VERSION=2026.12.24.1 --build-arg PAPERBOAT_COMMIT="$(git rev-parse HEAD)" "$work/$role" >/dev/null
+  docker build -q -t "$registry/$role:1" --build-arg PAPERBOAT_VERSION=2026.12.24.1 --build-arg PAPERBOAT_COMMIT="$(git rev-parse HEAD)" "$work/$role" >/dev/null
 done
 for page in console:1 console:2 admin:1; do # stand-ins: they answer like the real pages' first request
-  printf 'FROM %s\nCMD ["sh", "-c", "exec caddy respond --listen 127.0.0.1:$PORT page-%s"]\n' "$proxy" "$page" | docker build -q -t "pb-test/$page" - >/dev/null
+  printf 'FROM %s\nCMD ["sh", "-c", "exec caddy respond --listen 127.0.0.1:$PORT page-%s"]\n' "$proxy" "$page" | docker build -q -t "$registry/$page" - >/dev/null
 done
 command -v nft >/dev/null || sudo apt-get install -y -q nftables >/dev/null
-(cd "$root/helper" && CGO_ENABLED=0 go build -trimpath -ldflags "-X main.defaultServerImage=pb-test/server:1 -X main.defaultProxyImage=$proxy -X main.defaultRelayImage=pb-test/relay:1 -X main.defaultEdgeImage=pb-test/edge:1 -X main.defaultConsoleImage=pb-test/console:1 -X main.defaultAdminImage=pb-test/admin:1" -o "$work/pbh" ./cmd/pbh)
+docker build -q -t "$image:1" "$work" >/dev/null
+docker tag "$image:1" "$image:2"
+for _ in $(seq 30); do curl -fsS -u reader:registry-token -o /dev/null http://127.0.0.1:5000/v2/ && break; sleep 1; done
+docker login -u reader --password-stdin 127.0.0.1:5000 <<<registry-token >/dev/null 2>&1
+docker push -q "$image:1" >/dev/null
+docker push -q "$image:2" >/dev/null
+docker push -q "$registry/relay:1" >/dev/null
+docker push -q "$registry/edge:1" >/dev/null
+docker push -q "$registry/console:1" >/dev/null
+docker push -q "$registry/admin:1" >/dev/null
+docker logout 127.0.0.1:5000 >/dev/null
+listed() { echo "$registry/$1:1@$(docker image inspect -f '{{index .RepoDigests 0}}' "$registry/$1:1" | sed 's/.*@//')"; }
+printf '{"version":"development","images":{"server":"%s","relay":"%s","edge":"%s","console":"%s","admin":"%s","caddy":"%s"}}\n' "$(listed server)" "$(listed relay)" "$(listed edge)" "$(listed console)" "$(listed admin)" "$proxy" >"$work/images.json"
+docker rmi -f "$image:1" "$image:2" >/dev/null # so pbh has to fetch them; relay and edge are public images, which need no login
+(cd "$root/helper" && CGO_ENABLED=0 go build -trimpath -o "$work/pbh" ./cmd/pbh)
 sudo install -D -m 0755 "$work/pbh" /usr/local/lib/paperboat-selfhost/pbh
+sudo install -m 0644 "$work/images.json" /usr/local/lib/paperboat-selfhost/images.json
 sudo install -m 0755 "$work/pbh" /usr/local/bin/pbh
 
 step "a database"
@@ -48,6 +68,9 @@ sudo install -d -m 0755 /etc/paperboat
 sudo install -m 0600 /dev/stdin "$settings" <<SETTINGS
 # my Paperboat
 PAPERBOAT_PARTS=server
+PAPERBOAT_SERVER_IMAGE=$image
+PAPERBOAT_REGISTRY_USER=reader
+PAPERBOAT_REGISTRY_TOKEN=wrong
 PAPERBOAT_DOMAIN=$domain
 PAPERBOAT_OPERATOR_EMAIL=ops@example.test
 PAPERBOAT_DATABASE_DSN=postgres://paperboat:pw@127.0.0.1:55432/paperboat?sslmode=disable
@@ -60,6 +83,12 @@ PAPERBOAT_DIAGNOSTICS_ACCESS_KEY=access
 PAPERBOAT_DIAGNOSTICS_SECRET_KEY=secret-key-value
 SETTINGS
 
+step "a refused registry login changes nothing"
+if pbh apply 2>"$work/refused"; then fail "the image was fetched with a wrong login"; fi
+grep -q PAPERBOAT_REGISTRY_TOKEN "$work/refused" || fail "the refusal does not name the login: $(cat "$work/refused")"
+[ ! -e "$state" ] || fail "a refused login made $state"
+sudo sed -i 's/^PAPERBOAT_REGISTRY_TOKEN=.*/PAPERBOAT_REGISTRY_TOKEN=registry-token/' "$settings"
+
 step "pbh apply --check changes nothing"
 pbh apply --check
 [ ! -e "$state" ] || fail "--check made $state"
@@ -69,6 +98,8 @@ pbh apply --tls internal
 answers || fail "the server does not answer"
 docker inspect -f '{{json .Config.Env}}' "$(docker ps -qf name=server-)" | grep -qE 'postgres://|not-a-token|secret-key-value' && fail "a secret is in the container's environment"
 
+sudo grep -qs 127.0.0.1:5000 /root/.docker/config.json && fail "the registry login is in the machine's Docker login"
+
 step "pbh apply again changes nothing"
 before=$(docker ps -qf name=server-)
 pbh apply
@@ -76,7 +107,7 @@ pbh apply
 
 step "a changed setting rolls out beside the serving server"
 echo "PAPERBOAT_MAIL_SITE_URL=https://site.example.test" | sudo tee -a "$settings" >/dev/null
-pbh apply --force --server-image pb-test/server:2
+pbh apply --force --server-image "$image:2"
 answers || fail "the server does not answer after the change"
 [ "$(docker ps -qf name=server-)" != "$before" ] || fail "the change did not reach the server"
 
@@ -89,10 +120,10 @@ answers || fail "a refused apply stopped the server"
 step "the console and the admin panel"
 page() { sudo curl -fsS --max-time 10 --cacert "$state/server/internal-ca.crt" --resolve "$1.$domain:443:127.0.0.1" "https://$1.$domain/"; }
 sudo sed -i '/PAPERBOAT_TYPO/d; s/^PAPERBOAT_PARTS=.*/PAPERBOAT_PARTS=server,console,admin/' "$settings"
-pbh apply --force --server-image pb-test/server:2
+pbh apply --force --server-image "$image:2"
 [ "$(page app)" = page-console:1 ] && [ "$(page admin)" = page-admin:1 ] || fail "app. shows '$(page app)' and admin. shows '$(page admin)'"
 admin=$(docker ps -qf name=admin-)
-pbh apply --force --server-image pb-test/server:2 --console-image pb-test/console:2
+pbh apply --force --server-image "$image:2" --console-image "$registry/console:2"
 [ "$(page app)" = page-console:2 ] || fail "the new console does not show: $(page app)"
 [ "$(docker ps -qf name=console- | wc -l)" = 1 ] || fail "the previous console still runs"
 [ "$(docker ps -qf name=admin-)" = "$admin" ] || fail "a new console replaced the admin panel"
@@ -100,14 +131,14 @@ pbh apply --force --server-image pb-test/server:2 --console-image pb-test/consol
 step "a node beside the server"
 sudo sed -i 's/^PAPERBOAT_PARTS=.*/PAPERBOAT_PARTS=server,console,admin,node/' "$settings"
 echo "PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)" | sudo tee -a "$settings" >/dev/null # a private one
-pbh apply --force --server-image pb-test/server:2
+pbh apply --force --server-image "$image:2"
 answers || fail "the server does not answer behind the edge"
 [ "$(page app)" = page-console:1 ] || fail "the console does not answer behind the edge"
 [ -n "$(sudo ss -Hltnp 'sport = :443' | grep paperboat-edge)" ] || fail "port 443 is not the edge's: $(sudo ss -ltnp 'sport = :443')"
-running() { docker ps -q --filter ancestor=pb-test/relay:1 --filter ancestor=pb-test/edge:1 | sort; }
+running() { docker ps -q --filter ancestor="$registry/relay:1" --filter ancestor="$registry/edge:1" | sort; }
 nodes=$(running)
 [ "$(echo "$nodes" | wc -w)" = 2 ] || fail "relay and edge do not both run"
-pbh apply --server-image pb-test/server:2
+pbh apply --server-image "$image:2"
 [ "$(running)" = "$nodes" ] || fail "an apply without a change replaced the node"
 
 step "uninstall leaves nothing"

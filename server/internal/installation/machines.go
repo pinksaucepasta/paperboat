@@ -301,8 +301,8 @@ func (m *Machines) node(ctx context.Context, tx *db.Tx, id string, parts []strin
 	return node, nil
 }
 
-// machine is the machine that signed r with body.
-func (m *Machines) machine(ctx context.Context, r *http.Request, body []byte) (id string, parts []string, err error) {
+// Signer is the machine that signed r with body.
+func (m *Machines) Signer(ctx context.Context, r *http.Request, body []byte) (id string, parts []string, err error) {
 	if id, err = installation.MachineID(r); err != nil {
 		return "", nil, err
 	}
@@ -325,7 +325,7 @@ type ClaimRequest struct {
 
 // ClaimNode claims the node of the machine that sent r for everyone on this server.
 func (m *Machines) ClaimNode(ctx context.Context, r *http.Request, body []byte) error {
-	id, parts, err := m.machine(ctx, r, body)
+	id, parts, err := m.Signer(ctx, r, body)
 	if err != nil {
 		return err
 	}

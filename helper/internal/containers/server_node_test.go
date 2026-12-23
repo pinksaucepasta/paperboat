@@ -29,7 +29,7 @@ func TestAServerAndANodeShareOneMachine(t *testing.T) {
 		t.Errorf("a server alone does not listen for everyone:\n%s", alone)
 	}
 	edge, err := localServer(dir, "tunnel")
-	if err != nil || !slices.Contains(edge, "PAPERBOAT_EDGE_LOCAL_HTTPS=127.0.0.1:7281 api.pb.example.test get.pb.example.test") || !slices.Contains(edge, "api.pb.example.test:127.0.0.1") {
+	if err != nil || !slices.Contains(edge, "PAPERBOAT_EDGE_LOCAL_HTTPS=127.0.0.1:7281 api.pb.example.test") || !slices.Contains(edge, "api.pb.example.test:127.0.0.1") {
 		t.Fatalf("the edge gets %v %v", edge, err)
 	}
 	relay, err := localServer(dir, "relay")

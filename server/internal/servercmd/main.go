@@ -64,12 +64,16 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runDBRoleDefaults(args[2:], stdout, stderr)
 	case "schema":
 		return runSchema(args[2:], stdout, stderr)
+	case "settings":
+		return runSettings(args[2:], stdout)
 	case "admin":
 		return runAdmin(args[2:], stdout, stderr)
 	case "maintenance":
 		return runMaintenance(args[2:], stdout, stderr)
 	case "enroll-node":
 		return runEnrollNode(args[2:], stdout, stderr)
+	case "recovery":
+		return runRecovery(args[2:], os.Stdin, stdout)
 	case "help", "-h", "--help":
 		printUsage(stdout)
 		return nil
@@ -239,6 +243,23 @@ func runSchema(args []string, stdout, stderr io.Writer) error {
 	}{database, image, append([]int64{}, postDeploy...)})
 }
 
+// runSettings prints, as JSON, the names this build reads and which of them are secret. pbh asks the image before it changes
+// anything, so it needs no list of its own and refuses a name this server does not know. It reads no configuration.
+func runSettings(args []string, stdout io.Writer) error {
+	if len(args) != 0 {
+		return errors.New("settings does not accept arguments")
+	}
+	var extension config.Extension
+	if edition.Settings != nil {
+		extension = edition.Settings()
+	}
+	names, err := config.Names(extension)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(stdout).Encode(names)
+}
+
 // runDBRoleDefaults stores the session settings as defaults of the connecting role. Run it once as the application
 // role before a deployment sets database.startup_params to false; it needs no migrations.
 func runDBRoleDefaults(args []string, stdout, stderr io.Writer) error {
@@ -340,10 +361,12 @@ Usage:
   paperboat-server migrate [--pre-deploy] [-config path]
   paperboat-server db-role-defaults [-config path]
   paperboat-server schema [-config path]
+  paperboat-server settings
   paperboat-server admin mint-key withdraw [flags]
   paperboat-server admin operator-setup-token [-config path]
   paperboat-server admin machine-code -parts PARTS [-config path]
   paperboat-server maintenance on|off|status [-text TEXT] [-until TIME] [-config path]
+  paperboat-server recovery save|show
   paperboat-server enroll-node -region R -instance slot-NN -host H -config-out PATH
 `)
 }

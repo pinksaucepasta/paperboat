@@ -98,6 +98,9 @@ func installationRequest(run func(*http.Request, []byte) (any, error)) http.Hand
 }
 
 func installationError(w http.ResponseWriter, r *http.Request, err error) {
+	if updatesError(w, r, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, installed.ErrParts), errors.Is(err, installed.ErrMachine):
 		writeError(w, r, http.StatusBadRequest, "validation_failed", sentence(err))

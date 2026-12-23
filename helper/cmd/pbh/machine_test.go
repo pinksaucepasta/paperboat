@@ -25,7 +25,7 @@ func TestTheShownSettingsHaveNoSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	values := map[string]string{}
-	for _, s := range shownSettings(file) {
+	for _, s := range shownSettings(file, testServerNames) {
 		if strings.Contains(s.Value, "hidden") || s.Secret && s.Value != "" {
 			t.Errorf("%s shows %q", s.Name, s.Value)
 		}

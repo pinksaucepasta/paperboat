@@ -50,7 +50,7 @@ func validateSelfhostTarget(name string, info *metadata.TargetFiles) error {
 }
 
 // addSelfhost signs the self-host bundle of version into channel, replacing that channel's previous bundle. A stable
-// bundle also drops the next bundles it caught up with.
+// bundle also drops the next bundles it caught up with, and signs the version for good (versions/<version>.json).
 func addSelfhost(repo, version, artifacts, channel string) error {
 	prefix := selfhostTargetPrefix
 	if channel == releaseindex.ChannelNext {
@@ -105,8 +105,10 @@ func addSelfhost(repo, version, artifacts, channel string) error {
 		}
 		targets.Signed.Targets[name] = info
 	}
-	if len(targets.Signed.Targets) == 0 {
-		return errors.New("no targets to sign")
+	if channel == releaseindex.ChannelStable {
+		if err := addVersion(targets.Signed.Targets, version, artifacts); err != nil {
+			return err
+		}
 	}
 	return signTargetsSet(repo, root, targets, snapshot, timestamp)
 }

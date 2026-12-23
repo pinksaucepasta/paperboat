@@ -3,6 +3,7 @@ abandoned_enrollments
 abort
 abort_maintenance
 aborted
+about
 above
 absent_from_full_set
 absolute
@@ -93,6 +94,7 @@ account_name
 account_not_found
 account_owns_team
 account_platform
+account_ref
 account_reference
 account_sessions
 account_sessions_revoke
@@ -178,6 +180,7 @@ adapter
 add
 add-on
 add-selfhost
+add_again
 add_people
 add_workspace_domain
 added
@@ -292,6 +295,7 @@ already_disconnected
 already_exists
 already_member
 already_resolved
+already_shared
 already_signed_in
 alt
 alternate_screen
@@ -419,7 +423,9 @@ apps_unavailable
 architecture
 archive
 archived
+archived_at
 archived_segments
+archiving
 are
 aren't
 arg
@@ -432,6 +438,7 @@ arm
 around
 arp
 array
+arrived
 artifact
 artifact_hash
 artifact_verification
@@ -448,6 +455,7 @@ assembly
 assertion
 asset
 asset_name
+assets
 assign
 assigned
 assigned_ip
@@ -580,6 +588,7 @@ auto-proxy
 automatic
 automatic_discovery_enabled
 automatic_max_batch_bytes
+automatic_off
 automatic_update_checks
 automatic_updates
 autoupdate
@@ -613,6 +622,11 @@ backlog_full
 backoff
 backspace
 backup
+backup_archiver
+backup_fresh
+backup_passphrase
+backup_wal
+backups
 backwards
 bad
 bad_refresh_token
@@ -668,6 +682,7 @@ belong
 belongs
 belongs_to_another_person
 below
+below_minimum
 below_quic_floor
 benchmark
 beside
@@ -904,9 +919,11 @@ callers
 came
 can
 can't
+can_continue
 can_create
 can_edit
 can_manage
+can_retry
 can_reuse_runtime_identity
 can_wake
 canary-env
@@ -1114,6 +1131,7 @@ changed_names
 changes
 changing
 channel
+channel_binding
 character
 characters
 charge
@@ -1204,6 +1222,7 @@ client_configuration_unavailable
 client_credential_reference
 client_decode
 client_disconnected
+client_email
 client_gone
 client_helper_read
 client_id
@@ -1253,6 +1272,7 @@ closing
 cloud
 cloudflare
 cloudflare_api_url
+clusters
 cmd
 cname
 code
@@ -1313,6 +1333,7 @@ component_shutdown
 component_start
 composition
 computer
+computer_belongs_to
 computer_not_added
 concurrent
 concurrent_update
@@ -1420,6 +1441,7 @@ connect_ms_p99
 connect_on_apply
 connect_ready_timeout
 connect_status
+connect_timeout
 connect_timeout_ms
 connected
 connected_at
@@ -1583,6 +1605,7 @@ counter
 counter_epoch
 counts
 cover
+cpu_high
 cpu_percent
 cpu_sustained_seconds
 cpu_usage_ns
@@ -1650,6 +1673,7 @@ credentials_minted_total
 credits_exhausted
 critical
 crl
+cron
 crypto
 csrf
 csrf_failed
@@ -1700,8 +1724,11 @@ dashboard
 dashes
 data
 data-carrier
+data_dir
+data_format
 database
 database_busy
+database_disk_full
 database_operation
 datacarrier
 datagram
@@ -1933,6 +1960,9 @@ disconnected
 discover
 discovery
 disk
+disk_free
+disk_high
+disk_needed
 disk_quota_mb
 disks
 diskspace
@@ -2058,6 +2088,7 @@ draining
 drive
 driver
 drop
+drop_seen
 dropped
 dropped_bytes
 dropped_events
@@ -2274,6 +2305,7 @@ enforce_at
 engine
 engine_label
 engine_tunnels
+enough
 enrol
 enroll
 enroll-node
@@ -2398,6 +2430,7 @@ event_type
 events
 events_unavailable
 every
+everybody
 everyone
 evicted
 evidence
@@ -2516,6 +2549,8 @@ factory
 fail
 fail-closed
 failed
+failed_at
+failed_count
 failed_records
 failed_retryable
 failure
@@ -2557,6 +2592,7 @@ few
 fewer
 field
 fields
+figures
 file
 file-nr
 file-secret
@@ -2594,6 +2630,7 @@ file_write
 fileindex
 filelock
 files
+files_high
 filesystem
 filetransfer
 fill
@@ -2832,11 +2869,13 @@ glitchtip
 global
 global_manifest
 gnome
+go
 go-w
 goaway
 goes
 going
 gone
+good
 google_cloud_dns
 goose_db_version
 got
@@ -2975,6 +3014,7 @@ history_gap
 history_retention
 hmac
 hold
+hold_seconds
 holder
 holder_miss
 holders
@@ -3050,6 +3090,7 @@ hosts
 hostservice
 hoststate
 hour
+hourly
 hours
 how
 html_url
@@ -3314,6 +3355,8 @@ installation_id
 installation_ids
 installation_key
 installation_not_found
+installation_report_stale
+installation_report_unavailable
 installation_revoked
 installation_signature_refused
 installation_unauthorized
@@ -3324,7 +3367,9 @@ installed_unknown
 installed_version
 installer
 installer_base_url
+installer_server_url
 installer_url
+installer_version
 installing
 installing_service
 installlock
@@ -3639,9 +3684,13 @@ larger
 last
 last_active_at
 last_applied_revision
+last_archived
 last_check
 last_delivered
+last_failed
 last_failure
+last_good
+last_good_at
 last_heartbeat_at
 last_name
 last_output_sequence
@@ -3845,6 +3894,7 @@ localtestroot
 localwait
 location
 lock
+lock_public
 lock_timeout
 lock_ttl
 lock_wait_ms
@@ -3927,6 +3977,7 @@ machine_count
 machine_credentials
 machine_decline
 machine_device_type_failed
+machine_down
 machine_edge_unavailable
 machine_enrolled
 machine_enrollment
@@ -4220,6 +4271,7 @@ maximum_bytes
 maximum_dirty_delay
 maximum_version
 may
+mb
 mbit_s
 mcp
 mcp_auth
@@ -4242,6 +4294,7 @@ mean_bytes_per_second
 meanwhile
 measurable
 measure
+measured
 measurement
 median_gap_p95_ms
 median_gap_p99_ms
@@ -4260,6 +4313,10 @@ membership_generation
 memberships
 memory
 memory_bytes
+memory_free
+memory_high
+memory_needed
+memory_used_bytes
 menu
 meow_acked
 meow_admitted
@@ -4363,6 +4420,7 @@ month_start
 monthly_traffic_bytes
 more
 most
+mount
 mounted
 mouse
 mouse_click
@@ -4387,6 +4445,7 @@ mutate
 mutation
 mutation_wait
 mutations
+mute
 mutual
 mutually
 mux
@@ -4436,7 +4495,9 @@ needed
 needed_bytes
 needs
 needs_action
+needs_full
 needs_login
+needs_short_stop
 negative
 negotiate
 neighbour
@@ -4536,11 +4597,13 @@ no_rule
 no_scope
 no_ssh_target
 no_update
+no_version
 nobody
 node
 node_capacity
 node_capacity_daily
 node_domain
+node_down
 node_generation
 node_heartbeat
 node_heartbeat_failed
@@ -4623,6 +4686,7 @@ not_served
 not_serving
 not_set
 not_set_up
+not_stable
 not_started
 not_tunnel
 not_upgrade
@@ -4705,6 +4769,7 @@ old_read_join
 old_set_id
 older
 older_recordings_readable
+oldest
 oldest_version
 omitted
 omitted_after_reconnect
@@ -4721,6 +4786,7 @@ online
 online_machines
 online_window
 only
+onto
 opaque
 opaque_native_connection
 open
@@ -4913,6 +4979,7 @@ own
 own_accounts
 own_domain
 own_machines
+own_nodes_behind
 owned
 owned_by_other_user
 owned_hash
@@ -4937,6 +5004,7 @@ owner_lost
 owner_machine_id
 owner_maintenance_pending
 owner_mark_ready
+owner_name
 owner_operation_failed
 owner_or_runtime_closed
 owner_pid
@@ -5020,6 +5088,7 @@ paperboat_certificates_enabled
 paperboat_checkout_operation
 paperboat_config
 paperboat_database_dsn
+paperboat_database_dsn_file
 paperboat_diagnostic_persistence_available
 paperboat_diagnostic_queue_dropped_total_snapshot
 paperboat_diagnostic_records_dropped_total_snapshot
@@ -5260,6 +5329,7 @@ pb_wss
 pbat
 pbh
 pbr
+pbrk
 pbt
 pcblist_n
 peer
@@ -5367,7 +5437,12 @@ pfctl
 pg_advisory_xact_lock
 pg_advisory_xact_lock_shared
 pg_constraint
+pg_createcluster
+pg_ctlcluster
+pg_dropcluster
+pg_lsclusters
 pg_table
+pgbackrest
 pgx
 phone
 phone_deliveries
@@ -5407,6 +5482,7 @@ plane
 planlimits
 plans_load
 plans_load_failed
+planspeeds
 platform
 platform_cert_public_v1
 platform_cert_runtime_v1
@@ -5472,6 +5548,8 @@ portal
 portmapping
 ports
 ports_checking
+ports_full
+ports_high
 ports_need_private_access
 ports_unreachable
 positional
@@ -5492,6 +5570,7 @@ postgres_query_canceled
 postgres_serialization
 postgres_unique_violation
 postgresql
+postgresql-common
 posthog
 posthog_capture_host
 posthog_capture_key
@@ -5727,6 +5806,9 @@ probe_interval_seconds
 probe_selected
 probe_timeouts
 prober
+problem
+problem_id
+problems
 proc_pidinfo
 procdiag
 process
@@ -5741,6 +5823,7 @@ process_runtime
 processes
 processlaunch
 processlifetime
+processor
 produced
 product
 product_changed
@@ -5887,6 +5970,7 @@ publish_service
 publish_url
 publish_validation
 published
+published_at
 published_revision
 published_service_id
 publisher
@@ -6226,6 +6310,7 @@ region_name
 region_name_taken
 region_not_available
 region_not_found
+region_order
 region_routing
 region_write
 regional
@@ -6298,6 +6383,7 @@ relay_web
 relay_wss
 relaylimits
 relayload
+relays
 relayshare
 release
 release-plan
@@ -6418,6 +6504,7 @@ report
 report_cleanup
 report_error
 report_id
+report_stopped
 report_test
 reportcause
 reported
@@ -6432,6 +6519,7 @@ reporting_shutdown
 reporting_unavailable
 reporting_unconfigured
 reports
+reports_refused
 repositories
 repository
 repository-scoped
@@ -6590,6 +6678,7 @@ restarting
 restarts
 restoration
 restore
+restore-test
 restore_failed
 restore_ok
 restore_relays_ok
@@ -6823,6 +6912,8 @@ run_read_tool
 runner
 running
 runs
+runs_relay
+runs_tunnels
 runtime
 runtime-domain
 runtime_acquire
@@ -7001,7 +7092,6 @@ self-hosted
 self-hosted-only
 self-signed
 self_hosted
-self_hosted_ceiling
 self_hosted_relay
 selfhost
 selfhost-version
@@ -7021,6 +7111,7 @@ selfhost_ingress_recheck_failed
 selfhost_installation
 selfhost_installations
 selfhost_limit
+selfhost_pool_not_followed
 selfhost_port_probe_burst
 selfhost_port_probe_per_minute
 selfhost_servers_scope_kind_scope_id_slug_key
@@ -7090,14 +7181,16 @@ server_record_notice
 server_record_removed
 server_removed
 server_revocation
+server_silent
 server_stopping
 server_storage
 server_time
+server_too_old
 server_unreachable
 server_url
+server_version
 serverclock
 servercmd
-serverenv
 serverfeature
 servernodes
 servers
@@ -7107,6 +7200,7 @@ serves
 serves_detached
 serves_foreground
 service
+service_account
 service_browser_policies
 service_build
 service_busy
@@ -7216,6 +7310,7 @@ shaping_exhausted
 shard
 shards
 share
+share_code_invalid
 share_id
 share_name_sealed
 shared
@@ -7239,6 +7334,7 @@ shellexecuteex
 shellexecuteexw
 shift
 short
+short_stop
 shortcut
 shortcuts
 shorten
@@ -7503,6 +7599,7 @@ states
 static
 statistics
 statm
+stats_reset
 status
 status_bar
 status_changed
@@ -7519,6 +7616,7 @@ status_transitions
 statusbar
 stay
 stayed
+stays
 stderr
 stdin
 stdin_to_socket
@@ -7530,12 +7628,14 @@ still
 still_writing
 stop
 stop_active
+stop_after_server
 stop_recording
 stopped
 stopped_by_owner
 stopping
 stops
 storage
+storage_down
 storage_failures
 storage_unavailable
 store
@@ -7693,6 +7793,7 @@ systemd
 systemenv
 tab
 table
+tables
 tag
 tag_rule
 tags
@@ -7723,6 +7824,7 @@ target_removed
 target_route_id
 target_rps
 target_scheme
+target_session_attrs
 target_unhealthy
 target_update
 target_version
@@ -8000,6 +8102,7 @@ tls_verification
 tlscert
 tlscertwire
 to
+to-server-version
 to_sequence
 to_sshd
 together
@@ -8341,6 +8444,7 @@ unlock
 unlocked
 unmarshal
 unmount
+unpack
 unpadded
 unpaired
 unreachable
@@ -8394,6 +8498,7 @@ update_gate_response
 update_health
 update_in_progress
 update_install
+update_not_ready
 update_not_running
 update_observation_conflict
 update_observation_invalid
@@ -8476,6 +8581,7 @@ used
 used_at
 used_by
 used_by_others
+used_bytes
 user
 user-machine
 user_action
@@ -8541,6 +8647,7 @@ users
 uses
 uses_its_own_ssh
 using
+utc
 utf8
 uuidv
 valid
@@ -8593,7 +8700,10 @@ verify-ingress
 verify-published
 verify_workspace_domain
 version
+version-file
 version_conflict
+version_unknown
+version_withdrawn
 versions
 versions_kept
 via
@@ -8643,10 +8753,14 @@ waiting_files
 waiting_for_dns
 waiting_for_parent
 waiting_on
+waiting_ssh
+waiting_transfer
+waiting_tunnel
 waits
 wake
 wake-on-lan
 wakes
+wal_bytes
 want
 warm
 warm-up
@@ -8670,6 +8784,7 @@ webhook_url
 websites
 websocket
 websocket_ticket
+weekly
 weekly_active
 welcome
 welcome_invalid
@@ -8684,6 +8799,7 @@ which
 while
 whitespace
 who
+whoever
 whole
 whole-second
 why
@@ -8751,6 +8867,8 @@ worker_fenced
 worker_fleet_snapshot
 worker_generation
 worker_id
+worker_installation_health
+worker_installation_updates
 worker_interval
 worker_iteration
 worker_iteration_failed
