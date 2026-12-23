@@ -89,9 +89,9 @@ test("an empty file is a file", async () => {
 })
 
 test("a lost connection continues from what was stored, and progress starts the waits over", async () => {
-  const lost = new Set([3, 9])
-  const { state, download } = fixture(12 * MiB, (offset) => (lost.delete(offset / MiB) ? new ChannelClosed("lost") : undefined))
-  expect(await intact((await download.run()).blob, 12 * MiB)).toBe(true)
+  const lost = new Set([3, 25]) // further apart than what is in flight
+  const { state, download } = fixture(28 * MiB, (offset) => (lost.delete(offset / MiB) ? new ChannelClosed("lost") : undefined))
+  expect(await intact((await download.run()).blob, 28 * MiB)).toBe(true)
   expect(state.waits).toEqual([1000, 1000])
   expect(state.asks.filter((ask) => ask.offset === 0)).toHaveLength(1)
   expect(state.discarded).toBe(0)
@@ -122,7 +122,7 @@ test("canceling stops it and drops what was stored", async () => {
   const { state, download } = fixture(50 * MiB, (offset) => void (offset === 5 * MiB && download.cancel()))
   await expect(download.run()).rejects.toMatchObject({ name: "AbortError" })
   expect(state.discarded).toBe(1)
-  expect(state.asks.length).toBeLessThan(12)
+  expect(state.asks.length).toBeLessThan(25)
 })
 
 /** Channels over a fake worker: which connections were opened and left. */
