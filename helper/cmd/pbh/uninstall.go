@@ -61,10 +61,14 @@ func defaultUninstallEnv() uninstallEnv {
 		unitDir: systemUnitDir, runtimeDir: systemdRuntimeDir,
 		paths: defaultHostPaths(defaultState), binaries: defaultBinaries, binary: "/usr/local/bin/pbh",
 		teardown: func(ctx context.Context) error {
+			var err error
 			if containers.ServerInstalled(defaultState) {
-				return containers.TeardownServer(ctx, defaultState, false)
+				err = containers.TeardownServer(ctx, defaultState, false)
 			}
-			return containers.Teardown(ctx, defaultState)
+			if !containers.ServerInstalled(defaultState) || nodeInstalled(defaultState) {
+				err = errors.Join(err, containers.Teardown(ctx, defaultState))
+			}
+			return err
 		},
 		removeLogs: containers.RemoveJournalSetup,
 		removeLocal: func() error {

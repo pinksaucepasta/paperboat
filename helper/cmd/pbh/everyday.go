@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,9 +45,23 @@ func splitComponent(args []string) (component string, rest []string, err error) 
 // componentContainers are the containers of the installation in dir that component names (all of them when empty),
 // keyed by the name the operator knows them by.
 func componentContainers(dir, component string) (map[string]string, error) {
-	if containers.ServerInstalled(dir) {
-		return serverComponentContainers(dir, component)
+	server, node := containers.ServerInstalled(dir), nodeInstalled(dir)
+	if !server || node && (component == "edge" || component == "relay") {
+		return nodeComponentContainers(dir, component)
 	}
+	found, err := serverComponentContainers(dir, component)
+	if err != nil || !node || component != "" {
+		return found, err
+	}
+	if running, err := selfhost.ComponentDirectories(dir); err != nil || len(running) == 0 {
+		return found, err // the relay and the edge are both turned off
+	}
+	more, err := nodeComponentContainers(dir, component)
+	maps.Copy(found, more)
+	return found, err
+}
+
+func nodeComponentContainers(dir, component string) (map[string]string, error) {
 	config, err := selfhost.ReadConfig(dir)
 	if err != nil {
 		return nil, withMessage("read the installation failed; run the self-host installer first, or pass --state-dir", err)

@@ -41,6 +41,7 @@ access_key_limit
 access_key_name
 access_key_name_taken
 access_key_needs_person
+access_key_secret
 access_keys
 access_keys_per_tunnel
 access_keys_unavailable
@@ -88,9 +89,11 @@ account_key_reference
 account_kid
 account_mbit
 account_mismatch
+account_name
 account_not_found
 account_owns_team
 account_platform
+account_reference
 account_sessions
 account_sessions_revoke
 account_suspended
@@ -339,11 +342,16 @@ anywhere
 apex_routing
 api
 api-token
+api_access_token
 api_base_url
 api_error
 api_key
 api_max
 api_min
+api_password
+api_secret
+api_secret_key
+api_tenant_id
 api_token
 api_token_create_requests
 api_token_id
@@ -353,6 +361,8 @@ api_token_name_taken
 api_token_required
 api_tokens
 api_tokens_live_name
+api_url
+api_user_id
 api_version
 apitokens
 app
@@ -373,7 +383,9 @@ application_close_return
 application_close_start
 application_close_timeout
 application_failed
+application_key
 application_name
+application_secret
 applications_complete
 applied
 applied_at
@@ -505,9 +517,14 @@ audit_unavailable
 auditor
 auditstream
 auth
+auth_api_key
+auth_api_token
 auth_callback_failed
 auth_file_fallback
+auth_id
+auth_password
 auth_session_touch_failed
+auth_token
 authenticate
 authenticate_with_required_host
 authenticate_with_required_scope
@@ -653,6 +670,7 @@ belongs_to_another_person
 below
 below_quic_floor
 benchmark
+beside
 between
 billable
 billing
@@ -1276,6 +1294,7 @@ compare
 comparing
 comparison_complete
 comparison_unavailable
+compartment_id
 compatible
 complete
 complete_claim
@@ -1348,6 +1367,7 @@ configuration_changed
 configuration_delta
 configuration_generation
 configuration_invalid
+configuration_name
 configuration_not_delivered
 configuration_revision
 configuration_revoked
@@ -1463,6 +1483,7 @@ constraint
 consume
 consumed
 consumer
+consumer_key
 consumes
 consumption
 contact
@@ -1659,6 +1680,7 @@ custom_hostname_region
 customer
 customer_id
 customer_notice
+customer_number
 customernotices
 cut
 cwd
@@ -1789,6 +1811,7 @@ derpquic
 describe
 described
 describes
+description
 descriptor
 descriptor_rejected
 descriptors
@@ -1974,6 +1997,7 @@ dns_write_base
 dns_zone_id
 dnscap
 dnsfile
+dnsrecords
 do
 docker
 docs
@@ -2178,6 +2202,7 @@ eligibility
 eligible
 else
 email
+email_address
 email_already_registered
 email_domain
 email_not_verified
@@ -2754,6 +2779,8 @@ gb
 gc_count
 gc_pause_us
 gcm
+gcp_application_default
+gcp_project
 generate
 generated
 generation
@@ -3013,6 +3040,7 @@ hostd_api_min
 hostdproto
 hosted
 hosted_relay
+hosted_zone_id
 hostinstall
 hostname
 hostname_not_available
@@ -3276,6 +3304,7 @@ install_source
 install_updater
 install_with
 installation
+installation_clock_wrong
 installation_config_ciphertext
 installation_failure_not_recorded
 installation_generation
@@ -3285,6 +3314,7 @@ installation_ids
 installation_key
 installation_not_found
 installation_revoked
+installation_signature_refused
 installation_unauthorized
 installed
 installed_at
@@ -3532,6 +3562,8 @@ jwks
 jwks_fetch
 jwks_file
 jwt
+kas_password
+kas_username
 keep
 keep-awake
 keep_awake
@@ -3544,6 +3576,7 @@ keeps
 kept
 kernel
 key
+key_alg
 key_authorization
 key_authorization_required
 key_compromise
@@ -3555,6 +3588,7 @@ key_generation_restored
 key_generation_rotated
 key_id
 key_ids
+key_name
 key_sealed
 key_state
 key_thumbprint
@@ -3784,6 +3818,7 @@ local_evidence
 local_gateway
 local_gateway_failed
 local_http
+local_https
 local_io
 local_key_id
 local_lease
@@ -3824,6 +3859,7 @@ logged_out
 logging
 login
 login_cancelled
+login_key
 login_lifetime
 login_not_allowed
 login_origin
@@ -3978,6 +4014,7 @@ machine_revocation_failed
 machine_revoke
 machine_revoked
 machine_route_moving
+machine_runs_server
 machine_runtime
 machine_seat_unavailable
 machine_section
@@ -4038,6 +4075,7 @@ mail_not_failed
 mail_unavailable
 main
 main_existed
+main_server
 maintenance
 maintenance_active
 maintenance_approval_not_actionable
@@ -5159,6 +5197,7 @@ parked
 parse
 parsing
 part
+part_runs_elsewhere
 participant
 participants_available
 parts
@@ -5317,6 +5356,7 @@ persists
 person
 person_opens_it_with
 personal
+personal_access_token
 personal_auto_enabled
 personal_bucket
 personal_recording
@@ -5648,6 +5688,7 @@ private_http
 private_https_listen_address
 private_key
 private_key_ciphertext
+private_key_passphrase
 private_key_pem
 private_name_unavailable
 private_names_burst
@@ -5717,6 +5758,8 @@ program_files_sshd
 programs
 progress
 project
+project_id
+project_name
 projection
 promote
 promote_ack
@@ -5777,6 +5820,7 @@ proxy-protocol
 proxy_authorization
 proxy_protocol
 proxycommand
+proxyprotocol
 pto_count
 pty
 pty_operation_locked
@@ -6502,6 +6546,7 @@ resource_denied
 resource_exhausted
 resource_found
 resource_generation
+resource_group_name
 resource_id
 resource_idle_lifetime
 resource_kind
@@ -6794,6 +6839,7 @@ runtime_carrier_unavailable
 runtime_ciphertext
 runtime_credential
 runtime_diagnostics
+runtime_domain
 runtime_enrolled
 runtime_fenced
 runtime_helper_access
@@ -6910,9 +6956,12 @@ second
 seconds
 secret
 secret-store
+secret_access_key
 secret_base64url
 secret_cipher
 secret_ciphertext
+secret_id
+secret_key
 secret_ref
 secret_required
 secret_sealed
@@ -6923,6 +6972,7 @@ securely
 securing
 security
 security_deferral
+security_token
 see
 seed
 seed_base64url
@@ -7124,6 +7174,7 @@ session_running
 session_runtime
 session_seconds
 session_superseded
+session_token
 session_type
 sessionname
 sessionowner
@@ -7173,8 +7224,10 @@ shared_file_max_bytes
 shared_miss
 shared_output
 shared_payload_parents
+shared_secret
 shares
 sharing
+sharing_id
 sharing_public
 sharing_public_key
 shell
@@ -7544,6 +7597,7 @@ structured
 stuck
 stuck_operations
 stun
+sub_auth_id
 sub_profile
 subdomain
 subdomain_reserved
@@ -7775,6 +7829,8 @@ temporarily
 temporarily_unavailable
 temporary
 temporary_state_removed
+tenancy_ocid
+tenant_id
 terminal
 terminal-capable
 terminal-title
@@ -8006,6 +8062,7 @@ total_size_exceeded
 total_timeout_millis
 totp
 totp_code
+totp_secret
 touch
 trace
 trace_id
@@ -8116,6 +8173,7 @@ tunnel_created
 tunnel_delete
 tunnel_deleted
 tunnel_disable
+tunnel_domain
 tunnel_domains
 tunnel_domains_live_hostname_unique
 tunnel_enable
@@ -8465,6 +8523,7 @@ user_machines
 user_machines_active_alias
 user_machines_owner_alias
 user_names
+user_ocid
 user_registration_action_context
 user_registration_action_response
 user_revoked
@@ -8537,6 +8596,7 @@ versions_kept
 via
 view
 view-only
+view_name
 viewer
 viewer_key
 viewer_policy_conflict
@@ -8823,6 +8883,7 @@ zero
 zip
 zone
 zone_id
+zone_token
 zones
 zsh
 zstd

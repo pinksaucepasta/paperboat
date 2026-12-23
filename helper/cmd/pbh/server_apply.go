@@ -51,13 +51,13 @@ var (
 	hostCheck    = checkServerHost // binds the real ports 80 and 443 and resolves the API name
 )
 
-// serverProbe asks https://<host>/healthz through this host's port 443, so it checks the proxy's certificate for that
+// serverProbe asks https://<host>/healthz at address, this host's proxy, so it checks the proxy's certificate for that
 // name without depending on how the name resolves here. roots nil means the system roots. Tests replace it.
-var serverProbe = func(ctx context.Context, host string, roots *x509.CertPool) error {
+var serverProbe = func(ctx context.Context, address, host string, roots *x509.CertPool) error {
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots},
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return dialer.DialContext(ctx, network, "127.0.0.1:443")
+			return dialer.DialContext(ctx, network, address)
 		}}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Timeout: 10 * time.Second, Transport: transport}
@@ -166,7 +166,7 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		}
 	}
 	fmt.Fprintln(out, "Starting the Paperboat server (migrations, server, HTTPS proxy).")
-	if err := installService(ctx); err != nil {
+	if err := restartService(ctx, in.dir); err != nil {
 		return err
 	}
 	served, err = waitServerReady(ctx, in.dir, c.Images.Server, started, serverWait(in.upgrade), out)
@@ -226,7 +226,11 @@ func ensureServerImages(ctx context.Context, c containers.ServerConfig, file *se
 // checkServerHost runs before a first install changes anything: the ports Caddy and the server bind are free, and
 // the API name resolves (Let's Encrypt reaches this host through it).
 func checkServerHost(c containers.ServerConfig, public bool) error {
-	for _, address := range []string{":80", ":443", "127.0.0.1:8080", "127.0.0.1:8081"} { // 8081: an upgrade's new server
+	addresses := []string{":80", ":443", "127.0.0.1:8080", "127.0.0.1:8081"} // 8081: an upgrade's new server
+	if c.BehindEdge {                                                        // the edge's own ports are checked with the node
+		addresses = append(addresses[2:], c.HTTPSAddress())
+	}
+	for _, address := range addresses {
 		listener, err := net.Listen("tcp", address)
 		if err != nil {
 			return commandError(fmt.Sprintf("port %s is in use on this host; the server's HTTPS proxy and API need it, stop what holds it (ss -ltnp) and rerun", strings.TrimPrefix(address, ":")))
@@ -296,9 +300,10 @@ func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig,
 			}
 		}
 		if c.TLS != containers.TLSInternal || roots != nil { // the CA is in hand: probe again on every pass
+			last = nil
 			for _, host := range c.Hosts() {
-				if last = serverProbe(wait, host, roots); last != nil {
-					break
+				if last == nil {
+					last = serverProbe(wait, c.HTTPSAddress(), host, roots)
 				}
 			}
 			if last == nil {
@@ -408,7 +413,7 @@ func rollbackServerInstall(ctx context.Context, in serverInstall, files serverFi
 		return err
 	}
 	since := time.Now()
-	if err := installService(ctx); err != nil {
+	if err := restartService(ctx, in.dir); err != nil {
 		return err
 	}
 	if _, err := waitServerReady(ctx, in.dir, in.previous.Images.Server, since, serverInstallTimeout, out); err != nil {
