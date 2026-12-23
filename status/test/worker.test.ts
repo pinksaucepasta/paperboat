@@ -175,6 +175,51 @@ test("maintenance window hides downtime from the component and is not counted", 
   assert.equal((await admin("/api/admin/maintenance", { title: "bad", components: ["relays"], starts: now, ends: now - 1 })).status, 400)
 })
 
+test("the server saying maintenance opens a window by itself, which counts as downtime, outlasts a silent server and closes when the check passes", async () => {
+  const start = T0 + 40 * 86_400_000
+  const windows = async () => (await db.prepare("SELECT title, body, starts, ends FROM maintenance WHERE id LIKE 'auto-%' ORDER BY created").all<{ title: string; body: string; starts: number; ends: number }>()).results
+  const down = async () => (await db.prepare("SELECT down FROM uptime_day WHERE component = 'console' AND day = ?").bind(new Date(start).toISOString().slice(0, 10)).first<{ down: number }>())?.down ?? 0
+  const end = start + 5 * 3_600_000
+  assert.equal((await evaluate(db, start, undefined, { text: "Moving the database.", end })).opened?.body, "Moving the database.")
+  await evaluate(db, start + 60_000, undefined, { text: "Nearly done.", end })
+  assert.deepEqual((await windows()).map((w) => [w.body, w.starts, w.ends, w.title]), [["Nearly done.", start, end, "Paperboat is under maintenance"]])
+  assert.equal(await down(), 2) // the console still loads, but nothing works: downtime
+  const snap = await buildSnapshot(db, start + 60_000)
+  assert.deepEqual(snap.public.components.filter((c) => c.state === "maintenance").map((c) => c.id), ["api", "relays", "edges", "console"])
+  await evaluate(db, start + 120_000) // the server is silent: the window stays until the expected end
+  assert.equal((await windows())[0].ends, end)
+  await evaluate(db, start + 180_000, undefined, { text: "" }) // no end named: an hour from the last word of it
+  assert.deepEqual((await windows()).map((w) => [w.ends, w.title]), [[start + 180_000 + 3_600_000, "Paperboat is under maintenance, end not known yet"]])
+  await evaluate(db, start + 240_000, undefined, null) // the check passes
+  assert.deepEqual((await windows()).map((w) => w.ends), [start + 240_000])
+
+  const planned = start + 86_400_000
+  assert.equal((await admin("/api/admin/maintenance", { title: "Planned", components: ["api"], starts: planned - 1000, ends: planned + 60_000 })).status, 201)
+  assert.equal((await evaluate(db, planned, undefined, { text: "x" })).opened, undefined) // announced already
+  assert.equal((await windows()).length, 1)
+  assert.ok((await evaluate(db, planned + 120_000, undefined, { text: "x" })).opened) // it overran what was announced
+  await db.prepare("DELETE FROM maintenance WHERE starts >= ?").bind(start - 1000).run()
+})
+
+test("the Worker's Public read check reports the server's maintenance notice, and only a pass ends it", async () => {
+  const real = globalThis.fetch
+  let answer = () => new Response("{}")
+  globalThis.fetch = (async (url: string) => (String(url).startsWith("https://net.") ? new Response("ok") : answer())) as typeof fetch
+  const e = { ...env(), NET_CHECK_URL: "https://net.example.test/", CHECKS: JSON.stringify([{ unit: "api_read", url: "https://api.example.test/v1/client-configuration" }]) } as Env
+  const said = async () => (await cloudflareReport(e, { cat: await loadCatalog(db), nodes: [] })).maintenance
+  try {
+    assert.equal(await said(), null)
+    answer = () => Response.json({ error: { code: "maintenance", details: { text: "Moving.", expected_end: "2026-12-24T09:00:00Z" } } }, { status: 503 })
+    assert.deepEqual(await said(), { text: "Moving.", end: Date.parse("2026-12-24T09:00:00Z") })
+    answer = () => Response.json({ error: { code: "unavailable" } }, { status: 503 })
+    assert.equal(await said(), undefined)
+    answer = () => { throw new Error("silent") }
+    assert.equal(await said(), undefined)
+  } finally {
+    globalThis.fetch = real
+  }
+})
+
 test("subscribe is off without mail configured and never errors the page", async () => {
   const res = await call(new Request("https://status.test/api/subscribe", { method: "POST", body: JSON.stringify({ email: "a@example.test" }) }), env(), ctx)
   assert.equal(res.status, 503)

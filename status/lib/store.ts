@@ -3,6 +3,7 @@ import { decideComponent, decideUnit, WINDOW_MS, type Evidence, type Sample, typ
 import type { Catalog, Impact, Incident, Maintenance, Snapshot, UptimeDay } from "./types.ts"
 import { loadInventory, withNodes } from "./nodes.ts"
 import { uptimePercent } from "./uptime.ts"
+import { NO_END_TITLE } from "../src/scripts/model.ts"
 
 /** The fixed part of the catalog (core services and the vantage points). Relay and edge units come from the server's inventory: use loadCatalog. */
 export const catalog = catalogData as Catalog
@@ -33,6 +34,30 @@ const regionState = (states: UnitState[]): UnitState => {
 }
 
 /** Every unit's state and since when, as one evaluation left it. */
+/** What the server says while it is in maintenance. */
+export interface Notice { text: string; end?: number }
+/** The id prefix of a window the Worker opened itself. Unlike an announced window it counts as downtime. */
+const AUTO = "auto-"
+const AUTO_COMPONENTS = ["api", "relays", "edges", "console"] // downloads and the website go on
+const AUTO_MS = 3_600_000 // how long such a window is kept without news when the server named no end
+const MAX_WINDOW_MS = 7 * 86_400_000
+
+/**
+ * The Worker's own maintenance window after this minute's answer: opened while the server says maintenance and no announced
+ * window covers the API, closed when its check passes, and left alone when the answer says neither (a silent server).
+ */
+function follow(db: D1Database, now: number, seen: Notice | null | undefined, own: string | undefined, announced: boolean): { open: boolean; write?: D1PreparedStatement; opened?: Maintenance } {
+  if (seen === undefined) return { open: own !== undefined }
+  if (seen === null) return { open: false, write: own ? db.prepare("UPDATE maintenance SET ends = ? WHERE id = ?").bind(now, own) : undefined }
+  const ahead = seen.end !== undefined && seen.end > now
+  const title = ahead ? "Paperboat is under maintenance" : NO_END_TITLE
+  const ends = ahead ? Math.min(seen.end!, now + MAX_WINDOW_MS) : now + AUTO_MS
+  if (own) return { open: true, write: db.prepare("UPDATE maintenance SET title = ?, body = ?, ends = ? WHERE id = ?").bind(title, seen.text, ends, own) }
+  if (announced) return { open: false }
+  const opened = { id: AUTO + crypto.randomUUID(), title, body: seen.text, components: AUTO_COMPONENTS, starts: now, ends, created: now }
+  return { open: true, opened, write: db.prepare("INSERT INTO maintenance (id, title, body, components, starts, ends, created) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(opened.id, title, seen.text, JSON.stringify(AUTO_COMPONENTS), now, ends, now) }
+}
+
 export type Decided = Map<string, { state: UnitState; since: number }>
 
 export type Reported = Record<string, [number, number, string?]> // unit -> [ok 0/1, ms, error]
@@ -70,23 +95,25 @@ interface Row { vantage: string; ts: number; results: string }
  * counters advance once for a given minute however often it runs (a cron retry), and the evaluation time is what the page's
  * freshness is judged on. One read batch and one write batch: every call to the database costs the Worker CPU time (README "Limits").
  */
-export async function evaluate(db: D1Database, now: number, cat?: Catalog): Promise<{ evidence: Record<string, Evidence[]>; decided: Decided; heard: Map<string, number> }> {
+export async function evaluate(db: D1Database, now: number, cat?: Catalog, seen?: Notice | null): Promise<{ evidence: Record<string, Evidence[]>; decided: Decided; heard: Map<string, number>; opened?: Maintenance }> {
   cat ??= await loadCatalog(db)
   const [reports, states, maintained, marks] = await db.batch<Record<string, unknown>>([
     db.prepare("SELECT vantage, ts, results FROM reports WHERE vantage IN (SELECT value FROM json_each(?)) AND bucket >= ? AND net_ok = 1 AND ts >= ? ORDER BY ts").bind(JSON.stringify(cat.vantages), minute(now - WINDOW_MS), now - WINDOW_MS),
     db.prepare("SELECT unit, state, since FROM unit_state"),
-    db.prepare("SELECT components FROM maintenance WHERE starts <= ? AND ends > ?").bind(now, now),
+    db.prepare("SELECT id, components FROM maintenance WHERE starts <= ? AND ends > ?").bind(now, now),
     db.prepare("SELECT v FROM kv WHERE k = 'pruned_hour'"),
   ])
   const rows = reports.results as unknown as Row[], prevRows = states.results as { unit: string; state: UnitState; since: number }[]
-  const inMaintenance = new Set((maintained.results as { components: string }[]).flatMap((r) => JSON.parse(r.components) as string[]))
+  const windows = maintained.results as { id: string; components: string }[]
+  const announced = new Set(windows.filter((w) => !w.id.startsWith(AUTO)).flatMap((w) => JSON.parse(w.components) as string[]))
+  const own = follow(db, now, seen, windows.find((w) => w.id.startsWith(AUTO))?.id, announced.has("api"))
   const prev = new Map(prevRows.map((r) => [r.unit, r.state]))
   const since = new Map(prevRows.map((r) => [r.unit, r.since]))
   const decided: Decided = new Map()
   const parsed = rows.flatMap((r) => {
     try { return [{ vantage: r.vantage, ts: r.ts, results: JSON.parse(r.results) as Reported }] } catch { console.error("status: skipping an unreadable report row"); return [] } // one bad row must not stop every decision
   })
-  const writes: D1PreparedStatement[] = []
+  const writes: D1PreparedStatement[] = own.write ? [own.write] : []
   const evidence: Record<string, Evidence[]> = {}
   const counted: [string, State][] = []
   const setState = (key: string, state: UnitState) =>
@@ -116,7 +143,8 @@ export async function evaluate(db: D1Database, now: number, cat?: Catalog): Prom
     const known = states.filter((s): s is State => s !== "new")
     const state: UnitState = known.length === 0 && states.length > 0 ? "new" : decideComponent(known)
     if (prev.get(`comp:${comp.id}`) !== state) writes.push(setState(`comp:${comp.id}`, state))
-    if (!comp.admin && state !== "new" && !inMaintenance.has(comp.id)) counted.push([comp.id, state]) // collecting data is neither up nor down
+    // Collecting data is neither up nor down, and announced maintenance is not counted; a window the Worker opened itself is downtime.
+    if (!comp.admin && state !== "new" && !announced.has(comp.id)) counted.push([comp.id, own.open && AUTO_COMPONENTS.includes(comp.id) ? "major" : state])
   }
   // The batch is one transaction: the counters and the minute they were counted for move together, so two overlapping runs (or a cron retry) count once between them.
   const thisMinute = minute(now)
@@ -139,7 +167,7 @@ export async function evaluate(db: D1Database, now: number, cat?: Catalog): Prom
     writes.push(put("pruned_hour", hour))
   }
   await db.batch(writes)
-  return { evidence, decided, heard: new Map(rows.map((r) => [r.vantage, r.ts])) } // oldest first: the newest wins
+  return { evidence, decided, heard: new Map(rows.map((r) => [r.vantage, r.ts])), opened: own.opened } // oldest first: the newest wins
 }
 
 type DayRow = UptimeDay & { component: string }

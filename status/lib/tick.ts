@@ -2,8 +2,8 @@ import { refreshErrors, runHub } from "./hub.ts"
 import { loadInventory, refreshDevices, refreshNodes, withNodes } from "./nodes.ts"
 import { cloudflareReport } from "./probe.ts"
 import { armReporting, failureOver, knownFailures, reportFailure } from "./report.ts"
-import { buildSnapshot, catalog, evaluate, minute, saveReport } from "./store.ts"
-import { deliverDue } from "./webhook.ts"
+import { buildSnapshot, catalog, evaluate, minute, saveReport, type Notice } from "./store.ts"
+import { deliverDue, fanout } from "./webhook.ts"
 import type { Env } from "./types.ts"
 
 const SITES = ["status-node-inventory", "status-node-row", "status-device-list", "status-cron-vantage", "status-evaluate", "status-hub", "status-errors", "status-webhooks"]
@@ -28,15 +28,20 @@ export async function tick(env: Env, now = Date.now()): Promise<void> {
   const devices = (await refreshDevices(env, before.stored.get("devices"))) ?? before.devices // the probe devices are the PROBE_KEYS names
   const { nodes, quiet } = (await refreshNodes(env, now, before.stored.get("nodes"))) ?? { nodes: before.nodes, quiet: new Set<string>() } // the relay and edge units are the server's managed nodes; never throws
   const cat = withNodes(catalog, nodes, devices)
+  let seen: Notice | null | undefined // what the server says about maintenance this minute
   if (env.NET_CHECK_URL) await part("status-cron-vantage", async () => { // a deployment without NET_CHECK_URL (the staging drill) has no cron vantage point
     const own = await cloudflareReport(env, { cat, nodes, quiet })
+    seen = own.maintenance
     await saveReport(env.DB, own.vantage, now, own.probeTs, own.netOk, own.build, own.results)
   })
   if ((minute(now) / 60_000) % 5 === 0) await part("status-errors", () => refreshErrors(env, now))
   let done: Awaited<ReturnType<typeof evaluate>>
-  try { done = await evaluate(env.DB, now, cat) } catch (e) { await reportFailure("status-evaluate", e); throw e } // the cron run still fails visibly and the page goes 'delayed' by itself; nothing refreshes `at`
+  try { done = await evaluate(env.DB, now, cat, seen) } catch (e) { await reportFailure("status-evaluate", e); throw e } // the cron run still fails visibly and the page goes 'delayed' by itself; nothing refreshes `at`
   await failureOver("status-evaluate")
   await part("status-hub", () => runHub(env, cat, done.decided, done.heard, now)) // before the snapshot: a failing snapshot must not lose its mail
   await buildSnapshot(env.DB, now, Date.now(), cat)
-  await part("status-webhooks", () => deliverDue(env, now))
+  await part("status-webhooks", async () => {
+    if (done.opened) await fanout(env, { type: "maintenance.created", data: done.opened }, now)
+    await deliverDue(env, now)
+  })
 }
