@@ -9,8 +9,9 @@ cleanup() { docker rm -f "$id-old" "$id-new" "$id-sftp" >/dev/null 2>&1; docker 
   docker run --rm -v "$work:/work" debian:13 find /work -mindepth 1 -delete; rmdir "$work"; } # root's files
 trap cleanup EXIT
 if [ -n "${BIN:-}" ]; then cp "$BIN/machine.test" "$BIN/paperboat-server" "$work/"; else
-  (cd helper && CGO_ENABLED=0 go test -c -o "$work/machine.test" ./internal/database) &
-  (cd server && CGO_ENABLED=0 go build -o "$work/paperboat-server" ./cmd/paperboat-server) && wait $!
+  (cd helper && CGO_ENABLED=0 go test -c -o "$work/machine.test" ./internal/database) & tests=$!
+  (cd server && CGO_ENABLED=0 go build -o "$work/paperboat-server" ./cmd/paperboat-server)
+  wait "$tests"
 fi
 docker network create "$id" >/dev/null
 docker run -d --name "$id-sftp" --network "$id" --network-alias backups.example.test debian:13 sleep infinity >/dev/null
