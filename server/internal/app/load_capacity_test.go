@@ -233,9 +233,14 @@ func (c *capacity) hold(ctx context.Context, index int, m fleetMachine) {
 		status, raw := c.machine(ctx, m, "events-wait", http.MethodPost, "/v1/machine-events/wait", func(string) any { return map[string]any{"topics": topics} })
 		if status == http.StatusOK || status == http.StatusNoContent {
 			c.backAt[index].CompareAndSwap(0, started.UnixNano())
-			if delay != 0 { // the daemon's senders report again once the control plane is back (machineevents recovered)
+			if delay != 0 { // after a short break everything is refreshed once, later (machineevents.recoverySpread)
 				delay = 0
-				c.observe(ctx, m)
+				go func() {
+					sleepFor(ctx, rand.N(5*time.Minute))
+					c.hourly(ctx, m)
+					c.attach(ctx, m)
+					c.network(ctx, m)
+				}()
 			}
 			var answer struct {
 				Topics map[string]int64 `json:"topics"`
@@ -466,6 +471,7 @@ func TestCapacityRun(t *testing.T) {
 		wg.Go(func() {
 			defer func() { <-attachers }()
 			c.attach(ctx, m)
+			c.observe(ctx, m) // the seeded row learns what this machine reports, so its later reports are unchanged
 		})
 	}
 	wg.Wait()
