@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/smtpmail"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
+	"github.com/pinksaucepasta/paperboat/shared/smtpmail"
 )
 
 const (

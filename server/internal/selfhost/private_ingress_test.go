@@ -18,13 +18,31 @@ func TestPrivateIngressIsAcceptedOnlyWhenAllowed(t *testing.T) {
 	}
 	service.AllowPrivateIngress()
 	for _, text := range private {
-		if !service.ingressIP(netip.MustParseAddr(text)) || !service.validHost(text) {
+		if !service.ingressIP(netip.MustParseAddr(text)) || !validHost(text, service.ingressIP) {
 			t.Fatalf("%s refused with the staging switch", text)
 		}
 	}
 	for _, text := range never {
 		if service.ingressIP(netip.MustParseAddr(text)) {
 			t.Fatalf("%s accepted with the staging switch", text)
+		}
+	}
+}
+
+// Without the switch a private address is only for a machine an admin adds for everybody.
+func TestAPrivateAddressIsForAnAdminsMachine(t *testing.T) {
+	var service Service
+	for kind, want := range map[string]bool{"global": true, "account": false, "team": false, "": false} {
+		if _, _, err := claimTarget(t.Context(), "10.0.0.7:7277", service.ingressFor(kind)); (err == nil) != want {
+			t.Errorf("%q: %v", kind, err)
+		}
+		if validHost("10.0.0.7", service.ingressFor(kind)) != want {
+			t.Errorf("%q: as the node's own address", kind)
+		}
+	}
+	for _, never := range []string{"127.0.0.1", "169.254.169.254", "::1", "0.0.0.0"} {
+		if _, _, err := claimTarget(t.Context(), never, service.ingressFor("global")); err == nil {
+			t.Errorf("%s was accepted", never)
 		}
 	}
 }

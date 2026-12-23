@@ -1,7 +1,8 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { nextErrors, parseSummary, parseUsage } from "../lib/hub.ts"
-import { advance, daysLeft, dueMorning, dueNow, findings, MAIL_GAP, morningOf, type ErrorsState, type Level, type Problem, type Unit, type World } from "../lib/problems.ts"
+import { advance, daysLeft, dueMorning, dueNow, findings, GROUP_WAIT, HOSTS, LINES, MAIL_GAP, MARGIN, MORNING_UTC, morningOf, RULES, SETTLE, SILENT, type ErrorsState, type Level, type Problem, type Unit, type World } from "../lib/problems.ts"
 
 const NOW = Date.UTC(2026, 11, 23, 12), MIN = 60_000
 const unit = (id: string, over: Partial<Unit> = {}): Unit => ({ id, name: id, state: "operational", since: NOW - 9 * MIN, component: "api", component_name: "Sign-in & API", ...over })
@@ -126,4 +127,52 @@ test("only well-formed numbers and short names are kept from a report", () => {
   assert.deepEqual(parseUsage(null), { cpu: undefined, memory: undefined, files: undefined, disks: {} })
   const s = parseSummary({ data: { machines: [{ id: "a", name: "A\nB", age_seconds: 30, nodes: ["n", 5], usage: {} }, { id: "b", name: "", age_seconds: 1 }, { id: "c", name: "C" }, null], counts: { ok: 2, "BAD": 1, neg: -1, "ports:eu-1": 66, "ports:<b>": 80 } } }, NOW)
   assert.deepEqual([s.machines.map((m) => [m.id, m.name, m.nodes, m.seen]), s.counts], [[["a", "A B", ["n"], NOW - 30_000]], { ok: 2, "ports:eu-1": 66 }])
+})
+
+// The same file a Paperboat server runs against its own rules (server/internal/problems/rules_test.go).
+const shared = JSON.parse(readFileSync(new URL("../../shared/testdata/problem-rules.json", import.meta.url), "utf8"))
+const bare = (ref: string) => ref.slice(ref.indexOf(":") + 1)
+const ago = (seconds: number) => NOW - seconds * 1000
+
+function sharedWorld(c: any): World {
+  const hosts = (c.machines ?? []).filter((m: any) => m.id in HOSTS), others = (c.machines ?? []).filter((m: any) => !(m.id in HOSTS))
+  const sources: Record<string, [number, unknown]> = Object.fromEntries(hosts.map((m: any) => [m.id, [ago(m.age), { usage: m.usage ?? {}, backup: m.backup ? { at: ago(m.backup.age), last: NOW, problems: m.backup.problems } : null }]]))
+  if (others.length || c.counts) sources.nodes = [NOW, { machines: others.map((m: any) => ({ id: m.id, name: m.name, nodes: (m.nodes ?? []).map(bare), seen: ago(m.age), usage: m.usage ?? {} })), counts: c.counts ?? {} }]
+  const units = [
+    ...(c.nodes ?? []).map((n: any) => unit(`${n.role}:${n.id}`, { name: n.id, component: `${n.role}s`, role: n.role, region: n.region, region_name: n.region_name, state: n.down ? "major" : "operational", since: ago(n.age) })),
+    ...hosts.filter((m: any) => m.answers === false).map((m: any) => unit(`outside-${m.id}`, { component: HOSTS[m.id].outside, state: "major" })),
+  ]
+  return world({ units, sources, open: new Map(Object.entries(c.open ?? {}) as [string, Level][]), disks: c.disks ?? {} })
+}
+
+const sharedProblems = (list: any[]) => list.map((p, i) => problem({ seq: i, key: p.key ?? "k", source: p.machine in HOSTS ? p.machine : `machine:${p.machine}`, level: p.level ?? "now",
+  since: ago(p.since_age ?? 0), shown: p.shown === false ? 0 : 1, mailed: p.mailed ?? 0, muted: p.muted ? 1 : 0 }))
+
+test("the limits, rules and mail times are a server's", () => {
+  assert.deepEqual(Object.keys(RULES).sort(), [...Object.keys(shared.rules), ...shared.worker_only].sort())
+  for (const [name, [level, after]] of Object.entries(shared.rules as Record<string, [Level, number]>)) assert.deepEqual(RULES[name as keyof typeof RULES], { level, after: after * 1000 }, name)
+  assert.deepEqual([LINES, MARGIN], [shared.lines, shared.margin])
+  assert.deepEqual([SILENT.machine, SILENT.backup, MAIL_GAP, SETTLE, GROUP_WAIT, MORNING_UTC].map((ms) => ms / 1000),
+    ["silent_machine", "silent_backup", "mail_gap", "settle", "group_wait", "morning_utc"].map((k) => shared.seconds[k]))
+})
+
+test("findings shared with a server", () => {
+  for (const c of shared.findings) {
+    // the Worker's own outside checks of the site are not a server's
+    const found = findings(sharedWorld(c)).filter((f) => !/^(site|slow):/.test(f.key))
+    assert.deepEqual(found.map((f) => `${f.level} ${f.key}: ${f.title}`).sort(), [...c.expect].sort(), c.name)
+    for (const [key, detail] of Object.entries(c.details ?? {})) assert.equal(found.find((f) => f.key === key)!.detail, detail, c.name)
+  }
+})
+
+test("a problem's life and its mails, shared with a server", () => {
+  for (const [days, percent, left] of shared.days_left) assert.equal(daysLeft(days, percent), left)
+  for (const c of shared.advance) {
+    const w = sharedWorld(c), step = advance(sharedProblems(c.open), findings(w), w)
+    for (const kind of ["insert", "update", "end", "drop"] as const)
+      assert.deepEqual(step[kind].map((p) => `${p.key} ${p.shown ? "shown" : "waiting"}`), c.expect[kind] ?? [], `${c.name}: ${kind}`)
+  }
+  for (const c of shared.due_now) assert.deepEqual(dueNow(sharedProblems(c.problems), c.last_mail_age === undefined ? 0 : ago(c.last_mail_age), NOW).map((p) => p.seq), c.expect, c.name)
+  for (const c of shared.due_morning) assert.deepEqual(dueMorning(sharedProblems(c.problems)).map((p) => p.seq), c.expect, c.name)
+  for (const [at, morning] of shared.morning_of) assert.equal(morningOf(Date.parse(at)), morning)
 })

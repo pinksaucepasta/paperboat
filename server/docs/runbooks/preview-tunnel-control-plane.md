@@ -256,7 +256,7 @@ distribution handler, and edge broker must all be composed together.
    then inspect the certificate worker and distribution-handler health without
    sending a mutation. A `404` or `5xx` on a distribution path, an absent
    worker, or a credential-mismatch startup error fails this gate.
-2. The server runs under pbh (`pbh install --server`, `pbh update`; helper/README.md): pbh applies the
+2. The server runs under pbh (`pbh apply`, `pbh update`; helper/README.md): pbh applies the
    migrations before the server starts. Start the server and edge only with the platform certificate and private
    distribution path available, then run step 3's read-only query after both are running.
 

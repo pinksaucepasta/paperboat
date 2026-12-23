@@ -12,6 +12,7 @@ import (
 
 type selfhostInstallOptions struct {
 	InstallerURL string                      `json:"installer_url"`
+	Version      string                      `json:"version,omitempty"` // the pbh release a node takes; without it the newest
 	NodeDomain   string                      `json:"node_domain"`
 	ServerFlags  []string                    `json:"server_flags"`
 	ClaimPort    int                         `json:"claim_port"`
@@ -22,7 +23,9 @@ type selfhostInstallOptions struct {
 // firewall ports: everything from server config and edgeports, nothing typed in the panel.
 // nodeDomain is where global nodes are named (selfhost.NodeNames.NodeName); "" when the server publishes no node names.
 func selfhostInstallOptionsGet(cfg config.Config, nodeDomain string) http.HandlerFunc {
+	_, version := cfg.InstallerSelection()
 	response := selfhostInstallOptions{
+		Version:      version,
 		NodeDomain:   nodeDomain,
 		InstallerURL: strings.TrimRight(cfg.ReleaseBaseURL, "/") + "/selfhost",
 		ServerFlags: []string{"--preview-domain", cfg.Preview.BaseDomain, "--tunnel-domain", cfg.Tunnel.BaseDomain,

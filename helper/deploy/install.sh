@@ -29,7 +29,7 @@ docker_docs='install Docker Engine (docs.docker.com/engine/install) and rerun'
 docker_key_fingerprint=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
 lib=/usr/local/lib/paperboat-selfhost
 unit=/etc/systemd/system/paperboat-selfhost.service
-images=/var/lib/paperboat-selfhost/images.json
+images=/var/lib/paperboat-selfhost/images.json # what this host runs; $lib/images.json is what the release offers
 
 say() { printf '%s\n' "$*" >&2; }
 fail() { say "pbh installer: $*"; exit 1; }
@@ -94,6 +94,11 @@ cleanup() {
       $elevate install -m 0755 "$work/previous-pbh" "$lib/pbh" || true
     else
       $elevate rm -f "$lib/pbh" || true
+    fi
+    if [ -f "$work/previous-list" ]; then
+      $elevate install -m 0644 "$work/previous-list" "$lib/images.json" || true
+    else
+      $elevate rm -f "$lib/images.json" || true
     fi
     $elevate rm -f "$lib/pbh.new" || true
     if [ -f "$work/previous-command" ]; then
@@ -178,10 +183,12 @@ download_and_verify() {
     fail "Release integrity check failed; installation unchanged."
   tar -tzf "$work/package.tar.gz" > "$work/members"
   while IFS= read -r member; do
-    case $member in pbh|LICENSE|tailscale.LICENSE|manifest.json) ;; *) fail "Invalid package member; installation unchanged." ;; esac
+    case $member in pbh|LICENSE|tailscale.LICENSE|manifest.json|images.json) ;; *) fail "Invalid package member; installation unchanged." ;; esac
   done < "$work/members"
   tar -xzf "$work/package.tar.gz" --no-same-owner --no-same-permissions -C "$work"
-  if [ ! -f "$work/pbh" ] || [ -L "$work/pbh" ]; then fail "Incomplete release package; installation unchanged."; fi
+  for member in pbh images.json; do
+    if [ ! -f "$work/$member" ] || [ -L "$work/$member" ]; then fail "Incomplete release package; installation unchanged."; fi
+  done
 }
 
 # Docker Engine, the documented production way (docs.docker.com/engine/install): Docker's own apt repository,
@@ -232,6 +239,7 @@ install_docker() {
 # Keeps the previous files for cleanup, stops the service, then replaces pbh atomically and lets it install.
 install_pbh() {
   if [ -f "$lib/pbh" ]; then cp "$lib/pbh" "$work/previous-pbh"; fi
+  if [ -f "$lib/images.json" ]; then cp "$lib/images.json" "$work/previous-list"; fi
   if [ -f /usr/local/bin/pbh ]; then cp /usr/local/bin/pbh "$work/previous-command"; fi
   if [ -f "$images" ]; then $elevate cp "$images" "$work/previous-images"; fi
   if [ -f "$unit" ]; then cp "$unit" "$work/previous-unit"; fi
@@ -243,6 +251,7 @@ install_pbh() {
   $elevate install -d -m 0755 "$lib"
   $elevate install -m 0755 "$work/pbh" "$lib/pbh.new"
   $elevate mv "$lib/pbh.new" "$lib/pbh"
+  $elevate install -m 0644 "$work/images.json" "$lib/images.json"
   $elevate install -m 0755 "$work/pbh" /usr/local/bin/pbh
   # sudo and doas reset the environment: pass on the log sizes pbh install reads (empty is pbh's default).
   $elevate env PAPERBOAT_LOG_MAX_SIZE="${PAPERBOAT_LOG_MAX_SIZE:-}" PAPERBOAT_LOG_KEEP_FREE="${PAPERBOAT_LOG_KEEP_FREE:-}" \

@@ -33,7 +33,12 @@ const (
 	EdgeHealth       = 7278 // edge health and metrics, loopback only
 	EdgePrivateHTTPS = 7279 // edge private HTTPS, loopback only
 	RelayHealth      = 7280 // relay health and metrics, loopback only; open only where reporting is required
+	LocalHTTPS       = 7281 // the HTTPS proxy of a server on the same machine, loopback only
 )
+
+// LocalHTTPSEnv is how pbh tells an edge which names on port 443 belong to the server on the same machine: the loopback
+// address of the server's HTTPS proxy, then the names, separated by spaces.
+const LocalHTTPSEnv = "PAPERBOAT_EDGE_LOCAL_HTTPS"
 
 // NodeMin and NodeMax bound the contiguous carrier and relay listeners (CarrierTCP to RelayQUIC). The host
 // firewall opens them and the edge guard limits them like 443 and the public range; both used to cover them

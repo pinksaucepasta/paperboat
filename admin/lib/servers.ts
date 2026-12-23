@@ -83,7 +83,7 @@ export function serverLabel(region: string, city: string, servers: Server[]): st
 
 /** The one command for the new server. Its name in the DNS is <region>-<label>.<domain>, which the server publishes and insists on. */
 export const installCommand = (o: Schemas["SelfhostInstallOptions"], region: string, label: string) =>
-  [`curl -fsSL ${o.installer_url} | sh -s --`, "--both", `--endpoint-host ${region}-${label}.${o.node_domain}`, `--region ${region}`, `--name ${label}`, ...o.server_flags].join(" ")
+  [`curl -fsSL ${o.installer_url} | ${o.version ? `PB_VERSION=${o.version} ` : ""}sh -s --`, "--both", `--endpoint-host ${region}-${label}.${o.node_domain}`, `--region ${region}`, `--name ${label}`, ...o.server_flags].join(" ")
 
 /** The command for another server of the control plane itself; it prints an address and a code, and waits. */
 export const mainCommand = (region: string, number: string, host: string) =>
