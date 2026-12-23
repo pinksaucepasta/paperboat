@@ -101,7 +101,7 @@ Do not retire first: with one node in the region the region has no edge until th
 Plan limit (`billing.limits.raw_tunnels`, user decisions 2026-11-28 and 2026-12-23): it counts tunnels with a public TCP or
 UDP route, each once whatever its routes, so a UDP route on a tunnel that has a TCP one uses nothing. Free 0, Pro 10, Team 10 per paid seat pooled; the limit applies only to tunnels served by Paperboat-managed edges: a workspace whose tunnel edge mode
 is self-hosted-only (the only mode that can place a tunnel on its own edge) is not limited on any plan. A Free workspace's new public TCP or UDP route or tunnel is
-refused with 409 `raw_tunnels_limit_reached` ("TCP and UDP tunnels need Pro. Or run them on your own edge …"); the
+refused with 409 `raw_tunnels_limit_reached` ("Public TCP and UDP tunnels need Pro or your own edge …"); the
 check runs only on create, so TCP and UDP tunnels a Free workspace made before keep serving until stopped, and an
 operator override (`raw_tunnels`) still raises one workspace's limit.
 

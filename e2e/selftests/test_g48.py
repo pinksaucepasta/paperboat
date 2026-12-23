@@ -38,7 +38,7 @@ class Refusals(unittest.TestCase):
         self.assertIn('accepted', S.refusal_problem(0, 'TCP and UDP tunnels need Pro'))
 
     def test_a_clean_refusal_is_not_a_problem(self):
-        self.assertEqual(S.refusal_problem(1, 'TCP and UDP tunnels need Pro. Or run them on your own edge.'), '')
+        self.assertEqual(S.refusal_problem(1, 'Public TCP and UDP tunnels need Pro or your own edge'), '')
 
     def test_a_raw_go_error_is_a_problem_even_on_a_refusal(self):
         for leak in ('panic: runtime error', 'dial tcp 10.0.0.1:443', 'pq: duplicate key', 'goroutine 1 [running]'):

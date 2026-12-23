@@ -28,7 +28,7 @@ func TestJSONPlanLimitRefusalCarriesTheWholeMessageAndDetails(t *testing.T) {
 		t.Fatal(e)
 	}
 	message, _ := envelope.Error["message"].(string)
-	if !strings.Contains(message, "`pb resolve <machine>` shows its 127.100.x.y address") || strings.HasSuffix(message, "...") {
+	if !strings.Contains(message, "`pb resolve <machine>` shows the address, add the port.") || strings.HasSuffix(message, "...") {
 		t.Fatalf("message = %q", message)
 	}
 	details, _ := envelope.Error["details"].(map[string]any)

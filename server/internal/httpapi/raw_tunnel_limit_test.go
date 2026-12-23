@@ -56,7 +56,7 @@ func TestRawTunnelsOnFreeNeedPro(t *testing.T) {
 	if limit, ok := body.Error.Details["limit"].(float64); !ok || limit != 0 || body.Error.Details["plan"] != "free" || body.Error.Details["kind"] != string(planlimits.RawTunnels) {
 		t.Fatalf("details=%#v (want plan free, limit 0)", body.Error.Details)
 	}
-	if body.Error.Code != "raw_tunnels_limit_reached" || !strings.HasPrefix(body.Error.Message, "TCP and UDP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`). To reach the port privately from your own machines, use the machine's private address (`pb resolve <machine>` shows its 127.100.x.y address).") || strings.Contains(body.Error.Message, "limit of 0") {
+	if body.Error.Code != "raw_tunnels_limit_reached" || !strings.HasPrefix(body.Error.Message, "Public TCP and UDP tunnels need Pro or your own edge (`pb edge --help`). Privately it works already, with nothing to create: `pb resolve <machine>` shows the address, add the port.") || strings.Contains(body.Error.Message, "limit of 0") {
 		t.Fatalf("error=%+v", body.Error)
 	}
 }
@@ -102,7 +102,7 @@ func TestRawTunnelRouteAddOnFreeIsATyped409(t *testing.T) {
 	if body.Error.Code != "raw_tunnels_limit_reached" || body.Error.Retryable == nil || *body.Error.Retryable || body.Error.Details["plan"] != "free" || body.Error.Details["limit"] != float64(0) {
 		t.Fatalf("error=%+v", body.Error)
 	}
-	if !strings.HasPrefix(body.Error.Message, RawTunnelsNeedPro) || !strings.Contains(body.Error.Message, "self-hosted edges have no plan limits") || !strings.Contains(body.Error.Message, "pb resolve <machine>") {
+	if !strings.HasPrefix(body.Error.Message, RawTunnelsNeedPro) {
 		t.Fatalf("message=%q", body.Error.Message)
 	}
 }

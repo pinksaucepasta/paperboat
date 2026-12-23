@@ -169,7 +169,7 @@ def main():
                 created.append(json.loads(refused.stdout)['tunnel']['id'])
                 raise AssertionError('the Free workspace created a public TCP tunnel')
             text = refused.stdout + refused.stderr
-            for phrase in ('TCP and UDP tunnels need Pro', 'own edge', 'private address'):
+            for phrase in ('TCP and UDP tunnels need Pro', 'own edge', 'pb resolve'):
                 assert phrase in text, ('the Free refusal does not say %r: %s' % (phrase, text[-400:]))
 
             # The paid success path: on the host given by SMOKE_PAID_TCP_HOST, in the paid workspace (fails clearly when unset).

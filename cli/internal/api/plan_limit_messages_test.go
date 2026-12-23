@@ -30,7 +30,7 @@ func TestPlanLimitRefusalsNameTheLimitAndTheWayOut(t *testing.T) {
 		t.Fatalf("TCP and UDP tunnels: %q", tcp)
 	}
 	free := apiErrorMessageFor("raw_tunnels_limit_reached", http.StatusConflict, map[string]any{"limit": float64(0), "plan": "free", "billing_url": "https://console.example.test/billing"})
-	if !strings.HasPrefix(free, strings.TrimSuffix(RawTunnelsNeedPro, ".")) || !strings.Contains(free, "self-hosted edges have no plan limits") || !strings.Contains(free, "pb resolve <machine>") || !strings.HasSuffix(free, "https://console.example.test/billing") {
+	if free != RawTunnelsNeedPro+" Upgrade: https://console.example.test/billing" {
 		t.Fatalf("TCP and UDP tunnels on Free: %q", free)
 	}
 	for _, code := range []string{"machine_limit_reached", "preview_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached"} {

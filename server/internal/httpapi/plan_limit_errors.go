@@ -31,7 +31,7 @@ func planLimitDetails(limit *planlimits.LimitError) map[string]any {
 }
 
 // RawTunnelsNeedPro answers a public TCP or UDP tunnel on a plan that includes none (Free).
-const RawTunnelsNeedPro = "TCP and UDP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`). To reach the port privately from your own machines, use the machine's private address (`pb resolve <machine>` shows its 127.100.x.y address)."
+const RawTunnelsNeedPro = "Public TCP and UDP tunnels need Pro or your own edge (`pb edge --help`). Privately it works already, with nothing to create: `pb resolve <machine>` shows the address, add the port."
 
 // BrowserPublicNeedsPro answers a fully public viewer policy on the Free plan (P4); a self-hosted edge is not gated.
 const BrowserPublicNeedsPro = "On the free plan, browser visitors must sign in; APIs and webhooks still pass. Upgrade to Pro for fully public. Or run it on your own edge: self-hosted edges have no plan limits (`pb edge --help`)."

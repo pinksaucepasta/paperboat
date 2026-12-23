@@ -120,7 +120,7 @@ func transferBytes(bytes int64) string {
 // RawTunnelsNeedPro and BrowserPublicNeedsPro are the server's Free-plan refusals (server httpapi, same text): each
 // names Pro, the self-hosted edge that lifts the limit, and the private way.
 const (
-	RawTunnelsNeedPro     = "TCP and UDP tunnels need Pro. Or run them on your own edge: self-hosted edges have no plan limits (`pb edge --help`). To reach the port privately from your own machines, use the machine's private address (`pb resolve <machine>` shows its 127.100.x.y address)."
+	RawTunnelsNeedPro     = "Public TCP and UDP tunnels need Pro or your own edge (`pb edge --help`). Privately it works already, with nothing to create: `pb resolve <machine>` shows the address, add the port."
 	BrowserPublicNeedsPro = "On the free plan, browser visitors must sign in; APIs and webhooks still pass. Upgrade to Pro for fully public. Or run it on your own edge: self-hosted edges have no plan limits (`pb edge --help`)."
 )
 
@@ -156,7 +156,9 @@ func planLimitMessage(code string, details map[string]any, billing string) strin
 			message = fmt.Sprintf("This workspace's plan allows %d open browser terminals. Close one you no longer need, or upgrade.", int64(limit))
 		}
 	}
-	if billing != "" {
+	if message == RawTunnelsNeedPro && billing != "" {
+		message += " Upgrade: " + billing
+	} else if billing != "" {
 		message = strings.TrimSuffix(message, ".") + ": " + billing
 	}
 	return message
