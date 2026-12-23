@@ -181,10 +181,14 @@ Product decisions so far, and what the console will show:
   member (uses what they are granted).
 - **Adding a machine** to a team shares a machine its member owns (a machine is always owned by
   the person who adds it; `transfer_to_team` stays an explicit, separate action). Owners and admins
-  add directly. With the team setting "Approve new machines" on (the default) a member's machine
+  add directly. Unless the team's policy file says `"approve_new_machines": false`, a member's machine
   waits as a request until an owner or admin accepts it on the team page ("Machines waiting") or
   with `pb team machine approve|decline`; the member sees it waiting, can withdraw it, and sees a
   decline. Activity records the request and the answer. Access still needs separate grants.
+- **Team settings are lines of the policy file** (`approve_new_machines`, `allow_private_access`, `record`,
+  `recording_view`, `recording_sharing`, `recording_start`). The team page only renames (the name in its header),
+  and leaves or deletes. Saving a policy that records makes the first recording key; the recordings list shows the
+  key only when it needs a person (copies to give, a key nobody holds) and has "Replace key" in its "…" menu.
 - **Machine access** (team page, owners/admins and a machine's owner): per team machine, "Manage
   access" sets what everyone in the team, or one member, may use: terminal, run commands, SSH/SCP/SFTP,
   files, previews, tunnels and Private network access (`POST /v1/teams/{team}/machine-grants`). Nothing

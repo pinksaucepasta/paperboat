@@ -840,6 +840,7 @@ const policyFile = (rules) => `{
   "tags": { "tag:prod": ["role:admin"], "tag:staging": ["group:platform"] },
   "default_access": { "previews": "public", "tunnels": "public" },
   "allow_private_access": true,
+  "approve_new_machines": true,
   "rules": [
 ${rules.map((rule) => `    ${rule},`).join("\n")}
   ],
@@ -1218,8 +1219,8 @@ function answer(path, url, scenario, wrote) {
     case "teams/acme/recording-key":
     case "teams/personal/recording-key":
       return {
-        key: empty ? null : named("RecordingKey", { generation: 1, created_at: ago(9 * day) }),
-        manual_start: state.manualStart,
+        key: empty ? null : named("RecordingKey", { generation: 1, created_at: ago(9 * day), reset_public_key: "cms=" }),
+        ...(empty ? {} : { my_key: { generation: 1, sealed: "c2s=" } }),
         viewers: [
           { account_id: me.id, sharing_public_key: "cGs=", has_grant: true },
           ...(path.includes("acme") ? [{ account_id: "acc_1", has_grant: false }] : []),
@@ -1439,7 +1440,6 @@ const state = {
   ],
   /** Those made into tunnels: read by ID, in no list. */ permanent: [],
   rules: {},
-  manualStart: "anyone",
   recordingShares: {},
   policy: {},
   shares: ["m1", "m2", "m3"].map((machine) => ({ team: "acme", machine })),
@@ -1668,8 +1668,6 @@ function change(method, path, body) {
       ...ends,
     })
   }
-  if (method === "PUT" && path.endsWith("/recording-settings"))
-    return { manual_start: (state.manualStart = body.manual_start) }
   if ((m = path.match(/^workspaces\/([^/]+)\/policy$/)) && method === "PUT")
     return policyView(m[1], (state.policy[m[1]] = body.policy))
   if (
@@ -1689,10 +1687,8 @@ function change(method, path, body) {
     return m[1] === "acme" ? team : otherTeam(m[1])
   }
   if (method === "POST" && path === "teams/acme/actions") {
-    const { action, name, approve_new_machines, allow_private_access } = body
+    const { action, name } = body
     if (action === "rename") team.display_name = team.name = name
-    if (action === "machine_approval") team.approve_new_machines = approve_new_machines
-    if (action === "private_access") team.allow_private_access = allow_private_access
     return team
   }
 }
