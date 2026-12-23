@@ -28,6 +28,16 @@ The console and the admin panel run on their own host: `paperboat-console@a.serv
 the `console_host` development target. A console deploy has no gap: `console-host/swap.sh` starts the free slot, waits until the
 proxy reaches it and stops the old slot once its requests are done; the proxy sends requests to the slots that answer. It is reloaded
 only when `console-host/Caddyfile` changed: a reload can drop a request that arrives at that moment (Go's HTTP server closes it unanswered).
+
+Both apps are built and installed as one Bun workspace (root `package.json`, `bun.lock`), so a slot holds the repository's layout:
+`/opt/paperboat-console/<slot>/console` and `/opt/paperboat-admin/admin`, with `node_modules` beside them.
+
+**First admin deploy with this layout, by hand.** The folder of the older layout cannot be fallen back to by the script. Before
+`tools/admin-prod.sh`, on the console host: `cp -a /opt/paperboat-admin /opt/paperboat-admin.before` and
+`cp /etc/systemd/system/paperboat-admin.service /root/`. If the new panel does not answer: stop the service, move
+`/opt/paperboat-admin` aside and the copy back, restore the unit, `systemctl daemon-reload`, start it. Once the new panel serves,
+remove the copy and the older layout's `.next-a`, `.next-b` and `next.config.ts` directly under `/opt/paperboat-admin`.
+The console needs no copy: its old slot keeps running until the new one answers.
 The proxy writes an origin access log (one JSON line per request with `duration` and `upstream_latency`) to `docker logs paperboat-proxy-1`, capped at 4 x 50 MB (200 MB, oldest file dropped first); Caddy's own log (its errors, such as a 502 from an app, with the request attached) goes to the same container log. Both pass through one filter (the `(redact)` snippet): it removes the Cookie, Authorization, Proxy-Authorization, Referer, Next-Url, Next-Router-State-Tree and Next-Router-Segment-Prefetch request headers and the Set-Cookie, Location, X-Action-Redirect and X-Nextjs-Rewritten-Query response headers, replaces the values of the `code`, `state`, `return_to`, `transaction_id` and `link` query parameters of the logged URI with `REDACTED`, and the device code or GitHub link id in `/api/v1/auth/device/requests/<code>` and `/api/v1/github/native-links/<id>`. So no session cookie, OAuth code/state, CLI device code, edge access transaction id or GitHub link id is kept. It does keep client IP addresses (`remote_ip`, `Cf-Connecting-Ip`, `X-Forwarded-For`), the rest of each URI and the other headers. Query keys match case-sensitively, as the apps read them (lowercase only); a percent-encoded key name (`%63ode=`) is not matched, which only a hand-made request sends (a `return_to` value is replaced whole). `deploy/test_console_caddy.sh` (policy CI job) runs requests carrying each of these through release.yml's pinned Caddy (`caddy:2@sha256:ba5419d5…`), the image `console-host/compose.yaml` runs (the test fails when they differ), and checks both logs.
 
 ## Database host
