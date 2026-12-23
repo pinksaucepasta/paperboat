@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -32,7 +33,7 @@ type passkeyVerifier struct{ subject string }
 
 func (v passkeyVerifier) VerifyCallback(context.Context, auth.CallbackInput) (auth.SignInProfile, error) {
 	return auth.SignInProfile{Subject: v.subject, Email: "staff@example.test", EmailVerified: true, AuthenticationMethod: "Passkey",
-		SessionID: "session_" + v.subject, RefreshToken: "refresh_test", AccessExpiresAt: time.Now().Add(time.Hour)}, nil
+		SessionID: "session_" + strconv.FormatInt(time.Now().UnixNano(), 10), RefreshToken: "refresh_test", AccessExpiresAt: time.Now().Add(time.Hour)}, nil
 }
 
 func TestOperatorAuthenticationDatabaseOutageReachesFinalHTTPReporter(t *testing.T) {

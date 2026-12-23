@@ -169,7 +169,7 @@ func TestHTTPWorkOSVerifierPreservesBoundedProviderStatus(t *testing.T) {
 			if !errors.As(err, &verification) || verification.HTTPStatus != status {
 				t.Fatalf("verification error = %#v, want status %d", err, status)
 			}
-			if verification.Reason != "provider_http_error" || verification.Error() != "workos verification failed" || strings.Contains(verification.Error(), "SECRET_PROVIDER_BODY") {
+			if verification.Reason != "provider_http_error" || verification.Error() != "sign-in verification failed" || strings.Contains(verification.Error(), "SECRET_PROVIDER_BODY") {
 				t.Fatalf("provider error contains unbounded response data: %+v", verification)
 			}
 			wantDiagnostic := http.StatusBadGateway
@@ -199,7 +199,7 @@ func TestHTTPWorkOSVerifierWrapsTransportCauseWithoutExposingText(t *testing.T) 
 	if !errors.As(err, &verification) || !errors.Is(err, transportFailure) {
 		t.Fatalf("transport cause was not preserved: %v", err)
 	}
-	if verification.Reason != "provider_transport" || verification.Error() != "workos verification failed" || strings.Contains(verification.Error(), "SECRET_TRANSPORT_DETAIL") {
+	if verification.Reason != "provider_transport" || verification.Error() != "sign-in verification failed" || strings.Contains(verification.Error(), "SECRET_TRANSPORT_DETAIL") {
 		t.Fatalf("transport error exposed details: %+v", verification)
 	}
 	if verification.DiagnosticStatus() != http.StatusBadGateway {
@@ -227,7 +227,7 @@ func TestHTTPWorkOSVerifierPreservesResponseReadCause(t *testing.T) {
 	if !errors.As(err, &verification) || !errors.Is(err, syscall.ECONNRESET) {
 		t.Fatalf("response read cause was not preserved: %v", err)
 	}
-	if verification.Reason != "response_read" || verification.Error() != "workos verification failed" || verification.DiagnosticStatus() != http.StatusBadGateway {
+	if verification.Reason != "response_read" || verification.Error() != "sign-in verification failed" || verification.DiagnosticStatus() != http.StatusBadGateway {
 		t.Fatalf("response read failure is not safely classified: %+v", verification)
 	}
 }

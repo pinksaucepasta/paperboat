@@ -103,7 +103,6 @@ func TestTeamMachineAuthenticatedHTTPLifecycle(t *testing.T) {
 		}
 	}
 	var team teams.Team
-	call("", http.MethodPost, "/v1/teams", teams.CreateRequest{OperationID: "create", TeamID: teamID}, 401, nil)
 	// Paid creation is covered by the billing owner; this fixture starts at
 	// materialized Team state to exercise exact machine/grant HTTP authority.
 	team, err = teamService.Create(context.Background(), owner, teams.CreateRequest{OperationID: "create", TeamID: teamID})

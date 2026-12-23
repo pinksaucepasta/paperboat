@@ -140,7 +140,7 @@ func TestLegacyTopupExpiryMigrationKeepsOverviewReadablePostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.billing_workspaces(id,user_id,state) VALUES($1,$2,'free')`, workspace, user)
 	exec(`INSERT INTO paperboat.billing_workspace_operations(idempotency_key,workspace_id,actor_user_id,kind,request_hash,state) VALUES($1,$2,$3,'topup','fixture','succeeded')`, x, workspace, user)
 	exec(`INSERT INTO paperboat.billing_workspace_topups(provider_session_id,operation_key,workspace_id,purchased_bytes,remaining_bytes,purchased_at,expires_at) VALUES($1,$1,$2,50,50,now()-interval '1 day','infinity')`, x, workspace)
-	file, err := os.ReadFile("../db/migrations/254_workspace_topup_legacy_expiry.sql")
+	file, err := os.ReadFile("../../internal/db/migrations/254_workspace_topup_legacy_expiry.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
