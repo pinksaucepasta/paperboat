@@ -2,7 +2,7 @@
 .TH "PB-PREVIEW-LIST" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-preview-list - List temporary previews
+pb-preview-list - List tunnels that end by themselves
 
 
 .SH SYNOPSIS
@@ -10,9 +10,9 @@ pb-preview-list - List temporary previews
 
 
 .SH DESCRIPTION
-List previews: link, access, app, state, when it ends and ID. Only active previews are shown by default;
---all adds previews that ended in the last 30 days, and --state picks one state. Filter with
---q and --owner; page with --cursor and --limit (1-200, default 100). Use a preview's ID with
+List the tunnels that end by themselves: link, access, app, state, when it ends and ID. Only active ones
+are shown by default; --all adds those that ended in the last 30 days, and --state picks one state. Filter with
+--q and --owner; page with --cursor and --limit (1-200, default 100). Use an ID with
 status, inspect, replay, stop or delete.
 
 .PP
@@ -21,7 +21,7 @@ JSON output is supported with --json.
 
 .SH OPTIONS
 \fB--all\fP[=false]
-	include ended previews (kept 30 days after they end)
+	include ended ones (kept 30 days after they end)
 
 .PP
 \fB--cursor\fP=""
@@ -33,7 +33,7 @@ JSON output is supported with --json.
 
 .PP
 \fB--json\fP[=false]
-	print canonical preview resources as JSON
+	print the tunnels as JSON
 
 .PP
 \fB--limit\fP=100

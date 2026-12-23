@@ -78,11 +78,6 @@
         "type": "http",
         "scheme": "bearer",
         "description": "Dedicated status-page node inventory credential; not a user, staff, cookie, or CSRF credential."
-      },
-      "bearerHealthReport": {
-        "type": "http",
-        "scheme": "bearer",
-        "description": "Dedicated write-only health-report credential for hosts and canaries; not a user, staff, cookie, or CSRF credential."
       }
     },
     "schemas": {
@@ -2738,7 +2733,7 @@
             "type": "string",
             "enum": [
               "browser",
-              "machine"
+              "access_key"
             ],
             "default": "browser"
           },
@@ -2759,61 +2754,6 @@
             ]
           }
         ]
-      },
-      "BrowserMachineCredentialRequest": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "host",
-          "resource_kind",
-          "resource_id",
-          "route_id"
-        ],
-        "properties": {
-          "host": {
-            "type": "string",
-            "maxLength": 253
-          },
-          "resource_kind": {
-            "type": "string",
-            "enum": [
-              "preview",
-              "tunnel",
-              "lazy_policy"
-            ]
-          },
-          "resource_id": {
-            "type": "string"
-          },
-          "route_id": {
-            "type": "string"
-          }
-        }
-      },
-      "BrowserMachineCredentialResult": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "credential_id",
-          "token",
-          "expires_at"
-        ],
-        "properties": {
-          "credential_id": {
-            "type": "string",
-            "pattern": "^bac_[A-Za-z0-9_-]{43}$"
-          },
-          "token": {
-            "type": "string",
-            "pattern": "^bam_[A-Za-z0-9_-]{43}$",
-            "writeOnly": true
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "At most five minutes after issuance."
-          }
-        }
       },
       "InspectorCredentialRequest": {
         "type": "object",
@@ -4208,6 +4148,11 @@
               "every"
             ],
             "description": "udp routes only: which packets start with a PROXY protocol v2 header that tells the service the client's address: none (off, the default), the first packet of each client, or every packet. Turn it on only for a service that expects it."
+          },
+          "region": {
+            "type": "string",
+            "maxLength": 63,
+            "description": "Public TCP and UDP tunnels of a workspace on its own edges only: the region of those edges the tunnel comes in on, by id or exact name (GET /v1/regions/own). Left out, it is the workspace's primary region. On Paperboat's edges it is always that one, and naming a region is refused."
           }
         }
       },
@@ -4891,6 +4836,11 @@
             ],
             "description": "The public endpoint projection state. custom_domain_not_ready is used only when self-hosted customer DNS/certificate verification has not produced a usable URL. ended: the lease ended (stopped, expired or its owner disconnected); endpoint is empty."
           },
+          "allowed_viewers": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many people and email domains its lists let in besides its owner. 0: a list lets in only the owner. Absent while no list limits it."
+          },
           "attached_team_ids": {
             "type": "array",
             "items": {
@@ -4906,7 +4856,7 @@
               "private",
               "team"
             ],
-            "description": "Who a browser page load reaches. signin_required_free: public on the Free plan (on a Paperboat edge), so browser visitors sign in first; APIs, webhooks and WebSockets still pass. Fully public on Pro. Present on read and list responses."
+            "description": "Who can open it. signin_required_free: public on the Free plan (on a Paperboat edge), so every request needs a sign-in by the owner or someone on its list, or an access key. Fully public on Pro. Present on read and list responses."
           },
           "upgrade_url": {
             "type": "string",
@@ -5230,7 +5180,7 @@
           "stable_endpoint": {
             "type": "string",
             "maxLength": 512,
-            "description": "The tunnel's address: an https link, or host:port when the tunnel serves only public TCP or UDP ports."
+            "description": "The tunnel's address: an https link, or host:port when the tunnel serves only public TCP or UDP ports. The host is <region>.<base>; in a region of the workspace's own edges it is <region>.<domain> while DNS has that region's record (region_routing on GET /v1/domains), else the IP address of an edge there, and empty with summary_code address_pending while none has a checked address. The port never changes."
           },
           "created_by_host_id": {
             "type": "string",
@@ -5272,6 +5222,11 @@
           "address_change": {
             "$ref": "#/components/schemas/AddressChange"
           },
+          "allowed_viewers": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many people and email domains its lists let in besides its owner. 0: a list lets in only the owner. Absent while no list limits it."
+          },
           "attached_team_ids": {
             "type": "array",
             "items": {
@@ -5287,12 +5242,72 @@
               "private",
               "team"
             ],
-            "description": "Who a browser page load reaches. signin_required_free: public on the Free plan (on a Paperboat edge), so browser visitors sign in first; APIs, webhooks and WebSockets still pass. Fully public on Pro. Present on read and list responses."
+            "description": "Who can open it. signin_required_free: public on the Free plan (on a Paperboat edge), so every request needs a sign-in by the owner or someone on its list, or an access key. Fully public on Pro. Present on read and list responses."
           },
           "upgrade_url": {
             "type": "string",
             "format": "uri",
             "description": "Console Billing page that makes it fully public. Only with effective_access signin_required_free."
+          },
+          "region": {
+            "type": "object",
+            "description": "The region visitors of the tunnel's public TCP and UDP ports come in on: every edge of it listens, and the tunnel keeps it. Absent for a tunnel without such ports.",
+            "required": [
+              "id",
+              "name",
+              "online"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "online": {
+                "type": "boolean",
+                "description": "An edge of the region serves now; without one the tunnel's ports cannot be reached and its summary_code is region_down."
+              }
+            }
+          },
+          "target": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "scheme",
+              "address"
+            ],
+            "description": "Where the tunnel's first route leads on its machine. On read and list responses; absent without routes.",
+            "properties": {
+              "scheme": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
+              },
+              "address": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              }
+            }
+          },
+          "route_count": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How many routes the tunnel has. On read and list responses; absent without routes."
+          },
+          "protocols": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "http",
+                "tcp",
+                "tls",
+                "udp"
+              ]
+            },
+            "description": "What all the tunnel's routes serve, sorted. With target."
           }
         },
         "allOf": [
@@ -5389,6 +5404,75 @@
           }
         }
       },
+      "PublicationPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "total",
+          "counts"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/Tunnel"
+                },
+                {
+                  "$ref": "#/components/schemas/PreviewLease"
+                }
+              ]
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "minLength": 1
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Every row the cursor pages through with these filters."
+          },
+          "counts": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "live",
+              "paused",
+              "ended"
+            ],
+            "description": "How many rows each state has under the other filters (workspace, kind, q, owner, machine_id).",
+            "properties": {
+              "live": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "paused": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "ended": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      },
+      "PublicationPageResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PublicationPage"
+          }
+        }
+      },
       "TunnelOriginRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -5475,6 +5559,26 @@
             "type": "string",
             "maxLength": 63,
             "description": "personal or canonical team slug, bound into the signed body and idempotency digest. Must match explicit query selection."
+          },
+          "region": {
+            "type": "string",
+            "maxLength": 63,
+            "description": "Public TCP and UDP tunnels of a workspace on its own edges only: the region of those edges the tunnel comes in on, by id or exact name (GET /v1/regions/own). Left out, it is the workspace's primary region. On Paperboat's edges it is always that one, and naming a region is refused."
+          },
+          "subdomain": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 63,
+            "pattern": "^[a-z0-9]([a-z0-9-]{1,61}[a-z0-9])$",
+            "description": "The label the tunnel's address starts with. Left out, it is random. Refused with subdomain_taken, subdomain_reserved or invalid_subdomain, and with address_not_available for a tcp or udp origin, whose address is its region's name and its port, and where the workspace serves tunnels on its own edges."
+          },
+          "udp_origin": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TunnelOriginRequest"
+              }
+            ],
+            "description": "Only with a tcp origin and public access: the tunnel serves this udp origin too, as a second route at the same address and public port number. Both are created, or neither."
           }
         }
       },
@@ -7777,6 +7881,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "edge_address": {
+            "type": "string",
+            "description": "Where the server verified that a workspace's own edge answers; dialed before the host of edge_endpoints, which TLS verifies. Absent for Paperboat's edges."
           },
           "edge_carrier_server_spki_sha256": {
             "type": "string",
@@ -10795,13 +10903,12 @@
           "limits": {
             "type": "object",
             "additionalProperties": false,
-            "description": "Per-plan count limits with current use. machines: live machines; publications: active previews and tunnels together; browser_terminals: console terminals open through the edge. public_tcp and public_udp: concurrent public TCP and public UDP tunnels, counted apart. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace.",
+            "description": "Per-plan count limits with current use. machines: live machines; publications: active previews and tunnels together; browser_terminals: console terminals open through the edge. raw_tunnels: concurrent tunnels with a public TCP or UDP route, each counted once. Product caps from the server's central limits: team_members, invitations and seats appear on team workspaces only (free and pro have no teams); teams_per_account, pending_invites, vault_members, variables, active_credentials and vault_rotate appear on every workspace.",
             "required": [
               "machines",
               "publications",
               "browser_terminals",
-              "public_tcp",
-              "public_udp"
+              "raw_tunnels"
             ],
             "properties": {
               "machines": {
@@ -10900,7 +11007,7 @@
                   }
                 }
               },
-              "public_tcp": {
+              "raw_tunnels": {
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
@@ -10920,39 +11027,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "Plan limit on concurrent public TCP tunnels (per seat, pooled, for a team); null when the workspace's tunnel edge is self-hosted (not limited)."
-                  },
-                  "granted": {
-                    "type": "boolean",
-                    "description": "The limit is an operator's override, not the plan's."
-                  },
-                  "self_hosted": {
-                    "type": "boolean",
-                    "description": "The workspace runs its own edges, so what goes through them is not limited (limit is null)."
-                  }
-                }
-              },
-              "public_udp": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "used",
-                  "limit"
-                ],
-                "properties": {
-                  "used": {
-                    "type": "integer"
-                  },
-                  "limit": {
-                    "anyOf": [
-                      {
-                        "type": "integer"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ],
-                    "description": "Plan limit on concurrent public UDP tunnels (per seat, pooled, for a team); null when the workspace's tunnel edge is self-hosted (not limited)."
+                    "description": "Plan limit on concurrent TCP and UDP tunnels (per seat, pooled, for a team); null when the workspace's tunnel edge is self-hosted (not limited)."
                   },
                   "granted": {
                     "type": "boolean",
@@ -11331,7 +11406,7 @@
           },
           "browser_sign_in_required": {
             "type": "boolean",
-            "description": "For a new public preview or HTTP tunnel on Paperboat's edges, browser page loads sign in first (Free plan). Fully public on Pro; a link placed on your own edge is exempt. An existing link's own answer is its effective_access."
+            "description": "A new public preview or HTTP tunnel on Paperboat's edges opens only to its owner and the people they add, after signing in, and to access keys (Free plan). Fully public on Pro; a link placed on your own edge is exempt. An existing link's own answer is its effective_access."
           }
         }
       },
@@ -11435,10 +11510,9 @@
                   "machines",
                   "publications",
                   "browser_terminals",
-                  "public_tcp",
-                  "public_udp"
+                  "raw_tunnels"
                 ],
-                "description": "Count limits; null is unlimited. public_tcp and public_udp are per seat for a team.",
+                "description": "Count limits; null is unlimited. raw_tunnels is per seat for a team.",
                 "properties": {
                   "machines": {
                     "type": [
@@ -11458,13 +11532,7 @@
                       "null"
                     ]
                   },
-                  "public_tcp": {
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "public_udp": {
+                  "raw_tunnels": {
                     "type": [
                       "integer",
                       "null"
@@ -18162,8 +18230,10 @@
                   "enum": [
                     "verification",
                     "routing",
+                    "region_routing",
                     "apex_routing"
-                  ]
+                  ],
+                  "description": "region_routing: one region of the workspace's own edges, for its TCP and UDP tunnels' address <region>.<domain>. Not required: until DNS has it, that address is the IP address of an edge there, and dns_health does not count it. Left out while a web tunnel or preview has the name."
                 },
                 "required": {
                   "type": "boolean"
@@ -21688,8 +21758,7 @@
               "machines",
               "publications",
               "browser_terminals",
-              "public_tcp",
-              "public_udp",
+              "raw_tunnels",
               "seats",
               "viewers_per_terminal",
               "sso",
@@ -22330,6 +22399,10 @@
           "message": {
             "type": "string",
             "description": "Plain-words reason, safe to show."
+          },
+          "domain": {
+            "type": "string",
+            "description": "What a new tunnel's address has after the subdomain. Absent when the workspace serves its tunnels on its own edges and domains, and for a tunnel that exists."
           }
         }
       },
@@ -24120,6 +24193,69 @@
                 }
               }
             }
+          }
+        }
+      },
+      "AccessKey": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_used_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Written at most once a minute. Absent until the key is first used."
+          },
+          "stopped": {
+            "type": "boolean",
+            "description": "The person who created it can no longer manage the link, so it opens nothing."
+          }
+        }
+      },
+      "CreatedAccessKey": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "secret"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "secret": {
+            "type": "string",
+            "pattern": "^pbk_[A-Za-z0-9_-]{43}$",
+            "description": "The key itself. Shown only in this answer."
           }
         }
       }
@@ -29735,7 +29871,7 @@
       },
       "patch": {
         "summary": "Change who can open a running preview",
-        "description": "Sets the preview's access mode; its address, lifetime and lease generation stay. Every browser sign-in and machine credential the old mode admitted ends, and the edge ends open connections. Setting the mode it already has changes nothing. The preview's own account may choose any mode; someone else who manages it may only make it private. A TCP preview is only ever private, and an on-demand preview takes its access from its policy.",
+        "description": "Sets the preview's access mode; its address, lifetime and lease generation stay. Every browser sign-in the old mode admitted ends; access keys keep working, and the edge ends open connections. Setting the mode it already has changes nothing. The preview's own account may choose any mode; someone else who manages it may only make it private. A TCP preview is only ever private, and an on-demand preview takes its access from its policy.",
         "security": [
           {
             "cookieSession": [],
@@ -30759,6 +30895,121 @@
         "operationId": "put_v1_edges_pair"
       }
     },
+    "/v1/regions/own": {
+      "get": {
+        "summary": "List the regions of a workspace's own edges",
+        "description": "Returns the regions a public TCP or UDP tunnel of the workspace can name in its create request, the primary one first; none while the workspace uses Paperboat's edges. default_hostname is what a tunnel gets without a choice.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "tunnels:read"
+        ],
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Workspace whose regions these are: personal or a canonical team slug. Defaults to personal. Validated against current authority."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The regions, the primary one first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "regions",
+                        "default_hostname"
+                      ],
+                      "properties": {
+                        "regions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "name",
+                              "online",
+                              "primary",
+                              "hostname"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "online": {
+                                "type": "boolean",
+                                "description": "An edge of the region serves now."
+                              },
+                              "primary": {
+                                "type": "boolean",
+                                "description": "The one a tunnel gets when its creator names none."
+                              },
+                              "hostname": {
+                                "type": "string",
+                                "description": "The host of the region's tunnel addresses, hostname:port, formed as default_hostname."
+                              }
+                            }
+                          }
+                        },
+                        "default_hostname": {
+                          "type": "string",
+                          "description": "The host of a new TCP or UDP tunnel's address when no region is named, on Paperboat's edges too: a name, or on the workspace's own edges an IP address while DNS has no record for the region (region_routing on GET /v1/domains). Empty when the workspace has no region, or none with a checked address."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "description": "No region can serve the workspace yet (code edge_pair_unassigned).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "get_own_tunnel_regions"
+      }
+    },
     "/v1/relays": {
       "get": {
         "summary": "List the relay regions an account's machines can use",
@@ -31080,6 +31331,108 @@
           }
         },
         "operationId": "post_v1_tunnels"
+      }
+    },
+    "/v1/publications": {
+      "get": {
+        "summary": "List tunnels and previews together",
+        "description": "One list of the workspace's durable tunnels and temporary previews: what is live first, newest first within that. Its rows are those of GET /v1/tunnels and GET /v1/previews, authorized exactly as they are.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "tunnels:read",
+          "previews:read"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EventCursor"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "description": "Search text, at most 160 UTF-8 bytes; NUL is rejected."
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "live",
+                "paused",
+                "ended"
+              ]
+            },
+            "description": "live: active tunnels and live previews. paused: paused tunnels. ended: ended previews and tunnels past their time limit. Without state, everything but the ended ones, what is live first."
+          },
+          {
+            "name": "owner",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Exact owner identifier, at most 128 UTF-8 bytes; whitespace and NUL are rejected."
+          },
+          {
+            "name": "machine_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Only what this machine serves (exact machine id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Part of the cursor's filters."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page of tunnels and previews.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationPageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "get_v1_publications"
       }
     },
     "/v1/machines/{machine_id}/tunnels": {
@@ -31813,6 +32166,326 @@
         }
       }
     },
+    "/v1/tunnels/{tunnel_id}/access-keys": {
+      "get": {
+        "operationId": "tunnel_access_keys_list",
+        "summary": "List a tunnel's access keys",
+        "description": "The access keys of a web tunnel, oldest first, without their secrets. An access key lets a script, app or webhook sender use a link that is not open to anyone, without a sign-in: in the header Paperboat-Access-Token, or in the link as the query parameter paperboat-access-token. The edge removes both before your app sees the request. A key in the header opens everything, pages too; a key in the link never opens a page in a browser. Needs the right to change who can open the link.",
+        "parameters": [
+          {
+            "name": "tunnel_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The keys.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "items"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/AccessKey"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential lacks the scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a live web tunnel, no such key, or not manageable by this account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Unavailable; retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "tunnels:read"
+        ]
+      },
+      "post": {
+        "operationId": "tunnel_access_key_create",
+        "summary": "Create an access key for a tunnel",
+        "description": "Creates a key that works until it is deleted, the link ends, or the person who created it can no longer manage the link. Its secret is in this answer only. Only a signed-in person can create one: agents, API tokens and recipes are refused (access_key_needs_person). A link has at most 10.",
+        "parameters": [
+          {
+            "name": "tunnel_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The key with its secret.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CreatedAccessKey"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_access_key_name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "access_key_needs_person, or the credential lacks the scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "access_key_name_taken or access_key_limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a live web tunnel, no such key, or not manageable by this account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Unavailable; retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "tunnels:write"
+        ]
+      }
+    },
+    "/v1/tunnels/{tunnel_id}/access-keys/{key_id}": {
+      "delete": {
+        "operationId": "tunnel_access_key_delete",
+        "summary": "Delete an access key of a tunnel",
+        "description": "The key stops working at once, and requests it opened that are still running end within seconds.",
+        "parameters": [
+          {
+            "name": "tunnel_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "key_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "403": {
+            "description": "The credential lacks the scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a live web tunnel, no such key, or not manageable by this account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Unavailable; retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "tunnels:write"
+        ]
+      }
+    },
     "/v1/previews/{preview_id}/ip-rules": {
       "get": {
         "operationId": "get_v1_previews_preview_id_ip_rules",
@@ -31993,6 +32666,326 @@
             }
           }
         }
+      }
+    },
+    "/v1/previews/{preview_id}/access-keys": {
+      "get": {
+        "operationId": "preview_access_keys_list",
+        "summary": "List a preview's access keys",
+        "description": "The access keys of a web preview, oldest first, without their secrets. An access key lets a script, app or webhook sender use a link that is not open to anyone, without a sign-in: in the header Paperboat-Access-Token, or in the link as the query parameter paperboat-access-token. The edge removes both before your app sees the request. A key in the header opens everything, pages too; a key in the link never opens a page in a browser. Needs the right to change who can open the link.",
+        "parameters": [
+          {
+            "name": "preview_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The keys.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "items"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/AccessKey"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential lacks the scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a live web preview, no such key, or not manageable by this account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Unavailable; retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "previews:read"
+        ]
+      },
+      "post": {
+        "operationId": "preview_access_key_create",
+        "summary": "Create an access key for a preview",
+        "description": "Creates a key that works until it is deleted, the link ends, or the person who created it can no longer manage the link. Its secret is in this answer only. Only a signed-in person can create one: agents, API tokens and recipes are refused (access_key_needs_person). A link has at most 10.",
+        "parameters": [
+          {
+            "name": "preview_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The key with its secret.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CreatedAccessKey"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_access_key_name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "access_key_needs_person, or the credential lacks the scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "access_key_name_taken or access_key_limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a live web preview, no such key, or not manageable by this account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Unavailable; retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "previews:write"
+        ]
+      }
+    },
+    "/v1/previews/{preview_id}/access-keys/{key_id}": {
+      "delete": {
+        "operationId": "preview_access_key_delete",
+        "summary": "Delete an access key of a preview",
+        "description": "The key stops working at once, and requests it opened that are still running end within seconds.",
+        "parameters": [
+          {
+            "name": "preview_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "key_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "403": {
+            "description": "The credential lacks the scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a live web preview, no such key, or not manageable by this account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Unavailable; retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "previews:write"
+        ]
       }
     },
     "/v1/tunnels/{tunnel_id}/status": {
@@ -44722,76 +45715,11 @@
         }
       }
     },
-    "/v1/browser-access/machine-credentials": {
-      "post": {
-        "operationId": "browser_access_machine_credential_issue",
-        "summary": "Issue an exact machine browser-access credential",
-        "description": "Authenticated CLI or trusted dashboard operation. Issues a credential valid for at most five minutes and bound to the exact hostname, resource, route, principal, generations, and use action. APIs and webhooks do not redirect to browser login.",
-        "security": [
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          },
-          {
-            "bearerAccess": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:connect"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BrowserMachineCredentialRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "One-time-visible scoped machine credential.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/BrowserMachineCredentialResult"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
     "/v1/edge/browser-access/{operation}": {
       "post": {
         "operationId": "edge_browser_access",
         "summary": "Begin, redeem, or authorize browser access",
-        "description": "Authenticated edge-only boundary. begin creates a 120-second transaction, redeem atomically consumes one handoff, and authorize rechecks current browser or explicitly selected machine authority. Unauthenticated non-navigation requests, APIs, WebSockets, and restricted webhook POSTs receive 401 rather than a login redirect; explicit public webhooks remain application-signature-verified.",
+        "description": "Authenticated edge-only boundary. begin creates a 120-second transaction, redeem atomically consumes one handoff, and authorize rechecks current browser or access key authority. Requests that are no page load and carry neither a sign-in nor an access key are refused rather than redirected to a login.",
         "security": [
           {
             "bearerEdgeControl": []
@@ -44874,7 +45802,7 @@
       "post": {
         "operationId": "browser_access_ingress_authorize",
         "summary": "Reauthorize a restricted connector stream",
-        "description": "Machine-proof-only boundary. Rechecks the exact non-public decision and connector StreamOpen against current resource, route, generation, machine installation, edge process, grant, and membership authority. Paperboat-Access-Token is the dedicated machine credential header at the edge; application Authorization is preserved.",
+        "description": "Machine-proof-only boundary. Rechecks the exact non-public decision and connector StreamOpen against current resource, route, generation, machine installation, edge process, grant, and membership authority. Paperboat-Access-Token is the access key header at the edge; application Authorization is preserved.",
         "security": [
           {
             "bearerMachineControl": []
@@ -52129,7 +53057,7 @@
           }
         ],
         "x-operator-capability": "admin",
-        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Operator-Target is the workspace id (`personal:<account>` or `team:<team>`). `entitlement` is `bandwidth` (amount in bytes, added to the allowance together with other running bandwidth grants), `throttle_lift` (amount 1: lifts the workspace's bandwidth throttle while it runs) or one of machines, publications, browser_terminals, public_tcp, seats (teams), viewers_per_terminal (amount is the limit; it replaces the plan's value and an earlier override of that kind). `ends_at` (RFC 3339, in the future) ends it by itself; without it the grant runs until revoked. Enforcement reads the grants table: no other change is needed.",
+        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Mutations require explicit target confirmation, an opaque evidence reference and stable idempotency key. Read current state before retrying an uncertain result. Operator-Target is the workspace id (`personal:<account>` or `team:<team>`). `entitlement` is `bandwidth` (amount in bytes, added to the allowance together with other running bandwidth grants), `throttle_lift` (amount 1: lifts the workspace's bandwidth throttle while it runs) or one of machines, publications, browser_terminals, raw_tunnels, seats (teams), viewers_per_terminal (amount is the limit; it replaces the plan's value and an earlier override of that kind). `ends_at` (RFC 3339, in the future) ends it by itself; without it the grant runs until revoked. Enforcement reads the grants table: no other change is needed.",
         "requestBody": {
           "required": true,
           "content": {
@@ -52731,7 +53659,7 @@
     "/v1/operations/status/nodes": {
       "get": {
         "operationId": "get_status_nodes",
-        "summary": "Read the managed edge and relay nodes the public status page lists",
+        "summary": "Read the managed nodes and machines the status page and the operators' problems page watch",
         "security": [
           {
             "bearerStatusNodes": []
@@ -52739,7 +53667,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The enrolled, enabled managed nodes with an endpoint, one entry per role.",
+            "description": "The enrolled, enabled managed nodes with an endpoint, one entry per role; every managed machine with its last usage report; and counts of work stuck on the server.",
             "content": {
               "application/json": {
                 "schema": {
@@ -52753,7 +53681,9 @@
                       "type": "object",
                       "additionalProperties": false,
                       "required": [
-                        "nodes"
+                        "nodes",
+                        "machines",
+                        "counts"
                       ],
                       "properties": {
                         "nodes": {
@@ -52801,6 +53731,76 @@
                               }
                             }
                           }
+                        },
+                        "machines": {
+                          "type": "array",
+                          "maxItems": 200,
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "id",
+                              "name",
+                              "nodes",
+                              "age_seconds",
+                              "usage"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "nodes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "age_seconds": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "usage": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                  "cpu": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 100
+                                  },
+                                  "memory": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 100
+                                  },
+                                  "files": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 100
+                                  },
+                                  "disks": {
+                                    "type": "object",
+                                    "maxProperties": 8,
+                                    "additionalProperties": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 100
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "counts": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
                         }
                       }
                     }
@@ -52817,87 +53817,6 @@
           }
         },
         "description": "Uses only its dedicated bearer (PAPERBOAT_STATUS_NODES_TOKEN); the route does not exist without one. It never accepts browser staff authority or CSRF."
-      }
-    },
-    "/v1/operations/host-health/reports": {
-      "post": {
-        "operationId": "post_host_health_report",
-        "summary": "Record the latest host capacity, canary or deploy state",
-        "security": [
-          {
-            "bearerHealthReport": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "source",
-                  "payload"
-                ],
-                "properties": {
-                  "source": {
-                    "type": "string",
-                    "enum": [
-                      "hosts",
-                      "canary",
-                      "deploy"
-                    ]
-                  },
-                  "payload": {
-                    "type": "object",
-                    "additionalProperties": true
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The latest report of that source was replaced.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "status"
-                      ],
-                      "properties": {
-                        "status": {
-                          "type": "string",
-                          "const": "recorded"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "description": "Uses only its dedicated write-only bearer (PAPERBOAT_HEALTH_REPORT_TOKEN); the route does not exist without one. Accepts at most 49152 request-body bytes (exactly the fields source and payload, no duplicates) and a payload of at most 32768. It never accepts browser staff authority or CSRF."
       }
     },
     "/v1/admin/support": {
@@ -63989,7 +64908,7 @@
             }
           },
           "409": {
-            "description": "bucket_not_configured: the team has no bucket chosen for recordings.",
+            "description": "bucket_not_configured: the team has no bucket chosen for recordings; the machine asks again when its recording policy is announced. recording_is_personal: a personal recording is never copied.",
             "content": {
               "application/json": {
                 "schema": {
@@ -69774,6 +70693,84 @@
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. Newest first; follow next_cursor."
       }
     },
+    "/v1/tunnels/subdomain-availability": {
+      "get": {
+        "summary": "Check whether a new tunnel can take a subdomain",
+        "description": "Says whether a tunnel created now in the workspace could take ?subdomain= as its public address (valid, not reserved, not taken by any account), and which domain its address is under. Rate limited per account together with address changes.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "tunnels:write"
+        ],
+        "responses": {
+          "200": {
+            "description": "Availability of the subdomain.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TunnelSubdomainAvailabilityResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "get_v1_tunnels_subdomain_availability",
+        "parameters": [
+          {
+            "name": "subdomain",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 253
+            },
+            "description": "Empty asks only for the domain."
+          },
+          {
+            "name": "protocol",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "http",
+                "tcp",
+                "udp"
+              ]
+            },
+            "description": "What the tunnel will serve. TCP and UDP together are tcp."
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          }
+        ]
+      }
+    },
     "/v1/tunnels/{tunnel_id}/subdomain-availability": {
       "parameters": [
         {
@@ -70942,6 +71939,37 @@
                 "properties": {
                   "version": {
                     "type": "string"
+                  },
+                  "usage": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "cpu": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "memory": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "files": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "disks": {
+                        "type": "object",
+                        "maxProperties": 8,
+                        "additionalProperties": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 100
+                        }
+                      }
+                    },
+                    "description": "The whole machine's usage in percent; sent and kept only for machines Paperboat runs."
                   }
                 }
               }
@@ -71355,80 +72383,6 @@
         ],
         "x-operator-capability": "operations",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. Our own relays or edges, paged by node id, with the bytes each carried; a registered node that reported nothing is listed with reporting=false."
-      }
-    },
-    "/v1/admin/host-health": {
-      "get": {
-        "operationId": "get_admin_host_health",
-        "summary": "Read the latest host capacity and canary reports",
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "operations",
-        "responses": {
-          "200": {
-            "description": "The latest report of each source; a source that never reported is absent.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "reports"
-                      ],
-                      "properties": {
-                        "reports": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "additionalProperties": false,
-                            "required": [
-                              "source",
-                              "payload",
-                              "reported_at"
-                            ],
-                            "properties": {
-                              "source": {
-                                "type": "string",
-                                "pattern": "^(hosts|canary|deploy)$"
-                              },
-                              "payload": {
-                                "type": "object",
-                                "additionalProperties": true
-                              },
-                              "reported_at": {
-                                "type": "string",
-                                "format": "date-time"
-                              }
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
       }
     },
     "/v1/admin/transactional-mails": {

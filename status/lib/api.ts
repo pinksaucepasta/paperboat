@@ -1,4 +1,6 @@
 import { listAlerts, postAlerts, type Answer } from "./alerts.ts"
+import { accessUser, problemsPage } from "./access.ts"
+import { muteProblem, postGitHub, postReport, viewProblems, WEBHOOK_MAX } from "./hub.ts"
 import { esc, mailEnabled, sendConfirmation, sendIncident } from "./mail.ts"
 import { loadNodes } from "./nodes.ts"
 import { armReporting, reportFailure } from "./report.ts"
@@ -7,7 +9,7 @@ import { feed } from "./rss.ts"
 import { statuspage } from "./statuspage.ts"
 import { fanout, subscribeWebhook, unsubscribeWebhook } from "./webhook.ts"
 import { FRESH_MS } from "./decide.ts"
-import { admitProbe, buildSnapshot, catalog, readSnapshot, saveReport } from "./store.ts"
+import { admitProbe, buildSnapshot, catalog, loadCatalog, readSnapshot, saveReport } from "./store.ts"
 import { IMPACTS, INCIDENT_STATUSES, type Env, type Impact, type Incident } from "./types.ts"
 
 export type Ctx = { waitUntil(promise: Promise<unknown>): void }
@@ -68,9 +70,12 @@ async function admin(request: Request, env: Env, path: string, now: number): Pro
   if (!(await adminAuthorized(env, request))) return fail(401, "unauthorized")
   const db = env.DB
   if (request.method === "GET" && path === "/api/admin/state") return json((await readSnapshot(db)) ?? (await buildSnapshot(db, now)))
+  if (request.method === "GET" && path === "/api/admin/problems") return json(await problems(env, now))
   if (request.method !== "POST") return fail(405, "method not allowed")
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
   if (!body) return fail(400, "bad json")
+  const mute = path.match(/^\/api\/admin\/problems\/(\d{1,12})\/mute$/)
+  if (mute) return typeof body.muted !== "boolean" ? fail(400, "muted must be true or false") : (await muteProblem(db, Number(mute[1]), body.muted)) ? json({ ok: true }) : fail(404, "no such open problem")
   if (path === "/api/admin/incidents") {
     const title = text(body.title, 140), message = text(body.body, 4000), components = componentIds(body.components)
     const status = String(body.status ?? "investigating"), impact = String(body.impact ?? "minor")
@@ -124,6 +129,25 @@ async function admin(request: Request, env: Env, path: string, now: number): Pro
   return fail(404, "not found")
 }
 
+async function problems(env: Env, now: number) {
+  const evaluated = await env.DB.prepare("SELECT v FROM kv WHERE k = 'evaluated_at'").first<{ v: string }>()
+  return viewProblems(env, await loadCatalog(env.DB), Number(evaluated?.v ?? 0), now)
+}
+
+/** /problems on the status site, for when the server or the admin panel is down: behind Cloudflare Access, checked here again; absent without it. */
+export async function problemsRoute(request: Request, env: Env): Promise<Response> {
+  armReporting(env)
+  const who = await accessUser(request, env, Date.now())
+  if (who === null) return new Response("not found", { status: 404 })
+  if (!who) return new Response("sign in again", { status: 403 })
+  if (request.method === "GET") return problemsPage(await problems(env, Date.now()))
+  if (request.method !== "POST") return new Response("method not allowed", { status: 405 })
+  if (request.headers.get("origin") !== new URL(request.url).origin) return new Response("forbidden", { status: 403 })
+  const form = await request.formData().catch(() => null), seq = Number(form?.get("seq"))
+  if (Number.isSafeInteger(seq)) await muteProblem(env.DB, seq, form?.get("muted") === "1")
+  return new Response(null, { status: 303, headers: { location: "/problems" } })
+}
+
 async function subscribe(request: Request, env: Env, now: number): Promise<Response> {
   const body = (await request.json().catch(() => null)) as { email?: unknown } | null
   const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : ""
@@ -173,6 +197,8 @@ async function route(request: Request, env: Env, ctx: Ctx): Promise<Response> {
     return typeof who === "string" ? fail(401, who) : json({ nodes: await loadNodes(env.DB) })
   }
   if (path === "/api/probe/alert" && request.method === "POST") return answer(await postAlerts(env, request, await request.text(), now))
+  if (path === "/api/report" && request.method === "POST") return answer(await postReport(env, request, await request.text(), now))
+  if (path === "/api/github" && request.method === "POST") return answer(await postGitHub(env, request, await request.text(), now))
   if (path === "/api/alerts" && request.method === "GET") {
     if (!env.ALERTS_TOKEN) return fail(404, "not found") // absent without its own token, never open by default
     return (await bearerIs(env.ALERTS_TOKEN, request)) ? answer(await listAlerts(env, url)) : fail(401, "unauthorized")
@@ -202,6 +228,7 @@ async function route(request: Request, env: Env, ctx: Ctx): Promise<Response> {
 /** The whole API: one entry for the Pages Function (functions/api/[[path]].ts) and the local dev Worker. */
 export async function handle(request: Request, env: Env, ctx: Ctx): Promise<Response> {
   armReporting(env)
+  if (Number(request.headers.get("content-length")) > WEBHOOK_MAX) return fail(413, "too large") // before reading it; each route has its own smaller limit
   try { return await route(request, env, ctx) } catch (e) {
     console.error("status api", e instanceof Error ? e.message : e)
     ctx.waitUntil(reportFailure("status-api", e, { rearmMs: 10 * 60_000 })) // no success to observe here: at most one event per 10 minutes

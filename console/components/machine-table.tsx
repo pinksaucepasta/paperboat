@@ -249,7 +249,7 @@ function useMachineList(
   })
 }
 
-const idle: RunningCounts = { terminals: 0, tunnels: 0, previews: 0 }
+const idle: RunningCounts = { terminals: 0, tunnels: 0 }
 
 function MachineRow({
   machine,
@@ -333,7 +333,6 @@ function MachineRow({
 const runningKinds = [
   { key: "terminals", short: "term", one: "terminal", many: "terminals" },
   { key: "tunnels", short: "tun", one: "tunnel", many: "tunnels" },
-  { key: "previews", short: "prev", one: "preview", many: "previews" },
 ] as const
 
 /** What the machine is running, abbreviated on one line, every kind always shown; full words on hover. */

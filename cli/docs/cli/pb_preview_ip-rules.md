@@ -41,5 +41,5 @@ pb preview ip-rules <preview> [flags]
 
 ### SEE ALSO
 
-* [pb preview](pb_preview.md)	 - Expose a local target through a temporary preview
+* [pb preview](pb_preview.md)	 - Share a local app with a tunnel that ends by itself
 

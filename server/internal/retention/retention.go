@@ -67,6 +67,9 @@ var policies = []policy{
 	// A CLI recording replay's peer network admission, after its ticket expired.
 	{"recording_native_admissions", batchOf("recording_native_admissions", `expires_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
+	// A released public port number past its hold: the allocator already treats it as free.
+	{"tunnel_public_ports", batchOf("tunnel_public_ports", `released_at < now()-paperboat.public_port_hold_v1()-make_interval(secs=>$2)`),
+		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
 	// A recording's index row (the bytes live, and are deleted, on its machine).
 	{"session_recordings", batchOf("session_recordings", `started_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.Recordings })},
@@ -93,8 +96,6 @@ var policies = []policy{
 	// A revoked browser session admits nothing. An idle one stays until its sign-in ended a day ago: an open page's stream
 	// (AuthorizeGrant, which skips expiry) revalidates against the row and closes once it is gone.
 	{"browser_access_sessions", batchOf("browser_access_sessions", `revoked_at IS NOT NULL OR absolute_expires_at < now()-interval '1 day'`), none},
-	{"browser_machine_credentials", batchOf("browser_machine_credentials", `expires_at < now()-make_interval(secs=>$2)`),
-		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
 	// Its native admissions cascade with it.
 	{"inspector_credentials", batchOf("inspector_credentials", `expires_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.ExpiredCredentials })},
@@ -340,6 +341,7 @@ var deletedTeamTables = []string{
 	"team_receipt_smtp", "team_machine_requests", "team_jit_requests", "team_sso_domains", "team_identity_state",
 	"team_directory_group_roles", "terminal_browser_access_policies", "browser_viewer_policies", "audit_stream_destinations",
 	"team_buckets", "workspace_policies",
+	"team_topic_bumps", "team_topic_base", // last: deleting members and bindings above publishes, and reads what the team's topics gave
 }
 
 // deletedUsageTables hold the usage history of a workspace. A deleted account's or team's goes here, in batches; its names

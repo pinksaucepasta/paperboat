@@ -37,13 +37,14 @@ func TestRecordingsShareMakesShowsChangesAndStopsALink(t *testing.T) {
 	state := recording.ShareState{TeamID: "acme", KeyGeneration: 1, KeySealed: sealedKey.Bytes(), NameSealed: name, ViewerKey: recording.SealedKey{Generation: 1, Sealed: viewerCopy}}
 	var created recording.ShareCreate
 	var sent []byte
+	version := "2"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		sent = append(sent, body...)
 		var out any
 		switch r.Method + " " + r.URL.Path {
 		case "GET /v1/client-configuration":
-			out = map[string]any{"console_url": "https://dashboard.example.test", "api_url": "https://api.example.test"}
+			out = map[string]any{"version": version, "machines_url": "https://dashboard.example.test/machines", "console_url": "https://dashboard.example.test", "api_url": "https://api.example.test"}
 		case "GET /v1/recordings/" + id + "/share":
 			out = state
 		case "POST /v1/recordings/" + id + "/share":
@@ -83,6 +84,10 @@ func TestRecordingsShareMakesShowsChangesAndStopsALink(t *testing.T) {
 	if out, code := share(id); code == 0 || !strings.Contains(out, "--allow EMAIL") || state.Share != nil {
 		t.Fatalf("sharing with nobody named = %d %s", code, out)
 	}
+	if out, code := share(id, "--public"); code == 0 || !strings.Contains(out, "the console's address could not be read") || state.Share != nil {
+		t.Fatalf("a failed step is not named = %d %s", code, out)
+	}
+	version = "1"
 	out, code := share(id, "--allow", "ana@example.test,bo@example.test")
 	if code != 0 {
 		t.Fatalf("share = %d %s", code, out)

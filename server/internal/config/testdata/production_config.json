@@ -1,4 +1,5 @@
 {
+ "log_level": "INFO",
  "mail": {
   "endpoint": "https://api.resend.com/emails",
   "from": "Paperboat <noreply@mail.example-site.test>",
@@ -140,12 +141,7 @@
    },
    "viewers_per_shared_terminal": 50,
    "self_hosted_ceiling": 10000,
-   "public_tcp": {
-    "free": 0,
-    "pro": 10,
-    "team_per_seat": 10
-   },
-   "public_udp": {
+   "raw_tunnels": {
     "free": 0,
     "pro": 10,
     "team_per_seat": 10
@@ -522,7 +518,6 @@
   "sentry_api_token": "sntrys_placeholder",
   "posthog_personal_api_key": "phx_placeholder",
   "status_nodes_token": "status-nodes-token-placeholder-0123456789",
-  "health_report_token": "health-report-token-placeholder-0123456789",
   "test_fixtures_token": "test-fixtures-token-placeholder-0123456789",
   "sentry_dsn": "https://public@sentry.example.test/1",
   "session_keys": [

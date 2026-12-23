@@ -89,6 +89,7 @@ const nextConfig: NextConfig = {
       { source: "/recordings", destination: "/terminals?view=recordings", permanent: false },
       { source: "/machines", destination: "/", permanent: false }, // the machine list; the menu bar app and the server link here
       { source: "/access/tokens", destination: "/access?tab=tokens", permanent: false }, // the parent of /access/tokens/new
+      { source: "/previews", destination: "/tunnels", permanent: false }, // one list; /previews/<id> stays
       { source: "/activity", destination: "/logs", permanent: false },
       { source: "/machines/:machineId/activity", destination: "/machines/:machineId/logs", permanent: false },
     ]

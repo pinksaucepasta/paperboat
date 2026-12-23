@@ -16,6 +16,7 @@ func TestTranslateClassifiesUniqueViolationsByExactConstraint(t *testing.T) {
 		"tunnel_routes_tunnel_id_name_key":     ErrRouteConflict,
 		"tunnel_routes_id_tunnel_unique":       ErrRouteConflict,
 		"tunnel_domains_live_hostname_unique":  ErrDomainConflict,
+		"domain_bindings_live_hostname_unique": ErrDomainConflict,
 		"tunnels_stable_endpoint_key":          ErrEndpointConflict,
 		"tunnels_account_id_name_future_extra": ErrConflict,
 		"x_tunnel_routes_tunnel_id_name_key_2": ErrConflict,

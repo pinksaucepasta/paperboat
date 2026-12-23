@@ -476,7 +476,7 @@ VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'conn
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first, second := wire.IngressVersion(decisions, nil, nil, nil, nil, nil, nil), wire.IngressVersion(again, nil, nil, nil, nil, nil, nil); len(decisions) == 0 || first != second {
+	if first, second := wire.IngressVersion(decisions, nil, nil, nil, nil, nil, nil, ""), wire.IngressVersion(again, nil, nil, nil, nil, nil, nil, ""); len(decisions) == 0 || first != second {
 		t.Fatalf("ingress version moved between idle pulls: %d decisions, %s then %s", len(decisions), first, second)
 	}
 	// F1: a drained edge keeps the routes it holds until its drain deadline (a plain drain and a drain-move's

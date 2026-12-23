@@ -5,19 +5,19 @@ var accessHelpTexts = map[string]helpText{
 		Long: `Add a domain you control to the active workspace and print the DNS records to create at your
 DNS provider: a CNAME that proves you control it, and the records that point names at
 Paperboat. Then run pb domain verify. Once the domain is verified, any name one level under it
-works with --domain on tunnels and previews.`,
+works with --domain on tunnels.`,
 		Example: `
   pb domain add dev.example.com
   pb domain add dev.example.com --json`},
 	"pb domain list": {
 		Long: `List the workspace's domains with their DNS verification state, certificate state and how many
-tunnels and previews use each. With --json the output is {"items": [...]}.`,
+tunnels use each. pb domain show has the DNS records. With --json the output is {"items": [...]}.`,
 		Example: `
   pb domain list
   pb domain list --json`},
 	"pb domain show": {
 		Long: `Show one domain: its DNS records, verification state, certificate state and expiry, the fix
-for a failed check, and the tunnels and previews that use it. Name it by hostname or ID; case
+for a failed check, and the tunnels that use it. Name it by hostname or ID; case
 and a trailing dot are ignored.`,
 		Example: `
   pb domain show dev.example.com
@@ -26,7 +26,7 @@ and a trailing dot are ignored.`,
   pb domain verify dev.example.com
   pb domain verify dev.example.com --timeout 10m`},
 	"pb domain remove": {
-		Long: `Remove a domain from the workspace. A domain that a tunnel or preview still uses is refused,
+		Long: `Remove a domain from the workspace. A domain that a tunnel still uses is refused,
 and the message names the hostnames to remove first (pb tunnel domain remove). DNS records at
 your provider are not touched; delete them there.
 

@@ -214,7 +214,7 @@ func editHomeLayout(c *cobra.Command, doc *preferences.Document) error {
 	for {
 		choice, err := chooseHomeAction(c, "Home layout", []selector.Item{
 			{ID: "home", Title: "Home items", Description: "Reorder or hide; Settings always stays"},
-			{ID: "fields", Title: "Columns & panels", Description: "Details shown in lists and preview panels"},
+			{ID: "fields", Title: "Columns & panels", Description: "Details shown in lists and panels"},
 		})
 		if err != nil {
 			return err

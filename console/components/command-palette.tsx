@@ -6,7 +6,6 @@ import {
   CaretRightIcon,
   CircleNotchIcon,
   CopyIcon,
-  EyeIcon,
   GearSixIcon,
   GlobeIcon,
   KeyIcon,
@@ -47,7 +46,7 @@ import { copyText } from "@/lib/clipboard"
 import { vaultUnlocked } from "@/lib/envvault/crypto"
 import { readRecents } from "@/lib/recents"
 import { matches, searchHref, searchQuery, type SearchItem, type SearchType } from "@/lib/search"
-import { apiTokensPage, navigationGroups, sections } from "@/lib/sections"
+import { apiTokensPage, navigationGroups } from "@/lib/sections"
 import { exitId } from "@/lib/services"
 import { settingsIndex } from "@/lib/settings-index"
 import { useShellState } from "@/lib/use-shell-state"
@@ -74,9 +73,6 @@ import { Kbd } from "@/components/ui/kbd"
 const AddMachineWindow = dynamic(() => import("@/components/add-machine-dialog").then((m) => m.AddMachineWindow), {
   ssr: false,
 })
-const NewPreviewDialog = dynamic(() => import("@/components/tunnels/new-preview").then((m) => m.NewPreviewDialog), {
-  ssr: false,
-})
 const NewTunnelDialog = dynamic(() => import("@/components/tunnels/new-tunnel").then((m) => m.NewTunnelDialog), {
   ssr: false,
 })
@@ -99,8 +95,8 @@ const useShortcut = () =>
 const types: Record<SearchType, { title: string; icon: Icon }> = {
   machine: { title: "Machines", icon: LaptopIcon },
   terminal: { title: "Terminals", icon: TerminalWindowIcon },
-  preview: { title: "Previews", icon: EyeIcon },
   tunnel: { title: "Tunnels", icon: PlugsIcon },
+  preview: { title: "Temporary tunnels", icon: PlugsIcon },
   port_name: { title: "Services", icon: ShareNetworkIcon },
   domain: { title: "Domains", icon: GlobeIcon },
   recording: { title: "Recordings", icon: RecordIcon },
@@ -110,14 +106,11 @@ const types: Record<SearchType, { title: string; icon: Icon }> = {
 }
 const typeOrder = Object.keys(types) as SearchType[]
 /** Results with something to copy. */
-const copyable: SearchType[] = ["machine", "preview", "tunnel", "port_name"]
+const copyable: SearchType[] = ["machine", "tunnel", "preview", "port_name"]
 const widest = 50
 
 const pages = [
-  // Previews is a tab of Tunnels, found by its own name too.
-  ...navigationGroups
-    .flatMap((group) => group.items)
-    .flatMap((page) => (page === sections.tunnels ? [page, sections.previews] : [page])),
+  ...navigationGroups.flatMap((group) => group.items),
   apiTokensPage,
   { href: "/account" as const, title: "Account", icon: UserCircleIcon },
 ]
@@ -138,7 +131,7 @@ const machineModes: Mode[] = ["terminal", "scan", "exit"]
 
 const exitHref = (machineId: string) => `/?tab=services&service=${exitId(machineId)}`
 
-type Dialog = "machine" | "preview" | "tunnel" | "send" | "publish"
+type Dialog = "machine" | "tunnel" | "send" | "publish"
 /** Kept outside the open palette, so its text survives the page's shell being replaced while it is typed. */
 type PaletteState = { open: boolean; mode: Mode; search: string }
 const closed: PaletteState = { open: false, mode: "all", search: "" }
@@ -204,7 +197,6 @@ export function CommandPalette() {
         )}
       </CommandDialog>
       {dialog === "machine" && <AddMachineWindow open onOpenChange={close} />}
-      {dialog === "preview" && <NewPreviewDialog onClose={close} />}
       {dialog === "tunnel" && <NewTunnelDialog onClose={close} />}
       {dialog === "publish" && (
         <PublishDialog
@@ -294,8 +286,13 @@ function Palette({
       icon: PaperPlaneTiltIcon,
       run: () => start("send"),
     },
-    { id: "preview", title: "New preview", words: "create share port", icon: EyeIcon, run: () => start("preview") },
-    { id: "tunnel", title: "New tunnel", words: "create public url", icon: PlugsIcon, run: () => start("tunnel") },
+    {
+      id: "tunnel",
+      title: "New tunnel",
+      words: "create share port public url preview tcp udp",
+      icon: PlugsIcon,
+      run: () => start("tunnel"),
+    },
     {
       id: "publish",
       title: "New service",
@@ -393,7 +390,8 @@ function Palette({
   const otherGroups = groups.filter((group) => group.type !== "machine")
 
   const resultGroup = ({ type, items, more }: { type: SearchType; items: SearchItem[]; more: boolean }) => (
-    <CommandGroup key={type} heading={types[type].title}>
+    // Temporary tunnels go on under the tunnels' heading.
+    <CommandGroup key={type} heading={type === "preview" ? (groups.some((group) => group.type === "tunnel") ? undefined : types.tunnel.title) : types[type].title}>
       {items.map((item) => (
         <Row
           key={item.id}

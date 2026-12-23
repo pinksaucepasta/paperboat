@@ -14,7 +14,7 @@ import (
 // The access log line carries the steps a handler marks, so a slow request names where its time went.
 func TestAccessLogCarriesHandlerStages(t *testing.T) {
 	var out bytes.Buffer
-	logger := slog.New(slog.NewJSONHandler(&out, nil))
+	logger := slog.New(slog.NewJSONHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	handler := accessLogWithHealth(logger, nil, nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		serverdiagnostics.Stage(r.Context(), "attach_proof")
 		serverdiagnostics.Stage(r.Context(), "attach_tx")

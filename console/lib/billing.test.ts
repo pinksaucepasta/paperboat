@@ -15,7 +15,7 @@ const plan = (over: object, limits: object) =>
       allowance_bytes: 70e9,
       relay_mbit: 50,
       throttle_mbit: 0.512,
-      limits: { machines: 1200, publications: 30, browser_terminals: 40, public_tcp: 5, public_udp: 6, ...limits },
+      limits: { machines: 1200, publications: 30, browser_terminals: 40, raw_tunnels: 5, ...limits },
     },
     ...over,
   }) as unknown as BillingProduct
@@ -28,19 +28,18 @@ const free = {
     machines: { used: 2, limit: 100 },
     publications: { used: 0, limit: 3 },
     browser_terminals: { used: 0, limit: 4 },
-    public_tcp: { used: 0, limit: 0 },
-    public_udp: { used: 0, limit: 0 },
+    raw_tunnels: { used: 0, limit: 0 },
   },
 } as unknown as BillingWorkspace
 const values = (rows: { label: string; value: string }[]) => rows.map(({ value }) => value)
 
 test("the current plan shows what is used of it", () => {
-  expect(values(currentPlanRows(free))).toEqual(["1.0 GB of 5.0 GB used", "10 Mbit/s", "2 of 100", "0 of 3", "0 of 4", "0 of 0", "0 of 0"])
+  expect(values(currentPlanRows(free))).toEqual(["1.0 GB of 5.0 GB used", "10 Mbit/s", "2 of 100", "0 of 3", "0 of 4", "0 of 0"])
 })
 
 test("a plan card shows the server's limits in the same rows", () => {
   const pro = productRows(plan({}, {}))
-  expect(values(pro)).toEqual(["70.0 GB/month", "50 Mbit/s", "1,200", "30", "40", "5", "6"])
+  expect(values(pro)).toEqual(["70.0 GB/month", "50 Mbit/s", "1,200", "30", "40", "5"])
   expect(pro.map(({ label }) => label)).toEqual(currentPlanRows(free).map(({ label }) => label))
   const none = { machines: null, publications: null, browser_terminals: null }
   expect(values(productRows(plan({ catalog_type: "team_subscription" }, none)))).toEqual([
@@ -50,7 +49,6 @@ test("a plan card shows the server's limits in the same rows", () => {
     "Unlimited",
     "Unlimited",
     "5/seat",
-    "6/seat",
   ])
   expect(productRows({ ...plan({}, {}), plan: undefined })).toEqual([])
 })

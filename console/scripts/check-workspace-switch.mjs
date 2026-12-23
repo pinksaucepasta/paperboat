@@ -40,7 +40,7 @@ const mark = (value, workspace) =>
           ]),
         )
       : value
-const marked = /^\/v1\/(machines|previews|tunnels|terminal-sessions|config-sync\/status|usage|domains|services|activity|selfhost\/regions|teams\/[^/]+\/recordings|workspaces\/[^/]+\/(recipes|api-tokens|env-vaults))$/
+const marked = /^\/v1\/(machines|publications|tunnels|terminal-sessions|config-sync\/status|usage|domains|services|activity|selfhost\/regions|teams\/[^/]+\/recordings|workspaces\/[^/]+\/(recipes|api-tokens|env-vaults))$/
 const stubPort = await listen(pages)
 const control = createServer(async (request, response) => {
   const url = new URL(request.url, "http://x")
@@ -88,9 +88,8 @@ const lists = [
   { path: "/terminals" },
   { path: "/terminals?machine=m1", to: "/terminals" },
   { path: "/terminals?view=recordings" },
-  { path: "/previews" },
-  { path: "/previews?machine=m1", to: "/previews" },
   { path: "/tunnels" },
+  { path: "/tunnels?machine=m1", to: "/tunnels" },
   { path: "/?tab=services" },
   { path: "/?tab=services&service=svc1&q=nas", to: "/?tab=services" },
   { path: "/files" },
@@ -112,8 +111,8 @@ const lists = [
 const things = [
   ["/machines/m1", "/"],
   ["/machines/m1/terminals", "/"],
-  ["/previews/preview_p1", "/previews"],
-  ["/previews/preview_p1/inspect", "/previews"],
+  ["/previews/preview_p1", "/tunnels"],
+  ["/previews/preview_p1/inspect", "/tunnels"],
   ["/tunnels/tunnel_t1", "/tunnels"],
   ["/recordings/rec_2", "/terminals?view=recordings"],
   ["/recipes/ci", "/recipes"],
