@@ -148,7 +148,7 @@ func (s *EnrollmentService) Issue(ctx context.Context, actorID, operationKey, en
 	requestHash := enrollmentRequestHash(actorID, environmentID, lifetime)
 	storedOperationKey := "helper-enrollment:" + actorID + ":" + operationKey
 	now := s.clock().UTC()
-	if _, err := s.store.Queries().RevokeExpiredControlHelperEnrollments(ctx, dbsqlc.RevokeExpiredControlHelperEnrollmentsParams{Now: sql.NullTime{Time: now, Valid: true}, EnvironmentID: environmentID}); err != nil {
+	if _, err := s.store.Queries().RevokeExpiredControlHelperEnrollments(ctx, dbsqlc.RevokeExpiredControlHelperEnrollmentsParams{Now: sql.NullTime{Time: now, Valid: true}, EnvironmentID: environmentID, OperationKey: storedOperationKey}); err != nil {
 		return EnrollmentGrant{}, err
 	}
 	if existing, err := s.store.Queries().GetControlHelperEnrollmentByOperationKey(ctx, storedOperationKey); err == nil {

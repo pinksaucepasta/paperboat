@@ -68,10 +68,10 @@ func placeEnrolledMachine(ctx context.Context, tx *db.Tx, userID string, pairing
 // dashboard issues, minted for the workspace the account owner chose.
 type DeviceEnroller struct{ Service *Service }
 
-func (e DeviceEnroller) ValidateWorkspace(ctx context.Context, userID, workspaceID string) error {
+func (e DeviceEnroller) ValidateWorkspace(ctx context.Context, tx *db.Tx, userID, workspaceID string) error {
 	scope, err := workspace.Parse(workspaceID)
 	if err == nil {
-		err = workspace.Validate(ctx, e.Service.db, userID, scope)
+		err = workspace.ValidateTx(ctx, tx, userID, scope)
 	}
 	if errors.Is(err, workspace.ErrInvalid) || errors.Is(err, workspace.ErrForbidden) {
 		return auth.ErrWorkspaceForbidden

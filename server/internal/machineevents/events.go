@@ -136,11 +136,9 @@ func PublishPresence(ctx context.Context, tx Execer, machineIDs []string) error 
 	return err
 }
 
-// PublishMachineUpdate moves TopicMachineUpdates for every account that sees the machine, on the key daemons do not hear.
+// PublishMachineUpdate moves TopicMachineUpdates for every account that sees the machine, on the keys daemons do not hear.
 func PublishMachineUpdate(ctx context.Context, tx Execer, machineID string) error {
-	_, err := tx.Exec(ctx, `WITH bumped AS (
- INSERT INTO paperboat.account_topic_bumps(account_id, topic) SELECT unnest(paperboat.machines_audience_accounts(ARRAY[$1::text])), $2 RETURNING account_id)
-SELECT pg_notify($3, 'app:'||account_id) FROM bumped`, machineID, TopicMachineUpdates, channel)
+	_, err := tx.Exec(ctx, `SELECT paperboat.publish_machines_audience(ARRAY[$1::text], $2)`, machineID, TopicMachineUpdates)
 	return err
 }
 
@@ -547,6 +545,9 @@ func (h *Hub) WaitInventory(ctx context.Context, account, session, known string,
 		if generation != known {
 			return generation, nil
 		}
+		for _, team := range teams {
+			teams = append(teams, appPrefix+team)
+		}
 		if w.watch(teams...) {
 			continue
 		}
@@ -599,8 +600,11 @@ func (h *Hub) changedAccount(ctx context.Context, account string, known map[stri
 	return changed, rows.Err()
 }
 
-// appKey is the key of the account topics no daemon hears (publish_preview_routes, PublishMachineUpdate).
-func appKey(account string) string { return "app:" + account }
+// appPrefix starts the keys of the topics no daemon hears (publish_preview_routes, PublishMachineUpdate): "app:<account>"
+// and "app:team:<id>".
+const appPrefix = "app:"
+
+func appKey(account string) string { return appPrefix + account }
 
 // accountKey is the subscription key, and the notification payload, of an account's topics.
 func accountKey(account string) string { return "account:" + account }

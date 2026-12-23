@@ -1074,8 +1074,12 @@ FROM user_machines m WHERE m.id=$1 AND m.user_id=$2`, proof.MachineID, proof.Use
 }
 
 // logRemovals logs why each route a delta answers as removed is not live (diagnosis of a preview
-// that went 404 right after it was ready, 2026-11-21). A failed lookup is logged, never returned.
+// that went 404 right after it was ready, 2026-11-21). A failed lookup is logged, never returned. Every stopped preview and
+// tunnel is a removal, so both the lines and the query behind them are for debugging only.
 func logRemovals(ctx context.Context, q endpoints.Querier, edge previewattachment.PreviewEdgeIdentity, removed []string) {
+	if !slog.Default().Enabled(ctx, slog.LevelDebug) {
+		return
+	}
 	reasons, err := endpoints.RemovalReasons(ctx, q, edge.NodeID, edge.ProcessEpoch, removed)
 	if err != nil {
 		slog.Warn("endpoint_removal_reason_failed", "edge_node_id", edge.NodeID, "error", err.Error())
@@ -1090,11 +1094,11 @@ func logRemovals(ctx context.Context, q endpoints.Querier, edge previewattachmen
 		}
 		counts[reason]++
 		if i < removalLogDetail {
-			slog.Info("endpoint_route_removed", "edge_node_id", edge.NodeID, "route_id", route, "reason", reason)
+			slog.Debug("endpoint_route_removed", "edge_node_id", edge.NodeID, "route_id", route, "reason", reason)
 		}
 	}
 	if len(removed) > removalLogDetail {
-		slog.Info("endpoint_route_removed", "edge_node_id", edge.NodeID, "removed_count", len(removed), "reasons", counts)
+		slog.Debug("endpoint_route_removed", "edge_node_id", edge.NodeID, "removed_count", len(removed), "reasons", counts)
 	}
 }
 
