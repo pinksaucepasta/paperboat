@@ -6,6 +6,7 @@ import { WTerm } from "@wterm/dom"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { playerClock, type Cast } from "@/lib/recordings"
 import { loadGhosttyCores } from "@/lib/terminal/ghostty-core"
+import { loadTerminalGlyphs } from "@/lib/terminal/glyphs"
 import { terminalThemeColors, terminalThemeStyle } from "@/lib/terminal/themes"
 import { useTerminalTheme } from "@/lib/terminal/use-terminal-theme"
 import { Button } from "@/components/ui/button"
@@ -54,13 +55,14 @@ export function Player({ cast }: { cast: Cast }) {
       const host = hostRef.current
       if (!host) return
       const build = ++buildRef.current
+      const styleCell = await loadTerminalGlyphs(host)
       coresRef.current ??= await loadGhosttyCores("/terminal/ghostty-vt-0.6.1.wasm")
       if (build !== buildRef.current) return
       const { size, output, next } = screenAt(cast, target)
       termRef.current?.destroy()
       host.replaceChildren()
       const core = coresRef.current({ scrollbackLimit: 10000, foregroundColor: theme.foreground, backgroundColor: theme.background })
-      const term = new WTerm(host, { core, autoResize: false, cols: size.columns, rows: size.rows, cursorBlink: false })
+      const term = new WTerm(host, { core, autoResize: false, cols: size.columns, rows: size.rows, cursorBlink: false, styleCell })
       await term.init()
       if (build !== buildRef.current) return term.destroy()
       term.setThemeColors(terminalThemeColors(theme))
