@@ -5,7 +5,7 @@ import { ChoiceField, optionsOf, TextField } from "@/components/fields"
 import { personName, RecordLink, teamHref, teamName, userHref } from "@/components/links"
 import { Button } from "@/components/ui/button"
 import { useDebounced } from "@/hooks/use-debounced"
-import { useApiQuery, useOperator, type Data, type Schemas } from "@/lib/api"
+import { useApiQuery, useFeature, type Data, type Schemas } from "@/lib/api"
 import { planName } from "@/lib/customers"
 import { useAllPages } from "@/lib/paging"
 
@@ -26,7 +26,7 @@ export function AudienceField({ audience, onChange, paid }: { audience: Audience
   const { kind, value } = audience
   const plans = useAllPages<Schemas["AdminBillingProduct"]>(kind === "plan" ? "/v1/admin/billing/products" : null, "products")
   const { all, paid: paying, plan, ...rest } = names
-  const sells = useOperator()?.billing
+  const sells = useFeature("billing")
   return (
     <>
       <ChoiceField label="Who gets it" value={kind} onChange={(next) => onChange({ kind: next, value: "" })} options={optionsOf({ all, ...(sells && { ...(paid && { paid: paying }), plan }), ...rest })} />

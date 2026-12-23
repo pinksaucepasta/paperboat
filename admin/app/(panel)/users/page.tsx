@@ -8,7 +8,7 @@ import { ListToolbar } from "@/components/list-toolbar"
 import { Page } from "@/components/page"
 import { copyAction, type RowAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
-import { useCan, type Data, type Schemas } from "@/lib/api"
+import { useCan, useFeature, type Data, type Schemas } from "@/lib/api"
 import { paymentFailed, planName } from "@/lib/customers"
 import { formatCount } from "@/lib/format"
 import { useCursorList } from "@/lib/paging"
@@ -24,6 +24,7 @@ const banAction = (a: Schemas["OperatorAccount"]): RowAction[] => {
 
 export default function UsersPage() {
   const admin = useCan("admin")
+  const sells = useFeature("billing")
   const [typed, setQ, q] = useUrlSearch("q")
   const [plan, setPlan] = useUrlParam("plan")
   const [state, setState] = useUrlParam("state")
@@ -35,7 +36,7 @@ export default function UsersPage() {
         <ListToolbar
           search={{ value: typed, onChange: setQ, placeholder: "Search by name or email" }}
           filters={[
-            { key: "state", label: "State", value: state || undefined, onChange: (v) => setState(v ?? ""), options: { active: "Active", banned: "Banned", deleted: "Deleted" } },
+            { key: "state", label: "State", value: state || undefined, onChange: (v) => setState(v ?? ""), options: { active: "Active", ...(sells && { unpaid: "Payment failed" }), banned: "Banned", deleted: "Deleted" } },
             { key: "plan", label: "Plan", value: plan || undefined, onChange: (v) => setPlan(v ?? ""), options: { free: "Free", pro: "Paid or given" } },
           ]}
           summary={list.data && `${formatCount(list.data.total)}${list.data.total_capped ? "+" : ""} users`}

@@ -47,15 +47,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
   )
 }
 
-/** The menu; Problems says how many are open. */
+/** The menu; Overview says how many problems are open. */
 function Navigation({ role, pathname }: { role: Role; pathname: string }) {
   const problems = useProblems().data
-  const open = problems?.configured ? problems.open.filter((p) => p.level !== "later").length : 0
+  const open = problems?.configured ? problems.open.length : 0
   return (
     <NavigationGroups
       groups={navigationFor(role)}
       isActive={(href) => pathname === href || pathname.startsWith(`${href}/`)}
-      badge={(href) => (href === "/problems" && open > 0 ? open : undefined)}
+      badge={(href) => (href === "/overview" && open > 0 ? open : undefined)}
     />
   )
 }

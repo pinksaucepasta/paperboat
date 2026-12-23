@@ -127,8 +127,13 @@ export const can = {
   operate: ["admin", "operations"],
 } satisfies Record<string, Role[]>
 
+/** Whether the server has something for this part of the panel: a server someone runs themselves sells no plans, publishes no releases and has no status page. */
+export function useFeature(name: Operator["features"][number]): boolean {
+  return useOperator()?.features.includes(name) ?? false
+}
+
 /** Whether the signed-in operator's role may do it. Nobody can do billing on a server that sells nothing. */
 export function useCan(what: keyof typeof can): boolean {
   const operator = useOperator()
-  return operator !== undefined && (what !== "billing" || operator.billing) && (can[what] as Role[]).includes(operator.role)
+  return operator !== undefined && (what !== "billing" || operator.features.includes("billing")) && (can[what] as Role[]).includes(operator.role)
 }

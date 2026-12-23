@@ -2,7 +2,7 @@
 // usage: PW_MODULE=<playwright-core index.mjs> PW_CHROMIUM=<chromium> node scripts/shots.mjs [out dir] [name filter]
 // The app must run on APP_PORT (default 3199) with ADMIN_PAPERBOAT_SERVER_URL and STATUS_API_URL at FIXTURE_PORT (3198).
 import { mkdirSync } from "node:fs"
-import { emergencyRun, startFixture } from "./fixture.mts"
+import { emergencyRun, reference, startFixture } from "./fixture.mts"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = `http://127.0.0.1:${process.env.APP_PORT ?? 3199}`
@@ -26,13 +26,13 @@ const press = (name) => async (p) => {
 }
 const emergency = (change) => () => Object.assign(fixture.world("admin").emergency, change)
 
-/** Name, path, what to do before the picture, and what the fixture must be in first. */
+/** Name, path, what to do before the picture, what the fixture must be in first, and who looks when it is not the admin. */
 const pages = [
-  ["problems", "/problems"], ["problems-watched", "/problems", async (p) => { for (const s of await p.locator("[data-watched] summary").all()) await s.click() }], ["problems-status", "/problems?tab=status"],
+  ["overview", "/overview"], ["overview-support", "/overview", undefined, undefined, "support"], ["problems", "/overview?tab=problems"], ["problems-watched", "/overview?tab=problems", async (p) => { for (const s of await p.locator("[data-watched] summary").all()) await s.click() }], ["problems-status", "/overview?tab=status"],
   ["users", "/users"], ["users-menu", "/users", menu(1)], ["user", "/users/usr_1000"], ["user-banned", "/users/usr_1003"], ["user-payment", "/users/usr_1001"],
   ["user-machines", "/users/usr_1000?tab=machines"], ["user-tunnels", "/users/usr_1000?tab=tunnels"], ["user-signins", "/users/usr_1000?tab=sign-ins"], ["user-ban", "/users", choose(0, "Ban")],
   ["teams", "/teams"], ["team", "/teams/team_200"], ["team-members", "/teams/team_200?tab=members"],
-  ["error", "/errors/support_1f0c7f0e-1111-4111-8111-111111111111"], ["machines", "/machines"], ["machine", "/machines/host_303"],
+  ["errors", "/errors"], ["errors-tracker", "/errors?tab=tracker"], ["error", `/errors/${reference("err")}`], ["error-bundle", `/errors/${reference("bundle")}`], ["machines", "/machines"], ["machine", "/machines/host_303"],
   ["abuse", "/abuse"], ["abuse-report", "/abuse", async (p) => { await p.locator("tbody tr").first().click(); await p.getByRole("dialog").waitFor() }], ["abuse-blocked", "/abuse?tab=blocked"], ["abuse-block", "/abuse?tab=blocked", press("Block")],
   ["regions", "/regions"], ["region", "/regions/eu"], ["region-menu", "/regions/eu", menu(0)], ["region-add-server", "/regions/eu", async (p) => { await press("Add server")(p); await p.getByLabel("City").fill("Oslo") }], ["region-remove-server", "/regions/eu", choose(1, "Remove server")],
   ["releases", "/releases"], ["announcements", "/announcements"], ["announcements-new", "/announcements", press("New announcement")],
@@ -60,7 +60,7 @@ for (const [look, options] of looks) {
     // The status service knows no session: the empty panel has no problems either.
     const { problems, fixed } = fixture.world("admin")
     if (prefix === "none-") Object.assign(fixture.world("admin"), { problems: [], fixed: [] })
-    await context.addCookies([{ name: "pb-operator-session", value: session, url: origin }, { name: "pb-admin-csrf", value: "csrf-fixture", url: origin }])
+    const signIn = (value) => context.addCookies([{ name: "pb-operator-session", value, url: origin }, { name: "pb-admin-csrf", value: "csrf-fixture", url: origin }])
     const page = await context.newPage()
     let name = ""
     const note = (text) => {
@@ -71,10 +71,11 @@ for (const [look, options] of looks) {
     page.on("console", (m) => {
       if (m.type() === "error" && !/Failed to load resource/.test(m.text())) note(`console: ${m.text().slice(0, 300)}`)
     })
-    for (const [title, path, act, before] of pages) {
+    for (const [title, path, act, before, as] of pages) {
       name = `${prefix}${title}-${look}`
-      if (!name.includes(wanted) || (prefix && (act || path.split("/").length > 2 || title.startsWith("emergency")))) continue
+      if (!name.includes(wanted) || (prefix && (act || as || path.split("/").length > 2 || title.startsWith("emergency")))) continue
       before?.()
+      await signIn(as ?? session)
       await page.goto(origin + path)
       await page.locator("main main").waitFor()
       await page.waitForFunction(() => !document.querySelector('[data-state="loading"], main [data-slot="skeleton"]'), undefined, { timeout: 15000 }).catch(() => note("still loading"))

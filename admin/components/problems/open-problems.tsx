@@ -12,14 +12,14 @@ import { ActionMenu } from "@/components/row-menu"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { post } from "@/lib/api"
+import { post, useFeature } from "@/lib/api"
 import { lasted, PROBLEMS_STALE, useProblems, type Problem, type Watched } from "@/lib/problems"
 import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
 
 const iso = (ms: number) => new Date(ms).toISOString()
-const dots = { now: "bg-destructive", today: "bg-warning", later: "bg-muted-foreground/35", ok: "bg-success" }
-const Dot = ({ tone }: { tone: keyof typeof dots }) => <span className={cn("mt-1.5 size-2 shrink-0 self-start rounded-full", dots[tone])} aria-hidden />
+const levels = { now: "bg-destructive", today: "bg-warning", later: "bg-muted-foreground/35", ok: "bg-success" }
+export const LevelDot = ({ tone }: { tone: keyof typeof levels }) => <span className={cn("mt-1.5 size-2 shrink-0 self-start rounded-full", levels[tone])} aria-hidden />
 const row = "flex min-h-14 items-center gap-3 border-b border-divider py-2 text-sm"
 
 /** Everything wrong with Paperboat's own service: what is open, what waits for a retry, what is watched, what was fixed today. */
@@ -27,6 +27,7 @@ export function OpenProblems() {
   const query = useProblems()
   const now = useNow()
   const [telling, setTelling] = useState<Problem>()
+  if (!useFeature("status_page")) return <StuckWork empty="Nothing waits for you." />
   if (query.isError && !query.data) return <ErrorBlock what="the problems" error={query.error} retry={() => query.refetch()} />
   const data = query.data
   if (data && !data.configured)
@@ -65,7 +66,7 @@ export function OpenProblems() {
           <ul className="border-t border-divider">
             {data.fixed.map((p) => (
               <li key={p.seq} className={row}>
-                <Dot tone="ok" />
+                <LevelDot tone="ok" />
                 <What p={p} />
                 <span className="shrink-0 text-xs text-muted-foreground">Lasted {lasted((p.ended ?? data.now) - p.since)}</span>
               </li>
@@ -96,7 +97,7 @@ function Open({ p, tell }: { p: Problem; tell: () => void }) {
   })
   return (
     <li className={row} data-problem={p.seq} data-level={p.level}>
-      <Dot tone={p.level} />
+      <LevelDot tone={p.level} />
       <What p={p} />
       <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
         <Time iso={iso(p.since)} relative />
@@ -123,7 +124,7 @@ function Watch({ w, now }: { w: Watched; now: number }) {
   return (
     <details className="group min-w-0 self-start border-b border-divider text-sm" data-watched={w.id}>
       <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-sm py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/30 [&::-webkit-details-marker]:hidden">
-        <Dot tone={w.open ? "now" : "ok"} />
+        <LevelDot tone={w.open ? "now" : "ok"} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="font-medium">{w.title}</span>
           <span className="text-xs text-muted-foreground">{w.note}</span>
@@ -133,7 +134,7 @@ function Watch({ w, now }: { w: Watched; now: number }) {
       <ul className="pb-3 pl-5">
         {w.rows.map((r) => (
           <li key={r.name} className="flex gap-3 py-1">
-            <Dot tone={r.ok ? "ok" : "now"} />
+            <LevelDot tone={r.ok ? "ok" : "now"} />
             <span className="flex min-w-0 flex-1 flex-col wrap-anywhere">
               {r.name}
               {r.note && <span className="text-xs text-muted-foreground">{r.note}</span>}

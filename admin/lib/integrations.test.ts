@@ -5,7 +5,6 @@ import { integrationState } from "@/lib/integrations"
 const integrations = [
   { name: "Stripe", unset: "money_not_configured", down: "money_unavailable" },
   { name: "PostHog", unset: "analytics_not_configured", down: "analytics_unavailable" },
-  { name: "GlitchTip", unset: "sentry_not_configured", down: "operator_evidence_unavailable" },
 ]
 
 for (const i of integrations) {
@@ -15,12 +14,12 @@ for (const i of integrations) {
   })
 }
 
-test("release authority is only ever set or unset", () => {
-  expect(integrationState("release_authority_not_configured").kind).toBe("not_configured")
+test("the error tracker is only ever down: a server without one does not offer it", () => {
+  expect(integrationState("operator_evidence_unavailable")).toEqual({ kind: "down", provider: "GlitchTip" })
 })
 
-test("a rate limit is told apart from an outage", () => {
-  expect(integrationState("sentry_rate_limited")).toEqual({ kind: "rate_limited", provider: "GlitchTip" })
+test("release authority is only ever set or unset", () => {
+  expect(integrationState("release_authority_not_configured").kind).toBe("not_configured")
 })
 
 test("an ordinary failure is neither", () => {
