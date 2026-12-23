@@ -159,58 +159,6 @@ func (c *Client) ApproveConfigPullRevision(ctx context.Context, machineID, revis
 	return out, err
 }
 
-type ConfigTeamDefault struct {
-	TeamID               string `json:"team_id"`
-	Provider             string `json:"provider"`
-	ExternalRepositoryID string `json:"external_repository_id"`
-	DisplayName          string `json:"display_name"`
-	Branch               string `json:"branch"`
-	Version              int64  `json:"version"`
-	RepositoryID         string `json:"repository_id,omitempty"`
-	AdoptedVersion       int64  `json:"adopted_version,omitempty"`
-	UpdatePending        bool   `json:"update_pending,omitempty"`
-}
-
-// ConfigTeamDefault sends team default requests to the team they name, whatever workspace the command selected: the server
-// refuses them elsewhere with 409 workspace_target_conflict.
-func (c *Client) ConfigTeamDefault(ctx context.Context, teamID string) (ConfigTeamDefault, error) {
-	var out ConfigTeamDefault
-	scoped, err := c.teamWorkspace(teamID)
-	if err != nil {
-		return out, err
-	}
-	err = scoped.do(ctx, http.MethodGet, "/v1/teams/"+url.PathEscape(teamID)+"/config-default", nil, &out)
-	return out, err
-}
-
-func (c *Client) SetConfigTeamDefault(ctx context.Context, teamID, repositoryID string, expectedVersion int64) (ConfigTeamDefault, error) {
-	var out ConfigTeamDefault
-	scoped, err := c.teamWorkspace(teamID)
-	if err != nil {
-		return out, err
-	}
-	err = scoped.do(ctx, http.MethodPut, "/v1/teams/"+url.PathEscape(teamID)+"/config-default", map[string]any{"repository_id": repositoryID, "expected_version": expectedVersion}, &out)
-	return out, err
-}
-
-func (c *Client) AdoptConfigTeamDefault(ctx context.Context, teamID string, version int64) (ConfigTeamDefault, error) {
-	var out ConfigTeamDefault
-	scoped, err := c.teamWorkspace(teamID)
-	if err != nil {
-		return out, err
-	}
-	err = scoped.do(ctx, http.MethodPut, "/v1/config-sync/team-default-adoption", map[string]any{"team_id": teamID, "default_version": version}, &out)
-	return out, err
-}
-
-func (c *Client) UnadoptConfigTeamDefault(ctx context.Context, teamID string) error {
-	scoped, err := c.teamWorkspace(teamID)
-	if err != nil {
-		return err
-	}
-	return scoped.do(ctx, http.MethodDelete, "/v1/config-sync/team-default-adoption", nil, nil)
-}
-
 func (c *Client) UnassignConfig(ctx context.Context, machineID string, expectedVersion int64) error {
 	path := fmt.Sprintf("/v1/machines/%s/config-assignment?expected_version=%d", url.PathEscape(machineID), expectedVersion)
 	return c.do(ctx, http.MethodDelete, path, nil, nil)
