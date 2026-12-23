@@ -1,6 +1,6 @@
 "use client"
 
-import { DotsThreeIcon, type Icon } from "@phosphor-icons/react"
+import { DotsThreeVerticalIcon, type Icon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import {
@@ -114,7 +114,7 @@ export function RowMenus({
   row,
 }: {
   label: string
-  /** What the row's object is mostly for, as a button beside the "…" (a machine's terminal, a phone's Send files). */
+  /** What the row's object is mostly for, as a button beside the "…" (a phone's Send files). */
   action?: { label: string; icon: Icon; disabled?: boolean; onSelect: () => void }
   entries: Entry[]
   dialogs?: React.ReactNode
@@ -134,7 +134,7 @@ export function RowMenus({
           />
         }
       >
-        <DotsThreeIcon weight="bold" className="size-4" />
+        <DotsThreeVerticalIcon weight="bold" className="size-4" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
         <MenuEntries entries={entries} parts={dropdownParts} />

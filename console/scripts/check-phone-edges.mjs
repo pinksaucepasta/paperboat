@@ -159,7 +159,14 @@ try {
         if (shots) await page.screenshot({ caret: "initial", path: `${shots}/send-files-${tag}.png` })
         await page.keyboard.press("Escape")
         await send.waitFor({ state: "detached" })
-        check(`${tag}: a machine's row has New terminal in the same place, off while it is offline`, (await page.getByRole("button", { name: "New terminal on apple" }).isEnabled()) && (await page.getByRole("button", { name: "New terminal on old-laptop" }).isDisabled()))
+        const terminalOf = async (name) => {
+          await page.getByRole("button", { name: `Actions for ${name}` }).filter({ visible: true }).click()
+          const off = await page.getByRole("menuitem", { name: "New terminal" }).getAttribute("aria-disabled")
+          await page.keyboard.press("Escape")
+          await page.getByRole("menu").waitFor({ state: "detached" })
+          return off !== "true"
+        }
+        check(`${tag}: a machine's New terminal is in its menu, not on its row, and off while it is offline`, (await page.getByRole("button", { name: /^New terminal on / }).count()) === 0 && (await terminalOf("apple")) && !(await terminalOf("old-laptop")))
 
         await phone.getByRole("link", { name: "Pixel 6a" }).click()
         await page.waitForURL(/\/machines\/mach_9/)
