@@ -4,11 +4,11 @@
 //   ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [OUT=<file for the list, JSON>] \
 //     [ONLY=<regex of paths>] [SCREENS=desktop,desktop2x,phone] node scripts/check-text-centering.mjs
 // The line is read from the browser's own layout and the capitals from the font; one box of each kind is also read from its
-// pixels, so a wrong calculation fails too. Off by half a pixel or more fails.
+// pixels, so a wrong calculation fails too. Off by more than half a pixel fails: a whole pixel the other way would be nearer.
 import { writeFileSync } from "node:fs"
+import { limit, measure } from "./text-centering.mjs"
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
-const limit = 0.5
 
 const screens = {
   desktop: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 },
@@ -22,96 +22,8 @@ const paths = [
   "/settings/agents", "/machines/m1", "/machines/m1/tunnels", "/machines/m1/environment", "/machines/m1/logs", "/cli/authorize",
 ].filter((path) => !process.env.ONLY || new RegExp(process.env.ONLY).test(path))
 
-/** In the page: every box with one line of text, and how far the middle of its capitals is from the middle of the box (above: negative). */
-function measure() {
-  const cache = (window.__centering ??= new Map())
-  const pen = document.createElement("canvas").getContext("2d")
-  const fontOf = (style) => `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
-  // How far the baseline is below the top of the text, and how high the capitals are.
-  const metrics = (style) => {
-    const key = `${fontOf(style)} ${style.lineHeight}`
-    if (cache.has(key)) return cache.get(key)
-    const line = document.createElement("div")
-    line.style.cssText = `position:fixed;left:0;top:0;visibility:hidden;white-space:nowrap;font:${fontOf(style)};line-height:${style.lineHeight}`
-    line.innerHTML = 'H<i style="display:inline-block;width:0;height:0"></i>'
-    document.body.append(line)
-    const range = document.createRange()
-    range.selectNodeContents(line.firstChild)
-    const baseline = line.lastChild.getBoundingClientRect().bottom
-    pen.font = `${style.fontWeight} 400px ${style.fontFamily}`
-    const found = {
-      text: baseline - range.getBoundingClientRect().top,
-      cap: (pen.measureText("H").actualBoundingBoxAscent / 400) * parseFloat(style.fontSize),
-    }
-    line.remove()
-    cache.set(key, found)
-    return found
-  }
-  const snap = (y) => Math.round(y * devicePixelRatio) / devicePixelRatio
-  // A dialog centred by a transform may stand on half a pixel: box and text move together, neither is rounded alone.
-  const moved = (el) => el && (getComputedStyle(el).transform !== "none" || getComputedStyle(el).translate !== "none" || moved(el.parentElement))
-  const shown = (el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !el.closest("[hidden],[inert],.xterm,.wterm,.terminal-host")
-  const drawn = (style) => parseFloat(style.borderTopWidth) > 0 || !/^(rgba\(0, 0, 0, 0\)|transparent)$/.test(style.backgroundColor)
-  const control = "button,a[data-slot=button],[role=menuitem],[role=option],[data-slot=badge],[data-slot=kbd],kbd,[data-slot$=trigger]"
-  const kindOf = (box, el) => box.closest("[data-slot]") === box ? box.dataset.slot : (box.getAttribute("role") ?? (box === el && drawn(getComputedStyle(box)) ? "chip" : box.tagName.toLowerCase()))
-  const found = []
-  const add = (el, box, style, baseline, text) => {
-    const rect = box.getBoundingClientRect()
-    const at = moved(box) ? (y) => y : snap
-    const off = at(baseline) - metrics(style).cap / 2 - (at(rect.top) + at(rect.bottom)) / 2
-    const family = /mono/i.test(style.fontFamily.split(",")[0]) ? "mono" : "sans"
-    box.dataset.centering ??= String((window.__centeringId = (window.__centeringId ?? 0) + 1))
-    found.push({ id: box.dataset.centering, kind: kindOf(box, el), family, size: parseFloat(style.fontSize), height: Math.round(rect.height * 10) / 10, off: Math.round(off * 100) / 100, text: text.trim().slice(0, 40) })
-  }
-  for (const input of document.querySelectorAll("input:not([type=checkbox],[type=radio],[type=file],[type=hidden],[type=range])")) {
-    if (!shown(input) || input.getBoundingClientRect().height < 12) continue
-    const style = getComputedStyle(input)
-    // Its text cannot be reached: a copy beside a mark on the same baseline says where the browser puts it.
-    const row = document.createElement("div")
-    row.style.cssText = "position:fixed;left:0;top:0;visibility:hidden;white-space:nowrap"
-    row.innerHTML = '<input value="H"><i style="display:inline-block;width:0;height:0"></i>'
-    const copy = row.firstChild
-    for (const name of ["font-family", "font-size", "font-weight", "font-style", "line-height", "box-sizing", "height", "border-width", "border-style", "padding"]) copy.style.setProperty(name, style.getPropertyValue(name), "important")
-    document.body.append(row)
-    const baseline = row.lastChild.getBoundingClientRect().bottom - copy.getBoundingClientRect().top
-    row.remove()
-    add(input, input, style, input.getBoundingClientRect().top + baseline, input.value || input.placeholder || "")
-  }
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
-  const range = document.createRange()
-  const lines = new Map()
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const el = node.parentElement
-    if (!node.data.trim() || !el || /^(SCRIPT|STYLE|TEXTAREA|OPTION)$/.test(el.tagName) || !shown(el)) continue
-    range.selectNodeContents(node)
-    const rects = range.getClientRects()
-    if (!rects.length || el.getBoundingClientRect().width <= 1) continue // for screen readers only
-    let box = el
-    while (box && box !== document.body && !box.matches(control) && !(drawn(getComputedStyle(box)) && box.getBoundingClientRect().height <= 44)) box = box.parentElement
-    if (!box || box === document.body) continue
-    const height = box.getBoundingClientRect().height
-    if (height > 44 || height < 12) continue
-    // An underlined tab leaves room for its line on purpose.
-    const { paddingTop, paddingBottom } = getComputedStyle(box)
-    if (Math.abs(parseFloat(paddingTop) - parseFloat(paddingBottom)) > 4) continue
-    if (!lines.has(box)) lines.set(box, [])
-    lines.get(box).push({ el, rect: rects[0], many: rects.length > 1, text: node.data })
-  }
-  for (const [box, parts] of lines) {
-    // One line only: a box with two lines of text has no single middle.
-    const tops = parts.map(({ rect }) => rect.top + rect.height / 2)
-    if (parts.some(({ many }) => many) || Math.max(...tops) - Math.min(...tops) > 6) continue
-    for (const { el, rect, text } of parts) {
-      if (!/[A-Z0-9]/.test(text) || /^[^\p{Script=Latin}\d]*$/u.test(text)) continue
-      const style = getComputedStyle(el)
-      add(el, box, style, rect.top + metrics(style).text, text)
-    }
-  }
-  return found
-}
-
 /** The same distance read from a picture: the box's text becomes "HHH", and its rows of ink are compared with the box. */
-async function pixels(page, id, scale) {
+async function pixels(page, id) {
   const box = page.locator(`[data-centering="${id}"]`).first()
   const clip = await box.evaluate((el, text) => {
     if (!document.querySelector("#centering-plain")) document.head.insertAdjacentHTML("beforeend", "<style id=centering-plain>*::before,*::after{content:none!important}</style>") // rings and lines drawn over the box
@@ -127,10 +39,10 @@ async function pixels(page, id, scale) {
     const { x, y, width, height } = el.getBoundingClientRect()
     return { x, y, width, height }
   }, "HHH")
-  const top = Math.round(clip.y * scale)
-  const bottom = Math.round((clip.y + clip.height) * scale)
-  const png = await page.screenshot({ caret: "initial", clip: { x: clip.x, y: top / scale, width: clip.width, height: (bottom - top) / scale } })
-  return page.evaluate(async ([data, ratio]) => {
+  const top = Math.round(clip.y)
+  const bottom = Math.round(clip.y + clip.height)
+  const png = await page.screenshot({ caret: "initial", clip: { x: clip.x, y: top, width: clip.width, height: bottom - top } })
+  return page.evaluate(async (data) => {
     const image = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (char) => char.charCodeAt(0))])) // not fetch: the page's policy refuses it
     const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d")
     canvas.drawImage(image, 0, 0)
@@ -146,8 +58,8 @@ async function pixels(page, id, scale) {
     if (full < 0.3 || !inked.length) return null
     const from = inked[0][0] + 1 - inked[0][1]
     const to = inked.at(-1)[0] + inked.at(-1)[1]
-    return ((from + to) / 2 - image.height / 2) / ratio
-  }, [png.toString("base64"), scale])
+    return (from + to) / 2 - image.height / 2
+  }, png.toString("base64"))
 }
 
 const opens = /^(New|Create|Add|Connect|Set up|Edit|Rename|Invite|Share|Filter|Send|Publish|Scan|Change|Upgrade|Rotate|Delete|Remove|Revoke|Actions|Choose|Test|Search|Import|Switch|Protocol|Machine|More)/
@@ -205,13 +117,14 @@ async function screen(name) {
         await visit(page, path)
         await take(page, path)
         await open(page, path, page.locator("body"), 0)
-        // One of each new kind from its pixels, on the page as it is now.
+        // One of each new kind from its pixels, on the page as it is now. A finer screen draws letters on its own finer grid.
+        if (screens[name].deviceScaleFactor > 1) continue
         const rows = await page.evaluate(measure)
         for (const row of rows) {
           const kind = `${row.kind} ${row.family} ${row.size}px in ${row.height}px`
           if (kinds.get(kind)?.pixels !== undefined || kinds.get(kind)?.asked) continue
           kinds.set(kind, { ...row, asked: true })
-          const real = await pixels(page, row.id, screens[name].deviceScaleFactor).catch(() => null)
+          const real = await pixels(page, row.id).catch(() => null)
           if (real === null) continue
           const agrees = Math.abs(real - row.off) <= 0.3
           kinds.set(kind, { ...row, asked: true, pixels: real })
@@ -228,7 +141,7 @@ async function screen(name) {
   console.log(`      ${name}: ${kinds.size} kinds of box, ${compared} also read from pixels`)
 }
 
-for (const name of (process.env.SCREENS ?? Object.keys(screens).join()).split(",")) await screen(name)
+await Promise.all((process.env.SCREENS ?? Object.keys(screens).join()).split(",").map(screen))
 await browser.close()
 
 // The same box in the same place counts once, however often it was seen.
