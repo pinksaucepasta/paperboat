@@ -67,7 +67,7 @@ ALLOWED = [
     (r"^admin/scripts/check-admin\.mjs$", r"live preview|data-preview|the preview does not follow|previewed by the server|\"preview\"|preview write|dialog's preview|a good preview", "notice and banner previews"),
     # Look-aheads and names that exist elsewhere.
     (r"^(console|admin)/lib/api-schema\.d\.ts$|^server/docs/(openapi\.json|api\.md)$", r"Owner preview of purchased seat|Preview account deletion|Preview a break-glass run|The preview\.|\w*BreakGlass\w*Preview\w*|\"preview\"(?=,?$|: \{)|\bpreview(?=: components)|seats/preview|\bpreviews a$", "seat price, account deletion and break-glass previews"),
-    (r"^server/internal/db/(unread\.sql|hot_path_plans_postgres_test\.go)$", r"\w*preview\w*", "database objects and columns kept until a later migration drops them"),
+    (r"^server/internal/db/(unread\.sql|hot_path_plans_postgres_test\.go)$|^server/internal/retention/retention_postgres_test\.go$", r"\w*preview\w*", "database objects and columns kept until a later migration drops them"),
     (r"^server/internal/db/dbsqlc/models\.go$", r"\bPreview\b", "what a break-glass run said it would do"),
     (r"^server/internal/limits/README\.md$", r"preview_support\.go", "the file that is the `pb preview` command"),
     (r"^cli/docs/man/|status-bar_preview\.md$", r"pb(-config-status-bar)?-preview[\w-]*|help for preview", "generated reference pages of commands named preview"),

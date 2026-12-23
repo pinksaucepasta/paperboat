@@ -12006,7 +12006,7 @@ export interface components {
             connector_generation: number;
             /** Format: date-time */
             observed_at?: string;
-            capabilities?: ("file_receive" | "terminal_host" | "session_host" | "keep_awake" | "environment_injection" | "ssh_unreachable")[];
+            capabilities?: ("file_receive" | "tunnel_host" | "terminal_host" | "session_host" | "keep_awake" | "environment_injection" | "ssh_unreachable")[];
         };
         MachineCapabilityAvailability: {
             configured: boolean;
@@ -12014,6 +12014,7 @@ export interface components {
         };
         MachineCapabilities: {
             file_receive: components["schemas"]["MachineCapabilityAvailability"];
+            tunnel_host: components["schemas"]["MachineCapabilityAvailability"];
             terminal_host: components["schemas"]["MachineCapabilityAvailability"];
             session_host: components["schemas"]["MachineCapabilityAvailability"];
             keep_awake: components["schemas"]["MachineCapabilityAvailability"];

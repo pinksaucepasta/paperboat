@@ -6992,6 +6992,7 @@
               "type": "string",
               "enum": [
                 "file_receive",
+                "tunnel_host",
                 "terminal_host",
                 "session_host",
                 "keep_awake",
@@ -7023,6 +7024,7 @@
         "additionalProperties": false,
         "required": [
           "file_receive",
+          "tunnel_host",
           "terminal_host",
           "session_host",
           "keep_awake",
@@ -7030,6 +7032,9 @@
         ],
         "properties": {
           "file_receive": {
+            "$ref": "#/components/schemas/MachineCapabilityAvailability"
+          },
+          "tunnel_host": {
             "$ref": "#/components/schemas/MachineCapabilityAvailability"
           },
           "terminal_host": {

@@ -102,7 +102,7 @@ const machine = (id, alias, platform, online, over = {}) =>
       terminal_host: cap,
       session_host: cap,
       file_receive: cap,
-      tunnel_launch: cap,
+      tunnel_host: cap,
       keep_awake: cap,
       environment_injection: cap,
     },
