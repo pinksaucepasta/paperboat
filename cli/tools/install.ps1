@@ -14,7 +14,7 @@ Environment (all optional):
   PB_RECIPE   recipe token (pbr_...); pairs this computer from a recipe (needs an administrator PowerShell)
   PB_NAME     machine name
   PB_VERSION  install this release (like 2026.11.18.1) instead of the latest
-  PB_SERVER   address of your own Paperboat server (https://...); without it, the one pb is built for
+  PB_SERVER   https address of your own Paperboat server; without it, the one pb is built for
   PB_REPO     owner/repo that publishes the releases
   PB_NO_MENU_BAR=1  leave out the menu bar app (installed where a desktop exists)
 
@@ -40,7 +40,7 @@ $token = [string]$env:PB_TOKEN
 $name = [string]$env:PB_NAME
 $serverArgs = @()
 if ($env:PB_SERVER) {
-  if ($env:PB_SERVER -cnotmatch '^https://[A-Za-z0-9.:-]+$') { Fail 'PB_SERVER must be an address like https://api.example.com' }
+  if ($env:PB_SERVER -cnotmatch '^https://[A-Za-z0-9.:-]+$') { Fail 'PB_SERVER must be an https address with only a host and port' }
   $serverArgs = @('--server', [string]$env:PB_SERVER)
 }
 Remove-Item Env:PB_TOKEN -ErrorAction SilentlyContinue
