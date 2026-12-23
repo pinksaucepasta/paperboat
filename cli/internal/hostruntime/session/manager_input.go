@@ -51,7 +51,10 @@ func (m *Manager) WriteContext(ctx context.Context, sessionID string, key InputK
 	if attachmentState, _, err := session.fanout.Status(key.AttachmentID); err != nil || attachmentState != Attached {
 		return InputDecision{}, ErrInvalidInput
 	}
-	m.noteWindowActivity(session, key.AttachmentID)
+	byPerson := typed(data)
+	if byPerson {
+		m.noteWindowActivity(session, key.AttachmentID)
+	}
 	key, _ = normalizeInputKey(key)
 	if _, queryErr := session.inputs.Query(key); queryErr == nil {
 		return session.inputs.Write(key, data, contextInputWriter{ctx: ctx, writer: process})
@@ -68,7 +71,7 @@ func (m *Manager) WriteContext(ctx context.Context, sessionID string, key InputK
 	if err != nil {
 		return decision, err
 	}
-	if decision.Status != InputUncertain && decision.BytesWritten > 0 {
+	if byPerson && decision.Status != InputUncertain && decision.BytesWritten > 0 {
 		session.sizes.noteInput(key.AttachmentID, time.Now().UTC())
 	}
 	if len(data) == 1 && data[0] == 0x03 && decision.Status == InputAccepted {
@@ -207,7 +210,10 @@ func (m *Manager) WriteStreamContext(ctx context.Context, sessionID, attachmentI
 	if !session.fanout.IsAttached(attachmentID) {
 		return ErrInvalidInput
 	}
-	m.noteWindowActivity(session, attachmentID)
+	byPerson := typed(data)
+	if byPerson {
+		m.noteWindowActivity(session, attachmentID)
+	}
 	n, writeErr := (contextInputWriter{ctx: ctx, writer: live.process}).Write(data)
 	if writeErr != nil {
 		return writeErr
@@ -215,7 +221,7 @@ func (m *Manager) WriteStreamContext(ctx context.Context, sessionID, attachmentI
 	if n != len(data) {
 		return io.ErrShortWrite
 	}
-	if n > 0 {
+	if byPerson && n > 0 {
 		session.sizes.noteInput(attachmentID, time.Now().UTC())
 	}
 	return nil
