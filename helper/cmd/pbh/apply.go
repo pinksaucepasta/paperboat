@@ -12,16 +12,12 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
-	"github.com/pinksaucepasta/paperboat/helper/internal/parts"
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 // Official helper packages receive the server images at build time, like the relay and edge images.
 var defaultServerImage, defaultProxyImage string
-
-// partRunners are the parts pbh runs beside the server.
-var partRunners = map[installation.Part]parts.Part{}
 
 // partsHere are the parts PAPERBOAT_PARTS puts on this machine, in the order pbh starts them.
 func partsHere(file *settings.File) ([]installation.Part, error) {
@@ -117,39 +113,17 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if *check {
 		return checkSettings(ctx, *dir, c, file, out)
 	}
-	given, err := applyParts(ctx, *dir, c, file, here, out)
-	if err != nil {
-		return err
+	for _, part := range here {
+		if part != installation.Server {
+			return commandError(fmt.Sprintf("this pbh cannot run the %s here yet; take it out of %s", part, installation.PartsHere))
+		}
 	}
-	env, err := serverSettings(file, given, containers.ServerSecretsDir(*dir))
+	env, err := serverSettings(file, nil, containers.ServerSecretsDir(*dir))
 	if err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
 	return applyServerInstall(ctx, serverInstall{dir: *dir, config: c, previous: previous, existing: existing, envFile: env,
 		upgrade: upgrade, schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out)
-}
-
-// applyParts runs what the server needs before it: the database and the file storage. It returns the settings they give it.
-func applyParts(ctx context.Context, dir string, c containers.ServerConfig, file *settings.File, here []installation.Part, out io.Writer) (map[string]string, error) {
-	given := map[string]string{}
-	machine := parts.Machine{StateDir: dir, Domain: c.Domain, Settings: file}
-	for _, part := range here {
-		runner, ok := partRunners[part]
-		if part == installation.Server {
-			continue
-		}
-		if !ok {
-			return nil, commandError(fmt.Sprintf("this pbh cannot run the %s here; take it out of %s", part, installation.PartsHere))
-		}
-		values, err := runner.Apply(ctx, machine, out)
-		if err != nil {
-			return nil, withMessage("the "+string(part)+" could not be set up", err)
-		}
-		for name, value := range values {
-			given[name] = value
-		}
-	}
-	return given, nil
 }
 
 // checkSettings is pbh apply --check: the new server checks the settings itself, on a copy.
