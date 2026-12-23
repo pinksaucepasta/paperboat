@@ -49,9 +49,9 @@ var (
 	hostCheck    = checkServerHost // binds the real ports 80 and 443 and resolves the API name
 )
 
-// serverProbe asks https://<host>/healthz at address, this host's proxy, so it checks the proxy's certificate for that
+// serverProbe asks https://<host><path> at address, this host's proxy, so it checks the proxy's certificate for that
 // name without depending on how the name resolves here. roots nil means the system roots. Tests replace it.
-var serverProbe = func(ctx context.Context, address, host string, roots *x509.CertPool) error {
+var serverProbe = func(ctx context.Context, address, host, path string, roots *x509.CertPool) error {
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots},
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
@@ -59,7 +59,7 @@ var serverProbe = func(ctx context.Context, address, host string, roots *x509.Ce
 		}}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Timeout: 10 * time.Second, Transport: transport}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+host+"/healthz", nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+host+path, nil)
 	if err != nil {
 		return err
 	}
@@ -195,7 +195,10 @@ func serverWait(r containers.UpgradeRequest) time.Duration {
 }
 
 func ensureServerImages(ctx context.Context, c containers.ServerConfig, out io.Writer) error {
-	for _, image := range []string{c.Images.Server, c.Images.Proxy} {
+	for _, image := range []string{c.Images.Server, c.Images.Proxy, c.Images.Console, c.Images.Admin} {
+		if image == "" {
+			continue
+		}
 		fmt.Fprintf(out, "Preparing image %s\n", image)
 		pull, cancel := context.WithTimeout(ctx, serverPullTimeout)
 		err := containers.EnsureImage(pull, image)
@@ -287,7 +290,7 @@ func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig,
 			last = nil
 			for _, host := range c.Hosts() {
 				if last == nil {
-					last = serverProbe(wait, c.HTTPSAddress(), host, roots)
+					last = serverProbe(wait, c.HTTPSAddress(), host, c.ProbePath(host), roots)
 				}
 			}
 			if last == nil {

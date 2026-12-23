@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -42,6 +43,11 @@ func slotContainer(owner, slot string) string { return serverContainer(owner, "s
 func ServerContainer(dir, role string) string {
 	if role == "server" {
 		return slotContainer(installationOwner(dir), ServingSlot(dir))
+	}
+	if slices.Contains(webRoles, role) {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		return webServing(ctx, installationOwner(dir), role)
 	}
 	return serverContainer(installationOwner(dir), role)
 }
@@ -78,7 +84,8 @@ type serverRuntime struct {
 	c        ServerConfig
 	owner    string
 	journald bool
-	slot     string // the serving slot
+	slot     string            // the serving slot
+	web      map[string]string // where the console and the admin panel answer, by role
 	out      io.Writer
 	// restorePoint is when this run's first migration started: the database as it was before it is the point to
 	// restore to (the database host keeps its own point-in-time backups; pbh takes none).
@@ -169,7 +176,11 @@ func (s *serverRuntime) adopt(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	fmt.Fprintln(s.out, "Adopted the serving Paperboat server.")
+	s.startWeb(ctx)
 	if err := s.route(ctx, serverRoute{Serving: s.address(s.slot)}, true); err != nil {
+		return true, err
+	}
+	if err := s.retireWeb(ctx); err != nil {
 		return true, err
 	}
 	if err := stopOwned(ctx, slotContainer(s.owner, otherSlot(s.slot)), s.owner, serverStopSeconds); err != nil {
@@ -205,7 +216,11 @@ func (s *serverRuntime) coldStart(ctx context.Context) error {
 	if err := s.migrate(ctx, false); err != nil {
 		return err
 	}
+	s.startWeb(ctx)
 	if err := s.route(ctx, serverRoute{Serving: s.address(s.slot)}, true); err != nil {
+		return err
+	}
+	if err := s.retireWeb(ctx); err != nil {
 		return err
 	}
 	fmt.Fprintln(s.out, "HTTPS proxy serves https://"+s.c.APIHost())
@@ -265,7 +280,7 @@ func (s *serverRuntime) running(ctx context.Context, name, role string) error {
 // run with this pbh's arguments, or, with recreate, when the reload fails (then requests wait for it to start).
 func (s *serverRuntime) route(ctx context.Context, r serverRoute, recreate bool) error {
 	// In place: the proxy bind-mounts the file's inode.
-	if err := os.WriteFile(caddyfilePath(s.dir), []byte(caddyfile(s.c, r)), 0o644); err != nil {
+	if err := os.WriteFile(caddyfilePath(s.dir), []byte(caddyfile(s.c, r)+webSites(s.c, s.dir, s.web)), 0o644); err != nil {
 		return err
 	}
 	name := serverContainer(s.owner, "proxy")
@@ -502,7 +517,7 @@ func TeardownServer(ctx context.Context, dir string, removeData bool) error {
 	}
 	defer unlock()
 	owner := installationOwner(dir)
-	if err := stopServerContainers(ctx, owner, true); err != nil {
+	if err := errors.Join(stopServerContainers(ctx, owner, true), stopWeb(ctx, owner)); err != nil {
 		return err
 	}
 	if removeData {

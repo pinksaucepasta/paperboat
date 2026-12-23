@@ -18,7 +18,7 @@ import (
 )
 
 // Official helper packages receive the server images at build time, like the relay and edge images.
-var defaultServerImage, defaultProxyImage string
+var defaultServerImage, defaultProxyImage, defaultConsoleImage, defaultAdminImage string
 
 // partsHere are the parts PAPERBOAT_PARTS puts on this machine, in the order pbh starts them.
 func partsHere(file *settings.File) ([]installation.Part, error) {
@@ -62,6 +62,8 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	images := containers.ServerImages{}
 	fs.StringVar(&images.Server, "server-image", defaultServerImage, "server container image")
 	fs.StringVar(&images.Proxy, "proxy-image", defaultProxyImage, "Caddy container image")
+	fs.StringVar(&images.Console, "console-image", defaultConsoleImage, "console container image")
+	fs.StringVar(&images.Admin, "admin-image", defaultAdminImage, "admin panel container image")
 	relayImage := fs.String("relay-image", defaultRelayImage, "relay container image")
 	edgeImage := fs.String("edge-image", defaultEdgeImage, "edge container image")
 	if done, err := parseFlags(fs, args, out); done {
@@ -119,6 +121,14 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		c.TLS = containers.TLSACME
 	}
 	c.Images = images // their defaults are this pbh release's own, so applying after a self-update upgrades
+	for part, image := range map[installation.Part]*string{installation.Console: &c.Images.Console, installation.Admin: &c.Images.Admin} {
+		if !slices.Contains(here, part) {
+			*image = ""
+		} else if *image == "" {
+			return commandError(fmt.Sprintf("this pbh names no image for the %s; use the release installer", part))
+		}
+	}
+	c.BehindEdge = slices.Contains(here, installation.Node)
 	c.Domain, c.Email = file.Get("PAPERBOAT_DOMAIN"), file.Get("PAPERBOAT_OPERATOR_EMAIL")
 	if existing && c.Domain != previous.Domain {
 		return commandError(fmt.Sprintf("PAPERBOAT_DOMAIN is %s on this installation and cannot change", previous.Domain))
@@ -126,8 +136,11 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if *check {
 		return checkSettings(ctx, *dir, c, file, out)
 	}
-	c.BehindEdge = slices.Contains(here, installation.Node)
-	env, err := serverSettings(file, nil, containers.ServerSecretsDir(*dir))
+	extra, err := consoleKey(*dir, c, file, true)
+	if err != nil {
+		return commandError(settingsPath + ": " + err.Error())
+	}
+	env, err := serverSettings(file, extra, containers.ServerSecretsDir(*dir))
 	if err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
@@ -147,6 +160,25 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		machine.controlCA = containers.ProxyCAFile(*dir)
 	}
 	return applyMachine(ctx, machine, out)
+}
+
+// consoleKey is what the server gets for a console on this machine: the key it trusts for the visitors' addresses, unless the
+// file names one, which the console then uses too. Only with write is anything stored.
+func consoleKey(dir string, c containers.ServerConfig, file *settings.File, write bool) (map[string]string, error) {
+	if c.Images.Console == "" {
+		return nil, nil
+	}
+	if key, err := file.Value(containers.ConsoleKeyName); err != nil || key != "" {
+		if err == nil && write {
+			err = containers.WriteConsoleKey(dir, key)
+		}
+		return nil, err
+	}
+	key, err := containers.ConsoleKey(dir, write)
+	if key == "" || err != nil {
+		return nil, err
+	}
+	return map[string]string{containers.ConsoleKeyName: key}, nil
 }
 
 // shownSettings is the file for the admin panel. A value is shown only when it is known to be no secret.
@@ -169,7 +201,11 @@ func shownSettings(file *settings.File) []installation.ShownSetting {
 
 // checkSettings is pbh apply --check: the new server checks the settings itself, on a copy.
 func checkSettings(ctx context.Context, dir string, c containers.ServerConfig, file *settings.File, out io.Writer) error {
-	env, err := serverSettings(file, nil, containers.ServerSecretsDir(dir))
+	extra, err := consoleKey(dir, c, file, false)
+	if err != nil {
+		return commandError(settingsPath + ": " + err.Error())
+	}
+	env, err := serverSettings(file, extra, containers.ServerSecretsDir(dir))
 	if err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}

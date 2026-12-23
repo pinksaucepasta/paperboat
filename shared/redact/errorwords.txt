@@ -3051,6 +3051,7 @@ hostservice
 hoststate
 hour
 hours
+how
 html_url
 http
 http/1.0

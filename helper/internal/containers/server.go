@@ -45,8 +45,10 @@ const ServerConfigFile = "server.json"
 
 // ServerImages are the container images of a server installation; each pbh release names its own.
 type ServerImages struct {
-	Server string `json:"server"`
-	Proxy  string `json:"proxy"`
+	Server  string `json:"server"`
+	Proxy   string `json:"proxy"`
+	Console string `json:"console,omitempty"` // these two only when the page runs on this machine
+	Admin   string `json:"admin,omitempty"`
 }
 
 // ServerConfig is what pbh itself needs: the names its proxy serves and asks certificates for (PAPERBOAT_DOMAIN and
@@ -63,7 +65,16 @@ type ServerConfig struct {
 }
 
 // Hosts are the names the proxy serves.
-func (c ServerConfig) Hosts() []string { return []string{c.APIHost(), c.DownloadHost()} }
+func (c ServerConfig) Hosts() []string {
+	hosts := []string{c.APIHost(), c.DownloadHost()}
+	if c.Images.Console != "" {
+		hosts = append(hosts, c.ConsoleHost())
+	}
+	if c.Images.Admin != "" {
+		hosts = append(hosts, c.AdminHost())
+	}
+	return hosts
+}
 
 // localHTTPS is where the proxy listens behind the edge.
 var localHTTPS = net.JoinHostPort("127.0.0.1", strconv.Itoa(edgeports.LocalHTTPS))
@@ -170,6 +181,11 @@ func (c ServerConfig) Validate() error {
 	}
 	if !imagePattern.MatchString(c.Images.Server) || !imagePattern.MatchString(c.Images.Proxy) {
 		return errors.New("the server and proxy images are missing or invalid")
+	}
+	for _, image := range []string{c.Images.Console, c.Images.Admin} {
+		if image != "" && !imagePattern.MatchString(image) {
+			return errors.New("the console or admin panel image is invalid")
+		}
 	}
 	return nil
 }

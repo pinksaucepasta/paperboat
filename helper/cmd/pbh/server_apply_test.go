@@ -40,7 +40,7 @@ func newServerHarness(t *testing.T) *serverHarness {
 	checkServer = h.checkServer
 	setupJournal = func(context.Context, func(string) string, io.Writer) (bool, error) { return false, nil }
 	hostCheck = func(containers.ServerConfig, bool) error { return nil }
-	serverProbe = func(context.Context, string, string, *x509.CertPool) error { return nil }
+	serverProbe = func(context.Context, string, string, string, *x509.CertPool) error { return nil }
 	systemctlCommand = h.systemctl
 	t.Cleanup(func() {
 		containers.ReleasesRoot, serviceUnitFile, setupJournal, hostCheck, serverProbe, systemctlCommand, checkServer = releases, unit, journal, check, probe, systemctl, schema
@@ -163,7 +163,7 @@ func TestServerUpgradeThatServedIsNotRolledBackWhenHTTPSIsLate(t *testing.T) {
 		t.Fatal(err)
 	}
 	previous, _ := containers.LoadServerConfig(h.dir)
-	serverProbe = func(context.Context, string, string, *x509.CertPool) error { return io.ErrUnexpectedEOF }
+	serverProbe = func(context.Context, string, string, string, *x509.CertPool) error { return io.ErrUnexpectedEOF }
 	ctx, cancel := context.WithTimeout(t.Context(), 1500*time.Millisecond)
 	defer cancel()
 	err := h.install(ctx, "example.test/server:2", true, previous, installSecrets("sk_1"))
@@ -308,7 +308,7 @@ func TestWaitPublicHTTPSProbesAgainAfterAFailure(t *testing.T) {
 	probe := serverProbe
 	t.Cleanup(func() { serverProbe = probe })
 	calls := 0
-	serverProbe = func(context.Context, string, string, *x509.CertPool) error {
+	serverProbe = func(context.Context, string, string, string, *x509.CertPool) error {
 		if calls++; calls == 1 {
 			return io.ErrUnexpectedEOF
 		}

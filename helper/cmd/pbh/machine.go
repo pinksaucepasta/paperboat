@@ -122,6 +122,9 @@ func setUpNode(ctx context.Context, in machineInstall, m containers.Machine, out
 	if m.Node == nil {
 		return commandError("the server did not say how the node of this machine is set up")
 	}
+	if _, err := exec.LookPath("docker"); err != nil {
+		return commandError("Docker is required; install it and run pbh apply again")
+	}
 	if err := requireNft(); err != nil {
 		return err
 	}
@@ -284,7 +287,7 @@ func applyOtherMachine(ctx context.Context, dir string, file *settings.File, par
 // runnable refuses parts this pbh cannot run on a machine with or without the server.
 func runnable(parts []installation.Part, server bool) error {
 	for _, part := range parts {
-		if part != installation.Node && !(server && part == installation.Server) {
+		if part != installation.Node && !(server && slices.Contains([]installation.Part{installation.Server, installation.Console, installation.Admin}, part)) {
 			return commandError(fmt.Sprintf("this pbh cannot run the %s here yet; take it out of %s", part, installation.PartsHere))
 		}
 	}
