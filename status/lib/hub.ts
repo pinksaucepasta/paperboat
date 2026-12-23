@@ -308,7 +308,7 @@ export async function viewProblems(env: Env, cat: Catalog, at: number, now: numb
   const github = parse<GitHubState>(rows.get("github")?.state), backup = parse<HostState>(rows.get("db")?.state).backup, deploy = parse<DeployState>(rows.get("deploy")?.state)
   const one = (id: string, title: string, note: string, n: number, list: Watched["rows"]): Watched => ({ id, title, note, open: n, rows: list })
   const watched = [
-    one("machines", "Machines", machines.length ? `${machines.filter((m) => m.ok).length} of ${machines.length} fine` : "None reports yet", machines.filter((m) => !m.ok).length, machines),
+    one("machines", "Our servers", machines.length ? `${machines.filter((m) => m.ok).length} of ${machines.length} fine` : "None reports yet", machines.filter((m) => !m.ok).length, machines),
     one("site", "Site and sign-in checks", fine(count("site"), "All fine"), count("site"), site),
     ...(rows.has("github") ? [one("github", "Tests and GitHub issues", fine(count("github"), "All fine"), count("github"), [{ name: "GitHub", seen: rows.get("github")!.seen, note: `${Object.keys(github.runs ?? {}).length} workflows known`, ok: count("github") === 0 }])] : []),
     ...(rows.has("errors") ? [one("errors", "Errors and crashes", fine(count("errors"), "Nothing new"), count("errors"), [{ name: "Error tracking", seen: rows.get("errors")!.seen, note: `${Object.keys(parse<ErrorsState>(rows.get("errors")!.state).issues ?? {}).length} seen today`, ok: count("errors") === 0 }])] : []),
