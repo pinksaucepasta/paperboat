@@ -3,6 +3,7 @@ package tunnelv1
 import (
 	"context"
 	"errors"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
@@ -29,7 +31,8 @@ func checkPublicPortLimit(ctx context.Context, tx *db.Tx, scope planlimits.Scope
 // EntryRegion is where visitors of a tunnel's public TCP and UDP ports come in.
 type EntryRegion struct {
 	tunnelshared.Region
-	// host is the host of the tunnel's public ports, <host>:<port> (paperboat.tunnel_region_host_v1).
+	// host is the host of the tunnel's public ports, <host>:<port>: a name or an IP address (paperboat.tunnel_region_host_v1). Empty
+	// while no edge of an own region has a verified address.
 	host string
 }
 
@@ -68,17 +71,8 @@ type regionChoiceError struct{ message string }
 func (e regionChoiceError) Error() string { return e.message }
 func (e regionChoiceError) Unwrap() error { return ErrRegionChoice }
 
-// ErrPublicPortTaken refuses a name on the owner's domain for a tunnel whose port another tunnel has in another region, and
-// ErrRegionHostname a web name that is a region's under the owner's domain; the error texts say why, for the user.
-var (
-	ErrPublicPortTaken = errors.New("the public port is taken in another region")
-	ErrRegionHostname  = errors.New("the hostname is a region's")
-)
-
-type publicPortTakenError struct{ message string }
-
-func (e publicPortTakenError) Error() string { return e.message }
-func (e publicPortTakenError) Unwrap() error { return ErrPublicPortTaken }
+// ErrRegionHostname refuses a web name that is a region's under the owner's domain; the error text says why, for the user.
+var ErrRegionHostname = errors.New("the hostname is a region's")
 
 type regionHostnameError struct{ message string }
 
@@ -149,6 +143,27 @@ LEFT JOIN LATERAL paperboat.tunnel_entry_v1(t.id) e ON true WHERE t.id=$1 ORDER 
 	_, err = tx.Exec(ctx, `SELECT paperboat.move_public_ports_v1(t.id,CASE WHEN t.owner_team_id IS NULL THEN 'account:'||t.account_id ELSE 'team:'||t.owner_team_id END,
  paperboat.tunnel_port_pools_v1(t.id)) FROM paperboat.tunnels t WHERE t.id=$1`, tunnelID)
 	return translate(err)
+}
+
+// ErrPortHostname refuses a name on the owner's domain for a public TCP or UDP port; the error text says where the port is reached.
+var ErrPortHostname = errors.New("a public port has no name of its own")
+
+type portHostnameError struct{ message string }
+
+func (e portHostnameError) Error() string { return e.message }
+func (e portHostnameError) Unwrap() error { return ErrPortHostname }
+
+// refusePortNameTx is why a public TCP or UDP route takes no name: its region's address is the only one.
+func refusePortNameTx(ctx context.Context, tx *db.Tx, route dbsqlc.TunnelRoute) error {
+	var host string
+	if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT e.host FROM paperboat.tunnel_entry_v1($1) e),'')`, route.TunnelID).Scan(&host); err != nil {
+		return translate(err)
+	}
+	message := "A name on your domain is for websites. A TCP or UDP port is reached at its region's address"
+	if host != "" {
+		message += ": " + net.JoinHostPort(host, strconv.Itoa(int(route.PublicTcpPort.Int32)))
+	}
+	return portHostnameError{message + "."}
 }
 
 // ErrAbusedService is a UDP target that needs its owner's confirmation (tunnelrouterules.AbusedService); the error text is the

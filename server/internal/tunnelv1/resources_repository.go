@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
@@ -933,6 +934,9 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		if route.DeletedAt.Valid || route.DesiredState == "deleted" {
 			return ErrRouteNotFound
 		}
+		if publicPortProtocol(route.Protocol) {
+			return refusePortNameTx(ctx, tx, route)
+		}
 		var allowed bool
 		if err := tx.QueryRow(ctx, `SELECT paperboat.workspace_edge_mode(account_id,owner_team_id)='managed-only' OR paperboat.selfhost_publication_hostname_allowed($3) FROM paperboat.tunnels WHERE id=$1 AND account_id=$2`, input.TunnelID, input.AccountID, input.Hostname).Scan(&allowed); err != nil {
 			return err
@@ -962,14 +966,8 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		if err != nil {
 			return err
 		}
-		if err := claimableHostnameTx(ctx, q, input.Hostname, input.RouteID, workspaceDomain.ID, publicPortProtocol(route.Protocol), input.Now); err != nil {
+		if err := claimableHostnameTx(ctx, q, input.Hostname, workspaceDomain.ID, input.Now); err != nil {
 			return err
-		}
-		if publicPortProtocol(route.Protocol) {
-			// The name takes the port in every region (tunnel_domain_public_ports): not while another route is given a number.
-			if err := q.LockTunnelPublicListenerAllocatorV1(ctx); err != nil {
-				return translate(err)
-			}
 		}
 		targets, err := publicationdns.ResolveTargetsTx(ctx, tx, input.TunnelID, tunnel.StableEndpoint)
 		if err != nil {
@@ -994,7 +992,7 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		domain, err := q.CreateTunnelDomainV1(ctx, dbsqlc.CreateTunnelDomainV1Params{ID: input.DomainID, AccountID: input.AccountID, TunnelID: input.TunnelID, RouteID: input.RouteID,
 			Hostname: input.Hostname, MatchType: input.MatchType, OwnershipChallengeReference: input.ChallengeReference, DnsTarget: input.DNSTarget,
 			ObservedRecords: []byte("[]"), CertificateStrategy: input.CertificateStrategy, DnsProvider: input.DNSProvider, ExpectedRecords: input.ExpectedRecords, Now: input.Now,
-			WorkspaceDomainID: sql.NullString{String: workspaceDomain.ID, Valid: true}, PortOnly: publicPortProtocol(route.Protocol)})
+			WorkspaceDomainID: sql.NullString{String: workspaceDomain.ID, Valid: true}})
 		if err != nil {
 			return translate(err)
 		}
@@ -1021,8 +1019,8 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 }
 
 // claimableHostnameTx refuses a hostname another binding holds, or held until a moment ago.
-func claimableHostnameTx(ctx context.Context, q *dbsqlc.Queries, hostname, routeID, workspaceDomainID string, portOnly bool, now time.Time) error {
-	existing, err := q.GetTunnelDomainByHostnameV1(ctx, dbsqlc.GetTunnelDomainByHostnameV1Params{Hostname: hostname, PortOnly: portOnly, RouteID: routeID, WorkspaceDomainID: workspaceDomainID})
+func claimableHostnameTx(ctx context.Context, q *dbsqlc.Queries, hostname, workspaceDomainID string, now time.Time) error {
+	existing, err := q.GetTunnelDomainByHostnameV1(ctx, hostname)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -1093,7 +1091,7 @@ func (r *SQLRepository) DeleteResourceDomain(ctx context.Context, input DomainRe
 		if current.Generation != input.ExpectedGeneration {
 			return ErrGenerationConflict
 		}
-		current, err = q.DeleteTunnelDomainV1(ctx, dbsqlc.DeleteTunnelDomainV1Params{Now: sql.NullTime{Time: input.Now, Valid: true}, QuarantineUntil: sql.NullTime{Time: input.Now.Add(previewtunnelstore.DomainQuarantine), Valid: true}, DomainID: input.DomainID, AccountID: input.AccountID, TunnelID: input.TunnelID, ExpectedGeneration: input.ExpectedGeneration})
+		current, err = q.DeleteTunnelDomainV1(ctx, dbsqlc.DeleteTunnelDomainV1Params{Now: sql.NullTime{Time: input.Now, Valid: true}, QuarantineUntil: sql.NullTime{Time: input.Now.Add(endpoints.DomainQuarantine), Valid: true}, DomainID: input.DomainID, AccountID: input.AccountID, TunnelID: input.TunnelID, ExpectedGeneration: input.ExpectedGeneration})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrGenerationConflict
 		}

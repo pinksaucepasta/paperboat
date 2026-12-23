@@ -476,7 +476,7 @@ func (s *Service) Records(ctx context.Context, row dbsqlc.WorkspaceDomain, apexU
 }
 
 // regionRecords send each region of the workspace's own edges its TCP and UDP visitors straight, at <region>.<domain>: the wildcard is
-// one answer for every region. Until DNS has one, that region's address is Paperboat's name for it (paperboat.tunnel_region_host_v1).
+// one answer for every region. Until DNS has one, that region's address is a server's IP address (paperboat.tunnel_region_host_v1).
 // None for a name a web tunnel has.
 func (s *Service) regionRecords(ctx context.Context, row dbsqlc.WorkspaceDomain) ([]Record, error) {
 	kind, id := "account", row.AccountID

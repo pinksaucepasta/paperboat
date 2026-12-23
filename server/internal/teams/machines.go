@@ -52,7 +52,7 @@ type MachineGrantRequest struct {
 
 // MachineCapabilities is every capability an owner can grant on a shared machine. The CLI offers
 // the same set; TestCLIOffersExactlyTheServersMachineCapabilities keeps the two from drifting.
-var MachineCapabilities = []string{"terminal", "exec", "managed_ssh", "files", "preview_manage", "tunnel_manage", "private_access"}
+var MachineCapabilities = []string{"terminal", "exec", "managed_ssh", "files", "tunnel_manage", "private_access"}
 
 func ValidMachineCapability(capability string) bool {
 	return slices.Contains(MachineCapabilities, capability)

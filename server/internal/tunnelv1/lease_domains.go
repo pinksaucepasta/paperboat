@@ -65,7 +65,7 @@ func (r *SQLRepository) CreateLeaseDomainsTx(ctx context.Context, tx *db.Tx, inp
 		if err != nil {
 			return err
 		}
-		if err := claimableHostnameTx(ctx, q, hostname, input.RouteID, workspaceDomain.ID, false, input.Now); err != nil {
+		if err := claimableHostnameTx(ctx, q, hostname, workspaceDomain.ID, input.Now); err != nil {
 			return err
 		}
 		records, err := json.Marshal(publicationdns.Records(targets, hostname, "generic"))

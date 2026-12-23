@@ -9,7 +9,6 @@ import (
 	"errors"
 	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"log/slog"
-	"net"
 	"time"
 
 	"github.com/jackc/pgx/v5"

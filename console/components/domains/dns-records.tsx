@@ -74,9 +74,9 @@ export function DnsHealth({ health }: { health: WorkspaceDomain["dns_health"] })
 /**
  * The DNS badge of a tunnel's or preview's own domain: its entry in the Domains list (the same name, or the entry it sits
  * under: the longest one), so the status is the list's. Without an entry it offers to add the domain there.
- * `hideHealthy`: the row already shows something that keeps the name from working, which healthy DNS would contradict.
+ * Healthy DNS says nothing: a badge on this name alone would make the others beside it look broken.
  */
-export function BindingDns({ hostname, hideHealthy }: { hostname: string; hideHealthy?: boolean }) {
+export function BindingDns({ hostname }: { hostname: string }) {
   const workspace = useWorkspace()
   const list = useApiQuery({ ...workspaceDomainsQuery(workspace?.id ?? ""), enabled: Boolean(workspace) })
   if (!list.data) return null
@@ -84,7 +84,7 @@ export function BindingDns({ hostname, hideHealthy }: { hostname: string; hideHe
   const entry = list.data
     .filter((domain) => name === domain.hostname || name.endsWith(`.${domain.hostname}`))
     .sort((a, b) => b.hostname.length - a.hostname.length)[0]
-  if (hideHealthy && entry?.dns_health === "healthy") return null
+  if (entry?.dns_health === "healthy") return null
   return (
     <Link
       href="/network/domains#domains"
@@ -106,7 +106,7 @@ export function BindingDns({ hostname, hideHealthy }: { hostname: string; hideHe
 function problem(record: DomainRecord, all: DomainRecord[]): string | undefined {
   if (record.purpose === "verification") return undefined // the domain's dns_failure message already says it
   if (record.record_status === "missing" && record.purpose === "region_routing")
-    return "Not in DNS yet. Until it is, new TCP and UDP tunnels in this region get an address on Paperboat’s domain. Everything else works."
+    return "Not in DNS yet. Until it is, TCP and UDP tunnels in this region are at your server’s IP address."
   if (record.record_status === "missing")
     return "Not in DNS yet. Names still work through your other records, with one fewer address to reach them at."
   if (record.record_status !== "wrong_address") return undefined

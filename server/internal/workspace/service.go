@@ -19,7 +19,7 @@ type Item struct {
 	// theirs counts (the console labels the team "Needs SSO sign-in" while it does not).
 	SSORequired bool  `json:"sso_required,omitempty"`
 	SSOSignedIn *bool `json:"sso_signed_in,omitempty"`
-	// DefaultAccess is who can open a new preview or tunnel when its creator does not choose (the policy file's
+	// DefaultAccess is who can open a new tunnel when its creator does not choose (the policy file's
 	// default_access, resolved), so the create forms start from it.
 	DefaultAccess policy.DefaultAccess `json:"default_access"`
 }

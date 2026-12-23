@@ -22,7 +22,6 @@ var ErrPolicyExplainForbidden = errors.New("members can explain only their own a
 type PolicyNames struct {
 	Users    []string `json:"users"`
 	Machines []string `json:"machines"`
-	Previews []string `json:"previews"`
 	Tunnels  []string `json:"tunnels"`
 	Tags     []string `json:"tags"`
 	Groups   []string `json:"groups"`
@@ -208,7 +207,7 @@ func (s *Service) Policy(ctx context.Context, account, ws string, version uint64
 }
 
 func viewOf(sc policyScope, p storedPolicy, inv policy.Inventory) PolicyView {
-	names := PolicyNames{Users: []string{}, Machines: []string{}, Previews: []string{}, Tunnels: []string{}, Tags: []string{}, Groups: []string{}}
+	names := PolicyNames{Users: []string{}, Machines: []string{}, Tunnels: []string{}, Tags: []string{}, Groups: []string{}}
 	for _, m := range inv.Members {
 		names.Users = append(names.Users, strings.ToLower(m.Email))
 	}

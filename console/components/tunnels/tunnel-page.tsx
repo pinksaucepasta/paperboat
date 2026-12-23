@@ -32,12 +32,14 @@ import { Time } from "@/components/time"
 import { AccessKeys } from "@/components/tunnels/access-keys"
 import { AccessValue } from "@/components/tunnels/access-value"
 import { isPort } from "@/components/tunnels/free-browser-gate"
+import { isPortRoute } from "@/components/tunnels/port-service"
 import { useTunnelActions } from "@/components/tunnels/tunnel-actions"
 import { ChangeAddress } from "@/components/tunnels/tunnel-address"
 import { TunnelTitle } from "@/components/tunnels/tunnel-rename"
 import { IpRules } from "@/components/tunnels/ip-rules"
 import { ShareWithTeam } from "@/components/tunnels/share-with-team"
-import { addressRows, bothLabel, TunnelHostnames } from "@/components/tunnels/tunnel-hostnames"
+import { TunnelHostnames } from "@/components/tunnels/tunnel-hostnames"
+import { portRows, portService, PortTarget, TunnelPorts } from "@/components/tunnels/tunnel-ports"
 import { TunnelStatus, tunnelState } from "@/components/tunnels/tunnel-status"
 import { TunnelViewers } from "@/components/tunnels/viewer-access"
 import { Button } from "@/components/ui/button"
@@ -85,12 +87,17 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
   const { toggle, keep, paused, dialogs, openDelete } = useTunnelActions(tunnel, { onDeleted: () => router.push("/tunnels") })
   const address = tunnelAddress(tunnel)
   const routes = useApiQuery(routesQuery(tunnel.id)) // the same query as TunnelHostnames below
+  const hostnames = routes.data?.filter((route) => !isPortRoute(route)) ?? []
+  const web = !isPort(tunnel) || hostnames.length > 0
+  const ports = portRows(routes.data ?? [])
+  // A tunnel that is one port has one address: it stands on top, and there is no list. Turned off (with pb), it is listed to turn on.
+  const listed = ports.length > 1 || ports.some(({ route }) => web || route.desired_state === "disabled")
 
   return (
     <>
       <LinkHeader
         title={<TunnelTitle tunnel={tunnel} />}
-        link={<AddressValue tunnel={tunnel} />}
+        link={(web || !listed) && <AddressValue tunnel={tunnel} />}
         state={
           <>
             <TunnelStatus tunnel={tunnel} named />
@@ -127,21 +134,23 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
             See requests
           </Button>
         )}
-        <LinkActions href={address} command={isPrivatePort(tunnel)} />
+        {address && (web || !listed) && <LinkActions href={address} command={isPrivatePort(tunnel)} />}
       </LinkHeader>
 
       <HealthNotice tunnel={tunnel} />
       <FloodNotice tunnel={tunnel} />
 
-      <TunnelHostnames tunnel={tunnel} />
-
-      {/* Nobody signs in to a TCP or UDP address: only a web hostname has people to choose. */}
-      {(!isPort(tunnel) || routes.data?.some((route) => route.protocol === "http")) && (
-        <Section title="Who can open it">
-          <AccessValue link={tunnel} />
-          <TunnelViewers tunnel={tunnel} />
-        </Section>
+      {/* A TCP or UDP address has no hostnames, and nobody signs in to it: both are a website's. */}
+      {web && (
+        <>
+          <TunnelHostnames tunnel={tunnel} />
+          <Section title="Who can open it">
+            <AccessValue link={tunnel} />
+            <TunnelViewers tunnel={tunnel} />
+          </Section>
+        </>
       )}
+      {listed && <TunnelPorts tunnel={tunnel} rows={ports} />}
 
       <AccessKeys link={tunnel} />
 
@@ -157,12 +166,14 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
       <section className="flex flex-col gap-3">
         <SectionHeading title="Details" />
         <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
-          <Detail label="Forwards to" mono>
+          <Detail label="Forwards to" mono control={!web}>
             {routes.isPending ? (
               <Skeleton className="h-4 w-32 max-w-full" />
+            ) : !listed && ports.length ? (
+              <PortTarget tunnel={tunnel} row={ports[0]} />
             ) : (
               // One per service: hostnames of a tunnel can lead to several.
-              [...new Set(addressRows(routes.data ?? []).map(({ route, udp }) => (udp ? bothLabel(route) : originLabel(route.origin))))].join(", ")
+              [...new Set([...hostnames.map((route) => originLabel(route.origin)), ...ports.map(portService)])].join(", ")
             )}
           </Detail>
           {tunnel.region && <Detail label="Region">{tunnel.region.name}</Detail>}
@@ -178,7 +189,7 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
 
       <DangerZone
         title="Delete tunnel"
-        description="Its address and public hostnames stop working for good."
+        description={web ? "Its address and public hostnames stop working for good." : "Its address stops working for good."}
         action="Delete"
         onAction={openDelete}
       />
@@ -230,15 +241,12 @@ function FloodNotice({ tunnel }: { tunnel: Tunnel }) {
 function AddressValue({ tunnel }: { tunnel: Tunnel }) {
   const change = tunnel.address_change
   useAddressMoveDone(tunnel)
-  // Only the address Paperboat gave it can be changed here: not a name on your own domain, nor the pb command of a private one.
-  const routes = useApiQuery(routesQuery(tunnel.id)).data
-  const onDomain = !isWebAddress(tunnel.stable_endpoint) && routes?.[0]?.host_match.hostname !== hostOf(tunnel.stable_endpoint).replace(/:\d+$/, "")
-  const ownName = !isPrivatePort(tunnel) && !onDomain
   return (
     <div className="flex min-w-0 flex-col gap-1" data-address-change={change?.state ?? "none"}>
       <div className="flex min-w-0 items-center gap-1">
         <LinkAddress href={tunnelAddress(tunnel)} />
-        {ownName && <ChangeAddress tunnel={tunnel} disabled={change?.state === "moving"} />}
+        {/* A TCP or UDP address is its region's, not a name to choose. */}
+        {isWebAddress(tunnel.stable_endpoint) && !isPrivatePort(tunnel) && <ChangeAddress tunnel={tunnel} disabled={change?.state === "moving"} />}
       </div>
       {change?.state === "moving" && (
         <p className="flex items-center gap-1.5 text-sm text-muted-foreground" role="status">

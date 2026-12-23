@@ -31,7 +31,8 @@ Free plan a public tunnel is open only to you and the people you add, who sign i
 tunnel, --allow adds people by email, and pb tunnel access changes it later. --ttl sets how long the
 link stays up; without it the tunnel stays until you delete it, and pb tunnel extend moves the end later.
 --subdomain chooses the name a web address starts with; without it the address is random. --domain
-serves it at a name under your own verified domain too, web, TCP and UDP alike.
+serves a web app at a name under your own verified domain too. A TCP or UDP tunnel has one address: its
+region and a port, or on your own edges your domain's name for the region, else the server's IP address.
 --host-header sends a different Host to the app, for servers that allow-list one (a bare name without a
 port).
 

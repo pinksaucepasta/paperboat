@@ -48,8 +48,7 @@ SELECT names.key COLLATE "C", x.edge_node_id` + endpointCols + `
  JOIN endpoint_routes r ON r.id=x.route_id JOIN endpoints e ON e.id=x.endpoint_id
  LEFT JOIN tunnel_routes tr ON tr.id=coalesce(r.tunnel_route_id,'rte_'||e.tunnel_id||'_default') ` + carrier + `
  CROSS JOIN LATERAL (
-  -- a raw port's region is paperboat.tunnel_listen_region_v1, written out: this runs over every route
-  SELECT CASE WHEN r.protocol IN ('tcp','udp') THEN r.protocol||':'||(SELECT CASE WHEN EXISTS(SELECT 1 FROM tunnel_domains named WHERE named.tunnel_id=t.id AND named.port_only AND named.deleted_at IS NULL) THEN '` + nodemesh.EveryEntry + `' ELSE t.entry_region END FROM tunnels t WHERE t.id=tr.tunnel_id)||':'||tr.public_tcp_port::text ELSE r.hostname END AS key
+  SELECT CASE WHEN r.protocol IN ('tcp','udp') THEN r.protocol||':'||(SELECT t.entry_region FROM tunnels t WHERE t.id=tr.tunnel_id)||':'||tr.public_tcp_port::text ELSE r.hostname END AS key
   UNION ALL
   -- a one-label wildcard route is held under its wildcard key (wildcard_suffix holds the suffix without "*.")
   SELECT '*.'||tr.wildcard_suffix WHERE tr.match_type='one_label_wildcard' AND r.protocol NOT IN ('tcp','udp')

@@ -178,7 +178,7 @@ func policyGrants(p teamPolicy, team string) []Grant {
 	}
 	resources := map[string]policy.Resource{}
 	for _, r := range inv.Resources {
-		resources[resourceLabel(r)] = r
+		resources["tunnel:"+r.Name] = r
 	}
 	for _, r := range policy.SimpleRules(d) {
 		id := accounts[strings.ToLower(r.Subject)]
@@ -193,19 +193,11 @@ func policyGrants(p teamPolicy, team string) []Grant {
 			out = append(out, Grant{AccountID: id, ResourceKind: "env", ResourceID: team, Permission: permission, Generation: version, Active: true})
 		} else if res, ok := resources[r.Target]; ok {
 			for _, a := range r.Allow {
-				out = append(out, Grant{AccountID: id, ResourceKind: res.Kind, ResourceID: res.ID, Permission: a, Generation: version, Active: true})
+				out = append(out, Grant{AccountID: id, ResourceKind: "tunnel", ResourceID: res.ID, Permission: a, Generation: version, Active: true})
 			}
 		}
 	}
 	return out
-}
-
-// resourceLabel is a tunnel's name in a policy file.
-func resourceLabel(r policy.Resource) string {
-	if r.Name != "" {
-		return r.Kind + ":" + r.Name
-	}
-	return r.Kind + ":" + r.ID
 }
 
 // ApplyResourceAccessTx adds (r.Active) or removes r.Permission (inspect or replay) for one member
@@ -220,8 +212,8 @@ func ApplyResourceAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspaceP
 			}
 		}
 		for _, res := range inv.Resources {
-			if res.Kind == r.ResourceKind && res.ID == r.ResourceID {
-				target = resourceLabel(res)
+			if r.ResourceKind == "tunnel" && res.ID == r.ResourceID {
+				target = "tunnel:" + res.Name
 			}
 		}
 		if subject == "" || target == "" {

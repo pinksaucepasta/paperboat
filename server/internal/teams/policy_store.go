@@ -87,7 +87,7 @@ func digest(source []byte) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// DefaultAccess is who can open a new preview or tunnel of the workspace when its creator does not choose: the policy
+// DefaultAccess is who can open a new tunnel of the workspace when its creator does not choose: the policy
 // file's default_access, public when it sets none. A stored file that cannot be read is an error, never public.
 func DefaultAccess(ctx context.Context, database *db.DB, w Workspace) (policy.DefaultAccess, error) {
 	col, key := w.column()
@@ -128,7 +128,7 @@ func DefaultAccessTx(ctx context.Context, tx *db.Tx, account string, teamIDs []s
 		}
 		if out[team], err = parseDefaultAccess(source); err != nil {
 			// One unreadable file must not hide every workspace; the forms then start from private.
-			out[team] = policy.DefaultAccess{Previews: policy.AccessPrivate, Tunnels: policy.AccessPrivate}
+			out[team] = policy.DefaultAccess{Tunnels: policy.AccessPrivate}
 		}
 	}
 	return out, rows.Err()
@@ -289,7 +289,7 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 		return inv, err
 	}
 	// Tunnels bound to the team, for inspect/replay rules.
-	rows, err = tx.Query(ctx, `SELECT 'tunnel',t.id,t.name,t.created_by_host_id,t.account_id FROM team_resource_bindings b JOIN tunnels t ON t.id=b.resource_id
+	rows, err = tx.Query(ctx, `SELECT t.id,t.name,t.created_by_host_id,t.account_id FROM team_resource_bindings b JOIN tunnels t ON t.id=b.resource_id
 	   WHERE b.team_id=$1 AND b.resource_kind='tunnel' AND b.active AND t.deleted_at IS NULL AND `+endpoints.UnlapsedTunnel+` ORDER BY t.id`, w.TeamID)
 	if err != nil {
 		return inv, err
@@ -297,7 +297,7 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 	defer rows.Close()
 	for rows.Next() {
 		var r policy.Resource
-		if err = rows.Scan(&r.Kind, &r.ID, &r.Name, &r.MachineID, &r.Owner); err != nil {
+		if err = rows.Scan(&r.ID, &r.Name, &r.MachineID, &r.Owner); err != nil {
 			return inv, err
 		}
 		inv.Resources = append(inv.Resources, r)

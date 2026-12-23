@@ -3564,7 +3564,6 @@ type Tunnel struct {
 	AccessGeneration      int64
 	OwnerTeamID           sql.NullString
 	EntryRegion           sql.NullString
-	EntryDomainID         sql.NullString
 }
 
 type TunnelAddressHold struct {
@@ -3691,7 +3690,6 @@ type TunnelDomain struct {
 	CertificateRetryAt            sql.NullTime
 	CertificateFailureAttempts    int32
 	WorkspaceDomainID             sql.NullString
-	PortOnly                      bool
 }
 
 type TunnelLease struct {

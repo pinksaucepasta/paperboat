@@ -37,7 +37,7 @@ func ipRules(store *accessrules.Store, write bool) http.HandlerFunc {
 		case errors.Is(err, accessrules.ErrInvalid):
 			writePreviewTunnelError(w, r, http.StatusBadRequest, "invalid_ip_rules", err.Error(), "unchanged", false, "fix_request")
 		case errors.Is(err, accessrules.ErrNotFound):
-			writePreviewTunnelError(w, r, http.StatusNotFound, kind+"_not_found", "The "+kind+" was not found, or this account cannot manage it.", "unchanged", false, "refresh")
+			writePreviewTunnelError(w, r, http.StatusNotFound, "tunnel_not_found", "The tunnel was not found, or this account cannot manage it.", "unchanged", false, "refresh")
 		case err != nil:
 			writePreviewTunnelError(w, r, http.StatusServiceUnavailable, "ip_rules_unavailable", "IP rules are unavailable. Try again.", "unknown", true, "retry", err)
 		default:

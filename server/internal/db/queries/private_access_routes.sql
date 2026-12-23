@@ -2,7 +2,7 @@
 WITH private_routes AS (
   SELECT a.account_id,
          'preview'::text AS resource_kind,
-         a.tunnel_id AS resource_id,
+         a.route_id AS resource_id,
          ''::text AS tunnel_name,
          ''::text AS route_name,
          a.route_id AS operation_id,
@@ -96,7 +96,7 @@ ORDER BY routes.resource_kind, routes.resource_id, routes.route_id;
 
 -- name: ListPrivateAccessCarrierAdmissionsForEdgeV1 :many
 WITH private_routes AS (
-  SELECT a.account_id, 'preview'::text AS resource_kind, a.tunnel_id AS resource_id,
+  SELECT a.account_id, 'preview'::text AS resource_kind, a.route_id AS resource_id,
          ''::text AS tunnel_name, ''::text AS route_name,
          a.route_id AS operation_id, ''::text AS connector_id, a.connector_session_id AS carrier_session_id,
          a.route_id, a.route_generation, 1::bigint AS session_generation,

@@ -27,7 +27,7 @@ type portPools struct {
 
 func newPortPools(t *testing.T) *portPools {
 	f := newTRK07PostgresFixture(t)
-	p := &portPools{trk07PostgresFixture: f, t: t, a: f.accounts[0], team: "team-ports-" + f.suffix, teamServer: "shi_ports_" + f.suffix,
+	p := &portPools{trk07PostgresFixture: f, t: t, a: f.accounts[0], team: "team-ports-" + strings.ReplaceAll(f.suffix, "_", "-"), teamServer: "shi_ports_" + f.suffix,
 		r1: "ports-one-" + f.suffix, r2: "ports-two-" + f.suffix, own: "ports-own-" + f.suffix,
 		ta: "tun_pool_a_" + f.suffix, tb: "tun_pool_b_" + f.suffix, tteam: "tun_pool_t_" + f.suffix}
 	hostA := "mch_trk07_primary_" + f.suffix
@@ -38,7 +38,7 @@ func newPortPools(t *testing.T) *portPools {
 	t.Cleanup(func() {
 		for _, q := range []string{`DELETE FROM paperboat.tunnel_routes WHERE tunnel_id LIKE 'tun_pool_%'||$1`, `DELETE FROM paperboat.tunnels WHERE id LIKE 'tun_pool_%'||$1`, `DELETE FROM paperboat.tunnel_public_ports WHERE tunnel_id LIKE 'tun_pool_%'||$1`,
 			`DELETE FROM paperboat.selfhost_pool_policies WHERE scope_id LIKE '%'||$1`, `DELETE FROM paperboat.selfhost_installations WHERE id LIKE 'shi_ports_%'||$1`, `DELETE FROM paperboat.workspace_edge_sets WHERE scope_id LIKE '%'||$1`, `DELETE FROM paperboat.selfhost_regions WHERE scope_id LIKE '%'||$1`,
-			`DELETE FROM paperboat.control_tunnel_nodes WHERE id LIKE 'shn_ports_%'||$1`, `DELETE FROM paperboat.operator_regions WHERE id LIKE 'ports-%'||$1`, `DELETE FROM paperboat.teams WHERE team_id='team-ports-'||$1`} {
+			`DELETE FROM paperboat.control_tunnel_nodes WHERE id LIKE 'shn_ports_%'||$1`, `DELETE FROM paperboat.operator_regions WHERE id LIKE 'ports-%'||$1`, `DELETE FROM paperboat.teams WHERE team_id LIKE 'team-ports-'||$1`} {
 			if _, err := f.database.SQL().ExecContext(context.Background(), q, f.suffix); err != nil {
 				t.Errorf("cleanup: %v: %s", err, q)
 			}
@@ -301,7 +301,7 @@ func TestTunnelEntryRegionOnPostgres(t *testing.T) {
 		t.Fatalf("the default region announced: %q, %v", byDefault, err)
 	}
 	lab, garage := entry(p.tteam), entry(other)
-	if lab.Region != (tunnelshared.Region{ID: second, Name: "Lab", Online: true}) || garage.ID != p.own || lab.host == garage.host || !strings.HasPrefix(lab.host, "own-ports-lab-") {
+	if lab.Region != (tunnelshared.Region{ID: second, Name: "Lab", Online: true}) || garage.ID != p.own || lab.host != "192.0.2.1" || garage.host != "192.0.2.1" {
 		t.Fatalf("own regions: %+v and %+v", lab, garage)
 	}
 	if err := choose(p.tteam, "Lab"); err != nil {

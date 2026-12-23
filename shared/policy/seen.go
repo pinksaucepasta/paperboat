@@ -25,7 +25,7 @@ func (c Compiled) SeenBy(account string) Compiled {
 		}
 	}
 	for _, r := range full.Resources {
-		if r.Owner == account || c.reaches(account, Target{Kind: r.Kind, ID: r.ID}, ResourceActions) {
+		if r.Owner == account || c.reaches(account, Target{Kind: "tunnel", ID: r.ID}, ResourceActions) {
 			inv.Resources = append(inv.Resources, r)
 		}
 	}
