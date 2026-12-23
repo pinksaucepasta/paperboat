@@ -64,7 +64,7 @@ func ExpectedRuntimeAdmissionOnNode(a runtimewire.Admission, nodeID, epoch, tunn
 		RouteID: b.RouteID, RouteKind: a.RouteKind, Hostname: a.Hostname, RouteRevision: a.RouteRevision, AttachmentGeneration: a.AttachmentGeneration,
 		Endpoint: "https://" + a.Hostname, ExpiresAt: a.ExpiresAt,
 		EdgeCarrierServerSPKISHA256: b.EdgeCarrierServerSPKISHA256, EdgeCarrierServerCertificateChainPEM: b.EdgeCarrierServerCertificateChainPEM,
-		MachineIdentityPublicKey: b.MachineIdentityPublicKey, MachineIdentityThumbprint: b.MachineIdentityThumbprint, Admitted: true,
+		MachineIdentityPublicKey: b.MachineIdentityPublicKey, MachineIdentityThumbprint: b.MachineIdentityThumbprint, Admitted: true, Draining: a.Draining,
 	}
 	if endpoint {
 		value.PreviewID, value.OperationID, value.AccessMode = a.EndpointID, b.RouteID, a.AccessMode

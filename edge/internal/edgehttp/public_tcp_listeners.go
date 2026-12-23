@@ -39,6 +39,8 @@ type PublicTCPListenerConfig struct {
 	// HoldableName says whether a name can be ours (under the edge's preview, tunnel or runtime domain); only such
 	// names, and names the authority snapshot knows, wait for the grace. Nil holds none.
 	HoldableName func(string) bool
+	// Moved says whether a name's carrier here only finishes what it serves, its machine having moved to other edges.
+	Moved func(string) bool
 	// UnknownNameTLS answers names with no live decision with the branded not-found page (wildcard fallback).
 	UnknownNameTLS         *tls.Config
 	ListenHost             string
@@ -446,7 +448,16 @@ func (p *PublicTCPListeners) accept(ctx context.Context, live *publicTCPListener
 				p.forwardTCP(ctx, connection, forwardPort, hooks)
 				return
 			}
-			p.observe(ctx, "public_tcp_stream", p.forward(ctx, connection, p.currentDecision(ctx, decision), p.cfg.Authority.ResolveDecision))
+			current := p.currentDecision(ctx, decision)
+			// The machine moved: a new visitor goes to the edge it is on now, or stays here when that one does not take them.
+			if key := nodemesh.TCPKey(current.Binding.PublicPort); hooks != nil && hooks.Forwarder != nil && p.cfg.Routes.serverFor(current).Moved() && len(hooks.Forwarder.Holders(key)) != 0 {
+				keepPublicTCPAlive(connection)
+				if hooks.Forwarder.Forward(ctx, connection, key) == nil {
+					_ = connection.Close()
+					return
+				}
+			}
+			p.observe(ctx, "public_tcp_stream", p.forward(ctx, connection, current, p.cfg.Authority.ResolveDecision))
 		}()
 	}
 }
@@ -606,6 +617,7 @@ func (p *PublicTCPListeners) WrapTLSListener(listener net.Listener, httpsHostnam
 	shared.browser = p.browser
 	shared.routeGrace = p.cfg.RouteGrace
 	shared.holdableName = p.cfg.HoldableName
+	shared.moved = p.cfg.Moved
 	shared.carrierTunnelHostname = p.cfg.CarrierTunnelHostname
 	if p.forwarding != nil {
 		shared.SetForwarding(*p.forwarding)

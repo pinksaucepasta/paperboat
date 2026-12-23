@@ -190,31 +190,31 @@ export function formatPrice(product: BillingProduct) {
   return formatMoney(product.unit_amount, product.currency)
 }
 
-/** The plan a workspace has beside the plan it could buy: one row per limit the server enforces, with what is used now. */
-export function comparePlans(billing: BillingWorkspace, { plan, catalog_type }: BillingProduct) {
-  const team = catalog_type === "team_subscription"
-  const seat = team ? " per seat" : ""
-  const count = (label: string, now: Limit | undefined, next: number | null | undefined, per = "") => ({
-    label,
-    now: now ? formatLimit(now) : "—",
-    next: next === undefined ? "—" : next === null ? "Unlimited" : `${formatCount(next)}${per}`,
+/** The rows of a plan card, the same on every card. */
+const planRow = (traffic: string, relayMbit: number, limit: (kind: "machines" | "publications" | "browser_terminals" | "public_tcp" | "public_udp") => string) => [
+  { label: "Traffic included", value: traffic },
+  { label: "Relay speed", value: formatSpeed(relayMbit) },
+  { label: "Machines", value: limit("machines") },
+  { label: "Previews & tunnels", value: limit("publications") },
+  { label: "Browser terminals", value: limit("browser_terminals") },
+  { label: "Public TCP tunnels", value: limit("public_tcp") },
+  { label: "Public UDP tunnels", value: limit("public_udp") },
+]
+
+export const planLabels = planRow("", 0, () => "").map(({ label }) => label)
+
+/** What the workspace has on its current plan, with what it uses of it. */
+export const currentPlanRows = (billing: BillingWorkspace) =>
+  planRow(formatAllowance(billing), billing.relay_mbit, (kind) => (billing.limits?.[kind] ? formatLimit(billing.limits[kind]) : "—"))
+
+/** What a plan gives, from the limits the server enforces. */
+export function productRows({ plan, catalog_type }: BillingProduct) {
+  if (!plan) return []
+  const seat = catalog_type === "team_subscription" ? "/seat" : ""
+  return planRow(plan.allowance_bytes === null ? "Unlimited" : `${formatBytes(plan.allowance_bytes)}${seat}/month`, plan.relay_mbit, (kind) => {
+    const limit = plan.limits[kind]
+    return limit === null ? "Unlimited" : `${formatCount(limit)}${kind.startsWith("public_") ? seat : ""}`
   })
-  const { limits } = billing
-  return [
-    {
-      label: "Traffic included",
-      now: formatAllowance(billing),
-      next: !plan ? "—" : plan.allowance_bytes === null ? "Unlimited" : `${formatBytes(plan.allowance_bytes)} a month${seat}`,
-    },
-    { label: "Relay speed", now: formatSpeed(billing.relay_mbit), next: plan ? formatSpeed(plan.relay_mbit) : "—" },
-    count("Machines", limits?.machines, plan?.limits.machines),
-    count("Previews & tunnels", limits?.publications, plan?.limits.publications),
-    count("Browser terminals", limits?.browser_terminals, plan?.limits.browser_terminals),
-    count("Public TCP tunnels", limits?.public_tcp, plan?.limits.public_tcp, seat),
-    count("Public UDP tunnels", limits?.public_udp, plan?.limits.public_udp, seat),
-    { label: "Who can open links", now: billing.browser_sign_in_required ? "People you add" : "Anyone", next: "Anyone" },
-    ...(team ? [{ label: "SSO and SCIM", now: "—", next: "Add-ons" }] : []),
-  ]
 }
 
 const post = (path: string, body: object, key = idempotencyKey()) =>
