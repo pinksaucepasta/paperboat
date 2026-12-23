@@ -68,7 +68,7 @@ func (d *Dispatcher) createTerminal(ctx context.Context, authorization Authoriza
 			if snapshotErr == nil {
 				started := false
 				if request.Record && snapshot.State == session.Running && snapshot.Recording == nil {
-					state, err := d.config.Recordings.StartRecording(request.SessionID, authorization.AccountID)
+					state, err := d.config.Recordings.StartRecording(request.SessionID, request.Name, authorization.AccountID)
 					if err != nil && !errors.Is(err, recordings.ErrRecording) {
 						return failure(recordingcontrol.Code(err))
 					}
