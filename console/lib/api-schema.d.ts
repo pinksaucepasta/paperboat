@@ -1535,7 +1535,7 @@ export interface paths {
         };
         /**
          * List the regions of a workspace's own edges
-         * @description Returns the regions a public TCP or UDP tunnel of the workspace can name in its create request, the primary one first. Empty while the workspace uses Paperboat's edges.
+         * @description Returns the regions a public TCP or UDP tunnel of the workspace can name in its create request, the primary one first; none while the workspace uses Paperboat's edges. default_hostname is what a tunnel gets without a choice.
          */
         get: operations["get_own_tunnel_regions"];
         put?: never;
@@ -20500,7 +20500,11 @@ export interface operations {
                                 online: boolean;
                                 /** @description The one a tunnel gets when its creator names none. */
                                 primary: boolean;
+                                /** @description The host of the region's tunnel addresses, hostname:port. */
+                                hostname: string;
                             }[];
+                            /** @description The host of a new TCP or UDP tunnel's address when no region is named, on Paperboat's edges too. Empty when the workspace has no region. */
+                            default_hostname: string;
                         };
                     };
                 };

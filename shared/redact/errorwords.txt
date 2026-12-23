@@ -1724,6 +1724,7 @@ default
 default_access
 default_branch
 default_browser_domain
+default_hostname
 default_inbound_action
 default_lifetime_days
 default_route

@@ -34,8 +34,30 @@ $$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
+-- The region a workspace's new TCP or UDP tunnel comes in on when nobody names one: its primary region, or the next one while no
+-- edge of that serves. NULL when there is none.
+CREATE FUNCTION paperboat.default_tunnel_region_v1(wanted_kind text, wanted_id text) RETURNS TABLE(id text, own boolean) LANGUAGE plpgsql STABLE AS $$
+BEGIN
+ own := EXISTS (SELECT 1 FROM paperboat.selfhost_pool_policies p WHERE p.capability='tunnel' AND p.mode='self-hosted-only'
+  AND p.scope_kind=wanted_kind AND p.scope_id=wanted_id);
+ IF own THEN
+  SELECT r.id INTO id FROM paperboat.own_tunnel_regions_v1(wanted_kind,wanted_id) r ORDER BY r.online DESC,r.rank LIMIT 1;
+ ELSE
+  SELECT o.id INTO id FROM paperboat.operator_regions o
+   LEFT JOIN paperboat.workspace_edge_sets s ON s.mode='managed-only' AND s.scope_kind=wanted_kind AND s.scope_id=wanted_id
+   ORDER BY o.enabled DESC,
+    EXISTS (SELECT 1 FROM paperboat.managed_node_authority m JOIN paperboat.control_tunnel_nodes n ON n.id=m.node_id
+     WHERE m.region_id=o.id AND m.retired_at IS NULL AND n.roles @> ARRAY['edge']::text[] AND n.state='ready' AND n.ready
+      AND n.drain_deadline IS NULL AND n.last_heartbeat_at>now()-interval '15 seconds' AND n.public_ingress_verified_at IS NOT NULL) DESC,
+    array_position(s.regions,o.id) NULLS LAST,o.id LIMIT 1;
+ END IF;
+ RETURN NEXT;
+END $$;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
 -- The pools a tunnel's numbers are claimed in, in lock order, and on the first call its entry region, which it keeps: its
--- workspace's primary region, or the next one while no edge of that serves. A workspace that changes between Paperboat's edges
+-- workspace's default (default_tunnel_region_v1). A workspace that changes between Paperboat's edges
 -- and its own, or gives up the region of its own, gets a new one. Pool '-' while there is no region at all.
 CREATE FUNCTION paperboat.tunnel_port_pools_v1(wanted_tunnel text) RETURNS text[] LANGUAGE plpgsql AS $$
 DECLARE
@@ -52,16 +74,12 @@ BEGIN
   WHERE capability='tunnel' AND scope_kind=wanted.kind AND scope_id=wanted.id FOR SHARE;
  own := FOUND AND policy.mode='self-hosted-only';
  IF own THEN
-  SELECT r.id INTO chosen FROM paperboat.own_tunnel_regions_v1(wanted.kind,wanted.id) r
-   ORDER BY r.id IS NOT DISTINCT FROM wanted.entry_region DESC,r.online DESC,r.rank LIMIT 1;
+  SELECT r.id INTO chosen FROM paperboat.own_tunnel_regions_v1(wanted.kind,wanted.id) r WHERE r.id=wanted.entry_region;
  ELSE
-  SELECT o.id INTO chosen FROM paperboat.operator_regions o
-   LEFT JOIN paperboat.workspace_edge_sets s ON s.mode='managed-only' AND s.scope_kind=wanted.kind AND s.scope_id=wanted.id
-   ORDER BY o.id IS NOT DISTINCT FROM wanted.entry_region DESC,o.enabled DESC,
-    EXISTS (SELECT 1 FROM paperboat.managed_node_authority m JOIN paperboat.control_tunnel_nodes n ON n.id=m.node_id
-     WHERE m.region_id=o.id AND m.retired_at IS NULL AND n.roles @> ARRAY['edge']::text[] AND n.state='ready' AND n.ready
-      AND n.drain_deadline IS NULL AND n.last_heartbeat_at>now()-interval '15 seconds' AND n.public_ingress_verified_at IS NOT NULL) DESC,
-    array_position(s.regions,o.id) NULLS LAST,o.id LIMIT 1;
+  SELECT o.id INTO chosen FROM paperboat.operator_regions o WHERE o.id=wanted.entry_region;
+ END IF;
+ IF chosen IS NULL THEN
+  SELECT d.id INTO chosen FROM paperboat.default_tunnel_region_v1(wanted.kind,wanted.id) d;
  END IF;
  IF chosen IS DISTINCT FROM wanted.entry_region THEN
   UPDATE paperboat.tunnels SET entry_region=chosen WHERE id=wanted_tunnel;

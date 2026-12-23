@@ -30752,7 +30752,7 @@
     "/v1/regions/own": {
       "get": {
         "summary": "List the regions of a workspace's own edges",
-        "description": "Returns the regions a public TCP or UDP tunnel of the workspace can name in its create request, the primary one first. Empty while the workspace uses Paperboat's edges.",
+        "description": "Returns the regions a public TCP or UDP tunnel of the workspace can name in its create request, the primary one first; none while the workspace uses Paperboat's edges. default_hostname is what a tunnel gets without a choice.",
         "security": [
           {
             "cookieSession": []
@@ -30790,7 +30790,8 @@
                     "data": {
                       "type": "object",
                       "required": [
-                        "regions"
+                        "regions",
+                        "default_hostname"
                       ],
                       "properties": {
                         "regions": {
@@ -30801,7 +30802,8 @@
                               "id",
                               "name",
                               "online",
-                              "primary"
+                              "primary",
+                              "hostname"
                             ],
                             "properties": {
                               "id": {
@@ -30817,9 +30819,17 @@
                               "primary": {
                                 "type": "boolean",
                                 "description": "The one a tunnel gets when its creator names none."
+                              },
+                              "hostname": {
+                                "type": "string",
+                                "description": "The host of the region's tunnel addresses, hostname:port."
                               }
                             }
                           }
+                        },
+                        "default_hostname": {
+                          "type": "string",
+                          "description": "The host of a new TCP or UDP tunnel's address when no region is named, on Paperboat's edges too. Empty when the workspace has no region."
                         }
                       }
                     }
