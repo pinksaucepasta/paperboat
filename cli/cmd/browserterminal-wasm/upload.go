@@ -85,8 +85,11 @@ func (p *uploadPace) received(offset, sent int64, now time.Time) {
 	rtt, steady := p.total/time.Duration(p.trips), p.probing == 0
 	switch {
 	case p.probing > 0:
-		if p.probing--; p.probing == 1 {
-			p.base, p.baseAt, p.window = rtt, now, p.resume
+		switch p.probing--; p.probing {
+		case 1:
+			p.base, p.baseAt, p.window = rtt, now, max(p.resume/2, uploadWindowMin) // all of it at once would be a queue
+		case 0:
+			p.window = p.resume
 		}
 	case p.base == 0 || p.least <= p.base:
 		p.base, p.baseAt = p.least, now
