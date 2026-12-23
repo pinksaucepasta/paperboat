@@ -588,6 +588,11 @@ bad_refresh_token
 bad_request
 balance_and_payouts
 bandwidth
+bandwidth_events
+bandwidth_hourly
+bandwidth_pack
+bandwidth_packed
+bandwidth_paths
 bandwidth_quota_exhausted
 bandwidth_throttled
 bandwidthgate
@@ -6436,7 +6441,6 @@ resource_absolute_lifetime
 resource_authorize
 resource_bandwidth_events
 resource_bandwidth_hourly
-resource_bandwidth_rollup
 resource_conflict
 resource_deleted
 resource_denied
@@ -6733,6 +6737,7 @@ runtime_api_min
 runtime_attachment
 runtime_base_domain
 runtime_carrier_ended
+runtime_carrier_moved
 runtime_carrier_stale
 runtime_carrier_unavailable
 runtime_ciphertext
@@ -8207,6 +8212,7 @@ unlocked
 unmarshal
 unmount
 unowned
+unpack
 unpadded
 unpaired
 unreachable

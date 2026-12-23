@@ -46,7 +46,7 @@ func TestProjectEdgeBandwidthKeepsItsPlanOnPostgres(t *testing.T) {
 		t.Fatal("project_edge_bandwidth is not PL/pgSQL with plan_cache_mode=force_generic_plan")
 	}
 	f.exec(`SELECT paperboat.project_edge_bandwidth($1)`, "no-such-receipt")
-	if f.value(`SELECT count(*) FROM paperboat.resource_bandwidth_events WHERE operation_id='edge:no-such-receipt'`) != 0 {
+	if f.value(`SELECT count(*) FROM paperboat.bandwidth_events WHERE operation=paperboat.bandwidth_key('edge:no-such-receipt')`) != 0 {
 		t.Fatal("an unknown receipt projected a bandwidth event")
 	}
 }

@@ -8,8 +8,8 @@ import (
 // ResourceBandwidthWindow is how long workspace usage history is kept.
 const ResourceBandwidthWindow = 90 * 24 * time.Hour
 
-// ResourceBandwidthExactWindow is how long it is kept as the reports arrived. Older history is merged into one row per
-// hour, resource and path. A day more than the 7-day delivery window of an edge or native report, so a late replay of a
+// ResourceBandwidthExactWindow is how long it is kept as the reports arrived; older history is one row per hour
+// and path. A day more than the 7-day delivery window of an edge or native report, so a late replay of a
 // report finds its row and adds nothing.
 const ResourceBandwidthExactWindow = 8 * 24 * time.Hour
 
@@ -39,8 +39,8 @@ type Retention struct {
 	// AccountDeletionJobs: a finished (done or failed) provider job of an account deletion, the proof its cleanup ran.
 	AccountDeletionJobs time.Duration `json:"account_deletion_jobs"`
 	// UsageReceipts: edge usage receipts and the running totals (counters) of ended admissions, by age. A receipt only
-	// answers a replay of the same operation (the edge delivers a durable report up to accountingauthority.DeliveryWindow,
-	// 7 days, late), and a later one is never billed, so twice the delivery window is enough.
+	// answers a replay of the same operation, which the edge delivers up to accountingauthority.DeliveryWindow (7 days)
+	// late; a later one is never billed. A day more is enough.
 	UsageReceipts          time.Duration `json:"usage_receipts"`
 	TunnelLogs             time.Duration `json:"tunnel_logs"`
 	DecidedMachineRequests time.Duration `json:"decided_machine_requests"`
@@ -82,7 +82,7 @@ func defaultRetention() Retention {
 	return Retention{
 		ExpiredCredentials: time.Hour, IdempotencyRecords: day, FinishedOperations: 7 * day, EndedSessions: 30 * day, EndedPublications: 30 * day,
 		FinishedEnrollments: 7 * day, AbandonedEnrollments: 30 * day, AccountDeletionJobs: 90 * day,
-		UsageReceipts: 14 * day, TunnelLogs: 7 * day, DecidedMachineRequests: 90 * day, InboxRequests: 30 * day, StripeEvents: 30 * day,
+		UsageReceipts: 8 * day, TunnelLogs: 7 * day, DecidedMachineRequests: 90 * day, InboxRequests: 30 * day, StripeEvents: 30 * day,
 		SupersededMeshEntries: time.Hour, Recordings: 90 * day, NodeCapacityDaily: 90 * day, TrafficHourly: 8 * day, TrafficDaily: 400 * day, FleetDaily: 400 * day, EndedAnnouncements: 90 * day, DeletedTeams: 30 * day, SupportReportsPerAccount: 1000, Batch: 500, Budget: 20 * time.Second,
 	}
 }

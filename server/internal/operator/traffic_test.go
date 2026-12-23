@@ -103,9 +103,14 @@ func TestTrafficRollupSumsRetentionAndPagesOnPostgres(t *testing.T) {
 	// Direct: a cumulative minute counter (insert, then growth) counts once; a relay-mode event is not direct traffic.
 	hour := now.Truncate(time.Hour)
 	op := "native:tr" + stamp
-	exec(`INSERT INTO resource_bandwidth_events(operation_id,workspace_id,resource_kind,resource_id,resource_name,mode,hosting,upload_bytes,download_bytes,interval_start,interval_end) VALUES($1,'w','terminal','r','n','direct','none',100,50,$2,$2)`, op, hour)
-	exec(`UPDATE resource_bandwidth_events SET upload_bytes=160,download_bytes=80 WHERE operation_id=$1`, op)
-	exec(`INSERT INTO resource_bandwidth_events(operation_id,workspace_id,resource_kind,resource_id,resource_name,mode,hosting,upload_bytes,download_bytes,interval_start,interval_end) VALUES($1,'w','terminal','r','n','relay','managed',999,999,$2,$2)`, op+"r", hour)
+	record := func(op, mode, hosting string, up, down int64) {
+		t.Helper()
+		exec(`SELECT record_bandwidth($1,'w','terminal','r','n','','','',$2,$3,'','',$4,$5,$6,$6,NULL)`, op, mode, hosting, up, down, hour)
+	}
+	record(op, "direct", "none", 100, 50)
+	record(op, "direct", "none", 160, 80)
+	record(op, "direct", "none", 160, 80)
+	record(op+"r", "relay", "managed", 999, 999)
 	// Nodes: the first sample is the baseline, the second adds the difference; a self-hosted node is its own category.
 	sample := func(id, role string, in, out uint64, at time.Time) {
 		t.Helper()
