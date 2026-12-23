@@ -308,10 +308,14 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
 
 - **One New tunnel dialog.** On your own machine it makes a tunnel (with `expires_at` when it is for a while); on a machine
   somebody shares with you, where only the owner's machine could make one, a web app becomes a preview.
-- **Its Address field** is the subdomain (or the name under your domain) and the tunnel's name in one. The suffix shown is the
+- **Its Address field**, for a web app, is the subdomain (or the name under your domain) and the tunnel's name in one. The suffix shown is the
   `domain` of `GET …/subdomain-availability`, which also says whether the name is free; the console builds no address itself.
-- **TCP / UDP**: "Both" is one tunnel with `udp_origin` beside its TCP `origin`, on one public port. Where the plan has no public
-  ones, "Use privately" shows the machine's own address (`assigned_ip`) with the port: nothing is created.
+- **TCP / UDP**: "Both" is one tunnel with `udp_origin` beside its TCP `origin`, on one public port. Its address is
+  the region's name and the port, given by the server when it is created, so many tunnels share the host name
+  (`default_hostname` of `GET /v1/regions/own`). Address is asked only where the workspace has a domain that can stand in front. Anyone with the address can connect: private use needs no tunnel. Where the plan has no public
+  ports, the tab shows the machine's private address (`assigned_ip`, and the same x.y as 100.127.x.y on a phone) instead of a form.
+- **"Only me"** covers a private link and a Free workspace's public one, which is closed to everyone else too (`linkAudience`).
+  Choosing it always asks for `private`, so the link stays closed after an upgrade.
 - **Previews are created from the console**: `POST /v1/previews` with the browser session and a
   `foreground` owner (a fresh `console_<random>` session ID), which the server dispatches to the machine's
   daemon (`preview_launch`); the dialog polls `GET /v1/previews/{id}` until `ready`. `local_lease` sessions are only for

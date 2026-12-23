@@ -9,58 +9,55 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 
 /*
  * Who can open a tunnel. The server keeps an access mode and, for a browser, a list of people; the console offers the
- * five answers they add up to:
- *   private, nobody listed   only me: browsers and code sign in, and only the owner may
- *   private, with a list     the people in it as well
- *   public, browsers limited anyone's code gets through, a browser signs in: the Free plan's public link on a Paperboat
- *                            edge (server browseraccess, applyNavigationGate), or a public one with a list
- *   public                   anyone
- *   team                     set from pb or by the workspace's policy
+ * four answers they add up to:
+ *   private, or public with its people limited  only me, or the people I choose where somebody is listed
+ *   public                                      anyone
+ *   team                                        set from pb or by the workspace's policy
+ * People are limited on the Free plan's public link on a Paperboat edge (server browseraccess, applyNavigationGate) and on a
+ * public one with a list.
  */
 
 export type Mode = "public" | "private" | "team"
-export type Audience = "me" | "people" | "webhooks" | "anyone" | "team"
+export type Audience = "me" | "people" | "anyone" | "team"
 
-export const audiences: Record<Audience, { label: string; detail: string }> = {
-  me: { label: "Only me", detail: "Nobody else, from a browser or from code." },
+export const audiences: Record<Audience, { label: string; detail?: string }> = {
+  me: { label: "Only me" },
   people: { label: "People I choose", detail: "They sign in." },
-  webhooks: { label: "Only me, webhooks open", detail: "Anyone can call it from code. In a browser, only you." },
   anyone: { label: "Anyone with the link", detail: "Nobody signs in." },
   team: { label: "My team", detail: "Members sign in." },
 }
 
-/** Nobody signs in to a TCP or UDP address. A private TCP tunnel has none: only its owner's machines reach it, with pb. */
-export const portAudiences = {
+/** Nobody signs in to a TCP or UDP address. A private TCP tunnel, made with pb, has none: only its owner's machines reach it. */
+const portAudiences = {
   public: { label: "Anyone with the address", detail: "Nobody signs in." },
   private: { label: "Only me", detail: "From my machines, with pb." },
 }
 
-/** What a new link asks the server for. */
-export const modeOf = (audience: Audience): Mode =>
-  audience === "team" ? "team" : audience === "me" || audience === "people" ? "private" : "public"
+/** The access mode each answer asks the server for. */
+export const modeFor: Record<Audience, Mode> = { me: "private", people: "private", anyone: "public", team: "team" }
 
 /** What a workspace's default access mode means for a new link. */
 export const audienceOf = (mode: Mode, gated: boolean): Audience =>
-  mode === "team" ? "team" : mode === "private" ? "me" : gated ? "webhooks" : "anyone"
+  mode === "team" ? "team" : mode === "private" || gated ? "me" : "anyone"
 
 /** A resource the server marked signin_required_free (effective_access on read and list). */
 export const isGated = (resource: { effective_access?: string }) => resource.effective_access === "signin_required_free"
 
+const isPort = (link: Preview | Tunnel) => link.target?.scheme === "tcp" || link.target?.scheme === "udp"
+
 /** Who can open a link now. `allowed_viewers` is how many people its lists let in; without a list it is absent. */
 export const linkAudience = (link: Preview | Tunnel): Audience => {
-  if (link.access_mode === "private") return link.allowed_viewers ? "people" : "me"
-  if (link.access_mode === "public" && !isGated(link) && link.allowed_viewers !== undefined) return "webhooks"
-  return audienceOf(link.access_mode, isGated(link))
+  if (isPort(link)) return link.access_mode === "public" ? "anyone" : "me"
+  if (link.access_mode === "team") return "team"
+  if (link.access_mode === "public" && !isGated(link) && link.allowed_viewers === undefined) return "anyone"
+  return link.allowed_viewers ? "people" : "me"
 }
 
 /** The same in words, for the list and the link's page. */
-export function whoOpens(link: Preview | Tunnel): { label: string; detail: string } {
-  if (link.target?.scheme === "tcp" || link.target?.scheme === "udp")
+export function whoOpens(link: Preview | Tunnel): { label: string; detail?: string } {
+  if (isPort(link))
     return portAudiences[link.access_mode === "public" ? "public" : "private"]
-  const audience = linkAudience(link)
-  return audience === "webhooks" && link.allowed_viewers
-    ? { label: "People I choose, webhooks open", detail: "Anyone can call it from code. In a browser, only you and them." }
-    : audiences[audience]
+  return audiences[linkAudience(link)]
 }
 
 /** Who can open a link that has just been made, said plainly. */
@@ -68,7 +65,6 @@ export const whoCanOpen = (link: Preview | Tunnel) =>
   ({
     me: "Only you can open it, until you add people on its page.",
     people: "Only you and the people you added can open it.",
-    webhooks: "In a browser only you can open it, until you add people on its page. Anyone can call it from code.",
     anyone: "Anyone with the link can open it.",
     team: "Team members you give access can open it.",
   })[linkAudience(link)]
@@ -107,7 +103,6 @@ export function AudienceChoice({
   const offered: Audience[] = [
     "me",
     "people",
-    ...(gated || value === "webhooks" ? (["webhooks"] as const) : []),
     ...(gated ? [] : (["anyone"] as const)),
     ...(team || value === "team" ? (["team"] as const) : []),
   ]

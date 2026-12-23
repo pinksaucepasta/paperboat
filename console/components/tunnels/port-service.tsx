@@ -2,12 +2,15 @@
 
 import { WarningIcon } from "@phosphor-icons/react"
 import Link from "next/link"
-import { ApiError, useApiQuery, useWorkspace } from "@/lib/api"
+import { ApiError, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { billingQuery, formatCount } from "@/lib/billing"
 import { useQuery } from "@tanstack/react-query"
 import { ownRegionsQuery, tunnelAddress, type Tunnel, type TunnelRoute } from "@/lib/tunnels"
 import { Choice } from "@/components/choice"
+import { CopyRow } from "@/components/copy-button"
+import { FixedField } from "@/components/crumb-picker"
 import { LinkLive } from "@/components/tunnels/link-live"
+import { MachineChoice, PortInput, type usePort } from "@/components/tunnels/machine-choice"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { useShellState } from "@/lib/use-shell-state"
@@ -53,17 +56,14 @@ export function ServiceChoice({
   value,
   onChange,
   port,
-  open,
   privately,
 }: {
   value: Service
   onChange: (web: boolean) => void
   /** The local port, once typed. */
   port?: number
-  /** Whether anyone can reach a TCP or UDP service, which is what plans count. */
-  open: boolean
-  /** What the plan has no room for can be done without a tunnel, said in a few words. */
-  privately?: string
+  /** The plan has no public ports, and `PrivatePort` below says what works without them. */
+  privately?: boolean
 }) {
   const full = useFullPlan(value)
   const scanned = value !== "udp" && port ? scannedPorts[port] : undefined
@@ -79,14 +79,13 @@ export function ServiceChoice({
         <ToggleGroupItem value="port">TCP / UDP</ToggleGroupItem>
       </ToggleGroup>
       <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        {open && full !== undefined ? (
+        {privately ? (
+          "This works privately already. There is nothing to create."
+        ) : full !== undefined ? (
           <span className="text-foreground">
-            {full === 0
-              ? "Needs Pro or your own edge. "
-              : `All ${formatCount(full)} public TCP/UDP tunnels are in use. `}
-            {privately}
+            {full === 0 ? "Needs Pro or your own edge." : `All ${formatCount(full)} public TCP/UDP tunnels are in use.`}
           </span>
-        ) : open && scanned ? (
+        ) : scanned ? (
           <>
             <WarningIcon aria-hidden weight="fill" className="size-3.5 shrink-0 text-warning" />
             <span className="text-foreground">
@@ -102,37 +101,113 @@ export function ServiceChoice({
 }
 
 /** The ways to a public TCP or UDP address past the plan, instead of a button that cannot be pressed. */
-export function MorePorts({ children }: { children?: React.ReactNode }) {
+export function MorePorts() {
   return (
     <>
-      <div className="flex gap-2 *:flex-1 sm:contents">
-        <Button variant="secondary" size="lg" nativeButton={false} render={<Link href="/network/regions" />}>
-          Add an edge
-        </Button>
-        <Button variant={children ? "secondary" : "default"} size="lg" nativeButton={false} render={<Link href="/billing" />}>
-          Upgrade
-        </Button>
-      </div>
-      {children}
+      <Button variant="secondary" size="lg" nativeButton={false} render={<Link href="/network/regions" />}>
+        Add an edge
+      </Button>
+      <Button size="lg" nativeButton={false} render={<Link href="/billing" />}>
+        Upgrade
+      </Button>
     </>
   )
 }
 
-/** Which of the two a TCP or UDP service speaks, beside its port. */
-export function ProtocolChoice({
-  value,
-  onChange,
-  tcpOnly,
+/** The ports private access covers by itself (shared/policy DefaultPrivatePorts). */
+const privatePort = (port: number) => port === 80 || port === 443 || port >= 1024
+
+/**
+ * What the Free plan has in place of a public port: the address each machine has for its owner's other computers, on which
+ * every TCP and UDP port answers already (cli/internal/machineloopback). There is no tunnel, so nothing is asked or made.
+ */
+export function PrivatePort({
+  machine,
+  setMachine,
+  mine,
+  port,
 }: {
-  value: Service
-  onChange: (value: Service) => void
-  /** Only its owner opens it, which UDP cannot do. */
-  tcpOnly?: boolean
+  machine?: Machine
+  setMachine: (machine: Machine) => void
+  mine: (machine: Machine) => boolean
+  port: ReturnType<typeof usePort>
 }) {
+  const usable = (each: Machine) => each.online && mine(each) && Boolean(each.assigned_ip)
+  const ip = machine && usable(machine) && port.value && privatePort(port.value) ? machine.assigned_ip : undefined
+  const link = "text-foreground underline underline-offset-4"
+  return (
+    <>
+      <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-3">
+        <Field className="min-w-0 gap-1.5">
+          <FieldLabel>Machine</FieldLabel>
+          <MachineChoice
+            value={machine}
+            onChange={setMachine}
+            usable={usable}
+            why={(each) => (each.online && !mine(each) ? "Not yours" : undefined)}
+          />
+        </Field>
+        <Field className="gap-1.5">
+          <FieldLabel htmlFor="tunnel-port">Port</FieldLabel>
+          <PortInput port={port} placeholder={examplePorts.both} />
+        </Field>
+      </div>
+      {ip ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <PrivateAddress label="On your computers" value={`${ip}:${port.value}`} note="With pb, TCP or UDP." />
+          {/* The app's VPN shows a machine's 127.100.x.y as 100.127.x.y (cli/mobile/machines.go, deviceAddress). */}
+          <PrivateAddress
+            label="On your phone"
+            value={`${ip.replace(/^127\.100\./, "100.127.")}:${port.value}`}
+            note="With the app’s VPN on."
+          />
+        </div>
+      ) : (
+        <Field className="min-w-0 gap-1.5">
+          <FieldLabel>Address</FieldLabel>
+          <FixedField>
+            {machine && !usable(machine)
+              ? `${machine.alias} is ${machine.online ? "not reachable privately" : "offline"}`
+              : port.value
+                ? "Private access starts at port 1024"
+                : port.text
+                  ? "Use a port from 1 to 65535"
+                  : "Type the port"}
+          </FixedField>
+          <p className="text-xs text-muted-foreground">For your computers with pb, and your phone.</p>
+        </Field>
+      )}
+      <p className="border-t border-divider pt-4 text-sm text-muted-foreground">
+        To open it to anyone, get{" "}
+        <Link href="/billing" className={link}>
+          Pro
+        </Link>{" "}
+        or{" "}
+        <Link href="/network/regions" className={link}>
+          your own edge
+        </Link>
+        .
+      </p>
+    </>
+  )
+}
+
+const PrivateAddress = ({ label, value, note }: { label: string; value: string; note: string }) => (
+  <Field className="min-w-0 gap-1.5">
+    <FieldLabel>{label}</FieldLabel>
+    <CopyRow
+      value={value}
+      className="h-7 border border-input bg-input/20 px-2 py-0 font-mono text-sm md:text-xs/relaxed dark:bg-input/30"
+    />
+    <p className="text-xs text-muted-foreground">{note}</p>
+  </Field>
+)
+
+/** Which of the two a TCP or UDP service speaks, beside its port. */
+export function ProtocolChoice({ value, onChange }: { value: Service; onChange: (value: Service) => void }) {
   const options = (["both", "tcp", "udp"] as const).map((each) => ({
     value: each,
     label: each === "both" ? "Both" : serviceNames[each],
-    ...(tcpOnly && each !== "tcp" && { disabled: true, detail: "Open to anyone." }),
   }))
   return (
     <Field className="gap-1.5">
@@ -143,15 +218,20 @@ export function ProtocolChoice({
 }
 
 /**
- * Where a public TCP or UDP address enters. Paperboat chooses among its own edges, so it is asked only of a workspace with
- * several regions of its own: `ownEdges` keeps every other one from asking the server.
+ * Where a public TCP or UDP address enters, and the host name it gets there. Paperboat chooses among its own edges, so the
+ * region is asked only of a workspace with several of its own. `on` keeps a web tunnel from asking the server.
  */
-export function useRegion(name: string, ownEdges: boolean) {
+export function useRegion(name: string, on: boolean) {
   const workspace = useWorkspace()?.id ?? ""
-  const regions = useQuery({ ...ownRegionsQuery(workspace), enabled: ownEdges && Boolean(workspace) }).data ?? []
+  const { regions = [], default_hostname } = useQuery({ ...ownRegionsQuery(workspace), enabled: on && Boolean(workspace) }).data ?? {}
   const [chosen, choose] = useShellState<string | undefined>(`tunnels/port-service.tsx:region:${name}`, undefined)
-  const several = ownEdges && regions.length > 1
-  return { regions: several ? regions : [], chosen: several ? chosen : undefined, choose }
+  const several = on && regions.length > 1
+  return {
+    regions: several ? regions : [],
+    chosen: several ? chosen : undefined,
+    choose,
+    hostname: (several && regions.find((each) => each.id === chosen)?.hostname) || (default_hostname ?? ""),
+  }
 }
 
 export function RegionChoice({ region }: { region: ReturnType<typeof useRegion> }) {

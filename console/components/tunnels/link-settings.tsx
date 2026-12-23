@@ -4,15 +4,13 @@ import { useQuery } from "@tanstack/react-query"
 import { clientConfigQuery, meQuery, useApiQuery, useMachines, useWorkspace, type Machine } from "@/lib/api"
 import { newSubdomainQuery, wellFormedSubdomain } from "@/lib/tunnels"
 import { useSettled } from "@/lib/use-settled"
-import { usableDomains, workspaceDomainsQuery } from "@/lib/workspace-domains"
+import { usableDomains, workspaceDomainsQuery, type WorkspaceDomain } from "@/lib/workspace-domains"
 import { Choice } from "@/components/choice"
-import { FixedField } from "@/components/crumb-picker"
 import { AddressInput, hostnameOf, type Address } from "@/components/domains/hostname-input"
-import { AudienceChoice, audienceOf, modeOf, portAudiences, useBrowserGated, type Audience } from "@/components/tunnels/free-browser-gate"
-import { canPreview, MachineChoice, usePort } from "@/components/tunnels/machine-choice"
+import { AudienceChoice, audienceOf, modeFor, useBrowserGated, type Audience } from "@/components/tunnels/free-browser-gate"
+import { canPreview, MachineChoice, PortInput, usePort } from "@/components/tunnels/machine-choice"
 import { examplePorts, likelyProtocol, ProtocolChoice, RegionChoice, ServiceChoice, useFullPlan, useRegion, type Service } from "@/components/tunnels/port-service"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
 import { useShellState } from "@/lib/use-shell-state"
 import { cn } from "@/lib/utils"
 
@@ -62,16 +60,15 @@ export function useLinkSettings(machine?: Machine) {
   const defaultAccess = workspace?.default_access[`${kind}s`] ?? "private"
   const gated = useBrowserGated()
   const audience = chosenAccess ?? audienceOf(defaultAccess, gated)
-  // Nobody signs in to a UDP service; TCP is open to anyone, or private to its owner.
-  const access = service === "udp" || service === "both" ? "public" : service === "tcp" && audience === "team" ? "private" : modeOf(audience)
-  /** Opened with pb, at no address. */
-  const unreachable = service === "tcp" && access === "private"
-  const ours = useOurDomain(service)
-  const region = useRegion("new", service !== "web" && access === "public" && !ours)
-  const checked = useAddress(address, { service, ours, fixed: kind === "preview", off: unreachable })
+  // Nobody signs in to a TCP or UDP address. Private use needs no tunnel.
+  const access = service === "web" ? modeFor[audience] : "public"
+  const ours = useOurDomain()
+  const region = useRegion("new", service !== "web")
+  const domains = useApiQuery({ ...workspaceDomainsQuery(workspace?.id ?? ""), enabled: Boolean(workspace) }).data
+  const checked = useAddress(address, { service, ours, domains, fixed: kind === "preview" })
   const problem = machines.data && me ? machineProblem(machines.data, target, service, mine) : undefined
   const portProblem = port.value ? undefined : port.text ? "Use 1 to 65535" : "Enter a port"
-  const full = useFullPlan(service) !== undefined && access === "public"
+  const full = useFullPlan(service) !== undefined
   return {
     kind,
     mine,
@@ -95,16 +92,12 @@ export function useLinkSettings(machine?: Machine) {
     gated,
     setAccess,
     team: defaultAccess === "team",
-    unreachable,
     ours,
+    /** On our domain a port's address has nothing to choose, so it is asked only where a domain of yours could stand in. */
+    asksAddress: service === "web" || usableDomains(domains).length > 0,
     region,
     /** The plan has no room for a public address. */
     full,
-    /** Where the service answers already, for its owner's machines and phone: no tunnel, no plan. */
-    privateAddress:
-      full && target && usable(target) && target.assigned_ip && privatePort(port.value)
-        ? `${target.assigned_ip}:${port.value || ""}`
-        : undefined,
     address,
     setAddress,
     ...checked,
@@ -117,15 +110,10 @@ export function useLinkSettings(machine?: Machine) {
   }
 }
 
-/** The ports private access covers by itself (shared/policy DefaultPrivatePorts); none typed yet counts as one of them. */
-const privatePort = (port: number) => !port || port === 80 || port === 443 || port >= 1024
-
-const protocolOf = (service: Service) => (service === "web" ? "http" : service === "udp" ? "udp" : "tcp")
-
-/** What the server puts a new tunnel's name under; none for a workspace on its own edges, which serve only its own domains. */
-function useOurDomain(service: Service) {
+/** What the server puts a new web tunnel's name under; none for a workspace on its own edges, which serve only its own domains. */
+function useOurDomain() {
   const workspace = useWorkspace()?.id ?? ""
-  const answer = useQuery({ ...newSubdomainQuery(workspace, "", protocolOf(service)), enabled: Boolean(workspace) }).data
+  const answer = useQuery({ ...newSubdomainQuery(workspace, ""), enabled: Boolean(workspace) }).data
   const usual = useApiQuery(clientConfigQuery).data?.tunnel_base_domain
   return answer ? answer.domain : usual
 }
@@ -138,28 +126,28 @@ const nameRules = "Use 3 to 63 lowercase letters, numbers and dashes."
  */
 function useAddress(
   { name, domain }: Address,
-  { service, ours, fixed, off }: { service: Service; ours?: string; fixed: boolean; off: boolean },
+  { service, ours, domains, fixed }: { service: Service; ours?: string; domains?: WorkspaceDomain[]; fixed: boolean },
 ) {
   const workspace = useWorkspace()?.id ?? ""
-  const domains = useApiQuery({ ...workspaceDomainsQuery(workspace), enabled: Boolean(workspace) }).data
-  const own = domain || (ours ? "" : (usableDomains(domains)[0] ?? ""))
-  const subdomain = !off && !own && !fixed ? name : ""
+  const web = service === "web"
+  const own = domain || (ours || !web ? "" : (usableDomains(domains)[0] ?? ""))
+  const subdomain = web && !own && !fixed ? name : ""
   const settled = useSettled(subdomain)
   const wellFormed = wellFormedSubdomain(subdomain)
   const check = useQuery({
-    ...newSubdomainQuery(workspace, settled, protocolOf(service)),
+    ...newSubdomainQuery(workspace, settled),
     enabled: Boolean(workspace) && settled === subdomain && wellFormed,
   })
   const [random] = useShellState("tunnels/new-tunnel.tsx:random", randomName)
-  if (off) return {}
   if (own) {
     const problem = !name || /^(@|[a-z0-9]([a-z0-9-]*[a-z0-9])?)$/.test(name) ? undefined : "Use letters, numbers and dashes."
     const hostname = hostnameOf({ name: name || random, domain: own })
     const taken = domains?.some((each) =>
       each.used_by.some((use) => use.hostname === hostname && use.certificate_state !== "not_applicable"),
     )
-    return { hostname, addressProblem: problem, addressNote: taken && !problem ? `Another tunnel uses ${hostname}.` : name ? (service === "web" ? "HTTPS is included." : "The port is added.") : undefined }
+    return { hostname, addressProblem: problem, addressNote: taken && !problem ? `Another tunnel uses ${hostname}.` : web ? (name ? "HTTPS is included." : undefined) : `${hostname}:<port>` }
   }
+  if (!web) return {}
   if (!ours && domains) return { addressProblem: "Your own edges need a domain of yours. Add one first." }
   if (fixed) return { addressNote: "On your own machines you can choose the name." }
   if (!subdomain) return {}
@@ -192,15 +180,15 @@ function machineProblem(
 }
 
 export function LinkSettings({ settings }: { settings: ReturnType<typeof useLinkSettings> }) {
-  const { kind, port, portProblem, service, access } = settings
+  const { kind, port, portProblem, service } = settings
+  // Always a line for a web app, so nothing below it moves while a name is typed.
+  const note = settings.addressProblem ?? settings.addressNote ?? (service === "web" ? "Leave it empty for a random name." : undefined)
   return (
     <>
       <ServiceChoice
         value={service}
         onChange={settings.setWeb}
         port={port.value}
-        open={service !== "web" && access === "public"}
-        privately={privatePort(port.value) ? "Private use is free." : "Private use starts at port 1024."}
       />
       <div className="flex flex-col gap-1.5">
         <div className={cn("grid gap-3", service === "web" ? "grid-cols-[minmax(0,1fr)_6rem]" : "grid-cols-[minmax(0,1fr)_5rem_6rem]")}>
@@ -216,25 +204,15 @@ export function LinkSettings({ settings }: { settings: ReturnType<typeof useLink
           {service !== "web" && <ProtocolChoice value={service} onChange={settings.setProtocol} />}
           <Field className="gap-1.5" data-invalid={Boolean(portProblem)}>
             <FieldLabel htmlFor="tunnel-port">Port</FieldLabel>
-            <Input
-              id="tunnel-port"
-              autoFocus
-              inputMode="numeric"
-              autoComplete="off"
-              placeholder={examplePorts[service]}
-              value={port.text}
-              onChange={(event) => port.set(event.target.value)}
-              aria-invalid={Boolean(portProblem)}
-              className="font-mono"
-            />
+            <PortInput port={port} placeholder={examplePorts[service]} invalid={Boolean(portProblem)} />
             {portProblem && <FieldError>{portProblem}</FieldError>}
           </Field>
         </div>
         {settings.problem && <p className="text-xs text-muted-foreground">{settings.problem}</p>}
       </div>
-      <Field className="gap-1.5">
-        <FieldLabel>Who can open it</FieldLabel>
-        {service === "web" ? (
+      {service === "web" && (
+        <Field className="gap-1.5">
+          <FieldLabel>Who can open it</FieldLabel>
           <AudienceChoice
             field
             name="new-tunnel"
@@ -243,51 +221,32 @@ export function LinkSettings({ settings }: { settings: ReturnType<typeof useLink
             onChange={settings.setAccess}
             team={settings.team}
           />
-        ) : (
-          <Choice
-            field
-            name="new-tunnel-port"
-            title="Who can open it"
-            value={access}
-            options={(["public", "private"] as const).map((mode) => ({
-              value: mode,
-              ...portAudiences[mode],
-              ...(mode === "private" && service !== "tcp" && { disabled: true, detail: "With TCP alone: UDP is open to anyone." }),
-            }))}
-            onChange={(next) => settings.setAccess(next === "public" ? "anyone" : "me")}
-          />
-        )}
-      </Field>
-      <Field className="min-w-0 gap-1.5" data-invalid={Boolean(settings.addressProblem)}>
-        <FieldLabel htmlFor="tunnel-address">Address</FieldLabel>
-        {settings.unreachable ? (
-          <FixedField>None, opened with pb</FixedField>
-        ) : (
+        </Field>
+      )}
+      {settings.asksAddress && (
+        <Field className="min-w-0 gap-1.5" data-invalid={Boolean(settings.addressProblem)}>
+          <FieldLabel htmlFor="tunnel-address">Address</FieldLabel>
           <AddressInput
             id="tunnel-address"
             value={settings.address}
             onChange={settings.setAddress}
             ours={settings.ours}
+            given={service === "web" ? undefined : settings.region.hostname}
             fixed={kind === "preview" ? "" : undefined}
             invalid={Boolean(settings.addressProblem)}
-            describedBy="tunnel-address-note"
+            describedBy={note && "tunnel-address-note"}
           />
-        )}
-        {/* Always one line, so nothing below it moves. */}
-        <p
-          id="tunnel-address-note"
-          role="status"
-          className={cn("text-xs text-muted-foreground", settings.addressProblem && "text-destructive")}
-        >
-          {settings.addressProblem ??
-            settings.addressNote ??
-            (settings.unreachable
-              ? `Open it with pb access tunnel ${madeUpName(settings.target?.alias ?? "", port.value || Number(examplePorts.tcp))}`
-              : service === "web"
-                ? "Leave it empty for a random name."
-                : "Leave it empty for a random name. The port is added.")}
-        </p>
-      </Field>
+          {note && (
+            <p
+              id="tunnel-address-note"
+              role="status"
+              className={cn("text-xs break-all text-muted-foreground", settings.addressProblem && "break-normal text-destructive")}
+            >
+              {note}
+            </p>
+          )}
+        </Field>
+      )}
       <div className="flex flex-col gap-1.5">
         <div className={cn("grid gap-3", settings.region.regions.length > 0 && "grid-cols-2")}>
           <Field className="min-w-0 gap-1.5">

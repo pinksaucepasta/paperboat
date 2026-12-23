@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils"
 import { fieldBox, FieldValue, pickerOption } from "@/components/crumb-picker"
 import { StatusDot } from "@/components/machine-status"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
+import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 
 /** A machine can run tunnels when it's online and its Paperboat service offers them. */
@@ -88,4 +89,21 @@ export function usePort(initial = "") {
   const [text, setText] = useState(initial)
   const valid = /^\d{1,5}$/.test(text) && Number(text) > 0 && Number(text) < 65536
   return { text, set: (next: string) => setText(next.replace(/\D/g, "").slice(0, 5)), value: valid ? Number(text) : 0 }
+}
+
+/** The box a port is typed in. */
+export function PortInput({ port, placeholder, invalid }: { port: ReturnType<typeof usePort>; placeholder: string; invalid?: boolean }) {
+  return (
+    <Input
+      id="tunnel-port"
+      autoFocus
+      inputMode="numeric"
+      autoComplete="off"
+      placeholder={placeholder}
+      value={port.text}
+      onChange={(event) => port.set(event.target.value)}
+      aria-invalid={Boolean(invalid)}
+      className="font-mono"
+    />
+  )
 }

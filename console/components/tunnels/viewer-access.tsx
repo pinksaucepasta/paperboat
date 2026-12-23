@@ -170,7 +170,7 @@ function ViewerForm({
         {limited && (
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <p className="min-w-0 flex-1 text-muted-foreground">
-              Only you and the people listed here can open it in a browser. APIs and webhooks pass.
+              Only you and the people listed here can open it.
             </p>
             {!gated && (
               <Button variant="secondary" onClick={() => setConfirmOpen(true)} disabled={save.isPending}>
@@ -188,9 +188,9 @@ function ViewerForm({
           onChange={setDraft}
           hint={
             open && gated
-              ? "Add people to let them open it in a browser too. APIs and webhooks pass without signing in."
+              ? "Add people to let them open it too."
               : open
-              ? "Add people so only you and they can open it in a browser. APIs and webhooks keep passing."
+              ? "Add people so only you and they can open it."
               : teamOwned && !publicResource
                 ? "They sign in with a verified email, and also need the team’s access. You can always open it."
                 : publicResource

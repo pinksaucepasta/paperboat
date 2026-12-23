@@ -17,7 +17,7 @@ import {
   audiences,
   isGated,
   linkAudience,
-  modeOf,
+  modeFor,
   useBrowserGated,
   whoOpens,
   type Audience,
@@ -60,12 +60,6 @@ function warning(to: Audience, link: Preview | Tunnel): { title: string; text: s
       text: `Anyone with ${host} can reach it without signing in. Only the app’s own login protects it.`,
       action: "Open to anyone",
     }
-  if (to === "webhooks" && link.access_mode !== "public")
-    return {
-      title: `Open ${name} to webhooks?`,
-      text: `Anyone can call ${host} from code without signing in. In a browser, only you and the people you add can open it.`,
-      action: "Open to webhooks",
-    }
   if (to === "me" && link.allowed_viewers)
     return {
       title: "Only you?",
@@ -88,7 +82,7 @@ export function AccessValue({ link }: { link: Preview | Tunnel }) {
   const audience = current === "me" && inviting ? "people" : current
   const save = useMutation({
     mutationFn: async (to: Audience) => {
-      const access_mode = modeOf(to)
+      const access_mode = modeFor[to]
       if (access_mode !== link.access_mode)
         await (link.kind === "tunnel" ? patchTunnel(link, { access_mode }) : patchPreview(link.id, access_mode))
       if (to === "me") await setLists(queryClient, link, "owner")

@@ -112,7 +112,7 @@ export function OnMachine({ id }: { id: string }) {
 }
 
 /** The current answer to "who can open it", with what it means beside it; `choice` makes it changeable. */
-export function AudienceRow({ label, detail, choice }: { label: string; detail: string; choice?: ReactNode }) {
+export function AudienceRow({ label, detail, choice }: { label: string; detail?: string; choice?: ReactNode }) {
   return (
     <div className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-divider py-3 text-sm">
       {choice ?? <span className="font-medium">{label}</span>}

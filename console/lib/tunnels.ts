@@ -331,25 +331,27 @@ export const subdomainAvailabilityQuery = (id: string, subdomain: string) =>
  * The same for a tunnel about to be made in the workspace, and the domain its address will be under; an empty name asks
  * only for that.
  */
-export const newSubdomainQuery = (workspace: string, subdomain: string, protocol: "http" | "tcp" | "udp") =>
+export const newSubdomainQuery = (workspace: string, subdomain: string) =>
   queryOptions({
-    queryKey: ["tunnels", "subdomain", workspace, protocol, subdomain] as const,
+    queryKey: ["tunnels", "subdomain", workspace, subdomain] as const,
     queryFn: ({ signal }) =>
       api<Data<"/v1/tunnels/subdomain-availability">>(
-        `tunnels/subdomain-availability?${new URLSearchParams({ subdomain, workspace, protocol })}`,
+        `tunnels/subdomain-availability?${new URLSearchParams({ subdomain, workspace, protocol: "http" })}`,
         { signal },
       ),
     retry: false,
     staleTime: 10_000,
   })
 
-/** Your own regions, for a workspace that serves its tunnels on its own edges; none otherwise. */
+/** Your own regions, none for a workspace on Paperboat's edges; `default_hostname` is where a port enters unless one is chosen. */
 export const ownRegionsQuery = (workspace: string) =>
   queryOptions({
     queryKey: ["tunnels", "regions", workspace] as const,
     queryFn: ({ signal }) =>
-      api<{ regions: { id: string; name: string; online: boolean; primary: boolean }[] }>(`regions/own?workspace=${encodeURIComponent(workspace)}`, { signal }),
-    select: (answer) => answer.regions,
+      api<{ default_hostname?: string; regions: { id: string; name: string; hostname?: string; online: boolean; primary: boolean }[] }>(
+        `regions/own?workspace=${encodeURIComponent(workspace)}`,
+        { signal },
+      ),
   })
 
 /** Whether a name can start an address: the server's rules, said before asking it. */

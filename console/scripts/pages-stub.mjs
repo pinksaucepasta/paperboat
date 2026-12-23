@@ -237,15 +237,14 @@ const tunnels = [
     target: { scheme: "tcp", address: "localhost:25565" },
     route_count: 2,
     protocols: ["tcp", "udp"],
-    region: { id: "reg_ams", name: "Amsterdam", online: true },
+    region: { id: "reg_eu", name: "Europe", online: true },
   }),
   tunnel("t6", "factorio", {
-    stable_endpoint: "still-brook-2210.ports.tunnel.example.test:24999",
+    stable_endpoint: "eu.tunnel.example.test:24999",
     created_by_host_id: "m3",
     target: { scheme: "udp", address: "localhost:34197" },
     protocols: ["udp"],
-    summary_code: "region_down",
-    region: { id: "reg_nyc", name: "New York", online: false },
+    region: { id: "reg_eu", name: "Europe", online: true },
   }),
 ]
 const route = (id, host, over = {}) =>
@@ -277,7 +276,7 @@ const routes = [
   ...["tcp", "udp"].map((protocol) =>
     route(
       `r5_${protocol}`,
-      { type: "managed_exact", hostname: "calm-river-4821.tunnel.example.test" },
+      { type: "managed_exact", hostname: "eu.tunnel.example.test" },
       {
         tunnel_id: "tunnel_t5",
         name: protocol,
@@ -1136,7 +1135,7 @@ function answer(path, url, scenario, wrote) {
                 records: state.portNames.map((name) => ({
                   name,
                   type: "CNAME",
-                  value: "calm-river-4821.tunnel.example.test",
+                  value: "eu.tunnel.example.test",
                   purpose: "port_routing",
                   required: true,
                   record_status: "missing",
@@ -1336,10 +1335,11 @@ function answer(path, url, scenario, wrote) {
     )
   if (path === "regions/own")
     return {
+      default_hostname: scenario === "own" ? "ams.edge.example.test" : "eu.tunnel.example.test",
       regions: scenario !== "own" ? [] : [
-        { id: "reg_ams", name: "Amsterdam", online: true, primary: true },
-        { id: "reg_del", name: "Delhi", online: true, primary: false },
-        { id: "reg_nyc", name: "New York", online: false, primary: false },
+        { id: "reg_ams", name: "Amsterdam", hostname: "ams.edge.example.test", online: true, primary: true },
+        { id: "reg_del", name: "Delhi", hostname: "del.edge.example.test", online: true, primary: false },
+        { id: "reg_nyc", name: "New York", hostname: "nyc.edge.example.test", online: false, primary: false },
       ],
     }
   if ((m = path.match(/^tunnels\/(?:[^/]+\/)?subdomain-availability$/))) {
@@ -1347,8 +1347,8 @@ function answer(path, url, scenario, wrote) {
     const taken = [...tunnels, ...state.previews].some((row) =>
       (row.stable_endpoint ?? row.endpoint).replace("https://", "").startsWith(`${subdomain}.`),
     )
-    // A name alone is asked for with the domain a new tunnel's address will be under; ports have a suffix of their own.
-    const fresh = path === "tunnels/subdomain-availability" && scenario !== "own" && { domain: `${url.searchParams.get("protocol") === "http" ? "" : "ports."}tunnel.example.test` }
+    // A name alone is asked for with the domain a new tunnel's address will be under.
+    const fresh = path === "tunnels/subdomain-availability" && scenario !== "own" && { domain: "tunnel.example.test" }
     if (subdomain === "") return { subdomain, available: true, ...fresh }
     if (subdomain === "www") return { subdomain, available: false, reason: "reserved", message: "This name is reserved.", ...fresh }
     if (taken) return { subdomain, available: false, reason: "taken", message: "This name is already taken.", ...fresh }
@@ -1544,7 +1544,8 @@ function change(method, path, body) {
       }
     const scheme = body.origin.scheme
     const udp = scheme === "udp"
-    const host = `${body.subdomain ?? "calm-river-4821"}.tunnel.example.test`
+    // Every port of a region is under the region's one name.
+    const host = `${scheme === "http" ? (body.subdomain ?? "calm-river-4821") : "eu"}.tunnel.example.test`
     if ((udp || body.udp_origin) && body.origin.address.endsWith(":53") && !body.origin.acknowledge_abuse_risk)
       return {
         refused: 409,

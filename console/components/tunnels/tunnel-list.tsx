@@ -20,7 +20,7 @@ import { useCurrentMachine } from "@/components/machine-shell"
 import { RememberedEmpty } from "@/components/remembered-empty"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { TableRowsSkeleton } from "@/components/skeletons"
-import { whoOpens } from "@/components/tunnels/free-browser-gate"
+import { linkAudience, whoOpens } from "@/components/tunnels/free-browser-gate"
 import { NewTunnelDialog } from "@/components/tunnels/new-tunnel"
 import { usePreviewActions } from "@/components/tunnels/preview-actions"
 import { useTunnelActions } from "@/components/tunnels/tunnel-actions"
@@ -348,9 +348,9 @@ function Row({
                     {type}
                   </Badge>
                 )}
-                {link.access_mode !== "public" && (
+                {(open || address) && linkAudience(link) !== "anyone" && (
                   <Badge variant="outline" className="font-normal text-muted-foreground trim-cap min-[1400px]:hidden">
-                    {link.access_mode === "team" ? "Team" : "Private"}
+                    {whoOpens(link).label}
                   </Badge>
                 )}
               </span>

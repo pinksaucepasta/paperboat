@@ -47,7 +47,7 @@ import {
 import { FixedField } from "@/components/crumb-picker"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { RowMenus, type Entry } from "@/components/row-menus"
-import { BindingDns } from "@/components/domains/dns-records"
+import { BindingDns, PortDnsRecord } from "@/components/domains/dns-records"
 import { AddressInput, hostnameOf, splitHostname, type Address } from "@/components/domains/hostname-input"
 import { Section } from "@/components/section"
 import { Badge } from "@/components/ui/badge"
@@ -121,6 +121,10 @@ export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
   const bindingFor = (route: TunnelRoute) =>
     domains.data?.find((domain) => domain.route_id === route.id && domain.hostname === route.host_match.hostname)
 
+  // A port's name needs a record of its own, one for its TCP and UDP together: the domain's wildcard leads to every edge.
+  const ports = new Set(routes.data?.filter(publicPort).map((route) => route.id))
+  const portNames = new Set(domains.data?.filter((domain) => ports.has(domain.route_id)).map((domain) => domain.hostname))
+
   return (
     <Section
       title="Public hostnames"
@@ -152,6 +156,11 @@ export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
               .map((domain) => <HostnameRow key={domain.id} route={route} domain={domain} tunnel={tunnel} managed={managed} alias />),
           ])
       )}
+      <div className="flex flex-col gap-2 pt-3 empty:hidden">
+        {[...portNames].map((hostname) => (
+          <PortDnsRecord key={hostname} hostname={hostname} />
+        ))}
+      </div>
       {adding && <HostnameDialog tunnel={tunnel} managed={managed} onClose={() => setAdding(false)} />}
     </Section>
   )
@@ -343,8 +352,9 @@ function HostnameDialog({
     route ? serviceText(route.origin) : "",
   )
 
-  const web = wantsWeb || tunnel.access_mode === "team" // a team opens web apps only
-  const unreachable = !web && tunnel.access_mode !== "public" // opened with pb
+  const ports = tunnel.access_mode === "public" // anyone reaches a TCP or UDP address
+  const web = route ? route.protocol === "http" : wantsWeb || !ports
+  const unreachable = route?.protocol === "tcp_private" // made with pb and opened with it
   const kind: Service = web
     ? "web"
     : unreachable
@@ -407,7 +417,7 @@ function HostnameDialog({
       }
       const made: string[] = []
       try {
-        for (const protocol of web ? (["http"] as const) : unreachable ? (["tcp_private"] as const) : kind === "both" ? (["tcp", "udp"] as const) : [kind as "tcp" | "udp"]) {
+        for (const protocol of web ? (["http"] as const) : kind === "both" ? (["tcp", "udp"] as const) : [kind as "tcp" | "udp"]) {
           made.push(await createRoute(tunnel.id, input(protocol)))
           if (own) await addDomain(tunnel.id, domain, made.at(-1)!)
         }
@@ -439,12 +449,11 @@ function HostnameDialog({
             if (ready) save.mutate({ service, acknowledge: confirming })
           }}
         >
-          {!route && tunnel.access_mode !== "team" && (
+          {!route && ports && (
             <ServiceChoice
               value={kind}
               onChange={setWeb}
               port={Number(origin?.address.split(":").pop())}
-              open={!web && !unreachable}
             />
           )}
           <Field className="min-w-0 gap-1.5" data-invalid={Boolean(address.name && problems.domain)}>
@@ -519,7 +528,7 @@ function HostnameDialog({
               <p className="text-xs text-muted-foreground">On the tunnel’s machine. A port works too.</p>
             )}
           </Field>
-            {!web && !route && <ProtocolChoice value={kind} onChange={setProtocol} tcpOnly={unreachable} />}
+            {!web && !route && <ProtocolChoice value={kind} onChange={setProtocol} />}
           </div>
           {save.isError &&
             (isLimitReached(save.error) ? (

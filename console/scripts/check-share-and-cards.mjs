@@ -98,7 +98,7 @@ await Promise.all([
     pass("Machine, Who can open it and Ends are three boxes of one height", boxes.length === 3 && new Set(boxes).size === 1, boxes.join(" | "))
     await who.click()
     const offered = await page.getByRole("menuitemradio").allInnerTexts()
-    pass("on Free a browser signs in and code passes: no link for anyone, and what Pro adds", offered.some((one) => /webhooks open/.test(one)) && !offered.some((one) => /^Anyone/.test(one)) && (await page.getByRole("menuitem", { name: /Anyone with the link.*Upgrade/s }).count()) === 1, offered.join(" | "))
+    pass("on Free: one Only me, no link for anyone, and what Pro adds", offered.filter((one) => /^Only me/.test(one)).length === 1 && !offered.some((one) => /^Anyone/.test(one)) && (await page.getByRole("menuitem", { name: /Anyone with the link.*Upgrade/s }).count()) === 1, offered.join(" | "))
     await page.getByRole("menuitemradio", { name: /^People I choose/ }).click()
     await dialog.getByRole("button", { name: "Who can open it: People I choose" }).waitFor()
     await dialog.getByRole("button", { name: /^Ends/ }).click()

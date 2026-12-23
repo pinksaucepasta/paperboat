@@ -166,7 +166,9 @@ function DefaultAccessRow({ text, onChange }: { text?: string; onChange?: (text:
   const gated = useBrowserGated()
   const file = text === undefined ? undefined : parsePolicy(text)
   const { previews = "public", tunnels = "public" } = file?.default_access ?? {}
-  const options = (["private", "public", "team"] as const).map((mode) => ({ value: mode, ...audiences[audienceOf(mode, gated)] }))
+  // Where the plan limits browsers, private and public are both "Only me": the one the file has is offered.
+  const modes = gated ? ([tunnels === "private" ? "private" : "public", "team"] as const) : (["private", "public", "team"] as const)
+  const options = modes.map((mode) => ({ value: mode, ...audiences[audienceOf(mode, gated)] }))
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm" data-default-access>
       <span className="text-muted-foreground">Who can open a new tunnel, unless its creator chooses</span>

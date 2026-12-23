@@ -14,7 +14,7 @@ import { useShellState } from "@/lib/use-shell-state"
 import { alsoAt, LinkSettings, madeUpName, useLinkSettings } from "@/components/tunnels/link-settings"
 import { LinkLive } from "@/components/tunnels/link-live"
 import { Starting } from "@/components/tunnels/starting"
-import { MorePorts, needsConfirmation, PortLive, serviceName, type Service } from "@/components/tunnels/port-service"
+import { MorePorts, needsConfirmation, PortLive, PrivatePort, ServiceChoice, serviceName, useFullPlan, type Service } from "@/components/tunnels/port-service"
 import { PortDnsRecord } from "@/components/domains/dns-records"
 import { isLimitReached, LimitReached } from "@/components/limit-reached"
 import { ErrorMessage } from "@/components/error-reference"
@@ -44,7 +44,8 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
   const settings = useLinkSettings(machine)
   const { kind, target, port, service, access, hours, subdomain, hostname } = settings
 
-  const [privately, setPrivately] = useShellState("tunnels/new-tunnel.tsx:privately", false)
+  // The plan has no public ports at all, and none of what a tunnel asks is needed.
+  const none = useFullPlan(service) === 0
   const track = useTrack()
   const create = useMutation({
     mutationFn: async (sent: { origin: string; acknowledge: boolean }) => {
@@ -89,14 +90,16 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
         <DialogHeader>
           <DialogTitle>New tunnel</DialogTitle>
         </DialogHeader>
-        {privately && settings.privateAddress ? (
-          <LinkLive
-            title="No tunnel needed"
-            endpoint={settings.privateAddress}
-            who={`${service === "both" ? "TCP and UDP" : serviceName(service)}, from your machines with pb.`}
-            note="On your phone, copy the address from the app."
-            onDone={onClose}
-          />
+        {none ? (
+          <>
+            <ServiceChoice value={service} onChange={settings.setWeb} privately />
+            <PrivatePort machine={target} setMachine={settings.setMachine} mine={settings.mine} port={port} />
+            <DialogFooter>
+              <Button variant="secondary" size="lg" onClick={onClose}>
+                Done
+              </Button>
+            </DialogFooter>
+          </>
         ) : create.data?.preview ? (
           <Starting id={create.data.preview} machineName={machineName} port={port.value} note={note} onDone={onClose} />
         ) : create.data?.tunnel ? (
@@ -128,8 +131,7 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
             className="flex min-w-0 flex-col gap-4"
             onSubmit={(event) => {
               event.preventDefault()
-              if (settings.full ? !settings.privateAddress : settings.off || create.isPending) return
-              if (settings.full && port.value) return setPrivately(true)
+              if (settings.off || create.isPending) return
               if (settings.complete) return create.mutate({ origin, acknowledge: confirming })
               // Say what is missing, and put the cursor there.
               const form = event.currentTarget
@@ -149,11 +151,7 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
             )}
             <DialogFooter>
               {settings.full ? (
-                <MorePorts>
-                  <Button type="submit" size="lg" disabled={!settings.privateAddress}>
-                    Use privately
-                  </Button>
-                </MorePorts>
+                <MorePorts />
               ) : (
                 <>
                   <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={create.isPending}>

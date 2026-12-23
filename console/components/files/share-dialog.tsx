@@ -13,7 +13,7 @@ import { canUpload } from "@/components/files/destinations"
 import {
   AudienceChoice,
   audienceOf,
-  modeOf,
+  modeFor,
   useBrowserGated,
   type Audience,
   type Mode,
@@ -107,7 +107,8 @@ export function ShareDialog({ source, onClose }: { source: ShareSource; onClose:
   // The workspace's default for new previews, which a shared file is; it closes for a workspace not known yet.
   const [chosenAccess, setAudience] = useShellState<Audience | undefined>("files/share-dialog.tsx:access", undefined)
   const gated = useBrowserGated()
-  const audience = chosenAccess ?? audienceOf(workspace?.default_access.previews ?? "private", gated)
+  const usual = workspace?.default_access.previews ?? "private"
+  const audience = chosenAccess ?? audienceOf(usual, gated)
   const [hours, setHours] = useShellState("files/share-dialog.tsx:hours", 24)
   const [shared, setShared] = useShellState<Shared>("files/share-dialog.tsx:shared")
   const cancel = useRef<() => void>(undefined)
@@ -115,7 +116,7 @@ export function ShareDialog({ source, onClose }: { source: ShareSource; onClose:
     setShared(next)
     void queryClient.invalidateQueries({ queryKey: ["tunnels"] })
   }
-  const settings = { access: modeOf(audience), audience, gated, hours, setAudience, setHours }
+  const settings = { access: modeFor[audience], audience, gated, hours, setAudience, setHours }
   return (
     <Dialog
       open
