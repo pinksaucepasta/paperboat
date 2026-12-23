@@ -6,6 +6,7 @@ import (
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"strings"
 	"unicode/utf8"
 
@@ -58,6 +59,9 @@ func NewShare(teamPrivateKey []byte, recordingID string, generation int64, keySe
 	}
 	return secret, keys, nil
 }
+
+// EncodeShareSecret is a secret as its link carries it behind the "#".
+func EncodeShareSecret(secret []byte) string { return base64.RawURLEncoding.EncodeToString(secret) }
 
 // OpenShareSecret opens a share's secret with the recording key.
 func OpenShareSecret(teamPrivateKey []byte, recordingID string, generation int64, sealed []byte) ([]byte, error) {

@@ -28,7 +28,7 @@ func (e *engine) recordingShareCreate(r request) (any, error) {
 	if err != nil {
 		return nil, errors.New("This recording's key failed verification, so it cannot be shared.")
 	}
-	out := map[string]string{"secret": encoded(secret), "secret_sealed": encoded(keys.SecretSealed), "key_sealed": encoded(keys.KeySealed)}
+	out := map[string]string{"secret": recording.EncodeShareSecret(secret), "secret_sealed": encoded(keys.SecretSealed), "key_sealed": encoded(keys.KeySealed)}
 	if keys.NameSealed != nil {
 		out["name_sealed"] = encoded(keys.NameSealed)
 	}
@@ -46,7 +46,7 @@ func (e *engine) recordingShareSecret(r request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]string{"secret": encoded(secret)}, nil
+	return map[string]string{"secret": recording.EncodeShareSecret(secret)}, nil
 }
 
 func openShareSecret(teamKey []byte, r request) ([]byte, error) {

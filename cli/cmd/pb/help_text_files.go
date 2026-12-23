@@ -142,10 +142,12 @@ decrypted on your computer with your unlocked ENV vault (pb env unlock).`,
 		Example: `
   pb recordings list
   pb recordings play rec_abc123 --speed 2
-  pb recordings export rec_abc123 -o session.cast`},
+  pb recordings export rec_abc123 -o session.cast
+  pb recordings share rec_abc123 --allow ana@example.test`},
 	"pb recordings list": {
 		Long: `List recordings you may replay, one per line: ID, machine, start time, length (or
-"recording" while it runs), kind (terminal or exec), trigger and state, then what it is called and
+"recording" while it runs), kind (terminal or exec), trigger and state (with "shared" while a link
+opens it), then what it is called and
 what ran in it (a command line, or a terminal's title); a pb exec recording also shows the OS user
 and the exit code. Names and command lines are sealed to the recording key: they show when your ENV
 vault is unlocked and holds that key, else "(locked)" (--json adds them as "name" and "command").
@@ -176,6 +178,28 @@ copy in the team bucket instead of asking the machine.`,
 		Example: `
   pb recordings export rec_abc123 -o session.cast
   pb recordings export rec_abc123 --archive > session.cast`},
+	"pb recordings share": {
+		Long: `Share one finished recording by link. --allow lets the people you name open it after they sign in
+with that email address; --public lets anyone who has the link open it, where the workspace's plan
+and policy (recording_sharing) allow that. The link works for 7 days unless --ttl says otherwise.
+
+Without --public, --allow, --remove or --ttl the command prints the link a shared recording already
+has. With them it changes who can open that link and until when: --allow and --remove add to and
+take from the list, and the link stays the same.
+
+The link opens this recording and nothing else of your account. The part after the # is its key:
+it is made on your computer with your unlocked ENV vault (pb env unlock) and Paperboat never sees
+it, so send the whole link. Viewers see everything shown in the recording and can keep a copy.`,
+		Example: `
+  pb recordings share rec_abc123 --allow ana@example.test
+  pb recordings share rec_abc123 --public --ttl 24h
+  pb recordings share rec_abc123`},
+	"pb recordings share stop": {
+		Long: `Stop sharing a recording. Its link stops opening at once, also for whoever is loading it now;
+sharing it again makes a new link. The recording itself stays, and people who already watched it
+may have kept a copy.`,
+		Example: `
+  pb recordings share stop rec_abc123`},
 	"pb recordings start": {
 		Long: `Start recording the terminal session that a pb connect on this computer is attached to.
 Everyone attached sees a REC mark while it records. The session ID is optional; name it when

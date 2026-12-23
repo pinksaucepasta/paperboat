@@ -127,9 +127,10 @@ func TestRecordingsListStopsOnAStallOrAFailedPage(t *testing.T) {
 	}
 }
 
-// pb recordings list shows each recording's kind, name and what ran, opened with the list's key copy only while this
-// computer's vault is unlocked, else "(locked)"; an exec recording adds its OS user and exit code.
-func TestRecordingsListShowsKindsNamesAndCommands(t *testing.T) {
+// recordingKeyHolder is this computer with an unlocked vault that holds team "acme"'s recording key, that key, and the
+// copy of it the server keeps for this account.
+func recordingKeyHolder(t *testing.T) (context.Context, *ecdh.PrivateKey, []byte) {
+	t.Helper()
 	fixture := newCommandVaultFixture(t)
 	if err := fixture.manager.InitializeWithRecovery(context.Background(), []byte("list test password"), nil); err != nil {
 		t.Fatal(err)
@@ -153,6 +154,15 @@ func TestRecordingsListShowsKindsNamesAndCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return withEnvDependencies(t.Context(), func(d *envDependencies) {
+		d.passwordVault = func(*cobra.Command) (environmentmanager.PasswordVault, error) { return fixture.manager, nil }
+	}), team, viewerCopy
+}
+
+// pb recordings list shows each recording's kind, name and what ran, opened with the list's key copy only while this
+// computer's vault is unlocked, else "(locked)"; an exec recording adds its OS user and exit code.
+func TestRecordingsListShowsKindsNamesAndCommands(t *testing.T) {
+	unlocked, team, viewerCopy := recordingKeyHolder(t)
 	execID, lockedID := listedRecordingID(2), listedRecordingID(3)
 	command, err := irecording.SealCommand(team.PublicKey().Bytes(), execID, 1, "ls -la '/tmp/a b'\n\x1b[2J")
 	if err != nil {
@@ -189,9 +199,6 @@ func TestRecordingsListShowsKindsNamesAndCommands(t *testing.T) {
 		}
 		return stdout.String()
 	}
-	unlocked := withEnvDependencies(t.Context(), func(d *envDependencies) {
-		d.passwordVault = func(*cobra.Command) (environmentmanager.PasswordVault, error) { return fixture.manager, nil }
-	})
 	out := listCLI(unlocked)
 	lines := strings.Split(out, "\n")
 	if !strings.Contains(lines[0], "  prod  ") || !strings.HasSuffix(lines[0], "  terminal  rule  recording  deploy box  vim notes.md") ||

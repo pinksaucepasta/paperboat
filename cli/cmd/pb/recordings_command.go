@@ -70,7 +70,7 @@ func recordingsCobraCommand() *cobra.Command {
 	status.Flags().String("team", "", "team to show; defaults to the active workspace")
 	status.Flags().Bool("json", false, "print JSON")
 	keyGroup.AddCommand(status, replace, reset)
-	group.AddCommand(list, play, export, keyGroup)
+	group.AddCommand(list, play, export, recordingsShareCommand(), keyGroup)
 	return group
 }
 
@@ -293,7 +293,11 @@ func recordingsList(c *command.Context) error {
 		if r.EndedAt != nil {
 			ended = r.EndedAt.Sub(r.StartedAt).Round(time.Second).String()
 		}
-		line := fmt.Sprintf("%s  %s  %s  %s  %s  %s  %s", r.ID, r.MachineName, r.StartedAt.Local().Format("2006-01-02 15:04 MST"), ended, r.Kind, r.Trigger, r.State)
+		state := r.State
+		if r.Share != nil {
+			state += ", shared"
+		}
+		line := fmt.Sprintf("%s  %s  %s  %s  %s  %s  %s", r.ID, r.MachineName, r.StartedAt.Local().Format("2006-01-02 15:04 MST"), ended, r.Kind, r.Trigger, state)
 		if r.Kind == wire.KindExec {
 			line += "  " + execColumns(r)
 		}
