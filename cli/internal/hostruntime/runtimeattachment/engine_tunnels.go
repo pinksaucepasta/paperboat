@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/originhealth"
+	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"net/http"
@@ -260,7 +261,7 @@ func (e *EngineTunnels) Shutdown(ctx context.Context) error {
 
 func (e *EngineTunnels) run(ctx context.Context) {
 	defer e.stopAll()
-	ticker := time.NewTicker(engineTunnelPoll)
+	ticker := time.NewTicker(backoff.Spread(engineTunnelPoll))
 	defer ticker.Stop()
 	var events <-chan struct{}
 	if e.Events != nil {
@@ -279,6 +280,7 @@ func (e *EngineTunnels) run(ctx context.Context) {
 		case <-events:
 			fetch.ask()
 		case <-ticker.C:
+			ticker.Reset(backoff.Spread(engineTunnelPoll))
 			fetch.ask()
 		case <-hubsChanged:
 		}

@@ -34,8 +34,8 @@ is installed on the sub-account, and the repo host key is in `~postgres/.ssh/kno
 
 **setup** installs pgbackrest (PGDG apt) and cron, writes the config (stanza `paperboat`, 4 fulls kept with all WAL between, zstd,
 process-max=2, async archive-push spooled in `/var/spool/pgbackrest`), sets `archive_mode`, `archive_command` and
-`archive_timeout=60`, writes `/etc/cron.d/paperboat-backup`, then `stanza-create` and `check`. `archive_mode` needs one
-Postgres restart: setup stops and says so; restart, run it again. Rerunning it is safe. Then take the first full backup.
+`archive_timeout=60`, `wal_compression=zstd` and `checkpoint_timeout=15min` (less WAL to archive), writes
+`/etc/cron.d/paperboat-backup`, then `stanza-create` and `check`. `archive_mode` needs one Postgres restart: setup stops and says so; restart, run it again. Rerunning it is safe. Then take the first full backup.
 
 **Schedule** (`/etc/cron.d/paperboat-backup`, host time = UTC; output in `/var/log/pgbackrest/paperboat-backup.log`,
 pgBackRest's own logs next to it): full Sun 01:00, diff Mon-Sat 01:00, verify Wed 04:00, restore-test the 1st 05:00.

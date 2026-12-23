@@ -113,7 +113,7 @@ func (s *EnrollmentService) VerifyMachineControlRequest(ctx context.Context, ide
 	if err != nil {
 		return MachineRequestClaims{}, err
 	}
-	if err := s.reserveProofNonce(ctx, "machine:"+machine.ID, claims.Nonce, method, claims.ExpiresAt); err != nil {
+	if err := s.reserveProofNonce(ctx, "machine:"+machine.ID, claims.Nonce, method, claims.IssuedAt, claims.ExpiresAt); err != nil {
 		return MachineRequestClaims{}, err
 	}
 	return MachineRequestClaims{
