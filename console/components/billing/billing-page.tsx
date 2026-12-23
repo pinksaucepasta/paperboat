@@ -18,12 +18,13 @@ import {
   type BillingProduct,
   type BillingWorkspace,
   formatLimit,
-  planFacts,
+  comparePlans,
 } from "@/lib/billing"
 import { Addons } from "@/components/billing/billing-addon"
 import { PlanActions, Seats, TopUps } from "@/components/billing/billing-sections"
 import { Row, Section } from "@/components/section"
 import { useTrack } from "@/lib/analytics"
+import { InfoTip } from "@/components/info-tip"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -42,16 +43,20 @@ export function BillingPage() {
   const workspace = useWorkspace()
   const billing = useApiQuery(billingQuery(workspace))
   const confirming = useConfirmingCheckout(workspace, billing.data)
+  const subscribed = Boolean(billing.data?.product_code) && !planEnded(billing.data!, time.now)
+  const offered = Boolean(billing.data) && (!subscribed || Boolean(billing.data?.granted)) && !confirming
+  const products = useApiQuery({ ...billingProductsQuery(workspace), enabled: Boolean(workspace) && offered })
+  // The plans table shows this plan's limits beside the new plan's, so the Plan section leaves them to it.
+  const compared = offered && !products.isError && (!products.data || products.data.some((product) => product.price_verified))
 
   // The clock is 0 until the page has hydrated. Whether a plan has ended depends on it (an ended grant), and so does the return
   // from Checkout, so until then the page shows no plan at all rather than one it may have to take back.
   if (!workspace || billing.isPending || !time.now) return <BillingSkeleton />
   if (billing.isError) return <LoadError what="billing" error={billing.error} retry={() => billing.refetch()} />
-  const subscribed = Boolean(billing.data.product_code) && !planEnded(billing.data, time.now)
   return (
     <div className="flex flex-col gap-10">
-      <Plan workspace={workspace} billing={billing.data} confirming={confirming} />
-      {(!subscribed || billing.data.granted) && !confirming && <Plans workspace={workspace} billing={billing.data} />}
+      <Plan workspace={workspace} billing={billing.data} confirming={confirming} compared={compared} />
+      {offered && <Plans workspace={workspace} billing={billing.data} products={products} />}
       {subscribed && workspace.kind === "team" && <Seats workspace={workspace} billing={billing.data} />}
       {subscribed && workspace.kind === "team" && <Addons workspace={workspace} billing={billing.data} />}
       <TopUps workspace={workspace} billing={billing.data} />
@@ -107,10 +112,12 @@ function Plan({
   workspace,
   billing,
   confirming,
+  compared,
 }: {
   workspace: Workspace
   billing: BillingWorkspace
   confirming: boolean
+  compared: boolean
 }) {
   const portal = useMutation({
     mutationFn: () => openPortal(workspace, idempotencyKey()),
@@ -178,13 +185,15 @@ function Plan({
       {resets && resets !== billing.period_end && billing.product_code && (
         <Row label="Bandwidth resets">{time.date(resets, "date")}</Row>
       )}
-      <Row label="Traffic included">
-        {formatAllowance(billing)}
-        {billing.allowance_bytes !== null && (
-          <span className="block text-xs text-wrap text-muted-foreground">Monthly, direct connections free</span>
-        )}
-      </Row>
-      {billing.limits && (
+      {!compared && (
+        <Row label="Traffic included">
+          {formatAllowance(billing)}
+          {billing.allowance_bytes !== null && (
+            <span className="block text-xs text-wrap text-muted-foreground">Monthly, direct connections free</span>
+          )}
+        </Row>
+      )}
+      {!compared && billing.limits && (
         <>
           <Row label="Machines">{formatLimit(billing.limits.machines)}</Row>
           <Row label="Previews & tunnels">{formatLimit(billing.limits.publications)}</Row>
@@ -203,16 +212,25 @@ function Plan({
   )
 }
 
-/** The plans this workspace can buy, monthly or yearly, each straight to Checkout. */
-function Plans({ workspace, billing }: { workspace: Workspace; billing: BillingWorkspace }) {
+/** The plans this workspace can buy, monthly or yearly, beside the one it has; each goes straight to Checkout. */
+function Plans({
+  workspace,
+  billing,
+  products,
+}: {
+  workspace: Workspace
+  billing: BillingWorkspace
+  products: { data?: BillingProduct[]; isPending: boolean; isError: boolean; error: unknown; refetch: () => unknown }
+}) {
   const subscribe = billing.granted
-  const products = useApiQuery(billingProductsQuery(workspace))
   const [interval, setPeriod] = useShellState<BillingInterval>("billing/billing-page.tsx:interval", "month")
   const terms = usePurchaseTerms()
-  const loading = <Skeleton className="h-24 w-full" />
+  const loading = <Skeleton className="h-96 w-full" />
   if (products.isPending) return loading
-  if (products.isError) return <LoadError what="the plans" error={products.error} retry={() => products.refetch()} instead={loading} />
-  const shown = products.data.filter((product) => product.interval === interval && product.price_verified)
+  if (products.isError || !products.data)
+    return <LoadError what="the plans" error={products.error} retry={() => products.refetch()} instead={loading} />
+  const verified = products.data.filter((product) => product.price_verified)
+  const offer = verified.find((product) => product.interval === interval && product.catalog_type.endsWith("_subscription"))
   if (!products.data.length) return null
   return (
     <Section
@@ -232,28 +250,28 @@ function Plans({ workspace, billing }: { workspace: Workspace; billing: BillingW
         </ToggleGroup>
       }
     >
-      {shown.map((product) => (
-        <PlanOffer
-          key={product.code}
+      {offer && (
+        <PlanTable
+          key={offer.code}
           workspace={workspace}
-          product={product}
-          canManage={billing.can_manage}
+          billing={billing}
+          product={offer}
           terms={terms}
           verb={subscribe ? "Subscribe" : "Upgrade"}
         />
-      ))}
+      )}
       {billing.can_manage ? (
-        <PurchaseTerms>Renews until you cancel.</PurchaseTerms>
+        <div className="border-t border-divider">
+          <PurchaseTerms>Renews until you cancel.</PurchaseTerms>
+        </div>
       ) : (
         <p className="py-2 text-sm text-muted-foreground">Only the workspace owner can change billing.</p>
       )}
       {workspace.kind === "personal" && (
         <div className="flex items-center justify-between gap-6 border-t border-divider py-3 text-sm">
-          <span className="flex flex-col gap-1">
+          <span>
             <span className="font-medium">Teams</span>
-            <span className="text-muted-foreground">
-              Work on shared machines together, with a role for each member. Billed per seat.
-            </span>
+            <span className="ml-3 text-muted-foreground">Share machines, billed per seat</span>
           </span>
           <Button variant="outline" nativeButton={false} render={<Link href="/team?create=1" />}>
             Create team
@@ -264,19 +282,20 @@ function Plans({ workspace, billing }: { workspace: Workspace; billing: BillingW
   )
 }
 
-function PlanOffer({
+function PlanTable({
   workspace,
+  billing,
   product,
-  canManage,
   terms,
   verb,
 }: {
   workspace: Workspace
+  billing: BillingWorkspace
   product: BillingProduct
-  canManage: boolean
   terms: string | undefined
   verb: string
 }) {
+  const time = useTimeFormat()
   const queryClient = useQueryClient()
   // One key per purchase attempt. A 503 "outcome unknown" keeps it so a retry cannot buy twice;
   // any definite answer starts a fresh attempt.
@@ -293,33 +312,57 @@ function PlanOffer({
         void queryClient.invalidateQueries({ queryKey: billingQuery(workspace).queryKey })
     },
   })
-  const seat = workspace.kind === "team" ? " per seat" : ""
+  const current = billing.product && !planEnded(billing, time.now) ? planName(billing.product) : "Free"
   return (
-    <div className="flex flex-col gap-1 border-b border-divider py-3 text-sm">
-      <div className="flex items-center justify-between gap-6">
-        <span className="flex flex-col gap-1">
-          <span className="font-medium">{planName(product)}</span>
-          <span className="text-muted-foreground">
-            {formatPrice(product)}/{product.interval}
-            {seat}
-          </span>
-          <ul className="flex flex-col gap-0.5 pt-1 text-muted-foreground" aria-label={`What ${planName(product)} includes`}>
-            {planFacts(product).map((fact) => (
-              <li key={fact}>{fact}</li>
-            ))}
-          </ul>
-        </span>
-        <Button disabled={!canManage || !terms || checkout.isPending} onClick={() => checkout.mutate()}>
-          {checkout.isPending && <CircleNotchIcon className="animate-spin" />}
-          {checkout.isError && (checkout.error as ApiError).code === "provider_outcome_unknown" ? "Try again" : verb}
-        </Button>
-      </div>
+    <>
+      <table className="w-full table-fixed text-sm">
+        <thead>
+          <tr className="border-b border-divider text-left align-top">
+            <td className="w-[36%] md:w-[40%]" />
+            <th scope="col" className="py-3 pr-3 font-medium">
+              {current}
+              <span className="block font-normal text-muted-foreground">Current plan</span>
+            </th>
+            <th scope="col" className="py-3 font-medium">
+              <span className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  {planName(product)}
+                  <span className="block font-normal text-muted-foreground">
+                    {formatPrice(product)}/{product.interval}
+                    {workspace.kind === "team" ? " per seat" : ""}
+                  </span>
+                </span>
+                <Button disabled={!billing.can_manage || !terms || checkout.isPending} onClick={() => checkout.mutate()}>
+                  {checkout.isPending && <CircleNotchIcon className="animate-spin" />}
+                  {checkout.isError && (checkout.error as ApiError).code === "provider_outcome_unknown" ? "Try again" : verb}
+                </Button>
+              </span>
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-divider">
+          {comparePlans(billing, product).map(({ label, now, next }) => (
+            <tr key={label} className="align-top">
+              <th scope="row" className="py-2 pr-3 text-left font-normal text-muted-foreground">
+                <span>{label}</span>
+                {label === "Traffic included" && (
+                  <span className="ml-1.5 inline-flex align-middle">
+                    <InfoTip label="About the traffic included">Counted each month. Direct connections are free.</InfoTip>
+                  </span>
+                )}
+              </th>
+              <td className="py-2 pr-3 text-muted-foreground tabular-nums">{now}</td>
+              <td className="py-2 tabular-nums">{next}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
       {checkout.isError && (
-        <p className="text-destructive">
+        <p className="border-t border-divider py-2 text-sm text-destructive">
           <ErrorMessage error={checkout.error} />
         </p>
       )}
-    </div>
+    </>
   )
 }
 

@@ -190,27 +190,30 @@ export function formatPrice(product: BillingProduct) {
   return formatMoney(product.unit_amount, product.currency)
 }
 
-/** What a plan gives, in short lines, from the limits the server enforces. The speed after the amount is on the Usage page. */
-export function planFacts({ plan, catalog_type }: BillingProduct): string[] {
-  if (!plan) return []
+/** The plan a workspace has beside the plan it could buy: one row per limit the server enforces, with what is used now. */
+export function comparePlans(billing: BillingWorkspace, { plan, catalog_type }: BillingProduct) {
   const team = catalog_type === "team_subscription"
-  const { machines, publications, browser_terminals, public_tcp, public_udp } = plan.limits
-  const count = (limit: number | null, what: string) => `${limit === null ? "unlimited" : formatCount(limit)} ${what}`
-  const counts = [
-    count(machines, "machines"),
-    count(publications, "previews & tunnels"),
-    count(browser_terminals, "browser terminals"),
-  ].join(", ")
+  const seat = team ? " per seat" : ""
+  const count = (label: string, now: Limit | undefined, next: number | null | undefined, per = "") => ({
+    label,
+    now: now ? formatLimit(now) : "—",
+    next: next === undefined ? "—" : next === null ? "Unlimited" : `${formatCount(next)}${per}`,
+  })
+  const { limits } = billing
   return [
-    ...(plan.allowance_bytes === null
-      ? []
-      : [
-          `${formatBytes(plan.allowance_bytes)} of traffic a month${team ? " per seat" : ""}, direct connections free`,
-        ]),
-    counts.charAt(0).toUpperCase() + counts.slice(1),
-    `Public links open without signing in, and ${count(public_tcp, "public TCP")} and ${count(public_udp, "UDP tunnels")}${team ? " per seat" : ""}`,
-    `${formatSpeed(plan.relay_mbit)} through relays`,
-    ...(team ? ["Shared machines, with a role for each member. SSO and SCIM are add-ons."] : []),
+    {
+      label: "Traffic included",
+      now: formatAllowance(billing),
+      next: !plan ? "—" : plan.allowance_bytes === null ? "Unlimited" : `${formatBytes(plan.allowance_bytes)} a month${seat}`,
+    },
+    { label: "Relay speed", now: formatSpeed(billing.relay_mbit), next: plan ? formatSpeed(plan.relay_mbit) : "—" },
+    count("Machines", limits?.machines, plan?.limits.machines),
+    count("Previews & tunnels", limits?.publications, plan?.limits.publications),
+    count("Browser terminals", limits?.browser_terminals, plan?.limits.browser_terminals),
+    count("Public TCP tunnels", limits?.public_tcp, plan?.limits.public_tcp, seat),
+    count("Public UDP tunnels", limits?.public_udp, plan?.limits.public_udp, seat),
+    { label: "Who can open links", now: billing.browser_sign_in_required ? "People you add" : "Anyone", next: "Anyone" },
+    ...(team ? [{ label: "SSO and SCIM", now: "—", next: "Add-ons" }] : []),
   ]
 }
 

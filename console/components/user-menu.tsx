@@ -1,6 +1,7 @@
 "use client"
 
 import {
+  ArrowSquareOutIcon,
   DotsThreeVerticalIcon,
   MonitorIcon,
   MoonIcon,
@@ -13,6 +14,7 @@ import { useTheme } from "next-themes"
 import { useApiQuery, meQuery } from "@/lib/api"
 import { useHideEmail } from "@/lib/privacy"
 import { Email } from "@/components/email"
+import { useHelp } from "@/components/help-links"
 import { useSignOut } from "@/components/sign-out"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import {
@@ -42,6 +44,7 @@ export function UserMenu() {
   const ThemeIcon = themes.find((item) => item.value === theme)?.icon ?? MonitorIcon
   const { signOut, signOutForm } = useSignOut()
   const hideEmail = useHideEmail()
+  const help = useHelp()
   // Initials from the email would leak part of it while it is hidden.
   const initialsSource = me?.display_name || (hideEmail ? "" : me?.email) || ""
 
@@ -92,6 +95,13 @@ export function UserMenu() {
               </DropdownMenuSubContent>
             </DropdownMenuSub>
             <DropdownMenuSeparator />
+            {help.map(({ id, title, icon: Icon, href, page }) => (
+              <DropdownMenuItem key={id} render={<a href={href} {...(page && { target: "_blank", rel: "noopener noreferrer" })} />}>
+                <Icon /> {title}
+                {page && <ArrowSquareOutIcon aria-hidden className="ml-auto text-muted-foreground" />}
+              </DropdownMenuItem>
+            ))}
+            {help.length > 0 && <DropdownMenuSeparator />}
             <DropdownMenuItem onClick={signOut}>
               <SignOutIcon /> Sign out
             </DropdownMenuItem>
