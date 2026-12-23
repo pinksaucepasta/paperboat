@@ -211,7 +211,7 @@ func TestActivityAuditLogFiltersExportAndRoles(t *testing.T) {
 	if code != 200 || json.Unmarshal([]byte(body), &exported) != nil || strings.Count(body, "\n") != 1 || exported.Reason != "team_sso_required" {
 		t.Fatalf("json export code=%d body=%q", code, body)
 	}
-	if code, p, _ := f.get(f.owner, "/v1/activity?workspace="+f.team+"&action=audit_log.exported"); code != 200 || len(p.Items) != 2 || p.Items[0].Details["format"] != "json" {
+	if code, p, _ := f.get(f.owner, "/v1/activity?workspace="+f.team+"&action=audit_log.exported"); code != 200 || len(p.Items) != 2 || p.Items[0].Details["format"] != "jsonl" {
 		t.Fatalf("exports not recorded: code=%d items=%+v", code, p.Items)
 	}
 	if code, _, _ := f.raw(f.owner, "/v1/activity/export?workspace=personal&format=csv"); code != 400 {

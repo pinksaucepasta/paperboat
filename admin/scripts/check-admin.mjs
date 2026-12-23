@@ -334,17 +334,25 @@ try {
     const paths = ["problems", "problems?tab=status", "users", "users/usr_1000", "teams", "teams/team_200", "machines", "machines/host_303", "abuse", "abuse?tab=blocked", "regions", "regions/eu", "releases", "announcements", "analytics", "audit", "settings", "settings?tab=plans", "settings?tab=me", "settings?tab=emergency"]
     const off = []
     let texts = 0
-    for (const width of [1440, 390]) {
-      await p.setViewportSize({ width, height: 1000 })
-      for (const path of paths) {
-        await open(`/${path}`)
-        await p.evaluate(() => document.fonts.ready)
-        const found = await p.evaluate(measure)
-        texts += found.length
-        off.push(...found.filter((text) => Math.abs(text.off) > limit).map((text) => `${text.kind} ${text.size}px in ${text.height}px ${text.off} (${path} at ${width}: ${text.text})`))
+    const context = p.context()
+    const look = async () => {
+      const page = await context.newPage()
+      for (let path; (path = paths.shift()); ) {
+        await page.goto(`${ORIGIN}/${path}`)
+        await page.locator("main main").waitFor()
+        await page.waitForFunction(() => !document.querySelector('[data-state="loading"], main [data-slot="skeleton"]'))
+        await page.evaluate(() => document.fonts.ready)
+        for (const width of [1440, 390]) {
+          await page.setViewportSize({ width, height: 1000 })
+          await page.waitForTimeout(100)
+          const found = await page.evaluate(measure)
+          texts += found.length
+          off.push(...found.filter((text) => Math.abs(text.off) > limit).map((text) => `${text.kind} ${text.size}px in ${text.height}px ${text.off} (${path} at ${width}: ${text.text})`))
+        }
       }
+      await page.close()
     }
-    await p.setViewportSize({ width: 1440, height: 1000 })
+    await Promise.all([look(), look(), look(), look()])
     expect(texts > 100 && !off.length, `${off.length} of ${texts} are off: ${off.slice(0, 8).join("; ")}`)
   })
   await step("support sees customers only, without what they may not do", async () => {
