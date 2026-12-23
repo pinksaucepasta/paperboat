@@ -38,7 +38,8 @@ import { ListToolbar, openedUrl, UrlValues } from "@/components/list-toolbar"
 import { PhoneRow } from "@/components/phone-rows"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { MachineUpdate } from "@/components/machine-update"
-import { MachineDot, machineVersion, type Letters } from "@/components/machine-status"
+import { MachineDot, machineVersion } from "@/components/machine-status"
+import { type Letters } from "@/components/status-dot"
 import { useExitNodes } from "@/components/services/exit-nodes"
 import { ServicesView } from "@/components/services/services-view"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -47,6 +48,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { LoadError } from "@/components/load-error"
 import { ShellTab } from "@/components/shell-scripts"
 import { TableRowsSkeleton } from "@/components/skeletons"
+import { ListHead, ListRow, ListTable } from "@/components/list-table"
 
 export function MachineTable() {
   const { data: me } = useApiQuery(meQuery)
@@ -138,7 +140,7 @@ export function MachineTable() {
 
       <div {...tabPanelProps(tab, "machines")}>
         {/* Fixed column widths: loading data (or a long name) never moves the columns. */}
-        <table className="w-full table-fixed text-sm">
+        <ListTable>
           <colgroup>
             <col />
             {recipeTab && <col className="hidden w-[16%] md:table-column" />}
@@ -147,8 +149,7 @@ export function MachineTable() {
             <col className="hidden w-34 lg:table-column" />
             <col className="w-20" />
           </colgroup>
-          <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-            <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+          <ListHead>
               <th>Machine</th>
               {recipeTab && <th className="hidden md:table-cell">Recipe</th>}
               <th className="hidden md:table-cell">
@@ -162,8 +163,7 @@ export function MachineTable() {
               <th className="hidden xl:table-cell">Running</th>
               <th className="hidden lg:table-cell">Version</th>
               <th aria-label="Actions" />
-            </tr>
-          </thead>
+            </ListHead>
           <tbody className="divide-y divide-divider">
             {isPending && (
               <TableRowsSkeleton
@@ -198,7 +198,7 @@ export function MachineTable() {
               ),
             )}
           </tbody>
-        </table>
+        </ListTable>
         {isError && <LoadError what="machines" error={error} retry={() => refetch()} />}
         {list.data && <ListPager page={list.data.page} size={cursorPageSize} total={total} go={pages.go} />}
         {list.data && total === 0 && !filtered && (
@@ -273,7 +273,7 @@ function MachineRow({
     <MachineRowMenus
       machine={machine}
       row={(actions) => (
-        <tr className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3">
+        <ListRow>
           <td>
             <div className="flex h-[1lh] min-w-0 items-center gap-2">
               <DeviceIcon type={machine.device_type} />
@@ -324,7 +324,7 @@ function MachineRow({
             )}
           </td>
           <td className="text-right">{actions}</td>
-        </tr>
+        </ListRow>
       )}
     />
   )

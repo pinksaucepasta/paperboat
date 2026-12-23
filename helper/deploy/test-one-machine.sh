@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# One machine, for real (tools/ci-job.sh helper, on a throwaway CI machine): this commit's pbh and core server (without
+# server/ee) are built, the settings file is put in place, and pbh apply sets the machine up with systemd and Docker, until
+# the server answers over HTTPS. Then a changed setting, a refused one, and uninstall, which must leave nothing.
+set -euo pipefail
+[ -n "${CIRCLECI:-}" ] || { echo "only on a throwaway CI machine: it installs a system service" >&2; exit 2; }
+root=$(cd "$(dirname "$0")/../.." && pwd) work=$(mktemp -d)
+domain=boat.example.test settings=/etc/paperboat/paperboat.env state=/var/lib/paperboat-selfhost
+proxy=$(sed -n 's/.*echo "caddy \(caddy:2@sha256:[0-9a-f]\{64\}\)".*/\1/p' "$root/.github/workflows/release.yml")
+[ -n "$proxy" ] || { echo "release.yml names no caddy image" >&2; exit 2; }
+step() { printf '\n== %s\n' "$*"; }
+fail() { echo "FAIL: $*" >&2; exit 1; }
+diagnose() {
+  sudo journalctl --no-pager -u paperboat-selfhost -n 80 | cut -c1-400 || true
+  for c in $(docker ps -aq); do docker inspect -f '--- {{.Name}} {{.State.Status}}' "$c"; done || true
+  sudo journalctl --no-pager -t paperboat-server -t paperboat-proxy -n 60 | cut -c1-400 || true
+}
+trap 'rc=$?; [ $rc -eq 0 ] || diagnose; docker rm -f pb-test-postgres pb-test-registry >/dev/null 2>&1 || true; exit $rc' EXIT
+answers() { # over HTTPS on this machine's port 443, with the certificate checked
+  sudo curl -fsS --max-time 10 --cacert "$state/server/internal-ca.crt" --resolve "api.$domain:443:127.0.0.1" "https://api.$domain/healthz" >/dev/null
+}
+
+step "build pbh and the core server"
+(cd "$root/server" && CGO_ENABLED=0 go build -trimpath \
+  -ldflags "-X github.com/pinksaucepasta/paperboat/server/internal/config.DefaultReleaseBaseURL=https://get.example.test" -o "$work/paperboat-server" ./cmd/paperboat-server)
+printf 'FROM debian:bookworm-slim\nRUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tini\nCOPY paperboat-server /usr/local/bin/\nENTRYPOINT ["/usr/bin/tini", "--"]\n' >"$work/Dockerfile"
+# A registry that asks for a login, as a private image's does; an image has a digest once a registry holds it.
+docker run --rm --entrypoint htpasswd httpd:2 -Bbn reader registry-token >"$work/htpasswd"
+docker run -d --name pb-test-registry -p 127.0.0.1:5000:5000 -v "$work/htpasswd:/htpasswd:ro" -e REGISTRY_AUTH=htpasswd \
+  -e REGISTRY_AUTH_HTPASSWD_REALM=test -e REGISTRY_AUTH_HTPASSWD_PATH=/htpasswd registry:2 >/dev/null
+image=127.0.0.1:5000/pb-test/server
+docker build -q -t "$image:1" "$work" >/dev/null
+docker tag "$image:1" "$image:2"
+for _ in $(seq 30); do curl -fsS -u reader:registry-token -o /dev/null http://127.0.0.1:5000/v2/ && break; sleep 1; done
+docker login -u reader --password-stdin 127.0.0.1:5000 <<<registry-token >/dev/null 2>&1
+docker push -q "$image:1" >/dev/null
+docker push -q "$image:2" >/dev/null
+docker logout 127.0.0.1:5000 >/dev/null
+digest=$(docker image inspect -f '{{index .RepoDigests 0}}' "$image:1")
+docker rmi -f "$image:1" "$image:2" >/dev/null # so pbh has to fetch them
+(cd "$root/helper" && CGO_ENABLED=0 go build -trimpath -o "$work/pbh" ./cmd/pbh)
+sudo install -D -m 0755 "$work/pbh" /usr/local/lib/paperboat-selfhost/pbh
+printf '{"version":"development","images":{"server":"%s:1@%s","caddy":"%s"}}\n' "$image" "${digest#*@}" "$proxy" |
+  sudo install -m 0644 /dev/stdin /usr/local/lib/paperboat-selfhost/images.json
+sudo install -m 0755 "$work/pbh" /usr/local/bin/pbh
+
+step "a database"
+docker run -d --name pb-test-postgres -e POSTGRES_USER=paperboat -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=paperboat -p 127.0.0.1:55432:5432 postgres:17 >/dev/null
+for _ in $(seq 60); do docker exec pb-test-postgres pg_isready -h 127.0.0.1 -U paperboat -q && break; sleep 1; done
+
+step "the settings file"
+sudo install -d -m 0755 /etc/paperboat
+sudo install -m 0600 /dev/stdin "$settings" <<SETTINGS
+# my Paperboat
+PAPERBOAT_PARTS=server
+PAPERBOAT_SERVER_IMAGE=$image
+PAPERBOAT_REGISTRY_USER=reader
+PAPERBOAT_REGISTRY_TOKEN=wrong
+PAPERBOAT_DOMAIN=$domain
+PAPERBOAT_OPERATOR_EMAIL=ops@example.test
+PAPERBOAT_DATABASE_DSN=postgres://paperboat:pw@127.0.0.1:55432/paperboat?sslmode=disable
+PAPERBOAT_CERTIFICATES_DNS_ZONE_ID=0123456789abcdef0123456789abcdef
+PAPERBOAT_CERTIFICATES_DNS_TOKEN=not-a-token
+PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT=https://s3.example.test
+PAPERBOAT_DIAGNOSTICS_OBJECT_REGION=test
+PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=diagnostics
+PAPERBOAT_DIAGNOSTICS_ACCESS_KEY=access
+PAPERBOAT_DIAGNOSTICS_SECRET_KEY=secret-key-value
+SETTINGS
+
+step "a refused registry login changes nothing"
+if pbh apply 2>"$work/refused"; then fail "the image was fetched with a wrong login"; fi
+grep -q PAPERBOAT_REGISTRY_TOKEN "$work/refused" || fail "the refusal does not name the login: $(cat "$work/refused")"
+[ ! -e "$state" ] || fail "a refused login made $state"
+sudo sed -i 's/^PAPERBOAT_REGISTRY_TOKEN=.*/PAPERBOAT_REGISTRY_TOKEN=registry-token/' "$settings"
+
+step "pbh apply --check changes nothing"
+pbh apply --check
+[ ! -e "$state" ] || fail "--check made $state"
+
+step "pbh apply"
+pbh apply --tls internal
+answers || fail "the server does not answer"
+docker inspect -f '{{json .Config.Env}}' "$(docker ps -qf name=server-)" | grep -qE 'postgres://|not-a-token|secret-key-value' && fail "a secret is in the container's environment"
+
+sudo grep -qs 127.0.0.1:5000 /root/.docker/config.json && fail "the registry login is in the machine's Docker login"
+
+step "pbh apply again changes nothing"
+before=$(docker ps -qf name=server-)
+pbh apply
+[ "$(docker ps -qf name=server-)" = "$before" ] || fail "an apply without a change replaced the server"
+
+step "a changed setting rolls out beside the serving server"
+echo "PAPERBOAT_MAIL_SITE_URL=https://site.example.test" | sudo tee -a "$settings" >/dev/null
+pbh apply --force --server-image "$image:2"
+answers || fail "the server does not answer after the change"
+[ "$(docker ps -qf name=server-)" != "$before" ] || fail "the change did not reach the server"
+
+step "a typo is refused and the server serves on"
+echo "PAPERBOAT_TYPO=1" | sudo tee -a "$settings" >/dev/null
+if pbh apply 2>"$work/refused"; then fail "a name nobody knows was accepted"; fi
+grep -q PAPERBOAT_TYPO "$work/refused" || fail "the refusal does not name it: $(cat "$work/refused")"
+answers || fail "a refused apply stopped the server"
+
+step "uninstall leaves nothing"
+pbh uninstall --remove-data --confirm-remove-data
+for path in "$state" "$settings" /usr/local/lib/paperboat-selfhost /usr/local/bin/pbh /etc/systemd/system/paperboat-selfhost.service; do
+  sudo test ! -e "$path" || fail "$path is still there"
+done
+[ -z "$(docker ps -aqf name=paperboat-pbh-)$(docker volume ls -qf name=paperboat-pbh-)" ] || fail "containers or volumes are still there"
+echo "one machine: PASS"

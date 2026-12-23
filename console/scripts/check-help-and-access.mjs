@@ -56,8 +56,12 @@ async function run(name, options, workspace = "personal") {
     await page.getByText("homelab").filter({ visible: true }).first().waitFor()
     await page.waitForLoadState("networkidle").catch(() => {})
   }
+  // The header hydrates after the sidebar, and ⌘K does nothing until it has: the key's name (Ctrl K) is rendered only then.
+  const searchReady = () =>
+    page.waitForFunction(() => /Mac|iPhone|iPad/.test(navigator.platform) || [...document.querySelectorAll('button[aria-label="Search"] kbd')].some((key) => key.textContent === "Ctrl K"))
   for (const word of ["docs", "support", "api tokens"])
     await step(`⌘K finds "${word}"`, async () => {
+      await searchReady()
       await page.keyboard.press("Control+k")
       await page.getByPlaceholder("Search or run a command").fill(word)
       await page.getByRole("option", { name: new RegExp(word, "i") }).first().waitFor()

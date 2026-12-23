@@ -49,7 +49,7 @@ const (
  OR (a.audience_kind='user' AND a.audience_value=$1)
  OR (a.audience_kind='team' AND EXISTS(SELECT 1 FROM paperboat.team_members m WHERE m.team_id=a.audience_value AND m.account_id=$1 AND m.active))
  OR (a.audience_kind='plan' AND a.audience_value='free' AND NOT EXISTS(SELECT 1 FROM paperboat.billing_workspaces b WHERE b.user_id=$1 AND b.product_code IS NOT NULL AND ` + paidStates + `))
- OR (a.audience_kind='plan' AND EXISTS(SELECT 1 FROM paperboat.billing_workspaces b WHERE b.product_code=a.audience_value AND ` + paidStates + `
+ OR (a.audience_kind='plan' AND EXISTS(SELECT 1 FROM paperboat.billing_workspaces b WHERE b.product_code LIKE a.audience_value||'-%' AND ` + paidStates + `
    AND (b.user_id=$1 OR b.team_id IN (SELECT m.team_id FROM paperboat.team_members m WHERE m.account_id=$1 AND m.active)))))`
 	live = `a.retracted_at IS NULL AND a.starts_at<=now() AND (a.ends_at IS NULL OR a.ends_at>now())`
 )
@@ -116,24 +116,4 @@ func (s *Service) Dismiss(ctx context.Context, userID, id string) error {
 		return ErrNotFound
 	}
 	return nil
-}
-
-// ForOperators is the admin bell: system notices about our global nodes, newest first. Operators have no read
-// receipts (they are not users); admin remembers what it has shown.
-func (s *Service) ForOperators(ctx context.Context) ([]Notice, error) {
-	rows, err := s.store.Pool().Query(ctx, `SELECT a.id,a.title,a.body,coalesce(a.link_url,''),a.starts_at FROM paperboat.announcements a
- WHERE a.kind='notice' AND a.audience_kind='operators' AND `+live+` ORDER BY a.starts_at DESC, a.seq DESC LIMIT $1`, MaxNotices)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	notices := []Notice{}
-	for rows.Next() {
-		var n Notice
-		if err = rows.Scan(&n.ID, &n.Title, &n.Body, &n.LinkURL, &n.SentAt); err != nil {
-			return nil, err
-		}
-		notices = append(notices, n)
-	}
-	return notices, rows.Err()
 }

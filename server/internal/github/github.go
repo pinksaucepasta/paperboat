@@ -148,6 +148,8 @@ type Service struct {
 	now    func() time.Time
 	// scoper narrows the user token for machines; nil uses the HTTP client's endpoint.
 	scoper RepositoryTokenScoper
+	// app acts as the GitHub App itself, for the repositories teams connected; nil: not configured.
+	app *AppTokens
 }
 
 func (s *Service) repositoryTokenScoper() RepositoryTokenScoper {
@@ -310,8 +312,8 @@ func (s *Service) completeOAuth(ctx context.Context, userID, code, redirectURI s
 			return err
 		}
 		return s.audit.WriteTx(ctx, tx, audit.Event{
-			ActorUserID: userID, ActorType: audit.ActorUser, EventType: "github.oauth.connected",
-			ResourceType: "user", ResourceID: userID, IdempotencyKey: "github.oauth.connected:" + userID + ":" + ghUser.Login,
+			ActorUserID: userID, ActorType: audit.ActorUser, EventType: "github.connected",
+			ResourceType: "user", ResourceID: userID, IdempotencyKey: "github.connected:" + userID + ":" + ghUser.Login,
 			Metadata: map[string]any{"provider": "github", "scopes": token.Scopes},
 		})
 	})
@@ -645,9 +647,9 @@ func (s *Service) storeRepo(ctx context.Context, userID, idempotencyKey string, 
 			return err
 		}
 		return s.audit.WriteTx(ctx, tx, audit.Event{
-			ActorUserID: userID, ActorType: audit.ActorUser, EventType: "github.config_repo.provisioned",
+			ActorUserID: userID, ActorType: audit.ActorUser, EventType: "config.repository_created",
 			ResourceType: "config_repository", ResourceID: repositoryID,
-			IdempotencyKey: "github.config_repo.provisioned:" + userID + ":" + repo.Owner + "/" + repo.Name,
+			IdempotencyKey: "config.repository_created:" + userID + ":" + repo.Owner + "/" + repo.Name,
 			Metadata:       map[string]any{"provider": "github", "private": repo.Private, "default_branch": repo.DefaultBranch},
 		})
 	})

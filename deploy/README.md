@@ -1,10 +1,10 @@
 # Managed control-plane deployment
 
-The control-plane server runs on a host of its own under pbh, exactly as a self-hoster runs it: `pbh install --server`
+The control-plane server runs on a host of its own under pbh, exactly as a self-hoster runs it: `pbh apply`
 (below, "Installing the server with pbh", and [helper/README.md](../helper/README.md)); `deploy/release.py` and
 `pbh update` upgrade it beside the serving one. There is no other way to run or upgrade it. The database is external
-(below). Configuration is one owner-only settings file, `pbh install --server --env-file` (the names the server reads,
-`shared/serverenv`; secrets inline or as `NAME_FILE`; the new server checks it before anything changes; helper/README.md
+(below). Configuration is one owner-only settings file, `/etc/paperboat/paperboat.env` (the names the server reads,
+listed by `paperboat-server settings`; secrets inline or as `NAME_FILE`; the new server checks it before anything changes; helper/README.md
 "Install the server"). pbh keeps the secrets in owner-only files under
 `/var/lib/paperboat-selfhost/server/secrets` and the keys the server creates once in `server/data` (mode 0600; back
 both up: losing `encryption_key` loses what it sealed). Never print the settings file or a secret.
@@ -28,6 +28,16 @@ The console and the admin panel run on their own host: `paperboat-console@a.serv
 the `console_host` development target. A console deploy has no gap: `console-host/swap.sh` starts the free slot, waits until the
 proxy reaches it and stops the old slot once its requests are done; the proxy sends requests to the slots that answer. It is reloaded
 only when `console-host/Caddyfile` changed: a reload can drop a request that arrives at that moment (Go's HTTP server closes it unanswered).
+
+Both apps are built and installed as one Bun workspace (root `package.json`, `bun.lock`), so a slot holds the repository's layout:
+`/opt/paperboat-console/<slot>/console` and `/opt/paperboat-admin/admin`, with `node_modules` beside them.
+
+**First admin deploy with this layout, by hand.** The folder of the older layout cannot be fallen back to by the script. Before
+`tools/admin-prod.sh`, on the console host: `cp -a /opt/paperboat-admin /opt/paperboat-admin.before` and
+`cp /etc/systemd/system/paperboat-admin.service /root/`. If the new panel does not answer: stop the service, move
+`/opt/paperboat-admin` aside and the copy back, restore the unit, `systemctl daemon-reload`, start it. Once the new panel serves,
+remove the copy and the older layout's `.next-a`, `.next-b` and `next.config.ts` directly under `/opt/paperboat-admin`.
+The console needs no copy: its old slot keeps running until the new one answers.
 The proxy writes an origin access log (one JSON line per request with `duration` and `upstream_latency`) to `docker logs paperboat-proxy-1`, capped at 4 x 50 MB (200 MB, oldest file dropped first); Caddy's own log (its errors, such as a 502 from an app, with the request attached) goes to the same container log. Both pass through one filter (the `(redact)` snippet): it removes the Cookie, Authorization, Proxy-Authorization, Referer, Next-Url, Next-Router-State-Tree and Next-Router-Segment-Prefetch request headers and the Set-Cookie, Location, X-Action-Redirect and X-Nextjs-Rewritten-Query response headers, replaces the values of the `code`, `state`, `return_to`, `transaction_id` and `link` query parameters of the logged URI with `REDACTED`, and the device code or GitHub link id in `/api/v1/auth/device/requests/<code>` and `/api/v1/github/native-links/<id>`. So no session cookie, OAuth code/state, CLI device code, edge access transaction id or GitHub link id is kept. It does keep client IP addresses (`remote_ip`, `Cf-Connecting-Ip`, `X-Forwarded-For`), the rest of each URI and the other headers. Query keys match case-sensitively, as the apps read them (lowercase only); a percent-encoded key name (`%63ode=`) is not matched, which only a hand-made request sends (a `return_to` value is replaced whole). `deploy/test_console_caddy.sh` (policy CI job) runs requests carrying each of these through release.yml's pinned Caddy (`caddy:2@sha256:ba5419d5…`), the image `console-host/compose.yaml` runs (the test fails when they differ), and checks both logs.
 
 ## Database host
@@ -69,10 +79,10 @@ v6-only host: `getent ahostsv6 <name>` returns a `64:ff9b::` address, `pb ping` 
 
 ## Installing the server with pbh
 
-`pbh install --server` (see [helper/README.md](../helper/README.md#install-the-server) for the flags) runs the
+`pbh apply` (see [helper/README.md](../helper/README.md#install-the-server) for the flags) runs the
 server and its Caddy proxy as one systemd service, `paperboat-selfhost.service`, on a host of its own:
 `paperboat-server migrate --pre-deploy` must succeed before the server starts, the full `migrate` runs once the server
-answers, and the proxy starts last. Caddy serves `api.<domain>` and `get.<domain>` (signed release targets from
+answers, and the proxy starts last. Caddy serves `api.<domain>` and, only where releases are published, `get.<domain>` (signed release targets from
 `/opt/paperboat/releases/current`, mounted read-only), compresses only the read-only lists, logs `/v1/edge/*` (below);
 the server takes client addresses only from Caddy on loopback (`PAPERBOAT_TRUSTED_PROXY_CIDRS`, set by pbh). Upgrades: helper/README.md "Upgrades". The database is external; edges and relays stay on their own hosts (`pbh install
 --both`). `--tls internal` gives a private install its own CA instead of Let's Encrypt.
@@ -90,7 +100,7 @@ Moving production from the former Compose stack onto pbh happens once, only on t
    `TestEveryProductionNameFitsPbhsSettingsFile` checks that everything else fits.
 2. Give the diagnostics store (MinIO, above) a host of its own and its HTTPS name.
 3. Copy the old `state/` keys into `/var/lib/paperboat-selfhost/server/data` and the old `releases/current` into
-   `/opt/paperboat/releases/current`, then `pbh install --server --env-file <file>`.
+   `/opt/paperboat/releases/current`, then put the settings file in place and run `pbh apply`.
 4. Point `api.` and `get.` at it once it reports ready; stop the old stack after its streams drained.
 
 ## Building and deploying images
@@ -230,6 +240,10 @@ where it stopped (a finished phase is not repeated; after the server was promote
 not done). Dispatching the publish run by hand is always safe too. Secrets of the chain: the environment `production`
 secrets of the CircleCI checks (`CIRCLECI_TOKEN`, `CIRCLECI_PROJECT`, `CIRCLECI_DEFINITION`) and the variable `PAPERBOAT_FLEET`.
 
+The console and admin panel are part of the skew check: an update moves them after the server, so the previous ones must work
+with the new server's API. `tools/api_compat.py` compares the two releases' `server/docs/openapi.json`. To remove an operation
+or a field, stop using it and mark it `deprecated` in one release, and drop it in the next.
+
 The skew check before the CLI publishes (`paperboat/skew-check`, see `release.yml`) is on by default. Pre-launch only,
 the repository variable `PAPERBOAT_SKEW_GATE=off` skips it and the job logs `skew gate off: pre-launch zero-compat`;
 delete the variable at launch (CHECKLIST.md "R. Release safety").
@@ -284,7 +298,7 @@ previous server's own).
 
 ### Server setup for releases (once per server host)
 
-1. **Server under pbh.** The server host runs `pbh install --server` (helper/README.md "Server"); the release user may
+1. **Server under pbh.** The server host runs `pbh apply` (helper/README.md "Server"); the release user may
    run `sudo -n pbh` and `sudo -n docker`. pbh's own Caddy splits traffic during an upgrade, so no canary host name,
    DNS record or Compose file is needed; self-hosters upgrade with the same `pbh update`.
 2. **Database host.** pgBackRest set up and its restore test green ([pgbackrest/README.md](pgbackrest/README.md)); the
@@ -600,7 +614,7 @@ value fails the command and changes nothing. pbh warns when a later journald dro
   self-host installer passes both variables through to it (`PAPERBOAT_LOG_MAX_SIZE=20G` in front of `sh`). To change a
   size later: `sudo PAPERBOAT_LOG_MAX_SIZE=20G pbh journal`; the cap applies at once. `pbh uninstall` removes both files
   and restarts journald; the logs already written stay, under journald's defaults.
-- **Server:** `pbh install --server` sets the journal up the same way before it starts the server, and runs every
+- **Server:** `pbh apply` sets the journal up the same way before it starts the server, and runs every
   server container with the journald driver.
 - **Without journald** (or when journald refuses the setting) every container keeps those json files.
 
@@ -639,7 +653,7 @@ outage takes both; the fallback needs a host at a second provider to close it.
 Abuse and takedowns (edge abuse plan 3.6): anyone reports a link with `POST /v1/abuse-reports` (no account;
 the marketing form posts there; the abuse mailbox is server config `mail.abuse_mailbox`, served as
 `abuse_mailbox` in `GET /v1/client-configuration` for the marketing page and named in takedown mail); operators read `GET /v1/admin/abuse-reports`
-and take a hostname down with `POST /v1/admin/publications/{hostname}/block` (`Operator-Reason` = the report id,
+and take a hostname down with `POST /v1/admin/publications/{hostname}/block` (`Operator-Reason` = what the owner is told, `report_id` = the report,
 body `{"revision":1,"legal":false}`). The server withholds the name's ingress decisions, every edge answers
 the fixed takedown page (451 when legal, else 403) within one snapshot poll without contacting the origin, and
 the owning account is emailed. `.../unblock` restores it; the row stays as evidence. Target: phishing down

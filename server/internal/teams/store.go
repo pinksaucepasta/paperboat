@@ -80,12 +80,37 @@ func (s *Service) inMembershipTx(ctx context.Context, fn func(context.Context, *
 func LockTeam(ctx context.Context, tx *db.Tx, team string) error {
 	return db.LockTeamWritesFor(ctx, tx, team)
 }
-func AuditTx(ctx context.Context, tx *db.Tx, account, team, action, operation string, metadata map[string]any) error {
+
+// mutationEvents names the audit event of each kind of team change (mutate).
+var mutationEvents = map[string]string{
+	"rename": "team.renamed", "delete": "team.deleted", "transfer": "team.ownership_transferred",
+	"private_access": "team.private_access_changed",
+	"env_names":      "environment.names_setting_changed", "attach": "team.tunnels_changed", "grant": "team.access_granted",
+	"role": "member.role_changed", "remove": "member.removed", "leave": "member.left", "cancel_invite": "invitation.cancelled",
+	"machine_grant": "machine.access_granted", "machine_share": "machine.shared", "machine_unshare": "machine.unshared",
+	"machine_request": "machine.team_requested", "machine_approve": "machine.team_accepted", "machine_decline": "machine.team_declined",
+	"machine_remove": "machine.team_removed", "machine_transfer_to_team": "machine.moved_to_team",
+	"machine_transfer_to_personal": "machine.moved_to_personal",
+	"terminal_session_grant":       "terminal.shared", "terminal_session_end": "terminal.share_ended",
+}
+
+// changedSettings are a team's settings before and after a change.
+func changedSettings(before, after Team) []audit.Change {
+	return audit.Changed(
+		audit.Change{Field: "name", Before: before.DisplayName, After: after.DisplayName},
+		audit.Change{Field: "owner", Before: before.OwnerAccount, After: after.OwnerAccount},
+		audit.Change{Field: "approve_new_machines", Before: before.ApproveNewMachines, After: after.ApproveNewMachines},
+		audit.Change{Field: "allow_private_access", Before: before.AllowPrivateAccess, After: after.AllowPrivateAccess},
+		audit.Change{Field: "env_names_listable", Before: before.ENVNamesListable, After: after.ENVNamesListable},
+	)
+}
+
+func AuditTx(ctx context.Context, tx *db.Tx, account, team, event, operation string, metadata map[string]any, changes ...audit.Change) error {
 	metadata, err := activityMetadata(metadata, true)
 	if err != nil {
 		return err
 	}
-	return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: "team." + action, ResourceType: "team", ResourceID: team, IdempotencyKey: account + ":" + operation, Metadata: metadata})
+	return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: event, ResourceType: "team", ResourceID: team, IdempotencyKey: account + ":" + operation, Metadata: metadata, Changes: changes})
 }
 
 // ReadTx reads a team and locks its row, for a change that depends on what it read.

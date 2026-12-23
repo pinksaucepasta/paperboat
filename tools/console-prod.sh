@@ -52,18 +52,18 @@ mkdir "$work/c" && tar -xzf "$work/console-build.tgz" -C "$work/c"
 # Uploads the browser source maps to GlitchTip and removes them from the build; a failed upload only warns.
 # Only the public DSN of the host's console.env leaves the host: it names the GlitchTip the maps go to.
 dsn=$(ssh "$host" "sed -n 's/^PAPERBOAT_SENTRY_DSN=//p' /etc/paperboat-console/console.env" | tr -d '"'"'")
-PAPERBOAT_SENTRY_DSN=$dsn sh "$here/console-sourcemaps.sh" "$work/c" "$new" "$want"
+PAPERBOAT_SENTRY_DSN=$dsn sh "$here/console-sourcemaps.sh" "$work/c/console" "$new" "$want"
 cd "$work/c"
 port=$([ $slot = a ] && echo 3102 || echo 3103)
 ssh "$host" "install -d -o pbconsole -g pbconsole $dir $dir/$slot"
-rsync -a --delete --exclude node_modules --exclude '.next-*/cache' "$new" package.json bun.lock bunfig.toml next.config.ts patches public "$host:$dir/$slot/"
+rsync -a --delete ./ "$host:$dir/$slot/"
 rsync -a "$here/../deploy/paperboat-console@.service" "$host:/etc/systemd/system/"
 rsync -a "$here/../deploy/console-host/Caddyfile" "$host:/opt/paperboat-proxy/Caddyfile.next"
 ssh "$host" "set -eu
   cd $dir/$slot
   printf 'PORT=%s\nNEXT_DIST_DIR=%s\n' $port $new > slot.env
   chown -R pbconsole:pbconsole .
-  runuser -u pbconsole -- env HOME=$dir bun install --production --frozen-lockfile
+  runuser -u pbconsole -- env HOME=$dir bun install --production --frozen-lockfile --filter ./console
   systemctl daemon-reload"
 ssh "$host" "sh -s $slot" < "$here/../deploy/console-host/swap.sh"
 echo "console-prod: serving $slot at ${want%${want#???????}}"

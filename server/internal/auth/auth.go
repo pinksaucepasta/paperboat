@@ -226,10 +226,10 @@ func (s *Service) VerifyCallback(ctx context.Context, input CallbackInput) (User
 		return s.audit.WriteTx(ctx, tx, audit.Event{
 			ActorUserID:    user.ID,
 			ActorType:      audit.ActorUser,
-			EventType:      "auth.login",
+			EventType:      "user.signed_in",
 			ResourceType:   "user",
 			ResourceID:     user.ID,
-			IdempotencyKey: "auth.login:" + user.ID + ":" + sessionHash,
+			IdempotencyKey: "user.signed_in:" + user.ID + ":" + sessionHash,
 			Metadata:       map[string]any{"provider": "workos"},
 		})
 	})
@@ -391,10 +391,10 @@ func (s *Service) Logout(ctx context.Context, r *http.Request) (string, error) {
 		return s.audit.WriteTx(ctx, tx, audit.Event{
 			ActorUserID:    row.UserID,
 			ActorType:      audit.ActorUser,
-			EventType:      "auth.logout",
+			EventType:      "user.signed_out",
 			ResourceType:   "user",
 			ResourceID:     row.UserID,
-			IdempotencyKey: "auth.logout:" + sessionHash,
+			IdempotencyKey: "user.signed_out:" + sessionHash,
 			Metadata:       map[string]any{},
 		})
 	})

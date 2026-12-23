@@ -2,11 +2,12 @@ import { Suspense } from "react"
 import { AnalyticsPageviews } from "@/components/analytics-pageviews"
 import { PresenceWatch } from "@/components/presence-watch"
 import { AnnouncementBanner } from "@/components/announcement-banner"
-import { ActiveNavigation, AppSidebar, Navigation } from "@/components/app-sidebar"
+import { AppSidebar } from "@/components/app-sidebar"
+import { ActiveNavigation, Navigation } from "@/components/navigation"
 import { QuotaBanner } from "@/components/quota-banner"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { UserMenu } from "@/components/user-menu"
-import { WithSession } from "@/components/with-session"
+import { ServerMaintenance, WithSession } from "@/components/with-session"
 import { WorkspacePage } from "@/components/workspace-page"
 
 export default function ConsoleLayout({ children }: LayoutProps<"/">) {
@@ -26,6 +27,9 @@ export default function ConsoleLayout({ children }: LayoutProps<"/">) {
         }
       />
       <SidebarInset className="min-w-0">
+        <Suspense>
+          <ServerMaintenance />
+        </Suspense>
         <Suspense>
           <AnalyticsPageviews />
           <PresenceWatch />

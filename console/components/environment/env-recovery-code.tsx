@@ -1,7 +1,7 @@
 "use client"
 
 import { DownloadSimpleIcon } from "@phosphor-icons/react"
-import { CommandBlock } from "@/components/add-machine-dialog"
+import { CommandBlock } from "@/components/command-block"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"

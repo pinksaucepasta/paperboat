@@ -148,7 +148,7 @@ func (s *Service) deliverOne(ctx context.Context, team, kind string) error {
 		if _, err := tx.Exec(ctx, `UPDATE audit_stream_destinations SET alerted_at=now() WHERE team_id=$1 AND kind=$2`, team, kind); err != nil {
 			return err
 		}
-		if err := record(ctx, tx, team, "activity_stream_failing", map[string]any{"resource_kind": kind, "reason": message}); err != nil {
+		if err := record(ctx, tx, team, "audit_stream.failing", map[string]any{"resource_kind": kind, "reason": message}); err != nil {
 			return err
 		}
 		return s.alertTx(ctx, tx, team, kind, message, failingSince)

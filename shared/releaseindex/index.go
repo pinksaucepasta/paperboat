@@ -344,12 +344,6 @@ func lowerHex(value string) bool {
 	return err == nil && value == strings.ToLower(value)
 }
 
-// VersionTargetPath is the signed TUF target name of one version of a platform's pb. It stays as long as the version may be
-// installed; TargetPath always names the newest one of a channel.
-func VersionTargetPath(version, platform, architecture string) string {
-	return "pb/" + version + "/" + AssetName(platform, architecture)
-}
-
 // ImagesFile is the file in the signed self-host bundle that names the container images of its version.
 const ImagesFile = "images.json"
 

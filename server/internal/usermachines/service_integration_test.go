@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 
 	"github.com/google/uuid"
@@ -271,7 +272,7 @@ func TestOnlineMachinePairingPreservesIdentity(t *testing.T) {
 		t.Fatalf("pairing keep-awake mode=%q, want keep_awake", upgraded.Availability.DesiredMode)
 	}
 	var auditCount int
-	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type IN ('machine.setup','user_machine.enrollment_approved','machine.installation_resumed')`, machine.ID).Scan(&auditCount); err != nil || auditCount < 2 {
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type IN ('machine.set_up','machine.added','machine.installation_resumed')`, machine.ID).Scan(&auditCount); err != nil || auditCount < 2 {
 		t.Fatalf("pairing audit keyed by machine: %d %v", auditCount, err)
 	}
 
@@ -3927,9 +3928,8 @@ func TestEnrollmentStartIsRefusedAtThePlanMachineLimitPostgres(t *testing.T) {
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES ($1,$2,$1,'held','linux','amd64','/w','online','occupied')`, "mch_enroll_limit_"+suffix, userID); err != nil {
 		t.Fatal(err)
 	}
-	limits := config.Default().Billing.Limits
-	limits.Machines.Free = 1
-	planlimits.Configure(limits, "https://console.example.test/billing")
+	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Machines = 1 })
+	planlimits.Configure(config.Default().Billing.Limits, "https://console.example.test/billing")
 	t.Cleanup(func() { planlimits.Configure(config.Default().Billing.Limits, "") })
 	service := New(store, audit.NewWriter(store), Policy{PairingLifetime: 10 * time.Minute, AllowedPlatforms: []string{"linux"}}, testSeatAuthorizer{})
 	service.ConfigureInstallationEncryption("test-enrollment-key")
@@ -4190,7 +4190,7 @@ func TestSecondWindowsOSUserPairsWithAManagedSSHTarget(t *testing.T) {
 }
 
 // After a failed first pair the computer keeps its machine key, so the next enrollment matches the same record.
-// A typed --name renames it (one record, audited as user_machine.renamed); the name is checked in the record's own
+// A typed --name renames it (one record, audited as machine.renamed); the name is checked in the record's own
 // scope, team or personal, the way the alias trigger enforces it.
 func TestReenrollmentWithSameKeyTakesTheNewTypedName(t *testing.T) {
 	for _, team := range []bool{false, true} {
@@ -4256,7 +4256,7 @@ func testReenrollmentRename(t *testing.T, team bool) {
 	}
 	var alias string
 	var others, renamed int
-	if err := store.SQL().QueryRowContext(ctx, `SELECT (SELECT alias FROM paperboat.user_machines WHERE id=$2), (SELECT count(*) FROM paperboat.user_machines WHERE user_id=$1 AND public_identity_key=$3), (SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$2 AND event_type='user_machine.renamed')`, userID, machineID, key).Scan(&alias, &others, &renamed); err != nil {
+	if err := store.SQL().QueryRowContext(ctx, `SELECT (SELECT alias FROM paperboat.user_machines WHERE id=$2), (SELECT count(*) FROM paperboat.user_machines WHERE user_id=$1 AND public_identity_key=$3), (SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$2 AND event_type='machine.renamed')`, userID, machineID, key).Scan(&alias, &others, &renamed); err != nil {
 		t.Fatal(err)
 	}
 	if alias != free || others != 1 || renamed != 1 {
@@ -4288,7 +4288,7 @@ func TestSetupRenameIsAudited(t *testing.T) {
 	}
 	count := func() (n int) {
 		t.Helper()
-		if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='user_machine.renamed'`, first.ID).Scan(&n); err != nil {
+		if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='machine.renamed'`, first.ID).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n

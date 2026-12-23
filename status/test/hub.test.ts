@@ -12,11 +12,12 @@ import { refreshErrors, type ProblemsView } from "../lib/hub.ts"
 import { firstNodes } from "../lib/probe.ts"
 import { tick } from "../lib/tick.ts"
 import type { Env, StatusNode } from "../lib/types.ts"
+import { mail as server, withMail } from "./sockets.ts"
 
 let db: D1Database, dispose: () => Promise<void>, calls = 0
 const KEYS = { server: "s".repeat(40), db: "d".repeat(40), console: "c".repeat(40), deploy: "p".repeat(40) }
 const base = () => ({ DB: db, PROBE_KEYS: "{}", ADMIN_TOKEN: "admin-secret", HOST_KEYS: JSON.stringify(KEYS), GITHUB_WEBHOOK_SECRET: "hook-secret" }) as Env
-const mail = () => ({ ...base(), MAIL_ENDPOINT: "https://mail.example.test/", MAIL_KEY: "m", MAIL_FROM: "status@example.test", ALERT_MAIL_TO: "owner@example.test" }) as Env
+const mail = () => ({ ...base(), MAIL_HOST: "mail.example.test", MAIL_USER: "u", MAIL_KEY: "m", MAIL_FROM: "status@example.test", ALERT_MAIL_TO: "owner@example.test" }) as Env
 const ctx = { waitUntil() {} }
 
 before(async () => {
@@ -111,21 +112,22 @@ test("GitHub: only its signature counts; the newest run of main decides; issues 
 })
 
 test("from a report to one mail, no repeat, a failed mail is tried again, and solved without a mail", async () => {
-  const T = Date.UTC(2026, 11, 23, 12), sent: { subject: string; html: string }[] = []
+  const T = Date.UTC(2026, 11, 23, 12)
   let status = 503
   const full = (p: number, now: number) => db.prepare("INSERT OR REPLACE INTO sources (id, seen, state) VALUES ('db', ?, ?)").bind(now, JSON.stringify({ usage: { disks: { "/": p } }, backup: { at: now, last: now, problems: {} } })).run()
   const minute = async (i: number, p: number) => { const now = T + i * 60_000; for (const h of ["server", "console"]) await db.prepare("INSERT OR REPLACE INTO sources (id, seen, state) VALUES (?, ?, '{}')").bind(h, now).run(); await full(p, now); await tick(mail(), now) }
-  await net((_, init) => { if (status === 200) sent.push(JSON.parse(String(init?.body))); return new Response("{}", { status }) }, async () => {
+  await withMail((sent) => net(() => new Response("{}", { status }), async () => {
     for (let i = 0; i < 3; i++) await minute(i, 93)
     assert.equal((await db.prepare("SELECT shown FROM problems WHERE key = 'disk:db:/'").first<{ shown: number }>())!.shown, 0)
-    await minute(3, 93) // three minutes: shown, and the mail provider is down
+    await minute(3, 93) // three minutes: shown, and the mail server is down
     assert.equal(sent.length, 0)
     status = 200
+    server.refuse = {}
     for (let i = 4; i < 30; i++) await minute(i, 93)
     assert.deepEqual(sent.map((m) => m.subject), ["Paperboat: Database disk is 93% full"])
     await minute(30, 40)
     assert.equal(sent.length, 1)
-  })
+  }), { greeting: "" })
   assert.deepEqual((await db.prepare("SELECT kind, text FROM alerts ORDER BY seq").all()).results, [{ kind: "red", text: "open: disk:db:/ (db, now)" }, { kind: "recovered", text: "solved: disk:db:/ (db, now)" }])
   assert.equal((await db.prepare("SELECT count(*) AS n FROM problems WHERE ended IS NOT NULL AND shown = 1 AND mailed = 2").first<{ n: number }>())!.n, 1)
 })
@@ -147,26 +149,25 @@ test("the log an agent reads holds none of a stranger's words, and a refused pos
   await put("errors", { issues: { "3": { title: evil, url: "https://errors.example.test/3", first: now, last: now, counts: [0, 0, 1, now], opened: now, often: true } } })
   await put("deploy", { result: "rolled_back", what: evil, reason: evil, at: now })
   await post("/api/report", JSON.stringify({ host: evil, ts: now }), { "x-status-signature": "0".repeat(64) })
-  const sent: string[] = []
-  await net((_, init) => { sent.push(String(init?.body)); return new Response("{}") }, async () => tick({ ...mail(), ERRORS_URL: "https://errors.example.test/api/", ERRORS_TOKEN: "t" } as Env, now))
+  const sent = await withMail(async (sent) => { await net(() => new Response("{}"), async () => tick({ ...mail(), ERRORS_URL: "https://errors.example.test/api/", ERRORS_TOKEN: "t" } as Env, now)); return sent })
   const open = (await view()).open
   assert.ok(open.some((p) => p.title.includes(evil)) && open.some((p) => p.key === "refused:an unknown name"))
-  assert.ok(!sent.some((m) => m.includes("unknown name")))
+  assert.ok(!sent.some((m) => (m.subject + m.html).includes("unknown name")))
   assert.deepEqual((await db.prepare("SELECT text FROM alerts ORDER BY seq").all<{ text: string }>()).results.map((r) => r.text).sort(), ["open: deploy (deploy, today)", "open: error:3 (errors, today) https://errors.example.test/3"])
 })
 
 test("the morning mail comes once a day and only when something is open for it", async () => {
-  const sent: { subject: string; html: string }[] = [], day = (d: number, h: number, m = 0) => Date.UTC(2026, 11, d, h, m)
+  const day = (d: number, h: number, m = 0) => Date.UTC(2026, 11, d, h, m)
   const at = async (now: number, disk: number) => { for (const h of ["server", "db", "console"]) await db.prepare("INSERT OR REPLACE INTO sources (id, seen, state) VALUES (?, ?, ?)").bind(h, now, JSON.stringify({ usage: { disks: { "/": h === "server" ? disk : 10 } } })).run(); await tick(mail(), now) }
   await db.prepare("INSERT INTO kv (k, v) VALUES ('mailed_morning', '2026-12-22')").run()
-  await net((_, init) => { sent.push(JSON.parse(String(init?.body))); return new Response("{}") }, async () => {
+  await withMail((sent) => net(() => new Response("{}"), async () => {
     await at(day(23, 1), 85); await at(day(23, 1, 5), 85)
     assert.equal(sent.length, 0)
     await at(day(23, 2, 30), 85)
     assert.deepEqual(sent.map((m) => m.subject), ["Paperboat this morning: 1 open"])
     await at(day(23, 9), 85); await at(day(24, 2, 30), 85)
     assert.equal(sent.length, 1) // the same problem is not mailed again
-  })
+  }))
 })
 
 test("the page's data: open first, muted by an operator, every source with when it was last heard; a source never heard counts", async () => {

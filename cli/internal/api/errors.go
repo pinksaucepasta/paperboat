@@ -1,14 +1,17 @@
 package api
 
 import (
+	"encoding/json"
 	"fmt"
 	hostconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // ResponseDecodeError preserves the protocol cause without displaying response
@@ -91,6 +94,9 @@ func apiErrorMessageFor(code string, status int, details map[string]any) string 
 		if console := consoleURL(details); console != "" {
 			return "Deleting an account is done in the Paperboat console: " + console
 		}
+	case maintenance.Code:
+		encoded, _ := json.Marshal(details)
+		return maintenance.FromDetails(encoded).Message(time.Now())
 	case "team_limit":
 		kind, _ := details["kind"].(string)
 		used, _ := details["used"].(float64)
@@ -230,6 +236,8 @@ var publicAPIMessages = map[string]string{
 	"update_required":                 "This Paperboat version is no longer supported. Run `pb update` to continue.",
 	"access_denied":                   "Access was denied. Sign in with an authorized account.",
 	"repository_unreachable":          "The config repository is gone, or GitHub no longer gives Paperboat access to it. Reconnect GitHub in the console, or choose another repository with `pb config sync apply --repository <repository>`.",
+	"repository_not_allowed":          "Your team's access policy chooses this machine's config repository. Run `pb config sync apply` without --repository and without pull or push in this machine's config-sync.jsonc.",
+	"repository_read_only":            "Machines only read a team's config repository. Set \"mode\": \"pull_only\" in this machine's config-sync.jsonc, or leave mode out, then run `pb config sync apply`.",
 	"ip_blocked":                      "Sign-in from this network is blocked. Contact Paperboat support and quote the reference shown with this error.",
 	"authorization_pending":           "Authorization is pending. Complete sign-in in the browser.",
 	"account_deletion_console_only":   "Deleting an account is done in the Paperboat console. Run `pb account delete` for the link.",
@@ -261,6 +269,7 @@ var publicAPIMessages = map[string]string{
 	"invalid_workspace":               "The selected workspace is unavailable. Run `pb switch personal` or choose another workspace.",
 	"machine_capability_unavailable":  "This machine is not configured to host terminals.",
 	"machine_not_ready":               "The machine is not ready yet. Wait and try again.",
+	maintenance.Code:                  "Paperboat is under maintenance.",
 	"machine_offline":                 "This terminal host is offline. Start Paperboat on the machine and try again.",
 	"machine_revoked":                 "Machine access was revoked. Pair the machine again to restore access.",
 	"not_found":                       "The requested resource was not found. Check the resource and try again.",

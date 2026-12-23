@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Release rehearsal (deploy/README.md "Release deploy"): the whole deploy/release.py flow on one throwaway CircleCI machine
 # (tools/ci-job.sh job `release`; tools/circle-test.sh release). Everything is built here and gone with the job:
-# PostgreSQL, pbh built from this commit running the server as production does (`pbh install --server`, systemd, its own
+# PostgreSQL, pbh built from this commit running the server as production does (`pbh apply`, systemd, its own
 # Caddy with the internal CA, PAPERBOAT_ENV=production), three stand-in edge+relay "regions" (india, eu, us; containers
 # replaced the way pbh install replaces them) and a two-slot console. Three runs, each checked:
 #   1. the good build, with the checks forced red once pbh routes 5% to it: release.py aborts pbh, which sends every
@@ -30,7 +30,7 @@ step "the console, admin and core server images, started and stopped"
 
 step "images (server from $commit) and pbh"
 build_server() { docker build -q -t "$1" --build-arg PAPERBOAT_EDITION=ee --build-arg PAPERBOAT_VERSION="$2" --build-arg PAPERBOAT_COMMIT="$commit" \
-  -f "$repo/server/deploy/Dockerfile" "$repo" >/dev/null; }
+  --build-arg PAPERBOAT_DEFAULT_RELEASE_BASE_URL="https://get.$domain" -f "$repo/server/deploy/Dockerfile" "$repo" >/dev/null; }
 build_server paperboat-server:new 2026.01.01.2
 build_server paperboat-server:current 2026.01.01.1 # its own version, so an answer names the server that gave it
 for role in relay edge; do # the real images: India runs them under pbh; the stand-in regions only need the labels
@@ -54,7 +54,7 @@ printf '{"version":"2026.01.01.1","images":{"server":"%s@%s","caddy":"%s"}}\n' "
 sudo install -D -m 0755 /tmp/pbh /usr/local/lib/paperboat-selfhost/pbh && sudo install -m 0755 /tmp/pbh /usr/local/bin/pbh
 sudo install -m 0644 /tmp/images.json /usr/local/lib/paperboat-selfhost/images.json
 
-step "stack: PostgreSQL, then pbh install --server"
+step "stack: PostgreSQL, then pbh apply"
 rm -rf "$work"; mkdir -p "$work"/{secrets,probe,console}; chmod 700 "$work"; cd "$work"
 cp "$repo"/tools/probe/status_report.py probe/
 pw=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
@@ -68,6 +68,7 @@ command -v psql >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y
 printf '127.0.0.1 %s get.%s\n' "$api" "$domain" | sudo tee -a /etc/hosts >/dev/null
 # The server's one settings file: plain settings, secrets inline and as NAME_FILE (pbh copies them owner-only).
 cat > server.env <<EOF
+PAPERBOAT_PARTS=server
 PAPERBOAT_DOMAIN=$domain
 PAPERBOAT_OPERATOR_EMAIL=ops@$domain
 PAPERBOAT_DATABASE_DSN_FILE=$work/secrets/db
@@ -82,8 +83,8 @@ PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE=true
 PAPERBOAT_DIAGNOSTICS_ACCESS_KEY_FILE=$work/secrets/access
 PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=$work/secrets/secret
 EOF
-chmod 600 server.env
-sudo pbh install --server --env-file "$work/server.env" --tls internal || fail "pbh install --server"
+sudo install -D -m 0600 server.env /etc/paperboat/paperboat.env && rm server.env
+sudo pbh apply --tls internal || fail "pbh apply"
 sudo cp "$pbh_state/server/internal-ca.crt" /usr/local/share/ca-certificates/release-rehearsal.crt && sudo update-ca-certificates >/dev/null
 version() { curl -fsS "$@" "https://$api/v1/server-version" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["version"])'; }
 [ "$(version)" = 2026.01.01.1 ] || fail "the current server does not answer through pbh's Caddy"

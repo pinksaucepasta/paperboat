@@ -76,7 +76,7 @@ func defaultUninstallEnv() uninstallEnv {
 	}
 }
 
-// removeServerLocal deletes a server installation's local data: the proxy's certificates and the state directory.
+// removeServerLocal deletes a server installation's local data: the proxy's certificates, the settings and the state directory.
 // The database is the owner's and is never touched.
 func removeServerLocal(dir string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -84,6 +84,10 @@ func removeServerLocal(dir string) error {
 	if err := containers.TeardownServer(ctx, dir, true); err != nil {
 		return err
 	}
+	if err := os.Remove(settingsPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	_ = os.Remove(filepath.Dir(settingsPath)) // only when nothing else is in it
 	return os.RemoveAll(dir)
 }
 
@@ -123,7 +127,7 @@ func runUninstall(ctx context.Context, env uninstallEnv, removeData bool, out io
 	} else {
 		fmt.Fprintln(out, "Self-host containers and service removed; protected identity, credentials and configuration retained for reinstall.")
 	}
-	fmt.Fprintln(out, "Remove the node from Dashboard > Network to revoke its registry entry.")
+	fmt.Fprintln(out, "Remove this server in the console too: Network, its region, the server, Remove.")
 	return nil
 }
 

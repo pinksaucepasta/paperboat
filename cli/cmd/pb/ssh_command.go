@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/processlifetime"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/maintenance"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -486,6 +487,8 @@ func explainSSHDial(alias string, err error) error {
 	switch {
 	case errors.Is(err, localapi.ErrTransportUnavailable):
 		return &sshDialError{"this computer's Paperboat service is not running; start it (`pb status` shows it), then retry", err}
+	case errors.As(err, &remote) && remote.Code == maintenance.Code: // the service's sentence says it all
+		return &sshDialError{remote.Message, err}
 	case errors.As(err, &remote) && remote.Code == "peer_transport_unavailable", sshDialTimedOut(err):
 		return &sshDialError{"Paperboat could not reach " + alias + ": it may be offline, or its Paperboat service is not running; check it in `pb status`", err}
 	}

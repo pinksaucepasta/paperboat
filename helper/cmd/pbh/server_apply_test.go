@@ -92,9 +92,7 @@ func (h *serverHarness) install(ctx context.Context, image string, existing bool
 	c := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME,
 		Images: containers.ServerImages{Server: image, Proxy: "caddy:2"}}
 	in := serverInstall{dir: h.dir, config: c, previous: previous, existing: existing, upgrade: containers.DefaultUpgrade}
-	if secrets != nil { // a settings file naming exactly these secrets; nil keeps the installation's own
-		in.envFile = envFileChange{content: []byte("PAPERBOAT_DOMAIN=pb.example.test\n"), secrets: secrets}
-	}
+	in.envFile = envFileChange{content: []byte("PAPERBOAT_DOMAIN=pb.example.test\n"), secrets: secrets}
 	return applyServerInstall(ctx, in, false, io.Discard)
 }
 
@@ -168,7 +166,7 @@ func TestServerUpgradeThatServedIsNotRolledBackWhenHTTPSIsLate(t *testing.T) {
 	serverProbe = func(context.Context, string, *x509.CertPool) error { return io.ErrUnexpectedEOF }
 	ctx, cancel := context.WithTimeout(t.Context(), 1500*time.Millisecond)
 	defer cancel()
-	err := h.install(ctx, "example.test/server:2", true, previous, nil)
+	err := h.install(ctx, "example.test/server:2", true, previous, installSecrets("sk_1"))
 	if err == nil {
 		t.Fatal("an unreachable HTTPS endpoint reported success")
 	}
@@ -246,33 +244,21 @@ func TestUninstallTakesAwayTheReleaseDirectoriesInstallCreated(t *testing.T) {
 	}
 }
 
-func TestInstallationFeedFollowsTheInstallationKind(t *testing.T) {
-	dir := t.TempDir()
-	if _, err := installationFeed(dir); err == nil {
-		t.Fatal("an unclaimed node has a feed")
-	}
-	if err := containers.SaveServerConfig(dir, containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSACME,
-		Images: containers.ServerImages{Server: "s:1", Proxy: "c:2"}}); err != nil {
-		t.Fatal(err)
-	}
+func TestEveryPbhReadsTheBuiltInReleaseAddress(t *testing.T) {
 	previous := defaultReleaseURL
 	t.Cleanup(func() { defaultReleaseURL = previous })
-	defaultReleaseURL = ""
-	t.Setenv("PAPERBOAT_SELFHOST_RELEASE_URL", "")
-	if _, err := installationFeed(dir); err == nil {
-		t.Fatal("a server without a release feed got one")
-	}
-	defaultReleaseURL = "http://get.example.test/tuf"
-	if _, err := installationFeed(dir); err == nil {
-		t.Fatal("a plain-HTTP feed accepted")
+	for _, bad := range []string{"", "http://get.example.test/tuf", "https://get.example.test"} {
+		defaultReleaseURL = bad
+		if _, err := defaultFeed(); err == nil {
+			t.Fatalf("%q was accepted", bad)
+		}
 	}
 	defaultReleaseURL = "https://get.example.test/tuf"
-	if feed, err := installationFeed(dir); err != nil || feed.url != "https://get.example.test/tuf" {
+	if feed, err := defaultFeed(); err != nil || feed.url != defaultReleaseURL {
 		t.Fatalf("feed %+v %v", feed, err)
 	}
-	t.Setenv("PAPERBOAT_SELFHOST_RELEASE_URL", "https://other.example.test/tuf")
-	if feed, _ := installationFeed(dir); feed.url != "https://other.example.test/tuf" {
-		t.Fatalf("the environment does not override: %+v", feed)
+	if _, err := wantedVersion(t.Context(), releaseFeed{}, t.TempDir()); err == nil {
+		t.Fatal("an unclaimed node has a version to go to")
 	}
 }
 

@@ -336,7 +336,7 @@ func (s *Service) PutVaultScope(ctx context.Context, account, workspace, kind, o
 		}
 		out = scope.State
 		if kind == "team" {
-			if err := teams.AuditTx(ctx, tx, account, owner, "env.write", request.OperationID, map[string]any{"revision": out.Revision, "epoch": out.KeyEpoch}); err != nil {
+			if err := teams.AuditTx(ctx, tx, account, owner, "environment.changed", request.OperationID, map[string]any{"revision": out.Revision, "epoch": out.KeyEpoch}); err != nil {
 				return err
 			}
 		}
@@ -495,7 +495,7 @@ func (s *Service) GrantVaultTeamMember(ctx context.Context, account, teamID stri
 		if err != nil {
 			return err
 		}
-		if err := teams.AuditTx(ctx, tx, account, teamID, "env.key_grant", request.OperationID, map[string]any{"generation": out.Generation, "epoch": out.KeyEpoch}); err != nil {
+		if err := teams.AuditTx(ctx, tx, account, teamID, "environment.access_granted", request.OperationID, map[string]any{"generation": out.Generation, "epoch": out.KeyEpoch}); err != nil {
 			return err
 		}
 		return saveVaultOperationTx(ctx, tx, account, request.OperationID, digest, out)
@@ -667,9 +667,9 @@ func (s *Service) RotateVaultTeam(ctx context.Context, account, teamID string, r
 		if err != nil {
 			return err
 		}
-		action := "env.rotate"
+		action := "environment.key_rotated"
 		if request.ConfirmTotalLoss {
-			action = "env.reset"
+			action = "environment.reset"
 		}
 		if err := teams.AuditTx(ctx, tx, account, teamID, action, request.OperationID, map[string]any{"generation": out.Generation, "epoch": out.KeyEpoch}); err != nil {
 			return err
