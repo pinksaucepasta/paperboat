@@ -1,0 +1,451 @@
+// Split panes in the terminal page, against scripts/pages-stub.mjs (its header says how to start the stub and the
+// console): split by button and shortcut, what goes to which pane, dividers, one pane big, what a reload brings back,
+// closing, a narrow screen and blocked storage.
+//   ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [OUT=<dir for pictures>] \
+//     node scripts/check-terminal-panes.mjs
+import { mkdirSync } from "node:fs"
+import { machineTicket } from "./machine-stub.mjs"
+const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
+const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
+const out = process.env.OUT
+if (out) mkdirSync(out, { recursive: true })
+const startMs = 1200 // how long the stubbed server takes to start a shell
+let failed = 0
+
+// The machines' side, in place of the page's encryption worker. It tells the page what each terminal was sent.
+function worker() {
+  const told = new BroadcastChannel("stub")
+  const connections = new Map()
+  let last = 0
+  const send = (connection, event) =>
+    self.postMessage({ type: "events", callbackID: connection.callback, batch: { id: ++connection.batch, events: [{ connection_id: connection.id, ...event }] } })
+  const methods = {
+    ready: () => null,
+    createIdentity: () => ({ id: `identity_${++last}`, public_key_sha256: "0".repeat(64) }),
+    inspectRoot: () => ({ root_key_id: "key_stub", fingerprint: "0".repeat(64) }),
+    connect: ([, config], callback) => {
+      const connection = { id: `connection_${++last}`, terminal: config.terminal_session_id, callback, batch: 0, sequence: 0, size: "" }
+      connections.set(connection.id, connection)
+      const screen = new TextEncoder().encode(`ready ${connection.terminal}\r\n\x1b[32mana@homelab\x1b[0m:\x1b[34m~/src/api\x1b[0m$ go test ./...\r\nok  \tapi/auth\t0.412s\r\nok  \tapi/store\t1.038s\r\n\x1b[32mana@homelab\x1b[0m:\x1b[34m~/src/api\x1b[0m$ `)
+      setTimeout(() => send(connection, { type: "attached", role: "owner", columns: 80, rows: 24, screen, screen_sequence: "0" }), 20)
+      return { id: connection.id }
+    },
+    resize: ([id, columns, rows]) => {
+      const connection = connections.get(id)
+      told.postMessage({ terminal: connection.terminal, kind: "size", value: `${columns}x${rows}` })
+      const size = `${rows};${columns}`
+      if (size === connection.size) return
+      connection.size = size
+      const data = new TextEncoder().encode(`\x1b[8;${size}t`)
+      const start_sequence = String(connection.sequence)
+      connection.sequence += data.length
+      send(connection, { type: "output", channel: 2, data, start_sequence, next_sequence: String(connection.sequence) })
+    },
+    sendInput: ([id, data]) => told.postMessage({ terminal: connections.get(id).terminal, kind: "input", value: new TextDecoder().decode(data) }),
+    fileRequest: ([id]) => {
+      told.postMessage({ terminal: connections.get(id).terminal, kind: "file", value: "" })
+      return { error: "file_transfer_failed", message: "The stub takes no files." }
+    },
+    hashFile: () => ({ sha256: "0".repeat(64) }),
+  }
+  self.onmessage = ({ data }) => {
+    if (data.type === "call") self.postMessage({ type: "result", id: data.id, value: methods[data.method]?.(data.args, data.callbackID) ?? {} })
+  }
+}
+
+const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM })
+
+/** A page on the stub, with what it did: shells started and closed, connections opened, script errors. */
+async function open(options, { blocked = false } = {}) {
+  const context = await browser.newContext(options)
+  context.setDefaultTimeout(8000)
+  await context.addCookies(Object.entries({ "pb-dev-session": "rows", "pb-workspace": "personal" }).map(([name, value]) => ({ name, value, url: origin })))
+  await context.addInitScript((blocked) => {
+    window.stubLog = []
+    new BroadcastChannel("stub").onmessage = ({ data }) => window.stubLog.push(data)
+    if (blocked)
+      for (const method of ["getItem", "setItem", "removeItem"])
+        Storage.prototype[method] = () => {
+          throw new DOMException("blocked", "SecurityError")
+        }
+  }, blocked)
+  const seen = { starts: [], closes: [], tickets: [], errors: [] }
+  await context.route("**/terminal/browser-terminal-worker.js*", (route) => route.fulfill({ contentType: "text/javascript", body: `(${worker})()` }))
+  await context.route(/\/api\/v1\/machines\/[^/]+\/terminal-sessions/, async (route) => {
+    if (route.request().method() !== "POST") return route.continue()
+    if (route.request().url().includes("/close")) seen.closes.push(route.request().url())
+    else {
+      seen.starts.push(route.request().headers()["idempotency-key"])
+      await new Promise((resolve) => setTimeout(resolve, startMs))
+    }
+    return route.continue()
+  })
+  await context.route("**/api/v1/terminal-sessions/*/browser-ticket", async (route) => {
+    const session = await context.request.get(route.request().url().replace("/browser-ticket", "/sharing")).then((r) => r.json())
+    seen.tickets.push(session.data.id)
+    await route.fulfill({ json: { data: { ...machineTicket(session.data.target.machine_id), role: "owner" } } })
+  })
+  const page = await context.newPage()
+  page.on("pageerror", (error) => seen.errors.push(error.message))
+  return { context, page, seen }
+}
+
+const shown = '[role="tabpanel"]:not([inert])'
+/** The panes of the shown tab: id, place, whether it is seen and has the keyboard. */
+const panes = (page) =>
+  page.locator(`${shown} [data-pane]`).evaluateAll((list) =>
+    list
+      .map((pane) => {
+        const { x, y, width, height } = pane.getBoundingClientRect()
+        return { id: pane.dataset.pane, x, y, width, height, visible: pane.checkVisibility({ visibilityProperty: true }), active: pane.hasAttribute("data-pane-active") }
+      })
+      .sort((a, b) => a.x - b.x || a.y - b.y),
+  )
+const active = async (page) => (await panes(page)).find((pane) => pane.active)
+const log = (page, kind, from = 0) => page.evaluate(([kind, from]) => window.stubLog.slice(from).filter((entry) => entry.kind === kind), [kind, from])
+const mark = (page) => page.evaluate(() => window.stubLog.length)
+const settle = (page) => page.waitForTimeout(700)
+/** Every pane of the shown tab has its screen, and the one with the keyboard holds the focus. */
+const ready = async (page, count) => {
+  await page.waitForFunction(
+    ([shown, count]) => {
+      const list = [...document.querySelectorAll(`${shown} [data-pane]`)]
+      return (
+        list.length === count &&
+        list.every((pane) => pane.dataset.pane && pane.querySelector(".terminal-host")?.paperboatTerminalText?.().includes("ready")) &&
+        document.querySelector(`${shown} [data-pane-active]`)?.contains(document.activeElement)
+      )
+    },
+    [shown, count],
+  )
+  await settle(page)
+}
+/** The terminals the input since `from` reached, with what each got. */
+const typed = async (page, from) => {
+  const got = {}
+  for (const { terminal, value } of await log(page, "input", from)) got[terminal] = (got[terminal] ?? "") + value
+  return got
+}
+const same = (a, b) => a.length === b.length && a.every((pane, i) => pane.id === b[i].id && ["x", "y", "width", "height"].every((k) => Math.abs(pane[k] - b[i][k]) <= 2))
+const expect = (ok, detail) => {
+  if (!ok) throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail))
+}
+const steps = (name, page) => async (what, test) => {
+  try {
+    await test()
+    console.log(`PASS  ${name} / ${what}`)
+  } catch (error) {
+    failed++
+    console.log(`FAIL  ${name} / ${what}  (${error.message.split("\n")[0]})`)
+    if (out) await page.screenshot({ path: `${out}/failed-${name}-${failed}.png` })
+    await page.keyboard.press("Escape")
+  }
+}
+const handle = (page, orientation) => page.locator(`${shown} [data-slot="resizable-handle"][aria-orientation="${orientation}"]`).first()
+const drag = async (page, locator, dx) => {
+  const box = await locator.boundingBox()
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + dx, y, { steps: 20 })
+  await page.mouse.up()
+  await settle(page)
+}
+
+async function desktop() {
+  const { context, page, seen } = await open({ viewport: { width: 1280, height: 800 } })
+  const step = steps("desktop", page)
+  const button = (name) => page.getByRole("button", { name, exact: true })
+  await page.goto(`${origin}/terminals/term_1`)
+  await ready(page, 1)
+
+  await step("one pane looks as before: no line of its own, no dimming", async () => {
+    expect((await page.getByRole("button", { name: /^Close .* pane$/ }).count()) === 0, "a pane close button")
+    expect((await button("Zoom pane").count()) === 0, "a zoom button")
+  })
+  await step("Split right shows the new pane at once and it takes keys before the shell has started", async () => {
+    const from = await mark(page)
+    await button("Split right").click()
+    await page.waitForFunction((shown) => document.querySelector(`${shown} [data-pane-active][data-pane=""]`)?.contains(document.activeElement), shown)
+    await page.keyboard.type("early")
+    await ready(page, 2)
+    const [left, right] = await panes(page)
+    expect(right.active && right.x >= left.x + left.width && Math.abs(left.width - right.width) <= 2, [left, right])
+    const got = await typed(page, from)
+    expect(got[right.id] === "early" && Object.keys(got).length === 1, got)
+    expect(seen.starts.length === 1 && seen.tickets.length === 2, seen)
+    expect(new URL(page.url()).pathname === `/terminals/${right.id}`, page.url())
+  })
+  await step("Ctrl+Shift+E splits the pane down", async () => {
+    await page.keyboard.press("Control+Shift+E")
+    await ready(page, 3)
+    const [left, top, bottom] = await panes(page)
+    expect(bottom.active && Math.abs(top.x - bottom.x) <= 2 && bottom.y >= top.y + top.height && left.height > top.height + bottom.height - 2, [left, top, bottom])
+    expect(seen.starts.length === 2 && new Set(seen.starts).size === 2, seen.starts)
+  })
+  await step("keys and a paste go to the pane with the keyboard only, the others are dimmed", async () => {
+    const from = await mark(page)
+    const id = (await active(page)).id
+    await page.keyboard.type("x")
+    await page.evaluate(() => {
+      const data = new DataTransfer()
+      data.setData("text/plain", "pasted")
+      document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }))
+    })
+    await settle(page)
+    const got = await typed(page, from)
+    expect(got[id] === "xpasted" && Object.keys(got).length === 1, got)
+    const opacity = await page.locator(`${shown} [data-pane] .terminal-host`).evaluateAll((list) => list.map((host) => getComputedStyle(host).opacity))
+    expect(opacity.filter((one) => one === "1").length === 1, opacity)
+  })
+  await step("Ctrl+Alt+arrows move between panes, and the bar, title and address follow", async () => {
+    await page.keyboard.press("Control+Alt+ArrowLeft")
+    await settle(page)
+    const now = await active(page)
+    expect(now.id === "term_1", now)
+    const from = await mark(page)
+    await page.keyboard.type("y")
+    await settle(page)
+    expect(JSON.stringify(await typed(page, from)) === '{"term_1":"y"}', await typed(page, from))
+    expect((await page.title()).startsWith("api server") && new URL(page.url()).pathname === "/terminals/term_1", page.url())
+    await page.locator("header").getByText("api server").waitFor()
+    await page.keyboard.press("Control+Alt+ArrowRight")
+    await settle(page)
+    expect((await active(page)).id !== "term_1", "still on the first pane")
+  })
+  await step("a click gives a pane the keyboard", async () => {
+    await page.locator(`${shown} [data-pane="term_1"] .terminal-host`).click({ position: { x: 20, y: 60 } })
+    await settle(page)
+    const from = await mark(page)
+    await page.keyboard.type("z")
+    await settle(page)
+    expect(JSON.stringify(await typed(page, from)) === '{"term_1":"z"}', await typed(page, from))
+  })
+  await step("a dropped file goes to the pane under the pointer, not the one with the keyboard", async () => {
+    const under = (await panes(page)).at(-1)
+    const from = await mark(page)
+    await page.evaluate(({ x, y }) => {
+      const data = new DataTransfer()
+      data.items.add(new File(["hello"], "note.txt", { type: "text/plain" }))
+      const target = document.elementFromPoint(x, y)
+      for (const type of ["dragenter", "dragover", "drop"]) target.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }))
+    }, { x: under.x + under.width / 2, y: under.y + under.height / 2 })
+    await page.waitForFunction((from) => window.stubLog.slice(from).some((entry) => entry.kind === "file"), from)
+    const got = [...new Set((await log(page, "file", from)).map((entry) => entry.terminal))]
+    expect(got.length === 1 && got[0] === under.id, { got, under: under.id })
+  })
+  await step("a drag of the divider changes both sides' offered sizes, a few times each", async () => {
+    const before = await panes(page)
+    const from = await mark(page)
+    await drag(page, handle(page, "vertical"), -200)
+    const after = await panes(page)
+    expect(after[0].width < before[0].width - 150 && after[1].width > before[1].width + 150, { before, after })
+    const sizes = await log(page, "size", from)
+    for (const pane of after) {
+      const offered = sizes.filter((entry) => entry.terminal === pane.id)
+      expect(offered.length >= 1 && offered.length <= 3, { pane: pane.id, offered })
+    }
+    expect(seen.tickets.length === 3, seen.tickets)
+  })
+  await step("a double click on the divider makes its two sides equal", async () => {
+    await handle(page, "vertical").dblclick()
+    await settle(page)
+    const [left, right] = await panes(page)
+    expect(Math.abs(left.width - right.width) <= 3, [left, right])
+  })
+  await step("the divider moves with the keyboard", async () => {
+    const before = await panes(page)
+    await handle(page, "horizontal").focus()
+    await page.keyboard.press("ArrowDown")
+    await settle(page)
+    const after = await panes(page)
+    expect(after[1].height > before[1].height + 10, { before, after })
+  })
+  await step("one pane big and back: the others keep their size and nothing reconnects", async () => {
+    await page.locator(`${shown} [data-pane="term_1"] .terminal-host`).click({ position: { x: 20, y: 60 } })
+    await settle(page)
+    const before = await panes(page)
+    const from = await mark(page)
+    await page.keyboard.press("Control+Shift+Enter")
+    await settle(page)
+    const big = await panes(page)
+    const area = await page.locator(shown).boundingBox()
+    const one = big.find((pane) => pane.visible)
+    expect(big.filter((pane) => pane.visible).length === 1 && one.id === "term_1" && Math.abs(one.width - area.width) <= 2, big)
+    expect(same(big.filter((pane) => !pane.visible), before.filter((pane) => pane.id !== "term_1")), { before, big })
+    expect((await button("Zoom pane").getAttribute("aria-pressed")) === "true", "the button is not pressed")
+    if (out) await page.screenshot({ path: `${out}/light-1280-big.png` })
+    await button("Zoom pane").click()
+    await settle(page)
+    expect(same(await panes(page), before), await panes(page))
+    const others = (await log(page, "size", from)).filter((entry) => entry.terminal !== "term_1")
+    expect(others.length === 0 && seen.tickets.length === 3, { others, tickets: seen.tickets })
+  })
+  await step("moving to another pane ends it", async () => {
+    await page.keyboard.press("Control+Shift+Enter")
+    await settle(page)
+    await page.keyboard.press("Control+Alt+ArrowRight")
+    await settle(page)
+    expect((await panes(page)).every((pane) => pane.visible), await panes(page))
+  })
+  await step("a shortcut does nothing inside a dialog", async () => {
+    await button("Share").click()
+    await page.getByRole("dialog").waitFor()
+    await page.keyboard.press("Control+Shift+O")
+    await page.keyboard.press("Escape")
+    await page.getByRole("dialog").waitFor({ state: "detached" })
+    expect(seen.starts.length === 2 && (await panes(page)).length === 3, seen.starts)
+  })
+  await step("a reload brings back the panes, their sizes and the one with the keyboard, each connected once", async () => {
+    await page.locator(`${shown} [data-pane="term_1"] .terminal-host`).click({ position: { x: 20, y: 60 } })
+    await drag(page, handle(page, "vertical"), 120)
+    const before = await panes(page)
+    const [starts, tickets] = [seen.starts.length, seen.tickets.length]
+    await page.reload()
+    await ready(page, 3)
+    const after = await panes(page)
+    expect(same(after, before) && after.find((pane) => pane.active).id === "term_1", { before, after })
+    expect(seen.starts.length === starts && seen.tickets.length === tickets + 3, { starts: seen.starts, tickets: seen.tickets })
+    const stored = await page.evaluate(() => Object.entries(localStorage).find(([key]) => key.startsWith("pb-terminal-layout:")))
+    expect(stored?.[0] === "pb-terminal-layout:acc_0:personal" && !/ticket|ready|ana@/.test(stored[1]), stored)
+  })
+  await step("the address of a remembered pane shows it; another is added as a tab", async () => {
+    const other = (await panes(page)).at(-1).id
+    await page.goto(`${origin}/terminals/${other}`)
+    await ready(page, 3)
+    expect((await active(page)).id === other && (await page.getByRole("tab").count()) === 1, await panes(page))
+    await page.goto(`${origin}/terminals/term_2`)
+    await ready(page, 1)
+    expect((await page.getByRole("tab").count()) === 2, "no second tab")
+    await page.getByRole("tab").first().click()
+    await ready(page, 3)
+  })
+  await step("closing a pane leaves the shell running and its neighbour takes the room", async () => {
+    const before = await panes(page)
+    const tickets = seen.tickets.length
+    await page.locator(`${shown} [data-pane="${before.at(-1).id}"]`).getByRole("button", { name: /^Close .* pane$/ }).click()
+    await ready(page, 2)
+    const after = await panes(page)
+    expect(Math.abs(after[1].height - before[0].height) <= 2, { before, after })
+    expect(seen.closes.length === 0 && seen.tickets.length === tickets, seen)
+    await page.locator(`${shown} [data-pane="${after[1].id}"]`).getByRole("button", { name: /^Close .* pane$/ }).click()
+    await ready(page, 1)
+    expect((await page.getByRole("button", { name: /^Close .* pane$/ }).count()) === 0, "a single pane still has its close button")
+  })
+  await step("a remembered terminal that has ended is dropped", async () => {
+    await page.evaluate(() => {
+      const tree = { direction: "row", children: [{ pane: "term_1" }, { pane: "term_gone" }], sizes: [50, 50] }
+      localStorage.setItem("pb-terminal-layout:acc_0:personal", JSON.stringify({ tabs: [{ tree, pane: "term_gone" }], active: 0 }))
+    })
+    await page.goto(`${origin}/terminals/term_1`)
+    await ready(page, 1)
+    expect((await active(page)).id === "term_1", await panes(page))
+  })
+  await step("bad stored data is no layout", async () => {
+    await page.evaluate(() => localStorage.setItem("pb-terminal-layout:acc_0:personal", '{"tabs":[{"tree":{"direction":"row"}}]}'))
+    await page.reload()
+    await ready(page, 1)
+  })
+  expect(seen.errors.length === 0, seen.errors)
+  await context.close()
+}
+
+async function blocked() {
+  const { context, page, seen } = await open({ viewport: { width: 1280, height: 800 } }, { blocked: true })
+  await steps("blocked-storage", page)("the page works and splits without storage", async () => {
+    await page.goto(`${origin}/terminals/term_1`)
+    await ready(page, 1)
+    await page.keyboard.press("Control+Shift+O")
+    await ready(page, 2)
+    await page.reload()
+    await ready(page, 1)
+    expect(seen.errors.length === 0, seen.errors)
+  })
+  await context.close()
+}
+
+/** Splits from a tab's menu, which is how a phone does it. */
+async function fromMenu(page, item) {
+  await page.getByRole("tab", { selected: true }).dispatchEvent("contextmenu", { bubbles: true, clientX: 60, clientY: 70 })
+  await page.getByRole("menuitem", { name: item }).click()
+  await page.getByRole("menuitem").first().waitFor({ state: "detached" })
+}
+
+const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }
+
+async function narrow() {
+  const { context, page, seen } = await open(phone)
+  const step = steps("narrow", page)
+  await page.goto(`${origin}/terminals/term_1`)
+  await page.waitForFunction(() => document.querySelector(".terminal-host")?.paperboatTerminalText?.().includes("ready"))
+  await step("a split is not side by side: the new pane is shown big", async () => {
+    await fromMenu(page, "Split right")
+    await page.waitForFunction((shown) => [...document.querySelectorAll(`${shown} [data-pane]`)].filter((pane) => pane.dataset.pane).length === 2, shown)
+    await settle(page)
+    const list = await panes(page)
+    const one = list.find((pane) => pane.visible)
+    expect(list.filter((pane) => pane.visible).length === 1 && one.active && one.width >= 389, list)
+    expect(list.every((pane) => pane.width >= 389), list)
+  })
+  await step("Next pane in the tab's menu shows the other one, without reconnecting", async () => {
+    const before = (await active(page)).id
+    await fromMenu(page, "Next pane")
+    await settle(page)
+    const now = await active(page)
+    expect(now.id !== before && now.visible && seen.tickets.length === 2, { now, tickets: seen.tickets })
+    expect((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, "wider than the page")
+  })
+  expect(seen.errors.length === 0, seen.errors)
+  await context.close()
+}
+
+async function pictures() {
+  if (!out) return
+  for (const colorScheme of ["light", "dark"])
+    for (const [width, options] of [[1280, { viewport: { width: 1280, height: 800 } }], [390, phone]]) {
+      const { context, page } = await open({ ...options, colorScheme })
+      const shot = (what) => page.screenshot({ path: `${out}/${colorScheme}-${width}-${what}.png` })
+      const split = async (item, count) => {
+        if (width === 390) await fromMenu(page, item)
+        else await page.getByRole("button", { name: item, exact: true }).click()
+        await page.waitForFunction(
+          ([shown, count]) =>
+            [...document.querySelectorAll(`${shown} [data-pane]`)].filter((pane) => pane.querySelector(".terminal-host")?.paperboatTerminalText?.().includes("ready")).length === count,
+          [shown, count],
+        )
+        await settle(page)
+      }
+      await page.goto(`${origin}/terminals/term_1`)
+      await page.waitForFunction(() => document.querySelector(".terminal-host")?.paperboatTerminalText?.().includes("ready"))
+      await split("Split right", 2)
+      await shot("two")
+      await split("Split down", 3)
+      await shot("three")
+      if (width === 1280) {
+        await page.keyboard.press("Control+Shift+Enter")
+        await settle(page)
+        await shot("big")
+        await page.keyboard.press("Control+Shift+Enter")
+        await page.getByRole("button", { name: "Split right", exact: true }).hover()
+        await settle(page)
+        await shot("tooltip")
+      } else {
+        await page.getByRole("tab", { selected: true }).dispatchEvent("contextmenu", { bubbles: true, clientX: 60, clientY: 70 })
+        await page.getByRole("menuitem").first().waitFor()
+        await settle(page)
+        await shot("menu")
+      }
+      await context.close()
+    }
+}
+
+for (const run of [desktop, blocked, narrow, pictures]) {
+  try {
+    await run()
+  } catch (error) {
+    failed++
+    console.log(`FAIL  ${run.name}  (${error.message.split("\n")[0]})`)
+  }
+}
+await browser.close()
+process.exit(failed ? 1 : 0)

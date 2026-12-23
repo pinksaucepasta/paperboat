@@ -187,7 +187,7 @@ async function run(name, options) {
   await step("/terminals/new is a terminal at once too", async () => {
     const from = starts.length
     await page.goto(`${origin}/terminals/new?machine=m1&workspace=personal`)
-    await page.locator(".terminal-host textarea").waitFor({ state: "attached" })
+    await page.locator('[role="tabpanel"]:not([inert]) .terminal-host textarea').waitFor({ state: "attached" })
     const early = path() === "/terminals/new"
     await page.waitForURL(/\/terminals\/term_new/)
     return (early && starts.length === from + 1) || `early ${early}, started ${starts.length - from}`

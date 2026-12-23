@@ -260,8 +260,10 @@ console engine (WTerm + Ghostty, end-to-end encrypted through the WASM worker in
 the terminal and People panel). "New terminal" on a machine opens `/terminals/new`; the page's "+" adds another terminal
 on the same machine, and the arrow beside it (or a right click or long press on "+") one on any machine. Both show the
 terminal at once: the renderer, the WASM runtime and the server's start run side by side, keys typed meanwhile are held,
-and the connection opens when the start answers, without waiting for `/sharing`. All tabs stay connected. Tabs live
-in the page (reload keeps the shown terminal only, like the mobile app). Not yet exercised
+and the connection opens when the start answers, without waiting for `/sharing`. All tabs stay connected. A tab splits
+into panes, each its own terminal (`lib/terminal/panes.ts`); tabs, panes and sizes are remembered per account and
+workspace in this browser (ids and sizes only). Every pane is a connection, so each counts toward the plan's
+browser-terminal limit. `scripts/check-terminal-panes.mjs` checks splits against the stub. Not yet exercised
 against a live machine from this console; that needs a signed-in browser on the console origin.
 
 Server gaps the UI works around:
