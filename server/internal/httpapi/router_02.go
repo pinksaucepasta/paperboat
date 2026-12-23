@@ -378,6 +378,18 @@ var signInRoutes = map[string]bool{
 	"POST /v1/operator/mfa/replace":         true,
 	"POST /v1/operator/mfa/replace/confirm": true,
 	"POST /v1/operator/password":            true,
+	// Sign-in with this server's own accounts (own_accounts_handlers.go): every attempt at a password, a code or a link.
+	"POST /v1/auth/password/sign-in":             true,
+	"POST /v1/auth/password/sign-up":             true,
+	"POST /v1/auth/password/forgot":              true,
+	"PUT /v1/auth/password":                      true,
+	"POST /v1/auth/links/inspect":                true,
+	"POST /v1/auth/links/use":                    true,
+	"POST /v1/auth/second-factor/verify":         true,
+	"POST /v1/auth/second-factor/setup/confirm":  true,
+	"POST /v1/auth/second-factor/recovery-codes": true,
+	"POST /v1/auth/second-factor/turn-off":       true,
+	"POST /oauth2/register":                      true,
 	// Each join with a good token makes this server dial an address.
 	"POST /v1/selfhost/join": true,
 }
@@ -438,7 +450,7 @@ func signInLimitWith(limiter *ratelimit.Limiter, renewals *renewalRefusals, next
 				writeRateLimited(w, r, wait)
 				return
 			}
-		} else if signInRoutes[r.Method+" "+r.URL.Path] {
+		} else if signInRoutes[r.Method+" "+r.URL.Path] || strings.HasPrefix(r.URL.Path, "/v1/auth/providers/") {
 			if ok, wait := limiter.Allow("sign-in:" + limitedAddress(r)); !ok {
 				writeRateLimited(w, r, wait)
 				return

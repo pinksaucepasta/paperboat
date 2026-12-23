@@ -120,7 +120,12 @@ const operatorNameMessage = "Enter a name of 1 to 80 characters."
 const operatorLockedMessage = "Too many wrong codes or passwords. Wait 15 minutes, then try again."
 
 func writeOperatorMFAError(w http.ResponseWriter, r *http.Request, err error) {
+	if writeOperatorRuleError(w, r, err) {
+		return
+	}
 	switch {
+	case expectedHTTPErrorOnly(err, operatorauth.ErrPasswordCommon):
+		writeError(w, r, 400, "password_common", passwordCommonMessage)
 	case expectedHTTPErrorOnly(err, operatorauth.ErrInvalid):
 		writeError(w, r, 403, "forbidden", "Operator session or CSRF token is invalid.")
 	case expectedHTTPErrorOnly(err, operatorauth.ErrMFAInvalid):

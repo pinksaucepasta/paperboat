@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
@@ -220,6 +221,8 @@ func writeAPITokenError(w http.ResponseWriter, r *http.Request, tokens *apitoken
 	var scopeErr *apitokens.ScopeError
 	var permissionErr *apitokens.PermissionError
 	switch {
+	case expectedHTTPErrorOnly(err, signinrules.ErrAddress):
+		writeError(w, r, http.StatusForbidden, "address_not_allowed", addressNotAllowedMessage)
 	case errors.As(err, &permissionErr):
 		writeError(w, r, http.StatusUnprocessableEntity, "invalid_api_token_permissions", permissionErr.Error())
 	case errors.As(err, &scopeErr):

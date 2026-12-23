@@ -112,7 +112,7 @@ func ruleChanges(before, after signinrules.Rules) (out []audit.Change) {
 		{"sign_in_ranges", list(before.SignInRanges), list(after.SignInRanges)}, {"admin_ranges", list(before.AdminRanges), list(after.AdminRanges)},
 	} {
 		if c[1] != c[2] {
-			out = append(out, audit.Change{Field: c[0], From: c[1], To: c[2]})
+			out = append(out, audit.Change{Field: c[0], Before: c[1], After: c[2]})
 		}
 	}
 	return out
@@ -203,7 +203,7 @@ func (s *Service) AddProvider(ctx context.Context, admin string, in ProviderInpu
 		if tag.RowsAffected() == 0 {
 			return ErrInvalid
 		}
-		return adminEventTx(ctx, tx, admin, "sign_in.provider_added", "sign_in_provider", p.id, audit.Change{Field: "issuer", To: p.issuer})
+		return adminEventTx(ctx, tx, admin, "sign_in.provider_added", "sign_in_provider", p.id, audit.Change{Field: "issuer", After: p.issuer})
 	})
 	return s.view(p), err
 }
@@ -257,7 +257,7 @@ func (s *Service) UpdateProvider(ctx context.Context, admin, id string, in Provi
 		for _, c := range [][3]string{{"name", before.name, p.name}, {"issuer", before.issuer, p.issuer}, {"client_id", before.clientID, p.clientID}, {"on", yes[before.enabled], yes[p.enabled]},
 			{"registrations", yes[before.registrations], yes[p.registrations]}, {"trusts_email", yes[before.trustsEmail], yes[p.trustsEmail]}} {
 			if c[1] != c[2] {
-				changes = append(changes, audit.Change{Field: c[0], From: c[1], To: c[2]})
+				changes = append(changes, audit.Change{Field: c[0], Before: c[1], After: c[2]})
 			}
 		}
 		return adminEventTx(ctx, tx, admin, "sign_in.provider_changed", "sign_in_provider", id, changes...)
@@ -416,7 +416,7 @@ func (s *Service) CreateTeam(ctx context.Context, admin, owner, name, operation 
 		return "", err
 	}
 	return team.TeamID, s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		return adminEventTx(ctx, tx, admin, "team.created_for", "team", team.TeamID, audit.Change{Field: "owner", To: owner})
+		return adminEventTx(ctx, tx, admin, "team.created_for", "team", team.TeamID, audit.Change{Field: "owner", After: owner})
 	})
 }
 

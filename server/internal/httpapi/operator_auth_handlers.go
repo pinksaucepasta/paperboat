@@ -132,6 +132,9 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 			return
 		}
 		session, err := service.Login(r.Context(), email, password)
+		if writeOperatorRuleError(w, r, err) {
+			return
+		}
 		if expectedHTTPErrorOnly(err, operatorauth.ErrInvalid) || expectedHTTPErrorOnly(err, operatorauth.ErrLocked) {
 			writeError(w, r, 401, "invalid_credentials", "Operator sign-in failed.")
 			return
@@ -144,6 +147,9 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 	})
 	mux.HandleFunc("GET /v1/operator/me", func(w http.ResponseWriter, r *http.Request) {
 		account, state, err := service.AuthenticatePending(r.Context(), operatorCookie(r), "", false)
+		if writeOperatorRuleError(w, r, err) {
+			return
+		}
 		if expectedHTTPErrorOnly(err, operatorauth.ErrInvalid) {
 			writeError(w, r, 401, "unauthenticated", "Operator sign-in is required.")
 			return
@@ -177,6 +183,19 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"status": "signed_out"}})
 	})
 }
+
+// writeOperatorRuleError answers what the sign-in rules of a server with its own accounts refuse.
+func writeOperatorRuleError(w http.ResponseWriter, r *http.Request, err error) bool {
+	switch {
+	case expectedHTTPErrorOnly(err, operatorauth.ErrAddress):
+		writeError(w, r, 403, "address_not_allowed", "The admin panel does not answer to this address. `pbh admin link` on the server opens it from anywhere.")
+	case expectedHTTPErrorOnly(err, operatorauth.ErrPasswordOff):
+		writeError(w, r, 403, "password_sign_in_off", "Signing in with a password is off. Use a sign-in provider.")
+	default:
+		return false
+	}
+	return true
+}
 func requireOperator(opts Options, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if opts.OperatorAuth == nil {
@@ -189,6 +208,9 @@ func requireOperator(opts Options, next http.Handler) http.Handler {
 		}
 		unsafe := unsafeMethod(r.Method)
 		account, err := opts.OperatorAuth.Authenticate(r.Context(), operatorCookie(r), r.Header.Get("X-CSRF-Token"), unsafe)
+		if writeOperatorRuleError(w, r, err) {
+			return
+		}
 		if expectedHTTPErrorOnly(err, operatorauth.ErrInvalid) {
 			writeError(w, r, 403, "forbidden", "Operator sign-in is required.")
 			return
