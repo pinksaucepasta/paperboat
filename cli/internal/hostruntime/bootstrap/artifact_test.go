@@ -25,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
+	"github.com/pinksaucepasta/paperboat/shared/tufroot"
 	"github.com/sigstore/sigstore/pkg/signature"
 	"github.com/theupdateframework/go-tuf/v2/metadata"
 )
@@ -369,6 +370,30 @@ func (r testTUFRepository) releaseIndex(t *testing.T) releaseindex.Index {
 	return releaseindex.Index{}
 }
 
+// fetchVerifiedReleaseComponentWithRoot downloads the pb that index names, as an update does: the version is looked up in the
+// signed list again, and a list that no longer names exactly it is refused.
+func fetchVerifiedReleaseComponentWithRoot(ctx context.Context, repositoryURL, stateDirectory string, index releaseindex.Index, component string, httpClient *http.Client, now time.Time, root []byte, platform, architecture string) (string, error) {
+	target, ok := index.Component(component)
+	if component != "pb" {
+		return "", ErrArtifactTarget
+	}
+	if !ok || index.Validate(now) != nil || index.Platform != platform || index.Architecture != architecture {
+		return "", ErrArtifactMismatch
+	}
+	found, err := fetchVerifiedVersion(ctx, repositoryURL, stateDirectory, index.Version, false, httpClient, now, root, platform, architecture)
+	if errors.Is(err, ErrVersionUnknown) || err == nil && (found.Asset.SHA256 != target.SHA256 || found.Asset.Length != target.Length || found.Asset.URL != target.DownloadURL) {
+		return "", ErrArtifactMismatch
+	}
+	if err != nil {
+		return "", err
+	}
+	return downloadVerifiedVersion(ctx, repositoryURL, stateDirectory, found, httpClient, platform, architecture)
+}
+
+func fetchVerifiedReleaseComponent(ctx context.Context, repositoryURL, stateDirectory string, index releaseindex.Index, component string, httpClient *http.Client, now time.Time, platform, architecture string) (string, error) {
+	return fetchVerifiedReleaseComponentWithRoot(ctx, repositoryURL, stateDirectory, index, component, httpClient, now, tufroot.TrustedRoot, platform, architecture)
+}
+
 func fetchVerifiedTestComponent(t *testing.T, ctx context.Context, repository testTUFRepository, repositoryURL, stateDirectory string, client *http.Client, root []byte) (string, error) {
 	t.Helper()
 	index := repository.releaseIndex(t)
@@ -473,7 +498,7 @@ func TestReleaseIndexDiscoveryRejectsUnsignedTargetSelectionInputs(t *testing.T)
 		"http://releases.example.test", "https://user@releases.example.test",
 		"https://releases.example.test?target=attacker", "https://releases.example.test/#fragment",
 	} {
-		if _, err := FetchVerifiedReleaseIndex(context.Background(), repository, state, nil, time.Now().UTC()); !errors.Is(err, ErrArtifactTarget) {
+		if _, err := fetchVerifiedReleaseIndex(context.Background(), repository, state, nil, time.Now().UTC(), runtime.GOOS, runtime.GOARCH); !errors.Is(err, ErrArtifactTarget) {
 			t.Fatalf("repository=%q error=%v", repository, err)
 		}
 	}
@@ -647,4 +672,10 @@ func TestGitHubArtifactBodyDeadlineIntegrityAndCleanup(t *testing.T) {
 			}
 		})
 	}
+}
+
+// fetchVerifiedReleaseIndex is this platform's signed index alone.
+func fetchVerifiedReleaseIndex(ctx context.Context, repositoryURL, stateDirectory string, httpClient *http.Client, now time.Time, platform, architecture string) (releaseindex.Index, error) {
+	_, index, err := openVerifiedList(ctx, repositoryURL, stateDirectory, httpClient, now, tufroot.TrustedRoot, platform, architecture)
+	return index, err
 }

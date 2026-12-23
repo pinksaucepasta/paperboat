@@ -18,6 +18,17 @@ test("one address for both shells, with the token in the installer's environment
   expect(installCommand(url, "posix", "TOKEN")).not.toContain("?p=")
 })
 
+test("the line carries the server's release version, and nothing that is not one", () => {
+  expect(installCommand(url, "posix", "TOKEN", undefined, "2026.12.23.3")).toBe(
+    "curl -fsSL https://get.example.test | PB_VERSION='2026.12.23.3' PB_TOKEN='TOKEN' sh",
+  )
+  expect(installCommand(url, "powershell", undefined, undefined, "2026.12.23.3")).toBe(
+    "$env:PB_VERSION='2026.12.23.3'; irm https://get.example.test | iex",
+  )
+  for (const hostile of ["2026.12.23.3'; id #", "2026.12.23.3\n", "dev-abc"])
+    expect(installCommand(url, "posix", "TOKEN", undefined, hostile)).not.toContain("PB_VERSION")
+})
+
 test("a name another machine in the workspace has is refused, ignoring case and spaces", () => {
   const machines = [{ alias: "Studio" }, { alias: "laptop" }]
   expect(nameTakenProblem("studio", machines, "Personal")).toBe(

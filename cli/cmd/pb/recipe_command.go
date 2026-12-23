@@ -128,7 +128,8 @@ func recipeInstallLines(command *cobra.Command, client *api.Client) (map[string]
 		return nil, err
 	}
 	// PB_RECIPE is read from the environment (a CI secret, say), so the lines carry no token.
-	return map[string]string{"linux_macos": posixInstallCommand(base), "windows": windowsInstallCommand(base)}, nil
+	version := serverVersionVariables(command.Context(), client)
+	return map[string]string{"linux_macos": posixInstallCommand(base, version...), "windows": windowsInstallCommand(base, version...)}, nil
 }
 
 func writeRecipeSummary(out io.Writer, r recipe.Recipe, stored api.Recipe) {

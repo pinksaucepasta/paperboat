@@ -1,9 +1,14 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 )
 
 // installerBase is the one install address from server discovery: it serves install.sh to curl and install.ps1 to
@@ -32,6 +37,19 @@ func windowsInstallCommand(base string, variables ...[2]string) string {
 		command += "$env:" + v[0] + "='" + v[1] + "'; "
 	}
 	return command + "irm " + base + " | iex"
+}
+
+// serverVersionVariables is PB_VERSION for an install line, so a new computer starts on the version the server runs.
+// A server that names none, or cannot be asked, leaves the line without it.
+func serverVersionVariables(ctx context.Context, client *api.Client) [][2]string {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	policy, err := api.FetchUpdatePolicy(ctx, client.ServerURL(), nil)
+	// IsVersion is also what keeps the value from breaking out of its quotes.
+	if err != nil || !releaseindex.IsVersion(policy.ServerVersion) {
+		return nil
+	}
+	return [][2]string{{"PB_VERSION", policy.ServerVersion}}
 }
 
 // enrollmentVariables are the environment variables that carry an enrollment token (and optional machine name) to the installers.

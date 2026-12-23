@@ -235,7 +235,8 @@ func (c *Core) methods() map[string]handler {
 		"terminals.details":     c.terminalsDetails,
 		"tunnels.list":          c.tunnelsList,
 		"console.url":           c.consoleURL,
-		"usage.get":             c.usageGet, // usage.go
+		"server.features":       c.serverFeatures, // lists.go
+		"usage.get":             c.usageGet,       // usage.go
 		"terminal.open":         c.terminalOpen,
 		"terminal.reconnect": func(a arguments) (any, error) {
 			return nil, c.withTerminal(a.str("handle"), func(t *terminal) error { t.reconnectNow(); return nil })

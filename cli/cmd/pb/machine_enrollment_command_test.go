@@ -8,6 +8,10 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/shared/clientupdate"
 )
 
 func TestMachineAddJSONCarriesOneTokenForBothInstallers(t *testing.T) {
@@ -97,5 +101,24 @@ func TestMachineAddWorkspaceFlagMakesTheTokenForThatWorkspace(t *testing.T) {
 	}
 	if got["workspace"] != "myteam" {
 		t.Fatalf("enrollment body = %v, want workspace myteam", got)
+	}
+}
+
+// PB_VERSION is the server's release version and nothing else: the value goes into a shell line.
+func TestServerVersionVariables(t *testing.T) {
+	for named, want := range map[string]string{
+		"2026.12.23.3":        "curl -fsSL https://get.example.test | PB_VERSION='2026.12.23.3' sh",
+		"2026.12.23.3'; id #": "curl -fsSL https://get.example.test | sh",
+		"":                    "curl -fsSL https://get.example.test | sh",
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			writeAPIData(t, w, map[string]any{"schema": clientupdate.Schema, "revision": 0, "minimum_version": "", "reason": "", "server_version": named})
+		}))
+		client := api.New(server.URL, config.Credential{}, server.Client())
+		got := posixInstallCommand("https://get.example.test", serverVersionVariables(t.Context(), client)...)
+		server.Close()
+		if got != want {
+			t.Errorf("server naming %q: line = %q, want %q", named, got, want)
+		}
 	}
 }

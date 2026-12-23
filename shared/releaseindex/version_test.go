@@ -18,7 +18,7 @@ func versionFixture() Version {
 	asset := func(tag, name string) VersionAsset {
 		return VersionAsset{URL: DownloadURL("example/paperboat", tag, name), SHA256: strings.Repeat("a", 64), Length: 10}
 	}
-	return Version{Version: "2026.12.24.1", Assets: map[string]VersionAsset{
+	return Version{Version: "2026.12.24.1", DataFormat: DataFormat, Assets: map[string]VersionAsset{
 		"pb-linux-amd64":       asset("2026.12.24.1", "pb-linux-amd64"),
 		AndroidAsset:           asset("2026.12.24.1", AndroidAsset),
 		SelfhostAsset("amd64"): asset("selfhost-2026.12.24.1", SelfhostAsset("amd64")),
@@ -51,6 +51,7 @@ func TestParseVersionRefusesAssetsOfAnythingElse(t *testing.T) {
 	}
 	for name, data := range map[string][]byte{
 		"another version":    encode(func(v *Version) { v.Version = "2026.12.23.1" }),
+		"no data format":     encode(func(v *Version) { v.DataFormat = 0 }),
 		"no assets":          encode(func(v *Version) { v.Assets = nil }),
 		"another repository": encode(change("pb-linux-amd64", func(a *VersionAsset) { a.URL = strings.Replace(a.URL, "example/", "other/", 1) })),
 		"another release":    encode(change("pb-linux-amd64", func(a *VersionAsset) { a.URL = strings.Replace(a.URL, "2026.12.24.1", "2026.12.23.1", 1) })),

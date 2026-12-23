@@ -18,6 +18,7 @@ import {
   enrollmentQuery,
   finishedStates,
   installCommand,
+  serverVersionQuery,
   installUrlFrom,
   nameProblem,
   nameTakenProblem,
@@ -268,12 +269,13 @@ function AddMachine({
   }, [state, machineId, queryClient, track, workspaceKind])
 
   const finalName = name.replace(/-+$/, "")
+  const version = useApiQuery(serverVersionQuery).data?.server_version
   // Names are unique per workspace: a name another machine already has gets no command at all.
   const { data: machines } = useApiQuery({ ...machinesQuery(workspace) })
   const problem = nameProblem(name) ?? nameTakenProblem(name, machines?.items, workspaceLabel)
   const command = plain
-    ? installCommand(installUrl, shell)
-    : enrollment && !problem && installCommand(installUrl, shell, enrollment.bootstrap_token, finalName || undefined)
+    ? installCommand(installUrl, shell, undefined, undefined, version)
+    : enrollment && !problem && installCommand(installUrl, shell, enrollment.bootstrap_token, finalName || undefined, version)
 
   if (state === "ready" && machineId) {
     return (

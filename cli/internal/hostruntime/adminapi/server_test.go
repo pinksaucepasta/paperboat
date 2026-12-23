@@ -51,6 +51,12 @@ func (f *fakeSupervisor) SetOnline(_ context.Context, online bool) error {
 func (f *fakeSupervisor) RestartHost(context.Context) error { return f.record(OpRestartHost) }
 func (f *fakeSupervisor) Reset(context.Context) error       { return f.record(OpReset) }
 func (f *fakeSupervisor) Repair(context.Context) error      { return f.record(OpRepair) }
+func (f *fakeSupervisor) ToServerVersion(context.Context, ToServerVersionArgs) (json.RawMessage, error) {
+	return nil, f.record(OpToServerVersion)
+}
+func (f *fakeSupervisor) JoinVersion(context.Context, JoinVersionArgs) (json.RawMessage, error) {
+	return nil, f.record(OpJoinVersion)
+}
 func (f *fakeSupervisor) UpdateNow(context.Context) (json.RawMessage, error) {
 	return json.RawMessage(`{"started":true}`), f.record(OpUpdateNow)
 }

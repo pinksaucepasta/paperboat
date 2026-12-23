@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"log/slog"
 	"net/http"
@@ -825,7 +826,7 @@ func New(opts Options) (*App, error) {
 	recipeService := recipes.New(store, auditWriter, userMachineService.Delete)
 	accountDeletion := accountdeletion.New(store, userMachineService, opts.Config.Mail)
 	accountDeletionOutbox := accountDeletion.Worker(parts.SignIn, parts.Subscriptions)
-	clientUpdatePolicy := clientupdate.New(store, auditWriter, opts.Config.ReleaseDirectory)
+	clientUpdatePolicy := clientupdate.New(store, auditWriter, buildinfo.Version)
 	operatorAuthService := &operatorauth.Service{Store: store, BootstrapEmail: opts.Config.OperatorBootstrapEmail, SecretKey: opts.Config.Secrets.EncryptionKey}
 	breakGlass, err := breakglass.New(breakglass.Config{
 		Store: store, SSH: managedSSHService, Mint: mintKeys, Floor: clientUpdatePolicy, TOTP: operatorAuthService,
@@ -1183,6 +1184,7 @@ func New(opts Options) (*App, error) {
 	application := &App{
 		draining:             draining,
 		maintenance:          maintenanceMode,
+		updatePolicy:         clientUpdatePolicy,
 		warmed:               warmed,
 		warm:                 warmUp(store, edgeControlService, peerNetworkService, opts.Logger),
 		machineEvents:        machineEventHub,

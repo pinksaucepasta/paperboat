@@ -40,11 +40,12 @@ func TestRecipeCreateSendsIDAndAuthAndPrintsTheTokenOnce(t *testing.T) {
 	fake, url := newPolicyFake(t)
 	fake.on("POST "+recipeBase, 201, data(`{"recipe":`+recipeJSON(1, `{"tags":["ci"],"expires":"90d","max_machines":20,"remove_after_offline":"30m","preview":[{"port":3000,"ttl":"2h"}]}`)+`}`))
 	fake.on("GET /v1/client-configuration", 200, data(recipeClientConf))
+	fake.on("GET /v1/client/update-policy", 200, data(`{"schema":"paperboat.client-update-policy/v1","revision":0,"minimum_version":"","reason":"","server_version":"2026.12.23.3"}`))
 	code, out, errOut := runPolicyCLI(t, url, "recipe", "create", "-f", writeRecipeFile(t, "ci.jsonc", ciRecipeSource))
 	if code != 0 {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
 	}
-	for _, want := range []string{"Recipe ci created in workspace acme.", "Tags        ci", "Reach       nothing", "Preview     port 3000 for 2h", "Machines    up to 20; removed 30m after going offline", "Expires     2027-02-14 (90d)", "curl -fsSL https://get.example.test | sh", "irm https://get.example.test | iex"} {
+	for _, want := range []string{"Recipe ci created in workspace acme.", "Tags        ci", "Reach       nothing", "Preview     port 3000 for 2h", "Machines    up to 20; removed 30m after going offline", "Expires     2027-02-14 (90d)", "curl -fsSL https://get.example.test | PB_VERSION='2026.12.23.3' sh", "$env:PB_VERSION='2026.12.23.3'; irm https://get.example.test | iex"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}

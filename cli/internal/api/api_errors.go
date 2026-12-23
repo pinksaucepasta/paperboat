@@ -11,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/maintenance"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
 // ErrUnauthenticated means the server rejected the reused credential. Callers
@@ -64,7 +65,10 @@ type APIError struct {
 	// Workspace is set by the client bound to a workspace when the server refuses that workspace; it is never
 	// decoded from the response. A workspace_unavailable refusal names it.
 	Workspace string
-	cause     error
+	// Needed is set by the client when the request was one pb cannot work without; with serverfeature.MissingCode its text
+	// names the way out.
+	Needed bool
+	cause  error
 }
 
 // ForMachine records on a machine_offline refusal in err which machine it is about, and returns err.
@@ -115,7 +119,21 @@ func (e *APIError) Error() string {
 	if e.Code == "team_suspended" && e.Team != "" {
 		return fmt.Sprintf("Team %q is suspended, so it cannot be changed. Ask a team owner to restore billing in the console; access returns when the team resumes.", e.Team)
 	}
+	if e.Code == serverfeature.MissingCode && e.Needed {
+		return "Your server is missing something this pb needs. Ask your admin to update it, or run pb update --to-server-version."
+	}
 	return apiErrorMessageFor(e.Code, e.Status, e.Details)
+}
+
+// neededPath reports a request pb cannot work without: signing in, the list of computers and connecting to one.
+func neededPath(path string) bool {
+	path, _, _ = strings.Cut(path, "?")
+	switch path {
+	case "/v1/me", "/v1/machines", "/v1/client-configuration":
+		return true
+	}
+	return strings.HasPrefix(path, "/v1/auth/device/") || strings.HasPrefix(path, "/v1/peer-network/") ||
+		strings.HasPrefix(path, "/v1/machine-peer-network/") || strings.HasPrefix(path, "/v1/native-private-access/")
 }
 
 func (e *APIError) Is(target error) bool {

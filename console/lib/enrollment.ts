@@ -84,12 +84,27 @@ export function installUrlFrom(bootstrapCommand: string | undefined): string | u
   return bootstrapCommand?.match(/https:\/\/[^\s'"|]+/)?.[0]
 }
 
+/** The version the server runs, which a new computer installs; absent on a test build. */
+export const serverVersionQuery = queryOptions({
+  queryKey: ["server-version"],
+  queryFn: ({ signal }) => api<{ server_version?: string }>("client/update-policy", { signal }),
+  staleTime: 5 * 60_000,
+})
+
+/** `PB_VERSION` for an install line. Anything but a release version is left out: the value goes into a shell line. */
+export const versionVariables = (version: string | undefined): [string, string][] =>
+  version && /^\d{4}\.\d{2}\.\d{2}\.\d+$/.test(version) ? [["PB_VERSION", version]] : []
+
 /**
  * One address for both shells (it serves install.sh to curl and install.ps1 to PowerShell). The same token goes to
  * either one in the installer's environment, never in a URL: `PB_TOKEN` and, for a chosen name, `PB_NAME`.
+ * `PB_VERSION` is the server's version, so a new computer starts on it.
  */
-export function installCommand(installUrl: string, shell: Shell, token?: string, name?: string): string {
-  const variables = token ? [["PB_TOKEN", token], ...(name ? [["PB_NAME", name]] : [])] : []
+export function installCommand(installUrl: string, shell: Shell, token?: string, name?: string, version?: string): string {
+  const variables = [
+    ...versionVariables(version),
+    ...(token ? [["PB_TOKEN", token], ...(name ? [["PB_NAME", name]] : [])] : []),
+  ]
   return shell === "posix"
     ? `curl -fsSL ${installUrl} | ${variables.map(([key, value]) => `${key}='${value}' `).join("")}sh`
     : `${variables.map(([key, value]) => `$env:${key}='${value}'; `).join("")}irm ${installUrl} | iex`
