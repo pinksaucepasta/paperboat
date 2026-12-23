@@ -54,7 +54,12 @@ type Config struct {
 	Wake <-chan struct{}
 	// EdgesChanged says that Paperboat's edges changed: a round follows within edgesChangedSpread.
 	EdgesChanged <-chan struct{}
+	// Recorded is closed once the server has recorded this worker's first report. Until then it refuses the worker's
+	// carriers, so the first round waits for it, at most recordedWait. Without it the first round runs at once.
+	Recorded <-chan struct{}
 }
+
+const recordedWait = time.Second
 
 type Service struct {
 	config       Config
@@ -427,6 +432,15 @@ func (s *Service) run(ctx context.Context) {
 			}
 		}
 	}()
+	if s.config.Recorded != nil {
+		limit := time.NewTimer(recordedWait)
+		select {
+		case <-s.config.Recorded:
+		case <-limit.C:
+		case <-ctx.Done():
+		}
+		limit.Stop()
+	}
 	stopPoll := lifetime.Poll(func(context.Context) error {
 		// Poll bounds its own context to the 1s revocation cadence. That is far
 		// too short for a control round trip plus an edge probe, and an

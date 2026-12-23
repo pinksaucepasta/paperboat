@@ -214,6 +214,32 @@ func TestForegroundLeaseResumesWhenItsCLIReattachesAfterAHostRuntimeRestart(t *t
 	}
 }
 
+func TestATunnelThatCannotResumeYetDoesNotHoldUpTheOthers(t *testing.T) {
+	now := time.Date(2098, 1, 2, 3, 4, 5, 0, time.UTC)
+	store := NewBackgroundStore(filepath.Join(t.TempDir(), "tunnel", "background.json"))
+	first := startRuntimeRun(t, store, "boot_1", now, nil)
+	request := first.dispatchLocal(t, now, true)
+	<-first.resolver.started
+	first.stop()
+	// Sorted before the background tunnel; its CLI never comes back, so it keeps waiting.
+	waiting := BackgroundRecord{OSBootID: "boot_1", Request: request, Foreground: true}
+	waiting.Request.OperationID, waiting.Request.OwnerSessionID = "a_"+request.OperationID, "session_00000000-0000-4000-8000-000000000001"
+	if err := store.Save(waiting); err != nil {
+		t.Fatal(err)
+	}
+	second := startRuntimeRun(t, store, "boot_1", now, serverLease(request, 4, "ready"))
+	ctx, cancel := context.WithCancel(context.Background())
+	restored := make(chan struct{})
+	go func() { defer close(restored); second.manager.RestoreBackground(ctx) }()
+	select {
+	case <-second.resolver.started:
+	case <-time.After(2 * time.Second):
+		t.Error("the background tunnel waits for the one whose CLI is gone")
+	}
+	cancel()
+	<-restored
+}
+
 func TestBackgroundLeaseIsNotResumedAfterAReboot(t *testing.T) {
 	now := time.Date(2098, 1, 2, 3, 4, 5, 0, time.UTC)
 	store := NewBackgroundStore(filepath.Join(t.TempDir(), "background.json"))

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 )
 
@@ -124,19 +125,26 @@ func (m *DispatchManager) RestoreBackground(ctx context.Context) {
 		slog.Warn("background temporary tunnels could not be read", "error", err)
 		return
 	}
+	// All at once: a tunnel that has to wait (its CLI is not back yet, its server call fails) does not hold up the others.
+	var restores sync.WaitGroup
+	defer restores.Wait()
 	for _, record := range records {
 		if record.OSBootID != resume.OSBootID {
 			m.dropBackground(record)
 			continue
 		}
-		if err := m.restoreOne(ctx, record); err != nil {
+		restores.Go(func() {
+			err := m.restoreOne(ctx, record)
+			if err == nil {
+				return
+			}
 			slog.Warn("background temporary tunnel was not resumed", "tunnel", record.Request.TunnelID, "error", err)
 			if ctx.Err() != nil { // the runtime is stopping, which says nothing about the temporary tunnel
 				m.forgetBackground(record.Request.OperationID)
-				continue
+				return
 			}
 			m.dropBackground(record)
-		}
+		})
 	}
 }
 
