@@ -96,7 +96,7 @@ var ErrWorkspaceForbidden = errors.New("workspace is unavailable for new machine
 // DeviceEnroller is the machine side of a device login: it checks the destination workspace
 // at approval, mints the enrollment, and describes a machine that is already enrolled.
 type DeviceEnroller interface {
-	ValidateWorkspace(ctx context.Context, userID, workspaceID string) error
+	ValidateWorkspace(ctx context.Context, tx *db.Tx, userID, workspaceID string) error
 	IssueEnrollment(ctx context.Context, userID, grantID, workspaceID string) (DeviceEnrollment, error)
 	EnrolledMachine(ctx context.Context, userID, machineID string) (EnrolledMachine, bool, error)
 	// Admission says whether a machine this account adds to the workspace is accepted at once or waits.
@@ -332,13 +332,22 @@ func waitDecision(ctx context.Context, draining <-chan struct{}, wait time.Durat
 	}
 }
 
+// errGrantApproved ends the first transaction of pollGrant for an approved grant.
+var errGrantApproved = errors.New("the device grant is approved")
+
 // pollGrant answers one poll of the grant. held is the second look of one held poll: it is not a new poll, so the
 // poll interval does not refuse it.
+//
+// An approved grant runs the transaction twice: the first finds it approved and ends, then the rate and the enrollment
+// are taken on their own connections, and the second checks the grant again and hands out the tokens. Taking them inside
+// it held one connection while waiting for another. Both are safe to repeat: the enrollment is one per grant.
 func (s *DeviceService) pollGrant(ctx context.Context, in DeviceTokenInput, held bool) (TokenSet, error) {
+	var approved *dbsqlc.GetDeviceGrantForPollRow
+	var enrollment *DeviceEnrollment
 	var out TokenSet
 	var outcomeErr error
 	var completionLatency int64 = -1
-	err := s.inTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+	poll := func(ctx context.Context, tx *db.Tx) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
 		out, outcomeErr, completionLatency = TokenSet{}, nil, -1
 		q := tx.Queries()
@@ -409,19 +418,9 @@ func (s *DeviceService) pollGrant(ctx context.Context, in DeviceTokenInput, held
 		default:
 			return &DeviceError{Code: "invalid_grant"}
 		}
-		if err := s.takeRate(ctx, "account:"+grant.UserID, s.cfg.AccountActionsPerMinute); err != nil {
-			return err
-		}
-		var enrollment *DeviceEnrollment
-		if grant.Enroll {
-			if s.enroller == nil {
-				return errors.New("device enrollment is not configured")
-			}
-			issued, err := s.enroller.IssueEnrollment(ctx, grant.UserID, grant.ID, grant.WorkspaceTeamID.String)
-			if err != nil {
-				return fmt.Errorf("issue device enrollment: %w", err)
-			}
-			enrollment = &issued
+		if approved == nil {
+			approved = &grant
+			return errGrantApproved
 		}
 		access, refresh := randomToken(32), randomToken(32)
 		sessionID := newID("session")
@@ -480,7 +479,24 @@ func (s *DeviceService) pollGrant(ctx context.Context, in DeviceTokenInput, held
 		}
 		_, err = tx.Exec(ctx, `UPDATE device_grants SET cli_client_session_id=$2 WHERE id=$1`, grant.ID, sessionID)
 		return err
-	})
+	}
+	err := s.inTx(ctx, poll)
+	if errors.Is(err, errGrantApproved) {
+		if err := s.takeRate(ctx, "account:"+approved.UserID, s.cfg.AccountActionsPerMinute); err != nil {
+			return TokenSet{}, err
+		}
+		if approved.Enroll {
+			if s.enroller == nil {
+				return TokenSet{}, errors.New("device enrollment is not configured")
+			}
+			issued, err := s.enroller.IssueEnrollment(ctx, approved.UserID, approved.ID, approved.WorkspaceTeamID.String)
+			if err != nil {
+				return TokenSet{}, fmt.Errorf("issue device enrollment: %w", err)
+			}
+			enrollment = &issued
+		}
+		err = s.inTx(ctx, poll)
+	}
 	if err != nil {
 		return TokenSet{}, err
 	}
@@ -565,7 +581,7 @@ func (s *DeviceService) Decide(ctx context.Context, userCode, userID string, app
 		}
 		var teamID sql.NullString
 		if approve && grant.State == "pending" {
-			if teamID, err = s.approvedWorkspace(ctx, grant.Enroll, userID, workspaceID); err != nil {
+			if teamID, err = s.approvedWorkspace(ctx, tx, grant.Enroll, userID, workspaceID); err != nil {
 				return err
 			}
 		}
@@ -600,7 +616,7 @@ func (s *DeviceService) Decide(ctx context.Context, userCode, userID string, app
 
 // approvedWorkspace resolves the destination of an approval into the team to enroll into
 // (invalid for Personal). A device that is not joining takes no destination.
-func (s *DeviceService) approvedWorkspace(ctx context.Context, enroll bool, userID, workspaceID string) (sql.NullString, error) {
+func (s *DeviceService) approvedWorkspace(ctx context.Context, tx *db.Tx, enroll bool, userID, workspaceID string) (sql.NullString, error) {
 	workspaceID = strings.TrimSpace(workspaceID)
 	if !enroll {
 		if workspaceID != "" {
@@ -614,7 +630,7 @@ func (s *DeviceService) approvedWorkspace(ctx context.Context, enroll bool, user
 	if s.enroller == nil {
 		return sql.NullString{}, errors.New("device enrollment is not configured")
 	}
-	if err := s.enroller.ValidateWorkspace(ctx, userID, workspaceID); errors.Is(err, ErrWorkspaceForbidden) {
+	if err := s.enroller.ValidateWorkspace(ctx, tx, userID, workspaceID); errors.Is(err, ErrWorkspaceForbidden) {
 		return sql.NullString{}, &DeviceError{Code: "workspace_forbidden"}
 	} else if err != nil {
 		return sql.NullString{}, err
