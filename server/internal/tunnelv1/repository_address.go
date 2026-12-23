@@ -374,8 +374,9 @@ WHERE tr.tunnel_id=$1 AND tr.protocol='http' AND tr.match_type='managed' AND tr.
 // (paperboat.workspace_navigation_gated, the same test the edge snapshot uses).
 //
 // AttachedTeams is the teams the owner attached each tunnel to. Targets is each tunnel's first route's origin.
+// AllowedViewers is how many people the lists of each tunnel that has one let in.
 func (r *SQLRepository) ViewFacts(ctx context.Context, accountID string, tunnelIDs []string) (ViewFacts, error) {
-	facts := ViewFacts{AddressChanges: map[string]tunnelshared.AddressChange{}, NavigationGated: map[string]bool{}, AttachedTeams: map[string][]string{}, Targets: map[string]RouteTarget{}}
+	facts := ViewFacts{AddressChanges: map[string]tunnelshared.AddressChange{}, NavigationGated: map[string]bool{}, AttachedTeams: map[string][]string{}, Targets: map[string]RouteTarget{}, AllowedViewers: map[string]int{}}
 	if len(tunnelIDs) == 0 {
 		return facts, nil
 	}
@@ -402,7 +403,12 @@ SELECT * FROM (SELECT DISTINCT ON (r.tunnel_id) r.tunnel_id,'target',r.origin_ad
   (count(*) OVER (PARTITION BY r.tunnel_id))::int
  FROM paperboat.tunnel_routes r JOIN paperboat.tunnels t ON t.id=r.tunnel_id
  WHERE t.account_id=$1 AND r.tunnel_id=ANY($2::text[]) AND r.deleted_at IS NULL
- ORDER BY r.tunnel_id,r.created_at,r.id) routes`, accountID, tunnelIDs)
+ ORDER BY r.tunnel_id,r.created_at,r.id) routes
+UNION ALL
+SELECT p.resource_id,'viewers','','',NULL::timestamptz,sum(CASE p.audience WHEN 'owner' THEN 0 WHEN 'specific_emails' THEN cardinality(p.allowed_emails) ELSE 1 END)::int
+FROM paperboat.browser_viewer_policies p JOIN paperboat.tunnels t ON t.id=p.resource_id AND t.account_id=$1
+JOIN paperboat.tunnel_routes r ON r.id=p.route_id AND r.deleted_at IS NULL
+WHERE p.resource_kind='tunnel' AND p.resource_id=ANY($2::text[]) AND p.audience<>'public' GROUP BY p.resource_id`, accountID, tunnelIDs)
 	if err != nil {
 		return ViewFacts{}, translate(err)
 	}
@@ -417,6 +423,10 @@ SELECT * FROM (SELECT DISTINCT ON (r.tunnel_id) r.tunnel_id,'target',r.origin_ad
 		}
 		if change.State == "target" {
 			facts.Targets[id] = RouteTarget{Target: tunnelshared.Target{Scheme: change.ReasonCode, Address: change.Hostname}, Routes: routes}
+			continue
+		}
+		if change.State == "viewers" {
+			facts.AllowedViewers[id] = routes
 			continue
 		}
 		if change.State == "gated" {

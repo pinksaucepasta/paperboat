@@ -177,12 +177,10 @@ func TestPublicationsMergeTunnelsAndPreviewsOnPostgres(t *testing.T) {
 		tunnelRows, _ := all(user, "/v1/tunnels", 200, nil)
 		previewRows, _ := all(user, "/v1/previews", 200, nil)
 		every = append(append(every, tunnelRows...), previewRows...)
-		for _, filter := range []url.Values{{}, {"kind": {"tunnel"}}, {"kind": {"preview"}}, {"machine_id": {"mch_b" + x}}, {"q": {"-t1"}}, {"q": {"-p1"}, "kind": {"tunnel"}}, {"q": {"nothing"}}} {
+		for _, filter := range []url.Values{{}, {"machine_id": {"mch_b" + x}}, {"q": {"-t1"}}, {"q": {"nothing"}}} {
 			fits := func(i item) bool {
-				kind := map[bool]string{true: "tunnel", false: "preview"}[i.Kind == "tunnel"]
-				return (filter.Get("kind") == "" || filter.Get("kind") == kind) &&
-					(filter.Get("machine_id") == "" || strings.Contains(i.ID, "_b")) &&
-					(filter.Get("q") == "" || filter.Get("q") == "-t1" && kind == "tunnel" && strings.HasPrefix(i.ID[len("tun_a"+x):], "1"))
+				return (filter.Get("machine_id") == "" || strings.Contains(i.ID, "_b")) &&
+					(filter.Get("q") == "" || filter.Get("q") == "-t1" && i.Kind == "tunnel" && strings.HasPrefix(i.ID[len("tun_a"+x):], "1"))
 			}
 			var counts publicationCounts
 			for _, i := range every {
@@ -228,13 +226,13 @@ func TestPublicationsMergeTunnelsAndPreviewsOnPostgres(t *testing.T) {
 		}
 	}
 	// A tunnel leads where its first route does.
-	_, first := get(owner, "/v1/publications", url.Values{"kind": {"tunnel"}, "machine_id": {"mch_a" + x}})
+	_, first := get(owner, "/v1/publications", url.Values{"q": {"tun_a" + x}})
 	if got := first.Items[0]; got.ID != "tun_a"+x+"1" || got.Target == nil || got.Target.Address != "127.0.0.1:3100" || got.RouteCount != 2 || first.Items[1].Target != nil {
 		t.Fatalf("first tunnels %+v, want the first route's address and two routes", first.Items[:2])
 	}
 	// A cursor belongs to the filters and the account it was made for.
-	_, narrow := get(owner, "/v1/publications", url.Values{"limit": {"1"}, "kind": {"tunnel"}})
-	for _, wrong := range []url.Values{{"cursor": {narrow.NextCursor}, "q": {"app"}}, {"cursor": {"bm8"}}, {"state": {"stopped"}}, {"kind": {"file"}}, {"offset": {"1"}}} {
+	_, narrow := get(owner, "/v1/publications", url.Values{"limit": {"1"}, "q": {"tun_a" + x}})
+	for _, wrong := range []url.Values{{"cursor": {narrow.NextCursor}, "q": {"app"}}, {"cursor": {"bm8"}}, {"state": {"stopped"}}, {"kind": {"tunnel"}}, {"offset": {"1"}}} {
 		if code, _ := get(owner, "/v1/publications", wrong); code != http.StatusBadRequest {
 			t.Errorf("%s = %d, want 400", wrong.Encode(), code)
 		}

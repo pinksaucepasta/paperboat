@@ -584,12 +584,11 @@ func routeCandidateFromRecord(current dbsqlc.TunnelRoute, input RouteRecord) dbs
 	return candidate
 }
 
-// serverOwnedHostname gives a managed TLS, TCP or UDP route the tunnel's authoritative
-// endpoint host. A self-hosted-only account sees its customer URL (or none, for a
-// TCP-only tunnel) as the tunnel endpoint, so the client cannot know the managed
-// name the edge keys the route on.
+// serverOwnedHostname gives a managed route the tunnel's authoritative endpoint host. The tunnel endpoint a client
+// reads may be a customer hostname (or none, for a TCP-only tunnel on self-hosted edges), so it cannot know the
+// managed name the edge keys the route on. An HTTP route may name it itself.
 func serverOwnedHostname(tunnel dbsqlc.Tunnel, input RouteRecord) sql.NullString {
-	if input.Protocol != "tls" && !publicPortProtocol(input.Protocol) || input.MatchType != "managed" {
+	if input.MatchType != "managed" || input.Protocol == "http" && input.Hostname.Valid {
 		return input.Hostname
 	}
 	if endpoint, err := url.Parse(tunnel.StableEndpoint); err == nil && endpoint.Hostname() != "" {
@@ -939,7 +938,8 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		if err != nil {
 			return err
 		}
-		if existing, lookupErr := q.GetTunnelDomainByHostnameV1(ctx, input.Hostname); lookupErr == nil {
+		if existing, lookupErr := q.GetTunnelDomainByHostnameV1(ctx, dbsqlc.GetTunnelDomainByHostnameV1Params{
+			Hostname: input.Hostname, PortOnly: publicPortProtocol(route.Protocol), RouteID: input.RouteID, WorkspaceDomainID: workspaceDomain.ID}); lookupErr == nil {
 			if err := domainClaimError(existing, workspaceDomain.ID, input.Now); err != nil {
 				return err
 			}
@@ -970,7 +970,7 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		domain, err := q.CreateTunnelDomainV1(ctx, dbsqlc.CreateTunnelDomainV1Params{ID: input.DomainID, AccountID: input.AccountID, TunnelID: input.TunnelID, RouteID: input.RouteID,
 			Hostname: input.Hostname, MatchType: input.MatchType, OwnershipChallengeReference: input.ChallengeReference, DnsTarget: input.DNSTarget,
 			ObservedRecords: []byte("[]"), CertificateStrategy: input.CertificateStrategy, DnsProvider: input.DNSProvider, ExpectedRecords: input.ExpectedRecords, Now: input.Now,
-			WorkspaceDomainID: sql.NullString{String: workspaceDomain.ID, Valid: true}})
+			WorkspaceDomainID: sql.NullString{String: workspaceDomain.ID, Valid: true}, PortOnly: publicPortProtocol(route.Protocol)})
 		if err != nil {
 			return translate(err)
 		}

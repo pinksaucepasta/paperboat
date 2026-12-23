@@ -197,6 +197,8 @@ type Preview struct {
 	// signin_required_free.
 	EffectiveAccess string `json:"effective_access,omitempty"`
 	UpgradeURL      string `json:"upgrade_url,omitempty"`
+	// AllowedViewers: see tunnelv1.Tunnel (shared).
+	AllowedViewers *int `json:"allowed_viewers,omitempty"`
 	// AttachedTeamIDs are the teams its owner attached it to. Read responses only, and only to the owner.
 	AttachedTeamIDs []string `json:"attached_team_ids,omitempty"`
 	// TunnelID is the tunnel this preview was made permanent as; the preview is then in no list.
@@ -1087,16 +1089,17 @@ func (s *Service) previewViews(ctx context.Context, rows []previewtunnelstore.Pr
 			return nil, err
 		}
 	}
+	var viewers map[string]int
 	var gated map[string]bool // nil: the repository has no plan test (unit fakes), so the field is left out
 	if reader, ok := s.repository.(interface {
-		NavigationGatedPreviews(context.Context, []string) (map[string]bool, error)
+		PreviewAccessFacts(context.Context, []string) (map[string]bool, map[string]int, error)
 	}); ok {
 		ids := make([]string, 0, len(rows))
 		for _, row := range rows {
 			ids = append(ids, row.ID)
 		}
 		var err error
-		if gated, err = reader.NavigationGatedPreviews(ctx, ids); err != nil {
+		if gated, viewers, err = reader.PreviewAccessFacts(ctx, ids); err != nil {
 			return nil, err
 		}
 	}
@@ -1106,6 +1109,9 @@ func (s *Service) previewViews(ctx context.Context, rows []previewtunnelstore.Pr
 		view.RouteID = routes[row.ID]
 		if gated != nil {
 			view.EffectiveAccess = view.AccessMode
+		}
+		if count, ok := viewers[row.ID]; ok {
+			view.AllowedViewers = &count
 		}
 		if gated[row.ID] {
 			view.EffectiveAccess, view.UpgradeURL = tunnelshared.EffectiveAccessSignInFree, planlimits.BillingURL()

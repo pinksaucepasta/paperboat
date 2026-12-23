@@ -60,6 +60,8 @@ type ViewFacts struct {
 	// AttachedTeams is the teams the owner attached each tunnel to.
 	AttachedTeams map[string][]string
 	Targets       map[string]RouteTarget
+	// AllowedViewers is how many entries the viewer lists of each limited tunnel hold.
+	AllowedViewers map[string]int
 }
 
 // RouteTarget is where a tunnel's first route leads on its machine, and how many routes the tunnel has.

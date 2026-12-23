@@ -74,13 +74,12 @@ type publicationRow struct {
 // previewListError keeps which collection refused, for its own wording.
 type previewListError struct{ error }
 
-// publicationReader reads both collections for one request. kind "tunnel" or "preview" leaves the other out.
+// publicationReader reads both collections for one request.
 type publicationReader struct {
 	tunnels  tunnelv1.API
 	previews PreviewLeaseAPI
 	request  previewtunnelapi.RequestContext
 	filters  workspace.InventoryFilters
-	kind     string
 }
 
 func (p publicationReader) in(ctx context.Context, state string) context.Context {
@@ -89,13 +88,9 @@ func (p publicationReader) in(ctx context.Context, state string) context.Context
 	return workspace.WithInventoryFilters(ctx, filters)
 }
 
-func (p publicationReader) wants(kind, state string) bool {
-	return state != "" && (p.kind == "" || p.kind == kind)
-}
-
 // read returns up to limit rows of the group from the cursor on, whether it has more, and how many it has in all.
 func (p publicationReader) read(ctx context.Context, group publicationGroup, from publicationCursor, limit int) (rows []publicationRow, more bool, total int, err error) {
-	if p.wants("tunnel", group.tunnels) {
+	if group.tunnels != "" {
 		page, err := p.tunnels.ListTunnels(p.in(ctx, group.tunnels), p.request, from.Tunnels, limit)
 		if err != nil {
 			return nil, false, 0, err
@@ -105,7 +100,7 @@ func (p publicationReader) read(ctx context.Context, group publicationGroup, fro
 		}
 		more, total = page.NextCursor != "", page.Total
 	}
-	if p.wants("preview", group.previews) {
+	if group.previews != "" {
 		page, err := p.previews.List(p.in(ctx, group.previews), p.request, from.Previews, limit)
 		if err != nil {
 			return nil, false, 0, previewListError{err}
@@ -127,12 +122,12 @@ func (p publicationReader) read(ctx context.Context, group publicationGroup, fro
 // after is the cursor of the group's rows behind this one.
 func (p publicationReader) after(ctx context.Context, at int, group publicationGroup, last publicationRow) (next publicationCursor, err error) {
 	next.Group = at
-	if p.wants("tunnel", group.tunnels) {
+	if group.tunnels != "" {
 		if next.Tunnels, err = p.tunnels.CursorAfter(p.in(ctx, group.tunnels), p.request, last.createdAt, last.id); err != nil {
 			return next, err
 		}
 	}
-	if p.wants("preview", group.previews) {
+	if group.previews != "" {
 		if next.Previews, err = p.previews.CursorAfter(p.in(ctx, group.previews), p.request, last.createdAt, last.id); err != nil {
 			return next, previewListError{err}
 		}
@@ -219,7 +214,7 @@ func publicationList(tunnels tunnelv1.API, previews PreviewLeaseAPI) http.Handle
 		if !ok {
 			return
 		}
-		filters, valid := readCursorInventoryQuery(w, r, []string{"live", "paused", "ended"}, "machine_id", "kind")
+		filters, valid := readCursorInventoryQuery(w, r, []string{"live", "paused", "ended"}, "machine_id")
 		if !valid {
 			return
 		}
@@ -227,17 +222,12 @@ func publicationList(tunnels tunnelv1.API, previews PreviewLeaseAPI) http.Handle
 		if !valid {
 			return
 		}
-		kind := r.URL.Query().Get("kind")
-		if kind != "" && kind != "tunnel" && kind != "preview" {
-			writeError(w, r, http.StatusBadRequest, "invalid_inventory_query", "kind is tunnel or preview.")
-			return
-		}
 		limit, err := previewtunnelapi.PageLimit(r.URL.Query().Get("limit"))
 		if err != nil {
 			writeTunnelError(w, r, fmt.Errorf("%w: %v", tunnelv1.ErrInvalidInput, err))
 			return
 		}
-		reader := publicationReader{tunnels: tunnels, previews: previews, request: request, kind: kind,
+		reader := publicationReader{tunnels: tunnels, previews: previews, request: request,
 			filters: workspace.InventoryFilters{Q: filters.Q, Owner: filters.Owner, MachineID: machineID}}
 		page, err := reader.page(personalWorkspaceContext(r.Context()), filters.State, r.URL.Query().Get("cursor"), limit)
 		var preview previewListError

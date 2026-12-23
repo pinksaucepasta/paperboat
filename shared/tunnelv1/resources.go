@@ -38,6 +38,9 @@ type Tunnel struct {
 	// Billing page that lifts the Free gate, set only with signin_required_free.
 	EffectiveAccess string `json:"effective_access,omitempty"`
 	UpgradeURL      string `json:"upgrade_url,omitempty"`
+	// AllowedViewers is how many people and email domains its lists let in besides its owner; absent while no list
+	// limits it.
+	AllowedViewers *int `json:"allowed_viewers,omitempty"`
 	// AttachedTeamIDs are the teams its owner attached it to. Read responses only, and only to the owner.
 	AttachedTeamIDs []string `json:"attached_team_ids,omitempty"`
 	// Target is where the tunnel's first route leads on its machine; RouteCount is how many routes it has. Read and list

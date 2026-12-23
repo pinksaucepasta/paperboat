@@ -4891,6 +4891,11 @@
             ],
             "description": "The public endpoint projection state. custom_domain_not_ready is used only when self-hosted customer DNS/certificate verification has not produced a usable URL. ended: the lease ended (stopped, expired or its owner disconnected); endpoint is empty."
           },
+          "allowed_viewers": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many people and email domains its lists let in besides its owner. 0: a list lets in only the owner. Absent while no list limits it."
+          },
           "attached_team_ids": {
             "type": "array",
             "items": {
@@ -5271,6 +5276,11 @@
           },
           "address_change": {
             "$ref": "#/components/schemas/AddressChange"
+          },
+          "allowed_viewers": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many people and email domains its lists let in besides its owner. 0: a list lets in only the owner. Absent while no list limits it."
           },
           "attached_team_ids": {
             "type": "array",
@@ -31253,19 +31263,6 @@
               "maxLength": 128
             },
             "description": "Only what this machine serves (exact machine id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Part of the cursor's filters."
-          },
-          {
-            "name": "kind",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "tunnel",
-                "preview"
-              ]
-            },
-            "description": "Only tunnels, or only previews."
           }
         ],
         "responses": {

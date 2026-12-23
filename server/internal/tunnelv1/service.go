@@ -350,6 +350,7 @@ func (s *Service) addViewFacts(ctx context.Context, viewer string, views []Tunne
 		byOwner[views[i].AccountID] = append(byOwner[views[i].AccountID], views[i].ID)
 	}
 	changes, gated, attached, targets := map[string]tunnelshared.AddressChange{}, map[string]bool{}, map[string][]string{}, map[string]RouteTarget{}
+	viewers := map[string]int{}
 	for owner, ids := range byOwner {
 		found, err := s.repository.ViewFacts(ctx, owner, ids)
 		if err != nil {
@@ -359,6 +360,7 @@ func (s *Service) addViewFacts(ctx context.Context, viewer string, views []Tunne
 		maps.Copy(gated, found.NavigationGated)
 		maps.Copy(attached, found.AttachedTeams)
 		maps.Copy(targets, found.Targets)
+		maps.Copy(viewers, found.AllowedViewers)
 	}
 	for i := range views {
 		views[i].EffectiveAccess, views[i].UpgradeURL = views[i].AccessMode, ""
@@ -367,6 +369,9 @@ func (s *Service) addViewFacts(ctx context.Context, viewer string, views []Tunne
 		}
 		if change, ok := changes[views[i].ID]; ok {
 			views[i].AddressChange = &change
+		}
+		if count, ok := viewers[views[i].ID]; ok {
+			views[i].AllowedViewers = &count
 		}
 		if found, ok := targets[views[i].ID]; ok {
 			views[i].Target, views[i].RouteCount = &found.Target, found.Routes
