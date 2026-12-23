@@ -647,6 +647,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/private-names/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check a private name for a computer
+         * @description A computer's machine guard asks before it serves https for a name under a workspace's private domain. A name that is not one label under a private domain verified here is not looked up.
+         */
+        get: operations["get_v1_private_names_name"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tuf/{path...}": {
         parameters: {
             query?: never;
@@ -14380,6 +14400,10 @@ export interface components {
             sso_required?: boolean;
             /** @description With sso_required: whether the viewer's SSO sign-in currently satisfies the team. */
             sso_signed_in?: boolean;
+            /** @description The workspace's own domain for private access: its machines are also <machine>.<private_domain> on its computers and phones. */
+            private_domain?: string;
+            /** @description With private_domain: public DNS sends its names to a computer's own Paperboat, so they open there. */
+            private_domain_ready?: boolean;
             /** @description Who can open a new preview or tunnel that is created without an access_mode: the workspace policy file's default_access, public when it sets none. */
             default_access: {
                 /** @enum {string} */
@@ -15190,6 +15214,11 @@ export interface components {
             hostname: string;
             /** @description personal or the team slug */
             workspace: string;
+            /**
+             * @description tunnels: public names of tunnels and previews. private: private names of the workspace's machines, answered only by its own computers and phones.
+             * @enum {string}
+             */
+            purpose: "tunnels" | "private";
             /** @enum {string} */
             state: "pending_dns" | "verified" | "failed";
             records: {
@@ -15197,10 +15226,10 @@ export interface components {
                 type: string;
                 value: string;
                 /**
-                 * @description port_routing: one name with a TCP or UDP tunnel's port, at the name of the region the tunnel is in.
+                 * @description private_access: a private domain's names, answered by each computer itself. port_routing: one name with a TCP or UDP tunnel's port, at the name of the region the tunnel is in.
                  * @enum {string}
                  */
-                purpose: "verification" | "routing" | "apex_routing" | "port_routing";
+                purpose: "verification" | "routing" | "apex_routing" | "port_routing" | "private_access";
                 required: boolean;
                 /**
                  * @description What DNS answers compared with this record. pending: not checked yet or the resolver failed. not_checked: an optional record nothing uses (the root-domain record without a tunnel or preview on the root domain).
@@ -15229,8 +15258,11 @@ export interface components {
                 message: string;
             };
             certificate: {
-                /** @enum {string} */
-                state: "pending" | "ready" | "failed";
+                /**
+                 * @description not_applicable: a private domain; each computer and phone makes its own certificate.
+                 * @enum {string}
+                 */
+                state: "pending" | "ready" | "failed" | "not_applicable";
                 /** Format: date-time */
                 expires_at?: string;
                 failure?: {
@@ -15318,6 +15350,12 @@ export interface components {
         WorkspaceDomainCreateRequest: {
             /** @description An apex or subdomain you control, such as example.com or dev.example.com. */
             hostname: string;
+            /**
+             * @description What the domain is for. It cannot be changed later; a workspace has at most one private domain.
+             * @default tunnels
+             * @enum {string}
+             */
+            purpose: "tunnels" | "private";
         };
         WorkspaceDomainResponse: {
             data: components["schemas"]["WorkspaceDomain"];
@@ -18849,6 +18887,53 @@ export interface operations {
                 };
             };
             /** @description Discovery deployment configuration missing or invalid; client_configuration_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_v1_private_names_name: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the name is. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @description The name is one label under a private domain verified here. */
+                            private_domain: boolean;
+                            /** @description Public DNS answers the name with the computer's own address and nothing else. */
+                            points_to_computer: boolean;
+                        };
+                    };
+                };
+            };
+            /** @description Too many checks from this network; rate_limited. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The name could not be looked up; private_name_unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;

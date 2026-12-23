@@ -4,6 +4,7 @@ import { CheckCircleIcon, CircleNotchIcon, WarningCircleIcon, WarningIcon } from
 import Link from "next/link"
 import { CommandBlock } from "@/components/add-machine-dialog"
 import { useApiQuery, useWorkspace } from "@/lib/api"
+import { recordName, useZone } from "@/lib/dns-zone"
 import { cn } from "@/lib/utils"
 import { workspaceDomainsQuery, type WorkspaceDomain } from "@/lib/workspace-domains"
 
@@ -15,6 +16,7 @@ const purposes: Record<string, string> = {
   routing: "Needed to serve names under it",
   apex_routing: "Serves the domain itself",
   port_routing: "Leads this name to its TCP or UDP tunnel",
+  private_access: "Leads every name under it to the computer that asks",
 }
 
 const pills: Record<Exclude<RecordStatus, "not_checked">, { label: string; tone: string; icon: React.ReactNode }> = {
@@ -114,6 +116,8 @@ function problem(record: DomainRecord, all: DomainRecord[]): string | undefined 
   if (record.purpose === "verification") return undefined // the domain's dns_failure message already says it
   if (record.record_status === "missing" && record.purpose === "port_routing")
     return "Not in DNS yet. Connections to this name can fail until it is."
+  if (record.record_status === "missing" && record.purpose === "private_access")
+    return "Not in DNS yet. Names under this domain open once it is."
   if (record.record_status === "missing")
     return "Not in DNS yet. Names still work through your other records, with one fewer address to reach them at."
   if (record.record_status !== "wrong_address") return undefined
@@ -123,16 +127,19 @@ function problem(record: DomainRecord, all: DomainRecord[]): string | undefined 
   )
   const stray = record.observed_values.filter((value) => !expected.has(value))
   const values = stray.length ? stray : record.observed_values
+  if (record.purpose === "private_access")
+    return `DNS returns ${values.join(", ")} for this name. It needs ${record.value} and nothing else: change it at your DNS provider.`
   return `DNS returns ${values.join(", ")} for this name, which ${values.length === 1 ? "is not one of your region machines" : "are not your region machines"}. Visitors sent there fail: remove ${values.length === 1 ? "it" : "them"} at your DNS provider.`
 }
 
 /** What to copy into the DNS provider, inside a `dl` of two columns. */
 function NameAndValue({ record }: { record: DomainRecord }) {
+  const zone = useZone(record.name.replace(/^[*_][^.]*\./, ""))
   return (
     <>
       <dt className="text-muted-foreground">Name</dt>
       <dd className="min-w-0">
-        <CommandBlock command={record.name} label="Copy name" />
+        <CommandBlock command={recordName(record.name, zone)} label="Copy name" />
       </dd>
       <dt className="text-muted-foreground">Value</dt>
       <dd className="min-w-0">
