@@ -626,6 +626,26 @@ SET state = sqlc.arg(state), online = sqlc.arg(online), last_seen_at = now(),
 WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND deleted_at IS NULL
   AND state NOT IN ('revoked','deleted');
 
+-- name: RuntimeObservationUnchanged :one
+-- Whether an observation says only what the row already holds, so recording it (the four statements below under the
+-- row's lock) would write nothing. Each condition is the negation of one of theirs: presence and what the reporter is
+-- (MarkUserMachineOnlineFromHelper), a pairing still waiting for its machine (MarkPairingInstallationReady), and the
+-- diagnostics (RecordUserMachineRuntimeDiagnostics; has_diagnostics is false for a report without a worker).
+SELECT (EXISTS(SELECT 1 FROM user_machines um
+  WHERE um.id = sqlc.arg(id) AND um.environment_id = sqlc.arg(environment_id)
+    AND um.seat_state = 'occupied' AND um.deleted_at IS NULL AND um.state = 'online' AND um.online
+    AND um.last_seen_at >= now() - make_interval(secs => sqlc.arg(presence_refresh_seconds)::double precision)
+    AND um.observed_capabilities = paperboat.machine_observed_capabilities(sqlc.arg(observed_capabilities)::text[])
+    AND sqlc.arg(reporter_version)::text IN ('', um.reporter_version) AND sqlc.arg(reporter_sha256)::text IN ('', um.reporter_sha256)
+    AND sqlc.arg(reporter_protocol_version)::integer IN (0, um.reporter_protocol_version)
+    AND sqlc.arg(reporter_capability_version)::integer IN (0, um.reporter_capability_version)
+    AND (NOT sqlc.arg(has_diagnostics)::boolean OR (um.runtime_diagnostics_observed_at IS NOT NULL
+      AND um.worker_generation = sqlc.arg(worker_generation) AND um.os_boot_id = sqlc.arg(os_boot_id)
+      AND um.worker_service_scope = sqlc.arg(worker_service_scope) AND um.connector_state = sqlc.arg(connector_state)
+      AND um.connector_generation = sqlc.arg(connector_generation))))
+  AND NOT EXISTS(SELECT 1 FROM user_machine_pairings p WHERE p.user_machine_id = sqlc.arg(id)
+    AND p.installation_state IN ('approved','material_issued','installing','connecting')))::boolean AS unchanged;
+
 -- name: MarkUserMachineOnlineFromHelper :one
 -- A heartbeat writes the row only when presence or capabilities change, or to refresh last_seen_at once it is
 -- older than presence_refresh_seconds (half the offline cutoff); an unchanged heartbeat writes nothing. A new

@@ -78,6 +78,17 @@ func (r *RuntimeRepository) RecordRuntimeObservation(ctx context.Context, observ
 	if observation.ObservedAt.IsZero() {
 		observation.ObservedAt = time.Now().UTC()
 	}
+	// Most reports repeat what the row holds: one read finds that out, and nothing is locked or committed for it.
+	unchanged, err := r.db.Queries().RuntimeObservationUnchanged(ctx, dbsqlc.RuntimeObservationUnchangedParams{
+		ID: observation.MachineID, EnvironmentID: observation.EnvironmentID, PresenceRefreshSeconds: r.presenceRefresh.Seconds(),
+		ObservedCapabilities: observation.Capabilities, ReporterVersion: observation.ReporterVersion, ReporterSha256: observation.ReporterSHA256,
+		ReporterProtocolVersion: reportedVersion(observation.ProtocolVersion), ReporterCapabilityVersion: reportedVersion(observation.CapabilityVersion),
+		HasDiagnostics: observation.WorkerGeneration > 0, WorkerGeneration: int64(observation.WorkerGeneration),
+		OsBootID: sql.NullString{String: observation.OSBootID, Valid: true}, WorkerServiceScope: observation.WorkerServiceScope,
+		ConnectorState: observation.ConnectorState, ConnectorGeneration: int64(observation.ConnectorGeneration)})
+	if err != nil || unchanged {
+		return err
+	}
 	// Read committed plus the machine row lock taken first: every later statement reads and writes a row no one
 	// else can change until commit, which is all this transaction needs. Under SERIALIZABLE each heartbeat (and the
 	// triggers its writes fire) took predicate locks; ~300 daemons reconnecting after a deploy exhausted the shared

@@ -6056,6 +6056,66 @@ func (q *Queries) RotateMachineControlSession(ctx context.Context, arg RotateMac
 	return i, err
 }
 
+const runtimeObservationUnchanged = `-- name: RuntimeObservationUnchanged :one
+SELECT (EXISTS(SELECT 1 FROM user_machines um
+  WHERE um.id = $1 AND um.environment_id = $2
+    AND um.seat_state = 'occupied' AND um.deleted_at IS NULL AND um.state = 'online' AND um.online
+    AND um.last_seen_at >= now() - make_interval(secs => $3::double precision)
+    AND um.observed_capabilities = paperboat.machine_observed_capabilities($4::text[])
+    AND $5::text IN ('', um.reporter_version) AND $6::text IN ('', um.reporter_sha256)
+    AND $7::integer IN (0, um.reporter_protocol_version)
+    AND $8::integer IN (0, um.reporter_capability_version)
+    AND (NOT $9::boolean OR (um.runtime_diagnostics_observed_at IS NOT NULL
+      AND um.worker_generation = $10 AND um.os_boot_id = $11
+      AND um.worker_service_scope = $12 AND um.connector_state = $13
+      AND um.connector_generation = $14)))
+  AND NOT EXISTS(SELECT 1 FROM user_machine_pairings p WHERE p.user_machine_id = $1
+    AND p.installation_state IN ('approved','material_issued','installing','connecting')))::boolean AS unchanged
+`
+
+type RuntimeObservationUnchangedParams struct {
+	ID                        string
+	EnvironmentID             string
+	PresenceRefreshSeconds    float64
+	ObservedCapabilities      []string
+	ReporterVersion           string
+	ReporterSha256            string
+	ReporterProtocolVersion   int32
+	ReporterCapabilityVersion int32
+	HasDiagnostics            bool
+	WorkerGeneration          int64
+	OsBootID                  sql.NullString
+	WorkerServiceScope        string
+	ConnectorState            string
+	ConnectorGeneration       int64
+}
+
+// Whether an observation says only what the row already holds, so recording it (the four statements below under the
+// row's lock) would write nothing. Each condition is the negation of one of theirs: presence and what the reporter is
+// (MarkUserMachineOnlineFromHelper), a pairing still waiting for its machine (MarkPairingInstallationReady), and the
+// diagnostics (RecordUserMachineRuntimeDiagnostics; has_diagnostics is false for a report without a worker).
+func (q *Queries) RuntimeObservationUnchanged(ctx context.Context, arg RuntimeObservationUnchangedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, runtimeObservationUnchanged,
+		arg.ID,
+		arg.EnvironmentID,
+		arg.PresenceRefreshSeconds,
+		arg.ObservedCapabilities,
+		arg.ReporterVersion,
+		arg.ReporterSha256,
+		arg.ReporterProtocolVersion,
+		arg.ReporterCapabilityVersion,
+		arg.HasDiagnostics,
+		arg.WorkerGeneration,
+		arg.OsBootID,
+		arg.WorkerServiceScope,
+		arg.ConnectorState,
+		arg.ConnectorGeneration,
+	)
+	var unchanged bool
+	err := row.Scan(&unchanged)
+	return unchanged, err
+}
+
 const setTerminalSessionTransferDestination = `-- name: SetTerminalSessionTransferDestination :one
 WITH destination AS (
   SELECT candidate.id FROM user_machines candidate
