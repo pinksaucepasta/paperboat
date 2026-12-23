@@ -38,6 +38,7 @@ import {
   machineSearchQuery,
   meQuery,
   useApiQuery,
+  readsLogs,
   useWorkspace,
   workspacesQuery,
   type Machine,
@@ -337,12 +338,13 @@ function Palette({
   // Everything below is already in this browser, so it answers before the search does.
   const has = (text: string) => matches(text, typed)
   const team = workspace?.kind === "team"
+  const logs = readsLogs(workspace)
   const recents = readRecents(account, ws).filter((item) => Object.hasOwn(types, item.type) && (!typed || has(`${item.name} ${item.detail ?? ""}`)))
   const shownActions = actions.filter((action) => !typed || has(`${action.title} ${action.words ?? ""}`))
-  const shownPages = pages.filter((page) => !typed || has(page.title))
+  const shownPages = pages.filter((page) => (logs || page.title !== "Logs") && (!typed || has(page.title)))
   const shownSettings = typed
     ? settingsIndex
-        .filter((entry) => (!entry.team || team) && has(`${entry.title} ${entry.page} ${entry.words ?? ""}`))
+        .filter((entry) => (!entry.team || team) && (logs || entry.page !== "Logs") && has(`${entry.title} ${entry.page} ${entry.words ?? ""}`))
         .sort((a, b) => Number(has(b.title)) - Number(has(a.title)))
         .slice(0, 6)
     : []

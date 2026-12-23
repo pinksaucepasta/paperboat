@@ -573,6 +573,10 @@ export function machineOwner(machine: Machine, me: Me | undefined): "you" | "tea
 export const managesWorkspace = (workspace: Pick<Workspace, "kind" | "role"> | undefined) =>
   !workspace || workspace.kind === "personal" || workspace.role === "owner" || workspace.role === "admin"
 
+/** Whether you may read the workspace's logs (audit.read in server/internal/teams/roles.go). */
+export const readsLogs = (workspace: Pick<Workspace, "kind" | "role"> | undefined) =>
+  managesWorkspace(workspace) || workspace?.role === "auditor"
+
 /** The selected workspace, falling back to Personal when the saved one is no longer available. */
 export function useWorkspace(): Workspace | undefined {
   const id = useWorkspaceId()

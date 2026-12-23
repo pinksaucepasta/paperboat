@@ -1,9 +1,9 @@
 "use client"
 
-import { DownloadSimpleIcon } from "@phosphor-icons/react"
+import { ClockCounterClockwiseIcon, DownloadSimpleIcon } from "@phosphor-icons/react"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { useMemo, useState } from "react"
-import { ApiError, meQuery, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
+import { ApiError, meQuery, readsLogs, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { billingQuery } from "@/lib/billing"
 import { memberNames as memberNamesOf, teamQuery } from "@/lib/teams"
 import {
@@ -35,6 +35,7 @@ import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 
 /** The machine page's Logs tab: the same place with its machine fixed. */
@@ -114,11 +115,12 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
       setFilters(next)
     },
   }
+  const reads = Boolean(workspace) && readsLogs(workspace)
   const activity = useInfiniteQuery({
     ...activityQuery(place.scope),
-    enabled: Boolean(workspace) && view === "activity",
+    enabled: reads && view === "activity",
   })
-  const flows = useInfiniteQuery({ ...flowsQuery(place.scope), enabled: Boolean(workspace) && view === "network" })
+  const flows = useInfiniteQuery({ ...flowsQuery(place.scope), enabled: reads && view === "network" })
   // A plan without flow logs has nothing to export (the Network view shows the upgrade instead).
   const noFlowPlan = view === "network" && flows.error instanceof ApiError && flows.error.code === "plan_required"
   const retention = (view === "network" ? flows : activity).data?.pages[0]?.retention_days
@@ -128,6 +130,19 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
     .filter((id) => id !== "streaming" || streaming)
     .map((id) => ({ id, title: logViews[id] }))
   const chips = useLogFilters({ filters, set, memberNames: team ? memberNames : undefined, view, retention })
+
+  if (!readsLogs(workspace))
+    return (
+      <Empty className="py-16">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <ClockCounterClockwiseIcon />
+          </EmptyMedia>
+          <EmptyTitle>Logs are for owners, admins and auditors</EmptyTitle>
+          <EmptyDescription>Ask one of them if you need to see what happened in this team.</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    )
 
   return (
     <section className="flex flex-col gap-6" data-logs-view={view}>

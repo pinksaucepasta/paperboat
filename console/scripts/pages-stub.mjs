@@ -892,8 +892,8 @@ const teamRoles = ["admin", "billing", "auditor", "member"]
 const refusedReads = [
   [/^workspaces\/acme\/policy/, ["billing", "member"]],
   [/^teams\/acme\/(identity|audit-streams)$/, ["billing", "member"]],
-  [/^teams\/acme\/(invitations|bucket|receipt-smtp)$/, ["billing", "auditor", "member"]],
-  [/^billing\/workspaces\/teams\/acme\/(products|seats)/, ["admin", "auditor", "member"]],
+  [/^teams\/acme\/(bucket|receipt-smtp)$/, ["billing", "auditor", "member"]],
+  [/^(activity|flows)(\/|$)/, ["billing", "member"]],
 ]
 function asRole(role, path, data) {
   const admin = role === "admin"
