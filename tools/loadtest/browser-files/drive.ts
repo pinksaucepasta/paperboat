@@ -57,6 +57,13 @@ for (const [name, delay, mbit] of scenarios) {
   }
   await run("idle", 6000)
   for (const size of [5.7 * MB, 50 * MB, 500 * MB]) for (const what of ["upload", "download"]) await run(what, size)
+  if (mbit && label === "new") {
+    // The way from the browser to the edge is gone for 5 seconds, and every connection on it with it.
+    const cut = ["INPUT", "-p", "tcp", "--dport", new URL(browser_url.replace("wss:", "https:")).port, "-j", "REJECT", "--reject-with", "tcp-reset"]
+    setTimeout(() => void $`sudo iptables -I ${cut}`, 4000)
+    setTimeout(() => void $`sudo iptables -D ${cut}`, 9000)
+    await run("cut", 50 * MB)
+  }
   await page.close()
 }
 await line(0, 0)

@@ -238,6 +238,39 @@ export function connectWhenReady<Role extends string = TerminalRole>(
   )
 }
 
+/** `current` is the connection's id, "" while it is being opened again. */
+export type LastingConnection = { current: () => string; stop: () => void }
+
+/**
+ * connectWhenReady for work that outlasts one connection: whenever it ends it is opened again, until `stop`. The first
+ * one fails as connectWhenReady does; how long to wait for a later one is the caller's to say.
+ */
+export async function lastingConnection<Role extends string = TerminalRole>(
+  browser: BrowserTerminalAPI,
+  options: Omit<Parameters<typeof connectWhenReady<Role>>[1], "onClosed">,
+  wait = (ms: number): Promise<unknown> => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<LastingConnection | null> {
+  let id = ""
+  let stopped = false
+  const canceled = () => stopped || Boolean(options.canceled?.())
+  const connect = async () => {
+    id = (await connectWhenReady(browser, { ...options, canceled, onClosed: () => ((id = ""), void again()) })) ?? ""
+    if (stopped && id) browser.leave(id)
+  }
+  const again = async () => {
+    while (!id && !canceled()) await connect().catch(() => wait(2000))
+  }
+  await connect()
+  if (!id) return null
+  return {
+    current: () => id,
+    stop: () => {
+      stopped = true
+      if (id) browser.leave(id)
+    },
+  }
+}
+
 /** Bytes and files counted over the whole upload, however many batches it takes. */
 export type InboxUploadProgress = FilePasteProgress & { filesDone: number }
 
@@ -296,46 +329,28 @@ export function uploadToInbox(
   app?: { id: string },
 ): { done: Promise<string[]>; cancel: () => void } {
   let canceled = false
-  let ended = false
   let cancelUpload: () => unknown = () => undefined
   let filesDone = 0
   const done = (async () => {
     let sessionID = ""
-    let connectionID = ""
-    let browser: BrowserTerminalAPI | undefined
+    let connection: LastingConnection | null = null
     try {
-      browser = await loadBrowserTerminal()
+      const browser = await loadBrowserTerminal()
       sessionID = (await startShell(machine.id, workspace)).id
       if (app) await holdAppDelivery(app.id, sessionID, workspace, files)
-      const runtime = browser
-      const connect = async () => {
-        connectionID =
-          (await connectWhenReady(runtime, {
-            session: { id: sessionID, machineId: machine.id },
-            canceled: () => canceled || ended,
-            fetchTicket: (key) => fetchBrowserTicket(`terminal-sessions/${encodeURIComponent(sessionID)}/browser-ticket`, key),
-            ready: (event) => event.type === "attached",
-            onClosed: () => {
-              connectionID = ""
-              void reconnect()
-            },
-          })) ?? ""
-      }
-      // The machine keeps what arrived, so an interrupted upload goes on over a new connection; the uploader waits for it
-      // for as long as it is worth waiting.
-      const reconnect = async () => {
-        while (!canceled && !ended && !connectionID) {
-          await connect().catch(() => new Promise((resolve) => setTimeout(resolve, 2000)))
-        }
-        if (ended && connectionID) runtime.leave(connectionID)
-      }
-      await connect()
-      if (canceled || !connectionID) throw new FilePasteError("canceled")
+      connection = await lastingConnection(browser, {
+        session: { id: sessionID, machineId: machine.id },
+        canceled: () => canceled,
+        fetchTicket: (key) => fetchBrowserTicket(`terminal-sessions/${encodeURIComponent(sessionID)}/browser-ticket`, key),
+        ready: (event) => event.type === "attached",
+      })
+      if (!connection) throw new FilePasteError("canceled")
+      const { current } = connection
       let doneBytes = 0
       const receipts: string[] = []
       const totalBytes = files.reduce((sum, file) => sum + file.size, 0)
       const uploader = new FilePasteUploader(
-        () => ({ api: runtime, connectionID }),
+        () => ({ api: browser, connectionID: current() }),
         (progress) =>
           progress &&
           onProgress({
@@ -360,8 +375,7 @@ export function uploadToInbox(
     } catch (reason) {
       throw new InboxUploadFailed(canceled ? "Upload canceled." : describeUploadFailure(reason), filesDone)
     } finally {
-      ended = true
-      if (connectionID) browser?.leave(connectionID)
+      connection?.stop()
       if (sessionID) void closeTerminal(machine.id, sessionID).catch(() => undefined)
     }
   })()

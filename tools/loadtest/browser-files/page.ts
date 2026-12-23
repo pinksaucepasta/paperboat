@@ -2,7 +2,7 @@
 import { inboxDownload } from "../../../console/lib/inbox-download"
 import { loadBrowserTerminal, type BrowserTerminalEvent } from "../../../console/lib/terminal/browser-terminal-wasm"
 import { FilePasteUploader } from "../../../console/lib/terminal/file-paste"
-import { connectWhenReady, type Ticket } from "../../../console/lib/terminal/inbox-upload"
+import { connectWhenReady, lastingConnection, type Ticket } from "../../../console/lib/terminal/inbox-upload"
 import { machineChannels } from "../../../console/lib/terminal/machine-channel"
 
 const control = new URLSearchParams(location.search).get("control")
@@ -115,6 +115,31 @@ const pages = {
       echo: summary(echo),
       otherTerminalEcho: summary(otherEcho),
     }
+  },
+  /** Sends one file over a line that is cut meanwhile. */
+  async cut(size: number) {
+    const browser = await loadBrowserTerminal()
+    const session = { id: "pending", machineId: "machine_drain" }
+    let connections = 0
+    const connection = await lastingConnection(browser, {
+      session,
+      fetchTicket: async (key) => {
+        const again = session.id === "pending" ? "" : `&session=${session.id}`
+        const ticket = (await get(`/ticket?key=${encodeURIComponent(key)}${again}`)) as Ticket & { session_id: string }
+        session.id = ticket.session_id
+        connections++
+        return ticket
+      },
+      ready: (event) => event.type === "attached",
+    })
+    const started = performance.now()
+    const uploader = new FilePasteUploader(() => ({ api: browser, connectionID: connection!.current() }), () => undefined)
+    const failed = await uploader.upload([testFile(size)]).then(
+      () => undefined,
+      (error) => String(error),
+    )
+    connection?.stop()
+    return { seconds: (performance.now() - started) / 1000, connections, failed }
   },
   async download(size: number, limit: number) {
     const { id } = await get(`/file?size=${size}`)

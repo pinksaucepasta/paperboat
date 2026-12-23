@@ -58,7 +58,7 @@ func TestBrowserFilesMachine(t *testing.T) {
 	m.start(t, ctx, 1)
 
 	var mu sync.Mutex
-	admissions := map[string]map[string]any{}
+	admissions, shells := map[string]map[string]any{}, map[string]session.Snapshot{}
 	n := 0
 	mux := http.NewServeMux()
 	fail := func(w http.ResponseWriter, err error) bool {
@@ -79,16 +79,22 @@ func TestBrowserFilesMachine(t *testing.T) {
 		attachment, now := "attachment_load_"+strconv.Itoa(n), time.Now().UTC()
 		claims := auth.Claims{Issuer: drainIssuer, Audience: "paperboat-machine", Subject: "user_drain", JTI: "jti_load_" + strconv.Itoa(n), IssuedAt: now.Add(-time.Minute).Unix(), ExpiresAt: now.Add(4 * time.Minute).Unix(), EnvironmentID: drainEnvironment, AccountID: "user_drain", UserID: "user_drain", MachineID: drainMachineID, BrowserAttachmentID: attachment, BrowserPublicKeySHA256: r.URL.Query().Get("key")}
 		role, sessionID := "owner", ""
+		terminal := func(shell session.Snapshot) {
+			sessionID = shell.ID
+			claims.CredentialClass, claims.Scope, claims.SessionID, claims.ExpectedGeneration, claims.PolicyGeneration = "browser_terminal_operation", []string{"terminal:operate"}, sessionID, int64(shell.Generation), 1
+		}
 		if r.URL.Query().Get("kind") == machinechannel.Role {
 			role, claims.CredentialClass, claims.Scope = machinechannel.Role, machinechannel.CredentialClass, machinechannel.Scopes(true)
+		} else if shell, ok := shells[r.URL.Query().Get("session")]; ok {
+			terminal(shell) // a connection that was cut comes back to its shell
 		} else {
 			// Each terminal is a shell of its own that echoes what is typed.
 			created, err := m.sessions.Create(ctx, session.CreateRequest{ID: "load" + strconv.Itoa(n), Name: "load" + strconv.Itoa(n), Command: pty.Command{Path: m.shell, Args: []string{"-c", "exec cat >/dev/null"}, CWD: m.root, Env: []string{"PATH=/usr/bin:/bin", "TERM=xterm"}, Dimensions: pty.Dimensions{Columns: 80, Rows: 24}}})
 			if fail(w, err) {
 				return
 			}
-			sessionID = created.ID
-			claims.CredentialClass, claims.Scope, claims.SessionID, claims.ExpectedGeneration, claims.PolicyGeneration = "browser_terminal_operation", []string{"terminal:operate"}, sessionID, int64(created.Generation), 1
+			shells[created.ID] = created
+			terminal(created)
 		}
 		header, _ := json.Marshal(map[string]string{"alg": "EdDSA", "kid": "drain-key", "typ": "paperboat-credential+jwt"})
 		payload, err := json.Marshal(claims)
