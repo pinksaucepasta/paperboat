@@ -2,7 +2,9 @@ package appidentity
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"encoding/base64"
 	"errors"
@@ -282,6 +284,9 @@ func TestOtherProtocolsAreUntouched(t *testing.T) {
 		"redis": "*1\r\n$4\r\nPING\r\n", "redis inline": "GET key\r\n", "memcached": "get key\r\n", "no line end": "hello",
 		"text like a header": "note\r\nPaperboat-User-Email: x\r\n", "binary": "\xff\x00\x80\n\x00",
 		"redis pipeline": "GET key\r\nSET a:b 1\r\nGET c:d\r\n", "syslog": "<34>1 web - - \"GET / HTTP/1.1\" 200\n", "sip": "OPTIONS sip:a SIP/2.0\r\nVia: x\r\n\r\n",
+		"rtsp":        "OPTIONS rtsp://a/s RTSP/1.0\r\nCSeq: 1\r\n\r\nSETUP rtsp://a/s/1 RTSP/1.0\r\nCSeq: 2\r\nTransport: RTP/AVP/TCP;interleaved=0-1\r\n\r\n$\x00\x00\x03a:b$\x01\x00\x02\r\n",
+		"redis colon": "GET key\r\nmy:key x\r\n", "text with LF": "hello\nPaperboat-User-Email: x\n",
+		"database text": "\x00\x00\x00\x09\x00\x03\x00\x00\x00Q\x00\x00\x00\x20COPY logs FROM STDIN\x00d\x00\x00\x00\x30GET /a FOO\r\nPaperboat-User-Email: x\n",
 		"proxy preface": proxyPreface + "\x20\x00\x00\x00\x00\x01", "half a preface": "\r\n\r\nhello\n",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -359,6 +364,22 @@ var disguised = map[string][]string{
 	"blank lines, paused":  {"\r\n", strings.Repeat("\r\n", 600<<10), "GET / HTTP/1.1\r\n" + forged},
 	"kept by an old line":  {"GET /a\r\nConnection: keep-alive\r\n\r\nGET /b HTTP/1.1\r\n" + forged},
 	"kept, folded":         {"GET /a\r\n x\r\nFrom me\r\nConnection: keep-alive\r\n\r\nGET /b HTTP/1.1\r\n" + forged},
+	"RTSP version":         {"GET / RTSP/1.1\r\n" + forged},
+	"RTSP URL":             {"OPTIONS rtsp://x/ RTSP/1.0\r\n" + forged},
+	"RTSP star":            {"OPTIONS * RTSP/1.0\r\n" + forged},
+	"ICE version":          {"SOURCE / ICE/1.0\r\n" + forged},
+	"POST, no version":     {"POST /p\r\n" + forged},
+	"star, no version":     {"OPTIONS *\r\n" + forged},
+	"bare LF, no version":  {"POST /p\n" + forged},
+	"CONNECT, no version":  {"CONNECT a:80\r\n" + forged},
+	"any version":          {"GET / FOO\r\n" + forged},
+	"LF in the method":     {"a\nGET / HTTP/1.1\r\n" + forged},
+	"NUL in the method":    {"\x00\nGET http://a/ X\r\n" + forged},
+	"tab in the method":    {"a\tb /x y\r\n" + forged},
+	"a second request":     {"GET /a RTSP/1.1\r\nHost: a\r\n\r\nGET /b HTTP/1.1\r\n" + forged},
+	"a second, paused":     {"GET /a RTSP/1.1\r\nHost: a\r\n\r\n", "GET /b HTTP/1.1\r\n" + forged},
+	"a folded name":        {"GET / FOO\r\nX: y\r\n Paperboat_User.Email : mallory\r\n\r\n"},
+	"a line over 1 MiB":    {"GE", "T /" + strings.Repeat("a", 1<<20) + " HTTP/1.1\r\n" + forged},
 	"PROXY version 1":      {"PROXY TCP4 192.0.2.1 192.0.2.2 1 2\r\nGET / HTTP/1.1\r\n" + forged},
 	"PROXY version 2":      {proxyPreface + "\x21\x11\x00\x0c123456789012GET / HTTP/1.1\r\n" + forged},
 	"PROXY version 2, 0":   {proxyPreface + "\x20\x00\x00\x00GET / HTTP/1.1\r\n" + forged},
@@ -583,6 +604,29 @@ func TestBinaryProtocolsAreNotHeld(t *testing.T) {
 	fmt.Fprint(peer, "0\x0c\x02\x01\x01`\x07") // an LDAP bind
 	if _, err := io.ReadFull(peer, make([]byte, 7)); err != nil || time.Since(start) >= holdPause {
 		t.Fatalf("answered after %v, %v", time.Since(start), err)
+	}
+}
+
+// BenchmarkGuard reads uploads of other protocols through the guard.
+func BenchmarkGuard(b *testing.B) {
+	random := make([]byte, 1<<20)
+	_, _ = rand.Read(random)
+	for name, block := range map[string][]byte{
+		"zeros": make([]byte, 1<<20), "encrypted": random, "rtsp": append([]byte("OPTIONS rtsp://a/ RTSP/1.0\r\n\r\n"), random...),
+	} {
+		b.Run(name, func(b *testing.B) {
+			const blocks = 64
+			b.SetBytes(int64(blocks * len(block)))
+			for b.Loop() {
+				readers := make([]io.Reader, blocks)
+				for i := range readers {
+					readers[i] = bytes.NewReader(block)
+				}
+				if _, err := io.CopyBuffer(struct{ io.Writer }{io.Discard}, struct{ io.Reader }{newGuard(io.MultiReader(readers...))}, make([]byte, 32<<10)); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
 

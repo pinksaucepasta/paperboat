@@ -26,8 +26,6 @@ import (
 const (
 	// holdLimit bounds the bytes held while a client may be sending a request line. Common servers refuse longer ones.
 	holdLimit = 64 << 10
-	// guardLimit is how far guard follows a first line that does not end; Go's server accepts headers up to this size.
-	guardLimit = 1 << 20
 	// holdPause ends the wait for the rest of a first line when the client pauses, as one that waits for an answer does;
 	// requestPause is for a client that has begun an HTTP request.
 	holdPause    = time.Second
@@ -146,26 +144,23 @@ func notToken(b byte) bool {
 	return b <= ' ' || b >= 0x7f || strings.IndexByte("\"(),/:;<=>?@[\\]{}", b) >= 0
 }
 
-// guard passes on the bytes of a client that did not begin with a plain HTTP request and ends the connection if they are
-// one after all, sent slowly or in disguise: its headers would reach the app unchecked. The one rule: bytes pass unread
-// only once the first line has ended and even the most lenient server would not take it for a request. Python splits the
-// line at any white space, a bare CR included, and takes any method; Perl's HTTP::Daemon ignores what follows the version;
-// others skip blank lines before it, or a PROXY protocol preface. RFC 9112 has a server answer 400 and close after a line
-// that is no request, so later lines need no check.
+// guard passes on the bytes of a client that did not begin with a plain HTTP request. Its first line is read as each
+// server we know would read it, in three ways:
+//   - a line with an HTTP version, sent slowly or in disguise, ends the connection;
+//   - a line some server takes for a request all the same keeps its connection, but no later line of it may begin with the
+//     name of a Paperboat-* header and a colon, which is how a header, of this or a later request, begins;
+//   - after any other line a server has to answer 400 and close (RFC 9112), so what follows passes unread.
 type guard struct {
 	source io.Reader
-	next   func(byte) error // what the next byte is part of; nil once the client cannot become an HTTP request
+	next   func(byte) error // what the next byte is part of; nil once the rest passes unread
 
-	prefix  int // bytes of proxyPreface seen
-	size    int // of the first line or, in a PROXY preface, what is left of it
-	words   int // of the first line
-	inWord  bool
-	version bool     // the third word names an HTTP version
-	word    []byte   // the first bytes of the last word, or of a header's name
-	command string   // the first bytes of the first word
-	header  struct { // of the lines after an HTTP/0.9 request
-		skip, afterCR bool
-	}
+	prefix int // bytes of proxyPreface seen
+	size   int // what is left of the block after it
+	first  requestLine
+	jdk    jdkLine
+	watch  bool   // some server takes the first line for a request
+	begun  bool   // a line that may still be a header has begun
+	name   []byte // its first bytes
 }
 
 func newGuard(source io.Reader) *guard {
@@ -192,13 +187,10 @@ func (g *guard) preface(b byte) error {
 	case g.prefix < len(proxyPreface):
 		if b != proxyPreface[g.prefix] {
 			g.next = g.line
-			for i := 0; i < g.prefix && g.next != nil; i++ {
-				_ = g.next(proxyPreface[i]) // holds no request
+			for i := 0; i < g.prefix; i++ {
+				_ = g.line(proxyPreface[i]) // holds no request
 			}
-			if g.next == nil {
-				return nil
-			}
-			return g.next(b)
+			return g.line(b)
 		}
 	case g.prefix >= len(proxyPreface)+2:
 		g.size = g.size<<8 | int(b)
@@ -219,65 +211,131 @@ func (g *guard) block(byte) error {
 }
 
 func (g *guard) line(b byte) error {
-	if !blank(b) {
-		if !g.inWord {
-			g.words, g.inWord, g.word = g.words+1, true, g.word[:0]
+	if err := g.header(b); err != nil {
+		return err
+	}
+	if !g.jdk.ended && g.jdk.read(b) {
+		g.watch = true
+	}
+	if !g.first.ended {
+		if err := g.first.read(b); err != nil {
+			return err
 		}
-		if len(g.word) < 6 {
-			g.word = append(g.word, b)
+		if g.first.ended && string(g.first.command) == "PROXY" { // version 1: a line of its own, then the client's first line
+			g.first, g.jdk, g.watch = requestLine{}, jdkLine{}, false
+		} else if g.first.ended && g.first.request() {
+			g.watch, g.begun, g.name = true, true, g.name[:0]
 		}
-		if g.words == 1 {
-			g.command = string(g.word)
+	}
+	if g.first.ended && g.jdk.ended {
+		if g.next = nil; g.watch {
+			g.next = g.header
 		}
-		g.version = g.version || g.words == 3 && isVersion(g.word)
-	}
-	if g.words == 0 {
-		return nil
-	}
-	if g.size++; g.size > guardLimit {
-		g.next = nil
-	}
-	if !blank(b) {
-		return nil
-	}
-	g.inWord = false
-	if (b == '\r' || b == '\n') && g.words > 1 && (isVersion(g.word) || g.version) {
-		return errUnchecked
-	}
-	if b != '\n' {
-		return nil
-	}
-	switch {
-	case g.command == "PROXY": // version 1: a line of its own, then the client's first line
-		g.words, g.size, g.version = 0, 0, false
-	case g.command == "GET" && g.words == 2:
-		// HTTP/0.9, or Redis. Python's http.server reads headers after such a line, and one of them can keep the
-		// connection for a full request.
-		g.word, g.next = g.word[:0], g.oldHeader
-	default:
-		g.next = nil
 	}
 	return nil
 }
 
-// oldHeader refuses the first header after an HTTP/0.9 request line. A line that is none ends the headers.
-func (g *guard) oldHeader(b byte) error {
-	ended := b == '\r' || b == '\n'
+// header refuses a line that begins with the name of a Paperboat-* header, once the connection is watched.
+func (g *guard) header(b byte) error {
 	switch {
-	case b == '\n' && g.header.afterCR:
-	case g.header.skip:
-		g.header.skip = !ended
-	case !ended && b == ':':
-		return errUnchecked
-	case len(g.word) == 0 && (b == ' ' || b == '\t'), b == ' ' && string(g.word) == "From":
-		g.header.skip, g.word = true, g.word[:0]
-	case b <= ' ' || b >= 0x7f || len(g.word) == guardLimit:
-		g.next = nil
-	default:
-		g.word = append(g.word, b)
+	case !g.watch:
+	case b == '\r' || b == '\n':
+		g.begun, g.name = true, g.name[:0]
+	case !g.begun || len(g.name) == 0 && blank(b):
+	case b == ':':
+		if g.begun = false; connectorprotocol.ReservedHeader(string(g.name)) {
+			return errUnchecked
+		}
+	case len(g.name) < len("paperboat-"):
+		g.name = append(g.name, b)
 	}
-	g.header.afterCR = b == '\r'
 	return nil
+}
+
+// requestLine reads a first line as the most lenient of the common servers do. Python splits it at any white space, a
+// bare CR included, and takes any method; Node.js and PHP take RTSP and ICE versions, or none; Perl's HTTP::Daemon ignores
+// what follows the version; others skip blank lines before it.
+type requestLine struct {
+	ended   bool
+	words   int
+	inWord  bool
+	binary  bool   // the first word holds a character no method has
+	target  bool   // a later word could be a path, a URL or "*"
+	version bool   // the third word names an HTTP version
+	word    []byte // the first bytes of the last word
+	command []byte // and of the first
+}
+
+func (l *requestLine) read(b byte) error {
+	if !blank(b) {
+		if !l.inWord {
+			l.words, l.inWord, l.word = l.words+1, true, l.word[:0]
+			l.target = l.target || l.words > 1 && b == '*'
+		}
+		if len(l.word) < len("CONNECT")+1 {
+			l.word = append(l.word, b)
+		}
+		if l.words == 1 {
+			l.command = append(l.command[:0], l.word...)
+			l.binary = l.binary || notToken(b)
+		}
+		l.target = l.target || l.words > 1 && b == '/'
+		l.version = l.version || l.words == 3 && isVersion(l.word)
+		return nil
+	}
+	l.inWord = false
+	if (b == '\r' || b == '\n') && l.words > 1 && (isVersion(l.word) || l.version) {
+		return errUnchecked
+	}
+	l.ended = b == '\n' && l.words > 0
+	return nil
+}
+
+// request reports whether a server might read headers after this line, which names no HTTP version. Python does after any
+// GET with two words, as HTTP/0.9.
+func (l *requestLine) request() bool {
+	command := string(l.command)
+	return !l.binary && (l.target || command == "GET" && l.words == 2 || command == "CONNECT")
+}
+
+// jdkLine reads a first line as the JDK's own web server does (jdk-21-ga, sun.net.httpserver Request.readLine and
+// ServerImpl): only CRLF ends it and only spaces divide it, so its method may hold a line feed or anything else, and it
+// takes any version.
+type jdkLine struct {
+	ended    bool
+	empty    int  // 1 after a CR that may end an empty line, which is skipped; 2 once there is a method
+	cr       bool // the last byte was CR
+	inTarget bool
+	size     int // of the target
+	colon    bool
+	path     bool
+}
+
+// read reports true at the byte that makes the line a request.
+func (l *jdkLine) read(b byte) bool {
+	crlf := l.cr && b == '\n'
+	l.cr = b == '\r'
+	switch {
+	case crlf && l.empty == 1:
+		l.empty = 0
+	case crlf:
+		l.ended = true
+	case !l.inTarget:
+		if l.empty++; b != '\r' || l.empty > 2 {
+			l.empty = 2
+		}
+		l.inTarget = b == ' '
+	case b == ' ':
+		l.ended = true
+		return l.path
+	case b < ' ' || b == 0x7f: // no URI holds it
+		l.ended = true
+	default:
+		l.path = l.path || b == '/' && (l.size == 0 || l.colon)
+		l.colon = l.colon || b == ':'
+		l.size++
+	}
+	return false
 }
 
 // blank reports what Python counts as white space among the characters of Latin-1.

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -113,7 +115,15 @@ func TestRealNodeServerGetsNoForgedNames(t *testing.T) {
 	if err != nil {
 		t.Skip("no Node.js on this machine")
 	}
-	checkRealServer(t, startServer(t, node, "-e", nodeServer), "a sea of blank lines")
+	checkRealServer(t, startServer(t, node, "-e", nodeServer), "a sea of blank lines", "POST, no version", "RTSP version")
+}
+
+func TestRealGoServerGetsNoForgedNames(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "user=%s;", r.Header.Get("Paperboat-User-Email"))
+	}))
+	defer server.Close()
+	checkRealServer(t, server.Listener.Addr().String(), "a line over 1 MiB")
 }
 
 // checkRealServer sends every disguised request to a real server through Serve. fooled names some that this server takes
