@@ -16,7 +16,7 @@ const purposes: Record<string, string> = {
   routing: "Needed to serve names under it",
   apex_routing: "Serves the domain itself",
   port_routing: "Leads this name to its TCP or UDP tunnel",
-  private_access: "Leads every name under it to the computer that asks",
+  private_access: "Leads names under it to your computers",
 }
 
 const pills: Record<Exclude<RecordStatus, "not_checked">, { label: string; tone: string; icon: React.ReactNode }> = {

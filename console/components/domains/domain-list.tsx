@@ -341,14 +341,11 @@ function PrivateNames({ domain }: { domain: WorkspaceDomain }) {
     <PanelSection title="Names">
       <div className="flex flex-col gap-3 text-sm text-muted-foreground">
         <p>
-          A machine called homelab is{" "}
-          <span className="font-mono text-code text-foreground">homelab.{domain.hostname}</span> on this workspace’s
-          computers and phones, and nowhere else. Its Paperboat name keeps working.
+          <span className="font-mono text-code text-foreground">homelab.{domain.hostname}</span> opens homelab on this
+          workspace’s computers and phones. Paperboat names keep working.
         </p>
-        <p>A name with a DNS record of its own, like www, keeps leading where that record says.</p>
-        <p>
-          Computers need nothing else. On a phone, install the domain’s certificate once, from the Paperboat app.
-        </p>
+        <p>Names with a DNS record of their own, like www, stay as they are.</p>
+        <p>On a phone, install the domain’s certificate once, from the Paperboat app.</p>
       </div>
     </PanelSection>
   )
@@ -496,7 +493,7 @@ function AddDomainDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (
             </ToggleGroup>
             <p className="text-xs text-muted-foreground">
               {purposes[purpose].text}{" "}
-              <span className="font-mono break-all">
+              <span className="inline-block max-w-full font-mono wrap-anywhere">
                 {purposes[purpose].name}.{name && !problem ? name : example}
               </span>
             </p>
