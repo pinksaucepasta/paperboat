@@ -11,10 +11,11 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
 // A healthy hub: a tunnels push refetches at once, otherwise the list is refetched only by the
-// 5-minute safety poll (Tailscale pushes netmap deltas; the poll only bounds a missed push).
+// hourly safety poll (Tailscale pushes netmap deltas; the poll only bounds a missed push).
 func TestEngineTunnelsRefetchOnPushAndHourly(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		changes := make(chan map[machineevents.Topic]int64)
@@ -36,7 +37,9 @@ func TestEngineTunnelsRefetchOnPushAndHourly(t *testing.T) {
 		defer hub.Shutdown(context.Background())
 		var fetches atomic.Int32
 		service := newRuntimeAttachmentTestService(t, roundTripperFunc(func(r *http.Request) (*http.Response, error) {
-			fetches.Add(1)
+			if r.URL.Path == runtimewire.HostTunnelsPath { // the hour also renews the machine's credential
+				fetches.Add(1)
+			}
 			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"data":{"tunnels":[]}}`)), Request: r}, nil
 		}))
 		service.tunnelsServed = true
