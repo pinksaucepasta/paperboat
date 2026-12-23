@@ -1,8 +1,8 @@
 // What a server with its own accounts answers on top of fixture.mts, for the pictures of its pages: a session whose name
 // ends in "-selfhost" sees it. Nothing real is read or sent.
 const now = Date.now()
-const ago = (ms: number) => new Date(now - ms).toISOString()
-const ahead = (ms: number) => new Date(now + ms).toISOString()
+const ago = (ms) => new Date(now - ms).toISOString()
+const ahead = (ms) => new Date(now + ms).toISOString()
 const minute = 60_000
 const hour = 60 * minute
 const day = 24 * hour
@@ -33,8 +33,8 @@ const provider = {
   admin_callback_url: "https://admin.boat.example.test/login/provider/company",
 }
 
-const disks = (used: number) => [{ path: "/", used_bytes: used * GB, bytes: 80 * GB }]
-const machine = (machine_id: string, name: string, parts: string[], used: number, extra = {}) => ({
+const disks = (used) => [{ path: "/", used_bytes: used * GB, bytes: 80 * GB }]
+const machine = (machine_id, name, parts, used, extra = {}) => ({
   machine_id,
   name,
   parts,
@@ -51,9 +51,10 @@ const machine = (machine_id: string, name: string, parts: string[], used: number
   ...extra,
 })
 
-const step = (part: string, name: string, state: string, version: string, extra = {}) => ({ part, name, state, version, ...extra })
+const step = (part, name, state, version, extra = {}) => ({ part, name, state, version, ...extra })
 
-export const selfhostReads: Record<string, unknown> = {
+/** @type {Record<string, unknown>} */
+export const selfhostReads = {
   "/v1/auth/options": { password: true, registrations: "list", providers: [{ provider_id: "company", name: "Company sign-in" }], mail: true },
   "/v1/admin/settings/sign-in": { rules, your_address: "203.0.113.24", mail: true },
   "/v1/admin/settings/sign-in/providers": [provider],

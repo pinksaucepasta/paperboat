@@ -49,7 +49,7 @@ export async function accountCall<T>(method: "POST" | "PUT" | "DELETE", path: st
     body: body && JSON.stringify(body),
   })
   if (response.status === 204) return undefined as T
-  const parsed = (await response.json().catch(() => null)) as { data?: T; error?: { code?: string; message?: string } } | null
+  const parsed = (await response.json().catch(() => null)) as { data?: T; error?: { code?: string; message?: string; support_reference?: string } } | null
   if (!response.ok || !parsed) {
     const code = parsed?.error?.code ?? "unavailable"
     throw new ApiError(

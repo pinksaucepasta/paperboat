@@ -60,7 +60,7 @@ export const navigationGroups: { label?: string; items: Section[] }[] = [
 ]
 
 /** Whether this server's list has what an entry needs. */
-export const served = (entry: { feature?: string }, features: string[] | undefined) =>
+export const served = (entry: { title: string; feature?: string }, features: string[] | undefined) =>
   !entry.feature || (features?.includes(entry.feature) ?? false)
 
 /** API tokens are a tab of Access; ⌘K opens it by name like a page. */

@@ -2,7 +2,7 @@
 // checked against the server's own types. `check-admin.mjs` drives the panel against it, `shots.mjs` takes pictures.
 // The operator session's name picks the role and how much there is: "admin", "support", "billing", "operations",
 // "admin-none" (an empty Paperboat) and "admin-one" (one of everything).
-import { selfhostFeatures, selfhostReads } from "./selfhost-fixture.mts"
+import { selfhostFeatures, selfhostReads } from "./selfhost-fixture.mjs"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import http from "node:http"
