@@ -95,14 +95,15 @@ VALUES($1,$2,$3,'host','linux','amd64','/w','online','occupied',true,1)`, machin
 	}
 	exec(`UPDATE paperboat.team_resource_bindings SET active=true,generation=generation+1 WHERE team_id=$1 AND resource_id=$2`, team, machine)
 
-	// Membership removal: the removed account's machine_access moves with its inventory (deactivate and delete).
+	// Membership removal: the removed account's machine_access moves with its inventory (deactivate and delete), past
+	// what the team's own topics counted for it as a member (migration 816).
 	for _, remove := range []string{`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`,
 		`DELETE FROM paperboat.team_members WHERE team_id=$1 AND account_id=$2`} {
 		exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true) ON CONFLICT (team_id,account_id) DO UPDATE SET active=true`, team, member)
 		inv, acc = account(member, "inventory"), account(member, "machine_access")
 		exec(remove, team, member)
-		if account(member, "inventory") != inv+1 || account(member, "machine_access") != acc+1 {
-			t.Fatalf("%s: removed member's topics moved inventory +%d, machine_access +%d; want +1 each", remove, account(member, "inventory")-inv, account(member, "machine_access")-acc)
+		if account(member, "inventory") <= inv || account(member, "machine_access") <= acc {
+			t.Fatalf("%s: removed member's topics moved inventory %+d, machine_access %+d; want up", remove, account(member, "inventory")-inv, account(member, "machine_access")-acc)
 		}
 	}
 	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true) ON CONFLICT (team_id,account_id) DO UPDATE SET active=true`, team, member)

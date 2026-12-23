@@ -85,7 +85,7 @@ func TestSweptMachineWithAHeldWaitComesBackPostgres(t *testing.T) {
 	// Coming and going moves the account's presence topic once each; a machine that only says it is still there does not.
 	presence := func() (moves int) {
 		t.Helper()
-		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.account_topic_bumps b JOIN paperboat.user_machines m ON m.user_id=b.account_id WHERE m.id=$1 AND b.topic=$2`, f.machine, machineevents.TopicPresence).Scan(&moves); err != nil {
+		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT coalesce(sum(g.generation),0) FROM paperboat.account_topic_generations g JOIN paperboat.user_machines m ON m.user_id=g.account_id WHERE m.id=$1 AND g.topic=$2`, f.machine, machineevents.TopicPresence).Scan(&moves); err != nil {
 			t.Fatal(err)
 		}
 		return moves

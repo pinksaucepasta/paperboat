@@ -184,8 +184,7 @@ All failed once on `hermes` and passed its rerun unless said otherwise.
   RetentionBatches (1.59 s against 1 s), workspace WorkspaceNames, apitokens APITokenLifecycle (fixture fixed).
 - 0/4: recordings PostgresRecordingsArchive.
 - 30 s statement_timeout (57014), pressure round only: resourceusage LargeHistoryFullPage 1/12 on cee16401d1, 0/11 on
-  base; teams TeamAtTenThousandMembers 1/5 on both. On `hermes` the ten-thousand-member grant also took 7.7 s against
-  6 s. Both pass their reruns.
+  base. It passes its reruns.
 - app PerformanceBudgets on `hermes` only: team billing p50 199.7 ms against 50 ms (24 round trips on a slow disk);
   10.4 ms on the pool runner. Fewer round trips on that route is the real improvement.
 
@@ -223,10 +222,6 @@ If Stripe starts a new period while the workspace is still unpaid, the Free row 
 
 ### Drop control_tunnel_nodes.capacity_limit
 Until the commit that lists columns explicitly, the generated `RETURNING *` / `SELECT *` queries (edge register, heartbeat, stale list) read `control_tunnel_nodes.capacity_limit`, so dropping it under such a server fails every edge heartbeat. Only one deploy after that commit ships: `SET LOCAL lock_timeout = '5s'; ALTER TABLE paperboat.control_tunnel_nodes DROP COLUMN capacity_limit;` (forward-only Down, `-- contract-after:` the newest migration in that shipped deploy), then `make generate`.
-
-### Scale: team writes at 10,000 members (30 Nov)
-Team writes now read only the caller's and target's member rows. Measured at 9,999 members (pool runner): ENV grant 1.65-2.16 s, role change 434-555 ms. Role change breakdown: policy member list (policyInventoryTx) loaded twice, about 122 ms each; the peer-policy triggers on `UPDATE team_members` (80 ms) and `UPDATE teams SET generation` (76 ms). Each of those triggers runs peer_policy_team_keys (migration 334), which publishes a key for every member and machine of the team. Plan, Opus-low critical: (1) publish one team-level peer-policy key and have peers/relays resolve membership, instead of one key per member; (2) compile policy from a member lookup limited to the referenced members/emails, with the same result as the full inventory. Target: a team write under 100 ms at 9,999 members; then tighten TestPostgresTeamAtTenThousandMembers to 100 ms.
-12-02 (after migration 537, statement-level team_members peer_network triggers): the 57014 in TestPostgresTeamAtTenThousandMembers is gone (0 in 20 runs under GOMAXPROCS=2 -p 8 -race pressure; before 2/2 died in the per-row trigger chain). Under that artificial pressure the ENV grant at 9,999 members still takes 6.9-7.5 s against the test's 6 s limit (large_team_postgres_test.go:149): 9/20 runs, timing only, correct results; normal suite passes. Perf item, same plan as above.
 
 ### At launch: rehearsal DB backups (30 Nov)
 At launch: clear the rehearsal DB backups on coolify.

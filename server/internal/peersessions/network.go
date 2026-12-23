@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -732,6 +733,10 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 		}
 		signals = append(signals, accountSignal{others, signal})
 	}
+	teams, err := teamKeys(ctx, tx, policyKeys(self, byPeer))
+	if err != nil {
+		return nil, err
+	}
 	if err = tx.Commit(); err != nil { // no connection is held while another endpoint's build of the hosts is awaited
 		return nil, err
 	}
@@ -743,6 +748,11 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 			return nil, err
 		}
 		signals = append(signals, hosts.signals...)
+		for _, key := range hosts.keys {
+			if strings.HasPrefix(key, "team:") {
+				teams = append(teams, key)
+			}
+		}
 	teamHosts:
 		for _, h := range hosts.hosts {
 			p := byPeer[h.binding.EndpointID]
@@ -795,7 +805,9 @@ func (s *NetworkService) buildPolicy(ctx context.Context, in NetworkConfigReques
 	if end := basis.entitlement; !end.IsZero() && end.Before(validUntil) {
 		validUntil = end
 	}
-	return &policyDoc{self: self, peers: peers, expiry: expiry, validUntil: validUntil, keys: policyKeys(self, peers), signals: signals}, nil
+	keys := append(policyKeys(self, byPeer), teams...)
+	slices.Sort(keys)
+	return &policyDoc{self: self, peers: peers, expiry: expiry, validUntil: validUntil, keys: slices.Compact(keys), signals: signals}, nil
 }
 
 // signConfiguration signs one request's answer from a policy document: the configuration under this request's

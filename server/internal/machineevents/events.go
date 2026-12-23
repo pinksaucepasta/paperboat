@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -125,13 +126,13 @@ func PublishAudience(ctx context.Context, tx Execer, machineIDs []string, topic 
 	if !ValidTopic(topic) || len(machineIDs) == 0 {
 		return ErrInvalid
 	}
-	_, err := tx.Exec(ctx, `SELECT paperboat.publish_machine_topic($1::text[], $2), paperboat.publish_account_topic(paperboat.machines_audience_accounts($1::text[]), $2)`, machineIDs, topic)
+	_, err := tx.Exec(ctx, `SELECT paperboat.publish_machine_topic($1::text[], $2), paperboat.publish_machines_audience($1::text[], $2)`, machineIDs, topic)
 	return err
 }
 
 // PublishPresence moves TopicPresence for every account that sees one of the machines.
 func PublishPresence(ctx context.Context, tx Execer, machineIDs []string) error {
-	_, err := tx.Exec(ctx, `SELECT paperboat.publish_account_topic(paperboat.machines_audience_accounts($1::text[]), $2)`, machineIDs, TopicPresence)
+	_, err := tx.Exec(ctx, `SELECT paperboat.publish_machines_audience($1::text[], $2)`, machineIDs, TopicPresence)
 	return err
 }
 
@@ -189,6 +190,7 @@ const knownMaxAge = 5 * time.Minute
 
 type generations struct {
 	account string
+	teams   []string // the keys of the account's teams (teamKey), sorted
 	topics  map[string]int64
 }
 
@@ -252,6 +254,33 @@ func (h *Hub) subscribeTo(key string, ch chan struct{}) func() {
 			delete(h.subs, key)
 		}
 		h.mu.Unlock()
+	}
+}
+
+// waiter is one held request and the keys it is woken by.
+type waiter struct {
+	hub  *Hub
+	wake chan struct{}
+	stop map[string]func()
+}
+
+func (h *Hub) newWaiter() *waiter {
+	return &waiter{hub: h, wake: make(chan struct{}, 1), stop: map[string]func(){}}
+}
+
+// watch adds keys and reports whether one of them is new: what was read before that may miss a change to it.
+func (w *waiter) watch(keys ...string) (added bool) {
+	for _, key := range keys {
+		if w.stop[key] == nil {
+			w.stop[key], added = w.hub.subscribeTo(key, w.wake), true
+		}
+	}
+	return added
+}
+
+func (w *waiter) close() {
+	for _, stop := range w.stop {
+		stop()
 	}
 }
 
@@ -377,29 +406,36 @@ func (h *Hub) Wait(ctx context.Context, machineID string, known map[string]int64
 			return nil, ErrInvalid
 		}
 	}
-	// Audience-wide topics are published per account (migration 149): the machine's own row plus its
-	// account's row is its generation, and either notification wakes it.
+	// Audience-wide topics are published per account (migration 149) or per team (816): the machine's own row plus
+	// its account's and the account's teams' is its generation, and a notification for any of them wakes it.
 	held, ok := h.known.Get(machineID)
-	account := held.account
+	account, teams := held.account, held.teams
 	if !ok {
-		if err := h.pool.QueryRow(ctx, `SELECT user_id FROM paperboat.user_machines WHERE id=$1`, machineID).Scan(&account); err != nil {
+		if err := h.pool.QueryRow(ctx, `SELECT m.user_id,ARRAY(`+teamKeys+` WHERE t.account_id=m.user_id AND t.active) FROM paperboat.user_machines m WHERE m.id=$1`, machineID).Scan(&account, &teams); err != nil {
 			return nil, err
 		}
+		slices.Sort(teams)
 	}
-	wake, unsubscribe := h.subscribe(machineID)
-	defer unsubscribe()
-	accountWake, unsubscribeAccount := h.subscribe(accountKey(account))
-	defer unsubscribeAccount()
+	w := h.newWaiter()
+	defer w.close()
+	w.watch(machineID, accountKey(account))
+	w.watch(teams...)
 	deadline := time.NewTimer(maxWait)
 	defer deadline.Stop()
 	for {
-		changed, err := h.changed(ctx, machineID, account, known)
+		held, err := h.current(ctx, machineID, account, teams)
+		if err != nil {
+			return nil, err
+		}
+		if teams = held.teams; w.watch(teams...) {
+			continue // a team joined during the wait
+		}
+		changed, err := h.changed(ctx, held.topics, known)
 		if err != nil || len(changed) > 0 {
 			return changed, err
 		}
 		select {
-		case <-wake:
-		case <-accountWake:
+		case <-w.wake:
 		case <-deadline.C:
 			return map[string]int64{}, nil
 		case <-h.draining:
@@ -444,40 +480,27 @@ func (h *Hub) WaitAccount(ctx context.Context, account string, known map[string]
 		return nil, ErrTooManyWaits
 	}
 	defer release()
-	wake := make(chan struct{}, 1)
-	unsubscribe := map[string]func(){}
-	defer func() {
-		for _, stop := range unsubscribe {
-			stop()
-		}
-	}()
-	watch := func(key string) {
-		if unsubscribe[key] == nil {
-			unsubscribe[key] = h.subscribeTo(key, wake)
-		}
-	}
-	watch(accountKey(account))
-	watch(appKey(account))
+	w := h.newWaiter()
+	defer w.close()
+	w.watch(accountKey(account), appKey(account))
 	deadline := time.NewTimer(maxWait)
 	defer deadline.Stop()
 	recheck := time.NewTicker(recheckInterval)
 	defer recheck.Stop()
 	for {
-		// Subscribe before reading, so a change between the read and the wait is not lost. A machine added later moves
-		// the account's inventory, which wakes this loop to subscribe to it.
-		ids, err := h.ownedMachines(ctx, account)
+		// Subscribe before reading, so a change between the read and the wait is not lost. A machine added or a team
+		// joined later moves the account's inventory, which wakes this loop to subscribe to it.
+		keys, err := h.watchedKeys(ctx, account)
 		if err != nil {
 			return nil, err
 		}
-		for _, id := range ids {
-			watch(id)
-		}
+		w.watch(keys...)
 		changed, err := h.changedAccount(ctx, account, known)
 		if err != nil || len(changed) > 0 {
 			return changed, err
 		}
 		select {
-		case <-wake:
+		case <-w.wake:
 		case <-recheck.C:
 		case <-deadline.C:
 			return map[string]int64{}, nil
@@ -492,7 +515,8 @@ func (h *Hub) WaitAccount(ctx context.Context, account string, known map[string]
 // WaitInventory returns the generation of everything account sees in its machine list (its own machines and phones, its
 // teams' machines and those shared with it), as soon as it differs from known, or known after maxWait or while draining.
 // The generation is the account's inventory and update topics, which every change to a listed machine moves for each
-// account that sees it, so two keys are enough however many machines there are, and nothing is read until one is notified.
+// account that sees it (or for its team), so the account's and its teams' keys are enough however many machines there
+// are, and nothing is read until one is notified.
 // session is the browser session that asks; past a cap it is ErrTooManyWaits.
 func (h *Hub) WaitInventory(ctx context.Context, account, session, known string, maxWait time.Duration) (string, error) {
 	if account == "" || session == "" || maxWait <= 0 || maxWait > MaxInventoryWait {
@@ -509,21 +533,25 @@ func (h *Hub) WaitInventory(ctx context.Context, account, session, known string,
 	}
 	defer releaseAccount()
 	// Subscribe before reading, so a change between the read and the wait is not lost.
-	wake, unsubscribe := h.subscribe(accountKey(account))
-	defer unsubscribe()
-	defer h.subscribeTo(appKey(account), wake)()
+	w := h.newWaiter()
+	defer w.close()
+	w.watch(accountKey(account), appKey(account))
 	deadline := time.NewTimer(maxWait)
 	defer deadline.Stop()
 	for {
 		var generation string
-		if err := h.pool.QueryRow(ctx, `SELECT coalesce(sum(generation),0)::text FROM paperboat.account_topic_generations WHERE account_id=$1 AND topic IN ($2,$3)`, account, TopicInventory, TopicMachineUpdates).Scan(&generation); err != nil {
+		var teams []string
+		if err := h.pool.QueryRow(ctx, `SELECT coalesce(sum(generation),0)::text,ARRAY(`+teamKeys+` WHERE t.account_id=$1 AND t.active) FROM paperboat.account_topic_generations WHERE account_id=$1 AND topic IN ($2,$3)`, account, TopicInventory, TopicMachineUpdates).Scan(&generation, &teams); err != nil {
 			return "", err
 		}
 		if generation != known {
 			return generation, nil
 		}
+		if w.watch(teams...) {
+			continue
+		}
 		select {
-		case <-wake:
+		case <-w.wake:
 		case <-deadline.C:
 			return known, nil
 		case <-h.draining:
@@ -537,22 +565,15 @@ func (h *Hub) WaitInventory(ctx context.Context, account, session, known string,
 // personalMachine is the predicate for the account's own live machines (the personal-machines list's: shared_access.go).
 const personalMachine = `m.user_id=$1 AND m.owner_team_id IS NULL AND m.revoked_at IS NULL AND m.deleted_at IS NULL`
 
-// ownedMachines lists the account's live personal machines, at most maxMachinesPer of them.
-func (h *Hub) ownedMachines(ctx context.Context, account string) ([]string, error) {
-	rows, err := h.pool.Query(ctx, `SELECT m.id FROM paperboat.user_machines m WHERE `+personalMachine+` LIMIT $2`, account, maxMachinesPer)
+// watchedKeys lists what moves the account's topics besides its own key: its live personal machines, at most
+// maxMachinesPer of them, and its teams.
+func (h *Hub) watchedKeys(ctx context.Context, account string) ([]string, error) {
+	rows, err := h.pool.Query(ctx, `(SELECT m.id FROM paperboat.user_machines m WHERE `+personalMachine+` LIMIT $2)
+ UNION ALL `+teamKeys+` WHERE t.account_id=$1 AND t.active`, account, maxMachinesPer)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 func (h *Hub) changedAccount(ctx context.Context, account string, known map[string]int64) (map[string]int64, error) {
@@ -584,11 +605,10 @@ func appKey(account string) string { return "app:" + account }
 // accountKey is the subscription key, and the notification payload, of an account's topics.
 func accountKey(account string) string { return "account:" + account }
 
-func (h *Hub) changed(ctx context.Context, machineID, account string, known map[string]int64) (map[string]int64, error) {
-	current, err := h.current(ctx, machineID, account)
-	if err != nil {
-		return nil, err
-	}
+// teamKeys selects the keys of teams ("team:<id>", the payload of paperboat.publish_team_topics) from their members t.
+const teamKeys = `SELECT 'team:'||t.team_id FROM paperboat.team_members t`
+
+func (h *Hub) changed(ctx context.Context, current, known map[string]int64) (map[string]int64, error) {
 	changed := map[string]int64{}
 	for topic, generation := range current {
 		if knownGeneration, waited := known[topic]; waited && generation > knownGeneration {
@@ -626,33 +646,39 @@ func (h *Hub) edgesGeneration(ctx context.Context) (generation int64, err error)
 }
 
 // current is every topic's generation for a machine of account, from memory while nothing it is made of changed. The
-// caller has subscribed to both keys, so a change this answer does not have yet wakes it.
-func (h *Hub) current(ctx context.Context, machineID, account string) (map[string]int64, error) {
+// caller has subscribed to the machine, the account and teams, so a change this answer does not have yet wakes it; it
+// subscribes to the teams of the answer and asks again when those are others.
+func (h *Hub) current(ctx context.Context, machineID, account string, teams []string) (generations, error) {
 	if held, ok := h.known.Get(machineID); ok && held.account == account {
-		return held.topics, nil
+		return held, nil
 	}
-	store := h.known.Begin(machineID, machineID, accountKey(account), IdentityKey(machineID))
-	rows, err := h.pool.Query(ctx, `SELECT topic,sum(generation)::bigint FROM (
- SELECT topic,generation FROM paperboat.machine_topic_generations WHERE machine_id=$1
- UNION ALL SELECT topic,generation FROM paperboat.account_topic_generations WHERE account_id=$2) g GROUP BY topic`, machineID, account)
+	store := h.known.Begin(machineID, append([]string{machineID, accountKey(account), IdentityKey(machineID)}, teams...)...)
+	rows, err := h.pool.Query(ctx, `SELECT name,total FROM paperboat.waited_topics($1,$2)`, machineID, account)
 	if err != nil {
-		return nil, err
+		return generations{}, err
 	}
 	defer rows.Close()
-	topics := map[string]int64{}
+	read := generations{account: account, topics: map[string]int64{}}
 	for rows.Next() {
 		var topic string
 		var generation int64
 		if err := rows.Scan(&topic, &generation); err != nil {
-			return nil, err
+			return generations{}, err
 		}
-		topics[topic] = generation
+		if strings.HasPrefix(topic, "team:") {
+			read.teams = append(read.teams, topic)
+		} else {
+			read.topics[topic] = generation
+		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return generations{}, err
 	}
-	store(generations{account: account, topics: topics})
-	return topics, nil
+	slices.Sort(read.teams)
+	if slices.Equal(read.teams, teams) { // else a team it is made of may have changed unnoticed since Begin
+		store(read)
+	}
+	return read, nil
 }
 
 // IdentityKey is notified when what a machine signs its requests with, its owner or whether it may still use them changes

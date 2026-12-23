@@ -86,6 +86,7 @@ type AccountTopicBump struct {
 	ID        int64
 	AccountID string
 	Topic     string
+	Amount    int64
 }
 
 type AccountTopicGeneration struct {
@@ -3363,6 +3364,18 @@ type TeamTerminalSessionGrant struct {
 	Role              string
 	Generation        int64
 	Active            bool
+}
+
+type TeamTopicBase struct {
+	TeamID     string
+	Topic      string
+	Generation int64
+}
+
+type TeamTopicBump struct {
+	ID     int64
+	TeamID string
+	Topic  string
 }
 
 type TeamWriteFence struct {
