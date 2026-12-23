@@ -34,6 +34,9 @@ var (
 	// ErrNodeRefused: register got 409. The server holds this node out (retired, its region disabled, or an endpoint
 	// other than the enrolled one); registering again changes nothing until an operator acts.
 	ErrNodeRefused = errors.New("the control plane refused this edge node: it is retired, its region is disabled, or its endpoint differs from its enrolment; re-enrol the node (pbh install) or enable its region, then restart it")
+	// ErrCredentialRefused: register or heartbeat got 401. The server does not accept this node's credential, whatever
+	// the request; it is the cause of an ErrControlUnavailable failure, so the edge keeps serving what it holds.
+	ErrCredentialRefused = errors.New("the control plane refused this edge node's credential; re-enrol the node (pbh install), or restart it if its credential was just replaced")
 	// ErrUpdateRequired: the server answered 426, this release is below the minimum supported version. The edge
 	// keeps serving; the response excerpt carries the server's reason.
 	ErrUpdateRequired = errors.New("this Paperboat edge release is below the minimum supported version: press Update for this node in the console (self-hosted) or admin (Paperboat-managed), or run the pbh install command on the host again")
@@ -115,6 +118,8 @@ type HTTPClient struct {
 	// process epoch: the old one reports until it releases, the new one from then on, so the
 	// server never sees a re-registration (which resets the node to not ready) or two views.
 	silent atomic.Bool
+	// credentialRefused is set while the last register or heartbeat got 401 (heldRequest).
+	credentialRefused atomic.Bool
 }
 
 // SetSilent turns this process's node state reports off or on. Pulls and usage are unaffected.
@@ -495,7 +500,26 @@ func (c *HTTPClient) JWKS(ctx context.Context) ([]byte, error) {
 	return c.trustDocument(ctx, "/v1/trust/jwks", maxControlDocument)
 }
 
+// heldRequest answers a background request here while the server refuses this node's credential: each would only be
+// refused too, and every loop asked every interval for as long as that lasted. The heartbeat (and the registration it
+// may need) keeps asking on the node worker's backoff and ends it; the ingress decisions have a backoff of their own.
+func (c *HTTPClient) heldRequest(path string) error {
+	if !c.credentialRefused.Load() || nodeStatePath(path) || path == ingressDecisionsPath {
+		return nil
+	}
+	return &RequestFailure{Path: path, Status: http.StatusUnauthorized, Category: "http_status", Err: ErrControlUnavailable, Cause: ErrCredentialRefused}
+}
+
+// nodeStatePath: the server refuses these with 401 only for the credential itself. Other paths also answer 401 to a
+// process it has not recorded as registered or ready.
+func nodeStatePath(path string) bool {
+	return path == "/v1/nodes/register" || path == "/v1/nodes/heartbeat"
+}
+
 func (c *HTTPClient) trustDocument(ctx context.Context, path string, maximum int64) (data []byte, resultErr error) {
+	if err := c.heldRequest(path); err != nil {
+		return nil, err
+	}
 	ctx, finish := c.startRequest(ctx, "dependency_health", path)
 	defer func() { finish(resultErr) }()
 	endpoint := c.base.ResolveReference(&url.URL{Path: path})
@@ -614,6 +638,9 @@ func (c *HTTPClient) postNodeWithMaximumAndIdentity(ctx context.Context, path, n
 	} else if strings.Contains(path, "/nodes/") || strings.Contains(path, "/trust/") {
 		operation = "dependency_health"
 	}
+	if err := c.heldRequest(path); err != nil {
+		return err
+	}
 	ctx, finish := c.startRequest(ctx, operation, path)
 	defer func() { finish(resultErr) }()
 	if maximum <= 0 || maximum > connectorprotocol.MaximumSnapshotBytes {
@@ -650,9 +677,14 @@ func (c *HTTPClient) postNodeWithMaximumAndIdentity(ctx context.Context, path, n
 		return &RequestFailure{Path: path, Category: "transport", SupportReference: controlReference(ctx), Err: ErrControlUnavailable, Cause: err}
 	}
 	defer response.Body.Close()
+	if nodeStatePath(path) {
+		c.credentialRefused.Store(response.StatusCode == http.StatusUnauthorized)
+	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		failure := responseFailure(ctx, path, response, int64(maximum))
 		switch {
+		case nodeStatePath(path) && response.StatusCode == http.StatusUnauthorized:
+			failure.Cause = ErrCredentialRefused
 		case response.StatusCode == http.StatusUpgradeRequired:
 			failure.Err = ErrUpdateRequired
 		case path == "/v1/nodes/heartbeat" && response.StatusCode == http.StatusConflict:
