@@ -220,9 +220,6 @@ After a payment ends a lapsed grace, the webhook opens the paid usage window in 
 ### Billing: Stripe moves period_start during a lapse (B2 follow-up, 28 Nov)
 If Stripe starts a new period while the workspace is still unpaid, the Free row is split at the new period start, not at the payment, and late reports between the two use the paid allowance. Fix: when the workspace was past_due/unpaid with its grace expired, the webhook splits at the payment time instead of period_start.
 
-### Drop control_tunnel_nodes.capacity_limit
-Until the commit that lists columns explicitly, the generated `RETURNING *` / `SELECT *` queries (edge register, heartbeat, stale list) read `control_tunnel_nodes.capacity_limit`, so dropping it under such a server fails every edge heartbeat. Only one deploy after that commit ships: `SET LOCAL lock_timeout = '5s'; ALTER TABLE paperboat.control_tunnel_nodes DROP COLUMN capacity_limit;` (forward-only Down, `-- contract-after:` the newest migration in that shipped deploy), then `make generate`.
-
 ### At launch: rehearsal DB backups (30 Nov)
 At launch: clear the rehearsal DB backups on coolify.
 

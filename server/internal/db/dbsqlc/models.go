@@ -1112,7 +1112,6 @@ type ControlTunnelNode struct {
 	FailureDomain                    sql.NullString
 	Roles                            []string
 	Transports                       []string
-	CapacityLimit                    int64
 	CapacityUsed                     int64
 	CapacityObservedAt               sql.NullTime
 	RegistryExpiresAt                sql.NullTime
