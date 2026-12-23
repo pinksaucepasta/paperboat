@@ -51,6 +51,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     private val sharedIn = mutableListOf<Map<String, Any?>>()
     private val screen = ScreenGuard(activity)
     private val deviceSave = DeviceSave(activity.applicationContext)
+    private val saved = SavedFiles(activity.applicationContext, deviceSave)
 
     init {
         Notices.listen(activity.applicationContext)
@@ -82,10 +83,8 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         when (call.method) {
             "files.pick" -> pick(result)
             "files.chooseSaveFolder" -> chooseFolder(result)
-            // Android 8-9 need the storage permission for Downloads; a chosen folder needs none.
-            "inbox.save", "ca.save" -> if (call.method == "inbox.save" && deviceSave.folder != null) {
-                pool.execute { run(call.method, args, result) }
-            } else withStorage { pool.execute { run(call.method, args, result) } }
+            // Android 8-9 need the storage permission for Downloads.
+            "inbox.saveAgain", "ca.save" -> withStorage { pool.execute { run(call.method, args, result) } }
             "screen.protect" -> {
                 val key = args["key"] as? String
                 if (key.isNullOrEmpty() || !screen.set(key, args["level"] as? String ?: "")) {
@@ -182,9 +181,11 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                 "inbox.share" -> inboxIntent(args["id"] as String, Intent.ACTION_SEND).let { null }
                 // A share link goes to another app as text: Android's own share sheet, like a received file's Share.
                 "link.share" -> shareText(args["text"] as? String ?: "").let { null }
-                "inbox.save" -> deviceSave.save(inboxFile(args["id"] as String))
+                "inbox.list" -> jsonToDart(saved.addTo(JSONObject(core().call(method, "{}")), inboxDir()))
+                "inbox.delete" -> inboxDelete(args["id"] as String).let { null }
+                "inbox.saveAgain" -> SavedFiles.start(activity, announce = false).let { null }
                 "files.saveFolder" -> mapOf("name" to deviceSave.folderName())
-                "files.resetSaveFolder" -> deviceSave.reset().let { mapOf("name" to null) }
+                "files.resetSaveFolder" -> deviceSave.reset().let { SavedFiles.start(activity, announce = false); mapOf("name" to null) }
                 "vpn.stop" -> { stopVpnService(); parse(core().call("vpn.state", "{}")) }
                 "ca.save" -> saveCertificate()
                 "ca.info" -> (parse(core().call(method, "{}")) as Map<*, *>).let { info ->
@@ -329,15 +330,34 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         }
     }
 
-    /** The received file [id] names (inbox.list): only a file directly in the Inbox, never a staging file or receipt. */
-    private fun inboxFile(id: String): File {
-        val path = JSONObject(core().call("inbox.path", "{}")).getString("path")
-        val name = File(id).name
-        if (name.startsWith(".")) throw IllegalStateException(ERROR_INBOX_GONE)
-        return File(path, name).takeIf { it.isFile } ?: throw IllegalStateException(ERROR_INBOX_GONE)
+    /** The current account's files still in the app. */
+    private fun inboxDir() = File(JSONObject(core().call("inbox.path", "{}")).getString("path"))
+
+    /** The address of the received file [id] names (inbox.list): in the save folder, else directly in the Inbox, never a staging file or receipt. */
+    private fun inboxUri(id: String): Uri {
+        val inbox = inboxDir()
+        val file = File(inbox, File(id).name)
+        if (!file.name.startsWith(".") && file.isFile) return FileProvider.getUriForFile(activity, DeviceSave.authority(activity), file)
+        val copy = saved.find(inbox, id)?.let { Uri.parse(it.uri) }
+        if (copy == null || deviceSave.gone(copy)) throw IllegalStateException(ERROR_INBOX_GONE)
+        return copy
     }
 
-    /** Lets the user pick the folder received files are saved to (`inbox.save`); cancelling keeps the one there was. */
+    private fun inboxDelete(id: String) {
+        val inbox = inboxDir()
+        val copy = if (File(inbox, File(id).name).isFile) null else saved.find(inbox, id)
+        if (copy == null) {
+            core().call("inbox.delete", JSONObject().put("id", id).toString())
+            return
+        }
+        try {
+            saved.delete(inbox, copy)
+        } finally {
+            CoreHolder.emit("""{"type":"inbox"}""")
+        }
+    }
+
+    /** Lets the user pick the folder received files are saved to; cancelling keeps the one there was. */
     private fun chooseFolder(result: MethodChannel.Result) {
         pendingFolder?.success(mapOf("name" to deviceSave.folderName()))
         pendingFolder = result
@@ -369,8 +389,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     }
 
     private fun inboxIntent(id: String, action: String) {
-        val file = inboxFile(id)
-        val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.files", file)
+        val uri = inboxUri(id)
         val type = activity.contentResolver.getType(uri) ?: "application/octet-stream"
         // The sending machine chose the name and so the type: only kinds a viewer renders without running anything
         // open here; everything else goes through Share to an app the user picks.
@@ -458,7 +477,10 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                 val tree = data?.data
                 pool.execute {
                     try {
-                        if (resultCode == Activity.RESULT_OK && tree != null) deviceSave.choose(tree)
+                        if (resultCode == Activity.RESULT_OK && tree != null) {
+                            deviceSave.choose(tree)
+                            SavedFiles.start(activity, announce = false) // what waited for a folder
+                        }
                         val name = deviceSave.folderName()
                         activity.runOnUiThread { pending.success(mapOf("name" to name)) }
                     } catch (e: Exception) {
@@ -579,12 +601,14 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         const val MAX_COPY = 2L shl 30
         const val UI_WAIT_SECONDS = 10L
         const val MAX_SHARED_TEXT = 4096
-        fun safeToOpen(type: String): Boolean =
-            type == "application/pdf" || type == "text/plain" || type.startsWith("video/") || type.startsWith("audio/") ||
-                (type.startsWith("image/") && type != "image/svg+xml")
         const val ERROR_SAVE = "save failed"
     }
 }
+
+/** The kinds a viewer renders without running anything; the sender chose the name and so the type. */
+internal fun safeToOpen(type: String): Boolean =
+    type == "application/pdf" || type == "text/plain" || type.startsWith("video/") || type.startsWith("audio/") ||
+        (type.startsWith("image/") && type != "image/svg+xml")
 
 private const val GENERIC = "Something went wrong in Paperboat. Try again."
 

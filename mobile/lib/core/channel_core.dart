@@ -424,13 +424,7 @@ class ChannelCore implements Core {
   Future<void> inboxDelete(String id) => _call('inbox.delete', {'id': id});
 
   @override
-  Future<SavedFile> inboxSave(String id) async {
-    final reply = await _call('inbox.save', {'id': id});
-    return (
-      name: asText(reply['name']) ?? '',
-      folder: asText(reply['folder']) ?? 'Downloads',
-    );
-  }
+  Future<void> inboxSaveAgain() => _call('inbox.saveAgain');
 
   @override
   Future<RemoteInbox> machineInbox(String machineId, {String q = ''}) async =>

@@ -149,6 +149,8 @@ class _FilesScreenState extends State<FilesScreen> with Shown {
                     if (files.scope == null) ...[
                       if (files.receiveError != null)
                         _ReceiveError(message: files.receiveError!),
+                      if (files.unsaved case final unsaved?)
+                        _Unsaved(files: files, unsaved: unsaved),
                       ..._inbox(context, files),
                     ],
                   ],
@@ -287,6 +289,51 @@ class _ReceiveError extends StatelessWidget {
   }
 }
 
+/// Received files that could not be saved to the phone's folder: they are kept in the app, and one tap fixes it.
+class _Unsaved extends StatelessWidget {
+  const _Unsaved({required this.files, required this.unsaved});
+
+  final FilesModel files;
+  final Unsaved unsaved;
+
+  Future<void> _fix(BuildContext context) async {
+    try {
+      await files.saveWaiting(unsaved);
+    } catch (e) {
+      if (context.mounted) showMessage(context, errorText(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: Space.x4,
+        vertical: Space.x2,
+      ),
+      child: Semantics(
+        liveRegion: true,
+        child: ReasonCard(
+          icon: Icons.folder_off_outlined,
+          title: unsaved.count == 1
+              ? '1 file is only in Paperboat'
+              : '${unsaved.count} files are only in Paperboat',
+          fix: unsaved.message,
+          tone: ReasonTone.error,
+          action: TextButton(
+            onPressed: () => _fix(context),
+            child: Text(switch (unsaved.fix) {
+              'folder' => 'Choose folder',
+              'storage' => 'Allow',
+              _ => 'Try again',
+            }),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _EmptyInbox extends StatelessWidget {
   const _EmptyInbox();
 
@@ -412,7 +459,7 @@ class _NoMachineCard extends StatelessWidget {
   }
 }
 
-enum _InboxAction { open, save, share, delete }
+enum _InboxAction { open, share, delete }
 
 class _InboxRow extends StatelessWidget {
   const _InboxRow({super.key, required this.file});
@@ -427,19 +474,6 @@ class _InboxRow extends StatelessWidget {
     }
   }
 
-  /// Copies the file to the folder chosen in Settings, where other apps find it, and says what it was saved as.
-  Future<void> _save(BuildContext context) async {
-    final files = AppScope.of(context).files;
-    try {
-      final saved = await files.saveToDevice(file.id);
-      if (context.mounted) {
-        showMessage(context, 'Saved to ${saved.folder} as ${saved.name}');
-      }
-    } catch (e) {
-      if (context.mounted) showMessage(context, errorText(e));
-    }
-  }
-
   /// Hides the file now and deletes it for good when the Undo message goes away.
   void _delete(BuildContext context) {
     final files = AppScope.of(context).files;
@@ -448,7 +482,11 @@ class _InboxRow extends StatelessWidget {
     messenger
         .showSnackBar(
           SnackBar(
-            content: Text('Deleted ${file.name}'),
+            content: Text(
+              file.folder == null
+                  ? 'Deleted ${file.name}'
+                  : 'Deleted ${file.name} from ${file.folder}',
+            ),
             persist: false,
             action: SnackBarAction(
               label: 'Undo',
@@ -477,6 +515,7 @@ class _InboxRow extends StatelessWidget {
       if (formatBytes(file.size).isNotEmpty) formatBytes(file.size),
       if (received != null) relativeTime(received, DateTime.now()),
       if (file.fromMachine != null) 'from ${file.fromMachine}',
+      file.folder ?? 'only in Paperboat',
     ].join(' · ');
     return Dismissible(
       key: ValueKey(file.id),
@@ -499,8 +538,6 @@ class _InboxRow extends StatelessWidget {
               switch (a) {
                 case _InboxAction.open:
                   _call(context, () => models.files.open(file.id));
-                case _InboxAction.save:
-                  _save(context);
                 case _InboxAction.share:
                   _call(context, () => models.files.share(file.id));
                 case _InboxAction.delete:
@@ -509,12 +546,11 @@ class _InboxRow extends StatelessWidget {
             },
             itemBuilder: (context) => const [
               PopupMenuItem(value: _InboxAction.open, child: Text('Open')),
-              PopupMenuItem(
-                value: _InboxAction.save,
-                child: Text('Save to phone'),
-              ),
               PopupMenuItem(value: _InboxAction.share, child: Text('Share')),
-              PopupMenuItem(value: _InboxAction.delete, child: Text('Delete')),
+              PopupMenuItem(
+                value: _InboxAction.delete,
+                child: Text('Delete file'),
+              ),
             ],
           ),
           child: Row(

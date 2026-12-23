@@ -49,7 +49,10 @@ void main() {
     await pumpApp(tester, core);
     await openFiles(tester);
     expect(find.text('report.pdf'), findsOneWidget);
-    expect(find.text('1.5 KB · 5 min ago · from nas'), findsOneWidget);
+    expect(
+      find.text('1.5 KB · 5 min ago · from nas · only in Paperboat'),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('report.pdf'));
     await settle(tester);
@@ -84,19 +87,69 @@ void main() {
     expect(find.text('No files match this search'), findsOneWidget);
   });
 
-  testWidgets('a received file can be saved to the device', (tester) async {
-    final core = FakeCore()..onInbox = () async => InboxList([report]);
-    await pumpApp(tester, core);
-    await openFiles(tester);
-    await tester.tap(find.byTooltip('Actions for report.pdf'));
-    await settle(tester);
-    await tester.tap(find.text('Save to phone'));
-    await settle(tester);
-    expect(core.calls, contains('inbox.save f1'));
-    expect(
-      find.text('Saved to Downloads/Paperboat as saved-f1'),
-      findsOneWidget,
-    );
+  testWidgets(
+    'a received file says where it is, and Delete file says from where',
+    (tester) async {
+      const saved = InboxFile(
+        id: 'content://media/7',
+        name: 'photo.jpg',
+        size: 10,
+        folder: 'Downloads/Paperboat',
+      );
+      final core = FakeCore()..onInbox = () async => const InboxList([saved]);
+      await pumpApp(tester, core);
+      await openFiles(tester);
+      expect(find.text('10 B · Downloads/Paperboat'), findsOneWidget);
+      await tester.tap(find.byTooltip('Actions for photo.jpg'));
+      await settle(tester);
+      expect(find.text('Save to phone'), findsNothing);
+      await tester.tap(find.text('Delete file'));
+      await settle(tester);
+      expect(
+        find.text('Deleted photo.jpg from Downloads/Paperboat'),
+        findsOneWidget,
+      );
+      expect(core.calls, isNot(contains('inbox.delete content://media/7')));
+      await tester.tap(find.text('Undo'));
+      await settle(tester);
+      expect(find.text('photo.jpg'), findsOneWidget);
+    },
+  );
+
+  for (final (fix, button, call) in [
+    ('folder', 'Choose folder', 'files.chooseSaveFolder'),
+    ('storage', 'Allow', 'inbox.saveAgain'),
+    ('retry', 'Try again', 'inbox.saveAgain'),
+  ]) {
+    testWidgets('files that could not be saved say why and offer $button', (
+      tester,
+    ) async {
+      final core = FakeCore()
+        ..onInbox = () async => InboxList(
+          [report],
+          unsaved: (count: 1, message: 'This is why.', fix: fix),
+        );
+      await pumpApp(tester, core);
+      await openFiles(tester);
+      expect(find.text('1 file is only in Paperboat'), findsOneWidget);
+      expect(find.text('This is why.'), findsOneWidget);
+      await tester.tap(find.text(button));
+      await settle(tester);
+      expect(core.calls, contains(call));
+    });
+  }
+
+  test('inbox.list says where each file is and what is not saved', () {
+    final list = InboxList.fromJson({
+      'files': [
+        {'id': 'a', 'name': 'a', 'folder': 'Photos'},
+        {'id': 'b', 'name': 'b'},
+      ],
+      'unsaved': {'count': 1, 'message': 'why', 'fix': 'folder'},
+    });
+    expect(list.files.map((f) => f.folder), ['Photos', null]);
+    expect(list.unsaved, (count: 1, message: 'why', fix: 'folder'));
+    expect(InboxList.fromJson(const {'files': []}).unsaved, isNull);
   });
 
   testWidgets('an Inbox that cannot load offers Retry', (tester) async {
@@ -306,7 +359,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Actions for report.pdf'));
     await settle(tester);
-    await tester.tap(find.text('Delete'));
+    await tester.tap(find.text('Delete file'));
     await settle(tester);
     expect(find.text('Deleted report.pdf'), findsOneWidget);
     expect(find.text('This phone’s Inbox is empty'), findsOneWidget);
@@ -328,7 +381,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Actions for report.pdf'));
     await settle(tester);
-    await tester.tap(find.text('Delete'));
+    await tester.tap(find.text('Delete file'));
     await settle(tester);
     await tester.pump(const Duration(seconds: 6));
     await settle(tester);

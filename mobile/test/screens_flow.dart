@@ -402,14 +402,14 @@ Future<List<String>> screensFlow(
           name: 'report.pdf',
           size: 1536000,
           receivedAt: DateTime.now().subtract(const Duration(minutes: 5)),
-          fromMachine: 'nas',
+          folder: 'Downloads/Paperboat',
         ),
         InboxFile(
           id: 'f2',
           name: 'backup.tar.gz',
           size: 84000000,
           receivedAt: DateTime.now().subtract(const Duration(hours: 3)),
-          fromMachine: 'nas',
+          folder: 'Downloads/Paperboat',
         ),
       ]);
     await boot(core);
@@ -445,6 +445,28 @@ Future<List<String>> screensFlow(
       ),
     );
     await shot('19b-files-sent-to-phone');
+  });
+
+  await step(() async {
+    core = home()
+      ..onInbox = () async => InboxList(
+        [
+          InboxFile(
+            id: 'report.pdf',
+            name: 'report.pdf',
+            size: 1536000,
+            receivedAt: DateTime.now().subtract(const Duration(minutes: 5)),
+          ),
+        ],
+        unsaved: (
+          count: 1,
+          message: 'Paperboat can no longer write to the folder chosen for received files. Choose a folder again.',
+          fix: 'folder',
+        ),
+      );
+    await boot(core);
+    await goTo('Files');
+    await shot('19c-files-not-saved');
   });
 
   await step(() async {
