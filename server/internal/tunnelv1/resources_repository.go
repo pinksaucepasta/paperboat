@@ -133,7 +133,7 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 		if err := checkAbusedService(candidate.OriginScheme, candidate.OriginAddress, input.Origin.AcknowledgeAbuseRisk); err != nil {
 			return err
 		}
-		if err := checkPublicPortLimit(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: tunnel.OwnerTeamID.String}, candidate.Protocol); err != nil {
+		if err := checkPublicPortLimit(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: tunnel.OwnerTeamID.String}, tunnel.ID, candidate.Protocol); err != nil {
 			return err
 		}
 		if err := chooseEntryRegionTx(ctx, tx, tunnel.ID, input.Region); err != nil {

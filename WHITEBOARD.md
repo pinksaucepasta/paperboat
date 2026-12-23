@@ -16,7 +16,7 @@ Source: `paperboat-private/research/test-lists-20261130.md` (PL rows). Existing 
 - **PL-08** Sleep/wake/lid presence flips, sessions recover: `xpc_daily.py`, `terminal_lifecycle.py`
 - **PL-09** Server deploy: no 5xx storm, machines back within 30 s: `staging_edge_outage.py`, `update_outage.py`
 - **PL-10** Free plan limits refuse, naming the limit and upgrade path: `free_plan.py`, free_plan fixture
-- **PL-11** Free TCP gating: refused; Pro succeeds, debit matches: `public_tcp_limit_test.go`, `test_public_tcp_plan_gate.py` [wip]
+- **PL-11** Free TCP gating: refused; Pro succeeds, debit matches: `raw_tunnel_limit_test.go`, `test_public_tcp_plan_gate.py` [wip]
 - **PL-12** Team 10,000th member refused, billing unaffected: `team_seat_limit.py` [wip]
 - **PL-13** ENV bounds 128 / batch 256 KiB: oversized refused whole: `env_scopes.py`, `env_delivery.py`
 - **PL-14** Config sync 5 MiB refused, 4.9 MiB syncs: `config_sync_lifecycle.py`

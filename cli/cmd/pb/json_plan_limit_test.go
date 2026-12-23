@@ -15,8 +15,8 @@ import (
 // carries the whole message and the limit, plan and usage; other refusals echo no server details; every field the
 // error carries is one the cli output contract names.
 func TestJSONPlanLimitRefusalCarriesTheWholeMessageAndDetails(t *testing.T) {
-	err := &api.APIError{Status: 409, Code: "public_tcp_limit_reached", Message: api.PublicTCPNeedsPro,
-		Details: map[string]any{"kind": "public_tcp", "plan": "free", "limit": float64(0), "used": float64(0), "billing_url": "https://console.example.test/billing", "token": "must-not-appear"}}
+	err := &api.APIError{Status: 409, Code: "raw_tunnels_limit_reached", Message: api.RawTunnelsNeedPro,
+		Details: map[string]any{"kind": "raw_tunnels", "plan": "free", "limit": float64(0), "used": float64(0), "billing_url": "https://console.example.test/billing", "token": "must-not-appear"}}
 	var out bytes.Buffer
 	if e := writeCLIJSONErrorWithReference(&out, err, "", ""); e != nil {
 		t.Fatal(e)
@@ -32,10 +32,10 @@ func TestJSONPlanLimitRefusalCarriesTheWholeMessageAndDetails(t *testing.T) {
 		t.Fatalf("message = %q", message)
 	}
 	details, _ := envelope.Error["details"].(map[string]any)
-	if details["plan"] != "free" || details["limit"] != float64(0) || details["kind"] != "public_tcp" || details["billing_url"] != "https://console.example.test/billing" || details["token"] != nil {
+	if details["plan"] != "free" || details["limit"] != float64(0) || details["kind"] != "raw_tunnels" || details["billing_url"] != "https://console.example.test/billing" || details["token"] != nil {
 		t.Fatalf("details = %#v", details)
 	}
-	if envelope.Error["code"] != "public_tcp_limit_reached" || envelope.Error["category"] != "conflict" || envelope.Error["state_changed"] != false {
+	if envelope.Error["code"] != "raw_tunnels_limit_reached" || envelope.Error["category"] != "conflict" || envelope.Error["state_changed"] != false {
 		t.Fatalf("error = %#v", envelope.Error)
 	}
 

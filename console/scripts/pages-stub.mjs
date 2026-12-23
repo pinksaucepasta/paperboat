@@ -563,15 +563,13 @@ const proPlan = plan(100 * GB, {
   machines: 1000,
   publications: 100,
   browser_terminals: 100,
-  public_tcp: 10,
-  public_udp: 10,
+  raw_tunnels: 10,
 })
 const teamPlan = plan(100 * GB, {
   machines: null,
   publications: null,
   browser_terminals: null,
-  public_tcp: 10,
-  public_udp: 10,
+  raw_tunnels: 10,
 })
 const personalProducts = [
   product("pro-month", "Paperboat Pro (month)", "personal_subscription", 800, "month", proPlan),
@@ -603,8 +601,7 @@ const billing = (over) =>
       machines: { used: 4, limit: 100 },
       publications: { used: 7, limit: 100 },
       browser_terminals: { used: 2, limit: 10 },
-      public_tcp: { used: 0, limit: 1 },
-      public_udp: { used: 0, limit: 1 },
+      raw_tunnels: { used: 0, limit: 1 },
     },
     ...over,
   })
@@ -626,8 +623,7 @@ const teamBilling = billing({
     machines: { used: 4, limit: null },
     publications: { used: 7, limit: null },
     browser_terminals: { used: 2, limit: null },
-    public_tcp: { used: 0, limit: null },
-    public_udp: { used: 0, limit: null },
+    raw_tunnels: { used: 0, limit: null },
   },
 })
 
