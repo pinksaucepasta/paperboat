@@ -108,9 +108,7 @@ func meshSignal(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, accounts ...string) (int64, error) {
 	var signal int64
-	err := q.QueryRowContext(ctx, `SELECT hashtextextended(
- coalesce((SELECT string_agg(account_id||' '||topic||' '||generation, ',' ORDER BY account_id,topic) FROM paperboat.account_topic_generations WHERE account_id=ANY($1::text[]) AND topic IN ('peer_network','inventory')),'')
- ||'|'||coalesce((SELECT string_agg(endpoint_id||' '||relay_revocation_generation, ',' ORDER BY user_id,endpoint_id) FROM paperboat.peer_network_identities WHERE user_id=ANY($1::text[])),''),0)`, accounts).Scan(&signal)
+	err := q.QueryRowContext(ctx, `SELECT paperboat.peer_mesh_signal($1::text[])`, accounts).Scan(&signal)
 	return signal, err
 }
 

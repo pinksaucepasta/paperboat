@@ -65,7 +65,7 @@ export function useLinkSettings(machine?: Machine) {
   const ours = useOurDomain()
   const region = useRegion("new", service !== "web")
   const domains = useApiQuery({ ...workspaceDomainsQuery(workspace?.id ?? ""), enabled: Boolean(workspace) }).data
-  const checked = useAddress(address, { service, ours, domains, fixed: kind === "preview" })
+  const checked = useAddress(address, { web: service === "web", ours, domains, fixed: kind === "preview" })
   const problem = machines.data && me ? machineProblem(machines.data, target, service, mine) : undefined
   const portProblem = port.value ? undefined : port.text ? "Use 1 to 65535" : "Enter a port"
   const full = useFullPlan(service) !== undefined
@@ -93,8 +93,6 @@ export function useLinkSettings(machine?: Machine) {
     setAccess,
     team: defaultAccess === "team",
     ours,
-    /** On our domain a port's address has nothing to choose, so it is asked only where a domain of yours could stand in. */
-    asksAddress: service === "web" || usableDomains(domains).length > 0,
     region,
     /** The plan has no room for a public address. */
     full,
@@ -126,11 +124,10 @@ const nameRules = "Use 3 to 63 lowercase letters, numbers and dashes."
  */
 function useAddress(
   { name, domain }: Address,
-  { service, ours, domains, fixed }: { service: Service; ours?: string; domains?: WorkspaceDomain[]; fixed: boolean },
+  { web, ours, domains, fixed }: { web: boolean; ours?: string; domains?: WorkspaceDomain[]; fixed: boolean },
 ) {
   const workspace = useWorkspace()?.id ?? ""
-  const web = service === "web"
-  const own = domain || (ours || !web ? "" : (usableDomains(domains)[0] ?? ""))
+  const own = web ? domain || (ours ? "" : (usableDomains(domains)[0] ?? "")) : ""
   const subdomain = web && !own && !fixed ? name : ""
   const settled = useSettled(subdomain)
   const wellFormed = wellFormedSubdomain(subdomain)
@@ -145,9 +142,9 @@ function useAddress(
     const taken = domains?.some((each) =>
       each.used_by.some((use) => use.hostname === hostname && use.certificate_state !== "not_applicable"),
     )
-    return { hostname, addressProblem: problem, addressNote: taken && !problem ? `Another tunnel uses ${hostname}.` : web ? (name ? "HTTPS is included." : undefined) : `${hostname}:<port>` }
+    return { hostname, addressProblem: problem, addressNote: taken && !problem ? `Another tunnel uses ${hostname}.` : name ? "HTTPS is included." : undefined }
   }
-  if (!web) return {}
+  if (!web) return {} // a port's address is its region's name and a number, with nothing to choose
   if (!ours && domains) return { addressProblem: "Your own edges need a domain of yours. Add one first." }
   if (fixed) return { addressNote: "On your own machines you can choose the name." }
   if (!subdomain) return {}
@@ -181,8 +178,8 @@ function machineProblem(
 
 export function LinkSettings({ settings }: { settings: ReturnType<typeof useLinkSettings> }) {
   const { kind, port, portProblem, service } = settings
-  // Always a line for a web app, so nothing below it moves while a name is typed.
-  const note = settings.addressProblem ?? settings.addressNote ?? (service === "web" ? "Leave it empty for a random name." : undefined)
+  // Always a line, so nothing below it moves while a name is typed.
+  const note = settings.addressProblem ?? settings.addressNote ?? "Leave it empty for a random name."
   return (
     <>
       <ServiceChoice
@@ -223,7 +220,7 @@ export function LinkSettings({ settings }: { settings: ReturnType<typeof useLink
           />
         </Field>
       )}
-      {settings.asksAddress && (
+      {service === "web" && (
         <Field className="min-w-0 gap-1.5" data-invalid={Boolean(settings.addressProblem)}>
           <FieldLabel htmlFor="tunnel-address">Address</FieldLabel>
           <AddressInput
@@ -231,20 +228,17 @@ export function LinkSettings({ settings }: { settings: ReturnType<typeof useLink
             value={settings.address}
             onChange={settings.setAddress}
             ours={settings.ours}
-            given={service === "web" ? undefined : settings.region.hostname}
             fixed={kind === "preview" ? "" : undefined}
             invalid={Boolean(settings.addressProblem)}
-            describedBy={note && "tunnel-address-note"}
+            describedBy="tunnel-address-note"
           />
-          {note && (
-            <p
-              id="tunnel-address-note"
-              role="status"
-              className={cn("text-xs break-all text-muted-foreground", settings.addressProblem && "break-normal text-destructive")}
-            >
-              {note}
-            </p>
-          )}
+          <p
+            id="tunnel-address-note"
+            role="status"
+            className={cn("text-xs break-all text-muted-foreground", settings.addressProblem && "break-normal text-destructive")}
+          >
+            {note}
+          </p>
         </Field>
       )}
       <div className="flex flex-col gap-1.5">

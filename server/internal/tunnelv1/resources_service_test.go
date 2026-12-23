@@ -73,7 +73,7 @@ func (f *fakeResourceRepository) ListResourceRoutes(_ context.Context, accountID
 }
 
 func (f *fakeResourceRepository) EntryRegion(context.Context, string) (EntryRegion, error) {
-	return EntryRegion{Region: tunnelshared.Region{ID: "eu", Name: "Europe", Online: true}, label: "eu"}, nil
+	return EntryRegion{Region: tunnelshared.Region{ID: "eu", Name: "Europe", Online: true}, host: "eu.tunnels.example.test"}, nil
 }
 
 func (f *fakeResourceRepository) GetResourceRoute(context.Context, string, string, string) (dbsqlc.TunnelRoute, error) {

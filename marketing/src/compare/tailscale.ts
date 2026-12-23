@@ -105,7 +105,7 @@ export const tailscale: Product = {
     },
     {
       title: "Public links on your own domains",
-      body: "Tunnels use your domain on every plan, with HTTP/1–3, gRPC, TLS passthrough, TCP and UDP, and a request inspector.",
+      body: "Tunnels use your domain on every plan, with HTTP/1–3, gRPC, TLS passthrough and a request inspector. TCP and UDP get an address and port of their own.",
     },
     {
       title: "Recordings on every plan",

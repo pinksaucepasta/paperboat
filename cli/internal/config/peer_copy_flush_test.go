@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -65,4 +66,46 @@ func TestAnUnchangedTrustIsNotWrittenAgain(t *testing.T) {
 	}
 	save("longer than before")
 	save("short")
+}
+
+// A directory that may be written but not read fails exactly the flush after the rename.
+func TestATrustWhoseDirectoryFlushFailedIsWrittenAgain(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs Unix directory permissions that apply to this user")
+	}
+	store := ProfileStore{Path: t.TempDir()}
+	path, err := store.peerLocalTrustPath("https://api.example.test", "account_1", "endpoint_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	save := func() error {
+		return store.SavePeerLocalTrust("https://api.example.test", "account_1", "endpoint_1", []byte("trust"))
+	}
+	if err := os.Chmod(store.Path, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(store.Path, 0o700)
+	if err := save(); err == nil {
+		t.Fatal("the failed directory flush was not reported")
+	}
+	renamed, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("the write failed before the rename: %v", err)
+	}
+	if err := os.Chmod(store.Path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := save(); err != nil {
+		t.Fatal(err)
+	}
+	written, err := os.Stat(path)
+	if err != nil || os.SameFile(renamed, written) {
+		t.Fatalf("the trust was not written again: %v", err)
+	}
+	if err := save(); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := os.Stat(path); err != nil || !os.SameFile(written, again) {
+		t.Fatalf("a flushed trust was written again: %v", err)
+	}
 }

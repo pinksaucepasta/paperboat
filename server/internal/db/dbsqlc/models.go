@@ -97,6 +97,7 @@ type AccountTopicBump struct {
 	ID        int64
 	AccountID string
 	Topic     string
+	Amount    int64
 }
 
 type AccountTopicGeneration struct {
@@ -1122,7 +1123,6 @@ type ControlTunnelNode struct {
 	FailureDomain                    sql.NullString
 	Roles                            []string
 	Transports                       []string
-	CapacityLimit                    int64
 	CapacityUsed                     int64
 	CapacityObservedAt               sql.NullTime
 	RegistryExpiresAt                sql.NullTime
@@ -2101,6 +2101,12 @@ type MachineTopicGeneration struct {
 	Topic      string
 	Generation int64
 	UpdatedAt  time.Time
+}
+
+type ManagedHostUsage struct {
+	NodeID     string
+	Usage      []byte
+	ReportedAt time.Time
 }
 
 type ManagedHostname struct {
@@ -3376,6 +3382,18 @@ type TeamTerminalSessionGrant struct {
 	Active            bool
 }
 
+type TeamTopicBase struct {
+	TeamID     string
+	Topic      string
+	Generation int64
+}
+
+type TeamTopicBump struct {
+	ID     int64
+	TeamID string
+	Topic  string
+}
+
 type TeamWriteFence struct {
 }
 
@@ -3635,7 +3653,6 @@ type TunnelDomain struct {
 	CertificateRetryAt            sql.NullTime
 	CertificateFailureAttempts    int32
 	WorkspaceDomainID             sql.NullString
-	PortOnly                      bool
 }
 
 type TunnelLogEntry struct {

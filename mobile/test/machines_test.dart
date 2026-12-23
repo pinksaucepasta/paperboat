@@ -1064,6 +1064,13 @@ void main() {
       );
       // The host and port of a UDP tunnel are copied: no browser opens them.
       expect(find.text('game.tunnel.example.test:24567'), findsOneWidget);
+      // Its port is at the end: a long address gets a second line.
+      expect(
+        tester
+            .widget<Text>(find.text('game.tunnel.example.test:24567'))
+            .maxLines,
+        2,
+      );
       await tester.tap(find.byTooltip('Actions for game'));
       await settle(tester);
       expect(find.text('Open in browser'), findsNothing);

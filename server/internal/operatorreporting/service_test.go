@@ -297,8 +297,8 @@ func TestOperatorReportingDatabaseAndSentryReads(t *testing.T) {
 		}
 		switch r.URL.Path {
 		case "/api/0/organizations/test-org/issues/":
-			if r.URL.Query().Has("statsPeriod") || r.URL.Query().Get("collapse") != "stats" {
-				t.Error("issue query must omit empty periods and collapse unneeded statistics")
+			if r.URL.Query().Has("statsPeriod") || r.URL.Query().Has("collapse") {
+				t.Error("issue query must omit empty periods, and collapse: it can take the count and the dates out of the answer")
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}

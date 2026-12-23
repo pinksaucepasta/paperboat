@@ -113,6 +113,14 @@ number is claimed once per region (50,000 each) and once per region of a workspa
 its last owner for 24 hours. Users see regions, never servers. A workspace on its own edges can name one of its regions on
 create (`region`, `pb --region`; `GET /v1/regions/own` lists them).
 
+A TCP or UDP port has no name of its own (a tunnel's website can). In a region of a workspace's own edges its address is
+`<region>.<domain>:<port>` while DNS has the region's record, a CNAME (`region_routing`, listed on the Domains page) to the region's
+name under Paperboat's domain below; the first verified domain by name counts, unless a web tunnel or preview has the name, and a
+new web name cannot take it. Without the record the address is the IP of the region's first edge, by age, that serves (IPv4 where
+there is one); every edge there listens on every number, so `<ip>:<port>` works with the record too. Until an edge's address is
+checked the status is `address_pending`. The record is looked up hourly, and every 30 s while someone reads the domain; a missing
+one never makes the domain unhealthy. An edge whose IP changed is not noticed until it is added again.
+
 Nothing of this is set up by hand. The server's leader loop (every 10 s) writes `<region>.<tunnel base domain>` when a region's
 first edge serves, adds each further edge's addresses, takes out a down, draining or removed edge, keeps the last one listed
 while none serves (`*.<tunnel base domain>` would answer with other regions' edges, where the number can be another tunnel's),
