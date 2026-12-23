@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useParams, useSearchParams } from "next/navigation"
-import { useState, useSyncExternalStore } from "react"
+import { useEffect, useState, useSyncExternalStore } from "react"
 import { ErrorMessage } from "@/components/error-reference"
 import { TextField } from "@/components/fields"
 import { Logo } from "@/components/logo"
@@ -99,18 +99,24 @@ export function ProviderReturn() {
 
 let linkToken: string | undefined
 
-/** The token after the link's #, which reaches no server or log; it leaves the address bar and the history at once. */
-function takeToken(): string {
-  if (window.location.hash.startsWith("#token=")) {
-    linkToken = new URLSearchParams(window.location.hash.slice(1)).get("token") ?? ""
-    window.history.replaceState(null, "", window.location.pathname)
-  }
+/** The token after the link's #, which browsers send to no server; kept for this visit, past its removal from the address. */
+function readToken(): string {
+  if (window.location.hash.startsWith("#token=")) linkToken = new URLSearchParams(window.location.hash.slice(1)).get("token") ?? ""
   return linkToken ?? ""
+}
+
+/** It is a secret, so it leaves the address bar and the history at once. */
+function useLinkToken(): string | undefined {
+  const token = useSyncExternalStore(() => () => {}, readToken, () => undefined)
+  useEffect(() => {
+    if (window.location.hash.startsWith("#token=")) window.history.replaceState(null, "", window.location.pathname)
+  }, [token])
+  return token
 }
 
 /** The link that makes the first admin, or signs an admin back in. Opening it only reads it; the button uses it. */
 export function OneTimeLink() {
-  const token = useSyncExternalStore(() => () => {}, takeToken, () => undefined)
+  const token = useLinkToken()
   const link = useQuery({ queryKey: ["one-time-link", token], queryFn: () => post<LinkInfo>("/v1/auth/links/inspect", { token }), enabled: Boolean(token), staleTime: Infinity, retry: false })
   const [name, setName] = useState("")
   const [password, setPassword] = useState("")

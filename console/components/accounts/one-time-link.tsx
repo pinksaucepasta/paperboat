@@ -1,7 +1,7 @@
 "use client"
 
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { useState, useSyncExternalStore } from "react"
+import { useEffect, useState, useSyncExternalStore } from "react"
 import { accountCall, type LinkInfo, type SignInResult } from "@/lib/accounts"
 import { AfterSignIn, useSignInResult } from "@/components/accounts/after-sign-in"
 import { AccountCard, Failed, NewPassword, TextInput } from "@/components/accounts/parts"
@@ -10,16 +10,19 @@ import { Skeleton } from "@/components/ui/skeleton"
 
 let linkToken: string | undefined
 
-/**
- * The token after the link's #, which browsers send to no server. It is a secret, so it leaves the address bar and the
- * history at once; kept for this visit only.
- */
-function takeToken(): string {
-  if (window.location.hash.startsWith("#token=")) {
-    linkToken = new URLSearchParams(window.location.hash.slice(1)).get("token") ?? ""
-    window.history.replaceState(null, "", window.location.pathname)
-  }
+/** The token after the link's #, which browsers send to no server; kept for this visit, past its removal from the address. */
+function readToken(): string {
+  if (window.location.hash.startsWith("#token=")) linkToken = new URLSearchParams(window.location.hash.slice(1)).get("token") ?? ""
   return linkToken ?? ""
+}
+
+/** It is a secret, so it leaves the address bar and the history at once. */
+function useLinkToken(): string | undefined {
+  const token = useSyncExternalStore(() => () => {}, readToken, () => undefined)
+  useEffect(() => {
+    if (window.location.hash.startsWith("#token=")) window.history.replaceState(null, "", window.location.pathname)
+  }, [token])
+  return token
 }
 
 // `first_admin` and `admin` links open on the admin panel.
@@ -32,11 +35,7 @@ const headings: Record<string, { title: string; action: string }> = {
 
 /** A one-time link. Opening it only reads what it is for; the button is what uses it. */
 export function OneTimeLink() {
-  const token = useSyncExternalStore(
-    () => () => {},
-    takeToken,
-    () => undefined,
-  )
+  const token = useLinkToken()
   const link = useQuery({
     queryKey: ["one-time-link", token],
     queryFn: () => accountCall<LinkInfo>("POST", "links/inspect", { token }),

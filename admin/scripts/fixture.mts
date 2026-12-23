@@ -2,6 +2,7 @@
 // checked against the server's own types. `check-admin.mjs` drives the panel against it, `shots.mjs` takes pictures.
 // The operator session's name picks the role and how much there is: "admin", "support", "billing", "operations",
 // "admin-none" (an empty Paperboat) and "admin-one" (one of everything).
+import { selfhostFeatures, selfhostReads } from "./selfhost-fixture.mts"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import http from "node:http"
@@ -645,8 +646,11 @@ export function startFixture(port: number) {
         case "/v1/operator/logout":
           return send(204, undefined, { "set-cookie": "pb-operator-session=; Path=/; Max-Age=0" })
       }
+      // A server with its own accounts: the sign-in requests need no session.
+      const own = session.endsWith("-selfhost")
+      if (url.pathname.startsWith("/v1/auth/")) return url.pathname in selfhostReads ? answer(selfhostReads[url.pathname]) : refused(404, "not_on_this_server", "This server does not have this.")
       if (!me) return refused(401, "unauthenticated", "Sign in required.")
-      if (url.pathname === "/v1/operator/me") return send(200, { data: { ...me, features: world(session).size === "none" ? [] : ["billing", "status_page", "releases", "error_tracker"], mfa: pending.get(session) ?? "verified" } })
+      if (url.pathname === "/v1/operator/me") return send(200, { data: { ...me, features: own ? selfhostFeatures : world(session).size === "none" ? [] : ["billing", "status_page", "releases", "error_tracker"], mfa: pending.get(session) ?? "verified" } })
       if (url.pathname.startsWith("/v1/operator/")) {
         if (req.headers["x-csrf-token"] !== "csrf-fixture") return refused(403, "forbidden", "Operator session or CSRF token is invalid.")
         const step = url.pathname.replace("/v1/operator/", "")
@@ -663,6 +667,7 @@ export function startFixture(port: number) {
       }
       if (pending.has(session)) return refused(403, "forbidden", "Operator sign-in is required.")
       if ([...failing].some((path) => url.pathname.startsWith(path))) return refused(503, "unavailable", "This part is unavailable.")
+      if (own && url.pathname in selfhostReads) return answer(selfhostReads[url.pathname])
       const policy = policies.find((x) => x.method === req.method && x.path.test(url.pathname))
       if (!policy || !allowed(me.role, policy.may)) return refused(403, "forbidden", "This staff role cannot perform this action.")
       if (req.method === "GET") return answer(read(world(session), url, session))

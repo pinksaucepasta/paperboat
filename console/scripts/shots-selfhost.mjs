@@ -1,0 +1,96 @@
+// Pictures of the console's pages on a server with its own accounts, against scripts/pages-stub.mjs: desktop and phone,
+// light and dark. The app must run at ORIGIN against the stub (which this script does not start).
+// usage: PW_MODULE=<playwright-core index.mjs> PW_CHROMIUM=<chromium> ORIGIN=http://127.0.0.1:3171 node scripts/shots-selfhost.mjs [out] [filter]
+import { mkdirSync } from "node:fs"
+
+const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
+const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
+const out = process.argv[2] ?? "shots"
+const wanted = process.argv[3] ?? ""
+mkdirSync(out, { recursive: true })
+
+const press = (name) => async (p) => {
+  await p.getByRole("button", { name, exact: true }).first().click()
+}
+const signIn = (email) => async (p) => {
+  await p.getByLabel("Email").fill(email)
+  await p.getByLabel("Password").fill("a sufficiently long password")
+  await p.getByRole("button", { name: "Sign in", exact: true }).click()
+}
+const inDialog = (name) => async (p) => {
+  await press(name)(p)
+  await p.getByRole("dialog").waitFor()
+}
+const all = (...steps) => async (p) => {
+  for (const step of steps) await step(p)
+}
+
+/** Name, path, what to do before the picture, and whether nobody is signed in. */
+const pages = [
+  ["login", "/login", undefined, true],
+  ["login-signup", "/login", press("Create account"), true],
+  ["login-forgot", "/login", press("Forgot password?"), true],
+  ["login-second-factor", "/login", all(signIn("factor@example.test"), (p) => p.getByRole("heading", { name: "Second factor" }).waitFor()), true],
+  ["login-factor-setup", "/login", all(signIn("setup@example.test"), (p) => p.getByAltText("Code for your authenticator app").waitFor()), true],
+  ["login-recovery-codes", "/login", all(signIn("setup@example.test"), async (p) => { await p.getByLabel("6-digit code").fill("123456"); await press("Confirm")(p); await p.getByRole("button", { name: "I saved them" }).waitFor() }), true],
+  ["link-invitation", "/link#token=fixture", (p) => p.getByRole("heading", { name: "Join Acme" }).waitFor(), true],
+  ["provider-refused", "/login/provider/company?error=access_denied", undefined, true],
+  ["account", "/account"],
+  ["account-password", "/account", async (p) => { await p.locator("#sign-in").locator("..").getByRole("button", { name: "Change" }).click(); await p.getByRole("dialog").waitFor() }],
+  ["account-new-codes", "/account", inDialog("Make new ones")],
+  ["machines", "/"],
+  ["usage", "/usage"],
+  ["team", "/team", undefined, false, "acme"],
+  ["team-storage", "/team?team=acme&tab=storage", undefined, false, "acme"],
+  ["team-create", "/team", inDialog("Create team")],
+  ["billing-gone", "/billing"],
+  ["network-regions", "/network/regions", (p) => p.getByText("hetzner-1").first().waitFor()],
+  ["node-code", "/network/regions", all(inDialog("Use a code"), async (p) => { await p.getByLabel("Code").fill("Q4M2-7KXA"); await press("Continue")(p); await p.getByText("This node belongs to").waitFor() })],
+  ["node-panel", "/network/regions/eu", async (p) => { await p.getByText("Frankfurt 1").first().click(); await p.getByText("Other accounts").waitFor() }],
+  ["node-share-code", "/network/regions/eu", async (p) => { await p.getByText("Frankfurt 1").first().click(); await press("Let another account use it")(p); await p.getByText("Code for one account").waitFor() }],
+]
+const looks = [
+  ["desk-dark", { viewport: { width: 1440, height: 1000 }, colorScheme: "dark" }],
+  ["desk-light", { viewport: { width: 1440, height: 1000 }, colorScheme: "light" }],
+  ["phone-dark", { viewport: { width: 390, height: 844 }, colorScheme: "dark" }],
+  ["phone-light", { viewport: { width: 390, height: 844 }, colorScheme: "light" }],
+]
+
+const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM })
+let bad = 0
+for (const [look, options] of looks) {
+  for (const [title, path, act, signedOut, workspace] of pages) {
+    const name = `${title}-${look}`
+    if (!name.includes(wanted)) continue
+    const context = await browser.newContext({ ...options, reducedMotion: "reduce" })
+    context.setDefaultTimeout(15_000)
+    const cookies = [
+      { name: "pb-stub", value: "selfhost", url: origin },
+      ...(signedOut ? [] : [{ name: "pb-dev-session", value: "rows", url: origin }, { name: "pb-workspace", value: workspace ?? "personal", url: origin }]),
+    ]
+    await context.addCookies(cookies)
+    const page = await context.newPage()
+    const note = (text) => {
+      bad++
+      console.log(name, text)
+    }
+    page.on("pageerror", (e) => note(`page error: ${e.message.slice(0, 200)}`))
+    page.on("console", (m) => {
+      if (m.type() === "error" && !/Failed to load resource/.test(m.text())) note(`console: ${m.text().slice(0, 300)}`)
+    })
+    try {
+      await page.goto(origin + path)
+      await page.waitForLoadState("networkidle").catch(() => {})
+      await act?.(page)
+    } catch (e) {
+      note(`step failed: ${String(e.message).split("\n")[0]}`)
+    }
+    await page.waitForTimeout(500)
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    if (wide > 0) note(`is ${wide}px wider than the window`)
+    await page.screenshot({ path: `${out}/${name}.png`, fullPage: !act })
+    await context.close()
+  }
+}
+await browser.close()
+console.log(bad === 0 ? "no errors" : `${bad} problems`)
