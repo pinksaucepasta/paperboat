@@ -38,6 +38,8 @@ sleep 1; swap b; sleep 1
 [ "$(serving)" = "slot 3103" ] || fail "slot b does not serve: $(serving)"
 swap a; sleep 1
 docker exec "$ct" touch /tmp/end
+reloaded() { docker logs "$ct" 2>&1 | grep -q '"load complete"'; }
+if reloaded; then fail "a swap with an unchanged configuration reloaded the proxy"; fi
 answers=$(docker exec "$ct" sort /tmp/answers | uniq -c)
 for want in "slot 3102" "slot 3103"; do echo "$answers" | grep -q "$want" || fail "no request reached $want: $answers"; done
 if echo "$answers" | grep -qE 'LOST|wget|Bad'; then fail "requests were lost during the swaps: $answers"; fi
@@ -45,8 +47,12 @@ touch "$work/bin/broken"
 if swap b 2>"$work/err"; then fail "a slot that never answers was accepted"; fi
 [ "$(serving)" = "slot 3102" ] || fail "a dead new slot took the console down: $(cat "$work/err")"
 rm "$work/bin/broken"
+echo "# changed" >> "$PB_PROXY_DIR/Caddyfile" # the host's differs from the repository's
+swap a
+reloaded || fail "a changed configuration was not loaded"
+[ "$(serving)" = "slot 3102" ] || fail "a changed configuration took the console down"
 sed 's/keepalive 4s/keepalive nonsense/' console-host/Caddyfile > "$PB_PROXY_DIR/Caddyfile.next"
 if PATH="$work/bin:$PATH" sh console-host/swap.sh b 2>"$work/err"; then fail "a broken proxy configuration was accepted"; fi
 [ "$(serving)" = "slot 3102" ] || fail "a broken proxy configuration took the console down: $(cat "$work/err")"
-grep -q 'reverse_proxy 172.18.0.1:3102 ' "$PB_PROXY_DIR/Caddyfile" || fail "the refused configuration was kept"
+cmp -s console-host/Caddyfile "$PB_PROXY_DIR/Caddyfile" || fail "the refused configuration was kept"
 echo "test_console_swap: ok ($(echo "$answers" | grep -c slot) slots answered every request)"
