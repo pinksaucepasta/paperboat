@@ -32,7 +32,7 @@ problems once a minute, and the same list is shown in the admin panel (**Problem
 site behind Cloudflare Access.
 
 `lib/problems.ts` holds the rules as pure functions; its `RULES` table is the one place that says what is mailed and after how long:
-`now` (a site, a machine of ours or a whole region down, database disk 90 %, backups) is mailed after about three minutes, `today` is in one mail at 08:00 IST
+`now` (a site, a machine of ours or a whole region down, database disk or a region's public port numbers 90 %, backups) is mailed after about three minutes, `today` is in one mail at 08:00 IST
 and only when something new is open, `later` is on the page only. Things that start together are one mail, there is at most one `now` mail in ten minutes, a problem is
 never mailed twice, and an operator can mute one until it is over. A percentage must fall 5 points below its line (`MARGIN`) before the problem is over.
 Solved problems are not mailed. The failed mail of a provider outage is tried again every minute.
@@ -48,7 +48,7 @@ Solved problems are not mailed. The failed mail of a provider outage is tried ag
 | Probe devices, if any | `POST /api/probe` and its canary's alert lines, `POST /api/probe/alert` (≤20 lines, 120 new lines an hour, stored once by `(vantage, id)`) | 3 min |
 
 A silent machine that still answers from outside "stopped reporting" (morning); one that does not is down (now). A signed post that is refused (wrong key, wrong clock,
-unknown name) is listed on the page and never mailed, because anyone can send one; a reporter of ours that is refused also goes silent, which is mailed. While a source is silent its own problems stay as they were.
+unknown name) is listed on the page and never mailed, because anyone can send one; a machine of ours that is refused also goes silent, which is mailed (a refused `deploy` report is only on the page and in the deploy's own terminal). While a source is silent its own problems stay as they were.
 
 `GET /api/alerts?after=<seq>&limit=<n>` (bearer `ALERTS_TOKEN`; no such route without it) is what `tools/probe/alerts_relay.py` reads to wake an agent: one line for each
 opened or solved problem of `now` or `today`, newest 1000 rows and 30 days. A line is our own key, the source, the level and the link, never a title or a probe's text: strangers can

@@ -16,6 +16,7 @@ export const RULES = {
   report_stopped: { level: "today", after: 0 },
   disk_high: { level: "today", after: 3 * MIN },
   files_high: { level: "today", after: 3 * MIN },
+  ports_full: { level: "now", after: 0 },
   ports_high: { level: "today", after: 0 },
   tests_red: { level: "today", after: 0 },
   error_often: { level: "today", after: 0 },
@@ -32,7 +33,7 @@ export const RULES = {
 } as const satisfies Record<string, { level: Level; after: number }>
 
 /** Percent full, and the points it must fall below its line before the problem is over. */
-export const LINES = { disk: 80, database_disk: 90, files: 80, memory: 90, cpu: 90, ports: 70 }
+export const LINES = { disk: 80, database_disk: 90, files: 80, memory: 90, cpu: 90, ports: 70, ports_full: 90 }
 export const MARGIN = 5
 /** How long a source may be quiet. The machines report every minute, GitHub only when something happens there (its nightly run at least). */
 export const SILENT = { machine: 3 * MIN, device: 3 * MIN, errors: 20 * MIN, backup: 20 * MIN, github: 30 * HOUR }
@@ -207,7 +208,8 @@ export function findings(w: World): Finding[] {
     for (const [k, n] of Object.entries(nodesState.counts ?? {})) if (n > 0 && COUNTS[k]) out.push({ key: `count:${k}`, source: "nodes", title: `${n} ${COUNTS[k][n === 1 ? 0 : 1]}`, detail: "Server.", ...RULES.queue })
     for (const [k, n] of Object.entries(nodesState.counts ?? {})) {
       const region = k.startsWith("ports:") ? k.slice(6) : "", key = `count:${k}`
-      if (region && n >= LINES.ports - (w.open.has(key) ? MARGIN : 0)) out.push({ key, source: "nodes", title: `${w.units.find((u) => u.region === region)?.region_name ?? region} has ${n}% of its public port numbers in use`, detail: "Server. At 100% no new TCP or UDP tunnel can get a number there. Adding edges takes days.", ...RULES.ports_high })
+      const over = (line: number, open: boolean) => n >= (open ? line - MARGIN : line)
+      if (region && over(LINES.ports, w.open.has(key))) out.push({ key, source: "nodes", title: `${w.units.find((u) => u.region === region)?.region_name ?? region} has ${n}% of its public port numbers in use`, detail: "Server. At 100% no new TCP or UDP tunnel can get a number there. Adding edges takes days.", ...(over(LINES.ports_full, w.open.get(key) === "now") ? RULES.ports_full : RULES.ports_high) })
     }
   }
   out.push(...deviceFindings(w))

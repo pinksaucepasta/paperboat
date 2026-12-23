@@ -100,10 +100,12 @@ test("mail: things that start together are one mail, at most one in ten minutes,
   assert.deepEqual([morningOf(Date.UTC(2026, 11, 23, 2, 29)), morningOf(Date.UTC(2026, 11, 23, 2, 30))], ["2026-12-22", "2026-12-23"]) // 08:00 in India
 })
 
-test("a region that runs out of public port numbers is in the morning mail from 70%, and over below 65%", () => {
-  const at = (n: number, open: [string, "today"][] = []) => findings(world({ units: [edge("e1", "eu")], open: new Map(open), sources: { nodes: [NOW, { machines: [], counts: { "ports:eu": n } }] } })).map((f) => `${f.level} ${f.title}`)
+test("a region that runs out of public port numbers is in the morning mail from 70%, mailed at once from 90%, and each step is over 5 points lower", () => {
+  const at = (n: number, open: [string, "today" | "now"][] = []) => findings(world({ units: [edge("e1", "eu")], open: new Map(open), sources: { nodes: [NOW, { machines: [], counts: { "ports:eu": n } }] } })).map((f) => `${f.level} ${f.title}`)
   assert.deepEqual([at(69), at(70)], [[], ["today EU has 70% of its public port numbers in use"]])
-  assert.deepEqual([at(65, [["count:ports:eu", "today"]]).length, at(64, [["count:ports:eu", "today"]]).length], [1, 0])
+  const level = (n: number, open: "today" | "now") => at(n, [["count:ports:eu", open]]).map((f) => f.split(" ")[0]).join()
+  assert.deepEqual([level(65, "today"), level(64, "today")], ["today", ""])
+  assert.deepEqual([level(89, "today"), level(90, "today"), level(85, "now"), level(84, "now")], ["today", "now", "now", "today"])
 })
 
 test("errors: what is there at first is not new; later ones are; ten in the last hour is often; a solved one that shows up again came back", () => {
