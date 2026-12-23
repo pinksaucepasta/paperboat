@@ -194,6 +194,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 }
 func runObserved(ctx context.Context, args []string, out io.Writer, observe func(context.Context, string, error)) error {
 	if len(args) == 0 {
+		if isTerminal(os.Stdin) {
+			return setup(ctx, out)
+		}
 		return usage("use pbh install, pbh selfhost code, pbh status, pbh doctor, or pbh uninstall (pbh help lists every command)")
 	}
 	switch args[0] {
