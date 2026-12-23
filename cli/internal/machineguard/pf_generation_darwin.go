@@ -55,6 +55,7 @@ const (
 
 func pfRequest[T any](fd int, number uintptr, request *T) error {
 	command := 0xC0000000 | unsafe.Sizeof(*request)<<16 | 'D'<<8 | number // _IOWR('D', number, T)
+	//lint:ignore SA1019 x/sys has no wrapper for PF's requests; only the SYS_ constants are deprecated
 	if _, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), command, uintptr(unsafe.Pointer(request))); errno != 0 {
 		return errno
 	}
