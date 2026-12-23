@@ -115,25 +115,37 @@ func TeamCeilingFor(ctx context.Context, q queryer, team string, kind Kind) (int
 // SeatsOverrideTx is the operator's seat override of a team, when one runs.
 func SeatsOverrideTx(ctx context.Context, q queryer, team string) (int, bool, error) {
 	value, ok, err := OverrideTx(ctx, q, Scope{Team: team}.workspaceID(), Seats)
-	return int(min(value, int64(1<<31-1))), ok, err
+	return seatsOf(value), ok, err
+}
+
+func seatsOf(override int64) int { return int(min(override, int64(1<<31-1))) }
+
+// paidAddonSQL is the add-on the team named by the parameter pays for now, or ”.
+func paidAddonSQL(team string) string {
+	return `coalesce((SELECT w.addon FROM billing_workspaces w WHERE w.team_id=` + team + ` AND w.user_id IS NULL AND w.addon IS NOT NULL
+ AND (w.addon_until IS NULL OR w.addon_until>now()) AND team_paid_entitled(` + team + `)),'')`
+}
+
+// addonsOf combines the paid add-on with the operator's running grants.
+func addonsOf(addon string, granted map[Kind]int64) (sso, scim bool) {
+	_, grantedSSO := granted[SSO]
+	_, grantedSCIM := granted[SCIM]
+	return addon == "sso" || addon == "sso_scim" || grantedSSO, addon == "scim" || addon == "sso_scim" || grantedSCIM
 }
 
 // AddonsTx says whether the team may use SAML single sign-on and directory sync: it has the paid add-on (or its removal has not
 // reached the end of the paid period) while its plan is paid, or an operator granted it.
 func AddonsTx(ctx context.Context, q queryer, team string) (sso, scim bool, err error) {
 	var addon string
-	if err = q.QueryRow(ctx, `SELECT coalesce((SELECT w.addon FROM billing_workspaces w WHERE w.team_id=$1 AND w.user_id IS NULL AND w.addon IS NOT NULL
- AND (w.addon_until IS NULL OR w.addon_until>now()) AND team_paid_entitled($1)),'')`, team).Scan(&addon); err != nil {
+	if err = q.QueryRow(ctx, `SELECT `+paidAddonSQL("$1"), team).Scan(&addon); err != nil {
 		return false, false, err
 	}
-	sso, scim = addon == "sso" || addon == "sso_scim", addon == "scim" || addon == "sso_scim"
 	granted, err := OverridesTx(ctx, q, "team:"+team, SSO, SCIM)
 	if err != nil {
 		return false, false, err
 	}
-	_, grantedSSO := granted[SSO]
-	_, grantedSCIM := granted[SCIM]
-	return sso || grantedSSO, scim || grantedSCIM, nil
+	sso, scim = addonsOf(addon, granted)
+	return sso, scim, nil
 }
 
 // Grant is one row of billing_workspace_grants.

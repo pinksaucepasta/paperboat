@@ -185,8 +185,6 @@ All failed once on `hermes` and passed its rerun unless said otherwise.
 - 0/4: recordings PostgresRecordingsArchive.
 - 30 s statement_timeout (57014), pressure round only: resourceusage LargeHistoryFullPage 1/12 on cee16401d1, 0/11 on
   base. It passes its reruns.
-- app PerformanceBudgets on `hermes` only: team billing p50 199.7 ms against 50 ms (24 round trips on a slow disk);
-  10.4 ms on the pool runner. Fewer round trips on that route is the real improvement.
 
 ### Private proxy refusal path can be spammed by a local user (P3 review, 29 Nov)
 Each refused loopback client costs an inline socket scan (macOS: every process of the user) and one CaptureFailure in

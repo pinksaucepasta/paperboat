@@ -215,47 +215,60 @@ func CheckBrowserTerminalTx(ctx context.Context, tx *db.Tx, scope Scope, termina
 
 // UsageTx reports every kind for the scope, for the billing overview.
 func UsageTx(ctx context.Context, tx *db.Tx, scope Scope) (map[Kind]Usage, error) {
-	usage, _, err := OverviewTx(ctx, tx, scope)
-	return usage, err
+	overview, err := OverviewTx(ctx, tx, scope)
+	return overview.Usage, err
 }
 
-// OverviewTx is UsageTx and, in the same statement, whether the Free plan's browser sign-in gate applies to the
-// workspace (paperboat.workspace_navigation_gated; the resource arguments name no publication, so this is the
-// workspace's own answer, with no placement exemption). Team workspaces are never gated.
-func OverviewTx(ctx context.Context, tx *db.Tx, scope Scope) (map[Kind]Usage, bool, error) {
+// Overview is what a workspace may use and uses.
+type Overview struct {
+	Usage map[Kind]Usage
+	// Gated says that the Free plan's browser sign-in gate applies to the workspace (paperboat.workspace_navigation_gated;
+	// the resource arguments name no publication, so this is the workspace's own answer, with no placement exemption).
+	// Team workspaces are never gated.
+	Gated bool
+	// Seats is the operator's seat override of a team, when one runs.
+	Seats *int
+	// SSO and SCIM are AddonsTx's answer for a team.
+	SSO, SCIM bool
+}
+
+// OverviewTx reads the scope's Overview in one statement.
+func OverviewTx(ctx context.Context, tx *db.Tx, scope Scope) (Overview, error) {
 	set := current.Load()
 	kinds := []Kind{Machines, Publications, BrowserTerminals, PublicTCP, PublicUDP}
-	// One statement for the billing overview: the plan and every count.
 	query := `SELECT CASE WHEN $2::text<>'' THEN '' ELSE coalesce((SELECT w.product_code FROM billing_workspaces w
  WHERE w.user_id=$1 AND w.team_id IS NULL AND billing_workspace_paid_until(w)>now()),'') END,
-CASE WHEN $2::text<>'' THEN false ELSE paperboat.workspace_navigation_gated('','',$1,NULL) END`
+CASE WHEN $2::text<>'' THEN false ELSE paperboat.workspace_navigation_gated('','',$1,NULL) END,
+` + ownEdgesSQL + `,
+(SELECT coalesce(jsonb_object_agg(kind,amount),'{}') FROM (SELECT DISTINCT ON (kind) kind,amount FROM billing_workspace_grants
+ WHERE workspace_id=$3 AND ` + runningGrant + ` ORDER BY kind,created_at DESC) g),
+CASE WHEN $2::text<>'' THEN coalesce((SELECT quantity FROM billing_workspaces WHERE team_id=$2 AND team_paid_entitled($2)),0) ELSE 0 END,
+CASE WHEN $2::text<>'' THEN ` + paidAddonSQL("$2") + ` ELSE '' END`
 	for _, kind := range kinds {
 		sub, err := countSQL(kind)
 		if err != nil {
-			return nil, false, err
+			return Overview{}, err
 		}
 		query += ",\n" + sub
 	}
-	var product string
-	var gated bool
+	var out Overview
+	var product, addon string
+	var own bool
+	var overrides map[Kind]int64
+	var seats int
 	used := make([]int, len(kinds))
-	if err := tx.QueryRow(ctx, query, scope.Account, scope.Team, scope.workspaceID()).Scan(&product, &gated, &used[0], &used[1], &used[2], &used[3], &used[4]); err != nil {
-		return nil, false, err
+	if err := tx.QueryRow(ctx, query, scope.Account, scope.Team, scope.workspaceID()).Scan(&product, &out.Gated, &own, &overrides, &seats, &addon, &used[0], &used[1], &used[2], &used[3], &used[4]); err != nil {
+		return Overview{}, err
 	}
 	plan := planOf(scope, product)
-	own, err := ownEdgesTx(ctx, tx, scope)
-	if err != nil {
-		return nil, false, err
+	if scope.Team != "" {
+		if override, ok := overrides[Seats]; ok {
+			n := seatsOf(override)
+			out.Seats = &n
+		}
+		out.SSO, out.SCIM = addonsOf(addon, overrides)
 	}
-	overrides, err := OverridesTx(ctx, tx, scope.workspaceID(), kinds...)
-	if err != nil {
-		return nil, false, err
-	}
-	seats, err := paidSeatsTx(ctx, tx, scope)
-	if err != nil {
-		return nil, false, err
-	}
-	out := make(map[Kind]Usage, len(kinds))
+	out.Usage = make(map[Kind]Usage, len(kinds))
 	for i, kind := range kinds {
 		u := Usage{Used: used[i]}
 		override, overridden := overrides[kind]
@@ -276,15 +289,17 @@ CASE WHEN $2::text<>'' THEN false ELSE paperboat.workspace_navigation_gated('','
 			limit := limitFor(set.limits, kind, plan)
 			u.Limit = &limit
 		}
-		out[kind] = u
+		out.Usage[kind] = u
 	}
-	return out, gated, nil
+	return out, nil
 }
+
+const ownEdgesSQL = `paperboat.workspace_edge_mode($1,NULLIF($2,''))='self-hosted-only'`
 
 // ownEdgesTx reports whether every edge of the workspace is self-hosted (its pool policy is self-hosted-only): what goes through its
 // own edges is not Paperboat's to limit.
 func ownEdgesTx(ctx context.Context, tx *db.Tx, scope Scope) (own bool, err error) {
-	err = tx.QueryRow(ctx, `SELECT paperboat.workspace_edge_mode($1,NULLIF($2,''))='self-hosted-only'`, scope.Account, scope.Team).Scan(&own)
+	err = tx.QueryRow(ctx, `SELECT `+ownEdgesSQL, scope.Account, scope.Team).Scan(&own)
 	return own, err
 }
 
