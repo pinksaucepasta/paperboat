@@ -150,6 +150,8 @@ func init() {
 			"preview.ready":                       "published the tunnel",
 			"preview.stopped":                     "stopped the tunnel",
 			"preview.access_changed":              "changed who can open the tunnel",
+			"access_key.created":                  "created an access key for",
+			"access_key.deleted":                  "deleted an access key of",
 			"preview.expired":                     "let the tunnel expire:",
 			"preview.failed":                      "couldn't start the tunnel",
 			"preview.owner_lost":                  "lost the session that owns the tunnel",

@@ -71,7 +71,7 @@ func TestBrowserPublicOnFreeNamesSelfHostedEdge(t *testing.T) {
 	if recorder.Code != http.StatusConflict || json.Unmarshal(recorder.Body.Bytes(), &body) != nil {
 		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
-	if body.Error.Code != "browser_public_needs_pro" || body.Error.Message != "On the free plan, browser visitors must sign in; APIs and webhooks still pass. Upgrade to Pro for fully public. Or run it on your own edge: self-hosted edges have no plan limits (`pb edge --help`)." {
+	if body.Error.Code != "browser_public_needs_pro" || body.Error.Message != "On the free plan, a link is open only to you and the people you add. Upgrade to Pro to open it to anyone. Or run it on your own edge: self-hosted edges have no plan limits (`pb edge --help`)." {
 		t.Fatalf("error=%+v", body.Error)
 	}
 }
