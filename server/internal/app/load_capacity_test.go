@@ -813,7 +813,8 @@ func TestCapacityRun(t *testing.T) {
 			}
 		})
 		peak("maintenance on", start)
-		measure("coming back", 200*time.Second, func() {
+		// The longest wait of three minutes, and the 55 seconds the first events wait is held.
+		measure("coming back", 245*time.Second, func() {
 			for i := range c.backAt {
 				c.backAt[i].Store(0)
 			}
