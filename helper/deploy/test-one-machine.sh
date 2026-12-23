@@ -24,7 +24,15 @@ step "build pbh and the core server"
 printf 'FROM debian:bookworm-slim\nRUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tini\nCOPY paperboat-server /usr/local/bin/\nENTRYPOINT ["/usr/bin/tini", "--"]\n' >"$work/Dockerfile"
 docker build -q -t pb-test/server:1 "$work" >/dev/null
 docker tag pb-test/server:1 pb-test/server:2
-(cd "$root/helper" && CGO_ENABLED=0 go build -trimpath -ldflags "-X main.defaultServerImage=pb-test/server:1 -X main.defaultProxyImage=$proxy" -o "$work/pbh" ./cmd/pbh)
+for role in relay edge; do
+  mkdir -p "$work/$role"
+  (cd "$root/$role" && CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=2026.12.24.1 -X main.commit=$(git rev-parse HEAD)" -o "$work/$role/paperboat-$role" "./cmd/paperboat-$role")
+  # the published image's last stage around the binary that was just built
+  sed -n '/ AS runtime$/,$p' "$root/$role/deploy/Dockerfile" | sed -E '/tailscale.LICENSE/d; s#^COPY --from=[a-z-]+ /out/#COPY #' >"$work/$role/Dockerfile"
+  docker build -q -t "pb-test/$role:1" --build-arg PAPERBOAT_VERSION=2026.12.24.1 --build-arg PAPERBOAT_COMMIT="$(git rev-parse HEAD)" "$work/$role" >/dev/null
+done
+command -v nft >/dev/null || sudo apt-get install -y -q nftables >/dev/null
+(cd "$root/helper" && CGO_ENABLED=0 go build -trimpath -ldflags "-X main.defaultServerImage=pb-test/server:1 -X main.defaultProxyImage=$proxy -X main.defaultRelayImage=pb-test/relay:1 -X main.defaultEdgeImage=pb-test/edge:1" -o "$work/pbh" ./cmd/pbh)
 sudo install -D -m 0755 "$work/pbh" /usr/local/lib/paperboat-selfhost/pbh
 sudo install -m 0755 "$work/pbh" /usr/local/bin/pbh
 
@@ -74,6 +82,18 @@ echo "PAPERBOAT_TYPO=1" | sudo tee -a "$settings" >/dev/null
 if pbh apply 2>"$work/refused"; then fail "a name nobody knows was accepted"; fi
 grep -q PAPERBOAT_TYPO "$work/refused" || fail "the refusal does not name it: $(cat "$work/refused")"
 answers || fail "a refused apply stopped the server"
+
+step "a node beside the server"
+sudo sed -i '/PAPERBOAT_TYPO/d; s/^PAPERBOAT_PARTS=.*/PAPERBOAT_PARTS=server,node/' "$settings"
+echo "PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)" | sudo tee -a "$settings" >/dev/null # a private one
+pbh apply --force --server-image pb-test/server:2
+answers || fail "the server does not answer behind the edge"
+[ -n "$(sudo ss -Hltnp 'sport = :443' | grep paperboat-edge)" ] || fail "port 443 is not the edge's: $(sudo ss -ltnp 'sport = :443')"
+running() { docker ps -q --filter ancestor=pb-test/relay:1 --filter ancestor=pb-test/edge:1 | sort; }
+nodes=$(running)
+[ "$(echo "$nodes" | wc -w)" = 2 ] || fail "relay and edge do not both run"
+pbh apply --server-image pb-test/server:2
+[ "$(running)" = "$nodes" ] || fail "an apply without a change replaced the node"
 
 step "uninstall leaves nothing"
 pbh uninstall --remove-data --confirm-remove-data
