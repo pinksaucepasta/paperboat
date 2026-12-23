@@ -3892,7 +3892,6 @@ machine_access_denied_audit_failed
 machine_access_sessions
 machine_alias
 machine_ambiguous
-machine_approval
 machine_approval_pending
 machine_attachments
 machine_capabilities
@@ -6110,7 +6109,6 @@ recording_replayed
 recording_session_ambiguous
 recording_session_gone
 recording_session_not_attached
-recording_settings_changed
 recording_setup_failed
 recording_share_busy
 recording_share_changed
@@ -6120,6 +6118,7 @@ recording_share_sign_in
 recording_share_stopped
 recording_shared
 recording_sharing
+recording_start
 recording_started
 recording_stopped
 recording_storage_failed

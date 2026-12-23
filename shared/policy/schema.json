@@ -482,6 +482,14 @@
       ],
       "type": "boolean"
     },
+    "approve_new_machines": {
+      "default": true,
+      "description": "Whether machines that members add to the team wait until an owner or admin accepts them; a personal workspace refuses this key.",
+      "examples": [
+        false
+      ],
+      "type": "boolean"
+    },
     "config_sync": {
       "description": "Which config sync repository machines use, chosen by tag; the first matching rule wins, an explicit per-machine choice comes before it, and the machine owner still applies it.",
       "examples": [
@@ -538,6 +546,15 @@
         "emails"
       ],
       "pattern": "^(anyone|emails|off)$",
+      "type": "string"
+    },
+    "recording_start": {
+      "default": "anyone",
+      "description": "Who may start recording a team terminal by hand: anyone in it, or only owners and admins; rules with record do not need it, and a personal workspace refuses this key.",
+      "examples": [
+        "admins"
+      ],
+      "pattern": "^(anyone|admins)$",
       "type": "string"
     },
     "rules": {

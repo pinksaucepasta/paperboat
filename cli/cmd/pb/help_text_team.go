@@ -138,7 +138,7 @@ invitations. This only displays it; use accept, decline or cancel-invite to act 
 	"pb team machine share": {
 		Long: `Share your personal machine with the team. You keep ownership; sharing alone lets nobody
 use the machine, so add a grant with pb team machine grant. If the team requires approval for
-new machines (approve_new_machines in its policy, pb policy edit), the machine waits until an owner or admin accepts it.
+new machines (approve_new_machines in its access policy), the machine waits until an owner or admin accepts it.
 ` + teamGenerationNote,
 		Example: `
   pb team machine share acme m_abc123`},

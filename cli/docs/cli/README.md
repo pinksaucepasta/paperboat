@@ -261,7 +261,6 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb team leave](pb_team_leave.md) | Leave a team |
 | [pb team list](pb_team_list.md) | List teams |
 | [pb team machine](pb_team_machine.md) | Share machines and manage exact team access |
-| [pb team machine approval](pb_team_machine_approval.md) | Set whether machines members add wait for an owner or admin |
 | [pb team machine approve](pb_team_machine_approve.md) | Accept a machine a member asked to add to the team |
 | [pb team machine decline](pb_team_machine_decline.md) | Decline a machine a member asked to add to the team |
 | [pb team machine grant](pb_team_machine_grant.md) | Set all-member or selected-member machine capabilities |
