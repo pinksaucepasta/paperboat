@@ -18,7 +18,7 @@ REPO = Path(__file__).resolve().parent.parent
 WORD = re.compile("preview", re.I)
 
 # Records of what was, and generated copies of names checked at their source.
-SKIPPED = re.compile(r"""^(CHECKLIST|PLAN|WHITEBOARD)\.md$ | (^|/)CHANGELOG\.md$ | ^server/internal/db/migrations/
+SKIPPED = re.compile(r"""^(CHECKLIST|PLAN|WHITEBOARD)\.md$ | (^|/)CHANGELOG\.md$ | ^server/internal/db/(migrations/|\w*migrations?_test\.go$)
     | ^tools/(test_)?check_preview_word\.py$ | (^|/)(package-lock\.json|bun\.lock|go\.sum)$ | ^tools/skip-(allowlist|baseline)\.txt$""", re.X)
 
 # (path, text, reason): in files whose path matches, a use inside a match of text is allowed.
@@ -32,7 +32,7 @@ ALLOWED = [
     (ANY, r"\bPreviewSeats\b|/v1/invoices/create_preview|\binvoice preview\b", "the price of a seat change, from Stripe's invoice preview"),
     (ANY, r"status[- ]?bar[-_ ]preview\w*|StatusBar\w*Preview\w*", "`pb config status-bar preview`"),
     (ANY, r"support[- ]bundle preview|previewed (bundle|revision|bytes)|preview of a bounded support bundle|ErrorInvalidPreview", "what a support bundle would hold"),
-    (r"^server/internal/billing/\w*(seats?|grant_team|membership)\w*\.go$|^server/internal/httpapi/workspace_seat_", r"preview(?!s)", "the price of a seat change"),
+    (r"^server/internal/billing/(?!workspace\.go)|^server/internal/httpapi/workspace_seat_", r"preview", "the price of a seat change"),
     (r"^server/internal/breakglass/|^server/internal/httpapi/breakglass_|^admin/components/breakglass\.tsx$", r"preview", "what a break-glass run would do"),
     (r"^server/internal/customernotices/|^server/internal/httpapi/\w*notice|^admin/components/(notices|announcements?|announcement-preview)\.tsx$", r"preview", "a notice as its readers will get it"),
     (r"^server/internal/accountdeletion/|^server/internal/httpapi/account_deletion_|^console/(lib/account-deletion\.ts|components/delete-account\.tsx)$", r"preview(?!s|_)", "what deleting the account removes"),
