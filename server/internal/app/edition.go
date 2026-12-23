@@ -65,8 +65,6 @@ type Parts struct {
 	Billing      Billing
 	// PlanSpeeds slows traffic past a plan's included amount.
 	PlanSpeeds controlplane.PlanSpeeds
-	// Sells is set when the edition sells plans: the admin panel then shows them.
-	Sells bool
 	// PurchaseConsent is what a buyer agrees to before paying, published in the client configuration.
 	PurchaseConsent *httpapi.PurchaseConsent
 	// Subscriptions cancels the paid subscriptions of a deleted or banned account.

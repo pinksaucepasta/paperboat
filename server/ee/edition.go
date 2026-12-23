@@ -127,7 +127,6 @@ func parts(core app.Core) (app.Parts, error) {
 			Plans: func(ctx context.Context, accounts []string) (map[string][]limits.Plan, error) {
 				return bandwidthgate.Plans(ctx, store, accounts)
 			}},
-		Sells:           catalogue != nil,
 		PurchaseConsent: &httpapi.PurchaseConsent{Version: legalconsent.Version, Text: legalconsent.Text},
 		Routes:          func(mux *http.ServeMux, opts httpapi.Options) { routes.Register(mux, opts, services) },
 		Ready:           func() error { return ready(own) },
@@ -135,15 +134,25 @@ func parts(core app.Core) (app.Parts, error) {
 			"workos": own.Secrets.WorkOSClientID != "" && own.Secrets.WorkOSAPIKey != "",
 			"stripe": own.Secrets.StripeAPIKey != "",
 		},
-		Features: []string{serverfeature.Billing, serverfeature.AuditStreams, serverfeature.ServerNodes, serverfeature.StatusPage, serverfeature.Releases},
 		Credentials: []breakglass.Provider{
 			{Name: "WorkOS", What: "API key, client id and actions secret", Where: "WorkOS dashboard, API keys and webhooks", Link: "https://dashboard.workos.com"},
 			{Name: "Stripe", What: "API key and webhook signing secret", Where: "Stripe dashboard, Developers, API keys and Webhooks", Link: "https://dashboard.stripe.com/apikeys"},
 		},
 		Workers: workers,
 	}
-	if workOSOrganizations != nil {
-		out.Features = append(out.Features, serverfeature.TeamSSO, serverfeature.TeamSCIM)
+	out.Features = []string{serverfeature.AuditStreams, serverfeature.ServerNodes}
+	for _, optional := range []struct {
+		on    bool
+		names []string
+	}{
+		{catalogue != nil, []string{serverfeature.Billing}},
+		{workOSOrganizations != nil, []string{serverfeature.TeamSSO, serverfeature.TeamSCIM}},
+		{cfg.Secrets.StatusNodesToken != "", []string{serverfeature.StatusPage}},
+		{cfg.ReleaseDirectory != "", []string{serverfeature.Releases}},
+	} {
+		if optional.on {
+			out.Features = append(out.Features, optional.names...)
+		}
 	}
 	// A nil Stripe client leaves subscription jobs failing until Stripe is configured.
 	out.Subscriptions, _ = stripeClient.(accountdeletion.Subscriptions)

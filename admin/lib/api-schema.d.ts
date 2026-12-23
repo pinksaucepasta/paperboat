@@ -12116,8 +12116,6 @@ export interface components {
             tunnel_base_domain: string;
             /** Format: hostname */
             runtime_base_domain: string;
-            /** @description False when this server has no mail server: it sends no invitation, notice or receipt by email, and clients offer another way. */
-            mail_enabled: boolean;
         };
         ErrorResponse: {
             error: components["schemas"]["APIError"];
@@ -16542,8 +16540,8 @@ export interface components {
             /** @enum {string} */
             role: "admin" | "support" | "billing" | "operations";
             mfa: components["schemas"]["OperatorMfaState"];
-            /** @description The parts of the panel this server has something for: plans to sell, a status page, releases it publishes, an error tracker. The panel leaves out the others. */
-            features: ("billing" | "status_page" | "releases" | "error_tracker")[];
+            /** @description The optional things this server has, the same list as in GET /v1/client-configuration. The panel leaves out the parts for the others. */
+            features: ("analytics" | "audit_streams" | "billing" | "config_sync" | "error_tracker" | "mail" | "releases" | "server_nodes" | "status_page" | "team_scim" | "team_sso")[];
         };
         OperatorStatus: {
             /** Format: date-time */

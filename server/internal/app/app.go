@@ -917,7 +917,6 @@ func New(opts Options) (*App, error) {
 		Activity:                 activityLog,
 		Flows:                    flowlog.NewReader(store, opts.Config.Business),
 		Extend:                   parts.Routes,
-		SellsPlans:               parts.Sells,
 		PurchaseConsent:          parts.PurchaseConsent,
 		Providers:                parts.Providers,
 		Features:                 append(connected(opts.Config, mailEnabled), parts.Features...),

@@ -82,13 +82,11 @@ var ErrNotReady = errors.New("server is not ready")
 type Options struct {
 	// Extend registers the routes of the build's edition (server/ee) beside the core's; extension.go is what they share.
 	Extend func(*http.ServeMux, Options)
-	// SellsPlans is set by an edition that sells plans; the admin panel shows them only then.
-	SellsPlans bool
 	// PurchaseConsent is what a buyer agrees to before paying; nil where the edition sells nothing.
 	PurchaseConsent *PurchaseConsent
 	// Providers are the edition's third-party services on the operator status page: configured or not.
 	Providers map[string]bool
-	// Features are the optional things this server has (shared/serverfeature), as GET /v1/client-configuration lists them.
+	// Features are the optional things this server has (shared/serverfeature), as GET /v1/client-configuration and the admin panel's sign-in list them.
 	Features           []string
 	Activity           *activity.Service
 	Flows              *flowlog.Reader

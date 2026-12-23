@@ -677,7 +677,7 @@ func TestTeamInviteWithoutMailGivesTheLink(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/v1/client-configuration" {
-			_, _ = w.Write([]byte(`{"data":{"version":"1","machines_url":"https://console.example.test/machines","console_url":"https://console.example.test","mail_enabled":false}}`))
+			_, _ = w.Write([]byte(`{"data":{"version":"1","machines_url":"https://console.example.test/machines","console_url":"https://console.example.test","features":[]}}`))
 			return
 		}
 		_, _ = w.Write([]byte(`{"data":{"invitation_id":"invitation_1","team_id":"team_1","email":"new.member@example.test","role":"member","expires_at":"2026-12-04T00:00:00Z","generation":4,"resent":true}}`))

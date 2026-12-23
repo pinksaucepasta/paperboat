@@ -641,7 +641,7 @@ function InvitationsTable({
     onSuccess: refresh,
     onError: (error) => errorToast("The invitation wasn’t sent again", error),
   })
-  const mailOff = useQuery(clientConfigQuery).data?.mail_enabled === false
+  const mailOff = useQuery(clientConfigQuery).data?.features.includes("mail") === false
   return (
     <ListTable>
       <colgroup>

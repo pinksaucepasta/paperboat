@@ -396,26 +396,6 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 	mux.Handle("GET /v1/admin/status", operatorRoute(opts, operatorStatus(opts)))
 }
 
-// operatorFeatures are the parts of the panel this server has something for; the panel leaves out the others. A server
-// someone runs themselves sells no plans, publishes no releases and has no status service or error tracker.
-func operatorFeatures(opts Options) []string {
-	features := []string{}
-	for _, f := range []struct {
-		name string
-		has  bool
-	}{
-		{"billing", opts.SellsPlans},
-		{"status_page", opts.StatusNodesToken != ""},
-		{"releases", opts.Config.ReleaseDirectory != ""},
-		{"error_tracker", opts.OperatorReporting != nil},
-	} {
-		if f.has {
-			features = append(features, f.name)
-		}
-	}
-	return features
-}
-
 // trackerIssues lists what the error tracker has collected, also what no customer was shown.
 func trackerIssues(service *operatorreporting.Service) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

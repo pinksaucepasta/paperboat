@@ -3245,8 +3245,7 @@
           "preview_base_domain",
           "tunnel_base_domain",
           "runtime_base_domain",
-          "features",
-          "mail_enabled"
+          "features"
         ],
         "properties": {
           "version": {
@@ -3330,10 +3329,6 @@
           "runtime_base_domain": {
             "type": "string",
             "format": "hostname"
-          },
-          "mail_enabled": {
-            "type": "boolean",
-            "description": "False when this server has no mail server: it sends no invitation, notice or receipt by email, and clients offer another way."
           }
         }
       },
@@ -20024,13 +20019,20 @@
             "items": {
               "type": "string",
               "enum": [
+                "analytics",
+                "audit_streams",
                 "billing",
-                "status_page",
+                "config_sync",
+                "error_tracker",
+                "mail",
                 "releases",
-                "error_tracker"
+                "server_nodes",
+                "status_page",
+                "team_scim",
+                "team_sso"
               ]
             },
-            "description": "The parts of the panel this server has something for: plans to sell, a status page, releases it publishes, an error tracker. The panel leaves out the others."
+            "description": "The optional things this server has, the same list as in GET /v1/client-configuration. The panel leaves out the parts for the others."
           }
         }
       },

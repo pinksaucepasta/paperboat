@@ -38,9 +38,6 @@ func TestClientConfigurationPublishesDashboardURLs(t *testing.T) {
 	if response.Data.Version != "1" {
 		t.Fatalf("version=%q", response.Data.Version)
 	}
-	if response.Data.MailEnabled {
-		t.Fatal("mail_enabled without a mail server")
-	}
 	if response.Data.CLIVerificationURL != cfg.CLIAuth.VerificationURL {
 		t.Fatalf("cli_verification_url=%q", response.Data.CLIVerificationURL)
 	}
