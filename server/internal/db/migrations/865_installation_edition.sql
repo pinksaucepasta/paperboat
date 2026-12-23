@@ -6,8 +6,6 @@ CREATE TABLE paperboat.installation_edition (
  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
  edition text NOT NULL CHECK (edition IN ('core','full'))
 );
--- Every database in use before this migration belongs to the full server.
-INSERT INTO paperboat.installation_edition(edition) SELECT 'full' WHERE EXISTS(SELECT 1 FROM paperboat.users);
 
 -- The bodies of migration 590 with one more branch each, asked last: a workspace that has a plan never reads the table.
 -- +goose StatementBegin
