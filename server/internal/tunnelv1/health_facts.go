@@ -18,6 +18,8 @@ type HealthFacts struct {
 	EdgeReady bool
 	// RegionDown names the region of the tunnel's public TCP and UDP ports while no edge of it serves, or is "".
 	RegionDown string
+	// NoRegion reports public TCP or UDP ports of a workspace on its own edges that has no region left.
+	NoRegion bool
 	// PendingDomains and PendingCertificates hold hostnames still waiting for DNS ownership
 	// verification, or for their certificate once ownership is verified.
 	PendingDomains      []string
@@ -78,12 +80,11 @@ func (r *SQLRepository) HealthFacts(ctx context.Context, accountID, tunnelID str
 		return HealthFacts{}, translate(err)
 	}
 	facts.EdgeRefusedSince = edgeRefusedSince(now)
-	region, err := r.EntryRegion(ctx, tunnelID)
-	if err != nil {
-		return HealthFacts{}, err
-	}
-	if region.ID != "" && !region.Online {
-		facts.RegionDown = region.Name
+	if err := r.db.Pool().QueryRow(ctx, `SELECT CASE WHEN NOT e.online THEN e.name ELSE '' END,
+ e.id IS NULL AND EXISTS(SELECT 1 FROM paperboat.tunnel_routes r WHERE r.tunnel_id=t.id AND r.protocol IN ('tcp','udp') AND r.deleted_at IS NULL)
+  AND paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='self-hosted-only'
+ FROM paperboat.tunnels t LEFT JOIN LATERAL paperboat.tunnel_entry_v1(t.id) e ON true WHERE t.id=$1`, tunnelID).Scan(&facts.RegionDown, &facts.NoRegion); err != nil {
+		return HealthFacts{}, translate(err)
 	}
 	insecure, err := r.db.Pool().Query(ctx, `SELECT name, origin_address FROM tunnel_routes
  WHERE tunnel_id=$1 AND tls_verification='insecure' AND desired_state='active' AND deleted_at IS NULL ORDER BY name LIMIT 64`, tunnelID)
@@ -144,6 +145,11 @@ func explainHealth(view HealthView, facts HealthFacts) HealthView {
 		view.Dimensions.Edge = HealthDimension{Status: "down", Code: "region_down"}
 		return set("region_down", "The region "+facts.RegionDown+" is down, so this tunnel's TCP and UDP ports can't be reached.",
 			"The tunnel comes back by itself, at the same address, when an edge of the region does.", true)
+	}
+	if facts.NoRegion {
+		view.Dimensions.Edge = HealthDimension{Status: "down", Code: "region_down"}
+		return set("region_down", "None of your own edges is left for this tunnel's TCP and UDP ports.",
+			"Add an edge (`pb edge --help`), or switch the workspace to Paperboat's edges.", false)
 	}
 	if facts.BandwidthThrottled {
 		view.Dimensions.Access = HealthDimension{Status: "degraded", Code: "bandwidth_throttled"}

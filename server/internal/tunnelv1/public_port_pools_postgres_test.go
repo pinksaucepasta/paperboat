@@ -50,6 +50,7 @@ func newPortPools(t *testing.T) *portPools {
 		p.server("shi_"+region, "shn_ports_"+region, region, "global", "global")
 	}
 	p.server(p.teamServer, node, p.own, "team", p.team)
+	p.must(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, p.team, p.a)
 	p.primary("account", p.a, "managed-only", p.r1)
 	p.primary("account", b, "managed-only", p.r1)
 	for _, row := range [][4]string{{p.ta, p.a, hostA, ""}, {p.tb, b, hostB, ""}, {p.tteam, owner, hostOwner, p.team}} {
@@ -396,5 +397,38 @@ func TestRegionNamesAndTunnelNamesNeverMeetOnPostgres(t *testing.T) {
 	refused(region(strings.ReplaceAll(p.r1, "ports-one-", "ports_one-")), "operator_regions_label")
 	if err := region(p.r1); err != nil {
 		t.Fatalf("a region that exists: %v", err)
+	}
+}
+
+// When the region a member's tunnel uses loses its last server, the tunnel takes all its numbers to another region or stays refused:
+// never a new number there while an old one is served without a claim.
+func TestTunnelMovesRegionWithAllItsPortsOnPostgres(t *testing.T) {
+	p := newPortPools(t)
+	second, server := "ports-lab-"+p.suffix, "shi_ports_lab_"+p.suffix
+	p.server(server, "shn_ports_lab_"+p.suffix, second, "team", p.team)
+	if err := errors.Join(p.edges("team", p.team, "self-hosted-only", p.teamServer, server), p.edges("account", p.a, "self-hosted-only", p.teamServer, server)); err != nil {
+		t.Fatal(err)
+	}
+	p.must(`UPDATE paperboat.tunnels SET entry_region=CASE id WHEN $1 THEN $2 ELSE $3 END WHERE id IN ($1,$4)`, p.ta, p.own, second, p.tteam)
+	if err := errors.Join(p.add(p.ta, 28601), p.add(p.tteam, 28601)); err != nil {
+		t.Fatalf("one number in two regions: %v", err)
+	}
+	p.must(`UPDATE paperboat.selfhost_installations SET state='removed' WHERE id=$1`, p.teamServer)
+	if err := p.add(p.ta, 28602); !portRefused(err) || !strings.Contains(err.Error(), "Public port 28601") {
+		t.Fatalf("a tunnel moved onto a number another tunnel has: %v", err)
+	}
+	p.drop(p.tteam)
+	if err := p.add(p.ta, 28602); err != nil {
+		t.Fatal(err)
+	}
+	want := "account:" + p.a + ":" + second + ",team:" + p.team + ":" + second
+	if one, two := p.pools(p.ta, 28601), p.pools(p.ta, 28602); one != want || two != want {
+		t.Fatalf("pools after the move: %q and %q, want %q", one, two, want)
+	}
+	// Out of the team: its servers are no region of theirs any more.
+	p.must(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, p.team, p.a)
+	var left int
+	if err := p.database.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM paperboat.own_tunnel_regions_v1('account',$1)`, p.a).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("a former member still has %d of the team's regions (%v)", left, err)
 	}
 }

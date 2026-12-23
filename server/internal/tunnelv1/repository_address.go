@@ -2,6 +2,7 @@ package tunnelv1
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -379,9 +380,9 @@ WHERE tr.tunnel_id=$1 AND tr.protocol='http' AND tr.match_type='managed' AND tr.
 //
 // AttachedTeams is the teams the owner attached each tunnel to.
 //
-// EntryRegions is the region of each tunnel with public TCP or UDP ports, read in a statement of its own.
+// EntryRegions is the region of each tunnel with public TCP or UDP ports.
 func (r *SQLRepository) ViewFacts(ctx context.Context, accountID string, tunnelIDs []string) (ViewFacts, error) {
-	facts := ViewFacts{AddressChanges: map[string]tunnelshared.AddressChange{}, NavigationGated: map[string]bool{}, AttachedTeams: map[string][]string{}}
+	facts := ViewFacts{AddressChanges: map[string]tunnelshared.AddressChange{}, NavigationGated: map[string]bool{}, AttachedTeams: map[string][]string{}, EntryRegions: map[string]EntryRegion{}}
 	if len(tunnelIDs) == 0 {
 		return facts, nil
 	}
@@ -402,7 +403,10 @@ WHERE t.account_id=$1 AND t.id=ANY($2::text[]) AND t.access_mode='public'
 UNION ALL
 SELECT b.resource_id,'attached',b.team_id,'',NULL::timestamptz FROM paperboat.team_resource_bindings b
 JOIN paperboat.teams t ON t.team_id=b.team_id AND t.deleted_at IS NULL
-WHERE b.resource_kind='tunnel' AND b.resource_id=ANY($2::text[]) AND b.owner_account=$1 AND b.active`, accountID, tunnelIDs)
+WHERE b.resource_kind='tunnel' AND b.resource_id=ANY($2::text[]) AND b.owner_account=$1 AND b.active
+UNION ALL
+SELECT t.id,'region',e.label,to_jsonb(e)::text,NULL::timestamptz FROM paperboat.tunnels t CROSS JOIN LATERAL paperboat.tunnel_entry_v1(t.id) e
+WHERE t.account_id=$1 AND t.id=ANY($2::text[])`, accountID, tunnelIDs)
 	if err != nil {
 		return ViewFacts{}, translate(err)
 	}
@@ -418,6 +422,14 @@ WHERE b.resource_kind='tunnel' AND b.resource_id=ANY($2::text[]) AND b.owner_acc
 			facts.NavigationGated[id] = true
 			continue
 		}
+		if change.State == "region" {
+			region := EntryRegion{label: change.Hostname}
+			if err := json.Unmarshal([]byte(change.ReasonCode), &region.Region); err != nil {
+				return ViewFacts{}, err
+			}
+			facts.EntryRegions[id] = region
+			continue
+		}
 		if change.State == "attached" {
 			facts.AttachedTeams[id] = append(facts.AttachedTeams[id], change.Hostname)
 			continue
@@ -427,9 +439,5 @@ WHERE b.resource_kind='tunnel' AND b.resource_id=ANY($2::text[]) AND b.owner_acc
 		}
 		facts.AddressChanges[id] = change
 	}
-	if err := rows.Err(); err != nil {
-		return ViewFacts{}, translate(err)
-	}
-	facts.EntryRegions, err = EntryRegions(ctx, r.db.Pool(), tunnelIDs)
-	return facts, err
+	return facts, translate(rows.Err())
 }

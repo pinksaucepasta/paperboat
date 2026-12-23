@@ -109,6 +109,13 @@ VALUES($1,$2,1,'test',now(),1,$3::jsonb,$4::jsonb,'verified',now(),now()) ON CON
 		serve(first)
 		sync(c.name+": the first was removed", c.host, []string{"192.0.2.11"})
 		c.remove()
+		pool := c.region
+		if c.kind != "global" {
+			pool = c.kind + ":" + c.scope + ":" + c.region
+		}
+		f.exec(`INSERT INTO paperboat.tunnel_public_ports(port,pool,tunnel_id,owner,released_at) VALUES(28502,$1,'tun_gone_'||$2,'account:'||$2,now())`, pool, owner)
+		sync(c.name+": the region is gone, a number is still held", c.host, nil)
+		f.exec(`DELETE FROM paperboat.tunnel_public_ports WHERE tunnel_id='tun_gone_'||$1`, owner)
 		sync(c.name+": the region is gone", c.host, []string{})
 	}
 	owners, err := f.store.Queries().ListEdgeDNSPublicationResourcesV1(t.Context(), dbsqlc.ListEdgeDNSPublicationResourcesV1Params{AfterID: "tunnel_region", BatchSize: 1000})

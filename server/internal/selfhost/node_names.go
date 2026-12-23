@@ -204,7 +204,8 @@ func (n *NodeNames) syncTunnelNames(ctx context.Context) error {
 // syncRegionNames does the same for the regions TCP and UDP tunnels come in on: <region>.<TunnelBaseDomain> lists the serving
 // edges of each of Paperboat's regions and of each region of a workspace's own edges, from the first edge that serves there.
 // A down, draining or removed edge leaves; the last one stays listed, because without the record the wildcard above would answer
-// with edges where the tunnel's number can be a stranger's. The name goes with the region. Run on every tick: nobody adds a record by hand.
+// with edges where the tunnel's number can be a stranger's. The name goes with the region, once
+// nobody holds a number there any more. Run on every tick: nobody adds a record by hand.
 func (n *NodeNames) syncRegionNames(ctx context.Context) error {
 	if n.TunnelBaseDomain == "" {
 		return nil
@@ -223,7 +224,10 @@ func (n *NodeNames) syncRegionNames(ctx context.Context) error {
  SELECT replace(o.id,'_','-')||'.'||$1::text AS host FROM paperboat.operator_regions o
  UNION SELECT paperboat.tunnel_region_label_v1(p.scope_kind,p.scope_id,n.region,true)||'.'||$1::text FROM paperboat.selfhost_pool_policies p
  JOIN paperboat.selfhost_installations i ON i.id=ANY(p.installation_ids) AND i.state='active' AND i.scope_kind<>'global'
- JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id AND n.region IS NOT NULL WHERE p.capability='tunnel' AND p.mode='self-hosted-only')
+ JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id AND n.region IS NOT NULL WHERE p.capability='tunnel' AND p.mode='self-hosted-only'
+ -- a region somebody gave up, while one of its numbers is in use or held for its last owner: old addresses still name it
+ UNION SELECT (CASE WHEN c.pool LIKE '%:%' THEN paperboat.tunnel_region_label_v1(split_part(c.pool,':',1),split_part(c.pool,':',2),split_part(c.pool,':',3),true)
+  ELSE replace(c.pool,'_','-') END)||'.'||$1::text FROM paperboat.tunnel_public_ports c WHERE c.pool<>'-' AND c.pool NOT LIKE '%:')
 SELECT r.host,coalesce(s.addresses,published.desired_addresses) FROM regions r LEFT JOIN serving s ON s.host=r.host
 LEFT JOIN paperboat.edge_dns_publications published ON published.hostname=r.host AND published.owner_id LIKE 'tunnel\_region:%'
 WHERE coalesce(s.addresses,published.desired_addresses) IS NOT NULL ORDER BY r.host`, n.TunnelBaseDomain, tunnelcert.MaxDesiredAddressRecords)

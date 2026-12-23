@@ -26,6 +26,8 @@ LANGUAGE sql STABLE AS $$
    bool_or(n.state='ready' AND n.ready AND n.drain_deadline IS NULL AND n.last_heartbeat_at>now()-interval '15 seconds') IS TRUE AS online
   FROM paperboat.selfhost_pool_policies p
   JOIN paperboat.selfhost_installations i ON i.id=ANY(p.installation_ids) AND i.state='active' AND i.scope_kind<>'global'
+   -- a team's servers serve a person's workspace only while they are in the team
+   AND (p.scope_kind='team' OR paperboat.selfhost_scope_visible(i.scope_kind,i.scope_id,p.scope_id))
   JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id AND n.region IS NOT NULL
   LEFT JOIN paperboat.selfhost_regions named ON named.scope_kind=i.scope_kind AND named.scope_id=i.scope_id AND named.slug=n.region
   WHERE p.capability='tunnel' AND p.mode='self-hosted-only' AND p.scope_kind=wanted_kind AND p.scope_id=wanted_id GROUP BY n.region) r
@@ -65,6 +67,8 @@ DECLARE
  policy record;
  own boolean;
  chosen text;
+ moved boolean;
+ pools text[];
 BEGIN
  SELECT t.entry_region,CASE WHEN t.owner_team_id IS NULL THEN 'account' ELSE 'team' END AS kind,coalesce(t.owner_team_id,t.account_id) AS id
   INTO wanted FROM paperboat.tunnels t WHERE t.id=wanted_tunnel;
@@ -81,15 +85,22 @@ BEGIN
  IF chosen IS NULL THEN
   SELECT d.id INTO chosen FROM paperboat.default_tunnel_region_v1(wanted.kind,wanted.id) d;
  END IF;
- IF chosen IS DISTINCT FROM wanted.entry_region THEN
+ moved := chosen IS DISTINCT FROM wanted.entry_region;
+ IF moved THEN
   UPDATE paperboat.tunnels SET entry_region=chosen WHERE id=wanted_tunnel;
  END IF;
  IF NOT own THEN
-  RETURN ARRAY[coalesce(chosen,'-')];
- END IF;
- RETURN ARRAY(SELECT wanted.kind||':'||wanted.id||':'||coalesce(chosen,'') UNION SELECT i.scope_kind||':'||i.scope_id||':'||n.region
+  pools := ARRAY[coalesce(chosen,'-')];
+ ELSE
+  pools := ARRAY(SELECT wanted.kind||':'||wanted.id||':'||coalesce(chosen,'') UNION SELECT i.scope_kind||':'||i.scope_id||':'||n.region
   FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
-  WHERE i.id=ANY(policy.installation_ids) AND i.scope_kind<>'global' AND n.region=chosen ORDER BY 1);
+  WHERE i.id=ANY(policy.installation_ids) AND i.scope_kind<>'global' AND n.region=chosen
+   AND (wanted.kind='team' OR paperboat.selfhost_scope_visible(i.scope_kind,i.scope_id,wanted.id)) ORDER BY 1);
+ END IF;
+ IF moved THEN
+  PERFORM paperboat.move_public_ports_v1(wanted_tunnel,wanted.kind||':'||wanted.id,pools); -- all its numbers go with it, or none
+ END IF;
+ RETURN pools;
 END $$;
 -- +goose StatementEnd
 
@@ -156,7 +167,8 @@ CREATE FUNCTION paperboat.tunnel_entry_v1(wanted_tunnel text) RETURNS TABLE(id t
   EXISTS (SELECT 1 FROM paperboat.control_tunnel_nodes n WHERE n.region=t.region AND n.roles @> ARRAY['edge']::text[]
    AND n.state IN ('ready','draining') AND n.last_heartbeat_at>now()-interval '15 seconds' AND (n.drain_deadline IS NULL OR n.drain_deadline>now())
    AND CASE WHEN t.own THEN EXISTS (SELECT 1 FROM paperboat.selfhost_pool_policies p JOIN paperboat.selfhost_installations i ON i.id=ANY(p.installation_ids)
-      WHERE p.capability='tunnel' AND p.scope_kind=t.kind AND p.scope_id=t.id AND i.node_id=n.id AND i.state='active')
+      WHERE p.capability='tunnel' AND p.scope_kind=t.kind AND p.scope_id=t.id AND i.node_id=n.id AND i.state='active'
+       AND (t.kind='team' OR paperboat.selfhost_scope_visible(i.scope_kind,i.scope_id,t.id)))
      ELSE EXISTS (SELECT 1 FROM paperboat.managed_node_authority m JOIN paperboat.operator_regions o ON o.id=m.region_id AND o.enabled
       WHERE m.node_id=n.id AND m.retired_at IS NULL) END)
  FROM (SELECT x.entry_region AS region,s.kind,s.id,EXISTS (SELECT 1 FROM paperboat.selfhost_pool_policies p
@@ -260,24 +272,35 @@ END $$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
--- Claims every number of a workspace in the pools it now uses and releases it (with the hold) everywhere else; refuses
--- when another tunnel has one of them there.
-CREATE FUNCTION paperboat.reclaim_public_ports_v1(wanted_kind text, wanted_id text) RETURNS void LANGUAGE plpgsql AS $$
+-- Claims every number of a tunnel in pools and releases it (with the hold) everywhere else; refuses when another tunnel has one of
+-- them there.
+CREATE FUNCTION paperboat.move_public_ports_v1(wanted_tunnel text, wanted_owner text, pools text[]) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
- mine text[] := ARRAY(SELECT t.id FROM paperboat.tunnels t WHERE (wanted_kind='team' AND t.owner_team_id=wanted_id)
-  OR (wanted_kind='account' AND t.account_id=wanted_id AND t.owner_team_id IS NULL));
  held record;
 BEGIN
- FOR held IN SELECT DISTINCT r.public_tcp_port AS port,r.tunnel_id,t.name FROM paperboat.tunnel_routes r JOIN paperboat.tunnels t ON t.id=r.tunnel_id
-  WHERE r.tunnel_id=ANY(mine) AND r.protocol IN ('tcp','udp') AND r.desired_state <> 'deleted' ORDER BY 1 LOOP
-  IF NOT paperboat.claim_public_port_v1(held.port,held.tunnel_id,wanted_kind||':'||wanted_id,paperboat.tunnel_port_pools_v1(held.tunnel_id)) THEN
+ FOR held IN SELECT DISTINCT r.public_tcp_port AS port,t.name FROM paperboat.tunnel_routes r JOIN paperboat.tunnels t ON t.id=r.tunnel_id
+  WHERE r.tunnel_id=wanted_tunnel AND r.protocol IN ('tcp','udp') AND r.desired_state <> 'deleted' ORDER BY 1 LOOP
+  IF NOT paperboat.claim_public_port_v1(held.port,wanted_tunnel,wanted_owner,pools) THEN
    -- Shown to the user as it is (selfhost.portTaken).
    RAISE EXCEPTION 'Public port % of tunnel "%" is already used by another tunnel on the servers you are choosing. Delete that TCP or UDP route, make this change, then add the route again to get a new port.', held.port, held.name
     USING ERRCODE='23505',CONSTRAINT='tunnel_public_ports_owner';
   END IF;
  END LOOP;
- UPDATE paperboat.tunnel_public_ports claim SET released_at=now() WHERE claim.tunnel_id=ANY(mine) AND claim.released_at IS NULL
-  AND claim.pool <> ALL(paperboat.tunnel_port_pools_v1(claim.tunnel_id));
+ UPDATE paperboat.tunnel_public_ports SET released_at=now() WHERE tunnel_id=wanted_tunnel AND released_at IS NULL AND pool<>ALL(pools);
+END $$;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+-- Does it for every tunnel of a workspace, in the pools it now uses.
+CREATE FUNCTION paperboat.reclaim_public_ports_v1(wanted_kind text, wanted_id text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+ mine text;
+BEGIN
+ FOR mine IN SELECT t.id FROM paperboat.tunnels t WHERE ((wanted_kind='team' AND t.owner_team_id=wanted_id)
+   OR (wanted_kind='account' AND t.account_id=wanted_id AND t.owner_team_id IS NULL))
+  AND EXISTS (SELECT 1 FROM paperboat.tunnel_public_ports c WHERE c.tunnel_id=t.id AND c.released_at IS NULL) ORDER BY t.id LOOP
+  PERFORM paperboat.move_public_ports_v1(mine,wanted_kind||':'||wanted_id,paperboat.tunnel_port_pools_v1(mine));
+ END LOOP;
 END $$;
 -- +goose StatementEnd
 
