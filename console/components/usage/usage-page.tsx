@@ -1,6 +1,5 @@
 "use client"
 
-import { ArrowDownIcon, ArrowUpIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { trafficBreakdown, useWorkspace, type Machine, type TrafficSource, type Usage } from "@/lib/api"
 import { loadState } from "@/lib/load-state"
@@ -168,14 +167,9 @@ function Loaded({
             <span className="text-xs font-medium text-muted-foreground">Total</span>
             <Figure>{formatBytes(total)}</Figure>
             <span className="flex gap-4 text-xs text-muted-foreground">
-              <span className="flex items-center gap-1">
-                <ArrowUpIcon className="size-3" />
-                {formatBytes(upload)}
-              </span>
-              <span className="flex items-center gap-1">
-                <ArrowDownIcon className="size-3" />
-                {formatBytes(download)}
-              </span>
+              {/* Download is what others get from the machines, so it is what they sent. */}
+              <span>Sent {formatBytes(download)}</span>
+              <span>Received {formatBytes(upload)}</span>
             </span>
           </div>
           <dl className="flex flex-wrap gap-x-6 gap-y-3">
