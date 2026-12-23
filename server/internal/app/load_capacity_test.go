@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -54,8 +55,10 @@ type capacityCall struct {
 	count, failed int
 	bytes         int64
 	took          []time.Duration
-	example       string
+	failures      map[string]int // by status and error code
 }
+
+var capacityErrorCode = regexp.MustCompile(`"code":"[a-z_]+"`)
 
 type capacity struct {
 	base   string
@@ -97,9 +100,14 @@ func (c *capacity) do(ctx context.Context, name, method, path string, body []byt
 	call.took = append(call.took, time.Since(started))
 	if status == 0 || status >= 400 {
 		call.failed++
-		if call.example == "" {
-			call.example = fmt.Sprintf("%d %v %.300s", status, err, raw)
+		code := capacityErrorCode.FindString(string(raw))
+		if err != nil { // without the address, which names a port
+			code = err.Error()[strings.LastIndex(err.Error(), ": ")+1:]
 		}
+		if call.failures == nil {
+			call.failures = map[string]int{}
+		}
+		call.failures[strconv.Itoa(status)+" "+code]++
 	}
 	return status, raw
 }
@@ -522,6 +530,7 @@ func TestCapacityRun(t *testing.T) {
 			t.Error(err)
 		}
 		pg, srv, at := cgroupCores(t, postgres), cgroupCores(t, server), time.Now()
+		host, own, throttled := hostSeconds(t), processSeconds(t, "self"), throttledSeconds(t, postgres)
 		wal := queryInt(t, store, `SELECT (pg_current_wal_lsn()-'0/0')::bigint`)
 		peak, busyPeak := int64(0), int64(0)
 		stop := make(chan struct{})
@@ -539,6 +548,18 @@ func TestCapacityRun(t *testing.T) {
 				}
 			}
 		})
+		waits := map[string]int{}
+		samples := 0
+		sampler.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				case <-time.After(100 * time.Millisecond):
+				}
+				samples += sampleWaits(store, waits)
+			}
+		})
 		if during != nil {
 			during()
 		}
@@ -549,6 +570,12 @@ func TestCapacityRun(t *testing.T) {
 		c.report(t, name, elapsed, (cgroupCores(t, postgres)-pg)/elapsed.Seconds(), (cgroupCores(t, server)-srv)/elapsed.Seconds(), machines)
 		t.Logf("CAPACITY %s: database connections peak %d (%d busy, this test's own included), WAL %.0f KB/s, memory server %s, postgres %s",
 			name, peak, busyPeak, float64(queryInt(t, store, `SELECT (pg_current_wal_lsn()-'0/0')::bigint`)-wal)/1024/elapsed.Seconds(), capacityMemory(server), capacityMemory(postgres))
+		t.Logf("CAPACITY %s: whole test machine %.2f cores, the simulated machines %.2f; postgres held back by its CPU limit %.0f ms/s", name, (hostSeconds(t)-host)/elapsed.Seconds(),
+			(processSeconds(t, "self")-own)/elapsed.Seconds(), (throttledSeconds(t, postgres)-throttled)/elapsed.Seconds()*1000)
+		// What the server's connections were doing, on average over the samples.
+		for _, what := range slices.SortedFunc(maps.Keys(waits), func(a, b string) int { return waits[b] - waits[a] })[:min(40, len(waits))] {
+			t.Logf("WAITS %s: %.2f connections  %s", name, float64(waits[what])/float64(max(samples, 1)), what)
+		}
 		t.Logf("CAPACITY %s: statements took %d ms of database time per second", name, queryInt(t, store, `SELECT round(sum(total_exec_time)/$1)::bigint FROM public.pg_stat_statements`, elapsed.Seconds()))
 		c.walReport(t, store, name, postgres, wal, elapsed)
 		// The database is what runs out first: its costliest statements of this phase, per second.
@@ -685,6 +712,53 @@ func (c *capacity) walReport(t *testing.T, store *db.DB, name, postgres string, 
 	t.Logf("CAPACITY %s: WAL sample %s %v", name, strings.TrimSpace(string(out)), err)
 }
 
+// sampleWaits counts what each connection of the server does now: its state, what it waits for (for a lock, the table of the
+// row and who holds it) and its statement. It returns 1 for a sample taken.
+func sampleWaits(store *db.DB, waits map[string]int) int {
+	rows, err := store.SQL().Query(`SELECT concat_ws(' | ',a.state,coalesce(a.wait_event_type||' '||a.wait_event,'on CPU'),
+ (SELECT 'row of '||string_agg(DISTINCT l.relation::regclass::text,',') FROM pg_locks l WHERE l.pid=a.pid AND l.locktype='tuple' AND a.wait_event_type='Lock'),
+ left(regexp_replace(a.query,'\s+',' ','g'),90),
+ CASE WHEN a.wait_event_type='Lock' THEN 'held by '||(SELECT concat_ws(' ',b.state,coalesce(b.wait_event_type||' '||b.wait_event,'on CPU'),left(regexp_replace(b.query,'\s+',' ','g'),60)) FROM pg_stat_activity b WHERE b.pid=(pg_blocking_pids(a.pid))[1]) END)
+ FROM pg_stat_activity a WHERE a.datname=current_database() AND a.backend_type='client backend' AND a.state<>'idle' AND a.application_name IS DISTINCT FROM 'capacity'`)
+	if err != nil {
+		return 0
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var what string
+		if rows.Scan(&what) == nil {
+			waits[what]++
+		}
+	}
+	return 1
+}
+
+// hostSeconds is the CPU time the whole test machine has used: database, server and simulated machines share it.
+func hostSeconds(t *testing.T) float64 {
+	raw, err := os.ReadFile("/proc/stat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	line, _, _ := strings.Cut(string(raw), "\n")
+	ticks := 0.0
+	for i, field := range strings.Fields(line)[1:9] {
+		if value, _ := strconv.ParseFloat(field, 64); i != 3 && i != 4 { // idle, iowait
+			ticks += value
+		}
+	}
+	return ticks / 100
+}
+
+// throttledSeconds is how long the container was stopped because it had used its CPU limit.
+func throttledSeconds(t *testing.T, container string) float64 {
+	out, err := exec.Command("docker", "exec", container, "awk", "/^throttled_usec/{print $2}", "/sys/fs/cgroup/cpu.stat").Output()
+	if err != nil {
+		t.Fatalf("read %s cpu.stat: %v", container, err)
+	}
+	usec, _ := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
+	return usec / 1e6
+}
+
 func queryInt(t *testing.T, store *db.DB, query string, args ...any) (n int64) {
 	if err := store.SQL().QueryRow(query, args...).Scan(&n); err != nil {
 		t.Error(err)
@@ -702,8 +776,8 @@ func (c *capacity) report(t *testing.T, name string, elapsed time.Duration, post
 		slices.Sort(call.took)
 		line := fmt.Sprintf("  %-28s %7.1f/s  p50 %6.0f ms  p99 %6.0f ms  %8.0f KB/s  failed %d", path, float64(call.count)/elapsed.Seconds(),
 			call.took[len(call.took)/2].Seconds()*1000, call.took[len(call.took)*99/100].Seconds()*1000, float64(call.bytes)/1024/elapsed.Seconds(), call.failed)
-		if call.example != "" {
-			line += "  first: " + call.example
+		if call.failed > 0 {
+			line += fmt.Sprintf(" %v", call.failures)
 		}
 		lines = append(lines, line)
 	}
