@@ -101,7 +101,10 @@ func TestTeamTopicAnswersTheWaitsOfItsMembersOnPostgres(t *testing.T) {
 	// The update state of a team's machine is one row for the team too, and only the console hears it.
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,owner_team_id)
 VALUES($1,$2,$1,'linux','amd64','/w','online','occupied',true,$1)`, team, f.other)
-	member = read()
+	eventually(t, "the hub to hear of the machine", func() bool { // a machine's generations come from memory until then
+		member = read()
+		return maps.Equal(member.machine, member.app)
+	})
 	if m, a, c := answered(member, time.Second, []string{account, teamKey}, func() {
 		if err := PublishMachineUpdate(ctx, f.database.Pool(), team); err != nil {
 			t.Fatal(err)
@@ -116,7 +119,7 @@ VALUES($1,$2,$1,'linux','amd64','/w','online','occupied',true,$1)`, team, f.othe
 	}
 	exec(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, team, f.mine)
 	var left seen
-	eventually(t, "the hub to hear of the leave", func() bool { // a machine's generations come from memory until then
+	eventually(t, "the hub to hear of the leave", func() bool {
 		left = read()
 		return maps.Equal(left.machine, left.app)
 	})
