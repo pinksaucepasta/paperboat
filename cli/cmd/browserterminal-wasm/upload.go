@@ -6,7 +6,7 @@ const (
 	uploadFrameBytes = 64 << 10 // one input frame of a file; typing waits for at most this much of it here
 	uploadReadBytes  = 1 << 20  // one read of the chosen file
 
-	uploadWindowStart = 512 << 10
+	uploadWindowStart = 128 << 10
 	uploadWindowMin   = 128 << 10
 	uploadWindowMax   = 16 << 20
 	// uploadQueueTarget is the delay an upload may add on the way to the machine. Typing shares that way, so this is
@@ -35,7 +35,8 @@ type uploadPace struct {
 	roundEnd int64         // the round ends when the machine has this offset
 	total    time.Duration // of the round trips of this round, and how many
 	trips    int
-	full     bool // the window held the sender back in this round
+	least    time.Duration // the shortest of them
+	full     bool          // the window held the sender back in this round
 	sent     []uploadFrame
 }
 
@@ -63,7 +64,11 @@ func (p *uploadPace) sending(end int64, now time.Time) {
 func (p *uploadPace) received(offset, sent int64, now time.Time) {
 	arrived := 0
 	for arrived < len(p.sent) && p.sent[arrived].end <= offset {
-		p.total += max(now.Sub(p.sent[arrived].at), time.Millisecond)
+		trip := max(now.Sub(p.sent[arrived].at), time.Millisecond)
+		if p.trips == 0 || trip < p.least {
+			p.least = trip
+		}
+		p.total += trip
 		p.trips++
 		arrived++
 	}
@@ -77,8 +82,8 @@ func (p *uploadPace) received(offset, sent int64, now time.Time) {
 		if p.probing--; p.probing == 1 {
 			p.base, p.baseAt, p.window = rtt, now, p.resume
 		}
-	case p.base == 0 || rtt <= p.base:
-		p.base, p.baseAt = rtt, now
+	case p.base == 0 || p.least <= p.base:
+		p.base, p.baseAt = p.least, now
 	case rtt <= p.base+uploadQueueTarget/4:
 		p.baseAt = now
 	case now.Sub(p.baseAt) > uploadBaseAge:

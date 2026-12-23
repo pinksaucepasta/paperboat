@@ -91,7 +91,7 @@ func TestUploadPaceMeasuresALongerLineAgain(t *testing.T) {
 func TestUploadPaceOpensAFarLine(t *testing.T) {
 	p, now, end := &uploadPace{}, time.Unix(1000, 0), int64(0)
 	p.begin(0)
-	for round := range 5 {
+	for round := range 7 {
 		end += p.window
 		p.full = true
 		p.sending(end, now)
@@ -102,6 +102,6 @@ func TestUploadPaceOpensAFarLine(t *testing.T) {
 		p.received(end, end, now)
 	}
 	if p.window != uploadWindowMax {
-		t.Fatalf("a window of %d KiB after five round trips, want %d KiB", p.window>>10, uploadWindowMax>>10)
+		t.Fatalf("a window of %d KiB after seven round trips, want %d KiB", p.window>>10, uploadWindowMax>>10)
 	}
 }
