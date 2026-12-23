@@ -332,7 +332,8 @@ func NewRouter(opts Options) http.Handler {
 			// so the handler verifies its exact machine proof before constructing the
 			// host actor.
 			machine := func(next http.Handler) http.Handler { return tunnelMachineAuth(opts.Auth, opts.DeviceAuth, next) }
-			mux.Handle("POST /v1/tunnels", machine(tunnelCreate(opts.Tunnels, opts.Enrollment)))
+			addressLimiter := ratelimit.New(opts.Config.RateLimits.TunnelAddressPerMinute, opts.Config.RateLimits.TunnelAddressBurst, opts.Config.RateLimits.MaxClients)
+			mux.Handle("POST /v1/tunnels", machine(tunnelCreate(opts.Tunnels, opts.Enrollment, addressLimiter)))
 			if opts.MachineTunnels != nil {
 				// The console asks one of the person's machines to create the tunnel; the machine does it with its own proof.
 				allowed := func(ctx context.Context, account string) (workspace.Scope, bool, error) {
@@ -361,8 +362,8 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("DELETE /v1/domains/{domain_id}", domainWrite("remove"))
 			}
 			mux.Handle("GET /v1/tunnels/{tunnel_id}", tunnelRead(tunnelGet(opts.Tunnels)))
-			addressLimiter := ratelimit.New(opts.Config.RateLimits.TunnelAddressPerMinute, opts.Config.RateLimits.TunnelAddressBurst, opts.Config.RateLimits.MaxClients)
 			mux.Handle("PATCH /v1/tunnels/{tunnel_id}", machine(tunnelPatch(opts.Tunnels, opts.Enrollment, addressLimiter)))
+			mux.Handle("GET /v1/tunnels/subdomain-availability", tunnelWrite(requireWorkspaceSelection(opts.Workspaces, tunnelSubdomainAvailability(opts.Tunnels, addressLimiter))))
 			mux.Handle("GET /v1/tunnels/{tunnel_id}/subdomain-availability", tunnelWrite(tunnelSubdomainAvailability(opts.Tunnels, addressLimiter)))
 			mux.Handle("DELETE /v1/tunnels/{tunnel_id}", machine(tunnelDelete(opts.Tunnels, opts.Enrollment)))
 			mux.Handle("POST /v1/tunnels/{tunnel_id}/pause", machine(tunnelPause(opts.Tunnels, opts.Enrollment)))

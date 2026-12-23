@@ -114,7 +114,23 @@ func validateCreateRecord(input CreateRecord) error {
 	if input.AccessMode != AccessPublic && input.Origin.Scheme == "udp" {
 		return fmt.Errorf("%w: a UDP tunnel is public; create it with public access", ErrInvalidInput)
 	}
+	if input.UDPOrigin != nil {
+		if input.UDPOrigin.Scheme != "udp" || input.Origin.Scheme != "tcp" || input.AccessMode != AccessPublic {
+			return fmt.Errorf("%w: udp_origin adds a UDP service to a public TCP tunnel", ErrInvalidInput)
+		}
+		if err := validateOrigin(*input.UDPOrigin); err != nil {
+			return err
+		}
+	}
 	return validateOrigin(input.Origin)
+}
+
+// origins are the services a new tunnel starts with.
+func (input CreateRecord) origins() []OriginRequest {
+	if input.UDPOrigin == nil {
+		return []OriginRequest{input.Origin}
+	}
+	return []OriginRequest{input.Origin, *input.UDPOrigin}
 }
 
 func validAccessMode(value string) bool {

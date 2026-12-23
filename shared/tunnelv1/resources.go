@@ -47,6 +47,8 @@ type Tunnel struct {
 	// responses only, absent for a tunnel without routes.
 	Target     *Target `json:"target,omitempty"`
 	RouteCount int     `json:"route_count,omitempty"`
+	// Protocols are what all its routes serve, sorted: http, tcp, tls and udp. With Target.
+	Protocols []string `json:"protocols,omitempty"`
 }
 
 // Target is a service on a machine: "http" and "127.0.0.1:3000".

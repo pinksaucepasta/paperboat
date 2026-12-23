@@ -66,8 +66,9 @@ type ViewFacts struct {
 
 // RouteTarget is where a tunnel's first route leads on its machine, and how many routes the tunnel has.
 type RouteTarget struct {
-	Target tunnelshared.Target
-	Routes int
+	Target    tunnelshared.Target
+	Routes    int
+	Protocols []string // of all its routes, sorted: http, tcp, tls, udp
 }
 
 // TunnelRepository is the narrow persistence boundary used by the lifecycle
@@ -84,6 +85,7 @@ type TunnelRepository interface {
 	// CheckAddress says what the tunnel's address would be with this label (under the base domain of its stored
 	// endpoint, not the masked one a self-hosted workspace shows) and whether it could take it.
 	CheckAddress(ctx context.Context, accountID, tunnelID, label string) (AddressCheck, error)
+	CheckNewAddress(ctx context.Context, accountID, host string) (AddressCheck, error)
 	SettleAddressMoves(ctx context.Context, input AddressSettleRecord) error
 	// ViewFacts returns, per tunnel id of the account, the address change, whether the Free plan's browser gate applies, the teams it is attached to and where it leads.
 	ViewFacts(ctx context.Context, accountID string, tunnelIDs []string) (ViewFacts, error)
@@ -103,6 +105,8 @@ type CreateRecord struct {
 	Name                string
 	AccessMode          string
 	Origin              OriginRequest
+	UDPOrigin           *OriginRequest // a second route, next to a public TCP one
+	ChosenAddress       bool           // StableEndpoint is the label its creator typed, not a random one
 	ExpiresAt           sql.NullTime
 	IdempotencyKey      string
 	RequestHash         [sha256.Size]byte
@@ -421,11 +425,18 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 		if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, planlimits.Publications); err != nil {
 			return err
 		}
-		if err := checkAbusedService(input.Origin.Scheme, input.Origin.Address, input.Origin.AcknowledgeAbuseRisk); err != nil {
-			return err
+		for _, origin := range input.origins() {
+			if err := checkAbusedService(origin.Scheme, origin.Address, origin.AcknowledgeAbuseRisk); err != nil {
+				return err
+			}
+			if input.AccessMode == AccessPublic {
+				if err := checkPublicPortLimit(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, origin.Scheme); err != nil {
+					return err
+				}
+			}
 		}
-		if input.AccessMode == AccessPublic {
-			if err := checkPublicPortLimit(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, input.Origin.Scheme); err != nil {
+		if input.ChosenAddress {
+			if err := checkChosenAddressTx(ctx, tx, input.AccountID, ws.TeamID, input.StableEndpoint); err != nil {
 				return err
 			}
 		}
@@ -455,7 +466,15 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 				return err
 			}
 		}
-		if err := createInitialConfigGeneration(ctx, queries, input, tunnel, route, now); err != nil {
+		routes := []dbsqlc.TunnelRoute{route}
+		if input.UDPOrigin != nil {
+			udp, err := createSecondRoute(ctx, queries, input, tunnel, now)
+			if err != nil {
+				return err
+			}
+			routes = append(routes, udp)
+		}
+		if err := createInitialConfigGeneration(ctx, queries, input, tunnel, routes, now); err != nil {
 			return err
 		}
 		if err := syncEngine(ctx, tx, tunnel); err != nil {
@@ -985,13 +1004,29 @@ func createInitialRoute(ctx context.Context, queries *dbsqlc.Queries, input Crea
 	})
 }
 
+// createSecondRoute adds the UDP route of a TCP and UDP tunnel. It gets the TCP route's port number, which is this tunnel's.
+func createSecondRoute(ctx context.Context, queries *dbsqlc.Queries, input CreateRecord, tunnel dbsqlc.Tunnel, now time.Time) (dbsqlc.TunnelRoute, error) {
+	listener, err := input.NewID("listener")
+	if err != nil {
+		return dbsqlc.TunnelRoute{}, err
+	}
+	route, err := queries.CreateTunnelRouteV1(ctx, createRouteParams(RouteRecord{RouteID: "rte_" + tunnel.ID + "_udp", TunnelID: tunnel.ID, Name: "udp", Protocol: "udp",
+		MatchType: "managed", Hostname: nullableString(strings.TrimPrefix(tunnel.StableEndpoint, "https://")), Priority: 100,
+		Origin: RouteOriginRequest{Scheme: "udp", Address: input.UDPOrigin.Address}, ConnectTimeoutMS: 10000, IdleTimeoutMS: udpIdleTimeoutMS,
+		ActorID: input.ActorID, Now: now, PublicTCPListenerID: listener, PublicTCPPortMin: input.PublicTCPPortMin, PublicTCPPortMax: input.PublicTCPPortMax}))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return route, ErrPublicListenerCapacity
+	}
+	return route, translate(err)
+}
+
 const configGenerationRetention = 90 * 24 * time.Hour
 
 // createInitialConfigGeneration commits the first complete desired-state
-// snapshot with the tunnel and route. It remains pending until a connector
+// snapshot with the tunnel and its routes. It remains pending until a connector
 // validates/applies it, so API persistence never masquerades as readiness.
-func createInitialConfigGeneration(ctx context.Context, queries *dbsqlc.Queries, input CreateRecord, tunnel dbsqlc.Tunnel, route dbsqlc.TunnelRoute, now time.Time) error {
-	snapshot, err := initialConfigSnapshot(tunnel, route)
+func createInitialConfigGeneration(ctx context.Context, queries *dbsqlc.Queries, input CreateRecord, tunnel dbsqlc.Tunnel, routes []dbsqlc.TunnelRoute, now time.Time) error {
+	snapshot, err := resourceConfigSnapshot(tunnel, routes)
 	if err != nil {
 		return err
 	}
@@ -1002,25 +1037,6 @@ func createInitialConfigGeneration(ctx context.Context, queries *dbsqlc.Queries,
 		RetainedUntil: now.Add(configGenerationRetention),
 	})
 	return translate(err)
-}
-
-func initialConfigSnapshot(tunnel dbsqlc.Tunnel, route dbsqlc.TunnelRoute) ([]byte, error) {
-	var expiresAt *time.Time
-	if tunnel.ExpiresAt.Valid {
-		value := tunnel.ExpiresAt.Time.UTC()
-		expiresAt = &value
-	}
-	snapshot := connectorprotocol.ConfigSnapshot{
-		Schema: Schema, Kind: "tunnel_config_snapshot", TunnelID: tunnel.ID, Generation: uint64(tunnel.Generation),
-		Name: tunnel.Name, DesiredState: tunnel.DesiredState, AccessMode: tunnel.AccessMode, StableEndpointID: tunnel.StableEndpointID, StableEndpoint: tunnel.StableEndpoint,
-		ExpiresAt: expiresAt,
-		Routes:    []connectorprotocol.ConfigRoute{snapshotRoute(route)},
-	}
-	encoded, err := json.Marshal(snapshot)
-	if err != nil {
-		return nil, fmt.Errorf("encode initial tunnel configuration: %w", err)
-	}
-	return canonicalConfigSnapshot(encoded, tunnel.ID, uint64(tunnel.Generation))
 }
 
 // canonicalConfigSnapshot mirrors connectorprotocol's compact JSON hashing

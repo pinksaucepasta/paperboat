@@ -134,6 +134,11 @@ func (f *fakeTunnelRepository) CheckAddress(_ context.Context, _, _, label strin
 	return AddressCheck{Host: host, Current: "https://"+host == f.tunnel.StableEndpoint, Free: !f.addressTaken, SelfHosted: f.addressSelfHost}, f.addressErr
 }
 
+func (f *fakeTunnelRepository) CheckNewAddress(_ context.Context, _, host string) (AddressCheck, error) {
+	f.checkedLabel = host
+	return AddressCheck{Host: host, Free: !f.addressTaken, SelfHosted: f.addressSelfHost}, f.addressErr
+}
+
 func (f *fakeTunnelRepository) Transition(_ context.Context, input StateRecord) (MutationRecord, error) {
 	f.transition = input
 	if f.transitionErr != nil {

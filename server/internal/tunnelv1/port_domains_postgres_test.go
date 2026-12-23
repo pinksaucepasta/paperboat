@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -96,6 +97,11 @@ func TestPortTunnelOnOwnDomainOnPostgres(t *testing.T) {
 			t.Errorf("%s at a name in use: %v", what, err)
 		}
 	}
+	// The name's own DNS record is looked for at once, not an hour later.
+	var due bool
+	if err := f.database.SQL().QueryRowContext(ctx, `SELECT dns_next_check_at<=$2 FROM paperboat.workspace_domains WHERE hostname=$1`, base, f.now).Scan(&due); err != nil || !due {
+		t.Fatalf("DNS check due = %v, %v", due, err)
+	}
 	// Past every check in Go, PostgreSQL refuses the other account by itself.
 	if _, err := f.database.SQL().ExecContext(ctx, `INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,
  certificate_strategy,certificate_state,workspace_domain_id,port_only) SELECT $1,$2,r.tunnel_id,r.id,$3,'exact',$1,$3,'none','not_applicable',wd.id,true
@@ -124,6 +130,55 @@ func TestPortTunnelOnOwnDomainOnPostgres(t *testing.T) {
 	}
 	if got := endpoint(owner, tcp); !strings.HasSuffix(got, fmt.Sprintf(".tunnels.example.test:%d", number)) {
 		t.Fatalf("address on a lapsed domain = %q", got)
+	}
+}
+
+// A game server that speaks TCP and UDP is one tunnel: one address, one port number, both made or neither.
+func TestTCPAndUDPTunnelOnPostgres(t *testing.T) {
+	f := newTRK07PostgresFixture(t)
+	ctx := context.Background()
+	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	t.Cleanup(grantProPlan(t, f.database, account))
+	label := "game-" + strings.ReplaceAll(strings.ToLower(f.suffix), "_", "-")
+	create := func(id, label, udp string) error {
+		key := id + "_" + f.suffix
+		_, err := f.repository.Create(ctx, CreateRecord{OperationID: "op_" + key, TunnelID: key, StableEndpointID: testutil.EndpointID(key), StableEndpoint: "https://" + label + ".tunnels.example.test", ChosenAddress: true,
+			AccountID: account, Name: strings.ReplaceAll(key, "_", "-"), AccessMode: AccessPublic, Origin: OriginRequest{Scheme: "tcp", Address: "127.0.0.1:25565"}, UDPOrigin: &OriginRequest{Scheme: "udp", Address: udp},
+			IdempotencyKey: key, RequestHash: sha256.Sum256([]byte(key)), ActorID: account, AuditActorID: host, ActorType: "host", HostID: host,
+			RequestID: "req_" + key, CorrelationID: "corr_" + key, SourceMachineID: host, AuditEventID: "aud_" + key,
+			NewID: func(prefix string) (string, error) { return prefix + "_" + key, nil }, PublicTCPPortMin: 28100, PublicTCPPortMax: 28160})
+		return err
+	}
+	if err := create("tun_game", label, "127.0.0.1:25565"); err != nil {
+		t.Fatal(err)
+	}
+	game := "tun_game_" + f.suffix
+	var routes, ports, number int
+	if err := f.database.SQL().QueryRowContext(ctx, `SELECT count(*),count(DISTINCT public_tcp_port),min(public_tcp_port) FROM paperboat.tunnel_routes WHERE tunnel_id=$1`, game).Scan(&routes, &ports, &number); err != nil || routes != 2 || ports != 1 {
+		t.Fatalf("%d routes on %d port numbers, %v", routes, ports, err)
+	}
+	row, err := f.repository.Get(ctx, account, game)
+	if want := fmt.Sprintf("%s.tunnels.example.test:%d", label, number); err != nil || row.StableEndpoint != want {
+		t.Fatalf("address = %q, want %q (%v)", row.StableEndpoint, want, err)
+	}
+	if facts, err := f.repository.ViewFacts(ctx, account, []string{game}); err != nil || !slices.Equal(facts.Targets[game].Protocols, []string{"tcp", "udp"}) {
+		t.Fatalf("protocols = %v, %v", facts.Targets[game].Protocols, err)
+	}
+	if err := create("tun_taken", label, "127.0.0.1:25565"); !errors.Is(err, ErrSubdomainTaken) {
+		t.Errorf("a name in use: %v", err)
+	}
+	// The UDP half is refused (a service often abused, not confirmed): no TCP half stays.
+	if err := create("tun_half", label+"-2", "127.0.0.1:53"); !errors.Is(err, ErrAbusedService) {
+		t.Errorf("an abused UDP service: %v", err)
+	}
+	if err := f.database.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.tunnels WHERE id=$1`, "tun_half_"+f.suffix).Scan(&routes); err != nil || routes != 0 {
+		t.Errorf("%d tunnels left half made, %v", routes, err)
+	}
+	if check, err := f.repository.CheckNewAddress(ctx, account, label+".tunnels.example.test"); err != nil || check.Free {
+		t.Errorf("a name in use is free: %+v, %v", check, err)
+	}
+	if check, err := f.repository.CheckNewAddress(ctx, account, label+"-2.tunnels.example.test"); err != nil || !check.Free {
+		t.Errorf("a free name is taken: %+v, %v", check, err)
 	}
 }
 

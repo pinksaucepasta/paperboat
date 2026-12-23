@@ -348,8 +348,8 @@ never replaces exact-resource authorization, revocation or readiness.
 - `GET /v1/publications` (`workspace`, `q`, `state=live|paused|ended`, `owner`, `machine_id`, `cursor`,
   `limit`) returns the workspace's tunnels and previews together, told apart by `kind`. Each row is exactly what
   `GET /v1/tunnels` or `GET /v1/previews` returns to the same person, and needs both `tunnels:read` and `previews:read`.
-  What runs comes first, newest first, then paused and expired tunnels; ended previews are listed only with
-  `state=ended`. `counts` says how many are live, paused and ended under the other filters.
+  What runs comes first, newest first, then paused tunnels; ended previews and tunnels past their time limit are listed
+  only with `state=ended`. `counts` says how many are live, paused and ended under the other filters.
 
 ### Preview Leases
 

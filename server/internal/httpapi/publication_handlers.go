@@ -24,10 +24,9 @@ import (
 type publicationGroup struct{ tunnels, previews string }
 
 var (
-	livePublications    = publicationGroup{"live", "active"}
-	pausedPublications  = publicationGroup{tunnelv1.DesiredPaused, ""}
-	endedPublications   = publicationGroup{"expired", "ended"}
-	stoppedPublications = publicationGroup{"stopped", ""} // paused or expired: ended previews are listed only when asked for
+	livePublications   = publicationGroup{"live", "active"}
+	pausedPublications = publicationGroup{tunnelv1.DesiredPaused, ""}
+	endedPublications  = publicationGroup{"expired", "ended"} // listed only when asked for
 )
 
 // publicationGroups is what a list with this state goes through, in order: what runs comes first.
@@ -40,7 +39,7 @@ func publicationGroups(state string) []publicationGroup {
 	case "ended":
 		return []publicationGroup{endedPublications}
 	default:
-		return []publicationGroup{livePublications, stoppedPublications}
+		return []publicationGroup{livePublications, pausedPublications}
 	}
 }
 

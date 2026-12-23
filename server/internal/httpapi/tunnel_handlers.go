@@ -26,7 +26,7 @@ const maxTunnelRequest = 1 << 20
 // tunnelCreate is intentionally separate from the ordinary account handlers.
 // The only source of HostID is a successful signed machine proof. No body or
 // caller-supplied host header is inspected for ownership.
-func tunnelCreate(service tunnelv1.API, identities machineRequestVerifier) http.HandlerFunc {
+func tunnelCreate(service tunnelv1.API, identities machineRequestVerifier, addressLimiter *ratelimit.Limiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, ok := readTunnelRequestBody(w, r)
 		if !ok {
@@ -70,6 +70,12 @@ func tunnelCreate(service tunnelv1.API, identities machineRequestVerifier) http.
 		}
 		r = bound
 		input := document.request()
+		if input.Subdomain != "" { // a refusal says that the name is taken, as an address change does
+			if ok, wait := addressLimiter.Allow("tunnel-address:" + request.Actor.AccountID); !ok {
+				writeRateLimited(w, r, wait)
+				return
+			}
+		}
 		input.MutationInput = tunnelv1.MutationInput{IdempotencyKey: idempotencyKey, RequestHash: hash}
 		result, err := service.CreateTunnel(r.Context(), request, input)
 		if err != nil {
@@ -272,8 +278,9 @@ func tunnelPatch(service tunnelv1.API, identities machineRequestVerifier, addres
 	}
 }
 
-// tunnelSubdomainAvailability tells the owner whether the tunnel could take ?subdomain= as its address; a per-account
-// limiter (the address changes' rates) bounds it, since it answers which public names are taken.
+// tunnelSubdomainAvailability tells the owner whether the tunnel in the path, or a new one without, could take ?subdomain=
+// as its address; a per-account limiter (the address changes' rates) bounds it, since it answers which public names are
+// taken.
 func tunnelSubdomainAvailability(service tunnelv1.API, addressLimiter *ratelimit.Limiter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		request, ok := tunnelRequestFromHTTP(w, r)
@@ -285,7 +292,8 @@ func tunnelSubdomainAvailability(service tunnelv1.API, addressLimiter *ratelimit
 			writeRateLimited(w, r, wait)
 			return
 		}
-		value, err := service.CheckSubdomain(r.Context(), request, tunnelIDFromPath(r), r.URL.Query().Get("subdomain"))
+		query := r.URL.Query()
+		value, err := service.CheckSubdomain(r.Context(), request, tunnelIDFromPath(r), query.Get("subdomain"), query.Get("protocol"))
 		if err != nil {
 			writeTunnelError(w, r, err)
 			return
@@ -379,17 +387,26 @@ func tunnelStatus(service tunnelv1.API) http.HandlerFunc {
 }
 
 type tunnelCreateDocument struct {
-	Workspace  *string              `json:"workspace,omitempty"`
-	Name       string               `json:"name"`
-	AccessMode string               `json:"access_mode"`
-	Origin     tunnelOriginDocument `json:"origin"`
-	ExpiresAt  *time.Time           `json:"expires_at"`
+	Workspace  *string               `json:"workspace,omitempty"`
+	Name       string                `json:"name"`
+	Subdomain  string                `json:"subdomain,omitempty"`
+	AccessMode string                `json:"access_mode"`
+	Origin     tunnelOriginDocument  `json:"origin"`
+	UDPOrigin  *tunnelOriginDocument `json:"udp_origin,omitempty"`
+	ExpiresAt  *time.Time            `json:"expires_at"`
 }
 
 func (d tunnelCreateDocument) request() tunnelv1.CreateTunnelRequest {
-	return tunnelv1.CreateTunnelRequest{Name: d.Name, AccessMode: d.AccessMode, ExpiresAt: d.ExpiresAt, Origin: tunnelv1.OriginRequest{
-		Scheme: d.Origin.Scheme, Address: d.Origin.Address, PreserveHost: d.Origin.PreserveHost, HostOverride: d.Origin.HostOverride, AcknowledgeAbuseRisk: d.Origin.Acknowledge,
-	}}
+	input := tunnelv1.CreateTunnelRequest{Name: d.Name, Subdomain: d.Subdomain, AccessMode: d.AccessMode, ExpiresAt: d.ExpiresAt, Origin: d.Origin.request()}
+	if d.UDPOrigin != nil {
+		udp := d.UDPOrigin.request()
+		input.UDPOrigin = &udp
+	}
+	return input
+}
+
+func (d tunnelOriginDocument) request() tunnelv1.OriginRequest {
+	return tunnelv1.OriginRequest{Scheme: d.Scheme, Address: d.Address, PreserveHost: d.PreserveHost, HostOverride: d.HostOverride, AcknowledgeAbuseRisk: d.Acknowledge}
 }
 
 type tunnelOriginDocument struct {

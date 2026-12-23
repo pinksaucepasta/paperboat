@@ -21,6 +21,9 @@ const (
 	RecordNotChecked   = "not_checked" // optional record nothing uses (the apex without a root-domain tunnel/preview)
 )
 
+// portRouting is the purpose of the record of one name with a TCP or UDP port.
+const portRouting = "port_routing"
+
 // DNS health of a whole domain over its required records: wrong_address outranks missing outranks checking.
 const (
 	HealthHealthy      = "healthy"
@@ -161,6 +164,7 @@ func applyStatus(row dbsqlc.WorkspaceDomain, records []Record, observedLines []s
 			expected[r.Name][w] = true
 		}
 	}
+	wildcard := expected["*."+row.Hostname]
 	for i := range records {
 		r := &records[i]
 		r.ObservedValues = []string{}
@@ -176,7 +180,11 @@ func applyStatus(row dbsqlc.WorkspaceDomain, records []Record, observedLines []s
 		case o == nil || o.unavailable || pending[i]:
 			r.Status = RecordPending
 		default:
-			r.Status = routingStatus(o.values, expected[r.Name], wants[i])
+			values := o.values
+			if r.Purpose == portRouting { // the domain's wildcard answers for the name until its own record exists
+				values = slices.DeleteFunc(slices.Clone(values), func(v string) bool { return wildcard[v] })
+			}
+			r.Status = routingStatus(values, expected[r.Name], wants[i])
 			// An AAAA record left from an earlier host sends IPv6 visitors there, however right the A record is. A missing
 			// one is fine: those visitors come over IPv4.
 			o6, target6 := observed[r.Name+" AAAA"], observed[r.Value+" AAAA"]

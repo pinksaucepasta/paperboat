@@ -884,6 +884,7 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		return ResourceMutationRecord{}, err
 	}
 	var result ResourceMutationRecord
+	portDomain := ""
 	err := r.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
 			return err
@@ -991,8 +992,15 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 			return err
 		}
 		result = ResourceMutationRecord{Domain: domain, Operation: op, Changed: true}
+		if domain.PortOnly {
+			portDomain = workspaceDomain.ID
+		}
 		return nil
 	})
+	if err == nil && portDomain != "" {
+		// The name's own DNS record is looked for now. The binding stands without this: the hourly check comes anyway.
+		_, _ = r.db.Queries().CheckWorkspaceDomainNow(ctx, dbsqlc.CheckWorkspaceDomainNowParams{ID: portDomain, Now: input.Now})
+	}
 	return result, translate(err)
 }
 

@@ -191,7 +191,7 @@ func TestPublicationsMergeTunnelsAndPreviewsOnPostgres(t *testing.T) {
 			for _, state := range []string{"", "live", "paused", "ended"} {
 				var want []string
 				for _, i := range every {
-					if fits(i) && (state == stateOf(i) || state == "" && (i.Kind == "tunnel" || stateOf(i) == "live")) {
+					if fits(i) && (state == stateOf(i) || state == "" && stateOf(i) != "ended") {
 						want = append(want, i.ID)
 					}
 				}
@@ -241,7 +241,7 @@ func TestPublicationsMergeTunnelsAndPreviewsOnPostgres(t *testing.T) {
 	var best time.Duration
 	for range 3 {
 		started := time.Now()
-		if code, got := get(many, "/v1/publications", nil); code != http.StatusOK || len(got.Items) != 50 || got.Total != 1000+667 {
+		if code, got := get(many, "/v1/publications", nil); code != http.StatusOK || len(got.Items) != 50 || got.Total != 1000-114+667 { // the 114 active tunnels past their time are with the ended ones
 			t.Fatalf("1,000 of each: %d, %d rows of %d", code, len(got.Items), got.Total)
 		}
 		if run := time.Since(started); best == 0 || run < best {

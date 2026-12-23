@@ -55,7 +55,7 @@ type API interface {
 	CursorAfter(ctx context.Context, request previewtunnelapi.RequestContext, createdAt time.Time, id string) (string, error)
 	GetTunnel(context.Context, previewtunnelapi.RequestContext, string) (TunnelView, error)
 	PatchTunnel(context.Context, previewtunnelapi.RequestContext, string, PatchTunnelRequest) (MutationResult, error)
-	CheckSubdomain(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, label string) (SubdomainCheck, error)
+	CheckSubdomain(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, label, protocol string) (SubdomainCheck, error)
 	PauseTunnel(context.Context, previewtunnelapi.RequestContext, string, MutationInput) (MutationResult, error)
 	ResumeTunnel(context.Context, previewtunnelapi.RequestContext, string, MutationInput) (MutationResult, error)
 	DeleteTunnel(context.Context, previewtunnelapi.RequestContext, string, MutationInput) (MutationResult, error)
@@ -137,7 +137,10 @@ func ValidateCreateRequest(input CreateTunnelRequest) error {
 			return err
 		}
 	}
-	_, err := normalizeOriginRequest(input.Origin)
+	if _, err := normalizeOriginRequest(input.Origin); err != nil || input.UDPOrigin == nil {
+		return err
+	}
+	_, err := normalizeOriginRequest(*input.UDPOrigin)
 	return err
 }
 
@@ -167,6 +170,17 @@ func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.Req
 		return MutationResult{}, err
 	}
 	input.Origin = origin
+	if input.UDPOrigin != nil {
+		if origin, err = normalizeOriginRequest(*input.UDPOrigin); err != nil {
+			return MutationResult{}, err
+		}
+		input.UDPOrigin = &origin
+	}
+	if input.Subdomain != "" {
+		if err := validateSubdomain(input.Subdomain, s.reserved); err != nil {
+			return MutationResult{}, err
+		}
+	}
 	if input.ExpiresAt != nil && !input.ExpiresAt.After(now) {
 		return MutationResult{}, fmt.Errorf("%w: expires_at must be in the future", ErrInvalidInput)
 	}
@@ -187,6 +201,9 @@ func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.Req
 	endpoint, err := s.endpoint(name, endpointID)
 	if err != nil {
 		return MutationResult{}, fmt.Errorf("allocate stable tunnel endpoint: %w", err)
+	}
+	if input.Subdomain != "" {
+		endpoint = "https://" + addressHost(endpoint, input.Subdomain)
 	}
 	if err := validateStableEndpointForID(endpoint, endpointID); err != nil {
 		return MutationResult{}, err
@@ -219,13 +236,16 @@ func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.Req
 		}
 		result, err := s.repository.Create(ctx, CreateRecord{
 			OperationID: operationID, TunnelID: tunnelID, StableEndpointID: endpointID, StableEndpoint: endpoint,
-			AccountID: request.Actor.AccountID, Name: name, AccessMode: accessMode, Origin: input.Origin,
+			AccountID: request.Actor.AccountID, Name: name, AccessMode: accessMode, Origin: input.Origin, UDPOrigin: input.UDPOrigin, ChosenAddress: input.Subdomain != "",
 			ExpiresAt: expiresAt, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash,
 			ActorID: request.Actor.ActorID, AuditActorID: auditActorIDForActor(request.Actor), ActorType: auditActorType(request.Actor), HostID: request.Actor.HostID,
 			RequestID: request.RequestID, CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID,
 			AuditEventID: auditID, PublicTCPPortMin: s.publicTCPPortMin, PublicTCPPortMax: s.publicTCPPortMax, NewID: s.newID,
 		})
 		if errors.Is(err, ErrEndpointConflict) {
+			if input.Subdomain != "" {
+				return MutationResult{}, ErrSubdomainTaken
+			}
 			continue
 		}
 		if err != nil {
@@ -374,7 +394,7 @@ func (s *Service) addViewFacts(ctx context.Context, viewer string, views []Tunne
 			views[i].AllowedViewers = &count
 		}
 		if found, ok := targets[views[i].ID]; ok {
-			views[i].Target, views[i].RouteCount = &found.Target, found.Routes
+			views[i].Target, views[i].RouteCount, views[i].Protocols = &found.Target, found.Routes, found.Protocols
 		}
 		if views[i].AccountID == viewer {
 			views[i].AttachedTeamIDs = attached[views[i].ID]
