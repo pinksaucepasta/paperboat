@@ -351,7 +351,7 @@ func TestWorkersStopWhenPulseCloses(t *testing.T) {
 }
 
 func TestRouteWorkerReplacesAuthoritativeSnapshotAtomically(t *testing.T) {
-	registry := route.NewRegistry("preview.example.test", "example.test")
+	registry := route.NewRegistry("example.test")
 	state := node.New("edge")
 	state.MarkReady()
 	fake := testedge.New()
@@ -379,7 +379,7 @@ func TestRouteWorkerReplacesAuthoritativeSnapshotAtomically(t *testing.T) {
 }
 
 func TestRouteWorkerRejectsForeignNodeSnapshot(t *testing.T) {
-	registry := route.NewRegistry("preview.example.test", "example.test")
+	registry := route.NewRegistry("example.test")
 	state := node.New("edge")
 	state.MarkReady()
 	current := route.Attachment{ID: "route", Revision: 1, Environment: "env", Node: "edge", Generation: 1, Host: "app.example.test", Target: "127.0.0.1:8080", Kind: route.HelperHTTPSWSS}
@@ -402,7 +402,7 @@ func TestRouteWorkerExposesAndClearsRefreshError(t *testing.T) {
 	state.MarkReady()
 	source := &toggledRouteSource{err: errors.New("control unavailable"), called: make(chan struct{}, 4)}
 	pulse := make(chan time.Time, 1)
-	worker := &RouteWorker{Registry: route.NewRegistry("preview.example.test", "example.test"), Source: source, State: state, NodeID: "edge", Pulse: pulse}
+	worker := &RouteWorker{Registry: route.NewRegistry("example.test"), Source: source, State: state, NodeID: "edge", Pulse: pulse}
 	if err := worker.Start(context.Background()); err == nil {
 		t.Fatal("initial unavailable source accepted")
 	}

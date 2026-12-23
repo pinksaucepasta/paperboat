@@ -90,7 +90,7 @@ func TestBrowserTerminalDrainAcrossUpdates(t *testing.T) {
 	}
 	tickets := &drainTickets{path: filepath.Join(dir, "tickets.json")}
 	policy, err := edgehttp.New(edgehttp.Config{
-		PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
+		TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
 		MaxHeaderBytes: 8192, MaxBodyBytes: 8192, Routes: edgehttp.NewPreviewCarrierRouteMatcher(routes),
 		RuntimeCarrierTransport: transport, BrowserTerminalHub: hub, BrowserTerminal: tickets,
 		OnFailure: func(_ context.Context, err error) { t.Logf("edge reported: %v", err) },

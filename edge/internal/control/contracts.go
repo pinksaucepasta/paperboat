@@ -11,11 +11,12 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
-	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
+	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/usage"
 	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
@@ -90,8 +91,8 @@ type RouteAssignment struct {
 	TargetConnectorSessionID  string                  `json:"-"`
 	TargetConnectorProcessGen uint64                  `json:"-"`
 	TargetConfigGeneration    uint64                  `json:"-"`
-	PreviewState              string                  `json:"preview_state,omitempty"`
-	PreviewReason             string                  `json:"preview_reason,omitempty"`
+	RouteState                string                  `json:"route_state,omitempty"`
+	RouteReason               string                  `json:"route_reason,omitempty"`
 	// Canonical is an in-process marker set only by the versioned snapshot
 	// decoder. It is deliberately not accepted from callers or serialized.
 	Canonical bool `json:"-"`

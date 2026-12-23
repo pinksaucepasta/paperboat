@@ -13,9 +13,6 @@ func TestPreviewAdmissionAccessModesRequireExactPrivateAuthority(t *testing.T) {
 			now := time.Now().UTC()
 			admission := testExpectedAdmissionForRegistry(now.Add(time.Hour))
 			admission.AccessMode = mode
-			if mode != "public" {
-				admission.RouteKind = PreviewCarrierPrivateRoute
-			}
 			registry, err := NewExpectedAdmissionRegistry(ExpectedAdmissionRegistryConfig{NodeID: admission.EdgeNodeID, ProcessEpoch: admission.EdgeProcessEpoch})
 			if err != nil {
 				t.Fatal(err)
@@ -33,7 +30,7 @@ func TestPreviewAdmissionAccessModesRequireExactPrivateAuthority(t *testing.T) {
 			} else if !errors.Is(err, ErrRouteDenied) {
 				t.Fatalf("ungranted %s stream accepted: %v", mode, err)
 			}
-			decision := PrivateAccessDecision{Allowed: true, ExpiresAt: now.Add(time.Minute), ResourceID: admission.PreviewID, RouteID: admission.RouteID, OperationID: admission.OperationID, CarrierSessionID: admission.Identity.SessionID, RouteGeneration: admission.RouteRevision, ProcessGeneration: admission.Identity.ProcessGeneration, ConfigGeneration: admission.Identity.Generation, Protocol: "http"}
+			decision := PrivateAccessDecision{Allowed: true, ExpiresAt: now.Add(time.Minute), ResourceID: admission.TunnelID, RouteID: admission.RouteID, CarrierSessionID: admission.Identity.SessionID, RouteGeneration: admission.RouteRevision, ProcessGeneration: admission.Identity.ProcessGeneration, ConfigGeneration: admission.Identity.Generation, Protocol: "http"}
 			ctx := WithPrivateAccessDecision(context.Background(), decision)
 			if err := registry.AuthorizeStream(ctx, admission.Identity, open); err != nil {
 				t.Fatalf("granted %s stream: %v", mode, err)

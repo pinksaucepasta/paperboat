@@ -9,25 +9,22 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 	"net/url"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
+
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
 const (
-	PreviewCarrierSchema        = "paperboat.preview-tunnel/v1"
-	PreviewCarrierKind          = "preview_carrier_attachment"
-	PreviewCarrierRoute         = "preview_public_https_wss"
-	PreviewCarrierPrivateRoute  = "preview_private_https_wss"
-	PreviewCarrierAccessPublic  = "public"
-	PreviewCarrierAccessPrivate = "private"
-	PreviewCarrierAccessTeam    = "team"
+	AccessPublic  = "public"
+	AccessPrivate = "private"
+	AccessTeam    = "team"
 )
 
 var (
@@ -45,15 +42,10 @@ var (
 // authorization dependent on one validated representation.
 type ExpectedAdmission struct {
 	Schema                               string
-	Kind                                 string
 	EdgeNodeID                           string
-	PreviewID                            string
-	OperationID                          string
-	OwnerMachineID                       string
-	OwnerSessionID                       string
+	TunnelID                             string // the temporary tunnel an endpoint route belongs to
 	Identity                             Identity
 	InstallationGeneration               uint64
-	LeaseGeneration                      uint64
 	ConfigGeneration                     uint64
 	ConfigContentHash                    string
 	RouteID                              string
@@ -77,37 +69,21 @@ type ExpectedAdmission struct {
 	Draining bool
 }
 
-func restrictedPreviewAccess(mode string) bool {
-	return mode == PreviewCarrierAccessPrivate || mode == PreviewCarrierAccessTeam
-}
-
 func (a ExpectedAdmission) Validate(now time.Time, nodeID string) error {
-	runtime := a.Schema == runtimewire.Schema && a.Kind == "" && a.RouteKind == runtimewire.RouteKind
-	// An endpoint route (PLAN 3a) rides on the agent's runtime carrier: runtime schema and identity,
-	// preview route kind and access mode, PreviewID = endpoint id, OperationID = route id.
-	endpoint := a.EndpointRoute()
-	if !runtime && !endpoint && (a.Schema != PreviewCarrierSchema || a.Kind != PreviewCarrierKind) {
+	// An endpoint route (PLAN 3a) rides on the agent's runtime carrier: runtime schema and identity, its own route,
+	// tunnel and access mode.
+	runtime, endpoint := a.runtimeRoute(), a.EndpointRoute()
+	if !runtime && !endpoint {
 		return fmt.Errorf("%w: schema or kind is invalid", ErrAdmissionNotExpected)
-	}
-	if endpoint && (a.InstallationGeneration == 0 || a.OperationID != a.RouteID || a.OwnerMachineID != "" || a.OwnerSessionID != "" || a.LeaseGeneration != 0) {
-		return fmt.Errorf("%w: endpoint route binding is invalid", ErrAdmissionNotExpected)
 	}
 	if nodeID == "" || a.EdgeNodeID != nodeID || connectorprotocol.ValidateIdentifier(a.EdgeNodeID) != nil || connectorprotocol.ValidateOpaqueEpoch(a.EdgeProcessEpoch) != nil {
 		return fmt.Errorf("%w: edge node binding is invalid", ErrAdmissionNotExpected)
 	}
-	identifiers := map[string]string{
-		"preview_id": a.PreviewID, "operation_id": a.OperationID,
-		"route_id": a.RouteID, "owner_machine_id": a.OwnerMachineID,
-		"owner_session_id": a.OwnerSessionID,
-	}
+	identifiers := map[string]string{"route_id": a.RouteID}
 	if endpoint {
-		identifiers = map[string]string{"route_id": a.RouteID, "preview_id": a.PreviewID}
-	}
-	if runtime {
-		identifiers = map[string]string{"route_id": a.RouteID}
-		if a.InstallationGeneration == 0 || a.AccessMode != "" || a.PreviewID != "" || a.OperationID != "" || a.OwnerMachineID != "" || a.OwnerSessionID != "" || a.LeaseGeneration != 0 {
-			return ErrAdmissionNotExpected
-		}
+		identifiers["tunnel_id"] = a.TunnelID
+	} else if a.AccessMode != "" || a.TunnelID != "" {
+		return ErrAdmissionNotExpected
 	}
 	for name, value := range identifiers {
 		if value == "" || connectorprotocol.ValidateIdentifier(value) != nil {
@@ -117,23 +93,13 @@ func (a ExpectedAdmission) Validate(now time.Time, nodeID string) error {
 	if err := a.Identity.Validate(); err != nil {
 		return fmt.Errorf("%w: carrier identity is invalid", ErrAdmissionNotExpected)
 	}
-	if !runtime && !endpoint && a.Identity.HostID != a.OwnerMachineID {
-		return fmt.Errorf("%w: host and owner machine differ", ErrAdmissionConflict)
-	}
-	if (!runtime && !endpoint && a.LeaseGeneration == 0) || a.ConfigGeneration == 0 || a.RouteRevision == 0 || a.AttachmentGeneration == 0 {
+	if a.InstallationGeneration == 0 || a.ConfigGeneration == 0 || a.RouteRevision == 0 || a.AttachmentGeneration == 0 {
 		return fmt.Errorf("%w: generations must be positive", ErrAdmissionNotExpected)
 	}
-	if !runtime && a.AccessMode != PreviewCarrierAccessPublic && !restrictedPreviewAccess(a.AccessMode) {
+	if endpoint && a.AccessMode != AccessPublic && a.AccessMode != AccessPrivate && a.AccessMode != AccessTeam {
 		return fmt.Errorf("%w: access mode is invalid", ErrAdmissionNotExpected)
 	}
-	wantRoute := PreviewCarrierRoute
-	if restrictedPreviewAccess(a.AccessMode) {
-		wantRoute = PreviewCarrierPrivateRoute
-	}
-	if runtime {
-		wantRoute = runtimewire.RouteKind
-	}
-	if a.RouteKind != wantRoute || !validAdmissionHost(a.Hostname) {
+	if !validAdmissionHost(a.Hostname) {
 		return fmt.Errorf("%w: route binding is invalid", ErrAdmissionNotExpected)
 	}
 	if err := validateAdmissionEndpoint(a.Endpoint, a.Hostname); err != nil {
@@ -162,11 +128,7 @@ func (a ExpectedAdmission) Validate(now time.Time, nodeID string) error {
 
 // EndpointRoute reports whether the admission is an endpoint route on an agent's runtime carrier.
 func (a ExpectedAdmission) EndpointRoute() bool {
-	return a.Schema == runtimewire.Schema && a.Kind == "" && (a.RouteKind == runtimewire.EndpointPublicRouteKind || a.RouteKind == runtimewire.EndpointRestrictedRouteKind)
-}
-
-func (a ExpectedAdmission) key() string {
-	return a.OperationID + "\x00" + a.RouteID
+	return a.Schema == runtimewire.Schema && a.RouteKind == runtimewire.TunnelRouteKind
 }
 
 func (a ExpectedAdmission) identityEqual(other ExpectedAdmission) bool {
@@ -179,18 +141,13 @@ func (a ExpectedAdmission) identityEqual(other ExpectedAdmission) bool {
 // a route, select a carrier, or fence a replacement must otherwise match.
 func (a ExpectedAdmission) exactEqual(other ExpectedAdmission) bool {
 	return a.Schema == other.Schema &&
-		a.Kind == other.Kind &&
 		a.EdgeNodeID == other.EdgeNodeID &&
 		a.EdgeProcessEpoch == other.EdgeProcessEpoch &&
 		a.EdgeCarrierServerSPKISHA256 == other.EdgeCarrierServerSPKISHA256 &&
 		a.EdgeCarrierServerCertificateChainPEM == other.EdgeCarrierServerCertificateChainPEM &&
-		a.PreviewID == other.PreviewID &&
-		a.OperationID == other.OperationID &&
-		a.OwnerMachineID == other.OwnerMachineID &&
-		a.OwnerSessionID == other.OwnerSessionID &&
+		a.TunnelID == other.TunnelID &&
 		a.Identity == other.Identity &&
 		a.InstallationGeneration == other.InstallationGeneration &&
-		a.LeaseGeneration == other.LeaseGeneration &&
 		a.ConfigGeneration == other.ConfigGeneration &&
 		a.ConfigContentHash == other.ConfigContentHash &&
 		a.RouteID == other.RouteID &&
@@ -273,12 +230,12 @@ func (r *ExpectedAdmissionRegistry) Replace(admissions []ExpectedAdmission, now 
 		if admission.EdgeProcessEpoch != r.processEpoch {
 			return fmt.Errorf("%w: edge process epoch is stale", ErrAdmissionConflict)
 		}
-		if old, exists := prior[admission.key()]; exists && old.identityEqual(admission) && old.AttachmentGeneration == admission.AttachmentGeneration && old.LeaseGeneration == admission.LeaseGeneration && old.RouteRevision == admission.RouteRevision {
+		if old, exists := prior[admission.RouteID]; exists && old.identityEqual(admission) && old.AttachmentGeneration == admission.AttachmentGeneration && old.RouteRevision == admission.RouteRevision {
 			admission.Admitted = old.Admitted
 		}
-		key := admission.key()
+		key := admission.RouteID
 		if _, exists := next[key]; exists {
-			return fmt.Errorf("%w: duplicate operation and route", ErrAdmissionConflict)
+			return fmt.Errorf("%w: duplicate route", ErrAdmissionConflict)
 		}
 		next[key] = admission
 	}
@@ -312,9 +269,9 @@ func (r *ExpectedAdmissionRegistry) InstallPending(admissions []ExpectedAdmissio
 		if admission.EdgeProcessEpoch != r.processEpoch {
 			return fmt.Errorf("%w: edge process epoch is stale", ErrAdmissionConflict)
 		}
-		key := admission.key()
+		key := admission.RouteID
 		if _, exists := next[key]; exists {
-			return fmt.Errorf("%w: duplicate operation and route", ErrAdmissionConflict)
+			return fmt.Errorf("%w: duplicate route", ErrAdmissionConflict)
 		}
 		next[key] = admission
 	}
@@ -346,13 +303,13 @@ func (r *ExpectedAdmissionRegistry) MarkAdmitted(admissions []ExpectedAdmission)
 		return ErrCarrierClosed
 	}
 	for _, admission := range admissions {
-		current, ok := r.pending[admission.key()]
+		current, ok := r.pending[admission.RouteID]
 		if !ok || !current.exactEqual(admission) {
 			return ErrAdmissionConflict
 		}
 	}
 	for _, admission := range admissions {
-		key := admission.key()
+		key := admission.RouteID
 		value := r.pending[key]
 		value.Admitted = true
 		r.byKey[key] = value
@@ -374,7 +331,7 @@ func (r *ExpectedAdmissionRegistry) Commit(admissions []ExpectedAdmission) error
 		if !admission.Admitted {
 			return ErrAdmissionConflict
 		}
-		next[admission.key()] = admission
+		next[admission.RouteID] = admission
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -411,7 +368,7 @@ func (r *ExpectedAdmissionRegistry) Upsert(admission ExpectedAdmission, now time
 	if r.closed {
 		return ErrCarrierClosed
 	}
-	key := admission.key()
+	key := admission.RouteID
 	if current, exists := r.byKey[key]; exists {
 		if current == admission {
 			return nil
@@ -434,7 +391,7 @@ func (r *ExpectedAdmissionRegistry) Remove(admission ExpectedAdmission) error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	current, exists := r.byKey[admission.key()]
+	current, exists := r.byKey[admission.RouteID]
 	if !exists {
 		return nil
 	}
@@ -444,7 +401,7 @@ func (r *ExpectedAdmissionRegistry) Remove(admission ExpectedAdmission) error {
 	if !current.exactEqual(admission) {
 		return ErrAdmissionConflict
 	}
-	delete(r.byKey, admission.key())
+	delete(r.byKey, admission.RouteID)
 	r.publishLocked()
 	return nil
 }
@@ -476,9 +433,6 @@ func (r *ExpectedAdmissionRegistry) Snapshot() []ExpectedAdmission {
 	}
 	r.mu.RUnlock()
 	sort.Slice(result, func(i, j int) bool {
-		if result[i].OperationID != result[j].OperationID {
-			return result[i].OperationID < result[j].OperationID
-		}
 		return result[i].RouteID < result[j].RouteID
 	})
 	return result
@@ -515,7 +469,7 @@ func (r *ExpectedAdmissionRegistry) publishLocked() {
 		}
 	}
 	for _, admissions := range byIdentity {
-		sort.Slice(admissions, func(i, j int) bool { return admissions[i].key() < admissions[j].key() })
+		sort.Slice(admissions, func(i, j int) bool { return admissions[i].RouteID < admissions[j].RouteID })
 	}
 	r.byIdentity = byIdentity
 	r.supersededByIdentity = make(map[Identity][]ExpectedAdmission)
@@ -654,9 +608,9 @@ func (r *ExpectedAdmissionRegistry) AuthorizeStream(ctx context.Context, identit
 	}
 	for _, admission := range candidates {
 		if admission.Admitted && admission.Identity == identity && admission.RouteID == open.RouteID {
-			if restrictedPreviewAccess(admission.AccessMode) {
+			if admission.EndpointRoute() && admission.AccessMode != AccessPublic {
 				decision, ok := PrivateAccessDecisionFromContext(ctx)
-				if !ok || !decision.Allowed || decision.ExpiresAt.IsZero() || !decision.ExpiresAt.After(now) || decision.ResourceID != admission.PreviewID || decision.RouteID != admission.RouteID || decision.OperationID != admission.OperationID || decision.CarrierSessionID != admission.Identity.SessionID || decision.RouteGeneration != admission.RouteRevision || decision.ProcessGeneration != admission.Identity.ProcessGeneration || decision.ConfigGeneration != admission.Identity.Generation || decision.Protocol != "http" && decision.Protocol != "tcp" {
+				if !ok || !decision.Allowed || decision.ExpiresAt.IsZero() || !decision.ExpiresAt.After(now) || decision.ResourceID != admission.TunnelID || decision.RouteID != admission.RouteID || decision.CarrierSessionID != admission.Identity.SessionID || decision.RouteGeneration != admission.RouteRevision || decision.ProcessGeneration != admission.Identity.ProcessGeneration || decision.ConfigGeneration != admission.Identity.Generation || decision.Protocol != "http" && decision.Protocol != "tcp" {
 					return ErrRouteDenied
 				}
 			}
@@ -675,7 +629,6 @@ type PrivateAccessDecision struct {
 	ExpiresAt         time.Time
 	ResourceID        string
 	RouteID           string
-	OperationID       string
 	CarrierSessionID  string
 	RouteGeneration   uint64
 	ProcessGeneration uint64

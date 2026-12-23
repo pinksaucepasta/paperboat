@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/edge/internal/route"
-	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +14,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/edge/internal/route"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
 func TestIngressAuthoritySelectsExactMatchedAlias(t *testing.T) {
@@ -546,7 +547,7 @@ func TestIngressAuthorityPreviewMissesShareFetchesAndBackOff(t *testing.T) {
 	a := &IngressAuthority{Client: client, NodeID: d.EdgeNodeID, ProcessEpoch: d.EdgeProcessEpoch, fetched: now}
 	open := connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: d.Binding.AccountID, TunnelID: d.Binding.TunnelID, ConnectorID: d.ConnectorID, SessionID: d.SessionID, ProcessGeneration: d.ProcessGeneration, Generation: d.ConfigGeneration, RouteID: d.Binding.RouteID, RequestID: "preview-authority", Kind: "http"}
 	resolve := func(i int) {
-		_, _ = a.ResolvePreview(context.Background(), "publication_"+strconv.Itoa(i), "n"+strconv.Itoa(i)+".preview.example.test", d.Binding.RouteGeneration, open)
+		_, _ = a.ResolvePreview(context.Background(), "publication_"+strconv.Itoa(i), "n"+strconv.Itoa(i)+".tunnels.example.test", d.Binding.RouteGeneration, open)
 	}
 	var held sync.WaitGroup
 	end := time.Now().Add(1200 * time.Millisecond)
@@ -753,20 +754,20 @@ func TestAdmitsPreviewByHostname(t *testing.T) {
 		return d
 	}
 	a := &IngressAuthority{decisions: []connectorprotocol.IngressDecision{
-		decision("public.preview.example.test", "public", connectorprotocol.TunnelEphemeral, now.Add(-time.Hour)),
-		decision("team.preview.example.test", "team", connectorprotocol.TunnelEphemeral, now.Add(time.Hour)),
-		decision("lapsed.preview.example.test", "team", connectorprotocol.TunnelEphemeral, now.Add(-time.Minute)),
+		decision("public.tunnels.example.test", "public", connectorprotocol.TunnelEphemeral, now.Add(-time.Hour)),
+		decision("team.tunnels.example.test", "team", connectorprotocol.TunnelEphemeral, now.Add(time.Hour)),
+		decision("lapsed.tunnels.example.test", "team", connectorprotocol.TunnelEphemeral, now.Add(-time.Minute)),
 		decision("tunnel.tunnels.example.test", "public", connectorprotocol.TunnelDurable, now.Add(time.Hour)),
 	}}
 	for host, want := range map[string]bool{
-		"public.preview.example.test": true, "team.preview.example.test": true, "lapsed.preview.example.test": false,
-		"tunnel.tunnels.example.test": false, "unknown.preview.example.test": false, "": false,
+		"public.tunnels.example.test": true, "team.tunnels.example.test": true, "lapsed.tunnels.example.test": false,
+		"tunnel.tunnels.example.test": false, "unknown.tunnels.example.test": false, "": false,
 	} {
 		if got := a.AdmitsPreview(host); got != want {
 			t.Errorf("AdmitsPreview(%q) = %v, want %v", host, got, want)
 		}
 	}
-	if (*IngressAuthority)(nil).AdmitsPreview("public.preview.example.test") {
+	if (*IngressAuthority)(nil).AdmitsPreview("public.tunnels.example.test") {
 		t.Error("a missing authority admitted a preview")
 	}
 }
@@ -792,10 +793,10 @@ func TestAdmitsPreviewOnlyForDecisionsIssuedToThisEdge(t *testing.T) {
 	for _, d := range []*connectorprotocol.IngressDecision{&mine, &other} {
 		d.Binding.Audience, d.Binding.Lifecycle = "public", connectorprotocol.TunnelEphemeral
 	}
-	mine.Binding.Hostname, other.Binding.Hostname = "mine.preview.example.test", "theirs.preview.example.test"
+	mine.Binding.Hostname, other.Binding.Hostname = "mine.tunnels.example.test", "theirs.tunnels.example.test"
 	a := &IngressAuthority{NodeID: "edge_1", decisions: []connectorprotocol.IngressDecision{mine, other}}
-	if !a.AdmitsPreview("mine.preview.example.test") || a.AdmitsPreview("theirs.preview.example.test") {
-		t.Fatalf("mine admitted %v, other edge's admitted %v", a.AdmitsPreview("mine.preview.example.test"), a.AdmitsPreview("theirs.preview.example.test"))
+	if !a.AdmitsPreview("mine.tunnels.example.test") || a.AdmitsPreview("theirs.tunnels.example.test") {
+		t.Fatalf("mine admitted %v, other edge's admitted %v", a.AdmitsPreview("mine.tunnels.example.test"), a.AdmitsPreview("theirs.tunnels.example.test"))
 	}
 }
 
@@ -805,7 +806,7 @@ func TestAdmitsPreviewDoesNotTakeTheWriteLock(t *testing.T) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	done := make(chan struct{})
-	go func() { a.AdmitsPreview("any.preview.example.test"); close(done) }()
+	go func() { a.AdmitsPreview("any.tunnels.example.test"); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
@@ -986,7 +987,7 @@ func TestIngressAuthorityPreviewServesTheNewerRouteGenerationNeverTheOlder(t *te
 // decision listed for another carrier is a denial, an outage is unavailable, and a name never listed within
 // previewPendingWindow is refused.
 func TestIngressAuthorityPreviewAbsentError(t *testing.T) {
-	const host = "new.preview.example.test"
+	const host = "new.tunnels.example.test"
 	var other connectorprotocol.IngressDecision
 	other.Binding.Hostname = host
 	a := &IngressAuthority{}
@@ -1015,7 +1016,7 @@ func TestSnapshotForHostServesTheSameDecisionsAsTheWholeSet(t *testing.T) {
 	var decisions []connectorprotocol.IngressDecision
 	for i := 0; i < 50; i++ {
 		var d connectorprotocol.IngressDecision
-		d.Binding.Hostname = fmt.Sprintf("r%d.preview.example.test", i%10)
+		d.Binding.Hostname = fmt.Sprintf("r%d.tunnels.example.test", i%10)
 		d.Binding.PublicationID = fmt.Sprintf("endpoint_%d", i)
 		d.Binding.Audience = []string{"public", "team"}[i%2]
 		d.IssuedAt, d.ExpiresAt = now.Add(-time.Second), now.Add([]time.Duration{-time.Minute, time.Hour, time.Second}[i%3])

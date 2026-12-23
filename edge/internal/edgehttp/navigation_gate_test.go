@@ -64,7 +64,7 @@ func TestFreeNavigationGateOnAPublicTunnelRoute(t *testing.T) {
 	rule.EdgeFailureDomain, rule.AssignmentID, rule.AssignmentGeneration = "region_01", "assignment_01", 1
 	paid := rule
 	paid.ID, paid.RouteID, paid.Hostname, paid.Target = "route_paid", "route_paid", "paid.customer.test", "route_paid"
-	routes := route.NewRegistry("preview.example.test", "runtime.example.test")
+	routes := route.NewRegistry("runtime.example.test")
 	if err := routes.ApplyGeneration(context.Background(), 1, []route.RouteRule{rule, paid}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestFreeNavigationGateOnAPublicTunnelRoute(t *testing.T) {
 		lastAssertion = request.Header.Get("Paperboat-Visitor-Assertion")
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("ok")), Request: request}, nil
 	})
-	policy, err := NewGatewayWithTransports(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, MaxBodyBytes: 4096, Routes: routes,
+	policy, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, MaxBodyBytes: 4096, Routes: routes,
 		BrowserAccess:   &BrowserAccess{Authority: authority},
 		NavigationGated: func(h string) bool { return h == host }},
 		"127.0.0.1:1", durablePolicyRoundTripFunc(func(*http.Request) (*http.Response, error) { return nil, io.EOF }), canonical)
@@ -163,7 +163,7 @@ func TestEndedSessionSignsInAgainOnAGatedRoute(t *testing.T) {
 	rule.Protocol, rule.OriginScheme, rule.HostID, rule.ObservedState = "http", "http", decision.Binding.HostID, "ready"
 	rule.ConfigContentHash = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	rule.EdgeFailureDomain, rule.AssignmentID, rule.AssignmentGeneration = "region_01", "assignment_01", 1
-	routes := route.NewRegistry("preview.example.test", "runtime.example.test")
+	routes := route.NewRegistry("runtime.example.test")
 	if err := routes.ApplyGeneration(context.Background(), 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestEndedSessionSignsInAgainOnAGatedRoute(t *testing.T) {
 		calls++
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("ok")), Request: request}, nil
 	})
-	policy, err := NewGatewayWithTransports(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, MaxBodyBytes: 4096, Routes: routes,
+	policy, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, MaxBodyBytes: 4096, Routes: routes,
 		BrowserAccess:   &BrowserAccess{Authority: authority},
 		NavigationGated: func(h string) bool { return h == host }},
 		"127.0.0.1:1", durablePolicyRoundTripFunc(func(*http.Request) (*http.Response, error) { return nil, io.EOF }), canonical)

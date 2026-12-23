@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
 type countingRoundTripper struct {
@@ -26,14 +28,14 @@ func (c *countingRoundTripper) RoundTrip(r *http.Request) (*http.Response, error
 // reach the origin (the harness is live).
 func TestListedPublicPreviewAnonymousVisitorGetsSignInNotOrigin(t *testing.T) {
 	for _, marked := range []bool{true, false} {
-		const host = "listed.preview.example.test"
+		const host = "listed.tunnels.example.test"
 		identity := testEdgePreviewIdentity(1, 1)
 		server, client := testEdgePreviewCarrierPair(t, identity)
-		registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+		registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "route_listed", Hostname: host, Kind: dataCarrierPreviewRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server, PreviewID: "preview_listed", ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
+		if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "route_listed", Hostname: host, Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server, TunnelID: "preview_listed", ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
 			t.Fatal(err)
 		}
 		var originHits atomic.Int32
@@ -57,7 +59,7 @@ func TestListedPublicPreviewAnonymousVisitorGetsSignInNotOrigin(t *testing.T) {
 		transport := &countingRoundTripper{next: inner}
 		_, decision := browserTestMatch()
 		gateway, err := NewGatewayWithTransports(Config{
-			PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
+			TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
 			MaxHeaderBytes: 4096, MaxBodyBytes: 4096,
 			Routes:        NewCompositeRouteMatcher(NewPreviewCarrierRouteMatcher(registry)),
 			BrowserAccess: &BrowserAccess{Authority: &browserAuthorityTest{decision: decision}},

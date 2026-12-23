@@ -124,7 +124,7 @@ func TestHTTPClientRequestsSurviveRolloutCut(t *testing.T) {
 			return err
 		}, true, 0, nil},
 		{"browser access authorize", "/v1/edge/browser-access/authorize", `{"decision_id":"decision_1"}`, func(ctx context.Context, c *HTTPClient) error {
-			_, err := browser(c).Authorize(ctx, BrowserAuthorizeRequest{Host: "app.example.test", Token: "credential", ResourceKind: "preview"})
+			_, err := browser(c).Authorize(ctx, BrowserAuthorizeRequest{Host: "app.example.test", Token: "credential", ResourceKind: "tunnel"})
 			return err
 		}, true, 0, nil},
 		{"browser access activate", "/v1/edge/browser-access/activate", `{"decision_id":"decision_1"}`, func(ctx context.Context, c *HTTPClient) error {

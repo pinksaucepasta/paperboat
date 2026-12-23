@@ -13,13 +13,13 @@ import (
 func TestSupersededEndpointAdmissionIsBoundToTheSameMachinesNewerAttachment(t *testing.T) {
 	now := time.Now()
 	admission := func(session string, generation uint64, host string) ExpectedAdmission {
-		return ExpectedAdmission{Schema: runtimewire.Schema, RouteKind: runtimewire.EndpointPublicRouteKind, RouteID: "route_1", OperationID: "route_1",
-			Hostname: "app.preview.example.test", AttachmentGeneration: generation, ExpiresAt: now.Add(2 * time.Minute), Admitted: true,
+		return ExpectedAdmission{Schema: runtimewire.Schema, RouteKind: runtimewire.TunnelRouteKind, RouteID: "route_1",
+			Hostname: "app.tunnels.example.test", AttachmentGeneration: generation, ExpiresAt: now.Add(2 * time.Minute), Admitted: true,
 			Identity: Identity{AccountID: "account_1", HostID: host, SessionID: session, ProcessGeneration: generation}}
 	}
 	old := admission("session_old", 7, "host_1")
-	prior := map[string]ExpectedAdmission{old.key(): old}
-	held := supersededBy(prior, nil, map[string]ExpectedAdmission{old.key(): admission("session_new", 8, "host_1")}, now)
+	prior := map[string]ExpectedAdmission{old.RouteID: old}
+	held := supersededBy(prior, nil, map[string]ExpectedAdmission{old.RouteID: admission("session_new", 8, "host_1")}, now)
 	if len(held) != 1 {
 		t.Fatalf("handover held %d admissions, want the old one", len(held))
 	}
@@ -28,7 +28,7 @@ func TestSupersededEndpointAdmissionIsBoundToTheSameMachinesNewerAttachment(t *t
 			t.Fatalf("held %+v, want the old admission until the drain limit", kept)
 		}
 	}
-	successor := map[string]ExpectedAdmission{old.key(): admission("session_new", 8, "host_1")}
+	successor := map[string]ExpectedAdmission{old.RouteID: admission("session_new", 8, "host_1")}
 	if still := supersededBy(nil, held, successor, now.Add(time.Minute)); len(still) != 1 {
 		t.Fatal("the old endpoint admission ended under its open streams, before the drain limit")
 	}
@@ -40,7 +40,7 @@ func TestSupersededEndpointAdmissionIsBoundToTheSameMachinesNewerAttachment(t *t
 	}
 	closed := admission("session_new", 8, "host_1")
 	closed.AccessMode = "private"
-	if got := supersededBy(nil, held, map[string]ExpectedAdmission{old.key(): closed}, now); len(got) != 0 {
+	if got := supersededBy(nil, held, map[string]ExpectedAdmission{old.RouteID: closed}, now); len(got) != 0 {
 		t.Fatal("a link made private during a handover kept what the public one let in")
 	}
 	for name, next := range map[string]ExpectedAdmission{
@@ -48,7 +48,7 @@ func TestSupersededEndpointAdmissionIsBoundToTheSameMachinesNewerAttachment(t *t
 		"other machine": admission("session_new", 8, "host_2"),
 		"older":         admission("session_new", 6, "host_1"),
 	} {
-		if got := supersededBy(prior, nil, map[string]ExpectedAdmission{old.key(): next}, now); len(got) != 0 {
+		if got := supersededBy(prior, nil, map[string]ExpectedAdmission{old.RouteID: next}, now); len(got) != 0 {
 			t.Fatalf("%s: held the old admission", name)
 		}
 	}
@@ -60,13 +60,13 @@ func TestSupersededEndpointAdmissionIsBoundToTheSameMachinesNewerAttachment(t *t
 func TestSupersededRuntimeAdmissionHoldsBrowserTerminalsUntilTheDrainLimit(t *testing.T) {
 	now := time.Now()
 	admission := func(session string, generation uint64, host string) ExpectedAdmission {
-		return ExpectedAdmission{Schema: runtimewire.Schema, RouteKind: runtimewire.RouteKind, RouteID: "route_1", OperationID: "route_1",
+		return ExpectedAdmission{Schema: runtimewire.Schema, RouteKind: runtimewire.RouteKind, RouteID: "route_1",
 			Hostname: "machine.runtime.example.test", AttachmentGeneration: generation, ExpiresAt: now.Add(2 * time.Minute), Admitted: true,
 			Identity: Identity{AccountID: "account_1", HostID: host, SessionID: session, ProcessGeneration: generation}}
 	}
 	old, next := admission("session_old", 7, "host_1"), admission("session_new", 8, "host_1")
-	successor := map[string]ExpectedAdmission{next.key(): next}
-	held := supersededBy(map[string]ExpectedAdmission{old.key(): old}, nil, successor, now)
+	successor := map[string]ExpectedAdmission{next.RouteID: next}
+	held := supersededBy(map[string]ExpectedAdmission{old.RouteID: old}, nil, successor, now)
 	if len(held) != 1 {
 		t.Fatalf("handover held %d runtime admissions, want the old one", len(held))
 	}
@@ -84,7 +84,7 @@ func TestSupersededRuntimeAdmissionHoldsBrowserTerminalsUntilTheDrainLimit(t *te
 	if revoked := supersededBy(nil, held, map[string]ExpectedAdmission{}, now); len(revoked) != 0 {
 		t.Fatal("a withdrawn (revoked) runtime route kept its old carrier")
 	}
-	if other := supersededBy(map[string]ExpectedAdmission{old.key(): old}, nil, map[string]ExpectedAdmission{old.key(): admission("session_new", 8, "host_2")}, now); len(other) != 0 {
+	if other := supersededBy(map[string]ExpectedAdmission{old.RouteID: old}, nil, map[string]ExpectedAdmission{old.RouteID: admission("session_new", 8, "host_2")}, now); len(other) != 0 {
 		t.Fatal("another machine's attachment held the old runtime admission")
 	}
 }

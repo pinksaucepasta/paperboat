@@ -82,7 +82,7 @@ func newKeyLink(t *testing.T, mode string, gated func() bool) *keyLink {
 	rule.Protocol, rule.OriginScheme, rule.HostID, rule.ObservedState = "http", "http", decision.Binding.HostID, "ready"
 	rule.ConfigContentHash = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	rule.EdgeFailureDomain, rule.AssignmentID, rule.AssignmentGeneration = "region_01", "assignment_01", 1
-	routes := route.NewRegistry("preview.example.test", "runtime.example.test")
+	routes := route.NewRegistry("runtime.example.test")
 	if err := routes.ApplyGeneration(context.Background(), 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func newKeyLink(t *testing.T, mode string, gated func() bool) *keyLink {
 		}
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/html"}, "Access-Control-Allow-Origin": {"*"}}, Body: io.NopCloser(strings.NewReader("<html>app</html>")), Request: request}, nil
 	})
-	policy, err := NewGatewayWithTransports(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, MaxBodyBytes: 4096, Routes: routes,
+	policy, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 8192, MaxBodyBytes: 4096, Routes: routes,
 		BrowserAccess:   &BrowserAccess{Authority: link.authority},
 		NavigationGated: func(h string) bool { return mode == "public" && h == link.host && gated() }},
 		"127.0.0.1:1", durablePolicyRoundTripFunc(func(*http.Request) (*http.Response, error) { return nil, io.EOF }), app)

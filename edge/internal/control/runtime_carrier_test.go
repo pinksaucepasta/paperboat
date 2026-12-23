@@ -52,7 +52,7 @@ func TestRuntimeCarrierControlRequiresCompleteBoundSnapshot(t *testing.T) {
 			case "wrong_epoch":
 				value.Binding.EdgeProcessEpoch = "other_epoch"
 			case "wrong_kind":
-				value.RouteKind = "preview_public_https_wss"
+				value.RouteKind = "tunnel_http_wss"
 			case "wrong_key":
 				value.Binding.MachineIdentityThumbprint = "sha256:wrong"
 			case "stale_revision":

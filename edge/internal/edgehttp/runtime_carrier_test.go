@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
 	"github.com/coder/websocket"
 	"github.com/pinksaucepasta/paperboat/edge/internal/admission"
@@ -96,7 +97,7 @@ func TestRuntimeBrowserTerminalReplacesTicketWithHostCredential(t *testing.T) {
 	}
 	transport := browserTerminalTestRoundTripper{target: hostURL}
 	policy, err := New(Config{
-		PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
+		TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
 		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewPreviewCarrierRouteMatcher(registry),
 		RuntimeCarrierTransport: transport, BrowserTerminalHub: hub,
 		BrowserTerminal: browserTerminalAdmissionFunc(func(_ context.Context, ticket, origin, requestHost string) (control.BrowserTerminalAdmission, error) {
@@ -250,7 +251,7 @@ func TestRuntimeCarrierGatewayRequiresHelperAuthAndPreservesRenewedStream(t *tes
 			if err != nil {
 				t.Fatal(err)
 			}
-			gateway, err := NewGatewayWithTransports(Config{SelfHosted: selfhost, PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: matcher, RuntimeCarrierTransport: transport, HelperAccess: helperAccessFunc(func(_ context.Context, token string) (admission.Claims, error) {
+			gateway, err := NewGatewayWithTransports(Config{SelfHosted: selfhost, TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: matcher, RuntimeCarrierTransport: transport, HelperAccess: helperAccessFunc(func(_ context.Context, token string) (admission.Claims, error) {
 				if token != "runtime-test-token" {
 					return admission.Claims{}, errors.New("unauthorized")
 				}
@@ -419,7 +420,7 @@ func TestRuntimeCarrierDeliversTheOperationHeaderToTheHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gateway, err := NewGatewayWithTransports(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: matcher, RuntimeCarrierTransport: transport, HelperAccess: helperAccessFunc(func(_ context.Context, token string) (admission.Claims, error) {
+	gateway, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: matcher, RuntimeCarrierTransport: transport, HelperAccess: helperAccessFunc(func(_ context.Context, token string) (admission.Claims, error) {
 		return admission.Claims{JTI: "test", EnvironmentID: "machine", MachineID: identity.HostID, CredentialClass: "inbox_size", ExpiresAt: time.Now().Add(time.Minute)}, nil
 	}), Revocations: revocationFunc(func(context.Context, admission.Claims) (bool, error) { return false, nil }), RevocationCheckInterval: time.Second}, "", nil, nil)
 	if err != nil {

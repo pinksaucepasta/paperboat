@@ -243,8 +243,8 @@ func TestVerifierAcceptsPreviewLaunchWithoutCLIClientSession(t *testing.T) {
 	token := tokenFor(t, private, "key-1", func(claims map[string]any) {
 		claims["aud"] = "paperboat-machine"
 		claims["sub"] = "user_11111111-1111-4111-8111-111111111111"
-		claims["credential_class"] = "preview_launch"
-		claims["scope"] = []string{"preview:launch"}
+		claims["credential_class"] = "tunnel_launch"
+		claims["scope"] = []string{"tunnel:launch"}
 		claims["account_id"] = "user_11111111-1111-4111-8111-111111111111"
 		claims["machine_id"] = "machine_22222222-2222-4222-8222-222222222222"
 		claims["user_id"] = "user_11111111-1111-4111-8111-111111111111"
@@ -256,9 +256,9 @@ func TestVerifierAcceptsPreviewLaunchWithoutCLIClientSession(t *testing.T) {
 		claims["target_scheme"] = "http"
 		claims["target_address"] = "127.0.0.1:43871"
 		claims["access_mode"] = "public"
-		claims["endpoint"] = "https://preview-1.preview.example.test"
+		claims["endpoint"] = "https://preview-1.tunnels.example.test"
 		claims["lease_deadline"] = int64(1100)
-		claims["lease_etag"] = `"ptv1:preview_lease:` + base64.RawURLEncoding.EncodeToString([]byte(claims["preview_id"].(string))) + `:1"`
+		claims["lease_etag"] = `"ptv1:tunnel:` + base64.RawURLEncoding.EncodeToString([]byte(claims["preview_id"].(string))) + `:1"`
 		claims["state"] = "connecting"
 		claims["allocation_state"] = "pending"
 		claims["edge_state"] = "pending"
@@ -278,7 +278,7 @@ func TestVerifierAcceptsPreviewLaunchWithoutCLIClientSession(t *testing.T) {
 		delete(claims, "edge_node_id")
 	})
 	claims, err := verifier.VerifyHelperAccess(context.Background(), token)
-	if err != nil || claims.CredentialClass != "preview_launch" || claims.MachineID != "machine_22222222-2222-4222-8222-222222222222" {
+	if err != nil || claims.CredentialClass != "tunnel_launch" || claims.MachineID != "machine_22222222-2222-4222-8222-222222222222" {
 		t.Fatalf("preview claims=%+v err=%v", claims, err)
 	}
 	parts := strings.Split(token, ".")

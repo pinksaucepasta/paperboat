@@ -1,6 +1,6 @@
 // Command loadctl is a stand-in control plane for edge capacity runs (tools/loadtest/edge-capacity.md).
 //
-//	loadctl init  -dir D -control-host H -edge-host H [-preview-domain d] [-tunnel-domain d]
+//	loadctl init  -dir D -control-host H -edge-host H [-tunnel-domain d]
 //	loadctl serve -dir D -listen ADDR
 //
 // init writes everything the real paperboat-edge binary needs (deployment.json, credential, trust files, TLS
@@ -106,7 +106,6 @@ func initFiles(args []string) error {
 	controlPort := flags.String("control-port", "8443", "loadctl port")
 	edgeHost := flags.String("edge-host", "edge.example.test", "DNS name of the edge (the public certificate must cover it); the load generator resolves it, e.g. through /etc/hosts")
 	relayHost := flags.String("relay-host", "relay.example.test", "DNS name in the relay's TLS certificate")
-	previewDomain := flags.String("preview-domain", "preview.example.test", "preview base domain")
 	tunnelDomain := flags.String("tunnel-domain", "tunnels.example.test", "tunnel base domain")
 	runtimeDomain := flags.String("runtime-domain", "runtime.example.test", "runtime base domain")
 	extra := flags.String("edge-config-extra", "", "JSON object merged into deployment.json")
@@ -127,7 +126,7 @@ func initFiles(args []string) error {
 	if err != nil {
 		return err
 	}
-	publicCert, publicKey, err := selfSigned([]string{*edgeHost, *previewDomain, *tunnelDomain, *runtimeDomain}, true, false)
+	publicCert, publicKey, err := selfSigned([]string{*edgeHost, *tunnelDomain, *runtimeDomain}, true, false)
 	if err != nil {
 		return err
 	}
@@ -173,7 +172,7 @@ func initFiles(args []string) error {
 
 		"connector_advertise_host": *edgeHost, "carrier_tcp_listen_address": "0.0.0.0:7272", "carrier_quic_listen_address": "0.0.0.0:7273",
 		"public_https_listen_address": "0.0.0.0:443", "private_https_listen_address": "127.0.0.1:7279", "public_http_listen_address": "0.0.0.0:80",
-		"preview_base_domain": *previewDomain, "tunnel_base_domain": *tunnelDomain, "runtime_base_domain": *runtimeDomain,
+		"tunnel_base_domain": *tunnelDomain, "runtime_base_domain": *runtimeDomain,
 		"control_interval": int64(5 * time.Second), "control_timeout": int64(5 * time.Second),
 	}
 	if *extra != "" {
@@ -216,7 +215,6 @@ func serve(args []string) error {
 	flags := flag.NewFlagSet("serve", flag.ExitOnError)
 	dir := flags.String("dir", "", "directory written by init")
 	listen := flags.String("listen", "0.0.0.0:8443", "listen address")
-	previewDomain := flags.String("preview-domain", "preview.example.test", "preview base domain")
 	tunnelDomain := flags.String("tunnel-domain", "tunnels.example.test", "tunnel base domain")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -230,7 +228,7 @@ func serve(args []string) error {
 		return err
 	}
 	c := &controller{credential: string(credential), dir: *dir, changed: make(chan struct{}), runtime: map[string]runtimewire.Admission{}, endpoints: map[string]*entry{}, ready: map[string]bool{}, acked: map[string]bool{}, relay: map[string]any{}}
-	c.wildcards = []struct{ id, name string }{{"preview", *previewDomain}, {"tunnel", *tunnelDomain}}
+	c.wildcards = []struct{ id, name string }{{"tunnel", *tunnelDomain}}
 	server := &http.Server{Addr: *listen, Handler: http.HandlerFunc(c.route), TLSConfig: &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS13}}
 	log.Printf("loadctl listening on %s", *listen)
 	return server.ListenAndServeTLS("", "")
@@ -330,7 +328,7 @@ func (c *controller) route(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// distribution hands the edge the platform wildcard certificate (public.crt) for the preview and tunnel domains, as the server
+// distribution hands the edge the platform wildcard certificate (public.crt) for the tunnel domain, as the server
 // does: a stage and an activate message each, repeated until the edge acknowledges them.
 func (c *controller) distribution(w http.ResponseWriter) {
 	c.mu.Lock()

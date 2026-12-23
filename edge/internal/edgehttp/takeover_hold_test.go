@@ -137,15 +137,15 @@ func TestSharedTLSHoldEndsWhenTheClientLeaves(t *testing.T) {
 // The HTTP-layer hold is bounded too: past the per-host bound a request is answered 404 at once, and the held ones
 // are served when their route attaches.
 func TestHTTPRouteHoldIsBounded(t *testing.T) {
-	routes := route.NewRegistry("preview.example.test", "runtime.example.test")
-	policy, err := New(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
+	routes := route.NewRegistry("runtime.example.test")
+	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
 		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes, RouteGrace: func() time.Duration { return 2 * time.Second }}, http.NotFoundHandler())
 	if err != nil {
 		t.Fatal(err)
 	}
 	release := make([]func(), 0, routeHoldPerName)
 	for i := 0; i < routeHoldPerName; i++ {
-		done, ok := policy.routeHolds.acquire("busy.preview.example.test", true)
+		done, ok := policy.routeHolds.acquire("busy.tunnels.example.test", true)
 		if !ok {
 			t.Fatalf("hold %d refused below the bound", i)
 		}
@@ -156,8 +156,8 @@ func TestHTTPRouteHoldIsBounded(t *testing.T) {
 			done()
 		}
 	}()
-	r := httptest.NewRequest("GET", "https://busy.preview.example.test/", nil)
-	r.Host = "busy.preview.example.test"
+	r := httptest.NewRequest("GET", "https://busy.tunnels.example.test/", nil)
+	r.Host = "busy.tunnels.example.test"
 	w := httptest.NewRecorder()
 	start := time.Now()
 	policy.ServeHTTP(w, r)
@@ -278,7 +278,7 @@ func TestSharedTLSAttachedCarrierWaitsForSlowAuthority(t *testing.T) {
 // denial, dispatch waits for the decision. Before, authority=denied was final and both visitors got the 404 page, the
 // second one from the remembered miss (anvit 2026-12-15 04:00Z).
 func TestSharedTLSAttachedCarrierWaitsForUnpublishedDecision(t *testing.T) {
-	const host = "new.preview.example.test"
+	const host = "new.tunnels.example.test"
 	clientTLS, serverTLS, _, _, _ := task24Certificates(t, host)
 	clientTLS.ServerName = host
 	raw, err := net.Listen("tcp", "127.0.0.1:0")

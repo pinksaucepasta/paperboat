@@ -2,11 +2,12 @@ package edgehttp
 
 import (
 	"context"
+	"testing"
+	"time"
+
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
-	"testing"
-	"time"
 )
 
 func task24RouteGateway(t *testing.T, ctx context.Context, server *datacarrier.Server, httpDecision connectorprotocol.IngressDecision, refreshFixture ...bool) (*Policy, *DataCarrierRouteRegistry) {
@@ -74,11 +75,11 @@ func task30RouteGatewayWithAuthority(t *testing.T, ctx context.Context, server *
 	if err != nil {
 		t.Fatal(err)
 	}
-	routes := route.NewRegistry("preview.example.test", "runtime.example.test")
+	routes := route.NewRegistry("runtime.example.test")
 	if err := routes.ApplyGeneration(ctx, 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
 		t.Fatal(err)
 	}
-	gateway, err := NewGatewayWithTransports(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes, RequestID: func() string { return "task24-request" }}, "127.0.0.1:1", nil, transport)
+	gateway, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes, RequestID: func() string { return "task24-request" }}, "127.0.0.1:1", nil, transport)
 	if err != nil {
 		t.Fatal(err)
 	}

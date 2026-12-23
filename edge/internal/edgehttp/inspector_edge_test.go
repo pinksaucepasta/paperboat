@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
+	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
 type inspectorAuthorityStub struct {
@@ -42,7 +44,7 @@ func TestInspectorEdgeAccessTraversesExactOwnerCarrier(t *testing.T) {
 	if err := registry.AttachReplica(edgeCarrier, "key", "thumb", replicaState(rule, 3, rule.AssignmentID, "region_01", time.Millisecond, 2)); err != nil {
 		t.Fatal(err)
 	}
-	preview, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "epoch_0001"})
+	preview, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "epoch_0001"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,10 +111,51 @@ func TestInspectorEdgeAccessTraversesExactOwnerCarrier(t *testing.T) {
 	}
 }
 
+// A temporary tunnel's route rides on its machine's runtime carrier and has no connector of its own: the server names it
+// by the tunnel, and a team tunnel's stream opens only on that decision.
+func TestInspectorReachesATemporaryTunnel(t *testing.T) {
+	_, decision := browserTestMatch()
+	decision.Binding.Lifecycle = connectorprotocol.TunnelEphemeral
+	decision.Binding.PublicationID, decision.Binding.RouteID = "tunnel_leased", "tunnel_leased"
+	admission := testPreviewCarrierAdmission(decision, "team")
+	admission.ExpiresAt = time.Now().Add(time.Minute)
+	expected, err := datacarrier.NewExpectedAdmissionRegistry(datacarrier.ExpectedAdmissionRegistryConfig{NodeID: admission.EdgeNodeID, ProcessEpoch: admission.EdgeProcessEpoch})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer expected.Close()
+	if err := expected.Replace([]datacarrier.ExpectedAdmission{admission}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	identity := admission.Identity
+	edgeCarrier, _ := testEdgePreviewCarrierPair(t, identity, expected)
+	leased, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{ProcessEpoch: admission.EdgeProcessEpoch})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer leased.Close()
+	if err := leased.AttachAdmission(admission, edgeCarrier); err != nil {
+		t.Fatal(err)
+	}
+	access := control.InspectorAccess{OwnerAccountID: identity.AccountID, MachineID: identity.HostID, ResourceKind: "tunnel", ResourceID: admission.TunnelID, RouteID: "rte_tunnel_leased_default", ExpiresAt: admission.ExpiresAt,
+		Carrier: control.InspectorCarrier{AccountID: identity.AccountID, MachineID: identity.HostID, TunnelID: identity.TunnelID, ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, Generation: identity.Generation,
+			RouteID: admission.RouteID, AssignmentID: admission.RouteID, AssignmentGeneration: admission.AttachmentGeneration, RouteGeneration: admission.RouteRevision, ConfigContentHash: admission.ConfigContentHash, EdgeNodeID: admission.EdgeNodeID, EdgeProcessEpoch: admission.EdgeProcessEpoch}}
+	handler := &InspectorEdgeAccess{PreviewCarriers: leased}
+	stream, err := handler.openInspectorStream(context.Background(), access, "request_inspect")
+	if err != nil {
+		t.Fatalf("inspector stream of a temporary tunnel: %v", err)
+	}
+	_ = stream.Close()
+	access.Carrier.AssignmentGeneration++
+	if _, err := handler.openInspectorStream(context.Background(), access, "request_inspect"); !errors.Is(err, ErrDataCarrierPreviewRegistryStale) {
+		t.Fatalf("a carrier the server names with another generation: %v", err)
+	}
+}
+
 func TestInspectorEdgeAccessDeniesBeforeCarrierAndBoundsBody(t *testing.T) {
 	registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	defer registry.Close()
-	preview, _ := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "epoch_0001"})
+	preview, _ := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "epoch_0001"})
 	defer preview.Close()
 	authority := &inspectorAuthorityStub{err: errors.New("denied")}
 	handler := &InspectorEdgeAccess{Authority: authority, Carriers: registry, PreviewCarriers: preview}

@@ -95,7 +95,7 @@ func (c *readinessControl) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case runtimewire.EdgeEndpointPullPath:
 		answer(fmt.Sprintf(`{"schema":%q,"complete":true,"carriers":[],"cursor":"c1"}`, runtimewire.Schema))
 	case control.PrivateAccessCarrierAdmissionsPath:
-		answer(`{"schema":"paperboat.preview-tunnel/v1","kind":"private_access_carrier_snapshot","complete":true,"admissions":[]}`)
+		answer(`{"schema":"paperboat.tunnel/v1","kind":"private_access_carrier_snapshot","complete":true,"admissions":[]}`)
 	case nodemesh.PeersPath:
 		answer(fmt.Sprintf(`{"peers":[],"observed_at":%q}`, time.Now().UTC().Format(time.RFC3339)))
 	case nodemesh.HoldersPath:
@@ -250,7 +250,7 @@ func startReadinessEdge(t *testing.T) config.Config {
 		"public_https_listen_address":  freePublicHTTPSPort(t),
 		"private_https_listen_address": freePort(t, "tcp"),
 		"public_http_listen_address":   freePort(t, "tcp"),
-		"preview_base_domain":          "preview.example.test",
+		"preview_base_domain":          "tunnels.example.test",
 		"tunnel_base_domain":           "tunnels.example.test",
 		"runtime_base_domain":          "runtime.example.test",
 		"control_interval":             time.Second,

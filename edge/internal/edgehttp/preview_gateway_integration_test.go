@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
 // TestGatewayRoutesAttachedPreviewToCarrierTransport proves the complete live
@@ -20,7 +22,7 @@ func TestGatewayRoutesAttachedPreviewToCarrierTransport(t *testing.T) {
 	identity := testEdgePreviewIdentity(1, 1)
 	server, client := testEdgePreviewCarrierPair(t, identity)
 	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{
-		BaseDomain:   "preview.example.test",
+		BaseDomain:   "tunnels.example.test",
 		ProcessEpoch: "edge_epoch_1",
 	})
 	if err != nil {
@@ -29,8 +31,8 @@ func TestGatewayRoutesAttachedPreviewToCarrierTransport(t *testing.T) {
 	defer registry.Close()
 	if err := registry.Attach(DataCarrierPreviewRoute{
 		RouteID:          "preview_live",
-		Hostname:         "app.preview.example.test",
-		Kind:             dataCarrierPreviewRouteKind,
+		Hostname:         "app.tunnels.example.test",
+		Kind:             runtimewire.TunnelRouteKind,
 		EdgeProcessEpoch: "edge_epoch_1",
 		Revision:         1,
 		Server:           server,
@@ -53,7 +55,7 @@ func TestGatewayRoutesAttachedPreviewToCarrierTransport(t *testing.T) {
 		}
 		serveDone <- serveTestHTTPStream(context.Background(), stream, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 			originSaw = request.Header.Clone()
-			if request.Host != "app.preview.example.test" || request.URL.Path != "/" {
+			if request.Host != "app.tunnels.example.test" || request.URL.Path != "/" {
 				writer.WriteHeader(http.StatusBadRequest)
 				return
 			}
@@ -70,7 +72,6 @@ func TestGatewayRoutesAttachedPreviewToCarrierTransport(t *testing.T) {
 		t.Fatal(err)
 	}
 	gateway, err := NewGatewayWithTransports(Config{
-		PreviewBaseDomain: "preview.example.test",
 		TunnelBaseDomain:  "tunnels.example.test",
 		RuntimeBaseDomain: "runtime.example.test",
 		MaxHeaderBytes:    4096,
@@ -82,8 +83,8 @@ func TestGatewayRoutesAttachedPreviewToCarrierTransport(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	request := httptest.NewRequest(http.MethodGet, "https://app.preview.example.test/", nil)
-	request.Host = "app.preview.example.test"
+	request := httptest.NewRequest(http.MethodGet, "https://app.tunnels.example.test/", nil)
+	request.Host = "app.tunnels.example.test"
 	request.RemoteAddr = "198.51.100.7:4000"
 	request.Header.Set("X-Forwarded-Proto", "http") // a visitor's own claim must not survive
 	request.Header.Set("X-Forwarded-For", "203.0.113.9")
@@ -105,7 +106,7 @@ func TestGatewayRoutesAttachedPreviewToCarrierTransport(t *testing.T) {
 		t.Fatal("carrier HTTP handler did not stop")
 	}
 	// What the agent receives from the edge: the edge's own facts, one value each.
-	for name, want := range map[string]string{"X-Forwarded-Proto": "https", "X-Forwarded-Host": "app.preview.example.test", "X-Forwarded-For": "198.51.100.7", "Forwarded": "for=198.51.100.7;proto=https;host=app.preview.example.test", "X-Forwarded-Port": "443", "X-Real-IP": "198.51.100.7"} {
+	for name, want := range map[string]string{"X-Forwarded-Proto": "https", "X-Forwarded-Host": "app.tunnels.example.test", "X-Forwarded-For": "198.51.100.7", "Forwarded": "for=198.51.100.7;proto=https;host=app.tunnels.example.test", "X-Forwarded-Port": "443", "X-Real-IP": "198.51.100.7"} {
 		if got := originSaw.Values(name); len(got) != 1 || got[0] != want {
 			t.Fatalf("%s reached the agent as %q, want %q", name, got, want)
 		}
@@ -118,12 +119,12 @@ func TestGatewayRoutesAttachedPreviewToCarrierTransport(t *testing.T) {
 func TestGatewayCarriesGRPCTEHeaderAndTrailersOverHTTP2(t *testing.T) {
 	identity := testEdgePreviewIdentity(1, 1)
 	server, client := testEdgePreviewCarrierPair(t, identity)
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_live", Hostname: "app.preview.example.test", Kind: dataCarrierPreviewRouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
+	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_live", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
 		t.Fatal(err)
 	}
 	serveDone := make(chan error, 1)
@@ -151,7 +152,7 @@ func TestGatewayCarriesGRPCTEHeaderAndTrailersOverHTTP2(t *testing.T) {
 		t.Fatal(err)
 	}
 	gateway, err := NewGatewayWithTransports(Config{
-		PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
+		TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
 		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewCompositeRouteMatcher(NewPreviewCarrierRouteMatcher(registry)),
 		RequestID: func() string { return "grpc-request" },
 	}, "127.0.0.1:1", transport, nil)
@@ -167,7 +168,7 @@ func TestGatewayCarriesGRPCTEHeaderAndTrailersOverHTTP2(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request.Host = "app.preview.example.test"
+	request.Host = "app.tunnels.example.test"
 	request.Header.Set("Content-Type", "application/grpc")
 	request.Header.Set("Te", "trailers")
 	response, err := edge.Client().Do(request)

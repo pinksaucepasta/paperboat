@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
+
 	"github.com/pinksaucepasta/paperboat/edge/internal/forward"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/quic-go/quic-go/http3"
@@ -39,12 +41,12 @@ func (noDecisions) ResolveDecision(_ context.Context, d connectorprotocol.Ingres
 // visitors were forwarded, but the real HTTP/3 handshake here was refused at once (CRYPTO_ERROR 0x150). It now waits
 // for the carrier. A name no peer holds, and one that never attaches here, are still refused.
 func TestHTTP3HandshakeWaitsForACarrierAPeerAlreadyHolds(t *testing.T) {
-	const host = "attaching.preview.example.test"
+	const host = "attaching.tunnels.example.test"
 	identity := testEdgePreviewIdentity(1, 1)
 	carrier, peer := testEdgePreviewCarrierPair(t, identity)
 	defer carrier.Close()
 	defer peer.Close()
-	previews, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "epoch_0001"})
+	previews, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "epoch_0001"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +63,7 @@ func TestHTTP3HandshakeWaitsForACarrierAPeerAlreadyHolds(t *testing.T) {
 	shared.holdableName = func(string) bool { return true }
 	shared.SetForwarding(ForwardHooks{Forwarder: heldByPeer{names: map[string]bool{host: true}}})
 
-	if started := time.Now(); shared.AdmitHTTP3("nobody.preview.example.test") || time.Since(started) > time.Second {
+	if started := time.Now(); shared.AdmitHTTP3("nobody.tunnels.example.test") || time.Since(started) > time.Second {
 		t.Fatal("a name no peer holds was admitted, or held the handshake")
 	}
 
@@ -84,7 +86,7 @@ func TestHTTP3HandshakeWaitsForACarrierAPeerAlreadyHolds(t *testing.T) {
 
 	attached := make(chan error, 1)
 	time.AfterFunc(500*time.Millisecond, func() {
-		attached <- previews.Attach(DataCarrierPreviewRoute{RouteID: "route_attaching", Hostname: host, Kind: dataCarrierPreviewRouteKind, AccessMode: "public", EdgeProcessEpoch: "epoch_0001", Revision: 1, Server: carrier, PreviewID: "preview_attaching", ExpiresAt: time.Now().Add(time.Minute)})
+		attached <- previews.Attach(DataCarrierPreviewRoute{RouteID: "route_attaching", Hostname: host, Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "epoch_0001", Revision: 1, Server: carrier, TunnelID: "preview_attaching", ExpiresAt: time.Now().Add(time.Minute)})
 	})
 	clientTLS.ServerName = host
 	clientTLS.NextProtos = []string{http3.NextProtoH3}

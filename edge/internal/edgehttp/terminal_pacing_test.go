@@ -125,7 +125,7 @@ func TestTerminalSessionsOfAWorkspaceShareOneCapBucket(t *testing.T) {
 		{Hostname: "a.runtime.example.test", Workspace: "personal:one", BytesPerSecond: 128 << 10, Terminal: true},
 		{Hostname: "b.runtime.example.test", Workspace: "personal:one", BytesPerSecond: 128 << 10, Terminal: true},
 		{Hostname: "c.runtime.example.test", Workspace: "personal:two", BytesPerSecond: 128 << 10, Terminal: true},
-		{Hostname: "preview.example.test", Workspace: "personal:one", BytesPerSecond: 1 << 10},
+		{Hostname: "tunnels.example.test", Workspace: "personal:one", BytesPerSecond: 1 << 10},
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()

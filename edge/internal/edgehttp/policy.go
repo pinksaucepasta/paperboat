@@ -58,7 +58,6 @@ type Config struct {
 	Throttles                *Throttles
 	RuntimeUsage             IngressUsage
 	InspectorAccess          *InspectorEdgeAccess
-	PreviewBaseDomain        string
 	TunnelBaseDomain         string
 	RuntimeCarrierTransport  http.RoundTripper
 	RuntimeBaseDomain        string
@@ -154,7 +153,7 @@ const (
 )
 
 func New(config Config, next http.Handler) (*Policy, error) {
-	if next == nil || (!config.SelfHosted || config.BrowserAccess != nil) && (config.PreviewBaseDomain == "" || config.TunnelBaseDomain == "" || config.RuntimeBaseDomain == "") || config.MaxHeaderBytes < 1024 || config.MaxBodyBytes < 1 {
+	if next == nil || (!config.SelfHosted || config.BrowserAccess != nil) && (config.TunnelBaseDomain == "" || config.RuntimeBaseDomain == "") || config.MaxHeaderBytes < 1024 || config.MaxBodyBytes < 1 {
 		return nil, http.ErrNotSupported
 	}
 	if config.BrowserAccess != nil && config.BrowserAccess.NavigationGated == nil && config.NavigationGated != nil {
@@ -198,7 +197,7 @@ func NewGatewayWithTransports(config Config, privateUpstream string, previewTran
 		stripBrowserResponseCredentials(response.Header)
 		if response.Request != nil {
 			if app, ok := response.Request.Context().Value(appRouteKey{}).(appRoute); ok {
-				appResponseHeaders(response.Header, app.gated, app.preview)
+				appResponseHeaders(response.Header, app.gated, app.leased)
 				if requestAccessKeys(response.Request.Context()).inLink { // a stylesheet or document it opened names no key
 					response.Header.Set("Referrer-Policy", "no-referrer")
 				}
@@ -277,22 +276,23 @@ func NewGatewayWithTransports(config Config, privateUpstream string, previewTran
 					answerInternalFailure(writer, request, config.OnFailure, "runtime_transport", "", errors.New("no runtime carrier transport"))
 					return
 				case route.TunnelHTTPSWSS:
+					if match.Rule.Leased {
+						if preview == nil {
+							answerInternalFailure(writer, request, config.OnFailure, "leased_transport", "", errors.New("no leased carrier transport"))
+							return
+						}
+						preview.ServeHTTP(writer, request)
+						return
+					}
 					if canonical == nil {
 						answerInternalFailure(writer, request, config.OnFailure, "tunnel_transport", "", errors.New("no tunnel carrier transport"))
 						return
 					}
 					canonical.ServeHTTP(writer, request)
 					return
-				case route.PreviewHTTPSWSS, route.Kind(dataCarrierPreviewPrivateRouteKind):
-					if preview != nil {
-						preview.ServeHTTP(writer, request)
-						return
-					}
-					answerInternalFailure(writer, request, config.OnFailure, "preview_transport", "", errors.New("no preview carrier transport"))
-					return
 				}
 			}
-			if preview != nil && strings.HasSuffix(strings.ToLower(request.Host), "."+strings.ToLower(config.PreviewBaseDomain)) {
+			if preview != nil && strings.HasSuffix(strings.ToLower(request.Host), "."+strings.ToLower(config.TunnelBaseDomain)) {
 				preview.ServeHTTP(writer, request)
 				return
 			}
@@ -304,7 +304,7 @@ func NewGatewayWithTransports(config Config, privateUpstream string, previewTran
 
 type appRouteKey struct{}
 
-type appRoute struct{ gated, preview bool }
+type appRoute struct{ gated, leased bool }
 
 // setVisitorAssertion tells the app behind a gated route who is visiting, signed by the server; it
 // runs after stripPrivate dropped any copy the visitor sent. Public routes never carry one.
@@ -321,7 +321,7 @@ func setVisitorAssertion(r *http.Request) {
 type gateVisitorAssertionKey struct{}
 
 func isAppRouteKind(kind string) bool {
-	return kind == string(route.TunnelHTTPSWSS) || kind == string(route.PreviewHTTPSWSS) || kind == dataCarrierPreviewPrivateRouteKind
+	return kind == string(route.TunnelHTTPSWSS)
 }
 
 func setStrictEdgeHeaders(header http.Header) {
@@ -333,16 +333,16 @@ func setStrictEdgeHeaders(header http.Header) {
 // appResponseHeaders applies the edge's headers to an app's response. A gated (team or private) route
 // may not be framed, and other sites learn only its origin, never its path. Not no-referrer: a browser
 // then posts the app's own forms with "Origin: null", which Django and Rails refuse. A public route's
-// framing and referrer are the app's choice, as with cloudflared and ngrok. Previews are never indexed; a tunnel on a real
-// domain is the owner's site. The origin's Alt-Svc describes the origin, not the edge, so it never passes.
-func appResponseHeaders(header http.Header, gated, preview bool) {
+// framing and referrer are the app's choice, as with cloudflared and ngrok. A temporary tunnel is never indexed; a lasting
+// one is the owner's site. The origin's Alt-Svc describes the origin, not the edge, so it never passes.
+func appResponseHeaders(header http.Header, gated, leased bool) {
 	header.Del("Alt-Svc")
 	if gated {
 		setStrictEdgeHeaders(header)
 		header.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		return
 	}
-	if preview {
+	if leased {
 		header.Set("X-Robots-Tag", "noindex, nofollow, noarchive")
 	}
 }
@@ -710,7 +710,7 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			token, hasSession := browserCookie(r, browserEdgeCookie)
-			if errors.Is(acquireErr, route.ErrNoMatch) && hasSession && !browserReservedDuplicates(r) && p.config.BrowserAccess != nil && lazyPreviewHostname(r.Host, candidateHost, p.config.PreviewBaseDomain) {
+			if errors.Is(acquireErr, route.ErrNoMatch) && hasSession && !browserReservedDuplicates(r) && p.config.BrowserAccess != nil && lazyPreviewHostname(r.Host, candidateHost, p.config.TunnelBaseDomain) {
 				activate, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 				activationErr := p.config.BrowserAccess.activateLazy(activate, candidateHost, token)
 				cancel()
@@ -749,7 +749,7 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				p.config.BrowserAccess.unservedSession(w, r, candidateHost, token)
 				return
 			}
-			if base := p.config.PreviewBaseDomain; base != "" && strings.HasSuffix(candidateHost, "."+base) {
+			if base := p.config.TunnelBaseDomain; base != "" && strings.HasSuffix(candidateHost, "."+base) {
 				logUnserved("http_no_route", candidateHost, "no_match", errors.Is(acquireErr, route.ErrNoMatch))
 			}
 			writeErrorPage(w, http.StatusNotFound, "")
@@ -760,7 +760,7 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer lease.Close()
 		host, expectedKind, ok = matched.Host, string(matched.Rule.Kind), true
 		if expectedKind == string(route.TunnelHTTPSWSS) && (matched.Rule.MatchType == route.MatchManagedExact || strings.HasSuffix(host, "."+strings.ToLower(p.config.TunnelBaseDomain))) &&
-			!route.ValidManagedTunnelHostname(host, p.config.TunnelBaseDomain) && !route.ValidManagedTunnelHostname(host, p.config.PreviewBaseDomain) { // a preview made permanent keeps its name
+			!route.ValidManagedTunnelHostname(host, p.config.TunnelBaseDomain) {
 			writeErrorPage(w, http.StatusNotFound, "")
 			return
 		}
@@ -879,7 +879,7 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		r = r.WithContext(context.WithValue(context.WithValue(r.Context(), browserDecisionKey{}, nil), gateVisitorAssertionKey{}, assertion))
 	}
-	privateRoute := !browserAuthorized && matched.Rule.AccessMode == "private" && (expectedKind == dataCarrierPreviewPrivateRouteKind || expectedKind == string(route.TunnelHTTPSWSS))
+	privateRoute := !browserAuthorized && matched.Rule.AccessMode == "private" && isAppRouteKind(expectedKind)
 	if privateRoute {
 		// Private routes are reachable only through stable hostd's authenticated
 		// client-initiated carrier stream. Public edge requests never become
@@ -950,7 +950,7 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, p.config.MaxBodyBytes)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if isAppRouteKind(expectedKind) { // the app's response gets its headers per route (appResponseHeaders)
-		r = r.WithContext(context.WithValue(r.Context(), appRouteKey{}, appRoute{gated: matched.Rule.AccessMode != "public" || navigationGated, preview: expectedKind != string(route.TunnelHTTPSWSS)}))
+		r = r.WithContext(context.WithValue(r.Context(), appRouteKey{}, appRoute{gated: matched.Rule.AccessMode != "public" || navigationGated, leased: matched.Rule.Leased}))
 	} else {
 		setStrictEdgeHeaders(w.Header())
 	}
@@ -996,7 +996,7 @@ func (p *Policy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeErrorPage(w, http.StatusServiceUnavailable, "")
 			return
 		}
-		if (kind == "preview_public_https_wss" || kind == dataCarrierPreviewPrivateRouteKind) && state != "ready" {
+		if isAppRouteKind(kind) && (matched.Rule.ID == "" || matched.Rule.Leased) && state != "ready" {
 			status, retry := PreviewHTTPStatus(state, reason)
 			if status == 0 {
 				answerInternalFailure(w, r, p.config.OnFailure, "preview_state", "", fmt.Errorf("unknown preview state %q", state))
@@ -1148,7 +1148,7 @@ func (p *Policy) cancelWhenAccessRevoked(ctx context.Context, cancel context.Can
 }
 
 func helperAccessPath(path string) bool {
-	return path == "/v1/runtime" || path == "/v1/browser-terminal" || path == "/v1/preview-launches" || path == "/v1/tunnel-creates" || path == "/v1/file-transfers" || strings.HasPrefix(path, "/v1/file-transfers/") ||
+	return path == "/v1/runtime" || path == "/v1/browser-terminal" || path == "/v1/tunnel-launches" || path == "/v1/tunnel-creates" || path == "/v1/file-transfers" || strings.HasPrefix(path, "/v1/file-transfers/") ||
 		strings.HasPrefix(path, "/v1/inbox-files/")
 }
 
@@ -1162,8 +1162,8 @@ func credentialAllowsHelperPath(class, method, path string) bool {
 		return class == "terminal_operation"
 	case path == "/v1/browser-terminal":
 		return class == "browser_terminal_operation"
-	case path == "/v1/preview-launches":
-		return class == "preview_launch"
+	case path == "/v1/tunnel-launches":
+		return class == "tunnel_launch"
 	case path == "/v1/tunnel-creates":
 		return class == "tunnel_create" && method == http.MethodPost
 	case path == "/v1/file-transfers" || strings.HasPrefix(path, "/v1/file-transfers/"):
@@ -1249,7 +1249,7 @@ func (p *Policy) allowedHost(value string) (string, string, bool) {
 		}
 	}
 	for _, candidate := range []struct{ domain, kind string }{
-		{p.config.PreviewBaseDomain, "preview_public_https_wss"},
+		{p.config.TunnelBaseDomain, string(route.TunnelHTTPSWSS)},
 		{p.config.RuntimeBaseDomain, "runtime_https_wss"},
 	} {
 		if candidate.domain == "" {

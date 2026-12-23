@@ -10,11 +10,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	runtimeadmission "github.com/pinksaucepasta/paperboat/shared/admission"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	runtimeadmission "github.com/pinksaucepasta/paperboat/shared/admission"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
@@ -478,7 +479,7 @@ func browserDecisionMatches(d connectorprotocol.IngressDecision, m route.RouteMa
 	if generation == 0 {
 		generation = r.Revision
 	}
-	return d.Validate(time.Now().UTC()) == nil && d.Binding.Hostname == m.Host && d.Binding.RouteID == id && d.Binding.RouteGeneration >= generation && d.Binding.AccountID == r.AccountID && ((r.ResourceKind == "preview" && d.Binding.PublicationID == r.TunnelID) || (r.ResourceKind != "preview" && d.Binding.TunnelID == r.TunnelID)) && d.Binding.Audience == r.AccessMode && (r.ViewerPolicyGeneration == 0 || d.PolicyGeneration == r.ViewerPolicyGeneration) && d.EdgeNodeID == r.Node && d.EdgeProcessEpoch == r.EdgeProcessEpoch && d.ConnectorID == r.ConnectorID && d.SessionID == r.ConnectorSessionID && d.ProcessGeneration == r.ConnectorProcessGeneration && d.ConfigGeneration == r.ConfigGeneration
+	return d.Validate(time.Now().UTC()) == nil && d.Binding.Hostname == m.Host && d.Binding.RouteID == id && d.Binding.RouteGeneration >= generation && d.Binding.AccountID == r.AccountID && (r.Leased && d.Binding.PublicationID == r.TunnelID || !r.Leased && d.Binding.TunnelID == r.TunnelID) && d.Binding.Audience == r.AccessMode && (r.ViewerPolicyGeneration == 0 || d.PolicyGeneration == r.ViewerPolicyGeneration) && d.EdgeNodeID == r.Node && d.EdgeProcessEpoch == r.EdgeProcessEpoch && d.ConnectorID == r.ConnectorID && d.SessionID == r.ConnectorSessionID && d.ProcessGeneration == r.ConnectorProcessGeneration && d.ConfigGeneration == r.ConfigGeneration
 }
 
 // authorize owns one request's refresh loop. Context cancellation closes the
@@ -522,9 +523,6 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 	kind := m.Rule.ResourceKind
 	if kind == "" {
 		kind = "tunnel"
-		if m.Rule.Kind == route.PreviewHTTPSWSS || string(m.Rule.Kind) == dataCarrierPreviewPrivateRouteKind {
-			kind = "preview"
-		}
 	}
 	id := ruleRouteID(m.Rule)
 	input := control.BrowserAuthorizeRequest{Token: token, Host: m.Host, ResourceKind: kind, ResourceID: browserResourceID(m.Rule), RouteID: id}
@@ -603,8 +601,8 @@ func (b *BrowserAccess) authorize(w http.ResponseWriter, r *http.Request, m rout
 		if e != nil {
 			return e
 		}
-		// Only the carrier may differ: a replaced carrier's open streams finish on it while it drains (at most
-		// previewDrainGrace); a changed route, access mode, policy or viewer revokes at once.
+		// Only the carrier may differ: a replaced carrier's open streams finish on it while its
+		// superseded admission lasts (datacarrier/superseded.go); a changed route, access mode, policy or viewer revokes at once.
 		if next.Validate(time.Now().UTC()) != nil || !d.SameAccess(next) {
 			return runtimeadmission.ErrRevoked
 		}
@@ -648,7 +646,7 @@ func ruleRouteID(rule route.RouteRule) string {
 }
 
 // browserResourceID is the resource a browser session is bound to: the tunnel for a route that rides a
-// runtime carrier (TunnelID then names the carrier), otherwise TunnelID (previews, connector tunnels).
+// runtime carrier (TunnelID then names the carrier), otherwise TunnelID.
 func browserResourceID(rule route.RouteRule) string {
 	if rule.ResourceID != "" {
 		return rule.ResourceID

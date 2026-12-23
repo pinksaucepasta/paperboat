@@ -15,7 +15,7 @@ import (
 
 func endpointRegistry(t *testing.T, epoch string) *edgehttp.DataCarrierPreviewRegistry {
 	t.Helper()
-	r, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: epoch})
+	r, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: epoch})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,11 +27,8 @@ func endpointRegistry(t *testing.T, epoch string) *edgehttp.DataCarrierPreviewRe
 func endpointAdmission(runtime runtimewire.Admission, access string) runtimewire.Admission {
 	a := runtime
 	a.Binding.RouteID, a.Binding.RouteGeneration, a.RouteRevision = "route_endpoint", 1, 1
-	a.AttachmentGeneration, a.Hostname, a.EndpointID, a.AccessMode = 7, "bright-otter.preview.example.test", "preview_endpoint", access
-	a.RouteKind = runtimewire.EndpointPublicRouteKind
-	if access != "public" {
-		a.RouteKind = runtimewire.EndpointRestrictedRouteKind
-	}
+	a.AttachmentGeneration, a.Hostname, a.EndpointID, a.AccessMode = 7, "bright-otter.tunnels.example.test", "preview_endpoint", access
+	a.RouteKind = runtimewire.TunnelRouteKind
 	return a
 }
 
@@ -47,13 +44,13 @@ func TestEndpointRouteRidesOnTheAgentRuntimeCarrier(t *testing.T) {
 	if err != nil {
 		t.Fatalf("endpoint admission rejected: %v", err)
 	}
-	if !ea.EndpointRoute() || ea.PreviewID != "preview_endpoint" || ea.OperationID != "route_endpoint" || ea.AccessMode != "team" {
+	if !ea.EndpointRoute() || ea.TunnelID != "preview_endpoint" || ea.AccessMode != "team" {
 		t.Fatalf("endpoint admission = %+v", ea)
 	}
 	for _, bad := range []func(*runtimewire.Admission){
 		func(a *runtimewire.Admission) { a.EndpointID = "" },
 		func(a *runtimewire.Admission) { a.AccessMode = "" },
-		func(a *runtimewire.Admission) { a.RouteKind = runtimewire.EndpointPublicRouteKind },
+		func(a *runtimewire.Admission) { a.RouteKind = "tunnel_tcp" },
 	} {
 		value := endpoint
 		bad(&value)
@@ -91,8 +88,8 @@ func TestEndpointRouteRidesOnTheAgentRuntimeCarrier(t *testing.T) {
 		return out
 	}
 	waitRuntime(t, func() bool { r := readyRoutes(); return r["route_endpoint"] && r[runtimeRoute.Binding.RouteID] })
-	route, ok := endpoints.Lookup("bright-otter.preview.example.test")
-	if !ok || !route.EndpointRoute || route.Server != server || route.PreviewID != "preview_endpoint" || route.AccessMode != "team" {
+	route, ok := endpoints.Lookup("bright-otter.tunnels.example.test")
+	if !ok || route.Kind != runtimewire.TunnelRouteKind || route.Server != server || route.TunnelID != "preview_endpoint" || route.AccessMode != "team" {
 		t.Fatalf("endpoint route not served from the preview registry: %+v %v", route, ok)
 	}
 	if routes.Len() != 1 {
@@ -103,7 +100,7 @@ func TestEndpointRouteRidesOnTheAgentRuntimeCarrier(t *testing.T) {
 	open := datacarrier.StreamOpen{AccountID: route.Identity.AccountID, TunnelID: route.Identity.TunnelID, ConnectorID: route.Identity.ConnectorID,
 		SessionID: route.Identity.SessionID, ProcessGeneration: route.Identity.ProcessGeneration, Generation: route.Identity.Generation, RouteID: route.RouteID}
 	decisionCtx := datacarrier.WithPrivateAccessDecision(ctx, datacarrier.PrivateAccessDecision{
-		Allowed: true, ExpiresAt: time.Now().Add(time.Minute), ResourceID: route.PreviewID, RouteID: route.RouteID, OperationID: route.OperationID,
+		Allowed: true, ExpiresAt: time.Now().Add(time.Minute), ResourceID: route.TunnelID, RouteID: route.RouteID,
 		CarrierSessionID: route.Identity.SessionID, RouteGeneration: route.Revision, ProcessGeneration: route.Identity.ProcessGeneration,
 		ConfigGeneration: route.Identity.Generation, Protocol: "http",
 	})
@@ -126,7 +123,7 @@ func TestEndpointRouteRidesOnTheAgentRuntimeCarrier(t *testing.T) {
 	source.mu.Lock()
 	source.admissions = []runtimewire.Admission{runtimeRoute}
 	source.mu.Unlock()
-	waitRuntime(t, func() bool { _, ok := endpoints.Lookup("bright-otter.preview.example.test"); return !ok })
+	waitRuntime(t, func() bool { _, ok := endpoints.Lookup("bright-otter.tunnels.example.test"); return !ok })
 	if routes.Len() != 1 {
 		t.Fatal("withdrawing the endpoint route detached the runtime route")
 	}
@@ -166,7 +163,7 @@ func TestEndpointRouteIsAdmittedByTheFastPullBetweenFullPulls(t *testing.T) {
 	source.mu.Lock()
 	source.admissions = []runtimewire.Admission{runtimeRoute, endpoint}
 	source.mu.Unlock()
-	waitRuntime(t, func() bool { _, ok := endpoints.Lookup("bright-otter.preview.example.test"); return ok })
+	waitRuntime(t, func() bool { _, ok := endpoints.Lookup("bright-otter.tunnels.example.test"); return ok })
 	if waited := time.Since(started); waited > time.Second {
 		t.Fatalf("endpoint route admitted after %v, want the fast pull (< 1 s)", waited)
 	}
@@ -174,7 +171,7 @@ func TestEndpointRouteIsAdmittedByTheFastPullBetweenFullPulls(t *testing.T) {
 	source.endpointErr = errors.New("control unavailable")
 	source.mu.Unlock()
 	time.Sleep(100 * time.Millisecond)
-	if _, ok := endpoints.Lookup("bright-otter.preview.example.test"); !ok {
+	if _, ok := endpoints.Lookup("bright-otter.tunnels.example.test"); !ok {
 		t.Fatal("a failed fast pull withdrew an admitted endpoint route")
 	}
 }

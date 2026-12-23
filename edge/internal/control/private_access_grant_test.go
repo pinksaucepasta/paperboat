@@ -20,7 +20,7 @@ func testPrivateAccessGrantRequest(now time.Time) connectorprotocol.PrivateAcces
 		ExpiresAt: now.Add(time.Minute), Nonce: "nonce_1", ConnectorID: "connector_1", CarrierSessionID: "session_1",
 		RouteGeneration: 2, ProcessGeneration: 3, ConfigGeneration: 4, SessionGeneration: 5, AssignmentGeneration: 6,
 		EdgeNodeID: "edge_1", EdgeProcessEpoch: "edge_epoch_1", Protocol: "http", Method: http.MethodConnect,
-		Host: "private.preview.example.test", Path: "/", IdempotencyKey: "access_1", RequestID: "request_1", CorrelationID: "correlation_1",
+		Host: "private.tunnels.example.test", Path: "/", IdempotencyKey: "access_1", RequestID: "request_1", CorrelationID: "correlation_1",
 	}
 }
 
@@ -76,7 +76,7 @@ func TestPrivateAccessGrantClientMapsAuthorizationStatus(t *testing.T) {
 		want   error
 	}{{http.StatusUnauthorized, ErrPrivateAccessGrantUnauthorized}, {http.StatusForbidden, ErrPrivateAccessGrantForbidden}, {http.StatusServiceUnavailable, ErrPrivateAccessGrantUnavailable}} {
 		client := controlClient(t, func(*http.Request) (*http.Response, error) {
-			return response(test.status, `{"schema":"paperboat.preview-tunnel/v1","kind":"private_access_authorization","allowed":false,"reason":"denied","expires_at":"`+now.Add(time.Second).Format(time.RFC3339Nano)+`","request_id":"request_1","correlation_id":"correlation_1"}`), nil
+			return response(test.status, `{"schema":"paperboat.tunnel/v1","kind":"private_access_authorization","allowed":false,"reason":"denied","expires_at":"`+now.Add(time.Second).Format(time.RFC3339Nano)+`","request_id":"request_1","correlation_id":"correlation_1"}`), nil
 		})
 		authorizer, err := NewPrivateAccessGrantClient(client, "edge_1", "edge_epoch_1")
 		if err != nil {

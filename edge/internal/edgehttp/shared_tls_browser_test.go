@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
-	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 	"io"
 	"net"
 	"net/http"
@@ -17,6 +15,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
@@ -108,7 +109,7 @@ func TestSharedTLSBrowserAuthorization(t *testing.T) {
 				t.Fatal("withdrawn customer alias accepted TLS")
 			}
 			unknownTLS := clientTLS.Clone()
-			unknownTLS.ServerName = "logical-managed.preview.example.test"
+			unknownTLS.ServerName = "logical-managed.tunnels.example.test"
 			// Isolate ingress classification from certificate hostname validation.
 			unknownTLS.InsecureSkipVerify = true
 			connection, err = dialTLS(raw.Addr().String(), unknownTLS)
@@ -292,7 +293,7 @@ func testSharedTLSAdmittedCarrierAuthority(t *testing.T, mode string) {
 	value := DataCarrierPreviewRoute{RouteID: "runtime_route", Hostname: host, Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: identity, Server: carrier, ExpiresAt: time.Now().Add(150 * time.Millisecond)}
 	if mode == "runtime" || mode == "unadmitted" {
 		if mode == "unadmitted" {
-			value.Kind = dataCarrierPreviewPrivateRouteKind
+			value.Kind = runtimewire.TunnelRouteKind
 			value.AccessMode = "private"
 			value.AttachmentGeneration = 0
 		}
@@ -376,17 +377,17 @@ func TestSharedTLSColdPreviewRefreshesExactAuthority(t *testing.T) {
 	for _, mode := range []string{"ready", "withdrawn", "outage", "outage page", "opaque conflict", "replaced admission", "replaced once", "unknown"} {
 		t.Run(mode, func(t *testing.T) {
 			var replaced atomic.Bool
-			const host = "cold.preview.example.test"
+			const host = "cold.tunnels.example.test"
 			identity := testEdgePreviewIdentity(1, 1)
 			carrier, peer := testEdgePreviewCarrierPair(t, identity)
 			defer carrier.Close()
 			defer peer.Close()
-			previews, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "epoch_0001"})
+			previews, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "epoch_0001"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer previews.Close()
-			value := DataCarrierPreviewRoute{RouteID: "route_cold", Hostname: host, Kind: dataCarrierPreviewRouteKind, EdgeProcessEpoch: "epoch_0001", Revision: 1, Server: carrier, PreviewID: "preview_cold", ExpiresAt: time.Now().Add(time.Minute)}
+			value := DataCarrierPreviewRoute{RouteID: "route_cold", Hostname: host, Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "epoch_0001", Revision: 1, Server: carrier, TunnelID: "preview_cold", ExpiresAt: time.Now().Add(time.Minute)}
 			if mode != "unknown" {
 				if err := previews.Attach(value); err != nil {
 					t.Fatal(err)
@@ -401,7 +402,7 @@ func TestSharedTLSColdPreviewRefreshesExactAuthority(t *testing.T) {
 			d.Binding.PublicPort = 0
 			d.Binding.Lifecycle = connectorprotocol.TunnelEphemeral
 			d.Binding.Hostname = host
-			d.Binding.PublicationID = value.PreviewID
+			d.Binding.PublicationID = value.TunnelID
 			d.Binding.RouteID = value.RouteID
 			d.Binding.AccountID = identity.AccountID
 			d.Binding.TunnelID = identity.TunnelID
@@ -452,7 +453,7 @@ func TestSharedTLSColdPreviewRefreshesExactAuthority(t *testing.T) {
 			defer routes.Close()
 			previewHTTPSAuthority := func(ctx context.Context, hostname string) error {
 				return matcher.AuthorizePublicHTTPS(ctx, hostname, func(ctx context.Context, admission DataCarrierPreviewRoute) (connectorprotocol.IngressDecision, error) {
-					decision, err := authority.ResolvePreview(ctx, admission.PreviewID, admission.Hostname, admission.Revision, connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: admission.Identity.AccountID, TunnelID: admission.Identity.TunnelID, ConnectorID: admission.Identity.ConnectorID, SessionID: admission.Identity.SessionID, ProcessGeneration: admission.Identity.ProcessGeneration, Generation: admission.Identity.Generation, RouteID: admission.RouteID, RequestID: "preview-authority", Kind: "http"})
+					decision, err := authority.ResolvePreview(ctx, admission.TunnelID, admission.Hostname, admission.Revision, connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: admission.Identity.AccountID, TunnelID: admission.Identity.TunnelID, ConnectorID: admission.Identity.ConnectorID, SessionID: admission.Identity.SessionID, ProcessGeneration: admission.Identity.ProcessGeneration, Generation: admission.Identity.Generation, RouteID: admission.RouteID, RequestID: "preview-authority", Kind: "http"})
 					// The server dropped the publication: its carrier is withdrawn here too, which ends the wait for a decision.
 					if mode == "withdrawn" && err != nil {
 						if err := previews.Detach(admission.RouteID, admission.Identity, admission.Revision); err != nil {
@@ -530,7 +531,7 @@ func TestSharedTLSRestrictedDurableCarrierAuthority(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { raw.Close() })
-			rules := route.NewRegistry("preview.example.test", "runtime.example.test")
+			rules := route.NewRegistry("runtime.example.test")
 			defer rules.Close()
 			rule := replicaRule()
 			rule.Hostname, rule.PathPrefix, rule.MatchType = host, "/application", route.MatchExact

@@ -346,8 +346,8 @@ type routeAssignmentWire struct {
 		ConnectorProcessGeneration uint64 `json:"connector_process_generation"`
 		ConfigGeneration           uint64 `json:"config_generation"`
 	} `json:"target"`
-	PreviewState  string `json:"preview_state"`
-	PreviewReason string `json:"preview_reason"`
+	RouteState  string `json:"route_state"`
+	RouteReason string `json:"route_reason"`
 }
 
 func (c *HTTPClient) DesiredRoutes(ctx context.Context, nodeID string) ([]RouteAssignment, error) {
@@ -474,7 +474,7 @@ func (c *HTTPClient) DesiredRouteSnapshot(ctx context.Context, nodeID, processEp
 			TargetConnectorSessionID:  wire.Target.ConnectorSessionID,
 			TargetConnectorProcessGen: wire.Target.ConnectorProcessGeneration,
 			TargetConfigGeneration:    wire.Target.ConfigGeneration,
-			PreviewState:              wire.PreviewState, PreviewReason: wire.PreviewReason, Canonical: isCanonical,
+			RouteState:                wire.RouteState, RouteReason: wire.RouteReason, Canonical: isCanonical,
 		}
 		routes = append(routes, assignment)
 	}

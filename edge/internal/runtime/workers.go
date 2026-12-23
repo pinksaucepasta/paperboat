@@ -9,8 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
-	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"log/slog"
 	"net"
@@ -21,6 +19,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
@@ -1179,7 +1180,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) (result error) {
 		if assignment.NodeID != w.NodeID {
 			return route.ErrInvalid
 		}
-		attachments = append(attachments, route.Attachment{ID: assignment.RouteID, Revision: assignment.Revision, Environment: assignment.Environment, Node: assignment.NodeID, Generation: assignment.Generation, Kind: route.Kind(assignment.Kind), Host: assignment.PublicHost, Target: net.JoinHostPort(assignment.TargetHost, strconv.Itoa(int(assignment.TargetPort))), PreviewState: assignment.PreviewState, PreviewReason: assignment.PreviewReason})
+		attachments = append(attachments, route.Attachment{ID: assignment.RouteID, Revision: assignment.Revision, Environment: assignment.Environment, Node: assignment.NodeID, Generation: assignment.Generation, Kind: route.Kind(assignment.Kind), Host: assignment.PublicHost, Target: net.JoinHostPort(assignment.TargetHost, strconv.Itoa(int(assignment.TargetPort))), State: assignment.RouteState, Reason: assignment.RouteReason})
 	}
 	if err := legacyRegistry.Replace(attachments); err != nil {
 		return err
@@ -1307,7 +1308,7 @@ func CanonicalRouteRules(assignments []control.RouteAssignment) []route.RouteRul
 			Target: assignment.RouteID, Protocol: assignment.Protocol, OriginScheme: assignment.OriginScheme,
 			AccessMode:   assignment.AccessMode,
 			PreserveHost: assignment.PreserveHost, HostOverride: assignment.HostOverride, RewriteRules: edgeRewriteRules(assignment),
-			DesiredState: assignment.DesiredState, ObservedState: observedState, Reason: assignment.PreviewReason,
+			DesiredState: assignment.DesiredState, ObservedState: observedState, Reason: assignment.RouteReason,
 		}
 		rules = append(rules, base)
 		for _, domain := range assignment.DomainBindings {

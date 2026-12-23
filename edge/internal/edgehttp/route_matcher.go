@@ -3,11 +3,13 @@ package edgehttp
 import (
 	"context"
 	"errors"
+	"strings"
+
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
-	"strings"
 
+	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 )
 
@@ -29,15 +31,16 @@ func NewCompositeRouteMatcher(matchers ...RouteMatcher) *CompositeRouteMatcher {
 	return &CompositeRouteMatcher{matchers: filtered}
 }
 
-// tunnelOverPreview: a preview made permanent keeps serving its name until its tunnel serves it on every edge, so both
-// hold the name for a while. New requests go to the tunnel as soon as this edge serves it, and streams open on the
-// preview go on. Only a preview and a tunnel of the same account and machine count; second says the tunnel is b.
-func tunnelOverPreview(a, b route.RouteRule) (second, ok bool) {
-	if a.AccountID == "" || a.AccountID != b.AccountID || a.HostID == "" || a.HostID != b.HostID {
+// lastingOverLeased: a temporary tunnel made permanent keeps serving its name on its lease until its own route serves it
+// on every edge, so both hold the name for a while. New requests go to the lasting route as soon as this edge serves it,
+// and streams open on the leased one go on. Only two routes of the same account and machine count; second says the
+// lasting one is b.
+func lastingOverLeased(a, b route.RouteRule) (second, ok bool) {
+	if a.AccountID == "" || a.AccountID != b.AccountID || a.HostID == "" || a.HostID != b.HostID ||
+		a.Kind != route.TunnelHTTPSWSS || b.Kind != route.TunnelHTTPSWSS {
 		return false, false
 	}
-	aPreview, bPreview := a.ResourceKind == "preview", b.ResourceKind == "preview"
-	return aPreview, aPreview && b.Kind == route.TunnelHTTPSWSS || bPreview && a.Kind == route.TunnelHTTPSWSS
+	return a.Leased, a.Leased != b.Leased
 }
 
 func (m *CompositeRouteMatcher) Match(host, requestPath string) (route.RouteMatch, error) {
@@ -55,7 +58,7 @@ func (m *CompositeRouteMatcher) Match(host, requestPath string) (route.RouteMatc
 			return route.RouteMatch{}, err
 		}
 		if count == 1 {
-			if tunnel, ok := tunnelOverPreview(matched.Rule, candidate.Rule); ok {
+			if tunnel, ok := lastingOverLeased(matched.Rule, candidate.Rule); ok {
 				if tunnel {
 					matched = candidate
 				}
@@ -92,7 +95,7 @@ func (m *CompositeRouteMatcher) Acquire(ctx context.Context, host, requestPath s
 			return nil, route.RouteMatch{}, err
 		}
 		if len(leases) == 1 {
-			if tunnel, ok := tunnelOverPreview(matched.Rule, candidate.Rule); ok {
+			if tunnel, ok := lastingOverLeased(matched.Rule, candidate.Rule); ok {
 				if tunnel {
 					leases[0], candidateLease = candidateLease, leases[0]
 					matched = candidate
@@ -168,7 +171,7 @@ func (m *PreviewCarrierRouteMatcher) lookup(host, requestPath string) (DataCarri
 		return DataCarrierPreviewRoute{}, nil, false
 	}
 	preview, entryDone, ok := m.registry.acquire(host)
-	if !ok || preview.Server == nil || preview.Kind != dataCarrierPreviewRouteKind && preview.Kind != dataCarrierPreviewPrivateRouteKind && preview.Kind != runtimewire.RouteKind {
+	if !ok || preview.Server == nil || preview.Kind != runtimewire.TunnelRouteKind && preview.Kind != runtimewire.RouteKind {
 		return DataCarrierPreviewRoute{}, nil, false
 	}
 	select {
@@ -184,20 +187,13 @@ func previewRouteMatch(preview DataCarrierPreviewRoute) route.RouteMatch {
 	if generation == 0 {
 		generation = preview.Identity.Generation
 	}
-	// An endpoint route has no lease on the edge (its admission requires generation 0); the server's
-	// preview_routes view and hostd bind it as generation 1, so grants for it name generation 1.
-	leaseGeneration := preview.LeaseGeneration
-	if preview.EndpointRoute && leaseGeneration == 0 {
-		leaseGeneration = 1
-	}
-	kind := route.PreviewHTTPSWSS
-	if preview.Kind == dataCarrierPreviewPrivateRouteKind {
-		kind = route.Kind(dataCarrierPreviewPrivateRouteKind)
-	}
-	rule := route.RouteRule{ID: preview.RouteID, RouteID: preview.RouteID, RouteGeneration: preview.Revision, Revision: preview.Revision, Generation: generation, AssignmentID: preview.OperationID, AssignmentGeneration: leaseGeneration, ResourceKind: "preview", SessionGeneration: leaseGeneration, Environment: preview.PreviewID, AccountID: preview.Identity.AccountID, HostID: preview.Identity.HostID, TunnelID: preview.PreviewID, ConnectorID: preview.Identity.ConnectorID, ConnectorSessionID: preview.Identity.SessionID, ConnectorProcessGeneration: preview.Identity.ProcessGeneration, ConfigGeneration: preview.Identity.Generation, Node: preview.EdgeNodeID, EdgeProcessEpoch: preview.EdgeProcessEpoch, Kind: kind, MatchType: route.MatchExact, Hostname: preview.Hostname, PathPrefix: "/", Target: preview.Endpoint, Protocol: "https", OriginScheme: "http", AccessMode: preview.AccessMode, PreserveHost: true, DesiredState: "active", ObservedState: "ready"}
+	// The edge knows no lease: the server and hostd bind a leased route as generation 1, so grants for it name generation 1.
+	const leaseGeneration = 1
+	rule := route.RouteRule{ID: preview.RouteID, RouteID: preview.RouteID, RouteGeneration: preview.Revision, Revision: preview.Revision, Generation: generation, AssignmentID: preview.RouteID, AssignmentGeneration: leaseGeneration, ResourceKind: "tunnel", Leased: true, SessionGeneration: leaseGeneration, Environment: preview.TunnelID, AccountID: preview.Identity.AccountID, HostID: preview.Identity.HostID, TunnelID: preview.TunnelID, ConnectorID: preview.Identity.ConnectorID, ConnectorSessionID: preview.Identity.SessionID, ConnectorProcessGeneration: preview.Identity.ProcessGeneration, ConfigGeneration: preview.Identity.Generation, Node: preview.EdgeNodeID, EdgeProcessEpoch: preview.EdgeProcessEpoch, Kind: route.TunnelHTTPSWSS, MatchType: route.MatchExact, Hostname: preview.Hostname, PathPrefix: "/", Target: preview.Endpoint, Protocol: "https", OriginScheme: "http", AccessMode: preview.AccessMode, PreserveHost: true, DesiredState: "active", ObservedState: "ready"}
 	if preview.Kind == runtimewire.RouteKind {
 		rule.Kind = route.Kind(runtimewire.RouteKind)
 		rule.ResourceKind = "runtime"
+		rule.Leased, rule.AssignmentID = false, ""
 		rule.TunnelID = preview.Identity.TunnelID
 		rule.Target = ""
 	}
@@ -252,7 +248,7 @@ func (m *PreviewCarrierRouteMatcher) HasHTTPSHostname(host string) bool {
 func (m *PreviewCarrierRouteMatcher) HasAdmittedHTTPSHostname(host string) bool {
 	value, _, ok := m.lookup(host, "/")
 	return ok && value.AttachmentGeneration != 0 &&
-		(value.Kind == runtimewire.RouteKind || value.Kind == dataCarrierPreviewPrivateRouteKind)
+		(value.Kind == runtimewire.RouteKind || value.AccessMode != datacarrier.AccessPublic)
 }
 
 // AuthorizePublicHTTPS refreshes only an exact live public preview admission.
@@ -265,7 +261,7 @@ func (m *PreviewCarrierRouteMatcher) HasAdmittedHTTPSHostname(host string) bool 
 func (m *PreviewCarrierRouteMatcher) AuthorizePublicHTTPS(ctx context.Context, host string, authorize func(context.Context, DataCarrierPreviewRoute) (connectorprotocol.IngressDecision, error)) error {
 	for attempt := 0; attempt < previewAuthorityAttempts; attempt++ {
 		admission, entryDone, ok := m.lookup(host, "/")
-		if !ok || admission.Kind != dataCarrierPreviewRouteKind || admission.AccessMode != "public" || authorize == nil {
+		if !ok || admission.Kind != runtimewire.TunnelRouteKind || admission.AccessMode != "public" || authorize == nil {
 			logUnserved("preview_authority", host, "carrier", ok, "kind", admission.Kind, "access", admission.AccessMode, "attempt", attempt)
 			return connectorprotocol.ErrIngressDenied
 		}

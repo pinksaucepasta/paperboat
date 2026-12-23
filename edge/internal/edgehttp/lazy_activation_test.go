@@ -51,7 +51,7 @@ func lazyRuleAndDecision(host string) (route.RouteRule, connectorprotocol.Ingres
 
 func newLazyPolicy(t *testing.T, registry *route.GenerationRegistry, authority *lazyAuthorityFixture, next http.Handler) *Policy {
 	t.Helper()
-	p, err := New(Config{BrowserAccess: &BrowserAccess{Authority: authority, LazyAuthority: authority}, PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: registry, RequestID: func() string { return "request_lazy" }}, next)
+	p, err := New(Config{BrowserAccess: &BrowserAccess{Authority: authority, LazyAuthority: authority}, TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: registry, RequestID: func() string { return "request_lazy" }}, next)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func newLazyPolicy(t *testing.T, registry *route.GenerationRegistry, authority *
 }
 
 func TestLazyActivationBeforeBodyReadAndSingleAcquireRetry(t *testing.T) {
-	host := "p3000-abcdefghijklmnop.preview.example.test"
+	host := "p3000-abcdefghijklmnop.tunnels.example.test"
 	rule, decision := lazyRuleAndDecision(host)
 	registry := newTestGenerationRegistry(t)
 	body := &lazyBodyProbe{}
@@ -98,9 +98,9 @@ func TestLazyActivationRequiresCredentialAndCanonicalHostname(t *testing.T) {
 		name, host string
 		credential bool
 	}{
-		{"anonymous", "p3000-abcdefghijklmnop.preview.example.test", false},
-		{"ordinary preview", "ordinary.preview.example.test", true},
-		{"noncanonical host", "P3000-abcdefghijklmnop.preview.example.test", true},
+		{"anonymous", "p3000-abcdefghijklmnop.tunnels.example.test", false},
+		{"ordinary preview", "ordinary.tunnels.example.test", true},
+		{"noncanonical host", "P3000-abcdefghijklmnop.tunnels.example.test", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			authority := &lazyAuthorityFixture{activate: func(context.Context, control.BrowserAuthorizeRequest) (connectorprotocol.IngressDecision, error) {
@@ -123,7 +123,7 @@ func TestLazyActivationRequiresCredentialAndCanonicalHostname(t *testing.T) {
 }
 
 func TestLazyActivationCancellationLeavesBodyUnread(t *testing.T) {
-	host := "p3000-abcdefghijklmnop.preview.example.test"
+	host := "p3000-abcdefghijklmnop.tunnels.example.test"
 	body := &lazyBodyProbe{}
 	authority := &lazyAuthorityFixture{activate: func(ctx context.Context, _ control.BrowserAuthorizeRequest) (connectorprotocol.IngressDecision, error) {
 		<-ctx.Done()
@@ -167,7 +167,7 @@ func TestLazyActivationErrorResponses(t *testing.T) {
 		{"browser access busy", control.ErrBrowserCapacity, 429, "5"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := httptest.NewRequest(http.MethodGet, "https://preview.example.test/", nil)
+			r := httptest.NewRequest(http.MethodGet, "https://tunnels.example.test/", nil)
 			w := httptest.NewRecorder()
 			lazyActivationError(w, r, tc.err)
 			if w.Code != tc.status || w.Header().Get("Retry-After") != tc.retry {
@@ -195,7 +195,7 @@ var (
 // (reference and time aside), lazy preview or any other host: only control's 403 at sign-in says "no access".
 func TestSignedInUnknownHostLooksLikeDeniedPrivateApp(t *testing.T) {
 	const denied = "secret.custom.example.test"
-	const lazy = "p3000-abcdefghijklmnop.preview.example.test"
+	const lazy = "p3000-abcdefghijklmnop.tunnels.example.test"
 	rule, decision := lazyRuleAndDecision(denied)
 	registry := newTestGenerationRegistry(t)
 	if err := registry.ApplyGeneration(context.Background(), 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, time.Second); err != nil {
@@ -302,7 +302,7 @@ func (*beginDeniedAuthority) Begin(context.Context, string, string) (control.Bro
 
 func TestSignedOutUnknownHostNavigationIs404(t *testing.T) {
 	authority := &beginDeniedAuthority{}
-	p, err := New(Config{BrowserAccess: &BrowserAccess{Authority: authority}, PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: newTestGenerationRegistry(t)}, http.NotFoundHandler())
+	p, err := New(Config{BrowserAccess: &BrowserAccess{Authority: authority}, TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: newTestGenerationRegistry(t)}, http.NotFoundHandler())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +320,7 @@ func TestSignedOutUnknownHostNavigationIs404(t *testing.T) {
 // signed-out page load starts sign-in, and a signed-in one shows control's answer (Lookup), so a name that exists never
 // reads "not found" (user rule 2026-12-15). A machine token is no browser and keeps the plain 404.
 func TestUnservedNameAsksControlAndNeverSaysNotFoundForANameThatExists(t *testing.T) {
-	const lazy = "p3000-abcdefghijklmnop.preview.example.test"
+	const lazy = "p3000-abcdefghijklmnop.tunnels.example.test"
 	authority := &lazyAuthorityFixture{activate: func(context.Context, control.BrowserAuthorizeRequest) (connectorprotocol.IngressDecision, error) {
 		return connectorprotocol.IngressDecision{}, control.ErrBrowserDenied
 	}}

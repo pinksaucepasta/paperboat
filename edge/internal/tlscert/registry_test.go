@@ -22,7 +22,7 @@ func TestRegistryRequiresReadyBeforeActivationAndFencesReplacement(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	binding1 := testBinding("preview.example.test", 1)
+	binding1 := testBinding("tunnels.example.test", 1)
 	bundle1 := testBundle(t, binding1.Hostname, now, 1)
 	if err := registry.Stage(context.Background(), binding1, bundle1); err != nil {
 		t.Fatal(err)
@@ -55,7 +55,7 @@ func TestRegistryRequiresReadyBeforeActivationAndFencesReplacement(t *testing.T)
 	if err := registry.Retire(context.Background(), binding1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := registry.GetCertificate(tlsClientHello("preview.example.test")); err != nil {
+	if _, err := registry.GetCertificate(tlsClientHello("tunnels.example.test")); err != nil {
 		t.Fatal(err)
 	}
 	if err := registry.Stage(context.Background(), binding1, bundle1); !errors.Is(err, ErrGenerationConflict) {
@@ -122,7 +122,7 @@ func TestRegistryAcceptsOnlyBoundPlatformWildcardFamilies(t *testing.T) {
 		child    string
 		serial   uint64
 	}{
-		{domainID: "platform_preview", hostname: "*.preview.example.test", child: "random.preview.example.test", serial: 11},
+		{domainID: "platform_tunnel", hostname: "*.tunnels.example.test", child: "random.tunnels.example.test", serial: 11},
 		{domainID: "platform_tunnel", hostname: "*.tunnels.example.test", child: "random.tunnels.example.test", serial: 12},
 	} {
 		binding := testBinding(test.hostname, 1)
@@ -199,51 +199,6 @@ func TestRegistryFencesReplacementEdgeProcessForSameCertificate(t *testing.T) {
 	views := registry.Snapshot()
 	if len(views) != 1 || views[0].Binding.EdgeProcessEpoch != newBinding.EdgeProcessEpoch || views[0].State != StateActive {
 		t.Fatalf("replacement process snapshot = %+v", views)
-	}
-}
-
-func TestRegistryRebindsPreviewLeaseWithoutCertificateGenerationChurn(t *testing.T) {
-	now := time.Date(2026, time.August, 31, 12, 0, 0, 0, time.UTC)
-	clock := now
-	registry, err := NewRegistry(Config{Now: func() time.Time { return clock }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	binding := testBinding("preview-rebind.example.test", 1)
-	binding.TunnelID = ""
-	binding.TargetKind = TargetPreviewLease
-	binding.PreviewID = "preview_1"
-	binding.PreviewGeneration = 4
-	binding.PreviewState = "active"
-	binding.PreviewExpiresAt = now.Add(time.Hour)
-	bundle := testBundle(t, binding.Hostname, now, 1)
-	for _, step := range []func() error{
-		func() error { return registry.Stage(context.Background(), binding, bundle) },
-		func() error { return registry.MarkReady(context.Background(), binding) },
-		func() error { return registry.Activate(context.Background(), binding) },
-	} {
-		if err := step(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	rebound := binding
-	rebound.PreviewGeneration = 5
-	rebound.PreviewExpiresAt = now.Add(2 * time.Hour)
-	if err := registry.Stage(context.Background(), rebound, bundle); err != nil {
-		t.Fatalf("stage rebind: %v", err)
-	}
-	if err := registry.MarkReady(context.Background(), rebound); err != nil {
-		t.Fatalf("ready rebind: %v", err)
-	}
-	if err := registry.Activate(context.Background(), rebound); err != nil {
-		t.Fatalf("activate rebind: %v", err)
-	}
-	views := registry.Snapshot()
-	if len(views) != 1 || views[0].State != StateActive || views[0].Binding.PreviewGeneration != 5 || views[0].Binding.CertificateGeneration != 1 {
-		t.Fatalf("rebind snapshot = %+v", views)
-	}
-	if _, err := registry.GetCertificate(tlsClientHello(binding.Hostname)); err != nil {
-		t.Fatalf("rebound lookup: %v", err)
 	}
 }
 
@@ -517,44 +472,5 @@ func TestCertificateFailureRetainsTypedCauseAndRecoversPrivately(t *testing.T) {
 	err = registry.Stage(context.Background(), sibling, bundle)
 	if !errors.Is(err, ErrHostnameConflict) || strings.Contains(err.Error(), binding.Hostname) {
 		t.Fatal("hostname conflict leaked private name")
-	}
-}
-
-// A preview lease renews as a new preview generation every few seconds. The server revokes the generation it last
-// issued when the preview ends, but an edge that was cut off from control never received the newest renewals. The
-// revoke must still drop the older generation the edge serves: left active, it blocks every later preview on the
-// same hostname with a hostname conflict (F21-17 recovery, staging 2026-11-13).
-func TestRegistryRevokeOfANewerPreviewGenerationDropsTheServedOlderOne(t *testing.T) {
-	now := time.Date(2026, time.November, 13, 15, 0, 0, 0, time.UTC)
-	registry, err := NewRegistry(Config{Now: func() time.Time { return now }})
-	if err != nil {
-		t.Fatal(err)
-	}
-	preview := func(domain string, generation uint64) Binding {
-		b := testBinding("preview.example.test", 1)
-		b.TunnelID, b.DomainID = "", domain
-		b.TargetKind, b.PreviewID, b.PreviewGeneration, b.PreviewState = TargetPreviewLease, "preview_1", generation, "active"
-		b.PreviewExpiresAt = now.Add(30 * time.Minute)
-		return b
-	}
-	bundle := testBundle(t, "preview.example.test", now, 1)
-	served := preview("domain_a", 5)
-	for _, step := range []func(Binding) error{
-		func(b Binding) error { return registry.Stage(context.Background(), b, bundle) },
-		func(b Binding) error { return registry.MarkReady(context.Background(), b) },
-		func(b Binding) error { return registry.Activate(context.Background(), b) },
-	} {
-		if err := step(served); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := registry.Revoke(context.Background(), preview("domain_a", 51)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := registry.GetCertificate(tlsClientHello("preview.example.test")); err == nil {
-		t.Fatal("the revoked preview's older generation still serves")
-	}
-	if err := registry.Stage(context.Background(), preview("domain_b", 2), bundle); err != nil {
-		t.Fatalf("a new preview on the hostname is refused after the revoke: %v", err)
 	}
 }

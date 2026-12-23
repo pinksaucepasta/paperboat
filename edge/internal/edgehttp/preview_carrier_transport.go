@@ -5,10 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	yamux "github.com/libp2p/go-yamux/v5"
-	runtimeadmission "github.com/pinksaucepasta/paperboat/shared/admission"
-	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
-	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
 	"net"
 	"net/http"
@@ -16,6 +12,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/safego"
+
+	yamux "github.com/libp2p/go-yamux/v5"
+	runtimeadmission "github.com/pinksaucepasta/paperboat/shared/admission"
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
@@ -33,8 +35,6 @@ var (
 )
 
 const (
-	dataCarrierPreviewRouteKind          = "preview_public_https_wss"
-	dataCarrierPreviewPrivateRouteKind   = "preview_private_https_wss"
 	dataCarrierPreviewDefaultOpenTimeout = 10 * time.Second
 	// originFirstByteTimeout is how long the app may take to start its response once it has the
 	// whole request (Cloudflare's 100 s). It is not the control-plane timeout: report exports and
@@ -55,25 +55,18 @@ type DataCarrierPreviewRoute struct {
 	Revision                             uint64
 	Identity                             datacarrier.Identity
 	Server                               *datacarrier.Server
-	PreviewID                            string
-	OperationID                          string
-	OwnerMachineID                       string
-	OwnerSessionID                       string
+	TunnelID                             string // the temporary tunnel; Identity.TunnelID names its carrier
 	AccessMode                           string
 	EdgeNodeID                           string
 	EdgeProcessEpoch                     string
 	EdgeCarrierServerSPKISHA256          string
 	EdgeCarrierServerCertificateChainPEM string
-	LeaseGeneration                      uint64
 	AttachmentGeneration                 uint64
 	ConfigContentHash                    string
 	Endpoint                             string
 	ExpiresAt                            time.Time
 	MachineIdentityPublicKey             string
 	MachineIdentityThumbprint            string
-	// EndpointRoute marks an endpoint route on an agent's runtime carrier (PLAN 3a). The runtime
-	// carrier worker owns it; the preview carrier worker never detaches it.
-	EndpointRoute bool
 }
 
 type DataCarrierPreviewRegistryConfig struct {
@@ -112,8 +105,6 @@ type dataCarrierPreviewRouteEntry struct {
 	host  string
 	done  chan struct{}
 	once  sync.Once
-	// draining marks a replaced preview carrier kept only for its open streams: never a candidate, never promoted.
-	draining bool
 }
 
 func (e *dataCarrierPreviewRouteEntry) close() {
@@ -158,10 +149,6 @@ func (r *DataCarrierPreviewRegistry) Attach(route DataCarrierPreviewRoute) error
 	}
 	old := r.byRoute[validated.RouteID]
 	for _, standby := range r.standby[validated.RouteID] {
-		if standby.draining && standby.route.Server == validated.Server {
-			r.mu.Unlock()
-			return ErrDataCarrierPreviewRegistryStale // a draining carrier is never put back in service
-		}
 		// A standby's carrier re-reads its held admission, whose hold sets its own expiry.
 		previous := standby.route
 		previous.ExpiresAt = validated.ExpiresAt
@@ -172,16 +159,12 @@ func (r *DataCarrierPreviewRegistry) Attach(route DataCarrierPreviewRoute) error
 		}
 	}
 	if old != nil {
-		// A renewed runtime lease updates only its deadline. Preserve the entry
+		// A renewed lease updates only its deadline. Preserve the entry
 		// and active streams; renewal is not an attachment replacement.
 		previous := old.route
 		previous.ExpiresAt = validated.ExpiresAt
-		if (validated.Kind == runtimewire.RouteKind || validated.EndpointRoute) && sameDataCarrierPreviewRoute(previous, validated) {
+		if sameDataCarrierPreviewRoute(previous, validated) {
 			old.route.ExpiresAt = validated.ExpiresAt
-			r.mu.Unlock()
-			return nil
-		}
-		if sameDataCarrierPreviewRoute(old.route, validated) {
 			r.mu.Unlock()
 			return nil
 		}
@@ -221,40 +204,26 @@ func (r *DataCarrierPreviewRegistry) AttachAdmission(admission datacarrier.Expec
 	return r.Attach(DataCarrierPreviewRoute{
 		RouteID: admission.RouteID, Hostname: admission.Hostname, Kind: admission.RouteKind,
 		Revision: admission.RouteRevision, Identity: admission.Identity, Server: server,
-		PreviewID: admission.PreviewID, OperationID: admission.OperationID,
-		OwnerMachineID: admission.OwnerMachineID, OwnerSessionID: admission.OwnerSessionID,
+		TunnelID:                             admission.TunnelID,
 		AccessMode:                           admission.AccessMode,
 		EdgeNodeID:                           admission.EdgeNodeID,
 		EdgeProcessEpoch:                     admission.EdgeProcessEpoch,
 		EdgeCarrierServerSPKISHA256:          admission.EdgeCarrierServerSPKISHA256,
 		EdgeCarrierServerCertificateChainPEM: admission.EdgeCarrierServerCertificateChainPEM,
-		LeaseGeneration:                      admission.LeaseGeneration, AttachmentGeneration: admission.AttachmentGeneration,
-		ConfigContentHash: admission.ConfigContentHash, Endpoint: admission.Endpoint,
+		AttachmentGeneration:                 admission.AttachmentGeneration,
+		ConfigContentHash:                    admission.ConfigContentHash, Endpoint: admission.Endpoint,
 		ExpiresAt: admission.ExpiresAt, MachineIdentityPublicKey: admission.MachineIdentityPublicKey,
-		MachineIdentityThumbprint: admission.MachineIdentityThumbprint, EndpointRoute: admission.EndpointRoute(),
+		MachineIdentityThumbprint: admission.MachineIdentityThumbprint,
 	})
 }
 
 func (r *DataCarrierPreviewRegistry) validateRoute(route DataCarrierPreviewRoute) (DataCarrierPreviewRoute, error) {
-	if route.Server == nil || connectorprotocol.ValidateIdentifier(route.RouteID) != nil || route.Revision == 0 || route.Kind != dataCarrierPreviewRouteKind && route.Kind != dataCarrierPreviewPrivateRouteKind && route.Kind != runtimewire.RouteKind {
+	leased := route.Kind == runtimewire.TunnelRouteKind
+	if route.Server == nil || connectorprotocol.ValidateIdentifier(route.RouteID) != nil || route.Revision == 0 || !leased && route.Kind != runtimewire.RouteKind {
 		return DataCarrierPreviewRoute{}, ErrDataCarrierPreviewRegistryInvalid
 	}
-	if route.Kind == dataCarrierPreviewPrivateRouteKind && route.AccessMode != "private" && route.AccessMode != "team" || route.Kind == dataCarrierPreviewRouteKind && route.AccessMode != "" && route.AccessMode != "public" {
-		return DataCarrierPreviewRoute{}, ErrDataCarrierPreviewRegistryInvalid
-	}
-	if route.Kind == runtimewire.RouteKind && (route.AccessMode != "" || route.AttachmentGeneration == 0) {
-		return DataCarrierPreviewRoute{}, ErrDataCarrierPreviewRegistryInvalid
-	}
-	if route.AccessMode == "" && route.Kind != runtimewire.RouteKind {
-		if route.Kind == dataCarrierPreviewPrivateRouteKind {
-			return DataCarrierPreviewRoute{}, ErrDataCarrierPreviewRegistryInvalid
-		}
-		route.AccessMode = "public"
-	}
-	if route.Kind != runtimewire.RouteKind && route.AccessMode != "public" && route.AccessMode != "private" && route.AccessMode != "team" {
-		return DataCarrierPreviewRoute{}, ErrDataCarrierPreviewRegistryInvalid
-	}
-	if route.Kind != dataCarrierPreviewRouteKind && route.Kind != dataCarrierPreviewPrivateRouteKind && route.Kind != runtimewire.RouteKind {
+	if leased && route.AccessMode != datacarrier.AccessPublic && route.AccessMode != datacarrier.AccessPrivate && route.AccessMode != datacarrier.AccessTeam ||
+		!leased && (route.AccessMode != "" || route.AttachmentGeneration == 0) {
 		return DataCarrierPreviewRoute{}, ErrDataCarrierPreviewRegistryInvalid
 	}
 	if connectorprotocol.ValidateOpaqueEpoch(route.EdgeProcessEpoch) != nil || route.EdgeProcessEpoch != r.processEpoch {
@@ -273,19 +242,11 @@ func (r *DataCarrierPreviewRegistry) validateRoute(route DataCarrierPreviewRoute
 	}
 	route.Hostname = host
 	route.Identity = identity
-	if route.EndpointRoute && (route.Kind == runtimewire.RouteKind || route.AttachmentGeneration == 0 || route.OwnerMachineID != "" || route.OwnerSessionID != "" || route.LeaseGeneration != 0) {
+	// A temporary tunnel's route has no session of its own: the agent's runtime carrier and the server's assignment
+	// generation fence it.
+	if leased && route.AttachmentGeneration != 0 && (connectorprotocol.ValidateIdentifier(route.TunnelID) != nil || route.ConfigContentHash == "" || route.Endpoint == "" || !route.ExpiresAt.After(time.Now().UTC()) ||
+		route.MachineIdentityPublicKey == "" || route.MachineIdentityThumbprint == "") {
 		return DataCarrierPreviewRoute{}, ErrDataCarrierPreviewRegistryInvalid
-	}
-	if route.AttachmentGeneration != 0 && route.Kind != runtimewire.RouteKind {
-		// An endpoint route has no preview owner session or lease generation: the agent's runtime
-		// carrier and the server's assignment generation fence it.
-		owner := route.EndpointRoute || connectorprotocol.ValidateIdentifier(route.OwnerMachineID) == nil && connectorprotocol.ValidateIdentifier(route.OwnerSessionID) == nil && route.OwnerMachineID == identity.HostID && route.LeaseGeneration != 0
-		if connectorprotocol.ValidateIdentifier(route.OperationID) != nil || connectorprotocol.ValidateIdentifier(route.PreviewID) != nil || !owner || route.ConfigContentHash == "" || route.Endpoint == "" || route.ExpiresAt.IsZero() || !route.ExpiresAt.After(time.Now().UTC()) {
-			return DataCarrierPreviewRoute{}, ErrDataCarrierPreviewRegistryInvalid
-		}
-		if route.MachineIdentityPublicKey == "" || route.MachineIdentityThumbprint == "" {
-			return DataCarrierPreviewRoute{}, ErrDataCarrierPreviewRegistryInvalid
-		}
 	}
 	return route, nil
 }
@@ -332,9 +293,8 @@ func (r *DataCarrierPreviewRegistry) Detach(routeID string, identity datacarrier
 	// standby alone left the live carrier serving a withdrawn route.
 	entry := r.byRoute[routeID]
 	if entry == nil || entry.route.Revision != revision || entry.route.Identity != identity {
-		// With no live entry left, a withdrawal also ends the draining carriers: nothing else serves the route.
 		if r.removeStandbyLocked(routeID, func(standby *dataCarrierPreviewRouteEntry) bool {
-			return standby.route.Revision == revision && standby.route.Identity == identity || entry == nil && standby.draining
+			return standby.route.Revision == revision && standby.route.Identity == identity
 		}) || entry == nil {
 			return nil
 		}
@@ -351,7 +311,7 @@ func (r *DataCarrierPreviewRegistry) Detach(routeID string, identity datacarrier
 // stale callback from a released or replaced attachment cannot remove the current route, even if it reuses the same
 // route ID; after a redial both connections hold the same admission, so the connection tells them apart.
 func (r *DataCarrierPreviewRegistry) DetachAdmission(admission datacarrier.ExpectedAdmission, server *datacarrier.Server) error {
-	if r == nil || server == nil || connectorprotocol.ValidateIdentifier(admission.RouteID) != nil || (admission.RouteKind != runtimewire.RouteKind && connectorprotocol.ValidateIdentifier(admission.OperationID) != nil) || admission.AttachmentGeneration == 0 {
+	if r == nil || server == nil || connectorprotocol.ValidateIdentifier(admission.RouteID) != nil || admission.AttachmentGeneration == 0 {
 		return ErrDataCarrierPreviewRegistryInvalid
 	}
 	r.mu.Lock()
@@ -360,7 +320,7 @@ func (r *DataCarrierPreviewRegistry) DetachAdmission(admission datacarrier.Expec
 		return nil
 	}
 	matches := func(route DataCarrierPreviewRoute) bool {
-		return route.Server == server && route.OperationID == admission.OperationID && route.AttachmentGeneration == admission.AttachmentGeneration && route.Identity == admission.Identity && route.Revision == admission.RouteRevision && route.EdgeProcessEpoch == admission.EdgeProcessEpoch
+		return route.Server == server && route.AttachmentGeneration == admission.AttachmentGeneration && route.Identity == admission.Identity && route.Revision == admission.RouteRevision && route.EdgeProcessEpoch == admission.EdgeProcessEpoch
 	}
 	entry := r.byRoute[admission.RouteID]
 	if entry == nil || !matches(entry.route) {
@@ -435,7 +395,7 @@ func (r *DataCarrierPreviewRegistry) Moved(host string) bool {
 
 func heldPreviewEntry(entry *dataCarrierPreviewRouteEntry) bool {
 	route := entry.route
-	if route.Server == nil || route.Server.Moved() || route.Kind != dataCarrierPreviewRouteKind && route.Kind != dataCarrierPreviewPrivateRouteKind && route.Kind != runtimewire.RouteKind {
+	if route.Server == nil || route.Server.Moved() || route.Kind != runtimewire.TunnelRouteKind && route.Kind != runtimewire.RouteKind {
 		return false
 	}
 	select {
@@ -518,9 +478,6 @@ func (r *DataCarrierPreviewRegistry) Snapshot() []DataCarrierPreviewRoute {
 	}
 	r.mu.RUnlock()
 	sort.Slice(result, func(i, j int) bool {
-		if result[i].OperationID != result[j].OperationID {
-			return result[i].OperationID < result[j].OperationID
-		}
 		return result[i].RouteID < result[j].RouteID
 	})
 	return result
@@ -560,7 +517,7 @@ func (r *DataCarrierPreviewRegistry) Close() error {
 }
 
 func sameDataCarrierPreviewRoute(left, right DataCarrierPreviewRoute) bool {
-	return left.RouteID == right.RouteID && left.Hostname == right.Hostname && left.Kind == right.Kind && left.Revision == right.Revision && left.Identity == right.Identity && left.Server == right.Server && left.PreviewID == right.PreviewID && left.OperationID == right.OperationID && left.OwnerMachineID == right.OwnerMachineID && left.OwnerSessionID == right.OwnerSessionID && left.AccessMode == right.AccessMode && left.EdgeNodeID == right.EdgeNodeID && left.EdgeProcessEpoch == right.EdgeProcessEpoch && left.LeaseGeneration == right.LeaseGeneration && left.AttachmentGeneration == right.AttachmentGeneration && left.ConfigContentHash == right.ConfigContentHash && left.Endpoint == right.Endpoint && left.EndpointRoute == right.EndpointRoute && left.ExpiresAt.Equal(right.ExpiresAt) && left.MachineIdentityPublicKey == right.MachineIdentityPublicKey && left.MachineIdentityThumbprint == right.MachineIdentityThumbprint
+	return left.RouteID == right.RouteID && left.Hostname == right.Hostname && left.Kind == right.Kind && left.Revision == right.Revision && left.Identity == right.Identity && left.Server == right.Server && left.TunnelID == right.TunnelID && left.AccessMode == right.AccessMode && left.EdgeNodeID == right.EdgeNodeID && left.EdgeProcessEpoch == right.EdgeProcessEpoch && left.AttachmentGeneration == right.AttachmentGeneration && left.ConfigContentHash == right.ConfigContentHash && left.Endpoint == right.Endpoint && left.ExpiresAt.Equal(right.ExpiresAt) && left.MachineIdentityPublicKey == right.MachineIdentityPublicKey && left.MachineIdentityThumbprint == right.MachineIdentityThumbprint
 }
 
 // redialedDataCarrierPreviewRoute is the same registration (route, session, generations) arriving on another
@@ -583,7 +540,7 @@ func redialedDataCarrierPreviewRoute(old, next DataCarrierPreviewRoute) bool {
 func newerDataCarrierPreviewRoute(old, next DataCarrierPreviewRoute) bool {
 	if next.RouteID != old.RouteID || next.Hostname != old.Hostname || next.Kind != old.Kind ||
 		next.Identity.AccountID != old.Identity.AccountID || next.Identity.HostID != old.Identity.HostID ||
-		next.Identity.TunnelID != old.Identity.TunnelID || next.Identity.ConnectorID != old.Identity.ConnectorID || next.OperationID != old.OperationID || next.PreviewID != old.PreviewID || next.OwnerMachineID != old.OwnerMachineID || next.OwnerSessionID != old.OwnerSessionID || next.AccessMode != old.AccessMode || next.EdgeNodeID != old.EdgeNodeID {
+		next.Identity.TunnelID != old.Identity.TunnelID || next.Identity.ConnectorID != old.Identity.ConnectorID || next.TunnelID != old.TunnelID || next.AccessMode != old.AccessMode || next.EdgeNodeID != old.EdgeNodeID {
 		return false
 	}
 	if next.AttachmentGeneration != 0 && old.AttachmentGeneration != 0 && next.AttachmentGeneration < old.AttachmentGeneration {
@@ -708,7 +665,7 @@ func (t *DataCarrierPreviewTransport) roundTripRoute(request *http.Request, host
 		return nil, sent, ErrDataCarrierPreviewTransport
 	}
 	restricted := route.AccessMode == "private" || route.AccessMode == "team"
-	if restricted && !private && (!browser || decision.Binding.Audience != route.AccessMode || decision.Binding.PublicationID != route.PreviewID || decision.Binding.Hostname != route.Hostname || decision.Binding.RouteGeneration < route.Revision) {
+	if restricted && !private && (!browser || decision.Binding.Audience != route.AccessMode || decision.Binding.PublicationID != route.TunnelID || decision.Binding.Hostname != route.Hostname || decision.Binding.RouteGeneration < route.Revision) {
 		return nil, sent, ErrDataCarrierPreviewTransport
 	}
 	if !restricted && (browser || private) || browser && private {
@@ -748,7 +705,7 @@ func (t *DataCarrierPreviewTransport) roundTripRoute(request *http.Request, host
 		// authority; the target still verifies the full decision on the stream.
 		openContext = datacarrier.WithPrivateAccessDecision(openContext, datacarrier.PrivateAccessDecision{
 			Allowed: true, ExpiresAt: decision.ExpiresAt,
-			ResourceID: route.PreviewID, RouteID: route.RouteID, OperationID: route.OperationID,
+			ResourceID: route.TunnelID, RouteID: route.RouteID,
 			CarrierSessionID: route.Identity.SessionID, RouteGeneration: route.Revision,
 			ProcessGeneration: route.Identity.ProcessGeneration, ConfigGeneration: route.Identity.Generation,
 			Protocol: "http",
@@ -766,17 +723,17 @@ func (t *DataCarrierPreviewTransport) roundTripRoute(request *http.Request, host
 				return nil, sent, errors.Join(ErrDataCarrierPreviewTransport, err)
 			}
 		}
-		if !ok || decision.NativeAuthorization == nil || decision.NativeAuthorization.Request != privateRequest || decision.Binding.PublicationID != route.PreviewID || decision.Revalidate(decision, open, route.EdgeNodeID, route.EdgeProcessEpoch, time.Now().UTC()) != nil {
+		if !ok || decision.NativeAuthorization == nil || decision.NativeAuthorization.Request != privateRequest || decision.Binding.PublicationID != route.TunnelID || decision.Revalidate(decision, open, route.EdgeNodeID, route.EdgeProcessEpoch, time.Now().UTC()) != nil {
 			cancelOpen()
 			stopPreviewStreamLifetime(lifetimeCancel)
 			return nil, sent, ErrDataCarrierPreviewTransport
 		}
-		openContext = datacarrier.WithPrivateAccessDecision(openContext, datacarrier.PrivateAccessDecision{Allowed: true, ExpiresAt: decision.ExpiresAt, ResourceID: privateRequest.ResourceID, RouteID: privateRequest.RouteID, OperationID: privateRequest.OperationID, CarrierSessionID: privateRequest.CarrierSessionID, RouteGeneration: privateRequest.RouteGeneration, ProcessGeneration: privateRequest.ProcessGeneration, ConfigGeneration: privateRequest.ConfigGeneration, Protocol: privateRequest.Protocol})
+		openContext = datacarrier.WithPrivateAccessDecision(openContext, datacarrier.PrivateAccessDecision{Allowed: true, ExpiresAt: decision.ExpiresAt, ResourceID: privateRequest.ResourceID, RouteID: privateRequest.RouteID, CarrierSessionID: privateRequest.CarrierSessionID, RouteGeneration: privateRequest.RouteGeneration, ProcessGeneration: privateRequest.ProcessGeneration, ConfigGeneration: privateRequest.ConfigGeneration, Protocol: privateRequest.Protocol})
 	}
 	if !restricted && t.publicAuthority != nil {
 		var err error
 		decision, err = t.publicAuthority(openContext, route)
-		if err != nil || decision.Binding.PublicationID != route.PreviewID || decision.Binding.Hostname != route.Hostname || decision.Binding.RouteGeneration < route.Revision || decision.Binding.Audience != "public" || decision.Authorize(decision, open, route.EdgeNodeID, route.EdgeProcessEpoch, time.Now().UTC()) != nil {
+		if err != nil || decision.Binding.PublicationID != route.TunnelID || decision.Binding.Hostname != route.Hostname || decision.Binding.RouteGeneration < route.Revision || decision.Binding.Audience != "public" || decision.Authorize(decision, open, route.EdgeNodeID, route.EdgeProcessEpoch, time.Now().UTC()) != nil {
 			cancelOpen()
 			stopPreviewStreamLifetime(lifetimeCancel)
 			return nil, sent, errors.Join(ErrDataCarrierPreviewTransport, err)

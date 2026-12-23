@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
+
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
@@ -92,25 +94,23 @@ func TestExpectedAdmissionRegistryRejectsStaleCraftedRemoval(t *testing.T) {
 	}
 
 	mutations := map[string]func(*ExpectedAdmission){
-		"schema":                     func(value *ExpectedAdmission) { value.Schema = "paperboat.preview-tunnel/v2" },
-		"kind":                       func(value *ExpectedAdmission) { value.Kind = "other" },
+		"schema":                     func(value *ExpectedAdmission) { value.Schema = "paperboat.tunnel/v2" },
 		"edge node":                  func(value *ExpectedAdmission) { value.EdgeNodeID = "edge_2" },
 		"edge process epoch":         func(value *ExpectedAdmission) { value.EdgeProcessEpoch = "_epoch13" },
-		"preview":                    func(value *ExpectedAdmission) { value.PreviewID = "preview_2" },
-		"owner machine":              func(value *ExpectedAdmission) { value.OwnerMachineID = "host_2" },
-		"owner session":              func(value *ExpectedAdmission) { value.OwnerSessionID = "owner_session_2" },
+		"tunnel":                     func(value *ExpectedAdmission) { value.TunnelID = "tunnel_2" },
+		"access mode":                func(value *ExpectedAdmission) { value.AccessMode = AccessTeam },
 		"carrier session":            func(value *ExpectedAdmission) { value.Identity.SessionID = "session_2" },
 		"carrier process generation": func(value *ExpectedAdmission) { value.Identity.ProcessGeneration++ },
-		"lease generation":           func(value *ExpectedAdmission) { value.LeaseGeneration++ },
+		"installation generation":    func(value *ExpectedAdmission) { value.InstallationGeneration++ },
 		"config generation":          func(value *ExpectedAdmission) { value.ConfigGeneration++ },
 		"config hash": func(value *ExpectedAdmission) {
 			value.ConfigContentHash = "sha256:abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd"
 		},
-		"route kind":            func(value *ExpectedAdmission) { value.RouteKind = PreviewCarrierPrivateRoute },
-		"hostname":              func(value *ExpectedAdmission) { value.Hostname = "other.preview.example.test" },
+		"route kind":            func(value *ExpectedAdmission) { value.RouteKind = runtimewire.RouteKind },
+		"hostname":              func(value *ExpectedAdmission) { value.Hostname = "other.tunnels.example.test" },
 		"route revision":        func(value *ExpectedAdmission) { value.RouteRevision++ },
 		"attachment generation": func(value *ExpectedAdmission) { value.AttachmentGeneration++ },
-		"endpoint":              func(value *ExpectedAdmission) { value.Endpoint = "https://other.preview.example.test" },
+		"endpoint":              func(value *ExpectedAdmission) { value.Endpoint = "https://other.tunnels.example.test" },
 		"expiry":                func(value *ExpectedAdmission) { value.ExpiresAt = value.ExpiresAt.Add(time.Minute) },
 		"machine public key":    func(value *ExpectedAdmission) { value.MachineIdentityPublicKey = "stale-key" },
 		"machine thumbprint":    func(value *ExpectedAdmission) { value.MachineIdentityThumbprint = "sha256:stale" },
@@ -129,8 +129,7 @@ func TestExpectedAdmissionRegistryRejectsStaleCraftedRemoval(t *testing.T) {
 	}
 
 	for name, mutate := range map[string]func(*ExpectedAdmission){
-		"operation key": func(value *ExpectedAdmission) { value.OperationID = "operation_2" },
-		"route key":     func(value *ExpectedAdmission) { value.RouteID = "route_2" },
+		"route key": func(value *ExpectedAdmission) { value.RouteID = "route_2" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			candidate := admission
@@ -152,15 +151,13 @@ func testExpectedAdmissionForRegistry(expiresAt time.Time) ExpectedAdmission {
 	}
 	digest := sha256.Sum256(public)
 	return ExpectedAdmission{
-		Schema: PreviewCarrierSchema, Kind: PreviewCarrierKind,
-		EdgeNodeID: "edge_1", PreviewID: "preview_1", OperationID: "operation_1",
-		OwnerMachineID: "host_1", OwnerSessionID: "owner_session_1",
-		Identity:        Identity{AccountID: "account_1", HostID: "host_1", TunnelID: "tunnel_1", ConnectorID: "connector_1", SessionID: "session_1", ProcessGeneration: 1, Generation: 1},
-		LeaseGeneration: 1, ConfigGeneration: 1,
+		Schema: runtimewire.Schema, EdgeNodeID: "edge_1", TunnelID: "tunnel_leased_1",
+		Identity:               Identity{AccountID: "account_1", HostID: "host_1", TunnelID: "tunnel_1", ConnectorID: "connector_1", SessionID: "session_1", ProcessGeneration: 1, Generation: 1},
+		InstallationGeneration: 1, ConfigGeneration: 1,
 		ConfigContentHash: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-		RouteID:           "route_1", EdgeProcessEpoch: "_epoch12", AccessMode: PreviewCarrierAccessPublic,
-		RouteKind: PreviewCarrierRoute, Hostname: "preview-1.preview.example.test", RouteRevision: 1,
-		AttachmentGeneration: 1, Endpoint: "https://preview-1.preview.example.test", ExpiresAt: expiresAt,
+		RouteID:           "route_1", EdgeProcessEpoch: "_epoch12", AccessMode: AccessPublic,
+		RouteKind: runtimewire.TunnelRouteKind, Hostname: "preview-1.tunnels.example.test", RouteRevision: 1,
+		AttachmentGeneration: 1, Endpoint: "https://preview-1.tunnels.example.test", ExpiresAt: expiresAt,
 		EdgeCarrierServerSPKISHA256:          "sha256:" + strings.Repeat("a", 64),
 		EdgeCarrierServerCertificateChainPEM: "test-public-certificate-chain",
 		MachineIdentityPublicKey:             base64.RawURLEncoding.EncodeToString(public),

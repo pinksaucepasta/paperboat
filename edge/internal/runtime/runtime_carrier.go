@@ -3,14 +3,15 @@ package runtime
 import (
 	"context"
 	"errors"
-	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
-	"github.com/pinksaucepasta/paperboat/shared/safego"
-	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 	"log/slog"
 	"slices"
 	"sort"
 	"sync"
 	"time"
+
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
+	sharedtelemetry "github.com/pinksaucepasta/paperboat/shared/telemetry"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
@@ -270,17 +271,12 @@ func (w *RuntimeCarrierWorker) registry(a datacarrier.ExpectedAdmission) *edgeht
 // routes is every route this worker owns.
 func (w *RuntimeCarrierWorker) routes() []edgehttp.DataCarrierPreviewRoute {
 	out := w.Routes.Snapshot()
-	for _, r := range w.Endpoints.Snapshot() {
-		if r.EndpointRoute {
-			out = append(out, r)
-		}
-	}
-	return out
+	return append(out, w.Endpoints.Snapshot()...)
 }
 
 func (w *RuntimeCarrierWorker) detachRoute(r edgehttp.DataCarrierPreviewRoute, log *removalLog, reason string) {
-	log.add(r.RouteID, r.PreviewID, reason)
-	if r.EndpointRoute {
+	log.add(r.RouteID, r.TunnelID, reason)
+	if r.Kind == runtimewire.TunnelRouteKind {
 		_ = w.Endpoints.Detach(r.RouteID, r.Identity, r.Revision)
 		return
 	}
@@ -291,7 +287,7 @@ func (w *RuntimeCarrierWorker) detachRoute(r edgehttp.DataCarrierPreviewRoute, l
 }
 
 func (w *RuntimeCarrierWorker) detachAdmission(a datacarrier.ExpectedAdmission, server *datacarrier.Server, log *removalLog, reason string) {
-	log.add(a.RouteID, a.PreviewID, reason)
+	log.add(a.RouteID, a.TunnelID, reason)
 	_ = w.registry(a).DetachAdmission(a, server)
 	if w.BrowserTerminalHub != nil && !a.EndpointRoute() {
 		w.BrowserTerminalHub.DeactivateRoute(a.RouteID, browserTerminalFence(a))
@@ -603,7 +599,7 @@ func (w *RuntimeCarrierWorker) keepOmitted(expected []datacarrier.ExpectedAdmiss
 		omitted[a.RouteID] = first
 		listed[a.RouteID] = struct{}{}
 		expected = append(expected, a)
-		held.add(a.RouteID, a.PreviewID, "omitted_after_reconnect")
+		held.add(a.RouteID, a.TunnelID, "omitted_after_reconnect")
 		if w.graceConfirm == nil {
 			w.graceConfirm = time.After(reconnectGrace - now.Sub(first))
 		}
@@ -837,11 +833,8 @@ func (w *RuntimeCarrierWorker) Shutdown(ctx context.Context) error {
 	// Clear authorization first to prevent a live carrier reattaching during stop.
 	admissions := w.Expected.Snapshot()
 	_ = w.Expected.Close()
-	// The endpoint registry is shared with the preview worker: detach only this worker's routes.
 	for _, r := range w.Endpoints.Snapshot() {
-		if r.EndpointRoute {
-			_ = w.Endpoints.Detach(r.RouteID, r.Identity, r.Revision)
-		}
+		_ = w.Endpoints.Detach(r.RouteID, r.Identity, r.Revision)
 	}
 	err := w.Routes.Close()
 	if w.BrowserTerminalHub != nil {

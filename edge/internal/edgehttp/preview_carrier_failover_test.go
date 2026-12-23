@@ -10,13 +10,15 @@ import (
 	"testing"
 	"time"
 
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
+
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 )
 
 func failoverRoute(server *datacarrier.Server, generation uint64) DataCarrierPreviewRoute {
-	return DataCarrierPreviewRoute{RouteID: "route_endpoint", Hostname: "app.preview.example.test", Kind: dataCarrierPreviewRouteKind, AccessMode: "public",
-		EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server, EndpointRoute: true, AttachmentGeneration: generation,
-		OperationID: "route_endpoint", PreviewID: "preview_endpoint", ConfigContentHash: "sha256:hash", Endpoint: "https://app.preview.example.test",
+	return DataCarrierPreviewRoute{RouteID: "route_endpoint", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public",
+		EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server, AttachmentGeneration: generation,
+		TunnelID: "preview_endpoint", ConfigContentHash: "sha256:hash", Endpoint: "https://app.tunnels.example.test",
 		ExpiresAt: time.Now().Add(time.Hour), MachineIdentityPublicKey: "machine_key", MachineIdentityThumbprint: "machine_thumbprint"}
 }
 
@@ -26,7 +28,7 @@ func failoverRoute(server *datacarrier.Server, generation uint64) DataCarrierPre
 // requests the old one served.
 func failoverPair(t *testing.T) (*DataCarrierPreviewTransport, <-chan string) {
 	t.Helper()
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +44,7 @@ func failoverPair(t *testing.T) (*DataCarrierPreviewTransport, <-chan string) {
 	if err := registry.Attach(failoverRoute(newServer, 8)); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := registry.Lookup("app.preview.example.test"); !ok || got.Server != newServer {
+	if got, ok := registry.Lookup("app.tunnels.example.test"); !ok || got.Server != newServer {
 		t.Fatal("the newer carrier did not take the route")
 	}
 	go func() {
@@ -78,8 +80,8 @@ func failoverPair(t *testing.T) (*DataCarrierPreviewTransport, <-chan string) {
 // A GET whose carrier closes mid-request is sent once more on the route's other live carrier.
 func TestPreviewGetOnAClosingCarrierIsRetriedOnTheOther(t *testing.T) {
 	transport, oldServed := failoverPair(t)
-	request := httptest.NewRequest(http.MethodGet, "https://app.preview.example.test/", nil)
-	request.Host = "app.preview.example.test"
+	request := httptest.NewRequest(http.MethodGet, "https://app.tunnels.example.test/", nil)
+	request.Host = "app.tunnels.example.test"
 	response, err := transport.RoundTrip(request)
 	if err != nil {
 		t.Fatalf("GET on a closing carrier: %v", err)
@@ -97,8 +99,8 @@ func TestPreviewGetOnAClosingCarrierIsRetriedOnTheOther(t *testing.T) {
 // A POST already sent on a carrier that then closes is never sent again.
 func TestPreviewPostOnAClosingCarrierIsNotRetried(t *testing.T) {
 	transport, oldServed := failoverPair(t)
-	request := httptest.NewRequest(http.MethodPost, "https://app.preview.example.test/", strings.NewReader("payment"))
-	request.Host = "app.preview.example.test"
+	request := httptest.NewRequest(http.MethodPost, "https://app.tunnels.example.test/", strings.NewReader("payment"))
+	request.Host = "app.tunnels.example.test"
 	if response, err := transport.RoundTrip(request); err == nil {
 		_ = response.Body.Close()
 		t.Fatalf("POST on a closing carrier answered %d, want the failure", response.StatusCode)
@@ -114,7 +116,7 @@ func TestPreviewPostOnAClosingCarrierIsNotRetried(t *testing.T) {
 // live carrier and every standby. Before, the withdrawal matched the standby first and the live carrier kept serving
 // the withdrawn route.
 func TestPreviewWithdrawAfterRedialClosesLiveCarrier(t *testing.T) {
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +149,7 @@ func TestPreviewWithdrawAfterRedialClosesLiveCarrier(t *testing.T) {
 // ending) closes only that connection's standby and never the live carrier, while the live connection's release
 // withdraws the route.
 func TestPreviewRedialedConnectionReleaseKeepsLiveCarrier(t *testing.T) {
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +164,7 @@ func TestPreviewRedialedConnectionReleaseKeepsLiveCarrier(t *testing.T) {
 	if err := registry.Attach(failoverRoute(newServer, 7)); err != nil {
 		t.Fatal(err)
 	}
-	admission := datacarrier.ExpectedAdmission{RouteID: route.RouteID, OperationID: route.OperationID, AttachmentGeneration: route.AttachmentGeneration, Identity: identity, RouteRevision: route.Revision, EdgeProcessEpoch: route.EdgeProcessEpoch, RouteKind: route.Kind}
+	admission := datacarrier.ExpectedAdmission{RouteID: route.RouteID, AttachmentGeneration: route.AttachmentGeneration, Identity: identity, RouteRevision: route.Revision, EdgeProcessEpoch: route.EdgeProcessEpoch, RouteKind: route.Kind}
 	if err := registry.DetachAdmission(admission, oldServer); err != nil {
 		t.Fatal(err)
 	}

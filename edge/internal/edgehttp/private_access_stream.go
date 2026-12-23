@@ -338,7 +338,7 @@ func (t PrivateAccessHTTPTarget) OpenPrivateAccessTarget(ctx context.Context, re
 		return nil, ErrPrivateAccessStreamInvalid
 	}
 	var token uint64
-	if request.ResourceKind == "tunnel" || request.ResourceKind == "preview" {
+	if request.ResourceKind == "tunnel" {
 		d, ok := ctx.Value(privateIngressDecisionKey{}).(*connectorprotocol.IngressDecision)
 		if !ok || d == nil {
 			_ = connection.Close()

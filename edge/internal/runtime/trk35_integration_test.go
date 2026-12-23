@@ -50,7 +50,7 @@ func TestTRK35IntegratedRouteLifecycleFaultHarness(t *testing.T) {
 		calls:    make(chan struct{}, 16),
 	}
 	observer := &trk35IntegrationRouteObserver{failNext: errTrk35IntegrationLostACK}
-	canonical, err := route.NewRegistryWithOptions("", "", route.GenerationRegistryOptions{})
+	canonical, err := route.NewRegistryWithOptions("", route.GenerationRegistryOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

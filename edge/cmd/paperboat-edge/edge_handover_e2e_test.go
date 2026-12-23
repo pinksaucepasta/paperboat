@@ -136,7 +136,7 @@ func TestEdgeHandoverHelperProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	endpoints, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: handoverEpoch})
+	endpoints, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: handoverEpoch})
 	if err != nil {
 		t.Fatal(err)
 	}

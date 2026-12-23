@@ -68,5 +68,5 @@ func (r *ExpectedAdmissionRegistry) Superseded(identity Identity, routeID string
 
 // runtimeRoute reports whether the admission is an agent's runtime route (browser terminals ride it).
 func (a ExpectedAdmission) runtimeRoute() bool {
-	return a.Schema == runtimewire.Schema && a.Kind == "" && a.RouteKind == runtimewire.RouteKind
+	return a.Schema == runtimewire.Schema && a.RouteKind == runtimewire.RouteKind
 }

@@ -441,7 +441,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	if err != nil {
 		return nil, fmt.Errorf("create node manager: %w", err)
 	}
-	routes := route.NewRegistry(deployment.PreviewBaseDomain, deployment.RuntimeBaseDomain)
+	routes := route.NewRegistry(deployment.RuntimeBaseDomain)
 	typedHealth, err := edgetelemetry.NewHealthTracker(time.Now)
 	if err != nil {
 		return nil, fmt.Errorf("create edge health tracker: %w", err)
@@ -464,7 +464,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	if err != nil {
 		return nil, fmt.Errorf("create route telemetry: %w", err)
 	}
-	canonicalRoutes, err := route.NewRegistryWithOptions("", "", route.GenerationRegistryOptions{TelemetrySink: telemetryLifecycle.routeSink(routeTelemetry)})
+	canonicalRoutes, err := route.NewRegistryWithOptions("", route.GenerationRegistryOptions{TelemetrySink: telemetryLifecycle.routeSink(routeTelemetry)})
 	if err != nil {
 		return nil, fmt.Errorf("create canonical route registry: %w", err)
 	}
@@ -477,7 +477,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	}
 	verifier := &auth.Verifier{Issuer: deployment.CredentialIssuer, NodeID: cfg.NodeID, Keys: trust.Snapshot, Revocations: trust.Snapshot, ClockSkew: 30 * time.Second}
 	var ingressAuthority *control.IngressAuthority // set below; the preview registry asks it which route a host is admitted on
-	previewRoutes, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: deployment.PreviewBaseDomain, ProcessEpoch: processEpoch, HostRoute: func(host string) string { return ingressAuthority.PreviewRouteID(host) }, AliasHosts: func() []string { return ingressAuthority.PreviewHostnames() }})
+	previewRoutes, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: deployment.TunnelBaseDomain, ProcessEpoch: processEpoch, HostRoute: func(host string) string { return ingressAuthority.PreviewRouteID(host) }, AliasHosts: func() []string { return ingressAuthority.PreviewHostnames() }})
 	if err != nil {
 		return nil, fmt.Errorf("create endpoint route registry: %w", err)
 	}
@@ -548,12 +548,12 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		publicListenHost = "::" // both address families; 0.0.0.0 would leave IPv6 clients out
 	}
 	publicPreviewAuthority := func(ctx context.Context, r edgehttp.DataCarrierPreviewRoute) (connectorprotocol.IngressDecision, error) {
-		return ingressAuthority.ResolvePreview(ctx, r.PreviewID, r.Hostname, r.Revision, connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: r.Identity.AccountID, TunnelID: r.Identity.TunnelID, ConnectorID: r.Identity.ConnectorID, SessionID: r.Identity.SessionID, ProcessGeneration: r.Identity.ProcessGeneration, Generation: r.Identity.Generation, RouteID: r.RouteID, RequestID: "preview-authority", Kind: "http"})
+		return ingressAuthority.ResolvePreview(ctx, r.TunnelID, r.Hostname, r.Revision, connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: r.Identity.AccountID, TunnelID: r.Identity.TunnelID, ConnectorID: r.Identity.ConnectorID, SessionID: r.Identity.SessionID, ProcessGeneration: r.Identity.ProcessGeneration, Generation: r.Identity.Generation, RouteID: r.RouteID, RequestID: "preview-authority", Kind: "http"})
 	}
 	previewHTTPSMatcher := edgehttp.NewPreviewCarrierRouteMatcher(previewRoutes)
 	holdableName := func(host string) bool {
 		host = strings.ToLower(host)
-		for _, base := range []string{deployment.PreviewBaseDomain, deployment.TunnelBaseDomain, deployment.RuntimeBaseDomain} {
+		for _, base := range []string{deployment.TunnelBaseDomain, deployment.RuntimeBaseDomain} {
 			if base != "" && strings.HasSuffix(host, "."+strings.ToLower(base)) {
 				return true
 			}
@@ -666,19 +666,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	if err != nil {
 		return nil, fmt.Errorf("create carrier telemetry: %w", err)
 	}
-	previewRequestTelemetry, err := edgehttp.NewRequestTelemetry(edgehttp.RequestTelemetryConfig{
-		Metrics: typedMetrics,
-		Events:  typedEvents,
-		Clock:   time.Now,
-		Info: edgehttp.RequestInfo{
-			IDs:       sharedtelemetry.SafeIDs{EdgeNodeID: cfg.NodeID},
-			RouteKind: "preview_public_https_wss",
-		},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("create preview request telemetry: %w", err)
-	}
-	durableRequestTelemetry, err := edgehttp.NewRequestTelemetry(edgehttp.RequestTelemetryConfig{
+	requestTelemetry, err := edgehttp.NewRequestTelemetry(edgehttp.RequestTelemetryConfig{
 		Metrics: typedMetrics,
 		Events:  typedEvents,
 		Clock:   time.Now,
@@ -688,15 +676,15 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("create durable request telemetry: %w", err)
+		return nil, fmt.Errorf("create request telemetry: %w", err)
 	}
-	previewForwarder := previewRequestTelemetry.RoundTripper(&carrierTelemetryRoundTripper{
+	previewForwarder := requestTelemetry.RoundTripper(&carrierTelemetryRoundTripper{
 		Next:      previewTransport,
 		Telemetry: carrierTelemetry,
-		RouteKind: "preview_public_https_wss",
+		RouteKind: "tunnel_https_wss",
 		NodeID:    cfg.NodeID,
 	})
-	durableForwarder := durableRequestTelemetry.RoundTripper(&carrierTelemetryRoundTripper{
+	durableForwarder := requestTelemetry.RoundTripper(&carrierTelemetryRoundTripper{
 		Next:      durableTransport,
 		Telemetry: carrierTelemetry,
 		RouteKind: "tunnel_https_wss",
@@ -745,7 +733,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 			slog.Warn("tunnel_forward_failed", "reference", reporting.SupportReference(ctx), "error", detail)
 		}
 		reporter.ObserveFailure(ctx, "upstream_request", cause)
-	}, RouteUnavailable: unavailableRoutes.Has, RouteGrace: routeGrace, SelfHosted: deployment.SelfHosted, RuntimeCarrierTransport: runtimeTransport, BrowserTerminalHub: browserTerminalHub, Throttles: durableRoutes.Throttles(), RuntimeUsage: meter, BrowserAccess: browserAccess, BrowserTerminal: &control.BrowserTerminalClient{HTTP: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}, InspectorAccess: inspectorAccess, PreviewBaseDomain: deployment.PreviewBaseDomain, TunnelBaseDomain: deployment.TunnelBaseDomain, RuntimeBaseDomain: deployment.RuntimeBaseDomain, TrustedProxies: trusted, MaxHeaderBytes: deployment.MaxHeaderBytes, MaxBodyBytes: deployment.MaxBodyBytes, BodyIdleTimeout: deployment.RequestBodyIdle(), Routes: routeMatcher, PrivateAccessConnections: privateConnections, Readiness: previewReadiness{Canonical: previewRoutes, Fallback: routes}, PreviewPending: func(host string) bool {
+	}, RouteUnavailable: unavailableRoutes.Has, RouteGrace: routeGrace, SelfHosted: deployment.SelfHosted, RuntimeCarrierTransport: runtimeTransport, BrowserTerminalHub: browserTerminalHub, Throttles: durableRoutes.Throttles(), RuntimeUsage: meter, BrowserAccess: browserAccess, BrowserTerminal: &control.BrowserTerminalClient{HTTP: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}, InspectorAccess: inspectorAccess, TunnelBaseDomain: deployment.TunnelBaseDomain, RuntimeBaseDomain: deployment.RuntimeBaseDomain, TrustedProxies: trusted, MaxHeaderBytes: deployment.MaxHeaderBytes, MaxBodyBytes: deployment.MaxBodyBytes, BodyIdleTimeout: deployment.RequestBodyIdle(), Routes: routeMatcher, PrivateAccessConnections: privateConnections, Readiness: previewReadiness{Canonical: previewRoutes, Fallback: routes}, PreviewPending: func(host string) bool {
 		now := time.Now()
 		return runtimeExpected.Expects(host, now)
 	}, PreviewAdmitted: ingressAuthority.AdmitsPreview, PreviewOwnerOffline: ingressAuthority.OwnerOffline, TunnelOffline: ingressAuthority.TunnelOffline, ServerWithheld: ingressAuthority.Unavailable, HelperAccess: verifier, Revocations: trust.Snapshot, RevocationCheckInterval: deployment.ControlInterval, AddressAllowed: ingressAuthority.AddressAllowed, RequestLimited: ingressAuthority.RequestLimited, RouteListed: ingressAuthority.RouteListed, NavigationGated: ingressAuthority.NavigationGated, FreeRequests: freeRequests}, "", previewForwarder, durableForwarder)

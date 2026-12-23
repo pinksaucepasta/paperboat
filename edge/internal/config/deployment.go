@@ -46,7 +46,6 @@ type Deployment struct {
 	PublicHTTPSListenAddress  string `json:"public_https_listen_address"`
 	PrivateHTTPSListenAddress string `json:"private_https_listen_address"`
 	PublicHTTPListenAddress   string `json:"public_http_listen_address"`
-	PreviewBaseDomain         string `json:"preview_base_domain"`
 	TunnelBaseDomain          string `json:"tunnel_base_domain"`
 	// RuntimeBaseDomain is retained only for the host-runtime control route.
 	// Managed durable tunnel endpoints use TunnelBaseDomain and never this
@@ -161,7 +160,7 @@ func (d Deployment) validate() error {
 	if _, _, err := net.SplitHostPort(d.PublicHTTPListenAddress); err != nil || d.PublicHTTPListenAddress == d.PublicHTTPSListenAddress {
 		return errors.New("public HTTP listener is invalid")
 	}
-	for _, domain := range []string{d.PreviewBaseDomain, d.TunnelBaseDomain, d.RuntimeBaseDomain} {
+	for _, domain := range []string{d.TunnelBaseDomain, d.RuntimeBaseDomain} {
 		if domain == "" && d.SelfHosted && !d.BrowserAccessEnabled {
 			continue
 		}
@@ -169,7 +168,7 @@ func (d Deployment) validate() error {
 			return errors.New("route base domain is invalid")
 		}
 	}
-	if err := edgeports.CheckRouteDomains(d.PreviewBaseDomain, d.TunnelBaseDomain, d.RuntimeBaseDomain); err != nil {
+	if err := edgeports.CheckRouteDomains(d.TunnelBaseDomain, d.RuntimeBaseDomain); err != nil {
 		return err
 	}
 	if d.PreviewCarrierInterval < 0 || d.PreviewCarrierInterval > d.ControlInterval && d.PreviewCarrierInterval != 0 || d.PreviewCarrierInterval != 0 && d.PreviewCarrierInterval < 50*time.Millisecond {

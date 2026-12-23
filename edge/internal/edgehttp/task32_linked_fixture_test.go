@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
+
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
@@ -165,7 +167,7 @@ func attachTask32Carrier(ctx context.Context, listener net.Listener, carrier con
 		if parsed, parseErr := url.Parse(endpoint); parseErr == nil && parsed.Hostname() != "" {
 			host = parsed.Hostname()
 		}
-		err = preview.Attach(DataCarrierPreviewRoute{RouteID: carrier.RouteID, Hostname: host, Kind: dataCarrierPreviewPrivateRouteKind, AccessMode: "private", Revision: carrier.RouteGeneration, Server: server, PreviewID: resourceID, OperationID: carrier.AssignmentID, OwnerMachineID: carrier.OwnerMachineID, OwnerSessionID: carrier.SessionID, EdgeNodeID: carrier.EdgeNodeID, EdgeProcessEpoch: carrier.EdgeProcessEpoch, LeaseGeneration: carrier.LeaseGeneration, AttachmentGeneration: carrier.AttachmentGeneration, ConfigContentHash: carrier.ConfigContentHash, Endpoint: endpoint, ExpiresAt: time.Now().Add(time.Hour), MachineIdentityPublicKey: machineKey, MachineIdentityThumbprint: machineThumb})
+		err = preview.Attach(DataCarrierPreviewRoute{RouteID: carrier.RouteID, Hostname: host, Kind: runtimewire.TunnelRouteKind, AccessMode: "private", Revision: carrier.RouteGeneration, Server: server, TunnelID: resourceID, EdgeNodeID: carrier.EdgeNodeID, EdgeProcessEpoch: carrier.EdgeProcessEpoch, AttachmentGeneration: carrier.AssignmentGeneration, ConfigContentHash: carrier.ConfigContentHash, Endpoint: endpoint, ExpiresAt: time.Now().Add(time.Hour), MachineIdentityPublicKey: machineKey, MachineIdentityThumbprint: machineThumb})
 	} else {
 		err = durable.AttachReplica(server, "fixture-public-key", "fixture-thumbprint", ReplicaState{Ready: true, Generation: carrier.Generation, RouteIDs: []string{carrier.RouteID}, HealthyRoutes: []string{carrier.RouteID}, RouteBindings: []ReplicaRouteBinding{{RouteID: carrier.RouteID, AssignmentID: carrier.AssignmentID, AssignmentGeneration: carrier.AssignmentGeneration, RouteGeneration: carrier.RouteGeneration, ConfigContentHash: carrier.ConfigContentHash}}, FailureDomain: "task32", Capacity: 4})
 	}

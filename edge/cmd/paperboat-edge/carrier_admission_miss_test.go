@@ -105,7 +105,7 @@ func carrierAdmittedOnFirstDial(t *testing.T, pullDelay, observeDelay time.Durat
 	if err != nil {
 		t.Fatal(err)
 	}
-	endpoints, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: edgeProcess})
+	endpoints, err := edgehttp.NewDataCarrierPreviewRegistry(edgehttp.DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: edgeProcess})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -45,7 +45,7 @@ func TestProxyCountsNoFailureForAClientThatLeft(t *testing.T) {
 			Transport: cancelingTransport{end: func() { end(cancel, lease) }}}
 		configureProxyDiagnostics(proxy, func(context.Context, error) { observed++ })
 		recorder := httptest.NewRecorder()
-		proxy.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "http://preview.example.test/", nil).WithContext(lease.Context()))
+		proxy.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "http://tunnels.example.test/", nil).WithContext(lease.Context()))
 		return recorder, observed
 	}
 	left, observed := serve(func(cancel context.CancelFunc, _ *route.StreamLease) { cancel() })

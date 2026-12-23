@@ -79,20 +79,22 @@ type RouteRule struct {
 	EdgeProcessEpoch           string
 	EdgeFailureDomain          string
 	Kind                       Kind
-	MatchType                  string
-	Hostname                   string
-	WildcardSuffix             string
-	PathPrefix                 string
-	Priority                   int
-	Target                     string
-	Protocol                   string
-	PublicTCPListenerID        string
-	PublicTCPPort              uint16
-	Entry                      string
-	OriginScheme               string
-	AccessMode                 string
-	PreserveHost               bool
-	HostOverride               string
+	// Leased is a temporary tunnel: the runtime carriers of its owner's machine hold it, not a connector.
+	Leased              bool
+	MatchType           string
+	Hostname            string
+	WildcardSuffix      string
+	PathPrefix          string
+	Priority            int
+	Target              string
+	Protocol            string
+	PublicTCPListenerID string
+	PublicTCPPort       uint16
+	Entry               string
+	OriginScheme        string
+	AccessMode          string
+	PreserveHost        bool
+	HostOverride        string
 	// RewriteRules are the route's validated header, path and redirect rules; nil for none.
 	RewriteRules  *tunnelrouterules.Rules
 	DesiredState  string
@@ -864,7 +866,7 @@ func normalizeRule(generation uint64, rule RouteRule) (RouteRule, error) {
 	if rule.Generation != generation {
 		return RouteRule{}, ErrInvalid
 	}
-	if rule.Kind != HelperHTTPSWSS && rule.Kind != PreviewHTTPSWSS && rule.Kind != TunnelHTTPSWSS {
+	if rule.Kind != HelperHTTPSWSS && rule.Kind != TunnelHTTPSWSS {
 		return RouteRule{}, ErrInvalid
 	}
 	matchType := strings.ToLower(strings.TrimSpace(rule.MatchType))

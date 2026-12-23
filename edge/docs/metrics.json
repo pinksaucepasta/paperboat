@@ -499,7 +499,6 @@
           "timeout"
         ],
         "route_kind": [
-          "preview_public_https_wss",
           "tunnel_https_wss",
           "tunnel_private_tcp",
           "tunnel_tcp",
@@ -512,7 +511,6 @@
       "kind": "histogram",
       "labels": {
         "route_kind": [
-          "preview_public_https_wss",
           "tunnel_https_wss",
           "tunnel_private_tcp",
           "tunnel_tcp",
@@ -544,7 +542,6 @@
           "success"
         ],
         "route_kind": [
-          "preview_public_https_wss",
           "tunnel_https_wss",
           "tunnel_private_tcp",
           "tunnel_tcp",
@@ -587,7 +584,6 @@
       "kind": "histogram",
       "labels": {
         "route_kind": [
-          "preview_public_https_wss",
           "tunnel_https_wss",
           "tunnel_private_tcp",
           "tunnel_tcp",

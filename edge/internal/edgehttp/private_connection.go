@@ -97,8 +97,8 @@ func privateAccessRouteMatches(q connectorprotocol.PrivateAccessRequest, match r
 	// permits those to differ; the signed grant and accessor carrier identity
 	// bind q.MachineID before this connection reaches private ingress.
 	resourceBinding := q.ConnectorID == rule.ConnectorID
-	if q.ResourceKind == "preview" {
-		resourceBinding = q.OperationID == rule.AssignmentID
+	if rule.Leased { // its owner's lease carries it: the request names no connector
+		resourceBinding = q.ConnectorID == "" && q.OperationID == rule.AssignmentID
 	}
 	if !resourceBinding || q.Host != match.Host || q.ResourceKind != rule.ResourceKind || q.RouteID != routeID || q.RouteGeneration != routeGeneration || q.AccountID != rule.AccountID || q.ResourceID != rule.TunnelID && q.ResourceID != rule.Environment || q.CarrierSessionID != rule.ConnectorSessionID || q.ProcessGeneration != rule.ConnectorProcessGeneration || q.ConfigGeneration != rule.ConfigGeneration || q.SessionGeneration != rule.SessionGeneration || q.AssignmentGeneration != rule.AssignmentGeneration || q.EdgeNodeID != rule.Node || q.EdgeProcessEpoch != rule.EdgeProcessEpoch {
 		return false

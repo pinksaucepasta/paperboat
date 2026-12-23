@@ -9,12 +9,13 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"errors"
-	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"math/big"
 	"net"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/tlscert"
 )
@@ -60,17 +61,17 @@ func handshake(t *testing.T, config *tls.Config, pool *x509.CertPool, host strin
 
 // A route that is known but unavailable must still complete TLS (it was SSL_ERROR_SYSCALL).
 func TestCertificateSelectorCompletesTLSForUnavailableRoute(t *testing.T) {
-	cert, pool := wildcardTestCertificate(t, "*.preview.example.test")
+	cert, pool := wildcardTestCertificate(t, "*.tunnels.example.test")
 	selector, err := NewCertificateSelector(CertificateSelectorConfig{Source: missingSource{}, Wildcard: wildcardOnly{cert}, HandshakeTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := handshake(t, selector.TLSConfig(), pool, "down.preview.example.test"); err != nil {
+	if err := handshake(t, selector.TLSConfig(), pool, "down.tunnels.example.test"); err != nil {
 		t.Fatalf("handshake for unavailable route: %v", err)
 	}
 	// A stopped or unknown preview also completes TLS and gets the branded page (2026-11-04: a stopped
 	// preview dropped the handshake with SSL_ERROR_SYSCALL); a name the wildcard does not cover is refused.
-	if err := handshake(t, selector.TLSConfig(), pool, "stopped.preview.example.test"); err != nil {
+	if err := handshake(t, selector.TLSConfig(), pool, "stopped.tunnels.example.test"); err != nil {
 		t.Fatalf("handshake for a stopped preview: %v", err)
 	}
 	if err := handshake(t, selector.TLSConfig(), pool, "other.example.test"); err == nil {
@@ -82,13 +83,13 @@ func TestCertificateSelectorCompletesTLSForUnavailableRoute(t *testing.T) {
 // asked the server for an on-demand certificate (5xx flood at /v1/edge/certificates/distributions/request).
 // The wildcard-only config completes TLS for covered names without one on-demand request.
 func TestWildcardTLSConfigNeverRequestsOnDemandCertificates(t *testing.T) {
-	cert, pool := wildcardTestCertificate(t, "*.preview.example.test")
+	cert, pool := wildcardTestCertificate(t, "*.tunnels.example.test")
 	requests := &countingOnDemand{}
 	selector, err := NewCertificateSelector(CertificateSelectorConfig{Source: missingSource{}, Wildcard: wildcardOnly{cert}, OnDemandRequester: requests, HandshakeTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := handshake(t, selector.WildcardTLSConfig(), pool, "stopped.preview.example.test"); err != nil {
+	if err := handshake(t, selector.WildcardTLSConfig(), pool, "stopped.tunnels.example.test"); err != nil {
 		t.Fatalf("handshake for a stopped name: %v", err)
 	}
 	if err := handshake(t, selector.WildcardTLSConfig(), pool, "other.example.test"); err == nil {
@@ -109,14 +110,14 @@ func (c *countingOnDemand) RequestCertificate(context.Context, string) error {
 // An on-demand request the server answers "not issued yet" (409) still completes TLS on the platform
 // wildcard, as any failed on-demand request does, and the next handshake asks again.
 func TestCertificateSelectorFallsBackWhenCertificateNotIssuedYet(t *testing.T) {
-	cert, pool := wildcardTestCertificate(t, "*.preview.example.test")
+	cert, pool := wildcardTestCertificate(t, "*.tunnels.example.test")
 	requests := &notIssuedYetOnDemand{}
 	selector, err := NewCertificateSelector(CertificateSelectorConfig{Source: missingSource{}, Wildcard: wildcardOnly{cert}, OnDemandRequester: requests, HandshakeTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for attempt := 1; attempt <= 2; attempt++ {
-		if err := handshake(t, selector.TLSConfig(), pool, "pending.preview.example.test"); err != nil {
+		if err := handshake(t, selector.TLSConfig(), pool, "pending.tunnels.example.test"); err != nil {
 			t.Fatalf("handshake %d while the certificate is not issued yet: %v", attempt, err)
 		}
 	}

@@ -81,7 +81,7 @@ func TestControlAnswersAreOutcomesNotFailures(t *testing.T) {
 			return err
 		},
 	}
-	denied := `{"schema":"paperboat.preview-tunnel/v1","kind":"private_access_authorization","allowed":false,"reason":"denied"}`
+	denied := `{"schema":"paperboat.tunnel/v1","kind":"private_access_authorization","allowed":false,"reason":"denied"}`
 	for _, tc := range []struct {
 		name, call string
 		status     int

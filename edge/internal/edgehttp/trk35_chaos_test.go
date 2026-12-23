@@ -150,7 +150,7 @@ func TestTRK35UnsafePreviewReplayFailsClosedWithoutResourceDisclosure(t *testing
 				mu.Unlock()
 				return nil, io.EOF
 			})}
-			request := httptest.NewRequest(method, "http://app.preview.example.test/private", strings.NewReader("credential-bearing-payload"))
+			request := httptest.NewRequest(method, "http://app.tunnels.example.test/private", strings.NewReader("credential-bearing-payload"))
 			if _, err := transport.RoundTrip(request); !errors.Is(err, io.EOF) {
 				t.Fatalf("unsafe replay error = %v, want io.EOF", err)
 			}

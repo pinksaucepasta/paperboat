@@ -72,7 +72,7 @@ func TestWorkerFailuresAreSafeAndRecoveryRetainsAuthority(t *testing.T) {
 	if err := command.Run(); err != nil {
 		t.Fatalf("worker helper failed: %v\n%s\n%s", err, stdout.String(), stderr.String())
 	}
-	if strings.Contains(stderr.String(), "PRIVATE_") || strings.Contains(stderr.String(), "a.preview.example.test") {
+	if strings.Contains(stderr.String(), "PRIVATE_") || strings.Contains(stderr.String(), "a.tunnels.example.test") {
 		t.Fatal("private worker payload leaked")
 	}
 	var faults []reporting.Fault

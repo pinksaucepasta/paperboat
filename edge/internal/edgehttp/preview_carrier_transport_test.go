@@ -5,8 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
-	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 	"io"
 	"net"
 	"net/http"
@@ -14,14 +12,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
-	"github.com/pinksaucepasta/paperboat/edge/internal/route"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
+
 	"net/http/httputil"
 	"strings"
+
+	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
+	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 )
 
 func TestDataCarrierPreviewRegistryFencesReplacementGeneration(t *testing.T) {
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +37,7 @@ func TestDataCarrierPreviewRegistryFencesReplacementGeneration(t *testing.T) {
 	defer clientTwo.Close()
 	defer serverTwo.Close()
 
-	routeOne := DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.preview.example.test", Kind: dataCarrierPreviewRouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: serverOne}
+	routeOne := DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: serverOne}
 	if err := registry.Attach(routeOne); err != nil {
 		t.Fatal(err)
 	}
@@ -83,13 +85,13 @@ func TestDataCarrierPreviewRegistryFencesReplacementGeneration(t *testing.T) {
 	conflictServer, conflictClient := testEdgePreviewCarrierPair(t, testEdgePreviewIdentity(3, 3))
 	defer conflictClient.Close()
 	defer conflictServer.Close()
-	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_02", Hostname: routeOne.Hostname, Kind: dataCarrierPreviewRouteKind, EdgeProcessEpoch: routeOne.EdgeProcessEpoch, Revision: 1, Server: conflictServer}); !errors.Is(err, ErrDataCarrierPreviewRegistryConflict) {
+	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_02", Hostname: routeOne.Hostname, Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: routeOne.EdgeProcessEpoch, Revision: 1, Server: conflictServer}); !errors.Is(err, ErrDataCarrierPreviewRegistryConflict) {
 		t.Fatalf("host conflict error = %v, want %v", err, ErrDataCarrierPreviewRegistryConflict)
 	}
 }
 
 func TestPreviewCarrierRouteMatcherFencesReplacementAndPolicyOwnership(t *testing.T) {
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,11 +100,11 @@ func TestPreviewCarrierRouteMatcherFencesReplacementAndPolicyOwnership(t *testin
 	serverOne, clientOne := testEdgePreviewCarrierPair(t, identityOne)
 	defer clientOne.Close()
 	defer serverOne.Close()
-	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.preview.example.test", Kind: dataCarrierPreviewRouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: serverOne}); err != nil {
+	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: serverOne}); err != nil {
 		t.Fatal(err)
 	}
 	matcher := NewPreviewCarrierRouteMatcher(registry)
-	oldLease, oldMatch, err := matcher.Acquire(context.Background(), "app.preview.example.test", "/events")
+	oldLease, oldMatch, err := matcher.Acquire(context.Background(), "app.tunnels.example.test", "/events")
 	if err != nil || oldMatch.Rule.ID != "preview_01" || oldMatch.Generation != identityOne.Generation {
 		t.Fatalf("old preview lease = %+v, %v", oldMatch, err)
 	}
@@ -112,7 +114,7 @@ func TestPreviewCarrierRouteMatcherFencesReplacementAndPolicyOwnership(t *testin
 	serverTwo, clientTwo := testEdgePreviewCarrierPair(t, identityTwo)
 	defer clientTwo.Close()
 	defer serverTwo.Close()
-	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.preview.example.test", Kind: dataCarrierPreviewRouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: serverTwo}); err != nil {
+	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: serverTwo}); err != nil {
 		t.Fatal(err)
 	}
 	// The same machine's newer carrier takes new requests; the old one's open stream drains instead of being cut
@@ -122,7 +124,7 @@ func TestPreviewCarrierRouteMatcherFencesReplacementAndPolicyOwnership(t *testin
 		t.Fatal("replacement by the same machine's newer carrier cut the old carrier's open stream")
 	case <-time.After(200 * time.Millisecond):
 	}
-	newLease, newMatch, err := matcher.Acquire(context.Background(), "app.preview.example.test", "/events")
+	newLease, newMatch, err := matcher.Acquire(context.Background(), "app.tunnels.example.test", "/events")
 	if err != nil || newMatch.Generation != identityTwo.Generation {
 		t.Fatalf("new preview lease = %+v, %v", newMatch, err)
 	}
@@ -130,7 +132,7 @@ func TestPreviewCarrierRouteMatcherFencesReplacementAndPolicyOwnership(t *testin
 	_ = oldLease.Close()
 
 	var seen route.RouteMatch
-	policy, err := New(Config{PreviewBaseDomain: "preview.example.test", TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewCompositeRouteMatcher(matcher), RequestID: func() string { return "preview-request" }}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewCompositeRouteMatcher(matcher), RequestID: func() string { return "preview-request" }}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var ok bool
 		seen, ok = RouteMatchFromContext(r.Context())
 		if !ok {
@@ -141,15 +143,15 @@ func TestPreviewCarrierRouteMatcherFencesReplacementAndPolicyOwnership(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := httptest.NewRequest(http.MethodGet, "https://app.preview.example.test/events", nil)
-	request.Host = "app.preview.example.test"
+	request := httptest.NewRequest(http.MethodGet, "https://app.tunnels.example.test/events", nil)
+	request.Host = "app.tunnels.example.test"
 	recorder := httptest.NewRecorder()
 	policy.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusNoContent || seen.Rule.ID != "preview_01" || seen.Generation != identityTwo.Generation {
 		t.Fatalf("attached preview status=%d match=%+v", recorder.Code, seen)
 	}
-	unknown := httptest.NewRequest(http.MethodGet, "https://unknown.preview.example.test/", nil)
-	unknown.Host = "unknown.preview.example.test"
+	unknown := httptest.NewRequest(http.MethodGet, "https://unknown.tunnels.example.test/", nil)
+	unknown.Host = "unknown.tunnels.example.test"
 	recorder = httptest.NewRecorder()
 	policy.ServeHTTP(recorder, unknown)
 	if recorder.Code != http.StatusNotFound {
@@ -158,7 +160,7 @@ func TestPreviewCarrierRouteMatcherFencesReplacementAndPolicyOwnership(t *testin
 }
 
 func TestDataCarrierPreviewRegistryRejectsNonDNSHostname(t *testing.T) {
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,13 +168,13 @@ func TestDataCarrierPreviewRegistryRejectsNonDNSHostname(t *testing.T) {
 	server, client := testEdgePreviewCarrierPair(t, testEdgePreviewIdentity(1, 1))
 	defer client.Close()
 	defer server.Close()
-	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "bad_name.preview.example.test", Kind: dataCarrierPreviewRouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); !errors.Is(err, ErrDataCarrierPreviewRegistryInvalid) {
+	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "bad_name.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); !errors.Is(err, ErrDataCarrierPreviewRegistryInvalid) {
 		t.Fatalf("hostname error=%v", err)
 	}
 }
 
 func TestDataCarrierPreviewRegistryAcceptsPrivateAdmissionWithoutPublicDowngrade(t *testing.T) {
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +182,7 @@ func TestDataCarrierPreviewRegistryAcceptsPrivateAdmissionWithoutPublicDowngrade
 	defer server.Close()
 	defer client.Close()
 	private := DataCarrierPreviewRoute{
-		RouteID: "preview_private", Hostname: "private.preview.example.test", Kind: "preview_private_https_wss", AccessMode: "private", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server,
+		RouteID: "preview_private", Hostname: "private.tunnels.example.test", Kind: "tunnel_http_wss", AccessMode: "private", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server,
 	}
 	if err := registry.Attach(private); err != nil {
 		t.Fatalf("private route error = %v", err)
@@ -191,26 +193,26 @@ func TestDataCarrierPreviewRegistryAcceptsPrivateAdmissionWithoutPublicDowngrade
 }
 
 func TestDataCarrierPreviewRegistryProjectsOnlyAuthenticatedReadyRoutes(t *testing.T) {
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if kind, state, reason, found := registry.RouteState("missing.preview.example.test"); found || kind != "" || state != "" || reason != "" {
+	if kind, state, reason, found := registry.RouteState("missing.tunnels.example.test"); found || kind != "" || state != "" || reason != "" {
 		t.Fatalf("missing route state = %q %q %q %v", kind, state, reason, found)
 	}
 	server, client := testEdgePreviewCarrierPair(t, testEdgePreviewIdentity(1, 1))
 	defer client.Close()
-	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.preview.example.test", Kind: dataCarrierPreviewRouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
+	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
 		t.Fatal(err)
 	}
-	if kind, state, reason, found := registry.RouteState("app.preview.example.test"); !found || kind != dataCarrierPreviewRouteKind || state != "ready" || reason != "" {
+	if kind, state, reason, found := registry.RouteState("app.tunnels.example.test"); !found || kind != runtimewire.TunnelRouteKind || state != "ready" || reason != "" {
 		t.Fatalf("ready route state = %q %q %q %v", kind, state, reason, found)
 	}
 	if err := server.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if kind, state, reason, found := registry.RouteState("app.preview.example.test"); found || kind != "" || state != "" || reason != "" {
+	if kind, state, reason, found := registry.RouteState("app.tunnels.example.test"); found || kind != "" || state != "" || reason != "" {
 		t.Fatalf("closed route state = %q %q %q %v", kind, state, reason, found)
 	}
 }
@@ -219,14 +221,14 @@ func TestDataCarrierPreviewRegistryProjectsOnlyAuthenticatedReadyRoutes(t *testi
 // name: the host the server admitted on that route is served, any other unknown host is not.
 func TestDataCarrierPreviewRegistryServesTheHostAdmittedOnARoute(t *testing.T) {
 	admitted := map[string]string{"app.account.example.test": "preview_01"}
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1", HostRoute: func(host string) string { return admitted[host] }})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1", HostRoute: func(host string) string { return admitted[host] }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
 	server, client := testEdgePreviewCarrierPair(t, testEdgePreviewIdentity(1, 1))
 	defer client.Close()
-	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "p1.preview.example.test", Kind: dataCarrierPreviewRouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
+	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "p1.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
 		t.Fatal(err)
 	}
 	got, ok := registry.Lookup("app.account.example.test")
@@ -247,20 +249,20 @@ func TestDataCarrierPreviewTransportRejectsPrivatePublicRequest(t *testing.T) {
 	server, client := testEdgePreviewCarrierPair(t, identity)
 	defer client.Close()
 	defer server.Close()
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
 	now := time.Now().UTC()
-	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "route_private", Hostname: "private.preview.example.test", Kind: dataCarrierPreviewPrivateRouteKind, AccessMode: "private", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server, PreviewID: "preview_private", OperationID: "operation_private", OwnerMachineID: identity.HostID, OwnerSessionID: "owner_session_1", LeaseGeneration: 1, AttachmentGeneration: 1, ConfigContentHash: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", Endpoint: "https://private.preview.example.test", ExpiresAt: now.Add(time.Minute), MachineIdentityPublicKey: "machine-public", MachineIdentityThumbprint: "machine-thumbprint"}); err != nil {
+	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "route_private", Hostname: "private.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "private", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server, TunnelID: "preview_private", AttachmentGeneration: 1, ConfigContentHash: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", Endpoint: "https://private.tunnels.example.test", ExpiresAt: now.Add(time.Minute), MachineIdentityPublicKey: "machine-public", MachineIdentityThumbprint: "machine-thumbprint"}); err != nil {
 		t.Fatal(err)
 	}
 	transport, err := NewDataCarrierPreviewTransport(DataCarrierPreviewTransportConfig{Registry: registry})
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := httptest.NewRequest(http.MethodGet, "https://private.preview.example.test/", nil)
+	request := httptest.NewRequest(http.MethodGet, "https://private.tunnels.example.test/", nil)
 	request.Header.Set("Cookie", "paperboat_session=must-not-authorize")
 	request.Header.Set("X-Paperboat-Access-Authorization", "must-not-authorize")
 	if _, err := transport.RoundTrip(request); !errors.Is(err, ErrDataCarrierPreviewTransport) {
@@ -273,12 +275,12 @@ func TestDataCarrierPreviewTransportStreamsHTTPAndTrailers(t *testing.T) {
 	server, client := testEdgePreviewCarrierPair(t, identity)
 	defer client.Close()
 	defer server.Close()
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.preview.example.test", Kind: dataCarrierPreviewRouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
+	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
 		t.Fatal(err)
 	}
 	transport, err := NewDataCarrierPreviewTransport(DataCarrierPreviewTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
@@ -298,7 +300,7 @@ func TestDataCarrierPreviewTransportStreamsHTTPAndTrailers(t *testing.T) {
 			return
 		}
 		serveDone <- serveTestHTTPStream(context.Background(), stream, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-			if request.Host != "app.preview.example.test" || request.URL.Path != "/events" {
+			if request.Host != "app.tunnels.example.test" || request.URL.Path != "/events" {
 				return
 			}
 			writer.Header().Set("Content-Type", "text/event-stream")
@@ -311,8 +313,8 @@ func TestDataCarrierPreviewTransportStreamsHTTPAndTrailers(t *testing.T) {
 			writer.Header().Set("X-Paperboat-Final", "complete")
 		}), 4096, time.Second)
 	}()
-	request := httptest.NewRequest(http.MethodGet, "https://app.preview.example.test/events", nil)
-	request.Host = "app.preview.example.test"
+	request := httptest.NewRequest(http.MethodGet, "https://app.tunnels.example.test/events", nil)
+	request.Host = "app.tunnels.example.test"
 	response, err := transport.RoundTrip(request)
 	if err != nil {
 		t.Fatal(err)
@@ -357,7 +359,7 @@ func testPreviewRouteReplacementRetry(t *testing.T, duringOpen bool) {
 	oldAccepted := make(chan struct{})
 	oldClosed := make(chan struct{})
 	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{
-		BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1",
+		BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -376,7 +378,7 @@ func testPreviewRouteReplacementRetry(t *testing.T, duringOpen bool) {
 	identityTwo := testEdgePreviewIdentity(2, 2)
 	serverTwo, clientTwo := testEdgePreviewCarrierPair(t, identityTwo)
 	route := DataCarrierPreviewRoute{
-		RouteID: "preview_01", Hostname: "app.preview.example.test", Kind: dataCarrierPreviewRouteKind,
+		RouteID: "preview_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public",
 		EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: serverOne,
 	}
 	if err := registry.Attach(route); err != nil {
@@ -414,7 +416,7 @@ func testPreviewRouteReplacementRetry(t *testing.T, duringOpen bool) {
 		}
 		newServed <- serveTestHTTPStream(context.Background(), stream,
 			http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-				if request.Method != http.MethodGet || request.Host != "app.preview.example.test" || request.URL.Path != "/" {
+				if request.Method != http.MethodGet || request.Host != "app.tunnels.example.test" || request.URL.Path != "/" {
 					t.Error("retry did not deliver the exact request to the replacement")
 					http.Error(writer, "invalid retry", http.StatusBadGateway)
 					return
@@ -428,8 +430,8 @@ func testPreviewRouteReplacementRetry(t *testing.T, duringOpen bool) {
 		response *http.Response
 		err      error
 	}, 1)
-	request := httptest.NewRequest(http.MethodGet, "https://app.preview.example.test/", nil)
-	request.Host = "app.preview.example.test"
+	request := httptest.NewRequest(http.MethodGet, "https://app.tunnels.example.test/", nil)
+	request.Host = "app.tunnels.example.test"
 	go func() {
 		response, roundTripErr := (retryPreviewTransport{next: transport}).RoundTrip(request)
 		result <- struct {
@@ -444,7 +446,7 @@ func testPreviewRouteReplacementRetry(t *testing.T, duringOpen bool) {
 		t.Fatal("stale carrier stream was not opened")
 	}
 	if err := registry.Attach(DataCarrierPreviewRoute{
-		RouteID: "preview_01", Hostname: "app.preview.example.test", Kind: dataCarrierPreviewRouteKind,
+		RouteID: "preview_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public",
 		EdgeProcessEpoch: "edge_epoch_1", Revision: 2, Server: serverTwo,
 	}); err != nil {
 		t.Fatal(err)
@@ -483,12 +485,12 @@ func TestDataCarrierPreviewTransportCancellationClosesStream(t *testing.T) {
 	server, client := testEdgePreviewCarrierPair(t, identity)
 	defer client.Close()
 	defer server.Close()
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.preview.example.test", Kind: dataCarrierPreviewRouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
+	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
 		t.Fatal(err)
 	}
 	transport, err := NewDataCarrierPreviewTransport(DataCarrierPreviewTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
@@ -508,8 +510,8 @@ func TestDataCarrierPreviewTransportCancellationClosesStream(t *testing.T) {
 		close(serverClosed)
 	}()
 	ctx, cancel := context.WithCancel(context.Background())
-	request := httptest.NewRequest(http.MethodGet, "https://app.preview.example.test/events", nil).WithContext(ctx)
-	request.Host = "app.preview.example.test"
+	request := httptest.NewRequest(http.MethodGet, "https://app.tunnels.example.test/events", nil).WithContext(ctx)
+	request.Host = "app.tunnels.example.test"
 	result := make(chan error, 1)
 	go func() {
 		_, err := transport.RoundTrip(request)
@@ -541,12 +543,12 @@ func TestDataCarrierPreviewTransportReturnsEarlyResponseDuringStreamingUpload(t 
 	server, client := testEdgePreviewCarrierPair(t, identity)
 	defer client.Close()
 	defer server.Close()
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.preview.example.test", Kind: dataCarrierPreviewRouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
+	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
 		t.Fatal(err)
 	}
 	transport, err := NewDataCarrierPreviewTransport(DataCarrierPreviewTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
@@ -576,8 +578,8 @@ func TestDataCarrierPreviewTransportReturnsEarlyResponseDuringStreamingUpload(t 
 		serveDone <- writeErr
 	}()
 	bodyReader, bodyWriter := io.Pipe()
-	request := httptest.NewRequest(http.MethodPost, "https://app.preview.example.test/upload", bodyReader)
-	request.Host = "app.preview.example.test"
+	request := httptest.NewRequest(http.MethodPost, "https://app.tunnels.example.test/upload", bodyReader)
+	request.Host = "app.tunnels.example.test"
 	result := make(chan struct {
 		response *http.Response
 		err      error
@@ -656,12 +658,12 @@ func TestPreviewResponseOutlivesAdmissionTTLUntilRouteRevoked(t *testing.T) {
 	server, client := testEdgePreviewCarrierPair(t, testEdgePreviewIdentity(1, 1))
 	defer client.Close()
 	defer server.Close()
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	route := DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.preview.example.test", Kind: dataCarrierPreviewRouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server, ExpiresAt: time.Now().Add(50 * time.Millisecond)}
+	route := DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server, ExpiresAt: time.Now().Add(50 * time.Millisecond)}
 	if err := registry.Attach(route); err != nil {
 		t.Fatal(err)
 	}
@@ -702,7 +704,7 @@ func TestPreviewResponseOutlivesAdmissionTTLUntilRouteRevoked(t *testing.T) {
 		var b [1]byte
 		_, _ = stream.Read(b[:])
 	}()
-	request := httptest.NewRequest(http.MethodGet, "https://app.preview.example.test/", nil).WithContext(ctx)
+	request := httptest.NewRequest(http.MethodGet, "https://app.tunnels.example.test/", nil).WithContext(ctx)
 	response, err := transport.RoundTrip(request)
 	if err != nil {
 		t.Fatal(err)
@@ -741,12 +743,12 @@ func TestDataCarrierPreviewTransportHeaderTimeoutStartsAfterUpload(t *testing.T)
 	server, client := testEdgePreviewCarrierPair(t, identity)
 	defer client.Close()
 	defer server.Close()
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.preview.example.test", Kind: dataCarrierPreviewRouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
+	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
 		t.Fatal(err)
 	}
 	const uploadChunks, chunkSize = 8, 1024
@@ -784,8 +786,8 @@ func TestDataCarrierPreviewTransportHeaderTimeoutStartsAfterUpload(t *testing.T)
 		}
 		_ = bodyWriter.Close()
 	}()
-	request := httptest.NewRequest(http.MethodPost, "https://app.preview.example.test/upload", bodyReader)
-	request.Host = "app.preview.example.test"
+	request := httptest.NewRequest(http.MethodPost, "https://app.tunnels.example.test/upload", bodyReader)
+	request.Host = "app.tunnels.example.test"
 	request.ContentLength = uploadChunks * chunkSize
 	response, err := transport.RoundTrip(request)
 	if err != nil {
@@ -809,12 +811,12 @@ func TestDataCarrierPreviewTransportBodyOutlivesTheHeaderBudget(t *testing.T) {
 	server, client := testEdgePreviewCarrierPair(t, identity)
 	defer client.Close()
 	defer server.Close()
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.preview.example.test", Kind: dataCarrierPreviewRouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
+	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
 		t.Fatal(err)
 	}
 	transport, err := NewDataCarrierPreviewTransport(DataCarrierPreviewTransportConfig{Registry: registry, StreamOpenTimeout: 30 * time.Second, ResponseHeaderTimeout: headerBudget})
@@ -840,8 +842,8 @@ func TestDataCarrierPreviewTransportBodyOutlivesTheHeaderBudget(t *testing.T) {
 			}
 		}), 4096, 5*time.Second)
 	}()
-	request := httptest.NewRequest(http.MethodGet, "https://app.preview.example.test/stream", nil)
-	request.Host = "app.preview.example.test"
+	request := httptest.NewRequest(http.MethodGet, "https://app.tunnels.example.test/stream", nil)
+	request.Host = "app.tunnels.example.test"
 	response, err := transport.RoundTrip(request)
 	if err != nil {
 		t.Fatal(err)
@@ -863,12 +865,12 @@ func TestDataCarrierPreviewTransportPreservesUpgrade(t *testing.T) {
 	server, client := testEdgePreviewCarrierPair(t, identity)
 	defer client.Close()
 	defer server.Close()
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.preview.example.test", Kind: dataCarrierPreviewRouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
+	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
 		t.Fatal(err)
 	}
 	transport, err := NewDataCarrierPreviewTransport(DataCarrierPreviewTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
@@ -894,8 +896,8 @@ func TestDataCarrierPreviewTransportPreservesUpgrade(t *testing.T) {
 			}
 		}), 4096, 5*time.Second)
 	}()
-	request := httptest.NewRequest(http.MethodGet, "https://app.preview.example.test/ws", nil)
-	request.Host = "app.preview.example.test"
+	request := httptest.NewRequest(http.MethodGet, "https://app.tunnels.example.test/ws", nil)
+	request.Host = "app.tunnels.example.test"
 	request.Header.Set("Connection", "Upgrade")
 	request.Header.Set("Upgrade", "websocket")
 	response, err := transport.RoundTrip(request)
@@ -926,12 +928,12 @@ func TestPreviewProxyChainBridgesWebSocketUpgrade(t *testing.T) {
 	server, client := testEdgePreviewCarrierPair(t, identity)
 	defer client.Close()
 	defer server.Close()
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.preview.example.test", Kind: dataCarrierPreviewRouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
+	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
 		t.Fatal(err)
 	}
 	transport, err := NewDataCarrierPreviewTransport(DataCarrierPreviewTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
@@ -970,7 +972,7 @@ func TestPreviewProxyChainBridgesWebSocketUpgrade(t *testing.T) {
 	}}
 	configureProxyDiagnostics(proxy, func(_ context.Context, err error) { observed = err })
 	front := httptest.NewServer(producer.Handler(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		request.Host = "app.preview.example.test"
+		request.Host = "app.tunnels.example.test"
 		proxy.ServeHTTP(writer, request)
 	})))
 	defer front.Close()
@@ -980,7 +982,7 @@ func TestPreviewProxyChainBridgesWebSocketUpgrade(t *testing.T) {
 	}
 	defer connection.Close()
 	_ = connection.SetDeadline(time.Now().Add(5 * time.Second))
-	_, _ = connection.Write([]byte("GET /ws HTTP/1.1\r\nHost: app.preview.example.test\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"))
+	_, _ = connection.Write([]byte("GET /ws HTTP/1.1\r\nHost: app.tunnels.example.test\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"))
 	reader := bufio.NewReader(connection)
 	status, err := reader.ReadString('\n')
 	if err != nil || !strings.HasPrefix(status, "HTTP/1.1 101") {
@@ -1013,12 +1015,12 @@ func TestDataCarrierPreviewTransportSkipsInterimContinueAndReturnsTheFinalRespon
 	server, client := testEdgePreviewCarrierPair(t, identity)
 	defer client.Close()
 	defer server.Close()
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.preview.example.test", Kind: dataCarrierPreviewRouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
+	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
 		t.Fatal(err)
 	}
 	transport, err := NewDataCarrierPreviewTransport(DataCarrierPreviewTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
@@ -1038,8 +1040,8 @@ func TestDataCarrierPreviewTransportSkipsInterimContinueAndReturnsTheFinalRespon
 		}), 4096, time.Second)
 	}()
 	payload := strings.Repeat("x", 1<<20)
-	request := httptest.NewRequest(http.MethodPost, "https://app.preview.example.test/upload", strings.NewReader(payload))
-	request.Host = "app.preview.example.test"
+	request := httptest.NewRequest(http.MethodPost, "https://app.tunnels.example.test/upload", strings.NewReader(payload))
+	request.Host = "app.tunnels.example.test"
 	request.Header.Set("Expect", "100-continue")
 	response, err := transport.RoundTrip(request)
 	if err != nil {
@@ -1055,7 +1057,7 @@ func TestDataCarrierPreviewTransportSkipsInterimContinueAndReturnsTheFinalRespon
 // A host restart keeps the worker generation but opens a new carrier session. The server's higher
 // attachment generation lets it replace the old carrier at once instead of waiting for it to close.
 func TestDataCarrierPreviewRegistryRestartedSessionReplacesTheOldCarrier(t *testing.T) {
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1070,7 +1072,7 @@ func TestDataCarrierPreviewRegistryRestartedSessionReplacesTheOldCarrier(t *test
 	defer newClient.Close()
 	defer newServer.Close()
 	route := func(server *datacarrier.Server, generation uint64) DataCarrierPreviewRoute {
-		return DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.preview.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: generation, Server: server}
+		return DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: generation, Server: server}
 	}
 	if err := registry.Attach(route(oldServer, 5)); err != nil {
 		t.Fatal(err)
@@ -1081,7 +1083,7 @@ func TestDataCarrierPreviewRegistryRestartedSessionReplacesTheOldCarrier(t *test
 	if err := registry.Attach(route(newServer, 6)); err != nil {
 		t.Fatalf("fenced new session refused: %v", err)
 	}
-	if got, ok := registry.Lookup("app.preview.example.test"); !ok || got.Server != newServer {
+	if got, ok := registry.Lookup("app.tunnels.example.test"); !ok || got.Server != newServer {
 		t.Fatalf("lookup after restart = %+v, ok=%v", got, ok)
 	}
 }
@@ -1089,7 +1091,7 @@ func TestDataCarrierPreviewRegistryRestartedSessionReplacesTheOldCarrier(t *test
 // A slow app gets Cloudflare's 100 s to its first byte, independent of the carrier-open timeout, and
 // running out of it is a 504 origin_timeout, not the generic "could not reach the app".
 func TestPreviewOriginFirstByteTimeoutIsItsOwn504(t *testing.T) {
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1106,7 +1108,7 @@ func TestPreviewOriginFirstByteTimeoutIsItsOwn504(t *testing.T) {
 	})}
 	configureProxyDiagnostics(proxy, nil)
 	recorder := httptest.NewRecorder()
-	proxy.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "https://app.preview.example.test/report", nil))
+	proxy.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "https://app.tunnels.example.test/report", nil))
 	if recorder.Code != http.StatusGatewayTimeout || recorder.Header().Get("X-Paperboat-Error") != "origin_timeout" || !strings.Contains(recorder.Body.String(), "100 seconds") {
 		t.Fatalf("status=%d error=%q", recorder.Code, recorder.Header().Get("X-Paperboat-Error"))
 	}
@@ -1121,7 +1123,7 @@ func TestUploadOverTheCapMidStreamIs413(t *testing.T) {
 	})}
 	configureProxyDiagnostics(proxy, nil)
 	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, "https://app.preview.example.test/upload", io.NopCloser(strings.NewReader(strings.Repeat("x", 64))))
+	request := httptest.NewRequest(http.MethodPost, "https://app.tunnels.example.test/upload", io.NopCloser(strings.NewReader(strings.Repeat("x", 64))))
 	request.ContentLength = -1
 	request.Body = http.MaxBytesReader(recorder, request.Body, 16)
 	proxy.ServeHTTP(recorder, request)
@@ -1134,7 +1136,7 @@ func TestUploadOverTheCapMidStreamIs413(t *testing.T) {
 // generation) on a second live connection. That is not stale: the newer connection takes the route, the route
 // keeps serving, and a genuinely older generation is still refused.
 func TestDataCarrierPreviewRegistryRedialOfTheSameRegistrationIsNotStale(t *testing.T) {
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1147,7 +1149,7 @@ func TestDataCarrierPreviewRegistryRedialOfTheSameRegistrationIsNotStale(t *test
 	defer secondClient.Close()
 	defer secondServer.Close()
 	route := func(server *datacarrier.Server, generation uint64) DataCarrierPreviewRoute {
-		return DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.preview.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: generation, Server: server}
+		return DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: generation, Server: server}
 	}
 	if err := registry.Attach(route(firstServer, 6)); err != nil {
 		t.Fatal(err)
@@ -1155,7 +1157,7 @@ func TestDataCarrierPreviewRegistryRedialOfTheSameRegistrationIsNotStale(t *test
 	if err := registry.Attach(route(secondServer, 6)); err != nil {
 		t.Fatalf("a redial of the same registration was refused: %v", err)
 	}
-	if got, ok := registry.Lookup("app.preview.example.test"); !ok || got.Server != secondServer {
+	if got, ok := registry.Lookup("app.tunnels.example.test"); !ok || got.Server != secondServer {
 		t.Fatalf("the route is not served by the newer connection: %+v, ok=%v", got, ok)
 	}
 	if err := firstServer.Close(); err != nil {
@@ -1166,7 +1168,7 @@ func TestDataCarrierPreviewRegistryRedialOfTheSameRegistrationIsNotStale(t *test
 	case <-time.After(time.Second):
 		t.Fatal("the first connection did not close")
 	}
-	if got, ok := registry.Lookup("app.preview.example.test"); !ok || got.Server != secondServer {
+	if got, ok := registry.Lookup("app.tunnels.example.test"); !ok || got.Server != secondServer {
 		t.Fatalf("closing the replaced connection unserved the route: %+v, ok=%v", got, ok)
 	}
 	if err := registry.Attach(route(firstServer, 5)); !errors.Is(err, ErrDataCarrierPreviewRegistryStale) {
@@ -1177,7 +1179,7 @@ func TestDataCarrierPreviewRegistryRedialOfTheSameRegistrationIsNotStale(t *test
 // When the serving connection of a redialed registration dies and the replaced one is still live, the route is
 // served by it at once, not left unserved until the next pull attaches it again.
 func TestDataCarrierPreviewRegistryPromotesTheLiveStandbyWhenTheServingConnectionDies(t *testing.T) {
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1190,7 +1192,7 @@ func TestDataCarrierPreviewRegistryPromotesTheLiveStandbyWhenTheServingConnectio
 	defer secondClient.Close()
 	defer secondServer.Close()
 	route := func(server *datacarrier.Server) DataCarrierPreviewRoute {
-		return DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.preview.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 6, Server: server}
+		return DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 6, Server: server}
 	}
 	for _, server := range []*datacarrier.Server{firstServer, secondServer} {
 		if err := registry.Attach(route(server)); err != nil {
@@ -1202,11 +1204,11 @@ func TestDataCarrierPreviewRegistryPromotesTheLiveStandbyWhenTheServingConnectio
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		if got, ok := registry.Lookup("app.preview.example.test"); ok && got.Server == firstServer {
+		if got, ok := registry.Lookup("app.tunnels.example.test"); ok && got.Server == firstServer {
 			return
 		}
 		if time.Now().After(deadline) {
-			got, ok := registry.Lookup("app.preview.example.test")
+			got, ok := registry.Lookup("app.tunnels.example.test")
 			t.Fatalf("the route was not served by the live standby after the serving connection died: %+v, ok=%v", got, ok)
 		}
 		time.Sleep(5 * time.Millisecond)
@@ -1215,7 +1217,7 @@ func TestDataCarrierPreviewRegistryPromotesTheLiveStandbyWhenTheServingConnectio
 
 // A standby whose host sent a goaway is leaving: it is not promoted, the route waits for the next pull.
 func TestDataCarrierPreviewRegistryDoesNotPromoteADrainingStandby(t *testing.T) {
-	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1228,7 +1230,7 @@ func TestDataCarrierPreviewRegistryDoesNotPromoteADrainingStandby(t *testing.T) 
 	defer secondClient.Close()
 	defer secondServer.Close()
 	route := func(server *datacarrier.Server) DataCarrierPreviewRoute {
-		return DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.preview.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 6, Server: server}
+		return DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.tunnels.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 6, Server: server}
 	}
 	for _, server := range []*datacarrier.Server{firstServer, secondServer} {
 		if err := registry.Attach(route(server)); err != nil {
@@ -1253,7 +1255,7 @@ func TestDataCarrierPreviewRegistryDoesNotPromoteADrainingStandby(t *testing.T) 
 	<-secondServer.Done()
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		if _, ok := registry.Lookup("app.preview.example.test"); !ok {
+		if _, ok := registry.Lookup("app.tunnels.example.test"); !ok {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -1262,7 +1264,7 @@ func TestDataCarrierPreviewRegistryDoesNotPromoteADrainingStandby(t *testing.T) 
 		time.Sleep(5 * time.Millisecond)
 	}
 	time.Sleep(200 * time.Millisecond)
-	if got, ok := registry.Lookup("app.preview.example.test"); ok {
+	if got, ok := registry.Lookup("app.tunnels.example.test"); ok {
 		t.Fatalf("a draining standby was promoted: %+v", got)
 	}
 }

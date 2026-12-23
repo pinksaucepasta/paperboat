@@ -26,7 +26,7 @@ func (m *fixedMatcher) Acquire(ctx context.Context, _, _ string) (*route.StreamL
 // While a preview made permanent and its tunnel both hold the name, a request goes to the tunnel, whichever matcher
 // answers first; any other overlap is still refused.
 func TestCompositeRouteMatcherPrefersTheTunnelAPreviewBecame(t *testing.T) {
-	preview := route.RouteRule{ID: "preview", ResourceKind: "preview", Kind: route.PreviewHTTPSWSS, AccountID: "account", HostID: "host"}
+	preview := route.RouteRule{ID: "preview", ResourceKind: "tunnel", Kind: route.TunnelHTTPSWSS, Leased: true, AccountID: "account", HostID: "host"}
 	tunnel := route.RouteRule{ID: "tunnel", Kind: route.TunnelHTTPSWSS, AccountID: "account", HostID: "host"}
 	otherAccount, otherHost, otherTunnel := tunnel, tunnel, tunnel
 	otherAccount.AccountID, otherHost.HostID, otherTunnel.ID = "other", "other", "second"

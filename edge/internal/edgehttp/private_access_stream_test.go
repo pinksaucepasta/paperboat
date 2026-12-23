@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	yamux "github.com/libp2p/go-yamux/v5"
 	"io"
 	"net"
 	"net/http"
@@ -17,6 +16,9 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	yamux "github.com/libp2p/go-yamux/v5"
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
@@ -238,12 +240,12 @@ func TestPrivateTCPFullAuthenticatedEdgePath(t *testing.T) {
 
 func edgePrivateAccessRequest(now time.Time) connectorprotocol.PrivateAccessRequest {
 	return connectorprotocol.PrivateAccessRequest{
-		AccountID: "account_1", ResourceKind: "preview", ResourceID: "preview_1", RouteID: "route_1",
+		AccountID: "account_1", ResourceKind: "tunnel", ResourceID: "preview_1", RouteID: "route_1",
 		Audience: "paperboat-preview-http", MachineID: "machine_1", SessionID: "installation_1", InstallationGeneration: 1,
 		ExpiresAt: now.Add(time.Minute), Nonce: "nonce_1", OperationID: "operation_1", CarrierSessionID: "session_1",
 		RouteGeneration: 1, ProcessGeneration: 2, ConfigGeneration: 3, SessionGeneration: 4, AssignmentGeneration: 5,
 		EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_1", Protocol: "http", Method: http.MethodConnect,
-		Host: "private.preview.example.test", Path: "/", IdempotencyKey: "access_1", RequestID: "request_1", CorrelationID: "correlation_1",
+		Host: "private.tunnels.example.test", Path: "/", IdempotencyKey: "access_1", RequestID: "request_1", CorrelationID: "correlation_1",
 	}
 }
 
@@ -355,16 +357,16 @@ func TestPrivatePreviewGrantReachesTLSHTTPIngress(t *testing.T) {
 	request := edgePrivateAccessRequest(now)
 	request.ExpiresAt = now.Add(5 * time.Second)
 	request.AccountID, request.MachineID, request.CarrierSessionID = identity.AccountID, identity.HostID, identity.SessionID
-	request.ResourceID, request.RouteID, request.OperationID = id("preview"), id("route"), id("operation")
+	request.ResourceID, request.RouteID, request.OperationID, request.ConnectorID = id("tunnel"), id("tunnel"), id("tunnel"), ""
 	request.SessionID, request.IdempotencyKey, request.RequestID, request.CorrelationID = id("session"), id("operation"), id("request"), id("correlation")
 	request.ProcessGeneration, request.ConfigGeneration = identity.ProcessGeneration, identity.Generation
 	request.SessionGeneration, request.AssignmentGeneration = 1, 1
 	request.EdgeProcessEpoch = "epoch_private_preview_12345678"
-	preview := DataCarrierPreviewRoute{Identity: identity, RouteID: request.RouteID, Revision: request.RouteGeneration, PreviewID: request.ResourceID, OperationID: request.OperationID, LeaseGeneration: 1, AttachmentGeneration: 1, EdgeNodeID: request.EdgeNodeID, EdgeProcessEpoch: request.EdgeProcessEpoch, Kind: dataCarrierPreviewPrivateRouteKind, AccessMode: "private", Hostname: request.Host, Endpoint: "https://" + request.Host}
-	preview.Server, preview.OwnerMachineID, preview.OwnerSessionID = server, identity.HostID, id("session")
+	preview := DataCarrierPreviewRoute{Identity: identity, RouteID: request.RouteID, Revision: request.RouteGeneration, TunnelID: request.ResourceID, AttachmentGeneration: 1, EdgeNodeID: request.EdgeNodeID, EdgeProcessEpoch: request.EdgeProcessEpoch, Kind: runtimewire.TunnelRouteKind, AccessMode: "private", Hostname: request.Host, Endpoint: "https://" + request.Host}
+	preview.Server = server
 	preview.ConfigContentHash, preview.ExpiresAt = "sha256:"+strings.Repeat("a", 64), request.ExpiresAt
 	preview.MachineIdentityPublicKey, preview.MachineIdentityThumbprint = "test-public-key", "test-thumbprint"
-	published, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: request.EdgeProcessEpoch})
+	published, err := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: request.EdgeProcessEpoch})
 	if err != nil {
 		t.Fatal(err)
 	}

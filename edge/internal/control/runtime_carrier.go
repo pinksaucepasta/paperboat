@@ -23,7 +23,7 @@ var endpointPagesMaximumBytes = connectorprotocol.MaximumSnapshotBytes
 // a tunnel entry is then refused, as is one naming any other host or the relay.
 func ExpectedRuntimeAdmissionOnNode(a runtimewire.Admission, nodeID, epoch, tunnelHost string, now time.Time) (datacarrier.ExpectedAdmission, error) {
 	b := a.Binding
-	endpoint := a.RouteKind == runtimewire.EndpointPublicRouteKind || a.RouteKind == runtimewire.EndpointRestrictedRouteKind
+	endpoint := a.RouteKind == runtimewire.TunnelRouteKind
 	if endpoint != (a.EndpointID != "") || endpoint != (a.AccessMode != "") {
 		return datacarrier.ExpectedAdmission{}, ErrControlInvalid
 	}
@@ -67,7 +67,7 @@ func ExpectedRuntimeAdmissionOnNode(a runtimewire.Admission, nodeID, epoch, tunn
 		MachineIdentityPublicKey: b.MachineIdentityPublicKey, MachineIdentityThumbprint: b.MachineIdentityThumbprint, Admitted: true, Draining: a.Draining,
 	}
 	if endpoint {
-		value.PreviewID, value.OperationID, value.AccessMode = a.EndpointID, b.RouteID, a.AccessMode
+		value.TunnelID, value.AccessMode = a.EndpointID, a.AccessMode
 	}
 	if err := value.Validate(now, nodeID); err != nil {
 		return datacarrier.ExpectedAdmission{}, err

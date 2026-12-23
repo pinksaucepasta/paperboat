@@ -28,7 +28,7 @@ func TestHeldAnnouncesPreviewAndRuntimeHostnamesWithAttachedCarriers(t *testing.
 	defer previewClient.Close()
 	defer previewServer.Close()
 	runtimeRoute := DataCarrierPreviewRoute{RouteID: "runtime_browser", Hostname: "machine.runtime.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: runtimeIdentity, Server: runtimeServer, ExpiresAt: time.Now().Add(time.Minute)}
-	previewRoute := DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.runtime.example.test", Kind: dataCarrierPreviewRouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: previewServer}
+	previewRoute := DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.runtime.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: previewServer}
 	for _, r := range []DataCarrierPreviewRoute{runtimeRoute, previewRoute} {
 		if err := registry.Attach(r); err != nil {
 			t.Fatal(err)
@@ -77,7 +77,7 @@ func TestHeldEmitsPreviewAliases(t *testing.T) {
 	server, client := testEdgePreviewCarrierPair(t, testEdgePreviewIdentity(2, 2))
 	defer client.Close()
 	defer server.Close()
-	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.runtime.example.test", Kind: dataCarrierPreviewRouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
+	if err := registry.Attach(DataCarrierPreviewRoute{RouteID: "preview_01", Hostname: "app.runtime.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"alias-two.account.example.test", "alias.account.example.test", "app.runtime.example.test"}
@@ -149,7 +149,7 @@ func heldForRule(t *testing.T, rule route.RouteRule) ([]string, error) {
 	if err := registry.AttachReplica(carrier, "key", "thumb", replicaState(rule, 3, rule.AssignmentID, "region_01", time.Millisecond, 2)); err != nil {
 		t.Fatal(err)
 	}
-	routes := route.NewRegistry("preview.example.test", "runtime.example.test")
+	routes := route.NewRegistry("runtime.example.test")
 	applyErr := routes.ApplyGeneration(context.Background(), 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0)
 	return registry.HeldHosts(routes), applyErr
 }

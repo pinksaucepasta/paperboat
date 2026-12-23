@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
+
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
@@ -36,7 +38,7 @@ func testPreviewMeteredAdmission(t *testing.T, accessMode string) {
 	if accessMode == "team" {
 		decision.MembershipGeneration = 1
 	}
-	decision.Binding.Hostname = "private.preview.example.test"
+	decision.Binding.Hostname = "private.tunnels.example.test"
 	decision.Binding.PublicationID = "preview_private"
 	decision.ExpiresAt = time.Now().UTC().Add(4 * time.Second)
 	if publicPreview {
@@ -71,18 +73,18 @@ func testPreviewMeteredAdmission(t *testing.T, accessMode string) {
 	defer server.Close()
 	// The receiving test peer has the same independently selected exact grant;
 	// it still validates the ingress decision carried on the stream below.
-	receiverCtx := datacarrier.WithPrivateAccessDecision(ctx, datacarrier.PrivateAccessDecision{Allowed: true, ExpiresAt: decision.ExpiresAt, ResourceID: admission.PreviewID, RouteID: admission.RouteID, OperationID: admission.OperationID, CarrierSessionID: identity.SessionID, RouteGeneration: admission.RouteRevision, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, Protocol: "http"})
+	receiverCtx := datacarrier.WithPrivateAccessDecision(ctx, datacarrier.PrivateAccessDecision{Allowed: true, ExpiresAt: decision.ExpiresAt, ResourceID: admission.TunnelID, RouteID: admission.RouteID, CarrierSessionID: identity.SessionID, RouteGeneration: admission.RouteRevision, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, Protocol: "http"})
 	client, e := newTestCarrierClient(receiverCtx, local, cfg)
 	if e != nil {
 		t.Fatal(e)
 	}
 	defer client.Close()
-	registry, e := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "preview.example.test", ProcessEpoch: decision.EdgeProcessEpoch})
+	registry, e := NewDataCarrierPreviewRegistry(DataCarrierPreviewRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: decision.EdgeProcessEpoch})
 	if e != nil {
 		t.Fatal(e)
 	}
 	defer registry.Close()
-	if e = registry.Attach(DataCarrierPreviewRoute{RouteID: admission.RouteID, Hostname: admission.Hostname, Kind: admission.RouteKind, AccessMode: admission.AccessMode, EdgeNodeID: decision.EdgeNodeID, EdgeProcessEpoch: decision.EdgeProcessEpoch, Revision: admission.RouteRevision, Server: server, PreviewID: admission.PreviewID, OperationID: admission.OperationID, OwnerMachineID: identity.HostID, OwnerSessionID: admission.OwnerSessionID, LeaseGeneration: 1, AttachmentGeneration: 1, ConfigContentHash: admission.ConfigContentHash, Endpoint: admission.Endpoint, ExpiresAt: admission.ExpiresAt, MachineIdentityPublicKey: admission.MachineIdentityPublicKey, MachineIdentityThumbprint: admission.MachineIdentityThumbprint}); e != nil {
+	if e = registry.Attach(DataCarrierPreviewRoute{RouteID: admission.RouteID, Hostname: admission.Hostname, Kind: admission.RouteKind, AccessMode: admission.AccessMode, EdgeNodeID: decision.EdgeNodeID, EdgeProcessEpoch: decision.EdgeProcessEpoch, Revision: admission.RouteRevision, Server: server, TunnelID: admission.TunnelID, AttachmentGeneration: 1, ConfigContentHash: admission.ConfigContentHash, Endpoint: admission.Endpoint, ExpiresAt: admission.ExpiresAt, MachineIdentityPublicKey: admission.MachineIdentityPublicKey, MachineIdentityThumbprint: admission.MachineIdentityThumbprint}); e != nil {
 		t.Fatal(e)
 	}
 	recorder := &ingressUsageRecorder{}
@@ -208,18 +210,13 @@ func testPreviewCarrierAdmission(decision connectorprotocol.IngressDecision, acc
 	}
 	public := sha256.Sum256([]byte("browser-admission-test-machine"))
 	thumb := sha256.Sum256(public[:])
-	kind := datacarrier.PreviewCarrierPrivateRoute
-	if accessMode == "public" {
-		kind = datacarrier.PreviewCarrierRoute
-	}
 	return datacarrier.ExpectedAdmission{
-		Schema: datacarrier.PreviewCarrierSchema, Kind: datacarrier.PreviewCarrierKind,
+		Schema:     runtimewire.Schema,
 		EdgeNodeID: decision.EdgeNodeID, EdgeProcessEpoch: decision.EdgeProcessEpoch,
-		PreviewID: decision.Binding.PublicationID, OperationID: "operation_private",
-		OwnerMachineID: identity.HostID, OwnerSessionID: "owner_private", Identity: identity,
-		LeaseGeneration: 1, ConfigGeneration: identity.Generation,
+		TunnelID: decision.Binding.PublicationID, Identity: identity,
+		InstallationGeneration: 1, ConfigGeneration: identity.Generation,
 		ConfigContentHash: "sha256:" + strings.Repeat("a", 64), RouteID: decision.Binding.RouteID,
-		AccessMode: accessMode, RouteKind: kind, Hostname: decision.Binding.Hostname,
+		AccessMode: accessMode, RouteKind: runtimewire.TunnelRouteKind, Hostname: decision.Binding.Hostname,
 		RouteRevision: decision.Binding.RouteGeneration, AttachmentGeneration: 1,
 		Endpoint: "https://" + decision.Binding.Hostname, ExpiresAt: decision.ExpiresAt,
 		MachineIdentityPublicKey:             base64.RawURLEncoding.EncodeToString(public[:]),

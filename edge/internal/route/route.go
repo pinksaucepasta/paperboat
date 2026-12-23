@@ -25,10 +25,9 @@ var (
 type Kind string
 
 const (
-	HelperHTTPSWSS  Kind = "runtime_https_wss"
-	PreviewHTTPSWSS Kind = "preview_public_https_wss"
-	// TunnelHTTPSWSS is the durable connector-v1 route kind. Its target is an
-	// opaque authenticated carrier binding, never a host-local origin address.
+	HelperHTTPSWSS Kind = "runtime_https_wss"
+	// TunnelHTTPSWSS is the web route of every tunnel. Its target is an opaque authenticated carrier binding,
+	// never a host-local origin address; RouteRule.Leased says which carriers hold it.
 	TunnelHTTPSWSS Kind = "tunnel_http_wss"
 	// TunnelTCP is selected by its server-reserved public port and must never
 	// enter the HTTP hostname matcher.
@@ -64,13 +63,12 @@ type Attachment struct {
 	PreserveHost     bool
 	HostOverride     string
 	DesiredState     string
-	PreviewState     string
-	PreviewReason    string
+	State            string
+	Reason           string
 }
 
 type Registry struct {
 	mu                sync.Mutex
-	previewBaseDomain string
 	runtimeBaseDomain string
 	byID              map[string]Attachment
 	byHost            map[string]string
@@ -78,17 +76,17 @@ type Registry struct {
 	matcher           *GenerationRegistry
 }
 
-func NewRegistry(previewBaseDomain, runtimeBaseDomain string) *Registry {
-	registry, _ := NewRegistryWithOptions(previewBaseDomain, runtimeBaseDomain, GenerationRegistryOptions{})
+func NewRegistry(runtimeBaseDomain string) *Registry {
+	registry, _ := NewRegistryWithOptions(runtimeBaseDomain, GenerationRegistryOptions{})
 	return registry
 }
 
-func NewRegistryWithOptions(previewBaseDomain, runtimeBaseDomain string, options GenerationRegistryOptions) (*Registry, error) {
+func NewRegistryWithOptions(runtimeBaseDomain string, options GenerationRegistryOptions) (*Registry, error) {
 	matcher, err := NewGenerationRegistryWithOptions(options)
 	if err != nil {
 		return nil, err
 	}
-	return &Registry{previewBaseDomain: normalizeHost(previewBaseDomain), runtimeBaseDomain: normalizeHost(runtimeBaseDomain), byID: make(map[string]Attachment), byHost: make(map[string]string), changed: make(map[string]chan struct{}), matcher: matcher}, nil
+	return &Registry{runtimeBaseDomain: normalizeHost(runtimeBaseDomain), byID: make(map[string]Attachment), byHost: make(map[string]string), changed: make(map[string]chan struct{}), matcher: matcher}, nil
 }
 
 func normalizeHost(host string) string {
@@ -134,15 +132,11 @@ func (r *Registry) Attach(a Attachment) (Attachment, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	a.Host = normalizeHost(a.Host)
-	if a.ID == "" || a.Revision == 0 || a.Environment == "" || a.Node == "" || a.Generation == 0 || a.Host == "" || a.Target == "" || (a.Kind != HelperHTTPSWSS && a.Kind != PreviewHTTPSWSS) {
+	if a.ID == "" || a.Revision == 0 || a.Environment == "" || a.Node == "" || a.Generation == 0 || a.Host == "" || a.Target == "" || a.Kind != HelperHTTPSWSS {
 		return Attachment{}, ErrInvalid
 	}
-	expectedDomain := r.previewBaseDomain
-	if a.Kind == HelperHTTPSWSS {
-		expectedDomain = r.runtimeBaseDomain
-	}
-	prefix, matches := strings.CutSuffix(a.Host, "."+expectedDomain)
-	if expectedDomain == "" || !matches || prefix == "" || strings.Contains(prefix, ".") {
+	prefix, matches := strings.CutSuffix(a.Host, "."+r.runtimeBaseDomain)
+	if r.runtimeBaseDomain == "" || !matches || prefix == "" || strings.Contains(prefix, ".") {
 		return Attachment{}, ErrInvalid
 	}
 	if current, ok := r.byID[a.ID]; ok {
@@ -228,7 +222,7 @@ func (r *Registry) RouteState(host string) (string, string, string, bool) {
 		return "", "", "", false
 	}
 	a := r.byID[id]
-	return string(a.Kind), a.PreviewState, a.PreviewReason, true
+	return string(a.Kind), a.State, a.Reason, true
 }
 
 // Match resolves a request against the active complete generation. Before a
@@ -343,7 +337,7 @@ func (r *Registry) Close() error {
 }
 
 func (r *Registry) Replace(attachments []Attachment) error {
-	next := NewRegistry(r.previewBaseDomain, r.runtimeBaseDomain)
+	next := NewRegistry(r.runtimeBaseDomain)
 	for _, attachment := range attachments {
 		if _, err := next.Attach(attachment); err != nil {
 			return err
@@ -379,8 +373,8 @@ func (r *Registry) Replace(attachments []Attachment) error {
 }
 
 func sameRoute(a, b Attachment) bool {
-	a.PreviewState, a.PreviewReason = "", ""
-	b.PreviewState, b.PreviewReason = "", ""
+	a.State, a.Reason = "", ""
+	b.State, b.Reason = "", ""
 	return a == b
 }
 
