@@ -138,6 +138,7 @@ func TestCallsThatNeedApproval(t *testing.T) {
 		{"access_set", `{"link":"a","access":"team"}`, true},
 		{"access_set", `{"link":"a","access":"public"}`, true},
 		{"access_set", `{"link":"a","access":"private","add_people":["a@example.test"]}`, true},
+		{"access_key_delete", `{"link":"a","key":"hook"}`, true},
 		{"service_publish", `{"machine":"a","target":"80","name":"n"}`, true},
 		{"team_invite", `{"team":"t","email":"a@example.test"}`, true},
 	} {

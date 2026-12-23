@@ -1385,7 +1385,7 @@ export interface paths {
         head?: never;
         /**
          * Change who can open a running preview
-         * @description Sets the preview's access mode; its address, lifetime and lease generation stay. Every browser sign-in and machine credential the old mode admitted ends, and the edge ends open connections. Setting the mode it already has changes nothing. The preview's own account may choose any mode; someone else who manages it may only make it private. A TCP preview is only ever private, and an on-demand preview takes its access from its policy.
+         * @description Sets the preview's access mode; its address, lifetime and lease generation stay. Every browser sign-in the old mode admitted ends; access keys keep working, and the edge ends open connections. Setting the mode it already has changes nothing. The preview's own account may choose any mode; someone else who manages it may only make it private. A TCP preview is only ever private, and an on-demand preview takes its access from its policy.
          */
         patch: operations["patch_v1_previews_preview_id"];
         trace?: never;
@@ -1711,6 +1711,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tunnels/{tunnel_id}/access-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a tunnel's access keys
+         * @description The access keys of a web tunnel, oldest first, without their secrets. An access key lets a script, app or webhook sender use a link that is not open to anyone, without a sign-in: in the header Paperboat-Access-Token, or in the link as the query parameter paperboat-access-token. The edge removes both before your app sees the request. A key never opens a page load in a browser. Needs the right to change who can open the link.
+         */
+        get: operations["tunnel_access_keys_list"];
+        put?: never;
+        /**
+         * Create an access key for a tunnel
+         * @description Creates a key that works until it is deleted, the link ends, or the person who created it can no longer manage the link. Its secret is in this answer only. Only a signed-in person can create one: agents, API tokens and recipes are refused (access_key_needs_person). A link has at most 10.
+         */
+        post: operations["tunnel_access_key_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tunnels/{tunnel_id}/access-keys/{key_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete an access key of a tunnel
+         * @description The key stops working at once, and requests it opened that are still running end within seconds.
+         */
+        delete: operations["tunnel_access_key_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/previews/{preview_id}/ip-rules": {
         parameters: {
             query?: never;
@@ -1730,6 +1774,50 @@ export interface paths {
         put: operations["put_v1_previews_preview_id_ip_rules"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/previews/{preview_id}/access-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a preview's access keys
+         * @description The access keys of a web preview, oldest first, without their secrets. An access key lets a script, app or webhook sender use a link that is not open to anyone, without a sign-in: in the header Paperboat-Access-Token, or in the link as the query parameter paperboat-access-token. The edge removes both before your app sees the request. A key never opens a page load in a browser. Needs the right to change who can open the link.
+         */
+        get: operations["preview_access_keys_list"];
+        put?: never;
+        /**
+         * Create an access key for a preview
+         * @description Creates a key that works until it is deleted, the link ends, or the person who created it can no longer manage the link. Its secret is in this answer only. Only a signed-in person can create one: agents, API tokens and recipes are refused (access_key_needs_person). A link has at most 10.
+         */
+        post: operations["preview_access_key_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/previews/{preview_id}/access-keys/{key_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete an access key of a preview
+         * @description The key stops working at once, and requests it opened that are still running end within seconds.
+         */
+        delete: operations["preview_access_key_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4616,26 +4704,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/browser-access/machine-credentials": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Issue an exact machine browser-access credential
-         * @description Authenticated CLI or trusted dashboard operation. Issues a credential valid for at most five minutes and bound to the exact hostname, resource, route, principal, generations, and use action. APIs and webhooks do not redirect to browser login.
-         */
-        post: operations["browser_access_machine_credential_issue"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/edge/browser-access/{operation}": {
         parameters: {
             query?: never;
@@ -4647,7 +4715,7 @@ export interface paths {
         put?: never;
         /**
          * Begin, redeem, or authorize browser access
-         * @description Authenticated edge-only boundary. begin creates a 120-second transaction, redeem atomically consumes one handoff, and authorize rechecks current browser or explicitly selected machine authority. Unauthenticated non-navigation requests, APIs, WebSockets, and restricted webhook POSTs receive 401 rather than a login redirect; explicit public webhooks remain application-signature-verified.
+         * @description Authenticated edge-only boundary. begin creates a 120-second transaction, redeem atomically consumes one handoff, and authorize rechecks current browser or access key authority. Requests that are no page load and carry neither a sign-in nor an access key are refused rather than redirected to a login.
          */
         post: operations["edge_browser_access"];
         delete?: never;
@@ -4667,7 +4735,7 @@ export interface paths {
         put?: never;
         /**
          * Reauthorize a restricted connector stream
-         * @description Machine-proof-only boundary. Rechecks the exact non-public decision and connector StreamOpen against current resource, route, generation, machine installation, edge process, grant, and membership authority. Paperboat-Access-Token is the dedicated machine credential header at the edge; application Authorization is preserved.
+         * @description Machine-proof-only boundary. Rechecks the exact non-public decision and connector StreamOpen against current resource, route, generation, machine installation, edge process, grant, and membership authority. Paperboat-Access-Token is the access key header at the edge; application Authorization is preserved.
          */
         post: operations["browser_access_ingress_authorize"];
         delete?: never;
@@ -11134,26 +11202,10 @@ export interface components {
              * @default browser
              * @enum {string}
              */
-            credential_kind: "browser" | "machine";
+            credential_kind: "browser" | "access_key";
             /** @description Edge-only continuation of an independently admitted connection. Checks current exact resource and revocation without renewing the original bearer. New connections require token. */
             grant_id?: string;
         } & (unknown | unknown);
-        BrowserMachineCredentialRequest: {
-            host: string;
-            /** @enum {string} */
-            resource_kind: "preview" | "tunnel" | "lazy_policy";
-            resource_id: string;
-            route_id: string;
-        };
-        BrowserMachineCredentialResult: {
-            credential_id: string;
-            token: string;
-            /**
-             * Format: date-time
-             * @description At most five minutes after issuance.
-             */
-            expires_at: string;
-        };
         InspectorCredentialRequest: {
             /** @enum {string} */
             resource_kind: "preview" | "tunnel";
@@ -11654,7 +11706,7 @@ export interface components {
             /** @description The teams its owner attached it to. Only on a read of one resource, and only for its owner; absent when there are none. */
             attached_team_ids?: string[];
             /**
-             * @description Who a browser page load reaches. signin_required_free: public on the Free plan (on a Paperboat edge), so browser visitors sign in first; APIs, webhooks and WebSockets still pass. Fully public on Pro. Present on read and list responses.
+             * @description Who can open it. signin_required_free: public on the Free plan (on a Paperboat edge), so every request needs a sign-in by the owner or someone on its list, or an access key. Fully public on Pro. Present on read and list responses.
              * @enum {string}
              */
             effective_access?: "public" | "signin_required_free" | "private" | "team";
@@ -11742,7 +11794,7 @@ export interface components {
             /** @description The teams its owner attached it to. Only on a read of one resource, and only for its owner; absent when there are none. */
             attached_team_ids?: string[];
             /**
-             * @description Who a browser page load reaches. signin_required_free: public on the Free plan (on a Paperboat edge), so browser visitors sign in first; APIs, webhooks and WebSockets still pass. Fully public on Pro. Present on read and list responses.
+             * @description Who can open it. signin_required_free: public on the Free plan (on a Paperboat edge), so every request needs a sign-in by the owner or someone on its list, or an access key. Fully public on Pro. Present on read and list responses.
              * @enum {string}
              */
             effective_access?: "public" | "signin_required_free" | "private" | "team";
@@ -13320,7 +13372,7 @@ export interface components {
             sso_addon: boolean;
             /** @description The team may use directory sync (paid add-on or operator grant). */
             scim_addon: boolean;
-            /** @description For a new public preview or HTTP tunnel on Paperboat's edges, browser page loads sign in first (Free plan). Fully public on Pro; a link placed on your own edge is exempt. An existing link's own answer is its effective_access. */
+            /** @description A new public preview or HTTP tunnel on Paperboat's edges opens only to its owner and the people they add, after signing in, and to access keys (Free plan). Fully public on Pro; a link placed on your own edge is exempt. An existing link's own answer is its effective_access. */
             browser_sign_in_required?: boolean;
         };
         WorkspaceBillingProduct: {
@@ -16879,6 +16931,27 @@ export interface components {
                     }[];
                 }[];
             };
+        };
+        AccessKey: {
+            id: string;
+            name: string;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description Written at most once a minute. Absent until the key is first used.
+             */
+            last_used_at?: string;
+            /** @description The person who created it can no longer manage the link, so it opens nothing. */
+            stopped?: boolean;
+        };
+        CreatedAccessKey: {
+            id: string;
+            name: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description The key itself. Shown only in this answer. */
+            secret: string;
         };
     };
     responses: {
@@ -21096,6 +21169,209 @@ export interface operations {
             };
         };
     };
+    tunnel_access_keys_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tunnel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The keys. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["AccessKey"][];
+                        };
+                    };
+                };
+            };
+            /** @description Sign in again. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The credential lacks the scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not a live web tunnel, no such key, or not manageable by this account. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unavailable; retry. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    tunnel_access_key_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tunnel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The key with its secret. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["CreatedAccessKey"];
+                    };
+                };
+            };
+            /** @description invalid_access_key_name */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign in again. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description access_key_needs_person, or the credential lacks the scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not a live web tunnel, no such key, or not manageable by this account. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description access_key_name_taken or access_key_limit */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unavailable; retry. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    tunnel_access_key_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tunnel_id: string;
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sign in again. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The credential lacks the scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not a live web tunnel, no such key, or not manageable by this account. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unavailable; retry. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     get_v1_previews_preview_id_ip_rules: {
         parameters: {
             query?: never;
@@ -21201,6 +21477,209 @@ export interface operations {
                 };
             };
             /** @description Not found, or not manageable by this account. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unavailable; retry. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    preview_access_keys_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                preview_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The keys. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["AccessKey"][];
+                        };
+                    };
+                };
+            };
+            /** @description Sign in again. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The credential lacks the scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not a live web preview, no such key, or not manageable by this account. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unavailable; retry. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    preview_access_key_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                preview_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The key with its secret. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["CreatedAccessKey"];
+                    };
+                };
+            };
+            /** @description invalid_access_key_name */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sign in again. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description access_key_needs_person, or the credential lacks the scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not a live web preview, no such key, or not manageable by this account. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description access_key_name_taken or access_key_limit */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unavailable; retry. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    preview_access_key_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                preview_id: string;
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sign in again. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The credential lacks the scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not a live web preview, no such key, or not manageable by this account. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -27517,37 +27996,6 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: components["schemas"]["BrowserAccessIssueResult"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    browser_access_machine_credential_issue: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BrowserMachineCredentialRequest"];
-            };
-        };
-        responses: {
-            /** @description One-time-visible scoped machine credential. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["BrowserMachineCredentialResult"];
                     };
                 };
             };

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The browser rows (CHECKLIST F9-10): a new Free account's public tunnel and fresh preview, opened by real Chromium and
 WebKit through every edge, signed out and signed in as the owner, and what the console says about them. Every other row
-fetches with curl or scripts, which the Free plan sign-in gate never meets.
+fetches with curl or scripts from an account whose links are open to anyone (operator_fixture.py public-links).
 
 usage: browser_links.py ID[,ID...] [--expect-version V]    one JSON line per id: {"check", "status", "seconds", "detail"}
 
