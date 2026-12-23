@@ -23571,7 +23571,8 @@
               "server",
               "region",
               "console",
-              "admin"
+              "admin",
+              "machine"
             ]
           },
           "region": {
@@ -74320,7 +74321,6 @@
       "get": {
         "operationId": "get_v1_admin_updates",
         "summary": "Read versions, the running update and its settings",
-        "x-planned": "lane 6",
         "security": [
           {
             "operatorCookie": []
@@ -74372,7 +74372,6 @@
       "post": {
         "operationId": "post_v1_admin_updates",
         "summary": "Update every machine",
-        "x-planned": "lane 6",
         "description": "Error codes: update_running, update_not_ready, needs_short_stop.",
         "security": [
           {
@@ -74475,7 +74474,6 @@
       "put": {
         "operationId": "put_v1_admin_updates_settings",
         "summary": "Change when and in which order updates run",
-        "x-planned": "lane 6",
         "security": [
           {
             "operatorCookie": [],
@@ -74560,7 +74558,6 @@
       "post": {
         "operationId": "post_v1_admin_updates_check",
         "summary": "Check whether an update can start",
-        "x-planned": "lane 6",
         "security": [
           {
             "operatorCookie": [],
@@ -74635,7 +74632,6 @@
       "post": {
         "operationId": "post_v1_admin_updates_run_id_retry",
         "summary": "Try the failed step again",
-        "x-planned": "lane 6",
         "description": "Error codes: update_running.",
         "security": [
           {
@@ -74720,7 +74716,6 @@
       "post": {
         "operationId": "post_v1_admin_updates_run_id_continue",
         "summary": "Go on with the other regions",
-        "x-planned": "lane 6",
         "description": "Error codes: update_running.",
         "security": [
           {
@@ -74805,7 +74800,6 @@
       "post": {
         "operationId": "post_v1_admin_updates_regions_region",
         "summary": "Bring one region to the server's version",
-        "x-planned": "lane 6",
         "description": "Error codes: update_running.",
         "security": [
           {
@@ -78821,6 +78815,253 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/selfhost/installation/update": {
+      "post": {
+        "operationId": "selfhost_installation_update",
+        "summary": "pbh: ask what this machine has to do for an update",
+        "security": [],
+        "description": "Every machine of the installation asks once a minute, and every few seconds while it works on a task. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "version"
+                ],
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "server": {
+                    "type": "object",
+                    "description": "Only from the machine that runs the server.",
+                    "properties": {
+                      "channel": {
+                        "type": "string",
+                        "maxLength": 16
+                      },
+                      "available": {
+                        "type": "string",
+                        "maxLength": 32
+                      },
+                      "images_problem": {
+                        "type": "string",
+                        "maxLength": 400
+                      },
+                      "hold_seconds": {
+                        "type": "integer"
+                      },
+                      "room": {
+                        "type": "object",
+                        "properties": {
+                          "memory_needed": {
+                            "type": "integer"
+                          },
+                          "memory_free": {
+                            "type": "integer"
+                          },
+                          "disk_needed": {
+                            "type": "integer"
+                          },
+                          "disk_free": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "task": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "state"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "maxLength": 128
+                      },
+                      "state": {
+                        "type": "string",
+                        "maxLength": 16,
+                        "enum": [
+                          "running",
+                          "succeeded",
+                          "rolled_back",
+                          "failed"
+                        ]
+                      },
+                      "detail": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "support_reference": {
+                        "type": "string",
+                        "maxLength": 128
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "task": {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "kind",
+                            "version"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "maxLength": 128
+                            },
+                            "kind": {
+                              "type": "string",
+                              "maxLength": 16,
+                              "enum": [
+                                "backup",
+                                "update"
+                              ]
+                            },
+                            "version": {
+                              "type": "string",
+                              "maxLength": 32
+                            },
+                            "short_stop": {
+                              "type": "boolean"
+                            }
+                          }
+                        },
+                        "run": {
+                          "$ref": "#/components/schemas/UpdateRun"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/selfhost/installation/update/start": {
+      "post": {
+        "operationId": "selfhost_installation_update_start",
+        "summary": "pbh: start the update of the whole installation",
+        "security": [],
+        "description": "Only from the machine that runs the server. The same run_id never starts a second update. Refusals are update_running, update_not_ready and needs_short_stop. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "run_id",
+                  "version"
+                ],
+                "properties": {
+                  "run_id": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "version": {
+                    "type": "string",
+                    "maxLength": 32
+                  },
+                  "short_stop": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/UpdateRun"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }
