@@ -85,11 +85,11 @@ func TestTheCoreServerIncludesEverythingAndRefusesTheFullServersDatabasePostgres
 	if err := invite(); err != nil {
 		t.Fatalf("an invitation without a seat: %v", err)
 	}
-	exec(`UPDATE paperboat.teams SET suspended=true WHERE team_id=$1`, team)
+	exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=$2 WHERE team_id=$1`, team, owner)
 	if entitled, _ := answers(); entitled {
 		t.Fatal("a suspended team is entitled")
 	}
-	exec(`UPDATE paperboat.teams SET suspended=false WHERE team_id=$1`, team)
+	exec(`UPDATE paperboat.teams SET suspended=false,suspended_at=NULL,suspended_by=NULL WHERE team_id=$1`, team)
 
 	again, err := start(Edition{})
 	if err != nil {
