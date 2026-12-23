@@ -47,9 +47,9 @@ class Case(unittest.TestCase):
 
     def run_script(self, build=None, dist="d", **env):
         build = build or self.build
-        clean = {k: v for k, v in os.environ.items() if not k.startswith(("SENTRY_", "NEXT_PUBLIC_", "PB_GLITCHTIP_", "PB_SOURCEMAP_"))}
+        clean = {k: v for k, v in os.environ.items() if not k.startswith(("SENTRY_", "PAPERBOAT_SENTRY_", "PB_GLITCHTIP_", "PB_SOURCEMAP_"))}
         clean.update({"SENTRY_CLI": str(self.cli), "PB_GLITCHTIP_TOKEN_FILE": str(self.token),
-                      "NEXT_PUBLIC_SENTRY_DSN": DSN, "PB_STATIC": str(build / dist / "static"), **env})
+                      "PAPERBOAT_SENTRY_DSN": DSN, "PB_STATIC": str(build / dist / "static"), **env})
         return subprocess.run(["sh", str(SCRIPT), str(build), dist, RELEASE], env=clean, capture_output=True, text=True)
 
     def calls(self):
@@ -116,7 +116,7 @@ class SourceMaps(Case):
         self.assertEqual(self.calls(), [])
 
     def test_without_a_dsn_nothing_is_uploaded(self):
-        self.assert_warned(self.run_script(NEXT_PUBLIC_SENTRY_DSN=""), "no GlitchTip address")
+        self.assert_warned(self.run_script(PAPERBOAT_SENTRY_DSN=""), "no GlitchTip address")
         self.assertEqual(self.calls(), [])
 
     def test_a_build_without_maps_warns(self):

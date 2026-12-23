@@ -14,7 +14,7 @@ class ServiceImageContractTest(unittest.TestCase):
         job = workflow["jobs"]["service-containers"]
         matrix = job["strategy"]["matrix"]["include"]
         expected = {"server": None, "server-ee": "SENTRY_DSN_SERVER", "relay": "SENTRY_DSN_RELAY",
-                    "edge": "SENTRY_DSN_EDGE"}
+                    "edge": "SENTRY_DSN_EDGE", "console": None, "admin": None}
         self.assertEqual({row["service"]: row.get("sentry_variable") for row in matrix}, expected)
         # One Dockerfile, two server images; the public one is never built with server/ee.
         self.assertEqual({row["service"]: (row.get("edition"), row["dockerfile"]) for row in matrix if "server" in row["service"]},
@@ -117,7 +117,7 @@ class ServiceImageContractTest(unittest.TestCase):
         block = source["run"].split("expected = {", 1)[1].split("}", 1)[0]
         required = set(re.findall(r"'([^']+)'|\"([^\"]+)\"", block))
         required = {single or double for single, double in required}
-        self.assertEqual(len(required), 16)
+        self.assertEqual(len(required), 18)
         self.assertEqual(required - names, set())
 
 

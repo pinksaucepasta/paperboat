@@ -27,11 +27,11 @@ old=$(ssh "$host" "sed -n 's/^NEXT_DIST_DIR=//p' $dir/slot.env 2>/dev/null" || t
 case $old in .next-a) new=.next-b ;; *) new=.next-a ;; esac
 cd "$build/admin"
 bun install --frozen-lockfile
-# Error reports: the DSN is the host's own (its admin.env), read here only to build it into the browser bundle; the build names its
-# release by the commit. Source maps are built for the upload below and never reach the host.
-dsn=$(ssh "$host" "sed -n 's/^NEXT_PUBLIC_SENTRY_DSN=//p' /etc/paperboat-admin/admin.env" | tr -d '"'"'")
-NEXT_PUBLIC_SENTRY_DSN=$dsn SENTRY_RELEASE=$want PB_ADMIN_SOURCE_MAPS=1 NEXT_DIST_DIR=$new bun run build
-NEXT_PUBLIC_SENTRY_DSN=$dsn PB_SOURCEMAP_PROJECT=admin sh "$here/console-sourcemaps.sh" "$build/admin" "$new" "$want"
+# Error reports: the DSN is the host's own (its admin.env), read here only to name the GlitchTip the source maps go to; the
+# build names its release by the commit. Source maps are built for the upload below and never reach the host.
+dsn=$(ssh "$host" "sed -n 's/^PAPERBOAT_SENTRY_DSN=//p' /etc/paperboat-admin/admin.env" | tr -d '"'"'")
+SENTRY_RELEASE=$want PB_ADMIN_SOURCE_MAPS=1 NEXT_DIST_DIR=$new bun run build
+PAPERBOAT_SENTRY_DSN=$dsn PB_SOURCEMAP_PROJECT=admin sh "$here/console-sourcemaps.sh" "$build/admin" "$new" "$want"
 ssh "$host" "rm -rf $dir/$new"
 rsync -a --delete --exclude '.next-*' package.json bun.lock next.config.ts "$host:$dir/"
 rsync -a "$new/" "$host:$dir/$new/"

@@ -163,8 +163,8 @@ every component**; each component has one sampling value, and the numbers below 
 | Component | Value | Default | At the expected load |
 |---|---|---|---|
 | server | `reporting.traces_sample_rate` (`config.DefaultTracesSampleRate`) | 0.0005 | 135 req/s today (PLAN.md PR-03): 0.07 tx/s, 5.8k a day. Ten times the traffic needs a rate ten times lower |
-| console, server and browser | `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE` | 0.01 | about 2 req/s plus as many page loads: 3.5k a day |
-| admin panel | `NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE` | 0.1 | a few operators, about 0.1 req/s: under 1k a day |
+| console, server and browser | `PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE` | 0.01 | about 2 req/s plus as many page loads: 3.5k a day |
+| admin panel | `PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE` | 0.1 | a few operators, about 0.1 req/s: under 1k a day |
 | relay, edge | `PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE` (`reporting.DefaultTracesSampleRate`) | 0.005 | a process starts at most 128 spans a minute (`maxTraces`), so 128/60 x 0.005 = 0.011 tx/s per process however busy; with six relay and edge processes (an assumption: three regions, one relay and one edge each) that is under 0.07 tx/s, under 6k a day; each further relay or edge process adds 0.011 tx/s, so lower the rate if a region runs many slots |
 | pb (every machine) | `PB_SENTRY_TRACES_SAMPLE_RATE` (`errorreport.DefaultTracesSampleRate`) | 0 (off) | see below |
 

@@ -17,12 +17,12 @@ const secrets = {
 const reference = "support_0b7c3a52-9d1e-4c8a-8f2b-3e5d7a9c1b64"
 const sent: Envelope[] = []
 
-process.env.NEXT_PUBLIC_SENTRY_DSN = "https://publickey@sentry.example.test/1"
+const dsn = "https://publickey@sentry.example.test/1"
 // Bun resolves @sentry/nextjs to its Bun build (needs @sentry/bun); the browser SDK is the client path under test.
 const Sentry = await import("@sentry/browser")
-const { buildSentryOptions, parseRate, defaultTracesSampleRate } = await import("@/lib/sentry-options")
+const { buildSentryOptions, defaultTracesSampleRate } = await import("@/lib/sentry-options")
 // Generous budgets: the tests here send many events in one minute; the flood tests (sentry-flood.test.ts) use the real ones.
-const sentryOptions = buildSentryOptions(process.env.NEXT_PUBLIC_SENTRY_DSN, "test", 1, { eventsPerMinute: 1000, transactionsPerMinute: 1000 })
+const sentryOptions = buildSentryOptions(dsn, "test", 1, { eventsPerMinute: 1000, transactionsPerMinute: 1000 })
 const { scrubFile, scrubText } = await import("@/lib/sentry-mask")
 const { errorReference } = await import("@/lib/error-reference")
 const { ApiError } = await import("@/lib/api")
@@ -133,14 +133,6 @@ test("the SDK sends errors and sampled traces only: no replay, breadcrumbs, user
   expect(options.maxBreadcrumbs).toBe(0)
   const names = options.integrations.map((integration) => integration.name)
   for (const name of ["Replay", "Breadcrumbs", "HttpContext", "Feedback"]) expect(names).not.toContain(name)
-})
-
-test("the trace share is one value: unset is the default, a bad value turns traces off", () => {
-  expect(parseRate(undefined, defaultTracesSampleRate)).toBe(defaultTracesSampleRate)
-  expect(parseRate(" ", 0.5)).toBe(0.5)
-  expect(parseRate("0.25", 0.5)).toBe(0.25)
-  for (const bad of ["abc", "-1", "1.5", "NaN"]) expect(parseRate(bad, 0.5)).toBe(0)
-  expect(buildSentryOptions("https://k@h.example.test/1", "r").tracesSampleRate).toBeUndefined()
 })
 
 test("without a DSN the SDK is off", () => {

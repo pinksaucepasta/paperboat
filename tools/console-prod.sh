@@ -35,14 +35,8 @@ esac
 new=.next-$slot
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-# The browser-public build values (NEXT_PUBLIC_*) of the host's console.env; nothing else of it leaves the host.
-public() { ssh "$host" "sed -n 's/^$1=//p' /etc/paperboat-console/console.env" | tr -d '"'"'"; }
 nonce="$(printf %.7s "$want")-$(date +%s)-$$"
-dsn=$(public NEXT_PUBLIC_SENTRY_DSN)
-gh workflow run release.yml --ref main -f action=console-build -f commit="$want" -f slot="$new" -f nonce="$nonce" \
-  -f posthog_key="$(public NEXT_PUBLIC_POSTHOG_KEY)" -f posthog_host="$(public NEXT_PUBLIC_POSTHOG_HOST)" \
-  -f sentry_dsn="$dsn" -f source_maps=true \
-  -f docs_url="$(public NEXT_PUBLIC_PAPERBOAT_DOCS_URL)" -f support_email="$(public NEXT_PUBLIC_PAPERBOAT_SUPPORT_EMAIL)"
+gh workflow run release.yml --ref main -f action=console-build -f commit="$want" -f slot="$new" -f nonce="$nonce" -f source_maps=true
 run=
 for _ in $(seq 60); do
   run=$(gh run list --workflow release.yml --event workflow_dispatch --limit 20 --json databaseId,displayTitle \
@@ -56,7 +50,9 @@ timeout 1800 gh run watch "$run" --exit-status >/dev/null || { echo "console-pro
 gh run download "$run" -n console-build -D "$work"
 mkdir "$work/c" && tar -xzf "$work/console-build.tgz" -C "$work/c"
 # Uploads the browser source maps to GlitchTip and removes them from the build; a failed upload only warns.
-NEXT_PUBLIC_SENTRY_DSN=$dsn sh "$here/console-sourcemaps.sh" "$work/c" "$new" "$want"
+# Only the public DSN of the host's console.env leaves the host: it names the GlitchTip the maps go to.
+dsn=$(ssh "$host" "sed -n 's/^PAPERBOAT_SENTRY_DSN=//p' /etc/paperboat-console/console.env" | tr -d '"'"'")
+PAPERBOAT_SENTRY_DSN=$dsn sh "$here/console-sourcemaps.sh" "$work/c" "$new" "$want"
 cd "$work/c"
 port=$([ $slot = a ] && echo 3102 || echo 3103)
 ssh "$host" "install -d -o pbconsole -g pbconsole $dir $dir/$slot"

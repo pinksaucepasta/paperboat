@@ -1,4 +1,5 @@
 import type { Options } from "@sentry/core"
+import { publicConfig } from "@/lib/runtime-config"
 import { maskEvent, maskTransaction } from "@/lib/sentry-mask"
 
 /**
@@ -7,19 +8,13 @@ import { maskEvent, maskTransaction } from "@/lib/sentry-mask"
  * spans or trace headers; every event goes through maskEvent and every transaction through maskTransaction (route name, ids
  * and timings only). Two budgets make a flood impossible whatever the cause: at most `eventsPerMinute` error events and
  * `transactionsPerMinute` transactions leave a process (the rest are dropped here, before the network).
- * Without NEXT_PUBLIC_SENTRY_DSN the SDK is off and reports nothing. The release is the build's commit (next.config.ts).
+ * Without PAPERBOAT_SENTRY_DSN the SDK is off and reports nothing. The release is the build's commit (next.config.ts).
  */
 /** Integrations that collect request data, breadcrumbs, sessions, replay or feedback: never run here. */
 const dropped = /^(Breadcrumbs|HttpContext|BrowserSession|Console|Http|NodeFetch|Replay|ReplayCanvas|Feedback|GraphQLClient)$/
 
-/** The share of requests and page loads whose trace is sent: this app's one value, NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE (read at build for the browser, at run time on the server). */
+/** The share of requests and page loads whose trace is sent, unless PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE says otherwise. */
 export const defaultTracesSampleRate = 0.1
-/** An unset value is `fallback`; anything that is not a number from 0 to 1 turns traces off. */
-export function parseRate(raw: string | undefined, fallback: number): number {
-  if (raw === undefined || raw.trim() === "") return fallback
-  const rate = Number(raw)
-  return Number.isFinite(rate) && rate >= 0 && rate <= 1 ? rate : 0
-}
 
 export type Limits = { eventsPerMinute: number; transactionsPerMinute: number }
 export const defaultLimits: Limits = { eventsPerMinute: 10, transactionsPerMinute: 60 }
@@ -66,9 +61,8 @@ export const buildSentryOptions = (
   }
 }
 
-// Read as literals so Next inlines them into the browser bundle.
-export const sentryOptions = buildSentryOptions(
-  process.env.NEXT_PUBLIC_SENTRY_DSN,
-  process.env.NEXT_PUBLIC_SENTRY_RELEASE,
-  parseRate(process.env.NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE, defaultTracesSampleRate),
-)
+export const sentryOptions = () => {
+  const { sentryDsn, sentryTracesSampleRate } = publicConfig()
+  // The release is read as a literal so Next inlines the build's commit.
+  return buildSentryOptions(sentryDsn, process.env.NEXT_PUBLIC_SENTRY_RELEASE, sentryTracesSampleRate ?? defaultTracesSampleRate)
+}

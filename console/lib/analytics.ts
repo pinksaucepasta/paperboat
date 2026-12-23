@@ -3,6 +3,7 @@
 import { useCallback } from "react"
 import { meQuery, useApiQuery } from "@/lib/api"
 import { isAnalyticsOff } from "@/lib/privacy"
+import { publicConfig } from "@/lib/runtime-config"
 
 /**
  * Product analytics (PostHog), explicit events only: no autocapture, no session replay, no cookies, no SDK.
@@ -10,18 +11,16 @@ import { isAnalyticsOff } from "@/lib/privacy"
  * as a path template without ids, names or a query string, the coarse browser, OS and device class, and
  * `app: "console"`; never an email, machine or team name, command, file name or anything typed. PostHog
  * derives the country from the request address and discards the address (project setting). The key and
- * host come from the build (NEXT_PUBLIC_POSTHOG_KEY, NEXT_PUBLIC_POSTHOG_HOST); without them, with Do Not
+ * host are the installation's (PAPERBOAT_POSTHOG_KEY, PAPERBOAT_POSTHOG_HOST); without them, with Do Not
  * Track, Global Privacy Control or the Settings switch off, nothing is sent. A blocked or failing request
  * is ignored. The events are listed in NOTES.md.
  */
-const apiKey = process.env.NEXT_PUBLIC_POSTHOG_KEY
-const host = process.env.NEXT_PUBLIC_POSTHOG_HOST
-
 type Properties = Record<string, string | number | boolean>
 
 function allowed() {
   const nav = navigator as Navigator & { globalPrivacyControl?: boolean }
-  return Boolean(apiKey && host) && nav.doNotTrack !== "1" && !nav.globalPrivacyControl && !isAnalyticsOff()
+  const { posthogKey, posthogHost } = publicConfig()
+  return Boolean(posthogKey && posthogHost) && nav.doNotTrack !== "1" && !nav.globalPrivacyControl && !isAnalyticsOff()
 }
 
 /** Coarse browser, OS and device class from the user agent, in PostHog's own names (the SDK-less API does not derive them). */
@@ -95,12 +94,13 @@ export const setRoute = (route: string) => (currentRoute = route)
 function send(account: string, event: string, properties: Properties) {
   try {
     if (!allowed()) return
-    void fetch(new URL("/i/v0/e/", host), {
+    const { posthogKey, posthogHost } = publicConfig()
+    void fetch(new URL("/i/v0/e/", posthogHost), {
       method: "POST",
       keepalive: true,
       // text/plain keeps the request simple (no CORS preflight), as PostHog's own SDK sends it.
       headers: { "content-type": "text/plain" },
-      body: JSON.stringify({ api_key: apiKey, event, distinct_id: account, properties }),
+      body: JSON.stringify({ api_key: posthogKey, event, distinct_id: account, properties }),
     }).catch(() => {})
   } catch {
     // Analytics never breaks the console.

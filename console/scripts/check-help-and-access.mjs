@@ -1,5 +1,5 @@
 // Help (Docs, Support, Status) in the account menu and ⌘K, and API tokens as a tab of Access, against scripts/pages-stub.mjs (its header says how to start the stub and the console).
-// The console is built with NEXT_PUBLIC_PAPERBOAT_DOCS_URL and NEXT_PUBLIC_PAPERBOAT_SUPPORT_EMAIL set.
+// The console is built with PAPERBOAT_DOCS_URL and PAPERBOAT_SUPPORT_EMAIL set.
 //   ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [OUT=<dir for pictures>] \
 //     node scripts/check-help-and-access.mjs
 import { mkdirSync } from "node:fs"

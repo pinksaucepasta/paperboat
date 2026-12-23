@@ -520,8 +520,9 @@ Tailscale-grade machine page would also need, reported by the daemon and stored 
 
 ## Product analytics (PostHog)
 
-`lib/analytics.ts`: explicit events, no SDK, no autocapture, no session replay, no cookies. Build env:
-`NEXT_PUBLIC_POSTHOG_KEY` and `NEXT_PUBLIC_POSTHOG_HOST` (public browser key; in `.env.local`, never in git).
+`lib/analytics.ts`: explicit events, no SDK, no autocapture, no session replay, no cookies. Run-time env:
+`PAPERBOAT_POSTHOG_KEY` and `PAPERBOAT_POSTHOG_HOST` (public browser key, handed to the browser by
+`/runtime-config.js`, `lib/runtime-config.ts`; in `.env.local`, never in git).
 Without them, with Do Not Track or Global Privacy Control, or with Settings → Privacy → "Share usage
 statistics" off (per browser), nothing is sent; a blocked request is ignored. The marketing site, the console and the
 server send to the same PostHog project; every event carries `app` = `site`, `console` or `server` to split them.
