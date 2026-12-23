@@ -385,7 +385,7 @@ func (s *Service) createTerminalSession(ctx context.Context, userID, sourceMachi
 	}
 	id := newID("terminal")
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := teams.Lock(ctx, tx); err != nil {
+		if err := teams.LockReads(ctx, tx); err != nil {
 			return err
 		}
 		scope, scoped := workspace.FromContext(ctx)
@@ -425,8 +425,8 @@ func (s *Service) createTerminalSession(ctx context.Context, userID, sourceMachi
 				if err != nil {
 					return err
 				}
-				// teams.Lock serializes admission across machines. Skip every
-				// retained handle for this owner, including closed sessions.
+				// Skip every retained handle for this owner, including closed sessions. Two terminals opened at once on
+				// two machines cannot take the same one: the transaction is serializable.
 				var used bool
 				if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_machine_terminal_sessions WHERE owner_account=$1 AND lower(name)=lower($2))`, userID, sessionName).Scan(&used); err != nil {
 					return err
@@ -544,7 +544,7 @@ func (s *Service) RenameTerminalSession(ctx context.Context, userID, userMachine
 	}
 	var result TerminalSession
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := teams.Lock(ctx, tx); err != nil {
+		if err := teams.LockReads(ctx, tx); err != nil {
 			return err
 		}
 		workspaceSet, workspaceTeamID := machineaccess.WorkspaceTeam(ctx)
@@ -595,7 +595,7 @@ func (s *Service) DeleteTerminalSession(ctx context.Context, userID, userMachine
 }
 func (s *Service) transitionTerminalSession(ctx context.Context, userID, machine, id string, remove bool) (bool, error) {
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := teams.Lock(ctx, tx); err != nil {
+		if err := teams.LockReads(ctx, tx); err != nil {
 			return err
 		}
 		scope, scoped := workspace.FromContext(ctx)

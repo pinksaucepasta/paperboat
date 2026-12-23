@@ -1157,7 +1157,7 @@ func TestWorkerMarksStaleMachineOfflineAndHeartbeatRestoresIt(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	if present, err := store.Queries().MarkUserMachineOnlineFromHelper(ctx, dbsqlc.MarkUserMachineOnlineFromHelperParams{ID: userMachineID, EnvironmentID: environmentID}); err != nil || !present.Eligible {
-		t.Fatalf("restore heartbeat eligible=%v err=%v", eligible, err)
+		t.Fatalf("restore heartbeat %+v err=%v", present, err)
 	}
 	var state string
 	var online bool
