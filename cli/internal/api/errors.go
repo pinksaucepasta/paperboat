@@ -260,6 +260,7 @@ var publicAPIMessages = map[string]string{
 	"invalid_workspace":               "The selected workspace is unavailable. Run `pb switch personal` or choose another workspace.",
 	"machine_capability_unavailable":  "This machine is not configured to host terminals.",
 	"machine_not_ready":               "The machine is not ready yet. Wait and try again.",
+	maintenance.Code:                  "Paperboat is under maintenance.",
 	"machine_offline":                 "This terminal host is offline. Start Paperboat on the machine and try again.",
 	"machine_revoked":                 "Machine access was revoked. Pair the machine again to restore access.",
 	"not_found":                       "The requested resource was not found. Check the resource and try again.",

@@ -122,7 +122,7 @@ func (e *APIError) Is(target error) bool {
 	return e != nil && e.Status == http.StatusUnauthorized && target == ErrUnauthenticated
 }
 
-// QuietFailure: a refusal for maintenance is expected and already explained, so no request of the many it refuses is an
+// QuietFailure is true for a refusal for maintenance: it is expected and explained, so none of the many refused requests is an
 // event of its own.
 func (e *APIError) QuietFailure() bool { return e != nil && e.Code == maintenance.Code }
 
