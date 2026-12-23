@@ -1,6 +1,6 @@
 "use client"
 
-import { CircleNotchIcon } from "@phosphor-icons/react"
+import { CheckIcon, CircleNotchIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useEffect, useRef, useState } from "react"
@@ -18,11 +18,12 @@ import {
   type BillingProduct,
   type BillingWorkspace,
   formatLimit,
-  comparePlans,
+  currentPlanRows,
+  productRows,
 } from "@/lib/billing"
 import { Addons } from "@/components/billing/billing-addon"
 import { PlanActions, Seats, TopUps } from "@/components/billing/billing-sections"
-import { Row, Section } from "@/components/section"
+import { Row, Section, SectionHeading } from "@/components/section"
 import { useTrack } from "@/lib/analytics"
 import { InfoTip } from "@/components/info-tip"
 import { LoadError } from "@/components/load-error"
@@ -46,8 +47,8 @@ export function BillingPage() {
   const subscribed = Boolean(billing.data?.product_code) && !planEnded(billing.data!, time.now)
   const offered = Boolean(billing.data) && (!subscribed || Boolean(billing.data?.granted)) && !confirming
   const products = useApiQuery({ ...billingProductsQuery(workspace), enabled: Boolean(workspace) && offered })
-  // The plans table shows this plan's limits beside the new plan's, so the Plan section leaves them to it.
-  const compared = offered && !products.isError && (!products.data || products.data.some((product) => product.price_verified))
+  // The Free card shows what Free has and what is used of it, so the Plan section leaves those rows to it.
+  const compared = offered && !subscribed && !products.isError && (!products.data || products.data.some((product) => product.price_verified))
 
   // The clock is 0 until the page has hydrated. Whether a plan has ended depends on it (an ended grant), and so does the return
   // from Checkout, so until then the page shows no plan at all rather than one it may have to take back.
@@ -212,7 +213,14 @@ function Plan({
   )
 }
 
-/** The plans this workspace can buy, monthly or yearly, beside the one it has; each goes straight to Checkout. */
+/** What each plan is for beyond its limits; the marketing site's cards say the same (marketing/src/components/Plans.astro). */
+const extras: Record<"free" | "personal_subscription" | "team_subscription", string[]> = {
+  free: ["Terminals, SSH, files and ENV", "Links open for people you add"],
+  personal_subscription: ["Links open for everyone", "Extra bandwidth when you need it"],
+  team_subscription: ["Members, roles and shared machines", "SSO and SCIM add-ons"],
+}
+
+/** The plans as cards, monthly or yearly: the one the workspace has, and those it can move to. */
 function Plans({
   workspace,
   billing,
@@ -220,82 +228,147 @@ function Plans({
 }: {
   workspace: Workspace
   billing: BillingWorkspace
-  products: { data?: BillingProduct[]; isPending: boolean; isError: boolean; error: unknown; refetch: () => unknown }
+  products: { data?: BillingProduct[]; isPending: boolean; isError: boolean; error: Error | null; refetch: () => unknown }
 }) {
+  const time = useTimeFormat()
   const subscribe = billing.granted
   const [interval, setPeriod] = useShellState<BillingInterval>("billing/billing-page.tsx:interval", "month")
   const terms = usePurchaseTerms()
-  const loading = <Skeleton className="h-96 w-full" />
+  const loading = <Skeleton className="h-112 w-full" />
   if (products.isPending) return loading
   if (products.isError || !products.data)
     return <LoadError what="the plans" error={products.error} retry={() => products.refetch()} instead={loading} />
-  const verified = products.data.filter((product) => product.price_verified)
-  const offer = verified.find((product) => product.interval === interval && product.catalog_type.endsWith("_subscription"))
   if (!products.data.length) return null
+  const offer = (type: string) =>
+    products.data?.find((p) => p.catalog_type === type && p.interval === interval && p.price_verified)
+  const pro = workspace.kind === "personal" ? offer("personal_subscription") : undefined
+  const team = offer("team_subscription")
+  const free = !billing.product_code || planEnded(billing, time.now)
   return (
-    <Section
-      title={subscribe ? "Subscribe" : "Upgrade"}
-      action={
-        <ToggleGroup
-          value={[interval]}
-          onValueChange={(next) => next[0] && setPeriod(next[0] as BillingInterval)}
-          variant="outline"
-          spacing={0}
-        >
-          {Object.entries(intervals).map(([value, label]) => (
-            <ToggleGroupItem key={value} value={value}>
-              {label}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-      }
-    >
-      {offer && (
-        <PlanTable
-          key={offer.code}
-          workspace={workspace}
-          billing={billing}
-          product={offer}
-          terms={terms}
-          verb={subscribe ? "Subscribe" : "Upgrade"}
-        />
-      )}
+    <section className="flex flex-col gap-4">
+      <SectionHeading
+        title={subscribe ? "Subscribe" : "Plans"}
+        action={
+          <ToggleGroup
+            value={[interval]}
+            onValueChange={(next) => next[0] && setPeriod(next[0] as BillingInterval)}
+            variant="outline"
+            spacing={0}
+          >
+            {Object.entries(intervals).map(([value, label]) => (
+              <ToggleGroupItem key={value} value={value}>
+                {label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        }
+      />
+      <div className="grid gap-3 lg:auto-cols-fr lg:grid-flow-col">
+        {free && (
+          <PlanCard name="Free" price="$0" per="forever" rows={currentPlanRows(billing)} extras={extras.free}>
+            <Button variant="outline" size="lg" className="w-full" disabled>
+              Current plan
+            </Button>
+          </PlanCard>
+        )}
+        {[pro, workspace.kind === "team" ? team : undefined].map(
+          (product) =>
+            product && (
+              <PlanCard key={product.code} product={product}>
+                <Buy
+                  workspace={workspace}
+                  product={product}
+                  canManage={billing.can_manage}
+                  terms={terms}
+                  verb={subscribe ? "Subscribe" : "Upgrade"}
+                />
+              </PlanCard>
+            ),
+        )}
+        {workspace.kind === "personal" && team && (
+          <PlanCard product={team}>
+            <Button size="lg" variant="outline" className="w-full" nativeButton={false} render={<Link href="/team?create=1" />}>
+              Create team
+            </Button>
+          </PlanCard>
+        )}
+      </div>
       {billing.can_manage ? (
-        <div className="border-t border-divider">
-          <PurchaseTerms>Renews until you cancel.</PurchaseTerms>
-        </div>
+        <PurchaseTerms>Renews until you cancel.</PurchaseTerms>
       ) : (
         <p className="py-2 text-sm text-muted-foreground">Only the workspace owner can change billing.</p>
       )}
-      {workspace.kind === "personal" && (
-        <div className="flex items-center justify-between gap-6 border-t border-divider py-3 text-sm">
-          <span>
-            <span className="font-medium">Teams</span>
-            <span className="ml-3 text-muted-foreground">Share machines, billed per seat</span>
-          </span>
-          <Button variant="outline" nativeButton={false} render={<Link href="/team?create=1" />}>
-            Create team
-          </Button>
-        </div>
-      )}
-    </Section>
+    </section>
   )
 }
 
-function PlanTable({
-  workspace,
-  billing,
+/** One plan: name and price, its limits in the same rows as the others, what it adds, and its action at the bottom. */
+function PlanCard({
   product,
+  children,
+  ...shown
+}: { children: React.ReactNode } & (
+  | { product: BillingProduct }
+  | { product?: undefined; name: string; price: string; per: string; rows: { label: string; value: string }[]; extras: string[] }
+)) {
+  const { name, price, per, rows, extras: adds } = product
+    ? {
+        name: planName(product),
+        price: formatPrice(product),
+        per: `${product.catalog_type === "team_subscription" ? "a seat " : ""}a ${product.interval}`,
+        rows: productRows(product),
+        extras: extras[product.catalog_type as keyof typeof extras] ?? [],
+      }
+    : (shown as Extract<typeof shown, { name: string }>)
+  return (
+    <article aria-label={name} className="flex flex-col gap-4 rounded-lg bg-surface p-4 text-sm">
+      <div className="flex flex-col gap-1">
+        <h3 className="font-medium">{name}</h3>
+        <p>
+          <span className="text-2xl font-semibold tracking-tight">{price}</span>{" "}
+          <span className="text-muted-foreground">{per}</span>
+        </p>
+      </div>
+      <dl className="divide-y divide-divider border-y border-divider">
+        {rows.map(({ label, value }) => (
+          <div key={label} className="flex justify-between gap-3 py-2">
+            <dt className="flex items-center gap-1.5 text-muted-foreground">
+              <span>{label}</span>
+              {label === "Traffic included" && (
+                <InfoTip label="About the traffic included">
+                  Traffic through our edges and relays. Direct connections are free.
+                </InfoTip>
+              )}
+            </dt>
+            <dd className="text-right tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <ul className="flex flex-col gap-1.5">
+        {adds.map((line) => (
+          <li key={line} className="flex items-center gap-2">
+            <CheckIcon aria-hidden className="size-4 shrink-0 text-primary" /> {line}
+          </li>
+        ))}
+      </ul>
+      <div className="mt-auto">{children}</div>
+    </article>
+  )
+}
+
+function Buy({
+  workspace,
+  product,
+  canManage,
   terms,
   verb,
 }: {
   workspace: Workspace
-  billing: BillingWorkspace
   product: BillingProduct
+  canManage: boolean
   terms: string | undefined
   verb: string
 }) {
-  const time = useTimeFormat()
   const queryClient = useQueryClient()
   // One key per purchase attempt. A 503 "outcome unknown" keeps it so a retry cannot buy twice;
   // any definite answer starts a fresh attempt.
@@ -312,57 +385,18 @@ function PlanTable({
         void queryClient.invalidateQueries({ queryKey: billingQuery(workspace).queryKey })
     },
   })
-  const current = billing.product && !planEnded(billing, time.now) ? planName(billing.product) : "Free"
   return (
-    <>
-      <table className="w-full table-fixed text-sm">
-        <thead>
-          <tr className="border-b border-divider text-left align-top">
-            <td className="w-[36%] md:w-[40%]" />
-            <th scope="col" className="py-3 pr-3 font-medium">
-              {current}
-              <span className="block font-normal text-muted-foreground">Current plan</span>
-            </th>
-            <th scope="col" className="py-3 font-medium">
-              <span className="flex flex-wrap items-center justify-between gap-2">
-                <span>
-                  {planName(product)}
-                  <span className="block font-normal text-muted-foreground">
-                    {formatPrice(product)}/{product.interval}
-                    {workspace.kind === "team" ? " per seat" : ""}
-                  </span>
-                </span>
-                <Button disabled={!billing.can_manage || !terms || checkout.isPending} onClick={() => checkout.mutate()}>
-                  {checkout.isPending && <CircleNotchIcon className="animate-spin" />}
-                  {checkout.isError && (checkout.error as ApiError).code === "provider_outcome_unknown" ? "Try again" : verb}
-                </Button>
-              </span>
-            </th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-divider">
-          {comparePlans(billing, product).map(({ label, now, next }) => (
-            <tr key={label} className="align-top">
-              <th scope="row" className="py-2 pr-3 text-left font-normal text-muted-foreground">
-                <span>{label}</span>
-                {label === "Traffic included" && (
-                  <span className="ml-1.5 inline-flex align-middle">
-                    <InfoTip label="About the traffic included">Counted each month. Direct connections are free.</InfoTip>
-                  </span>
-                )}
-              </th>
-              <td className="py-2 pr-3 text-muted-foreground tabular-nums">{now}</td>
-              <td className="py-2 tabular-nums">{next}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="flex flex-col gap-2">
       {checkout.isError && (
-        <p className="border-t border-divider py-2 text-sm text-destructive">
+        <p className="text-destructive">
           <ErrorMessage error={checkout.error} />
         </p>
       )}
-    </>
+      <Button size="lg" className="w-full" disabled={!canManage || !terms || checkout.isPending} onClick={() => checkout.mutate()}>
+        {checkout.isPending && <CircleNotchIcon className="animate-spin" />}
+        {checkout.isError && (checkout.error as ApiError).code === "provider_outcome_unknown" ? "Try again" : verb}
+      </Button>
+    </div>
   )
 }
 

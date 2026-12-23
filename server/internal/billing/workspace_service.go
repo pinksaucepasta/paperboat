@@ -177,14 +177,15 @@ func (s *WorkspaceService) Products(ctx context.Context, account, team string, l
 		if err != nil {
 			return err
 		}
-		catalog, addons := "personal_subscription", ""
+		// A personal workspace also sees what a team costs and gives; Checkout still sells a team plan only to a team.
+		catalog, also := "personal_subscription", "team_subscription"
 		if w.TeamID != "" {
-			catalog, addons = "team_subscription", AddonCatalog
+			catalog, also = "team_subscription", AddonCatalog
 		}
-		if err = tx.QueryRow(ctx, `SELECT count(*) FROM billing_products WHERE provider='stripe' AND active AND (catalog_type=$1 OR catalog_type='top_up' OR catalog_type=$2)`, catalog, addons).Scan(&out.Total); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT count(*) FROM billing_products WHERE provider='stripe' AND active AND (catalog_type=$1 OR catalog_type='top_up' OR catalog_type=$2)`, catalog, also).Scan(&out.Total); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT code,catalog_ref,verified_unit_amount,verified_currency,verified_interval,version,catalog_type FROM billing_products WHERE provider='stripe' AND active AND (catalog_type=$1 OR catalog_type='top_up' OR catalog_type=$4) ORDER BY code LIMIT $2 OFFSET $3`, catalog, limit, offset, addons)
+		rows, err := tx.Query(ctx, `SELECT code,catalog_ref,verified_unit_amount,verified_currency,verified_interval,version,catalog_type FROM billing_products WHERE provider='stripe' AND active AND (catalog_type=$1 OR catalog_type='top_up' OR catalog_type=$4) ORDER BY code LIMIT $2 OFFSET $3`, catalog, limit, offset, also)
 		if err != nil {
 			return err
 		}
@@ -197,12 +198,12 @@ func (s *WorkspaceService) Products(ctx context.Context, account, team string, l
 			switch p.CatalogType {
 			case "top_up":
 				p.MaxQuantity = &s.topupMaxQuantity
-			case catalog:
+			case "personal_subscription":
 				p.Plan = &PlanFacts{AllowanceBytes: p.allowanceBytes, RelayMbit: s.relayMbit(true), ThrottleMbit: s.throttleMbit(true),
-					Limits: planlimits.Advertised(planlimits.Scope{Account: account, Team: team}, p.Code)}
-				if team != "" {
-					p.Plan.AllowanceBytes = &s.throttle.TeamPerSeatBytes
-				}
+					Limits: planlimits.Advertised(planlimits.Scope{Account: account}, p.Code)}
+			case "team_subscription":
+				p.Plan = &PlanFacts{AllowanceBytes: &s.throttle.TeamPerSeatBytes, RelayMbit: s.relayMbit(true), ThrottleMbit: s.throttleMbit(true),
+					Limits: planlimits.Advertised(planlimits.Scope{Account: account, Team: "any"}, p.Code)}
 			}
 			out.Items = append(out.Items, p)
 		}
