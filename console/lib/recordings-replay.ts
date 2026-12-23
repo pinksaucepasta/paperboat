@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 import { api, ApiError } from "@/lib/api"
 import { vaultCrypto } from "@/lib/envvault/crypto"
 import { parseCast, recordingVault, SegmentFramer, toBase64, type Cast, type Replay } from "@/lib/recordings"
-import { verifyTicketKey } from "@/lib/terminal/browser-root-key"
+import { connectConfig, verifyTicketKey } from "@/lib/terminal/browser-root-key"
 import { loadBrowserTerminal, type BrowserTerminalEvent } from "@/lib/terminal/browser-terminal-wasm"
 
 /** The browser form of a replay answer carries the channel's connect fields. */
@@ -185,17 +185,7 @@ export function useRecordingReplay(id: string, attempt: number, enabled: boolean
       }
       const result = await runtime.connect(
         identity.id,
-        {
-          url: replay.stream_url,
-          subprotocols: replay.subprotocols,
-          owner_account_id: replay.owner_account_id,
-          machine_id: replay.machine_id,
-          root_key_id: pin.rootKeyID,
-          root_public_key: pin.publicKey,
-          root_fingerprint: pin.fingerprint,
-          role: "recording",
-          mode: "recording",
-        },
+        connectConfig(replay.stream_url, replay.subprotocols, replay.machine_id, pin, { mode: "recording" }),
         onEvent,
       )
       if (!result.id) throw new ApiError(0, result.error ?? "connection_failed", result.message ?? "The machine couldn't be reached.")
