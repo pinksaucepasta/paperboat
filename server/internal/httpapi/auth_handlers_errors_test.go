@@ -29,12 +29,12 @@ func TestWorkOSCallbackFailureSeparatesRejectionProviderAndStoreErrors(t *testin
 		wantCapture bool
 	}{
 		{name: "invalid email", err: emailpolicy.ErrInvalid, status: 400, code: "invalid_email"},
-		{name: "alias of an existing account", err: fmt.Errorf("upsert workos user and session: %w", &auth.EmailAlreadyRegisteredError{Existing: "x+tag@example.test"}), status: http.StatusConflict, code: "email_already_registered"},
-		{name: "unverified email", err: fmt.Errorf("upsert workos user and session: %w", &auth.WorkOSVerificationError{Reason: "email_not_verified"}), status: http.StatusForbidden, code: "email_not_verified"},
-		{name: "invalid code", err: &auth.WorkOSVerificationError{Reason: "provider_http_error", HTTPStatus: http.StatusBadRequest}, status: http.StatusUnauthorized, code: "auth_callback_failed"},
-		{name: "provider transport failure", err: &auth.WorkOSVerificationError{Reason: "provider_transport", HTTPStatus: http.StatusServiceUnavailable, Cause: syscall.ETIMEDOUT}, status: http.StatusServiceUnavailable, code: "provider_unavailable", cause: "network_timeout", wantCapture: true},
+		{name: "alias of an existing account", err: fmt.Errorf("upsert user and session: %w", &auth.EmailAlreadyRegisteredError{Existing: "x+tag@example.test"}), status: http.StatusConflict, code: "email_already_registered"},
+		{name: "unverified email", err: fmt.Errorf("upsert user and session: %w", &auth.SignInError{Reason: "email_not_verified"}), status: http.StatusForbidden, code: "email_not_verified"},
+		{name: "invalid code", err: &auth.SignInError{Reason: "provider_http_error", HTTPStatus: http.StatusBadRequest}, status: http.StatusUnauthorized, code: "auth_callback_failed"},
+		{name: "provider transport failure", err: &auth.SignInError{Reason: "provider_transport", HTTPStatus: http.StatusServiceUnavailable, Cause: syscall.ETIMEDOUT}, status: http.StatusServiceUnavailable, code: "provider_unavailable", cause: "network_timeout", wantCapture: true},
 		{name: "database failure", err: errors.Join(errors.New("upsert user and session"), storeErr), status: http.StatusServiceUnavailable, code: "database_busy", cause: "postgres_serialization", wantCapture: true},
-		{name: "impersonation policy rejection", err: auth.ErrWorkOSImpersonation, status: http.StatusUnauthorized, code: "auth_callback_failed"},
+		{name: "impersonation policy rejection", err: auth.ErrImpersonation, status: http.StatusUnauthorized, code: "auth_callback_failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store := &supportTestStore{}
@@ -48,7 +48,7 @@ func TestWorkOSCallbackFailureSeparatesRejectionProviderAndStoreErrors(t *testin
 			var logs strings.Builder
 			logger := slog.New(slog.NewTextHandler(&logs, nil))
 			handler := supportMiddleware(reports, logger, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				writeWorkOSCallbackFailure(w, r, tc.err)
+				writeSignInFailure(w, r, tc.err)
 			}))
 			request := httptest.NewRequest(http.MethodPost, "/v1/auth/workos/callback", nil)
 			response := httptest.NewRecorder()

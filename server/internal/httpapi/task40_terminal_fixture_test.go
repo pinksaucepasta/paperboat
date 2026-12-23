@@ -81,7 +81,7 @@ func TestTask40ServeTerminalSharing(t *testing.T) {
 	cfg := config.Default()
 	cfg.HTTP.PublicBaseURL = base
 	writer := audit.NewWriter(store)
-	accounts := auth.NewService(store, writer, testauth.FakeWorkOSVerifier{}, []string{secret}, false, dashboard)
+	accounts := auth.NewService(store, writer, testauth.FakeSignInVerifier{}, []string{secret}, false, dashboard)
 	cliAuth := auth.NewDeviceService(store, writer, cfg.CLIAuth, []string{secret})
 	cliAuth.ConfigureAuthorizationEncryptionKey("test-device-recovery-key")
 	machines := usermachines.New(store, writer, usermachines.Policy{}, nil)

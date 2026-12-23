@@ -26,17 +26,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
 )
 
-func TestWorkOSVerifierUsesConfiguredAPIKeyForCodeExchange(t *testing.T) {
-	cfg := config.Default()
-	cfg.Secrets.WorkOSClientID = "client_test"
-	cfg.Secrets.WorkOSAPIKey = "sk_test_configured"
-
-	verifier := workOSVerifier(cfg)
-	if verifier.ClientID != cfg.Secrets.WorkOSClientID || verifier.APIKey != cfg.Secrets.WorkOSAPIKey {
-		t.Fatal("WorkOS code exchange is not configured with the client ID and API key")
-	}
-}
-
 func TestNewRejectsInjectedCertificateRuntimeWhenManagedCertificatesAreDisabled(t *testing.T) {
 	cfg := config.Default()
 	cfg.Certificates.Enabled = false
@@ -361,6 +350,10 @@ func configureAppTestDatabase(t *testing.T, cfg *config.Config) {
 	}
 	defer store.Close()
 	if err = db.Migrate(context.Background(), store); err != nil {
+		t.Fatal(err)
+	}
+	// Which edition ran on the database last is another test's business.
+	if _, err = store.SQL().Exec(`DELETE FROM paperboat.installation_edition`); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -16,7 +16,7 @@ type fakeProviders struct {
 	scheduledCalls []string
 }
 
-func (f *fakeProviders) DeleteWorkOSUser(_ context.Context, subject string) error {
+func (f *fakeProviders) DeleteUser(_ context.Context, subject string) error {
 	f.workosCalls = append(f.workosCalls, subject)
 	return f.workosErr
 }
@@ -58,7 +58,7 @@ func (f *fixture) deletedAccount(name string) (u, subject string) {
 		f.t.Fatal(err)
 	}
 	f.exec(`DELETE FROM account_deletion_jobs WHERE user_id<>$1`, user.ID)
-	return user.ID, user.WorkOSSubject
+	return user.ID, user.ProviderSubject
 }
 
 func TestAccountDeletionOutboxRetriesWithoutBlockingDeletion(t *testing.T) {

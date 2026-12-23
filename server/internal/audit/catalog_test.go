@@ -51,7 +51,7 @@ var (
 // TestCatalogMatchesSource: every event type the server writes is in the catalog, and every one in the catalog is written.
 func TestCatalogMatchesSource(t *testing.T) {
 	named := map[string]bool{}
-	err := filepath.WalkDir("..", func(path string, d os.DirEntry, err error) error {
+	err := filepath.WalkDir("../..", func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || strings.HasSuffix(path, "_test.go") || strings.Contains(path, "dbsqlc") || strings.Contains(path, "perf") || filepath.Base(path) == "catalog.go" {
 			return err
 		}
