@@ -1,6 +1,10 @@
 package runtimeattachment
 
-import "time"
+import (
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/backoff"
+)
 
 // healthyRecheck bounds how long a healthy runtime carrier goes without asking the control plane
 // for its attachment. The admission poll ticks every second; checking that often while nothing is
@@ -32,7 +36,7 @@ func (p *roundPacer) due(now time.Time, lost bool) bool {
 // healthy records a round without error whose wanted carriers are all ready.
 func (p *roundPacer) healthy(now, expiresAt time.Time) {
 	p.unsettled = 0
-	p.next = now.Add(min(healthyRecheck, expiresAt.Sub(now)/2))
+	p.next = now.Add(backoff.Spread(min(healthyRecheck, expiresAt.Sub(now)/2)))
 }
 
 // unhealthy records any other round: the next one follows at retryAt, zero for the next tick.

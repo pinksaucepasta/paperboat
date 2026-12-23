@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 
@@ -452,8 +453,8 @@ func (s *Subscription) Wait(ctx context.Context, base time.Duration) bool {
 			return true
 		}
 	}
-	started := time.Now()
-	timer := time.NewTimer(base)
+	started, fallback := time.Now(), backoff.Spread(s.hub.fallback)
+	timer := time.NewTimer(min(base, fallback))
 	defer timer.Stop()
 	for {
 		select {
@@ -462,10 +463,10 @@ func (s *Subscription) Wait(ctx context.Context, base time.Duration) bool {
 		case <-s.wake:
 			return true
 		case <-timer.C:
-			if !s.hub.Healthy() || time.Since(started) >= s.hub.fallback {
+			if !s.hub.Healthy() || time.Since(started) >= fallback {
 				return true
 			}
-			timer.Reset(base)
+			timer.Reset(min(base, fallback-time.Since(started)))
 		}
 	}
 }
