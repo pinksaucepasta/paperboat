@@ -34,8 +34,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// The device's Paperboat Inbox: files received from machines, in the app's private storage (the laptop's is
-// ~/Paperboat/Inbox, cli/internal/inbox/inbox.go:543-549). Kotlin opens and shares them through a FileProvider.
+// The device's Paperboat Inbox: files received from machines, in the app's private storage until Kotlin
+// moves them to the phone's Downloads/Paperboat (SavedFiles.kt); a computer's go there at once (inbox.DefaultPath).
 // inboxDir is the current account's received files (Inbox/<slot>: the Android FileProvider shares Inbox/ and below).
 func (c *Core) inboxDir() string { return filepath.Join(c.dataDir, "Inbox", c.slot) }
 

@@ -26,9 +26,9 @@ Files already delivered stay where they are.`,
   pb inbox set ~/Inbox
   pb inbox set /srv/incoming --json`},
 	"pb inbox reset": {
-		Long: `Restore the default receiving directory, ~/Paperboat/Inbox, for future files. Files already
-delivered stay where they are, and the account's team request policy is unchanged. Use
-pb inbox set to choose another directory.`,
+		Long: `Restore the default receiving directory for future files: Paperboat in your Downloads folder,
+~/Paperboat/Inbox on a Mac. Files already delivered stay where they are, and the account's
+team request policy is unchanged. Use pb inbox set to choose another directory.`,
 		Example: `
   pb inbox reset`},
 	"pb inbox requests": {
