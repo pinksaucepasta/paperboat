@@ -590,7 +590,8 @@ for diagnostics. The response
 is `{data: {schema: "paperboat.runtime-carrier/v1", binding, attachment_generation,
 config_content_hash, edge_endpoints, hostname, route_kind, route_revision,
 expires_at, backup, edge_candidates, active_edge_node_id,
-active_edge_process_epoch}}` (plus `endpoints_served` and `tunnel_endpoints_served` when every
+active_edge_process_epoch}}` (plus `edge_address`, where the server verified that a workspace's own edge answers: it is dialed
+before the host of `edge_endpoints`, which TLS verifies; and `endpoints_served` and `tunnel_endpoints_served` when every
 edge of the attachment serves endpoint and tunnel routes on these carriers). `backup` is a second complete admission when a
 separate eligible failure domain exists. Candidates are bounded to 32 and
 carry probe addresses only; the carrier still authenticates its exact edge.

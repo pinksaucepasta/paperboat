@@ -56,6 +56,16 @@ LANGUAGE sql STABLE AS $$
 $$;
 -- +goose StatementEnd
 
+-- +goose StatementBegin
+-- The address machines dial a workspace's own edge at, '' for Paperboat's edges and while none is verified: its carrier host may be an
+-- old IP address or a name nobody updated, and its certificate stays for that host.
+CREATE FUNCTION paperboat.own_edge_address_v1(wanted_node text) RETURNS text LANGUAGE sql STABLE AS $$
+SELECT coalesce((SELECT coalesce(host(n.public_ingress_ipv4),host(n.public_ingress_ipv6)) FROM paperboat.control_tunnel_nodes n
+ JOIN paperboat.selfhost_installations i ON i.node_id=n.id AND i.state='active' AND i.scope_kind<>'global'
+ WHERE n.id=wanted_node AND n.public_ingress_verified_at IS NOT NULL LIMIT 1),'')
+$$;
+-- +goose StatementEnd
+
 -- +goose Down
 -- Forward only (zero users).
 SELECT 1;

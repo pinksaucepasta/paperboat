@@ -154,15 +154,18 @@ type Binding struct {
 	MachineIdentityThumbprint            string `json:"machine_identity_thumbprint"`
 }
 type Admission struct {
-	Schema               string    `json:"schema"`
-	Binding              Binding   `json:"binding"`
-	AttachmentGeneration uint64    `json:"attachment_generation"`
-	ConfigContentHash    string    `json:"config_content_hash"`
-	EdgeEndpoints        []string  `json:"edge_endpoints"`
-	Hostname             string    `json:"hostname"`
-	RouteKind            string    `json:"route_kind"`
-	RouteRevision        uint64    `json:"route_revision"`
-	ExpiresAt            time.Time `json:"expires_at"`
+	Schema               string   `json:"schema"`
+	Binding              Binding  `json:"binding"`
+	AttachmentGeneration uint64   `json:"attachment_generation"`
+	ConfigContentHash    string   `json:"config_content_hash"`
+	EdgeEndpoints        []string `json:"edge_endpoints"`
+	// EdgeAddress is where the server verified a workspace's own edge answers: dialed before the host of EdgeEndpoints, which TLS
+	// still verifies (as peernetwork.RegionalNode does for relays). Empty for Paperboat's edges.
+	EdgeAddress   string    `json:"edge_address,omitempty"`
+	Hostname      string    `json:"hostname"`
+	RouteKind     string    `json:"route_kind"`
+	RouteRevision uint64    `json:"route_revision"`
+	ExpiresAt     time.Time `json:"expires_at"`
 	// Endpoint routes (PLAN 3a) ride on the agent's runtime carrier: same Binding identity, their
 	// own route id, hostname and kind (EndpointPublicRouteKind or EndpointRestrictedRouteKind).
 	EndpointID string `json:"endpoint_id,omitempty"`

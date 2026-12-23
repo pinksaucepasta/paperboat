@@ -3,12 +3,14 @@ package selfhost
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"errors"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -37,6 +39,7 @@ type verifiedEdge struct {
 	id, node, host, epoch, v4, v6, reported string
 	pin, runtimeHash                        []byte
 	failed                                  bool
+	relayPort                               int // the TCP port of a relay, 0 for an edge
 }
 
 func (e verifiedEdge) moved() bool {
@@ -47,16 +50,20 @@ func (e verifiedEdge) moved() bool {
 // server's address changes without anybody telling Paperboat. The address a heartbeat comes from is only a hint, since an edge can
 // report through a proxy, over IPv6 or by a second line: it replaces an address that no longer answers, and only when the edge proves
 // there that it is the same node. An edge no address of which answers is marked (public_ingress_failed_at), not withdrawn: a mistake of
-// this server's own network must not take a customer's websites down. Run by the worker leader only.
+// this server's own network must not take a customer's websites down. Machines dial the address too (own_edge_address_v1).
+//
+// Their own relays are kept the same way, since machines dial a relay at its verified address (peernetwork.RegionalNode); one with none
+// is dialed by name. Run by the worker leader only.
 //
 // Prior art: pangolin (server/routers/gerbil/createExitNode.ts), headscale's embedded relay (hscontrol/derp/server) and netbird's
 // relay publish the address their operator configured and notice no change; netbird keeps the address a peer connects from as
 // information only (management/server/peer/peer.go ConnectionIP).
 func (s *Service) RecheckIngress(ctx context.Context) error {
 	rows, err := s.database.Pool().Query(ctx, `SELECT i.id,n.id,n.endpoint_host,n.process_epoch,coalesce(host(n.public_ingress_ipv4),''),coalesce(host(n.public_ingress_ipv6),''),
- coalesce(n.observation->>'reported_ip',''),n.tls_spki_sha256,i.runtime_hash,n.public_ingress_failed_at IS NOT NULL
+ coalesce(n.observation->>'reported_ip',''),n.tls_spki_sha256,i.runtime_hash,n.public_ingress_failed_at IS NOT NULL,
+ CASE WHEN i.capability='relay' THEN coalesce(n.endpoint_tcp_port,0) ELSE 0 END
  FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
- WHERE i.state='active' AND i.claim_complete AND i.capability='tunnel' AND i.scope_kind<>'global' AND n.public_ingress_verified_at IS NOT NULL AND `+nodeLiveSQL+` ORDER BY i.id`)
+ WHERE i.state='active' AND i.claim_complete AND i.scope_kind<>'global' AND (i.capability='relay' OR n.public_ingress_verified_at IS NOT NULL) AND `+nodeLiveSQL+` ORDER BY i.id`)
 	if err != nil {
 		return err
 	}
@@ -66,7 +73,7 @@ func (s *Service) RecheckIngress(ctx context.Context) error {
 	var due []verifiedEdge
 	for rows.Next() {
 		var e verifiedEdge
-		if err := rows.Scan(&e.id, &e.node, &e.host, &e.epoch, &e.v4, &e.v6, &e.reported, &e.pin, &e.runtimeHash, &e.failed); err != nil {
+		if err := rows.Scan(&e.id, &e.node, &e.host, &e.epoch, &e.v4, &e.v6, &e.reported, &e.pin, &e.runtimeHash, &e.failed, &e.relayPort); err != nil {
 			return err
 		}
 		check := s.ingressChecks[e.id]
@@ -129,6 +136,9 @@ func (s *Service) recheckEdge(ctx context.Context, e verifiedEdge, last ingressC
 			v6 = e.v6
 		}
 	}
+	if e.relayPort != 0 {
+		failed = false // machines look its name up again
+	}
 	if failed {
 		v4, v6 = e.v4, e.v6 // tried again until one answers
 	}
@@ -137,8 +147,8 @@ func (s *Service) recheckEdge(ctx context.Context, e verifiedEdge, last ingressC
 	}
 	// Fenced on all that was probed: an edge that changed meanwhile is looked at again on the next pass.
 	tag, err := s.database.Pool().Exec(ctx, `UPDATE paperboat.control_tunnel_nodes n SET public_ingress_ipv4=NULLIF($5,'')::inet,public_ingress_ipv6=NULLIF($6,'')::inet,
- public_ingress_verified_at=CASE WHEN $7 THEN n.public_ingress_verified_at ELSE now() END,public_ingress_failed_at=CASE WHEN $7 THEN now() END
- WHERE n.id=$1 AND n.process_epoch=$2 AND n.endpoint_host=$3 AND n.public_ingress_verified_at IS NOT NULL
+ public_ingress_verified_at=CASE WHEN $7 THEN n.public_ingress_verified_at WHEN $5||$6<>'' THEN now() END,public_ingress_failed_at=CASE WHEN $7 THEN now() END
+ WHERE n.id=$1 AND n.process_epoch=$2 AND n.endpoint_host=$3
  AND coalesce(host(n.public_ingress_ipv4),'')=$8 AND coalesce(host(n.public_ingress_ipv6),'')=$9
  AND EXISTS(SELECT 1 FROM paperboat.selfhost_installations i WHERE i.id=$4 AND i.node_id=n.id AND i.state='active' AND i.runtime_hash=$10)`,
 		e.node, e.epoch, e.host, e.id, v4, v6, failed, e.v4, e.v6, e.runtimeHash)
@@ -199,6 +209,17 @@ func (s *Service) answersAt(ctx context.Context, e verifiedEdge, credential stri
 	}
 	if len(e.pin) != sha256.Size {
 		return false
+	}
+	if e.relayPort != 0 { // it answers no challenge, but only the machine it was enrolled on has its TLS key
+		dialer := tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: PinnedTransport(e.pin, "").TLSClientConfig}
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(ip.String(), strconv.Itoa(e.relayPort)))
+		if err != nil {
+			return false
+		}
+		_ = conn.Close()
+		return true
 	}
 	_, _, err := probeAddresses(ctx, e.host, []netip.Addr{ip}, e.node, credential, false, s.ingressIP, func(ip netip.Addr) *http.Transport { return pinnedIngressTransport(e.pin, ip) })
 	return err == nil

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/netip"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -76,11 +77,16 @@ func TestOwnEdgeAddressFollowsItsServerOnPostgres(t *testing.T) {
 		}
 		var got string
 		if err := store.SQL().QueryRowContext(t.Context(), `SELECT concat_ws(' ',host(public_ingress_ipv4),host(public_ingress_ipv6),CASE WHEN public_ingress_failed_at IS NOT NULL THEN 'failed' END)
- FROM paperboat.control_tunnel_nodes WHERE id=$1 AND public_ingress_verified_at IS NOT NULL`, edge.NodeID).Scan(&got); err != nil {
+ FROM paperboat.control_tunnel_nodes WHERE id=$1 AND (public_ingress_verified_at IS NOT NULL)=(coalesce(public_ingress_ipv4,public_ingress_ipv6) IS NOT NULL)`, edge.NodeID).Scan(&got); err != nil {
 			t.Fatal(err)
 		}
 		if got != want || probed != wantProbes {
 			t.Fatalf("%s: %d probes and %q, want %d and %q", what, probed, got, wantProbes, want)
+		}
+		// pbh doctor, on the server itself, says the same as the region.
+		doctor, err := service.RuntimeReadiness(t.Context(), edge.RuntimeCredential, time.Minute)
+		if reachable := got != "" && !strings.HasSuffix(got, "failed"); err != nil || (doctor.PublicIngressVerifiedAt != nil) != reachable {
+			t.Fatalf("%s: pbh doctor has the address checked at %v (%v), the region has %q", what, doctor.PublicIngressVerifiedAt, err, got)
 		}
 	}
 	const tick = 15 * time.Second
@@ -123,4 +129,20 @@ func TestOwnEdgeAddressFollowsItsServerOnPostgres(t *testing.T) {
 	set(old, old6)
 	reports(next6)
 	pass("its IPv6 address changed", ingressRecheckEvery, 3, old+" "+next6)
+
+	// Its relay is dialed by name until an address is verified, and again once none answers.
+	edge = scopedInstallationFixture(t, store, key, owner, "relay")
+	exec(`UPDATE paperboat.control_tunnel_nodes SET endpoint_host='relay.invalid',endpoint_tcp_port=8443,state='ready',ready=true,last_heartbeat_at=now()+interval '10 minutes',public_ingress_ipv4=NULL,public_ingress_ipv6=NULL,public_ingress_verified_at=NULL WHERE id=$1`, edge.NodeID)
+	answers = map[string]bool{}
+	reports(old)
+	pass("a relay that does not answer", 0, 1, "")
+	answers[old] = true
+	pass("a relay that answers", ingressRecheckEvery, 1, old)
+	answers = map[string]bool{next: true}
+	reports(next)
+	pass("a relay that moved", time.Minute, 2, next)
+	answers = map[string]bool{}
+	pass("a relay, one failure", ingressRecheckEvery, 1, next)
+	pass("a relay, two failures", time.Minute, 1, next)
+	pass("a relay that answers nowhere", time.Minute, 1, "")
 }

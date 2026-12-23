@@ -7942,6 +7942,10 @@
               "type": "string"
             }
           },
+          "edge_address": {
+            "type": "string",
+            "description": "Where the server verified that a workspace's own edge answers; dialed before the host of edge_endpoints, which TLS verifies. Absent for Paperboat's edges."
+          },
           "edge_carrier_server_spki_sha256": {
             "type": "string",
             "pattern": "^sha256:[0-9a-f]{64}$"
