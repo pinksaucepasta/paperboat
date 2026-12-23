@@ -25,6 +25,9 @@ const (
 	TopicTunnels       = "tunnels"
 	TopicConfig        = "config"
 	TopicInventory     = "inventory"
+	// TopicPresence moves when a machine the account lists comes online or goes offline. It is apart from TopicInventory,
+	// so that a daemon can answer it at its own pace: a big team's machines come and go all day (migration 137).
+	TopicPresence = "presence"
 	// TopicMachineServices moves when a machine's published service snapshot (ports) changes. It used to
 	// move the inventory topic, which made every daemon of the account re-list its machines.
 	TopicMachineServices = "machine_services"
@@ -56,7 +59,7 @@ const (
 	TopicEdges = "edges"
 )
 
-var topics = []string{TopicMachineAccess, TopicPeerNetwork, TopicPreviews, TopicTunnels, TopicConfig, TopicInventory, TopicMachineServices, TopicPrivateRoutes, TopicRecordingPolicy, TopicRecipe, TopicStoredFiles, TopicTeamInbox, TopicLANRequests, TopicEdges}
+var topics = []string{TopicMachineAccess, TopicPeerNetwork, TopicPreviews, TopicTunnels, TopicConfig, TopicInventory, TopicMachineServices, TopicPrivateRoutes, TopicRecordingPolicy, TopicRecipe, TopicStoredFiles, TopicTeamInbox, TopicLANRequests, TopicEdges, TopicPresence}
 
 // ValidTopic reports whether name is a topic a host may wait on.
 func ValidTopic(name string) bool { return slices.Contains(topics, name) }
@@ -123,6 +126,12 @@ func PublishAudience(ctx context.Context, tx Execer, machineIDs []string, topic 
 		return ErrInvalid
 	}
 	_, err := tx.Exec(ctx, `SELECT paperboat.publish_machine_topic($1::text[], $2), paperboat.publish_account_topic(paperboat.machines_audience_accounts($1::text[]), $2)`, machineIDs, topic)
+	return err
+}
+
+// PublishPresence moves TopicPresence for every account that sees one of the machines.
+func PublishPresence(ctx context.Context, tx Execer, machineIDs []string) error {
+	_, err := tx.Exec(ctx, `SELECT paperboat.publish_account_topic(paperboat.machines_audience_accounts($1::text[]), $2)`, machineIDs, TopicPresence)
 	return err
 }
 
@@ -403,7 +412,7 @@ func (h *Hub) Wait(ctx context.Context, machineID string, known map[string]int64
 
 // accountTopics are the topics a signed-in account (the phone app) may wait on: what its screens list. A topic that
 // only a host consumes (config, peer_network, recipe, recording_policy) is not offered.
-var accountTopics = []string{TopicInventory, TopicMachineServices, TopicMachineAccess, TopicPreviews, TopicPreviewRoutes, TopicPrivateRoutes, TopicTunnels, TopicStoredFiles, TopicTeamInbox}
+var accountTopics = []string{TopicInventory, TopicMachineServices, TopicMachineAccess, TopicPreviews, TopicPreviewRoutes, TopicPrivateRoutes, TopicTunnels, TopicStoredFiles, TopicTeamInbox, TopicPresence}
 
 // ValidAccountTopic reports whether name is a topic an account may wait on (WaitAccount).
 func ValidAccountTopic(name string) bool { return slices.Contains(accountTopics, name) }

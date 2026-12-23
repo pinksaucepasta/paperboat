@@ -150,9 +150,14 @@ func (r *RuntimeRepository) RecordRuntimeObservation(ctx context.Context, observ
 			}
 		}
 		refresh := r.presenceRefresh.Seconds()
-		eligible, err := tx.Queries().MarkUserMachineOnlineFromHelper(ctx, dbsqlc.MarkUserMachineOnlineFromHelperParams{ID: observation.MachineID, EnvironmentID: observation.EnvironmentID, ObservedCapabilities: observation.Capabilities, ReporterVersion: observation.ReporterVersion, ReporterSha256: observation.ReporterSHA256, ReporterProtocolVersion: reportedVersion(observation.ProtocolVersion), ReporterCapabilityVersion: reportedVersion(observation.CapabilityVersion), PresenceRefreshSeconds: refresh})
-		if err != nil || !eligible {
+		present, err := tx.Queries().MarkUserMachineOnlineFromHelper(ctx, dbsqlc.MarkUserMachineOnlineFromHelperParams{ID: observation.MachineID, EnvironmentID: observation.EnvironmentID, ObservedCapabilities: observation.Capabilities, ReporterVersion: observation.ReporterVersion, ReporterSha256: observation.ReporterSHA256, ReporterProtocolVersion: reportedVersion(observation.ProtocolVersion), ReporterCapabilityVersion: reportedVersion(observation.CapabilityVersion), PresenceRefreshSeconds: refresh})
+		if err != nil || !present.Eligible {
 			return err
+		}
+		if present.CameOnline {
+			if err = machineevents.PublishPresence(ctx, tx, []string{observation.MachineID}); err != nil {
+				return err
+			}
 		}
 		if _, err = tx.Queries().MarkPairingInstallationReady(ctx, sql.NullString{String: observation.MachineID, Valid: true}); err != nil {
 			return err

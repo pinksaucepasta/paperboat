@@ -2878,6 +2878,13 @@ type ServiceAddressCounter struct {
 	Last      int32
 }
 
+type ServingEdge struct {
+	ScopeKind  string
+	ScopeID    string
+	Processes  string
+	Generation int64
+}
+
 type Session struct {
 	ID                           string
 	UserID                       string

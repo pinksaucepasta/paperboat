@@ -61,6 +61,8 @@ const (
 	// TopicLANRequests moves when the server queues LAN work for this machine: a discovery, a Wake-on-LAN or a
 	// common-port check of a published host (GET /v1/runtime-lan-requests).
 	TopicLANRequests Topic = "lan_requests"
+	// TopicPresence moves when a machine this account lists comes online or goes offline.
+	TopicPresence Topic = "presence"
 	// TopicEdges moves when Paperboat's edges changed: one started, came back or left. Every machine hears it.
 	TopicEdges Topic = "edges"
 )

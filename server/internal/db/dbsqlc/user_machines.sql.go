@@ -4978,7 +4978,8 @@ WITH present AS (
   FROM due d WHERE m.id = d.machine_id
   RETURNING m.id
 )
-SELECT EXISTS(SELECT 1 FROM present)::boolean AS eligible
+SELECT EXISTS(SELECT 1 FROM present)::boolean AS eligible,
+  EXISTS(SELECT 1 FROM present WHERE prior_state <> 'online' OR NOT prior_online)::boolean AS came_online
 `
 
 type MarkUserMachineOnlineFromHelperParams struct {
@@ -4992,12 +4993,17 @@ type MarkUserMachineOnlineFromHelperParams struct {
 	PresenceRefreshSeconds    float64
 }
 
+type MarkUserMachineOnlineFromHelperRow struct {
+	Eligible   bool
+	CameOnline bool
+}
+
 // A heartbeat writes the row only when presence or capabilities change, or to refresh last_seen_at once it is
 // older than presence_refresh_seconds (half the offline cutoff); an unchanged heartbeat writes nothing. A new
 // reporter_version, reporter_sha256, protocol or capability version is written too (an observation without one, or
 // with 0, keeps the last value). A last_seen_at-only refresh keeps version and updated_at: nothing a client reads
 // changed.
-func (q *Queries) MarkUserMachineOnlineFromHelper(ctx context.Context, arg MarkUserMachineOnlineFromHelperParams) (bool, error) {
+func (q *Queries) MarkUserMachineOnlineFromHelper(ctx context.Context, arg MarkUserMachineOnlineFromHelperParams) (MarkUserMachineOnlineFromHelperRow, error) {
 	row := q.db.QueryRow(ctx, markUserMachineOnlineFromHelper,
 		arg.ObservedCapabilities,
 		arg.ReporterVersion,
@@ -5008,9 +5014,9 @@ func (q *Queries) MarkUserMachineOnlineFromHelper(ctx context.Context, arg MarkU
 		arg.EnvironmentID,
 		arg.PresenceRefreshSeconds,
 	)
-	var eligible bool
-	err := row.Scan(&eligible)
-	return eligible, err
+	var i MarkUserMachineOnlineFromHelperRow
+	err := row.Scan(&i.Eligible, &i.CameOnline)
+	return i, err
 }
 
 const markUserMachineTerminalSessionOperationApplied = `-- name: MarkUserMachineTerminalSessionOperationApplied :exec

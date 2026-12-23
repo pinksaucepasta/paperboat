@@ -46,9 +46,8 @@ const (
 
 // How often an unchanged machine asks although nothing told it to: its worker and its signed-in daemon.
 const (
-	capacityHourly       = time.Hour        // machineevents.DefaultFallbackInterval, runtimeObservationHeartbeat, healthyRecheck in cli
-	capacityNetwork      = 20 * time.Minute // peertransport/tailnet IdleRefresh
-	capacityMachinesList = 5 * time.Minute  // localdaemon defaultEventFallback
+	capacityHourly  = time.Hour        // machineevents.DefaultFallbackInterval, runtimeObservationHeartbeat, healthyRecheck in cli
+	capacityNetwork = 20 * time.Minute // peertransport/tailnet IdleRefresh
 )
 
 type capacityCall struct {
@@ -175,6 +174,7 @@ func (c *capacity) hourly(ctx context.Context, m fleetMachine) {
 	c.machine(ctx, m, "stored-transfers", http.MethodGet, "/v1/machine/stored-transfers", nil)
 	c.machine(ctx, m, "lan-requests", http.MethodGet, "/v1/runtime-lan-requests", nil)
 	c.services(ctx, m)
+	c.machines(ctx, m)
 }
 
 func (c *capacity) tunnels(ctx context.Context, m fleetMachine) {
@@ -210,7 +210,7 @@ func (c *capacity) told(ctx context.Context, m fleetMachine, topics map[string]i
 	if moved("peer_network") {
 		c.network(ctx, m)
 	}
-	if moved("inventory", "machine_access") {
+	if moved("inventory", "machine_access", "presence") {
 		c.machines(ctx, m)
 	}
 	if moved("machine_services") {
@@ -224,7 +224,7 @@ func (c *capacity) told(ctx context.Context, m fleetMachine, topics map[string]i
 
 func (c *capacity) hold(ctx context.Context, index int, m fleetMachine) {
 	topics := map[string]int64{}
-	for _, name := range []string{"machine_access", "peer_network", "previews", "tunnels", "config", "inventory", "private_routes", "machine_services", "recording_policy", "stored_files", "team_inbox", "lan_requests", "edges"} {
+	for _, name := range []string{"machine_access", "peer_network", "previews", "tunnels", "config", "inventory", "private_routes", "machine_services", "recording_policy", "stored_files", "team_inbox", "lan_requests", "edges", "presence"} {
 		topics[name] = 0
 	}
 	delay, settled := time.Duration(0), false
@@ -490,12 +490,8 @@ func TestCapacityRun(t *testing.T) {
 			}
 		})
 		wg.Go(func() {
-			for sleepFor(ctx, rand.N(capacityMachinesList)); ctx.Err() == nil; sleepFor(ctx, backoff.Spread(capacityMachinesList)) {
-				c.machines(ctx, m)
-			}
-		})
-		wg.Go(func() {
-			for wait := rand.N(5 * time.Minute); ctx.Err() == nil; { // half of a first admission's ten minutes
+			// The one that follows a first admission after five minutes is left out: this is a fleet that is up.
+			for wait := rand.N(capacityHourly); ctx.Err() == nil; {
 				sleepFor(ctx, wait)
 				wait = c.attach(ctx, m)
 			}

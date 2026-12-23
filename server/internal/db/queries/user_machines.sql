@@ -659,7 +659,8 @@ WITH present AS (
   FROM due d WHERE m.id = d.machine_id
   RETURNING m.id
 )
-SELECT EXISTS(SELECT 1 FROM present)::boolean AS eligible;
+SELECT EXISTS(SELECT 1 FROM present)::boolean AS eligible,
+  EXISTS(SELECT 1 FROM present WHERE prior_state <> 'online' OR NOT prior_online)::boolean AS came_online;
 
 -- name: TouchUserMachinesPresence :many
 -- The held machine-events wait is an idle machine's presence signal: it refreshes last_seen_at of the machines that

@@ -984,6 +984,9 @@ func (s *Service) sweepStaleMachines(ctx context.Context) error {
 		if err != nil || len(swept) == 0 {
 			return err
 		}
+		if err = machineevents.PublishPresence(ctx, tx, swept); err != nil {
+			return err
+		}
 		return machineevents.Publish(ctx, tx, swept, machineevents.TopicConfig)
 	})
 	if err == nil && len(swept) > 0 {

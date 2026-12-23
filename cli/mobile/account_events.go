@@ -36,6 +36,7 @@ const (
 // lists when it comes to the foreground; upgrade when the server's wait follows team machines.
 var topicKinds = map[string][]string{
 	"inventory":        {"machines", "terminals"},
+	"presence":         {"machines"},
 	"machine_services": {"machines"},
 	"machine_access":   {"machines", "terminals"},
 	"previews":         {"previews"},

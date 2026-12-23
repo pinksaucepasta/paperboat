@@ -83,6 +83,29 @@ func TestSweptMachineWithAHeldWaitComesBackPostgres(t *testing.T) {
 	if got := generation(); got != known+1 {
 		t.Fatalf("config generation %d, want one move to %d", got, known+1)
 	}
+	// Coming and going moves the account's presence topic once each; a machine that only says it is still there does not.
+	presence := func() (moves int) {
+		t.Helper()
+		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.account_topic_bumps b JOIN paperboat.user_machines m ON m.user_id=b.account_id WHERE m.id=$1 AND b.topic=$2`, f.machine, machineevents.TopicPresence).Scan(&moves); err != nil {
+			t.Fatal(err)
+		}
+		return moves
+	}
+	before := presence()
+	observe()
+	observe()
+	if got := presence() - before; got != 1 {
+		t.Fatalf("coming online moved presence %d times, want once", got)
+	}
+	if _, err := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.user_machines SET last_seen_at=now()-interval '91 seconds' WHERE id=$1`, f.machine); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.sweepStaleMachines(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := presence() - before; got != 2 {
+		t.Fatalf("coming and going moved presence %d times, want 2", got)
+	}
 }
 
 // A touch that meets a locked row reports it, so the flush repeats it instead of leaving it to the next wait.

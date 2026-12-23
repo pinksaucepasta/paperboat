@@ -32,7 +32,7 @@ CREATE OR REPLACE VIEW paperboat.preview_routes AS
         END AS state,
     true AS edge_ready,
     p.ready_at IS NOT NULL AS origin_ready,
-    LEAST(ra.expires_at, now() + '00:10:00'::interval) AS expires_at,
+    LEAST(ra.expires_at, now() + '00:10:00'::interval)::timestamptz AS expires_at,
     true AS endpoint
    FROM paperboat.endpoint_edge_assignments x
      JOIN paperboat.endpoint_routes r ON r.id = x.route_id
