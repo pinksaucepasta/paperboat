@@ -847,6 +847,7 @@ func New(opts Options) (*App, error) {
 			ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, AdminOrigin: opts.Config.HTTP.AdminOrigin, HTTP: signin.ProviderClient()}
 		operatorAuthService.Changed = signIn.OperatorChangedTx
 		teamService.UseLinks()
+		apiTokens.UseOwnAccounts()
 		parts.Features = append(parts.Features, serverfeature.OwnAccounts)
 	}
 	breakGlass, err := breakglass.New(breakglass.Config{
