@@ -130,15 +130,15 @@ class Chain:
         self.state.pop("deploy_exit", None)
         if self.git("rev-parse", "HEAD") != sha:  # the deploy's own code (migration_check.py, gated-deploy.py) must be the release commit's
             raise Refused(f"this checkout is not at the release commit {sha}: git checkout --detach {sha}, then run this command again")
-        images = {kind: f"ghcr.io/{self.repo.lower()}/{kind}:{v}" for kind in ("server", "relay", "edge")}
+        images = {kind: f"ghcr.io/{self.repo.lower()}/{kind}:{v}" for kind in ("server-ee", "relay", "edge")}
         host = self.c["server_host"]
         self.run_(["ssh", "-o", "BatchMode=yes", host, "docker logout ghcr.io"], None, 60)  # a login an interrupted run left behind
-        # The server image is private: the server host pulls it with this host's GitHub login for the length of the deploy.
+        # The server-ee image is private: the server host pulls it with this host's GitHub login for the length of the deploy.
         user = self.gh("api", "user", "-q", ".login")
         token = self.gh("auth", "token")
         self.out(["ssh", "-o", "BatchMode=yes", host, f"docker login ghcr.io -u {shlex.quote(user)} --password-stdin"], "the registry login on the server host", input=token + "\n")
         try:
-            code = self.deploy(dict(commit=sha, server_image=images["server"], relay_image=images["relay"], edge_image=images["edge"]))
+            code = self.deploy(dict(commit=sha, server_image=images["server-ee"], relay_image=images["relay"], edge_image=images["edge"]))
         finally:
             self.run_(["ssh", "-o", "BatchMode=yes", host, "docker logout ghcr.io"], None, 60)
         if code != 0:

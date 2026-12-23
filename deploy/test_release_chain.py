@@ -79,7 +79,7 @@ class ReleaseChain(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             code = chain(fake, lambda args: deployed.append(args) or 0, d).go()
             self.assertEqual(code, 0)
-            self.assertEqual(deployed[0]["server_image"], f"ghcr.io/org/repo/server:{V}")
+            self.assertEqual(deployed[0]["server_image"], f"ghcr.io/org/repo/server-ee:{V}")
             self.assertEqual(deployed[0]["commit"], SHA)
             text = "\n".join(fake.calls)
             order = [text.index(x) for x in ("check-runs", f"tag -a {V}", f"push origin refs/tags/{V}", f"release edit {V}", "channel=next", "docker login", "check_fleet_deployed.py", "channel=stable")]

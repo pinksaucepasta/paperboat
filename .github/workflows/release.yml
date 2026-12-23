@@ -160,8 +160,8 @@ jobs:
                       'Build and natively qualify Windows arm64 executable',
                       'Build macOS arm64 executable',
                       'Sign the Android APK with the release key',
-                      'Service images server', 'Service images relay', 'Service images edge',
-                      'Server, relay and edge images pull without credentials',
+                      'Service images server', 'Service images server-ee', 'Service images relay', 'Service images edge',
+                      'Public service images pull without credentials',
                       "Require the commit's CI to be green (already run, not re-run)",
                       'Release rehearsal (tools/circle-test.sh release)', 'Skew check (tools/circle-test.sh skew)',
                       'Create the draft release from the qualified products'}
@@ -1602,7 +1602,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # server is the public core; server-ee is our hosted service's, a private package. The public
+          # server image carries no Sentry project of ours.
           - service: server
+            edition: core
+            context: .
+            dockerfile: server/deploy/Dockerfile
+          - service: server-ee
+            edition: ee
             sentry_variable: SENTRY_DSN_SERVER
             context: .
             dockerfile: server/deploy/Dockerfile
@@ -1650,6 +1657,7 @@ jobs:
           push: true
           tags: ghcr.io/${{ github.repository }}/${{ matrix.service }}:${{ inputs.release_tag || github.ref_name }}
           build-args: |
+            PAPERBOAT_EDITION=${{ matrix.edition }}
             PAPERBOAT_VERSION=${{ inputs.release_tag || github.ref_name }}
             PAPERBOAT_COMMIT=${{ steps.source.outputs.sha }}
             PAPERBOAT_SENTRY_DSN=${{ vars[matrix.sentry_variable] }}
@@ -1675,7 +1683,7 @@ jobs:
           retention-days: 30
 
   service-containers-public:
-    name: Server, relay and edge images pull without credentials
+    name: Public service images pull without credentials
     needs: [release-authority, service-containers]
     # skipped: a dispatched rerun does not rebuild the images the tag push already published.
     if: ${{ !cancelled() && needs.release-authority.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.service-containers.result) }}
@@ -1689,7 +1697,7 @@ jobs:
     env:
       RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
     steps:
-      # No docker login in this job: self-hosters and Paperboat nodes pull anonymously.
+      # No docker login in this job: self-hosters and Paperboat nodes pull anonymously. server-ee is private and not here.
       - shell: bash
         run: |
           set -uo pipefail
@@ -1718,6 +1726,7 @@ jobs:
     permissions:
       contents: write
       actions: read
+      packages: read
     env:
       RELEASE_URL: ${{ vars.PAPERBOAT_DEFAULT_RELEASE_URL }}
       RELEASE_HOST: ${{ vars.PAPERBOAT_RELEASE_HOST }}
@@ -1764,11 +1773,17 @@ jobs:
           pattern: paperboat-image-digest-*
           path: ${{ runner.temp }}/image-digests
           merge-multiple: true
+      # server-ee is a private package: its platform list needs a login.
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: List the images the tag run built, by digest, each for amd64 and arm64
         shell: bash
         run: |
           set -euo pipefail
-          for service in server relay edge; do
+          for service in server server-ee relay edge; do
             digest=$(cat "$RUNNER_TEMP/image-digests/$service.digest")
             [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
             docker buildx imagetools inspect "ghcr.io/$GITHUB_REPOSITORY/$service@$digest" --raw > "$RUNNER_TEMP/$service.json"

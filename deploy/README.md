@@ -102,7 +102,9 @@ through `go.work`), taken from the commit being deployed.
 context from `deploy/main_commit.py archive <commit>`: it fetches main, refuses (exit 1, no output) any commit
 `git merge-base --is-ancestor <sha> origin/main` does not accept, and writes the context. Never feed `docker build` from a
 checkout or from `git archive` directly. The sha is the image's `org.opencontainers.image.revision` label and
-`--version` prints it (`paperboat-edge <version> (revision <sha>)`).
+`--version` prints it (`paperboat-edge <version> (revision <sha>)`). The server image also needs
+`--build-arg PAPERBOAT_EDITION=core` (the public `server` image) or `ee` (the private `server-ee` image the hosted service
+runs: a core server refuses its database).
 
 ```sh
 C=$(python3 deploy/main_commit.py check <commit>) || exit 1
@@ -202,7 +204,7 @@ GitHub runs for hours; no GitHub job waits for it or connects to our hosts. Phas
 
 1. **ci**: main's HEAD must have a fully green `CI` check (macOS, Windows, every CircleCI job); it is waited for (60 min at most) and a red one refuses (exit 3). Nothing is tagged before.
 2. **tag**: the annotated tag `<version>` on HEAD, pushed. The tag's Release workflow runs in parallel the five platform builds
-   (kept as artifacts for 30 days), the server/relay/edge images (ghcr), `ci-gate` (reads the commit's CI verdict; nothing is
+   (kept as artifacts for 30 days), the server/server-ee/relay/edge images (ghcr), `ci-gate` (reads the commit's CI verdict; nothing is
    re-run), `rehearsal` (`tools/circle-test.sh release`, status `paperboat/release-rehearsal`) and `skew` (`tools/circle-test.sh
    skew`: the previous release's pb/edge/relay/pbh and server against this commit, client and schema skew, on a CircleCI machine
    with Docker and PostgreSQL; status `paperboat/skew-check`; both skipped when already green, skew skipped with the repository
@@ -210,7 +212,7 @@ GitHub runs for hours; no GitHub job waits for it or connects to our hosts. Phas
    (qualified bytes, signed SHA256SUMS, file schemas). The run ends; nothing is public.
 3. **build**: release.py polls that run until it ends and requires it green.
 4. **deploy**: the steps below with the run's images (ghcr, by tag) and `pb-linux-*` artifacts; the server host pulls the private
-   server image with oracle's GitHub login for the length of the deploy. Red: that step is rolled back, the draft stays unpublished,
+   `server-ee` image with oracle's GitHub login for the length of the deploy. Red: that step is rolled back, the draft stays unpublished,
    exit 1/2/3.
 5. **fleet**: `tools/check_fleet_deployed.py`: the public version endpoints (server `/v1/server-version`, each region's edge
    `/version` on its infrastructure host and relay `/version` on the WSS port, console `/api/version`; the repository variable
@@ -323,7 +325,7 @@ upgrades cannot switch traffic together even if this file is ignored.
 V=2026.10.22.N                                   # next free tag: docker images paperboat-server
 C=$(python3 deploy/main_commit.py check origin/main) || exit 1   # the commit you deploy, on origin/main
 D=$(mktemp -d); python3 <your clone>/deploy/main_commit.py archive $C | tar x -C $D
-docker build --build-arg PAPERBOAT_VERSION=$V --build-arg PAPERBOAT_COMMIT=$C \
+docker build --build-arg PAPERBOAT_EDITION=ee --build-arg PAPERBOAT_VERSION=$V --build-arg PAPERBOAT_COMMIT=$C \
   -t paperboat-server:$V -f $D/server/deploy/Dockerfile $D        # or copy the archive to deployment-host first
 # new migration? rehearse it first in the isolated test PostgreSQL (goose up on build-host's pb-test-pg)
 sudo cat /var/lib/paperboat-selfhost/server.json  # PREVIOUS image (images.server): note it

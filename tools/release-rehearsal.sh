@@ -26,7 +26,7 @@ domain=rehearsal.test api=api.rehearsal.test pbh_state=/var/lib/paperboat-selfho
 proxy_image="caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7" # release.yml's pinned Caddy
 
 step "images (server from $commit) and pbh"
-build_server() { docker build -q -t "$1" --build-arg PAPERBOAT_VERSION="$2" --build-arg PAPERBOAT_COMMIT="$commit" \
+build_server() { docker build -q -t "$1" --build-arg PAPERBOAT_EDITION=ee --build-arg PAPERBOAT_VERSION="$2" --build-arg PAPERBOAT_COMMIT="$commit" \
   -f "$repo/server/deploy/Dockerfile" "$repo" >/dev/null; }
 build_server paperboat-server:new 2026.01.01.2
 build_server paperboat-server:current 2026.01.01.1 # its own version, so an answer names the server that gave it

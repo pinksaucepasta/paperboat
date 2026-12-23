@@ -13,15 +13,19 @@ class ServiceImageContractTest(unittest.TestCase):
         workflow = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
         job = workflow["jobs"]["service-containers"]
         matrix = job["strategy"]["matrix"]["include"]
-        expected = {"server": "SENTRY_DSN_SERVER", "relay": "SENTRY_DSN_RELAY",
+        expected = {"server": None, "server-ee": "SENTRY_DSN_SERVER", "relay": "SENTRY_DSN_RELAY",
                     "edge": "SENTRY_DSN_EDGE"}
         self.assertEqual({row["service"]: row.get("sentry_variable") for row in matrix}, expected)
+        # One Dockerfile, two server images; the public one is never built with server/ee.
+        self.assertEqual({row["service"]: (row.get("edition"), row["dockerfile"]) for row in matrix if "server" in row["service"]},
+                         {"server": ("core", "server/deploy/Dockerfile"), "server-ee": ("ee", "server/deploy/Dockerfile")})
         build = next(step for step in job["steps"]
                      if step.get("uses", "").startswith("docker/build-push-action@"))
         self.assertEqual(build["with"]["tags"],
                          "ghcr.io/${{ github.repository }}/${{ matrix.service }}:${{ inputs.release_tag || github.ref_name }}")
         arguments = dict(line.split("=", 1) for line in build["with"]["build-args"].splitlines())
         self.assertEqual(arguments["PAPERBOAT_SENTRY_DSN"], "${{ vars[matrix.sentry_variable] }}")
+        self.assertEqual(arguments["PAPERBOAT_EDITION"], "${{ matrix.edition }}")
         self.assertEqual(arguments["PAPERBOAT_VERSION"], "${{ inputs.release_tag || github.ref_name }}")
         self.assertIn("org.opencontainers.image.revision=${{ steps.source.outputs.sha }}",
                       build["with"]["labels"].splitlines())
@@ -65,6 +69,11 @@ class ServiceImageContractTest(unittest.TestCase):
             self.assertNotIn("uses", job)
         # The images are pulled without credentials: no login step in the check, and its failure message names the visibility setting.
         self.assertFalse(any("login" in step.get("uses", "") for step in public["steps"]))
+        checked = re.search(r"for service in ([a-z -]+); do", public["steps"][0]["run"]).group(1).split()
+        self.assertEqual(set(checked), {row["service"] for row in images["strategy"]["matrix"]["include"]} - {"server-ee"})
+        # The private server-ee is listed by digest with a registry login.
+        self.assertEqual(selfhost["permissions"]["packages"], "read")
+        self.assertTrue(any(step.get("uses", "").startswith("docker/login-action@") for step in selfhost["steps"]))
         self.assertIn("visibility", public["steps"][0]["run"])
         # Only the release path starts them: the manual runs (action console-build, quick-update, final-recheck) skip release-authority.
         authority = release["jobs"]["release-authority"]["if"]
@@ -88,6 +97,8 @@ class ServiceImageContractTest(unittest.TestCase):
         script = "\n".join(step.get("run", "") for step in publish)
         references = re.findall(r"ghcr\.io/\$GITHUB_REPOSITORY/[^\s\"]+", script)
         self.assertTrue(references)
+        listed = re.search(r"for service in ([a-z -]+); do", script).group(1).split()
+        self.assertEqual(set(listed), {row["service"] for row in jobs["service-containers"]["strategy"]["matrix"]["include"]})
         for reference in references:
             self.assertTrue(reference.endswith("@$digest"), reference)
 
@@ -106,7 +117,7 @@ class ServiceImageContractTest(unittest.TestCase):
         block = source["run"].split("expected = {", 1)[1].split("}", 1)[0]
         required = set(re.findall(r"'([^']+)'|\"([^\"]+)\"", block))
         required = {single or double for single, double in required}
-        self.assertEqual(len(required), 15)
+        self.assertEqual(len(required), 16)
         self.assertEqual(required - names, set())
 
 
