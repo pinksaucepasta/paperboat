@@ -116,7 +116,7 @@ func TestIssueCertificateClampsLeafToRootValidity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ca.caCert.NotAfter = time.Now().UTC().Truncate(time.Second).Add(7 * 24 * time.Hour)
+	ca.caCert.NotAfter = time.Now().UTC().Truncate(time.Second).Add(30 * time.Hour)
 	certPEM, _, err := ca.IssueCertificate([]string{"office.local.example.test"})
 	if err != nil {
 		t.Fatal(err)

@@ -287,10 +287,6 @@ func TestCovTrustPurgeRemoveLinuxTrustFilesRemoveStateFalseKeepsState(t *testing
 
 func TestCovTrustPurgeRemoveLocalTrustRefusesBeforeTouchingTrust(t *testing.T) {
 	rootPEM := localRootPEM(t)
-	root, err := parseLocalTrustRoot(rootPEM)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	t.Run("cancelled context wins over an invalid certificate", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
