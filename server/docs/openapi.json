@@ -14567,20 +14567,6 @@
           },
           "scope": {
             "$ref": "#/components/schemas/SelfhostScope"
-          },
-          "expect_region": {
-            "type": "string",
-            "maxLength": 63,
-            "pattern": "^[a-z][a-z0-9_-]{0,62}$",
-            "description": "Refuse a machine that was not installed for this region (pbh install --region). Checked before anything is reserved; 400 invalid_request names the region the machine reports. On a retry the stored region must equal it too."
-          },
-          "expect_capability": {
-            "type": "string",
-            "enum": [
-              "relay",
-              "tunnel"
-            ],
-            "description": "Refuse a machine that was not installed as this role (relay, or tunnel for an edge). When either expectation is given the machine must advertise exactly one component and it must match; a machine running both roles is refused with 400 invalid_request."
           }
         }
       },
@@ -24292,6 +24278,285 @@
             "description": "The key itself. Shown only in this answer."
           }
         }
+      },
+      "SelfhostServerRole": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "on",
+          "ready"
+        ],
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "What the owner chose."
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "A role that was turned off keeps running until then, while its work moves to other servers."
+          }
+        }
+      },
+      "SelfhostServerPort": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "protocol",
+          "ports",
+          "use"
+        ],
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "tcp",
+              "udp"
+            ]
+          },
+          "ports": {
+            "type": "string",
+            "description": "A port or a low-high range.",
+            "pattern": "^[0-9]+(-[0-9]+)?$"
+          },
+          "use": {
+            "type": "string",
+            "enum": [
+              "pairing",
+              "https",
+              "http3",
+              "http",
+              "carrier",
+              "tcp_tunnels",
+              "udp_tunnels",
+              "relay",
+              "relay_address",
+              "relay_web"
+            ]
+          },
+          "optional": {
+            "type": "boolean",
+            "description": "The server works without it."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ],
+            "description": "What the last check from outside saw; absent while nobody looked."
+          }
+        }
+      },
+      "SelfhostServerPorts": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rules",
+          "checking"
+        ],
+        "properties": {
+          "rules": {
+            "type": "array",
+            "maxItems": 32,
+            "items": {
+              "$ref": "#/components/schemas/SelfhostServerPort"
+            }
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "checking": {
+            "type": "boolean",
+            "description": "pbh has not done its part of the check yet."
+          },
+          "firewall": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "The server's own firewall, when it lacks pbh's rules; absent: closed ports are closed in front of the server, at the cloud provider."
+          }
+        }
+      },
+      "SelfhostServer": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "server_id",
+          "id",
+          "name",
+          "region",
+          "address",
+          "created_at",
+          "paired",
+          "tunnels",
+          "relay",
+          "ports"
+        ],
+        "properties": {
+          "server_id": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Never changes."
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$",
+            "description": "The ID its owner typed; unique in the workspace, can change at any time."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "region": {
+            "type": "string",
+            "maxLength": 63
+          },
+          "address": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "paired": {
+            "type": "boolean",
+            "description": "false when adding it stopped half way."
+          },
+          "tunnels": {
+            "$ref": "#/components/schemas/SelfhostServerRole"
+          },
+          "relay": {
+            "$ref": "#/components/schemas/SelfhostServerRole"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "string"
+          },
+          "update_available": {
+            "type": "string"
+          },
+          "update_required": {
+            "type": "string"
+          },
+          "update": {
+            "$ref": "#/components/schemas/SelfhostUpdateStatus"
+          },
+          "ports": {
+            "$ref": "#/components/schemas/SelfhostServerPorts"
+          }
+        }
+      },
+      "SelfhostServerChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "tunnels": {
+            "type": "boolean"
+          },
+          "relay": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SelfhostJoin": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "join_id",
+          "expires_at"
+        ],
+        "properties": {
+          "join_id": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "server_id": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The server, once it is added."
+          },
+          "failure": {
+            "type": "string",
+            "maxLength": 400,
+            "description": "Why the last try failed; pbh keeps trying while it can."
+          },
+          "command": {
+            "type": "string",
+            "description": "The install line. Only in the answer that creates it."
+          }
+        }
+      },
+      "SelfhostJoinCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "region",
+          "id",
+          "name"
+        ],
+        "properties": {
+          "region": {
+            "type": "string",
+            "maxLength": 63
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        }
+      },
+      "SelfhostServerRun": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tunnels",
+          "relay",
+          "check_ports"
+        ],
+        "properties": {
+          "tunnels": {
+            "type": "boolean"
+          },
+          "relay": {
+            "type": "boolean"
+          },
+          "check_ports": {
+            "type": "boolean"
+          }
+        }
       }
     },
     "responses": {
@@ -26622,63 +26887,6 @@
       }
     },
     "/v1/selfhost/installations/{installationID}": {
-      "delete": {
-        "operationId": "delete_v1_selfhost_installations_installation_id",
-        "summary": "Retire an owned personal or team installation",
-        "security": [
-          {
-            "bearerAccess": []
-          },
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:connect"
-        ],
-        "parameters": [
-          {
-            "name": "installationID",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Operation completed in a data envelope."
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "410": {
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          },
-          "502": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "description": "Retires node/runtime authorization; requires owner/admin for a team. Does not stop the external process."
-      },
       "get": {
         "operationId": "get_v1_selfhost_installation_id",
         "summary": "Read one currently authorized active installation",
@@ -56423,72 +56631,6 @@
         }
       }
     },
-    "/v1/selfhost/enrollments": {
-      "post": {
-        "operationId": "post_v1_selfhost_enrollments",
-        "summary": "Enroll installed capabilities into an authorized personal or team scope",
-        "security": [
-          {
-            "bearerAccess": []
-          },
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:connect"
-        ],
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": "Result in a data envelope.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SelfhostInventoryEnvelope"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "410": {
-            "$ref": "#/components/responses/Error"
-          },
-          "429": {
-            "$ref": "#/components/responses/Error"
-          },
-          "502": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "description": "Authorize scope before probing the exact address. The code pins the bootstrap certificate, then signed inspection and claim receipt establish enrollment. Team writes require current owner/admin authority. Global enrollment uses separate operator authentication.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SelfhostEnrollment"
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/selfhost/regions": {
       "get": {
         "operationId": "get_v1_selfhost_regions",
@@ -56829,25 +56971,89 @@
         "description": "Removes the stored region. 409 region_in_use (the message says what to do) while any server of the scope is enrolled in it (remove it, or drain and remove it, first) or a workspace's pair names it (switch the pair's regions first). Serialized with enrollment, so a server cannot join while the region is removed. 404 region_not_found."
       }
     },
-    "/v1/selfhost/installations/{installationID}/verify-ingress": {
-      "post": {
-        "operationId": "post_v1_selfhost_installations_installation_id_verify_ingress",
-        "summary": "Verify enrolled tunnel public ingress",
+    "/v1/selfhost/servers": {
+      "get": {
+        "operationId": "get_v1_selfhost_servers",
+        "summary": "List your own servers",
         "security": [
           {
-            "bearerAccess": []
-          },
-          {
-            "cookieSession": [],
-            "csrfHeader": []
+            "cookieSession": []
           }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:connect"
         ],
         "parameters": [
           {
-            "name": "installationID",
+            "name": "scope_kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "account",
+                "team"
+              ]
+            },
+            "description": "Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority."
+          },
+          {
+            "name": "scope_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Required for team; account defaults to the signed-in actor."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "maxItems": 256,
+                      "items": {
+                        "$ref": "#/components/schemas/SelfhostServer"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "Every server of the workspace by name, with what it runs and what the last port check saw."
+      }
+    },
+    "/v1/selfhost/servers/{serverID}": {
+      "get": {
+        "operationId": "get_v1_selfhost_servers_server_id",
+        "summary": "Read one of your own servers",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "serverID",
             "in": "path",
             "required": true,
             "schema": {
@@ -56858,7 +57064,76 @@
         ],
         "responses": {
           "200": {
-            "description": "Operation completed in a data envelope."
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SelfhostServer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "An unknown server and one of another workspace answer alike."
+      },
+      "patch": {
+        "operationId": "patch_v1_selfhost_servers_server_id",
+        "summary": "Rename a server or change what it runs",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "serverID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SelfhostServer"
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/Error"
@@ -56867,6 +57142,453 @@
             "$ref": "#/components/responses/Error"
           },
           "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "Turning a role off moves its work to other servers first; the server stops it at until. pbh follows at its next check-in.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelfhostServerChange"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_v1_selfhost_servers_server_id",
+        "summary": "Remove one of your own servers",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "serverID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "Removes the server and both its roles from the workspace at once."
+      }
+    },
+    "/v1/selfhost/servers/{serverID}/update": {
+      "post": {
+        "operationId": "post_v1_selfhost_servers_server_id_update",
+        "summary": "Update a server to the newest release",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "serverID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SelfhostServer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "pbh on the server starts it at its next check-in."
+      }
+    },
+    "/v1/selfhost/servers/{serverID}/port-check": {
+      "post": {
+        "operationId": "post_v1_selfhost_servers_server_id_port_check",
+        "summary": "Check a server's ports from outside",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "serverID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SelfhostServer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "Connects to the server's public address on the ports of what it runs and stores what it saw; pbh does its part (the tunnel port range and the server's own firewall) within about a minute (ports.checking)."
+      }
+    },
+    "/v1/selfhost/ports": {
+      "get": {
+        "operationId": "get_v1_selfhost_ports",
+        "summary": "What a server's firewall must let in",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "maxItems": 32,
+                      "items": {
+                        "$ref": "#/components/schemas/SelfhostServerPort"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "The ports of a server that runs tunnels and a relay, before there is a server."
+      }
+    },
+    "/v1/selfhost/joins": {
+      "post": {
+        "operationId": "post_v1_selfhost_joins",
+        "summary": "Make the install line for a new server",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "scope_kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "account",
+                "team"
+              ]
+            },
+            "description": "Workspace of the servers; omission means the signed-in account. Changes need current owner or admin authority."
+          },
+          {
+            "name": "scope_id",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Required for team; account defaults to the signed-in actor."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SelfhostJoin"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "The line installs pbh and adds the server to the region. It carries a token for one server that is good for one hour; only its hash is stored, so the line cannot be read again.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelfhostJoinCreate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/selfhost/joins/{joinID}": {
+      "get": {
+        "operationId": "get_v1_selfhost_joins_join_id",
+        "summary": "Follow a server that is being added",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "joinID",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SelfhostJoin"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "description": "server_id appears once it is added; failure says why the last try failed."
+      }
+    },
+    "/v1/selfhost/join": {
+      "post": {
+        "operationId": "selfhost_join",
+        "summary": "pbh: add this server with its install line's token",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "region": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
             "$ref": "#/components/responses/Error"
           },
           "409": {
@@ -56884,82 +57606,31 @@
           "503": {
             "$ref": "#/components/responses/Error"
           }
-        }
-      }
-    },
-    "/v1/selfhost/installations/{installationID}/drain": {
-      "post": {
-        "operationId": "post_v1_selfhost_installations_installation_id_drain",
-        "summary": "Drain one of your own servers",
-        "security": [
-          {
-            "bearerAccess": []
-          },
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:connect"
-        ],
-        "parameters": [
-          {
-            "name": "installationID",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The installation in a data envelope.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/SelfhostInstallation"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
         },
-        "description": "Stops new connections to the installation's node. With move=true its machines are also woken to re-attach now and existing connections end after 90 seconds; otherwise they finish within 10 minutes. Servers of the same region keep serving.",
+        "description": "Without an address: where the token's server goes, asked before anything is installed. With this machine's claim address and code: the control plane claims it at that address as whoever made the token, whose right is checked again. Refusals are join_unknown, join_used, join_expired, join_region_removed, join_not_allowed, join_unreachable (try again once the port is open) and join_refused; the message says what to do. Rate limited per address.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false,
+                "required": [
+                  "token"
+                ],
                 "properties": {
-                  "move": {
-                    "type": "boolean"
+                  "token": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "writeOnly": true
+                  },
+                  "address": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "code": {
+                    "type": "string",
+                    "writeOnly": true,
+                    "maxLength": 92
                   }
                 }
               }
@@ -56968,51 +57639,18 @@
         }
       }
     },
-    "/v1/selfhost/installations/{installationID}/resume": {
+    "/v1/selfhost/port-report": {
       "post": {
-        "operationId": "post_v1_selfhost_installations_installation_id_resume",
-        "summary": "Resume a drained server of your own",
+        "operationId": "selfhost_port_report",
+        "summary": "pbh: this server's part of a port check",
         "security": [
           {
-            "bearerAccess": []
-          },
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:connect"
-        ],
-        "parameters": [
-          {
-            "name": "installationID",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
+            "bearerSelfhostRuntime": []
           }
         ],
         "responses": {
-          "200": {
-            "description": "The installation in a data envelope.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/SelfhostInstallation"
-                    }
-                  }
-                }
-              }
-            }
+          "204": {
+            "description": "Stored."
           },
           "400": {
             "$ref": "#/components/responses/Error"
@@ -57020,24 +57658,39 @@
           "401": {
             "$ref": "#/components/responses/Error"
           },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
           "503": {
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "Returns a drained node to service; it becomes ready again on its next heartbeat.",
+        "description": "Whether test connections from outside reached the tunnel port range, and the host firewall that lacks pbh's rules. The control plane then looks at the other ports.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": false
+                "properties": {
+                  "tcp_range": {
+                    "type": "string",
+                    "enum": [
+                      "",
+                      "open",
+                      "closed"
+                    ]
+                  },
+                  "udp_range": {
+                    "type": "string",
+                    "enum": [
+                      "",
+                      "open",
+                      "closed"
+                    ]
+                  },
+                  "firewall": {
+                    "type": "string",
+                    "maxLength": 32
+                  }
+                }
               }
             }
           }
@@ -71866,73 +72519,6 @@
         }
       }
     },
-    "/v1/selfhost/installations/{installationID}/update": {
-      "post": {
-        "operationId": "post_v1_selfhost_installations_installation_id_update",
-        "summary": "Ask the node to update to the newest self-host release at its next check-in",
-        "security": [
-          {
-            "bearerAccess": []
-          },
-          {
-            "cookieSession": [],
-            "csrfHeader": []
-          }
-        ],
-        "x-required-bearer-scopes": [
-          "machines:connect"
-        ],
-        "parameters": [
-          {
-            "name": "installationID",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 128
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The update request in a data envelope.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/SelfhostUpdateStatus"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
-      }
-    },
     "/v1/admin/selfhost/installations/{installationID}/update": {
       "post": {
         "operationId": "admin_post_selfhost_installation_update",
@@ -72026,7 +72612,7 @@
     "/v1/selfhost/update/check": {
       "post": {
         "operationId": "selfhost_update_check",
-        "summary": "pbh check-in: report its release and learn a requested update",
+        "summary": "pbh check-in: report its release, learn a requested update and what to run",
         "security": [
           {
             "bearerSelfhostRuntime": []
@@ -72080,7 +72666,7 @@
         },
         "responses": {
           "200": {
-            "description": "The update request in a data envelope.",
+            "description": "The update request, and on a workspace's own server what to run, in a data envelope.",
             "content": {
               "application/json": {
                 "schema": {
@@ -72094,6 +72680,9 @@
                       "properties": {
                         "update": {
                           "$ref": "#/components/schemas/SelfhostUpdateStatus"
+                        },
+                        "run": {
+                          "$ref": "#/components/schemas/SelfhostServerRun"
                         }
                       }
                     }

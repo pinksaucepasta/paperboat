@@ -411,6 +411,7 @@ github.com/pinksaucepasta/paperboat/shared/policy
 github.com/pinksaucepasta/paperboat/shared/previewdispatch
 github.com/pinksaucepasta/paperboat/shared/quicdial
 github.com/pinksaucepasta/paperboat/shared/quicend
+github.com/pinksaucepasta/paperboat/shared/quicprobe
 github.com/pinksaucepasta/paperboat/shared/reattach
 github.com/pinksaucepasta/paperboat/shared/recipe
 github.com/pinksaucepasta/paperboat/shared/recording

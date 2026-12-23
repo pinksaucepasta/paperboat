@@ -215,13 +215,13 @@ func (s *Service) readFleetVersions(ctx context.Context, tx *db.Tx) (FleetVersio
 }
 
 // fleetSelfHosted counts the active customer installations (scope account or team, as the traffic page does); a
-// capability of relay is a relay, anything else an edge.
+// capability of relay is a relay, anything else an edge. A role its owner turned off is not one.
 func (s *Service) fleetSelfHosted(ctx context.Context, tx *db.Tx) (FleetSelfHosted, error) {
 	var out FleetSelfHosted
 	rows, err := tx.Query(ctx, `SELECT i.capability='relay',count(*),count(*) FILTER(WHERE `+selfhost.InstallationReadySQL+`),
  count(*) FILTER(WHERE EXISTS(SELECT 1 FROM node_capacity c WHERE c.node_id=i.node_id AND c.reported_at>now()-($1*interval '1 microsecond')))
- FROM selfhost_installations i JOIN control_tunnel_nodes n ON n.id=i.node_id
- WHERE i.state='active' AND i.scope_kind IN ('account','team') GROUP BY 1`, s.nodeStaleAfter.Microseconds())
+ FROM selfhost_installations i JOIN control_tunnel_nodes n ON n.id=i.node_id LEFT JOIN selfhost_servers v ON v.server_id=i.server_id
+ WHERE i.state='active' AND i.scope_kind IN ('account','team') AND coalesce(CASE i.capability WHEN 'relay' THEN v.runs_relay ELSE v.runs_tunnels END,true) GROUP BY 1`, s.nodeStaleAfter.Microseconds())
 	if err != nil {
 		return out, err
 	}

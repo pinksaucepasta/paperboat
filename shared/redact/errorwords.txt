@@ -1108,6 +1108,7 @@ check
 check-in
 check_failed
 check_machine
+check_ports
 check_repository_access
 check_status
 checked
@@ -1369,6 +1370,7 @@ configured
 configured_capabilities
 configuring
 confirm
+confirm-remove-data
 confirm_abused_service
 confirm_email
 confirm_interactive_access
@@ -2450,8 +2452,6 @@ exited
 exited_at
 exitnode
 exits
-expect_capability
-expect_region
 expected
 expected_assignment_version
 expected_binary_names
@@ -3541,6 +3541,14 @@ jit_provisioned
 job
 jobmonitor
 join
+join_expired
+join_id
+join_not_allowed
+join_refused
+join_region_removed
+join_unknown
+join_unreachable
+join_used
 joined_at
 journal
 journald
@@ -3731,6 +3739,7 @@ list_inventory
 list_max
 list_metadata
 list_regions
+list_servers
 listed
 listen
 listen_address
@@ -5924,6 +5933,7 @@ quicdial
 quicend
 quicgate
 quick
+quicprobe
 quit
 quota
 quote
@@ -6228,6 +6238,7 @@ rejected_indices
 rejected_pending_set_id
 relation
 relay
+relay_address
 relay_admission
 relay_admission_denied
 relay_admission_restored
@@ -6271,6 +6282,7 @@ relay_service_lifecycle
 relay_session
 relay_targets
 relay_unreachable
+relay_web
 relay_wss
 relaylimits
 relayload
@@ -6333,11 +6345,13 @@ remotepath
 removal
 removal_error
 remove
+remove-data
 remove_account_ids
 remove_after_offline
 remove_at
 remove_installation
 remove_people
+remove_server
 remove_unused_entries
 removed
 removed_accounts
@@ -6842,7 +6856,6 @@ runtime_versions
 runtime_wildcard
 runtimeattachment
 runtimeport
-runtimes
 rx_bytes
 safe
 safe_metadata
@@ -6993,6 +7006,7 @@ selfhost_installations
 selfhost_limit
 selfhost_port_probe_burst
 selfhost_port_probe_per_minute
+selfhost_servers_scope_kind_scope_id_slug_key
 selfhost_topology_incompatible
 selfhost_unavailable
 selfhost_update_notice_failed
@@ -7043,9 +7057,11 @@ server_closed
 server_code
 server_correlation_id
 server_error
+server_exists
 server_flags
 server_header
 server_heartbeat
+server_id
 server_image
 server_instances
 server_name
@@ -7055,6 +7071,7 @@ server_node_state_conflict
 server_node_stopped
 server_node_unreachable
 server_nodes_unavailable
+server_not_found
 server_record_notice
 server_record_removed
 server_removed
@@ -7700,6 +7717,8 @@ tcp_mux
 tcp_port
 tcp_private
 tcp_public
+tcp_range
+tcp_tunnels
 team
 team-id
 team-slug
@@ -8212,7 +8231,9 @@ udp_ipv6
 udp_origin
 udp_over_tcp
 udp_public
+udp_range
 udp_services
+udp_tunnels
 udp_write_end
 udp_write_start
 udpflow

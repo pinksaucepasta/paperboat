@@ -73,7 +73,16 @@ exec /e2e/selfhost-node.test -test.run '^TestE2ESelfhostNode$' -test.v -test.tim
 			return err
 		}
 		address, _, _ = net.SplitHostPort(claim.Address)
-		if _, err := api(http.MethodPost, "/v1/selfhost/enrollments", map[string]any{"address": claim.Address, "code": claim.Code}); err != nil {
+		if _, err := api(http.MethodPost, "/v1/selfhost/regions", map[string]any{"id": "home", "name": "Home"}); err != nil {
+			return err
+		}
+		join, err := api(http.MethodPost, "/v1/selfhost/joins", map[string]any{"region": "home", "id": "home-1", "name": own})
+		if err != nil {
+			return err
+		}
+		line, _ := join["command"].(string)
+		words := strings.Fields(line) // ... --join <token>
+		if _, err := api(http.MethodPost, "/v1/selfhost/join", map[string]any{"token": words[len(words)-1], "address": claim.Address, "code": claim.Code}); err != nil {
 			return err
 		}
 		return waitFor(2*time.Minute, func() error {

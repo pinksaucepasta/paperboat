@@ -769,8 +769,14 @@ and pool-policy responses remain bounded atomic documents.
 installation in `data`, with no query parameters. Absent or invisible records
 return 404. The separate operator detail route only reads global installations.
 
-Self-hosted network enrollment and removal manage a scoped installation. Removal revokes
-that installation's runtime authority and scope eligibility. It retires the physical node
+A workspace's own server is one machine with both roles, each an installation: `GET /v1/selfhost/servers`,
+`GET|PATCH|DELETE /v1/selfhost/servers/{serverID}`, and `POST .../update` and `.../port-check`. `PATCH` takes `id`, `name`,
+`tunnels` and `relay`; a role that is turned off drains first and pbh stops it at `until`. `POST /v1/selfhost/joins` with
+`region`, `id` and `name` returns the install line once: its token is stored as a hash, is for one server and one hour, and
+`GET /v1/selfhost/joins/{joinID}` follows it. pbh uses it at `POST /v1/selfhost/join`, where the right of whoever made it is
+checked again. All but the last need a browser session.
+
+Removing a server revokes its installations' runtime authority and scope eligibility. It retires the physical node
 and signing keys only when no active installation still owns that node. The current scoped
 installation model does not expose an independent pairing detach operation.
 
