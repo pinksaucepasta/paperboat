@@ -7782,6 +7782,7 @@ terminal_snapshots_total
 terminal_state
 terminal_stream_end
 terminal_stream_id_failed
+terminal_theme
 terminal_unavailable
 terminaldetails
 terminalend
