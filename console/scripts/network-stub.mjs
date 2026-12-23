@@ -265,10 +265,10 @@ export async function startNetworkStub() {
         return ok(response, {
           items: [
             {
-              id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" },
+              id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" },
               ...(state.own && { private_domain: state.own.hostname, private_domain_ready: state.own.ready }),
             },
-            { id: "acme", name: "Acme", kind: "team", role: "owner", default_access: { previews: "public", tunnels: "public" } },
+            { id: "acme", name: "Acme", kind: "team", role: "owner", default_access: { tunnels: "public" } },
           ],
         })
       if (path === "announcements") return ok(response, { banner: null, notices: [], unread: 0 })
@@ -277,7 +277,7 @@ export async function startNetworkStub() {
           ...answerFor(path),
           installer_base_url: "https://get.example.test",
           local_access_base_domain: domain,
-          preview_base_domain: "preview.example.test",
+
           tunnel_base_domain: "tunnel.example.test",
           runtime_base_domain: "run.example.test",
         })

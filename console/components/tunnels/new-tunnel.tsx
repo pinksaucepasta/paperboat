@@ -6,7 +6,7 @@ import Link from "next/link"
 import { useState } from "react"
 import { flushSync } from "react-dom"
 import { ApiError, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
-import { addDomain, createPreview, createTunnel, routesQuery, tunnelQuery, type Tunnel } from "@/lib/tunnels"
+import { addDomain, createTemporary, createTunnel, routesQuery, tunnelQuery, type Tunnel } from "@/lib/tunnels"
 import { queryKeys } from "@/lib/query-keys"
 import { useTrack } from "@/lib/analytics"
 import { useNow } from "@/lib/use-now"
@@ -40,7 +40,7 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
   const queryClient = useQueryClient()
   const workspace = useWorkspace()
   const settings = useLinkSettings(machine)
-  const { kind, target, port, service, access, hours, subdomain, hostname } = settings
+  const { temporary, target, port, service, access, hours, subdomain, hostname } = settings
 
   // The plan has no public ports at all, and none of what a tunnel asks is needed.
   const none = useFullPlan(service) === 0
@@ -48,7 +48,7 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
   const create = useMutation({
     mutationFn: async (sent: { origin: string; acknowledge: boolean }) => {
       const wanted = { machineId: target!.id, workspace: workspace?.id ?? "personal", port: port.value, access, hours }
-      if (kind === "preview") return { preview: await createPreview({ ...wanted, hostname }) }
+      if (temporary) return { temporary: await createTemporary({ ...wanted, hostname }) }
       const tunnel = await createNamed({
         ...wanted,
         name: madeUpName(target!.alias, port.value, subdomain || hostname),
@@ -64,9 +64,8 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
     },
     onSuccess: ({ tunnel }) => {
       const workspace_kind = workspace?.kind ?? "personal"
-      if (!tunnel) return track("preview_created", { workspace_kind, access, own_address: Boolean(hostname) })
-      track("tunnel_created", { workspace_kind, access })
-      queryClient.setQueryData(tunnelQuery(tunnel.id).queryKey, tunnel)
+      track("tunnel_created", { workspace_kind, access, temporary, own_address: Boolean(hostname) })
+      if (tunnel) queryClient.setQueryData(tunnelQuery(tunnel.id).queryKey, tunnel)
     },
     // Also after an error: a machine that stopped answering may have created it.
     onSettled: () =>
@@ -97,8 +96,8 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
               </Button>
             </DialogFooter>
           </>
-        ) : create.data?.preview ? (
-          <Starting id={create.data.preview} machineName={machineName} port={port.value} note={note} onDone={onClose} />
+        ) : create.data?.temporary ? (
+          <Starting id={create.data.temporary} machineName={machineName} port={port.value} note={note} onDone={onClose} />
         ) : create.data?.tunnel ? (
           <>
             {create.data.domainError && (

@@ -1,12 +1,12 @@
 // Browser check for F17-03..06. Paste into the console of a signed-in tab on
 // /previews/<id>/inspect or /tunnels/<id>/inspect for a live one you own (machine with the inspector capability).
-// Set window.__previewHost to its host to let the check send traffic to it.
+// Set window.__tunnelHost to its host to let the check send traffic to it.
 // Checks: the page connects, capture can be turned on, requests arrive live without
 // duplicates, filters narrow the list, the detail pane shows headers in full and bodies, replay
 // appears marked "Replay", pause stops updates, and Clear empties the list. Leaves capture
 // as it found it. Prints the steps; they stay readable in window.__checkSteps.
 ;(async () => {
-  const host = window.__previewHost
+  const host = window.__tunnelHost
   const steps = []
   const pass = (step, ok, detail = "") => steps.push({ step, ok, detail })
   window.__checkSteps = steps
@@ -63,7 +63,7 @@
     pass("bodies turn on", Boolean(await until(() => switchFor("Bodies")?.getAttribute("aria-checked") === "true")))
   }
   if (!host) {
-    pass("window.__previewHost set (needed to send traffic)", false)
+    pass("window.__tunnelHost set (needed to send traffic)", false)
     return console.table(steps), steps
   }
   const tag = `pbcheck-${Date.now()}`

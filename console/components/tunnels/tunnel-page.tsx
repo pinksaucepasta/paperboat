@@ -18,6 +18,7 @@ import {
   addressChangeReason,
   hostOf,
   isPrivatePort,
+  isTemporary,
   isWebAddress,
   originLabel,
   routesQuery,
@@ -38,6 +39,7 @@ import { ChangeAddress } from "@/components/tunnels/tunnel-address"
 import { TunnelTitle } from "@/components/tunnels/tunnel-rename"
 import { IpRules } from "@/components/tunnels/ip-rules"
 import { ShareWithTeam } from "@/components/tunnels/share-with-team"
+import { TemporaryTunnelDetails } from "@/components/tunnels/temporary-tunnel"
 import { TunnelHostnames } from "@/components/tunnels/tunnel-hostnames"
 import { portRows, portService, PortTarget, TunnelPorts } from "@/components/tunnels/tunnel-ports"
 import { TunnelStatus, tunnelState } from "@/components/tunnels/tunnel-status"
@@ -49,10 +51,7 @@ import { ErrorMessage } from "@/components/error-reference"
 import { useRemember } from "@/lib/recents"
 import { LinkActions, LinkAddress, LinkHeader, LinkPageSkeleton, OnMachine } from "@/components/tunnels/link-page"
 
-/**
- * A tunnel's page, laid out like a machine's Overview: who and where it serves, the hostnames
- * it publishes (Cloudflare's "public hostnames"), and deletion.
- */
+/** A tunnel's page; a temporary one stops being one once it is made permanent, and its page follows. */
 export function TunnelPage({ id }: { id: string }) {
   const query = useApiQuery(tunnelQuery(id))
   const tunnel = query.data
@@ -74,6 +73,8 @@ export function TunnelPage({ id }: { id: string }) {
           </div>
         ) : !tunnel ? (
           <LinkPageSkeleton titled details={["Forwards to", "Created", "Ends", "ID"]} />
+        ) : isTemporary(tunnel) ? (
+          <TemporaryTunnelDetails tunnel={tunnel} />
         ) : (
           <Loaded tunnel={tunnel} />
         )}
@@ -82,6 +83,10 @@ export function TunnelPage({ id }: { id: string }) {
   )
 }
 
+/**
+ * A lasting tunnel, laid out like a machine's Overview: who and where it serves, the hostnames
+ * it publishes (Cloudflare's "public hostnames"), and deletion.
+ */
 function Loaded({ tunnel }: { tunnel: Tunnel }) {
   const router = useRouter()
   const { toggle, keep, paused, dialogs, openDelete } = useTunnelActions(tunnel, { onDeleted: () => router.push("/tunnels") })
@@ -154,10 +159,9 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
 
       <AccessKeys link={tunnel} />
 
-      <IpRules kind="tunnel" id={tunnel.id} />
+      <IpRules id={tunnel.id} />
 
       <ShareWithTeam
-        kind="tunnel"
         id={tunnel.id}
         ownerTeam={tunnel.owner_team_id}
         attached={tunnel.attached_team_ids}

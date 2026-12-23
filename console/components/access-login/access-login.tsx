@@ -10,17 +10,17 @@ import { Button } from "@/components/ui/button"
 import { ErrorReference } from "@/components/error-reference"
 
 /**
- * POST /v1/browser-access/issue: a one-use handoff for the preview or tunnel host. `denied`: the account
+ * POST /v1/browser-access/issue: a one-use handoff for the tunnel host. `denied`: the account
  * has no access; the handoff is posted all the same and the edge answers the same 404 page as for a name that does not
  * exist.
  */
 type Issue = Data<"/v1/browser-access/issue", "post">
 
 /**
- * Sign-in for a private or team preview or tunnel in the browser (F7-03). The edge sends a
+ * Sign-in for a private or team tunnel in the browser (F7-03). The edge sends a
  * signed-out browser here (/.paperboat/access/login?transaction_id=…, rewritten to this page); the
  * console session gate signs in first and returns here. The page asks the server for a handoff
- * and posts it to the preview host as a top-level form, so the edge can check the console's Origin
+ * and posts it to the tunnel host as a top-level form, so the edge can check the console's Origin
  * and its own cookie, then set its session. The handoff is never shown or logged. `switch=1` (the
  * edge's "Use a different account") signs this console session out first; the next sign-in returns to
  * this same address without `switch`.
@@ -139,7 +139,7 @@ function Handoff({ transaction }: { transaction: string }) {
   )
 }
 
-/** The edge's callback on the preview or tunnel host; only an https origin is accepted. */
+/** The edge's callback on the tunnel host; only an https origin is accepted. */
 function callbackUrl(origin: string): string | undefined {
   try {
     const url = new URL(origin)

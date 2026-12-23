@@ -1,4 +1,4 @@
-// A stub control plane with believable rows for the pages people use every day: Previews, Tunnels, Terminals, Recordings,
+// A stub control plane with believable rows for the pages people use every day: Tunnels, Terminals, Recordings,
 // Files, Config sync, Team, Usage, Billing, Account and CLI approval. Nothing real is read or sent.
 //   node scripts/pages-stub.mjs            # listens on 127.0.0.1:$STUB_PORT (default 4171)
 //   PAPERBOAT_SERVER_URL=http://127.0.0.1:4171 WORKOS_REDIRECT_URI=http://127.0.0.1:3171/auth/callback bunx next dev -p 3171
@@ -97,12 +97,12 @@ const machine = (id, alias, platform, online, over = {}) =>
     runtime_versions: { paperboatd: "0.9.0" },
     can_manage: true,
     network_approved: true,
-    permissions: ["terminal", "files", "ssh", "preview", "config", "access"],
+    permissions: ["terminal", "files", "ssh", "tunnel", "config", "access"],
     capabilities: {
       terminal_host: cap,
       session_host: cap,
       file_receive: cap,
-      preview_launch: cap,
+      tunnel_launch: cap,
       keep_awake: cap,
       environment_injection: cap,
     },
@@ -134,60 +134,6 @@ const phone = machine("m5", "Pixel 9", "android", true, {
   },
 })
 const alias = (id) => machines.find((m) => m.id === id).alias
-
-const preview = (id, label, over = {}) =>
-  named("PreviewLease", {
-    id: `preview_${id}`,
-    route_id: `route_${id}`,
-    account_id: me.id,
-    actor_id: me.id,
-    owner_machine_id: "m1",
-    owner_session_kind: "local_lease",
-    target: { scheme: "http", address: "localhost:3000" },
-    access_mode: "public",
-    endpoint: `https://${label}.preview.example.test`,
-    lease_deadline: ahead(45 * minute),
-    user_deadline: ahead(45 * minute),
-    state: "ready",
-    allocation_state: "ready",
-    edge_state: "ready",
-    origin_state: "ready",
-    endpoint_state: "ready",
-    created_at: ago(15 * minute),
-    last_renewed_at: ago(minute),
-    domains: [],
-    ...over,
-  })
-const previews = [
-  preview("p1", "brave-otter-41"),
-  preview("p2", "quiet-lake-07", {
-    owner_machine_id: "m2",
-    access_mode: "private",
-    target: { scheme: "http", address: "localhost:5173" },
-    user_deadline: null,
-  }),
-  preview("p3", "misty-harbor-88", {
-    owner_machine_id: "m3",
-    state: "origin_unavailable",
-    origin_state: "unavailable",
-    target: { scheme: "http", address: "localhost:8080" },
-    user_deadline: ahead(7 * hour),
-  }),
-]
-/** A shared Inbox file, opened by its address only (/previews/preview_file): it cannot be made permanent. */
-const sharedFile = preview("file", "paper-crane-12", {
-  target: { scheme: "file", address: "/home/ana/Inbox/report.html" },
-})
-const endedPreviews = Array.from({ length: 6 }, (_, i) =>
-  preview(`e${i}`, `ended-reef-${i}`, {
-    state: "stopped",
-    endpoint_state: "ended",
-    endpoint: "",
-    user_deadline: ago((i + 1) * 9 * hour),
-    lease_deadline: ago((i + 1) * 9 * hour),
-    last_renewed_at: ago((i + 1) * 9 * hour),
-  }),
-)
 
 /** Two edges and four relays, for "many"; the other scenarios have no regions. */
 const regions = [
@@ -227,6 +173,55 @@ const tunnel = (id, name, over = {}) =>
     protocols: ["http"],
     ...over,
   })
+/** A tunnel that ends with its lease (`pb preview`): `lease` is what differs from one that serves. */
+const temporary = (id, name, { lease, ...over } = {}) =>
+  tunnel(id, name, {
+    created_at: ago(15 * minute),
+    expires_at: ahead(45 * minute),
+    domains: [],
+    ...over,
+    lease: {
+      route_id: `rte_tunnel_${id}_default`,
+      owner_session_id: `session_${id}`,
+      owner_session_kind: "local_lease",
+      deadline: ahead(45 * minute),
+      last_renewed_at: ago(minute),
+      state: "ready",
+      allocation_state: "ready",
+      edge_state: "ready",
+      origin_state: "ready",
+      endpoint_state: "ready",
+      ...lease,
+    },
+  })
+const temporaries = [
+  temporary("p1", "brave-otter-41"),
+  temporary("p2", "quiet-lake-07", {
+    created_by_host_id: "m2",
+    access_mode: "private",
+    target: { scheme: "http", address: "localhost:5173" },
+    expires_at: null,
+  }),
+  temporary("p3", "misty-harbor-88", {
+    created_by_host_id: "m3",
+    target: { scheme: "http", address: "localhost:8080" },
+    expires_at: ahead(7 * hour),
+    lease: { state: "origin_unavailable", origin_state: "unavailable" },
+  }),
+]
+/** A shared Inbox file, opened by its address only (/tunnels/tunnel_file): it cannot be made permanent. */
+const sharedFile = temporary("file", "paper-crane-12", {
+  target: { scheme: "file", address: "/home/ana/Inbox/report.html" },
+})
+const endedTemporaries = Array.from({ length: 6 }, (_, i) => {
+  const at = ago((i + 1) * 9 * hour)
+  return temporary(`e${i}`, `ended-reef-${i}`, {
+    stable_endpoint: "",
+    expires_at: at,
+    lease: { state: "stopped", endpoint_state: "ended", deadline: at, last_renewed_at: at },
+  })
+})
+const stopped = (row) => row.lease?.endpoint_state === "ended"
 const tunnels = [
   tunnel("t1", "grafana", { route_count: 2 }),
   tunnel("t2", "home-assistant", { access_mode: "private", target: { scheme: "http", address: "localhost:8123" } }),
@@ -778,9 +773,10 @@ const long = "a-very-long-name-that-somebody-really-gave-to-their-production-mac
 const longName = (value, i) => `${value}-${long}-${i}`.slice(0, 63)
 const spread = (rows, count, change) =>
   Array.from({ length: count }, (_, i) => ({ ...rows[i % rows.length], ...change(rows[i % rows.length], i) }))
-const manyPreviews = spread(previews, 72, (row, i) => ({
+const manyTemporaries = spread(temporaries, 72, (row, i) => ({
   id: `${row.id}_${i}`,
-  endpoint: `https://${longName("preview", i)}.preview.example.test`,
+  name: longName("river", i),
+  stable_endpoint: `https://${longName("river", i)}.tunnel.example.test`,
 }))
 const manyTunnels = spread(tunnels, 72, (row, i) => ({
   id: `${row.id}_${i}`,
@@ -803,7 +799,7 @@ const large = {
     alias: `${row.alias}-${i}`,
     assigned_ip: `127.100.${1 + (i >> 8)}.${i & 255}`,
   })),
-  previews: thousand(previews, (_, i) => ({ endpoint: `https://brave-otter-${i}.preview.example.test` })),
+  temporaries: thousand(temporaries, (_, i) => ({ name: `brave-otter-${i}`, stable_endpoint: `https://brave-otter-${i}.tunnel.example.test` })),
   tunnels: thousand(tunnels, (row, i) => ({
     name: `${row.name}-${i}`,
     stable_endpoint: `https://${row.name}-${i}.tunnel.example.test`,
@@ -836,7 +832,7 @@ const policyFile = (rules) => `{
   // People who carry the pager.
   "groups": { "group:platform": ["user:sam@example.test", "user:alex@example.test"] },
   "tags": { "tag:prod": ["role:admin"], "tag:staging": ["group:platform"] },
-  "default_access": { "previews": "public", "tunnels": "public" },
+  "default_access": { "tunnels": "public" },
   "allow_private_access": true,
   "rules": [
 ${rules.map((rule) => `    ${rule},`).join("\n")}
@@ -915,7 +911,7 @@ function answer(path, url, scenario, wrote) {
             name: "Personal",
             kind: "personal",
             role: "owner",
-            default_access: { previews: "public", tunnels: "public" },
+            default_access: { tunnels: "public" },
           },
           ...(empty || scenario === "noteam"
             ? []
@@ -925,11 +921,11 @@ function answer(path, url, scenario, wrote) {
                   name: "Acme",
                   kind: "team",
                   role: "owner",
-                  default_access: { previews: "public", tunnels: "public" },
+                  default_access: { tunnels: "public" },
                 },
               ]),
           ...(scenario === "teams"
-            ? otherTeams.map((team) => ({ ...team, default_access: { previews: "public", tunnels: "public" } }))
+            ? otherTeams.map((team) => ({ ...team, default_access: { tunnels: "public" } }))
             : []),
         ],
       }
@@ -940,7 +936,6 @@ function answer(path, url, scenario, wrote) {
         ...answerFor(path),
         installer_base_url: "https://get.example.test",
         local_access_base_domain: "boats.example.test",
-        preview_base_domain: "preview.example.test",
         tunnel_base_domain: "tunnel.example.test",
         runtime_base_domain: "run.example.test",
         purchase_consent: {
@@ -972,7 +967,7 @@ function answer(path, url, scenario, wrote) {
       return {
         items: own
           .slice(0, 200)
-          .map((row) => ({ machine_id: row.id, terminals: row.online ? 1 : 0, tunnels: 0, previews: 0 })),
+          .map((row) => ({ machine_id: row.id, terminals: row.online ? 1 : 0, tunnels: 0 })),
       }
     case "machines/overview":
       return {
@@ -993,26 +988,24 @@ function answer(path, url, scenario, wrote) {
           : { linux: on("linux"), macos: on("darwin"), windows: on("windows"), android: on("android") },
       }
     }
-    // Both lists as one, what runs first, as server/internal/httpapi/publication_handlers.go merges them.
-    case "publications": {
-      const kind = url.searchParams.get("kind")
-      const machineOf = (row) => row.owner_machine_id ?? row.created_by_host_id
+    // What runs first, as server/internal/httpapi/publication_handlers.go lists it; `lifetime` narrows it to one kind.
+    case "tunnels": {
+      const lifetime = url.searchParams.get("lifetime")
+      const machineOf = (row) => row.created_by_host_id
+      if (lifetime === "lasting") return paged(pick(tunnels, big?.tunnels ?? manyTunnels, machineOf).map(gate), url)
       const found = (rows, longer) =>
         pick(rows, longer, machineOf)
-          // Each row is completed by its own schema: which one it is, is told by its kind.
-          .map((row) => complete({ $ref: `#/components/schemas/${row.stable_endpoint ? "Tunnel" : "PreviewLease"}` }, gate(row)))
-          .filter((row) => !kind || (row.kind === "tunnel") === (kind === "tunnel"))
+          .map(gate)
           .sort((a, b) => b.created_at.localeCompare(a.created_at))
-      const over = state.previews.filter((row) => row.state === "stopped")
       const at = (wanted) => (row) => (row.desired_state === "paused") === (wanted === "paused")
-      const every = found([...state.previews, ...tunnels], [
-        ...(big?.previews ?? manyPreviews),
+      const every = found([...state.temporaries, ...tunnels], [
+        ...(big?.temporaries ?? manyTemporaries),
         ...(big?.tunnels ?? manyTunnels),
-      ]).filter((row) => row.state !== "stopped")
+      ]).filter((row) => !stopped(row))
       const groups = {
         live: every.filter(at("live")),
         paused: every.filter(at("paused")),
-        ended: found([...over, ...endedPreviews], endedPreviews),
+        ended: found([...state.temporaries.filter(stopped), ...endedTemporaries], endedTemporaries),
       }
       const wanted = url.searchParams.get("state")
       return {
@@ -1020,21 +1013,6 @@ function answer(path, url, scenario, wrote) {
         counts: { live: groups.live.length, paused: groups.paused.length, ended: groups.ended.length },
       }
     }
-    case "previews": {
-      const wanted = url.searchParams.get("state")
-      const own = state.previews.filter((row) => !wanted || (row.state === "stopped") === (wanted === "ended"))
-      const rows = wanted === "ended" ? [...own, ...endedPreviews] : own
-      return paged(
-        pick(
-          rows,
-          wanted === "ended" ? endedPreviews : (big?.previews ?? manyPreviews),
-          (row) => row.owner_machine_id,
-        ).map(gate),
-        url,
-      )
-    }
-    case "tunnels":
-      return paged(pick(tunnels, big?.tunnels ?? manyTunnels, (row) => row.created_by_host_id).map(gate), url)
     case "terminal-sessions": {
       const closed = url.searchParams.get("closed") === "true"
       return paged(
@@ -1159,7 +1137,6 @@ function answer(path, url, scenario, wrote) {
         account_email: me.email,
         machines: 4,
         env_vaults: 1,
-        previews: 3,
         tunnels: 4,
         config_sync: true,
         inbox_items: 4,
@@ -1304,12 +1281,6 @@ function answer(path, url, scenario, wrote) {
       chain: [],
     })
   }
-  if ((m = path.match(/^previews\/([^/]+)$/)))
-    return one(
-      [...state.previews, ...state.permanent, sharedFile, ...endedPreviews, ...manyPreviews].find(
-        (row) => row.id === m[1],
-      ),
-    )
   if (path === "regions/own")
     return {
       default_hostname: scenario === "own" ? "203.0.113.7" : "eu.tunnel.example.test",
@@ -1321,8 +1292,8 @@ function answer(path, url, scenario, wrote) {
     }
   if ((m = path.match(/^tunnels\/(?:[^/]+\/)?subdomain-availability$/))) {
     const subdomain = url.searchParams.get("subdomain")
-    const taken = [...tunnels, ...state.previews].some((row) =>
-      (row.stable_endpoint ?? row.endpoint).replace("https://", "").startsWith(`${subdomain}.`),
+    const taken = [...tunnels, ...state.temporaries].some((row) =>
+      row.stable_endpoint.replace("https://", "").startsWith(`${subdomain}.`),
     )
     // A name alone is asked for with the domain a new tunnel's address will be under.
     const fresh = path === "tunnels/subdomain-availability" && scenario !== "own" && { domain: "tunnel.example.test" }
@@ -1331,7 +1302,7 @@ function answer(path, url, scenario, wrote) {
     if (taken) return { subdomain, available: false, reason: "taken", message: "This name is already taken.", ...fresh }
     return { subdomain, available: true, ...fresh }
   }
-  if ((m = path.match(/^tunnels\/([^/]+)$/))) return one([...tunnels, ...manyTunnels].find((row) => row.id === m[1]))
+  if ((m = path.match(/^tunnels\/([^/]+)$/))) return one([...tunnels, ...state.temporaries, sharedFile, ...endedTemporaries, ...manyTunnels, ...manyTemporaries].find((row) => row.id === m[1]))
   if ((m = path.match(/^tunnels\/([^/]+)\/routes$/)))
     return { items: routes.filter((row) => row.tunnel_id === m[1]), next_cursor: "", total: 2 }
   if ((m = path.match(/^tunnels\/([^/]+)\/domains$/)))
@@ -1341,7 +1312,7 @@ function answer(path, url, scenario, wrote) {
     )
   if (/^machines\/[^/]+\/network-latency$/.test(path)) return { items: many ? latencies : [] }
   if ((m = path.match(/^tunnels\/([^/]+)\/status$/)))
-    return named("PreviewTunnelHealth", {
+    return named("TunnelHealth", {
       overall_code: m[1] === "tunnel_t3" ? "origin_unreachable" : "ready",
       summary: "Nothing answers on localhost:3000.",
       repair_action: "Start the service on build-runner, or change where the tunnel sends traffic.",
@@ -1406,12 +1377,11 @@ function answer(path, url, scenario, wrote) {
 }
 
 const state = {
-  previews: [...previews],
+  temporaries: [...temporaries],
   keys: [
     { id: "accesskey_1", name: "GitHub webhook", created_at: "2026-12-01T09:00:00Z", last_used_at: new Date(Date.now() - 4 * 60_000).toISOString() },
     { id: "accesskey_2", name: "Nightly report", created_at: "2026-12-18T09:00:00Z" },
   ],
-  /** Those made into tunnels: read by ID, in no list. */ permanent: [],
   rules: {},
   manualStart: "anyone",
   recordingShares: {},
@@ -1423,16 +1393,16 @@ const cidr = (entry) => (entry.includes("/") ? entry : `${entry}/32`)
 /** What a page's own actions change, kept in memory: the check scripts read it back. Undefined: not a known write. */
 function change(method, path, body) {
   let m
-  if (method === "POST" && path === "previews") {
-    const created = preview(`new${state.previews.length}`, `fresh-breeze-${state.previews.length}`, {
-      owner_machine_id: body.owner_machine_id,
-      target: body.target,
+  if (method === "POST" && path === "tunnels" && body.lease) {
+    const created = temporary(`new${state.temporaries.length}`, `fresh-breeze-${state.temporaries.length}`, {
+      created_by_host_id: body.lease.owner_machine_id,
+      target: { scheme: body.origin.scheme, address: body.origin.address },
       access_mode: body.access_mode,
-      user_deadline: body.expires_at,
+      expires_at: body.expires_at,
       created_at: new Date().toISOString(),
     })
-    state.previews = [created, ...state.previews]
-    state.lastPreview = body
+    state.temporaries = [created, ...state.temporaries]
+    state.lastTemporary = body
     return created
   }
   if (method === "POST" && path === "terminal-sessions/details") {
@@ -1440,12 +1410,12 @@ function change(method, path, body) {
     const grant = (machine_id) => ({ machine_id, session_ids: asked.filter((row) => row.target.machine_id === machine_id).map((row) => row.id), credential: `grant ${machine_id}`, expires_at: ahead(minute), environment_id: "env_1", machine_generation: 1, access_session_id: "access_1" })
     return { grants: [...new Set(asked.map((row) => row.target.machine_id))].map(grant) }
   }
-  if (method === "POST" && (m = path.match(/^previews\/([^/]+)\/make-permanent$/))) {
-    const row = [...state.previews, sharedFile].find((each) => each.id === m[1])
-    if (!row || row.state === "stopped")
-      return { refused: 409, code: "preview_ended", message: "This preview has ended. Start a new one." }
+  if (method === "POST" && (m = path.match(/^tunnels\/([^/]+)\/make-permanent$/))) {
+    const row = [...state.temporaries, sharedFile].find((each) => each.id === m[1])
+    if (!row || stopped(row))
+      return { refused: 409, code: "tunnel_ended", message: "This tunnel has ended. Start a new one." }
     if (row.target.scheme === "file")
-      return { refused: 409, code: "preview_not_permanent", message: "A shared file can't be made permanent." }
+      return { refused: 409, code: "tunnel_not_permanent", message: "A shared file can't be made permanent." }
     if (tunnels.some((each) => each.name === body.name))
       return {
         refused: 409,
@@ -1459,22 +1429,16 @@ function change(method, path, body) {
         message:
           "This workspace has reached its plan's limit of 5 active tunnels. Stop one you no longer need, or upgrade your plan.",
       }
-    const made = tunnel(`kept${tunnels.length}`, body.name, {
-      access_mode: row.access_mode,
-      created_by_host_id: row.owner_machine_id,
-      stable_endpoint: row.endpoint,
-      created_at: row.created_at,
-    })
+    const made = { ...row, name: body.name, expires_at: null, lease: undefined, domains: undefined }
     tunnels.unshift(made)
     routes.push(
       route(
-        `r_${made.id}`,
-        { type: "managed_exact", hostname: row.endpoint.slice(8) },
+        row.lease.route_id,
+        { type: "managed_exact", hostname: row.stable_endpoint.slice(8) },
         { tunnel_id: made.id, origin: { ...row.target, preserve_host: false } },
       ),
     )
-    state.previews = state.previews.filter((each) => each !== row)
-    state.permanent.push({ ...row, tunnel_id: made.id })
+    state.temporaries = state.temporaries.filter((each) => each !== row)
     return made
   }
   if (method === "DELETE" && (m = path.match(/^tunnels\/[^/]+\/domains\/([^/]+)$/)))
@@ -1510,11 +1474,6 @@ function change(method, path, body) {
     )
     return openTerminals[0]
   }
-  if (method === "PATCH" && (m = path.match(/^previews\/([^/]+)$/)))
-    return Object.assign(
-      state.previews.find((row) => row.id === m[1]),
-      body,
-    )
   if (method === "POST" && (m = path.match(/^machines\/([^/]+)\/tunnels$/))) {
     if (tunnels.some((row) => row.name === body.name))
       return {
@@ -1574,14 +1533,10 @@ function change(method, path, body) {
     setTimeout(() => (created.summary_code = "ready"), 1500)
     return created
   }
-  if (method === "DELETE" && (m = path.match(/^previews\/([^/]+)$/)))
-    return Object.assign(
-      state.previews.find((row) => row.id === m[1]),
-      { state: "stopped", endpoint_state: "ended" },
-    )
   if ((m = path.match(/^tunnels\/([^/]+?)(?:\/(pause|resume))?$/))) {
-    const row = tunnels.find((each) => each.id === m[1])
+    const row = [...tunnels, ...state.temporaries].find((each) => each.id === m[1])
     if (method === "PATCH") return Object.assign(row, body)
+    if (method === "DELETE" && row?.lease) return Object.assign(row, { stable_endpoint: "", lease: { ...row.lease, state: "stopped", endpoint_state: "ended" } })
     if (method === "POST") return Object.assign(row, { desired_state: m[2] === "pause" ? "paused" : "active" })
   }
   if ((m = path.match(/^tunnels\/([^/]+)\/routes(?:\/([^/]+))?$/))) {
@@ -1696,7 +1651,7 @@ export const server = createServer((request, response) => {
       if (changed?.refused) return send(changed.refused, { error: { code: changed.code, message: changed.message } })
       if (changed) return send(200, complete(schemaOf(path, request.method.toLowerCase()), { data: changed }))
     }
-    if (path === "stub/last-preview") return send(200, { data: state.lastPreview ?? null })
+    if (path === "stub/last-temporary") return send(200, { data: state.lastTemporary ?? null })
     const data = answer(path, url, scenario, wrote)
     if (data?.refused)
       return send(data.refused, {

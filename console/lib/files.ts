@@ -8,7 +8,7 @@ import { inboxDownload } from "@/lib/inbox-download"
 import { inboxBasename, uploadToInbox } from "@/lib/terminal/inbox-upload"
 import { clean } from "@/lib/terminal/details"
 import { machines, type MachineChannels } from "@/lib/terminal/machine-channel"
-import { resourceId, type OperationOrResource, type Preview } from "@/lib/tunnels"
+import { resourceId, type OperationOrResource, type Tunnel } from "@/lib/tunnels"
 
 /*
  * Files: each machine's Paperboat Inbox (Downloads/Paperboat Inbox on the machine), where files
@@ -205,11 +205,11 @@ export function readInboxFile(machine: { id: string; alias: string }, workspace:
   }
 }
 
-/** Serves an Inbox file at a preview link, as Share a file does, without uploading it again. */
+/** Serves an Inbox file at a temporary tunnel, as Share a file does, without uploading it again. */
 export const shareInboxFile = async (
   machineId: string,
   fileId: string,
-  input: { access: Preview["access_mode"]; hours: number; workspace: string },
+  input: { access: Tunnel["access_mode"]; hours: number; workspace: string },
 ) =>
   resourceId(
     await post<OperationOrResource>(`${filePath(machineId, fileId)}/share?${new URLSearchParams({ workspace: input.workspace })}`, {
@@ -226,10 +226,10 @@ export const decideRequest = (request: InboxRequest, decision: "approve" | "decl
 /**
  * Shares a new file as a link without the server in the file's path: it goes into the machine's Inbox over
  * the terminal's encrypted connection (the same upload as Send files), then the Inbox file is shared like any
- * other. Answers the new preview's ID. `steps` are the three calls, so a test can stand in for them.
+ * other. Answers the new tunnel's ID. `steps` are the three calls, so a test can stand in for them.
  */
 export function shareNewFile(
-  input: { machine: { id: string }; workspace: string; file: File; access: Preview["access_mode"]; hours: number },
+  input: { machine: { id: string }; workspace: string; file: File; access: Tunnel["access_mode"]; hours: number },
   onProgress: (fraction: number) => void,
   steps = { upload: uploadToInbox, list: listInbox, share: shareInboxFile },
 ): { done: Promise<string>; cancel: () => void } {

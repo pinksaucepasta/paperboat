@@ -12,16 +12,14 @@ import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
 /**
- * The teams you run that this preview or tunnel is shared with, with the members who may use it, and one row to
+ * The teams you run that this tunnel is shared with, with the members who may use it, and one row to
  * share it with another. Sharing alone lets nobody use it. A team-owned resource shows only its team's list.
  */
 export function ShareWithTeam({
-  kind,
   id,
   ownerTeam,
   attached = [],
 }: {
-  kind: "preview" | "tunnel"
   id: string
   ownerTeam?: string
   /** `attached_team_ids` of the resource. */
@@ -37,9 +35,9 @@ export function ShareWithTeam({
   const chosen = others.find((entry) => entry.id === team) ?? others[0]
   const change = useMutation({
     mutationFn: ({ team, active }: { team: Workspace; active: boolean }) =>
-      attachResource({ team_id: team.id }, kind, id, active),
+      attachResource({ team_id: team.id }, id, active),
     onSuccess: async (_, { team, active }) => {
-      await queryClient.invalidateQueries({ queryKey: [kind, id] })
+      await queryClient.invalidateQueries({ queryKey: ["tunnel", id] })
       toast.success(active ? `Shared with ${team.name}` : `No longer shared with ${team.name}`)
     },
   })
@@ -60,7 +58,7 @@ export function ShareWithTeam({
               </Button>
             </SettingRow>
           )}
-          <ResourceAccess kind={kind} id={id} team={entry.id} />
+          <ResourceAccess id={id} team={entry.id} />
         </div>
       ))}
       {chosen && (

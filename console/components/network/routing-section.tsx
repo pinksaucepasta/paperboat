@@ -35,7 +35,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 
 /**
- * How your traffic uses your own regions: where tunnels and previews are served (the workspace's pair of regions,
+ * How your traffic uses your own regions: where tunnels are served (the workspace's pair of regions,
  * Paperboat's or two of yours) and whether relayed traffic stays on your relays. Shown once you have a region;
  * Paperboat's regions are never listed. Owners and admins change the pair.
  */
@@ -161,9 +161,9 @@ function RegionPair({ options, value, onChange }: { options: Region[]; value: st
 }
 
 /**
- * Where tunnels and previews are served: Paperboat's edges, or two of your own regions, both serving.
+ * Where tunnels are served: Paperboat's edges, or two of your own regions, both serving.
  * Paperboat's side takes the first two ready regions the server lists, which are not named here. Switching between
- * the two needs running previews and tunnels stopped first (409).
+ * the two needs running tunnels stopped first (409).
  */
 function ChangeServingDialog({
   workspace,

@@ -74,7 +74,7 @@ export function DnsHealth({ health }: { health: WorkspaceDomain["dns_health"] })
 }
 
 /**
- * The DNS badge of a tunnel's or preview's own domain: its entry in the Domains list (the same name, or the entry it sits
+ * The DNS badge of a tunnel's own domain: its entry in the Domains list (the same name, or the entry it sits
  * under: the longest one), so the status is the list's. Without an entry it offers to add the domain there.
  * Healthy DNS says nothing: a badge on this name alone would make the others beside it look broken.
  */

@@ -10,12 +10,10 @@ import { useCaptureFeed, type Capture, type OpenRequest } from "@/lib/inspector/
 import {
   hostOf,
   isRouting,
-  previewPoll,
-  previewQuery,
+  isTemporary,
   routesQuery,
   tunnelQuery,
   urlOf,
-  type Preview,
   type Tunnel,
   type TunnelRoute,
 } from "@/lib/tunnels"
@@ -33,31 +31,27 @@ import { useNow } from "@/lib/use-now"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
-type Kind = InspectorScope["kind"]
-
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
 const STATUSES = { "2xx": "2xx", "3xx": "3xx", "4xx": "4xx", "5xx": "5xx", none: "No answer" }
 const SIZES = { "10000": "Over 10 KB", "100000": "Over 100 KB", "1000000": "Over 1 MB", "10000000": "Over 10 MB" }
 const DURATIONS = { "100": "Over 100 ms", "500": "Over 500 ms", "1000": "Over 1 s", "5000": "Over 5 s" }
 
-/** Requests: what reached a tunnel, live (PLAN F17). `preview` is the server's temporary kind of tunnel. */
-export function InspectorPage({ kind, id }: { kind: Kind; id: string }) {
-  return kind === "preview" ? (
-    <PreviewInspector id={id} />
-  ) : (
+/** Requests: what reached a tunnel, live (PLAN F17). */
+export function InspectorPage({ id }: { id: string }) {
+  return (
     <UrlScope>
       <TunnelInspector id={id} />
     </UrlScope>
   )
 }
 
-function Frame({ kind, id, name, children }: { kind: Kind; id: string; name?: string; children: React.ReactNode }) {
+function Frame({ id, name, children }: { id: string; name?: string; children: React.ReactNode }) {
   return (
     <>
       <PageHeader>
         <CrumbLink href="/tunnels">Tunnels</CrumbLink>
         {name ? (
-          <CrumbLink href={`/${kind}s/${encodeURIComponent(id)}`}>{name}</CrumbLink>
+          <CrumbLink href={`/tunnels/${encodeURIComponent(id)}`}>{name}</CrumbLink>
         ) : (
           <Skeleton className="my-0.5 h-4 w-24" />
         )}
@@ -71,82 +65,59 @@ function Frame({ kind, id, name, children }: { kind: Kind; id: string; name?: st
 // What comes next is the connecting state, so the page loads as it.
 const connecting = { title: "Connecting", detail: "Opening an encrypted connection to the machine…" }
 
-function PreviewInspector({ id }: { id: string }) {
-  const query = useApiQuery({ ...previewQuery(id), refetchInterval: previewPoll(10_000) })
-  const preview = query.data
-  const now = useNow(10_000)
-  return (
-    <Frame kind="preview" id={id} name={preview && (hostOf(preview.endpoint) || "Ended tunnel")}>
-      {pageFailure(query) ? (
-        <State
-          kind="preview"
-          title={pageFailure(query) === "gone" ? "Tunnel not found" : "Couldn’t load"}
-          detail={<ErrorMessage error={query.error} />}
-        />
-      ) : !preview ? (
-        <State kind="preview" {...connecting} />
-      ) : ended(preview, now) ? (
-        <State
-          kind="preview"
-          title="Tunnel ended"
-          detail="It has ended. Create a new one to inspect requests."
-        />
-      ) : (
-        <Inspector
-          scope={{ kind: "preview", resource: preview.id, route: preview.id }}
-          machineId={preview.owner_machine_id}
-          address={preview.endpoint}
-          routing={isRouting(preview)}
-          stillRouting={async () => {
-            const { data } = (await query.refetch()) as { data?: Preview }
-            return Boolean(data && isRouting(data))
-          }}
-        />
-      )}
-    </Frame>
-  )
-}
-
-const routing = (tunnel?: Tunnel) => tunnel?.desired_state === "active"
+const routing = (tunnel?: Tunnel) =>
+  Boolean(tunnel && (isTemporary(tunnel) ? isRouting(tunnel) : tunnel.desired_state === "active"))
 
 const routeAddress = (route: TunnelRoute) => `${routeHost(route)}${route.path_prefix ?? ""}`
 
 /** A tunnel's requests are kept per route: with several, the toolbar picks the address. */
 function TunnelInspector({ id }: { id: string }) {
+  const now = useNow(10_000)
   const query = useApiQuery(tunnelQuery(id))
-  const routes = useApiQuery(routesQuery(id))
+  const routes = useApiQuery({ ...routesQuery(id), enabled: Boolean(query.data && !query.data.lease) })
   const [picked, setPicked] = useUrlFilter("route", "")
   const tunnel = query.data
   const web = routes.data?.filter((route) => route.protocol === "http" && route.desired_state === "active")
   const route = web?.find((each) => each.id === picked) ?? web?.[0]
+  const stillRouting = async () => routing((await query.refetch()).data)
   const failure = pageFailure(query)
   const failed = failure ? query.error : routes.isError && !routes.data ? routes.error : null
   return (
-    <Frame kind="tunnel" id={id} name={tunnel?.name}>
+    <Frame id={id} name={tunnel?.name}>
       {failed ? (
         <State
-          kind="tunnel"
           title={failure === "gone" ? "Tunnel not found" : "Couldn’t load"}
           detail={<ErrorMessage error={failed} />}
         />
+      ) : tunnel && isTemporary(tunnel) ? (
+        ended(tunnel, now) ? (
+          <State title="Tunnel ended" detail="It has ended. Create a new one to inspect requests." />
+        ) : (
+          <Inspector
+            scope={{ resource: tunnel.id, route: tunnel.lease.route_id }}
+            machineId={tunnel.created_by_host_id}
+            address={tunnel.stable_endpoint}
+            routing={isRouting(tunnel)}
+            stillRouting={stillRouting}
+          />
+        )
       ) : !tunnel || !web ? (
-        <State kind="tunnel" {...connecting} />
-      ) : !routing(tunnel) ? (
-        <State kind="tunnel" title="Tunnel paused" detail="Resume the tunnel to see its requests." />
+        <State {...connecting} />
+      ) : tunnel.desired_state !== "active" ? (
+        <State title="Tunnel paused" detail="Resume the tunnel to see its requests." />
       ) : !route ? (
         <State
-          kind="tunnel"
           title="No web address"
           detail="Requests are recorded for http and https services. This tunnel has none."
         />
       ) : (
         <Inspector
           key={route.id}
-          scope={{ kind: "tunnel", resource: tunnel.id, route: route.id }}
+          scope={{ resource: tunnel.id, route: route.id }}
           machineId={tunnel.created_by_host_id}
           address={["exact", "managed_exact"].includes(route.host_match.type) ? urlOf(routeAddress(route)) : ""}
           routing
-          stillRouting={async () => routing((await query.refetch()).data)}
+          stillRouting={stillRouting}
           routeFilter={
             web.length > 1
               ? {
@@ -166,12 +137,10 @@ function TunnelInspector({ id }: { id: string }) {
 }
 
 function State({
-  kind,
   title,
   detail,
   children,
 }: {
-  kind: Kind
   title: string
   detail: React.ReactNode
   children?: React.ReactNode
@@ -183,8 +152,8 @@ function State({
         <EmptyDescription>{detail}</EmptyDescription>
       </EmptyHeader>
       {children ?? (
-        <Button variant="outline" size="sm" render={<Link href={`/${kind}s`} />} nativeButton={false}>
-          All {kind}s
+        <Button variant="outline" size="sm" render={<Link href="/tunnels" />} nativeButton={false}>
+          All tunnels
         </Button>
       )}
     </Empty>
@@ -222,7 +191,6 @@ function Inspector({
   stillRouting: () => Promise<boolean>
   routeFilter?: ListFilter
 }) {
-  const { kind } = scope
   const machine = useMachine(machineId).data?.alias || "the machine"
   const phases = phaseText(machine)
   const waiting = `Reconnecting to ${machine}… Requests appear again when it’s back.`
@@ -244,7 +212,7 @@ function Inspector({
 
   // Final states replace the page; while reconnecting the last list stays visible under a notice.
   if (!routing && channel.phase !== "ready" && feed.records.length === 0)
-    return <State kind={kind} title={"Waiting for the tunnel"} detail={waiting} />
+    return <State title="Waiting for the tunnel" detail={waiting} />
   if (
     channel.phase !== "ready" &&
     (feed.records.length === 0 || ["denied", "update", "gone"].includes(channel.phase))
@@ -252,7 +220,6 @@ function Inspector({
     const [title, detail] = phases[channel.phase]
     return (
       <State
-        kind={kind}
         title={title}
         detail={channel.phase === "denied" && channel.message ? channel.message : detail}
       />
@@ -364,12 +331,11 @@ function Inspector({
       )}
       {feed.capture === "off" && feed.records.length === 0 ? (
         <State
-          kind={kind}
           title="Capture is off"
           detail={
             channel.canReplay
               ? `Requests are kept in memory on ${machine}, for up to 24 hours. Paperboat’s servers never store them.`
-              : `Ask the ${kind}’s owner to turn on capture.`
+              : "Ask the tunnel’s owner to turn on capture."
           }
         >
           {channel.canReplay && (

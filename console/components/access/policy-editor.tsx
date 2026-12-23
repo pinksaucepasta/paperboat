@@ -160,12 +160,11 @@ export function PolicyEditorSkeleton() {
 
 /**
  * Who can open a new tunnel when nobody chooses: the file's "default_access", changed in its text (absent while it loads).
- * The file has it for tunnels with and without a time limit; here they are one, and set together.
  */
 function DefaultAccessRow({ text, onChange }: { text?: string; onChange?: (text: string) => void }) {
   const gated = useBrowserGated()
   const file = text === undefined ? undefined : parsePolicy(text)
-  const { previews = "public", tunnels = "public" } = file?.default_access ?? {}
+  const { tunnels = "public" } = file?.default_access ?? {}
   // Where the plan limits browsers, private and public are both "Only me": the one the file has is offered.
   const modes = gated ? ([tunnels === "private" ? "private" : "public", "team"] as const) : (["private", "public", "team"] as const)
   const options = modes.map((mode) => ({ value: mode, ...audiences[audienceOf(mode, gated)] }))
@@ -178,12 +177,10 @@ function DefaultAccessRow({ text, onChange }: { text?: string; onChange?: (text:
         <Choice
           name="default-access"
           title="Who can open a new tunnel"
-          label={previews === tunnels ? undefined : "Set apart in the file"}
-          value={previews === tunnels ? tunnels : ""}
+          value={tunnels}
           options={onChange && file ? options : options.filter((option) => option.value === tunnels)}
           onChange={(mode) => {
-            const once = setDefaultAccess(text, "previews", mode as DefaultAccess["previews"])
-            const next = once && setDefaultAccess(once, "tunnels", mode as DefaultAccess["previews"])
+            const next = setDefaultAccess(text, "tunnels", mode as DefaultAccess["tunnels"])
             if (next !== undefined) onChange?.(next)
           }}
         />

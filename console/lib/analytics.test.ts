@@ -28,16 +28,16 @@ afterEach(() => {
 })
 
 test("sends the event with the account id to the configured host", () => {
-  track("acct_1", "preview_created", { access: "public" })
+  track("acct_1", "tunnel_created", { access: "public" })
   expect(sent).toHaveLength(1)
   expect(sent[0].url).toBe("https://analytics.example.test/i/v0/e/")
-  expect(sent[0].body).toMatchObject({ api_key: "phc_test", event: "preview_created", distinct_id: "acct_1" })
+  expect(sent[0].body).toMatchObject({ api_key: "phc_test", event: "tunnel_created", distinct_id: "acct_1" })
   expect((sent[0].body.properties as Record<string, unknown>).$geoip_disable).toBeUndefined()
 })
 
 test("every event carries the app, the session and the client class, never a query string", () => {
   pageview("acct_1", "/machines/[machineId]", "https://www.example.test/pricing?utm_source=x")
-  track("acct_1", "preview_created")
+  track("acct_1", "tunnel_created")
   const [view, event] = sent.map((s) => s.body.properties as Record<string, string>)
   expect(sent[0].body.event).toBe("$pageview")
   expect(view).toMatchObject({ app: "console", $pathname: "/machines/[machineId]", $current_url: "https://console.example.test/machines/[machineId]", $referring_domain: "www.example.test" })
@@ -66,17 +66,17 @@ test("browser, OS and device class come from the user agent", () => {
 
 test("sends nothing with Do Not Track", () => {
   Object.defineProperty(navigator, "doNotTrack", { value: "1", configurable: true })
-  track("acct_1", "preview_created")
+  track("acct_1", "tunnel_created")
   expect(sent).toHaveLength(0)
 })
 
 test("sends nothing when the Settings switch is off", () => {
   global.localStorage = { getItem: (key: string) => (key === "pb-analytics-off" ? "1" : null) }
-  track("acct_1", "preview_created")
+  track("acct_1", "tunnel_created")
   expect(sent).toHaveLength(0)
 })
 
 test("a failing request does not throw", () => {
   globalThis.fetch = (() => Promise.reject(new Error("blocked"))) as unknown as typeof fetch
-  expect(() => track("acct_1", "preview_created")).not.toThrow()
+  expect(() => track("acct_1", "tunnel_created")).not.toThrow()
 })

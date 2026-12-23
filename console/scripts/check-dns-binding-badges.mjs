@@ -101,7 +101,7 @@ const workspaceDomain = () => make("WorkspaceDomain", {
 const binding = { state: "ready", dns: { target: "t.example.test" }, certificate: { state: "ready" } }
 const answers = (path) => ({
   me: { id: "usr_1", email: "ana@example.test", display_name: "Ana", status: "active", role: "user", workos_subject: "sub_1" },
-  workspaces: { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { previews: "public", tunnels: "public" } }] },
+  workspaces: { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } }] },
   domains: { items: [workspaceDomain()] },
   announcements: { banner: null, notices: [], unread: 0 },
   "tunnels/tn1": make("Tunnel", { id: "tn1", name: "api tunnel", desired_state: "active" }),

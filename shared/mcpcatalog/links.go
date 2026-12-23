@@ -370,9 +370,3 @@ func deleteTunnel(ctx context.Context, c *Caller, in tunnelInput) (any, error) {
 		}
 	}
 }
-
-func decodeRow(answer Answer) (row, error) {
-	var out row
-	err := json.Unmarshal(answer.Data, &out)
-	return out, err
-}

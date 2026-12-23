@@ -84,7 +84,7 @@ export function useCaptureFeed(channel: Channel, { kind, resource, route }: Insp
     setRecords((current) => {
       const next = new Map(current)
       for (const record of page) next.set(record.id, record)
-      // Bounded: the machine keeps 500 per preview or route; drop the oldest beyond that here too.
+      // Bounded: the machine keeps 500 per route; drop the oldest beyond that here too.
       while (next.size > MAX_KEPT) next.delete(next.keys().next().value!)
       return next
     })

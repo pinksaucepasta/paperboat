@@ -23,7 +23,7 @@ import { useShellState } from "@/lib/use-shell-state"
 
 /*
  * How much traffic Paperboat carried and which way it went: directly between machines, through a
- * relay, or through an edge (tunnels and previews). From `GET /v1/usage`; these are measurements,
+ * relay, or through an edge (tunnels). From `GET /v1/usage`; these are measurements,
  * not a bill. Top to bottom: what is left of this month's allowance (workspace-wide only), then, under one
  * period selector, the traffic by path over time and who used it (per machine; per resource on a machine's tab).
  * Layout after Vercel's Usage (allowance with its reset on top, one period for everything below, a ranked table),
@@ -43,8 +43,6 @@ const kindLabels: Record<string, string> = {
   machine: "Machine",
   terminal_session: "Terminal",
   tunnel: "Tunnel",
-  preview: "Tunnel",
-  preview_lease: "Tunnel",
   file_transfer: "Files",
   // Native consumers (server/internal/resourceusage/native.go).
   terminal: "Terminal",

@@ -67,7 +67,7 @@ func TestPrivateAccessAdmissionValidate(t *testing.T) {
 		"unknown match":           func(a *PrivateAccessAdmission) { a.MatchType = "recursive" },
 		"private tcp host":        func(a *PrivateAccessAdmission) { a.Protocol = "private_tcp" },
 		"tunnel no names":         func(a *PrivateAccessAdmission) { a.RouteID = "route_1"; a.OperationID = ""; a.ConnectorID = "c_1" },
-		"unknown kind":            func(a *PrivateAccessAdmission) { a.ResourceKind = "tunnel" },
+		"unknown kind":            func(a *PrivateAccessAdmission) { a.ResourceKind = "terminal" },
 	} {
 		a := valid
 		a.EdgeEndpoints = append([]string(nil), valid.EdgeEndpoints...)

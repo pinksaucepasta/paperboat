@@ -14,7 +14,7 @@ type FirstPage = { items: unknown[] | null; total: number; counts: object }
 const reads = (workspace: string) => [
   {
     key: queryKeys.publications(workspace, { workspace, q: "", page: 1, state: "" }),
-    path: `publications?${new URLSearchParams({ workspace, limit: "50" })}`,
+    path: `tunnels?${new URLSearchParams({ workspace, limit: "50" })}`,
     select: (data: Record<string, unknown>) => {
       const page = data as unknown as FirstPage
       return { items: page.items ?? [], total: page.total, page: 1, counts: page.counts }

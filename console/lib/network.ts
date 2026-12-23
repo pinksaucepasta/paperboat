@@ -4,7 +4,7 @@ import { infiniteQueryOptions, keepPreviousData, queryOptions, type QueryClient 
 import { api, apiAction, ApiError, idempotencyKey, type Data, type Schemas, type Workspace } from "@/lib/api"
 import { cursorPage, cursorPageSize } from "@/lib/cursor-pages"
 import { queryKeys } from "@/lib/query-keys"
-import { pauseTunnelById, stopPreview } from "@/lib/tunnels"
+import { pauseTunnelById, stopTunnel } from "@/lib/tunnels"
 
 /*
  * Self-hosted relays and tunnel servers (`/v1/selfhost/...`), each in a region the owner names (servers of one region back each other up). A node is installed on a Linux
@@ -247,7 +247,7 @@ export type EdgePair = Data<"/v1/edges/pair">
 export type PairKind = EdgePair["kind"]
 
 /**
- * The workspace's pair of regions (where its tunnels and previews are served); null while none is
+ * The workspace's pair of regions (where its tunnels are served); null while none is
  * assigned (404 edge_pair_unassigned). Machines pick between the two by what they measure.
  */
 export const edgePairQuery = (workspace: string) =>
@@ -274,8 +274,8 @@ export const saveEdgePair = (workspace: string, choice: PairChoice) =>
     fallback_region: choice.fallbackRegion,
   })
 
-/** A preview or tunnel still running on the current edges: what blocks a switch (409 tunnels_running). */
-export type LiveItem = { kind: "preview" | "tunnel"; id: string; name: string }
+/** A tunnel still running on the current edges: what blocks a switch (409 tunnels_running). */
+export type LiveItem = { id: string; name: string; /** It ends when it is stopped; the others are paused. */ temporary?: boolean }
 
 /** What the server refused a switch for, from its 409 `tunnels_running` error; undefined for any other error. */
 export function liveOf(error: unknown): { count: number; items: LiveItem[] } | undefined {
@@ -285,10 +285,10 @@ export function liveOf(error: unknown): { count: number; items: LiveItem[] } | u
   return { count: Number(details.count ?? items.length), items }
 }
 
-/** Ends what is running: previews stop, tunnels pause (they keep their routes). Every item is tried; the first failure is thrown after. */
+/** Ends what is running: temporary tunnels stop, the others pause (they keep their routes). Every item is tried; the first failure is thrown after. */
 async function stopLive(items: LiveItem[]) {
   const results = await Promise.allSettled(
-    items.map((item) => (item.kind === "preview" ? stopPreview(item.id) : pauseTunnelById(item.id))),
+    items.map((item) => (item.temporary ? stopTunnel(item.id) : pauseTunnelById(item.id))),
   )
   const failed = results.find((result) => result.status === "rejected")
   if (failed) throw failed.reason

@@ -104,8 +104,8 @@ func writeEdgePairError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
-// writeLiveEdgeChange answers a refused edge ownership change: 409 with how many temporary tunnels, tunnels and browser
-// terminals are running and the first few by name, so the console can list them and offer to stop them.
+// writeLiveEdgeChange answers a refused edge ownership change: 409 with how many tunnels are running
+// and the first few by name, so the console can list them and offer to stop them.
 func writeLiveEdgeChange(w http.ResponseWriter, r *http.Request, live *selfhost.LivePublicationsError) {
 	items := live.Items
 	if items == nil {

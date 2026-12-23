@@ -1,7 +1,7 @@
 // Browser check for F17-06: restart the machine's runtime with the inspector page open; the page notices, reconnects,
 // keeps its rows without duplicates and shows the next request; then the preview is stopped and the page says so.
 // usage: ORIGIN=<console origin> STATE=<playwright storage state of the owner> RESTART_CMD='<restarts the runtime on the machine>'
-//        STOP_CMD='<pb preview stop <id> on the machine>' node check-preview-inspector-restart.mjs <previewId> <previewHost>
+//        STOP_CMD='<pb preview stop <id> on the machine>' node check-tunnel-inspector-restart.mjs <previewId> <previewHost>
 // ESM ignores NODE_PATH: PW_MODULE is the path of playwright-core's index.mjs when it is not installed next to this file.
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 import { execSync } from "node:child_process"

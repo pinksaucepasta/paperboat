@@ -170,8 +170,6 @@ export function targetHref(target: ActivityEvent["target"] | undefined): string 
       return `/recordings/${id}`
     case "tunnel":
       return `/tunnels/${id}`
-    case "preview":
-      return `/previews/${id}`
     case "domain":
       return "/network/domains#domains"
     case "environment":

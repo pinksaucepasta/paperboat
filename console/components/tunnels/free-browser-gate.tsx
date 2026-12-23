@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { useApiQuery, useWorkspace } from "@/lib/api"
 import { billingQuery } from "@/lib/billing"
-import type { Preview, Tunnel } from "@/lib/tunnels"
+import type { Tunnel } from "@/lib/tunnels"
 import { Choice, ChoiceText } from "@/components/choice"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 
@@ -44,10 +44,10 @@ export const audienceOf = (mode: Mode, gated: boolean): Audience =>
 export const isGated = (resource: { effective_access?: string }) => resource.effective_access === "signin_required_free"
 
 /** Its first service is a TCP or UDP port. */
-export const isPort = (link: Preview | Tunnel) => link.target?.scheme === "tcp" || link.target?.scheme === "udp"
+export const isPort = (link: Tunnel) => link.target?.scheme === "tcp" || link.target?.scheme === "udp"
 
 /** Who can open a link now. `allowed_viewers` is how many people its lists let in; without a list it is absent. */
-export const linkAudience = (link: Preview | Tunnel): Audience => {
+export const linkAudience = (link: Tunnel): Audience => {
   if (isPort(link)) return link.access_mode === "public" ? "anyone" : "me"
   if (link.access_mode === "team") return "team"
   if (link.access_mode === "public" && !isGated(link) && link.allowed_viewers === undefined) return "anyone"
@@ -55,14 +55,14 @@ export const linkAudience = (link: Preview | Tunnel): Audience => {
 }
 
 /** The same in words, for the list and the link's page. */
-export function whoOpens(link: Preview | Tunnel): { label: string; detail?: string } {
+export function whoOpens(link: Tunnel): { label: string; detail?: string } {
   if (isPort(link))
     return portAudiences[link.access_mode === "public" ? "public" : "private"]
   return audiences[linkAudience(link)]
 }
 
 /** Who can open a link that has just been made, said plainly. */
-export const whoCanOpen = (link: Preview | Tunnel) =>
+export const whoCanOpen = (link: Tunnel) =>
   ({
     me: "Only you can open it, until you add people on its page.",
     people: "Only you and the people you added can open it.",

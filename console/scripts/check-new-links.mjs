@@ -311,13 +311,12 @@ for (const { name: view, ...device } of views)
       }
       await context.addCookies([{ name: "pb-dev-session", value: "rows", url: origin }])
 
-      await page.goto(`${origin}/previews`)
-      await page.waitForURL(`${origin}/tunnels`)
+      await page.goto(`${origin}/tunnels`)
       await named("quiet-lake-07").waitFor()
-      pass(`${at}: /previews opens the one list`, (await named("webhooks").count()) === 1 && !/\bpreviews?\b/i.test((await page.locator("body").innerText()).replaceAll(".preview.example", "")))
+      pass(`${at}: temporary and lasting tunnels are in one list`, (await named("webhooks").count()) === 1 && !/\bpreviews?\b/i.test(await page.locator("body").innerText())) // pb-preview-word: the console never says it
       pass(`${at}: one with no time limit ends when stopped, not at its renewed lease`, /until stopped/.test(await named("quiet-lake-07").innerText()))
 
-      // A web app on a machine somebody shares with you is the server's temporary kind.
+      // A web app on a machine somebody shares with you gets a temporary tunnel.
       await page.route(/\/v1\/machines(\?|$)/, async (route) => {
         const answer = await route.fetch()
         const list = await answer.json()
@@ -353,36 +352,32 @@ for (const { name: view, ...device } of views)
       pass(`${at}: the plan's limit is said in the dialog`, /limit of 5 active tunnels/.test(await dialog.innerText()))
       const kept = `kept-${at}`
       await keep.fill(kept)
-      const [made] = await Promise.all([written("POST", /\/previews\/[^/]+\/make-permanent$/), make.click()])
+      const [made] = await Promise.all([written("POST", /\/tunnels\/[^/]+\/make-permanent$/), make.click()])
       const headers = made.headers()
       pass(`${at}: it is asked for by name, once, for the one as read`, made.postDataJSON().name === kept && Boolean(headers["idempotency-key"]) && headers["if-match"] === '"1"')
-      await page.waitForURL(/\/tunnels\/tunnel_kept/)
+      await named(kept).getByRole("link").first().click()
+      await page.waitForURL(/\/tunnels\/tunnel_new/)
       await page.getByRole("heading", { name: kept }).waitFor()
       const facts = await page.locator("main dl dt").filter({ visible: true }).allInnerTexts()
       pass(`${at}: the tunnel opens with the same address`, (await page.locator("[data-link-header]").filter({ visible: true }).innerText()).replace(/\s+/g, "").includes(host))
-      const old = new URL(made.url()).pathname.split("/").at(-2)
-      await page.goto(`${origin}/previews/${old}`)
-      await page.waitForURL(/\/tunnels\/tunnel_kept/)
-      pass(`${at}: the old preview page leads to the tunnel`, true)
-
-      await page.goto(`${origin}/previews/preview_file`)
+      await page.goto(`${origin}/tunnels/tunnel_file`)
       await page.getByRole("button", { name: "Stop", exact: true }).waitFor()
       pass(`${at}: a shared file is not offered it`, (await page.getByRole("button", { name: "Make permanent" }).count()) === 0)
-      const previewFacts = await page.locator("main dl dt").filter({ visible: true }).allInnerTexts()
-      pass(`${at}: both pages list the same facts`, facts.join() === previewFacts.join() && facts.join() === "Forwards to,Created,Ends,ID", `${facts} / ${previewFacts}`)
+      const temporaryFacts = await page.locator("main dl dt").filter({ visible: true }).allInnerTexts()
+      pass(`${at}: both pages list the same facts`, facts.join() === temporaryFacts.join() && facts.join() === "Forwards to,Created,Ends,ID", `${facts} / ${temporaryFacts}`)
 
       // One list of both, narrowed by the picked machine; the filter comes off in place.
-      await page.goto(`${origin}/previews?machine=m2`)
+      await page.goto(`${origin}/tunnels?machine=m2`)
       await named("quiet-lake-07").waitFor()
       pass(`${at}: the picked machine is kept`, new URL(page.url()).searchParams.get("machine") === "m2" && (await named("webhooks").count()) === 1 && (await named("home-assistant").count()) === 0)
       if (view === "desktop") {
         const active = page.locator("[data-slot=sidebar] a[data-active]")
-        pass(`${at}: the sidebar has one entry`, (await active.innerText()) === "Tunnels" && (await page.locator("[data-slot=sidebar] a", { hasText: "Previews" }).count()) === 0, await active.innerText())
+        pass(`${at}: the sidebar has one entry`, (await active.innerText()) === "Tunnels", await active.innerText())
       }
       await page.goto(`${origin}/machines/m1/tunnels`)
       await named("home-assistant").waitFor()
       const machine = page.getByRole("navigation", { name: "Machine", exact: true }).filter({ visible: true })
-      pass(`${at}: a machine has one tab, for the temporary ones too`, (await machine.locator("[aria-current=page]").innerText()) === "Tunnels" && (await machine.getByRole("link", { name: "Previews" }).count()) === 0 && (await named("brave-otter-41").count()) === 1)
+      pass(`${at}: a machine has one tab, for the temporary ones too`, (await machine.locator("[aria-current=page]").innerText()) === "Tunnels" && (await named("brave-otter-41").count()) === 1)
 
       // What runs is first; ended ones are a filter, and × takes it off.
       await page.goto(`${origin}/tunnels`)
@@ -414,8 +409,8 @@ for (const { name: view, ...device } of views)
 
       // On Free there is one "Only me", with nothing to explain, and choosing people makes the link private.
       const access = page.getByRole("button", { name: /^Who can open it/ })
-      const saved = () => written("PATCH", /\/previews\/preview_p1$/)
-      await page.goto(`${origin}/previews/preview_p1`)
+      const saved = () => written("PATCH", /\/tunnels\/tunnel_p1$/)
+      await page.goto(`${origin}/tunnels/tunnel_p1`)
       await access.click()
       await page.getByRole("menuitemradio").first().waitFor()
       const offered = (await page.getByRole("menuitemradio").allInnerTexts()).map((text) => text.split("\n")[0])
@@ -427,7 +422,7 @@ for (const { name: view, ...device } of views)
       await shot("access-private")
 
       await context.addCookies([{ name: "pb-dev-session", value: "pro", url: origin }])
-      await page.goto(`${origin}/previews/preview_p1`)
+      await page.goto(`${origin}/tunnels/tunnel_p1`)
       await access.click()
       await page.getByRole("menuitemradio", { name: /^Anyone/ }).click()
       const confirm = page.getByRole("alertdialog")
@@ -436,13 +431,13 @@ for (const { name: view, ...device } of views)
       pass(`${at}: opening it up asks first`, opened.postDataJSON().access_mode === "public")
       // Gone from the page as soon as it is asked for: the change is made all the same.
       await page.goto(`${origin}/tunnels`)
-      await page.goto(`${origin}/previews/preview_p1`)
+      await page.goto(`${origin}/tunnels/tunnel_p1`)
       const anyone = page.getByRole("button", { name: "Who can open it: Anyone with the link" })
       await anyone.waitFor()
       pass(`${at}: leaving at once does not lose the change`, true)
 
       // A refused change is never shown as made, and says so on the page the person is on by then.
-      await page.route("**/api/v1/previews/preview_p1", async (route) => {
+      await page.route("**/api/v1/tunnels/tunnel_p1", async (route) => {
         if (route.request().method() !== "PATCH") return route.fallback()
         await new Promise((done) => setTimeout(done, 1500))
         await route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "Not now." } } })
@@ -455,7 +450,7 @@ for (const { name: view, ...device } of views)
       await page.waitForURL(`${origin}/tunnels`)
       await page.getByText("Couldn’t change who can open it").waitFor()
       pass(`${at}: a refused change is said on the next page`, true)
-      await page.unroute("**/api/v1/previews/preview_p1")
+      await page.unroute("**/api/v1/tunnels/tunnel_p1")
     } catch (error) {
       pass(`${at}: ran to the end`, false, String(error).split("\n")[0])
       await shot("stopped")

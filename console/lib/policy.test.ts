@@ -28,14 +28,14 @@ test("what a member can reach is one row per target, and the machines among them
 describe("setDefaultAccess", () => {
   test("adds the setting and keeps comments", () => {
     const text = '// {"default_access": 1}\n{\n  // Who can use what.\n  "rules": [],\n}\n'
-    const out = setDefaultAccess(text, "previews", "private")!
-    expect(parsePolicy(out)).toEqual({ default_access: { previews: "private" }, rules: [] })
+    const out = setDefaultAccess(text, "tunnels", "private")!
+    expect(parsePolicy(out)).toEqual({ default_access: { tunnels: "private" }, rules: [] })
     expect(out).toContain("// Who can use what.")
   })
-  test("changes one kind and keeps the other", () => {
+  test("changes the setting in place", () => {
     const text = '{"rules": [{"note": "default_access"}], "default_access": {"tunnels": "team"}, "tags": {}}'
-    const out = setDefaultAccess(text, "previews", "private")!
-    expect(parsePolicy(out)).toEqual({ rules: [{ note: "default_access" }], default_access: { tunnels: "team", previews: "private" }, tags: {} } as never)
+    const out = setDefaultAccess(text, "tunnels", "private")!
+    expect(parsePolicy(out)).toEqual({ rules: [{ note: "default_access" }], default_access: { tunnels: "private" }, tags: {} } as never)
   })
   test("works on an empty file and refuses a broken one", () => {
     expect(JSON.parse(setDefaultAccess("{}", "tunnels", "public")!)).toEqual({ default_access: { tunnels: "public" } })

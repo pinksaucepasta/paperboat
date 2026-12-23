@@ -20,7 +20,7 @@ const refusal = (items: unknown[], count = items.length) =>
   json(409, { error: { code: "tunnels_running", message: "m", details: { count, items } } })
 
 test("a refusal names what runs; any other error does not", () => {
-  const items = [{ kind: "preview" as const, id: "p1", name: "https://a.example.test" }]
+  const items = [{ id: "p1", name: "quiet-river", temporary: true }]
   const error = new ApiError(409, "tunnels_running", "m", { count: 1, items })
   expect(liveOf(error)).toEqual({ count: 1, items })
   expect(liveOf(new ApiError(409, "other", "m", { count: 1, items }))).toBeUndefined()
@@ -30,8 +30,8 @@ test("a refusal names what runs; any other error does not", () => {
 test("switching stops what the server names, each its own way, and asks again until it accepts", async () => {
   const calls: string[] = []
   const asked: string[][] = [
-    [JSON.stringify({ kind: "preview", id: "p1", name: "n" }), JSON.stringify({ kind: "tunnel", id: "t1", name: "n" })],
-    [JSON.stringify({ kind: "preview", id: "p2", name: "n" })],
+    [JSON.stringify({ id: "p1", name: "n", temporary: true }), JSON.stringify({ id: "t1", name: "n" })],
+    [JSON.stringify({ id: "p2", name: "n", temporary: true })],
   ]
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "http://console.test")
@@ -41,15 +41,14 @@ test("switching stops what the server names, each its own way, and asks again un
       const next = asked.shift()
       return next ? refusal(next.map((item) => JSON.parse(item)), 3) : json(200, { data: { kind: "self_hosted", primary: region("r1"), fallback: region("r2") } })
     }
-    if (call.startsWith("GET previews/")) return json(200, { data: {} }, { etag: '"1"' })
-    if (call === "GET tunnels/t1") return json(200, { data: tunnel("active") })
+    if (call.startsWith("GET tunnels/")) return json(200, { data: tunnel("active") })
     if (call === "POST tunnels/t1/pause") return json(200, { data: tunnel("paused") })
     return json(200, { data: {} })
   }) as typeof fetch
   const { pair, stopped } = await switchEdgesStoppingLive("personal", choice)
   expect(pair.primary.id).toBe("r1")
   expect(stopped.map((item) => item.id)).toEqual(["p1", "t1", "p2"])
-  expect(calls.filter((call) => call.startsWith("DELETE previews/")).sort()).toEqual(["DELETE previews/p1", "DELETE previews/p2"])
+  expect(calls.filter((call) => call.startsWith("DELETE tunnels/")).sort()).toEqual(["DELETE tunnels/p1", "DELETE tunnels/p2"])
   expect(calls).toContain("POST tunnels/t1/pause")
   expect(calls.filter((call) => call === "PUT edges/pair").length).toBe(3)
 })

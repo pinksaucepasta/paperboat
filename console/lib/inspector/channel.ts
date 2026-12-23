@@ -11,15 +11,15 @@ import {
 } from "@/lib/terminal/browser-terminal-wasm"
 
 /**
- * The console side of a preview's or tunnel's inspector (PLAN F17). Captures stay on the machine: the
+ * The console side of a tunnel's inspector (PLAN F17). Captures stay on the machine: the
  * server only issues per-action grants and a single-use ticket for a machine-scoped E2E channel;
  * every capture read and write travels inside that channel to the daemon's inspector API.
  */
 
 export type InspectorAction = "inspect" | "replay"
 
-/** What one inspector shows: a preview (its own route) or one route of a tunnel. */
-export type InspectorScope = { kind: "preview" | "tunnel"; resource: string; route: string }
+/** What one inspector shows: one route of a tunnel. */
+export type InspectorScope = { resource: string; route: string }
 
 /** Where the channel is. Everything other than `ready` is shown as a full-page state. */
 export type ChannelPhase =
@@ -29,7 +29,7 @@ export type ChannelPhase =
   | "offline" // 409 machine_unavailable: retried with backoff
   | "denied" // no inspect right, or access ended mid-view: final
   | "update" // the machine's daemon lacks the inspector capability: final
-  | "gone" // the preview or tunnel no longer exists: final
+  | "gone" // the tunnel no longer exists: final
 
 export type DaemonReply = { status: number; body: unknown }
 
@@ -74,7 +74,7 @@ async function issue(scope: InspectorScope, action: InspectorAction): Promise<Gr
   return api<Grant>(
     "inspector/credentials",
     json({
-      resource_kind: scope.kind,
+      resource_kind: "tunnel",
       resource_id: scope.resource,
       route_id: scope.route,
       action,
@@ -136,14 +136,14 @@ function finalPhase(error: unknown): ChannelPhase | undefined {
   return undefined
 }
 
-/** Whether a failed read of the preview or tunnel replaces its page: a passing failure leaves what is open alone. */
+/** Whether a failed read of the tunnel replaces its page: a passing failure leaves what is open alone. */
 export function pageFailure({ error, data }: { error: unknown; data?: unknown }): "gone" | "unread" | null {
   if (error instanceof ApiError && error.status === 404) return "gone"
   return error && !data ? "unread" : null
 }
 
 /**
- * `stillRouting` re-reads the preview or tunnel: the server refuses inspection while it does not route, and that is no
+ * `stillRouting` re-reads the tunnel: the server refuses inspection while it does not route, and that is no
  * lost right. One scope per mounted hook: a page that shows another route remounts it.
  */
 export function useInspectorChannel(
@@ -265,7 +265,7 @@ export function useInspectorChannel(
       const routing = final !== "denied" || (await stillRoutingRef.current())
       if (disposed.current) return
       if (!routing) {
-        // The machine is restarting or the preview or tunnel starts: wait for it.
+        // The machine is restarting or the tunnel starts: wait for it.
         retry("Waiting for it to route…")
       } else if (final === "denied" && !fresh && grants.current) {
         revoke(grants.current.inspect)
@@ -331,7 +331,7 @@ export function useInspectorChannel(
         }
       } catch (error) {
         const final = finalPhase(error)
-        // A preview that is not routing refuses grants for now; the next start retries.
+        // A tunnel that is not routing refuses grants for now; the next start retries.
         if (final === "denied") {
           if (await stillRoutingRef.current()) refreshAccess()
         } else if (final && final !== "offline") {

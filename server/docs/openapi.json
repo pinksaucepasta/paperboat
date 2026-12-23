@@ -17709,7 +17709,7 @@
               "tunnels",
               "private"
             ],
-            "description": "tunnels: public names of tunnels and previews. private: private names of the workspace's machines, answered only by its own computers and phones."
+            "description": "tunnels: public names of tunnels. private: private names of the workspace's machines, answered only by its own computers and phones."
           },
           "state": {
             "type": "string",
@@ -29439,7 +29439,7 @@
       },
       "put": {
         "summary": "Choose a workspace's primary and backup region",
-        "description": "Pass kind managed with two region ids from GET /v1/edges, or kind self_hosted with two regions of your own servers (the region you named when enrolling them). The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again; every own server of the two regions joins the pool. Switching between Paperboat's regions and your own servers is refused with 409 tunnels_running (details.count, and details.items: the first 50 running things as {kind, id, name}) while the workspace has running tunnels. A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.",
+        "description": "Pass kind managed with two region ids from GET /v1/edges, or kind self_hosted with two regions of your own servers (the region you named when enrolling them). The change goes through the tunnel pool policy and the workspace pair, and the workspace's machines are told to look again; every own server of the two regions joins the pool. Switching between Paperboat's regions and your own servers is refused with 409 tunnels_running (details.count, and details.items: the first 50 as {id, name, temporary}: a temporary tunnel cannot be paused, only stopped) while the workspace has running tunnels. A region that is not available to the workspace right now is refused with 400 invalid_request naming the region. Only the owner or an admin of a team can change its pair.",
         "security": [
           {
             "bearerAccess": []

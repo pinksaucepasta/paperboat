@@ -24,7 +24,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 
 /*
- * Pieces shared by the machine-scoped lists (Terminals, Previews, Tunnels), so they look and
+ * Pieces shared by the machine-scoped lists (Terminals, Tunnels), so they look and
  * behave the same: the toolbar (search, filters, actions), the machine scope, and the
  * confirmation for destructive row actions.
  */
@@ -154,7 +154,7 @@ export function useListScope(tabMachine?: Machine) {
   return { scope: tabMachine?.id ?? picked, machine: tabMachine ?? found }
 }
 
-/** Names the machine of a row that carries only its id (tunnels, previews); a placeholder until the machines are in. */
+/** Names the machine of a row that carries only its id (tunnels); a placeholder until the machines are in. */
 export function useMachineAlias() {
   const machines = useMachines()
   return function aliasOf(id: string): React.ReactNode {

@@ -1,6 +1,6 @@
 // Browser check: an inspector page left open for HOLD seconds (default 300, past several grant renewals) never reconnects:
 // one ticket, phase Ready throughout, and a request sent at the end is listed.
-// usage: ORIGIN=<console origin> STATE=<playwright storage state of the owner> HOLD=300 node check-preview-inspector-hold.mjs <previewId> <previewHost>
+// usage: ORIGIN=<console origin> STATE=<playwright storage state of the owner> HOLD=300 node check-tunnel-inspector-hold.mjs <previewId> <previewHost>
 // ESM ignores NODE_PATH: PW_MODULE is the path of playwright-core's index.mjs when it is not installed next to this file.
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const [id, host] = process.argv.slice(2)

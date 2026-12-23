@@ -52,9 +52,8 @@ export function Navigation({ pathname }: { pathname: string | null }) {
     pathname !== null &&
     (href === "/"
       ? pathname === "/" || pathname.startsWith("/machines/")
-      : // A preview is in the Tunnels list, a recording in Terminals.
+      : // A recording is in Terminals.
         pathname.startsWith(href) ||
-        (href === "/tunnels" && pathname.startsWith("/previews")) ||
         (href === "/terminals" && pathname.startsWith("/recordings/")))
 
   const item = ({ href, title, icon: Icon }: Section) => (

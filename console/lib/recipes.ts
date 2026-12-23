@@ -125,7 +125,7 @@ export const templates = [
   "max_machines": 20,
   "remove_after_offline": "30m",
   "env": { "vaults": ["canary-env"] },
-  "preview": [{ "port": 3000, "ttl": "2h" }],
+  "tunnel": [{ "port": 3000, "ttl": "2h" }],
 }
 `,
   },

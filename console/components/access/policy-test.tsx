@@ -34,7 +34,6 @@ export function PolicyTest({ workspace, policy, draft }: { workspace: string; po
   const team = workspace !== "personal"
   const targets = [
     ...policy.names.machines.map((name) => `machine:${name}`),
-    ...policy.names.previews.map((name) => `preview:${name}`),
     ...policy.names.tunnels.map((name) => `tunnel:${name}`),
     ...(team ? ["env:team"] : []),
   ]

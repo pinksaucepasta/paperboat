@@ -2,7 +2,7 @@
 // workspace) with a service listening on the machine (set window.__port, default 18088; the
 // machine is the dialog's default, or the one named in window.__machine). Creates a tunnel that ends after 1 hour from the New tunnel dialog, checks the
 // list (address, forwards-to, end time, Live), deletes it from the row menu and checks the server
-// ends it, and leaves nothing running. The address stays in `window.__previewAddress` so a caller can
+// ends it, and leaves nothing running. The address stays in `window.__tunnelAddress` so a caller can
 // confirm from outside the page (curl) that it served before the end and no longer serves after. Prints the steps.
 ;(async () => {
   const port = window.__port ?? "18088"
@@ -68,7 +68,7 @@
   const live = await until(() => /is live\s+(\S+)/.exec(dialog()?.innerText ?? "")?.[1], 90000)
   pass("dialog reports the tunnel live with its address", Boolean(live), live ?? "")
   if (!live) return steps
-  window.__previewAddress = live
+  window.__tunnelAddress = live
   const created = await until(async () => (await tunnels()).find((t) => !before.has(t.id)))
   pass("server has one new tunnel, with an end", Boolean(created?.expires_at))
   button("Done", dialog())?.click()

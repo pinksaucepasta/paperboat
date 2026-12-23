@@ -54,8 +54,7 @@ export const mcpEndpoint = (apiBase: string) => `${apiBase.replace(/\/+$/, "")}/
 /** What an agent can be allowed beyond reading, in the order it is listed (the server's hostedToolsets). */
 export const writeToolsets = [
   { id: "machines", title: "Machines", allows: "Keep machines awake or let them sleep. Renaming, offering an exit node and removing ask you each time." },
-  { id: "tunnels", title: "Tunnels", allows: "Create private tunnels and pause tunnels. Opening one to other people, resuming, extending and deleting ask you each time." },
-  { id: "previews", title: "Temporary tunnels", allows: "Stop temporary tunnels." },
+  { id: "tunnels", title: "Tunnels", allows: "Create private tunnels and pause or stop tunnels. Opening one to other people, resuming, extending and deleting ask you each time." },
   { id: "access", title: "Who can open links", allows: "Make a tunnel private and take people off its list. Letting more people in asks you each time." },
   { id: "network", title: "Services and local devices", allows: "Find and wake devices on a machine's network, and unpublish services. Publishing one asks you each time." },
   { id: "sessions", title: "Terminal sessions", allows: "Close terminal sessions. It asks you each time." },
@@ -132,9 +131,6 @@ const toolTitles: Record<string, string> = {
   tunnel_create: "Create a tunnel",
   tunnel_update: "Change a tunnel",
   tunnel_delete: "Delete a tunnel",
-  preview_list: "List temporary tunnels",
-  preview_stop: "Stop a temporary tunnel",
-  preview_create: "Share a local app",
   access_get: "Show who can open a link",
   access_set: "Change who can open a link",
   access_key_delete: "Delete an access key",

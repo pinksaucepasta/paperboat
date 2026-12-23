@@ -109,7 +109,7 @@ VALUES($1,'default','1.0','epoch','ready',true,now(),CASE WHEN $1=$2 THEN $3 ELS
 	for _, item := range live.Items {
 		names[item.ID] = item
 	}
-	if names[tunnel].Name != "api tunnel" || names[leased].Name != leasedLabel {
+	if names[tunnel].Name != "api tunnel" || names[tunnel].Temporary || names[leased].Name != leasedLabel || !names[leased].Temporary {
 		t.Fatalf("live items: %+v", live.Items)
 	}
 	// Nothing runs once the lease runs out and the other tunnel is paused.

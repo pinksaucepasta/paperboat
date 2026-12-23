@@ -96,7 +96,6 @@ const types: Record<SearchType, { title: string; icon: Icon }> = {
   machine: { title: "Machines", icon: LaptopIcon },
   terminal: { title: "Terminals", icon: TerminalWindowIcon },
   tunnel: { title: "Tunnels", icon: PlugsIcon },
-  preview: { title: "Temporary tunnels", icon: PlugsIcon },
   port_name: { title: "Services", icon: ShareNetworkIcon },
   domain: { title: "Domains", icon: GlobeIcon },
   recording: { title: "Recordings", icon: RecordIcon },
@@ -106,7 +105,7 @@ const types: Record<SearchType, { title: string; icon: Icon }> = {
 }
 const typeOrder = Object.keys(types) as SearchType[]
 /** Results with something to copy. */
-const copyable: SearchType[] = ["machine", "tunnel", "preview", "port_name"]
+const copyable: SearchType[] = ["machine", "tunnel", "port_name"]
 const widest = 50
 
 const pages = [
@@ -289,7 +288,7 @@ function Palette({
     {
       id: "tunnel",
       title: "New tunnel",
-      words: "create share port public url preview tcp udp",
+      words: "create share port public url temporary tcp udp",
       icon: PlugsIcon,
       run: () => start("tunnel"),
     },
@@ -391,7 +390,7 @@ function Palette({
 
   const resultGroup = ({ type, items, more }: { type: SearchType; items: SearchItem[]; more: boolean }) => (
     // Temporary tunnels go on under the tunnels' heading.
-    <CommandGroup key={type} heading={type === "preview" ? (groups.some((group) => group.type === "tunnel") ? undefined : types.tunnel.title) : types[type].title}>
+    <CommandGroup key={type} heading={types[type].title}>
       {items.map((item) => (
         <Row
           key={item.id}
