@@ -3,13 +3,17 @@
 import {
   ArrowsOutIcon,
   CircleNotchIcon,
+  CornersOutIcon,
   ListIcon,
   LockSimpleIcon,
   PowerIcon,
   RecordIcon,
+  SquareSplitHorizontalIcon,
+  SquareSplitVerticalIcon,
   StopIcon,
   UploadSimpleIcon,
   UsersIcon,
+  XIcon,
 } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
@@ -36,6 +40,7 @@ import {
   type TerminalConnection,
   type TerminalSession,
 } from "@/lib/terminal/use-terminal-connection"
+import { shortcutNames, type Direction } from "@/lib/terminal/panes"
 import { useTerminalTheme } from "@/lib/terminal/use-terminal-theme"
 import type { TerminalTheme } from "@/lib/terminal/themes"
 import { Logo } from "@/components/logo"
@@ -84,7 +89,7 @@ export function TerminalPage({
   id: string
   machine?: { id: string; name: string }
   shell?: StartedShell
-  /** False under a tab that is not shown: it keeps its connection but leaves the tab's title alone. */
+  /** Has the bar, the tab's title and the keyboard. A pane without it keeps its connection. */
   active: boolean
   /** After the terminal was closed for everyone; without it the page goes to the list. */
   onEnded?: () => void
@@ -121,6 +126,7 @@ export function TerminalPage({
             <Button variant="secondary" className="mt-4" nativeButton={false} render={<Link href="/terminals" />}>
               All terminals
             </Button>
+            <ClosePane />
           </div>
         </main>
       </Frame>
@@ -141,12 +147,58 @@ export function TerminalPage({
 }
 
 export function Frame({ children }: { children: React.ReactNode }) {
-  // Under the terminal tabs the page is shorter by the bar and the tab strip above it (set as --terminal-tabs).
-  return <div className="flex h-[calc(100svh-var(--terminal-tabs,0px))] min-h-0 flex-col bg-background">{children}</div>
+  // Under the terminal tabs the page is its pane; alone it is the whole window.
+  const tab = useContext(TabHeader)
+  return <div className={cn("flex min-h-0 flex-col bg-background", tab ? "h-full overflow-auto" : "h-svh")}>{children}</div>
 }
 
-/** Under the terminal tabs: the place above the strip where the shown terminal's bar goes. */
-export const TabHeader = createContext<{ slot: HTMLElement | null; shown: boolean } | null>(null)
+/** What a pane under the terminal tabs can do; `zoom` and `close` only when its tab has several. */
+export type PaneControls = {
+  split?: (direction: Direction) => void
+  zoom?: () => void
+  zoomed?: boolean
+  close?: () => void
+}
+
+/** Under the terminal tabs: the place above the strip where the bar of the pane with the keyboard goes. */
+export const TabHeader = createContext<{ slot: HTMLElement | null; shown: boolean; pane: PaneControls } | null>(null)
+
+/** Splitting the shown pane and showing it alone. A narrow screen has no panes side by side; its tab's menu splits. */
+function PaneActions() {
+  const pane = useContext(TabHeader)?.pane
+  if (!pane?.split && !pane?.zoom) return null
+  const names = shortcutNames(/^Mac/i.test(navigator.platform))
+  return (
+    <div className="flex items-center gap-1 max-sm:hidden">
+      {pane.split && (
+        <>
+          <Action label="Split right" hint={names.row} onClick={() => pane.split!("row")}>
+            <SquareSplitHorizontalIcon />
+          </Action>
+          <Action label="Split down" hint={names.column} onClick={() => pane.split!("column")}>
+            <SquareSplitVerticalIcon />
+          </Action>
+        </>
+      )}
+      {pane.zoom && (
+        <Action label="Zoom pane" hint={names.zoom} pressed={!!pane.zoomed} onClick={pane.zoom}>
+          <CornersOutIcon />
+        </Action>
+      )}
+    </div>
+  )
+}
+
+/** For a pane that has no terminal to show, so no line of its own to close it from. */
+export function ClosePane() {
+  const close = useContext(TabHeader)?.pane.close
+  if (!close) return null
+  return (
+    <Button variant="ghost" className="mt-4" onClick={close}>
+      Close pane
+    </Button>
+  )
+}
 
 /**
  * The terminal page's only chrome, built like the console's page header: a breadcrumb on the
@@ -184,12 +236,18 @@ export function TopBar({ children, actions }: { children?: React.ReactNode; acti
 /** An icon button with its name in a tooltip, the size of the header's other controls. */
 function Action({
   label,
+  hint,
+  pressed,
   onClick,
   disabled,
   destructive,
   children,
 }: {
   label: string
+  /** The shortcut, in the tooltip. */
+  hint?: string
+  /** For a button that stays on. */
+  pressed?: boolean
   onClick: () => void
   disabled?: boolean
   destructive?: boolean
@@ -203,17 +261,22 @@ function Action({
             size="icon"
             variant="ghost"
             aria-label={label}
+            aria-pressed={pressed}
             disabled={disabled}
             onClick={onClick}
             className={cn(
               destructive ? "text-destructive hover:text-destructive" : "text-muted-foreground hover:text-foreground",
+              pressed && "bg-accent text-foreground",
             )}
           />
         }
       >
         {children}
       </TooltipTrigger>
-      <TooltipContent side="bottom">{label}</TooltipContent>
+      <TooltipContent side="bottom">
+        {label}
+        {hint && ` (${hint})`}
+      </TooltipContent>
     </Tooltip>
   )
 }
@@ -287,12 +350,14 @@ export function TerminalRoom({
   // People opens by default once someone else is involved; a terminal of your own starts clean. On a phone it would
   // cover the terminal, so there it waits to be opened.
   const phone = useIsMobile()
+  // In a split tab a pane is small: People waits to be opened there too, and each pane names and closes itself.
+  const closePane = useContext(TabHeader)?.pane.close
   const [peopleChosen, setPeopleOpen] = useState<boolean>()
   const [othersAtStart, setOthersAtStart] = useState<boolean>()
   if (people && othersAtStart === undefined) setOthersAtStart(!guest && (!isOwner || people.length > 1))
   // A closed terminal has nobody in it and nothing to record, share or close.
   const over = connection.phase === "closed"
-  const peopleOpen = !over && (peopleChosen ?? (othersAtStart && !phone))
+  const peopleOpen = !over && (peopleChosen ?? (othersAtStart && !phone && !closePane))
   const [shareOpen, setShareOpen] = useState(false)
   const [closing, setClosing] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -306,6 +371,7 @@ export function TerminalRoom({
       <TopBar
         actions={
           <div className="flex items-center gap-1">
+            <PaneActions />
             {connection.recording && <RecChip className="mr-1" />}
             {/* Recording by hand is for the terminal's owner; the machine applies the team's rules, or your own key. */}
             {isOwner && !over && (
@@ -431,7 +497,11 @@ export function TerminalRoom({
             onLeave={{ label: "All terminals", action: () => router.push("/terminals") }}
             className="flex-1"
           />
-          <StatusLine connection={connection} theme={theme} />
+          <StatusLine
+            connection={connection}
+            theme={theme}
+            pane={closePane && { name: session.name, close: closePane }}
+          />
         </div>
         {peopleOpen && (
           <TerminalPeople session={session} people={people} meId={me?.id} onClose={() => setPeopleOpen(false)} />
@@ -458,7 +528,16 @@ export function TerminalRoom({
  * One quiet line under the terminal, in its colours: where the shell is and what's running,
  * and the encryption. State and role appear only when they matter: a problem, or watch-only.
  */
-function StatusLine({ connection, theme }: { connection: TerminalConnection; theme: TerminalTheme }) {
+function StatusLine({
+  connection,
+  theme,
+  pane,
+}: {
+  connection: TerminalConnection
+  theme: TerminalTheme
+  /** In a split tab: which terminal this is, and closing its pane. */
+  pane?: { name: string; close: () => void }
+}) {
   const { phase, role, connectedEdge, title, details } = connection
   const live = phase === "attached"
   const problem =
@@ -485,6 +564,11 @@ function StatusLine({ connection, theme }: { connection: TerminalConnection; the
         borderColor: `color-mix(in oklab, ${theme.foreground} 10%, transparent)`,
       }}
     >
+      {pane && (
+        <span className="max-w-1/2 shrink-0 truncate" style={{ color: theme.foreground }}>
+          {pane.name}
+        </span>
+      )}
       {problem && <span style={{ color: theme.ansi[3] }}>{problem}</span>}
       {role === "viewer" && <span>Watching only</span>}
       {connection.sizedElsewhere && (
@@ -509,6 +593,17 @@ function StatusLine({ connection, theme }: { connection: TerminalConnection; the
           <LockSimpleIcon className="size-3" />
           End-to-end encrypted
         </span>
+      )}
+      {pane && (
+        <button
+          type="button"
+          aria-label={`Close ${pane.name} pane`}
+          title="Close pane. The shell keeps running."
+          onClick={pane.close}
+          className="-mr-2 shrink-0 rounded-sm p-1 outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring/30"
+        >
+          <XIcon className="size-3" />
+        </button>
       )}
     </div>
   )
