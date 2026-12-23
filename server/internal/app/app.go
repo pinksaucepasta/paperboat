@@ -553,6 +553,7 @@ func New(opts Options) (*App, error) {
 			distribution = tunnelcert.DisabledDistributionHandler()
 		}
 		edgeControlService.SetCertificateDistribution(distribution)
+		edgeControlService.SetMissing(http.HandlerFunc(httpapi.NotOnThisServer))
 		if opts.CertificateRuntime != nil && opts.CertificateRuntime.HTTP01 != nil {
 			edgeControlService.SetHTTP01Responses(opts.CertificateRuntime.HTTP01)
 		}
@@ -891,6 +892,7 @@ func New(opts Options) (*App, error) {
 		Flows:                    flowlog.NewReader(store, opts.Config.Business),
 		Extend:                   parts.Routes,
 		Providers:                parts.Providers,
+		Features:                 append(connected(opts.Config, mailEnabled), parts.Features...),
 		Recordings:               recordingService,
 		TeamBuckets:              teamBuckets,
 		NativePrivateAccess:      nativePrivateService,

@@ -1,0 +1,29 @@
+// Package serverfeature names what one Paperboat server has and another may lack: parts of the paid edition, and what its
+// operator connected. The server sends its list in GET /v1/client-configuration (features); clients show or offer a thing
+// only when its name is there, and never ask for a version or whether a server is self-hosted.
+//
+// A new name comes with the feature it names and keeps its meaning for good. What every server has needs no name.
+package serverfeature
+
+// The parts of the edition with server/ee.
+const (
+	Billing      = "billing"       // plans, seats and payments
+	TeamSSO      = "team_sso"      // a team's own company sign-in and its verified domains
+	TeamSCIM     = "team_scim"     // directory sync
+	AuditStreams = "audit_streams" // the audit log sent to the customer's own storage
+	ServerNodes  = "server_nodes"  // several server machines for one installation
+	StatusPage   = "status_page"   // a public status page with incidents
+	Releases     = "releases"      // sharing, pausing and stopping releases of pb and pbh
+)
+
+// What the operator connected.
+const (
+	Mail         = "mail"          // the server sends mail
+	ConfigSync   = "config_sync"   // a GitHub app for config sync
+	ErrorTracker = "error_tracker" // the admin panel reads an error tracker
+	Analytics    = "analytics"     // the admin panel reads PostHog
+)
+
+// MissingCode is the error code, with HTTP 404, of a request this server has no endpoint for: it is older, or lacks the
+// feature. It never means that a thing was removed; that is not_found or a code of its own.
+const MissingCode = "not_on_this_server"

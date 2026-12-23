@@ -291,6 +291,7 @@ github.com/pinksaucepasta/paperboat/server/internal/httpapi
 github.com/pinksaucepasta/paperboat/server/internal/inboxdispatch
 github.com/pinksaucepasta/paperboat/server/internal/ingressprojection
 github.com/pinksaucepasta/paperboat/server/internal/inspectaccess
+github.com/pinksaucepasta/paperboat/server/internal/installation
 github.com/pinksaucepasta/paperboat/server/internal/ipblocks
 github.com/pinksaucepasta/paperboat/server/internal/jobmonitor
 github.com/pinksaucepasta/paperboat/server/internal/keyedlock
@@ -392,6 +393,7 @@ github.com/pinksaucepasta/paperboat/shared/health
 github.com/pinksaucepasta/paperboat/shared/httpaccess
 github.com/pinksaucepasta/paperboat/shared/httptransport
 github.com/pinksaucepasta/paperboat/shared/inspector
+github.com/pinksaucepasta/paperboat/shared/installation
 github.com/pinksaucepasta/paperboat/shared/jwks
 github.com/pinksaucepasta/paperboat/shared/lanaddr
 github.com/pinksaucepasta/paperboat/shared/lazyre
@@ -433,6 +435,7 @@ github.com/pinksaucepasta/paperboat/shared/safego
 github.com/pinksaucepasta/paperboat/shared/schemagen
 github.com/pinksaucepasta/paperboat/shared/serverclock
 github.com/pinksaucepasta/paperboat/shared/serverenv
+github.com/pinksaucepasta/paperboat/shared/serverfeature
 github.com/pinksaucepasta/paperboat/shared/sessionname
 github.com/pinksaucepasta/paperboat/shared/sshnames
 github.com/pinksaucepasta/paperboat/shared/storedfiles

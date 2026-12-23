@@ -4,6 +4,7 @@ import (
 	"fmt"
 	hostconfig "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/config"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -225,6 +226,7 @@ var publicAPIMessages = map[string]string{
 	"peer_network_too_large":          "This account has more computers than one peer network configuration can carry, so direct and relayed peer connections are off on this computer; exec, terminals and tunnels keep working through Paperboat. Remove computers you no longer use (`pb machine list`, then `pb machine revoke`).",
 	"peer_network_conflict":           "This computer's peer network key changed while it was registering. Paperboat retries automatically.",
 	"clock_skew":                      "This computer's clock is off by more than a minute. Paperboat corrects for it and retries. Turn on automatic time (NTP) in the system settings; a clock set back by minutes can keep other machines from connecting to this one until it catches up.",
+	serverfeature.MissingCode:         "This Paperboat server does not have this. It may be older than this command line, or its operator left it out.",
 	"update_required":                 "This Paperboat version is no longer supported. Run `pb update` to continue.",
 	"access_denied":                   "Access was denied. Sign in with an authorized account.",
 	"repository_unreachable":          "The config repository is gone, or GitHub no longer gives Paperboat access to it. Reconnect GitHub in the console, or choose another repository with `pb config sync apply --repository <repository>`.",

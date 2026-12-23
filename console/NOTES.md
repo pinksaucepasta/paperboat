@@ -21,10 +21,9 @@ owns it.
 - **Team `suspended` is not in OpenAPI.** `GET /v1/teams/{id}` returns `suspended`, but `TeamTeam` omits it, so
   `lib/teams.ts` adds it by hand; the Team page shows a recovery notice from it.
 
-- **Unknown `/v1/` paths answer 401, not 404.** The control plane's `/v1/` fallback is the
-  edge-control handler (`router.go`), so a path it doesn't serve looks like an expired session
-  (`unauthenticated`). The console now confirms with `/v1/me` before sending anyone to sign in
-  (`lib/api.ts`); unknown routes should return 404 `not_found`.
+- **An endpoint the server does not have answers 404 `not_on_this_server`** (an older server, or one without that
+  feature). What a server has is `features` in `GET /v1/client-configuration`: show or offer an optional thing only when
+  its name is there.
 
 - **API answers are checked at the boundary** (W-08). `lib/api-schema.d.ts` (types) and
   `lib/api-responses.generated.json` (the shape of each answer's `data`) are generated from

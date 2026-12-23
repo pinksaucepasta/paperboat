@@ -5,6 +5,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/legalconsent"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -21,7 +22,7 @@ func TestClientConfigurationPublishesDashboardURLs(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/v1/client-configuration", nil)
 	recorder := httptest.NewRecorder()
 
-	clientConfiguration(cfg).ServeHTTP(recorder, request)
+	clientConfiguration(cfg, []string{"mail"}).ServeHTTP(recorder, request)
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
@@ -31,6 +32,9 @@ func TestClientConfigurationPublishesDashboardURLs(t *testing.T) {
 	}
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Equal(response.Data.Features, []string{"mail"}) {
+		t.Fatalf("features=%q", response.Data.Features)
 	}
 	if response.Data.Version != "1" {
 		t.Fatalf("version=%q", response.Data.Version)
@@ -60,7 +64,7 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 			cfg.Mail.AbuseMailbox = "abuse@mail." + base
 			cfg.Mail.SiteURL = "https://www." + base
 			w := httptest.NewRecorder()
-			clientConfiguration(cfg).ServeHTTP(w, httptest.NewRequest("GET", "/v1/client-configuration", nil))
+			clientConfiguration(cfg, []string{"mail"}).ServeHTTP(w, httptest.NewRequest("GET", "/v1/client-configuration", nil))
 			var response struct {
 				Data map[string]any `json:"data"`
 			}
@@ -121,7 +125,7 @@ func TestClientConfigurationRejectsMissingOrInvalidDeployment(t *testing.T) {
 			c.HTTP.BrowserLoginOrigin = "https://console.example.test"
 			mutate(&c)
 			w := httptest.NewRecorder()
-			clientConfiguration(c).ServeHTTP(w, httptest.NewRequest("GET", "/v1/client-configuration", nil))
+			clientConfiguration(c, nil).ServeHTTP(w, httptest.NewRequest("GET", "/v1/client-configuration", nil))
 			var response ErrorResponse
 			if json.Unmarshal(w.Body.Bytes(), &response) != nil || w.Code != 503 || response.Error.Code != "client_configuration_unavailable" {
 				t.Fatalf("status=%d code=%s", w.Code, response.Error.Code)

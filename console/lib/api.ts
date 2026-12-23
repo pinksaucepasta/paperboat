@@ -148,7 +148,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { accept: "application/json", ...init?.headers },
   })
   if (response.status === 401) {
-    // Unknown paths also answer 401 (NOTES.md): with the session confirmed, this one is missing.
+    // With the session confirmed, this one refuses it.
     await confirmSession(here)
     throw new ApiError(404, "not_found", "This isn't available yet.", undefined, undefined, traceFrom(response))
   }

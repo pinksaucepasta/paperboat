@@ -94,7 +94,7 @@ func TestEveryWorkspaceInAPathIsHeldToThePin(t *testing.T) {
 		router.ServeHTTP(recorder, request)
 		var body ErrorResponse
 		_ = json.Unmarshal(recorder.Body.Bytes(), &body)
-		if recorder.Code == http.StatusNotFound && body.Error.Message == "The requested endpoint was not found." {
+		if recorder.Code == http.StatusNotFound && body.Error.Code == serverfeature.MissingCode {
 			return "not registered"
 		}
 		return body.Error.Code

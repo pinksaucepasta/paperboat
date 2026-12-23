@@ -67,6 +67,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
 type ReadinessChecker interface {
@@ -82,7 +83,9 @@ type Options struct {
 	// Extend registers the routes of the build's edition (server/ee) beside the core's; extension.go is what they share.
 	Extend func(*http.ServeMux, Options)
 	// Providers are the edition's third-party services on the operator status page: configured or not.
-	Providers          map[string]bool
+	Providers map[string]bool
+	// Features are the optional things this server has (shared/serverfeature), as GET /v1/client-configuration lists them.
+	Features           []string
 	Activity           *activity.Service
 	Flows              *flowlog.Reader
 	Recordings         *recordings.Service
@@ -252,7 +255,7 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("GET /helper-releases/tuf/{path...}", tufRepository("/helper-releases/tuf", opts.ReleaseFiles))
 		}
 		mux.HandleFunc("GET /readyz", ready(opts.ReadinessChecker))
-		mux.HandleFunc("GET /v1/client-configuration", clientConfiguration(opts.Config))
+		mux.HandleFunc("GET /v1/client-configuration", clientConfiguration(opts.Config, opts.Features))
 		mux.HandleFunc("GET /v1/schemas/{name}", fileSchema)
 		mux.Handle("GET /metrics", metrics(opts.ControlDiagnostics, opts.TelemetryMetrics, opts.TelemetryRouteMetrics))
 		mux.Handle(telemetryDiagnosticsPath, telemetryDiagnostics(opts.TelemetryDiagnostics))
@@ -831,7 +834,7 @@ func NewRouter(opts Options) http.Handler {
 		if opts.MCPVerifier != nil && opts.MCPAuthorizer != nil {
 			registerMCPRoutes(mux, opts, workspaceQueryContext(mux))
 		}
-		mux.HandleFunc("/", notFound)
+		mux.HandleFunc("/", NotOnThisServer)
 		handler, routes = matchedRoute(mux), mux
 	}
 	if opts.Machines != nil {
@@ -977,8 +980,9 @@ func ready(checker ReadinessChecker) http.HandlerFunc {
 	}
 }
 
-func notFound(w http.ResponseWriter, r *http.Request) {
-	writeError(w, r, http.StatusNotFound, "not_found", "The requested endpoint was not found.")
+// NotOnThisServer answers a request this server has no endpoint for (serverfeature.MissingCode).
+func NotOnThisServer(w http.ResponseWriter, r *http.Request) {
+	writeError(w, r, http.StatusNotFound, serverfeature.MissingCode, "This server does not have this.")
 }
 
 func registerAuthRoutes(mux *http.ServeMux, opts Options) {

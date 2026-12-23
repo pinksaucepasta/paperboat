@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/breakglass"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
 // Edition is the hosted service.
@@ -99,11 +100,15 @@ func parts(core app.Core) (app.Parts, error) {
 			"workos": own.Secrets.WorkOSClientID != "" && own.Secrets.WorkOSAPIKey != "",
 			"stripe": own.Secrets.StripeAPIKey != "",
 		},
+		Features: []string{serverfeature.Billing, serverfeature.AuditStreams, serverfeature.ServerNodes, serverfeature.StatusPage, serverfeature.Releases},
 		Credentials: []breakglass.Provider{
 			{Name: "WorkOS", What: "API key, client id and actions secret", Where: "WorkOS dashboard, API keys and webhooks", Link: "https://dashboard.workos.com"},
 			{Name: "Stripe", What: "API key and webhook signing secret", Where: "Stripe dashboard, Developers, API keys and Webhooks", Link: "https://dashboard.stripe.com/apikeys"},
 		},
 		Workers: workers,
+	}
+	if workOSOrganizations != nil {
+		out.Features = append(out.Features, serverfeature.TeamSSO, serverfeature.TeamSCIM)
 	}
 	// A nil Stripe client leaves subscription jobs failing until Stripe is configured.
 	out.Subscriptions, _ = stripeClient.(accountdeletion.Subscriptions)

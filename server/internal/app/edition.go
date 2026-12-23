@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/accountdeletion"
@@ -20,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
 // Edition is what a build adds to the core server. The zero value is the core alone, where everything is included
@@ -69,6 +71,8 @@ type Parts struct {
 	Ready func() error
 	// Providers are the edition's entries of the operator status page: configured or not.
 	Providers map[string]bool
+	// Features are what the edition adds (shared/serverfeature); clients read them in the client configuration.
+	Features []string
 	// Credentials are the third-party credentials an emergency key rotation must name.
 	Credentials []breakglass.Provider
 	Workers     []Worker
@@ -104,6 +108,23 @@ func claimEdition(ctx context.Context, store *db.DB, full bool) error {
 		return errors.New("this database belongs to the full Paperboat server, and this build is the core without server/ee: start the full server, or give the core its own database")
 	}
 	return nil
+}
+
+// connected are the optional things the operator of this server connected.
+func connected(cfg config.Config, mail bool) []string {
+	features := []string{}
+	for name, on := range map[string]bool{
+		serverfeature.Mail:         mail,
+		serverfeature.ConfigSync:   cfg.GitHub.AppID != "",
+		serverfeature.ErrorTracker: cfg.Reporting.APIBaseURL != "" && cfg.Secrets.SentryAPIToken != "",
+		serverfeature.Analytics:    cfg.Analytics.PostHogProjectID != "" && cfg.Secrets.PostHogPersonalKey != "",
+	} {
+		if on {
+			features = append(features, name)
+		}
+	}
+	slices.Sort(features)
+	return features
 }
 
 func (w Worker) worker(reports *supportreport.Service) workers.Worker {

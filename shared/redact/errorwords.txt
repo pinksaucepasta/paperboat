@@ -501,6 +501,7 @@ audit_stream_delivery_failed
 audit_stream_destinations
 audit_stream_max_backoff
 audit_stream_unavailable
+audit_streams
 audit_unavailable
 auditor
 auditstream
@@ -2366,6 +2367,7 @@ error_log
 error_message
 error_page
 error_page_served
+error_tracker
 error_type
 errorpage
 errorreport
@@ -4579,6 +4581,7 @@ not_installed
 not_listed
 not_observed
 not_observed_by_server
+not_on_this_server
 not_paired
 not_probed
 not_public
@@ -7040,6 +7043,7 @@ server_node_not_found
 server_node_state_conflict
 server_node_stopped
 server_node_unreachable
+server_nodes
 server_nodes_unavailable
 server_record_notice
 server_record_removed
@@ -7052,6 +7056,7 @@ server_url
 serverclock
 servercmd
 serverenv
+serverfeature
 servernodes
 servers
 serves
@@ -7456,6 +7461,7 @@ status_invalid
 status_nodes_token
 status_nodes_unauthorized
 status_nodes_unavailable
+status_page
 status_path
 status_revision_stale
 status_transitions
@@ -7744,6 +7750,8 @@ team_reserved
 team_resource_bindings
 team_retention_cleanup
 team_retention_failed
+team_scim
+team_sso
 team_sso_domains
 team_sso_required
 team_subscription

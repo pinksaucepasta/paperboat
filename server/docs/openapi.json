@@ -3270,6 +3270,7 @@
           "preview_base_domain",
           "tunnel_base_domain",
           "runtime_base_domain",
+          "features",
           "purchase_consent"
         ],
         "properties": {
@@ -3293,6 +3294,13 @@
             "type": "string",
             "format": "uri",
             "description": "The privacy policy page on the server's marketing site; absent when the server has no marketing site address."
+          },
+          "features": {
+            "type": "array",
+            "description": "The optional things this server has, such as billing, team_sso or mail (shared/serverfeature lists them). Show or offer such a thing only when its name is here, and ignore a name you do not know. A request for a missing endpoint answers 404 not_on_this_server.",
+            "items": {
+              "type": "string"
+            }
           },
           "purchase_consent": {
             "type": "object",

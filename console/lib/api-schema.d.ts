@@ -11356,6 +11356,8 @@ export interface components {
              * @description The privacy policy page on the server's marketing site; absent when the server has no marketing site address.
              */
             privacy_url?: string;
+            /** @description The optional things this server has, such as billing, team_sso or mail (shared/serverfeature lists them). Show or offer such a thing only when its name is here, and ignore a name you do not know. A request for a missing endpoint answers 404 not_on_this_server. */
+            features: string[];
             /** @description The no-refund wording a buyer accepts before any purchase, and its version; clients show text and send version as terms_version. */
             purchase_consent: {
                 version: string;

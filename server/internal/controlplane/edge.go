@@ -71,6 +71,7 @@ type EdgeService struct {
 	audit                   *audit.Writer
 	signer                  *mint.Provider
 	certificateDistribution http.Handler
+	missing                 http.Handler
 	http01                  HTTP01Source
 	browserTerminal         interface {
 		ServeEdgeControl(http.ResponseWriter, *http.Request, string, string)
@@ -97,6 +98,10 @@ func (s *EdgeService) SetScopedBandwidthDebiter(debiter ScopedBandwidthDebiter) 
 func (s *EdgeService) SetBandwidthDebiter(debiter BandwidthDebiter) { s.bandwidth = debiter }
 func (s *EdgeService) SetAuditWriter(writer *audit.Writer)          { s.audit = writer }
 func (s *EdgeService) SetSigner(signer *mint.Provider)              { s.signer = signer }
+
+// SetMissing answers a request for an address that is not the node control's. Nodes and people share /v1/, so without it a
+// client that asks for an endpoint this server lacks would be told that it is signed out.
+func (s *EdgeService) SetMissing(handler http.Handler) { s.missing = handler }
 
 // SetCertificateDistribution mounts the internal certificate distribution
 // transport beneath the already authenticated edge-control handler. The
@@ -697,6 +702,10 @@ func (s *EdgeService) Handler() http.Handler {
 		mux.Handle("/v1/edge/certificates/distributions/", s.certificateDistribution)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, pattern := mux.Handler(r); pattern == "" && s.missing != nil {
+			s.missing.ServeHTTP(w, r)
+			return
+		}
 		authorized, authErr := s.authorizeNodeRequest(r)
 		if authErr != nil {
 			writeEdgeError(w, r, http.StatusServiceUnavailable, "control_unavailable", true, 1000, authErr)

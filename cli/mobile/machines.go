@@ -24,6 +24,7 @@ import (
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
@@ -576,6 +577,8 @@ func serverFailure(step string, refused *api.APIError, err error) error {
 		return failure("signed_out", "This phone was signed out of Paperboat. Sign in again.", err)
 	case refused.Status == 403:
 		return failure("forbidden", step+": "+refusalText(refused), err)
+	case refused.Code == serverfeature.MissingCode:
+		return failure("not_on_this_server", step+". This Paperboat server does not have this.", err)
 	case refused.Status == 404:
 		return failure("not_found", step+". It was removed or renamed; refresh and try again.", err)
 	case refused.Status == 429 || refused.Status == 503:
