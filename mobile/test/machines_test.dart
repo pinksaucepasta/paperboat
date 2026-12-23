@@ -989,9 +989,7 @@ void main() {
       expect(find.text('invoice.pdf'), findsOneWidget);
     });
 
-    testWidgets('tunnels open at their https address', (
-      tester,
-    ) async {
+    testWidgets('tunnels open at their https address', (tester) async {
       final core = FakeCore()
         ..tunnels = [
           const TunnelLink(
@@ -1028,7 +1026,7 @@ void main() {
       expect(core.calls, contains('tunnels.list m1 "" '));
       await tab(tester, 'Tunnels');
       expect(find.text('localhost:3000'), findsOneWidget);
-      expect(find.text('Only me'), findsOneWidget);
+      expect(find.text('Live · Only me'), findsOneWidget);
       await tester.tap(find.text('p1.tunnel.example.test'));
       await settle(tester);
       expect(
