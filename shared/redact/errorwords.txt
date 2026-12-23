@@ -5686,6 +5686,7 @@ proof_nonce_replayed
 proof_rejected
 proof_request_mismatch
 proof_signature_invalid
+proofs
 propagation_timeout
 proposed_authority_id
 proposed_generation

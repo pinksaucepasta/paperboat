@@ -225,6 +225,7 @@ func RemovalReasons(ctx context.Context, q Querier, nodeID, epoch string, routeI
  WHEN x.desired<>'active' THEN 'assignment_removed'
  WHEN NOT (`+liveEndpoint+`) THEN 'endpoint_not_live'
  WHEN a.route_id IS NULL THEN 'carrier_session_gone'
+ WHEN a.drain_until IS NOT NULL AND NOT (a.ready AND a.drain_until>now()) THEN 'move_drain_ended'
  WHEN NOT (a.ready OR a.expires_at>now()) THEN 'carrier_not_ready_expired'
  WHEN m.id IS NULL OR m.user_id<>a.account_id OR m.revoked_at IS NOT NULL OR m.deleted_at IS NOT NULL OR m.seat_state<>'occupied' THEN 'machine_not_active'
  WHEN m.installation_generation<>a.installation_generation OR m.worker_generation<a.worker_generation OR m.public_identity_key<>a.public_identity_key THEN 'machine_identity_changed'

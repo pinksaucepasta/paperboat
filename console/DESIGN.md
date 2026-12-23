@@ -216,7 +216,7 @@ One tab bar, one toolbar, one filter control, in one order on every page: **obje
 
 ## Navigation
 
-- Help (Docs, Support, Status) is the "?" beside the account menu at the foot of the sidebar, and in ⌘K.
+- Docs, Support and Status are in the account menu at the foot of the sidebar, and in ⌘K. No button of their own there.
 - The sidebar is global ("All machines"). A machine page has tabs for the same sections scoped to
   that machine; each tab is a route under `/machines/<id>`.
 - Tunnels holds two lists as tabs, Tunnels | Previews, there and on a machine's page: a preview is a temporary tunnel. What

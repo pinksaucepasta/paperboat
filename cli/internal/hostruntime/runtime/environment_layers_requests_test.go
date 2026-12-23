@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -31,7 +33,8 @@ type layerControlPlane struct {
 	delivery  api.VaultLayerDelivery
 	record    api.VaultRecordState
 	withdrawn bool
-	silent    bool // no answer to a lookup
+	silent    bool   // no answer to a lookup
+	hold      func() // runs between reading what a lookup is answered with and sending it
 	requests  []string
 	report    func() int // answers an observation report with a status; nil accepts it
 	set       func(value string)
@@ -68,11 +71,14 @@ func newLayerControlPlane(t *testing.T) *layerControlPlane {
 		}
 		plane.mu.Lock()
 		plane.requests = append(plane.requests, name)
-		delivery, record, withdrawn, silent, report := plane.delivery, plane.record, plane.withdrawn, plane.silent, plane.report
+		delivery, record, withdrawn, silent, report, hold := plane.delivery, plane.record, plane.withdrawn, plane.silent, plane.report, plane.hold
 		plane.mu.Unlock()
 		w.Header().Set("Cache-Control", "no-store")
 		switch name {
 		case "layers":
+			if hold != nil {
+				hold()
+			}
 			if silent {
 				panic(http.ErrAbortHandler)
 			}
@@ -147,6 +153,11 @@ func (p *layerControlPlane) saved(t *testing.T) int {
 		t.Fatal(err)
 	}
 	return len(pending)
+}
+
+func (p *layerControlPlane) launched() string {
+	values, err := p.service.EnvironmentForLaunch(p.launch)
+	return fmt.Sprint(values, err)
 }
 
 func (p *layerControlPlane) asked() []string {
@@ -297,6 +308,80 @@ func TestEnvRunSeesAValueSetJustBefore(t *testing.T) {
 	plane.mu.Unlock()
 	if got := ask(ShellEnvironmentLaunchPath); strings.Contains(got, "VALUE=") {
 		t.Fatalf("a withdrawn value was given: %s", got)
+	}
+}
+
+// A start took the answer of a lookup another start had sent before `pb env set`, or gave up waiting behind it and took
+// the copy from before, so it ran with the old value although the set had returned. The lookup of its own is sent when
+// the running one ends, its wait counts from there, and starts that wait together share it.
+func TestAStartNeverUsesALookupSentBeforeIt(t *testing.T) {
+	plane := newLayerControlPlane(t)
+	plane.start(t)
+	if _, err := plane.service.EnvironmentForLaunch(plane.launch); err != nil { // the machine holds the first value
+		t.Fatal(err)
+	}
+	reached := make(chan struct{}, 8)
+	var lookups atomic.Int32
+	plane.mu.Lock()
+	plane.hold = func() {
+		reached <- struct{}{}
+		if lookups.Add(1) == 1 {
+			time.Sleep(700 * time.Millisecond)
+		} else {
+			time.Sleep(500 * time.Millisecond)
+		}
+	}
+	plane.mu.Unlock()
+	before, after := make(chan string, 1), make(chan string, 2)
+	go func() { before <- plane.launched() }()
+	<-reached // answered with "one", not received yet
+	plane.set("two")
+	go func() { after <- plane.launched() }()
+	time.Sleep(100 * time.Millisecond)
+	go func() { after <- plane.launched() }()
+	if got := <-before; got != "[VALUE=one] <nil>" {
+		t.Fatalf("the start before the set got %s", got)
+	}
+	for range cap(after) {
+		if got := <-after; got != "[VALUE=two] <nil>" {
+			t.Fatalf("a start after the set got %s", got)
+		}
+	}
+	if n := lookups.Load(); n != 2 {
+		t.Fatalf("%d lookups for three starts, want 2", n)
+	}
+}
+
+// A lookup that gets no answer holds the starts behind it for a second, not until it gives up, and its late answer does
+// not replace the newer one.
+func TestAStartDoesNotWaitOutASilentLookup(t *testing.T) {
+	plane := newLayerControlPlane(t)
+	plane.start(t)
+	reached, release := make(chan struct{}, 8), make(chan struct{})
+	var lookups atomic.Int32
+	plane.mu.Lock()
+	plane.hold = func() {
+		reached <- struct{}{}
+		if lookups.Add(1) == 1 {
+			<-release
+		}
+	}
+	plane.mu.Unlock()
+	before := make(chan string, 1)
+	go func() { before <- plane.launched() }()
+	<-reached
+	plane.set("two")
+	began := time.Now()
+	got := plane.launched()
+	took := time.Since(began)
+	close(release)
+	if got != "[VALUE=two] <nil>" || took > cachedLookupBudget+time.Second {
+		t.Fatalf("the start behind a silent lookup got %s after %v", got, took)
+	}
+	<-before
+	binding, _ := envinject.LaunchContextFrom(plane.launch)
+	if last, ok := plane.service.lastAnswer(binding); !ok || last.err != nil || last.bundle.Layers[0].RecordSequence != 2 {
+		t.Fatalf("the late answer replaced the newer one: %v, %v", ok, last.err)
 	}
 }
 

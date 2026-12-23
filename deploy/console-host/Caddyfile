@@ -38,8 +38,10 @@
 		}
 	}
 	# Caddy's own log (stderr): an error proxying to an app (a 502, a reset) is logged with the request's URI and headers.
+	# Not the health checks: the slot that is not running fails one every 2 s.
 	log default {
 		output stderr
+		exclude http.handlers.reverse_proxy.health_checker.active
 		format filter {
 			wrap json
 			fields {
@@ -65,7 +67,17 @@
 }
 {$PAPERBOAT_CONSOLE_HOST} {
 	import access_log
-	reverse_proxy 172.18.0.1:3100 {
+	# The two slots, a and b; one runs, and during a deploy both (swap.sh). Slot a serves whenever it answers, so requests
+	# never alternate between two builds. A deploy moves by starting and stopping slots, not by a reload: a reload drops
+	# requests, since the old server closes a connection whose request it has just read (Go net/http, conn.serve).
+	# lb_try_duration sends a request that finds a slot gone to the other one.
+	reverse_proxy 172.18.0.1:3102 172.18.0.1:3103 {
+		lb_policy first
+		lb_try_duration 5s
+		health_uri /api/version
+		health_interval 2s
+		health_timeout 5s
+		health_fails 3
 		transport http {
 			keepalive 4s
 		}

@@ -2558,6 +2558,11 @@ type ProofNonce struct {
 	ExpiresAt time.Time
 }
 
+type ProofNoncesSince struct {
+	OnlyRow bool
+	Since   time.Time
+}
+
 type ProviderEvent struct {
 	ID              string
 	Provider        string
@@ -2805,6 +2810,7 @@ type RuntimeCarrierAttachment struct {
 	PreviousUntil          sql.NullTime
 	AttachedAt             time.Time
 	EverReady              bool
+	DrainUntil             sql.NullTime
 }
 
 type SelfhostInstallation struct {

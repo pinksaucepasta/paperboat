@@ -11612,6 +11612,11 @@ export interface components {
             /** @constant */
             client_id: "paperboat";
             device_code: string;
+            /**
+             * @description Hold the answer up to this long while the approval is pending; an approval or refusal is answered at once.
+             * @default 0
+             */
+            wait_seconds: number;
         };
         TokenSet: {
             access_token: string;
@@ -21011,28 +21016,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Current encrypted vault and authenticated head. */
+            /** @description The configured canonical credential issuer, and the current encrypted vault with its authenticated head, or null before one is initialized. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["EnvironmentPasswordVault"];
+                        data: {
+                            issuer: string;
+                            vault: components["schemas"]["EnvironmentPasswordVault"] | null;
+                        };
                     };
                 };
             };
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
-            /** @description The vault has not been initialized. The error has code not_found and details.issuer contains the configured canonical credential issuer. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
         };
     };
     put_v1_environment_vault: {
@@ -22886,7 +22885,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Pairing code created. */
+            /** @description Pairing created. With an enrollment token the answer also carries installation, the material POST /v1/machines/pairings/installation returns for the same verifier and key. */
             201: {
                 headers: {
                     [name: string]: unknown;

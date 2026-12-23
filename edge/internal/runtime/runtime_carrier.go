@@ -530,7 +530,7 @@ func endpointSetEqual(a, b []runtimewire.Admission) bool {
 		return false
 	}
 	for i := range a {
-		if a[i].Binding != b[i].Binding || a[i].AttachmentGeneration != b[i].AttachmentGeneration || a[i].Hostname != b[i].Hostname || a[i].RouteKind != b[i].RouteKind || a[i].RouteRevision != b[i].RouteRevision || a[i].EndpointID != b[i].EndpointID || a[i].AccessMode != b[i].AccessMode {
+		if a[i].Binding != b[i].Binding || a[i].AttachmentGeneration != b[i].AttachmentGeneration || a[i].Hostname != b[i].Hostname || a[i].RouteKind != b[i].RouteKind || a[i].RouteRevision != b[i].RouteRevision || a[i].EndpointID != b[i].EndpointID || a[i].AccessMode != b[i].AccessMode || a[i].Draining != b[i].Draining {
 			return false
 		}
 	}
@@ -673,12 +673,17 @@ func (w *RuntimeCarrierWorker) Handle(ctx context.Context, server *datacarrier.S
 		changes := w.Expected.Changed()
 		desired := map[string]datacarrier.ExpectedAdmission{}
 		var nextExpiry time.Time
+		moved := false
 		for _, a := range w.Expected.ForIdentity(server.Identity(), time.Now().UTC()) {
 			desired[a.RouteID] = a
+			moved = moved || a.Draining
 			// Only a future expiry is a reason to wake; a past one stays until the next change.
 			if a.ExpiresAt.After(time.Now()) && (nextExpiry.IsZero() || a.ExpiresAt.Before(nextExpiry)) {
 				nextExpiry = a.ExpiresAt
 			}
+		}
+		if server.SetMoved(moved) {
+			slog.Info("runtime_carrier_moved", "tunnel_id", server.Identity().TunnelID, "draining", moved, "open_streams", server.ActiveStreams())
 		}
 		changed := false
 		detached := removalLog{msg: "runtime_route_detached"}
@@ -830,6 +835,7 @@ func runtimeAdmissionEqual(left, right datacarrier.ExpectedAdmission) bool {
 	right.ExpiresAt = time.Time{}
 	left.Admitted = false
 	right.Admitted = false
+	left.Draining, right.Draining = false, false // a carrier's state (Server.SetMoved), not the route's: its streams go on
 	return left == right
 }
 
