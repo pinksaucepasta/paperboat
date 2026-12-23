@@ -1,6 +1,7 @@
 "use client"
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useHydrated } from "@/lib/use-hydrated"
 import { useTheme } from "next-themes"
 import { useEffect, useSyncExternalStore } from "react"
 import { useApiQuery } from "@/lib/api"
@@ -66,7 +67,9 @@ export function useTerminalTheme() {
     if (saved) lastDefault.write(saved)
   }, [saved])
   const { resolvedTheme } = useTheme()
-  const appearance: "dark" | "light" = resolvedTheme === "light" ? "light" : "dark"
+  // The server draws the page dark and cannot know better; a light first render in the browser would keep its dark frame.
+  const hydrated = useHydrated()
+  const appearance: "dark" | "light" = hydrated && resolvedTheme === "light" ? "light" : "dark"
   const account = saved ?? last ?? automaticTheme
   const save = useMutation({
     mutationFn: (id: string) => setPreferences({ terminal_theme: id }),

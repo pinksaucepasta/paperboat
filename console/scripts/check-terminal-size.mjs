@@ -106,6 +106,10 @@ await step("opened while the phone has the size: drawn at the phone's, this wind
   if (own.drawn !== 30 || own.columns <= 45 || own.rows <= 30) throw new Error(JSON.stringify(own))
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT })
 })
+await step("in a light browser the frame around the terminal is light too", async () => {
+  const [frame, line] = await page.evaluate(() => ["[data-terminal-phase]", ".terminal-host"].map((at) => getComputedStyle(document.querySelector(at)).backgroundColor))
+  if (frame !== line) throw new Error(`the frame is ${frame}, the terminal ${line}`)
+})
 await step("focus leaves the phone its size", async () => {
   await focus()
   await page.waitForTimeout(500)
