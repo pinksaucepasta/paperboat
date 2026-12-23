@@ -560,7 +560,11 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		}
 		return false
 	}
-	publicTCP, err := edgehttp.NewPublicTCPListeners(edgehttp.PublicTCPListenerConfig{Entry: ingressAuthority.Entry, RouteGrace: routeGrace, HoldableName: holdableName, Moved: func(host string) bool {
+	localHTTPS, err := edgehttp.ParseLocalHTTPS(os.Getenv(edgeports.LocalHTTPSEnv))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", edgeports.LocalHTTPSEnv, err)
+	}
+	publicTCP, err := edgehttp.NewPublicTCPListeners(edgehttp.PublicTCPListenerConfig{Local: localHTTPS, Entry: ingressAuthority.Entry, RouteGrace: routeGrace, HoldableName: holdableName, Moved: func(host string) bool {
 		return previewRoutes.Moved(host) || runtimeRoutes.Moved(host) || durableRoutes.Moved(host, canonicalRoutes)
 	}, OnFailure: reportPublicTCPFailure(reporter), PreviewHTTPSAuthority: func(ctx context.Context, host string) error {
 		return previewHTTPSMatcher.AuthorizePublicHTTPS(ctx, host, publicPreviewAuthority)

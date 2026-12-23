@@ -51,10 +51,12 @@ type PublicTCPListenerConfig struct {
 	// CarrierTunnelHostname is this node's HTTPS carrier tunnel name (shared/carriertunnel): always served here,
 	// never by a route's authority or a peer.
 	CarrierTunnelHostname string
-	Authority             PublicTCPAuthority
-	Routes                *DataCarrierRouteRegistry
-	Interval              time.Duration
-	Listen                func(string, string) (net.Listener, error)
+	// Local is the rule for the names of a server on this machine; nil without one.
+	Local     *LocalHTTPS
+	Authority PublicTCPAuthority
+	Routes    *DataCarrierRouteRegistry
+	Interval  time.Duration
+	Listen    func(string, string) (net.Listener, error)
 	// StateDir keeps what a replacing process needs of the UDP ports (empty: nothing is kept).
 	StateDir string
 }
@@ -565,10 +567,21 @@ func (p *PublicTCPListeners) withdrawAll() {
 	}
 }
 
+// Drain lets the open connections to a server on this machine finish until ctx ends; the listener closes meanwhile.
+func (p *PublicTCPListeners) Drain(ctx context.Context) {
+	p.mu.Lock()
+	shared := p.sharedTLS
+	p.mu.Unlock()
+	if shared != nil {
+		p.cfg.Local.drain(ctx, shared.done)
+	}
+}
+
 func (p *PublicTCPListeners) Shutdown(ctx context.Context) error {
 	if p == nil || ctx == nil {
 		return nil
 	}
+	p.cfg.Local.stop()
 	p.mu.Lock()
 	cancel, done := p.cancel, p.done
 	p.cancel = nil
@@ -631,6 +644,7 @@ func (p *PublicTCPListeners) WrapTLSListener(listener net.Listener, httpsHostnam
 	shared.holdableName = p.cfg.HoldableName
 	shared.moved = p.cfg.Moved
 	shared.carrierTunnelHostname = p.cfg.CarrierTunnelHostname
+	shared.local = p.cfg.Local
 	if p.forwarding != nil {
 		shared.SetForwarding(*p.forwarding)
 	}
