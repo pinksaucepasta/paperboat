@@ -378,16 +378,16 @@ func lazyActivationError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	switch {
 	case errors.Is(err, control.ErrLazyGenerationConflict):
-		writeErrorPage(w, http.StatusConflict, "This preview was just updated. Reload the page.")
+		writeErrorPage(w, http.StatusConflict, "This tunnel was just updated. Reload the page.")
 	case errors.Is(err, control.ErrLazyCapacity):
 		w.Header().Set("Retry-After", "1")
-		writeErrorPage(w, http.StatusTooManyRequests, "Too many previews are starting right now. Wait a moment and reload the page.")
+		writeErrorPage(w, http.StatusTooManyRequests, "Too many tunnels are starting right now. Wait a moment and reload the page.")
 	case errors.Is(err, control.ErrLazyForwardingFailed):
-		writeErrorPage(w, http.StatusServiceUnavailable, "The preview did not receive this request. Reload the page to send it again.")
+		writeErrorPage(w, http.StatusServiceUnavailable, "The tunnel did not receive this request. Reload the page to send it again.")
 	case errors.Is(err, control.ErrLazyCooldown):
 		w.Header().Set("X-Paperboat-Error", "activation_cooldown")
 		w.Header().Set("Retry-After", "2")
-		writeErrorPage(w, http.StatusServiceUnavailable, "This preview did not start. Wait two seconds and reload the page.")
+		writeErrorPage(w, http.StatusServiceUnavailable, "This tunnel did not start. Wait two seconds and reload the page.")
 	case errors.Is(err, control.ErrLazyHostOffline):
 		w.Header().Set("X-Paperboat-Error", "host_offline")
 		w.Header().Set("Retry-After", "1")
@@ -399,9 +399,9 @@ func lazyActivationError(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("X-Paperboat-Error", "upstream_unavailable")
 		writeErrorPage(w, http.StatusBadGateway, upstreamUnavailableMessage)
 	case errors.Is(err, control.ErrLazyActivationTimeout), errors.Is(err, context.DeadlineExceeded):
-		writeErrorPage(w, http.StatusGatewayTimeout, "This preview took too long to start. Reload the page to try again.")
+		writeErrorPage(w, http.StatusGatewayTimeout, "This tunnel took too long to start. Reload the page to try again.")
 	default:
-		writeErrorPage(w, http.StatusServiceUnavailable, "This preview could not start. Wait a moment and reload the page.")
+		writeErrorPage(w, http.StatusServiceUnavailable, "This tunnel could not start. Wait a moment and reload the page.")
 	}
 }
 

@@ -52,7 +52,7 @@ export function Navigation({ pathname }: { pathname: string | null }) {
     pathname !== null &&
     (href === "/"
       ? pathname === "/" || pathname.startsWith("/machines/")
-      : // Previews are a view of Tunnels, recordings of Terminals.
+      : // A preview is in the Tunnels list, a recording in Terminals.
         pathname.startsWith(href) ||
         (href === "/tunnels" && pathname.startsWith("/previews")) ||
         (href === "/terminals" && pathname.startsWith("/recordings/")))

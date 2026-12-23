@@ -63,7 +63,7 @@ func TestCheckSubdomainAnswersEveryReason(t *testing.T) {
 		{label: "eager-purple-lantern-7514", reason: "current"},
 	} {
 		repository.addressTaken = tc.taken
-		got, err := service.CheckSubdomain(context.Background(), testRequest(false), "tun_1", tc.label)
+		got, err := service.CheckSubdomain(context.Background(), testRequest(false), "tun_1", tc.label, "")
 		if err != nil || got.Available != tc.available || got.Reason != tc.reason {
 			t.Errorf("CheckSubdomain(%q) = %+v, %v; want available=%v reason=%q", tc.label, got, err, tc.available, tc.reason)
 		}
@@ -91,7 +91,7 @@ func TestPatchTunnelRejectsInvalidAndReservedSubdomainBeforeTheRepository(t *tes
 func TestCheckSubdomainSaysASelfHostedTunnelHasNoManagedAddress(t *testing.T) {
 	repository := &fakeTunnelRepository{tunnel: dbsqlc.Tunnel{ID: "tun_1", AccountID: "acct_1", StableEndpoint: "https://eager.tunnels.example.test"}, addressSelfHost: true}
 	service := testService(t, repository, sequentialID())
-	got, err := service.CheckSubdomain(context.Background(), testRequest(false), "tun_1", "helloworld")
+	got, err := service.CheckSubdomain(context.Background(), testRequest(false), "tun_1", "helloworld", "")
 	if err != nil || got.Available || got.Reason != "unavailable" || !strings.Contains(got.Message, "pb tunnel domain add") {
 		t.Fatalf("CheckSubdomain = %+v, %v", got, err)
 	}
@@ -116,18 +116,18 @@ func TestCheckSubdomainErrorsAreNotAnswers(t *testing.T) {
 	repository := &fakeTunnelRepository{tunnel: dbsqlc.Tunnel{ID: "tun_1", AccountID: "acct_1", StableEndpoint: "https://eager.tunnels.example.test"}}
 	service := testService(t, repository, sequentialID())
 	repository.managementErr = ErrNotFound
-	if _, err := service.CheckSubdomain(context.Background(), testRequest(false), "prv_1", "helloworld"); !errors.Is(err, ErrNotFound) {
+	if _, err := service.CheckSubdomain(context.Background(), testRequest(false), "prv_1", "helloworld", ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a preview or unknown ID = %v, want ErrNotFound", err)
 	}
 	repository.managementErr = nil
 	cause := errors.New("database is down")
 	repository.addressErr = cause
-	if _, err := service.CheckSubdomain(context.Background(), testRequest(false), "tun_1", "helloworld"); !errors.Is(err, cause) {
+	if _, err := service.CheckSubdomain(context.Background(), testRequest(false), "tun_1", "helloworld", ""); !errors.Is(err, cause) {
 		t.Fatalf("a failed lookup = %v, want the cause", err)
 	}
 	request := testRequest(false)
 	request.Actor.Scopes = []string{"tunnels:read"}
-	if _, err := service.CheckSubdomain(context.Background(), request, "tun_1", "helloworld"); err == nil {
+	if _, err := service.CheckSubdomain(context.Background(), request, "tun_1", "helloworld", ""); err == nil {
 		t.Fatal("a read-only actor could probe names")
 	}
 }
@@ -141,7 +141,7 @@ func TestSharedActorsCannotChangeAnAddress(t *testing.T) {
 	}); !errors.Is(err, previewtunnelapi.ErrForbidden) || repository.patch.TunnelID != "" {
 		t.Fatalf("shared patch = %v (reached repository: %v)", err, repository.patch.TunnelID != "")
 	}
-	if _, err := service.CheckSubdomain(context.Background(), testRequest(false), "tun_1", label); !errors.Is(err, previewtunnelapi.ErrForbidden) {
+	if _, err := service.CheckSubdomain(context.Background(), testRequest(false), "tun_1", label, ""); !errors.Is(err, previewtunnelapi.ErrForbidden) {
 		t.Fatalf("shared check = %v", err)
 	}
 }
@@ -154,5 +154,37 @@ func TestDefaultReservedSubdomainsAreValidLabels(t *testing.T) {
 	}
 	if _, err := reservedSet(list); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The name typed for a new tunnel is its address from the start; a taken one is said, never replaced by a random address.
+func TestCreateTunnelAtAChosenSubdomain(t *testing.T) {
+	repository := &fakeTunnelRepository{}
+	service := testService(t, repository, sequentialID())
+	if got, err := service.CheckSubdomain(context.Background(), testRequest(false), "", "my-app", "tcp"); err != nil || !got.Available || !strings.HasPrefix(repository.checkedLabel, "my-app.") {
+		t.Fatalf("new address %q = %+v, %v", repository.checkedLabel, got, err)
+	}
+	host := repository.checkedLabel
+	if got, err := service.CheckSubdomain(context.Background(), testRequest(false), "", "", "tcp"); err != nil || !got.Available || "my-app."+got.Domain != host {
+		t.Fatalf("the domain alone = %+v, %v; want the one of %q", got, err, host)
+	}
+	if _, err := service.CheckSubdomain(context.Background(), testRequest(false), "", "my-app", ""); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("without a protocol: %v", err)
+	}
+	create := func(label string) error {
+		_, err := service.CreateTunnel(context.Background(), testRequest(true), CreateTunnelRequest{Name: "my-app", Subdomain: label,
+			Origin: OriginRequest{Scheme: "http", Address: "127.0.0.1:3000"}, MutationInput: MutationInput{IdempotencyKey: "op_create_1", RequestHash: testHash()}})
+		return err
+	}
+	if err := create("my-app"); err != nil || repository.create.StableEndpoint != "https://"+host || !repository.create.ChosenAddress {
+		t.Fatalf("created at %q (chosen %v), %v", repository.create.StableEndpoint, repository.create.ChosenAddress, err)
+	}
+	repository.createInputs, repository.createErr = nil, ErrEndpointConflict
+	if err := create("my-app"); !errors.Is(err, ErrSubdomainTaken) || len(repository.createInputs) != 1 {
+		t.Fatalf("taken: %v after %d attempts", err, len(repository.createInputs))
+	}
+	repository.createInputs = nil
+	if err := create("www"); !errors.Is(err, ErrSubdomainReserved) || len(repository.createInputs) != 0 {
+		t.Fatalf("reserved: %v", err)
 	}
 }

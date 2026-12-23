@@ -63,11 +63,8 @@ export function State({ tone, label }: { tone: Tone; label: string }) {
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
 
 function usedBy(domain: WorkspaceDomain) {
-  const tunnels = domain.used_by.filter((use) => use.kind === "tunnel").length
-  const previews = domain.used_by.length - tunnels
   const uses = [
-    tunnels && plural(tunnels, "tunnel hostname", "tunnel hostnames"),
-    previews && plural(previews, "preview", "previews"),
+    domain.used_by.length && plural(domain.used_by.length, "tunnel hostname", "tunnel hostnames"),
     domain.used_by_others && plural(domain.used_by_others, "you can’t see", "you can’t see"),
   ]
   return uses.filter(Boolean).join(", ") || "Not used yet"
@@ -152,7 +149,7 @@ export function DomainList() {
       {list.isError && <LoadError what="domains" error={list.error} retry={() => list.refetch()} />}
       {list.data?.length === 0 && (
         <p className="text-sm text-muted-foreground">
-          Add your own domain once, then use any name under it for your tunnels and previews.
+          Add your own domain once, then use any name under it for your tunnels.
         </p>
       )}
 
@@ -235,7 +232,7 @@ function RemoveDomain({
       open={open}
       onOpenChange={onOpenChange}
       title={`Remove ${domain.hostname}?`}
-      description="Tunnels and previews can no longer use names under it. Your DNS records stay at your provider."
+      description="Tunnels can no longer use names under it. Your DNS records stay at your provider."
       action="Remove domain"
       pending="Removing…"
       mutation={{
@@ -322,8 +319,11 @@ function DomainPanel({ domain, onRemoved }: { domain: WorkspaceDomain; onRemoved
                       Tunnel {use.name}
                     </Link>
                   ) : (
-                    <Link href="/previews" className="truncate text-muted-foreground hover:text-foreground">
-                      Preview
+                    <Link
+                      href={`/previews/${encodeURIComponent(use.id)}`}
+                      className="truncate text-muted-foreground hover:text-foreground"
+                    >
+                      Temporary tunnel
                     </Link>
                   )}
                 </li>
@@ -340,10 +340,10 @@ function DomainPanel({ domain, onRemoved }: { domain: WorkspaceDomain; onRemoved
               {verified ? (
                 <>
                   Use names like <span className="font-mono text-code text-foreground">app.{domain.hostname}</span> in a
-                  tunnel’s Public hostnames or a new preview.
+                  tunnel’s address.
                 </>
               ) : (
-                "Tunnels and previews can use names under it once it’s verified."
+                "Tunnels can use names under it once it’s verified."
               )}
             </p>
           )}

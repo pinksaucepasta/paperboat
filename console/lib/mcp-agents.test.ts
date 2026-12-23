@@ -106,13 +106,13 @@ test("each agent event reads as a phrase with the agent, the tool, the outcome a
   expect(phrase("mcp.authorization.disconnected")).toBe("Disconnected an AI agent")
   expect(
     phrase("mcp.authorization.toolsets_changed", { client_name: "Cursor", gained: ["machines", "tunnels"], lost: ["previews"] }),
-  ).toBe("Allowed Cursor: Machines, Tunnels; No longer allows Cursor: Previews")
+  ).toBe("Allowed Cursor: Machines, Tunnels; No longer allows Cursor: Temporary tunnels")
   expect(phrase("mcp.authorization.toolsets_changed", { client_name: "Cursor" })).toBe("Changed what Cursor may do")
   expect(phrase("mcp.approval.requested", { tool: "tunnel_delete" })).toBe("Approval needed: Delete a tunnel")
   expect(phrase("mcp.approval.approved", { tool: "tunnel_delete" })).toBe("Approved Delete a tunnel")
-  expect(phrase("mcp.approval.denied", { tool: "preview_stop" })).toBe("Denied Stop a preview")
-  expect(phrase("mcp.approval.used", { tool: "preview_stop" })).toBe("Ran Stop a preview with your approval")
-  expect(phrase("mcp.approval.expired", { tool: "preview_stop" })).toBe("Approval for Stop a preview expired")
+  expect(phrase("mcp.approval.denied", { tool: "preview_stop" })).toBe("Denied Stop a temporary tunnel")
+  expect(phrase("mcp.approval.used", { tool: "preview_stop" })).toBe("Ran Stop a temporary tunnel with your approval")
+  expect(phrase("mcp.approval.expired", { tool: "preview_stop" })).toBe("Approval for Stop a temporary tunnel expired")
   expect(phrase("mcp.tool.called", { client_name: "Claude Code", tool: "machine_update", outcome: "ok", source: "local" })).toBe(
     "Claude Code used Change a machine (succeeded, on your computer)",
   )

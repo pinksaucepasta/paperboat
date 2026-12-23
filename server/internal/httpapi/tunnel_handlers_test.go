@@ -53,11 +53,15 @@ func (s *tunnelAPIStub) ListTunnels(ctx context.Context, _ previewtunnelapi.Requ
 	return tunnelv1.TunnelPage{}, nil
 }
 
+func (s *tunnelAPIStub) CursorAfter(context.Context, previewtunnelapi.RequestContext, time.Time, string) (string, error) {
+	return "", nil
+}
+
 func (s *tunnelAPIStub) GetTunnel(context.Context, previewtunnelapi.RequestContext, string) (tunnelv1.TunnelView, error) {
 	return tunnelv1.TunnelView{}, nil
 }
 
-func (s *tunnelAPIStub) CheckSubdomain(_ context.Context, _ previewtunnelapi.RequestContext, _, label string) (tunnelv1.SubdomainCheck, error) {
+func (s *tunnelAPIStub) CheckSubdomain(_ context.Context, _ previewtunnelapi.RequestContext, _, label, _ string) (tunnelv1.SubdomainCheck, error) {
 	s.checkedLabel = label
 	return s.check, s.checkErr
 }
@@ -179,7 +183,7 @@ func TestTunnelCreateUsesSignedMachineIdentityAndOperationBinding(t *testing.T) 
 	request.Header.Set("X-Paperboat-Machine-Identity", "signed-machine-identity")
 	request.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString([]byte("signed-proof")))
 	response := httptest.NewRecorder()
-	tunnelCreate(service, verifier).ServeHTTP(response, request)
+	tunnelCreate(service, verifier, ratelimit.New(60, 10, 1000)).ServeHTTP(response, request)
 	if response.Code != http.StatusAccepted || !verifier.called {
 		t.Fatalf("status=%d verifier_called=%v body=%s", response.Code, verifier.called, response.Body.String())
 	}
@@ -208,7 +212,7 @@ func TestTunnelCreateRejectsProofReplayUnderDifferentIdempotencyKey(t *testing.T
 	request.Header.Set("X-Paperboat-Machine-Identity", "signed-machine-identity")
 	request.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString([]byte("signed-proof")))
 	response := httptest.NewRecorder()
-	tunnelCreate(service, verifier).ServeHTTP(response, request)
+	tunnelCreate(service, verifier, ratelimit.New(60, 10, 1000)).ServeHTTP(response, request)
 	if response.Code != http.StatusUnauthorized || service.createReq.Actor.AccountID != "" {
 		t.Fatalf("replayed proof status=%d request=%+v body=%s", response.Code, service.createReq, response.Body.String())
 	}
@@ -240,7 +244,7 @@ func TestTunnelCreateRejectsMissingOrInvalidMachineProof(t *testing.T) {
 				request.Header.Set("X-Paperboat-Machine-Proof", test.proof)
 			}
 			response := httptest.NewRecorder()
-			tunnelCreate(service, verifier).ServeHTTP(response, request)
+			tunnelCreate(service, verifier, ratelimit.New(60, 10, 1000)).ServeHTTP(response, request)
 			if response.Code != http.StatusUnauthorized || verifier.called || service.createReq.Actor.AccountID != "" {
 				t.Fatalf("status=%d verifier_called=%v request=%+v body=%s", response.Code, verifier.called, service.createReq, response.Body.String())
 			}
@@ -257,7 +261,7 @@ func TestTunnelCreateRejectsAuthenticatedClientWithoutMachineProof(t *testing.T)
 	request := tunnelHandlerRequest(http.MethodPost, "/v1/tunnels", []byte(`{"name":"demo","origin":{"scheme":"http","address":"127.0.0.1:3000"}}`))
 	request.Header.Set("Idempotency-Key", "op_create_1")
 	response := httptest.NewRecorder()
-	tunnelCreate(service, &tunnelIdentityVerifier{}).ServeHTTP(response, request)
+	tunnelCreate(service, &tunnelIdentityVerifier{}, ratelimit.New(60, 10, 1000)).ServeHTTP(response, request)
 	if response.Code != http.StatusUnauthorized || service.createReq.Actor.AccountID != "" {
 		t.Fatalf("status=%d request=%+v body=%s", response.Code, service.createReq, response.Body.String())
 	}
@@ -336,7 +340,7 @@ func TestTunnelCreateBindsSignedWorkspace(t *testing.T) {
 			request.Header.Set("X-Paperboat-Machine-Proof", base64.RawURLEncoding.EncodeToString([]byte("signed-proof")))
 			request.Header.Set("Idempotency-Key", "op_create_1")
 			recorder := httptest.NewRecorder()
-			tunnelCreate(service, verifier).ServeHTTP(recorder, request)
+			tunnelCreate(service, verifier, ratelimit.New(60, 10, 1000)).ServeHTTP(recorder, request)
 			if recorder.Code != test.want {
 				t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
 			}

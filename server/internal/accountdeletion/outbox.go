@@ -201,7 +201,7 @@ func deletedMessage(policy config.TransactionalMail, recipient string) transacti
 	return transactionalmail.Compose(policy, recipient, "Your Paperboat account was deleted", transactionalmail.Content{
 		Heading: "Your Paperboat account was deleted",
 		Paragraphs: []string{
-			"Its machines, environment variables, previews and tunnels were removed, and its sessions and API tokens ended.",
+			"Its machines, environment variables and tunnels were removed, and its sessions and API tokens ended.",
 			"Invoices and payment records are kept as tax law requires. You can create a new account with " + recipient + " at any time.",
 		},
 		Why: "You got this because you deleted your Paperboat account.",

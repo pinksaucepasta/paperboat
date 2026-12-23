@@ -46,23 +46,21 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 	fmt.Fprintf(&output, "%s tunnel %s (%s)\n", verb, result.Tunnel.Name, result.Tunnel.ID)
 	if len(result.AllowedViewers) > 0 {
 		fmt.Fprintln(&output, viewerAllowSentence(result.AllowedViewers))
-	} else if result.Route != nil && result.Route.Protocol == "udp" {
-		fmt.Fprintln(&output, "Who can send to it: anyone, without pb")
+	} else if result.Route != nil && result.Tunnel.AccessMode == "public" && result.Route.Protocol != "http" {
+		fmt.Fprintln(&output, "Who can open it: anyone with the address, without pb")
 	} else {
 		fmt.Fprintln(&output, whoCanOpenLine("tunnel", result.Tunnel.Name, result.Tunnel.AccessMode, result.Tunnel.EffectiveAccess))
 	}
 	if result.Pending {
 		fmt.Fprintln(&output, "Serving is pending until the tunnel has a hostname under a verified domain")
 	}
-	if result.Tunnel.StableEndpoint != "" && result.Route != nil && result.Route.PublicUDPPort != 0 {
-		fmt.Fprintf(&output, "%s (UDP) -> %s\n", udpEndpoint(*result.Route), origin)
-	} else if result.Tunnel.StableEndpoint != "" {
-		fmt.Fprintf(&output, "%s -> %s\n", result.Tunnel.StableEndpoint, origin)
-		if line := api.FreeBrowserGateLine(result.Tunnel.EffectiveAccess, result.Tunnel.UpgradeURL); line != "" {
-			fmt.Fprintln(&output, line)
-		}
-	} else {
-		fmt.Fprintln(&output, "Public URL: waiting for a hostname under a verified domain (pb domain list)")
+	port := ""
+	if result.Route != nil {
+		port = publicRoutePort(*result.Route)
+	}
+	switch {
+	case result.Tunnel.StableEndpoint == "":
+		fmt.Fprintln(&output, "Public address: waiting for a hostname under a verified domain (pb domain list)")
 		if len(result.Domains) == 0 {
 			if result.Route != nil {
 				fmt.Fprintf(&output, "Next: `pb tunnel domain add %s HOSTNAME --route %s` with a name under a verified domain (pb domain add).\n", result.Tunnel.ID, result.Route.ID)
@@ -70,12 +68,16 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 				fmt.Fprintf(&output, "Next: run `pb tunnel route list %s`, then `pb tunnel domain add` a name under a verified domain.\n", result.Tunnel.ID)
 			}
 		}
-	}
-	if result.Route != nil && result.Route.PublicTCPPort != 0 {
-		if result.Tunnel.StableEndpoint != "" {
-			fmt.Fprintf(&output, "TCP endpoint: %s\n", net.JoinHostPort(result.Route.HostMatch.Hostname, strconv.Itoa(int(result.Route.PublicTCPPort))))
-		} else {
-			fmt.Fprintln(&output, "TCP endpoint: waiting for a verified customer domain")
+	case port != "":
+		protocol := strings.ToUpper(result.Route.Protocol)
+		if result.UDPRoute != nil {
+			protocol = "TCP and UDP"
+		}
+		fmt.Fprintf(&output, "%s (%s) -> %s\n", net.JoinHostPort(result.Route.HostMatch.Hostname, port), protocol, origin)
+	default:
+		fmt.Fprintf(&output, "%s -> %s\n", result.Tunnel.StableEndpoint, origin)
+		if line := api.FreeBrowserGateLine(result.Tunnel.EffectiveAccess, result.Tunnel.UpgradeURL); line != "" {
+			fmt.Fprintln(&output, line)
 		}
 	}
 	if result.Pending {
@@ -84,12 +86,39 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 		fmt.Fprintf(&output, "Status: %s", tunnelOperationHuman(result.Operation))
 	}
 	for _, domain := range result.Domains {
-		fmt.Fprintf(&output, "\nAlso at: https://%s (certificate: %s)", domain.Domain.Hostname, domain.Domain.Certificate.State)
+		if result.UDPRoute != nil && domain.Domain.RouteID == result.UDPRoute.ID {
+			continue // the TCP route's line says it
+		}
+		fmt.Fprintf(&output, "\nAlso at: %s", tunnelDomainText(domain.Domain, port))
 	}
 	if result.Recovery != "" {
 		fmt.Fprintf(&output, "\nNext: %s", result.Recovery)
 	}
 	return output.String()
+}
+
+// tunnelDomainText is where a hostname of your own is reached: a web link with its certificate, or host:port and the DNS
+// record it needs.
+func tunnelDomainText(domain api.TunnelDomain, port string) string {
+	if port == "" {
+		return fmt.Sprintf("https://%s (certificate: %s)", domain.Hostname, domain.Certificate.State)
+	}
+	text := net.JoinHostPort(domain.Hostname, port)
+	if net.ParseIP(domain.DNS.Target) == nil { // your own edges are in the domain's DNS already
+		text += fmt.Sprintf("\nAdd this DNS record for it: %s CNAME %s", domain.Hostname, domain.DNS.Target)
+	}
+	return text
+}
+
+// publicRoutePort is the public port of a TCP or UDP route, "" for any other.
+func publicRoutePort(route api.TunnelRoute) string {
+	switch {
+	case route.Protocol == "tcp" && route.PublicTCPPort != 0:
+		return strconv.Itoa(int(route.PublicTCPPort))
+	case route.Protocol == "udp" && route.PublicUDPPort != 0:
+		return strconv.Itoa(int(route.PublicUDPPort))
+	}
+	return ""
 }
 
 // The name is optional: a terminal is asked (with a generated name ready), a script gets a generated name, as ngrok does.
@@ -102,9 +131,9 @@ func tunnelCreateNameArgs(command *cobra.Command, args []string) error {
 
 // tunnelCreateTarget takes what to share from the arguments (web 3000, or 3000 alone) into --from, and returns the name.
 func tunnelCreateTarget(command *cobra.Command, args []string) ([]string, error) {
-	if command.Flags().Changed("from") || command.Flags().Changed("port") || command.Flags().Changed("udp") {
+	if command.Flags().Changed("from") || command.Flags().Changed("port") || command.Flags().Changed("tcp") || command.Flags().Changed("udp") {
 		if len(args) == 2 {
-			return nil, localArgumentError("name what to share once: as an argument, or with --port, --udp or --from")
+			return nil, localArgumentError("name what to share once: as an argument, or with --port, --tcp, --udp or --from")
 		}
 		return args, nil
 	}
@@ -161,12 +190,12 @@ func validateTunnelCreateName(name string) error {
 }
 
 func tunnelCreateCommand() *cobra.Command {
-	command := tunnelCommand("create [name] [port|url]", "Create a durable tunnel", tunnelCreateNameArgs, func(command *cobra.Command, args []string) (runErr error) {
+	command := tunnelCommand("create [name] [port|url]", "Create a tunnel", tunnelCreateNameArgs, func(command *cobra.Command, args []string) (runErr error) {
 		args, err := tunnelCreateTarget(command, args)
 		if err != nil {
 			return err
 		}
-		if interactive := previewDependenciesOf(command).isTerminal(command) && !jsonOutputRequested(command); interactive && len(args) == 0 && !command.Flags().Changed("from") && !command.Flags().Changed("port") && !command.Flags().Changed("udp") {
+		if interactive := previewDependenciesOf(command).isTerminal(command) && !jsonOutputRequested(command); interactive && len(args) == 0 && !command.Flags().Changed("from") && !command.Flags().Changed("port") && !command.Flags().Changed("tcp") && !command.Flags().Changed("udp") {
 			return runShareScreen(command)
 		}
 		if len(args) == 0 && (jsonOutputRequested(command) || !previewDependenciesOf(command).isTerminal(command)) {
@@ -174,7 +203,7 @@ func tunnelCreateCommand() *cobra.Command {
 		}
 		if len(args) == 0 {
 			input, _ := command.InOrStdin().(*os.File)
-			name, err := tunnelDependenciesOf(command.Context()).promptName(prompt.TextOptions{Context: command.Context(), Title: "Create a durable tunnel", Description: "Choose a name for this tunnel. It keeps running after this command exits.", Placeholder: "my-app", Initial: generatedTunnelName(), Stdin: input, Output: command.ErrOrStderr(), Validate: validateTunnelCreateName})
+			name, err := tunnelDependenciesOf(command.Context()).promptName(prompt.TextOptions{Context: command.Context(), Title: "Create a tunnel", Description: "Choose a name for this tunnel. It keeps running after this command exits.", Placeholder: "my-app", Initial: generatedTunnelName(), Stdin: input, Output: command.ErrOrStderr(), Validate: validateTunnelCreateName})
 			if interactiveCanceled(err) {
 				return nil
 			}
@@ -189,25 +218,35 @@ func tunnelCreateCommand() *cobra.Command {
 		}
 		origin, _ := command.Flags().GetString("from")
 		port, _ := command.Flags().GetInt("port")
+		tcpPort, _ := command.Flags().GetInt("tcp")
 		udpPort, _ := command.Flags().GetInt("udp")
 		named := 0
-		for _, set := range []bool{origin != "", port != 0, udpPort != 0} {
+		for _, set := range []bool{origin != "", port != 0, tcpPort != 0 || udpPort != 0} {
 			if set {
 				named++
 			}
 		}
 		if named != 1 {
-			return localArgumentError("say what to share, for example `pb tunnel create web 3000` (or one of --port, --udp and --from)")
+			return localArgumentError("say what to share, for example `pb tunnel create web 3000` (or one of --port, --from, and --tcp or --udp or both)")
 		}
-		if port < 0 || port > 65535 || udpPort < 0 || udpPort > 65535 {
-			return localArgumentError("port must be between 1 and 65535")
+		for _, value := range []int{port, tcpPort, udpPort} {
+			if value < 0 || value > 65535 {
+				return localArgumentError("port must be between 1 and 65535")
+			}
 		}
-		if udpPort != 0 {
+		switch {
+		case port != 0:
+			origin = fmt.Sprintf("http://127.0.0.1:%d", port)
+		case tcpPort != 0:
+			origin = fmt.Sprintf("tcp://127.0.0.1:%d", tcpPort)
+		case udpPort != 0:
 			origin = fmt.Sprintf("udp://127.0.0.1:%d", udpPort)
 		}
-		if port != 0 {
-			origin = fmt.Sprintf("http://127.0.0.1:%d", port)
+		udpAddress := ""
+		if tcpPort != 0 && udpPort != 0 {
+			udpAddress = fmt.Sprintf("127.0.0.1:%d", udpPort)
 		}
+		subdomain, _ := command.Flags().GetString("subdomain")
 		allowed, err := viewerAllowList(command)
 		if err != nil {
 			return err
@@ -226,17 +265,17 @@ func tunnelCreateCommand() *cobra.Command {
 			return err
 		}
 		mode := chosenAccess(command, allowed)
-		if scheme == "udp" {
+		if scheme == "udp" || udpAddress != "" {
 			if mode != "" && mode != "public" || len(allowed) > 0 {
 				return localArgumentError("a UDP tunnel is public: anyone can send to its port. Limit the addresses with `pb tunnel ip-rules`")
-			}
-			if command.Flags().Changed("domain") {
-				return localArgumentError("--domain is for HTTP tunnels; clients reach a UDP tunnel at its host name and port")
 			}
 			mode = "public"
 			fmt.Fprintln(command.ErrOrStderr(), "This address will be open to everyone: anyone can send to a UDP tunnel, without signing in, whatever your workspace's default access is. Limit who can with `pb tunnel ip-rules`.")
 		}
 		acknowledged, err := confirmAbusedUDP(command, scheme, address)
+		if udpAddress != "" {
+			acknowledged, err = confirmAbusedUDP(command, "udp", udpAddress)
+		}
 		if err != nil {
 			return err
 		}
@@ -252,6 +291,9 @@ func tunnelCreateCommand() *cobra.Command {
 			expires = &value
 		}
 		domains, _ := command.Flags().GetStringSlice("domain")
+		if len(domains) > 0 && scheme == "tcp" && mode == "private" {
+			return localArgumentError("a private TCP tunnel is opened with pb access and has no address; --domain needs --public")
+		}
 		seenDomains := make(map[string]struct{}, len(domains))
 		for i, hostname := range domains {
 			hostname = strings.ToLower(strings.TrimSpace(hostname))
@@ -275,11 +317,15 @@ func tunnelCreateCommand() *cobra.Command {
 		}
 		creating := hostruntimecmd.StartStep(ctx, progress, "Creating tunnel... Ctrl+C to cancel.", false)
 		defer creating.End(false)
-		requestDigest, err := tunnelCreateRequestDigest(name, mode, scheme, address, hostHeader, expiry, domains, allowed)
+		requestDigest, err := tunnelCreateRequestDigest(name, mode, scheme, address, udpAddress, subdomain, hostHeader, expiry, domains, allowed)
 		if err != nil {
 			return err
 		}
-		workflow, err := tunnelDependenciesOf(ctx).beginWorkflow(ctx, tunnelCreateWorkflowRequest{Name: name, RequestDigest: requestDigest, DomainCount: len(domains), ExpiresAt: expires})
+		routeCount := 1
+		if udpAddress != "" {
+			routeCount = 2
+		}
+		workflow, err := tunnelDependenciesOf(ctx).beginWorkflow(ctx, tunnelCreateWorkflowRequest{Name: name, RequestDigest: requestDigest, DomainCount: len(domains) * routeCount, ExpiresAt: expires})
 		if err != nil {
 			return fmt.Errorf("begin tunnel create recovery workflow: %w", err)
 		}
@@ -300,8 +346,13 @@ func tunnelCreateCommand() *cobra.Command {
 			preserve := false
 			originInput.PreserveHost, originInput.HostOverride = &preserve, &hostHeader
 		}
+		var udpOrigin *api.TunnelOriginInput
+		if udpAddress != "" {
+			originInput.AcknowledgeAbuseRisk = false
+			udpOrigin = &api.TunnelOriginInput{Scheme: "udp", Address: udpAddress, AcknowledgeAbuseRisk: acknowledged}
+		}
 		out, err := retryTunnelRead(ctx, func() (api.TunnelMutation, error) {
-			return client.CreateTunnelV1(ctx, api.TunnelCreateInput{Name: name, AccessMode: mode, Origin: originInput, ExpiresAt: expires}, journal.TunnelKey)
+			return client.CreateTunnelV1(ctx, api.TunnelCreateInput{Name: name, Subdomain: subdomain, AccessMode: mode, Origin: originInput, UDPOrigin: udpOrigin, ExpiresAt: expires}, journal.TunnelKey)
 		})
 		if err != nil {
 			var apiErr *api.APIError
@@ -347,13 +398,20 @@ func tunnelCreateCommand() *cobra.Command {
 		result := tunnelCreateOutput{AllowedViewers: allowed, Schema: api.TunnelV1Schema, Kind: "tunnel_create", Tunnel: out.Tunnel, Operation: out.Operation, Domains: make([]tunnelCreateDomainOutput, 0, len(domains)), Replayed: out.Replayed, Changed: out.Changed}
 		if len(domains) > 0 || len(allowed) > 0 || scheme == "tcp" || scheme == "udp" || out.Tunnel.StableEndpoint == "" {
 			routes, listErr := retryTunnelRead(ctx, func() (api.TunnelRoutePage, error) {
-				return client.ListTunnelRoutesV1(ctx, out.Tunnel.ID, "", 1)
+				return client.ListTunnelRoutesV1(ctx, out.Tunnel.ID, "", routeCount)
 			})
-			if listErr != nil || len(routes.Items) != 1 {
+			if listErr != nil || len(routes.Items) != routeCount {
 				if listErr == nil {
 					listErr = errors.New("initial route was not returned")
 				}
 				return tunnelCreateDomainError(out.Tunnel.ID, strings.Join(domains, ","), "default", "route resolution", listErr)
+			}
+			if routeCount == 2 { // the TCP route first, whatever order they came in
+				sort.Slice(routes.Items, func(i, j int) bool { return routes.Items[i].Protocol < routes.Items[j].Protocol })
+				result.UDPRoute = &routes.Items[1]
+				if routes.Items[0].Protocol != "tcp" || result.UDPRoute.Protocol != "udp" || result.UDPRoute.PublicUDPPort != routes.Items[0].PublicTCPPort {
+					return api.ErrUnsafeTunnelResponse
+				}
 			}
 			result.Route = &routes.Items[0]
 			if scheme == "udp" && result.Route.PublicUDPPort == 0 || scheme == "tcp" && (out.Tunnel.AccessMode == "public" && (result.Route.Protocol != "tcp" || result.Route.PublicTCPPort == 0) || out.Tunnel.AccessMode == "private" && result.Route.Protocol != "tcp_private") {
@@ -365,7 +423,8 @@ func tunnelCreateCommand() *cobra.Command {
 				}
 			}
 			journal = workflow.Snapshot()
-			for index, hostname := range domains {
+			for index := range len(domains) * routeCount {
+				hostname, routeID := domains[index/routeCount], routes.Items[index%routeCount].ID
 				domainState := journal.Domains[index]
 				var domain api.TunnelDomainMutation
 				var domainErr error
@@ -376,20 +435,20 @@ func tunnelCreateCommand() *cobra.Command {
 					domain.Replayed = true
 				} else {
 					domain, domainErr = retryTunnelRead(ctx, func() (api.TunnelDomainMutation, error) {
-						return client.CreateTunnelDomainV1(ctx, out.Tunnel.ID, domainState.Key, api.TunnelDomainInput{Hostname: hostname, RouteID: routes.Items[0].ID})
+						return client.CreateTunnelDomainV1(ctx, out.Tunnel.ID, domainState.Key, api.TunnelDomainInput{Hostname: hostname, RouteID: routeID})
 					})
 				}
 				if domainErr != nil {
-					return tunnelCreateDomainError(out.Tunnel.ID, hostname, routes.Items[0].ID, "addition", domainErr)
+					return tunnelCreateDomainError(out.Tunnel.ID, hostname, routeID, "addition", domainErr)
 				}
 				if domainState.ID != "" && domain.Domain.ID != domainState.ID {
 					return api.ErrUnsafeTunnelResponse
 				}
-				if domain.Domain.TunnelID != out.Tunnel.ID || domain.Domain.RouteID != routes.Items[0].ID || domain.Domain.Hostname != hostname {
+				if domain.Domain.TunnelID != out.Tunnel.ID || domain.Domain.RouteID != routeID || domain.Domain.Hostname != hostname {
 					return api.ErrUnsafeTunnelResponse
 				}
 				if err := workflow.RecordDomain(ctx, index, domain.Domain.ID); err != nil {
-					return tunnelCreateJournalError(out.Tunnel.ID, "recording custom domain "+hostname, fmt.Sprintf("pb tunnel domain add %s %s --route %s", out.Tunnel.ID, hostname, routes.Items[0].ID), err)
+					return tunnelCreateJournalError(out.Tunnel.ID, "recording custom domain "+hostname, fmt.Sprintf("pb tunnel domain add %s %s --route %s", out.Tunnel.ID, hostname, routeID), err)
 				}
 				result.Domains = append(result.Domains, tunnelCreateDomainOutput{Domain: domain.Domain, Operation: domain.Operation, Replayed: domain.Replayed, Changed: domain.Changed})
 			}
@@ -446,9 +505,11 @@ func tunnelCreateCommand() *cobra.Command {
 	})
 	command.Args = commandArgs(tunnelCreateNameArgs) // the second argument may be a URL, which other tunnel commands refuse as a name
 	addLinkFlags(command)
-	command.Flags().Int("port", 0, "local TCP port to serve (or use --from)")
-	command.Flags().Int("udp", 0, "local UDP port to serve, such as a game server's")
+	command.Flags().Int("port", 0, "local port of the web app to serve (or use --from)")
+	command.Flags().Int("tcp", 0, "local port to serve as raw TCP, such as a database's")
+	command.Flags().Int("udp", 0, "local UDP port to serve, such as a game server's; with --tcp, both at one address and port")
 	command.Flags().String("from", "", "origin URL: http, https, h2c, tcp, udp or unix (instead of --port)")
+	command.Flags().String("subdomain", "", "the name its address starts with, instead of a random one")
 	addYesFlag(command)
 	tunnelMutationWaitFlags(command)
 	tunnelJSONFlag(command)
@@ -489,7 +550,7 @@ func tunnelCreatePendingRecovery(result tunnelCreateOutput) string {
 	return "Rerun this same `pb tunnel create` command when the public endpoint is ready."
 }
 
-func tunnelCreateRequestDigest(name, mode, scheme, address, hostHeader string, duration time.Duration, domains, allowed []string) (string, error) {
+func tunnelCreateRequestDigest(name, mode, scheme, address, udpAddress, subdomain, hostHeader string, duration time.Duration, domains, allowed []string) (string, error) {
 	// A create without an allow list keeps the digest it had before the list existed.
 	allow := append([]string(nil), allowed...)
 	sort.Strings(allow)
@@ -499,11 +560,13 @@ func tunnelCreateRequestDigest(name, mode, scheme, address, hostHeader string, d
 		AccessMode    string   `json:"access_mode"`
 		OriginScheme  string   `json:"origin_scheme"`
 		OriginAddress string   `json:"origin_address"`
+		UDPAddress    string   `json:"udp_address,omitempty"`
+		Subdomain     string   `json:"subdomain,omitempty"`
 		HostHeader    string   `json:"host_header,omitempty"`
 		DurationNanos int64    `json:"duration_nanos"`
 		Domains       []string `json:"domains"`
 		Allow         []string `json:"allow,omitempty"`
-	}{"paperboat.tunnel-create-request/v1", name, mode, scheme, address, hostHeader, int64(duration), append([]string(nil), domains...), allow}
+	}{"paperboat.tunnel-create-request/v1", name, mode, scheme, address, udpAddress, subdomain, hostHeader, int64(duration), append([]string(nil), domains...), allow}
 	body, err := json.Marshal(request)
 	if err != nil {
 		return "", err

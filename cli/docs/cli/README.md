@@ -84,11 +84,11 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb domain](pb_domain.md) | Add your own domains to the workspace |
 | [pb domain add](pb_domain_add.md) | Add a domain and show its DNS records |
 | [pb domain list](pb_domain_list.md) | List the workspace's domains |
-| [pb domain remove](pb_domain_remove.md) | Remove a domain no tunnel or preview uses |
+| [pb domain remove](pb_domain_remove.md) | Remove a domain no tunnel uses |
 | [pb domain show](pb_domain_show.md) | Show a domain's DNS records, status and uses |
 | [pb domain verify](pb_domain_verify.md) | Check a domain's DNS now and wait until it is verified |
-| [pb edge](pb_edge.md) | Inspect the regions tunnels and previews are served from |
-| [pb edge list](pb_edge_list.md) | List the regions tunnels and previews are served from |
+| [pb edge](pb_edge.md) | Inspect the regions tunnels are served from |
+| [pb edge list](pb_edge_list.md) | List the regions tunnels are served from |
 | [pb env](pb_env.md) | Set environment variables for your machines or your team |
 | [pb env grants](pb_env_grants.md) | Accept team keys other members gave you |
 | [pb env grants sync](pb_env_grants_sync.md) | Accept team keys now (pb env unlock does it too) |
@@ -167,16 +167,16 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb policy versions](pb_policy_versions.md) | List saved policy versions |
 | [pb port](pb_port.md) | Set a machine's front desk |
 | [pb port front-desk](pb_port_front-desk.md) | Show or set where unnamed addresses of a machine go |
-| [pb preview](pb_preview.md) | Expose a local target through a temporary preview |
+| [pb preview](pb_preview.md) | Share a local app with a tunnel that ends by itself |
 | [pb preview access](pb_preview_access.md) | Show or change who can open this preview |
-| [pb preview delete](pb_preview_delete.md) | Delete a temporary preview |
+| [pb preview delete](pb_preview_delete.md) | Delete a temporary tunnel |
 | [pb preview inspect](pb_preview_inspect.md) | Show daemon-local HTTP captures |
 | [pb preview ip-rules](pb_preview_ip-rules.md) | Show or set which client addresses may open this preview |
-| [pb preview list](pb_preview_list.md) | List temporary previews |
-| [pb preview make-permanent](pb_preview_make-permanent.md) | Make a preview permanent: same link, no time limit |
+| [pb preview list](pb_preview_list.md) | List tunnels that end by themselves |
+| [pb preview make-permanent](pb_preview_make-permanent.md) | Keep a temporary tunnel: same link, no time limit |
 | [pb preview replay](pb_preview_replay.md) | Send one captured HTTP request again, as it was or edited |
-| [pb preview status](pb_preview_status.md) | Show temporary preview status |
-| [pb preview stop](pb_preview_stop.md) | Stop a temporary preview |
+| [pb preview status](pb_preview_status.md) | Show a temporary tunnel's status |
+| [pb preview stop](pb_preview_stop.md) | Stop a temporary tunnel |
 | [pb recipe](pb_recipe.md) | Create and manage recipes that pair and set up machines |
 | [pb recipe create](pb_recipe_create.md) | Create a recipe from a file and print its token once |
 | [pb recipe list](pb_recipe_list.md) | List the workspace's recipes |
@@ -285,18 +285,18 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb trust](pb_trust.md) | Set up browser HTTPS for local services (shows the certificate prompt again) |
 | [pb tunnel](pb_tunnel.md) | Share a port on an address that stays the same |
 | [pb tunnel access](pb_tunnel_access.md) | Show or change who can open this tunnel |
-| [pb tunnel address](pb_tunnel_address.md) | Change a durable tunnel's public address |
-| [pb tunnel create](pb_tunnel_create.md) | Create a durable tunnel |
+| [pb tunnel address](pb_tunnel_address.md) | Change a tunnel's public address |
+| [pb tunnel create](pb_tunnel_create.md) | Create a tunnel |
 | [pb tunnel delete](pb_tunnel_delete.md) | Delete endpoints and routes while preserving user DNS records |
 | [pb tunnel doctor](pb_tunnel_doctor.md) | Diagnose tunnel health |
 | [pb tunnel domain](pb_tunnel_domain.md) | Serve a tunnel at hostnames under your workspace's domains |
 | [pb tunnel domain add](pb_tunnel_domain_add.md) | Serve a tunnel route at a hostname under a verified workspace domain (pb domain add) |
 | [pb tunnel domain list](pb_tunnel_domain_list.md) | List tunnel domains |
 | [pb tunnel domain remove](pb_tunnel_domain_remove.md) | Stop serving a tunnel at a hostname |
-| [pb tunnel extend](pb_tunnel_extend.md) | Move a durable tunnel's time limit to now plus --ttl |
+| [pb tunnel extend](pb_tunnel_extend.md) | Move a tunnel's time limit to now plus --ttl |
 | [pb tunnel inspect](pb_tunnel_inspect.md) | Show daemon-local HTTP captures |
 | [pb tunnel ip-rules](pb_tunnel_ip-rules.md) | Show or set which client addresses may open this tunnel |
-| [pb tunnel list](pb_tunnel_list.md) | List durable tunnels |
+| [pb tunnel list](pb_tunnel_list.md) | List tunnels |
 | [pb tunnel logs](pb_tunnel_logs.md) | Show tunnel logs |
 | [pb tunnel pause](pb_tunnel_pause.md) | Pause new traffic while preserving tunnel identity and configuration |
 | [pb tunnel policy](pb_tunnel_policy.md) | Manage permission to activate a private port on demand |
@@ -304,7 +304,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb tunnel policy get](pb_tunnel_policy_get.md) | Show an on-demand port policy |
 | [pb tunnel policy list](pb_tunnel_policy_list.md) | List on-demand port policies (their IDs and generations) |
 | [pb tunnel policy revoke](pb_tunnel_policy_revoke.md) | Revoke an on-demand port policy |
-| [pb tunnel rename](pb_tunnel_rename.md) | Rename a durable tunnel |
+| [pb tunnel rename](pb_tunnel_rename.md) | Rename a tunnel |
 | [pb tunnel replay](pb_tunnel_replay.md) | Send one captured HTTP request again, as it was or edited |
 | [pb tunnel resume](pb_tunnel_resume.md) | Resume new traffic for a preserved tunnel |
 | [pb tunnel route](pb_tunnel_route.md) | Manage tunnel routes |
@@ -312,7 +312,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb tunnel route list](pb_tunnel_route_list.md) | List tunnel routes |
 | [pb tunnel route remove](pb_tunnel_route_remove.md) | Remove a tunnel route |
 | [pb tunnel route update](pb_tunnel_route_update.md) | Update a tunnel route |
-| [pb tunnel show](pb_tunnel_show.md) | Show a durable tunnel |
+| [pb tunnel show](pb_tunnel_show.md) | Show a tunnel |
 | [pb tunnel status](pb_tunnel_status.md) | Show tunnel health |
 | [pb uninstall](pb_uninstall.md) | Completely remove Paperboat from this machine |
 | [pb update](pb_update.md) | Update pb from the signed Paperboat release |

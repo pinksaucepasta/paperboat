@@ -195,7 +195,7 @@ const planRow = (traffic: string, relayMbit: number, limit: (kind: "machines" | 
   { label: "Traffic included", value: traffic },
   { label: "Relay speed", value: formatSpeed(relayMbit) },
   { label: "Machines", value: limit("machines") },
-  { label: "Previews & tunnels", value: limit("publications") },
+  { label: "Tunnels", value: limit("publications") },
   { label: "Browser terminals", value: limit("browser_terminals") },
   { label: "Public TCP tunnels", value: limit("public_tcp") },
   { label: "Public UDP tunnels", value: limit("public_udp") },

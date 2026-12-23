@@ -1,23 +1,22 @@
 "use client"
 
-import { CaretUpDownIcon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { useMachines, type Machine } from "@/lib/api"
 import { cn } from "@/lib/utils"
-import { pickerOption } from "@/components/crumb-picker"
+import { fieldBox, FieldValue, pickerOption } from "@/components/crumb-picker"
 import { StatusDot } from "@/components/machine-status"
-import { Button } from "@/components/ui/button"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
+import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 
-/** A machine can run previews when it's online and its Paperboat service offers them. */
+/** A machine can run tunnels when it's online and its Paperboat service offers them. */
 export function canPreview(machine: Machine) {
   const launch = machine.capabilities?.preview_launch
   return machine.online && Boolean(launch?.configured && launch.observed)
 }
 
 /**
- * The machine field in New preview and New tunnel. Machines that can't take part (`usable`) stay
+ * The machine field in New tunnel. Machines that can't take part (`usable`) stay
  * listed but dimmed, with why in their row, so a missing machine never looks like a bug.
  */
 export function MachineChoice({
@@ -37,20 +36,14 @@ export function MachineChoice({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        render={
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full min-w-0 justify-between font-normal"
-            disabled={machines.isPending}
-          />
-        }
+        render={fieldBox}
+        disabled={machines.isPending}
+        aria-label={`Machine: ${value?.alias ?? "none chosen"}`}
       >
-        <span className="flex min-w-0 items-center gap-2">
+        <FieldValue>
           <span className="truncate">{value?.alias ?? (machines.isPending ? "Loading…" : "Choose a machine")}</span>
           {value && <StatusDot online={value.online} />}
-        </span>
-        <CaretUpDownIcon className="text-muted-foreground" />
+        </FieldValue>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-(--anchor-width) min-w-56 gap-0 p-0">
         <Command>
@@ -92,8 +85,25 @@ export function MachineChoice({
 }
 
 /** Digits only, 1–65535; `value` is "" until it is a usable port. */
-export function usePort(initial = "3000") {
+export function usePort(initial = "") {
   const [text, setText] = useState(initial)
   const valid = /^\d{1,5}$/.test(text) && Number(text) > 0 && Number(text) < 65536
   return { text, set: (next: string) => setText(next.replace(/\D/g, "").slice(0, 5)), value: valid ? Number(text) : 0 }
+}
+
+/** The box a port is typed in. */
+export function PortInput({ port, placeholder, invalid }: { port: ReturnType<typeof usePort>; placeholder: string; invalid?: boolean }) {
+  return (
+    <Input
+      id="tunnel-port"
+      autoFocus
+      inputMode="numeric"
+      autoComplete="off"
+      placeholder={placeholder}
+      value={port.text}
+      onChange={(event) => port.set(event.target.value)}
+      aria-invalid={Boolean(invalid)}
+      className="font-mono"
+    />
+  )
 }

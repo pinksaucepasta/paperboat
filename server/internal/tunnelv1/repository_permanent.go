@@ -18,9 +18,9 @@ var (
 	// ErrPreviewEnded: the preview stopped, or somebody made it permanent already.
 	ErrPreviewEnded = errors.New("preview has ended")
 	// ErrPreviewNotPermanent: its target or kind has no tunnel counterpart.
-	ErrPreviewNotPermanent = errors.New("this preview cannot be made permanent")
+	ErrPreviewNotPermanent = errors.New("this tunnel cannot be made permanent")
 	// ErrPreviewOwnerOnly: the tunnel belongs to the account that shared the preview, so only it creates one.
-	ErrPreviewOwnerOnly = errors.New("only the person who shared this preview can make it permanent")
+	ErrPreviewOwnerOnly = errors.New("only the person who shared this tunnel can make it permanent")
 )
 
 // PreviewSource is the part of a preview the tunnel it becomes is created from. Create checks it again under the

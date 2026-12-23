@@ -21,11 +21,11 @@ import (
 )
 
 func policyCobraCommand() *cobra.Command {
-	root := &cobra.Command{Use: "policy", Short: "Read, test and change the workspace access policy", Long: `The workspace policy is one file that says who may reach which machines,
-previews and tunnels, and how. Read it with get, check a draft with test, see
-what a change would do with set --dry-run, save it with set, explain any
-decision with explain, and go back to an earlier version with restore. Every
-save that changes anyone's access shows the changes and asks for confirmation.`, Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error { return command.Help() }}
+	root := &cobra.Command{Use: "policy", Short: "Read, test and change the workspace access policy", Long: `The workspace policy is one file that says who may reach which machines
+and tunnels, and how. Read it with get, check a draft with test, see what a
+change would do with set --dry-run, save it with set, explain any decision
+with explain, and go back to an earlier version with restore. Every save that
+changes anyone's access shows the changes and asks for confirmation.`, Args: commandArgs(cobra.NoArgs), RunE: func(command *cobra.Command, _ []string) error { return command.Help() }}
 	root.AddCommand(policyGetCommand(), policySetCommand(), policyTestCommand(), policyExplainCommand(), policyVersionsCommand(), policyRestoreCommand(), policySchemaCommand())
 	return root
 }

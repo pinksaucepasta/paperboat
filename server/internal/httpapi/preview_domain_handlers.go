@@ -225,35 +225,35 @@ func writePreviewDomainError(w http.ResponseWriter, r *http.Request, err error) 
 	status, code, message, outcome, retryable, action := http.StatusInternalServerError, "internal_error", "Internal server error.", "uncertain", true, "retry"
 	switch {
 	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrIfMatchRequired):
-		status, code, message, outcome, retryable, action = http.StatusPreconditionRequired, "if_match_required", "If-Match is required for this preview domain mutation.", "unchanged", false, "fetch_current_domain"
+		status, code, message, outcome, retryable, action = http.StatusPreconditionRequired, "if_match_required", "If-Match is required for this tunnel domain mutation.", "unchanged", false, "fetch_current_domain"
 	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrInvalidETag):
-		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_etag", "If-Match does not identify this preview domain.", "unchanged", false, "fetch_current_domain"
+		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_etag", "If-Match does not identify this tunnel domain.", "unchanged", false, "fetch_current_domain"
 	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrInvalidCursor):
-		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_cursor", "The preview-domain cursor is invalid.", "unchanged", false, "restart_pagination"
+		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_cursor", "The tunnel-domain cursor is invalid.", "unchanged", false, "restart_pagination"
 	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrIdempotencyRequired, previewtunnelapi.ErrInvalidIdempotency):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "idempotency_key_required", "A valid Idempotency-Key is required.", "unchanged", false, "retry_with_idempotency_key"
 	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrForbidden, previewdomain.ErrOwnerDenied):
-		status, code, message, outcome, retryable, action = http.StatusForbidden, "forbidden", "You are not allowed to access this preview domain.", "unchanged", false, "authenticate_with_required_scope"
+		status, code, message, outcome, retryable, action = http.StatusForbidden, "forbidden", "You are not allowed to access this tunnel domain.", "unchanged", false, "authenticate_with_required_scope"
 	case expectedHTTPErrorOnly(err, previewdomain.ErrNotFound):
-		status, code, message, outcome, retryable, action = http.StatusNotFound, "domain_not_found", "The preview domain was not found.", "unchanged", false, "refresh_preview"
+		status, code, message, outcome, retryable, action = http.StatusNotFound, "domain_not_found", "The tunnel domain was not found.", "unchanged", false, "refresh_preview"
 	case expectedHTTPErrorOnly(err, previewdomain.ErrGenerationConflict):
-		status, code, message, outcome, retryable, action = http.StatusPreconditionFailed, "generation_conflict", "The preview domain changed; refresh it and retry.", "unchanged", false, "fetch_current_domain"
+		status, code, message, outcome, retryable, action = http.StatusPreconditionFailed, "generation_conflict", "The tunnel domain changed; refresh it and retry.", "unchanged", false, "fetch_current_domain"
 	case expectedHTTPErrorOnly(err, previewdomain.ErrDomainConflict):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "domain_conflict", "The hostname is already claimed. Choose another hostname or remove the conflicting publication on port 443.", "unchanged", false, "choose_different_hostname"
 	case expectedHTTPErrorOnly(err, previewdomain.ErrIdempotencyConflict):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "idempotency_conflict", "The idempotency key conflicts with an earlier operation.", "unchanged", false, "retry_with_new_idempotency_key"
 	case expectedHTTPErrorOnly(err, previewdomain.ErrLeaseNotActive):
-		status, code, message, outcome, retryable, action = http.StatusConflict, "preview_not_active", "The preview lease is no longer active.", "unchanged", false, "create_new_preview"
+		status, code, message, outcome, retryable, action = http.StatusConflict, "preview_not_active", "The tunnel lease is no longer active.", "unchanged", false, "create_new_preview"
 	case expectedHTTPErrorOnly(err, previewdomain.ErrDNSUnavailable):
 		status, code, message, outcome, retryable, action = http.StatusServiceUnavailable, "dns_unavailable", "DNS verification is temporarily unavailable.", "unchanged", true, "retry"
 	case expectedHTTPErrorOnly(err, previewdomain.ErrCertificatePending):
-		status, code, message, outcome, retryable, action = http.StatusConflict, "certificate_pending", "The preview domain certificate is not ready.", "unchanged", true, "retry"
+		status, code, message, outcome, retryable, action = http.StatusConflict, "certificate_pending", "The tunnel domain certificate is not ready.", "unchanged", true, "retry"
 	case expectedHTTPErrorOnly(err, workspacedomain.ErrNotCovered):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "domain_not_in_workspace", "This hostname is not under a domain of this workspace. Add the domain on the Domains page (or pb domain add <domain>), verify it, then use any name one level under it.", "unchanged", false, "add_workspace_domain"
 	case expectedHTTPErrorOnly(err, workspacedomain.ErrNotVerified):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "domain_not_verified", "This hostname's domain is not verified yet. Add its DNS records (Domains page or pb domain show <domain>), then check again.", "unchanged", true, "verify_workspace_domain"
 	case expectedHTTPErrorOnly(err, previewdomain.ErrInvalidInput):
-		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_request", "The preview-domain request is invalid.", "unchanged", false, "fix_request"
+		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_request", "The tunnel-domain request is invalid.", "unchanged", false, "fix_request"
 	}
 	writePreviewTunnelError(w, r, status, code, message, outcome, retryable, action, err)
 }

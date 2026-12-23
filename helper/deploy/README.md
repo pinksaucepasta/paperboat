@@ -43,7 +43,7 @@ Set each self-hosted hostname's A/AAAA records to exactly the verified public
 ingress addresses Paperboat selects for that publication. After changing a pool
 or placement, explicitly verify DNS again in the dashboard (or run
 `pb domain verify <domain>`) and wait for the
-certificate to become ready. Stop active previews and tunnels in that workspace
+certificate to become ready. Stop active tunnels in that workspace
 before switching between managed-only and self-hosted-only; the control plane
 rejects a live mode change.
 
