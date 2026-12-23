@@ -125,6 +125,7 @@ func selfhostDecodeStrict(body []byte, v any) error {
 // self-host request, and the two must agree when both are given.
 type regionBody struct {
 	Name  string         `json:"name"`
+	ID    string         `json:"id"` // of a new region only
 	Scope selfhost.Scope `json:"scope"`
 }
 
@@ -190,12 +191,15 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 		var in regionBody
 		in, scope, e = h.regionWrite(w, r, scope)
 		if e == nil {
-			out, e = h.Service.CreateRegion(r.Context(), actor, scope, in.Name)
+			out, e = h.Service.CreateRegion(r.Context(), actor, scope, in.Name, in.ID)
 			status = 201
 		}
 	case r.Method == "PATCH" && r.PathValue("regionID") != "":
 		var in regionBody
 		in, scope, e = h.regionWrite(w, r, scope)
+		if in.ID != "" { // never changes: the servers, the tunnels' addresses and the owner's DNS records carry it
+			e = selfhost.ErrInvalid
+		}
 		if e == nil {
 			out, e = h.Service.RenameRegion(r.Context(), actor, scope, r.PathValue("regionID"), in.Name)
 		}

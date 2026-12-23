@@ -41,7 +41,8 @@ func TestSelfhostRegionWritesAreStrict(t *testing.T) {
 	const json = "application/json"
 	for name, tc := range map[string]struct{ method, target, contentType, body, region string }{
 		"unknown field on create":     {"POST", "/v1/selfhost/regions", json, `{"name":"Home lab","slug":"home-lab"}`, ""},
-		"unknown field on rename":     {"PATCH", "/v1/selfhost/regions/home-lab", json, `{"name":"Home lab","id":"x"}`, "home-lab"},
+		"an id on rename":             {"PATCH", "/v1/selfhost/regions/home-lab", json, `{"name":"Home lab","id":"home"}`, "home-lab"},
+		"unknown field on rename":     {"PATCH", "/v1/selfhost/regions/home-lab", json, `{"name":"Home lab","slug":"x"}`, "home-lab"},
 		"unknown scope field":         {"POST", "/v1/selfhost/regions", json, `{"name":"Home lab","scope":{"kind":"account","owner":"x"}}`, ""},
 		"trailing data":               {"POST", "/v1/selfhost/regions", json, `{"name":"Home lab"} {"name":"Again"}`, ""},
 		"not an object":               {"POST", "/v1/selfhost/regions", json, `["Home lab"]`, ""},

@@ -9,7 +9,7 @@ import (
 func TestRenameImplicitRegionKeepsTheLimit(t *testing.T) {
 	f := newPairFixture(t)
 	for i := range regionLimit {
-		if _, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, "Region "+string(rune('A'+i/26))+string(rune('a'+i%26))); err != nil {
+		if _, err := f.service.CreateRegion(f.ctx, f.owner, f.personal, "Region "+string(rune('A'+i/26))+string(rune('a'+i%26)), ""); err != nil {
 			t.Fatalf("region %d: %v", i, err)
 		}
 	}
@@ -46,7 +46,7 @@ func TestDeleteRegionHeldByAPoolEntry(t *testing.T) {
 
 func TestDeleteTeamRegionIgnoresAMembersOwnSameSlug(t *testing.T) {
 	f := newPairFixture(t)
-	lab, err := f.service.CreateRegion(f.ctx, f.admin, f.teamScope, "Team lab")
+	lab, err := f.service.CreateRegion(f.ctx, f.admin, f.teamScope, "Team lab", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestDeleteTeamRegionIgnoresAMembersOwnSameSlug(t *testing.T) {
 func TestEnrollRefusesAnImplicitRegionNamedLikeAnother(t *testing.T) {
 	f := newEnrollExpectFixture(t)
 	owner := Scope{Kind: "account", ID: f.owner}
-	r, err := f.service.CreateRegion(f.t.Context(), f.owner, owner, "Home lab")
+	r, err := f.service.CreateRegion(f.t.Context(), f.owner, owner, "Home lab", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestEnrollRefusesAnImplicitRegionNamedLikeAnother(t *testing.T) {
 func TestEnrollRefusesARemovedExpectedRegion(t *testing.T) {
 	f := newEnrollExpectFixture(t)
 	owner := Scope{Kind: "account", ID: f.owner}
-	r, err := f.service.CreateRegion(f.t.Context(), f.owner, owner, "Lab")
+	r, err := f.service.CreateRegion(f.t.Context(), f.owner, owner, "Lab", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestEnrollRefusesARemovedExpectedRegion(t *testing.T) {
 		t.Fatalf("claim for a removed region: %v", err)
 	}
 	// Claimed first, the region then cannot be removed; and a claim without an expectation still starts a region.
-	if _, err = f.service.CreateRegion(f.t.Context(), f.owner, owner, "Lab"); err != nil {
+	if _, err = f.service.CreateRegion(f.t.Context(), f.owner, owner, "Lab", ""); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { f.exec(`DELETE FROM paperboat.selfhost_regions WHERE scope_id=$1`, f.owner) })

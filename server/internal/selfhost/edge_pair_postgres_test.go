@@ -364,6 +364,39 @@ func TestSetEdgePairSelfHostedRegions(t *testing.T) {
 // Refusals name regions and change nothing: the same region twice, unknown, empty and malformed names, an unknown kind,
 // a region of the wrong kind (a mix of Paperboat's and the owner's regions), another account's region, a region nobody
 // has heard from and a disabled one.
+// One region is enough. A second own region serves only when it is chosen; Paperboat's second one is taken up by the sweep.
+func TestOneRegionServesAndASecondIsOptional(t *testing.T) {
+	f := newPairFixture(t)
+	one := f.set(f.owner, f.personal, "self_hosted", f.own1, "")
+	if one.Primary.ID != f.own1 || one.Primary.Status != "ready" || one.Fallback != nil {
+		t.Fatalf("one own region=%+v", one)
+	}
+	if _, err := edgeset.Sweep(f.ctx, f.store, time.Now(), true); err != nil {
+		t.Fatal(err)
+	}
+	if _, regions, _ := f.stored(f.personal); !slices.Equal(regions, []string{f.own1}) {
+		t.Fatalf("an own region nobody chose serves: %v", regions)
+	}
+	if two := f.set(f.owner, f.personal, "self_hosted", f.own1, f.own2); regionID(two.Fallback) != f.own2 {
+		t.Fatalf("backup added=%+v", two)
+	}
+	if back := f.set(f.owner, f.personal, "self_hosted", f.own1, ""); back.Fallback != nil {
+		t.Fatalf("backup removed=%+v", back)
+	}
+	// While Paperboat has one region a workspace can move to it, and the next one is added by itself.
+	f.exec(`UPDATE paperboat.operator_regions SET enabled=false WHERE id IN ($1,$2)`, f.rb, f.rc)
+	if managed := f.set(f.owner, f.personal, "managed", f.ra, ""); managed.Primary.ID != f.ra || managed.Fallback != nil {
+		t.Fatalf("one managed region=%+v", managed)
+	}
+	f.exec(`UPDATE paperboat.operator_regions SET enabled=true WHERE id=$1`, f.rb)
+	if _, err := edgeset.Sweep(f.ctx, f.store, time.Now(), true); err != nil {
+		t.Fatal(err)
+	}
+	if _, regions, _ := f.stored(f.personal); !slices.Equal(regions, []string{f.ra, f.rb}) {
+		t.Fatalf("Paperboat's second region was not taken up: %v", regions)
+	}
+}
+
 func TestSetEdgePairRefusesMixedKindAndUnknownRegion(t *testing.T) {
 	f := newPairFixture(t)
 	f.set(f.owner, f.personal, "managed", f.ra, f.rb)
