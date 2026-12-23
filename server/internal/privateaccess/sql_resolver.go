@@ -10,9 +10,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// SQLResolver is the production account-scoped resolver. Preview rows are
-// read from preview_routes while durable
-// tunnel rows, route rows, and the current connector session are checked in a
+// SQLResolver is the production account-scoped resolver. The routes of temporary
+// tunnels are read from leased_tunnel_routes, while lasting tunnel rows, route rows, and the current connector session are checked in a
 // single SQL statement. Every call rechecks current state and expiry.
 type SQLResolver struct {
 	db      *db.DB

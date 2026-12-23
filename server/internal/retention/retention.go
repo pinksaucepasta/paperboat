@@ -139,12 +139,8 @@ var policies = []policy{
 	{"edge_dns_publications", batchOf("edge_dns_publications",
 		`state='verified' AND desired_addresses='[]'::jsonb AND provider_records='[]'::jsonb AND updated_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.EndedPublications })},
-	// An ended preview; its create operation record, endpoint, domains, logs and lazy activations cascade, so it runs
-	// before operations.
-	{"preview_leases", batchOf("preview_leases", `terminal_state <> 'active' AND stopped_at < now()-make_interval(secs=>$2)
- AND NOT EXISTS(SELECT 1 FROM paperboat.preview_handovers h WHERE h.preview_id=preview_leases.id)`),
-		seconds(func(c config.Retention) time.Duration { return c.EndedPublications })},
-	// A deleted tunnel (routes, domains, generations and logs cascade), a deleted route of a live tunnel, and a deleted
+	// A deleted tunnel, a temporary one that ended too (lease, routes, endpoint, domains, generations, logs and lazy
+	// activations cascade), a deleted route of a live tunnel, and a deleted
 	// domain once its hostname quarantine is over.
 	{"tunnels", batchOf("tunnels", `desired_state = 'deleted' AND deleted_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.EndedPublications })},
@@ -156,9 +152,6 @@ var policies = []policy{
 	{"tunnel_config_generations", batchOf("tunnel_config_generations", `activation_state IN ('superseded','rejected') AND retained_until < now()
  AND generation < (SELECT t.generation-1 FROM paperboat.tunnels t WHERE t.id=tunnel_config_generations.tunnel_id)`), none},
 	{"tunnel_domains", batchOf("tunnel_domains",
-		`deleted_at < now()-make_interval(secs=>$2) AND (quarantine_until IS NULL OR quarantine_until < now())`),
-		seconds(func(c config.Retention) time.Duration { return c.EndedPublications })},
-	{"preview_domains", batchOf("preview_domains",
 		`deleted_at < now()-make_interval(secs=>$2) AND (quarantine_until IS NULL OR quarantine_until < now())`),
 		seconds(func(c config.Retention) time.Duration { return c.EndedPublications })},
 	// A grant past its expiry is dead (a consumed one replays only until then). One a pairing still names stays: the
@@ -209,9 +202,7 @@ var policies = []policy{
  AND EXISTS(SELECT 1 FROM paperboat.control_routes n WHERE n.environment_id=control_routes.environment_id AND n.kind=control_routes.kind
   AND (n.created_at, n.id) > (control_routes.created_at, control_routes.id))`),
 		seconds(func(c config.Retention) time.Duration { return c.FinishedOperations })},
-	// A finished operation still referenced stays until its referrer goes.
-	{"operations", batchOf("operations", `completed_at < now()-make_interval(secs=>$2)
- AND NOT EXISTS(SELECT 1 FROM paperboat.preview_lease_create_operations x WHERE x.account_id=operations.account_id AND x.operation_id=operations.id)`),
+	{"operations", batchOf("operations", `completed_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.FinishedOperations })},
 	// Its recoveries cascade; reconciliation attempts keep their row without it.
 	{"control_operations", batchOf("control_operations", `completed_at < now()-make_interval(secs=>$2)`),

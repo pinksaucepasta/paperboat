@@ -55,7 +55,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/peeridentity"
 	"github.com/pinksaucepasta/paperboat/server/internal/peersessions"
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogquery"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewdomain"
 	"github.com/pinksaucepasta/paperboat/server/internal/privateaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
 	"github.com/pinksaucepasta/paperboat/server/internal/releaseauthority"
@@ -177,11 +176,9 @@ type Options struct {
 	PreviewLeases            PreviewLeaseAPI
 	LazyPolicies             LazyPolicyAPI
 	LazyActivation           *lazyaccess.Activator
-	PreviewDomains           previewdomain.API
 	Tunnels                  tunnelv1.API
 	TunnelResources          tunnelv1.ResourceAPI
 	Domains                  *workspacedomain.Service
-	PreviewLogs              tunnelv1.PreviewLogAPI
 	RuntimeCarrierAttachment http.Handler
 	// PrivateAccessAuthorize and PrivateAccessGrant are edge-only handlers.
 	// Both first authenticate the edge node/process epoch, then verify the
@@ -289,20 +286,6 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("DELETE /v1/previews/{preview_id}", previewMutation(previewLeaseStop(opts.PreviewLeases, opts.RuntimeIdentity)))
 			mux.Handle("POST /v1/previews/{preview_id}/lease/renew", previewMutation(previewLeaseRenew(opts.PreviewLeases, opts.RuntimeIdentity)))
 			mux.Handle("POST /v1/preview-lease-renewals", previewMutation(previewLeaseRenewBatch(opts.PreviewLeases, opts.RuntimeIdentity)))
-			mux.Handle("GET /v1/previews/{preview_id}/events", previewRead(previewTunnelEvents(opts.PreviewTunnelAPI, "preview_lease", "preview_id")))
-			if opts.IPRules != nil {
-				mux.Handle("GET /v1/previews/{preview_id}/ip-rules", previewRead(ipRules(opts.IPRules, "preview", "preview_id", false)))
-				mux.Handle("PUT /v1/previews/{preview_id}/ip-rules", previewWrite(ipRules(opts.IPRules, "preview", "preview_id", true)))
-			}
-			if opts.PreviewLogs != nil {
-				mux.Handle("GET /v1/previews/{preview_id}/logs", previewRead(tunnelResourcePreviewLogs(opts.PreviewLogs)))
-			}
-			if opts.PreviewDomains != nil {
-				mux.Handle("POST /v1/previews/{preview_id}/domains", previewWrite(PreviewDomainCreate(opts.PreviewDomains)))
-				mux.Handle("GET /v1/previews/{preview_id}/domains", previewRead(PreviewDomainList(opts.PreviewDomains)))
-				mux.Handle("GET /v1/previews/{preview_id}/domains/{domain_id}", previewRead(PreviewDomainGet(opts.PreviewDomains)))
-				mux.Handle("DELETE /v1/previews/{preview_id}/domains/{domain_id}", previewWrite(PreviewDomainDelete(opts.PreviewDomains)))
-			}
 		}
 		if opts.PreviewLeases != nil && opts.RuntimeIdentity != nil {
 			if readiness, ok := opts.PreviewLeases.(PreviewReadinessReadAPI); ok {
@@ -342,7 +325,7 @@ func NewRouter(opts Options) http.Handler {
 				create := machineTunnelCreate(opts.MachineTunnels, opts.Tunnels, allowed)
 				mux.Handle("POST /v1/machines/{machine_id}/tunnels", mcpOrElse("tunnels:write", create, requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, create))))
 			}
-			mux.Handle("POST /v1/previews/{preview_id}/make-permanent", tunnelWrite(requireScope("previews:write", previewMakePermanent(opts.Tunnels))))
+			mux.Handle("POST /v1/previews/{preview_id}/make-permanent", tunnelWrite(requireScope("previews:write", tunnelMakeLasting(opts.Tunnels))))
 			mux.Handle("GET /v1/tunnels", tunnelRead(requireWorkspaceSelection(opts.Workspaces, tunnelList(opts.Tunnels))))
 			if opts.PreviewLeases != nil {
 				mux.Handle("GET /v1/publications", tunnelRead(requireScope("previews:read", requireWorkspaceSelection(opts.Workspaces, publicationList(opts.Tunnels, opts.PreviewLeases)))))
@@ -370,8 +353,8 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("POST /v1/tunnels/{tunnel_id}/resume", machine(tunnelResume(opts.Tunnels, opts.Enrollment)))
 			mux.Handle("GET /v1/tunnels/{tunnel_id}/status", tunnelRead(tunnelStatus(opts.Tunnels)))
 			if opts.IPRules != nil {
-				mux.Handle("GET /v1/tunnels/{tunnel_id}/ip-rules", tunnelRead(ipRules(opts.IPRules, "tunnel", "tunnel_id", false)))
-				mux.Handle("PUT /v1/tunnels/{tunnel_id}/ip-rules", tunnelWrite(ipRules(opts.IPRules, "tunnel", "tunnel_id", true)))
+				mux.Handle("GET /v1/tunnels/{tunnel_id}/ip-rules", tunnelRead(ipRules(opts.IPRules, false)))
+				mux.Handle("PUT /v1/tunnels/{tunnel_id}/ip-rules", tunnelWrite(ipRules(opts.IPRules, true)))
 			}
 			mux.Handle("GET /v1/tunnels/{tunnel_id}/events", tunnelRead(previewTunnelEvents(opts.PreviewTunnelAPI, "tunnel", "tunnel_id")))
 			if opts.TunnelResources != nil {
@@ -476,8 +459,8 @@ func NewRouter(opts Options) http.Handler {
 			mux.HandleFunc("POST /v1/selfhost/update/report", opts.Selfhost.UpdateReport)
 			mux.Handle("GET /v1/selfhost/pools/{capability}", read)
 			mux.Handle("PUT /v1/selfhost/pools/{capability}", write)
-			mux.Handle("GET /v1/selfhost/placements/{resourceKind}/{resourceID}", read)
-			mux.Handle("PUT /v1/selfhost/placements/{resourceKind}/{resourceID}", write)
+			mux.Handle("GET /v1/selfhost/placements/tunnel/{tunnelID}", read)
+			mux.Handle("PUT /v1/selfhost/placements/tunnel/{tunnelID}", write)
 			global := http.HandlerFunc(opts.Selfhost.Global)
 			mux.Handle("POST /v1/admin/selfhost/enrollments", operatorRoute(opts, global))
 			mux.Handle("POST /v1/admin/selfhost/port-checks", operatorRoute(opts, global))

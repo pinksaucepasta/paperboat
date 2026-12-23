@@ -35,41 +35,27 @@ var (
 )
 
 type Store struct {
-	db             *db.DB
-	now            func() time.Time
-	previewDomains PreviewDomainBatchCreator
+	db           *db.DB
+	now          func() time.Time
+	leaseDomains LeaseDomains
 }
 
-type PreviewDomainBatchCreator interface {
-	CreateForPreviewTx(context.Context, *db.Tx, PreviewDomainBatchInput) error
+// LeaseDomains writes the custom hostnames a temporary tunnel is created with (tunnelv1.SQLRepository).
+type LeaseDomains interface {
+	CreateLeaseDomainsTx(context.Context, *db.Tx, LeaseDomainsInput) error
 }
 
-type PreviewDomainCreateRequest struct {
-	Hostname            string
-	Provider            string
-	CertificateStrategy string
+type LeaseDomainsInput struct {
+	AccountID      string
+	OwnerTeamID    sql.NullString
+	TunnelID       string
+	RouteID        string
+	StableEndpoint string
+	Hostnames      []string
+	Now            time.Time
 }
 
-type PreviewDomainBatchInput struct {
-	AccountID         string
-	PreviewID         string
-	PreviewGeneration int64
-	StableEndpoint    string
-	Domains           []PreviewDomainCreateRequest
-	ActorID           string
-	ActorType         string
-	RequestID         string
-	CorrelationID     string
-	Now               time.Time
-}
-
-func (s *Store) ConfigurePreviewDomains(creator PreviewDomainBatchCreator) error {
-	if s == nil || creator == nil {
-		return fmt.Errorf("%w: preview domain batch creator is required", ErrInvalidInput)
-	}
-	s.previewDomains = creator
-	return nil
-}
+func (s *Store) ConfigureLeaseDomains(domains LeaseDomains) { s.leaseDomains = domains }
 
 func (s *Store) GetOperation(ctx context.Context, accountID, operationID string) (dbsqlc.Operation, error) {
 	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(operationID) == "" {
@@ -402,14 +388,6 @@ func (s *Store) UpdateTunnelState(ctx context.Context, input UpdateTunnelStateIn
 
 func (s *Store) CreateRoute(ctx context.Context, params dbsqlc.CreatePreviewTunnelRouteParams) (dbsqlc.TunnelRoute, error) {
 	value, err := s.db.Queries().CreatePreviewTunnelRoute(ctx, params)
-	return value, translate(err)
-}
-
-func (s *Store) CreatePreviewLease(ctx context.Context, params dbsqlc.CreatePreviewLeaseParams) (dbsqlc.PreviewLease, error) {
-	if !ValidPreviewOwnerSessionKind(params.OwnerSessionKind) {
-		return dbsqlc.PreviewLease{}, ErrInvalidInput
-	}
-	value, err := s.db.Queries().CreatePreviewLease(ctx, params)
 	return value, translate(err)
 }
 

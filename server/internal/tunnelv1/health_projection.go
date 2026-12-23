@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 )
 
 type healthExecutor interface {
@@ -17,7 +18,7 @@ type healthExecutor interface {
 // connector alone is insufficient, and a completed operation stays historical
 // when a later outage makes the current health pending again. A route is ready
 // when at least one live edge holding its active assignment has observed it ready
-// (paperboat.endpoint_route_ready, shared with preview readiness), so one lagging edge does not
+// (paperboat.endpoint_route_ready, shared with temporary tunnels), so one lagging edge does not
 // make the route flap; that edge alone answers visitors wrongly until it converges. The expiry
 // reconciler retains ownership of persisting expired summary/audit state.
 func RefreshHealth(ctx context.Context, executor healthExecutor, accountID string, tunnelIDs []string, now time.Time) error {
@@ -29,7 +30,7 @@ func RefreshHealth(ctx context.Context, executor healthExecutor, accountID strin
 	}
 	_, err := executor.Exec(ctx, `WITH locked AS MATERIALIZED (
  SELECT t.id,t.account_id,t.desired_state,t.expires_at FROM tunnels t
- WHERE t.account_id=$1 AND t.id=ANY($2::text[]) ORDER BY t.id FOR NO KEY UPDATE OF t
+ WHERE t.account_id=$1 AND t.id=ANY($2::text[]) AND `+endpoints.LastingTunnel+` ORDER BY t.id FOR NO KEY UPDATE OF t
  ), health AS (
  SELECT t.id,t.desired_state,CASE WHEN t.desired_state='deleted' THEN 'deleted'
  WHEN t.expires_at IS NOT NULL AND t.expires_at<=$3 THEN 'expired'

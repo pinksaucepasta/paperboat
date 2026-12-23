@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 )
 
@@ -76,12 +77,12 @@ func (e *LimitError) Noun() string {
 }
 
 // CheckResourceCapTx refuses binding one more entry of kind when the team already holds its plan's team ceiling
-// for that group (config.PlanLimits, the one place limits live): machines count against Machines, previews,
-// tunnels and lazy policies against Publications, shared terminal sessions against BrowserTerminals. Ended
-// terminal sessions are inactive; an ended preview, one made permanent (its tunnel counts) or a deleted tunnel
-// keeps an active binding, so none of them counts.
+// for that group (config.PlanLimits, the one place limits live): machines count against Machines, tunnels
+// and lazy policies against Publications, shared terminal sessions against BrowserTerminals. Ended
+// terminal sessions are inactive; a deleted tunnel and a temporary one that ended keep an active
+// binding, so neither counts.
 func CheckResourceCapTx(ctx context.Context, tx *db.Tx, team, kind string) error {
-	planKind, kinds := planlimits.Publications, []string{"preview", "tunnel", "lazy_policy"}
+	planKind, kinds := planlimits.Publications, []string{"tunnel", "lazy_policy"}
 	switch kind {
 	case "machine":
 		planKind, kinds = planlimits.Machines, []string{"machine"}
@@ -90,9 +91,7 @@ func CheckResourceCapTx(ctx context.Context, tx *db.Tx, team, kind string) error
 	}
 	var count int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM team_resource_bindings b WHERE b.team_id=$1 AND b.active AND b.resource_kind=ANY($2)
-		AND NOT (b.resource_kind='preview' AND NOT EXISTS(SELECT 1 FROM preview_leases p WHERE p.id=b.resource_id AND p.terminal_state='active'
-			AND NOT EXISTS(SELECT 1 FROM preview_handovers h WHERE h.preview_id=p.id)))
-		AND NOT (b.resource_kind='tunnel' AND NOT EXISTS(SELECT 1 FROM tunnels t WHERE t.id=b.resource_id AND t.deleted_at IS NULL))`, team, kinds).Scan(&count); err != nil {
+		AND (b.resource_kind<>'tunnel' OR EXISTS(SELECT 1 FROM tunnels t WHERE t.id=b.resource_id AND t.deleted_at IS NULL AND `+endpoints.UnlapsedTunnel+`))`, team, kinds).Scan(&count); err != nil {
 		return err
 	}
 	limit, err := planlimits.TeamCeilingFor(ctx, tx, team, planKind)
@@ -298,9 +297,9 @@ func currentMember(t Team, account string) (Member, bool) {
 }
 
 // policyResourceAction reports whether the team policy, not a grant row, decides permission on
-// a resource of kind: inspect and replay on previews and tunnels.
+// a resource of kind: inspect and replay on tunnels.
 func policyResourceAction(kind, permission string) bool {
-	return (kind == "preview" || kind == "tunnel") && (permission == "inspect" || permission == "replay")
+	return kind == "tunnel" && (permission == "inspect" || permission == "replay")
 }
 
 // permits reports whether a stored grant permission satisfies a wanted action.
@@ -312,9 +311,9 @@ func permits(kind, granted, wanted string) bool {
 		return (wanted == "read" && (granted == "read" || granted == "write")) || (wanted == "write" && granted == "write")
 	}
 	if wanted == "inspect" || wanted == "replay" {
-		return (kind == "preview" || kind == "tunnel") && granted == wanted
+		return kind == "tunnel" && granted == wanted
 	}
-	return (kind == "preview" || kind == "tunnel" || kind == "lazy_policy") && ((wanted == "use" && (granted == "use" || granted == "manage")) || (wanted == "manage" && granted == "manage"))
+	return (kind == "tunnel" || kind == "lazy_policy") && ((wanted == "use" && (granted == "use" || granted == "manage")) || (wanted == "manage" && granted == "manage"))
 }
 
 // Team IDs are also hostname labels; account and resource IDs are opaque.

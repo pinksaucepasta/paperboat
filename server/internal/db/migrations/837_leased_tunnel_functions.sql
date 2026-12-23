@@ -9,6 +9,9 @@ DECLARE host text; kind text; resource text; service_port integer := 0;
 BEGIN
  IF TG_TABLE_NAME='tunnels' THEN
   host := substring(NEW.stable_endpoint from 9); kind := 'tunnel'; resource := NEW.id;
+  IF EXISTS(SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id=NEW.id AND l.owner_machine_id<>NEW.created_by_host_id) THEN
+   RAISE EXCEPTION 'the owner of a tunnel lease is the machine of the tunnel' USING ERRCODE='23514';
+  END IF;
   IF EXISTS(SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id=NEW.id AND l.owner_session_kind='lazy_runtime') THEN
    SELECT 'machine',p.machine_id,substring(p.target_address from ':([0-9]+)$')::integer INTO kind,resource,service_port
    FROM lazy_access_policies p WHERE p.hostname=host AND p.machine_id=NEW.created_by_host_id AND p.account_id=NEW.account_id AND p.deleted_at IS NULL;
@@ -44,7 +47,7 @@ CREATE VIEW paperboat.leased_tunnels AS
  JOIN paperboat.tunnels t ON t.id = l.tunnel_id
  JOIN paperboat.tunnel_routes r ON r.id = 'rte_' || t.id || '_default';
 
--- A leased tunnel's route on each edge that says it serves it. The route has the tunnel's id, so the agent knows what it
+-- A leased tunnel's route on each edge that says it serves it, while the lease runs. The route has the tunnel's id, so the agent knows what it
 -- serves without asking. carrier_tunnel_id is the connection's own id, not the tunnel's.
 CREATE VIEW paperboat.leased_tunnel_routes AS
  SELECT e.tunnel_id, e.account_id, l.owner_machine_id, l.owner_session_id, l.owner_machine_id AS host_id,
@@ -63,12 +66,79 @@ CREATE VIEW paperboat.leased_tunnel_routes AS
  FROM paperboat.endpoint_edge_assignments x
  JOIN paperboat.endpoint_routes r ON r.id = x.route_id
  JOIN paperboat.endpoints e ON e.id = x.endpoint_id AND e.kind = 'lease' AND e.desired_state = 'active'
- JOIN paperboat.tunnel_leases l ON l.tunnel_id = e.tunnel_id
+ JOIN paperboat.tunnel_leases l ON l.tunnel_id = e.tunnel_id AND l.end_reason IS NULL AND l.lease_deadline > now()
+  AND (l.serves_until IS NULL OR l.serves_until > now())
  JOIN paperboat.runtime_carrier_attachments ra ON ra.machine_id = e.agent_machine_id AND ra.edge_node_id = x.edge_node_id
   AND ra.edge_process_epoch = x.edge_process_epoch AND ra.session_id = x.carrier_session_id
  JOIN paperboat.control_tunnel_nodes n ON n.id = x.edge_node_id AND n.process_epoch = x.edge_process_epoch AND n.last_heartbeat_at > now() - interval '30 seconds'
  WHERE x.desired = 'active' AND x.observed_ready AND n.carriers_reported_at > now() - interval '2 minutes' AND ra.expires_at > now()
   AND EXISTS(SELECT 1 FROM paperboat.user_machines m WHERE m.id = e.agent_machine_id AND m.revoked_at IS NULL AND m.deleted_at IS NULL);
+
+-- The edges a tunnel route's certificate goes to: once each, by the lasting route where an edge serves both.
+CREATE OR REPLACE VIEW paperboat.tunnel_route_ready_edges_v1 AS
+ SELECT e.account_id, e.tunnel_id, er.tunnel_route_id AS route_id, ea.edge_node_id, ea.edge_process_epoch, ea.generation AS assignment_generation
+ FROM paperboat.endpoint_edge_assignments ea
+ JOIN paperboat.endpoint_routes er ON er.id = ea.route_id
+ JOIN paperboat.endpoints e ON e.id = er.endpoint_id
+ WHERE e.kind = 'tunnel' AND e.desired_state = 'active' AND ea.desired = 'active' AND ea.observed_ready
+UNION ALL
+ SELECT e.account_id, e.tunnel_id, 'rte_' || e.tunnel_id || '_default', ea.edge_node_id, ea.edge_process_epoch, ea.generation
+ FROM paperboat.endpoint_edge_assignments ea
+ JOIN paperboat.endpoints e ON e.id = ea.endpoint_id
+ JOIN paperboat.tunnel_leases l ON l.tunnel_id = e.tunnel_id AND l.end_reason IS NULL AND l.lease_deadline > now()
+ WHERE e.kind = 'lease' AND e.desired_state = 'active' AND ea.desired = 'active' AND ea.observed_ready
+  AND NOT EXISTS(SELECT 1 FROM paperboat.endpoint_edge_assignments lasting WHERE lasting.route_id = 'rte_' || e.tunnel_id || '_default'
+   AND lasting.edge_node_id = ea.edge_node_id AND lasting.desired = 'active' AND lasting.observed_ready);
+
+-- An inspector credential names the generation of the tunnel's route, which a rename or a report of the machine leaves alone.
+CREATE OR REPLACE VIEW paperboat.inspector_native_admissions AS
+ SELECT i.credential_id,
+    i.account_id,
+    i.owner_account_id,
+    i.native_cli_session_id,
+    i.native_machine_id,
+    i.expires_at
+   FROM ((((paperboat.inspector_credentials i
+     JOIN paperboat.cli_client_sessions c ON (((c.id = i.native_cli_session_id) AND (c.user_id = i.account_id) AND (c.state = 'active'::text) AND (c.revoked_at IS NULL))))
+     JOIN paperboat.user_machines m ON (((m.id = i.native_machine_id) AND (m.user_id = i.owner_account_id) AND (m.installation_generation = i.native_machine_generation) AND (m.deleted_at IS NULL) AND (m.revoked_at IS NULL))))
+     JOIN paperboat.users actor ON (((actor.id = i.account_id) AND (actor.status = 'active'::text))))
+     JOIN paperboat.users owner ON (((owner.id = i.owner_account_id) AND (owner.status = 'active'::text))))
+  WHERE ((i.revoked_at IS NULL) AND (((i.team_id IS NULL) AND (i.account_id = i.owner_account_id)) OR (EXISTS ( SELECT 1
+           FROM (((paperboat.teams t
+             JOIN paperboat.team_members tm ON (((tm.team_id = t.team_id) AND (tm.account_id = i.account_id))))
+             JOIN paperboat.team_resource_bindings b ON (((b.team_id = t.team_id) AND (b.resource_kind = i.resource_kind) AND (b.resource_id = i.resource_id))))
+             JOIN paperboat.workspace_policies w ON ((w.team_id = t.team_id)))
+          WHERE ((t.team_id = i.team_id) AND (t.deleted_at IS NULL) AND (t.generation = i.team_generation) AND tm.active AND (tm.membership_generation = i.membership_generation) AND b.active AND (b.owner_account = i.owner_account_id) AND (b.generation = i.binding_generation) AND (w.version = i.grant_generation) AND paperboat.workspace_policy_resource_allowed(i.account_id, t.team_id, i.resource_kind, i.resource_id, i.action))))) AND ((i.resource_kind = 'tunnel'::text) AND (EXISTS ( SELECT 1
+           FROM (paperboat.tunnels t
+             JOIN paperboat.tunnel_routes r ON ((r.tunnel_id = t.id)))
+          WHERE ((t.id = i.resource_id) AND (t.account_id = i.owner_account_id) AND (t.desired_state = 'active'::text) AND (t.deleted_at IS NULL) AND ((t.expires_at IS NULL) OR (t.expires_at > now())) AND (r.id = i.route_id) AND (r.generation = i.route_generation) AND (r.generation = i.target_generation) AND (r.generation = i.resource_generation) AND (r.desired_state = 'active'::text) AND (r.deleted_at IS NULL) AND (t.created_by_host_id = i.native_machine_id)
+           AND (NOT EXISTS ( SELECT 1 FROM paperboat.tunnel_leases l WHERE l.tunnel_id = t.id AND l.converted_at IS NULL AND (l.end_reason IS NOT NULL OR l.lease_deadline <= now()))))))));
+
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION paperboat.peer_network_inspector_admissions(
+ wanted_endpoint text, wanted_account text, at_time timestamptz, admitted text[])
+ RETURNS TABLE(credential_id text, native_cli_session_id text, native_machine_id text,
+ account_id text, owner_account_id text, expires_at timestamptz)
+ LANGUAGE plpgsql STABLE
+ SET plan_cache_mode TO 'force_generic_plan'
+ SET join_collapse_limit TO 1
+AS $function$
+BEGIN
+ RETURN QUERY
+ SELECT i.credential_id,i.native_cli_session_id,i.native_machine_id,
+        i.account_id,i.owner_account_id,
+        least(i.expires_at,
+          (SELECT l.lease_deadline FROM paperboat.tunnel_leases l WHERE l.tunnel_id=c.resource_id AND l.converted_at IS NULL),
+          (SELECT t.expires_at FROM paperboat.tunnels t WHERE t.id=c.resource_id))
+ FROM paperboat.inspector_native_admissions i
+ JOIN paperboat.inspector_credentials c ON c.credential_id=i.credential_id
+ WHERE ((i.native_cli_session_id=wanted_endpoint AND i.account_id=wanted_account)
+     OR (i.native_machine_id=wanted_endpoint AND i.owner_account_id=wanted_account))
+ AND (i.expires_at>at_time OR i.credential_id=ANY(admitted))
+ ORDER BY (i.credential_id=ANY(admitted)) DESC,i.credential_id LIMIT 257;
+END
+$function$;
+-- +goose StatementEnd
 
 -- A leased route may be served by the same edges as the tunnel's lasting one.
 -- +goose StatementBegin
@@ -130,13 +200,13 @@ BEGIN
  AND n.public_ingress_verified_at IS NOT NULL AND(n.public_ingress_ipv4 IS NOT NULL OR n.public_ingress_ipv6 IS NOT NULL)
  -- The new placement serving this route on its node ends the handoff; a handoff belongs to the
  -- drain that recorded it (until = that drain's deadline).
- AND NOT (wanted_kind='tunnel' AND EXISTS(SELECT 1 FROM paperboat.endpoint_edge_assignments x JOIN paperboat.endpoints e ON e.id=x.endpoint_id JOIN paperboat.endpoint_routes er ON er.id=x.route_id AND er.endpoint_id=e.id WHERE e.tunnel_id=wanted_resource AND (er.tunnel_route_id=wanted_route OR e.kind='lease') AND x.edge_node_id=target.node_id AND x.desired='active' AND x.observed_ready))
+ AND NOT (wanted_kind='tunnel' AND EXISTS(SELECT 1 FROM paperboat.endpoint_edge_assignments x JOIN paperboat.endpoints e ON e.id=x.endpoint_id JOIN paperboat.endpoint_routes er ON er.id=x.route_id AND er.endpoint_id=e.id WHERE e.tunnel_id=wanted_resource AND (er.tunnel_route_id=wanted_route OR (e.kind='lease' AND wanted_route IN (wanted_resource,'rte_'||wanted_resource||'_default'))) AND x.edge_node_id=target.node_id AND x.desired='active' AND x.observed_ready))
  AND NOT (wanted_kind='preview' AND EXISTS(SELECT 1 FROM paperboat.preview_routes a WHERE a.preview_id=wanted_resource AND a.edge_node_id=target.node_id AND a.state='ready' AND a.edge_ready))));
 END
 $$;
 -- +goose StatementEnd
 
--- Traffic of a leased route is the tunnel's traffic.
+-- Traffic of a leased route is the tunnel's traffic, whichever revision of the route carried it.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.record_edge_bandwidth(p_operation text, p_workspace text, p_actor text, p_node text, p_route text, p_revision bigint, p_direction text, p_bytes bigint, p_start timestamp with time zone, p_end timestamp with time zone) RETURNS void
     LANGUAGE plpgsql

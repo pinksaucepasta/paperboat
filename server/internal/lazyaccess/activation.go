@@ -271,7 +271,7 @@ func (s *Activator) Activate(ctx context.Context, in ActivationRequest) (string,
 		}
 		var state, preview, code, boot string
 		var generation int64
-		err = s.DB.Pool().QueryRow(ctx, `SELECT state,coalesce(preview_id,''),error_code,policy_generation,boot_id FROM lazy_activations WHERE policy_id=$1 AND activation_id=$2`, in.PolicyID, claim.id).Scan(&state, &preview, &code, &generation, &boot)
+		err = s.DB.Pool().QueryRow(ctx, `SELECT state,coalesce(tunnel_id,''),error_code,policy_generation,boot_id FROM lazy_activations WHERE policy_id=$1 AND activation_id=$2`, in.PolicyID, claim.id).Scan(&state, &preview, &code, &generation, &boot)
 		if activationNoRows(err) {
 			return "", activationErrorWithCause("generation_conflict", err)
 		}
@@ -325,7 +325,7 @@ func (s *Activator) claim(ctx context.Context, in ActivationRequest, waiter stri
 		}
 		now := time.Now().UTC()
 		p := &c.policy
-		err := tx.QueryRow(ctx, `SELECT p.id,p.hostname,p.account_id,p.environment_id,p.machine_id,p.installation_generation,p.generation,p.target_scheme,p.target_address,p.access_mode,p.expires_at,coalesce(o.boot_id,''),COALESCE((SELECT old.id FROM preview_leases old WHERE old.account_id=p.account_id AND old.endpoint='https://'||p.hostname AND old.terminal_state='active'),'')
+		err := tx.QueryRow(ctx, `SELECT p.id,p.hostname,p.account_id,p.environment_id,p.machine_id,p.installation_generation,p.generation,p.target_scheme,p.target_address,p.access_mode,p.expires_at,coalesce(o.boot_id,''),COALESCE((SELECT old.id FROM leased_tunnels old WHERE old.account_id=p.account_id AND old.endpoint='https://'||p.hostname AND old.stopped_at IS NULL),'')
  FROM lazy_access_policies p JOIN user_machines m ON m.id=p.machine_id AND m.user_id=p.account_id AND m.installation_generation=p.installation_generation
  LEFT JOIN lazy_runtime_owners o ON o.machine_id=m.id AND o.account_id=p.account_id AND o.installation_generation=p.installation_generation AND o.expires_at>$4 AND m.online AND m.state='online'
  WHERE p.id=$1 AND p.account_id=$2 AND p.generation=$3 AND p.deleted_at IS NULL AND p.expires_at>$4 AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.environment_id=p.environment_id AND m.seat_state='occupied' AND m.state NOT IN ('pending','revoked','deleted')`, in.PolicyID, in.OwnerAccountID, in.PolicyGeneration, now).Scan(&p.ID, &p.Hostname, &p.AccountID, &c.environment, &p.MachineID, &p.InstallationGeneration, &p.Generation, &p.Target.Scheme, &p.Target.Address, &p.AccessMode, &p.ExpiresAt, &c.boot, &c.previousPreview)
@@ -341,7 +341,7 @@ func (s *Activator) claim(ctx context.Context, in ActivationRequest, waiter stri
 		var state, oldBoot string
 		var generation int64
 		var deadline, cooldown time.Time
-		err = tx.QueryRow(ctx, `SELECT activation_id,owner_session_id,state,coalesce(preview_id,''),policy_generation,boot_id,deadline,cooldown_until FROM lazy_activations WHERE policy_id=$1 FOR UPDATE`, p.ID).Scan(&c.id, &c.ownerSessionID, &state, &c.preview, &generation, &oldBoot, &deadline, &cooldown)
+		err = tx.QueryRow(ctx, `SELECT activation_id,owner_session_id,state,coalesce(tunnel_id,''),policy_generation,boot_id,deadline,cooldown_until FROM lazy_activations WHERE policy_id=$1 FOR UPDATE`, p.ID).Scan(&c.id, &c.ownerSessionID, &state, &c.preview, &generation, &oldBoot, &deadline, &cooldown)
 		if err != nil && !activationNoRows(err) {
 			return err
 		}
@@ -350,7 +350,7 @@ func (s *Activator) claim(ctx context.Context, in ActivationRequest, waiter stri
 			var preview, route string
 			var routeGeneration int64
 			var expiry time.Time
-			err := tx.QueryRow(ctx, browseraccess.LazyPreviewSQL, p.ID, p.Generation, c.preview, "", now).Scan(&preview, &route, &routeGeneration, &expiry)
+			err := tx.QueryRow(ctx, browseraccess.LazyTunnelSQL, p.ID, p.Generation, c.preview, "", now).Scan(&preview, &route, &routeGeneration, &expiry)
 			if err == nil {
 				return nil
 			}
@@ -365,8 +365,8 @@ func (s *Activator) claim(ctx context.Context, in ActivationRequest, waiter stri
 		join := same && state == "running" && deadline.After(now)
 		if !join {
 			var environmentRunning, accountRunning, environmentActive, accountActive int
-			err = tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE p.environment_id=$2 AND a.state='running' AND a.deadline>$3),count(*) FILTER(WHERE a.state='running' AND a.deadline>$3),count(*) FILTER(WHERE p.environment_id=$2 AND ((a.state='running' AND a.deadline>$3) OR (l.terminal_state='active' AND l.lease_deadline>$3))),count(*) FILTER(WHERE (a.state='running' AND a.deadline>$3) OR (l.terminal_state='active' AND l.lease_deadline>$3))
- FROM lazy_activations a JOIN lazy_access_policies p ON p.id=a.policy_id LEFT JOIN preview_leases l ON l.id=a.preview_id WHERE p.account_id=$1 AND p.id<>$4`, p.AccountID, c.environment, now, p.ID).Scan(&environmentRunning, &accountRunning, &environmentActive, &accountActive)
+			err = tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE p.environment_id=$2 AND a.state='running' AND a.deadline>$3),count(*) FILTER(WHERE a.state='running' AND a.deadline>$3),count(*) FILTER(WHERE p.environment_id=$2 AND ((a.state='running' AND a.deadline>$3) OR (l.end_reason IS NULL AND l.lease_deadline>$3))),count(*) FILTER(WHERE (a.state='running' AND a.deadline>$3) OR (l.end_reason IS NULL AND l.lease_deadline>$3))
+ FROM lazy_activations a JOIN lazy_access_policies p ON p.id=a.policy_id LEFT JOIN tunnel_leases l ON l.tunnel_id=a.tunnel_id WHERE p.account_id=$1 AND p.id<>$4`, p.AccountID, c.environment, now, p.ID).Scan(&environmentRunning, &accountRunning, &environmentActive, &accountActive)
 			if err != nil {
 				return err
 			}
@@ -439,7 +439,7 @@ func (s *Activator) ready(ctx context.Context, policy string, generation int64, 
 	var id, route string
 	var routeGeneration int64
 	var expiry time.Time
-	err := s.DB.Pool().QueryRow(ctx, browseraccess.LazyPreviewSQL, policy, generation, preview, "", time.Now().UTC()).Scan(&id, &route, &routeGeneration, &expiry)
+	err := s.DB.Pool().QueryRow(ctx, browseraccess.LazyTunnelSQL, policy, generation, preview, "", time.Now().UTC()).Scan(&id, &route, &routeGeneration, &expiry)
 	if activationNoRows(err) {
 		return false, nil
 	}
@@ -487,7 +487,7 @@ func (s *Activator) run(c activationClaim) {
 		err = s.stop(ctx, request, preview, c.id+"_retire")
 	}
 	if err == nil {
-		result, e := s.DB.Pool().Exec(ctx, `UPDATE lazy_activations SET preview_id=NULL WHERE activation_id=$1 AND activation_id IN (`+currentActivationSQL+`)`, c.id)
+		result, e := s.DB.Pool().Exec(ctx, `UPDATE lazy_activations SET tunnel_id=NULL WHERE activation_id=$1 AND activation_id IN (`+currentActivationSQL+`)`, c.id)
 		err = e
 		if err == nil && result.RowsAffected() != 1 {
 			err = activationError("generation_conflict")
@@ -508,7 +508,7 @@ func (s *Activator) run(c activationClaim) {
 	result, err := s.Leases.Create(ctx, request, previewv1.CreateRequest{OwnerMachineID: p.MachineID, OwnerSessionID: c.ownerSessionID, OwnerSessionKind: "lazy_runtime", Target: previewv1.Target{Scheme: p.Target.Scheme, Address: p.Target.Address}, AccessMode: p.AccessMode, ExpiresAt: &end, IdempotencyKey: c.id, ReservedEndpoint: "https://" + p.Hostname, Lazy: &previewv1.LazyBinding{PolicyID: p.ID, PolicyGeneration: p.Generation, InstallationGeneration: p.InstallationGeneration, BootID: c.boot}})
 	preview = result.Preview.ID
 	if err == nil {
-		updated, e := s.DB.Pool().Exec(ctx, `UPDATE lazy_activations SET preview_id=$2 WHERE activation_id=$1 AND state='running'`, c.id, preview)
+		updated, e := s.DB.Pool().Exec(ctx, `UPDATE lazy_activations SET tunnel_id=$2 WHERE activation_id=$1 AND state='running'`, c.id, preview)
 		err = e
 		if err == nil && updated.RowsAffected() != 1 {
 			err = activationError("generation_conflict")
@@ -530,10 +530,9 @@ func (s *Activator) run(c activationClaim) {
 				// attachment can precede it but must never name a future revision.
 				updated, e := s.DB.Pool().Exec(ctx, `UPDATE lazy_activations SET state='ready'
 WHERE activation_id=$1 AND activation_id IN (`+currentActivationSQL+`)
- AND EXISTS(SELECT 1 FROM preview_leases v JOIN preview_routes x ON x.preview_id=v.id AND x.account_id=v.account_id
- WHERE v.id=lazy_activations.preview_id AND v.terminal_state='active' AND v.lease_deadline>now()
- AND (v.user_deadline IS NULL OR v.user_deadline>now()) AND x.lease_generation>0 AND x.lease_generation<=v.generation
- AND x.state='ready' AND x.edge_ready AND x.origin_ready AND x.expires_at>now())`, c.id)
+ AND EXISTS(SELECT 1 FROM leased_tunnels v JOIN leased_tunnel_routes x ON x.tunnel_id=v.id
+ WHERE v.id=lazy_activations.tunnel_id AND v.terminal_state='active' AND v.lease_deadline>now()
+ AND (v.user_deadline IS NULL OR v.user_deadline>now()) AND x.origin_ready AND x.expires_at>now())`, c.id)
 				if e != nil {
 					err = e
 					break
@@ -626,7 +625,7 @@ func (s *Activator) fail(c activationClaim, request previewtunnelapi.RequestCont
 	defer cancel()
 	// SQL/control loss may prevent this update; the retained running deadline is
 	// still finite, and the next claim recovers any lease by its reserved hostname.
-	_, persistErr := s.DB.Pool().Exec(finish, `UPDATE lazy_activations SET state='failed',preview_id=NULLIF($3,''),error_code=$2,cooldown_until=now()+interval '2 seconds' WHERE activation_id=$1 AND state='running'`, c.id, code, preview)
+	_, persistErr := s.DB.Pool().Exec(finish, `UPDATE lazy_activations SET state='failed',tunnel_id=NULLIF($3,''),error_code=$2,cooldown_until=now()+interval '2 seconds' WHERE activation_id=$1 AND state='running'`, c.id, code, preview)
 	if code == "forwarding_failed" || persistErr != nil {
 		supportreport.CaptureFromContext(c.reporterCtx, "paperboat-server", "service_lifecycle", "service_error", "service_failed", errors.Join(cause, persistErr))
 	}

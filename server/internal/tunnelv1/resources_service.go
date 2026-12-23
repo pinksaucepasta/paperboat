@@ -482,46 +482,6 @@ func (s *ResourceService) ListTunnelLogs(ctx context.Context, request previewtun
 	return page, nil
 }
 
-func (s *ResourceService) ListPreviewLogs(ctx context.Context, request previewtunnelapi.RequestContext, previewID, rawCursor string, limit int) (LogPage, error) {
-	if err := previewtunnelapi.Authorize(request.Actor, previewtunnelapi.AccessRequest{AccountID: request.Actor.AccountID, Resource: "previews", Action: "read"}); err != nil {
-		return LogPage{}, err
-	}
-	if err := validateResourceListLimit(limit); err != nil {
-		return LogPage{}, err
-	}
-	after, err := s.cursors.DecodeLog(rawCursor, "preview", request.Actor.AccountID, previewID)
-	if err != nil {
-		return LogPage{}, err
-	}
-	rows, err := s.repository.ListResourcePreviewLogs(ctx, request.Actor.AccountID, previewID, after, limit+1)
-	if err != nil {
-		return LogPage{}, err
-	}
-	hasMore := len(rows) > limit
-	if hasMore {
-		rows = rows[:limit]
-	}
-	page := LogPage{Items: make([]LogEntry, 0, len(rows))}
-	for _, row := range rows {
-		entry, entryErr := logView(row)
-		if entryErr != nil {
-			return LogPage{}, entryErr
-		}
-		page.Items = append(page.Items, entry)
-	}
-	if hasMore && len(rows) > 0 {
-		last := rows[len(rows)-1]
-		if !last.CursorSequence.Valid {
-			return LogPage{}, fmt.Errorf("invalid log cursor sequence")
-		}
-		page.NextCursor, err = s.cursors.EncodeLog("preview", request.Actor.AccountID, previewID, last.CursorSequence.Int64)
-		if err != nil {
-			return LogPage{}, err
-		}
-	}
-	return page, nil
-}
-
 func validateResourceListLimit(limit int) error {
 	if limit < 1 || limit > previewtunnelapi.MaximumPageLimit {
 		return fmt.Errorf("%w: limit must be between 1 and %d", ErrInvalidInput, previewtunnelapi.MaximumPageLimit)
@@ -646,17 +606,7 @@ func wireDomainLifecycleState(row dbsqlc.TunnelDomain, verified bool) string {
 	}
 }
 
-func logView(row any) (LogEntry, error) {
-	var entry dbsqlc.TunnelLogEntry
-	switch value := row.(type) {
-	case dbsqlc.TunnelLogEntry:
-		entry = value
-	case dbsqlc.ListTunnelLogsV1Row:
-		entry = dbsqlc.TunnelLogEntry{ID: value.ID, AccountID: value.AccountID, TunnelID: value.TunnelID, PreviewID: value.PreviewID, RouteID: value.RouteID, ConnectorID: value.ConnectorID, SessionID: value.SessionID,
-			Level: value.Level, Component: value.Component, Code: value.Code, Message: value.Message, Metadata: value.Metadata, CorrelationID: value.CorrelationID, OccurredAt: value.OccurredAt, CursorSequence: value.CursorSequence}
-	default:
-		return LogEntry{}, fmt.Errorf("invalid log row type")
-	}
+func logView(entry dbsqlc.ListTunnelLogsV1Row) (LogEntry, error) {
 	if !entry.CursorSequence.Valid {
 		return LogEntry{}, fmt.Errorf("invalid log cursor sequence")
 	}
@@ -676,7 +626,7 @@ func logView(row any) (LogEntry, error) {
 	if err != nil {
 		return LogEntry{}, err
 	}
-	return LogEntry{Schema: Schema, Kind: "log_entry", ID: entry.ID, TunnelID: nullStringValue(entry.TunnelID), PreviewID: nullStringValue(entry.PreviewID), RouteID: nullStringValue(entry.RouteID), ConnectorID: nullStringValue(entry.ConnectorID), SessionID: nullStringValue(entry.SessionID),
+	return LogEntry{Schema: Schema, Kind: "log_entry", ID: entry.ID, TunnelID: nullStringValue(entry.TunnelID), RouteID: nullStringValue(entry.RouteID), ConnectorID: nullStringValue(entry.ConnectorID), SessionID: nullStringValue(entry.SessionID),
 		Level: entry.Level, Component: entry.Component, Code: entry.Code, Message: entry.Message, Metadata: safe, CorrelationID: entry.CorrelationID, OccurredAt: entry.OccurredAt.UTC(), Cursor: strconv.FormatInt(entry.CursorSequence.Int64, 10)}, nil
 }
 

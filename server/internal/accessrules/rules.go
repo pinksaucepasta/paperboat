@@ -125,25 +125,14 @@ type Store struct{ db *db.DB }
 
 func New(store *db.DB) *Store { return &Store{db: store} }
 
-// manageable is the SQL that decides whether actor may manage the resource, the same rule the tunnel
-// and preview management paths use (owner, team managers, machine capability).
-func manageable(kind string) (string, error) {
-	switch kind {
-	case "tunnel":
-		return `SELECT paperboat.tunnel_management_allowed($1,$2)`, nil
-	case "preview":
-		return `SELECT paperboat.preview_management_allowed($1,$2) AND NOT EXISTS(SELECT 1 FROM preview_handovers WHERE preview_id=$2)`, nil
-	}
-	return "", ErrInvalid
-}
-
+// authorizeTx admits an actor who may manage the tunnel, the same rule the tunnel management paths use (owner, team
+// managers, machine capability).
 func (s *Store) authorizeTx(ctx context.Context, tx *db.Tx, actor, kind, id string) error {
-	query, err := manageable(kind)
-	if err != nil {
-		return err
+	if kind != "tunnel" {
+		return ErrInvalid
 	}
 	var allowed bool
-	if err := tx.QueryRow(ctx, query, actor, id).Scan(&allowed); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT paperboat.tunnel_management_allowed($1,$2)`, actor, id).Scan(&allowed); err != nil {
 		return err
 	}
 	if !allowed {
@@ -177,13 +166,6 @@ func (s *Store) Put(ctx context.Context, actor, kind, id string, rules Rules) (R
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := s.authorizeTx(ctx, tx, actor, kind, id); err != nil {
 			return err
-		}
-		if kind == "preview" {
-			// "Make permanent" holds this row while it copies the rules to the tunnel: the rules are saved before it copies
-			// them, or this transaction starts over and finds the preview gone.
-			if _, err := tx.Exec(ctx, `SELECT FROM preview_leases WHERE id=$1 FOR SHARE`, id); err != nil {
-				return err
-			}
 		}
 		if len(rules.Allow) == 0 && len(rules.Deny) == 0 {
 			_, err := tx.Exec(ctx, `DELETE FROM access_ip_rules WHERE resource_kind=$1 AND resource_id=$2`, kind, id)

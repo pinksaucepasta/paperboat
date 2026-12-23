@@ -248,7 +248,7 @@ func (s *Service) Machine(ctx context.Context, account, team string, r MachineRe
 				return ErrInvalid
 			}
 			var published bool
-			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM preview_leases WHERE owner_machine_id=$1 AND access_mode='public' AND terminal_state='active') OR EXISTS(SELECT 1 FROM tunnels t WHERE t.access_mode='public' AND t.deleted_at IS NULL AND t.created_by_host_id=$1)`, r.MachineID).Scan(&published); err != nil {
+			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tunnels t WHERE t.access_mode='public' AND t.deleted_at IS NULL AND t.created_by_host_id=$1)`, r.MachineID).Scan(&published); err != nil {
 				return err
 			}
 			if published {
@@ -330,9 +330,9 @@ func transferToPersonalTx(ctx context.Context, tx *db.Tx, t Team, team, owner, o
 	if _, ok := member(t, owner); !ok {
 		return ErrMachineOwnerLeft
 	}
-	// Team-owned previews and tunnels served by this machine would be left belonging to the team.
+	// Team-owned tunnels served by this machine would be left belonging to the team.
 	var served bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM preview_leases WHERE owner_machine_id=$1 AND owner_team_id=$2 AND terminal_state='active') OR EXISTS(SELECT 1 FROM tunnels WHERE created_by_host_id=$1 AND owner_team_id=$2 AND deleted_at IS NULL)`, r.MachineID, team).Scan(&served); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tunnels WHERE created_by_host_id=$1 AND owner_team_id=$2 AND deleted_at IS NULL)`, r.MachineID, team).Scan(&served); err != nil {
 		return err
 	}
 	if served {

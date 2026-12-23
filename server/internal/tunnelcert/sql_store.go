@@ -27,29 +27,6 @@ func NewSQLStore(database *db.DB) (*SQLStore, error) {
 	return &SQLStore{db: database}, nil
 }
 
-func (s *SQLStore) RefreshPreviewIssuanceTarget(ctx context.Context, captured Domain, now time.Time) (Domain, error) {
-	if s == nil || s.db == nil || captured.TargetKind != TargetPreviewLease || captured.PreviewGeneration == 0 || captured.Generation == 0 || captured.PreviewOwnerMachineID == "" || captured.PreviewOwnerSessionID == "" {
-		return Domain{}, ErrInvalid
-	}
-	current := captured
-	var generation int64
-	err := s.db.Pool().QueryRow(ctx, `SELECT p.generation,least(p.lease_deadline,coalesce(p.user_deadline,p.lease_deadline))
- FROM paperboat.preview_domains d JOIN paperboat.preview_leases p ON p.id=d.preview_id AND p.account_id=d.account_id
- WHERE d.id=$1 AND d.account_id=$2 AND d.preview_id=$3 AND d.generation=$4 AND d.hostname=$5 AND d.ownership_challenge_reference=$6 AND (CASE WHEN d.certificate_strategy='managed' THEN 'delegated_dns01' ELSE d.certificate_strategy END)=$7
- AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND d.preview_generation=p.generation
- AND p.owner_machine_id=$8 AND p.owner_session_id=$9 AND p.terminal_state='active' AND p.generation >= $10
- AND p.lease_deadline>$11 AND (p.user_deadline IS NULL OR p.user_deadline>$11)`, captured.ID, captured.AccountID, captured.PreviewID, int64(captured.Generation), captured.Hostname, captured.ChallengeReference, string(captured.Strategy), captured.PreviewOwnerMachineID, captured.PreviewOwnerSessionID, int64(captured.PreviewGeneration), now.UTC()).Scan(&generation, &current.PreviewExpiresAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Domain{}, ErrGenerationConflict
-	}
-	if err != nil {
-		return Domain{}, err
-	}
-	current.PreviewGeneration = uint64(generation)
-	current.PreviewState = "active"
-	return current, nil
-}
-
 // NextCertificateGeneration includes failed and revoked records so retries never
 // reuse a generation with persisted material. The coordinator holds the issuance
 // lock; the database uniqueness constraints remain the final race fence.
@@ -117,189 +94,32 @@ func (s *SQLStore) CurrentForHostname(ctx context.Context, domainID, hostname st
 	return storedFromSQL(row), true, nil
 }
 
-// CurrentPreview resolves the active wildcard parent for one verified preview
-// domain. Preview-lease identity is part of the lookup fence; a durable route or a
-// different lease can never satisfy this read.
-func (s *SQLStore) CurrentPreview(ctx context.Context, accountID, domainID, previewID string) (StoredCertificate, bool, error) {
-	if s == nil || s.db == nil || !validIdentifier(accountID) || !validIdentifier(domainID) || !validIdentifier(previewID) {
-		return StoredCertificate{}, false, ErrInvalid
-	}
-	row, err := s.db.Queries().GetActivePreviewTunnelCertificateV1(ctx, dbsqlc.GetActivePreviewTunnelCertificateV1Params{
-		DomainID: sql.NullString{String: domainID, Valid: true}, AccountID: accountID,
-		PreviewID: sql.NullString{String: previewID, Valid: true}, Now: time.Now().UTC(),
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return StoredCertificate{}, false, nil
-	}
-	if err != nil {
-		return StoredCertificate{}, false, err
-	}
-	return storedFromSQL(row), true, nil
-}
-
-// CurrentPreviewForHostname resolves an exact leaf in a preview lease's
-// hostname namespace. It deliberately cannot return the wildcard parent.
-func (s *SQLStore) CurrentPreviewForHostname(ctx context.Context, accountID, domainID, previewID, hostname string) (StoredCertificate, bool, error) {
-	if s == nil || s.db == nil || !validIdentifier(accountID) || !validIdentifier(domainID) || !validIdentifier(previewID) {
-		return StoredCertificate{}, false, ErrInvalid
-	}
-	host, wildcard, err := normalizeHostname(hostname)
-	if err != nil || wildcard || host != hostname {
-		return StoredCertificate{}, false, ErrInvalid
-	}
-	row, err := s.db.Queries().GetActivePreviewTunnelCertificateByHostnameV1(ctx, dbsqlc.GetActivePreviewTunnelCertificateByHostnameV1Params{
-		DomainID: sql.NullString{String: domainID, Valid: true}, AccountID: accountID,
-		PreviewID: sql.NullString{String: previewID, Valid: true}, Hostname: host, Now: time.Now().UTC(),
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return StoredCertificate{}, false, nil
-	}
-	if err != nil {
-		return StoredCertificate{}, false, err
-	}
-	return storedFromSQL(row), true, nil
-}
-
-// CurrentPreviewForHostnameRebind is the exact-leaf counterpart to
-// CurrentPreviewForRebind. It closes the renewal gap without projecting a
-// second leaf when a first-SNI request races a lease generation advance.
-func (s *SQLStore) CurrentPreviewForHostnameRebind(ctx context.Context, accountID, domainID, previewID, hostname string, now time.Time) (StoredCertificate, bool, error) {
-	if s == nil || s.db == nil || !validIdentifier(accountID) || !validIdentifier(domainID) || !validIdentifier(previewID) {
-		return StoredCertificate{}, false, ErrInvalid
-	}
-	host, wildcard, err := normalizeHostname(hostname)
-	if err != nil || wildcard || host != hostname {
-		return StoredCertificate{}, false, ErrInvalid
-	}
-	row, err := s.db.Queries().GetActivePreviewTunnelCertificateByDomainHostnameForRebindV1(ctx, dbsqlc.GetActivePreviewTunnelCertificateByDomainHostnameForRebindV1Params{
-		DomainID: sql.NullString{String: domainID, Valid: true}, AccountID: accountID,
-		PreviewID: sql.NullString{String: previewID, Valid: true}, Hostname: host, Now: now.UTC(),
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return StoredCertificate{}, false, nil
-	}
-	if err != nil {
-		return StoredCertificate{}, false, err
-	}
-	return storedFromSQL(row), true, nil
-}
-
-// CurrentPreviewForRebind is the renewal-gap lookup. It returns an active
-// preview parent carrying either the old or current lease generation so the
-// caller can fence it to the current generation before alias admission.
-func (s *SQLStore) CurrentPreviewForRebind(ctx context.Context, accountID, domainID, previewID string, now time.Time) (StoredCertificate, bool, error) {
-	if s == nil || s.db == nil || !validIdentifier(accountID) || !validIdentifier(domainID) || !validIdentifier(previewID) {
-		return StoredCertificate{}, false, ErrInvalid
-	}
-	row, err := s.db.Queries().GetActivePreviewTunnelCertificateForRebindV1(ctx, dbsqlc.GetActivePreviewTunnelCertificateForRebindV1Params{
-		DomainID: sql.NullString{String: domainID, Valid: true}, AccountID: accountID,
-		PreviewID: sql.NullString{String: previewID, Valid: true}, Now: now.UTC(),
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return StoredCertificate{}, false, nil
-	}
-	if err != nil {
-		return StoredCertificate{}, false, err
-	}
-	return storedFromSQL(row), true, nil
-}
-
-// RebindPreviewCertificateTarget moves one active/staged certificate to the
-// current lease generation. Certificate generation, ID, fingerprint, and
-// encrypted material remain unchanged.
-func (s *SQLStore) RebindPreviewCertificateTarget(ctx context.Context, certificateID, accountID, domainID, previewID string, previousGeneration, previewGeneration uint64, expiresAt, now time.Time) (StoredCertificate, error) {
-	if s == nil || s.db == nil || !validIdentifier(certificateID) || !validIdentifier(accountID) || !validIdentifier(domainID) || !validIdentifier(previewID) || previousGeneration == 0 || previewGeneration == 0 || previousGeneration == previewGeneration || expiresAt.IsZero() || !expiresAt.After(now.UTC()) {
-		return StoredCertificate{}, ErrInvalid
-	}
-	row, err := s.db.Queries().RebindPreviewCertificateTargetV1(ctx, dbsqlc.RebindPreviewCertificateTargetV1Params{
-		PreviewGeneration: sql.NullInt64{Int64: int64(previewGeneration), Valid: true},
-		PreviewExpiresAt:  sql.NullTime{Time: expiresAt.UTC(), Valid: true}, Now: now.UTC(),
-		CertificateID: certificateID, PreviousPreviewGeneration: sql.NullInt64{Int64: int64(previousGeneration), Valid: true},
-		DomainID: domainID, AccountID: accountID, PreviewID: previewID,
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return StoredCertificate{}, ErrGenerationConflict
-	}
-	if err != nil {
-		return StoredCertificate{}, err
-	}
-	return storedFromSQL(row), nil
-}
-
-// RebindPreviewCertificatesTx updates all active/staged preview target
-// rows in the same transaction as a lease generation advance. The helper is
-// exported so preview lease persistence can keep certificate and alias fences
-// atomic without importing SQL internals or issuing a second transaction.
-func RebindPreviewCertificatesTx(ctx context.Context, tx *db.Tx, accountID, previewID string, previousGeneration, previewGeneration uint64, expiresAt, now time.Time) (int64, error) {
-	if tx == nil || !validIdentifier(accountID) || !validIdentifier(previewID) || previousGeneration == 0 || previewGeneration == 0 || previousGeneration == previewGeneration || expiresAt.IsZero() || !expiresAt.After(now.UTC()) {
-		return 0, ErrInvalid
-	}
-	return tx.Queries().RebindPreviewCertificatesForLeaseV1(ctx, dbsqlc.RebindPreviewCertificatesForLeaseV1Params{
-		PreviewGeneration: sql.NullInt64{Int64: int64(previewGeneration), Valid: true},
-		PreviewExpiresAt:  sql.NullTime{Time: expiresAt.UTC(), Valid: true}, Now: now.UTC(),
-		PreviousPreviewGeneration: sql.NullInt64{Int64: int64(previousGeneration), Valid: true},
-		AccountID:                 accountID, PreviewID: previewID,
-	})
-}
-
-// RevokePreviewCertificatesTx terminally withdraws every live preview target
-// for a lease. It is intended to run in the same transaction as the lease and
-// preview-domain terminal transition. Edge distribution cleanup then follows
-// the revoked certificate rows without exposing a stale active target, and the
-// CA revocation worker picks them up by the same pending marker as
-// RevokeDurableCertificatesTx.
-func RevokePreviewCertificatesTx(ctx context.Context, tx *db.Tx, accountID, previewID string, now time.Time) (int64, error) {
-	if tx == nil || !validIdentifier(accountID) || !validIdentifier(previewID) || now.IsZero() {
-		return 0, ErrInvalid
-	}
-	return tx.Queries().RevokePreviewCertificatesForLeaseV1(ctx, dbsqlc.RevokePreviewCertificatesForLeaseV1Params{
-		Now: sql.NullTime{Time: now.UTC(), Valid: true}, FailureCode: sql.NullString{String: "ca_revocation_pending", Valid: true},
-		AccountID: accountID, PreviewID: sql.NullString{String: previewID, Valid: true},
-	})
-}
-
-// RevokeDurableCertificatesTx withdraws every certificate generation, including
-// wildcard exact leaves, together with its owning tunnel/domain deletion. The
-// existing CA and edge cleanup workers consume the retained encrypted records.
-// An empty domainID withdraws the complete tunnel; otherwise only that domain.
-func RevokeDurableCertificatesTx(ctx context.Context, tx *db.Tx, accountID, tunnelID, domainID string, now time.Time) error {
-	if tx == nil || !validIdentifier(accountID) || !validIdentifier(tunnelID) || domainID != "" && !validIdentifier(domainID) || now.IsZero() {
+// RevokeDomainCertificatesTx withdraws every certificate generation of a deleted
+// domain, including wildcard exact leaves. The existing CA and edge cleanup
+// workers consume the retained encrypted records. A deleted tunnel's go with
+// endpoints.ReleaseTunnelsTx.
+func RevokeDomainCertificatesTx(ctx context.Context, tx *db.Tx, accountID, tunnelID, domainID string, now time.Time) error {
+	if tx == nil || !validIdentifier(accountID) || !validIdentifier(tunnelID) || !validIdentifier(domainID) || now.IsZero() {
 		return ErrInvalid
 	}
 	if _, err := tx.Exec(ctx, `UPDATE paperboat.tunnel_domains
  SET certificate_state=CASE WHEN certificate_strategy='none' THEN 'not_applicable' ELSE 'revoked' END,
  certificate_reference=NULL, certificate_expires_at=NULL
- WHERE account_id=$1 AND tunnel_id=$2 AND ($3='' OR id=$3)`, accountID, tunnelID, domainID); err != nil {
+ WHERE account_id=$1 AND tunnel_id=$2 AND id=$3`, accountID, tunnelID, domainID); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `UPDATE paperboat.tunnel_certificate_records
  SET state='revoked', revoked_at=$4, updated_at=$4, failure_code='ca_revocation_pending'
  WHERE account_id=$1 AND tunnel_id=$2 AND target_kind='durable_route'
- AND ($3='' OR domain_id=$3) AND state<>'revoked'`, accountID, tunnelID, domainID, now.UTC())
+ AND domain_id=$3 AND state<>'revoked'`, accountID, tunnelID, domainID, now.UTC())
 	return err
-}
-
-// RebindPreviewCertificatesForLease is the non-transactional convenience
-// wrapper for worker/reconciliation callers. Lease renewal should use the Tx
-// form above so no alias can observe an unmatched generation.
-func (s *SQLStore) RebindPreviewCertificatesForLease(ctx context.Context, accountID, previewID string, previousGeneration, previewGeneration uint64, expiresAt, now time.Time) (int64, error) {
-	if s == nil || s.db == nil {
-		return 0, ErrInvalid
-	}
-	var rebound int64
-	err := s.db.InTx(ctx, func(txCtx context.Context, tx *db.Tx) error {
-		var err error
-		rebound, err = RebindPreviewCertificatesTx(txCtx, tx, accountID, previewID, previousGeneration, previewGeneration, expiresAt, now)
-		return err
-	})
-	return rebound, err
 }
 
 func (s *SQLStore) PutStaged(ctx context.Context, value StoredCertificate) error {
 	if s == nil || s.db == nil || !validIdentifier(value.ID) || !validIdentifier(value.DomainID) || !validIdentifier(value.AccountID) || !validKeyReference(value.MasterKeyReference) || value.DomainGeneration == 0 || value.CertificateGeneration == 0 || len(value.Envelope) < 29 || len(value.Fingerprint) != 32 {
 		return ErrInvalid
 	}
-	if err := validateActiveTarget(value.Target(), value.UpdatedAt); err != nil {
+	if err := value.Target().Validate(); err != nil {
 		return err
 	}
 	host, wildcard, err := normalizeHostname(value.Hostname)
@@ -320,27 +140,16 @@ func (s *SQLStore) PutStaged(ctx context.Context, value StoredCertificate) error
 	if len(privateKeyCiphertext) == 0 {
 		privateKeyCiphertext = value.Envelope
 	}
-	var createErr error
-	if value.Target().KindValue() == TargetPreviewLease {
-		_, createErr = s.db.Queries().CreatePreviewTunnelCertificateRecordV1(ctx, dbsqlc.CreatePreviewTunnelCertificateRecordV1Params{
-			ID: value.ID, DomainID: sql.NullString{String: value.DomainID, Valid: true}, AccountID: value.AccountID,
-			PreviewID: sql.NullString{String: value.PreviewID, Valid: true}, PreviewGeneration: sql.NullInt64{Int64: int64(value.PreviewGeneration), Valid: true}, PreviewExpiresAt: sql.NullTime{Time: value.PreviewExpiresAt, Valid: true},
-			Hostname: value.Hostname, LeafHostname: sql.NullString{String: value.LeafHostname, Valid: value.LeafHostname != ""}, DomainGeneration: int64(value.DomainGeneration), CertificateGeneration: int64(value.CertificateGeneration), Strategy: string(value.Strategy),
-			CertificateReference: value.CertificateReference, MasterKeyReference: value.MasterKeyReference, CertificateCiphertext: append([]byte(nil), certificateCiphertext...), PrivateKeyCiphertext: append([]byte(nil), privateKeyCiphertext...), Fingerprint: append([]byte(nil), value.Fingerprint[:]...), Issuer: value.Issuer,
-			NotBefore: value.NotBefore, ExpiresAt: value.ExpiresAt, RenewalAt: value.RenewalAt, Now: value.UpdatedAt,
-		})
-	} else {
-		_, createErr = s.db.Queries().CreateTunnelCertificateRecordV1(ctx, dbsqlc.CreateTunnelCertificateRecordV1Params{
-			ID: value.ID, DomainID: sql.NullString{String: value.DomainID, Valid: true}, AccountID: value.AccountID, TunnelID: sql.NullString{String: value.TunnelID, Valid: true}, RouteID: sql.NullString{String: value.RouteID, Valid: value.RouteID != ""}, Hostname: value.Hostname,
-			DomainGeneration: int64(value.DomainGeneration), CertificateGeneration: int64(value.CertificateGeneration), Strategy: string(value.Strategy), CertificateReference: value.CertificateReference, MasterKeyReference: value.MasterKeyReference,
-			LeafHostname: sql.NullString{String: value.LeafHostname, Valid: value.LeafHostname != ""}, CertificateCiphertext: append([]byte(nil), certificateCiphertext...), PrivateKeyCiphertext: append([]byte(nil), privateKeyCiphertext...), Fingerprint: append([]byte(nil), value.Fingerprint[:]...), Issuer: value.Issuer,
-			NotBefore: value.NotBefore, ExpiresAt: value.ExpiresAt, RenewalAt: value.RenewalAt, Now: value.UpdatedAt,
-		})
-	}
-	if errors.Is(createErr, pgx.ErrNoRows) {
+	_, err = s.db.Queries().CreateTunnelCertificateRecordV1(ctx, dbsqlc.CreateTunnelCertificateRecordV1Params{
+		ID: value.ID, DomainID: sql.NullString{String: value.DomainID, Valid: true}, AccountID: value.AccountID, TunnelID: sql.NullString{String: value.TunnelID, Valid: true}, RouteID: sql.NullString{String: value.RouteID, Valid: value.RouteID != ""}, Hostname: value.Hostname,
+		DomainGeneration: int64(value.DomainGeneration), CertificateGeneration: int64(value.CertificateGeneration), Strategy: string(value.Strategy), CertificateReference: value.CertificateReference, MasterKeyReference: value.MasterKeyReference,
+		LeafHostname: sql.NullString{String: value.LeafHostname, Valid: value.LeafHostname != ""}, CertificateCiphertext: append([]byte(nil), certificateCiphertext...), PrivateKeyCiphertext: append([]byte(nil), privateKeyCiphertext...), Fingerprint: append([]byte(nil), value.Fingerprint[:]...), Issuer: value.Issuer,
+		NotBefore: value.NotBefore, ExpiresAt: value.ExpiresAt, RenewalAt: value.RenewalAt, Now: value.UpdatedAt,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrGenerationConflict
 	}
-	return createErr
+	return err
 }
 
 func (s *SQLStore) Activate(ctx context.Context, id string, domainGeneration uint64, now time.Time) (StoredCertificate, error) {
@@ -364,37 +173,15 @@ func (s *SQLStore) Activate(ctx context.Context, id string, domainGeneration uin
 		}
 		domainID := activation.DomainID
 		certificateGeneration := activation.CertificateGeneration
-		if activation.TargetKind == string(TargetPreviewLease) {
-			if !activation.PreviewID.Valid || !activation.PreviewGeneration.Valid || activation.PreviewGeneration.Int64 <= 0 {
-				return ErrGenerationConflict
-			}
-			if activation.LeafHostname == "" {
-				if _, err := tx.Queries().SupersedeOlderPreviewTunnelCertificatesV1(txCtx, dbsqlc.SupersedeOlderPreviewTunnelCertificatesV1Params{
-					Now: now, DomainID: domainID, PreviewID: activation.PreviewID,
-					PreviewGeneration: activation.PreviewGeneration, Hostname: activation.Hostname,
-					CertificateGeneration: certificateGeneration,
-				}); err != nil {
-					return err
-				}
-			} else {
-				if _, err := tx.Queries().SupersedeOlderPreviewTunnelCertificatesByHostnameV1(txCtx, dbsqlc.SupersedeOlderPreviewTunnelCertificatesByHostnameV1Params{
-					Now: now, DomainID: domainID, PreviewID: activation.PreviewID,
-					PreviewGeneration: activation.PreviewGeneration, Hostname: activation.LeafHostname,
-					CertificateGeneration: certificateGeneration,
-				}); err != nil {
-					return err
-				}
-			}
-		} else if activation.TargetKind == string(TargetDurableRoute) || activation.TargetKind == "" {
-			if activation.LeafHostname == "" {
-				if _, err := tx.Queries().SupersedeOlderTunnelCertificatesV1(txCtx, dbsqlc.SupersedeOlderTunnelCertificatesV1Params{Now: now, DomainID: domainID, CertificateGeneration: certificateGeneration}); err != nil {
-					return err
-				}
-			} else if _, err := tx.Queries().SupersedeOlderTunnelCertificatesByHostnameV1(txCtx, dbsqlc.SupersedeOlderTunnelCertificatesByHostnameV1Params{Now: now, DomainID: domainID, Hostname: activation.LeafHostname, CertificateGeneration: certificateGeneration}); err != nil {
+		if activation.TargetKind != string(TargetDurableRoute) {
+			return ErrGenerationConflict
+		}
+		if activation.LeafHostname == "" {
+			if _, err := tx.Queries().SupersedeOlderTunnelCertificatesV1(txCtx, dbsqlc.SupersedeOlderTunnelCertificatesV1Params{Now: now, DomainID: domainID, CertificateGeneration: certificateGeneration}); err != nil {
 				return err
 			}
-		} else {
-			return ErrGenerationConflict
+		} else if _, err := tx.Queries().SupersedeOlderTunnelCertificatesByHostnameV1(txCtx, dbsqlc.SupersedeOlderTunnelCertificatesByHostnameV1Params{Now: now, DomainID: domainID, Hostname: activation.LeafHostname, CertificateGeneration: certificateGeneration}); err != nil {
+			return err
 		}
 		candidate, err := tx.Queries().ActivateTunnelCertificateV1(txCtx, dbsqlc.ActivateTunnelCertificateV1Params{Now: now, ID: id, DomainGeneration: int64(domainGeneration)})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -497,75 +284,22 @@ func (s *SQLStore) CommitDomainCertificateReady(ctx context.Context, accountID, 
 		if completed > 1 {
 			return ErrGenerationConflict
 		}
-		if completed == 0 {
-			pending, err := tx.Queries().HasPendingTunnelDomainCreateOperationV1(txCtx, dbsqlc.HasPendingTunnelDomainCreateOperationV1Params{
+		if completed == 0 && domainContext.CertificateReference == "" {
+			// The first certificate settles the operation that created the domain: one that exists and is no longer
+			// pending is an unsafe partial commit and rolls back both updates. A temporary tunnel's domains are created
+			// with the tunnel and have no operation of their own; a renewal has none either.
+			settled, err := tx.Queries().HasTunnelDomainCreateOperationV1(txCtx, dbsqlc.HasTunnelDomainCreateOperationV1Params{
 				AccountID: accountID, DomainID: sql.NullString{String: domainID, Valid: true},
 			})
 			if err != nil {
 				return err
 			}
-			if pending {
-				return ErrGenerationConflict
-			}
-			// The first certificate for an issuing/non-ready domain must be
-			// tied to exactly one create operation. A ready domain may be
-			// renewed by the certificate worker without a domain.create row,
-			// but an issuing projection with no operation is an unsafe partial
-			// commit and must roll back both updates.
-			// A domain that has recorded a certificate renews without one, also after a failed attempt
-			// (renewing/failed): refusing those left a renewal uncommittable until the old certificate expired.
-			if domainContext.CertificateReference == "" {
+			if settled {
 				return ErrGenerationConflict
 			}
 		}
 		return nil
 	})
-}
-
-// CommitPreviewDomainCertificateReady publishes a preview certificate only
-// when both the preview-domain generation and lease generation still match
-// the certificate target. Unlike a durable route commit, this never mutates
-// tunnel_domains or a durable domain.create operation.
-func (s *SQLStore) CommitPreviewDomainCertificateReady(ctx context.Context, accountID, domainID, previewID string, previewGeneration, expectedDomainGeneration uint64, certificate StoredCertificate, now time.Time) error {
-	if s == nil || s.db == nil || !validIdentifier(accountID) || !validIdentifier(domainID) || !validIdentifier(previewID) || previewGeneration == 0 || expectedDomainGeneration == 0 || certificate.DomainID != domainID || certificate.AccountID != accountID || certificate.TargetKind != TargetPreviewLease || certificate.PreviewID != previewID || certificate.PreviewGeneration != previewGeneration || certificate.DomainGeneration != expectedDomainGeneration || certificate.LeafHostname != "" || certificate.State != StateActive || certificate.CertificateGeneration == 0 || certificate.CertificateReference == "" || certificate.ExpiresAt.IsZero() {
-		return ErrInvalid
-	}
-	now = now.UTC()
-	rows, err := s.db.Queries().CommitPreviewDomainCertificateReadyV1(ctx, dbsqlc.CommitPreviewDomainCertificateReadyV1Params{
-		CertificateReference: sql.NullString{String: certificate.CertificateReference, Valid: true},
-		CertificateExpiresAt: sql.NullTime{Time: certificate.ExpiresAt, Valid: true},
-		Now:                  sql.NullTime{Time: now, Valid: true}, DomainID: domainID, AccountID: accountID, PreviewID: previewID,
-		PreviewGeneration: int64(previewGeneration), ExpectedDomainGeneration: int64(expectedDomainGeneration),
-		CertificateID: certificate.ID, CertificateGeneration: int64(certificate.CertificateGeneration),
-	})
-	if err != nil {
-		return err
-	}
-	if rows != 1 {
-		return ErrGenerationConflict
-	}
-	return nil
-}
-
-// PreviewCertificateReady is the edge-admission readiness fence. It checks
-// the preview lease, current domain/certificate generations, and the exact
-// active edge distribution row in one generated query.
-func (s *SQLStore) PreviewCertificateReady(ctx context.Context, accountID, domainID, previewID, hostname string, previewGeneration, domainGeneration, certificateGeneration uint64, edge DistributionTarget, now time.Time) (bool, error) {
-	if s == nil || s.db == nil || !validIdentifier(accountID) || !validIdentifier(domainID) || !validIdentifier(previewID) || previewGeneration == 0 || domainGeneration == 0 || certificateGeneration == 0 {
-		return false, ErrInvalid
-	}
-	host, _, err := normalizeHostname(hostname)
-	if err != nil || host != hostname {
-		return false, ErrInvalid
-	}
-	if err := edge.Validate(); err != nil {
-		return false, err
-	}
-	ready, err := s.db.Queries().GetPreviewCertificateReadinessV1(ctx, dbsqlc.GetPreviewCertificateReadinessV1Params{
-		DomainID: domainID, AccountID: accountID, PreviewID: previewID, PreviewGeneration: int64(previewGeneration), DomainGeneration: int64(domainGeneration), Hostname: host,
-		CertificateGeneration: int64(certificateGeneration), EdgeNodeID: edge.NodeID, EdgeProcessEpoch: edge.ProcessEpoch, EdgeAssignmentGeneration: int64(edge.Generation), Now: now.UTC(),
-	})
-	return ready, err
 }
 
 func (s *SQLStore) SupersedeOlder(ctx context.Context, domainID string, generation uint64, now time.Time) error {
@@ -631,7 +365,7 @@ func (s *SQLStore) Revoke(ctx context.Context, id, reason string, now time.Time)
 			return err
 		}
 		row = candidate
-		// Exact leaves, preview targets, and a durable certificate whose
+		// Exact leaves and a durable certificate whose
 		// projection was already replaced must never mutate tunnel_domains.
 		if revokeContext.TargetKind != string(TargetDurableRoute) || !revokeContext.DomainID.Valid || revokeContext.LeafHostname != "" {
 			return nil
@@ -717,24 +451,12 @@ func storedFromSQL(row dbsqlc.TunnelCertificateRecord) StoredCertificate {
 	if !row.RouteID.Valid {
 		routeID = ""
 	}
-	previewID := row.PreviewID.String
-	if !row.PreviewID.Valid {
-		previewID = ""
-	}
-	previewGeneration := uint64(0)
-	if row.PreviewGeneration.Valid && row.PreviewGeneration.Int64 > 0 {
-		previewGeneration = uint64(row.PreviewGeneration.Int64)
-	}
-	previewState := row.PreviewState.String
-	if !row.PreviewState.Valid {
-		previewState = ""
-	}
 	var revokedAt *time.Time
 	if row.RevokedAt.Valid {
 		value := row.RevokedAt.Time
 		revokedAt = &value
 	}
-	return StoredCertificate{ID: row.ID, DomainID: domainID, AccountID: row.AccountID, TunnelID: tunnelID, TargetKind: TargetKind(row.TargetKind), RouteID: routeID, PreviewID: previewID, PreviewGeneration: previewGeneration, PreviewState: previewState, PreviewExpiresAt: row.PreviewExpiresAt.Time, Hostname: row.Hostname, LeafHostname: row.LeafHostname.String, DomainGeneration: uint64(row.DomainGeneration), CertificateGeneration: uint64(row.CertificateGeneration), Strategy: Strategy(row.Strategy), State: State(row.State), CertificateReference: row.CertificateReference, MasterKeyReference: row.MasterKeyReference, Envelope: append([]byte(nil), row.CertificateCiphertext...), CertificateCiphertext: append([]byte(nil), row.CertificateCiphertext...), PrivateKeyCiphertext: append([]byte(nil), row.PrivateKeyCiphertext...), Fingerprint: fingerprint, Issuer: row.Issuer, NotBefore: row.NotBefore, ExpiresAt: row.ExpiresAt, RenewalAt: row.RenewalAt, FailureCode: row.FailureCode.String, RevokedAt: revokedAt, UpdatedAt: row.UpdatedAt}
+	return StoredCertificate{ID: row.ID, DomainID: domainID, AccountID: row.AccountID, TunnelID: tunnelID, TargetKind: TargetKind(row.TargetKind), RouteID: routeID, Hostname: row.Hostname, LeafHostname: row.LeafHostname.String, DomainGeneration: uint64(row.DomainGeneration), CertificateGeneration: uint64(row.CertificateGeneration), Strategy: Strategy(row.Strategy), State: State(row.State), CertificateReference: row.CertificateReference, MasterKeyReference: row.MasterKeyReference, Envelope: append([]byte(nil), row.CertificateCiphertext...), CertificateCiphertext: append([]byte(nil), row.CertificateCiphertext...), PrivateKeyCiphertext: append([]byte(nil), row.PrivateKeyCiphertext...), Fingerprint: fingerprint, Issuer: row.Issuer, NotBefore: row.NotBefore, ExpiresAt: row.ExpiresAt, RenewalAt: row.RenewalAt, FailureCode: row.FailureCode.String, RevokedAt: revokedAt, UpdatedAt: row.UpdatedAt}
 }
 
 type SQLIssuanceLock struct{ db *db.DB }
@@ -972,10 +694,7 @@ func (d *SQLDistributor) MissingCertificateTargets(ctx context.Context, certific
 	}
 	active := make(map[string]struct{}, len(rows))
 	for _, row := range rows {
-		// Rebinding a preview target updates the certificate row without
-		// changing its generation or ID. An older edge row therefore must be
-		// treated as missing until the same bundle is staged/activated with the
-		// new target tuple.
+		// An edge row older than the certificate row is missing until the same bundle is staged again.
 		if row.State != "active" || uint64(row.ObservedCertificateGeneration) != certificate.CertificateGeneration || row.UpdatedAt.Before(certificate.UpdatedAt) {
 			continue
 		}
@@ -1139,17 +858,6 @@ func (d *SQLDistributor) RevokeCertificate(ctx context.Context, certificate Stor
 		transportCertificate := certificate
 		if transportCertificate.State == StateRevoked || transportCertificate.State == StateFailed {
 			transportCertificate.State = StateActive
-		}
-		if certificate.State == StateFailed && certificate.Target().KindValue() == TargetPreviewLease && row.State != "active" {
-			// A failed preview renewal never served on this edge. The edge reads a revoke of a preview generation as "the
-			// preview ended" and drops the older generation it still serves, so remove only this staged copy (L397).
-			if err := d.transport.Retire(ctx, transportCertificate, target); err != nil {
-				return err
-			}
-			if err := d.markEdgeState(ctx, certificate, target, "retired"); err != nil {
-				return err
-			}
-			continue
 		}
 		if err := revoker.Revoke(ctx, transportCertificate, target); err != nil {
 			return err

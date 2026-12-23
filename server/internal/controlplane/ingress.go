@@ -89,7 +89,7 @@ func (s *EdgeService) entry(ctx context.Context, nodeID string) (entry string, e
 }
 
 // ingressProjection is the database work behind one desired-state answer: the node's decisions, the throttles
-// and takedowns that withhold some of them, the owners' IP rules and the previews whose owner is offline.
+// and takedowns that withhold some of them, the owners' IP rules and the tunnels whose owner is offline.
 func (s *EdgeService) ingressProjection(ctx context.Context, nodeID, epoch string, readOnly bool) (decisions []wire.IngressDecision, throttled []wire.IngressThrottle, blocked []wire.IngressBlock, ipRules []wire.IngressIPRule, offline []wire.IngressOffline, unavailable []wire.IngressUnavailable, err error) {
 	quota, _ := s.scopedBandwidth.(accountingauthority.QuotaChecker)
 	decisions, err = (ingressprojection.SQLIngressSource{DB: s.store, Quota: quota, Throttled: &throttled, Unavailable: &unavailable, ReadOnly: readOnly}).Edge(ctx, nodeID, epoch)
@@ -120,7 +120,7 @@ func (s *EdgeService) ingressProjection(ctx context.Context, nodeID, epoch strin
 	if ipRules, err = ownerIPRules(ctx, s.store, decisions); err != nil {
 		return nil, nil, nil, nil, nil, nil, err
 	}
-	offline, err = offlineOwnerPreviews(ctx, s.store, nodeID)
+	offline, err = offlineOwners(ctx, s.store, nodeID)
 	return decisions, throttled, blocked, ipRules, offline, unavailable, err
 }
 
@@ -217,28 +217,28 @@ func (s *EdgeService) assignThrottleRates(ctx context.Context, throttled []wire.
 	return nil
 }
 
-// offlineOwnerPreviews lists the hostnames of active foreground previews whose owner machine is offline or
+// offlineOwners lists the hostnames of the temporary foreground tunnels whose owner machine is offline or
 // asleep (not revoked or deleted), or that this edge holds no live route for (the carrier dropped, ~30 s, long
 // before the machine is marked offline at 90 s): their lease persists (it ends only when the command stops or
 // the machine is removed), so the edge answers their URL with the "machine offline" page instead of a 404. It
-// grants no authority. A background or lazy preview keeps its own rules and is not listed.
-func offlineOwnerPreviews(ctx context.Context, store *db.DB, nodeID string) ([]wire.IngressOffline, error) {
-	rows, err := store.Pool().Query(ctx, `SELECT publication.hostname FROM preview_leases p
+// grants no authority. A background or on-demand one keeps its own rules and is not listed. The lasting tunnels follow.
+func offlineOwners(ctx context.Context, store *db.DB, nodeID string) ([]wire.IngressOffline, error) {
+	rows, err := store.Pool().Query(ctx, `SELECT publication.hostname FROM leased_tunnels p
 JOIN users owner ON owner.id=p.account_id AND owner.status='active'
 JOIN user_machines m ON m.id=p.owner_machine_id
 JOIN LATERAL (
  SELECT substring(p.endpoint from 9) hostname WHERE paperboat.workspace_edge_mode(p.account_id,p.owner_team_id)='managed-only'
  UNION ALL
- SELECT d.hostname FROM preview_domains d WHERE d.preview_id=p.id AND d.account_id=p.account_id
+ SELECT d.hostname FROM tunnel_domains d WHERE d.tunnel_id=p.id
  AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear'
- AND d.certificate_state='ready' AND d.certificate_reference IS NOT NULL AND d.preview_generation=p.generation
+ AND d.certificate_state IN ('ready','renewing') AND d.certificate_reference IS NOT NULL
 ) publication ON true
-WHERE p.terminal_state='active'
+WHERE p.terminal_state='active' AND NOT p.converted
  AND (p.owner_session_kind='foreground' OR (p.owner_session_kind='local_lease' AND p.user_deadline IS NULL))
  AND m.revoked_at IS NULL AND m.deleted_at IS NULL
  AND (NOT (m.state='online' AND m.online) OR NOT EXISTS (SELECT 1 FROM endpoint_edge_assignments x
-  WHERE x.endpoint_id=p.id AND x.edge_node_id=$1 AND x.edge_process_epoch=(SELECT process_epoch FROM control_tunnel_nodes WHERE id=$1) AND x.observed_ready))
- AND paperboat.node_preview_eligible($1,p.account_id,p.id)
+  WHERE x.route_id=p.id AND x.edge_node_id=$1 AND x.edge_process_epoch=(SELECT process_epoch FROM control_tunnel_nodes WHERE id=$1) AND x.observed_ready))
+ AND paperboat.node_route_eligible($1,p.account_id,p.tunnel_route_id)
 ORDER BY p.id,publication.hostname`, nodeID)
 	if err != nil {
 		return nil, err
@@ -377,7 +377,7 @@ func (s *EdgeService) ingressNodeState(ctx context.Context, nodeID string) (stri
 // withholdBlocked removes the decisions and throttles of hostnames an operator took down
 // (publication_blocks) and returns those hostnames, so the edge answers the takedown page without
 // contacting the origin. A name is listed only when this edge has a decision for it. The
-// hostnames of previews and tunnels owned by a banned account or team are listed whether or not
+// hostnames of tunnels owned by a banned account or team are listed whether or not
 // this edge holds a decision for them: their machines lost access, so a decision may be gone already,
 // and the edge must still answer the takedown page rather than "this address does not exist".
 func withholdBlocked(ctx context.Context, store *db.DB, decisions *[]wire.IngressDecision, throttled *[]wire.IngressThrottle) ([]wire.IngressBlock, error) {
@@ -427,14 +427,12 @@ var bannedOwnerHostnamesSQL = `SELECT DISTINCT hostname FROM (
  SELECT r.hostname FROM endpoint_routes r JOIN endpoints e ON e.id=r.endpoint_id AND e.desired_state='active'
   WHERE ` + bannedOwner("e") + `
  UNION ALL
- SELECT substring(p.endpoint from 9) FROM preview_leases p
-  WHERE p.terminal_state='active' AND p.endpoint LIKE 'https://%' AND ` + bannedOwner("p") + `
+ SELECT substring(t.stable_endpoint from 9) FROM tunnel_leases l JOIN tunnels t ON t.id=l.tunnel_id
+  WHERE l.end_reason IS NULL AND l.converted_at IS NULL AND ` + bannedOwner("t") + `
  UNION ALL
  SELECT d.hostname FROM tunnel_domains d JOIN tunnels t ON t.id=d.tunnel_id AND t.account_id=d.account_id
   WHERE d.deleted_at IS NULL AND ` + bannedOwner("t") + `
- UNION ALL
- SELECT d.hostname FROM preview_domains d JOIN preview_leases p ON p.id=d.preview_id AND p.account_id=d.account_id
-  WHERE p.terminal_state='active' AND d.deleted_at IS NULL AND ` + bannedOwner("p") + `
+
 ) h WHERE hostname IS NOT NULL ORDER BY hostname`
 
 // bannedOwner is the SQL test that the account or team owning alias's row is under a running ban.
@@ -443,7 +441,7 @@ func bannedOwner(alias string) string {
    OR ` + alias + `.owner_team_id = ANY(ARRAY(SELECT subject_id FROM bans WHERE lifted_at IS NULL AND subject_kind='team')))`
 }
 
-// bannedOwnerHostnames lists the hostnames of the previews and tunnels of accounts and teams under a running ban.
+// bannedOwnerHostnames lists the hostnames of the tunnels of accounts and teams under a running ban.
 func bannedOwnerHostnames(ctx context.Context, store *db.DB) ([]string, error) {
 	rows, err := store.Pool().Query(ctx, bannedOwnerHostnamesSQL)
 	if err != nil {
@@ -461,61 +459,58 @@ func bannedOwnerHostnames(ctx context.Context, store *db.DB) ([]string, error) {
 	return out, rows.Err()
 }
 
+// tunnelRoute is the tunnel route a decision is for: that of a temporary tunnel has the tunnel's id on the edge.
+func tunnelRoute(d wire.IngressDecision) string {
+	if d.Binding.Lifecycle == wire.TunnelEphemeral {
+		return "rte_" + d.Binding.PublicationID + "_default"
+	}
+	return d.Binding.RouteID
+}
+
 // ownerIPRules lists the owner's IP allow and deny lists (access_ip_rules) for the hostnames of this
-// edge's decisions: a preview's rules key on its lease (the publication), a tunnel's on the tunnel. A durable
-// decision's Binding.TunnelID is the runtime carrier's identity, not the tunnel's, so the tunnel is found
-// through the route the decision names.
+// edge's decisions. A decision's Binding.TunnelID is the runtime carrier's identity, not the tunnel's, so the tunnel is
+// found through the route the decision names.
 func ownerIPRules(ctx context.Context, store *db.DB, decisions []wire.IngressDecision) ([]wire.IngressIPRule, error) {
 	rules := []wire.IngressIPRule{}
 	if len(decisions) == 0 {
 		return rules, nil
 	}
-	var previews, routes []string
+	routes := make([]string, 0, len(decisions))
 	for _, d := range decisions {
-		if d.Binding.Lifecycle == wire.TunnelEphemeral {
-			previews = append(previews, d.Binding.PublicationID)
-		} else {
-			routes = append(routes, d.Binding.RouteID)
-		}
+		routes = append(routes, tunnelRoute(d))
 	}
-	rows, err := store.Pool().Query(ctx, `SELECT 'preview', resource_id, allow_cidrs, deny_cidrs FROM access_ip_rules
-WHERE resource_kind='preview' AND resource_id = ANY($1::text[])
-UNION ALL
-SELECT 'route', r.id, a.allow_cidrs, a.deny_cidrs FROM tunnel_routes r
+	rows, err := store.Pool().Query(ctx, `SELECT r.id, a.allow_cidrs, a.deny_cidrs FROM tunnel_routes r
 JOIN access_ip_rules a ON a.resource_kind='tunnel' AND a.resource_id=r.tunnel_id
-WHERE r.id = ANY($2::text[])`, previews, routes)
+WHERE r.id = ANY($1::text[])`, routes)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	type lists struct{ allow, deny []string }
-	byResource := map[[2]string]lists{}
+	byRoute := map[string]lists{}
 	for rows.Next() {
-		var kind, id string
+		var id string
 		var l lists
-		if err := rows.Scan(&kind, &id, &l.allow, &l.deny); err != nil {
+		if err := rows.Scan(&id, &l.allow, &l.deny); err != nil {
 			return nil, err
 		}
-		byResource[[2]string{kind, id}] = l
+		byRoute[id] = l
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	free, err := freeOwnedResources(ctx, store, previews, routes)
+	free, err := freeOwnedRoutes(ctx, store, routes)
 	if err != nil {
 		return nil, err
 	}
-	marks, err := publicLinkMarks(ctx, store, previews, routes)
+	marks, err := publicLinkMarks(ctx, store, routes)
 	if err != nil {
 		return nil, err
 	}
 	seen := map[string]int{} // hostname -> index in rules: marks of every decision of a hostname add up
 	for _, d := range decisions {
-		key := [2]string{"route", d.Binding.RouteID}
-		if d.Binding.Lifecycle == wire.TunnelEphemeral {
-			key = [2]string{"preview", d.Binding.PublicationID}
-		}
-		l, ok := byResource[key]
+		key := tunnelRoute(d)
+		l, ok := byRoute[key]
 		var listed []string
 		navigation := marks[key].gated && d.Binding.Audience == "public"
 		if marks[key].listed && d.Binding.Audience == "public" {
@@ -541,57 +536,47 @@ WHERE r.id = ANY($2::text[])`, previews, routes)
 // linkMarks says why the page loads of a public link sign in: the workspace's plan, or its owner's list of people.
 type linkMarks struct{ gated, listed bool }
 
-// publicLinkMarks finds the marks of the public previews (lease ids) and tunnel HTTP routes (route ids) of an edge's
-// decisions: on the Free plan without the public_browser grant (workspace_navigation_gated), and with a saved list
-// (public_link_limited).
-func publicLinkMarks(ctx context.Context, store *db.DB, previews, routes []string) (map[[2]string]linkMarks, error) {
-	rows, err := store.Pool().Query(ctx, `SELECT 'preview', p.id,
- paperboat.workspace_navigation_gated('preview',p.id,p.account_id,p.owner_team_id),
- EXISTS(SELECT 1 FROM browser_viewer_policies v WHERE v.resource_kind='preview' AND v.resource_id=p.id AND paperboat.public_link_limited('preview',p.id,v.route_id,p.account_id,p.owner_team_id))
-FROM preview_leases p WHERE p.id = ANY($1::text[]) AND p.access_mode='public'
-UNION ALL
-SELECT 'route', r.id, paperboat.workspace_navigation_gated('tunnel',t.id,t.account_id,t.owner_team_id),
+// publicLinkMarks finds the marks of the public HTTP routes of an edge's decisions: on the Free plan without the
+// public_browser grant (workspace_navigation_gated), and with a saved list (public_link_limited).
+func publicLinkMarks(ctx context.Context, store *db.DB, routes []string) (map[string]linkMarks, error) {
+	rows, err := store.Pool().Query(ctx, `SELECT r.id, paperboat.workspace_navigation_gated('tunnel',t.id,t.account_id,t.owner_team_id),
  paperboat.public_link_limited('tunnel',t.id,r.id,t.account_id,t.owner_team_id)
 FROM tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id
-WHERE r.id = ANY($2::text[]) AND r.protocol='http' AND t.access_mode='public'`, previews, routes)
+WHERE r.id = ANY($1::text[]) AND r.protocol='http' AND t.access_mode='public'`, routes)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	marks := map[[2]string]linkMarks{}
+	marks := map[string]linkMarks{}
 	for rows.Next() {
-		var kind, id string
+		var id string
 		var m linkMarks
-		if err := rows.Scan(&kind, &id, &m.gated, &m.listed); err != nil {
+		if err := rows.Scan(&id, &m.gated, &m.listed); err != nil {
 			return nil, err
 		}
-		marks[[2]string{kind, id}] = m
+		marks[id] = m
 	}
 	return marks, rows.Err()
 }
 
-// freeOwnedResources picks, from the previews (lease ids) and tunnel routes (route ids) of an edge's decisions, those a
-// Free account owns: not owned by a team, and the owner has no paid personal plan (the plan test of planlimits.planTx).
+// freeOwnedRoutes picks, from the routes of an edge's decisions, those a Free account owns: not owned by a team, and the
+// owner has no paid personal plan (the plan test of planlimits.planTx).
 // The edge applies the Free request rates to exactly these (edgelimits.FreeRequests).
-func freeOwnedResources(ctx context.Context, store *db.DB, previews, routes []string) (map[[2]string]bool, error) {
-	const personalProduct = `coalesce((SELECT w.product_code FROM billing_workspaces w
- WHERE w.user_id=%s AND w.team_id IS NULL AND billing_workspace_paid_until(w)>now()),'') NOT LIKE 'pro-%%'`
-	rows, err := store.Pool().Query(ctx, `SELECT 'preview', p.id FROM preview_leases p
-WHERE p.id = ANY($1::text[]) AND p.owner_team_id IS NULL AND `+fmt.Sprintf(personalProduct, "p.account_id")+`
-UNION ALL
-SELECT 'route', r.id FROM tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id
-WHERE r.id = ANY($2::text[]) AND t.owner_team_id IS NULL AND `+fmt.Sprintf(personalProduct, "t.account_id"), previews, routes)
+func freeOwnedRoutes(ctx context.Context, store *db.DB, routes []string) (map[string]bool, error) {
+	rows, err := store.Pool().Query(ctx, `SELECT r.id FROM tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id
+WHERE r.id = ANY($1::text[]) AND t.owner_team_id IS NULL AND coalesce((SELECT w.product_code FROM billing_workspaces w
+ WHERE w.user_id=t.account_id AND w.team_id IS NULL AND billing_workspace_paid_until(w)>now()),'') NOT LIKE 'pro-%'`, routes)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	free := map[[2]string]bool{}
+	free := map[string]bool{}
 	for rows.Next() {
-		var kind, id string
-		if err := rows.Scan(&kind, &id); err != nil {
+		var id string
+		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		free[[2]string{kind, id}] = true
+		free[id] = true
 	}
 	return free, rows.Err()
 }

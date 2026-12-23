@@ -16,11 +16,20 @@ AND NOT EXISTS(SELECT 1 FROM runtime_carrier_attachments a LEFT JOIN control_tun
  WHERE a.machine_id=$1 AND a.drain_until IS NULL AND a.expires_at>now() AND (NOT a.agent_capabilities @> ARRAY['endpoints','tunnel_endpoints']::text[]
  OR n.tunnel_endpoints_epoch IS DISTINCT FROM a.edge_process_epoch))`
 
+// LastingTunnel is the SQL predicate (over tunnels t) for a tunnel that is not temporary: no lease, or only the one kept
+// for the moment after it was made lasting.
+const LastingTunnel = `NOT EXISTS(SELECT 1 FROM tunnel_leases tl WHERE tl.tunnel_id=t.id AND tl.converted_at IS NULL)`
+
+// UnlapsedTunnel is the SQL predicate (over tunnels t) that leaves out a temporary tunnel whose lease ended or ran out: the
+// worker deletes that tunnel a little later, and nothing serves or counts it meanwhile.
+const UnlapsedTunnel = `NOT EXISTS(SELECT 1 FROM paperboat.tunnel_leases tl WHERE tl.tunnel_id=t.id AND tl.converted_at IS NULL
+ AND (tl.end_reason IS NOT NULL OR tl.lease_deadline<=now()))`
+
 // engineTunnel is the SQL predicate (over tunnels t) for a live tunnel the engine can serve now:
 // its routes are HTTP (any access; a restricted stream carries the edge's browser decision, which
 // the agent re-checks), public TCP or TLS passthrough, or private TCP (opened only for an accessor
 // grant the edge authorized). A tunnel moves as a whole.
-const engineTunnel = liveTunnel + ` AND t.stable_endpoint LIKE 'https://_%' AND NOT EXISTS(SELECT 1 FROM tunnel_routes o
+const engineTunnel = liveTunnel + ` AND ` + LastingTunnel + ` AND t.stable_endpoint LIKE 'https://_%' AND NOT EXISTS(SELECT 1 FROM tunnel_routes o
 LEFT JOIN current_tunnel_route_viewer_policy v ON v.route_id=o.id
 WHERE o.tunnel_id=t.id AND o.desired_state='active' AND o.deleted_at IS NULL
 AND o.protocol<>'http' AND (o.protocol='private_tcp')=(coalesce(v.effective_access_mode,t.access_mode)='public'))`

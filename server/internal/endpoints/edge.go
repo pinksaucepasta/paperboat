@@ -80,7 +80,7 @@ FROM endpoint_edge_assignments x JOIN endpoint_routes r ON r.id=x.route_id JOIN 
 JOIN runtime_carrier_attachments a ON a.machine_id=e.agent_machine_id AND a.edge_node_id=x.edge_node_id
  AND a.edge_process_epoch=x.edge_process_epoch AND a.session_id=x.carrier_session_id
  AND a.agent_capabilities @> ARRAY['endpoints']::text[]
-WHERE x.edge_node_id=$1 AND x.edge_process_epoch=$2 AND x.desired='active' AND e.kind='preview' AND `+liveEndpoint+`
+WHERE x.edge_node_id=$1 AND x.edge_process_epoch=$2 AND x.desired='active' AND e.kind='lease' AND `+liveEndpoint+`
 AND a.route_id IN (SELECT paperboat.runtime_carriers_valid($1,$2,false))
 AND (x.carrier_session_id,x.route_id)>($4,$5)
 ORDER BY x.carrier_session_id,x.route_id LIMIT $3`, nodeID, epoch, limit+1, after.Session, after.Route)
@@ -102,7 +102,7 @@ FROM endpoint_edge_assignments x JOIN endpoint_routes r ON r.id=x.route_id JOIN 
 LEFT JOIN runtime_carrier_attachments a ON a.machine_id=e.agent_machine_id AND a.edge_node_id=x.edge_node_id
  AND a.edge_process_epoch=x.edge_process_epoch AND a.session_id=x.carrier_session_id
  AND a.agent_capabilities @> ARRAY['endpoints']::text[]
-WHERE x.edge_node_id=$1 AND x.edge_process_epoch=$2 AND x.changed_at>$3 AND e.kind='preview'
+WHERE x.edge_node_id=$1 AND x.edge_process_epoch=$2 AND x.changed_at>$3 AND e.kind='lease'
 AND (x.carrier_session_id,x.route_id)>($5,$6)
 ORDER BY x.carrier_session_id,x.route_id LIMIT $4`, nodeID, epoch, since, limit+1, after.Session, after.Route)
 	if err != nil {
@@ -159,7 +159,7 @@ func scanEdgeAdmissionsWithRemovals(rows pgx.Rows, expiresAt time.Time) ([]runti
 // last pull); such observations are dropped, never an error, so they cannot fail the observations
 // of other routes in the same report.
 //
-// routeRevision, when not zero (a tunnel route, whose edge report carries it; previews and the agent's own pulls pass 0), is the revision of the route the edge observed: an observation of another revision
+// routeRevision, when not zero (a lasting tunnel's route, whose edge report carries it; leased routes and the agent's own pulls pass 0), is the revision of the route the edge observed: an observation of another revision
 // (the edge still serves the route as it was before a change) is dropped, so a changed route counts as ready only
 // once an edge serves the new revision.
 //

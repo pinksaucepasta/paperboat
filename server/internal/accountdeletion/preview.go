@@ -15,7 +15,6 @@ type Preview struct {
 	AccountEmail             string        `json:"account_email"`
 	Machines                 int           `json:"machines"`
 	EnvVaults                int           `json:"env_vaults"`
-	Previews                 int           `json:"previews"`
 	Tunnels                  int           `json:"tunnels"`
 	ConfigSync               bool          `json:"config_sync"`
 	InboxItems               int           `json:"inbox_items"`
@@ -48,7 +47,6 @@ func (s *Service) Preview(ctx context.Context, user auth.User, signedInAt time.T
 	}{
 		{&out.Machines, `SELECT count(*) FROM live_user_machines WHERE user_id=$1 AND owner_team_id IS NULL`},
 		{&out.EnvVaults, `SELECT count(*) FROM environment_vault_scopes WHERE owner_kind='personal' AND owner_id=$1`},
-		{&out.Previews, `SELECT count(*) FROM preview_leases WHERE account_id=$1 AND owner_team_id IS NULL AND terminal_state='active' AND NOT EXISTS(SELECT 1 FROM preview_handovers h WHERE h.preview_id=preview_leases.id)`},
 		{&out.Tunnels, `SELECT count(*) FROM tunnels WHERE account_id=$1 AND owner_team_id IS NULL AND deleted_at IS NULL`},
 		{&out.InboxItems, `SELECT count(*) FROM team_inbox_requests WHERE (sender_account=$1 OR recipient_account=$1) AND status IN ('pending','approved','consumed')`},
 		{&out.APITokens, `SELECT count(*) FROM api_tokens WHERE account_id=$1 AND revoked_at IS NULL AND expires_at>now()`},

@@ -23,7 +23,7 @@ func (s *Service) AuthorizeIngress(ctx context.Context, input AuthorizeInput) (D
 	evidence := connectorprotocol.PrivateAccessOpen{Schema: connectorprotocol.PrivateAccessSchema, Kind: connectorprotocol.PrivateAccessKind, Grant: input.Grant, Request: connectorprotocol.PrivateAccessRequest(input.Request)}
 	var current connectorprotocol.IngressDecision
 	if input.Request.ResourceKind == ResourcePreview {
-		current, err = s.ingress.RestrictedPreview(ctx, input.Edge.NodeID, input.Edge.ProcessEpoch, evidence)
+		current, err = s.ingress.NativeLease(ctx, input.Edge.NodeID, input.Edge.ProcessEpoch, evidence)
 	} else {
 		current, err = s.ingress.RestrictedRoute(ctx, input.Edge.NodeID, input.Edge.ProcessEpoch, "private", input.Request.RouteID, input.Request.Host)
 	}

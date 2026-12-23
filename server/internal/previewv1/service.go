@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"io"
 	"reflect"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -28,9 +27,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/naming"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewdomain"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 	"github.com/pinksaucepasta/paperboat/shared/previewdispatch"
@@ -60,7 +59,6 @@ var (
 	ErrOwnerDenied        = errors.New("preview lease ownership denied")
 	ErrAccessOwnerOnly    = previewtunnelstore.ErrPreviewAccessOwnerOnly
 	ErrAttachmentNotReady = errors.New("preview carrier attachment is not ready")
-	ErrDomainProjection   = errors.New("preview domain projection exceeds its limit")
 )
 
 // AttachmentReadiness is the server-authoritative gate between the carrier
@@ -100,7 +98,7 @@ type Config struct {
 	BackgroundOwnerGrace time.Duration
 	Dispatcher           Dispatcher
 	AttachmentReadiness  AttachmentReadiness
-	PreviewDomains       PreviewDomainReader
+	Domains              DomainReader
 	Now                  func() time.Time
 	NewID                func(prefix string) (string, error)
 	Random               io.Reader
@@ -116,19 +114,15 @@ type Service struct {
 	backgroundOwnerGrace time.Duration
 	dispatcher           Dispatcher
 	attachmentReadiness  AttachmentReadiness
-	previewDomains       PreviewDomainReader
+	domains              DomainReader
 	now                  func() time.Time
 	newID                func(prefix string) (string, error)
 	random               io.Reader
 }
 
-type PreviewDomainReader interface {
-	List(context.Context, string, string, *previewdomain.ListPosition, int) ([]dbsqlc.PreviewDomain, error)
-	VerifiedWorkspaceDomains(context.Context, []string) (map[string]bool, error)
-}
-
-type previewDomainProjectionReader interface {
-	ListProjections(context.Context, map[string]string) (map[string][]dbsqlc.PreviewDomain, error)
+// DomainReader describes the custom hostnames of temporary tunnels, by tunnel id (tunnelv1.SQLRepository).
+type DomainReader interface {
+	LeaseDomains(context.Context, []string) (map[string][]tunnelv1.DomainView, error)
 }
 
 type Target = previewdispatch.Target
@@ -153,11 +147,8 @@ type CreateRequest struct {
 
 type MutationRequest struct {
 	ExpectedGeneration int64
-	// OwnerSessionID is the foreground session proof for renewal. Stop is
-	// account-scoped and may be requested by a same-account browser.
-	OwnerSessionID string
-	IdempotencyKey string
-	RequestHash    [sha256.Size]byte
+	IdempotencyKey     string
+	RequestHash        [sha256.Size]byte
 }
 
 type EndpointState string
@@ -170,29 +161,29 @@ const (
 )
 
 type Preview struct {
-	RouteID          string                 `json:"route_id,omitempty"`
-	Schema           string                 `json:"schema"`
-	Kind             string                 `json:"kind"`
-	ID               string                 `json:"id"`
-	AccountID        string                 `json:"account_id"`
-	ActorID          string                 `json:"actor_id"`
-	OwnerMachineID   string                 `json:"owner_machine_id"`
-	OwnerSessionID   string                 `json:"owner_session_id"`
-	OwnerSessionKind string                 `json:"owner_session_kind"`
-	Target           Target                 `json:"target"`
-	AccessMode       string                 `json:"access_mode"`
-	Persistent       bool                   `json:"persistent"`
-	Endpoint         string                 `json:"endpoint"`
-	EndpointState    EndpointState          `json:"endpoint_state"`
-	LeaseDeadline    time.Time              `json:"lease_deadline"`
-	UserDeadline     *time.Time             `json:"user_deadline"`
-	State            string                 `json:"state"`
-	AllocationState  string                 `json:"allocation_state"`
-	EdgeState        string                 `json:"edge_state"`
-	OriginState      string                 `json:"origin_state"`
-	CreatedAt        time.Time              `json:"created_at"`
-	LastRenewedAt    time.Time              `json:"last_renewed_at"`
-	Domains          []PreviewDomainSummary `json:"domains"`
+	RouteID          string                `json:"route_id,omitempty"`
+	Schema           string                `json:"schema"`
+	Kind             string                `json:"kind"`
+	ID               string                `json:"id"`
+	AccountID        string                `json:"account_id"`
+	ActorID          string                `json:"actor_id"`
+	OwnerMachineID   string                `json:"owner_machine_id"`
+	OwnerSessionID   string                `json:"owner_session_id"`
+	OwnerSessionKind string                `json:"owner_session_kind"`
+	Target           Target                `json:"target"`
+	AccessMode       string                `json:"access_mode"`
+	Persistent       bool                  `json:"persistent"`
+	Endpoint         string                `json:"endpoint"`
+	EndpointState    EndpointState         `json:"endpoint_state"`
+	LeaseDeadline    time.Time             `json:"lease_deadline"`
+	UserDeadline     *time.Time            `json:"user_deadline"`
+	State            string                `json:"state"`
+	AllocationState  string                `json:"allocation_state"`
+	EdgeState        string                `json:"edge_state"`
+	OriginState      string                `json:"origin_state"`
+	CreatedAt        time.Time             `json:"created_at"`
+	LastRenewedAt    time.Time             `json:"last_renewed_at"`
+	Domains          []tunnelv1.DomainView `json:"domains"`
 	// EffectiveAccess and UpgradeURL: see tunnelv1.Tunnel (shared). A public preview on the Free plan is
 	// signin_required_free.
 	EffectiveAccess string `json:"effective_access,omitempty"`
@@ -201,25 +192,8 @@ type Preview struct {
 	AllowedViewers *int `json:"allowed_viewers,omitempty"`
 	// AttachedTeamIDs are the teams its owner attached it to. Read responses only, and only to the owner.
 	AttachedTeamIDs []string `json:"attached_team_ids,omitempty"`
-	// TunnelID is the tunnel this preview was made permanent as; the preview is then in no list.
-	TunnelID string `json:"tunnel_id,omitempty"`
-}
-
-// PreviewDomainSummary is the bounded alias projection embedded in a preview
-// lease. Full account-scoped domain resources remain available from the
-// nested domain endpoints and are not duplicated here.
-type PreviewDomainSummary struct {
-	ID             string                         `json:"id"`
-	TargetKind     string                         `json:"target_kind"`
-	PreviewID      string                         `json:"preview_id"`
-	Hostname       string                         `json:"hostname"`
-	MatchType      string                         `json:"match_type"`
-	WildcardLabels *int                           `json:"wildcard_labels,omitempty"`
-	State          string                         `json:"state"`
-	DNS            previewdomain.DNSState         `json:"dns"`
-	Certificate    previewdomain.CertificateState `json:"certificate"`
-	Generation     int64                          `json:"generation"`
-	ETag           string                         `json:"etag"`
+	// Permanent: the tunnel was made lasting. It has the same id and address and is in the list of tunnels.
+	Permanent bool `json:"permanent,omitempty"`
 }
 
 type PreviewResult struct {
@@ -228,13 +202,6 @@ type PreviewResult struct {
 }
 
 type CreateResult struct {
-	Preview   Preview
-	Operation previewtunnelapi.Operation
-	ETag      string
-	Replayed  bool
-}
-
-type RenewResult struct {
 	Preview   Preview
 	Operation previewtunnelapi.Operation
 	ETag      string
@@ -308,7 +275,7 @@ func NewService(repository Repository, config Config) (*Service, error) {
 	return &Service{
 		repository: repository, endpointDomain: domain, cursors: cursors,
 		leaseDuration: leaseDuration, maxLease: maxLease, ownerGrace: ownerGrace, backgroundOwnerGrace: backgroundOwnerGrace,
-		dispatcher: config.Dispatcher, attachmentReadiness: config.AttachmentReadiness, previewDomains: config.PreviewDomains,
+		dispatcher: config.Dispatcher, attachmentReadiness: config.AttachmentReadiness, domains: config.Domains,
 		now: now, newID: idGenerator, random: randomSource,
 	}, nil
 }
@@ -330,7 +297,7 @@ func (s *Service) Create(ctx context.Context, request previewtunnelapi.RequestCo
 	if err := validateCreateRequest(input); err != nil {
 		return CreateResult{}, err
 	}
-	domains, err := normalizePreviewDomains(input.Domains)
+	domains, err := tunnelv1.NormalizeLeaseDomains(input.Domains)
 	if err != nil {
 		return CreateResult{}, err
 	}
@@ -400,7 +367,7 @@ func (s *Service) Create(ctx context.Context, request previewtunnelapi.RequestCo
 			Endpoint: endpoint, LeaseDeadline: leaseDeadline, UserDeadline: userDeadline,
 			RequestHash: requestHash[:], IdempotencyKey: input.IdempotencyKey, CorrelationID: request.CorrelationID,
 			RequestID: request.RequestID, SourceMachineID: request.Actor.MachineID, Now: now,
-			Domains: previewDomainCreateRequests(input.Domains),
+			Domains: input.Domains,
 		})
 		if err == nil {
 			view, viewErr := s.previewView(ctx, result.Lease)
@@ -706,76 +673,54 @@ func (s *Service) CursorAfter(ctx context.Context, request previewtunnelapi.Requ
 	return s.cursors.Encode(previewCursor{AccountID: workspaceCursorPrincipal(ctx, request.Actor.AccountID), CreatedAt: createdAt.UTC(), ID: id})
 }
 
-func (s *Service) Renew(ctx context.Context, request previewtunnelapi.RequestContext, previewID string, mutation MutationRequest) (RenewResult, error) {
+// Renew keeps a temporary tunnel alive. Only its owner session may, and repeating it is harmless, so it needs neither a
+// precondition nor an operation, and it changes nothing but the lease's deadline.
+func (s *Service) Renew(ctx context.Context, request previewtunnelapi.RequestContext, previewID, ownerSessionID string) (PreviewResult, error) {
 	if err := s.authorize(request, "write"); err != nil {
-		return RenewResult{}, err
+		return PreviewResult{}, err
 	}
-	if err := validateMutationRequest(mutation); err != nil {
-		return RenewResult{}, err
+	ownerSessionID = strings.TrimSpace(ownerSessionID)
+	if ownerSessionID == "" {
+		return PreviewResult{}, fmt.Errorf("%w: owner session is required for renewal", ErrInvalidInput)
 	}
-	if strings.TrimSpace(mutation.OwnerSessionID) == "" {
-		return RenewResult{}, fmt.Errorf("%w: owner session is required for renewal", ErrInvalidInput)
+	request, err := s.machineLeaseRequest(ctx, request, previewID)
+	if err != nil {
+		return PreviewResult{}, err
 	}
-	var normalizeErr error
-	request, normalizeErr = s.normalizeRequest(request)
-	if normalizeErr != nil {
-		return RenewResult{}, normalizeErr
-	}
-	request, accountErr := s.machineLeaseRequest(ctx, request, previewID)
-	if accountErr != nil {
-		return RenewResult{}, accountErr
-	}
-
 	current, err := s.repository.GetPreviewLeaseV1(ctx, request.Actor.AccountID, previewID)
 	if err != nil {
-		return RenewResult{}, err
+		return PreviewResult{}, err
 	}
-	if err := ensureRenewCanManage(request, current, mutation.OwnerSessionID); err != nil {
-		return RenewResult{}, err
+	if err := ensureRenewCanManage(request, current, ownerSessionID); err != nil {
+		return PreviewResult{}, err
 	}
-	shared, authorityErr := s.verifyRenewOwner(ctx, current)
-	if authorityErr != nil {
-		return RenewResult{}, authorityErr
+	shared, err := s.verifyRenewOwner(ctx, current)
+	if err != nil {
+		return PreviewResult{}, err
 	}
 	now := s.now().UTC()
-	newDeadline := now.Add(s.leaseDuration)
-	if shared && newDeadline.After(now.Add(5*time.Minute)) {
-		newDeadline = now.Add(5 * time.Minute)
+	deadline := now.Add(s.leaseDuration)
+	if shared && deadline.After(now.Add(5*time.Minute)) {
+		deadline = now.Add(5 * time.Minute)
 	}
-	if current.UserDeadline.Valid && newDeadline.After(current.UserDeadline.Time) {
-		newDeadline = current.UserDeadline.Time
+	if current.UserDeadline.Valid && deadline.After(current.UserDeadline.Time) {
+		deadline = current.UserDeadline.Time
 	}
-	if !newDeadline.After(now) {
-		return RenewResult{}, previewtunnelstore.ErrPreviewLeaseDeadlineExceeded
-	}
-	requestHash := mutation.RequestHash
-	if requestHash == ([sha256.Size]byte{}) {
-		requestHash = hashMutationRequest(previewID, mutation.ExpectedGeneration, &newDeadline)
-	}
-	operationID, err := s.newID("operation")
-	if err != nil {
-		return RenewResult{}, err
-	}
-	auditID, err := s.newID("event")
-	if err != nil {
-		return RenewResult{}, err
+	if !deadline.After(now) {
+		return PreviewResult{}, previewtunnelstore.ErrPreviewLeaseDeadlineExceeded
 	}
 	result, err := s.repository.RenewPreviewLeaseV1(ctx, previewtunnelstore.RenewPreviewLeaseV1Input{
-		OperationID: operationID, AuditEventID: auditID, AccountID: request.Actor.AccountID, ActorID: request.Actor.ActorID,
-		ActorType: actorType(request.Actor), PreviewID: previewID, ExpectedGeneration: mutation.ExpectedGeneration,
-		OwnerMachineID: current.OwnerMachineID, OwnerSessionID: strings.TrimSpace(mutation.OwnerSessionID),
-		LeaseDeadline: newDeadline, RequestHash: requestHash[:], IdempotencyKey: mutation.IdempotencyKey,
-		CorrelationID: request.CorrelationID, RequestID: request.RequestID, SourceMachineID: request.Actor.MachineID, Now: now,
+		AccountID: request.Actor.AccountID, ActorID: request.Actor.ActorID, PreviewID: previewID,
+		OwnerMachineID: current.OwnerMachineID, OwnerSessionID: ownerSessionID, LeaseDeadline: deadline, Now: now,
 	})
 	if err != nil {
-		return RenewResult{}, err
+		return PreviewResult{}, err
 	}
 	view, err := s.previewView(ctx, result.Lease)
 	if err != nil {
-		return RenewResult{}, err
+		return PreviewResult{}, err
 	}
-	return RenewResult{Preview: view, Operation: operationView(result.Operation, request.RequestID),
-		ETag: previewtunnelapi.ETag(Kind, result.Lease.ID, result.Lease.Generation), Replayed: result.Replayed}, nil
+	return PreviewResult{Preview: view, ETag: previewtunnelapi.ETag(Kind, result.Lease.ID, result.Lease.Generation)}, nil
 }
 
 // SetAccess changes who can open a running preview. Only a person may ask, never the owner machine's own proof. Someone
@@ -877,7 +822,7 @@ func (s *Service) Stop(ctx context.Context, request previewtunnelapi.RequestCont
 	}
 	requestHash := mutation.RequestHash
 	if requestHash == ([sha256.Size]byte{}) {
-		requestHash = hashMutationRequest(previewID, mutation.ExpectedGeneration, nil)
+		requestHash = hashMutationRequest(previewID, mutation.ExpectedGeneration)
 	}
 	result, err := s.repository.StopPreviewLeaseV1(ctx, previewtunnelstore.StopPreviewLeaseV1Input{
 		ManagementAccountID: managementAccount,
@@ -1008,7 +953,7 @@ func (s *Service) ObserveMachineReadiness(ctx context.Context, request previewtu
 	if err != nil {
 		return PreviewResult{}, err
 	}
-	if operation.ID != strings.TrimSpace(operationID) || operation.OperationType != "preview.create" || operation.ResourceKind != "preview_lease" || !operation.ResourceID.Valid || operation.ResourceID.String != previewID {
+	if operation.ID != strings.TrimSpace(operationID) || operation.OperationType != "tunnel.create" || operation.ResourceKind != "tunnel" || !operation.ResourceID.Valid || operation.ResourceID.String != previewID {
 		return PreviewResult{}, ErrOwnerDenied
 	}
 	if current.OwnerMachineID != ownerMachineID || current.OwnerSessionID != ownerSessionID {
@@ -1082,10 +1027,14 @@ func (s *Service) previewViews(ctx context.Context, rows []previewtunnelstore.Pr
 			return nil, err
 		}
 	}
-	var domains map[string][]dbsqlc.PreviewDomain
-	if projection, ok := s.previewDomains.(previewDomainProjectionReader); ok {
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	var domains map[string][]tunnelv1.DomainView
+	if s.domains != nil {
 		var err error
-		if domains, err = projection.ListProjections(ctx, previews); err != nil {
+		if domains, err = s.domains.LeaseDomains(ctx, ids); err != nil {
 			return nil, err
 		}
 	}
@@ -1094,10 +1043,6 @@ func (s *Service) previewViews(ctx context.Context, rows []previewtunnelstore.Pr
 	if reader, ok := s.repository.(interface {
 		PreviewAccessFacts(context.Context, []string) (map[string]bool, map[string]int, error)
 	}); ok {
-		ids := make([]string, 0, len(rows))
-		for _, row := range rows {
-			ids = append(ids, row.ID)
-		}
 		var err error
 		if gated, viewers, err = reader.PreviewAccessFacts(ctx, ids); err != nil {
 			return nil, err
@@ -1116,35 +1061,8 @@ func (s *Service) previewViews(ctx context.Context, rows []previewtunnelstore.Pr
 		if gated[row.ID] {
 			view.EffectiveAccess, view.UpgradeURL = tunnelshared.EffectiveAccessSignInFree, planlimits.BillingURL()
 		}
-		if s.previewDomains == nil {
-			out = append(out, view)
-			continue
-		}
-		found, projected := domains[row.ID], domains != nil
-		if !projected {
-			var err error
-			if found, err = s.previewDomains.List(ctx, row.AccountID, row.ID, nil, previewdomain.MaxDomains()+1); err != nil {
-				return nil, err
-			}
-		}
-		if len(found) > previewdomain.MaxDomains() {
-			return nil, ErrDomainProjection
-		}
-		if len(found) > 0 {
-			view.Domains = make([]PreviewDomainSummary, 0, len(found))
-			verified, err := s.previewDomains.VerifiedWorkspaceDomains(ctx, previewdomain.WorkspaceDomainIDs(found))
-			if err != nil {
-				return nil, err
-			}
-			for _, row := range found {
-				domain := previewdomain.DomainViewFromRow(row, verified[row.WorkspaceDomainID.String])
-				view.Domains = append(view.Domains, PreviewDomainSummary{
-					ID: domain.ID, TargetKind: domain.TargetKind, PreviewID: domain.PreviewID,
-					Hostname: domain.Hostname, MatchType: domain.MatchType, WildcardLabels: domain.WildcardLabels,
-					State: domain.State, DNS: domain.DNS, Certificate: domain.Certificate,
-					Generation: domain.Generation, ETag: domain.ETag,
-				})
-			}
+		if found := domains[row.ID]; found != nil {
+			view.Domains = found
 		}
 		out = append(out, view)
 	}
@@ -1255,8 +1173,8 @@ func previewView(row previewtunnelstore.PreviewLeaseRecord) Preview {
 		Target: Target{Scheme: row.TargetScheme, Address: row.TargetAddress, HostHeader: row.HostHeader.String}, AccessMode: row.AccessMode,
 		Persistent: false, Endpoint: endpoint, EndpointState: endpointState, LeaseDeadline: row.LeaseDeadline.UTC(), UserDeadline: nil,
 		State: state, AllocationState: allocationState, EdgeState: edgeState, OriginState: originState,
-		CreatedAt: row.CreatedAt.UTC(), LastRenewedAt: row.LastRenewedAt.UTC(), Domains: make([]PreviewDomainSummary, 0),
-		TunnelID: row.TunnelID,
+		CreatedAt: row.CreatedAt.UTC(), LastRenewedAt: row.LastRenewedAt.UTC(), Domains: make([]tunnelv1.DomainView, 0),
+		Permanent: row.Converted,
 	}
 	if row.UserDeadline.Valid {
 		deadline := row.UserDeadline.Time.UTC()
@@ -1305,39 +1223,7 @@ func validateCreateRequest(input CreateRequest) error {
 	if !previewtunnelstore.ValidPreviewTargetV1(input.Target.Scheme, strings.TrimSpace(input.Target.Address), normalizedAccessMode(input.AccessMode)) || !previewtunnelstore.ValidPreviewHostHeaderV1(input.Target.Scheme, previewHostHeader(input.Target)) {
 		return fmt.Errorf("%w: target is not valid for its scheme and access mode", ErrInvalidInput)
 	}
-	if _, err := normalizePreviewDomains(input.Domains); err != nil {
-		return err
-	}
 	return nil
-}
-
-func normalizePreviewDomains(values []string) ([]string, error) {
-	if len(values) > previewdomain.MaxDomains() {
-		return nil, fmt.Errorf("%w: at most %d preview domains are allowed", ErrInvalidInput, previewdomain.MaxDomains())
-	}
-	result := make([]string, 0, len(values))
-	seen := make(map[string]struct{}, len(values))
-	for _, raw := range values {
-		hostname, _, err := previewdomain.NormalizeHostname(raw)
-		if err != nil {
-			return nil, fmt.Errorf("%w: preview domain is invalid", ErrInvalidInput)
-		}
-		if _, duplicate := seen[hostname]; duplicate {
-			return nil, fmt.Errorf("%w: duplicate preview domain", ErrInvalidInput)
-		}
-		seen[hostname] = struct{}{}
-		result = append(result, hostname)
-	}
-	sort.Strings(result)
-	return result, nil
-}
-
-func previewDomainCreateRequests(hostnames []string) []previewtunnelstore.PreviewDomainCreateRequest {
-	requests := make([]previewtunnelstore.PreviewDomainCreateRequest, len(hostnames))
-	for index, hostname := range hostnames {
-		requests[index] = previewtunnelstore.PreviewDomainCreateRequest{Hostname: hostname, Provider: "generic", CertificateStrategy: "managed"}
-	}
-	return requests
 }
 
 func normalizedAccessMode(raw string) string {
@@ -1458,12 +1344,11 @@ func hashCreateRequest(input CreateRequest) [sha256.Size]byte {
 	return sha256.Sum256(encoded)
 }
 
-func hashMutationRequest(previewID string, generation int64, deadline *time.Time) [sha256.Size]byte {
+func hashMutationRequest(previewID string, generation int64) [sha256.Size]byte {
 	payload := struct {
-		PreviewID  string     `json:"preview_id"`
-		Generation int64      `json:"generation"`
-		Deadline   *time.Time `json:"deadline"`
-	}{previewID, generation, deadline}
+		PreviewID  string `json:"preview_id"`
+		Generation int64  `json:"generation"`
+	}{previewID, generation}
 	encoded, _ := json.Marshal(payload)
 	return sha256.Sum256(encoded)
 }

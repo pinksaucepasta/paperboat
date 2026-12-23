@@ -164,7 +164,7 @@ func teamPolicyTx(ctx context.Context, tx *db.Tx, team string) (teamPolicy, erro
 	return p, nil
 }
 
-// policyGrants is the simple view of the team ENV and of preview/tunnel inspect/replay: each
+// policyGrants is the simple view of the team ENV and of tunnel inspect/replay: each
 // member's own rule as a grant (generation: the policy version).
 func policyGrants(p teamPolicy, team string) []Grant {
 	out := []Grant{}
@@ -179,9 +179,6 @@ func policyGrants(p teamPolicy, team string) []Grant {
 	resources := map[string]policy.Resource{}
 	for _, r := range inv.Resources {
 		resources[resourceLabel(r)] = r
-		if r.MadeFrom != "" { // after its preview (the inventory's order)
-			resources["preview:"+r.MadeFrom] = r
-		}
 	}
 	for _, r := range policy.SimpleRules(d) {
 		id := accounts[strings.ToLower(r.Subject)]
@@ -196,17 +193,14 @@ func policyGrants(p teamPolicy, team string) []Grant {
 			out = append(out, Grant{AccountID: id, ResourceKind: "env", ResourceID: team, Permission: permission, Generation: version, Active: true})
 		} else if res, ok := resources[r.Target]; ok {
 			for _, a := range r.Allow {
-				g := Grant{AccountID: id, ResourceKind: res.Kind, ResourceID: res.ID, Permission: a, Generation: version, Active: true}
-				if res.MadeFrom == "" || !slices.Contains(out, g) { // one rule may name the preview and one the tunnel
-					out = append(out, g)
-				}
+				out = append(out, Grant{AccountID: id, ResourceKind: res.Kind, ResourceID: res.ID, Permission: a, Generation: version, Active: true})
 			}
 		}
 	}
 	return out
 }
 
-// resourceLabel is a preview's or tunnel's name in a policy file (a preview has none: its ID).
+// resourceLabel is a tunnel's name in a policy file.
 func resourceLabel(r policy.Resource) string {
 	if r.Name != "" {
 		return r.Kind + ":" + r.Name
@@ -215,11 +209,11 @@ func resourceLabel(r policy.Resource) string {
 }
 
 // ApplyResourceAccessTx adds (r.Active) or removes r.Permission (inspect or replay) for one member
-// on one preview or tunnel bound to the team, in the member's rule for it. The caller has checked
+// on one tunnel bound to the team, in the member's rule for it. The caller has checked
 // rights and the binding.
 func ApplyResourceAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspacePolicy, team, actor string, r GrantRequest) error {
 	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, "Inspector access changed", func(ext []byte, inv policy.Inventory) ([]byte, error) {
-		subject, target, madeFrom := "", "", ""
+		subject, target := "", ""
 		for _, m := range inv.Members {
 			if m.AccountID == r.AccountID {
 				subject = "user:" + strings.ToLower(m.Email)
@@ -228,9 +222,6 @@ func ApplyResourceAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspaceP
 		for _, res := range inv.Resources {
 			if res.Kind == r.ResourceKind && res.ID == r.ResourceID {
 				target = resourceLabel(res)
-				if res.MadeFrom != "" {
-					madeFrom = "preview:" + res.MadeFrom
-				}
 			}
 		}
 		if subject == "" || target == "" {
@@ -242,19 +233,12 @@ func ApplyResourceAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspaceP
 		}
 		var actions []string
 		for _, s := range policy.SimpleRules(d) {
-			// The rule that names the preview the tunnel came from is the member's rule for the tunnel too: it becomes one.
-			if s.Subject == subject && (s.Target == target || s.Target == madeFrom) {
+			if s.Subject == subject && s.Target == target {
 				for _, a := range s.Allow {
 					if a != r.Permission && !slices.Contains(actions, a) {
 						actions = append(actions, a)
 					}
 				}
-			}
-		}
-		if madeFrom != "" {
-			var err error
-			if ext, err = policy.SetSimpleRule(ext, subject, madeFrom, nil); err != nil {
-				return nil, err
 			}
 		}
 		if r.Active {

@@ -10,8 +10,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// PreviewRouteResolver binds a private preview to its current route on an edge, read from
-// preview_routes (the agent's runtime carrier route of the preview). A preview served by both edges of the
+// PreviewRouteResolver binds a private temporary tunnel to its current route on an edge, read from
+// leased_tunnel_routes (its route on the agent's runtime carrier). One served by both edges of the
 // pair has one row per edge; the requesting edge's own row is the binding.
 type PreviewRouteResolver struct {
 	db  *db.DB
@@ -34,11 +34,11 @@ func (r *PreviewRouteResolver) SetClock(now func() time.Time) error {
 }
 
 const resolvePrivatePreviewSQL = `
-SELECT pr.account_id, pr.preview_id, pr.operation_id, pr.route_id, pr.connector_session_id, pr.owner_machine_id, pr.owner_session_id,
-       pr.route_generation, pr.lease_generation, pr.process_generation, pr.config_generation, p.access_mode, p.endpoint,
-       pr.edge_node_id, pr.edge_process_epoch, pr.state, pr.expires_at
-FROM preview_routes pr JOIN preview_leases p ON p.id = pr.preview_id AND p.account_id = pr.account_id
-WHERE pr.account_id = $1 AND pr.preview_id = $2 AND pr.operation_id = $3 AND pr.edge_node_id = $4 AND pr.edge_process_epoch = $5`
+SELECT p.account_id, p.id, pr.route_id, pr.route_id, pr.connector_session_id, p.owner_machine_id, p.owner_session_id,
+       pr.route_generation, 1::bigint, pr.process_generation, pr.config_generation, p.access_mode, p.endpoint,
+       pr.edge_node_id, pr.edge_process_epoch, CASE WHEN pr.origin_ready THEN 'ready' ELSE 'edge_ready' END, pr.expires_at
+FROM leased_tunnel_routes pr JOIN leased_tunnels p ON p.id = pr.tunnel_id
+WHERE p.account_id = $1 AND p.id = $2 AND pr.route_id = $3 AND pr.edge_node_id = $4 AND pr.edge_process_epoch = $5`
 
 func (r *PreviewRouteResolver) ResolvePrivate(ctx context.Context, lookup Lookup) (Binding, error) {
 	if r == nil || r.db == nil || ctx == nil {
@@ -66,8 +66,6 @@ func (r *PreviewRouteResolver) ResolvePrivate(ctx context.Context, lookup Lookup
 		b.State = "edge_ready"
 	case "ready":
 		b.State = "ready"
-	case "failed", "released":
-		return Binding{}, newDenied(ReasonExpired)
 	}
 	now := lookup.Now
 	if now.IsZero() {

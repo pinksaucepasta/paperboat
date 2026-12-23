@@ -20,7 +20,7 @@ const (
 	cloudflareAddressCallTimeout = 5 * time.Second
 	// The zone budget: a call every 0.5 s (a quarter of Cloudflare's 1200 requests per 5 minutes
 	// for the whole token) with room for a burst. One publish pass reserves 3 calls, so a slower
-	// refill made every new preview wait tens of seconds behind the background reconciler.
+	// refill made every new tunnel wait tens of seconds behind the background reconciler.
 	cloudflareAddressBurst         = 20
 	cloudflareAddressRefillSeconds = 0.5
 	cloudflareAddressResultLimit   = 100
@@ -233,8 +233,8 @@ func (p *CloudflareDNSProvider) ReserveAddressStep(ctx context.Context) (context
 }
 
 // providerBlockDelay is how long a 429's Retry-After holds back every write to the zone. The provider's rate-limit
-// window is five minutes, so a longer value never describes real throttling; honouring one blocked all preview
-// DNS writes for 94 minutes, during which new previews resolved through the shared wildcard to the wrong edge.
+// window is five minutes, so a longer value never describes real throttling; honouring one blocked all tunnel
+// DNS writes for 94 minutes, during which new tunnels resolved through the shared wildcard to the wrong edge.
 const cloudflareAddressMaxBlock = 5 * time.Minute
 
 func providerBlockDelay(retryAfter string, now time.Time) time.Duration {

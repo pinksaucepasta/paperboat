@@ -11,84 +11,6 @@ import (
 	"time"
 )
 
-const advancePreviewLeaseLifecycleV1 = `-- name: AdvancePreviewLeaseLifecycleV1 :one
-UPDATE preview_leases
-SET generation = generation + 1,
-    owner_last_seen_at = $1
-WHERE id = $2
-  AND account_id = $3
-  AND owner_machine_id = $4
-  AND owner_session_id = $5
-  AND terminal_state = 'active'
-  AND generation = $6
-RETURNING id AS lifecycle_preview_id,
-          generation AS lifecycle_generation,
-          owner_last_seen_at AS lifecycle_owner_last_seen_at,
-          created_at AS lifecycle_created_at
-`
-
-type AdvancePreviewLeaseLifecycleV1Params struct {
-	OwnerLastSeenAt    time.Time
-	PreviewID          string
-	AccountID          string
-	OwnerMachineID     string
-	OwnerSessionID     string
-	ExpectedGeneration int64
-}
-
-type AdvancePreviewLeaseLifecycleV1Row struct {
-	LifecyclePreviewID       string
-	LifecycleGeneration      int64
-	LifecycleOwnerLastSeenAt time.Time
-	LifecycleCreatedAt       time.Time
-}
-
-func (q *Queries) AdvancePreviewLeaseLifecycleV1(ctx context.Context, arg AdvancePreviewLeaseLifecycleV1Params) (AdvancePreviewLeaseLifecycleV1Row, error) {
-	row := q.db.QueryRow(ctx, advancePreviewLeaseLifecycleV1,
-		arg.OwnerLastSeenAt,
-		arg.PreviewID,
-		arg.AccountID,
-		arg.OwnerMachineID,
-		arg.OwnerSessionID,
-		arg.ExpectedGeneration,
-	)
-	var i AdvancePreviewLeaseLifecycleV1Row
-	err := row.Scan(
-		&i.LifecyclePreviewID,
-		&i.LifecycleGeneration,
-		&i.LifecycleOwnerLastSeenAt,
-		&i.LifecycleCreatedAt,
-	)
-	return i, err
-}
-
-const advancePreviewLeaseReadinessV1 = `-- name: AdvancePreviewLeaseReadinessV1 :execrows
-UPDATE preview_leases
-SET generation = generation + 1
-WHERE id = $1
-  AND account_id = $2
-  AND terminal_state = 'active'
-  AND generation = $3
-`
-
-type AdvancePreviewLeaseReadinessV1Params struct {
-	PreviewID          string
-	AccountID          string
-	ExpectedGeneration int64
-}
-
-// Readiness observations are authorized by the connector/edge worker rather
-// than by the foreground owner session. They still advance the same strong
-// generation, but deliberately use a separate CAS so a worker cannot borrow
-// owner credentials to mutate a lease.
-func (q *Queries) AdvancePreviewLeaseReadinessV1(ctx context.Context, arg AdvancePreviewLeaseReadinessV1Params) (int64, error) {
-	result, err := q.db.Exec(ctx, advancePreviewLeaseReadinessV1, arg.PreviewID, arg.AccountID, arg.ExpectedGeneration)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const completePreviewLeaseCreateOperationV1 = `-- name: CompletePreviewLeaseCreateOperationV1 :one
 UPDATE operations
 SET phase = 'ready', state = 'succeeded', progress = 100,
@@ -141,9 +63,9 @@ func (q *Queries) CompletePreviewLeaseCreateOperationV1(ctx context.Context, arg
 }
 
 const countPreviewLeasesV1 = `-- name: CountPreviewLeasesV1 :one
-SELECT count(*) FROM (SELECT paperboat.manageable_preview_ids($1::text, $2::boolean,
-  $3::text, $4::text, $5::text, $6::text, $7::text, NULL, NULL, NULL) AS id) AS c
-WHERE $8::text IS NULL OR paperboat.api_token_scope_sees_item($8::text, 'preview', c.id)
+SELECT count(*) FROM (SELECT paperboat.listed_tunnel_ids($1::text, $2::boolean,
+  $3::text, $4::text, $5::text, 'temporary', $6::text, $7::text, NULL, NULL, NULL) AS id) AS c
+WHERE $8::text IS NULL OR paperboat.api_token_scope_sees_item($8::text, 'tunnel', c.id)
 `
 
 type CountPreviewLeasesV1Params struct {
@@ -157,7 +79,7 @@ type CountPreviewLeasesV1Params struct {
 	ScopedToken     sql.NullString
 }
 
-// Every preview ListPreviewLeasesV1 can page through with the same filters.
+// Every temporary tunnel ListPreviewLeasesV1 can page through with the same filters.
 func (q *Queries) CountPreviewLeasesV1(ctx context.Context, arg CountPreviewLeasesV1Params) (int64, error) {
 	row := q.db.QueryRow(ctx, countPreviewLeasesV1,
 		arg.AccountID,
@@ -174,41 +96,68 @@ func (q *Queries) CountPreviewLeasesV1(ctx context.Context, arg CountPreviewLeas
 	return count, err
 }
 
-const expirePreviewLeasesV1 = `-- name: ExpirePreviewLeasesV1 :many
-WITH candidates AS (
-  SELECT source.id
-  FROM preview_leases AS source
-  WHERE source.terminal_state = 'active'
-    AND LEAST(source.lease_deadline, COALESCE(source.user_deadline, source.lease_deadline)) <= $1
-    -- A foreground preview lives as long as its command runs, however long the owner machine is
-    -- offline or asleep: a lapsed lease_deadline only ends it once its owner has been online for a
-    -- grace and still did not renew. An explicit user_deadline ends any lease.
-    AND (source.user_deadline <= $1 OR NOT (source.owner_session_kind='foreground' OR (source.owner_session_kind='local_lease' AND source.user_deadline IS NULL))
-      OR EXISTS (SELECT 1 FROM user_machines m WHERE m.id=source.owner_machine_id AND m.state='online' AND m.online
-      AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.updated_at <= $2))
-  ORDER BY LEAST(source.lease_deadline, COALESCE(source.user_deadline, source.lease_deadline)), source.id
-  LIMIT $3
-  FOR UPDATE OF source SKIP LOCKED
-)
-UPDATE preview_leases AS p
-SET allocation_state = 'released',
-    edge_state = 'released',
-    terminal_state = 'expired',
-    generation = generation + 1,
-    stopped_at = $1
-FROM candidates
-WHERE p.id = candidates.id
-RETURNING p.id
+const createTunnelLeaseV1 = `-- name: CreateTunnelLeaseV1 :exec
+INSERT INTO tunnel_leases (tunnel_id, owner_machine_id, owner_session_id, owner_session_kind, lease_deadline, last_renewed_at)
+VALUES ($1, $2, $3, $4, $5, $6)
 `
 
-type ExpirePreviewLeasesV1Params struct {
-	Now         sql.NullTime
-	OwnerCutoff time.Time
-	RowLimit    int32
+type CreateTunnelLeaseV1Params struct {
+	TunnelID         string
+	OwnerMachineID   string
+	OwnerSessionID   string
+	OwnerSessionKind string
+	LeaseDeadline    time.Time
+	Now              time.Time
 }
 
-func (q *Queries) ExpirePreviewLeasesV1(ctx context.Context, arg ExpirePreviewLeasesV1Params) ([]string, error) {
-	rows, err := q.db.Query(ctx, expirePreviewLeasesV1, arg.Now, arg.OwnerCutoff, arg.RowLimit)
+// Before the tunnel's own row: the tunnel's address check reads the owner kind from here.
+func (q *Queries) CreateTunnelLeaseV1(ctx context.Context, arg CreateTunnelLeaseV1Params) error {
+	_, err := q.db.Exec(ctx, createTunnelLeaseV1,
+		arg.TunnelID,
+		arg.OwnerMachineID,
+		arg.OwnerSessionID,
+		arg.OwnerSessionKind,
+		arg.LeaseDeadline,
+		arg.Now,
+	)
+	return err
+}
+
+const endTunnelLeasesV1 = `-- name: EndTunnelLeasesV1 :many
+WITH ended AS (
+  UPDATE tunnel_leases l
+  SET end_reason = $2::text, allocation_state = $3::text, edge_state = 'released'
+  WHERE l.tunnel_id = ANY($4::text[]) AND l.end_reason IS NULL AND l.converted_at IS NULL
+  RETURNING l.tunnel_id
+), dropped AS (
+  UPDATE endpoints e SET desired_state = 'removed', updated_at = $1
+  FROM ended WHERE e.tunnel_id = ended.tunnel_id AND e.kind = 'lease'
+), unrouted AS (
+  UPDATE tunnel_routes r SET desired_state = 'deleted', deleted_at = $1, updated_at = $1, generation = r.generation + 1
+  FROM ended WHERE r.tunnel_id = ended.tunnel_id AND r.desired_state <> 'deleted'
+)
+UPDATE tunnels t
+SET desired_state = 'deleted', deleted_at = $1, updated_at = $1, generation = t.generation + 1
+FROM ended WHERE t.id = ended.tunnel_id
+RETURNING t.id
+`
+
+type EndTunnelLeasesV1Params struct {
+	Now             sql.NullTime
+	EndReason       string
+	AllocationState string
+	Ids             []string
+}
+
+// Ends temporary tunnels: the lease keeps why, the tunnel is deleted (its row stays for the history) and the edges drop
+// its route. A tunnel made lasting is not temporary any more and is left alone.
+func (q *Queries) EndTunnelLeasesV1(ctx context.Context, arg EndTunnelLeasesV1Params) ([]string, error) {
+	rows, err := q.db.Query(ctx, endTunnelLeasesV1,
+		arg.Now,
+		arg.EndReason,
+		arg.AllocationState,
+		arg.Ids,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -281,27 +230,18 @@ func (q *Queries) FailPreviewLeaseCreateOperationV1(ctx context.Context, arg Fai
 }
 
 const getPreviewLeaseCreateOperationV1 = `-- name: GetPreviewLeaseCreateOperationV1 :one
-SELECT operation.id, operation.account_id, operation.idempotency_key, operation.request_hash, operation.operation_type, operation.resource_kind, operation.resource_id,
-       operation.phase, operation.state, operation.progress, operation.retrying, operation.next_retry_at, operation.error_code, operation.outcome, operation.result_reference,
-       operation.correlation_id, operation.created_at, operation.updated_at, operation.completed_at
-FROM operations AS operation
-JOIN preview_lease_create_operations AS create_operation
-  ON create_operation.account_id = operation.account_id
- AND create_operation.preview_id = operation.resource_id
- AND create_operation.operation_id = operation.id
-WHERE operation.account_id = $1
-  AND operation.resource_kind = 'preview_lease'
-  AND operation.resource_id = $2
-  AND operation.operation_type = 'preview.create'
+SELECT id, account_id, idempotency_key, request_hash, operation_type, resource_kind, resource_id, phase, state, progress, retrying, next_retry_at, error_code, outcome, result_reference, correlation_id, created_at, updated_at, completed_at FROM operations
+WHERE resource_kind = 'tunnel' AND resource_id = $1 AND account_id = $2 AND operation_type = 'tunnel.create'
+ORDER BY created_at DESC, id LIMIT 1
 `
 
 type GetPreviewLeaseCreateOperationV1Params struct {
-	AccountID  string
 	ResourceID sql.NullString
+	AccountID  string
 }
 
 func (q *Queries) GetPreviewLeaseCreateOperationV1(ctx context.Context, arg GetPreviewLeaseCreateOperationV1Params) (Operation, error) {
-	row := q.db.QueryRow(ctx, getPreviewLeaseCreateOperationV1, arg.AccountID, arg.ResourceID)
+	row := q.db.QueryRow(ctx, getPreviewLeaseCreateOperationV1, arg.ResourceID, arg.AccountID)
 	var i Operation
 	err := row.Scan(
 		&i.ID,
@@ -327,53 +267,9 @@ func (q *Queries) GetPreviewLeaseCreateOperationV1(ctx context.Context, arg GetP
 	return i, err
 }
 
-const getPreviewLeaseForReconciliationV1 = `-- name: GetPreviewLeaseForReconciliationV1 :one
-SELECT p.id, p.endpoint, p.account_id, p.actor_id, p.owner_machine_id, p.owner_session_id,
-       p.target_scheme, p.target_address, p.access_mode, p.lease_deadline, p.user_deadline,
-       p.allocation_state, p.edge_state, p.origin_state, p.terminal_state, p.created_at, p.ready_at,
-       p.last_renewed_at, p.stopped_at, p.generation, p.owner_last_seen_at,p.owner_session_kind,p.owner_team_id,p.host_header
-FROM preview_leases AS p
-WHERE p.id = $1
-`
-
-func (q *Queries) GetPreviewLeaseForReconciliationV1(ctx context.Context, id string) (PreviewLease, error) {
-	row := q.db.QueryRow(ctx, getPreviewLeaseForReconciliationV1, id)
-	var i PreviewLease
-	err := row.Scan(
-		&i.ID,
-		&i.Endpoint,
-		&i.AccountID,
-		&i.ActorID,
-		&i.OwnerMachineID,
-		&i.OwnerSessionID,
-		&i.TargetScheme,
-		&i.TargetAddress,
-		&i.AccessMode,
-		&i.LeaseDeadline,
-		&i.UserDeadline,
-		&i.AllocationState,
-		&i.EdgeState,
-		&i.OriginState,
-		&i.TerminalState,
-		&i.CreatedAt,
-		&i.ReadyAt,
-		&i.LastRenewedAt,
-		&i.StoppedAt,
-		&i.Generation,
-		&i.OwnerLastSeenAt,
-		&i.OwnerSessionKind,
-		&i.OwnerTeamID,
-		&i.HostHeader,
-	)
-	return i, err
-}
-
 const getPreviewLeaseV1 = `-- name: GetPreviewLeaseV1 :one
-SELECT p.id, p.endpoint, p.account_id, p.actor_id, p.owner_machine_id, p.owner_session_id,
-       p.target_scheme, p.target_address, p.access_mode, p.lease_deadline, p.user_deadline,
-       p.allocation_state, p.edge_state, p.origin_state, p.terminal_state, p.created_at, p.ready_at,
-       p.last_renewed_at, p.stopped_at, p.generation, p.owner_last_seen_at,p.owner_session_kind,p.owner_team_id,p.host_header
-FROM preview_leases AS p
+
+SELECT p.id, p.name, p.endpoint, p.account_id, p.owner_team_id, p.actor_id, p.owner_machine_id, p.owner_session_id, p.owner_session_kind, p.tunnel_route_id, p.target_scheme, p.target_address, p.host_header, p.access_mode, p.lease_deadline, p.user_deadline, p.last_renewed_at, p.allocation_state, p.edge_state, p.origin_state, p.ready_at, p.terminal_state, p.created_at, p.stopped_at, p.generation, p.converted FROM leased_tunnels AS p
 WHERE p.id = $1 AND p.account_id = $2
 `
 
@@ -382,49 +278,166 @@ type GetPreviewLeaseV1Params struct {
 	AccountID string
 }
 
-func (q *Queries) GetPreviewLeaseV1(ctx context.Context, arg GetPreviewLeaseV1Params) (PreviewLease, error) {
+// Temporary tunnels: a tunnel with a lease (tunnel_leases, migration 831), read as one row through leased_tunnels.
+// Every write takes the lease row before the tunnel row.
+func (q *Queries) GetPreviewLeaseV1(ctx context.Context, arg GetPreviewLeaseV1Params) (LeasedTunnel, error) {
 	row := q.db.QueryRow(ctx, getPreviewLeaseV1, arg.ID, arg.AccountID)
-	var i PreviewLease
+	var i LeasedTunnel
 	err := row.Scan(
 		&i.ID,
+		&i.Name,
 		&i.Endpoint,
 		&i.AccountID,
+		&i.OwnerTeamID,
 		&i.ActorID,
 		&i.OwnerMachineID,
 		&i.OwnerSessionID,
+		&i.OwnerSessionKind,
+		&i.TunnelRouteID,
 		&i.TargetScheme,
 		&i.TargetAddress,
+		&i.HostHeader,
 		&i.AccessMode,
 		&i.LeaseDeadline,
 		&i.UserDeadline,
+		&i.LastRenewedAt,
 		&i.AllocationState,
 		&i.EdgeState,
 		&i.OriginState,
+		&i.ReadyAt,
 		&i.TerminalState,
 		&i.CreatedAt,
-		&i.ReadyAt,
-		&i.LastRenewedAt,
 		&i.StoppedAt,
 		&i.Generation,
-		&i.OwnerLastSeenAt,
-		&i.OwnerSessionKind,
-		&i.OwnerTeamID,
-		&i.HostHeader,
+		&i.Converted,
 	)
 	return i, err
 }
 
+const listLapsedTunnelLeasesV1 = `-- name: ListLapsedTunnelLeasesV1 :many
+SELECT l.tunnel_id
+FROM tunnel_leases AS l JOIN tunnels AS t ON t.id = l.tunnel_id
+WHERE l.end_reason IS NULL AND l.converted_at IS NULL AND l.lease_deadline <= $1::timestamptz
+  -- A foreground tunnel lives as long as its command runs, however long the owner machine is offline or asleep: a lapsed
+  -- lease_deadline only ends it once its owner has been online for a grace and still did not renew. An end time ends any.
+  AND (t.expires_at <= $1::timestamptz OR NOT (l.owner_session_kind = 'foreground' OR (l.owner_session_kind = 'local_lease' AND t.expires_at IS NULL))
+    OR EXISTS (SELECT 1 FROM user_machines m WHERE m.id = l.owner_machine_id AND m.state = 'online' AND m.online
+      AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.updated_at <= $2::timestamptz))
+ORDER BY l.lease_deadline, l.tunnel_id
+LIMIT $3
+FOR UPDATE OF l SKIP LOCKED
+`
+
+type ListLapsedTunnelLeasesV1Params struct {
+	Now         time.Time
+	OwnerCutoff time.Time
+	RowLimit    int32
+}
+
+// lease_deadline is never later than the tunnel's own end time, so this finds both.
+func (q *Queries) ListLapsedTunnelLeasesV1(ctx context.Context, arg ListLapsedTunnelLeasesV1Params) ([]string, error) {
+	rows, err := q.db.Query(ctx, listLapsedTunnelLeasesV1, arg.Now, arg.OwnerCutoff, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var tunnel_id string
+		if err := rows.Scan(&tunnel_id); err != nil {
+			return nil, err
+		}
+		items = append(items, tunnel_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLostTunnelLeasesV1 = `-- name: ListLostTunnelLeasesV1 :many
+SELECT l.tunnel_id
+FROM tunnel_leases AS l JOIN tunnels AS t ON t.id = l.tunnel_id
+WHERE l.end_reason IS NULL AND l.converted_at IS NULL
+  AND ((l.lease_deadline > $1::timestamptz AND (
+      (l.owner_session_kind = 'lazy_runtime' AND l.last_renewed_at <= $2::timestamptz)
+      -- A foreground tunnel is kept while its owner machine is offline or asleep (the machine goes offline 90 s after its
+      -- last heartbeat, so the grace is the long one), and a machine that just woke has the owner cutoff to renew first.
+      -- It is lost only when its owner has been online and settled and the command still does not renew: the command died.
+      OR ((l.owner_session_kind = 'foreground' OR (l.owner_session_kind = 'local_lease' AND t.expires_at IS NULL)) AND l.last_renewed_at <= $3::timestamptz
+        AND EXISTS (SELECT 1 FROM user_machines m WHERE m.id = l.owner_machine_id AND m.state = 'online' AND m.online
+          AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.updated_at <= $2::timestamptz))
+      -- A background tunnel is owned by the host runtime, which may be restarting (an update); it keeps its address for a
+      -- longer grace so the runtime can resume it.
+      OR (l.owner_session_kind = 'local_lease' AND t.expires_at IS NOT NULL AND l.last_renewed_at <= $3::timestamptz)
+      OR (l.owner_session_kind = 'lazy_runtime' AND NOT EXISTS (
+        SELECT 1 FROM lazy_access_policies policy
+        JOIN lazy_runtime_owners runtime ON runtime.machine_id = policy.machine_id
+        JOIN user_machines machine ON machine.id = policy.machine_id
+        JOIN lazy_activations activation ON activation.policy_id = policy.id
+        JOIN tunnel_routes route ON route.id = 'rte_' || t.id || '_default'
+        WHERE 'https://' || policy.hostname = t.stable_endpoint
+          AND policy.account_id = t.account_id AND policy.machine_id = l.owner_machine_id
+          AND policy.target_scheme = route.origin_scheme AND policy.target_address = route.origin_address AND policy.access_mode = t.access_mode
+          AND activation.state IN ('running', 'ready')
+          AND (activation.tunnel_id IS NULL OR activation.tunnel_id = t.id)
+          AND policy.deleted_at IS NULL AND policy.expires_at > $1::timestamptz
+          AND policy.generation = activation.policy_generation
+          AND runtime.boot_id = activation.boot_id AND runtime.expires_at > $1::timestamptz
+          AND l.owner_session_id = activation.owner_session_id
+          AND runtime.account_id = policy.account_id
+          AND runtime.installation_generation = policy.installation_generation
+          AND machine.installation_generation = policy.installation_generation
+          AND machine.environment_id = policy.environment_id AND machine.seat_state = 'occupied' AND machine.state = 'online' AND machine.online
+          AND machine.user_id = policy.account_id AND machine.deleted_at IS NULL AND machine.revoked_at IS NULL
+      ))))
+    -- The owner machine was revoked or removed: nothing can renew the lease.
+    OR EXISTS (SELECT 1 FROM user_machines m WHERE m.id = l.owner_machine_id AND (m.revoked_at IS NOT NULL OR m.deleted_at IS NOT NULL)
+      AND (l.owner_session_kind = 'foreground' OR (l.owner_session_kind = 'local_lease' AND t.expires_at IS NULL))))
+ORDER BY l.last_renewed_at, l.tunnel_id
+LIMIT $4
+FOR UPDATE OF l SKIP LOCKED
+`
+
+type ListLostTunnelLeasesV1Params struct {
+	Now                   time.Time
+	OwnerCutoff           time.Time
+	BackgroundOwnerCutoff time.Time
+	RowLimit              int32
+}
+
+func (q *Queries) ListLostTunnelLeasesV1(ctx context.Context, arg ListLostTunnelLeasesV1Params) ([]string, error) {
+	rows, err := q.db.Query(ctx, listLostTunnelLeasesV1,
+		arg.Now,
+		arg.OwnerCutoff,
+		arg.BackgroundOwnerCutoff,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var tunnel_id string
+		if err := rows.Scan(&tunnel_id); err != nil {
+			return nil, err
+		}
+		items = append(items, tunnel_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPreviewLeasesV1 = `-- name: ListPreviewLeasesV1 :many
-SELECT c.id, c.endpoint, c.account_id, c.actor_id, c.owner_machine_id, c.owner_session_id,
-       c.target_scheme, c.target_address, c.access_mode, c.lease_deadline, c.user_deadline,
-       c.allocation_state, c.edge_state, c.origin_state, c.terminal_state, c.created_at, c.ready_at,
-       c.last_renewed_at, c.stopped_at, c.generation, c.owner_last_seen_at,c.owner_session_kind,c.owner_team_id,c.host_header
-FROM preview_leases AS c
-WHERE c.id IN (SELECT paperboat.manageable_preview_ids($1::text, $2::boolean, $3::text,
-  $4::text, $5::text, $6::text, $7::text,
+SELECT c.id, c.name, c.endpoint, c.account_id, c.owner_team_id, c.actor_id, c.owner_machine_id, c.owner_session_id, c.owner_session_kind, c.tunnel_route_id, c.target_scheme, c.target_address, c.host_header, c.access_mode, c.lease_deadline, c.user_deadline, c.last_renewed_at, c.allocation_state, c.edge_state, c.origin_state, c.ready_at, c.terminal_state, c.created_at, c.stopped_at, c.generation, c.converted FROM leased_tunnels AS c
+WHERE c.id IN (SELECT paperboat.listed_tunnel_ids($1::text, $2::boolean, $3::text,
+  $4::text, $5::text, 'temporary', $6::text, $7::text,
   $8::timestamptz, $9::text,
   CASE WHEN $10::text IS NULL THEN $11::integer END)) -- the page is cut after a token's scope
- AND ($10::text IS NULL OR paperboat.api_token_scope_sees_item($10::text, 'preview', c.id))
+ AND ($10::text IS NULL OR paperboat.api_token_scope_sees_item($10::text, 'tunnel', c.id))
 ORDER BY c.created_at DESC, c.id DESC
 LIMIT $11
 `
@@ -443,9 +456,9 @@ type ListPreviewLeasesV1Params struct {
 	RowLimit        int32
 }
 
-// One page of the previews the account may manage (manageable_preview_ids: each host check once per host, each
-// row decided only until the page is full, migration 176).
-func (q *Queries) ListPreviewLeasesV1(ctx context.Context, arg ListPreviewLeasesV1Params) ([]PreviewLease, error) {
+// One page of the temporary tunnels the account may manage, ended ones too when the state asks for them
+// (listed_tunnel_ids: each host check once per host, each row decided only until the page is full).
+func (q *Queries) ListPreviewLeasesV1(ctx context.Context, arg ListPreviewLeasesV1Params) ([]LeasedTunnel, error) {
 	rows, err := q.db.Query(ctx, listPreviewLeasesV1,
 		arg.AccountID,
 		arg.WorkspaceSet,
@@ -463,34 +476,36 @@ func (q *Queries) ListPreviewLeasesV1(ctx context.Context, arg ListPreviewLeases
 		return nil, err
 	}
 	defer rows.Close()
-	var items []PreviewLease
+	var items []LeasedTunnel
 	for rows.Next() {
-		var i PreviewLease
+		var i LeasedTunnel
 		if err := rows.Scan(
 			&i.ID,
+			&i.Name,
 			&i.Endpoint,
 			&i.AccountID,
+			&i.OwnerTeamID,
 			&i.ActorID,
 			&i.OwnerMachineID,
 			&i.OwnerSessionID,
+			&i.OwnerSessionKind,
+			&i.TunnelRouteID,
 			&i.TargetScheme,
 			&i.TargetAddress,
+			&i.HostHeader,
 			&i.AccessMode,
 			&i.LeaseDeadline,
 			&i.UserDeadline,
+			&i.LastRenewedAt,
 			&i.AllocationState,
 			&i.EdgeState,
 			&i.OriginState,
+			&i.ReadyAt,
 			&i.TerminalState,
 			&i.CreatedAt,
-			&i.ReadyAt,
-			&i.LastRenewedAt,
 			&i.StoppedAt,
 			&i.Generation,
-			&i.OwnerLastSeenAt,
-			&i.OwnerSessionKind,
-			&i.OwnerTeamID,
-			&i.HostHeader,
+			&i.Converted,
 		); err != nil {
 			return nil, err
 		}
@@ -502,93 +517,15 @@ func (q *Queries) ListPreviewLeasesV1(ctx context.Context, arg ListPreviewLeases
 	return items, nil
 }
 
-const markLostPreviewLeasesV1 = `-- name: MarkLostPreviewLeasesV1 :many
-WITH candidates AS (
-  SELECT source.id
-  FROM preview_leases AS source
-  WHERE source.terminal_state = 'active'
-    AND ((source.lease_deadline > $1 AND (
-      (source.owner_last_seen_at <= $2
-        AND NOT (source.owner_session_kind='local_lease' AND source.user_deadline IS NOT NULL) AND NOT (source.owner_session_kind='foreground' OR (source.owner_session_kind='local_lease' AND source.user_deadline IS NULL)))
-      -- A foreground preview is kept while its owner machine is offline or asleep (the machine goes
-      -- offline 90 s after its last heartbeat, so the grace is the long one), and a machine that just
-      -- woke has the owner cutoff to renew first. It is lost only when its owner has been online and
-      -- settled and the command still does not renew: the command died.
-      OR ((source.owner_session_kind='foreground' OR (source.owner_session_kind='local_lease' AND source.user_deadline IS NULL)) AND source.owner_last_seen_at <= $3
-        AND EXISTS (SELECT 1 FROM user_machines m WHERE m.id=source.owner_machine_id AND m.state='online' AND m.online
-      AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.updated_at <= $2))
-      -- A background preview is owned by the host runtime, which may be restarting (an update);
-      -- it keeps its URL for a longer grace so the runtime can resume it.
-      OR (source.owner_last_seen_at <= $3
-        AND source.owner_session_kind='local_lease' AND source.user_deadline IS NOT NULL)
-      OR (source.owner_session_kind='lazy_runtime' AND NOT EXISTS (
-        SELECT 1 FROM lazy_access_policies policy
-        JOIN lazy_runtime_owners runtime ON runtime.machine_id=policy.machine_id
-        JOIN user_machines machine ON machine.id=policy.machine_id
-        JOIN lazy_activations activation ON activation.policy_id=policy.id
-        WHERE 'https://'||policy.hostname=source.endpoint
-          AND policy.account_id=source.account_id AND policy.machine_id=source.owner_machine_id
-          AND policy.target_scheme=source.target_scheme AND policy.target_address=source.target_address AND policy.access_mode=source.access_mode
-          AND activation.state IN ('running','ready')
-          AND (activation.preview_id IS NULL OR activation.preview_id=source.id)
-          AND policy.deleted_at IS NULL AND policy.expires_at>$1
-          AND policy.generation=activation.policy_generation
-          AND runtime.boot_id=activation.boot_id AND runtime.expires_at>$1
-          AND source.owner_session_id=activation.owner_session_id
-          AND runtime.account_id=policy.account_id
-          AND runtime.installation_generation=policy.installation_generation
-          AND machine.installation_generation=policy.installation_generation
-          AND machine.environment_id=policy.environment_id AND machine.seat_state = 'occupied' AND machine.state='online' AND machine.online
-          AND machine.user_id=policy.account_id AND machine.deleted_at IS NULL AND machine.revoked_at IS NULL
-      ))))
-      -- The owner machine was revoked or removed: nothing can renew the lease.
-      OR ((source.owner_session_kind='foreground' OR (source.owner_session_kind='local_lease' AND source.user_deadline IS NULL)) AND EXISTS (SELECT 1 FROM user_machines m WHERE m.id=source.owner_machine_id
-        AND (m.revoked_at IS NOT NULL OR m.deleted_at IS NOT NULL))))
-  ORDER BY source.owner_last_seen_at, source.id
-  LIMIT $4
-  FOR UPDATE OF source SKIP LOCKED
-)
-UPDATE preview_leases AS p
-SET allocation_state = 'released',
-    edge_state = 'released',
-    terminal_state = 'owner_lost',
-    generation = generation + 1,
-    stopped_at = $1
-FROM candidates
-WHERE p.id = candidates.id
-RETURNING p.id
+const lockTunnelLeaseV1 = `-- name: LockTunnelLeaseV1 :one
+SELECT tunnel_id FROM tunnel_leases WHERE tunnel_id = $1 FOR UPDATE
 `
 
-type MarkLostPreviewLeasesV1Params struct {
-	Now                   sql.NullTime
-	OwnerCutoff           time.Time
-	BackgroundOwnerCutoff time.Time
-	RowLimit              int32
-}
-
-func (q *Queries) MarkLostPreviewLeasesV1(ctx context.Context, arg MarkLostPreviewLeasesV1Params) ([]string, error) {
-	rows, err := q.db.Query(ctx, markLostPreviewLeasesV1,
-		arg.Now,
-		arg.OwnerCutoff,
-		arg.BackgroundOwnerCutoff,
-		arg.RowLimit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+func (q *Queries) LockTunnelLeaseV1(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, lockTunnelLeaseV1, id)
+	var tunnel_id string
+	err := row.Scan(&tunnel_id)
+	return tunnel_id, err
 }
 
 const markPreviewLeaseCreateOperationUncertainV1 = `-- name: MarkPreviewLeaseCreateOperationUncertainV1 :one
@@ -597,16 +534,12 @@ SET phase = 'dispatch', state = 'uncertain', progress = 60,
     retrying = true, error_code = $1, outcome = 'uncertain',
     updated_at = $2, completed_at = NULL
 WHERE operation.id = (
-	SELECT create_operation.operation_id
-	FROM preview_lease_create_operations AS create_operation
-	JOIN operations AS candidate
-	  ON candidate.id = create_operation.operation_id
-	 AND candidate.account_id = create_operation.account_id
+	SELECT candidate.id FROM operations AS candidate
 	WHERE candidate.account_id = $3
-	  AND create_operation.preview_id = $4
-	  AND candidate.resource_kind = 'preview_lease'
+	  AND candidate.resource_kind = 'tunnel'
 	  AND candidate.resource_id = $4
-	  AND candidate.operation_type = 'preview.create'
+	  AND candidate.operation_type = 'tunnel.create'
+	ORDER BY candidate.created_at DESC, candidate.id LIMIT 1
 )
 AND operation.account_id = $3
 AND operation.state IN ('pending','running','uncertain')
@@ -619,7 +552,7 @@ type MarkPreviewLeaseCreateOperationUncertainV1Params struct {
 	ErrorCode  sql.NullString
 	UpdatedAt  time.Time
 	AccountID  string
-	ResourceID string
+	ResourceID sql.NullString
 }
 
 // A dispatch timeout or connection loss is not proof that the host did not
@@ -658,129 +591,74 @@ func (q *Queries) MarkPreviewLeaseCreateOperationUncertainV1(ctx context.Context
 	return i, err
 }
 
-const markPreviewLeaseReadyV1 = `-- name: MarkPreviewLeaseReadyV1 :exec
-UPDATE preview_leases
-SET allocation_state = $1,
-    edge_state = $2,
-    origin_state = $3,
-    terminal_state = CASE
-      WHEN $1 = 'failed' THEN 'failed'
-      ELSE terminal_state
-    END,
-    stopped_at = CASE
-      WHEN $1 = 'failed' THEN COALESCE(stopped_at, $4)
-      ELSE stopped_at
-    END,
-    ready_at = CASE
-      WHEN $1 = 'ready'
-       AND $2 = 'ready'
-       AND $3 = 'ready'
-      THEN COALESCE(ready_at, $4)
-      ELSE ready_at
-    END
-WHERE id = $5
-  AND account_id = $6
-  AND terminal_state = 'active'
+const observeTunnelLeaseV1 = `-- name: ObserveTunnelLeaseV1 :execrows
+WITH observed AS (
+  UPDATE tunnel_leases
+  SET allocation_state = $2::text, edge_state = $3::text, origin_state = $4::text,
+      ready_at = CASE WHEN $2::text = 'ready' AND $3::text = 'ready' AND $4::text = 'ready'
+        THEN COALESCE(ready_at, $5::timestamptz) ELSE ready_at END
+  WHERE tunnel_id = $6 AND end_reason IS NULL
+  RETURNING tunnel_id, converted_at
+)
+UPDATE tunnels t SET generation = t.generation + CASE WHEN observed.converted_at IS NULL THEN 1 ELSE 0 END
+FROM observed WHERE t.id = observed.tunnel_id AND t.generation = $1
 `
 
-type MarkPreviewLeaseReadyV1Params struct {
-	AllocationState string
-	EdgeState       string
-	OriginState     string
-	Now             sql.NullTime
-	ID              string
-	AccountID       string
+type ObserveTunnelLeaseV1Params struct {
+	ExpectedGeneration int64
+	AllocationState    string
+	EdgeState          string
+	OriginState        string
+	Now                time.Time
+	ID                 string
 }
 
-func (q *Queries) MarkPreviewLeaseReadyV1(ctx context.Context, arg MarkPreviewLeaseReadyV1Params) error {
-	_, err := q.db.Exec(ctx, markPreviewLeaseReadyV1,
+// What the owner machine reports about the running tunnel. It moves the generation, except next to a lasting route:
+// there the generation is the tunnel's configuration, and a change of it ends the temporary route.
+func (q *Queries) ObserveTunnelLeaseV1(ctx context.Context, arg ObserveTunnelLeaseV1Params) (int64, error) {
+	result, err := q.db.Exec(ctx, observeTunnelLeaseV1,
+		arg.ExpectedGeneration,
 		arg.AllocationState,
 		arg.EdgeState,
 		arg.OriginState,
 		arg.Now,
 		arg.ID,
-		arg.AccountID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const renewPreviewLeaseV1 = `-- name: RenewPreviewLeaseV1 :exec
-UPDATE preview_leases
-SET lease_deadline = $1,
-    last_renewed_at = $2
-WHERE id = $3
-  AND account_id = $4
-  AND terminal_state = 'active'
-  AND (user_deadline IS NULL OR $1 <= user_deadline)
+const renewPreviewLeaseV1 = `-- name: RenewPreviewLeaseV1 :execrows
+UPDATE tunnel_leases
+SET lease_deadline = $1, last_renewed_at = $2
+WHERE tunnel_id = $3
+  AND owner_machine_id = $4
+  AND owner_session_id = $5
+  AND end_reason IS NULL
 `
 
 type RenewPreviewLeaseV1Params struct {
-	LeaseDeadline time.Time
-	Now           time.Time
-	ID            string
-	AccountID     string
+	LeaseDeadline  time.Time
+	Now            time.Time
+	ID             string
+	OwnerMachineID string
+	OwnerSessionID string
 }
 
-func (q *Queries) RenewPreviewLeaseV1(ctx context.Context, arg RenewPreviewLeaseV1Params) error {
-	_, err := q.db.Exec(ctx, renewPreviewLeaseV1,
+// The owner's session is what authorizes a renewal. It changes nothing a reader sees, so it moves no generation, and
+// repeating it is harmless.
+func (q *Queries) RenewPreviewLeaseV1(ctx context.Context, arg RenewPreviewLeaseV1Params) (int64, error) {
+	result, err := q.db.Exec(ctx, renewPreviewLeaseV1,
 		arg.LeaseDeadline,
 		arg.Now,
 		arg.ID,
-		arg.AccountID,
+		arg.OwnerMachineID,
+		arg.OwnerSessionID,
 	)
-	return err
-}
-
-const stopPreviewLeaseV1 = `-- name: StopPreviewLeaseV1 :exec
-UPDATE preview_leases
-SET allocation_state = 'released',
-    edge_state = 'released',
-    terminal_state = CASE
-      WHEN LEAST(lease_deadline, COALESCE(user_deadline, lease_deadline)) <= $1
-      THEN 'expired'
-      ELSE 'stopped'
-    END,
-    stopped_at = $1
-WHERE id = $2
-  AND account_id = $3
-  AND terminal_state = 'active'
-`
-
-type StopPreviewLeaseV1Params struct {
-	Now       sql.NullTime
-	ID        string
-	AccountID string
-}
-
-func (q *Queries) StopPreviewLeaseV1(ctx context.Context, arg StopPreviewLeaseV1Params) error {
-	_, err := q.db.Exec(ctx, stopPreviewLeaseV1, arg.Now, arg.ID, arg.AccountID)
-	return err
-}
-
-const verifyPreviewLeaseOwnerV1 = `-- name: VerifyPreviewLeaseOwnerV1 :one
-
-SELECT owned.id
-FROM user_machines AS owned
-WHERE owned.id = $1
-  AND owned.user_id = $2
-  AND owned.state = 'online'
-  AND owned.online
-  AND owned.deleted_at IS NULL
-  AND owned.revoked_at IS NULL
-LIMIT 1
-`
-
-type VerifyPreviewLeaseOwnerV1Params struct {
-	OwnerMachineID string
-	AccountID      string
-}
-
-// Preview leases are foreground/session-owned resources. Keep their persistence
-// separate from durable tunnel queries so lease cleanup can be reconciled without
-// changing tunnel identity, routes, or domains.
-func (q *Queries) VerifyPreviewLeaseOwnerV1(ctx context.Context, arg VerifyPreviewLeaseOwnerV1Params) (string, error) {
-	row := q.db.QueryRow(ctx, verifyPreviewLeaseOwnerV1, arg.OwnerMachineID, arg.AccountID)
-	var id string
-	err := row.Scan(&id)
-	return id, err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

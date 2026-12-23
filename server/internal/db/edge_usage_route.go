@@ -4,17 +4,17 @@ import "context"
 
 // EdgeHoldsUsageRoute reports whether an edge node serves the route an independent operator's
 // usage report names, at the revision and environment of the ingress decision the edge metered
-// it under. A route is held through a preview route, a runtime carrier
+// it under. A route is held through a leased tunnel route, a runtime carrier
 // attachment, or an engine tunnel's endpoint_edge_assignments, whose ingress
 // decision carries the tunnel route generation and the agent machine's environment. One owner
 // for the question, used by the usage endpoint and tested against each path's fixtures.
 func (d *DB) EdgeHoldsUsageRoute(ctx context.Context, node, route string, revision int64, environment string) (bool, error) {
 	var held bool
 	err := d.SQL().QueryRowContext(ctx, `SELECT EXISTS (
- SELECT 1 FROM paperboat.preview_routes a
+ SELECT 1 FROM paperboat.leased_tunnel_routes a
  JOIN paperboat.user_machines m ON m.id=a.owner_machine_id
  WHERE a.edge_node_id=$1 AND a.route_id=$2 AND a.route_generation=$3 AND m.environment_id=$4
- AND paperboat.node_preview_eligible(a.edge_node_id,a.account_id,a.preview_id)
+ AND paperboat.node_route_eligible(a.edge_node_id,a.account_id,'rte_'||a.tunnel_id||'_default')
  UNION ALL
  SELECT 1 FROM paperboat.runtime_carrier_attachments attachment
  JOIN paperboat.control_routes r ON r.id=attachment.route_id

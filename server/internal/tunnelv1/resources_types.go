@@ -36,13 +36,6 @@ type ResourceAPI interface {
 	DeleteDomain(context.Context, previewtunnelapi.RequestContext, string, string, ResourceMutationInput) (DomainMutationResult, error)
 
 	ListTunnelLogs(context.Context, previewtunnelapi.RequestContext, string, string, int) (LogPage, error)
-	ListPreviewLogs(context.Context, previewtunnelapi.RequestContext, string, string, int) (LogPage, error)
-}
-
-// PreviewLogAPI is kept independent from the lifecycle PreviewTunnelAPI so a
-// browser cannot accidentally gain access to enrollment or write-only data.
-type PreviewLogAPI interface {
-	ListPreviewLogs(context.Context, previewtunnelapi.RequestContext, string, string, int) (LogPage, error)
 }
 
 type ResourceMutationInput struct {
@@ -182,7 +175,6 @@ type ResourceRepository interface {
 	CreateResourceDomain(context.Context, DomainRecord) (ResourceMutationRecord, error)
 	DeleteResourceDomain(context.Context, DomainRecord) (ResourceMutationRecord, error)
 	ListResourceTunnelLogs(context.Context, string, string, int64, int) ([]dbsqlc.ListTunnelLogsV1Row, error)
-	ListResourcePreviewLogs(context.Context, string, string, int64, int) ([]dbsqlc.TunnelLogEntry, error)
 }
 
 type RouteRecord struct {

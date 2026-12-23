@@ -17,7 +17,7 @@ import (
 )
 
 /*
- * Access keys: a script, app or webhook sender uses a web tunnel or preview that is not open to anyone with one, without a
+ * Access keys: a script, app or webhook sender uses a web tunnel that is not open to anyone with one, without a
  * sign-in. A key belongs to its link, lasts until it is deleted, and works only while the person who made it may still
  * manage the link: that is checked on every use, so there is nothing to revoke when they leave a team. Only its hash is
  * stored. The edge never uses one for a page load.
@@ -53,17 +53,15 @@ type CreatedAccessKey struct {
 	Secret string `json:"secret"`
 }
 
-// keyedLink reads a live web tunnel or preview that may have keys, for an actor who may change who can open it.
+// keyedLink reads a live web tunnel that may have keys, for an actor who may change who can open it.
 func keyedLink(ctx context.Context, tx *db.Tx, actor, kind, id string, now time.Time) (authority, error) {
 	a := authority{kind: kind, id: id}
 	var query string
 	switch kind {
 	case "tunnel":
 		query = `SELECT account_id,created_by_host_id,coalesce(owner_team_id,'') FROM tunnels t WHERE id=$1 AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at>$2)
- AND EXISTS(SELECT 1 FROM tunnel_routes r WHERE r.tunnel_id=t.id AND r.protocol='http' AND r.deleted_at IS NULL)`
-	case "preview":
-		query = `SELECT account_id,owner_machine_id,coalesce(owner_team_id,'') FROM preview_leases p WHERE id=$1 AND terminal_state='active' AND (user_deadline IS NULL OR user_deadline>$2)
- AND target_scheme<>'tcp' AND owner_session_kind<>'lazy_runtime' AND NOT EXISTS(SELECT 1 FROM preview_handovers h WHERE h.preview_id=p.id)`
+ AND EXISTS(SELECT 1 FROM tunnel_routes r WHERE r.tunnel_id=t.id AND r.protocol='http' AND r.deleted_at IS NULL)
+ AND NOT EXISTS(SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id=t.id AND l.owner_session_kind='lazy_runtime')`
 	default:
 		return a, ErrInvalid
 	}
@@ -190,11 +188,7 @@ func (s *Service) DeleteAccessKey(ctx context.Context, actor, kind, id, key stri
 }
 
 func (s *Service) auditAccessKey(ctx context.Context, tx *db.Tx, event, actor, kind, id, key, name string) error {
-	resource := kind
-	if kind == "preview" {
-		resource = "preview_lease"
-	}
-	return audit.NewWriter(s.db).WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: event, ResourceType: resource, ResourceID: id,
+	return audit.NewWriter(s.db).WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: event, ResourceType: kind, ResourceID: id,
 		Metadata: map[string]any{"access_key_id": key, "access_key_name": name}})
 }
 
@@ -216,41 +210,36 @@ func (s *Service) authorizeAccessKey(ctx context.Context, host, kind, id, route,
 	if err != nil {
 		return Authorization{}, ErrInvalid
 	}
-	if kind != "tunnel" && kind != "preview" || id == "" || route == "" {
+	if kind != "tunnel" || id == "" || route == "" {
 		return Authorization{}, ErrNotAuthorized
 	}
 	now := s.now()
 	var out Authorization
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var grant, creator string
-		// The keys of a preview made permanent belong to its tunnel, while an edge may still serve the preview.
-		if err := tx.QueryRow(ctx, `SELECT id,created_by FROM access_keys WHERE `+predicate+` AND (resource_kind=$2 AND resource_id=$3
- OR $2='preview' AND resource_kind='tunnel' AND resource_id=(SELECT tunnel_id FROM preview_handovers WHERE preview_id=$3))`, key, kind, id).Scan(&grant, &creator); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT id,created_by FROM access_keys WHERE `+predicate+` AND resource_kind=$2 AND resource_id=$3`, key, kind, id).Scan(&grant, &creator); err != nil {
 			return mapMissing(err)
 		}
-		a, err := resolveResource(ctx, tx, host, kind, id, route, now)
+		a, err := resolveResource(ctx, tx, host, kind, id, tunnelRoute(id, route), now)
 		if err != nil {
 			return err
 		}
 		if a, err = applyKeyCreator(ctx, tx, a, creator); err != nil {
 			return err
 		}
-		a.policyGeneration = a.generation
-		if kind == "tunnel" {
-			var mode string
-			if err := tx.QueryRow(ctx, `SELECT effective_access_mode,viewer_policy_generation FROM current_tunnel_route_viewer_policy WHERE route_id=$1`, a.route).Scan(&mode, &a.policyGeneration); err != nil {
-				return mapMissing(err)
-			}
-			if !a.gated {
-				a.mode = mode
-			}
+		var mode string
+		if err := tx.QueryRow(ctx, `SELECT effective_access_mode,viewer_policy_generation FROM current_tunnel_route_viewer_policy WHERE route_id=$1`, a.route).Scan(&mode, &a.policyGeneration); err != nil {
+			return mapMissing(err)
+		}
+		if !a.gated {
+			a.mode = mode
 		}
 		if a.mode == "public" { // open to anyone: the edge asks nobody
 			return ErrNotAuthorized
 		}
 		// A team link's decision names a membership; a key made by the link's owner has none.
 		membership := max(int64(a.td.MembershipGeneration), 1)
-		out = Authorization{AccountID: creator, OwnerAccountID: a.owner, ResourceKind: kind, ResourceID: id, ResourceGeneration: a.generation, RouteID: a.route, RouteGeneration: a.routeGeneration,
+		out = Authorization{AccountID: creator, OwnerAccountID: a.owner, ResourceKind: kind, ResourceID: id, ResourceGeneration: a.generation, RouteID: route, RouteGeneration: a.routeGeneration,
 			ViewerPolicyGeneration: a.policyGeneration, Hostname: host, AccessMode: a.mode, GrantID: grant, TeamID: a.team, TeamGeneration: int64(a.td.TeamGeneration),
 			MembershipGeneration: membership, BindingGeneration: int64(a.td.BindingGeneration), GrantGeneration: int64(a.td.GrantGeneration),
 			IssuedAt: now, ExpiresAt: minTime(now.Add(decisionTTL), a.expires), SessionExpiresAt: a.sessionCap, NavigationGated: a.gated, AccessKey: true}

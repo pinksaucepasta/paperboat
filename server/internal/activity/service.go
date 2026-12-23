@@ -255,8 +255,6 @@ func view(e audit.Row, ws string) Event {
 	switch event.Target.Kind {
 	case "user_machine", "machine_access":
 		event.Target.Kind = "machine"
-	case "preview_lease":
-		event.Target.Kind = "preview"
 	}
 	if e.MachineID != "" {
 		event.Machine = &Machine{ID: e.MachineID, Name: e.MachineName}

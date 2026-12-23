@@ -2,34 +2,34 @@
 WITH private_routes AS (
   SELECT a.account_id,
          'preview'::text AS resource_kind,
-         a.preview_id AS resource_id,
+         a.tunnel_id AS resource_id,
          ''::text AS tunnel_name,
          ''::text AS route_name,
-         a.operation_id,
+         a.route_id AS operation_id,
          ''::text AS connector_id,
          a.connector_session_id AS carrier_session_id,
          a.route_id,
          a.route_generation,
-         a.lease_generation AS session_generation,
+         1::bigint AS session_generation,
          a.process_generation,
          a.config_generation,
-         a.lease_generation AS assignment_generation,
+         1::bigint AS assignment_generation,
          a.edge_node_id,
          a.edge_process_epoch,
          'http'::text AS protocol,
          regexp_replace(p.endpoint, '^https://', '') AS hostname,
          a.edge_endpoints,
          a.expires_at,
-         a.tunnel_id,
+         a.carrier_tunnel_id AS tunnel_id,
 	         a.connector_id AS carrier_connector_id,
-	         a.operation_id AS assignment_id,
+	         a.route_id AS assignment_id,
 	         a.config_content_hash,
 	         'exact'::text AS match_type,
 	         ''::text AS wildcard_suffix
 	         ,a.edge_carrier_server_spki_sha256
 	         ,a.edge_carrier_server_certificate_chain_pem
-  FROM preview_routes AS a
-  JOIN preview_leases AS p ON p.id = a.preview_id AND p.account_id = a.account_id
+  FROM leased_tunnel_routes AS a
+  JOIN leased_tunnels AS p ON p.id = a.tunnel_id AND p.account_id = a.account_id
   JOIN control_tunnel_nodes AS n ON n.id = a.edge_node_id AND n.process_epoch = a.edge_process_epoch
   WHERE a.account_id = sqlc.arg(account_id)
     AND p.access_mode = 'private'
@@ -96,19 +96,19 @@ ORDER BY routes.resource_kind, routes.resource_id, routes.route_id;
 
 -- name: ListPrivateAccessCarrierAdmissionsForEdgeV1 :many
 WITH private_routes AS (
-  SELECT a.account_id, 'preview'::text AS resource_kind, a.preview_id AS resource_id,
+  SELECT a.account_id, 'preview'::text AS resource_kind, a.tunnel_id AS resource_id,
          ''::text AS tunnel_name, ''::text AS route_name,
-         a.operation_id, ''::text AS connector_id, a.connector_session_id AS carrier_session_id,
-         a.route_id, a.route_generation, a.lease_generation AS session_generation,
-         a.process_generation, a.config_generation, a.lease_generation AS assignment_generation,
+         a.route_id AS operation_id, ''::text AS connector_id, a.connector_session_id AS carrier_session_id,
+         a.route_id, a.route_generation, 1::bigint AS session_generation,
+         a.process_generation, a.config_generation, 1::bigint AS assignment_generation,
          a.edge_node_id, a.edge_process_epoch, 'http'::text AS protocol, regexp_replace(p.endpoint, '^https://', '') AS hostname,
-	         a.edge_endpoints, a.expires_at, a.tunnel_id, a.connector_id AS carrier_connector_id,
-	         a.operation_id AS assignment_id, a.config_content_hash,
+	         a.edge_endpoints, a.expires_at, a.carrier_tunnel_id AS tunnel_id, a.connector_id AS carrier_connector_id,
+	         a.route_id AS assignment_id, a.config_content_hash,
 	         'exact'::text AS match_type, ''::text AS wildcard_suffix
 	         ,a.edge_carrier_server_spki_sha256
 	         ,a.edge_carrier_server_certificate_chain_pem
-  FROM preview_routes AS a
-  JOIN preview_leases AS p ON p.id = a.preview_id AND p.account_id = a.account_id
+  FROM leased_tunnel_routes AS a
+  JOIN leased_tunnels AS p ON p.id = a.tunnel_id AND p.account_id = a.account_id
   JOIN control_tunnel_nodes AS n ON n.id = a.edge_node_id AND n.process_epoch = a.edge_process_epoch
   WHERE a.edge_node_id = sqlc.arg(edge_node_id) AND a.edge_process_epoch = sqlc.arg(edge_process_epoch)
     AND p.access_mode = 'private' AND p.terminal_state = 'active' AND p.lease_deadline > sqlc.arg(now)

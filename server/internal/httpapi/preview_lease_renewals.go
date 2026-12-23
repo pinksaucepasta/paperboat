@@ -22,8 +22,6 @@ const previewLeaseRenewalWorkers = 8
 
 type previewLeaseRenewalItem struct {
 	PreviewID      string `json:"preview_id"`
-	ETag           string `json:"etag"`
-	IdempotencyKey string `json:"idempotency_key"`
 	OwnerSessionID string `json:"owner_session_id"`
 }
 
@@ -36,8 +34,7 @@ type previewLeaseRenewalResult struct {
 }
 
 // previewLeaseRenewBatch renews many leases owned by one authenticated machine. Each item is
-// exactly one single-lease renewal (own ETag precondition, own idempotency key, same request
-// hash), so one stale lease never fails the others.
+// exactly one single-lease renewal, so one stale lease never fails the others.
 func previewLeaseRenewBatch(service PreviewLeaseAPI, machineIdentities ...machineRequestVerifier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		batchKey, err := previewtunnelapi.ParseIdempotencyKey(r.Header)
@@ -113,28 +110,7 @@ func renewPreviewLeaseItem(r *http.Request, service PreviewLeaseAPI, requestCont
 		_ = json.Unmarshal(rec.body.Bytes(), &envelope)
 		return previewLeaseRenewalResult{PreviewID: item.PreviewID, Status: rec.status, Error: envelope.Error}
 	}
-	generation, err := previewtunnelapi.ParseIfMatch(http.Header{previewtunnelapi.IfMatchHeader: {item.ETag}}, "preview_lease", item.PreviewID)
-	if err != nil {
-		return fail(err)
-	}
-	key, err := previewtunnelapi.ParseIdempotencyKey(http.Header{previewtunnelapi.IdempotencyHeader: {item.IdempotencyKey}})
-	if err != nil {
-		return fail(err)
-	}
-	// The single endpoint hashes the body {"owner_session_id":...}; keep item records interchangeable.
-	itemBody, err := json.Marshal(struct {
-		OwnerSessionID string `json:"owner_session_id"`
-	}{item.OwnerSessionID})
-	if err != nil {
-		return fail(err)
-	}
-	hash, err := previewtunnelapi.RequestHash(itemBody)
-	if err != nil {
-		return fail(fmt.Errorf("%w: request JSON is invalid", previewv1.ErrInvalidInput))
-	}
-	result, err := service.Renew(r.Context(), requestContext, item.PreviewID, previewv1.MutationRequest{
-		ExpectedGeneration: generation, OwnerSessionID: item.OwnerSessionID, IdempotencyKey: key, RequestHash: hash,
-	})
+	result, err := service.Renew(r.Context(), requestContext, item.PreviewID, item.OwnerSessionID)
 	if err != nil {
 		return fail(err)
 	}

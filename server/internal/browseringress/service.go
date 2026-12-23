@@ -48,42 +48,47 @@ func (s *Service) Resolve(ctx context.Context, a browseraccess.Authorization, no
 	if a.ResourceKind == "lazy_policy" {
 		policyGeneration = a.ResourceGeneration
 		var expiry time.Time
-		var preview, route string
+		var tunnel, route string
 		var routeGeneration int64
-		err = s.DB.Pool().QueryRow(ctx, browseraccess.LazyPreviewSQL, a.ResourceID, a.ResourceGeneration, "", "", a.IssuedAt).Scan(&preview, &route, &routeGeneration, &expiry)
+		err = s.DB.Pool().QueryRow(ctx, browseraccess.LazyTunnelSQL, a.ResourceID, a.ResourceGeneration, "", "", a.IssuedAt).Scan(&tunnel, &route, &routeGeneration, &expiry)
 		if err != nil {
 			if err == pgx.ErrNoRows {
 				return d, wire.ErrIngressDenied
 			}
 			return d, err
 		}
-		a.ResourceKind, a.ResourceID, a.RouteID = "preview", preview, route
-		a.ResourceGeneration, a.RouteGeneration = routeGeneration, routeGeneration
+		a.ResourceKind, a.ResourceID, a.RouteID = "tunnel", tunnel, route
 		if expiry.Before(a.ExpiresAt) {
 			a.ExpiresAt = expiry
 		}
 	}
-	if a.ResourceKind == "tunnel" {
+	if a.ResourceKind != "tunnel" {
+		return d, refused(ctx, a, "resource_kind")
+	}
+	source := ingressprojection.SQLIngressSource{DB: s.DB}
+	leased := a.RouteID == a.ResourceID // the route of a temporary tunnel
+	viewerRules := policyGeneration == 0
+	if viewerRules {
 		if a.ViewerPolicyGeneration < 1 {
 			return d, refused(ctx, a, "viewer_policy_missing")
 		}
 		policyGeneration = a.ViewerPolicyGeneration
-		source := ingressprojection.SQLIngressSource{DB: s.DB}
-		if a.NavigationGated {
-			// Free plan: the route is public at the edge; this sign-in or key only lets the request through its gate. The
-			// public projection keeps its entitlement check but records no public accounting binding here (ReadOnly):
-			// this decision's own grant binding is recorded below (recordUsage). Without it the projection asked an
-			// accounting authority it has no quota checker for, and every owner sign-in on a Free tunnel answered 503
-			// (2026-11-30, support_7dd7f9b5…).
-			source.ReadOnly = true
-			d, err = source.NavigationGatedRoute(ctx, node, epoch, a.RouteID, a.Hostname)
-		} else {
-			d, err = source.RestrictedRoute(ctx, node, epoch, a.AccessMode, a.RouteID, a.Hostname)
-		}
-	} else if a.ResourceKind == "preview" {
-		d, err = s.preview(ctx, a, node, epoch)
-	} else {
-		return d, refused(ctx, a, "resource_kind")
+	}
+	switch {
+	case leased && a.NavigationGated:
+		d, err = source.Lease(ctx, node, epoch, "public", a.ResourceID, a.Hostname)
+	case leased:
+		d, err = source.Lease(ctx, node, epoch, a.AccessMode, a.ResourceID, a.Hostname)
+	case a.NavigationGated:
+		// Free plan: the route is public at the edge; this sign-in or key only lets the request through its gate. The
+		// public projection keeps its entitlement check but records no public accounting binding here (ReadOnly):
+		// this decision's own grant binding is recorded below (recordUsage). Without it the projection asked an
+		// accounting authority it has no quota checker for, and every owner sign-in on a Free tunnel answered 503
+		// (2026-11-30, support_7dd7f9b5…).
+		source.ReadOnly = true
+		d, err = source.NavigationGatedRoute(ctx, node, epoch, a.RouteID, a.Hostname)
+	default:
+		d, err = source.RestrictedRoute(ctx, node, epoch, a.AccessMode, a.RouteID, a.Hostname)
 	}
 	if err != nil {
 		if err == pgx.ErrNoRows || err == wire.ErrIngressDenied {
@@ -92,24 +97,22 @@ func (s *Service) Resolve(ctx context.Context, a browseraccess.Authorization, no
 		}
 		return d, failed(ctx, a, "edge_decision", err)
 	}
-	if a.ResourceKind == "tunnel" && d.PolicyGeneration != uint64(a.ViewerPolicyGeneration) {
+	if viewerRules && d.PolicyGeneration != uint64(a.ViewerPolicyGeneration) {
 		return wire.IngressDecision{}, refused(ctx, a, "viewer_policy_generation")
 	}
 	b := &d.Binding
 	switch {
 	case b.AccountID != a.OwnerAccountID:
 		return wire.IngressDecision{}, refused(ctx, a, "owner")
-	case b.ResourceGeneration != uint64(a.ResourceGeneration):
+	case !leased && b.ResourceGeneration != uint64(a.ResourceGeneration): // a leased route has a revision of its own
 		return wire.IngressDecision{}, refused(ctx, a, "resource_generation")
-	case b.RouteID != a.RouteID, b.RouteGeneration != uint64(a.RouteGeneration):
+	case b.RouteID != a.RouteID, !leased && b.RouteGeneration != uint64(a.RouteGeneration):
 		return wire.IngressDecision{}, refused(ctx, a, "route")
 	case b.Hostname != a.Hostname:
 		return wire.IngressDecision{}, refused(ctx, a, "hostname")
 	}
 	b.Audience = a.AccessMode
-	if policyGeneration != 0 {
-		d.PolicyGeneration = uint64(policyGeneration)
-	}
+	d.PolicyGeneration = uint64(policyGeneration)
 	d.PrincipalID = a.AccountID
 	d.GrantID = a.GrantID
 	d.GrantGeneration = uint64(a.GrantGeneration)
@@ -179,67 +182,6 @@ func (s *Service) recordUsage(ctx context.Context, a browseraccess.Authorization
 	}
 	return err
 }
-
-func (s *Service) preview(ctx context.Context, a browseraccess.Authorization, node, epoch string) (wire.IngressDecision, error) {
-	var d wire.IngressDecision
-	b := &d.Binding
-	err := s.DB.Pool().QueryRow(ctx, previewSQL, a.ResourceID, a.OwnerAccountID, a.RouteID, node, epoch, a.IssuedAt, a.NavigationGated).Scan(
-		&b.EnvironmentID, &b.AccountID, &b.TunnelID, &b.ResourceGeneration, &b.RouteID, &b.RouteGeneration, &b.HostID, &b.InstallationGeneration,
-		&b.Hostname, &b.OriginScheme, &b.OriginAddress, &d.EdgeNodeID, &d.EdgeProcessEpoch, &d.ConnectorID, &d.SessionID, &d.ProcessGeneration, &d.ConfigGeneration, &d.AssignmentGeneration, &d.ExpiresAt)
-	if err != nil {
-		return d, err
-	}
-	if b.OriginScheme != "unix" && b.OriginScheme != "file" {
-		host, port, err := net.SplitHostPort(b.OriginAddress)
-		if err != nil {
-			return d, wire.ErrIngressDenied
-		}
-		if host == "localhost" {
-			host = "127.0.0.1"
-		}
-		b.OriginAddress = net.JoinHostPort(host, port)
-	}
-	b.Lifecycle = wire.TunnelEphemeral
-	b.ConnectionMethod = "edge"
-	b.Protocol = "http"
-	b.PathPrefix = "/"
-	b.TargetID = b.RouteID
-	b.TargetGeneration = b.ResourceGeneration
-	b.PublicationID = a.ResourceID
-	b.PublicationGeneration = b.ResourceGeneration
-	b.TLSVerification = "not_applicable"
-	if b.OriginScheme == "https" {
-		b.TLSVerification = "system"
-	}
-	d.PolicyGeneration = b.ResourceGeneration
-	return d, nil
-}
-
-// A public preview's grant only opens the edge's gate (NavigationGated, $7): on the Free plan, and wherever its owner
-// saved a list of people (public_link_limited).
-// The edge's own served report (its preview_routes row) is the readiness that counts, never the preview's ready_at, which
-// waits for every holder (ingressprojection.publicPreviewIngressSQL, same rule).
-// Readiness and renewals advance the immutable lease revision. An active
-// attachment may retain its admitted revision, but may never claim a future one.
-const previewSQL = `
-SELECT m.environment_id,p.account_id,a.tunnel_id,a.route_generation,a.route_id,a.route_generation,a.host_id,m.installation_generation,
- substring(p.endpoint from 9),p.target_scheme,p.target_address,a.edge_node_id,a.edge_process_epoch,a.connector_id,a.connector_session_id,
- a.process_generation,a.config_generation,a.route_generation,
- LEAST($6::timestamptz+interval '10 seconds',a.expires_at,p.lease_deadline,p.user_deadline,identity.expires_at)
-FROM preview_routes a
-JOIN preview_leases p ON p.id=a.preview_id AND p.account_id=a.account_id
-JOIN user_machines m ON m.id=a.host_id AND m.user_id=p.account_id
-JOIN machine_control_sessions identity ON identity.machine_id=m.id AND identity.installation_generation=m.installation_generation
-JOIN control_tunnel_nodes n ON n.id=a.edge_node_id AND n.process_epoch=a.edge_process_epoch
-WHERE p.id=$1 AND p.account_id=$2 AND a.route_id=$3 AND a.edge_node_id=$4 AND a.edge_process_epoch=$5
- AND p.terminal_state='active' AND p.lease_deadline>$6 AND (p.user_deadline IS NULL OR p.user_deadline>$6)
- AND a.lease_generation>0 AND a.lease_generation<=p.generation AND a.expires_at>$6
- AND (CASE WHEN $7::boolean THEN p.access_mode='public' AND (paperboat.workspace_navigation_gated('preview',p.id,p.account_id,p.owner_team_id) OR paperboat.public_link_limited('preview',p.id,a.route_id,p.account_id,p.owner_team_id)) ELSE p.access_mode IN ('private','team') END)
- AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.seat_state='occupied'
- AND m.state NOT IN ('pending','revoked','deleted') AND m.public_identity_key=a.machine_identity_public_key
- AND identity.issued_at<=$6 AND identity.expires_at>$6
- AND ((n.state='ready' AND n.ready) OR (n.state='draining' AND n.drain_deadline>$6)) AND (n.drain_deadline IS NULL OR n.drain_deadline>$6) AND n.last_heartbeat_at>$6::timestamptz-interval '2 minutes'
-LIMIT 1`
 
 // failed logs the step and cause of a browser ingress decision that could not be made (the edge sees 503), then
 // returns the error unchanged. The cause is the error text, never a credential. An edge request that was cancelled

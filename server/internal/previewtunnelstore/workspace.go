@@ -8,7 +8,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
-	"strings"
 )
 
 // ErrTeamSubscriptionRequired reports a publication which would otherwise be
@@ -35,7 +34,7 @@ func RequireWorkspacePublisherEntitlementTx(ctx context.Context, tx *db.Tx, team
 func (s *Store) DefaultPreviewAccessV1(ctx context.Context, account string) (string, error) {
 	ws, _ := workspace.FromContext(ctx)
 	access, err := teams.DefaultAccess(ctx, s.db, teams.Workspace{TeamID: ws.TeamID, Owner: account})
-	return access.Previews, err
+	return access.Tunnels, err
 }
 
 func nullableText(value string) sql.NullString {
@@ -60,7 +59,7 @@ func verifyWorkspacePreviewMachine(ctx context.Context, q workspaceQuerier, acto
 	if !selected {
 		return verifyPreviewMachineAuthority(q.QueryRow(ctx, previewMachineAuthoritySQL, actor, machine, requireOnline), mode)
 	}
-	return verifyPreviewMachineAuthority(q.QueryRow(ctx, `SELECT m.user_id<>$1 OR m.owner_team_id IS NOT NULL FROM paperboat.user_machines m WHERE m.id=$3 AND (NOT $4::boolean OR (m.state='online' AND m.online)) AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.configured_capabilities @> ARRAY['preview_launch']::text[] AND paperboat.workspace_publisher_host_capability_allowed($1,$2,m.id,'preview_manage')`, actor, nullableText(ws.TeamID), machine, requireOnline), mode)
+	return verifyPreviewMachineAuthority(q.QueryRow(ctx, `SELECT m.user_id<>$1 OR m.owner_team_id IS NOT NULL FROM paperboat.user_machines m WHERE m.id=$3 AND (NOT $4::boolean OR (m.state='online' AND m.online)) AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.configured_capabilities @> ARRAY['tunnel_host']::text[] AND paperboat.workspace_publisher_host_capability_allowed($1,$2,m.id,'tunnel_manage')`, actor, nullableText(ws.TeamID), machine, requireOnline), mode)
 }
 
 // ResolveWorkspaceResourceAccount authorizes the exact selected resource before
@@ -80,16 +79,12 @@ func resolveWorkspaceResourceAccount(ctx context.Context, q workspaceQuerier, ac
 	}
 	var query string
 	switch kind {
-	case "preview", "preview_lease":
-		query = `SELECT account_id FROM paperboat.preview_leases WHERE id=$3 AND paperboat.workspace_preview_management_allowed($1,$2,id)`
 	case "tunnel":
 		query = `SELECT account_id FROM paperboat.tunnels WHERE id=$3 AND paperboat.workspace_tunnel_management_allowed($1,$2,id)`
 	case "route":
 		query = `SELECT t.account_id FROM paperboat.tunnel_routes r JOIN paperboat.tunnels t ON t.id=r.tunnel_id WHERE r.id=$3 AND paperboat.workspace_tunnel_management_allowed($1,$2,t.id)`
 	case "domain_binding":
 		query = `SELECT t.account_id FROM paperboat.tunnel_domains d JOIN paperboat.tunnels t ON t.id=d.tunnel_id WHERE d.id=$3 AND paperboat.workspace_tunnel_management_allowed($1,$2,t.id)`
-	case "preview_domain_binding":
-		query = `SELECT p.account_id FROM paperboat.preview_domains d JOIN paperboat.preview_leases p ON p.id=d.preview_id WHERE d.id=$3 AND paperboat.workspace_preview_management_allowed($1,$2,p.id)`
 	default:
 		return "", ErrNotFound
 	}
@@ -101,7 +96,6 @@ func resolveWorkspaceResourceAccount(ctx context.Context, q workspaceQuerier, ac
 	return account, err
 }
 
-// Twin of tunnelv1 authorizeTunnelManagementTx: the preview and tunnel management decisions stay separate (different tables, no divergence); a policy change lands in both.
 func (s *Store) authorizeWorkspacePreviewTx(ctx context.Context, tx *db.Tx, actor, preview string) error {
 	ws, selected := workspace.FromContext(ctx)
 	if !selected {
@@ -111,7 +105,7 @@ func (s *Store) authorizeWorkspacePreviewTx(ctx context.Context, tx *db.Tx, acto
 		return ErrNotFound
 	}
 	var allowed bool
-	if err := tx.QueryRow(ctx, `SELECT paperboat.workspace_preview_management_allowed($1,$2,$3)`, actor, nullableText(ws.TeamID), preview).Scan(&allowed); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT paperboat.workspace_tunnel_management_allowed($1,$2,$3)`, actor, nullableText(ws.TeamID), preview).Scan(&allowed); err != nil {
 		return err
 	}
 	if !allowed {
@@ -124,16 +118,13 @@ func resolveWorkspaceOperationAccount(ctx context.Context, q workspaceQuerier, a
 	if _, selected := workspace.FromContext(ctx); !selected {
 		return actor, nil
 	}
-	var kind, operationType string
+	var kind string
 	var resource sql.NullString
-	if err := q.QueryRow(ctx, `SELECT resource_kind,resource_id,operation_type FROM paperboat.operations WHERE id=$1`, operation).Scan(&kind, &resource, &operationType); err != nil {
+	if err := q.QueryRow(ctx, `SELECT resource_kind,resource_id FROM paperboat.operations WHERE id=$1`, operation).Scan(&kind, &resource); err != nil {
 		return "", translate(err)
 	}
 	if !resource.Valid {
 		return "", ErrNotFound
-	}
-	if kind == "domain_binding" && strings.HasPrefix(operationType, "preview.domain.") {
-		kind = "preview_domain_binding"
 	}
 	return resolveWorkspaceResourceAccount(ctx, q, actor, kind, resource.String)
 }

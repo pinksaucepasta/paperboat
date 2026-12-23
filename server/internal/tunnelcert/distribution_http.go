@@ -287,7 +287,6 @@ func (h *DistributionHub) enqueue(ctx context.Context, action string, request Di
 		Version: 1, Action: action, CertificateID: request.Certificate.ID,
 		AccountID: request.Certificate.AccountID, TunnelID: request.Certificate.TunnelID,
 		DomainID: request.Certificate.DomainID, TargetKind: string(request.Certificate.TargetKind), RouteID: request.Certificate.RouteID,
-		PreviewID: request.Certificate.PreviewID, PreviewGeneration: request.Certificate.PreviewGeneration, PreviewState: request.Certificate.PreviewState, PreviewExpiresAt: request.Certificate.PreviewExpiresAt,
 		Hostname:         request.Certificate.Hostname,
 		OnDemandLeaf:     request.Certificate.LeafHostname == "" && request.Certificate.Strategy == StrategyOnDemandLeaf,
 		DomainGeneration: request.Certificate.DomainGeneration, CertificateGeneration: request.Certificate.CertificateGeneration,
@@ -704,7 +703,7 @@ func validDistributionCredential(credential []byte) bool {
 }
 
 func distributionKey(action string, request DistributionRequest) string {
-	return distributionMessageKey(DistributionMessage{Action: action, CertificateID: request.Certificate.ID, AccountID: request.Certificate.AccountID, TunnelID: request.Certificate.TunnelID, DomainID: request.Certificate.DomainID, TargetKind: string(request.Certificate.TargetKind), RouteID: request.Certificate.RouteID, PreviewID: request.Certificate.PreviewID, PreviewGeneration: request.Certificate.PreviewGeneration, PreviewState: request.Certificate.PreviewState, PreviewExpiresAt: request.Certificate.PreviewExpiresAt, Hostname: request.Certificate.Hostname, DomainGeneration: request.Certificate.DomainGeneration, CertificateGeneration: request.Certificate.CertificateGeneration, EdgeNodeID: request.Target.NodeID, EdgeProcessEpoch: request.Target.ProcessEpoch, AssignmentGeneration: request.Target.Generation, Fingerprint: base64.RawURLEncoding.EncodeToString(request.Certificate.Fingerprint[:])})
+	return distributionMessageKey(DistributionMessage{Action: action, CertificateID: request.Certificate.ID, AccountID: request.Certificate.AccountID, TunnelID: request.Certificate.TunnelID, DomainID: request.Certificate.DomainID, TargetKind: string(request.Certificate.TargetKind), RouteID: request.Certificate.RouteID, Hostname: request.Certificate.Hostname, DomainGeneration: request.Certificate.DomainGeneration, CertificateGeneration: request.Certificate.CertificateGeneration, EdgeNodeID: request.Target.NodeID, EdgeProcessEpoch: request.Target.ProcessEpoch, AssignmentGeneration: request.Target.Generation, Fingerprint: base64.RawURLEncoding.EncodeToString(request.Certificate.Fingerprint[:])})
 }
 
 func distributionMessageKey(message DistributionMessage) string {

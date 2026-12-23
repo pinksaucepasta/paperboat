@@ -30,7 +30,7 @@ type cachedDecision struct {
 }
 
 type IngressSource interface {
-	RestrictedPreview(context.Context, string, string, connectorprotocol.PrivateAccessOpen) (connectorprotocol.IngressDecision, error)
+	NativeLease(context.Context, string, string, connectorprotocol.PrivateAccessOpen) (connectorprotocol.IngressDecision, error)
 	RestrictedRoute(context.Context, string, string, string, string, string) (connectorprotocol.IngressDecision, error)
 }
 

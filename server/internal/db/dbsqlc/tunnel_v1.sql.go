@@ -12,8 +12,8 @@ import (
 )
 
 const countPreviewTunnelsV1 = `-- name: CountPreviewTunnelsV1 :one
-SELECT count(*) FROM tunnels AS c WHERE c.id IN (SELECT paperboat.manageable_tunnel_ids($1::text, $2::boolean,
-  $3::text, $4::text, $5::text, $6::text, $7::text, NULL, NULL, NULL))
+SELECT count(*) FROM tunnels AS c WHERE c.id IN (SELECT paperboat.listed_tunnel_ids($1::text, $2::boolean,
+  $3::text, $4::text, $5::text, 'lasting', $6::text, $7::text, NULL, NULL, NULL))
  AND ($8::text IS NULL OR paperboat.api_token_scope_sees_item($8::text, 'tunnel', c.id))
 `
 
@@ -112,7 +112,8 @@ func (q *Queries) HasActivePrivateTCPRouteV1(ctx context.Context, tunnelID strin
 const listExpiredPreviewTunnelsV1 = `-- name: ListExpiredPreviewTunnelsV1 :many
 SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region, entry_domain_id
 FROM tunnels
-WHERE expires_at IS NOT NULL
+WHERE NOT EXISTS (SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id = tunnels.id AND l.converted_at IS NULL)
+  AND expires_at IS NOT NULL
   AND expires_at <= $1
   AND desired_state <> 'deleted'
   AND summary_code <> 'expired'
@@ -126,6 +127,7 @@ type ListExpiredPreviewTunnelsV1Params struct {
 	RowLimit int32
 }
 
+// A temporary tunnel ends with its lease instead.
 func (q *Queries) ListExpiredPreviewTunnelsV1(ctx context.Context, arg ListExpiredPreviewTunnelsV1Params) ([]Tunnel, error) {
 	rows, err := q.db.Query(ctx, listExpiredPreviewTunnelsV1, arg.Now, arg.RowLimit)
 	if err != nil {
@@ -173,8 +175,8 @@ SELECT c.id, c.account_id, c.name, c.desired_state, c.access_mode, c.generation,
        c.created_by_host_id, c.created_by_actor_id, c.expires_at, c.summary_code, c.summary_transitioned_at, c.created_at,
        c.updated_at, c.deleted_at, c.access_generation, c.owner_team_id, c.entry_region, c.entry_domain_id
 FROM tunnels AS c
-WHERE c.id IN (SELECT paperboat.manageable_tunnel_ids($1::text, $2::boolean, $3::text,
-  $4::text, $5::text, $6::text, $7::text,
+WHERE c.id IN (SELECT paperboat.listed_tunnel_ids($1::text, $2::boolean, $3::text,
+  $4::text, $5::text, 'lasting', $6::text, $7::text,
   $8::timestamptz, $9::text,
   CASE WHEN $10::text IS NULL THEN $11::integer END)) -- the page is cut after a token's scope
  AND ($10::text IS NULL OR paperboat.api_token_scope_sees_item($10::text, 'tunnel', c.id))
@@ -197,8 +199,8 @@ type ListPreviewTunnelsV1Params struct {
 }
 
 // Tunnel lifecycle queries are kept in their own sqlc input so tunnel API work
-// can evolve independently from preview leases and route/connector APIs.
-// One page of the tunnels the account may manage (manageable_tunnel_ids, migration 174).
+// can evolve independently from the leases and the route API.
+// One page of the lasting tunnels the account may manage (listed_tunnel_ids, migration 837).
 func (q *Queries) ListPreviewTunnelsV1(ctx context.Context, arg ListPreviewTunnelsV1Params) ([]Tunnel, error) {
 	rows, err := q.db.Query(ctx, listPreviewTunnelsV1,
 		arg.AccountID,
@@ -250,6 +252,48 @@ func (q *Queries) ListPreviewTunnelsV1(ctx context.Context, arg ListPreviewTunne
 		return nil, err
 	}
 	return items, nil
+}
+
+const makeTunnelLastingV1 = `-- name: MakeTunnelLastingV1 :one
+UPDATE tunnels
+SET name = CASE WHEN $1::text = '' THEN name ELSE $1::text END, expires_at = NULL,
+    summary_code = 'pending', summary_transitioned_at = $2, generation = generation + 1, updated_at = $2
+WHERE id = $3 AND desired_state = 'active'
+RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region, entry_domain_id
+`
+
+type MakeTunnelLastingV1Params struct {
+	Name string
+	Now  time.Time
+	ID   string
+}
+
+func (q *Queries) MakeTunnelLastingV1(ctx context.Context, arg MakeTunnelLastingV1Params) (Tunnel, error) {
+	row := q.db.QueryRow(ctx, makeTunnelLastingV1, arg.Name, arg.Now, arg.ID)
+	var i Tunnel
+	err := row.Scan(
+		&i.ID,
+		&i.AccountID,
+		&i.Name,
+		&i.DesiredState,
+		&i.AccessMode,
+		&i.Generation,
+		&i.StableEndpointID,
+		&i.StableEndpoint,
+		&i.CreatedByHostID,
+		&i.CreatedByActorID,
+		&i.ExpiresAt,
+		&i.SummaryCode,
+		&i.SummaryTransitionedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.AccessGeneration,
+		&i.OwnerTeamID,
+		&i.EntryRegion,
+		&i.EntryDomainID,
+	)
+	return i, err
 }
 
 const markExpiredPreviewTunnelV1 = `-- name: MarkExpiredPreviewTunnelV1 :one

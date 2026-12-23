@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
@@ -287,21 +288,16 @@ func policyInventoryTx(ctx context.Context, tx *db.Tx, w Workspace) (policy.Inve
 	if err = rows.Err(); err != nil || w.TeamID == "" {
 		return inv, err
 	}
-	// Previews and tunnels bound to the team, for inspect/replay rules (a preview is named by its ID). A preview made
-	// permanent stays while its tunnel does: the rules that name it apply to the tunnel (migration 667).
-	rows, err = tx.Query(ctx, `SELECT 'preview',p.id,'',coalesce(p.owner_machine_id,''),p.account_id,'' FROM team_resource_bindings b JOIN preview_leases p ON p.id=b.resource_id
-	   WHERE b.team_id=$1 AND b.resource_kind='preview' AND b.active AND p.terminal_state='active'
-	 UNION SELECT 'preview',h.preview_id,'',coalesce(t.created_by_host_id,''),t.account_id,'' FROM team_resource_bindings b JOIN tunnels t ON t.id=b.resource_id JOIN preview_handovers h ON h.tunnel_id=t.id
-	   WHERE b.team_id=$1 AND b.resource_kind='tunnel' AND b.active AND t.deleted_at IS NULL
-	 UNION ALL SELECT 'tunnel',t.id,t.name,coalesce(t.created_by_host_id,''),t.account_id,coalesce((SELECT h.preview_id FROM preview_handovers h WHERE h.tunnel_id=t.id),'') FROM team_resource_bindings b JOIN tunnels t ON t.id=b.resource_id
-	   WHERE b.team_id=$1 AND b.resource_kind='tunnel' AND b.active AND t.deleted_at IS NULL ORDER BY 1,2`, w.TeamID)
+	// Tunnels bound to the team, for inspect/replay rules.
+	rows, err = tx.Query(ctx, `SELECT 'tunnel',t.id,t.name,t.created_by_host_id,t.account_id FROM team_resource_bindings b JOIN tunnels t ON t.id=b.resource_id
+	   WHERE b.team_id=$1 AND b.resource_kind='tunnel' AND b.active AND t.deleted_at IS NULL AND `+endpoints.UnlapsedTunnel+` ORDER BY t.id`, w.TeamID)
 	if err != nil {
 		return inv, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var r policy.Resource
-		if err = rows.Scan(&r.Kind, &r.ID, &r.Name, &r.MachineID, &r.Owner, &r.MadeFrom); err != nil {
+		if err = rows.Scan(&r.Kind, &r.ID, &r.Name, &r.MachineID, &r.Owner); err != nil {
 			return inv, err
 		}
 		inv.Resources = append(inv.Resources, r)
@@ -495,14 +491,18 @@ func savePolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Worksp
  SELECT paperboat.refresh_machine_switches(coalesce(ids, '{}')), paperboat.publish_machine_topic(coalesce(ids, '{}'), 'config') FROM home`, w.TeamID, w.Owner); err != nil {
 		return cur, nil, err
 	}
-	// Previews the policy no longer allows stop now, like terminal sessions do (the lease change wakes the machine,
-	// which stops serving them). Stopping one stays the owner's even with previews denied; starting one does not.
-	if _, err = tx.Exec(ctx, `UPDATE preview_leases p SET allocation_state='released', edge_state='released', terminal_state='stopped', stopped_at=now()
- FROM live_user_machines m WHERE m.id=p.owner_machine_id AND p.terminal_state='active'
+	// Temporary tunnels the policy no longer allows stop now, like terminal sessions do (the ended lease wakes the machine,
+	// which stops serving them). Stopping one stays the owner's even with tunnels denied; starting one does not.
+	var denied []string
+	if err = tx.QueryRow(ctx, `SELECT coalesce(array_agg(l.tunnel_id ORDER BY l.tunnel_id),'{}') FROM tunnel_leases l JOIN tunnels t ON t.id=l.tunnel_id JOIN live_user_machines m ON m.id=l.owner_machine_id
+ WHERE l.end_reason IS NULL AND l.converted_at IS NULL
   AND CASE WHEN $1::text = '' THEN m.user_id=$2 AND m.owner_team_id IS NULL ELSE m.owner_team_id=$1 OR EXISTS(SELECT 1
    FROM team_resource_bindings b WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.resource_id=m.id AND b.active) END
-  AND p.owner_session_kind <> 'lazy_runtime' -- lazy previews are private access (machine_service_authorities), not previews
-  AND NOT paperboat.machine_capability_allowed(p.account_id, p.owner_machine_id, 'preview_manage')`, w.TeamID, w.Owner); err != nil {
+  AND l.owner_session_kind <> 'lazy_runtime' -- these are private access (machine_service_authorities), not tunnels somebody opened
+  AND NOT paperboat.machine_capability_allowed(t.account_id, l.owner_machine_id, 'tunnel_manage')`, w.TeamID, w.Owner).Scan(&denied); err != nil {
+		return cur, nil, err
+	}
+	if _, err = endpoints.EndLeasesTx(ctx, tx, denied, "stopped", time.Now().UTC()); err != nil {
 		return cur, nil, err
 	}
 	err = tx.QueryRow(ctx, `UPDATE workspace_policies SET version=$2,source=$3,digest=$4,allow_private_access=$8,updated_at=now(),updated_by=nullif($5,''),updated_with_recipe=nullif($6,''),message=$7 WHERE id=$1 RETURNING updated_at`,

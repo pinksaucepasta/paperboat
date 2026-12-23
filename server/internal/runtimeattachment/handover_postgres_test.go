@@ -229,7 +229,7 @@ VALUES($1,$2,$3,$3,$4,'owner_session_handover','foreground','http','127.0.0.1:30
 			EdgeNodeID: f.node, EdgeProcessEpoch: f.edge.ProcessEpoch, Protocol: "http", Method: http.MethodConnect, Host: d.Binding.Hostname, Path: "/",
 			IdempotencyKey: "access_handover", RequestID: "request_handover", CorrelationID: "correlation_handover",
 		}}
-		got, err := ingressprojection.SQLIngressSource{DB: f.database, Quota: openQuota{}}.RestrictedPreview(f.ctx, f.node, f.edge.ProcessEpoch, evidence)
+		got, err := ingressprojection.SQLIngressSource{DB: f.database, Quota: openQuota{}}.NativeLease(f.ctx, f.node, f.edge.ProcessEpoch, evidence)
 		if err != nil || got.SessionID != session {
 			t.Fatalf("private preview stream on carrier %s in the handover overlap: session %q, %v", session, got.SessionID, err)
 		}

@@ -8,9 +8,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
 )
 
-// ipRules serves GET and PUT of one tunnel's or preview's owner IP lists (edge abuse plan 3.5). kind is
-// "tunnel" or "preview"; param names the path value holding its id.
-func ipRules(store *accessrules.Store, kind, param string, write bool) http.HandlerFunc {
+// ipRules serves GET and PUT of one tunnel's owner IP lists (edge abuse plan 3.5).
+func ipRules(store *accessrules.Store, write bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		request, ok := previewTunnelRequestContext(w, r)
 		if !ok {
@@ -20,8 +19,8 @@ func ipRules(store *accessrules.Store, kind, param string, write bool) http.Hand
 		if write {
 			action = "write"
 		}
-		if err := previewtunnelapi.Authorize(request.Actor, previewtunnelapi.AccessRequest{AccountID: request.Actor.AccountID, Resource: kind + "s", Action: action}); err != nil {
-			writePreviewTunnelError(w, r, http.StatusForbidden, "forbidden", "This credential cannot "+action+" "+kind+"s.", "unchanged", false, "use_authorized_credential")
+		if err := previewtunnelapi.Authorize(request.Actor, previewtunnelapi.AccessRequest{AccountID: request.Actor.AccountID, Resource: "tunnels", Action: action}); err != nil {
+			writePreviewTunnelError(w, r, http.StatusForbidden, "forbidden", "This credential cannot "+action+" tunnels.", "unchanged", false, "use_authorized_credential")
 			return
 		}
 		var rules accessrules.Rules
@@ -30,9 +29,9 @@ func ipRules(store *accessrules.Store, kind, param string, write bool) http.Hand
 			if !decodeStrictJSON(w, r, &rules) {
 				return
 			}
-			rules, err = store.Put(r.Context(), request.Actor.ActorID, kind, r.PathValue(param), rules)
+			rules, err = store.Put(r.Context(), request.Actor.ActorID, "tunnel", r.PathValue("tunnel_id"), rules)
 		} else {
-			rules, err = store.Get(r.Context(), request.Actor.ActorID, kind, r.PathValue(param))
+			rules, err = store.Get(r.Context(), request.Actor.ActorID, "tunnel", r.PathValue("tunnel_id"))
 		}
 		switch {
 		case errors.Is(err, accessrules.ErrInvalid):

@@ -280,7 +280,7 @@ func WaitingForDNS(err error) bool {
 
 // Publish writes the desired records to the provider and returns once the provider holds exactly
 // them, without waiting for resolver verification: a caller that must not wait on DNS (a new
-// preview) proceeds on the written record, and the periodic Reconcile verifies it afterwards. An
+// tunnel) proceeds on the written record, and the periodic Reconcile verifies it afterwards. An
 // unchanged publication that is already written returns without touching the provider.
 func (r *AddressReconciler) Publish(ctx context.Context, desired DesiredAddressPublication) error {
 	for pass := 0; pass < maxPublishPasses; pass++ {
@@ -480,7 +480,7 @@ func (r *AddressReconciler) recordFailure(ctx context.Context, conn *pgx.Conn, d
 	} else {
 		publicationError = nil
 	}
-	// The caller's context is often what ran out (a preview's 4 s publish): the failure is recorded on a context of
+	// The caller's context is often what ran out (a temporary tunnel's 4 s publish): the failure is recorded on a context of
 	// its own, or the row would stay "desired" with no trace of the attempt.
 	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()

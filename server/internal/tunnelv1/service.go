@@ -50,7 +50,7 @@ type Service struct {
 // domain, connector, events, and logs remain separate follow-up boundaries.
 type API interface {
 	CreateTunnel(context.Context, previewtunnelapi.RequestContext, CreateTunnelRequest) (MutationResult, error)
-	MakePreviewPermanent(ctx context.Context, request previewtunnelapi.RequestContext, previewID, name string, input MutationInput) (MutationResult, error)
+	MakeLasting(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, name string, input MutationInput) (MutationResult, error)
 	ListTunnels(context.Context, previewtunnelapi.RequestContext, string, int) (TunnelPage, error)
 	CursorAfter(ctx context.Context, request previewtunnelapi.RequestContext, createdAt time.Time, id string) (string, error)
 	GetTunnel(context.Context, previewtunnelapi.RequestContext, string) (TunnelView, error)
@@ -344,7 +344,7 @@ func (s *Service) ListTunnels(ctx context.Context, request previewtunnelapi.Requ
 }
 
 // CursorAfter is the ListTunnels cursor of what comes after (createdAt, id) under ctx's workspace and filters. The
-// position need not be a tunnel: the list of tunnels and previews passes a preview's (httpapi publicationList).
+// position need not be a tunnel: the list of all tunnels passes a temporary one's (httpapi publicationList).
 func (s *Service) CursorAfter(ctx context.Context, request previewtunnelapi.RequestContext, createdAt time.Time, id string) (string, error) {
 	return s.cursors.Encode(workspaceCursorPrincipal(ctx, request.Actor.AccountID), ListPosition{CreatedAt: createdAt, ID: id})
 }

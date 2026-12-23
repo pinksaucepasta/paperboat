@@ -70,7 +70,6 @@ type TargetKind = tlscertwire.TargetKind
 
 const (
 	TargetDurableRoute     = tlscertwire.TargetDurableRoute
-	TargetPreviewLease     = tlscertwire.TargetPreviewLease
 	TargetPlatformWildcard = tlscertwire.TargetPlatformWildcard
 	TargetWorkspaceDomain  = tlscertwire.TargetWorkspaceDomain
 )
@@ -78,16 +77,6 @@ const (
 // CertificateTarget is the immutable target identity shared by issuance, persistence, distribution, and
 // readiness checks; the definition is the wire package's.
 type CertificateTarget = tlscertwire.CertificateTarget
-
-func validateActiveTarget(t CertificateTarget, now time.Time) error {
-	if err := t.Validate(); err != nil {
-		return err
-	}
-	if t.KindValue() == TargetPreviewLease && (t.PreviewState != "active" || t.PreviewExpiresAt.IsZero() || !t.PreviewExpiresAt.After(now.UTC())) {
-		return fmt.Errorf("%w: preview lease is not active", ErrCertificateRevoked)
-	}
-	return nil
-}
 
 // Domain is the immutable input fence captured from tunnel_domains.  Edge
 // targets are sorted and validated before issuance so a retry cannot silently
@@ -98,15 +87,9 @@ type Domain struct {
 	TunnelID  string
 	// TargetKind is explicit for production bindings. An empty value is
 	// treated as the durable route target for older in-memory callers.
-	TargetKind            TargetKind
-	RouteID               string
-	PreviewID             string
-	PreviewGeneration     uint64
-	PreviewOwnerMachineID string
-	PreviewOwnerSessionID string
-	PreviewState          string
-	PreviewExpiresAt      time.Time
-	Hostname              string
+	TargetKind TargetKind
+	RouteID    string
+	Hostname   string
 	// ChallengeReference is the immutable, server-issued reference captured
 	// when the domain binding is created. It is used only to derive the
 	// Paperboat-owned DNS-01 delegation target; it is never sent to an ACME
@@ -126,7 +109,7 @@ type Domain struct {
 	// domain's primary certificate hostname.
 	LeafHostname string
 	// WorkspaceDomainID names the workspace domain whose wildcard certificate
-	// this tunnel or preview hostname reuses instead of ordering its own.
+	// this tunnel hostname reuses instead of ordering its own.
 	WorkspaceDomainID string
 	Issuer            string
 	EdgeTargets       []EdgeTarget
@@ -135,9 +118,7 @@ type Domain struct {
 func (d Domain) Target() CertificateTarget {
 	return CertificateTarget{
 		Kind: d.TargetKind, DomainID: d.ID, AccountID: d.AccountID,
-		TunnelID: d.TunnelID, RouteID: d.RouteID, PreviewID: d.PreviewID,
-		PreviewGeneration: d.PreviewGeneration, PreviewState: d.PreviewState,
-		PreviewExpiresAt: d.PreviewExpiresAt,
+		TunnelID: d.TunnelID, RouteID: d.RouteID,
 	}
 }
 
@@ -201,11 +182,7 @@ func WorkspaceChallengeTarget(scopeKey, hostname, challengeZone string) (string,
 // name; they must not depend on a customer-managed CNAME.
 func DelegatedChallengeTargetForDomain(domain Domain, challengeZone string) (string, error) {
 	kind := domain.Target().KindValue()
-	targetID := domain.TunnelID
-	if kind == TargetPreviewLease {
-		targetID = domain.PreviewID
-	}
-	if kind != TargetDurableRoute && kind != TargetPreviewLease && kind != TargetPlatformWildcard && kind != TargetWorkspaceDomain {
+	if kind != TargetDurableRoute && kind != TargetPlatformWildcard && kind != TargetWorkspaceDomain {
 		return "", fmt.Errorf("%w: target kind is invalid", ErrDNSChallengeUnavailable)
 	}
 	if kind == TargetWorkspaceDomain {
@@ -214,25 +191,7 @@ func DelegatedChallengeTargetForDomain(domain Domain, challengeZone string) (str
 	if kind == TargetPlatformWildcard {
 		return PlatformDNSChallengeTargetForDomain(domain)
 	}
-	if kind == TargetPreviewLease {
-		for name, value := range map[string]string{"domain_id": domain.ID, "account_id": domain.AccountID, "preview_id": targetID, "challenge_reference": domain.ChallengeReference} {
-			if !validMetadata(value, 512) {
-				return "", fmt.Errorf("%w: %s is invalid", ErrDNSChallengeUnavailable, name)
-			}
-		}
-		zone, wildcard, err := normalizeHostname(challengeZone)
-		if err != nil || wildcard {
-			return "", fmt.Errorf("%w: challenge zone is invalid", ErrDNSChallengeUnavailable)
-		}
-		digest := sha256.Sum256([]byte(strings.Join([]string{domain.ID, domain.AccountID, string(kind), targetID, domain.ChallengeReference}, "\x00")))
-		target := "pb-" + hex.EncodeToString(digest[:16]) + "." + zone
-		canonicalTarget, targetWildcard, targetErr := normalizeHostname(target)
-		if targetErr != nil || targetWildcard || canonicalTarget != target {
-			return "", fmt.Errorf("%w: delegated challenge target is invalid", ErrDNSChallengeUnavailable)
-		}
-		return canonicalTarget, nil
-	}
-	return DelegatedChallengeTarget(domain.ID, domain.AccountID, targetID, domain.ChallengeReference, challengeZone)
+	return DelegatedChallengeTarget(domain.ID, domain.AccountID, domain.TunnelID, domain.ChallengeReference, challengeZone)
 }
 
 // PlatformDNSChallengeTargetForDomain returns the direct Cloudflare TXT name
@@ -504,8 +463,6 @@ type CertificateView struct {
 	State                 State      `json:"state"`
 	TargetKind            TargetKind `json:"target_kind,omitempty"`
 	RouteID               string     `json:"route_id,omitempty"`
-	PreviewID             string     `json:"preview_id,omitempty"`
-	PreviewGeneration     uint64     `json:"preview_generation,omitempty"`
 	DomainGeneration      uint64     `json:"domain_generation"`
 	CertificateGeneration uint64     `json:"certificate_generation"`
 	Issuer                string     `json:"issuer"`

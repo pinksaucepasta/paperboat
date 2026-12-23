@@ -77,6 +77,9 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
 			return err
 		}
+		if err := refuseTemporaryTx(ctx, tx, input.AccountID, input.TunnelID); err != nil {
+			return err
+		}
 		q := tx.Queries()
 		tunnel, err := q.GetTunnelForResourceV1(ctx, dbsqlc.GetTunnelForResourceV1Params{TunnelID: input.TunnelID, AccountID: input.AccountID})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -204,6 +207,9 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 	}
 	err = r.inMachineTx(ctx, machine, func(ctx context.Context, tx *db.Tx) error {
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
+			return err
+		}
+		if err := refuseTemporaryTx(ctx, tx, input.AccountID, input.TunnelID); err != nil {
 			return err
 		}
 		q := tx.Queries()
@@ -348,6 +354,9 @@ func (r *SQLRepository) DeleteResourceRoute(ctx context.Context, input RouteReco
 	}
 	err = r.inMachineTx(ctx, machine, func(ctx context.Context, tx *db.Tx) error {
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
+			return err
+		}
+		if err := refuseTemporaryTx(ctx, tx, input.AccountID, input.TunnelID); err != nil {
 			return err
 		}
 		q := tx.Queries()
@@ -700,6 +709,12 @@ func createResourceConfigGeneration(ctx context.Context, q *dbsqlc.Queries, tunn
 			return translate(err)
 		}
 	}
+	return createConfigGeneration(ctx, q, tunnel, actorID, now)
+}
+
+// createConfigGeneration records the configuration of a tunnel's current generation. For one just made lasting it is the
+// first: a temporary tunnel has none.
+func createConfigGeneration(ctx context.Context, q *dbsqlc.Queries, tunnel dbsqlc.Tunnel, actorID string, now time.Time) error {
 	routes, err := q.ListActiveTunnelRoutesForSnapshotV1(ctx, tunnel.ID)
 	if err != nil {
 		return translate(err)
@@ -947,13 +962,8 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		if err != nil {
 			return err
 		}
-		if existing, lookupErr := q.GetTunnelDomainByHostnameV1(ctx, dbsqlc.GetTunnelDomainByHostnameV1Params{
-			Hostname: input.Hostname, PortOnly: publicPortProtocol(route.Protocol), RouteID: input.RouteID, WorkspaceDomainID: workspaceDomain.ID}); lookupErr == nil {
-			if err := domainClaimError(existing, workspaceDomain.ID, input.Now); err != nil {
-				return err
-			}
-		} else if !errors.Is(lookupErr, pgx.ErrNoRows) {
-			return translate(lookupErr)
+		if err := claimableHostnameTx(ctx, q, input.Hostname, input.RouteID, workspaceDomain.ID, publicPortProtocol(route.Protocol), input.Now); err != nil {
+			return err
 		}
 		if publicPortProtocol(route.Protocol) {
 			// The name takes the port in every region (tunnel_domain_public_ports): not while another route is given a number.
@@ -961,7 +971,7 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 				return translate(err)
 			}
 		}
-		targets, err := publicationdns.ResolveTargetsTx(ctx, tx, "tunnel", input.TunnelID, tunnel.StableEndpoint)
+		targets, err := publicationdns.ResolveTargetsTx(ctx, tx, input.TunnelID, tunnel.StableEndpoint)
 		if err != nil {
 			return err
 		}
@@ -1008,6 +1018,18 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		return nil
 	})
 	return result, translate(err)
+}
+
+// claimableHostnameTx refuses a hostname another binding holds, or held until a moment ago.
+func claimableHostnameTx(ctx context.Context, q *dbsqlc.Queries, hostname, routeID, workspaceDomainID string, portOnly bool, now time.Time) error {
+	existing, err := q.GetTunnelDomainByHostnameV1(ctx, dbsqlc.GetTunnelDomainByHostnameV1Params{Hostname: hostname, PortOnly: portOnly, RouteID: routeID, WorkspaceDomainID: workspaceDomainID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return translate(err)
+	}
+	return domainClaimError(existing, workspaceDomainID, now)
 }
 
 // domainClaimError says why a hostname cannot be bound: another binding holds it, or it was removed
@@ -1078,7 +1100,7 @@ func (r *SQLRepository) DeleteResourceDomain(ctx context.Context, input DomainRe
 		if err != nil {
 			return translate(err)
 		}
-		if err := tunnelcert.RevokeDurableCertificatesTx(ctx, tx, input.AccountID, input.TunnelID, input.DomainID, input.Now); err != nil {
+		if err := tunnelcert.RevokeDomainCertificatesTx(ctx, tx, input.AccountID, input.TunnelID, input.DomainID, input.Now); err != nil {
 			return err
 		}
 		current, err = q.GetTunnelDomainV1(ctx, dbsqlc.GetTunnelDomainV1Params{DomainID: input.DomainID, AccountID: input.AccountID, TunnelID: input.TunnelID})
@@ -1128,14 +1150,6 @@ func (r *SQLRepository) ListResourceTunnelLogs(ctx context.Context, accountID, t
 		return nil, ErrInvalidInput
 	}
 	rows, err := r.db.Queries().ListTunnelLogsV1(ctx, dbsqlc.ListTunnelLogsV1Params{AccountID: accountID, TunnelID: nullableString(tunnelID), AfterSequence: sql.NullInt64{Int64: after, Valid: true}, RowLimit: int32(limit)})
-	return rows, translate(err)
-}
-
-func (r *SQLRepository) ListResourcePreviewLogs(ctx context.Context, accountID, previewID string, after int64, limit int) ([]dbsqlc.TunnelLogEntry, error) {
-	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(previewID) == "" || after < 0 || limit < 1 || limit > previewtunnelapi.MaximumPageLimit+1 {
-		return nil, ErrInvalidInput
-	}
-	rows, err := r.db.Queries().ListPreviewLogsV1(ctx, dbsqlc.ListPreviewLogsV1Params{AccountID: accountID, PreviewID: nullableString(previewID), AfterSequence: sql.NullInt64{Int64: after, Valid: true}, RowLimit: int32(limit)})
 	return rows, translate(err)
 }
 

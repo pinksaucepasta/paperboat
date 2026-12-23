@@ -488,26 +488,6 @@ func tunnelResourceTunnelLogs(service tunnelv1.ResourceAPI) http.HandlerFunc {
 	}
 }
 
-func tunnelResourcePreviewLogs(service tunnelv1.PreviewLogAPI) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		request, ok := resourceRequestContext(w, r)
-		if !ok {
-			return
-		}
-		limit, err := previewtunnelapi.PageLimit(r.URL.Query().Get("limit"))
-		if err != nil {
-			writeTunnelResourceError(w, r, fmt.Errorf("%w: %v", tunnelv1.ErrInvalidInput, err))
-			return
-		}
-		page, err := service.ListPreviewLogs(r.Context(), request, strings.TrimSpace(r.PathValue("preview_id")), r.URL.Query().Get("cursor"), limit)
-		if err != nil {
-			writeTunnelResourceError(w, r, err)
-			return
-		}
-		writeResourceJSON(w, http.StatusOK, page)
-	}
-}
-
 func writeRouteMutation(w http.ResponseWriter, result tunnelv1.RouteMutationResult, create bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("ETag", result.Route.ETag)

@@ -17,7 +17,7 @@ const (
 	RecordWrongAddress = "wrong_address"
 	RecordMissing      = "missing"
 	RecordPending      = "pending"     // not checked yet, or the resolver failed (proves nothing)
-	RecordNotChecked   = "not_checked" // optional record nothing uses (the apex without a root-domain tunnel/preview)
+	RecordNotChecked   = "not_checked" // optional record nothing uses (the apex without a root-domain tunnel)
 )
 
 // regionRouting is the purpose of the record of one region of the workspace's own edges. It is looked up like a required one, but the

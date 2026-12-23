@@ -469,10 +469,6 @@ SELECT 'tunnel'::text AS kind, d.workspace_domain_id::text AS workspace_domain_i
        t.id AS resource_id, t.name AS resource_name, d.certificate_state, d.created_at
 FROM tunnel_domains d JOIN tunnels t ON t.id = d.tunnel_id
 WHERE d.workspace_domain_id = ANY($1::text[]) AND d.deleted_at IS NULL AND t.desired_state <> 'deleted'
-UNION ALL
-SELECT 'preview', d.workspace_domain_id::text, d.id, d.hostname, p.id, p.endpoint, d.certificate_state, d.created_at
-FROM preview_domains d JOIN preview_leases p ON p.id = d.preview_id
-WHERE d.workspace_domain_id = ANY($1::text[]) AND d.deleted_at IS NULL AND p.terminal_state = 'active'
 ORDER BY 2, 4, 8, 3
 `
 
@@ -487,7 +483,7 @@ type ListWorkspaceDomainUsesRow struct {
 	CreatedAt         time.Time
 }
 
-// The tunnels and previews that use a workspace domain's hostnames.
+// The tunnels that use a workspace domain's hostnames.
 func (q *Queries) ListWorkspaceDomainUses(ctx context.Context, ids []string) ([]ListWorkspaceDomainUsesRow, error) {
 	rows, err := q.db.Query(ctx, listWorkspaceDomainUses, ids)
 	if err != nil {

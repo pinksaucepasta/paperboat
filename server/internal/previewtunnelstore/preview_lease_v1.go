@@ -18,12 +18,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
-	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
@@ -38,9 +38,6 @@ var (
 	ErrSelfhostPreviewDomainRequired   = fmt.Errorf("%w: self-hosted-only tunnel pools cannot serve a Paperboat-managed preview URL; configure a custom preview domain, or select managed edge mode", ErrInvalidInput)
 )
 
-// DomainQuarantine is how long a released preview or tunnel domain stays held before anyone can claim it.
-const DomainQuarantine = 7 * 24 * time.Hour
-
 // EdgeMode selects managed or self-hosted publication edges.
 type EdgeMode string
 
@@ -53,13 +50,11 @@ const (
 // Generation is deliberately not exposed by the v1 resource schema, but is
 // required for strong HTTP ETags and all lease mutations.
 type PreviewLeaseRecord struct {
-	dbsqlc.PreviewLease
+	dbsqlc.LeasedTunnel
 	// PublicEndpoint is a presentation projection; Endpoint remains activation identity.
 	PublicEndpoint      *string
 	EdgeMode            EdgeMode
 	ManagedRoutePending bool
-	// TunnelID is the tunnel this preview was made permanent as.
-	TunnelID string
 }
 
 type CreatePreviewLeaseV1Input struct {
@@ -85,7 +80,7 @@ type CreatePreviewLeaseV1Input struct {
 	RequestID        string
 	SourceMachineID  string
 	Now              time.Time
-	Domains          []PreviewDomainCreateRequest
+	Domains          []string
 }
 
 type CreatePreviewLeaseV1Result struct {
@@ -95,28 +90,17 @@ type CreatePreviewLeaseV1Result struct {
 }
 
 type RenewPreviewLeaseV1Input struct {
-	OperationID        string
-	AuditEventID       string
-	AccountID          string
-	ActorID            string
-	ActorType          string
-	PreviewID          string
-	OwnerMachineID     string
-	OwnerSessionID     string
-	ExpectedGeneration int64
-	LeaseDeadline      time.Time
-	RequestHash        []byte
-	IdempotencyKey     string
-	CorrelationID      string
-	RequestID          string
-	SourceMachineID    string
-	Now                time.Time
+	AccountID      string
+	ActorID        string
+	PreviewID      string
+	OwnerMachineID string
+	OwnerSessionID string
+	LeaseDeadline  time.Time
+	Now            time.Time
 }
 
 type RenewPreviewLeaseV1Result struct {
-	Lease     PreviewLeaseRecord
-	Operation dbsqlc.Operation
-	Replayed  bool
+	Lease PreviewLeaseRecord
 }
 
 type StopPreviewLeaseV1Input struct {
@@ -200,8 +184,8 @@ var ErrPreviewPublicationDenied = errors.New("machine management does not author
 const previewMachineAuthoritySQL = `SELECT m.user_id<>$1 OR m.owner_team_id IS NOT NULL
  FROM paperboat.user_machines m WHERE m.id=$2 AND (NOT $3::boolean OR (m.state='online' AND m.online))
  AND m.deleted_at IS NULL AND m.revoked_at IS NULL
- AND m.configured_capabilities @> ARRAY['preview_launch']::text[]
- AND paperboat.machine_capability_allowed($1,m.id,'preview_manage')`
+ AND m.configured_capabilities @> ARRAY['tunnel_host']::text[]
+ AND paperboat.machine_capability_allowed($1,m.id,'tunnel_manage')`
 
 func verifyPreviewMachineAuthority(row interface{ Scan(...any) error }, accessMode string) (bool, error) {
 	var shared bool
@@ -239,7 +223,7 @@ func (s *Store) VerifyPreviewLeaseRenewOwnerV1(ctx context.Context, accountID, o
 func (s *Store) ResolvePreviewLeaseMachineAccountV1(ctx context.Context, issuer, machine, preview string) (string, error) {
 	var account string
 	ws, selected := workspace.FromContext(ctx)
-	err := s.db.Pool().QueryRow(ctx, `SELECT p.account_id FROM paperboat.preview_leases p JOIN paperboat.user_machines m ON m.id=p.owner_machine_id WHERE p.id=$1 AND m.id=$2 AND m.user_id=$3 AND m.deleted_at IS NULL AND (NOT $4 OR paperboat.workspace_preview_management_allowed($3,$5,p.id))`, preview, machine, issuer, selected, nullableText(ws.TeamID)).Scan(&account)
+	err := s.db.Pool().QueryRow(ctx, `SELECT p.account_id FROM paperboat.leased_tunnels p JOIN paperboat.user_machines m ON m.id=p.owner_machine_id WHERE p.id=$1 AND m.id=$2 AND m.user_id=$3 AND m.deleted_at IS NULL AND (NOT $4 OR paperboat.workspace_tunnel_management_allowed($3,$5,p.id))`, preview, machine, issuer, selected, nullableText(ws.TeamID)).Scan(&account)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrOwnerNotFound
 	}
@@ -249,7 +233,7 @@ func (s *Store) ResolvePreviewLeaseMachineAccountV1(ctx context.Context, issuer,
 func (s *Store) ResolvePreviewManagementAccountV1(ctx context.Context, actor, preview string) (string, error) {
 	var account string
 	ws, selected := workspace.FromContext(ctx)
-	err := s.db.Pool().QueryRow(ctx, `SELECT account_id FROM paperboat.preview_leases WHERE id=$2 AND paperboat.preview_management_allowed($1,id) AND (NOT $3 OR paperboat.workspace_preview_management_allowed($1,$4,id))`, actor, preview, selected, nullableText(ws.TeamID)).Scan(&account)
+	err := s.db.Pool().QueryRow(ctx, `SELECT account_id FROM paperboat.leased_tunnels WHERE id=$2 AND paperboat.tunnel_management_allowed($1,id) AND (NOT $3 OR paperboat.workspace_tunnel_management_allowed($1,$4,id))`, actor, preview, selected, nullableText(ws.TeamID)).Scan(&account)
 	return account, translate(err)
 }
 
@@ -270,7 +254,7 @@ func (s *Store) GetPreviewLeaseV1(ctx context.Context, accountID, previewID stri
 			}
 		} else if scope.TeamID != "" {
 			var bound bool
-			if err := s.db.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.team_resource_bindings WHERE team_id=$1 AND resource_kind='preview' AND resource_id=$2 AND owner_account=$3 AND active)`, scope.TeamID, row.ID, row.AccountID).Scan(&bound); err != nil {
+			if err := s.db.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.team_resource_bindings WHERE team_id=$1 AND resource_kind='tunnel' AND resource_id=$2 AND owner_account=$3 AND active)`, scope.TeamID, row.ID, row.AccountID).Scan(&bound); err != nil {
 				return PreviewLeaseRecord{}, err
 			}
 			if !bound {
@@ -292,7 +276,7 @@ type ListPreviewLeasesV1Input struct {
 	Limit          int32
 }
 
-// ListPreviewLeasesV1 is the twin of tunnelv1 SQLRepository.List: manageable_preview_ids and manageable_tunnel_ids stay separate (different base tables, same rule CTEs); a filter or policy change lands in both.
+// ListPreviewLeasesV1 lists temporary tunnels, ended ones too unless the state filter says otherwise.
 func (s *Store) ListPreviewLeasesV1(ctx context.Context, input ListPreviewLeasesV1Input) ([]PreviewLeaseRecord, error) {
 	if strings.TrimSpace(input.AccountID) == "" || input.Limit < 1 || input.Limit > 201 {
 		return nil, ErrInvalidInput
@@ -301,7 +285,7 @@ func (s *Store) ListPreviewLeasesV1(ctx context.Context, input ListPreviewLeases
 		return nil, fmt.Errorf("%w: list cursor must contain both timestamp and ID", ErrInvalidInput)
 	}
 	ws, selected := workspace.FromContext(ctx)
-	filters := workspace.InventoryFiltersFromContext(ctx)
+	filters := leaseFilters(ctx)
 	rows, err := s.db.Queries().ListPreviewLeasesV1(ctx, dbsqlc.ListPreviewLeasesV1Params{
 		AccountID: input.AccountID, AfterCreatedAt: input.AfterCreatedAt, AfterID: input.AfterID, RowLimit: input.Limit, WorkspaceSet: selected, WorkspaceTeamID: nullableText(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID, ScopedToken: auth.ScopedToken(ctx),
 	})
@@ -310,12 +294,20 @@ func (s *Store) ListPreviewLeasesV1(ctx context.Context, input ListPreviewLeases
 	}
 	items := make([]PreviewLeaseRecord, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, previewLeaseRecordFromRow(dbsqlc.PreviewLease(row)))
+		items = append(items, previewLeaseRecordFromRow(row))
 	}
 	if err := s.decoratePreviewEndpoints(ctx, items); err != nil {
 		return nil, err
 	}
 	return items, nil
+}
+
+func leaseFilters(ctx context.Context) workspace.InventoryFilters {
+	filters := workspace.InventoryFiltersFromContext(ctx)
+	if filters.State == "" {
+		filters.State = "all"
+	}
+	return filters
 }
 
 // CountPreviewLeasesV1 is how many previews ListPreviewLeasesV1 pages through for the account with the request's
@@ -325,7 +317,7 @@ func (s *Store) CountPreviewLeasesV1(ctx context.Context, accountID string) (int
 		return 0, ErrInvalidInput
 	}
 	ws, selected := workspace.FromContext(ctx)
-	filters := workspace.InventoryFiltersFromContext(ctx)
+	filters := leaseFilters(ctx)
 	total, err := s.db.Queries().CountPreviewLeasesV1(ctx, dbsqlc.CountPreviewLeasesV1Params{
 		AccountID: accountID, WorkspaceSet: selected, WorkspaceTeamID: nullableText(ws.TeamID), Q: filters.Q, State: filters.State, Owner: filters.Owner, MachineID: filters.MachineID, ScopedToken: auth.ScopedToken(ctx),
 	})
@@ -369,7 +361,7 @@ func (s *Store) CreatePreviewLeaseV1(ctx context.Context, input CreatePreviewLea
 				return err
 			}
 			var allowed bool
-			if err := tx.QueryRow(ctx, `SELECT workspace_publisher_host_capability_allowed($1,$2,$3,'preview_manage')`, input.AccountID, nullableText(ws.TeamID), input.OwnerMachineID).Scan(&allowed); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT workspace_publisher_host_capability_allowed($1,$2,$3,'tunnel_manage')`, input.AccountID, nullableText(ws.TeamID), input.OwnerMachineID).Scan(&allowed); err != nil {
 				return err
 			}
 			if !allowed {
@@ -401,7 +393,7 @@ func (s *Store) CreatePreviewLeaseV1(ctx context.Context, input CreatePreviewLea
 		q := tx.Queries()
 		operation, replayed, err := BeginOperation(ctx, q, dbsqlc.CreatePreviewTunnelOperationParams{
 			ID: input.OperationID, AccountID: input.AccountID, IdempotencyKey: input.IdempotencyKey,
-			RequestHash: input.RequestHash, OperationType: "preview.create", ResourceKind: "preview_lease",
+			RequestHash: input.RequestHash, OperationType: "tunnel.create", ResourceKind: "tunnel",
 			Phase: "persisting", State: "running", Progress: 15, Outcome: "unchanged",
 			CorrelationID: input.CorrelationID,
 		}, false)
@@ -434,22 +426,14 @@ func (s *Store) CreatePreviewLeaseV1(ctx context.Context, input CreatePreviewLea
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1885686843)`); err != nil {
 			return err
 		}
-		_, err = q.CreatePreviewLease(ctx, dbsqlc.CreatePreviewLeaseParams{
-			ID: input.LeaseID, Endpoint: input.Endpoint,
-			AccountID: input.AccountID, OwnerTeamID: nullableText(ws.TeamID), ActorID: input.ActorID, OwnerMachineID: input.OwnerMachineID,
-			OwnerSessionID: input.OwnerSessionID, OwnerSessionKind: input.OwnerSessionKind, TargetScheme: input.TargetScheme,
-			TargetAddress: input.TargetAddress, HostHeader: input.HostHeader, AccessMode: input.AccessMode,
-			LeaseDeadline: input.LeaseDeadline, UserDeadline: input.UserDeadline,
-			AllocationState: "pending", EdgeState: "pending", OriginState: "unknown", Now: now,
-		})
-		if err != nil {
-			return translatePreviewLeaseCreateError(err)
+		if err := createLeasedTunnelTx(ctx, tx, input, ws.TeamID, now); err != nil {
+			return err
 		}
-		if err := endpoints.RegisterPreviewTx(ctx, tx, endpoints.Preview{LeaseID: input.LeaseID, AccountID: input.AccountID, OwnerTeamID: ws.TeamID, AgentMachineID: input.OwnerMachineID, AccessMode: input.AccessMode, Endpoint: input.Endpoint}); err != nil {
+		if err := endpoints.RegisterLeaseTx(ctx, tx, endpoints.Lease{TunnelID: input.LeaseID, AccountID: input.AccountID, OwnerTeamID: ws.TeamID, AgentMachineID: input.OwnerMachineID, AccessMode: input.AccessMode, Endpoint: input.Endpoint}); err != nil {
 			return err
 		}
 		if selected && ws.TeamID != "" {
-			if err := BindWorkspacePublisherTx(ctx, tx, ws.TeamID, "preview", input.LeaseID, input.AccountID); err != nil {
+			if err := BindWorkspacePublisherTx(ctx, tx, ws.TeamID, "tunnel", input.LeaseID, input.AccountID); err != nil {
 				return err
 			}
 		}
@@ -458,15 +442,11 @@ func (s *Store) CreatePreviewLeaseV1(ctx context.Context, input CreatePreviewLea
 			return translate(err)
 		}
 		if len(input.Domains) > 0 {
-			if s.previewDomains == nil {
-				return fmt.Errorf("%w: preview domain persistence is unavailable", ErrInvalidInput)
+			if s.leaseDomains == nil {
+				return fmt.Errorf("%w: custom domains are unavailable", ErrInvalidInput)
 			}
-			if err := s.previewDomains.CreateForPreviewTx(ctx, tx, PreviewDomainBatchInput{
-				AccountID: input.AccountID, PreviewID: input.LeaseID, PreviewGeneration: lease.Generation,
-				StableEndpoint: input.Endpoint, Domains: append([]PreviewDomainCreateRequest(nil), input.Domains...),
-				ActorID: input.ActorID, ActorType: input.ActorType, RequestID: input.RequestID,
-				CorrelationID: input.CorrelationID, Now: now,
-			}); err != nil {
+			if err := s.leaseDomains.CreateLeaseDomainsTx(ctx, tx, LeaseDomainsInput{AccountID: input.AccountID, OwnerTeamID: nullableText(ws.TeamID),
+				TunnelID: input.LeaseID, RouteID: lease.TunnelRouteID, StableEndpoint: input.Endpoint, Hostnames: input.Domains, Now: now}); err != nil {
 				return err
 			}
 		}
@@ -480,7 +460,7 @@ func (s *Store) CreatePreviewLeaseV1(ctx context.Context, input CreatePreviewLea
 		}
 		if err := insertPreviewLeaseAudit(ctx, q, previewLeaseAuditInput{
 			ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-			EventType: "preview.created", ChangeType: "create", Outcome: "changed", ResourceID: input.LeaseID,
+			EventType: "tunnel.created", ChangeType: "create", Outcome: "changed", ResourceID: input.LeaseID,
 			IdempotencyKey: input.IdempotencyKey, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
 			SourceMachineID: input.SourceMachineID, Metadata: map[string]any{
 				"access_mode": input.AccessMode, "allocation_state": "pending", "persistent": false,
@@ -499,15 +479,58 @@ func (s *Store) CreatePreviewLeaseV1(ctx context.Context, input CreatePreviewLea
 	return result, err
 }
 
+// createLeasedTunnelTx writes the three rows of a temporary tunnel: its lease, the tunnel and the tunnel's one route.
+func createLeasedTunnelTx(ctx context.Context, tx *db.Tx, input CreatePreviewLeaseV1Input, team string, now time.Time) error {
+	q := tx.Queries()
+	if err := q.CreateTunnelLeaseV1(ctx, dbsqlc.CreateTunnelLeaseV1Params{
+		TunnelID: input.LeaseID, OwnerMachineID: input.OwnerMachineID, OwnerSessionID: input.OwnerSessionID,
+		OwnerSessionKind: input.OwnerSessionKind, LeaseDeadline: input.LeaseDeadline, Now: now,
+	}); err != nil {
+		return translate(err)
+	}
+	hostname := strings.TrimPrefix(input.Endpoint, "https://")
+	// Named after its address; a tunnel somebody already named so keeps the name, and this one goes by its id.
+	name, _, _ := strings.Cut(hostname, ".")
+	var taken bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tunnels WHERE name=$1 AND deleted_at IS NULL AND CASE WHEN $3::text IS NULL THEN account_id=$2 AND owner_team_id IS NULL ELSE owner_team_id=$3 END)`,
+		name, input.AccountID, nullableText(team)).Scan(&taken); err != nil {
+		return err
+	}
+	if taken {
+		name = input.LeaseID
+	}
+	if _, err := q.CreatePreviewTunnel(ctx, dbsqlc.CreatePreviewTunnelParams{
+		ID: input.LeaseID, AccountID: input.AccountID, OwnerTeamID: nullableText(team), Name: name, DesiredState: "active", AccessMode: input.AccessMode,
+		StableEndpointID: "endpoint_" + uuid.NewString(), StableEndpoint: input.Endpoint, CreatedByHostID: input.OwnerMachineID, CreatedByActorID: input.ActorID,
+		ExpiresAt: input.UserDeadline, SummaryCode: "pending", Now: now,
+	}); err != nil {
+		return translatePreviewLeaseCreateError(err)
+	}
+	route := dbsqlc.CreatePreviewTunnelRouteParams{
+		ID: "rte_" + input.LeaseID + "_default", TunnelID: input.LeaseID, Name: "default", Protocol: "http", MatchType: "managed", MatchHostname: nullableText(hostname),
+		Priority: 100, OriginScheme: input.TargetScheme, OriginAddress: input.TargetAddress, PreserveHost: !input.HostHeader.Valid, HostOverride: input.HostHeader,
+		TlsVerification: "not_applicable", ConnectTimeoutMs: 10000, IdleTimeoutMs: 90000, DesiredState: "active",
+		CreatedByActorID: input.ActorID, UpdatedByActorID: input.ActorID, Now: now,
+	}
+	switch input.TargetScheme {
+	case "https":
+		route.TlsVerification = "system"
+	case "tcp": // private only (ValidPreviewTargetV1)
+		route.Protocol, route.MatchType, route.MatchHostname, route.PreserveHost = "private_tcp", "catch_all", sql.NullString{}, false
+	}
+	_, err := q.CreatePreviewTunnelRoute(ctx, route)
+	return translatePreviewLeaseCreateError(err)
+}
+
 func (s *Store) RenewPreviewLeaseV1(ctx context.Context, input RenewPreviewLeaseV1Input) (RenewPreviewLeaseV1Result, error) {
 	if err := validateRenewPreviewLeaseV1(input); err != nil {
 		return RenewPreviewLeaseV1Result{}, err
 	}
 	now := input.Now.UTC()
-	var result RenewPreviewLeaseV1Result
-	// The operation key is unique and advancing the generation locks the lease
-	// with an owner/session/generation CAS. Keep the lease, domains and
-	// certificates in that transaction while competing renewals queue on the CAS.
+	if !input.LeaseDeadline.After(now) {
+		return RenewPreviewLeaseV1Result{}, ErrPreviewLeaseExpired
+	}
+	var lease dbsqlc.LeasedTunnel
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if _, selected := workspace.FromContext(ctx); selected {
 			if err := teams.LockReads(ctx, tx); err != nil {
@@ -518,96 +541,50 @@ func (s *Store) RenewPreviewLeaseV1(ctx context.Context, input RenewPreviewLease
 			}
 		}
 		q := tx.Queries()
-		operation, replayed, err := BeginOperation(ctx, q, dbsqlc.CreatePreviewTunnelOperationParams{
-			ID: input.OperationID, AccountID: input.AccountID, IdempotencyKey: input.IdempotencyKey,
-			RequestHash: input.RequestHash, OperationType: "preview.renew", ResourceKind: "preview_lease",
-			ResourceID: sql.NullString{String: input.PreviewID, Valid: true}, Phase: "persisting", State: "running",
-			Progress: 20, Outcome: "unchanged", CorrelationID: input.CorrelationID,
-		}, true)
-		if err == nil && replayed {
-			lease, getErr := q.GetPreviewLeaseV1(ctx, dbsqlc.GetPreviewLeaseV1Params{ID: input.PreviewID, AccountID: input.AccountID})
-			if getErr != nil {
-				return translate(getErr)
-			}
-			result = RenewPreviewLeaseV1Result{Lease: previewLeaseRecordFromRow(lease), Operation: operation, Replayed: true}
-			return nil
-		}
+		renewed, err := q.RenewPreviewLeaseV1(ctx, dbsqlc.RenewPreviewLeaseV1Params{
+			LeaseDeadline: input.LeaseDeadline, Now: now, ID: input.PreviewID, OwnerMachineID: input.OwnerMachineID, OwnerSessionID: input.OwnerSessionID,
+		})
 		if err != nil {
 			return translate(err)
 		}
-		current, err := q.GetPreviewLeaseV1(ctx, dbsqlc.GetPreviewLeaseV1Params{ID: input.PreviewID, AccountID: input.AccountID})
-		if err != nil {
+		if lease, err = q.GetPreviewLeaseV1(ctx, dbsqlc.GetPreviewLeaseV1Params{ID: input.PreviewID, AccountID: input.AccountID}); err != nil {
 			return translate(err)
 		}
-		if current.TerminalState != "active" {
-			return ErrPreviewLeaseTerminal
-		}
-		if current.Generation != input.ExpectedGeneration {
-			return ErrGenerationConflict
-		}
-		if !input.LeaseDeadline.After(now) {
-			return ErrPreviewLeaseExpired
-		}
-		if current.UserDeadline.Valid && input.LeaseDeadline.After(current.UserDeadline.Time) {
+		switch {
+		case lease.UserDeadline.Valid && input.LeaseDeadline.After(lease.UserDeadline.Time):
 			return ErrPreviewLeaseDeadlineExceeded
-		}
-		if _, err := q.AdvancePreviewLeaseLifecycleV1(ctx, dbsqlc.AdvancePreviewLeaseLifecycleV1Params{
-			OwnerLastSeenAt: now, PreviewID: input.PreviewID, AccountID: input.AccountID,
-			OwnerMachineID: input.OwnerMachineID, OwnerSessionID: input.OwnerSessionID,
-			ExpectedGeneration: input.ExpectedGeneration,
-		}); errors.Is(err, pgx.ErrNoRows) {
-			return ErrGenerationConflict
-		} else if err != nil {
-			return translate(err)
-		}
-		if err := q.RenewPreviewLeaseV1(ctx, dbsqlc.RenewPreviewLeaseV1Params{
-			LeaseDeadline: input.LeaseDeadline, Now: now, ID: input.PreviewID, AccountID: input.AccountID,
-		}); err != nil {
-			return translate(err)
-		}
-		lease, err := q.GetPreviewLeaseV1(ctx, dbsqlc.GetPreviewLeaseV1Params{ID: input.PreviewID, AccountID: input.AccountID})
-		if err != nil {
-			return translate(err)
-		}
-		if _, err := q.AdvancePreviewDomainTargetGenerationV1(ctx, dbsqlc.AdvancePreviewDomainTargetGenerationV1Params{
-			NewPreviewGeneration: lease.Generation, Now: now, PreviewID: input.PreviewID,
-			AccountID: input.AccountID, PreviousPreviewGeneration: current.Generation,
-		}); err != nil {
-			return translate(err)
-		}
-		expiresAt := lease.LeaseDeadline
-		if lease.UserDeadline.Valid && lease.UserDeadline.Time.Before(expiresAt) {
-			expiresAt = lease.UserDeadline.Time
-		}
-		if _, err := tunnelcert.RebindPreviewCertificatesTx(ctx, tx, input.AccountID, input.PreviewID, uint64(current.Generation), uint64(lease.Generation), expiresAt, now); err != nil {
-			return translate(err)
-		}
-		operation, err = q.CompletePreviewTunnelOperation(ctx, dbsqlc.CompletePreviewTunnelOperationParams{
-			ResourceID: sql.NullString{String: input.PreviewID, Valid: true}, Phase: "ready", State: "succeeded",
-			Progress: 100, Outcome: "changed", ResultReference: sql.NullString{String: input.PreviewID, Valid: true},
-			UpdatedAt: now, CompletedAt: sql.NullTime{Time: now, Valid: true}, ID: operation.ID,
-		})
-		if err != nil {
-			return translate(err)
-		}
-		result = RenewPreviewLeaseV1Result{Lease: previewLeaseRecordFromRow(lease), Operation: operation}
-		// Only a person's renewal is an audit event; the host's automatic renewals are operational.
-		if input.ActorType != "user" {
+		case renewed == 1:
 			return nil
+		case lease.TerminalState != "active":
+			return ErrPreviewLeaseTerminal
+		default: // another owner's session
+			return ErrGenerationConflict
 		}
-		return insertPreviewLeaseAudit(ctx, q, previewLeaseAuditInput{
-			ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-			EventType: "preview.lease_renewed", ChangeType: "renew", Outcome: "changed", ResourceID: input.PreviewID,
-			IdempotencyKey: input.IdempotencyKey, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
-			SourceMachineID: input.SourceMachineID, Metadata: map[string]any{"lease_deadline": input.LeaseDeadline.UTC()}, CreatedAt: now,
-		})
 	})
-	if err == nil {
-		records := []PreviewLeaseRecord{result.Lease}
-		err = s.decoratePreviewEndpoints(ctx, records)
-		result.Lease = records[0]
+	if err != nil {
+		return RenewPreviewLeaseV1Result{}, err
 	}
-	return result, err
+	records := []PreviewLeaseRecord{previewLeaseRecordFromRow(lease)}
+	err = s.decoratePreviewEndpoints(ctx, records)
+	return RenewPreviewLeaseV1Result{Lease: records[0]}, err
+}
+
+// endLeaseTx ends a temporary tunnel and gives its domains and certificates up. It reports false when the lease had ended
+// already or the tunnel was made lasting.
+func endLeaseTx(ctx context.Context, tx *db.Tx, id, reason string, now time.Time) (dbsqlc.LeasedTunnel, bool, error) {
+	ended, err := endpoints.EndLeasesTx(ctx, tx, []string{id}, reason, now)
+	if err != nil || ended == 0 {
+		return dbsqlc.LeasedTunnel{}, false, translate(err)
+	}
+	var lease dbsqlc.LeasedTunnel
+	var account string
+	if err := tx.QueryRow(ctx, `SELECT account_id FROM tunnels WHERE id=$1`, id).Scan(&account); err != nil {
+		return lease, false, translate(err)
+	}
+	if lease, err = tx.Queries().GetPreviewLeaseV1(ctx, dbsqlc.GetPreviewLeaseV1Params{ID: id, AccountID: account}); err != nil {
+		return lease, false, translate(err)
+	}
+	return lease, true, nil
 }
 
 func (s *Store) StopPreviewLeaseV1(ctx context.Context, input StopPreviewLeaseV1Input) (StopPreviewLeaseV1Result, error) {
@@ -616,9 +593,7 @@ func (s *Store) StopPreviewLeaseV1(ctx context.Context, input StopPreviewLeaseV1
 	}
 	now := input.Now.UTC()
 	var result StopPreviewLeaseV1Result
-	// Read committed: AdvancePreviewLeaseLifecycleV1 is the lease's owner/session/generation CAS (it locks the row and
-	// re-checks them on the newest version), the operation key is unique, and the domain and certificate withdrawals are
-	// fenced by the generation it yields, as in RenewPreviewLeaseV1.
+	// Read committed: the lease row is locked before its generation is checked, and the operation key is unique.
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		result = StopPreviewLeaseV1Result{}
 		if _, selected := workspace.FromContext(ctx); selected {
@@ -639,7 +614,7 @@ func (s *Store) StopPreviewLeaseV1(ctx context.Context, input StopPreviewLeaseV1
 			}
 			var allowed bool
 			ws, selected := workspace.FromContext(ctx)
-			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM preview_leases WHERE id=$1 AND account_id=$2 AND preview_management_allowed($3,id) AND (NOT $4 OR workspace_preview_management_allowed($3,$5,id)))`, input.PreviewID, input.AccountID, input.ManagementAccountID, selected, nullableText(ws.TeamID)).Scan(&allowed); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM leased_tunnels WHERE id=$1 AND account_id=$2 AND tunnel_management_allowed($3,id) AND (NOT $4 OR workspace_tunnel_management_allowed($3,$5,id)))`, input.PreviewID, input.AccountID, input.ManagementAccountID, selected, nullableText(ws.TeamID)).Scan(&allowed); err != nil {
 				return err
 			}
 			if !allowed {
@@ -649,7 +624,7 @@ func (s *Store) StopPreviewLeaseV1(ctx context.Context, input StopPreviewLeaseV1
 		q := tx.Queries()
 		operation, replayed, err := BeginOperation(ctx, q, dbsqlc.CreatePreviewTunnelOperationParams{
 			ID: input.OperationID, AccountID: input.AccountID, IdempotencyKey: input.IdempotencyKey,
-			RequestHash: input.RequestHash, OperationType: "preview.stop", ResourceKind: "preview_lease",
+			RequestHash: input.RequestHash, OperationType: "tunnel.stop", ResourceKind: "tunnel",
 			ResourceID: sql.NullString{String: input.PreviewID, Valid: true}, Phase: "persisting", State: "running",
 			Progress: 50, Outcome: "unchanged", CorrelationID: input.CorrelationID,
 		}, true)
@@ -662,6 +637,9 @@ func (s *Store) StopPreviewLeaseV1(ctx context.Context, input StopPreviewLeaseV1
 			return nil
 		}
 		if err != nil {
+			return translate(err)
+		}
+		if _, err := q.LockTunnelLeaseV1(ctx, input.PreviewID); err != nil {
 			return translate(err)
 		}
 		current, err := q.GetPreviewLeaseV1(ctx, dbsqlc.GetPreviewLeaseV1Params{ID: input.PreviewID, AccountID: input.AccountID})
@@ -683,41 +661,27 @@ func (s *Store) StopPreviewLeaseV1(ctx context.Context, input StopPreviewLeaseV1
 		if current.Generation != input.ExpectedGeneration {
 			return ErrGenerationConflict
 		}
-		if _, err := q.AdvancePreviewLeaseLifecycleV1(ctx, dbsqlc.AdvancePreviewLeaseLifecycleV1Params{
-			OwnerLastSeenAt: current.OwnerLastSeenAt, PreviewID: input.PreviewID, AccountID: input.AccountID,
-			OwnerMachineID: input.OwnerMachineID, OwnerSessionID: input.OwnerSessionID,
-			ExpectedGeneration: input.ExpectedGeneration,
-		}); errors.Is(err, pgx.ErrNoRows) {
+		if current.OwnerMachineID != input.OwnerMachineID || current.OwnerSessionID != input.OwnerSessionID {
 			return ErrGenerationConflict
-		} else if err != nil {
-			return translate(err)
 		}
-		if err := q.StopPreviewLeaseV1(ctx, dbsqlc.StopPreviewLeaseV1Params{
-			Now: sql.NullTime{Time: now, Valid: true}, ID: input.PreviewID, AccountID: input.AccountID,
-		}); err != nil {
-			return translate(err)
+		reason := "stopped"
+		if !current.LeaseDeadline.After(now) {
+			reason = "expired"
 		}
-		stopped, err := q.GetPreviewLeaseV1(ctx, dbsqlc.GetPreviewLeaseV1Params{ID: input.PreviewID, AccountID: input.AccountID})
+		stopped, ended, err := endLeaseTx(ctx, tx, input.PreviewID, reason, now)
 		if err != nil {
-			return translate(err)
+			return err
 		}
-		if _, err := q.WithdrawPreviewDomainsV1(ctx, dbsqlc.WithdrawPreviewDomainsV1Params{
-			QuarantineUntil: sql.NullTime{Time: now.Add(DomainQuarantine), Valid: true},
-			Now:             sql.NullTime{Time: now, Valid: true}, PreviewID: input.PreviewID, AccountID: input.AccountID,
-			TerminalPreviewGeneration: stopped.Generation,
-		}); err != nil {
-			return translate(err)
-		}
-		if _, err := tunnelcert.RevokePreviewCertificatesTx(ctx, tx, input.AccountID, input.PreviewID, now); err != nil {
-			return translate(err)
+		if !ended { // made lasting: stopping that is the tunnel's own delete
+			return ErrPreviewLeaseTerminal
 		}
 		key := input.IdempotencyKey
 		if key == "" {
-			key = "preview.stop:" + input.PreviewID
+			key = "tunnel.stop:" + input.PreviewID
 		}
 		if err := insertPreviewLeaseAudit(ctx, q, previewLeaseAuditInput{
 			ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-			EventType: "preview.stopped", ChangeType: "stop", Outcome: "changed", ResourceID: input.PreviewID,
+			EventType: "tunnel.stopped", ChangeType: "stop", Outcome: "changed", ResourceID: input.PreviewID,
 			IdempotencyKey: key, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
 			SourceMachineID: input.SourceMachineID, Metadata: map[string]any{"endpoint_released": true}, CreatedAt: now,
 		}); err != nil {
@@ -747,9 +711,7 @@ func (s *Store) MarkPreviewLeaseReadyV1(ctx context.Context, input MarkPreviewLe
 	}
 	now := input.Now.UTC()
 	var result PreviewLeaseRecord
-	// Read committed: AdvancePreviewLeaseReadinessV1 is the lease's generation CAS (it locks the row and re-checks the
-	// expected generation on the newest version), and the domain and certificate rebinds below are fenced by the
-	// generations it produced, as in RenewPreviewLeaseV1.
+	// Read committed: ObserveTunnelLeaseV1 checks the expected generation on the newest version of the tunnel row.
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		result = PreviewLeaseRecord{}
 		q := tx.Queries()
@@ -764,47 +726,39 @@ func (s *Store) MarkPreviewLeaseReadyV1(ctx context.Context, input MarkPreviewLe
 		if current.Generation != input.ExpectedGeneration {
 			return ErrGenerationConflict
 		}
-		rows, err := q.AdvancePreviewLeaseReadinessV1(ctx, dbsqlc.AdvancePreviewLeaseReadinessV1Params{
-			PreviewID: input.PreviewID, AccountID: input.AccountID, ExpectedGeneration: input.ExpectedGeneration,
-		})
-		if err != nil {
-			return translate(err)
-		}
-		if rows != 1 {
-			return ErrGenerationConflict
-		}
-		if err := q.MarkPreviewLeaseReadyV1(ctx, dbsqlc.MarkPreviewLeaseReadyV1Params{
-			AllocationState: input.AllocationState, EdgeState: input.EdgeState, OriginState: input.OriginState,
-			Now: sql.NullTime{Time: now, Valid: true}, ID: input.PreviewID, AccountID: input.AccountID,
-		}); err != nil {
-			return translate(err)
-		}
-		updated, err := q.GetPreviewLeaseV1(ctx, dbsqlc.GetPreviewLeaseV1Params{ID: input.PreviewID, AccountID: input.AccountID})
-		if err != nil {
-			return translate(err)
-		}
-		if _, err := q.AdvancePreviewDomainTargetGenerationV1(ctx, dbsqlc.AdvancePreviewDomainTargetGenerationV1Params{
-			NewPreviewGeneration: updated.Generation, Now: now, PreviewID: input.PreviewID,
-			AccountID: input.AccountID, PreviousPreviewGeneration: current.Generation,
-		}); err != nil {
-			return translate(err)
-		}
-		expiresAt := updated.LeaseDeadline
-		if updated.UserDeadline.Valid && updated.UserDeadline.Time.Before(expiresAt) {
-			expiresAt = updated.UserDeadline.Time
-		}
-		if _, err := tunnelcert.RebindPreviewCertificatesTx(ctx, tx, input.AccountID, input.PreviewID, uint64(current.Generation), uint64(updated.Generation), expiresAt, now); err != nil {
-			return translate(err)
+		var updated dbsqlc.LeasedTunnel
+		if input.AllocationState == "failed" {
+			var ended bool
+			if updated, ended, err = endLeaseTx(ctx, tx, input.PreviewID, "failed", now); err != nil {
+				return err
+			}
+			if !ended {
+				return ErrGenerationConflict
+			}
+		} else {
+			observed, err := q.ObserveTunnelLeaseV1(ctx, dbsqlc.ObserveTunnelLeaseV1Params{
+				AllocationState: input.AllocationState, EdgeState: input.EdgeState, OriginState: input.OriginState,
+				Now: now, ID: input.PreviewID, ExpectedGeneration: input.ExpectedGeneration,
+			})
+			if err != nil {
+				return translate(err)
+			}
+			if observed != 1 {
+				return ErrGenerationConflict
+			}
+			if updated, err = q.GetPreviewLeaseV1(ctx, dbsqlc.GetPreviewLeaseV1Params{ID: input.PreviewID, AccountID: input.AccountID}); err != nil {
+				return translate(err)
+			}
 		}
 		result = previewLeaseRecordFromRow(updated)
 		if updated.AllocationState == "failed" {
-			if err := failPreviewLeaseCreateOperation(ctx, q, input.AccountID, input.PreviewID, "preview_allocation_failed", now); err != nil {
+			if err := failPreviewLeaseCreateOperation(ctx, q, input.AccountID, input.PreviewID, "tunnel_allocation_failed", now); err != nil {
 				return err
 			}
 			return insertPreviewLeaseAudit(ctx, q, previewLeaseAuditInput{
 				ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-				EventType: "preview.failed", ChangeType: "state", Outcome: "changed", ResourceID: input.PreviewID,
-				IdempotencyKey: "preview.failed:" + input.PreviewID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
+				EventType: "tunnel.failed", ChangeType: "state", Outcome: "changed", ResourceID: input.PreviewID,
+				IdempotencyKey: "tunnel.failed:" + input.PreviewID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
 				SourceMachineID: input.SourceMachineID, Metadata: map[string]any{"allocation_state": "failed"}, CreatedAt: now,
 			})
 		}
@@ -814,8 +768,8 @@ func (s *Store) MarkPreviewLeaseReadyV1(ctx context.Context, input MarkPreviewLe
 			}
 			return insertPreviewLeaseAudit(ctx, q, previewLeaseAuditInput{
 				ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-				EventType: "preview.ready", ChangeType: "state", Outcome: "changed", ResourceID: input.PreviewID,
-				IdempotencyKey: "preview.ready:" + input.PreviewID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
+				EventType: "tunnel.ready", ChangeType: "state", Outcome: "changed", ResourceID: input.PreviewID,
+				IdempotencyKey: "tunnel.ready:" + input.PreviewID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
 				SourceMachineID: input.SourceMachineID, Metadata: map[string]any{"allocation_state": "ready", "edge_state": "ready", "origin_state": "ready"}, CreatedAt: now,
 			})
 		}
@@ -840,7 +794,7 @@ func (s *Store) MarkPreviewLeaseDispatchUncertainV1(ctx context.Context, input M
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if _, err := tx.Queries().MarkPreviewLeaseCreateOperationUncertainV1(ctx, dbsqlc.MarkPreviewLeaseCreateOperationUncertainV1Params{
 			ErrorCode: sql.NullString{String: input.ErrorCode, Valid: true}, UpdatedAt: now,
-			AccountID: input.AccountID, ResourceID: input.PreviewID,
+			AccountID: input.AccountID, ResourceID: sql.NullString{String: input.PreviewID, Valid: true},
 		}); errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		} else if err != nil {
@@ -848,8 +802,8 @@ func (s *Store) MarkPreviewLeaseDispatchUncertainV1(ctx context.Context, input M
 		}
 		return insertPreviewLeaseAudit(ctx, tx.Queries(), previewLeaseAuditInput{
 			ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-			EventType: "preview.dispatch_uncertain", ChangeType: "dispatch", Outcome: "uncertain", ResourceID: input.PreviewID,
-			IdempotencyKey: "preview.dispatch_uncertain:" + input.PreviewID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
+			EventType: "tunnel.dispatch_uncertain", ChangeType: "dispatch", Outcome: "uncertain", ResourceID: input.PreviewID,
+			IdempotencyKey: "tunnel.dispatch_uncertain:" + input.PreviewID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
 			SourceMachineID: input.SourceMachineID, Metadata: map[string]any{"error_code": input.ErrorCode}, CreatedAt: now,
 		})
 	})
@@ -870,90 +824,32 @@ func (s *Store) ReconcilePreviewLeasesV1(ctx context.Context, input ReconcilePre
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		result = ReconcilePreviewLeasesV1Result{}
 		q := tx.Queries()
-		expiredIDs, err := q.ExpirePreviewLeasesV1(ctx, dbsqlc.ExpirePreviewLeasesV1Params{Now: sql.NullTime{Time: now, Valid: true}, OwnerCutoff: now.Add(-input.OwnerGrace), RowLimit: input.Limit})
+		lapsed, err := q.ListLapsedTunnelLeasesV1(ctx, dbsqlc.ListLapsedTunnelLeasesV1Params{Now: now, OwnerCutoff: now.Add(-input.OwnerGrace), RowLimit: input.Limit})
 		if err != nil {
 			return translate(err)
 		}
-		result.HasMore = len(expiredIDs) == int(input.Limit)
-		for _, id := range expiredIDs {
-			lease, err := q.GetPreviewLeaseForReconciliationV1(ctx, id)
-			if err != nil {
-				return translate(err)
-			}
-			record := previewLeaseRecordFromRow(lease)
-			if _, err := q.WithdrawPreviewDomainsV1(ctx, dbsqlc.WithdrawPreviewDomainsV1Params{
-				QuarantineUntil: sql.NullTime{Time: now.Add(DomainQuarantine), Valid: true}, Now: sql.NullTime{Time: now, Valid: true},
-				PreviewID: record.ID, AccountID: record.AccountID, TerminalPreviewGeneration: record.Generation,
-			}); err != nil {
-				return translate(err)
-			}
-			if _, err := tunnelcert.RevokePreviewCertificatesTx(ctx, tx, record.AccountID, record.ID, now); err != nil {
-				return translate(err)
-			}
-			result.Expired = append(result.Expired, record)
-			if err := insertPreviewLeaseAudit(ctx, q, previewLeaseAuditInput{
-				ID: previewLeaseAuditID("preview.expired", record.ID, input.RequestID, input.CorrelationID), AccountID: record.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-				EventType: "preview.expired", ChangeType: "expire", Outcome: "changed", ResourceID: record.ID,
-				IdempotencyKey: "preview.expired:" + record.ID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
-				Metadata: map[string]any{"endpoint_released": true}, CreatedAt: now,
-			}); err != nil {
-				return err
-			}
-			// The lease just went terminal with its create operation still open
-			// (the host never reported ready): fail it in the same transaction
-			// so it never stays running past the lease.
-			if err := failPreviewLeaseCreateOperation(ctx, q, record.AccountID, record.ID, "preview_lease_expired", now); err != nil {
-				return err
-			}
+		if result.Expired, err = endReconciledLeasesTx(ctx, tx, input, lapsed, "expired", now); err != nil {
+			return err
 		}
-		ownerLostIDs, err := q.MarkLostPreviewLeasesV1(ctx, dbsqlc.MarkLostPreviewLeasesV1Params{
-			Now: sql.NullTime{Time: now, Valid: true}, OwnerCutoff: now.Add(-input.OwnerGrace), BackgroundOwnerCutoff: now.Add(-input.BackgroundOwnerGrace), RowLimit: input.Limit,
+		lost, err := q.ListLostTunnelLeasesV1(ctx, dbsqlc.ListLostTunnelLeasesV1Params{
+			Now: now, OwnerCutoff: now.Add(-input.OwnerGrace), BackgroundOwnerCutoff: now.Add(-input.BackgroundOwnerGrace), RowLimit: input.Limit,
 		})
 		if err != nil {
 			return translate(err)
 		}
-		result.HasMore = result.HasMore || len(ownerLostIDs) == int(input.Limit)
-		for _, id := range ownerLostIDs {
-			lease, err := q.GetPreviewLeaseForReconciliationV1(ctx, id)
-			if err != nil {
-				return translate(err)
-			}
-			record := previewLeaseRecordFromRow(lease)
-			if _, err := q.WithdrawPreviewDomainsV1(ctx, dbsqlc.WithdrawPreviewDomainsV1Params{
-				QuarantineUntil: sql.NullTime{Time: now.Add(DomainQuarantine), Valid: true}, Now: sql.NullTime{Time: now, Valid: true},
-				PreviewID: record.ID, AccountID: record.AccountID, TerminalPreviewGeneration: record.Generation,
-			}); err != nil {
-				return translate(err)
-			}
-			if _, err := tunnelcert.RevokePreviewCertificatesTx(ctx, tx, record.AccountID, record.ID, now); err != nil {
-				return translate(err)
-			}
-			result.OwnerLost = append(result.OwnerLost, record)
-			if err := insertPreviewLeaseAudit(ctx, q, previewLeaseAuditInput{
-				ID: previewLeaseAuditID("preview.owner_lost", record.ID, input.RequestID, input.CorrelationID), AccountID: record.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-				EventType: "preview.owner_lost", ChangeType: "expire", Outcome: "changed", ResourceID: record.ID,
-				IdempotencyKey: "preview.owner_lost:" + record.ID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
-				Metadata: map[string]any{"endpoint_released": true, "owner_grace_seconds": int(input.OwnerGrace / time.Second)}, CreatedAt: now,
-			}); err != nil {
-				return err
-			}
-			// Same as expiry: a lost owner ends the lease, so its still-open
-			// create operation ends here too.
-			if err := failPreviewLeaseCreateOperation(ctx, q, record.AccountID, record.ID, "preview_owner_lost", now); err != nil {
-				return err
-			}
+		if result.OwnerLost, err = endReconciledLeasesTx(ctx, tx, input, lost, "owner_lost", now); err != nil {
+			return err
 		}
-		// Leases that went terminal on an earlier tick (or whose row is already
-		// gone: retention hard-delete, owner-machine cascade) still hold their
-		// create operation open, and retention never deletes an unfinished
-		// operation. Fail the bounded oldest batch each tick, so one pass
-		// settles at most input.Limit rows and a re-run reads ~0.
+		result.HasMore = len(lapsed) == int(input.Limit) || len(lost) == int(input.Limit)
+		// Tunnels that ended on an earlier tick (or whose row is already gone: retention, a removed machine) still hold
+		// their create operation open, and retention never deletes an unfinished operation. Fail the bounded oldest batch
+		// each tick, so one pass settles at most input.Limit rows and a re-run reads ~0.
 		if _, err := tx.Exec(ctx, `UPDATE paperboat.operations o SET state='failed',phase='failed',progress=100,
- retrying=false,next_retry_at=NULL,error_code='preview_lease_gone',outcome='unchanged',completed_at=$1,updated_at=$1
+ retrying=false,next_retry_at=NULL,error_code='tunnel_lease_gone',outcome='unchanged',completed_at=$1,updated_at=$1
  WHERE o.id IN (SELECT o2.id FROM paperboat.operations o2
  WHERE o2.state IN ('pending','running','uncertain')
- AND o2.resource_kind='preview_lease' AND o2.operation_type='preview.create' AND o2.resource_id IS NOT NULL
- AND NOT EXISTS (SELECT 1 FROM paperboat.preview_leases p WHERE p.id=o2.resource_id AND p.account_id=o2.account_id AND p.terminal_state='active')
+ AND o2.resource_kind='tunnel' AND o2.operation_type='tunnel.create' AND o2.resource_id IS NOT NULL
+ AND NOT EXISTS (SELECT 1 FROM paperboat.tunnels t WHERE t.id=o2.resource_id AND t.account_id=o2.account_id AND t.deleted_at IS NULL)
  ORDER BY o2.updated_at LIMIT $2 FOR UPDATE SKIP LOCKED)`, now, int(input.Limit)); err != nil {
 			return translate(err)
 		}
@@ -966,6 +862,38 @@ func (s *Store) ReconcilePreviewLeasesV1(ctx context.Context, input ReconcilePre
 		err = s.decoratePreviewEndpoints(ctx, result.OwnerLost)
 	}
 	return result, err
+}
+
+// endReconciledLeasesTx ends the listed leases, which the caller holds locked, for the worker.
+func endReconciledLeasesTx(ctx context.Context, tx *db.Tx, input ReconcilePreviewLeasesV1Input, ids []string, reason string, now time.Time) ([]PreviewLeaseRecord, error) {
+	event, code := "tunnel."+reason, "tunnel_"+reason
+	records := make([]PreviewLeaseRecord, 0, len(ids))
+	for _, id := range ids {
+		lease, ended, err := endLeaseTx(ctx, tx, id, reason, now)
+		if err != nil {
+			return nil, err
+		}
+		if !ended {
+			continue
+		}
+		records = append(records, previewLeaseRecordFromRow(lease))
+		metadata := map[string]any{"endpoint_released": true}
+		if reason == "owner_lost" {
+			metadata["owner_grace_seconds"] = int(input.OwnerGrace / time.Second)
+		}
+		if err := insertPreviewLeaseAudit(ctx, tx.Queries(), previewLeaseAuditInput{
+			ID: previewLeaseAuditID(event, id, input.RequestID, input.CorrelationID), AccountID: lease.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
+			EventType: event, ChangeType: "expire", Outcome: "changed", ResourceID: id,
+			IdempotencyKey: event + ":" + id, RequestID: input.RequestID, CorrelationID: input.CorrelationID, Metadata: metadata, CreatedAt: now,
+		}); err != nil {
+			return nil, err
+		}
+		// The host never reported ready: the create operation ends with the tunnel.
+		if err := failPreviewLeaseCreateOperation(ctx, tx.Queries(), lease.AccountID, id, code, now); err != nil {
+			return nil, err
+		}
+	}
+	return records, nil
 }
 
 type previewLeaseAuditInput struct {
@@ -1000,7 +928,7 @@ func insertPreviewLeaseAudit(ctx context.Context, q *dbsqlc.Queries, input previ
 	_, err = q.InsertPreviewTunnelAuditEvent(ctx, dbsqlc.InsertPreviewTunnelAuditEventParams{
 		ID: input.ID, AccountID: nullString(input.AccountID), ActorID: nullString(input.ActorID),
 		ActorUserID: actorUserID(input.ActorType, input.ActorID), ActorType: input.ActorType, EventType: input.EventType,
-		ChangeType: input.ChangeType, Outcome: input.Outcome, ResourceType: "preview_lease", ResourceID: input.ResourceID,
+		ChangeType: input.ChangeType, Outcome: input.Outcome, ResourceType: "tunnel", ResourceID: input.ResourceID,
 		IdempotencyKey: nullString(input.IdempotencyKey), RequestID: nullString(input.RequestID),
 		CorrelationID: nullString(input.CorrelationID), SourceMachineID: nullString(input.SourceMachineID),
 		Metadata: metadata, CreatedAt: input.CreatedAt,
@@ -1011,8 +939,8 @@ func insertPreviewLeaseAudit(ctx context.Context, q *dbsqlc.Queries, input previ
 	return translate(err)
 }
 
-func previewLeaseRecordFromRow(row dbsqlc.PreviewLease) PreviewLeaseRecord {
-	return PreviewLeaseRecord{PreviewLease: row, EdgeMode: EdgeModeManaged}
+func previewLeaseRecordFromRow(row dbsqlc.LeasedTunnel) PreviewLeaseRecord {
+	return PreviewLeaseRecord{LeasedTunnel: row, EdgeMode: EdgeModeManaged}
 }
 
 func validateCreatePreviewLeaseV1(input CreatePreviewLeaseV1Input) error {
@@ -1043,35 +971,19 @@ func validateCreatePreviewLeaseV1(input CreatePreviewLeaseV1Input) error {
 	if input.UserDeadline.Valid && (input.UserDeadline.Time.IsZero() || input.UserDeadline.Time.Before(input.Now) || input.LeaseDeadline.After(input.UserDeadline.Time)) {
 		return ErrInvalidInput
 	}
-	if len(input.Domains) > 8 {
-		return ErrInvalidInput
-	}
-	seenDomains := make(map[string]struct{}, len(input.Domains))
-	for _, domain := range input.Domains {
-		hostname := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(domain.Hostname), "."))
-		if hostname == "" || strings.ContainsAny(hostname, "\r\n\x00") {
-			return ErrInvalidInput
-		}
-		if _, duplicate := seenDomains[hostname]; duplicate {
-			return ErrInvalidInput
-		}
-		seenDomains[hostname] = struct{}{}
-	}
 	return nil
 }
 
 func validateRenewPreviewLeaseV1(input RenewPreviewLeaseV1Input) error {
 	for name, value := range map[string]string{
-		"operation_id": input.OperationID, "audit_event_id": input.AuditEventID, "account_id": input.AccountID,
-		"actor_id": input.ActorID, "actor_type": input.ActorType, "preview_id": input.PreviewID,
+		"account_id": input.AccountID, "actor_id": input.ActorID, "preview_id": input.PreviewID,
 		"owner_machine_id": input.OwnerMachineID, "owner_session_id": input.OwnerSessionID,
-		"idempotency_key": input.IdempotencyKey, "request_id": input.RequestID, "correlation_id": input.CorrelationID,
 	} {
 		if strings.TrimSpace(value) == "" {
 			return fmt.Errorf("%w: %s is required", ErrInvalidInput, name)
 		}
 	}
-	if input.ExpectedGeneration < 1 || len(input.RequestHash) != 32 || input.LeaseDeadline.IsZero() || input.Now.IsZero() || !validActorType(input.ActorType) {
+	if input.LeaseDeadline.IsZero() || input.Now.IsZero() {
 		return ErrInvalidInput
 	}
 	return nil
@@ -1272,7 +1184,7 @@ func failPreviewLeaseCreateOperation(ctx context.Context, q *dbsqlc.Queries, acc
 
 func translatePreviewLeaseCreateError(err error) error {
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" && (pgErr.ConstraintName == "preview_leases_endpoint_key" || pgErr.ConstraintName == "preview_leases_endpoint_reserved" || pgErr.ConstraintName == "managed_hostname_reserved") {
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && (pgErr.ConstraintName == "tunnels_live_stable_endpoint" || pgErr.ConstraintName == "managed_hostname_reserved") {
 		return ErrEndpointConflict
 	}
 	return translate(err)
@@ -1280,7 +1192,7 @@ func translatePreviewLeaseCreateError(err error) error {
 
 func previewLeaseAuditID(eventType, resourceID, requestID, correlationID string) string {
 	digest := sha256.Sum256([]byte(eventType + "\x00" + resourceID + "\x00" + requestID + "\x00" + correlationID))
-	return "aud_preview_" + fmt.Sprintf("%x", digest[:16])
+	return "aud_tunnel_" + fmt.Sprintf("%x", digest[:16])
 }
 
 func ValidPreviewOwnerSessionKind(kind string) bool {
@@ -1294,11 +1206,11 @@ func (s *Store) PreviewAccessFacts(ctx context.Context, ids []string) (gated map
 	if len(ids) == 0 {
 		return gated, viewers, nil
 	}
-	rows, err := s.db.SQL().QueryContext(ctx, `SELECT p.id,-1 FROM paperboat.preview_leases p
- WHERE p.id=ANY($1::text[]) AND p.access_mode='public' AND paperboat.workspace_navigation_gated('preview',p.id,p.account_id,p.owner_team_id)
+	rows, err := s.db.SQL().QueryContext(ctx, `SELECT p.id,-1 FROM paperboat.tunnels p
+ WHERE p.id=ANY($1::text[]) AND p.access_mode='public' AND paperboat.workspace_navigation_gated('tunnel',p.id,p.account_id,p.owner_team_id)
 UNION ALL
 SELECT v.resource_id,CASE v.audience WHEN 'owner' THEN 0 WHEN 'specific_emails' THEN cardinality(v.allowed_emails) ELSE 1 END
-FROM paperboat.browser_viewer_policies v WHERE v.resource_kind='preview' AND v.resource_id=ANY($1::text[]) AND v.audience<>'public'`, ids)
+FROM paperboat.browser_viewer_policies v WHERE v.resource_kind='tunnel' AND v.resource_id=ANY($1::text[]) AND v.audience<>'public'`, ids)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1321,7 +1233,7 @@ FROM paperboat.browser_viewer_policies v WHERE v.resource_kind='preview' AND v.r
 // AttachedTeams lists the teams the owner attached this preview to.
 func (s *Store) AttachedTeams(ctx context.Context, owner, previewID string) ([]string, error) {
 	rows, err := s.db.Pool().Query(ctx, `SELECT b.team_id FROM paperboat.team_resource_bindings b JOIN paperboat.teams t ON t.team_id=b.team_id AND t.deleted_at IS NULL
- WHERE b.resource_kind='preview' AND b.resource_id=$2 AND b.owner_account=$1 AND b.active ORDER BY b.team_id`, owner, previewID)
+ WHERE b.resource_kind='tunnel' AND b.resource_id=$2 AND b.owner_account=$1 AND b.active ORDER BY b.team_id`, owner, previewID)
 	if err != nil {
 		return nil, err
 	}
@@ -1339,10 +1251,10 @@ func (s *Store) CurrentPreviewRoutes(ctx context.Context, previews map[string]st
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := s.db.SQL().QueryContext(ctx, `SELECT DISTINCT ON (r.preview_id) r.preview_id,r.route_id
- FROM unnest($1::text[],$2::text[]) AS w(preview_id,account_id)
- JOIN paperboat.preview_routes r ON r.preview_id=w.preview_id AND r.account_id=w.account_id AND r.expires_at>now()
- ORDER BY r.preview_id,r.route_generation DESC,r.route_id`, ids, accounts)
+	rows, err := s.db.SQL().QueryContext(ctx, `SELECT DISTINCT ON (r.tunnel_id) r.tunnel_id,r.route_id
+ FROM unnest($1::text[],$2::text[]) AS w(tunnel_id,account_id)
+ JOIN paperboat.leased_tunnel_routes r ON r.tunnel_id=w.tunnel_id AND r.account_id=w.account_id AND r.expires_at>now()
+ ORDER BY r.tunnel_id,r.route_generation DESC,r.route_id`, ids, accounts)
 	if err != nil {
 		return nil, err
 	}
@@ -1372,25 +1284,24 @@ func (s *Store) decoratePreviewEndpoints(ctx context.Context, records []PreviewL
 		ids[i] = record.ID
 		indices[record.ID] = i
 	}
-	rows, err := s.db.Pool().Query(ctx, `SELECT p.id,paperboat.workspace_edge_mode(p.account_id,p.owner_team_id),CASE WHEN paperboat.workspace_edge_mode(p.account_id,p.owner_team_id)='self-hosted-only' THEN coalesce((SELECT 'https://'||d.hostname FROM paperboat.preview_domains d WHERE d.preview_id=p.id AND d.account_id=p.account_id AND d.deleted_at IS NULL AND d.match_type='exact' AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND d.certificate_state='ready' AND d.certificate_reference IS NOT NULL AND d.preview_generation=p.generation ORDER BY d.hostname LIMIT 1),'') ELSE NULL END,
- paperboat.preview_managed_route_pending(p.id),coalesce((SELECT h.tunnel_id FROM paperboat.preview_handovers h WHERE h.preview_id=p.id),'')
- FROM paperboat.preview_leases p WHERE p.id=ANY($1::text[])`, ids)
+	rows, err := s.db.Pool().Query(ctx, `SELECT p.id,paperboat.workspace_edge_mode(p.account_id,p.owner_team_id),CASE WHEN paperboat.workspace_edge_mode(p.account_id,p.owner_team_id)='self-hosted-only' THEN coalesce((SELECT 'https://'||d.hostname FROM paperboat.tunnel_domains d WHERE d.tunnel_id=p.id AND d.account_id=p.account_id AND d.deleted_at IS NULL AND d.match_type='exact' AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear' AND d.certificate_state='ready' AND d.certificate_reference IS NOT NULL ORDER BY d.hostname LIMIT 1),'') ELSE NULL END,
+ paperboat.leased_tunnel_pending(p.id)
+ FROM paperboat.tunnels p WHERE p.id=ANY($1::text[])`, ids)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id, tunnel string
+		var id string
 		var endpoint *string
 		var mode EdgeMode
 		var routePending bool
-		if err := rows.Scan(&id, &mode, &endpoint, &routePending, &tunnel); err != nil {
+		if err := rows.Scan(&id, &mode, &endpoint, &routePending); err != nil {
 			return err
 		}
 		records[indices[id]].PublicEndpoint = endpoint
 		records[indices[id]].EdgeMode = mode
 		records[indices[id]].ManagedRoutePending = routePending
-		records[indices[id]].TunnelID = tunnel
 	}
 	return rows.Err()
 }

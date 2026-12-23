@@ -2,7 +2,7 @@ package policy
 
 import "slices"
 
-// SeenBy is c as a member who may not read the policy knows the workspace: only the machines, previews, tunnels and
+// SeenBy is c as a member who may not read the policy knows the workspace: only the machines, tunnels and
 // services they can reach, and only the tags those machines carry. Names are resolved against it (Target,
 // TokenScopeRows, MachineIDs, Tags), so a thing they cannot reach answers exactly like one that does not exist. Access
 // itself is still decided on c.

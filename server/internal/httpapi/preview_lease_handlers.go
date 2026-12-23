@@ -18,7 +18,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 )
 
@@ -29,7 +31,7 @@ type PreviewLeaseAPI interface {
 	Get(context.Context, previewtunnelapi.RequestContext, string) (previewv1.PreviewResult, error)
 	List(context.Context, previewtunnelapi.RequestContext, string, int) (previewv1.PreviewPage, error)
 	CursorAfter(ctx context.Context, request previewtunnelapi.RequestContext, createdAt time.Time, id string) (string, error)
-	Renew(context.Context, previewtunnelapi.RequestContext, string, previewv1.MutationRequest) (previewv1.RenewResult, error)
+	Renew(ctx context.Context, request previewtunnelapi.RequestContext, previewID, ownerSessionID string) (previewv1.PreviewResult, error)
 	SetAccess(ctx context.Context, request previewtunnelapi.RequestContext, previewID, accessMode string) (previewv1.PreviewResult, error)
 	Stop(context.Context, previewtunnelapi.RequestContext, string, previewv1.MutationRequest) (previewv1.StopResult, error)
 }
@@ -355,17 +357,12 @@ func previewLeaseReadiness(service PreviewReadinessAPI, identities machineReques
 func previewLeaseRenew(service PreviewLeaseAPI, machineIdentities ...machineRequestVerifier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		previewID := r.PathValue("preview_id")
-		generation, err := previewtunnelapi.ParseIfMatch(r.Header, "preview_lease", previewID)
-		if err != nil {
-			writePreviewLeaseError(w, r, err)
-			return
-		}
 		key, err := previewtunnelapi.ParseIdempotencyKey(r.Header)
 		if err != nil {
 			writePreviewLeaseError(w, r, err)
 			return
 		}
-		raw, hash, err := readPreviewLeaseMutationJSON(r)
+		raw, _, err := readPreviewLeaseMutationJSON(r)
 		if err != nil {
 			writePreviewLeaseError(w, r, err)
 			return
@@ -383,9 +380,7 @@ func previewLeaseRenew(service PreviewLeaseAPI, machineIdentities ...machineRequ
 		if !ok {
 			return
 		}
-		result, err := service.Renew(r.Context(), requestContext, previewID, previewv1.MutationRequest{
-			ExpectedGeneration: generation, OwnerSessionID: body.OwnerSessionID, IdempotencyKey: key, RequestHash: hash,
-		})
+		result, err := service.Renew(r.Context(), requestContext, previewID, body.OwnerSessionID)
 		if err != nil {
 			writePreviewLeaseError(w, r, err)
 			return
@@ -536,6 +531,10 @@ func writePreviewLeaseError(w http.ResponseWriter, r *http.Request, err error) {
 	if writePreviewTunnelLimitReached(w, r, err) {
 		return
 	}
+	if expectedHTTPErrorOnly(err, tunnelv1.ErrDomainConflict, tunnelv1.ErrDomainQuarantined, tunnelv1.ErrInvalidInput, workspacedomain.ErrNotCovered, workspacedomain.ErrNotVerified) {
+		writeTunnelResourceError(w, r, err) // a custom hostname
+		return
+	}
 	status := http.StatusServiceUnavailable
 	code := "control_unavailable"
 	message := "The tunnel service could not complete the request. Retry this read, or reuse the same Idempotency-Key for a mutation."
@@ -558,7 +557,7 @@ func writePreviewLeaseError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, previewtunnelstore.ErrPreviewPublicationDenied):
 		status, code, message, outcome, retryable, action = http.StatusForbidden, "publication_not_granted", "Shared machine management does not allow public publication. Explicitly choose private or team access.", "unchanged", false, "choose_private_or_team"
 	case expectedHTTPErrorOnly(err, previewv1.ErrAccessOwnerOnly):
-		status, code, message, outcome, retryable, action = http.StatusForbidden, "preview_owner_required", "Only the person who shared this tunnel can open it to more people. You can make it private.", "unchanged", false, "ask_preview_owner"
+		status, code, message, outcome, retryable, action = http.StatusForbidden, "tunnel_owner_required", "Only the person who shared this tunnel can open it to more people. You can make it private.", "unchanged", false, "ask_tunnel_owner"
 	case expectedHTTPErrorOnly(err, previewtunnelapi.ErrForbidden, previewtunnelapi.ErrHostActorRequired, previewv1.ErrOwnerDenied, previewtunnelstore.ErrOwnerNotFound):
 		status, code, message, outcome, retryable, action = http.StatusForbidden, "forbidden", "You are not allowed to access this tunnel.", "unchanged", false, "authenticate_with_required_scope"
 	case expectedHTTPErrorOnly(err, previewtunnelstore.ErrNotFound):

@@ -133,7 +133,7 @@ func testNativeIngress(t *testing.T, preview bool) {
 	}
 }
 
-func (s *nativeRouteSource) RestrictedPreview(ctx context.Context, node, epoch string, evidence connectorprotocol.PrivateAccessOpen) (connectorprotocol.IngressDecision, error) {
+func (s *nativeRouteSource) NativeLease(ctx context.Context, node, epoch string, evidence connectorprotocol.PrivateAccessOpen) (connectorprotocol.IngressDecision, error) {
 	return s.RestrictedRoute(ctx, node, epoch, "private", evidence.Request.RouteID, evidence.Request.Host)
 }
 

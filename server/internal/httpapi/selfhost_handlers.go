@@ -239,10 +239,10 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 		}
 	case r.Method == "GET" && r.PathValue("installationID") != "":
 		out, e = h.Service.GetInstallation(r.Context(), actor, r.PathValue("installationID"), operator)
-	case r.PathValue("resourceKind") != "":
-		kind, id := r.PathValue("resourceKind"), r.PathValue("resourceID")
+	case r.PathValue("tunnelID") != "":
+		tunnel := r.PathValue("tunnelID")
 		if r.Method == "GET" {
-			out, e = h.Service.Placement(r.Context(), actor, kind, id)
+			out, e = h.Service.Placement(r.Context(), actor, tunnel)
 		} else {
 			var b []byte
 			b, e = selfhostRead(w, r)
@@ -253,7 +253,7 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 				e = selfhostDecode(b, &in)
 			}
 			if e == nil {
-				out, e = h.Service.SetPlacement(r.Context(), actor, kind, id, in.InstallationID)
+				out, e = h.Service.SetPlacement(r.Context(), actor, tunnel, in.InstallationID)
 			}
 		}
 	case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/update"):

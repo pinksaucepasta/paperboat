@@ -31,7 +31,7 @@ type SetPreviewAccessV1Input struct {
 }
 
 // SetPreviewAccessV1 changes who can open a running preview. The edge learns the new mode from the endpoint row and the
-// machine from its previews topic; every sign-in the old mode admitted ends here, so a stricter mode holds at once. The
+// machine from its tunnels topic; every sign-in the old mode admitted ends here, so a stricter mode holds at once. The
 // lease generation stays: it fences the owner machine's renewals, which this does not concern.
 func (s *Store) SetPreviewAccessV1(ctx context.Context, input SetPreviewAccessV1Input) (PreviewLeaseRecord, error) {
 	if input.ManagementAccountID == "" || input.AccountID == "" || input.PreviewID == "" || input.Now.IsZero() {
@@ -50,8 +50,9 @@ func (s *Store) SetPreviewAccessV1(ctx context.Context, input SetPreviewAccessV1
 			}
 		}
 		var previous, state, machine string
-		err := tx.QueryRow(ctx, `SELECT access_mode,CASE WHEN EXISTS(SELECT 1 FROM preview_handovers h WHERE h.preview_id=preview_leases.id) THEN 'permanent' ELSE terminal_state END,owner_machine_id FROM preview_leases WHERE id=$1 AND account_id=$2
-AND preview_management_allowed($3,id) AND (NOT $4 OR workspace_preview_management_allowed($3,$5,id)) FOR UPDATE`,
+		err := tx.QueryRow(ctx, `SELECT t.access_mode,CASE WHEN l.converted_at IS NOT NULL THEN 'lasting' ELSE coalesce(l.end_reason,'active') END,l.owner_machine_id
+FROM tunnel_leases l JOIN tunnels t ON t.id=l.tunnel_id WHERE t.id=$1 AND t.account_id=$2
+AND tunnel_management_allowed($3,t.id) AND (NOT $4 OR workspace_tunnel_management_allowed($3,$5,t.id)) FOR UPDATE OF l`,
 			input.PreviewID, input.AccountID, input.ManagementAccountID, selected, nullableText(ws.TeamID)).Scan(&previous, &state, &machine)
 		if err != nil {
 			return translate(err)
@@ -71,20 +72,20 @@ AND preview_management_allowed($3,id) AND (NOT $4 OR workspace_preview_managemen
 		}
 		if previous != input.AccessMode {
 			for _, statement := range []string{
-				`UPDATE preview_leases SET access_mode=$2 WHERE id=$1`,
-				`UPDATE endpoints SET access_mode=$2,updated_at=now() WHERE preview_lease_id=$1`,
+				`UPDATE tunnels SET access_mode=$2,updated_at=now() WHERE id=$1`,
+				`UPDATE endpoints SET access_mode=$2,updated_at=now() WHERE tunnel_id=$1 AND kind='lease'`,
 			} {
 				if _, err := tx.Exec(ctx, statement, input.PreviewID, input.AccessMode); err != nil {
 					return translate(err)
 				}
 			}
-			if _, err := tx.Exec(ctx, `UPDATE browser_access_sessions SET revoked_at=$2 WHERE resource_kind='preview' AND resource_id=$1 AND revoked_at IS NULL`, input.PreviewID, now); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE browser_access_sessions SET revoked_at=$2 WHERE resource_kind='tunnel' AND resource_id=$1 AND revoked_at IS NULL`, input.PreviewID, now); err != nil {
 				return translate(err)
 			}
 			if err := insertPreviewLeaseAudit(ctx, q, previewLeaseAuditInput{
 				ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
-				EventType: "preview.access_changed", ChangeType: "update", Outcome: "changed", ResourceID: input.PreviewID,
-				IdempotencyKey: "preview.access:" + input.AuditEventID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
+				EventType: "tunnel.access_changed", ChangeType: "update", Outcome: "changed", ResourceID: input.PreviewID,
+				IdempotencyKey: "tunnel.access:" + input.AuditEventID, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
 				SourceMachineID: input.SourceMachineID, Metadata: map[string]any{"from": previous, "access_mode": input.AccessMode}, CreatedAt: now,
 			}); err != nil {
 				return err

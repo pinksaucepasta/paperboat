@@ -1,5 +1,5 @@
 // Package planlimits enforces the per-plan count limits (user decision 2026-10-23): machines,
-// previews and tunnels together, and console browser terminals. Free and Pro limit a personal
+// tunnels, and console browser terminals. Free and Pro limit a personal
 // workspace; Teams are advertised as unlimited and only meet a hidden per-team safety ceiling.
 // Only live things count, existing ones keep working when a workspace is over, and only a new
 // one is refused, inside the transaction that creates it.
@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 )
 
 // Kind names one counted resource.
@@ -116,7 +117,7 @@ func (s Scope) workspaceID() string {
 }
 
 // Usage is one kind's count against its limit; Limit is nil for Teams (advertised unlimited) and, for
-// previews and tunnels and for TCP and UDP tunnels, for a workspace on its own (self-hosted) edges.
+// tunnels and for TCP and UDP tunnels, for a workspace on its own (self-hosted) edges.
 type Usage struct {
 	Used  int  `json:"used"`
 	Limit *int `json:"limit"`
@@ -415,6 +416,14 @@ func planOf(scope Scope, product string) Plan {
 	}
 }
 
+// liveTunnels are the tunnels that count, live only (user rule): a tunnel counts while it serves from a live machine. A
+// stopped, expired or deleted one never counts, nor a temporary one whose lease ended, nor one whose machine is offline or
+// revoked. ($1 account, $2 team)
+const liveTunnels = `tunnels t JOIN user_machines m ON m.id=t.created_by_host_id
+  WHERE t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()) AND ` + endpoints.UnlapsedTunnel + `
+  AND m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND
+  CASE WHEN $2<>'' THEN t.owner_team_id=$2 ELSE t.account_id=$1 AND t.owner_team_id IS NULL END`
+
 // countSQL is one kind's live count as a scalar subquery over $1 account, $2 team, $3 workspace id.
 func countSQL(kind Kind) (string, error) {
 	switch kind {
@@ -422,24 +431,10 @@ func countSQL(kind Kind) (string, error) {
 		return `(SELECT count(*) FROM live_user_machines WHERE
  CASE WHEN $2<>'' THEN owner_team_id=$2 ELSE user_id=$1 AND owner_team_id IS NULL AND seat_state='occupied' END)`, nil
 	case Publications:
-		// Live only (user rule): a preview or tunnel counts while it serves from a live machine. A
-		// stopped, expired or deleted one never counts, nor one whose machine is offline or revoked.
-		return `((SELECT count(*) FROM preview_leases p JOIN user_machines m ON m.id=p.owner_machine_id
-  WHERE p.terminal_state='active' AND p.stopped_at IS NULL AND p.lease_deadline>now()
-  AND NOT EXISTS(SELECT 1 FROM preview_handovers h WHERE h.preview_id=p.id) -- made permanent: its tunnel counts
-  AND m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND
-  CASE WHEN $2<>'' THEN p.owner_team_id=$2 ELSE p.account_id=$1 AND p.owner_team_id IS NULL END) +
- (SELECT count(*) FROM tunnels t JOIN user_machines m ON m.id=t.created_by_host_id
-  WHERE t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now())
-  AND m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND
-  CASE WHEN $2<>'' THEN t.owner_team_id=$2 ELSE t.account_id=$1 AND t.owner_team_id IS NULL END))`, nil
+		return `(SELECT count(*) FROM ` + liveTunnels + `)`, nil
 	case RawTunnels:
-		// Active tunnels on a live machine (the Publications liveness rule) with a public TCP or UDP route.
-		return `(SELECT count(DISTINCT t.id) FROM tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id JOIN user_machines m ON m.id=t.created_by_host_id
-  WHERE r.protocol IN ('tcp','udp') AND r.deleted_at IS NULL AND r.desired_state='active'
-  AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now())
-  AND m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND
-  CASE WHEN $2<>'' THEN t.owner_team_id=$2 ELSE t.account_id=$1 AND t.owner_team_id IS NULL END)`, nil
+		return `(SELECT count(*) FROM ` + liveTunnels + `
+  AND EXISTS(SELECT 1 FROM tunnel_routes r WHERE r.tunnel_id=t.id AND r.protocol IN ('tcp','udp') AND r.deleted_at IS NULL AND r.desired_state='active'))`, nil
 	case BrowserTerminals:
 		// Open console terminals: distinct terminal sessions with a live edge admission, so a
 		// reconnect or a shared terminal's viewers never count twice.

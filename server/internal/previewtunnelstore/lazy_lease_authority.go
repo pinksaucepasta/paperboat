@@ -38,9 +38,9 @@ const lazyLeaseAuthoritySQL = `SELECT m.owner_team_id IS NOT NULL
  AND m.seat_state='occupied'
  AND r.installation_generation=p.installation_generation AND r.boot_id=a.boot_id AND r.expires_at>now()
  AND ($9='' OR p.id=$9) AND ($10=0 OR p.generation=$10) AND ($11=0 OR p.installation_generation=$11)
- AND ((a.state='running' AND (a.activation_id=$7 OR ($8<>'' AND EXISTS(SELECT 1 FROM paperboat.operations op WHERE op.account_id=p.account_id AND op.resource_id=$8 AND op.resource_kind='preview_lease' AND op.operation_type='preview.create' AND op.idempotency_key=a.activation_id))) AND a.deadline>now()
+ AND ((a.state='running' AND (a.activation_id=$7 OR ($8<>'' AND EXISTS(SELECT 1 FROM paperboat.operations op WHERE op.account_id=p.account_id AND op.resource_id=$8 AND op.resource_kind='tunnel' AND op.operation_type='tunnel.create' AND op.idempotency_key=a.activation_id))) AND a.deadline>now()
        AND EXISTS(SELECT 1 FROM paperboat.lazy_activation_waiters w WHERE w.activation_id=a.activation_id AND w.expires_at>now()))
-   OR (a.state='ready' AND a.preview_id=$8 AND $8<>''))`
+   OR (a.state='ready' AND a.tunnel_id=$8 AND $8<>''))`
 
 func lazyAuthorityArgs(b LazyLeaseAuthority) []any {
 	return []any{b.AccountID, b.MachineID, b.OwnerSessionID, b.TargetScheme, b.TargetAddress, b.Endpoint, b.ActivationID, b.PreviewID, b.PolicyID, b.PolicyGeneration, b.InstallationGeneration}

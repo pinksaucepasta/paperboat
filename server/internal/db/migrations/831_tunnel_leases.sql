@@ -5,6 +5,7 @@
 -- converted_at: the tunnel was made lasting; the lease only keeps the temporary route next to the lasting one until every
 -- edge serves that, and serves_until then bounds streams still open on it. converted_xid is that transaction.
 SET LOCAL lock_timeout = '5s';
+SELECT pg_advisory_xact_lock(1885686843);
 CREATE TABLE paperboat.tunnel_leases (
     -- Deferred: the lease is written before its tunnel, whose address check needs to know what kind of owner it has.
     tunnel_id text PRIMARY KEY REFERENCES paperboat.tunnels(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
@@ -27,8 +28,8 @@ CREATE TABLE paperboat.tunnel_leases (
 );
 -- small-table
 CREATE INDEX tunnel_leases_owner ON paperboat.tunnel_leases (owner_machine_id, owner_session_id) WHERE end_reason IS NULL;
-CREATE INDEX tunnel_leases_deadline ON paperboat.tunnel_leases (lease_deadline) WHERE end_reason IS NULL;
-CREATE INDEX tunnel_leases_renewed ON paperboat.tunnel_leases (last_renewed_at) WHERE end_reason IS NULL;
+CREATE INDEX tunnel_leases_deadline ON paperboat.tunnel_leases (lease_deadline) WHERE end_reason IS NULL AND converted_at IS NULL;
+CREATE INDEX tunnel_leases_renewed ON paperboat.tunnel_leases (last_renewed_at) WHERE end_reason IS NULL AND converted_at IS NULL;
 CREATE INDEX tunnel_leases_converted ON paperboat.tunnel_leases (tunnel_id) WHERE converted_at IS NOT NULL;
 -- Deleting a machine finds its leases, ended ones too.
 CREATE INDEX tunnel_leases_machine ON paperboat.tunnel_leases (owner_machine_id);

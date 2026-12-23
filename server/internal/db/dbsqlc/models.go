@@ -36,6 +36,17 @@ type AccessIpRule struct {
 	UpdatedAt    time.Time
 }
 
+type AccessKey struct {
+	ID           string
+	TokenHash    []byte
+	ResourceKind string
+	ResourceID   string
+	Name         string
+	CreatedBy    string
+	CreatedAt    time.Time
+	LastUsedAt   sql.NullTime
+}
+
 type AccountDeletionJob struct {
 	ID            string
 	UserID        string
@@ -1843,6 +1854,7 @@ type LazyActivation struct {
 	ErrorCode        string
 	CooldownUntil    time.Time
 	OwnerSessionID   string
+	TunnelID         sql.NullString
 }
 
 type LazyActivationWaiter struct {
@@ -1858,6 +1870,60 @@ type LazyRuntimeOwner struct {
 	BootID                 string
 	StartedAt              time.Time
 	ExpiresAt              time.Time
+}
+
+type LeasedTunnel struct {
+	ID               string
+	Name             string
+	Endpoint         string
+	AccountID        string
+	OwnerTeamID      sql.NullString
+	ActorID          string
+	OwnerMachineID   string
+	OwnerSessionID   string
+	OwnerSessionKind string
+	TunnelRouteID    string
+	TargetScheme     string
+	TargetAddress    string
+	HostHeader       sql.NullString
+	AccessMode       string
+	LeaseDeadline    time.Time
+	UserDeadline     sql.NullTime
+	LastRenewedAt    time.Time
+	AllocationState  string
+	EdgeState        string
+	OriginState      string
+	ReadyAt          sql.NullTime
+	TerminalState    string
+	CreatedAt        time.Time
+	StoppedAt        sql.NullTime
+	Generation       int64
+	Converted        bool
+}
+
+type LeasedTunnelRoute struct {
+	TunnelID                             sql.NullString
+	AccountID                            string
+	OwnerMachineID                       string
+	OwnerSessionID                       string
+	HostID                               string
+	CarrierTunnelID                      string
+	ConnectorID                          string
+	ConnectorSessionID                   string
+	ProcessGeneration                    int64
+	ConfigGeneration                     int64
+	RouteID                              string
+	RouteGeneration                      int64
+	ConfigContentHash                    string
+	EdgeNodeID                           string
+	EdgeProcessEpoch                     string
+	AttachmentGeneration                 int64
+	MachineIdentityPublicKey             string
+	EdgeEndpoints                        []string
+	EdgeCarrierServerSpkiSha256          string
+	EdgeCarrierServerCertificateChainPem string
+	OriginReady                          bool
+	ExpiresAt                            time.Time
 }
 
 type LiveUserMachine struct {
@@ -3626,6 +3692,23 @@ type TunnelDomain struct {
 	CertificateFailureAttempts    int32
 	WorkspaceDomainID             sql.NullString
 	PortOnly                      bool
+}
+
+type TunnelLease struct {
+	TunnelID         string
+	OwnerMachineID   string
+	OwnerSessionID   string
+	OwnerSessionKind string
+	LeaseDeadline    time.Time
+	LastRenewedAt    time.Time
+	AllocationState  string
+	EdgeState        string
+	OriginState      string
+	ReadyAt          sql.NullTime
+	EndReason        sql.NullString
+	ConvertedAt      sql.NullTime
+	ConvertedXid     sql.NullInt64
+	ServesUntil      sql.NullTime
 }
 
 type TunnelLogEntry struct {

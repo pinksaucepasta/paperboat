@@ -131,11 +131,6 @@ func (f *fakeResourceRepository) ListResourceTunnelLogs(_ context.Context, accou
 	return f.tunnelLogs, f.tunnelLogsErr
 }
 
-func (f *fakeResourceRepository) ListResourcePreviewLogs(_ context.Context, accountID, scopeID string, after int64, limit int) ([]dbsqlc.TunnelLogEntry, error) {
-	f.lastLogAccount, f.lastLogScope, f.lastLogAfter, f.lastLogLimit = accountID, scopeID, after, limit
-	return f.previewLogs, f.previewLogsErr
-}
-
 func resourceServiceForTest(t *testing.T, repo *fakeResourceRepository) *ResourceService {
 	t.Helper()
 	service, err := NewResourceService(repo, ResourceConfig{
@@ -503,13 +498,6 @@ func TestResourceServiceLogsAreBoundedResumableAndRedacted(t *testing.T) {
 	}
 	if page.Items[0].Metadata["attempt"] != json.Number("2") || page.Items[0].Cursor != "3" {
 		t.Fatalf("safe log projection = %+v", page.Items[0])
-	}
-	repo.previewLogs = []dbsqlc.TunnelLogEntry{resourceLog(8, "preview ready", "corr_2", true)}
-	previewRequest := testRequest(false)
-	previewRequest.Actor.Scopes = append(previewRequest.Actor.Scopes, "previews:read")
-	previewPage, err := service.ListPreviewLogs(context.Background(), previewRequest, "pre_1", "", 1)
-	if err != nil || len(previewPage.Items) != 1 || previewPage.NextCursor != "" || repo.lastLogScope != "pre_1" {
-		t.Fatalf("preview logs = %+v repo=%+v err=%v", previewPage, repo, err)
 	}
 	for _, message := range []string{"origin failed: https://user:pass@example.test", "request failed: Bearer abc", "BEGIN PRIVATE KEY"} {
 		repo.tunnelLogs[0].Message = message

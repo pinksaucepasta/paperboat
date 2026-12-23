@@ -74,7 +74,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogquery"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewattachment"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewdispatch"
-	"github.com/pinksaucepasta/paperboat/server/internal/previewdomain"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewtunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/previewv1"
@@ -146,33 +145,23 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure preview tunnel store: %w", err)
 	}
-	previewDomainRepository, err := previewdomain.NewSQLRepository(store, previewdomain.Config{})
-	if err != nil {
-		_ = store.Close()
-		return nil, fmt.Errorf("configure preview domain repository: %w", err)
-	}
-	if err := previewTunnelStore.ConfigurePreviewDomains(previewDomainBatchCreatorAdapter{repository: previewDomainRepository}); err != nil {
-		_ = store.Close()
-		return nil, fmt.Errorf("configure atomic preview domains: %w", err)
-	}
 	cursorKey := sha256.Sum256([]byte("paperboat.preview-tunnel.cursor\x00" + secrets.Split(opts.Config.Secrets.EncryptionKey)[0]))
-	previewDomainService, err := previewdomain.NewService(previewDomainRepository, previewdomain.Config{
-		CursorKey: cursorKey[:],
-	})
-	if err != nil {
-		_ = store.Close()
-		return nil, fmt.Errorf("configure preview domain service: %w", err)
-	}
 	previewTunnelAPI, err := previewtunnelapi.NewService(previewTunnelStore, cursorKey[:])
 	if err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure preview tunnel API: %w", err)
 	}
+	tunnelRepository, err := tunnelv1.NewRepository(store)
+	if err != nil {
+		_ = store.Close()
+		return nil, fmt.Errorf("configure tunnel repository: %w", err)
+	}
+	previewTunnelStore.ConfigureLeaseDomains(tunnelRepository)
 	previewLeaseService, err := previewv1.NewService(previewTunnelStore, previewv1.Config{
 		EndpointDomain:      opts.Config.Preview.BaseDomain,
 		CursorKey:           cursorKey[:],
 		AttachmentReadiness: endpoints.PreviewReadiness{DB: store},
-		PreviewDomains:      previewDomainRepository,
+		Domains:             tunnelRepository,
 	})
 	if err != nil {
 		_ = store.Close()
@@ -182,11 +171,6 @@ func New(opts Options) (*App, error) {
 	if err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure lazy policy service: %w", err)
-	}
-	tunnelRepository, err := tunnelv1.NewRepository(store)
-	if err != nil {
-		_ = store.Close()
-		return nil, fmt.Errorf("configure tunnel repository: %w", err)
 	}
 	tunnelEndpointBuilder, err := tunnelv1.NewEndpointBuilder("https://" + opts.Config.Tunnel.BaseDomain)
 	if err != nil {
@@ -917,11 +901,9 @@ func New(opts Options) (*App, error) {
 		LazyPolicies:             lazyPolicyService,
 		LazyActivation:           lazyActivator,
 		PreviewLeases:            previewLeaseService,
-		PreviewDomains:           previewDomainService,
 		Tunnels:                  tunnelService,
 		TunnelResources:          tunnelResourceService,
 		Domains:                  workspacedomain.New(store, workspaceDomainConfig(opts.Config)),
-		PreviewLogs:              tunnelResourceService,
 		RuntimeCarrierAttachment: runtimeAttachmentHandler,
 		BrowserAccess:            browserAccessHandlers,
 		Inspector:                inspectorHandlers,

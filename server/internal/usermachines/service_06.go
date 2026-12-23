@@ -171,7 +171,7 @@ var finalDeleteChildren = []struct{ table, column string }{
 	{"user_machine_access_sessions", "user_machine_id"},
 	{"user_machine_terminal_session_operations", "user_machine_id"},
 	{"user_machine_terminal_sessions", "user_machine_id"},
-	{"preview_leases", "owner_machine_id"},
+	{"tunnels", "created_by_host_id"},
 	{"inspector_credentials", "native_machine_id"},
 	{"machine_control_renewals", "machine_id"},
 }

@@ -261,6 +261,13 @@ VALUES
    sqlc.arg(expected_records)::jsonb, sqlc.arg(now), sqlc.arg(workspace_domain_id), sqlc.arg(port_only))
 RETURNING *;
 
+-- name: ListLeaseDomainsV1 :many
+-- The domains of temporary tunnels; an ended one still tells which names it gave up.
+SELECT d.*
+FROM tunnel_domains d JOIN tunnels t ON t.id = d.tunnel_id
+WHERE d.tunnel_id = ANY(sqlc.arg(tunnel_ids)::text[]) AND (d.deleted_at IS NULL OR d.deleted_at = t.deleted_at)
+ORDER BY d.tunnel_id, d.hostname;
+
 -- name: DeleteTunnelDomainV1 :one
 UPDATE tunnel_domains
 SET conflict_state = 'quarantined',
@@ -275,36 +282,24 @@ RETURNING *;
 
 -- name: CreateTunnelLogEntryV1 :one
 INSERT INTO tunnel_log_entries
-  (id, account_id, tunnel_id, preview_id, route_id, connector_id, session_id, level,
+  (id, account_id, tunnel_id, route_id, connector_id, session_id, level,
    component, code, message, metadata, correlation_id, occurred_at)
 VALUES
   (sqlc.arg(id), sqlc.arg(account_id), sqlc.arg(tunnel_id),
-   sqlc.narg(preview_id), sqlc.narg(route_id), sqlc.narg(connector_id), sqlc.narg(session_id),
+   sqlc.narg(route_id), sqlc.narg(connector_id), sqlc.narg(session_id),
    sqlc.arg(level), sqlc.arg(component), sqlc.arg(code), sqlc.arg(message),
    sqlc.arg(metadata)::jsonb, sqlc.arg(correlation_id), sqlc.arg(occurred_at))
-RETURNING id, account_id, tunnel_id, preview_id, route_id, connector_id, session_id,
+RETURNING id, account_id, tunnel_id, route_id, connector_id, session_id,
           level, component, code, message, metadata, correlation_id,
           occurred_at, cursor_sequence;
 
 -- name: ListTunnelLogsV1 :many
 SELECT id, account_id, tunnel_id, route_id, connector_id, session_id, level,
-       preview_id,
        component, code, message, metadata, correlation_id, occurred_at,
        cursor_sequence
 FROM tunnel_log_entries
 WHERE account_id = sqlc.arg(account_id)
   AND tunnel_id = sqlc.arg(tunnel_id)
-  AND cursor_sequence > sqlc.arg(after_sequence)
-ORDER BY cursor_sequence ASC
-LIMIT sqlc.arg(row_limit);
-
--- name: ListPreviewLogsV1 :many
-SELECT id, account_id, tunnel_id, preview_id, route_id, connector_id, session_id,
-       level, component, code, message, metadata, correlation_id, occurred_at,
-       cursor_sequence
-FROM tunnel_log_entries
-WHERE account_id = sqlc.arg(account_id)
-  AND preview_id = sqlc.arg(preview_id)
   AND cursor_sequence > sqlc.arg(after_sequence)
 ORDER BY cursor_sequence ASC
 LIMIT sqlc.arg(row_limit);

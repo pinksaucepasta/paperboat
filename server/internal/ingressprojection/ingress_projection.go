@@ -86,11 +86,11 @@ func (s SQLIngressSource) Edge(ctx context.Context, nodeID, epoch string) ([]wir
 	if err != nil {
 		return nil, err
 	}
-	previews, err := s.publicPreviews(ctx, nodeID, epoch)
+	leased, err := s.publicLeases(ctx, nodeID, epoch)
 	if err != nil {
 		return nil, err
 	}
-	return append(durable, previews...), nil
+	return append(durable, leased...), nil
 }
 
 // engineTunnelIngressSQL projects the public (or, for a browser grant, the restricted) authority of
@@ -148,7 +148,7 @@ JOIN runtime_carrier_attachments ra ON ra.machine_id=e.agent_machine_id AND ra.e
  AND ra.edge_process_epoch=x.edge_process_epoch
  AND ra.agent_capabilities @> ARRAY['endpoints','tunnel_endpoints']::text[]
 -- The assignment's carrier, and during a worker handover's bounded overlap the carrier it replaced: the edge
--- keeps the route there until the new carrier serves it (migrations 227, 228; preview_ingress.go).
+-- keeps the route there until the new carrier serves it (migrations 227, 228; lease_ingress.go).
 CROSS JOIN LATERAL (
  SELECT ra.admission,ra.session_id,ra.worker_generation AS process_generation,x.generation,ra.expires_at WHERE ra.session_id=x.carrier_session_id
  UNION ALL
