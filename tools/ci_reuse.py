@@ -41,7 +41,7 @@ WEB_ROOT = ("package.json", "bun.lock", "turbo.json")  # the workspace's own fil
 # What a module reads besides its go.mod dependencies (derived below): an area (the drain machine is built from cli, the server tests run
 # a built pbh, the console builds its WASM from cli) or one path of another area (the OpenAPI document, the helper's installer script).
 EXTRA = {"cli": ("server/docs", "helper/deploy"), "edge": ("cli",), "server": ("helper",), "console": ("cli", "server/docs", "packages"),
-         "admin": ("packages", "server/docs", "server/internal/httpapi/operator_handlers.go", "console/scripts/text-centering.mjs")}
+         "admin": ("packages", "server/docs", "server/internal/httpapi/operator_handlers.go", "server/internal/operatoractions", "console/scripts/text-centering.mjs")}
 # The areas (or one path inside an area) whose *_test.go files a group reads: it runs their `go test` (or builds a test binary, or scans them).
 # A group not named here reads no test file; a module's tests are no input of a group that only builds or reads the module.
 TESTS = {"shared": ("shared",), "cli": ("cli",), "relay": ("relay",), "helper": ("helper",), "server": ("server",),
