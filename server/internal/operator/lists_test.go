@@ -79,6 +79,17 @@ func TestAdminListsSearchTotalsAndAuditSearch(t *testing.T) {
 	}
 
 	// The overview takes no target: an empty one is valid (it was refused by the generic target check).
+	before, err := service.StatusCounts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO transactional_mail_outbox(mail_id,payload,state) VALUES($1,'{}','failed')`, "mail_adm_"+suffix)
+	t.Cleanup(func() {
+		store.Pool().Exec(context.Background(), `DELETE FROM transactional_mail_outbox WHERE mail_id=$1`, "mail_adm_"+suffix)
+	})
+	if after, err := service.StatusCounts(ctx); err != nil || len(after) != 4 || after["unsent_mail"] != before["unsent_mail"]+1 {
+		t.Fatalf("stuck work before=%v after=%v err=%v", before, after, err)
+	}
 	if v, err := service.Read(ctx, actor, "overview", "", "", 10); err != nil || v.(Overview).Hosts < 2 {
 		t.Fatalf("overview: %+v err=%v", v, err)
 	}

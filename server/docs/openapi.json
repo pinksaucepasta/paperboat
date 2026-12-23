@@ -78,11 +78,6 @@
         "type": "http",
         "scheme": "bearer",
         "description": "Dedicated status-page node inventory credential; not a user, staff, cookie, or CSRF credential."
-      },
-      "bearerHealthReport": {
-        "type": "http",
-        "scheme": "bearer",
-        "description": "Dedicated write-only health-report credential for hosts and canaries; not a user, staff, cookie, or CSRF credential."
       }
     },
     "schemas": {
@@ -52972,7 +52967,7 @@
     "/v1/operations/status/nodes": {
       "get": {
         "operationId": "get_status_nodes",
-        "summary": "Read the managed edge and relay nodes the public status page lists",
+        "summary": "Read the managed nodes and machines the status page and the operators' problems page watch",
         "security": [
           {
             "bearerStatusNodes": []
@@ -52980,7 +52975,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The enrolled, enabled managed nodes with an endpoint, one entry per role.",
+            "description": "The enrolled, enabled managed nodes with an endpoint, one entry per role; every managed machine with its last usage report; and counts of work stuck on the server.",
             "content": {
               "application/json": {
                 "schema": {
@@ -52994,7 +52989,9 @@
                       "type": "object",
                       "additionalProperties": false,
                       "required": [
-                        "nodes"
+                        "nodes",
+                        "machines",
+                        "counts"
                       ],
                       "properties": {
                         "nodes": {
@@ -53042,6 +53039,76 @@
                               }
                             }
                           }
+                        },
+                        "machines": {
+                          "type": "array",
+                          "maxItems": 200,
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "id",
+                              "name",
+                              "nodes",
+                              "age_seconds",
+                              "usage"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "nodes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "age_seconds": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "usage": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "properties": {
+                                  "cpu": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 100
+                                  },
+                                  "memory": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 100
+                                  },
+                                  "files": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 100
+                                  },
+                                  "disks": {
+                                    "type": "object",
+                                    "maxProperties": 8,
+                                    "additionalProperties": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 100
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "counts": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
                         }
                       }
                     }
@@ -53058,87 +53125,6 @@
           }
         },
         "description": "Uses only its dedicated bearer (PAPERBOAT_STATUS_NODES_TOKEN); the route does not exist without one. It never accepts browser staff authority or CSRF."
-      }
-    },
-    "/v1/operations/host-health/reports": {
-      "post": {
-        "operationId": "post_host_health_report",
-        "summary": "Record the latest host capacity, canary or deploy state",
-        "security": [
-          {
-            "bearerHealthReport": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "source",
-                  "payload"
-                ],
-                "properties": {
-                  "source": {
-                    "type": "string",
-                    "enum": [
-                      "hosts",
-                      "canary",
-                      "deploy"
-                    ]
-                  },
-                  "payload": {
-                    "type": "object",
-                    "additionalProperties": true
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The latest report of that source was replaced.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "status"
-                      ],
-                      "properties": {
-                        "status": {
-                          "type": "string",
-                          "const": "recorded"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "description": "Uses only its dedicated write-only bearer (PAPERBOAT_HEALTH_REPORT_TOKEN); the route does not exist without one. Accepts at most 49152 request-body bytes (exactly the fields source and payload, no duplicates) and a payload of at most 32768. It never accepts browser staff authority or CSRF."
       }
     },
     "/v1/admin/support": {
@@ -71261,6 +71247,37 @@
                 "properties": {
                   "version": {
                     "type": "string"
+                  },
+                  "usage": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "cpu": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "memory": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "files": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "disks": {
+                        "type": "object",
+                        "maxProperties": 8,
+                        "additionalProperties": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 100
+                        }
+                      }
+                    },
+                    "description": "The whole machine's usage in percent; sent and kept only for machines Paperboat runs."
                   }
                 }
               }
@@ -71674,80 +71691,6 @@
         ],
         "x-operator-capability": "operations",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed. Our own relays or edges, paged by node id, with the bytes each carried; a registered node that reported nothing is listed with reporting=false."
-      }
-    },
-    "/v1/admin/host-health": {
-      "get": {
-        "operationId": "get_admin_host_health",
-        "summary": "Read the latest host capacity and canary reports",
-        "security": [
-          {
-            "operatorCookie": []
-          }
-        ],
-        "x-operator-capability": "operations",
-        "responses": {
-          "200": {
-            "description": "The latest report of each source; a source that never reported is absent.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "data"
-                  ],
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "reports"
-                      ],
-                      "properties": {
-                        "reports": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "additionalProperties": false,
-                            "required": [
-                              "source",
-                              "payload",
-                              "reported_at"
-                            ],
-                            "properties": {
-                              "source": {
-                                "type": "string",
-                                "pattern": "^(hosts|canary|deploy)$"
-                              },
-                              "payload": {
-                                "type": "object",
-                                "additionalProperties": true
-                              },
-                              "reported_at": {
-                                "type": "string",
-                                "format": "date-time"
-                              }
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
-            "$ref": "#/components/responses/Error"
-          },
-          "503": {
-            "$ref": "#/components/responses/Error"
-          }
-        }
       }
     },
     "/v1/admin/transactional-mails": {

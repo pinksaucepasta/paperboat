@@ -173,7 +173,7 @@ const COUNTS: Record<string, [string, string]> = {
   stuck_operations: ["operation is stuck", "operations are stuck"],
   unsent_mail: ["email could not be sent", "emails could not be sent"],
   uncertain_billing: ["billing change has an unknown outcome", "billing changes have an unknown outcome"],
-  full_nodes: ["node is near its limit", "nodes are near their limit"],
+  nodes_near_traffic_limit: ["node is near its monthly traffic limit", "nodes are near their monthly traffic limit"],
 }
 
 /** Everything wrong right now, worst first. */

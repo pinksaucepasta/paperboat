@@ -2092,6 +2092,12 @@ type MachineTopicGeneration struct {
 	UpdatedAt  time.Time
 }
 
+type ManagedHostUsage struct {
+	NodeID     string
+	Usage      []byte
+	ReportedAt time.Time
+}
+
 type ManagedHostname struct {
 	Hostname     string
 	ResourceKind string

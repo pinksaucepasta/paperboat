@@ -2915,8 +2915,6 @@ health_monitor
 health_ping_missed
 health_probe
 health_protocol
-health_report_token
-health_report_unauthorized
 healthy
 healthy_choice_retained
 heartbeat
@@ -2983,7 +2981,6 @@ host_draining
 host_goaway
 host_gone
 host_header
-host_health_unavailable
 host_id
 host_identity
 host_key_conflict
@@ -3021,7 +3018,6 @@ hostd_api_min
 hostdproto
 hosted
 hosted_relay
-hosthealth
 hostinstall
 hostname
 hostruntimecmd
