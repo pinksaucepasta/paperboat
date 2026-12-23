@@ -22,6 +22,10 @@ type Item struct {
 	// DefaultAccess is who can open a new preview or tunnel when its creator does not choose (the policy file's
 	// default_access, resolved), so the create forms start from it.
 	DefaultAccess policy.DefaultAccess `json:"default_access"`
+	// PrivateDomain is the workspace's own domain for its machines' private names, next to the server's; PrivateDomainReady:
+	// public DNS sends them to a computer's own Paperboat. A phone answers them itself and needs no DNS record.
+	PrivateDomain      string `json:"private_domain,omitempty"`
+	PrivateDomainReady bool   `json:"private_domain_ready,omitempty"`
 }
 
 type Service struct{ db *db.DB }
@@ -88,7 +92,33 @@ func (s *Service) List(ctx context.Context, account string) ([]Item, error) {
 		for i := range out[1:] {
 			out[i+1].DefaultAccess = defaults[out[i+1].ID]
 		}
-		return nil
+		return privateDomains(ctx, tx, account, out)
 	})
 	return out, err
+}
+
+// privateDomains fills in each workspace's private domain. items[0] is the account's personal workspace.
+func privateDomains(ctx context.Context, tx *db.Tx, account string, items []Item) error {
+	references, byReference := make([]string, len(items)), make(map[string]*Item, len(items))
+	for i := range items {
+		references[i] = "team:" + items[i].ID
+		if i == 0 {
+			references[i] = "account:" + account
+		}
+		byReference[references[i]] = &items[i]
+	}
+	rows, err := tx.Query(ctx, `SELECT reference,d.hostname,d.ready FROM unnest($1::text[]) reference CROSS JOIN LATERAL paperboat.workspace_private_domain(reference) d`, references)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var reference, hostname string
+		var ready bool
+		if err := rows.Scan(&reference, &hostname, &ready); err != nil {
+			return err
+		}
+		byReference[reference].PrivateDomain, byReference[reference].PrivateDomainReady = hostname, ready
+	}
+	return rows.Err()
 }

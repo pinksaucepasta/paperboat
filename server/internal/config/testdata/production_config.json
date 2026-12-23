@@ -210,6 +210,8 @@
   "peer_network_config_max_inflight": 64,
   "abuse_reports_per_minute": 5,
   "abuse_reports_burst": 10,
+  "private_names_per_minute": 120,
+  "private_names_burst": 300,
   "browser_begin_per_minute": 60,
   "browser_begin_burst": 20,
   "browser_begin_global_per_minute": 3000,

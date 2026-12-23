@@ -110,7 +110,7 @@ func covR3mac04ConcatPEM(covR3mac04Parts ...[]byte) []byte {
 }
 
 // covR3mac04ForeignCertPEM is a valid certificate with Paperboat's CN but a
-// foreign organisation and no constrained namespace: parsed, never owned.
+// foreign organisation: parsed, never owned.
 func covR3mac04ForeignCertPEM(t *testing.T) []byte {
 	t.Helper()
 	covR3mac04PublicKey, covR3mac04PrivateKey, covR3mac04Err := ed25519.GenerateKey(rand.Reader)

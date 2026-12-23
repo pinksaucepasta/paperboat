@@ -69,7 +69,7 @@ func TestApplyWithIntactPolicyReloadsNothing(t *testing.T) {
 	if stub.checks.Load() != 3 || stub.applies.Load() != 0 {
 		t.Fatalf("checks=%d applies=%d, want 3 checks and no reload", stub.checks.Load(), stub.applies.Load())
 	}
-	if status := g.runtimeStatus(); status.Protection != "" {
+	if status := g.runtimeStatus(""); status.Protection != "" {
 		t.Fatalf("intact policy reported %q", status.Protection)
 	}
 }
@@ -120,7 +120,7 @@ func TestRuntimeStatusReportsMissingProtectionUntilRestored(t *testing.T) {
 	if _, err := g.handle(t.Context(), nil, "501", request{Operation: "apply"}); !errors.Is(err, failure) {
 		t.Fatalf("apply with a failing restore = %v, want %v", err, failure)
 	}
-	status := g.runtimeStatus()
+	status := g.runtimeStatus("")
 	if !status.Ready || !strings.Contains(status.Protection, "missing") || !strings.Contains(status.Protection, failure.Error()) {
 		t.Fatalf("status while wiped: ready=%v protection=%q, want ready and the missing rules named", status.Ready, status.Protection)
 	}
@@ -128,7 +128,7 @@ func TestRuntimeStatusReportsMissingProtectionUntilRestored(t *testing.T) {
 	if _, err := g.handle(t.Context(), nil, "501", request{Operation: "apply"}); err != nil {
 		t.Fatal(err)
 	}
-	if status := g.runtimeStatus(); status.Protection != "" {
+	if status := g.runtimeStatus(""); status.Protection != "" {
 		t.Fatalf("status after restore: protection=%q, want empty", status.Protection)
 	}
 }
