@@ -2,13 +2,13 @@
 
 import Link from "next/link"
 import { Headline } from "@/components/analytics"
-import { Attention } from "@/components/attention"
 import { ErrorBlock } from "@/components/error-block"
 import { Mono, StatusBadge } from "@/components/values"
 import { Page, Panel, Stat } from "@/components/page"
 import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, useApiQuery, type Data } from "@/lib/api"
+import { useProblems } from "@/lib/problems"
 import { notConfiguredLine } from "@/lib/integrations"
 
 type Overview = Data<"/v1/admin/overview">
@@ -29,10 +29,7 @@ export default function OverviewPage() {
       {overview.isError ? (
         <ErrorBlock what="the overview" error={overview.error} retry={() => overview.refetch()} />
       ) : (
-        <>
-          <Attention overview={overview.data} />
-          <OverviewStats data={overview.data} />
-        </>
+        <OverviewStats data={overview.data} />
       )}
       <Panel title="Control plane">
         {status.isError ? (
@@ -63,8 +60,13 @@ export default function OverviewPage() {
 function OverviewStats({ data }: { data?: Overview }) {
   const v = (value: (d: Overview) => React.ReactNode) => (data ? value(data) : <Skeleton className="my-1.5 h-5 w-12" />)
   const n = (value: (d: Overview) => string) => (data ? value(data) : <Skeleton className="my-0.5 h-3 w-24" />)
+  const problems = useProblems()
+  const abuse = useApiQuery<Data<"/v1/admin/abuse-reports">>(["overview", "abuse"], "/v1/admin/abuse-reports?status=open&limit=1", 60_000)
+  const open = problems.data?.configured ? problems.data.open : undefined
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6" data-overview-ready={data ? "" : undefined}>
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-4" data-overview-ready={data ? "" : undefined}>
+      <Stat label="Open problems" href="/problems" value={open ? open.length : problems.isPending ? <Skeleton className="my-1.5 h-5 w-12" /> : "—"} note={open ? (open.length ? `${open.filter((p) => p.level === "now").length} urgent` : "all fine") : problems.isPending ? "" : "not known"} />
+      <Stat label="Open abuse reports" href="/abuse" value={abuse.data ? abuse.data.total : abuse.isError ? "—" : <Skeleton className="my-1.5 h-5 w-12" />} note={abuse.isError ? "not known" : "from the report form"} />
       <Stat label="Accounts" href="/users" value={v((d) => sum(d.accounts))} note={n((d) => states(d.accounts))} />
       <Stat label="Machines" href="/machines" value={v((d) => d.hosts)} note={n((d) => `${d.hosts_ready} ready · ${d.hosts_stale} stale`)} />
       <Stat label="Relays" href="/infrastructure?tab=relays" value={v((d) => d.relays)} note={n((d) => `${d.relays_ready} ready · ${d.relays_stale} stale`)} />

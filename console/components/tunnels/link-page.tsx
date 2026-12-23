@@ -43,17 +43,20 @@ export function LinkHeader({
   )
 }
 
+/** An address that breaks, where it is too long for the line, after a dot or an IPv6 group: not in a word, nor before its port. */
+export function AddressText({ value }: { value: string }) {
+  if (/^[\d.]+(:\d+)?$/.test(value)) return value
+  return value.split(value.startsWith("[") ? /(?<=[^\]]:)/ : /(?<=\.)/).map((part, index) => (
+    <Fragment key={index}>
+      {index > 0 && <wbr />}
+      {part}
+    </Fragment>
+  ))
+}
+
 /** The address, opened on click; a host:port is only text. */
 export function LinkAddress({ href, className }: { href: string; className?: string }) {
-  // A long address breaks after a dot, not inside a word.
-  const text = hostOf(href)
-    .split(/(?<=\.)/)
-    .map((part, index) => (
-      <Fragment key={index}>
-        {part}
-        <wbr />
-      </Fragment>
-    ))
+  const text = <AddressText value={hostOf(href)} />
   if (!isWebAddress(href)) return <span className={`min-w-0 font-mono wrap-anywhere ${className ?? ""}`}>{text}</span>
   return (
     <a

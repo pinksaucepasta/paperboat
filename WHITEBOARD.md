@@ -184,10 +184,7 @@ All failed once on `hermes` and passed its rerun unless said otherwise.
   RetentionBatches (1.59 s against 1 s), workspace WorkspaceNames, apitokens APITokenLifecycle (fixture fixed).
 - 0/4: recordings PostgresRecordingsArchive.
 - 30 s statement_timeout (57014), pressure round only: resourceusage LargeHistoryFullPage 1/12 on cee16401d1, 0/11 on
-  base; teams TeamAtTenThousandMembers 1/5 on both. On `hermes` the ten-thousand-member grant also took 7.7 s against
-  6 s. Both pass their reruns.
-- app PerformanceBudgets on `hermes` only: team billing p50 199.7 ms against 50 ms (24 round trips on a slow disk);
-  10.4 ms on the pool runner. Fewer round trips on that route is the real improvement.
+  base. It passes its reruns.
 
 ### macOS peer-relay failover is one-sided (28 Nov)
 After direct-path loss, server→client stays on DERP for 35 s while client→server moves to the peer relay (no drop; transfers succeed). Seen once in TestPeerRelayOnlyDialUnderCPUStarvation under CPU starvation on macOS -race (1 of 4); 20 of 20 passed on a fresh run. Evidence: paperboat-private/test-logs/trackb-0dd1470ef/mac-native-x4.log (failed run), paperboat-private/test-logs/trackb-flake20/mac5-x20.log.
@@ -217,19 +214,8 @@ After a payment ends a lapsed grace, the webhook opens the paid usage window in 
 ### Billing: Stripe moves period_start during a lapse (B2 follow-up, 28 Nov)
 If Stripe starts a new period while the workspace is still unpaid, the Free row is split at the new period start, not at the payment, and late reports between the two use the paid allowance. Fix: when the workspace was past_due/unpaid with its grace expired, the webhook splits at the payment time instead of period_start.
 
-### Drop control_tunnel_nodes.capacity_limit
-Until the commit that lists columns explicitly, the generated `RETURNING *` / `SELECT *` queries (edge register, heartbeat, stale list) read `control_tunnel_nodes.capacity_limit`, so dropping it under such a server fails every edge heartbeat. Only one deploy after that commit ships: `SET LOCAL lock_timeout = '5s'; ALTER TABLE paperboat.control_tunnel_nodes DROP COLUMN capacity_limit;` (forward-only Down, `-- contract-after:` the newest migration in that shipped deploy), then `make generate`.
-
 ### Drop browser_machine_credentials
 Access keys replaced it (migration 804) and nothing reads or writes it any more, but the server before that deploy still prunes it. Only one deploy after access keys ship: `SET LOCAL lock_timeout = '5s'; DROP TABLE paperboat.browser_machine_credentials;` (forward-only Down, `-- contract-after:` the newest migration in that deploy), take it out of `retention_postgres_test.go`, then `make generate`.
-
-### Scale: team writes at 10,000 members (30 Nov)
-Team writes now read only the caller's and target's member rows. Measured at 9,999 members (pool runner): ENV grant 1.65-2.16 s, role change 434-555 ms. Role change breakdown: policy member list (policyInventoryTx) loaded twice, about 122 ms each; the peer-policy triggers on `UPDATE team_members` (80 ms) and `UPDATE teams SET generation` (76 ms). Each of those triggers runs peer_policy_team_keys (migration 334), which publishes a key for every member and machine of the team. Plan, Opus-low critical: (1) publish one team-level peer-policy key and have peers/relays resolve membership, instead of one key per member; (2) compile policy from a member lookup limited to the referenced members/emails, with the same result as the full inventory. Target: a team write under 100 ms at 9,999 members; then tighten TestPostgresTeamAtTenThousandMembers to 100 ms.
-12-02 (after migration 537, statement-level team_members peer_network triggers): the 57014 in TestPostgresTeamAtTenThousandMembers is gone (0 in 20 runs under GOMAXPROCS=2 -p 8 -race pressure; before 2/2 died in the per-row trigger chain). Under that artificial pressure the ENV grant at 9,999 members still takes 6.9-7.5 s against the test's 6 s limit (large_team_postgres_test.go:149): 9/20 runs, timing only, correct results; normal suite passes. Perf item, same plan as above.
-
-### Scale: peer-network config fan-out
-Machines get deltas since the signed configuration delta landed (`ConfigurationDelta`). Left: check in production that "peer network configuration
-slow" builds and predicate-lock pressure on a 100+ machine account are really gone; if not, cap the build cost per account.
 
 ### At launch: rehearsal DB backups (30 Nov)
 At launch: clear the rehearsal DB backups on coolify.
@@ -237,15 +223,23 @@ At launch: clear the rehearsal DB backups on coolify.
 ### Edge: send a WebSocket close frame when a preview stream ends (30 Nov)
 When an edge restarts or a carrier ends, visitors' WebSockets get a bare TCP close (EOF) with no close frame. Send 1001 (going away) on edge shutdown and 1011 when the carrier is lost, so clients can tell a restart from an error. Close frames are written only at upgrade time today (edge/internal/edgehttp/policy.go writeWebSocketClose). Most clients reconnect either way.
 
-### Before real users: a proper log plan (30 Nov)
-Server logs one line per request, about 90% of the volume, and it grows in step with the number of devices. Decide sampling, levels and retention before real traffic. User: not now, plan it then.
+### Disk per machine (23 Dec)
+Steady state for a Team machine active 4 h a day with 8 audit events: about 1,350 KB, so about 19,000 machines in the 26 GB a 40 GB
+host has left (row sizes measured, rows per machine assumed, 20 % free for vacuum). In KB, and what it could shrink to: audit log of
+a year 495 (packed already), finished operations of 7 days 153 (80 with 16-byte ids), usage per hour of 90 days 148 (50 with daily
+sums after 8 days, which loses the older hours), edge authorities 105 (60 with a hashed key), access sessions 94 (55 with 16-byte
+ids), ended previews 83 (50, the same way). All of it: about 26,000 machines. Decided: nothing now.
+
+### Server log: the most frequent line left (23 Dec)
+Answered requests are no longer logged in production (failed and slow ones are). Of the 8,100 lines an hour that remain, 6,100 are
+`endpoint_route_removed` (runtimeattachment/service.go logRemovals), a diagnosis from November that also runs a query per pull with
+removals. Debug level, and the query only when it is on, would leave about 2,000 an hour.
 
 ### From the final launch batch (26 Nov): recorded, after launch
 Measured during the 22-26 Nov fix batch; none makes first use feel broken, so they wait.
-- **Team revocation** 4.8 s at 1,000 machines (119 ms at 10, 561 ms at 100); branch `fix/revoke-set`.
 - **Parallel opens group commit:** worse on a slow disk (4/20 vs 19/20 at 120 s), parked.
 - **Managed SSH:** a stopped sshd reaches the machine list after up to ~82 s by design (2 probes 30-35 s apart + 10 s poll); `pb ssh` itself refuses in ~2 s.
-- **Config builds:** cap per account at 4 (p99 114 -> 26 ms measured). Cached peer document up to 9 min stale for another owner's host. Team change notices 22 ms at 1,000 members.
+- **Cached peer document** up to 9 min stale for another owner's host. Team change notices 22 ms at 1,000 members.
 - **Not reproduced, watch for:** `pb ssh` stalled ~115 s with the store locked (Windows not checked); 4 min "offline" after a same-version install.
 - **DNS cache for relay/edge QUIC dials** and the carrier TCP fallback (`connector/data_carrier_endpoint.go:164`).
 - **Unreliable test:** `TestForwardExecInputSwitchesConnectionsAndReplaysTheJournal` fails in a 20x run on main.
@@ -598,15 +592,11 @@ An in-process control server using the real control protocol and real `pb` binar
 
 ### From the final launch batch (26 Nov)
 
-- Mac first open right after a daemon restart: handshake_lease takes 0.9–1.4 s and no other dial holds the token, so the cause is still unknown. Next step: trace inside acquireHandshake and the warm channel, and check that the step timer measures what it says. Other costs: application_authenticate ~0.7 s, 3 stream_authorize/admission calls in series ~0.5 s, resolve ~0.4 s. Evidence: fixwr/first-open-steps.md §7.
 - **Machine-event fan-out (2026-11-26):** `private_routes` and `machine_services` are account-wide topics, so one
   machine's route or service change wakes every machine of the account. On the 72-machine smoke account that was ≈41
   moves/min (private_routes 16, machine_services 12, peer_network 8, inventory 5) and ≈35–38 wait answers/min per host
   process. Publish those two topics only to machines that can use the route or service (migrations 217/448, ~10× fewer
   answers); 800 ms coalescing alone saves ~1.4×, so it was not done.
-- **Relay update failover (2026-11-27):** updating the only relay of a region drops relayed connections for 5–50 s
-  (no relay handover: the old relay stops before the new one is ready). Not a launch blocker: launch has EU and US
-  regions. Once a US node exists, check that relayed pairs fail over to the other region during a relay update.
 - **Pre-launch live checks to turn into E2E rows (2026-11-27):** new Windows computer reaching peers outbound; GitHub
   disconnect and reconnect; drain and resume of one relay (staging only); `pb doctor` with an offline peer; parallel
   fleet install and pairing; web terminal keys typed in the first second; Windows service remove and reinstall.
@@ -640,25 +630,6 @@ An in-process control server using the real control protocol and real `pb` binar
 - **localapi peer stream half-close (2026-11-28):** when the server closes its send side first while the client is
   still uploading, the client's later half-close counts as a hangup (`cli/internal/localapi/peer_hangup_unix.go:98`)
   and the last unread upload bytes can be lost. Pre-existing, Linux and macOS; found in review of 7303fd6df.
-
-### Host service on demand (Linux/macOS) — after launch (held 2026-12-02)
-
-The root `host-service` idles at ~24 MB Pss on every Linux/macOS machine even though keep-awake is off by default.
-- **Windows keeps it always on:** it also handles `activate_update` (hostservice/server_windows.go:239), managed-SSH
-  `reconcile_ssh_authorized_keys` (:254), diagnostics and the lid policy.
-- **Linux/macOS:** only `apply_availability` + `diagnostics` (hostservice/server.go). Readers of its socket: hostd's
-  availability client (availability/availability_unix.go:125), `pb daemon status` (daemoncmd/service_status_unix.go:16),
-  doctor (hostruntimecmd/doctor_unix.go:207,213,232). With no state file it starts with DesiredMode keep_awake until
-  hostd applies allow_sleep.
-- **Dead code to remove then:** `--listen-address` is parsed but unused on Unix (hostruntimecmd/host_service_unix.go:27).
-- **Design (path trigger):** hostd (unprivileged) can't start a root unit, and launchd socket activation needs cgo.
-  hostd creates a user-owned flag file in a persistent per-uid dir; systemd `.path` (PathExists) / launchd
-  `KeepAlive{PathState}` starts the service (also at boot offline). On allow_sleep the service restores sleep, removes
-  the flag and exits 0; hostd treats "no flag + no socket + allow_sleep" as observed; doctor/status treat an inactive
-  unit as healthy when the flag is absent.
-- **Touches:** unit/plist rendering (new .path unit, PathState), service/composition.go host component (no start or
-  probe at install; .path unit through update/rollback/uninstall), availability client, server exit on allow_sleep,
-  doctor, status, purge. Estimate 4–6 h plus device checks (fresh install, on/off, reboot, update, uninstall: no orphans).
 
 ## Stray planning files: open items by area (swept 30 Nov)
 

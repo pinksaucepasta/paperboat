@@ -15,9 +15,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/httptransport"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"net"
+	"net/netip"
 	"net/url"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -127,6 +129,7 @@ type AccessorCarrierAdmission struct {
 	EdgeCarrierServerSPKISHA256                                 string
 	EdgeCarrierServerCertificateChainPEM                        string
 	EdgeEndpoints                                               []string
+	EdgeAddress                                                 string
 	ExpiresAt                                                   time.Time
 }
 
@@ -139,6 +142,7 @@ type RuntimeCarrierAdmission struct {
 	EdgeNodeID, EdgeProcessEpoch                                              string
 	EdgeCarrierServerSPKISHA256, EdgeCarrierServerCertificateChainPEM         string
 	EdgeEndpoints                                                             []string
+	EdgeAddress                                                               string
 	ExpiresAt                                                                 time.Time
 }
 
@@ -146,7 +150,7 @@ func (s *MachineAttachmentSessionSource) AcquireRuntimeCarrier(ctx context.Conte
 	if s == nil || ctx == nil || a.AccountID == "" || a.MachineID == "" || a.TunnelID == "" || a.ConnectorID == "" || a.SessionID == "" || a.ProcessGeneration == 0 || a.ConfigGeneration == 0 || a.EdgeNodeID == "" || a.EdgeProcessEpoch == "" || len(a.EdgeEndpoints) == 0 || !a.ExpiresAt.After(s.clock().UTC()) || !validMachineIdentityPublicKey(a.MachineIdentityPublicKey) || machineIdentityThumbprint(a.MachineIdentityPublicKey) != a.MachineIdentityThumbprint {
 		return AttachmentSession{}, ErrMachineAttachmentSessionInvalid
 	}
-	key, localIdentity, _, endpoints, poolConfig, err := s.prepareCarrier(a.AccountID, a.MachineID, a.MachineIdentityPublicKey, a.TunnelID, a.ConnectorID, a.SessionID, a.ProcessGeneration, a.ConfigGeneration, a.EdgeNodeID, a.EdgeProcessEpoch, a.EdgeCarrierServerSPKISHA256, a.EdgeCarrierServerCertificateChainPEM, a.EdgeEndpoints, a.ExpiresAt, s.clock().UTC())
+	key, localIdentity, _, endpoints, poolConfig, err := s.prepareCarrier(a.AccountID, a.MachineID, a.MachineIdentityPublicKey, a.TunnelID, a.ConnectorID, a.SessionID, a.ProcessGeneration, a.ConfigGeneration, a.EdgeNodeID, a.EdgeProcessEpoch, a.EdgeCarrierServerSPKISHA256, a.EdgeCarrierServerCertificateChainPEM, a.EdgeEndpoints, a.EdgeAddress, a.ExpiresAt, s.clock().UTC())
 	if err != nil {
 		return AttachmentSession{}, err
 	}
@@ -371,7 +375,7 @@ func (s *MachineAttachmentSessionSource) AcquirePrivateAccessCarrier(ctx context
 	if decodeErr != nil || thumbErr != nil || thumbprint != admission.AccessorThumbprint {
 		return AttachmentSession{}, ErrMachineAttachmentSessionInvalid
 	}
-	key, localIdentity, _, endpoints, poolConfig, err := s.prepareCarrier(admission.AccountID, admission.MachineID, admission.AccessorPublicKey, admission.TunnelID, admission.CarrierConnectorID, admission.CarrierSessionID, admission.ProcessGeneration, admission.ConfigGeneration, admission.EdgeNodeID, admission.EdgeProcessEpoch, admission.EdgeCarrierServerSPKISHA256, admission.EdgeCarrierServerCertificateChainPEM, admission.EdgeEndpoints, admission.ExpiresAt, s.clock().UTC())
+	key, localIdentity, _, endpoints, poolConfig, err := s.prepareCarrier(admission.AccountID, admission.MachineID, admission.AccessorPublicKey, admission.TunnelID, admission.CarrierConnectorID, admission.CarrierSessionID, admission.ProcessGeneration, admission.ConfigGeneration, admission.EdgeNodeID, admission.EdgeProcessEpoch, admission.EdgeCarrierServerSPKISHA256, admission.EdgeCarrierServerCertificateChainPEM, admission.EdgeEndpoints, admission.EdgeAddress, admission.ExpiresAt, s.clock().UTC())
 	if err != nil {
 		return AttachmentSession{}, err
 	}
@@ -446,7 +450,7 @@ func machineAttachmentEntryReady(entry *machineAttachmentSessionEntry, identity 
 	return false
 }
 
-func (s *MachineAttachmentSessionSource) prepareCarrier(accountID, hostID, machinePublicKey, tunnelID, connectorID, sessionID string, processGeneration, configGeneration uint64, edgeNodeID, edgeProcessEpoch, edgeCarrierServerSPKISHA256, edgeCarrierServerCertificateChainPEM string, edgeEndpoints []string, expiresAt, now time.Time) (machineAttachmentSessionKey, connector.DataCarrierIdentity, tls.Certificate, connector.NetworkDialerConfig, connector.DataCarrierPoolConfig, error) {
+func (s *MachineAttachmentSessionSource) prepareCarrier(accountID, hostID, machinePublicKey, tunnelID, connectorID, sessionID string, processGeneration, configGeneration uint64, edgeNodeID, edgeProcessEpoch, edgeCarrierServerSPKISHA256, edgeCarrierServerCertificateChainPEM string, edgeEndpoints []string, edgeAddress string, expiresAt, now time.Time) (machineAttachmentSessionKey, connector.DataCarrierIdentity, tls.Certificate, connector.NetworkDialerConfig, connector.DataCarrierPoolConfig, error) {
 	store, err := identity.Open(identity.Config{StateRoot: s.stateRoot})
 	if err != nil {
 		return machineAttachmentSessionKey{}, connector.DataCarrierIdentity{}, tls.Certificate{}, connector.NetworkDialerConfig{}, connector.DataCarrierPoolConfig{}, errors.Join(ErrMachineAttachmentSessionUnavailable, err)
@@ -489,6 +493,9 @@ func (s *MachineAttachmentSessionSource) prepareCarrier(accountID, hostID, machi
 	if err != nil {
 		return machineAttachmentSessionKey{}, connector.DataCarrierIdentity{}, tls.Certificate{}, connector.NetworkDialerConfig{}, connector.DataCarrierPoolConfig{}, err
 	}
+	if verified, err := netip.ParseAddr(edgeAddress); err == nil {
+		endpoints.QUIC.Verified, endpoints.TCPMux.Verified = verified, verified
+	}
 	poolConfig := s.carrier
 	poolConfig.MaximumCarriers = 1
 	poolConfig.EdgeID, poolConfig.EdgeProcessEpoch = edgeNodeID, edgeProcessEpoch
@@ -511,7 +518,7 @@ func (s *MachineAttachmentSessionSource) prepareCarrier(accountID, hostID, machi
 		accountID: accountID, hostID: hostID, tunnelID: tunnelID, connectorID: connectorID,
 		sessionID: sessionID, processGeneration: processGeneration, configGeneration: configGeneration,
 		edgeNodeID: edgeNodeID, edgeProcessEpoch: edgeProcessEpoch,
-		endpoints: strings.Join(edgeEndpoints, "\x00"),
+		endpoints: strings.Join(append(slices.Clone(edgeEndpoints), edgeAddress), "\x00"),
 	}
 	return keyValue, liveIdentity, leaf, endpoints, poolConfig, nil
 }

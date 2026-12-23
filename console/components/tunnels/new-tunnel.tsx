@@ -14,7 +14,6 @@ import { alsoAt, LinkSettings, madeUpName, useLinkSettings } from "@/components/
 import { LinkLive } from "@/components/tunnels/link-live"
 import { Starting } from "@/components/tunnels/starting"
 import { MorePorts, needsConfirmation, PortLive, PrivatePort, ServiceChoice, serviceName, useFullPlan, type Service } from "@/components/tunnels/port-service"
-import { PortDnsRecord } from "@/components/domains/dns-records"
 import { isLimitReached, LimitReached } from "@/components/limit-reached"
 import { ErrorMessage } from "@/components/error-reference"
 import { Button } from "@/components/ui/button"
@@ -80,8 +79,7 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
   // The yes is for the service the warning was about, not for one typed since.
   const confirming = needsConfirmation(create.error) && create.variables?.origin === origin
   const machineName = target?.alias ?? "the machine"
-  // A web app keeps its first address besides; a port's is on your domain once the name's DNS record is there.
-  const note = !hostname ? undefined : service === "web" ? alsoAt(hostname) : <PortDnsRecord hostname={hostname} />
+  const note = hostname ? alsoAt(hostname) : undefined
 
   return (
     <Dialog open onOpenChange={(next) => !next && !create.isPending && onClose()}>
@@ -169,12 +167,12 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
   )
 }
 
-/** Binds the hostname to the new tunnel's route, or to both of a TCP and UDP one; the error when that fails, since the tunnel stays either way. */
+/** Binds the hostname to the new tunnel's route; the error when that fails, since the tunnel stays either way. */
 async function addOwnAddress(queryClient: QueryClient, tunnel: string, hostname: string) {
   try {
-    const routes = await queryClient.fetchQuery(routesQuery(tunnel))
-    if (!routes.length) throw new Error("The tunnel’s route isn’t there yet.")
-    for (const route of routes) await addDomain(tunnel, hostname, route.id)
+    const [route] = await queryClient.fetchQuery(routesQuery(tunnel))
+    if (!route) throw new Error("The tunnel’s route isn’t there yet.")
+    await addDomain(tunnel, hostname, route.id)
     await queryClient.invalidateQueries({ queryKey: tunnelQuery(tunnel).queryKey })
   } catch (error) {
     return error
@@ -194,7 +192,7 @@ function Connecting({
   machineName: string
   port: number
   service: Service
-  note?: React.ReactNode
+  note?: string
   onDone: () => void
 }) {
   // eslint-disable-next-line no-restricted-syntax -- this dialog opens on a click, never in a server render
@@ -203,7 +201,8 @@ function Connecting({
   const connecting = (tunnel: Tunnel) => ["pending", "route_unavailable"].includes(tunnel.summary_code)
   const query = useApiQuery({
     ...tunnelQuery(created.id),
-    refetchInterval: ({ state }) => (state.data && !connecting(state.data) ? false : 1_000),
+    refetchInterval: ({ state }) =>
+      state.data && !connecting(state.data) && state.data.summary_code !== "address_pending" ? false : 1_000,
   })
   const tunnel = query.data ?? created
 
@@ -228,7 +227,11 @@ function Connecting({
     return (
       <div className="flex flex-col items-center gap-3 py-4 text-center">
         <p className="font-medium">{tunnel.name} is created</p>
-        <p className="text-sm text-muted-foreground">{note ?? "It gets its address once you add a domain on its page."}</p>
+        <p role="status" className="text-sm text-muted-foreground">
+          {service === "web"
+            ? (note ?? "It gets its address once you add a domain on its page.")
+            : "Checking the server’s address. The tunnel’s address appears here and on its page."}
+        </p>
         <Button variant="secondary" size="lg" className="mt-1" onClick={onDone}>
           Done
         </Button>
@@ -239,7 +242,7 @@ function Connecting({
     tunnel.summary_code === "origin_unreachable"
       ? `Nothing answers on ${service === "web" ? "" : `${serviceName(service)} `}port ${port} on ${machineName} yet. Start it, then try the address.`
       : undefined
-  if (service !== "web") return <PortLive tunnel={tunnel} note={note} waiting={waiting} onDone={onDone} />
+  if (service !== "web") return <PortLive tunnel={tunnel} waiting={waiting} onDone={onDone} />
   return (
     <LinkLive
       title={`${tunnel.name} is live`}

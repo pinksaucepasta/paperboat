@@ -3,7 +3,6 @@ package selfhost
 import (
 	"encoding/json"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
@@ -126,43 +125,5 @@ VALUES($1,$2,1,'test',now(),1,$3::jsonb,$4::jsonb,'verified',now(),now()) ON CON
 		if o.ID == regionNameOwner+region || o.ID == regionNameOwner+ownLabel {
 			t.Fatal("the edge DNS withdrawal loop would withdraw a region's name")
 		}
-	}
-}
-
-// A custom domain on a public TCP port names the region the tunnel comes in on, also after the tunnel got another one.
-func TestPortDomainsFollowTheTunnelsRegionPostgres(t *testing.T) {
-	f := newDrainFixture(t)
-	owner, region := f.user("portdomain"), "pd-"+f.stamp[:8]
-	machine, tunnel, domain := "mch_"+owner, "tun_"+owner, "dom_"+owner
-	t.Cleanup(func() {
-		f.exec(`DELETE FROM paperboat.tunnel_domains WHERE id=$1`, domain)
-		f.exec(`DELETE FROM paperboat.workspace_domains WHERE account_id=$1`, owner)
-		f.exec(`DELETE FROM paperboat.tunnel_routes WHERE tunnel_id=$1`, tunnel)
-		f.exec(`DELETE FROM paperboat.tunnels WHERE id=$1`, tunnel)
-		f.exec(`DELETE FROM paperboat.tunnel_public_ports WHERE tunnel_id=$1`, tunnel)
-		f.exec(`DELETE FROM paperboat.user_machines WHERE id=$1`, machine)
-		f.exec(`DELETE FROM paperboat.operator_regions WHERE id=$1`, region)
-	})
-	f.exec(`INSERT INTO paperboat.operator_regions(id,display_name,enabled) VALUES($1,$1,true)`, region)
-	f.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,public_identity_key) VALUES($1,$2,'env_'||$2,'linux','amd64','/workspace','online','occupied',repeat('A',43))`, machine, owner)
-	f.exec(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,desired_state,entry_region)
- SELECT $1,$2,'play','endpoint_'||x.u,'https://'||x.u||'.tunnels.example.test',$3,$2,'paused',$4 FROM (SELECT gen_random_uuid()::text AS u) x`, tunnel, owner, machine, region)
-	f.exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,preserve_host,created_by_actor_id,updated_by_actor_id,public_tcp_listener_id,public_tcp_port)
- VALUES($1,$1,'game','tcp','managed','play.example.test','tcp','127.0.0.1:9000',false,'t','t',$1,28501)`, tunnel)
-	wsd := "wsd_" + f.stamp[:8]
-	host := "play-" + f.stamp[:8] + ".example.net"
-	f.exec(`INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, wsd, owner, host)
-	f.exec(`INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,caa_state,conflict_state,workspace_domain_id)
- VALUES($1,$2,$3,$3,$4,'exact',$1,'before.tunnels.example.test','none','not_applicable','ready','clear',$5)`, domain, owner, tunnel, host, wsd)
-	n := &NodeNames{DB: f.store}
-	if err := n.syncPortDomains(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	var target, records string
-	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT dns_target,expected_records::text FROM paperboat.tunnel_domains WHERE id=$1`, domain).Scan(&target, &records); err != nil {
-		t.Fatal(err)
-	}
-	if want := region + ".tunnels.example.test"; target != want || !strings.Contains(records, want) {
-		t.Fatalf("the domain points at %q with records %s, want %q", target, records, want)
 	}
 }

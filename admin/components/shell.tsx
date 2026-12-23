@@ -8,11 +8,11 @@ import { useEffect } from "react"
 import { AccountMenu, accountText, initials } from "@/components/account-menu"
 import { AppSidebar, NavigationGroups } from "@/components/app-sidebar"
 import { ErrorBlock } from "@/components/error-block"
-import { NoticesBell } from "@/components/node-notices"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, operatorQuery, post, useApiQuery, type Operator } from "@/lib/api"
+import { useProblems } from "@/lib/problems"
 import { navigationFor } from "@/lib/sections"
 
 /**
@@ -38,16 +38,25 @@ export function Shell({ children }: { children: React.ReactNode }) {
   return (
     <SidebarProvider>
       <AppSidebar
-        navigation={<NavigationGroups groups={navigationFor(me.data.role)} isActive={(href) => pathname === href || pathname.startsWith(`${href}/`)} />}
-        userMenu={
-          <>
-            <NoticesBell />
-            <OperatorMenu operator={me.data} />
-          </>
-        }
+        navigation={<PanelNavigation operator={me.data} />}
+        userMenu={<OperatorMenu operator={me.data} />}
       />
       <SidebarInset className="min-w-0">{children}</SidebarInset>
     </SidebarProvider>
+  )
+}
+
+/** The pages this operator may open, and how many problems are open. */
+function PanelNavigation({ operator }: { operator: Operator }) {
+  const pathname = usePathname()
+  const problems = useProblems().data
+  const open = problems?.configured ? problems.open.length : 0
+  const badge = open > 0 && <span className="ml-auto rounded-full bg-primary px-1.5 text-xs text-primary-foreground tabular-nums" data-open-problems={open}>{open}</span>
+  return (
+    <NavigationGroups
+      groups={navigationFor(operator.role).map((group) => ({ ...group, items: group.items.map((item) => (item.href === "/problems" ? { ...item, badge } : item)) }))}
+      isActive={(href) => pathname === href || pathname.startsWith(`${href}/`)}
+    />
   )
 }
 

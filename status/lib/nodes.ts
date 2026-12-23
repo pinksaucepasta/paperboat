@@ -1,3 +1,5 @@
+import { parseSummary, putSource } from "./hub.ts"
+import { SILENT } from "./problems.ts"
 import { failureOver, reportFailure } from "./report.ts"
 import { WORKER, type Catalog, type ComponentSpec, type Env, type StatusNode, type UnitSpec } from "./types.ts"
 
@@ -24,27 +26,32 @@ export function parseNodes(body: unknown): StatusNode[] | null {
   return out
 }
 
-/** Fetch the managed node inventory once a minute and keep it in D1; a failed fetch keeps the last list (the probes and the page go on with it). */
-export async function refreshNodes(env: Env): Promise<void> {
-  if (!env.STATUS_NODES_URL || !env.STATUS_NODES_TOKEN) return // staging and the demo have no server
+/** Fetch the managed node inventory and the server's summary of them once a minute; a failed fetch keeps the last list (the probes and the page go on with it). `stored`: the list as the database has it, so an unchanged one is not written again. `quiet`: the nodes the server has not heard from. */
+export async function refreshNodes(env: Env, now = Date.now(), stored?: string): Promise<{ nodes: StatusNode[]; quiet: Set<string> } | null> {
+  if (!env.STATUS_NODES_URL || !env.STATUS_NODES_TOKEN) return null // staging and the demo have no server
   try {
     const res = await fetch(env.STATUS_NODES_URL, { headers: { authorization: `Bearer ${env.STATUS_NODES_TOKEN}` }, signal: AbortSignal.timeout(8000) })
-    const nodes = res.ok ? parseNodes(await res.json().catch(() => null)) : null
+    const body = res.ok ? await res.json().catch(() => null) : null, nodes = parseNodes(body)
     if (!nodes) throw new Error(res.ok ? "malformed inventory" : `status ${res.status}`)
-    await env.DB.prepare("INSERT INTO kv (k, v) VALUES ('nodes', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify(nodes)).run()
+    const list = JSON.stringify(nodes), summary = parseSummary(body, now)
+    await env.DB.batch([
+      putSource(env.DB, "nodes", now, summary),
+      ...(list === stored ? [] : [env.DB.prepare("INSERT INTO kv (k, v) VALUES ('nodes', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(list)]),
+    ])
     await failureOver("status-node-inventory")
     await failureOver("status-node-row") // the stored row was just rewritten
+    return { nodes, quiet: new Set(summary.machines.filter((m) => now - m.seen > SILENT.machine).flatMap((m) => m.nodes)) }
   } catch (e) {
     console.error("status node inventory", e instanceof Error ? e.message : e)
     await reportFailure("status-node-inventory", e)
+    return null
   }
 }
 
-export async function loadNodes(db: D1Database): Promise<StatusNode[]> {
-  const row = await db.prepare("SELECT v FROM kv WHERE k = 'nodes'").first<{ v: string }>()
-  if (!row) return []
+async function readNodes(stored: string | undefined): Promise<StatusNode[]> {
+  if (stored === undefined) return []
   try {
-    const nodes = parseNodes({ data: { nodes: JSON.parse(row.v) } })
+    const nodes = parseNodes({ data: { nodes: JSON.parse(stored) } })
     if (nodes) return nodes
     throw new Error("malformed node inventory row")
   } catch (e) {
@@ -53,6 +60,13 @@ export async function loadNodes(db: D1Database): Promise<StatusNode[]> {
     return []
   }
 }
+
+/** The nodes and devices the catalog is built from, in one read, with the node row as stored and the failures the reporter still has open (lib/report.ts). */
+export async function loadInventory(db: D1Database): Promise<{ nodes: StatusNode[]; devices: string[]; stored: Map<string, string> }> {
+  const stored = new Map((await db.prepare("SELECT k, v FROM kv WHERE k IN ('nodes', 'devices') UNION ALL SELECT k, v FROM kv WHERE k >= 'failing:' AND k < 'failing;'").all<{ k: string; v: string }>()).results.map((r) => [r.k, r.v]))
+  return { nodes: await readNodes(stored.get("nodes")), devices: readDevices(stored.get("devices")), stored }
+}
+export const loadNodes = async (db: D1Database) => (await loadInventory(db)).nodes
 
 /** In a unit's or node spec's `vantage`: every registered probe device. */
 export const DEVICE = "@device"
@@ -67,17 +81,17 @@ export function parseDevices(keys: string | undefined): string[] | null {
   try { return Object.keys(JSON.parse(keys ?? "{}") as object).filter(validDevice).sort() } catch { return null } // null: unreadable, the last list stays
 }
 
-/** Keep the device list in D1 once a minute, like the node inventory: the catalog is read from the database everywhere. */
-export async function refreshDevices(env: Env): Promise<void> {
+/** Keep the device list in D1, like the node inventory: the catalog is read from the database everywhere. */
+export async function refreshDevices(env: Env, stored?: string): Promise<string[] | null> {
   const devices = parseDevices(env.PROBE_KEYS)
-  if (!env.PROBE_KEYS || !devices) return
+  if (!env.PROBE_KEYS || !devices || JSON.stringify(devices) === stored) return devices
   try { await env.DB.prepare("INSERT INTO kv (k, v) VALUES ('devices', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(JSON.stringify(devices)).run() } catch (e) { console.error("status device list", e instanceof Error ? e.message : e); await reportFailure("status-device-list", e) }
+  return devices
 }
 
-export async function loadDevices(db: D1Database): Promise<string[]> {
-  const row = await db.prepare("SELECT v FROM kv WHERE k = 'devices'").first<{ v: string }>()
+function readDevices(stored: string | undefined): string[] {
   try {
-    const names = row ? (JSON.parse(row.v) as unknown) : []
+    const names = JSON.parse(stored ?? "[]") as unknown
     return Array.isArray(names) ? names.filter(validDevice) : []
   } catch { return [] }
 }

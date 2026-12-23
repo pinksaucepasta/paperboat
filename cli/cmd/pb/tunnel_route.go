@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"strconv"
 	"strings"
 	"time"
 
@@ -52,11 +51,8 @@ func routeListCommand() *cobra.Command {
 				match += *route.PathPrefix
 			}
 			endpoint := match
-			if route.PublicTCPPort != 0 {
-				endpoint = net.JoinHostPort(route.HostMatch.Hostname, strconv.Itoa(int(route.PublicTCPPort)))
-			}
-			if route.PublicUDPPort != 0 {
-				endpoint = udpEndpoint(route)
+			if port := publicRoutePort(route); port != "" {
+				endpoint = portEndpoint(route, port)
 			}
 			if _, err := fmt.Fprintf(command.OutOrStdout(), "%s\t%s\t%s\t%s\t%s://%s\t%s\n", route.ID, route.Name, route.Protocol, endpoint, route.Origin.Scheme, route.Origin.Address, route.DesiredState); err != nil {
 				return err
@@ -149,10 +145,13 @@ func routeAddCommand() *cobra.Command {
 		if (protocol == "tcp" || protocol == "tls") && (pathValue != nil || scheme != "tcp") {
 			return errors.New("public tcp and tls routes require a tcp:// origin and have no --path")
 		}
-		ownName := "" // of a tcp, udp or tls route: bound to it once it exists
-		if protocol == "tcp" || protocol == "udp" || protocol == "tls" {
+		if (protocol == "tcp" || protocol == "udp") && host != "" {
+			return errors.New("--domain is for websites; a tcp or udp route is at its region's address and port")
+		}
+		ownName := "" // of a tls route: bound to it once it exists
+		if protocol == "tls" {
 			if strings.HasPrefix(host, "*.") {
-				return errors.New("a tcp, udp or tls route takes one full hostname as its --domain")
+				return errors.New("a tls route takes one full hostname as its --domain")
 			}
 			ownName = strings.ToLower(host)
 		}
@@ -235,7 +234,7 @@ func routeAddCommand() *cobra.Command {
 			if e != nil {
 				return tunnelCreateDomainError(tunnelID, ownName, out.Route.ID, "addition", e)
 			}
-			text += "\nAlso at: " + tunnelDomainText(domain.Domain, port)
+			text += "\nAlso at: " + tunnelDomainText(domain.Domain)
 		}
 		return tunnelOutput(command, out, text)
 	})

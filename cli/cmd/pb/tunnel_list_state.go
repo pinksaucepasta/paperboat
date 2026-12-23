@@ -16,9 +16,18 @@ import (
 // The name is only a label: renaming never changes the address.
 func tunnelAddress(tunnel api.Tunnel) string {
 	if tunnel.StableEndpoint == "" {
-		return "-"
+		return missingPortAddress(tunnel)
 	}
 	return tunnel.StableEndpoint
+}
+
+// missingPortAddress is what stands in for the address of a TCP or UDP tunnel in a region of the workspace's own edges that has none:
+// its server's IP address is checked before it is shown.
+func missingPortAddress(tunnel api.Tunnel) string {
+	if tunnel.SummaryCode == "address_pending" {
+		return "checking the server's address"
+	}
+	return "-"
 }
 
 // writeTunnelTable leaves the ID out of a list, where the name says which tunnel it is.

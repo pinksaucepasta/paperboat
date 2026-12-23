@@ -51,13 +51,15 @@ function Results({ search, onSearch, go }: { search: string; onSearch: (v: strin
   const users = useApiQuery<Data<"/v1/admin/accounts">>(["search", "accounts", q], q && people ? path("accounts") : null)
   const teams = useApiQuery<Data<"/v1/admin/teams">>(["search", "teams", q], q && people ? path("teams") : null)
   const machines = useApiQuery<Data<"/v1/admin/machines">>(["search", "machines", q], q && role ? path("machines") : null)
+  // The three lists appear at once: one that came first would be selected, and Enter would open it instead of the first row.
+  const together = q !== "" && !users.isLoading && !teams.isLoading && !machines.isLoading
   const reference = isSupportReference(typed) ? typed : ""
   const pages = (role ? navigationFor(role) : []).flatMap((group) => group.items).filter((p) => p.title.toLowerCase().includes(typed.toLowerCase()))
   const groups: Found[] = [
     { group: "Support reference", items: reference && people ? [{ key: reference, href: `/support?reference=${reference}`, title: "Look up this reference" }] : [] },
-    { group: "Users", items: (q ? (users.data?.accounts ?? []) : []).map((a) => ({ key: a.id, href: `/users/${encodeURIComponent(a.id)}`, title: a.primary_email, detail: a.status === "suspended" ? "Banned" : a.display_name })) },
-    { group: "Teams", items: (q ? (teams.data?.teams ?? []) : []).map((t) => ({ key: t.id, href: `/teams/${encodeURIComponent(t.id)}`, title: t.id, detail: t.suspended ? "Banned" : undefined })) },
-    { group: "Machines", items: (q ? (machines.data?.machines ?? []) : []).map((m) => ({ key: m.id, href: `/machines/${encodeURIComponent(m.id)}`, title: m.alias, detail: m.id })) },
+    { group: "Users", items: (together ? (users.data?.accounts ?? []) : []).map((a) => ({ key: a.id, href: `/users/${encodeURIComponent(a.id)}`, title: a.primary_email, detail: a.status === "suspended" ? "Banned" : a.display_name })) },
+    { group: "Teams", items: (together ? (teams.data?.teams ?? []) : []).map((t) => ({ key: t.id, href: `/teams/${encodeURIComponent(t.id)}`, title: t.id, detail: t.suspended ? "Banned" : undefined })) },
+    { group: "Machines", items: (together ? (machines.data?.machines ?? []) : []).map((m) => ({ key: m.id, href: `/machines/${encodeURIComponent(m.id)}`, title: m.alias, detail: m.id })) },
     { group: "Pages", items: pages.map((p) => ({ key: p.href, href: p.href, title: p.title })) },
   ]
   const searching = typed !== q || users.isFetching || teams.isFetching || machines.isFetching

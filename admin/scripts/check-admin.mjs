@@ -8,6 +8,7 @@ import { spawn } from "node:child_process"
 import { createHash, createHmac } from "node:crypto"
 import { mkdirSync, readFileSync } from "node:fs"
 import http from "node:http"
+import { limit, measure } from "../../console/scripts/text-centering.mjs"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const APP_PORT = Number(process.env.APP_PORT ?? 3199)
@@ -68,7 +69,25 @@ const fixtureSession = (c) => ({ id: c.repeat(64), created_at: new Date(Date.now
 // What the panel changed, and the state the fixture serves back (so a write is visible on the next read).
 const writes = []
 const world = {
-  hostHealth: [],
+  problems: {
+    open: [
+      { seq: 1, title: "Edge in us-west is not answering", detail: "Machine. No report, and no answer from outside.", link: "", level: "now", since: Date.now() - 4 * 60e3, ended: null, muted: 0 },
+      { seq: 2, title: "Tests fail on main", detail: "GitHub. The test workflow is red.", link: "https://github.example.test/run/1", level: "today", since: Date.now() - 22 * 60e3, ended: null, muted: 0 },
+      { seq: 3, title: "Database disk is 82% full", detail: "Machine. Full in about 9 days.", link: "", level: "today", since: Date.now() - 2 * 3600e3, ended: null, muted: 1 },
+      { seq: 4, title: "New issue: the menu bar shows an old name", detail: "GitHub.", link: "https://github.example.test/issues/9", level: "later", since: Date.now() - 5 * 3600e3, ended: null, muted: 0 },
+    ],
+    fixed: [{ seq: 5, title: "Console error on the Tunnels page", detail: "Errors. Seen 14 times in an hour.", link: "", level: "today", since: Date.now() - 5 * 3600e3, ended: Date.now() - 4.3 * 3600e3, muted: 0 }],
+    watched: [
+      { id: "machines", title: "Machines", note: "5 of 6 fine", open: 1, rows: [
+        { name: "Server", seen: Date.now() - 20e3, note: "Processor 12%, memory 41%, disk 70%", ok: true }, { name: "Database", seen: Date.now() - 20e3, note: "Processor 4%, memory 38%, disk 82%", ok: true },
+        { name: "us-west", seen: Date.now() - 5 * 60e3, note: "Processor 3%, memory 22%, disk 31%", ok: false }] },
+      { id: "site", title: "Site and sign-in checks", note: "All fine", open: 0, rows: [{ name: "Console", seen: Date.now() - 60e3, note: "2 checked", ok: true }] },
+      { id: "github", title: "Tests and GitHub issues", note: "2 open", open: 2, rows: [{ name: "GitHub", seen: Date.now() - 9 * 60e3, note: "6 workflows known", ok: false }] },
+      { id: "errors", title: "Errors and crashes", note: "Nothing new", open: 0, rows: [{ name: "Error tracking", seen: Date.now() - 3 * 60e3, note: "3 seen today", ok: true }] },
+      { id: "backups", title: "Backups", note: "All fine", open: 0, rows: [{ name: "Last backup", seen: Date.now() - 3 * 3600e3, note: "", ok: true }] },
+      { id: "releases", title: "Releases", note: "Last one went fine", open: 0, rows: [{ name: "release abc1234def56", seen: Date.now() - 26 * 3600e3, note: "", ok: true }] },
+    ],
+  },
   regionsFail: true,
   regions: [{ id: "eu", display_name: "Europe", enabled: true, revision: 2, updated_at: "2026-11-17T09:00:00Z" }],
   nodes: [{ id: "node_1", protocol_version: "1.0", region_id: "eu", edge_pool: "a", failure_domain: "x", state: "ready", endpoint_host: "edge.example.test", endpoint_tcp_port: 443, endpoint_quic_port: 443, roles: ["relay"], transports: ["tcp"], revision: 1, node_generation: 1, registry_expires_at: "2026-11-18T00:00:00Z", ready: true, observed_at: "2026-11-17T09:00:00Z" },
@@ -360,7 +379,6 @@ function route(req, url) {
   if (p === "/v1/admin/config/billing") return world.policy
   if (p === "/v1/admin/client-update-policy") return world.floor
   if (p === "/v1/admin/node-notices") return { notices: [] }
-  if (p === "/v1/admin/host-health") return { reports: world.hostHealth }
   if (p.startsWith("/v1/admin/release-authority/") && process.env.__FIXTURE_RELEASE === "off") return { __status: 503, code: "release_authority_not_configured", message: "Release authority has not been configured on this server." }
   if (p === "/v1/admin/release-authority/requests") return { requests: world.requests, pagination: { limit: 50, offset: 0, total: world.requests.length, next_offset: null } }
   if (p === "/v1/admin/release-authority/bundles") return { bundles: [], pagination: { limit: 50, offset: 0, total: 0, next_offset: null } }
@@ -465,6 +483,15 @@ const fixture = http.createServer((req, res) => {
   req.on("data", (c) => (body += c))
   req.on("end", () => {
     const json = body ? JSON.parse(body) : {}
+    // The status service the Problems page reads through the panel (STATUS_API_URL below).
+    if (url.pathname.startsWith("/api/admin/")) {
+      if (req.headers.authorization !== "Bearer status-fixture-token") return send(401, { error: "unauthorized" })
+      if (url.pathname === "/api/admin/problems") return send(200, { now: Date.now(), at: world.problemsAt ?? Date.now(), ...world.problems })
+      const problem = world.problems.open.find((x) => url.pathname === `/api/admin/problems/${x.seq}/mute`)
+      if (!problem || req.method !== "POST" || typeof json.muted !== "boolean") return send(404, { error: "This problem is no longer open." })
+      problem.muted = json.muted ? 1 : 0
+      return send(200, { ok: true })
+    }
     if (url.pathname === "/v1/operator/email") return send(200, { data: { next: json.email === "first@example.test" ? "setup_password" : "password" } })
     if (url.pathname === "/v1/operator/setup") {
       seen.setup = json
@@ -527,7 +554,7 @@ await new Promise((resolve) => fixture.listen(FIXTURE_PORT, "127.0.0.1", resolve
 
 // ---- the built app ---------------------------------------------------------------------------------
 const app = spawn("bunx", ["next", "start", "-p", String(APP_PORT), "-H", "127.0.0.1"], {
-  env: { ...process.env, ADMIN_ORIGIN: ORIGIN, ADMIN_PAPERBOAT_SERVER_URL: `http://127.0.0.1:${FIXTURE_PORT}`, NEXT_DIST_DIR: process.env.NEXT_DIST_DIR ?? ".next" },
+  env: { ...process.env, ADMIN_ORIGIN: ORIGIN, ADMIN_PAPERBOAT_SERVER_URL: `http://127.0.0.1:${FIXTURE_PORT}`, STATUS_API_URL: `http://127.0.0.1:${FIXTURE_PORT}`, STATUS_ADMIN_TOKEN: "status-fixture-token", NEXT_DIST_DIR: process.env.NEXT_DIST_DIR ?? ".next" },
   stdio: "ignore",
 })
 async function appUp() {
@@ -627,24 +654,49 @@ try {
     expect((await text("[data-build]")).includes("dev-abc1234"), "server build version not shown")
     await p.screenshot({ path: `${shots}/overview-light.png`, fullPage: true })
   })
-  await step("overview lists what needs attention, and each line opens the list behind it", async () => {
+  await step("problems: open ones first, mails stop and start per problem, every source opens to its last reports", async () => {
     await p.goto(`${ORIGIN}/overview`)
-    await p.waitForSelector('[data-attention-item="abuse"]')
-    expect((await text('[data-attention-item="abuse"]')).includes("open abuse report"), "open reports are not listed")
-    await p.waitForSelector('[data-attention-item="machines"]')
-    await p.locator('[data-attention-item="capacity"]').click()
-    await p.waitForSelector("[data-capacity-ready]")
-    expect(new URL(p.url()).search === "?tab=capacity", `opened ${p.url()}`)
+    await p.waitForSelector('[data-open-problems="4"]')
+    expect((await text('[data-stat="Open problems"]')).includes("1 urgent"), "the overview does not count urgent problems")
+    expect((await text('[data-stat="Open abuse reports"]')).match(/\d/), "open abuse reports are not counted")
+    await p.locator("[data-open-problems]").click()
+    await p.waitForSelector('[data-problems="4"]')
+    expect((await p.locator("[data-problem]").first().getAttribute("data-level")) === "now", "the urgent one is not first")
+    expect((await p.locator('[data-problem="4"] button').count()) === 0, "a problem that is never mailed offers to stop mails")
+    await p.locator('[data-problem="1"]').getByRole("button", { name: "Stop mails" }).click()
+    await p.locator('[data-problem="1"]').getByRole("button", { name: "Mail again" }).waitFor()
+    expect(world.problems.open[0].muted === 1, "the service was not told")
+    await p.locator('[data-watched="machines"] summary').click()
+    await p.getByText("Processor 3%, memory 22%, disk 31%").waitFor()
+    await p.screenshot({ path: `${shots}/problems-light.png`, fullPage: true })
+    await p.setViewportSize({ width: 390, height: 844 })
+    expect(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the page scrolls sideways on a phone")
+    await p.screenshot({ path: `${shots}/problems-phone.png`, fullPage: true })
+    await p.emulateMedia({ colorScheme: "dark" })
+    await p.screenshot({ path: `${shots}/problems-phone-dark.png`, fullPage: true })
+    await p.emulateMedia({ colorScheme: "light" })
+    await p.setViewportSize({ width: 1280, height: 800 })
+    world.problemsAt = Date.now() - 20 * 60e3
+    await p.reload()
+    await p.getByText("The checks have stopped").waitFor()
+    world.problemsAt = undefined
   })
   await step("search from any page finds a user, keeps to the keyboard, and opens the record", async () => {
     await p.goto(`${ORIGIN}/machines`)
     await waitReady("machines")
+    // The users answer last, as they may: the row on top must still be the one Enter opens.
+    const accounts = /\/api\/v1\/admin\/accounts\?q=/
+    await p.route(accounts, async (route) => {
+      await new Promise((r) => setTimeout(r, 400))
+      await route.continue()
+    })
     await p.keyboard.press("Control+k")
     const box = p.locator('[data-slot="command-input"]')
     await box.fill("person11@")
     await p.getByRole("option", { name: /person11@example.test/ }).waitFor()
     await p.keyboard.press("Enter")
     await p.waitForURL(/\/users\/usr_011/)
+    await p.unroute(accounts)
     await p.getByRole("button", { name: "Search", exact: true }).click()
     await box.fill(ref)
     await p.getByRole("option", { name: "Look up this reference" }).click()
@@ -825,22 +877,6 @@ try {
     await p.getByRole("tab", { name: "Relay health" }).click()
     await waitReady("relay health")
     world.regionsFail = false
-  })
-  await step("admin bell: an automatic rollback is an alert with what to do", async () => {
-    const at = new Date().toISOString()
-    world.hostHealth = [
-      { source: "deploy", payload: { rolled_back: true, kept_migrated: false, what: "server 2", reason: "no green canary run within 300 s of the switch", green_after: true, rollback_ok: true, at }, reported_at: at },
-    ]
-    try {
-      await p.goto(`${ORIGIN}/audit`)
-      await p.waitForSelector('[data-admin-notices="1"]')
-      await p.locator("[data-admin-notices]").click()
-      const rollback = await text('[data-alert="deploy:rolled-back"]')
-      expect(rollback.includes("A deploy was rolled back automatically") && rollback.includes("Fix the cause and deploy again"), `rollback alert was: ${rollback}`)
-      await p.keyboard.press("Escape")
-    } finally {
-      world.hostHealth = []
-    }
   })
   // ---- writes -----------------------------------------------------------------------------------
   const dialog = (title) => p.locator(`[data-action-dialog="${title}"]`)
@@ -1588,6 +1624,25 @@ try {
     await p.screenshot({ path: `${shots}/users-phone.png`, fullPage: true })
     expect(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "page scrolls sideways at 390px")
     await p.setViewportSize({ width: 1280, height: 800 })
+  })
+  await step("text sits in the middle of its box on every page, desktop and phone", async () => {
+    const names = ["overview", "users", "users/usr_001", "teams", "machines", "money", "billing", "analytics", "fleet", "infrastructure", "health", "status", "keys", "security", "abuse", "support", "announcements", "operators", "audit", "sentry"]
+    const rows = []
+    await Promise.all(names.map(async (name) => {
+      const page = await context.newPage()
+      await page.goto(`${ORIGIN}/${name}`)
+      await page.evaluate(() => document.fonts.ready)
+      await page.waitForTimeout(3000)
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 800 })
+        await page.waitForTimeout(300)
+        rows.push(...(await page.evaluate(measure)).map((row) => ({ name, width, ...row })))
+      }
+      await page.close()
+    }))
+    const off = rows.filter((row) => Math.abs(row.off) > limit)
+    console.log(`      ${off.length} of ${rows.length} texts are off the middle`)
+    expect(rows.length > 100 && !off.length, `${off.length} of ${rows.length} are off: ${[...new Set(off.map((row) => `${row.kind} ${row.family} ${row.size}px in ${row.height}px ${row.off} (${row.name}: ${row.text})`))].slice(0, 8).join("; ")}`)
   })
   await step("sign-out sends the CSRF token and ends the session", async () => {
     await p.goto(`${ORIGIN}/overview`)

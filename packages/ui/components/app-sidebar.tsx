@@ -41,7 +41,7 @@ export function AppSidebar({
   )
 }
 
-export type NavigationItem = { href: string; title: string; icon: Icon }
+export type NavigationItem = { href: string; title: string; icon: Icon; /** At the right end, such as a count. */ badge?: React.ReactNode }
 
 /** The sidebar's links, in groups; `isActive` says which of them the open page belongs to. */
 export function NavigationGroups({
@@ -52,12 +52,13 @@ export function NavigationGroups({
   isActive: (href: string) => boolean
 }) {
   const { setOpenMobile } = useSidebar()
-  const item = ({ href, title, icon: Icon }: NavigationItem) => (
+  const item = ({ href, title, icon: Icon, badge }: NavigationItem) => (
     <SidebarMenuItem key={href}>
       <SidebarMenuButton isActive={isActive(href)} render={<Link href={href} onClick={() => setOpenMobile(false)} />}>
         {/* Filled marks where you are, the way Tailscale and Linear do. */}
         <Icon weight={isActive(href) ? "fill" : "regular"} />
         <span>{title}</span>
+        {badge}
       </SidebarMenuButton>
     </SidebarMenuItem>
   )

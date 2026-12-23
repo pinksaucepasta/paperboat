@@ -35,19 +35,18 @@ func (s *WorkspaceService) usageOverviewTx(ctx context.Context, tx *db.Tx, w *Wo
 	w.AllowanceBytes = nil
 	var allowance sql.NullInt64
 	var consumed int64
-	err = tx.QueryRow(ctx, `SELECT coalesce(sum(u.observed_bytes),0),max(p.included_bytes),coalesce(sum(u.consumed_bytes),0)
+	err = tx.QueryRow(ctx, `SELECT coalesce(sum(u.observed_bytes),0),max(p.included_bytes),coalesce(sum(u.consumed_bytes),0),workspace_granted_bytes($1),workspace_throttle_lifted($1)
 FROM billing_workspace_usage_periods p JOIN billing_workspace_usage_periods u
  ON u.workspace_id=p.workspace_id AND u.paid=p.paid
  AND coalesce(u.budget_start,u.period_start)=coalesce(p.budget_start,p.period_start)
-WHERE p.workspace_id=$1 AND p.period_start<=$2 AND p.period_end>$2`, w.ID, at).Scan(&w.UsageBytes, &allowance, &consumed)
+WHERE p.workspace_id=$1 AND p.period_start<=$2 AND p.period_end>$2`, w.ID, at).Scan(&w.UsageBytes, &allowance, &consumed, &w.AllowanceGrantedBytes, &w.ThrottleLifted)
 	if err != nil {
 		return err
 	}
-	if allowance.Valid {
+	if !allowance.Valid {
+		w.AllowanceGrantedBytes, w.ThrottleLifted = 0, false
+	} else {
 		// An unlimited allowance stays unlimited; a limited one grows by the bytes an operator granted.
-		if err = tx.QueryRow(ctx, `SELECT workspace_granted_bytes($1),workspace_throttle_lifted($1)`, w.ID).Scan(&w.AllowanceGrantedBytes, &w.ThrottleLifted); err != nil {
-			return err
-		}
 		total := allowance.Int64 + w.AllowanceGrantedBytes
 		w.AllowanceBytes = &total
 		// Throttled: the fair-use amount is used up (a paid plan's top-ups come first) and no operator lifted it.

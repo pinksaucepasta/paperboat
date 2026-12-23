@@ -343,12 +343,12 @@ export const newSubdomainQuery = (workspace: string, subdomain: string) =>
     staleTime: 10_000,
   })
 
-/** Your own regions, none for a workspace on Paperboat's edges; `default_hostname` is where a port enters unless one is chosen. */
+/** Your own regions, none for a workspace on Paperboat's edges. */
 export const ownRegionsQuery = (workspace: string) =>
   queryOptions({
     queryKey: ["tunnels", "regions", workspace] as const,
     queryFn: ({ signal }) =>
-      api<{ default_hostname?: string; regions: { id: string; name: string; hostname?: string; online: boolean; primary: boolean }[] }>(
+      api<{ regions: { id: string; name: string; online: boolean; primary: boolean }[] }>(
         `regions/own?workspace=${encodeURIComponent(workspace)}`,
         { signal },
       ),

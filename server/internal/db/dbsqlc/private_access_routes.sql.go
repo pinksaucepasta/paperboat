@@ -24,6 +24,7 @@ WITH private_routes AS (
 	         'exact'::text AS match_type, ''::text AS wildcard_suffix
 	         ,a.edge_carrier_server_spki_sha256
 	         ,a.edge_carrier_server_certificate_chain_pem
+	         ,paperboat.own_edge_address_v1(n.id)::text AS edge_address
   FROM preview_routes AS a
   JOIN preview_leases AS p ON p.id = a.preview_id AND p.account_id = a.account_id
   JOIN control_tunnel_nodes AS n ON n.id = a.edge_node_id AND n.process_epoch = a.edge_process_epoch
@@ -54,6 +55,7 @@ WITH private_routes AS (
          CASE WHEN r.match_type = 'one_label_wildcard' THEN regexp_replace(r.match_hostname, '^\\*\\.', '') ELSE '' END AS wildcard_suffix
          ,n.carrier_server_spki_sha256 AS edge_carrier_server_spki_sha256
          ,n.carrier_server_certificate_chain_pem AS edge_carrier_server_certificate_chain_pem
+         ,paperboat.own_edge_address_v1(n.id)::text AS edge_address
   FROM endpoint_edge_assignments AS x
   JOIN endpoints AS e ON e.id = x.endpoint_id AND e.kind = 'tunnel' AND e.desired_state = 'active'
   JOIN tunnels AS t ON t.id = e.tunnel_id
@@ -74,7 +76,7 @@ WITH private_routes AS (
     AND n.carrier_endpoint_tcp_port IS NOT NULL
     AND n.carrier_endpoint_quic_port IS NOT NULL
 )
-SELECT routes.account_id, routes.resource_kind, routes.resource_id, routes.tunnel_name, routes.route_name, routes.operation_id, routes.connector_id, routes.carrier_session_id, routes.route_id, routes.route_generation, routes.session_generation, routes.process_generation, routes.config_generation, routes.assignment_generation, routes.edge_node_id, routes.edge_process_epoch, routes.protocol, routes.hostname, routes.edge_endpoints, routes.expires_at, routes.tunnel_id, routes.carrier_connector_id, routes.assignment_id, routes.config_content_hash, routes.match_type, routes.wildcard_suffix, routes.edge_carrier_server_spki_sha256, routes.edge_carrier_server_certificate_chain_pem,
+SELECT routes.account_id, routes.resource_kind, routes.resource_id, routes.tunnel_name, routes.route_name, routes.operation_id, routes.connector_id, routes.carrier_session_id, routes.route_id, routes.route_generation, routes.session_generation, routes.process_generation, routes.config_generation, routes.assignment_generation, routes.edge_node_id, routes.edge_process_epoch, routes.protocol, routes.hostname, routes.edge_endpoints, routes.expires_at, routes.tunnel_id, routes.carrier_connector_id, routes.assignment_id, routes.config_content_hash, routes.match_type, routes.wildcard_suffix, routes.edge_carrier_server_spki_sha256, routes.edge_carrier_server_certificate_chain_pem, routes.edge_address,
        machine.id AS accessor_machine_id,
        machine.installation_generation,
        machine.public_identity_key AS accessor_public_key
@@ -122,6 +124,7 @@ type ListPrivateAccessCarrierAdmissionsForEdgeV1Row struct {
 	WildcardSuffix                       string
 	EdgeCarrierServerSpkiSha256          string
 	EdgeCarrierServerCertificateChainPem string
+	EdgeAddress                          string
 	AccessorMachineID                    string
 	InstallationGeneration               int64
 	AccessorPublicKey                    sql.NullString
@@ -165,6 +168,7 @@ func (q *Queries) ListPrivateAccessCarrierAdmissionsForEdgeV1(ctx context.Contex
 			&i.WildcardSuffix,
 			&i.EdgeCarrierServerSpkiSha256,
 			&i.EdgeCarrierServerCertificateChainPem,
+			&i.EdgeAddress,
 			&i.AccessorMachineID,
 			&i.InstallationGeneration,
 			&i.AccessorPublicKey,
@@ -209,6 +213,7 @@ WITH private_routes AS (
 	         ''::text AS wildcard_suffix
 	         ,a.edge_carrier_server_spki_sha256
 	         ,a.edge_carrier_server_certificate_chain_pem
+	         ,paperboat.own_edge_address_v1(n.id)::text AS edge_address
   FROM preview_routes AS a
   JOIN preview_leases AS p ON p.id = a.preview_id AND p.account_id = a.account_id
   JOIN control_tunnel_nodes AS n ON n.id = a.edge_node_id AND n.process_epoch = a.edge_process_epoch
@@ -242,6 +247,7 @@ WITH private_routes AS (
          CASE WHEN r.match_type = 'one_label_wildcard' THEN regexp_replace(r.match_hostname, '^\\*\\.', '') ELSE '' END AS wildcard_suffix
          ,n.carrier_server_spki_sha256 AS edge_carrier_server_spki_sha256
          ,n.carrier_server_certificate_chain_pem AS edge_carrier_server_certificate_chain_pem
+         ,paperboat.own_edge_address_v1(n.id)::text AS edge_address
   FROM endpoint_edge_assignments AS x
   JOIN endpoints AS e ON e.id = x.endpoint_id AND e.kind = 'tunnel' AND e.desired_state = 'active'
   JOIN tunnels AS t ON t.id = e.tunnel_id
@@ -262,7 +268,7 @@ WITH private_routes AS (
     AND n.carrier_endpoint_tcp_port IS NOT NULL
     AND n.carrier_endpoint_quic_port IS NOT NULL
 )
-SELECT routes.account_id, routes.resource_kind, routes.resource_id, routes.tunnel_name, routes.route_name, routes.operation_id, routes.connector_id, routes.carrier_session_id, routes.route_id, routes.route_generation, routes.session_generation, routes.process_generation, routes.config_generation, routes.assignment_generation, routes.edge_node_id, routes.edge_process_epoch, routes.protocol, routes.hostname, routes.edge_endpoints, routes.expires_at, routes.tunnel_id, routes.carrier_connector_id, routes.assignment_id, routes.config_content_hash, routes.match_type, routes.wildcard_suffix, routes.edge_carrier_server_spki_sha256, routes.edge_carrier_server_certificate_chain_pem,
+SELECT routes.account_id, routes.resource_kind, routes.resource_id, routes.tunnel_name, routes.route_name, routes.operation_id, routes.connector_id, routes.carrier_session_id, routes.route_id, routes.route_generation, routes.session_generation, routes.process_generation, routes.config_generation, routes.assignment_generation, routes.edge_node_id, routes.edge_process_epoch, routes.protocol, routes.hostname, routes.edge_endpoints, routes.expires_at, routes.tunnel_id, routes.carrier_connector_id, routes.assignment_id, routes.config_content_hash, routes.match_type, routes.wildcard_suffix, routes.edge_carrier_server_spki_sha256, routes.edge_carrier_server_certificate_chain_pem, routes.edge_address,
        machine.id AS accessor_machine_id,
        machine.installation_generation,
        machine.public_identity_key AS accessor_public_key
@@ -311,6 +317,7 @@ type ListPrivateAccessRoutesForMachineV1Row struct {
 	WildcardSuffix                       string
 	EdgeCarrierServerSpkiSha256          string
 	EdgeCarrierServerCertificateChainPem string
+	EdgeAddress                          string
 	AccessorMachineID                    string
 	InstallationGeneration               int64
 	AccessorPublicKey                    sql.NullString
@@ -354,6 +361,7 @@ func (q *Queries) ListPrivateAccessRoutesForMachineV1(ctx context.Context, arg L
 			&i.WildcardSuffix,
 			&i.EdgeCarrierServerSpkiSha256,
 			&i.EdgeCarrierServerCertificateChainPem,
+			&i.EdgeAddress,
 			&i.AccessorMachineID,
 			&i.InstallationGeneration,
 			&i.AccessorPublicKey,

@@ -101,6 +101,15 @@ func TestHTTP2CarrierReachesTheEdgeAtItsKeptAddressWhileDNSIsDown(t *testing.T) 
 		return err
 	}
 
+	// The address the server verified is dialed first, whatever the name leads to; TLS still checks the name there.
+	endpoint.Verified = netip.MustParseAddr(edgeIP)
+	if err := dial(); err != nil {
+		t.Fatalf("dial at the verified address: %v", err)
+	}
+	if got := took(); got != edgeIP || dnscap.Cached("localhost").IsValid() {
+		t.Fatalf("dialed %q, want only the verified address and none kept for the name", got)
+	}
+	endpoint.Verified = netip.Addr{}
 	if err := dial(); err == nil || took() != "localhost" {
 		t.Fatalf("DNS down and nothing kept must fail at the lookup: %v", err)
 	}
@@ -113,6 +122,14 @@ func TestHTTP2CarrierReachesTheEdgeAtItsKeptAddressWhileDNSIsDown(t *testing.T) 
 	}
 	took()
 	dnsUp.Store(false)
+	endpoint.Verified = netip.MustParseAddr(impostorIP)
+	if err := dial(); err != nil {
+		t.Fatalf("another server at the verified address: %v", err)
+	}
+	if got := took(); got != impostorIP+" "+edgeIP || impostorRequests.Load() != 0 {
+		t.Fatalf("dialed %q, want the verified address and then the name's", got)
+	}
+	endpoint.Verified = netip.Addr{}
 	if err := dial(); err != nil {
 		t.Fatalf("DNS down with a kept address: %v", err)
 	}
