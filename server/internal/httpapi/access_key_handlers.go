@@ -3,7 +3,6 @@ package httpapi
 import (
 	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
@@ -12,8 +11,19 @@ import (
 // registerAccessKeyRoutes serves the access keys of a web tunnel or preview (browseraccess.AccessKey).
 func registerAccessKeyRoutes(mux *http.ServeMux, opts Options) {
 	access := opts.BrowserAccess.Access
-	for kind, one := range map[string]string{"tunnel": "/v1/tunnels/{tunnel_id}/access-keys/{key_id}", "preview": "/v1/previews/{preview_id}/access-keys/{key_id}"} {
-		path := strings.TrimSuffix(one, "/{key_id}")
+	// Each route is written out with its method: the tests that hold API tokens to their workspace read the source.
+	for kind, route := range map[string]struct{ list, create, remove string }{
+		"tunnel": {
+			"GET /v1/tunnels/{tunnel_id}/access-keys",
+			"POST /v1/tunnels/{tunnel_id}/access-keys",
+			"DELETE /v1/tunnels/{tunnel_id}/access-keys/{key_id}",
+		},
+		"preview": {
+			"GET /v1/previews/{preview_id}/access-keys",
+			"POST /v1/previews/{preview_id}/access-keys",
+			"DELETE /v1/previews/{preview_id}/access-keys/{key_id}",
+		},
+	} {
 		handle := func(route, access string, handler func(w http.ResponseWriter, r *http.Request, p principal, id string)) {
 			var next http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				noStore(w)
@@ -29,7 +39,7 @@ func registerAccessKeyRoutes(mux *http.ServeMux, opts Options) {
 			}
 			mux.Handle(route, requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope(kind+"s:"+access, next)))
 		}
-		handle("GET "+path, "read", func(w http.ResponseWriter, r *http.Request, p principal, id string) {
+		handle(route.list, "read", func(w http.ResponseWriter, r *http.Request, p principal, id string) {
 			keys, err := access.ListAccessKeys(r.Context(), p.User.ID, kind, id)
 			if err != nil {
 				accessKeyError(w, r, err)
@@ -37,7 +47,7 @@ func registerAccessKeyRoutes(mux *http.ServeMux, opts Options) {
 			}
 			writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"items": keys}})
 		})
-		handle("POST "+path, "write", func(w http.ResponseWriter, r *http.Request, p principal, id string) {
+		handle(route.create, "write", func(w http.ResponseWriter, r *http.Request, p principal, id string) {
 			// A key lasts until someone deletes it, so only a person makes one: in the console, or with pb signed in as them.
 			if p.MCP || p.APIToken != nil || p.Client != nil && (p.Client.APITokenID != "" || p.Client.RecipeID != "") {
 				writeError(w, r, http.StatusForbidden, "access_key_needs_person", "Only a signed-in person can create an access key. Create it on the tunnel's page in the console, or with pb.")
@@ -56,7 +66,7 @@ func registerAccessKeyRoutes(mux *http.ServeMux, opts Options) {
 			}
 			writeJSON(w, http.StatusCreated, SuccessResponse{Data: key})
 		})
-		handle("DELETE "+one, "write", func(w http.ResponseWriter, r *http.Request, p principal, id string) {
+		handle(route.remove, "write", func(w http.ResponseWriter, r *http.Request, p principal, id string) {
 			if err := access.DeleteAccessKey(r.Context(), p.User.ID, kind, id, r.PathValue("key_id")); err != nil {
 				accessKeyError(w, r, err)
 				return

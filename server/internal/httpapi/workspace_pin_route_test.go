@@ -31,7 +31,7 @@ import (
 // them for whatever its creator may reach in the token's workspace; the owning service decides that.
 var pathParametersOfNoWorkspace = []string{"account_id", "announcement_id", "app_id", "approval_id", "capability", "cli_client_session_id",
 	"conflict_revision", "credential_id", "delivery_id", "document_id", "domain_id", "endpoint_id", "enrollment_id", "environment_id", "file_id",
-	"generation", "helper_id", "id", "installationID", "intent_id", "invitation_id", "kind", "link_id", "machine", "machine_id", "name", "operation",
+	"generation", "helper_id", "id", "installationID", "intent_id", "invitation_id", "key_id", "kind", "link_id", "machine", "machine_id", "name", "operation",
 	"operation_id", "owner_kind", "policy_id", "preview_id", "record_id", "recording_id", "reference", "regionID", "repository_id", "request_id",
 	"resourceID", "resourceKind", "resource_id", "resource_kind", "route_id", "service_id", "session_id", "set_id", "share_id", "tunnel_id", "user_code"}
 

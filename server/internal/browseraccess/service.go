@@ -613,13 +613,6 @@ func resolveAuthority(ctx context.Context, tx *db.Tx, host, account string, now 
 	}
 	return authority{}, ErrNotAuthorized
 }
-func resolveBound(ctx context.Context, tx *db.Tx, account, host, kind, id, route string, now time.Time) (authority, error) {
-	a, e := resolveResource(ctx, tx, host, kind, id, route, now)
-	if e != nil {
-		return a, e
-	}
-	return applyPrincipal(ctx, tx, a, account)
-}
 func resolveResource(ctx context.Context, tx *db.Tx, host, kind, id, route string, now time.Time) (authority, error) {
 	var a authority
 	if kind == "lazy_policy" {
