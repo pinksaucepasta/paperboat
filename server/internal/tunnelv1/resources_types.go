@@ -67,7 +67,9 @@ type RouteCreateRequest struct {
 	RewriteRules *tunnelrouterules.Rules
 	// ProxyProtocol puts the client's address in front of a udp route's packets: off (default), first or every.
 	ProxyProtocol string
-	Mutation      ResourceMutationInput
+	// Region is the region of the workspace's own edges a public TCP or UDP port is in (id or exact name); empty for the primary one.
+	Region   string
+	Mutation ResourceMutationInput
 }
 
 type RoutePatchRequest struct {
@@ -170,6 +172,7 @@ type ResourceRepository interface {
 	VerifyHost(context.Context, string, string) error
 	ListResourceRoutes(context.Context, string, string, *ListPosition, int) ([]dbsqlc.TunnelRoute, error)
 	GetResourceRoute(context.Context, string, string, string) (dbsqlc.TunnelRoute, error)
+	EntryRegion(context.Context, string) (EntryRegion, error)
 	CreateResourceRoute(context.Context, RouteRecord) (ResourceMutationRecord, error)
 	PatchResourceRoute(context.Context, RouteRecord) (ResourceMutationRecord, error)
 	DeleteResourceRoute(context.Context, RouteRecord) (ResourceMutationRecord, error)
@@ -185,7 +188,6 @@ type ResourceRepository interface {
 type RouteRecord struct {
 	OperationID          string
 	AuditEventID         string
-	ParentAuditEventID   string
 	AccountID            string
 	TunnelID             string
 	RouteID              string
@@ -232,12 +234,12 @@ type RouteRecord struct {
 	// ProxyProtocol is off, first or every; ProxyProtocolSet when a patch replaces it.
 	ProxyProtocol    string
 	ProxyProtocolSet bool
+	Region           string
 }
 
 type DomainRecord struct {
 	OperationID         string
 	AuditEventID        string
-	ParentAuditEventID  string
 	AccountID           string
 	TunnelID            string
 	DomainID            string

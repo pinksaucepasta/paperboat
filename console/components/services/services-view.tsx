@@ -3,7 +3,6 @@
 import {
   ArrowSquareOutIcon,
   CopyIcon,
-  DesktopIcon,
   PencilSimpleIcon,
   PlugsIcon,
   PlusIcon,
@@ -16,12 +15,21 @@ import { useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useDeferredValue, useState } from "react"
 import { toast } from "sonner"
-import { useApiQuery, useWorkspace, type Machine } from "@/lib/api"
+import { useApiQuery, useWorkspace, type Machine, type Workspace } from "@/lib/api"
 import { copyWithToast } from "@/lib/clipboard"
 import { cursorPageSize } from "@/lib/cursor-pages"
 import { useLastCount } from "@/lib/last-count"
+import { useShownService } from "@/lib/machine-domains"
 import { connectLines, portsText } from "@/lib/service-commands"
-import { browserUrl, servicesQuery, unpublishService, type Service } from "@/lib/services"
+import {
+  allServicesQuery,
+  browserUrl,
+  exitId,
+  readableName,
+  servicesQuery,
+  unpublishService,
+  type Service,
+} from "@/lib/services"
 import { usePageParam } from "@/lib/use-page-param"
 import { useShellHtml, useShellState } from "@/lib/use-shell-state"
 import { useWorkspaceId } from "@/lib/workspace"
@@ -30,54 +38,81 @@ import { InfoTip } from "@/components/info-tip"
 import { ListPager } from "@/components/list-pager"
 import { ConfirmAction, ListToolbar, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
+import { MachineDot } from "@/components/machine-status"
 import { RowMenus, type Entry } from "@/components/row-menus"
-import { Discovery } from "@/components/services/discovery"
-import { ExitNodes } from "@/components/services/exit-nodes"
+import { exitCommand, ExitNodePanel, StopOffering, useExitNodes } from "@/components/services/exit-nodes"
 import { PublishDialog, type PublishDraft } from "@/components/services/publish-dialog"
 import { ChangePortDialog, OpenPortDialog, RenameDialog } from "@/components/services/service-dialogs"
 import { ServicePanel, useWake } from "@/components/services/service-panel"
+import { serviceTypes, typeLabels, type ServiceType } from "@/components/services/service-types"
 import { RememberedEmpty } from "@/components/remembered-empty"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Sheet, SheetContent } from "@/components/ui/sheet"
-
-const meaning = "A service is a port or a device on a machine’s network that you open by name."
+import { ListHead, ListRow, ListTable } from "@/components/list-table"
 
 /**
- * Everything published in the workspace (the Machines page's Services tab), or through one machine (its own Services
- * tab, which adds what a scan finds). A row opens the service: how to connect, its ports and who can reach it; a subnet opens its hosts.
+ * Everything published in the workspace (the Machines page's Services tab) or through one machine (its own Services
+ * tab), with the machines offered as exit nodes after it. A row opens how to connect and who may; a network opens its
+ * devices.
  */
 export function ServicesView({ machine }: { machine?: Machine }) {
   const workspace = useWorkspace()
   const ws = workspace?.id ?? ""
   const [search, setSearch] = useUrlFilter("q", "")
+  const [typeText, setType] = useUrlFilter("type", "")
+  const type = Object.hasOwn(serviceTypes, typeText) ? (typeText as ServiceType) : undefined
   const [openId, setOpen] = useUrlFilter("service", "")
   const [publishing, setPublishing] = useShellState<PublishDraft | null>("services/services-view.tsx:publishing", null)
   // A service just published, until the list that is being read again has it.
   const [fresh, setFresh] = useState<Service | null>(null)
   const q = useDeferredValue(search.trim())
-  const pages = usePageParam(`services|${q}|${machine?.id ?? ""}`)
-  const list = useApiQuery(servicesQuery(ws, machine?.id, q, pages.page))
-  const items = list.data?.items
-  const lastRows = useLastCount(`services:${ws}:${machine?.id ?? ""}`, q ? undefined : items?.length)
-  const selected = items?.find((service) => service.id === openId) ?? (fresh?.id === openId ? fresh : undefined)
+  const pages = usePageParam(`services|${q}|${type}|${machine?.id ?? ""}`)
+  // The type is filtered here, over every service: when one page holds them all, that page.
+  const paged = useApiQuery(servicesQuery(ws, machine?.id, q, type ? 1 : pages.page))
+  const more = Boolean(type && type !== "exit" && paged.data && paged.data.total > paged.data.items.length)
+  const every = useApiQuery({ ...allServicesQuery(ws, machine?.id, q), enabled: more })
+  const list = more ? every : paged
+  const kept = type && list.data?.items.filter((service) => service.kind === type)
+  const total = kept ? kept.length : (paged.data?.total ?? 0)
+  // A link to a page the list no longer has shows its last one, as the server's answer does.
+  const page = Math.min(pages.page, Math.max(1, Math.ceil(total / cursorPageSize)))
+  const items = kept ? kept.slice((page - 1) * cursorPageSize, page * cursorPageSize) : list.data?.items
+  const exits = useExitNodes(!machine)
+  const offered = machine ? (machine.exit_node_offered ? [machine] : []) : exits.items
+  // After the last service, so a page of fifty stays one.
+  const shownExits =
+    items && (!type || type === "exit") && page * cursorPageSize >= total
+      ? offered.filter((each) => `exit node ${each.alias}`.includes(q.toLowerCase()))
+      : []
+  const count = items && items.length + shownExits.length
+  const lastRows = useLastCount(`services:${ws}:${machine?.id ?? ""}`, q || type ? undefined : count)
+  const selected = list.data?.items.find((service) => service.id === openId) ?? (fresh?.id === openId ? fresh : undefined)
+  const selectedExit = offered.find((each) => exitId(each.id) === openId)
   const team = workspace?.kind === "team"
-  const none = list.isSuccess && !list.isPlaceholderData ? list.data.total === 0 : undefined
+  const none = paged.isSuccess && !paged.isPlaceholderData ? paged.data.total === 0 && !offered.length : undefined
   const shellHtml = useShellHtml()
   // Whether there were none last time: they load as the empty state then, not as a table.
   const lastEmpty = useLastCount(
     `services-empty:${useWorkspaceId()}:${machine?.id ?? ""}`,
-    q || none === undefined ? undefined : Number(none),
+    q || type || none === undefined ? undefined : Number(none),
   )
 
   const published = (service: Service) => {
     setPublishing(null)
     setFresh(service)
+    setType("")
     // It must be on the page that is shown to be kept up to date while its ports are checked.
-    setSearch((list.data?.total ?? 0) >= cursorPageSize ? service.name : "")
+    setSearch((paged.data?.total ?? 0) >= cursorPageSize ? service.name : "")
     setOpen(service.id)
+  }
+  const offeredExit = (machineId: string) => {
+    setPublishing(null)
+    setType("")
+    setSearch("")
+    setOpen(exitId(machineId))
   }
   const publish = (
     <Button size="lg" onClick={() => setPublishing({})}>
@@ -87,40 +122,40 @@ export function ServicesView({ machine }: { machine?: Machine }) {
   )
 
   const table = (
-    <table className="w-full table-fixed text-sm">
+    <ListTable>
       <colgroup>
         <col />
-        <col className="w-[52%] sm:w-[34%]" />
-        <col className="hidden w-[18%] md:table-column" />
-        {!machine && <col className="hidden w-[14%] lg:table-column" />}
-        {team && <col className="hidden w-[14%] lg:table-column" />}
+        <col className="hidden w-30 lg:table-column" />
+        <col className="w-[52%] sm:w-[34%] xl:w-[29%]" />
+        <col className="hidden w-[16%] md:table-column xl:w-[14%]" />
+        {!machine && <col className="hidden w-[12%] xl:table-column" />}
+        {team && <col className="hidden w-[12%] xl:table-column" />}
         <col className="w-12" />
       </colgroup>
-      <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-        <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+      <ListHead>
           <th>
             <span className="inline-flex items-center gap-1">
               <span className="trim-cap">Service</span>
               <InfoTip label="About services">
-                {meaning} Port names are now services.
+                Something you open by name: an app on a machine, a device or a whole network near it. An exit node is a
+                machine you browse the internet through.
               </InfoTip>
             </span>
           </th>
+          <th className="hidden lg:table-cell">Type</th>
           <th>
             <span className="inline-flex items-center gap-1">
               <span className="trim-cap">Address</span>
               <InfoTip label="About addresses">
-                The 127.100 address works in every app on your computers. The name is the same service in your
-                browser, with HTTPS.
+                The 127.100 address works in every app on your computers, the name in your browser.
               </InfoTip>
             </span>
           </th>
           <th className="hidden md:table-cell">Ports</th>
-          {!machine && <th className="hidden lg:table-cell">Machine</th>}
-          {team && <th className="hidden lg:table-cell">Published by</th>}
+          {!machine && <th className="hidden xl:table-cell">Machine</th>}
+          {team && <th className="hidden xl:table-cell">Published by</th>}
           <th aria-label="Actions" />
-        </tr>
-      </thead>
+        </ListHead>
       <tbody className="divide-y divide-divider border-b border-divider">
         {!items && (
           <TableRowsSkeleton
@@ -128,11 +163,12 @@ export function ServicesView({ machine }: { machine?: Machine }) {
             list={machine ? undefined : "services:{workspace}:"}
             columns={[
               { bar: "w-24", second: "w-28" },
+              { className: "hidden lg:table-cell", bar: "w-16" },
               // The address over the name; in the whole workspace's list most services have only the name.
               machine ? { bar: "w-28", second: "w-40" } : { bar: "w-44" },
               { className: "hidden md:table-cell", bar: "w-20" },
-              !machine && { className: "hidden lg:table-cell", bar: "w-16" },
-              team && { className: "hidden lg:table-cell", bar: "w-20" },
+              !machine && { className: "hidden xl:table-cell", bar: "w-16" },
+              team && { className: "hidden xl:table-cell", bar: "w-20" },
               { empty: true },
             ]}
           />
@@ -146,25 +182,39 @@ export function ServicesView({ machine }: { machine?: Machine }) {
             onOpen={() => setOpen(service.id)}
           />
         ))}
+        {shownExits.map((each) => (
+          <ExitRow
+            key={each.id}
+            machine={each}
+            link={!machine}
+            workspace={workspace}
+            onOpen={() => setOpen(exitId(each.id))}
+          />
+        ))}
       </tbody>
-    </table>
+    </ListTable>
   )
   const form = (empty: boolean) => (
     <div className="flex flex-col gap-3">
       {empty ? (
         <Empty className="py-16">
-          <EmptyHeader className="max-w-md">
+          <EmptyHeader>
             <EmptyMedia variant="icon">
               <ShareNetworkIcon />
             </EmptyMedia>
             <EmptyTitle>No services yet</EmptyTitle>
-            <EmptyDescription>{meaning}</EmptyDescription>
+            <EmptyDescription>Open apps, devices and networks by name, or browse through a machine.</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>{publish}</EmptyContent>
         </Empty>
       ) : (
         <>
-          <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search services" }}>
+          <ListToolbar
+            search={{ value: search, onChange: setSearch, placeholder: "Search services" }}
+            filters={[
+              { key: "type", label: "Type", value: type, options: typeLabels, onChange: (next) => setType(next ?? "") },
+            ]}
+          >
             {publish}
           </ListToolbar>
           <div>
@@ -174,11 +224,12 @@ export function ServicesView({ machine }: { machine?: Machine }) {
               table
             )}
             {list.isError && items && <LoadError what="services" error={list.error} retry={() => list.refetch()} />}
-            {items?.length === 0 && (
+            {exits.error && !machine && <LoadError what="exit nodes" error={exits.error} retry={() => exits.refetch()} />}
+            {count === 0 && (
               <p className="py-12 text-center text-sm text-muted-foreground">No services match</p>
             )}
             {list.data && (
-              <ListPager page={list.data.page} size={cursorPageSize} total={list.data.total} go={pages.go} />
+              <ListPager page={page} size={cursorPageSize} total={total} go={pages.go} />
             )}
           </div>
         </>
@@ -194,24 +245,19 @@ export function ServicesView({ machine }: { machine?: Machine }) {
             {form(false)}
           </RememberedEmpty>
         ) : (
-          form(!q && (none ?? (list.isPending && lastEmpty === 1)))
+          form(!q && !type && (none ?? (list.isPending && lastEmpty === 1)))
         )}
       </section>
-      {!machine && (
-        <div className="mt-10">
-          <ExitNodes onOffer={() => setPublishing({ kind: "exit" })} />
-        </div>
-      )}
-      {machine && <Discovery machine={machine} onPublish={setPublishing} onPublished={published} />}
       {publishing && (
         <PublishDialog
           machine={machine}
           draft={publishing}
           onClose={() => setPublishing(null)}
           onPublished={published}
+          onOffered={offeredExit}
         />
       )}
-      <Sheet open={Boolean(selected)} onOpenChange={(next) => !next && setOpen("")}>
+      <Sheet open={Boolean(selected ?? selectedExit)} onOpenChange={(next) => !next && setOpen("")}>
         <SheetContent className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-lg">
           {selected && (
             <ServicePanel
@@ -223,13 +269,24 @@ export function ServicesView({ machine }: { machine?: Machine }) {
               }}
             />
           )}
+          {selectedExit && <ExitNodePanel key={selectedExit.id} machine={selectedExit} onStopped={() => setOpen("")} />}
         </SheetContent>
       </Sheet>
     </>
   )
 }
 
-const kindIcons = { port: PlugsIcon, host: DesktopIcon, subnet: ShareNetworkIcon }
+function TypeCell({ type }: { type: ServiceType }) {
+  const { label, icon: TypeIcon } = serviceTypes[type]
+  return (
+    <td className="hidden lg:table-cell">
+      <span className="flex items-center gap-2 text-muted-foreground">
+        <TypeIcon className="size-4 shrink-0" />
+        <span className="trim-cap whitespace-nowrap">{label}</span>
+      </span>
+    </td>
+  )
+}
 
 /** What the service is, under its name. A LAN address is there to recognise the host, never to connect to. */
 function what(service: Service): string {
@@ -238,11 +295,8 @@ function what(service: Service): string {
   return `Port ${service.port}`
 }
 
-/** `grafana.*.example.test` as people read it: every machine's own name goes in the middle. */
-const readable = (fqdn: string) => fqdn.replace(".*.", ".<machine>.")
-
 function Row({
-  service,
+  service: listed,
   machine,
   team,
   onOpen,
@@ -253,6 +307,7 @@ function Row({
   onOpen: () => void
 }) {
   const ws = useWorkspace()?.id ?? ""
+  const service = useShownService(listed)
   const queryClient = useQueryClient()
   const [dialog, setDialog] = useShellState<"rename" | "port" | "open-port" | "remove" | null>(
     `services/services-view.tsx:dialog:${service.id}`,
@@ -260,7 +315,6 @@ function Row({
   )
   const close = () => setDialog(null)
   const wake = useWake(service)
-  const Icon = kindIcons[service.kind]
   const url = browserUrl(service)
   const ssh =
     service.address && connectLines(service.address, service.ports).find((line) => line.port === 22)?.text
@@ -287,42 +341,35 @@ function Row({
       : []),
   ]
   const row = (actions: React.ReactNode) => (
-    <tr className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3">
+    <ListRow>
       <td>
-        <div className="flex min-w-0 items-center gap-3">
-          <Icon className="hidden size-4 shrink-0 text-muted-foreground sm:block" />
-          <div className="flex min-w-0 flex-col items-start">
-            <span className="flex h-[1lh] max-w-full items-center gap-2">
-              <button
-                type="button"
-                onClick={onOpen}
-                className="min-w-0 rounded-sm text-left font-medium outline-none after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring/30"
-              >
-                <span className="block truncate-x trim-cap">{service.name}</span>
-              </button>
-              {denied && (
-                <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">
-                  No access
-                </Badge>
-              )}
-            </span>
-            <span className="max-w-full truncate text-xs text-muted-foreground">
-              {service.shadowed ? `A machine named ${service.name} uses this name` : what(service)}
-            </span>
-          </div>
+        <div className="flex min-w-0 flex-col items-start">
+          <span className="flex h-[1lh] max-w-full items-center gap-2">
+            <OpenRow name={service.name} onOpen={onOpen} />
+            {denied && (
+              <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">
+                No access
+              </Badge>
+            )}
+          </span>
+          <span className="max-w-full truncate text-xs text-muted-foreground">
+            <span className="lg:hidden">{typeLabels[service.kind]} · </span>
+            {service.shadowed ? `A machine named ${service.name} uses this name` : what(service)}
+          </span>
         </div>
       </td>
+      <TypeCell type={service.kind} />
       <td>
         <div className="flex min-w-0 flex-col items-start font-mono text-code">
           {service.kind === "subnet" ? (
             <span className="font-sans text-sm">
-              {service.host_count === 1 ? "1 host" : `${service.host_count ?? 0} hosts`}
+              {service.host_count === 1 ? "1 device" : `${service.host_count ?? 0} devices`}
             </span>
           ) : (
             <>
               {address && <CopyText value={address} />}
               <CopyText
-                value={readable(service.fqdn)}
+                value={readableName(service.fqdn)}
                 className={address ? "text-xs text-muted-foreground" : undefined}
               />
             </>
@@ -339,7 +386,7 @@ function Row({
         )}
       </td>
       {!machine && (
-        <td className="hidden truncate text-muted-foreground lg:table-cell">
+        <td className="hidden truncate text-muted-foreground xl:table-cell">
           {service.machine_id ? (
             <Link
               href={`/machines/${service.machine_id}/services`}
@@ -352,9 +399,9 @@ function Row({
           )}
         </td>
       )}
-      {team && <td className="hidden truncate text-muted-foreground lg:table-cell">{service.created_by.display_name}</td>}
+      {team && <td className="hidden truncate text-muted-foreground xl:table-cell">{service.created_by.display_name}</td>}
       <td className="text-right">{actions}</td>
-    </tr>
+    </ListRow>
   )
   if (!entries.length) return row(null)
   return (
@@ -373,8 +420,8 @@ function Row({
             title={`Unpublish ${service.name}?`}
             description={
               service.kind === "subnet"
-                ? "The addresses of its hosts stop working for everyone. The hosts themselves keep running."
-                : "Its address and name stop working for everyone. The service itself keeps running."
+                ? "The addresses of its devices stop working for everyone. The devices keep running."
+                : "Its address and name stop working for everyone. It keeps running."
             }
             action="Unpublish"
             pending="Unpublishing…"
@@ -391,6 +438,81 @@ function Row({
           />
         </>
       }
+    />
+  )
+}
+
+/** The row's name, which opens it from anywhere on the row. */
+const OpenRow = ({ name, onOpen }: { name: string; onOpen: () => void }) => (
+  <button
+    type="button"
+    onClick={onOpen}
+    className="min-w-0 rounded-sm text-left font-medium outline-none after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring/30"
+  >
+    <span className="block truncate-x trim-cap">{name}</span>
+  </button>
+)
+
+/** A machine offered as an exit node, in the same columns; its address is the command that uses it. */
+function ExitRow({
+  machine,
+  link,
+  workspace,
+  onOpen,
+}: {
+  machine: Machine
+  link: boolean
+  workspace: Workspace | undefined
+  onOpen: () => void
+}) {
+  const [stopping, setStopping] = useShellState(`services/services-view.tsx:stopping:${machine.id}`, false)
+  const command = exitCommand(machine, workspace)
+  const entries: Entry[] = [
+    entry("Copy command", TerminalWindowIcon, () => void copyWithToast(command, "Command")),
+    ...(machine.can_manage
+      ? ([
+          { kind: "separator" as const },
+          { ...entry("Stop offering…", TrashIcon, () => setStopping(true)), destructive: true },
+        ] satisfies Entry[])
+      : []),
+  ]
+  return (
+    <RowMenus
+      label={`Actions for exit node ${machine.alias}`}
+      entries={entries}
+      row={(actions) => (
+        <ListRow>
+          <td>
+            <div className="flex min-w-0 flex-col items-start">
+              <span className="flex h-[1lh] max-w-full items-center gap-2">
+                <OpenRow name={machine.alias} onOpen={onOpen} />
+                <MachineDot machine={machine} />
+              </span>
+              <span className="max-w-full truncate text-xs text-muted-foreground">
+                <span className="lg:hidden">{typeLabels.exit}</span>
+                <span className="max-lg:hidden">{machine.online ? "Online" : "Offline"}</span>
+              </span>
+            </div>
+          </td>
+          <TypeCell type="exit" />
+          <td>
+            <div className="flex min-w-0 font-mono text-code">
+              <CopyText value={command} />
+            </div>
+          </td>
+          <td className="hidden md:table-cell" />
+          {link && (
+            <td className="hidden truncate text-muted-foreground xl:table-cell">
+              <Link href={`/machines/${machine.id}/services`} className="relative z-10 hover:text-foreground hover:underline">
+                {machine.alias}
+              </Link>
+            </td>
+          )}
+          {workspace?.kind === "team" && <td className="hidden xl:table-cell" />}
+          <td className="text-right">{actions}</td>
+        </ListRow>
+      )}
+      dialogs={<StopOffering machine={machine} open={stopping} onOpenChange={setStopping} />}
     />
   )
 }

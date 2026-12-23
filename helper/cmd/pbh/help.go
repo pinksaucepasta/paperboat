@@ -33,7 +33,7 @@ Set PAPERBOAT_DEBUG=1 to also print a command's structured diagnostic records.
 // commandHelp is the paragraph printed above a command's flags by `pbh <command> --help`.
 var commandHelp = map[string]string{
 	"install": `Install a local Paperboat node (--relay, --edge or --both) as the paperboat-selfhost systemd service.
-Installation assigns no account or team: claim the node in Dashboard → Network → Add self-hosted
+Installation assigns no account or team: claim the node in Dashboard > Network > Add self-hosted
 node with the address and code printed here (pbh selfhost code prints a new one). Re-running the
 same command upgrades in place and keeps data. A new install asks for its region on a terminal (or take
 --region): the region is where users see this server; add more servers with the same region to spread
@@ -73,7 +73,7 @@ Examples:
 	"update": `Update this host to the newest signed release, the same way the dashboard's Update button does: the
 release is downloaded and verified against the signed release metadata before anything changes, and the
 previous version is restored (with the exact error shown) when the new one fails its health check. Shows
-current → latest and asks to confirm on a terminal; --yes skips the question; --to VERSION takes that signed
+the current and the new version and asks to confirm on a terminal; --yes skips the question; --to VERSION takes that signed
 release instead (an older one goes back). Needs root (it re-runs itself with sudo).
 On a server installation the new server starts beside the serving one, with no gap for users:
   1. the new server's own configuration check with the new settings (--env-file), before anything changes; going
@@ -93,9 +93,9 @@ Examples:
 	"update-apply": `Run the update the dashboard requested for this node, reporting each step to it. The service starts this in
 its own systemd unit; run pbh update to update by hand.`,
 	"selfhost code": `Print this installation's claim address and a fresh single-use code (valid for 15 minutes) for
-Dashboard → Network → Add self-hosted node. The code carries no account identity.`,
+Dashboard > Network > Add self-hosted node. The code carries no account identity.`,
 	"status": `Show the paperboat-selfhost service state (systemctl status). A running service is not
-readiness; use pbh doctor for the host and Dashboard → Network for registration.`,
+readiness; use pbh doctor for the host and Dashboard > Network for registration.`,
 	"doctor": `Check this host for serving public tunnel ports: the outgoing port range, the host firewall for
 the ports this node listens on (carrier, relay, claim, TCP and UDP 443) and the public port range, per-address connection limits, and a reachability test of a
 test port from the control plane. Each failed check names the fix. Installations without a tunnel
@@ -104,7 +104,7 @@ need no host setup and report so. Fails when no installation exists in --state-d
 executables. Protected identity,
 credentials and configuration are kept for a reinstall unless both --remove-data and
 --confirm-remove-data are given, which deletes them permanently. Remove the node from
-Dashboard → Network to revoke its registration. Needs root (it re-runs itself with sudo).`,
+Dashboard > Network to revoke its registration. Needs root (it re-runs itself with sudo).`,
 	"serve": `Run the installed node in the foreground: reapply the host firewall rules, serve the claim API on
 the address chosen at install, and supervise the relay and edge containers until SIGINT or
 SIGTERM. The paperboat-selfhost systemd unit runs this; run it by hand only to debug.`,

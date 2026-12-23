@@ -10,9 +10,11 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"strings"
 )
+
+// localRootName is the computer's one root in the guard's certificate state.
+const localRootName = "root"
 
 func parseLocalTrustRoot(certificatePEM []byte) (*x509.Certificate, error) {
 	block, rest := pem.Decode(certificatePEM)
@@ -23,12 +25,8 @@ func parseLocalTrustRoot(certificatePEM []byte) (*x509.Certificate, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse Paperboat local CA certificate: %w", err)
 	}
-	if !certificate.IsCA || certificate.CheckSignatureFrom(certificate) != nil || !certificate.PermittedDNSDomainsCritical || len(certificate.PermittedDNSDomains) != 1 {
-		return nil, errors.New("certificate is not the constrained Paperboat local CA")
-	}
-	domain := strings.TrimPrefix(certificate.PermittedDNSDomains[0], ".")
-	if clean, err := splitdns.NormalizeBrowserDomain(domain); err != nil || clean != domain || !splitdns.CAConstraintMatches(certificate.PermittedDNSDomains[0], domain) {
-		return nil, errors.New("invalid Paperboat local CA namespace")
+	if !certificate.IsCA || certificate.CheckSignatureFrom(certificate) != nil {
+		return nil, errors.New("certificate is not a Paperboat local CA")
 	}
 	if certificate.Subject.CommonName != "Paperboat Local Root CA" || len(certificate.Subject.Organization) != 1 || certificate.Subject.Organization[0] != "Paperboat Local Development CA" {
 		return nil, errors.New("certificate is not owned by Paperboat")
@@ -58,19 +56,11 @@ func historicalRootsExcept(state string, activePEM []byte) ([]ownedRoot, error) 
 	if err != nil {
 		return nil, err
 	}
-	domains, err := loadBrowserDomains(state)
-	if err != nil {
-		return nil, err
-	}
-	approved := domains.approved()
 	retired := make([]ownedRoot, 0, len(roots))
 	foundActive := active == nil
 	for _, root := range roots {
 		if active != nil && bytes.Equal(root.certificate.Raw, active.Raw) {
 			foundActive = true
-			continue
-		}
-		if approved[root.suffix] {
 			continue
 		}
 		retired = append(retired, root)
@@ -79,8 +69,4 @@ func historicalRootsExcept(state string, activePEM []byte) ([]ownedRoot, error) 
 		return nil, errors.New("active Paperboat local CA is missing from protected state")
 	}
 	return retired, nil
-}
-
-func localTrustDomain(certificate *x509.Certificate) string {
-	return strings.TrimPrefix(certificate.PermittedDNSDomains[0], ".")
 }

@@ -107,7 +107,7 @@ func TestAddingTheSameComputerAgainRemovesItsRetiredRecordAndKeepsTheName(t *tes
 	}
 	var claims, history int
 	_ = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.machine_ssh_host_key_owners WHERE user_machine_id=$1`, oldID).Scan(&claims)
-	_ = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE (resource_id=$1 AND event_type='user_machine.deleted') OR (resource_id=$2 AND event_type='user_machine.replaced')`, oldID, newID).Scan(&history)
+	_ = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE (resource_id=$1 AND event_type='machine.removed') OR (resource_id=$2 AND event_type='machine.replaced')`, oldID, newID).Scan(&history)
 	if claims != 0 || history != 2 {
 		t.Fatalf("host-key claims left on the removed record=%d, audit rows kept=%d (want 0 and 2)", claims, history)
 	}

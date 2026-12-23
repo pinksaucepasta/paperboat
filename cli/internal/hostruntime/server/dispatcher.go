@@ -733,7 +733,7 @@ func (d *Dispatcher) terminal(ctx context.Context, authorization Authorization, 
 			return domainResult(nil, err)
 		}
 		attachResponse := newTerminalAttachResponse(attachmentID, value)
-		d.attachedRecording(authorization, request.SessionID, &attachResponse)
+		d.attachedRecording(authorization, request.SessionID, request.Name, &attachResponse)
 		if attachResponse.InputSequence, err = d.config.Sessions.InputSequence(request.SessionID, authorization.ClientID, attachmentID, value.Snapshot.Generation); err != nil {
 			errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "sessions", "input_sequence", "terminal_session_failed", err)
 			if participantBound {
@@ -815,8 +815,7 @@ func (d *Dispatcher) terminal(ctx context.Context, authorization Authorization, 
 		if authorization.BrowserTerminal {
 			return failure("not_found_or_forbidden")
 		}
-		value, err := d.config.Sessions.RestartContext(ctx, request.SessionID)
-		return domainResult(value, err)
+		return d.restartTerminal(ctx, authorization, request)
 	case "close":
 		if authorization.BrowserTerminal {
 			return failure("not_found_or_forbidden")

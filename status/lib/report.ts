@@ -23,6 +23,12 @@ export function armReporting(env: Pick<Env, "DB" | "SENTRY_DSN" | "RELEASE">): v
   target = { db: env.DB, dsn: env.SENTRY_DSN, release: env.RELEASE }
 }
 
+/** What the database says is failing right now (one read for the whole run): a site that is not in it needs no write to be cleared. */
+export function knownFailures(failing: Set<string>, sites: string[]): void {
+  const at = Date.now()
+  for (const site of sites) if (!failing.has(site)) memory.set(site, { failing: false, at })
+}
+
 /** The store URL and key of a DSN (`https://<key>@<host>/<project>`), or null when it is not one. */
 export function parseDsn(dsn: string | undefined): { url: string; key: string } | null {
   if (!dsn || !URL.canParse(dsn)) return null

@@ -4,7 +4,7 @@ Pause new traffic while preserving tunnel identity and configuration
 
 ### Synopsis
 
-Stop new traffic to a durable tunnel while keeping its address, routes and domains.
+Stop new traffic to a tunnel while keeping its address, routes and domains.
 Undo it with pb tunnel resume.
 
 A change returns once the request is accepted, and the tunnel may still be connecting. Pass

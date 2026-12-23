@@ -132,7 +132,7 @@ func apiTokenSignIn(c *command.Context, cfg *config.Config, store config.Profile
 	} else if !errors.Is(e, config.ErrNoCredentials) {
 		return e
 	}
-	if _, err = auth.CompleteLogin(c.Context, auth.LoginCompletion{Store: store, Client: client, Issuer: issuer, Credential: credential, SessionID: t.CLIClientSessionID, ExpectedAccountID: me.ID, PreviousSessionID: &previous, AllowAccountChange: true, ServerAuthorized: true}); err != nil {
+	if _, err = auth.CompleteLogin(c.Context, auth.LoginCompletion{Store: store, Client: client, Issuer: issuer, Credential: credential, SessionID: t.CLIClientSessionID, ExpectedAccountID: me.ID, PreviousSessionID: &previous, AllowAccountChange: true, ServerAuthorized: true, Me: &me}); err != nil {
 		return fmt.Errorf("activate the API token session; retry `pb login --api-token`: %w", err)
 	}
 	if err = cfg.Save(); err != nil {

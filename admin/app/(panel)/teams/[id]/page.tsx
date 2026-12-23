@@ -1,86 +1,88 @@
 "use client"
 
-import Link from "next/link"
-import { use, useState } from "react"
-import { PagerBar } from "@/components/data-table"
-import { pageSize } from "@/lib/paging"
+import { useParams } from "next/navigation"
+import { useState } from "react"
+import { AuditList } from "@/components/audit-list"
+import { CustomerAttention } from "@/components/customers/attention"
+import { BanDialog, UnbanDialog } from "@/components/customers/ban"
+import { GiveDialog } from "@/components/customers/give-dialog"
+import { MachinesList } from "@/components/customers/machines"
+import { MembersList } from "@/components/customers/members"
+import { Allowances, Plan, Usage } from "@/components/customers/overview"
+import { OwnServers } from "@/components/customers/own-servers"
+import { TunnelsList } from "@/components/customers/tunnels"
 import { ErrorBlock } from "@/components/error-block"
-import { MachinesOf } from "@/components/machines-of"
-import { TeamActions } from "@/components/account-actions"
-import { PlanGrant } from "@/components/plan-grant"
-import { AuditLink, RecordLink, userHref } from "@/components/links"
-import { BanState } from "@/components/ban-state"
-import { Copyable, StatusBadge } from "@/components/values"
-import { Facts, ObjectTitle, Page, Panel } from "@/components/page"
-import { Skeleton } from "@/components/ui/skeleton"
-import { useApiQuery, type Data } from "@/lib/api"
+import { Owner, teamName } from "@/components/links"
+import { DangerRow, dangerChip, DangerZone, Page, RecordHeader, Tabbed } from "@/components/page"
+import { ActionMenu, copyAction } from "@/components/row-menu"
+import { Time } from "@/components/time"
+import { Button } from "@/components/ui/button"
+import { useApiQuery, useCan, type Data, type Schemas } from "@/lib/api"
+import { planName } from "@/lib/customers"
+import { useTab } from "@/lib/url-state"
 
-type Team = Data<"/v1/admin/teams/{team_id}">
+type Team = Schemas["OperatorTeamRecord"]
 
-const userLink = (id: string) => (
-  <RecordLink mono href={userHref(id)}>
-    {id}
-  </RecordLink>
-)
+const tabs = ["overview", "members", "machines", "tunnels", "servers", "history"] as const
+const adminTabs: (typeof tabs)[number][] = ["tunnels", "servers", "history"]
+const titles = { overview: "Overview", members: "Members", machines: "Machines", tunnels: "Tunnels", servers: "Own regions", history: "History" }
 
-export default function TeamPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params)
-  // Keyed by id: another team starts again at its first page of members.
-  return <TeamView key={id} id={id} />
-}
-
-function TeamView({ id }: { id: string }) {
-  // Members are paged with the team: cursors[i] opens page i+1 (Previous goes back to a cursor already seen).
-  const [cursors, setCursors] = useState([""])
-  const page = cursors.length
-  const after = cursors[page - 1]
-  const team = useApiQuery<Team>(["team", id, after], `/v1/admin/teams/${encodeURIComponent(id)}?limit=${pageSize}${after ? `&after=${encodeURIComponent(after)}` : ""}`)
+export default function TeamPage() {
+  const { id } = useParams<{ id: string }>()
+  const admin = useCan("admin")
+  const billing = useCan("billing")
+  const team = useApiQuery<Team>(["team", id], `/v1/admin/teams/${encodeURIComponent(id)}`)
   const t = team.data
+  const entitlements = useApiQuery<Data<"/v1/admin/billing/workspaces/{workspace_id}/entitlements">>(["entitlements", id], admin && t && !t.deleted_at ? `/v1/admin/billing/workspaces/${encodeURIComponent(`team:${id}`)}/entitlements` : null)
+  const shown = tabs.filter((tab) => admin || !adminTabs.includes(tab))
+  const [tab, setTab] = useTab(shown)
+  const [dialog, setDialog] = useState<"ban" | "unban" | "give">()
+  const title = t && teamName(t)
+  const control = { open: true, onOpenChange: () => setDialog(undefined) }
+  const customer = t && ({ kind: "teams", id, name: teamName(t), revision: t.generation } as const)
   return (
-    <Page parent={{ href: "/teams", title: "Teams" }} title={id}>
-      {team.isError ? (
+    <Page parent={{ href: "/teams", title: "Teams" }} title={title}>
+      {team.isError && !t ? (
         <ErrorBlock what="this team" error={team.error} retry={() => team.refetch()} />
-      ) : !t ? (
-        <div className="flex flex-col gap-8">
-          <Skeleton className="my-1 h-6 w-64" />
-          <Skeleton className="h-40 w-full" />
-        </div>
       ) : (
         <>
-          <ObjectTitle detail={<><BanState banned={t.suspended} state="active" reason={t.ban_reason} /><AuditLink id={t.id} /></>}>{t.id}</ObjectTitle>
-          <Facts
-            rows={[
-              ["Team id", <Copyable key="i" value={t.id} />],
-              ["Owner", userLink(t.owner_account)],
-              ["Billing", t.billing_workspace_id ? <Link key="b" className="font-medium underline-offset-2 hover:underline" href={`/billing?workspace=${encodeURIComponent(t.billing_workspace_id)}`}>{t.billing_state ?? t.billing_workspace_id}</Link> : "—"],
-              ["Generation", t.generation],
-            ]}
-          />
-          <Panel title="Members">
-            <ul className="text-sm">
-              {t.members.map((m) => (
-                <li key={m.account_id} className="flex h-12 items-center gap-3 border-b border-divider">
-                  {userLink(m.account_id)}
-                  <span className="text-muted-foreground inline-block first-letter:uppercase">{m.role}</span>
-                  {!m.active && <StatusBadge state="revoked" />}
-                </li>
-              ))}
-            </ul>
-            <PagerBar
-              page={page}
-              count={t.members.length}
-              total={t.members_total}
-              hasNext={Boolean(t.members_next_after)}
-              go={(next) => setCursors(next > page && t.members_next_after ? [...cursors, t.members_next_after] : cursors.slice(0, next))}
-            />
-          </Panel>
-          <PlanGrant scope="team" id={t.id} />
-          <Panel title="Machines">
-            <MachinesOf owner={{ team: t.id }} />
-          </Panel>
-          <TeamActions id={t.id} suspended={t.suspended} reason={t.ban_reason} generation={t.generation} />
+          <RecordHeader title={title} facts={t ? [<>Owned by <Owner key="o" person={t.owner} /></>, planName(t.plan), <>Created <Time key="c" iso={t.created_at} relative /></>, t.deleted_at && "Deleted"] : []}>
+            {admin && billing && t && !t.suspended && !t.deleted_at && (
+              <Button size="lg" onClick={() => setDialog("give")}>
+                Give plan or allowance
+              </Button>
+            )}
+            {t && <ActionMenu label="More" actions={[copyAction("team ID", id)]} />}
+          </RecordHeader>
+          {t && <CustomerAttention scope="team" id={id} customer={t} banned={Boolean(t.banned_at)} entitlements={entitlements.data} unban={() => setDialog("unban")} give={() => setDialog("give")} />}
+          <Tabbed label="Team" value={tab} onChange={setTab} tabs={shown.map((name) => ({ id: name, title: titles[name], ...((name === "members" || name === "machines") && { count: t?.[name] }) }))}>
+            {tab === "overview" && (
+              <>
+                {admin && !t?.deleted_at && <Usage query={entitlements} />}
+                <Plan record={t} team />
+                <Allowances entitlements={entitlements.data} plan={t?.billing && { billing: t.billing, name: teamName(t) }} />
+                {admin && t && !t.deleted_at && !t.banned_at && (
+                  <DangerZone>
+                    <DangerRow title="Ban" description="Its members lose access and its tunnels stop. Its data is kept.">
+                      <Button variant="secondary" size="lg" className={dangerChip} onClick={() => setDialog("ban")}>
+                        Ban
+                      </Button>
+                    </DangerRow>
+                  </DangerZone>
+                )}
+              </>
+            )}
+            {tab === "members" && <MembersList team={id} />}
+            {tab === "machines" && <MachinesList filters={{ team: id }} />}
+            {tab === "tunnels" && <TunnelsList filters={{ team: id }} />}
+            {tab === "servers" && <OwnServers scope="team" id={id} />}
+            {tab === "history" && <AuditList filters={{ about: id }} />}
+          </Tabbed>
         </>
       )}
+      {t && customer && dialog === "ban" && <BanDialog {...control} customer={customer} />}
+      {t && customer && dialog === "unban" && <UnbanDialog {...control} customer={customer} />}
+      {t && dialog === "give" && <GiveDialog scope="team" id={id} name={teamName(t)} revision={t.billing?.revision ?? 1} entitlements={entitlements.data} close={() => setDialog(undefined)} />}
     </Page>
   )
 }

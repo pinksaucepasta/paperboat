@@ -45,7 +45,7 @@ func auditTx(ctx context.Context, tx *db.Tx, account, scope, action, operation s
 	if !isPersonalScope(scope) {
 		return teams.AuditTx(ctx, tx, account, scope, action, operation, metadata)
 	}
-	return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: "personal." + action,
+	return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: action,
 		ResourceType: "personal_recording", ResourceID: account, IdempotencyKey: account + ":" + operation, Metadata: metadata})
 }
 

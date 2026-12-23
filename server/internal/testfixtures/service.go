@@ -135,7 +135,7 @@ func (s *Service) CreateTeam(ctx context.Context, email string, members []string
 		if !paid {
 			return ErrNotEntitled
 		}
-		return s.record(ctx, tx, "test_fixture_team_created", team, map[string]any{"owner": owner, "members": len(members)})
+		return s.record(ctx, tx, "test_fixture.team_created", team, map[string]any{"owner": owner, "members": len(members)})
 	})
 	return team, err
 }
@@ -159,7 +159,7 @@ func (s *Service) RemoveTeam(ctx context.Context, email string) (int, error) {
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM team_members WHERE team_id=$1 AND active`, team).Scan(&active); err != nil {
 			return err
 		}
-		return s.record(ctx, tx, "test_fixture_team_removed", team, map[string]any{"active_members": active})
+		return s.record(ctx, tx, "test_fixture.team_removed", team, map[string]any{"active_members": active})
 	})
 	return active, err
 }

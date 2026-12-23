@@ -66,7 +66,7 @@ func listenAccess(ctx context.Context, port uint16, addressFile string) (net.Lis
 			return nil, err
 		}
 	}
-	if err := atomicfile.Write(addressFile, []byte(listener.Addr().String()+"\n"), atomicfile.CurrentOwnerOptions(0o600)); err != nil {
+	if err := atomicfile.Write(addressFile, []byte(listener.Addr().String()+"\n"), atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true}); err != nil {
 		return nil, errors.Join(fmt.Errorf("record the local proxy's address: %w", err), listener.Close())
 	}
 	return listener, nil

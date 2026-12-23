@@ -45,7 +45,7 @@ func fakeMacTrust(t *testing.T, sudoErr *error) *[]*exec.Cmd {
 		t.Setenv(name, "")
 	}
 	installedGuardStatus = func(context.Context) (machineguard.RuntimeStatus, error) {
-		return machineguard.RuntimeStatus{Ready: true, DefaultBrowserDomain: "example.test"}, nil
+		return machineguard.RuntimeStatus{Ready: true, BrowserDomain: "example.test"}, nil
 	}
 	trustPromptsAtScreen = true
 	macScreenUser = func(context.Context) bool { return true }
@@ -156,7 +156,7 @@ func TestTrustCommandIsIdempotentAndReportsPendingAsAWarning(t *testing.T) {
 	}
 	run := func(trusted bool) (string, string, error) {
 		installedGuardStatus = func(context.Context) (machineguard.RuntimeStatus, error) {
-			return machineguard.RuntimeStatus{Ready: true, TrustReady: trusted, DefaultBrowserDomain: "example.test"}, nil
+			return machineguard.RuntimeStatus{Ready: true, TrustReady: trusted, BrowserDomain: "example.test"}, nil
 		}
 		command := trustCommand()
 		var out, errOut bytes.Buffer

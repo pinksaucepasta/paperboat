@@ -1,112 +1,120 @@
 "use client"
 
-import { Panel, Stat } from "@/components/page"
-import { Time } from "@/components/time"
+import { useState } from "react"
+import { BarChart, type Bar } from "@/components/bar-chart"
+import { Panel } from "@/components/page"
+import { formatCount } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
-/** ↑/↓ percent against the range before, "new" when there was nothing before, nothing when both are zero. */
-export function Delta({ value, previous, points, worseUp }: { value: number; previous: number; points?: boolean; worseUp?: boolean }) {
-  const good = (up: boolean) => (up !== Boolean(worseUp) ? "text-emerald-600 dark:text-emerald-400" : "text-destructive")
+/** How a number changed against the period before it; nothing when both are zero. */
+export function Change({ value, previous, points }: { value: number; previous: number; /** Both are percentages. */ points?: boolean }) {
   if (value === 0 && previous === 0) return null
-  if (points) {
-    const diff = Math.round((value - previous) * 10) / 10
-    if (diff === 0) return <span className="text-muted-foreground">no change</span>
-    return <span className={good(diff > 0)}>{diff > 0 ? "↑" : "↓"} {Math.round(Math.abs(diff) * 10) / 10} pts</span>
-  }
-  if (previous === 0) return <span className="text-muted-foreground">new</span>
-  const change = Math.round(((value - previous) / previous) * 100)
-  if (change === 0) return <span className="text-muted-foreground">no change</span>
-  return <span className={good(change > 0)}>{change > 0 ? "↑" : "↓"} {Math.abs(change)}%</span>
-}
-
-/** A headline number with its change against the previous range (and an optional extra line). */
-export function Headline({ label, value, previous, note, suffix = "", points }: { label: string; value: number; previous: number; note?: React.ReactNode; suffix?: string; points?: boolean }) {
+  if (!points && previous === 0) return <span className="text-muted-foreground">None before</span>
+  const change = Math.round(points ? value - previous : ((value - previous) / previous) * 100)
+  if (change === 0) return <span className="text-muted-foreground">No change</span>
   return (
-    <Stat label={label} value={`${value}${suffix}`} note={<span className="flex flex-wrap gap-x-2"><Delta value={value} previous={previous} points={points} />{note}</span>} />
+    <span className={change > 0 ? "text-success" : "text-destructive"}>
+      {change > 0 ? "+" : "−"}
+      {formatCount(Math.abs(change))}
+      {points ? " points" : "%"}
+    </span>
   )
 }
 
-/** A short list (at most five rows), hidden when there is nothing to show. */
-export function TopList({ title, rows }: { title: string; rows: { name: string; count: number; extra?: string }[] }) {
-  if (rows.length === 0) return null
+export type Metric = { id: string; title: string; /** What it counts, in one line. */ counts: string; value: number; previous: number; chart: { title: string; bars: Bar[] } }
+
+/** The main numbers in one row; the chart below follows the chosen one. */
+export function Metrics({ metrics }: { metrics: Metric[] }) {
+  const [chosen, choose] = useState(metrics[0].id)
+  const metric = metrics.find((m) => m.id === chosen) ?? metrics[0]
   return (
-    <Panel title={title}>
-      <ul className="text-sm">
-        {rows.map((r) => (
-          <li key={r.name} className="flex items-center justify-between gap-3 border-b border-divider py-2.5">
-            <span className="min-w-0 truncate">{r.name}</span>
-            <span className="tabular-nums">
-              {r.count}
-              {r.extra && <span className="ml-2 text-xs text-muted-foreground">{r.extra}</span>}
+    <section className="flex flex-col gap-6">
+      <div role="radiogroup" aria-label="Number in the chart" className="grid grid-cols-2 border-b border-divider sm:flex">
+        {metrics.map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            role="radio"
+            aria-checked={m.id === metric.id}
+            onClick={() => choose(m.id)}
+            className={cn("-mb-px flex min-w-0 flex-col items-start gap-1 border-b-2 border-transparent py-3 pr-8 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/30 sm:min-w-52", m.id === metric.id ? "border-foreground" : "text-muted-foreground hover:text-foreground")}
+          >
+            <span className="text-sm">{m.title}</span>
+            <span className="flex items-baseline gap-2">
+              <span className="text-2xl font-semibold tabular-nums">{formatCount(m.value)}</span>
+              <span className="text-xs">
+                <Change value={m.value} previous={m.previous} />
+              </span>
             </span>
-          </li>
+            <span className="text-xs text-muted-foreground">{m.counts}</span>
+          </button>
         ))}
-      </ul>
-    </Panel>
+      </div>
+      <BarChart key={metric.id} title={metric.chart.title} bars={metric.chart.bars} className="h-48" />
+    </section>
   )
 }
 
-/** Bars per day; hidden for fewer than two days (one bar says nothing). */
-export function Trend({ title, days, format = String }: { title: string; days: { day: string; visitors: number }[]; format?: (n: number) => string }) {
-  if (days.length < 2) return null
-  const peak = Math.max(1, ...days.map((d) => d.visitors))
+/** The way from the first step to the last: how many got there, and the share lost since the step before. */
+export function Steps({ title, info, steps }: { title: string; info: string; steps: { title: string; count: number }[] }) {
+  const first = Math.max(1, steps[0]?.count ?? 0)
   return (
-    <Panel title={title}>
-      <ul role="img" className="flex h-32 items-end gap-0.5 border-b border-divider" aria-label={`${title}: ${days.map((d) => `${d.day} ${format(d.visitors)}`).join(", ")}`}>
-        {days.map((d) => (
-          <li key={d.day} title={`${d.day}: ${format(d.visitors)}`} className="flex-1 rounded-t-sm bg-primary/70" style={{ height: `${Math.max(2, (d.visitors / peak) * 100)}%` }} />
-        ))}
-      </ul>
+    <Panel title={title} info={info}>
+      <ol className="grid gap-x-6 gap-y-5 sm:grid-cols-4">
+        {steps.map((step, index) => {
+          const before = steps[index - 1]?.count ?? 0
+          const lost = index > 0 && before > 0 ? Math.round((1 - step.count / before) * 100) : undefined
+          return (
+            <li key={step.title} className="flex flex-col gap-1.5">
+              <div className="flex h-24 items-end rounded-md bg-surface max-sm:h-2">
+                <div className="w-full rounded-md bg-primary/70 max-sm:hidden" style={{ height: `${Math.max(2, (step.count / first) * 100)}%` }} />
+                <div className="h-2 rounded-md bg-primary/70 sm:hidden" style={{ width: `${Math.max(2, (step.count / first) * 100)}%` }} />
+              </div>
+              <span className="flex items-baseline justify-between gap-2">
+                <span className="text-lg font-semibold tabular-nums">{formatCount(step.count)}</span>
+                {lost !== undefined && lost > 0 && <span className="text-xs text-muted-foreground">{lost}% lost</span>}
+              </span>
+              <span className="text-sm text-muted-foreground">{step.title}</span>
+            </li>
+          )
+        })}
+      </ol>
     </Panel>
   )
 }
 
-export const sourceName = (name: string) => (name === "$direct" ? "Direct" : name)
+/** The top few of something, each with its share as a bar behind the name. */
+export function TopList({ title, info, empty, rows }: { title: string; info: string; empty: string; rows: { name: string; count: number; note?: string }[] }) {
+  const most = Math.max(1, ...rows.map((r) => r.count))
+  return (
+    <Panel title={title} info={info}>
+      {rows.length === 0 ? (
+        <p className="py-6 text-center text-sm text-muted-foreground">{empty}</p>
+      ) : (
+        <ul className="flex flex-col gap-1 text-sm">
+          {rows.map((r) => (
+            <li key={r.name} className="flex h-8 items-center gap-3">
+              <span className="relative flex h-full min-w-0 flex-1 items-center px-2.5">
+                <span aria-hidden className="absolute inset-y-0 left-0 rounded-md bg-primary/10" style={{ width: `${(r.count / most) * 100}%` }} />
+                <span className="relative truncate">{r.name}</span>
+              </span>
+              {r.note && <span className="hidden shrink-0 text-xs text-muted-foreground sm:block">{r.note}</span>}
+              <span className="w-12 shrink-0 text-right tabular-nums">{formatCount(r.count)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  )
+}
 
-const regions = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(["en"], { type: "region" }) : undefined
+export const sourceName = (name: string) => (name === "$direct" ? "Typed or bookmarked" : name)
+
+const countries = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(["en"], { type: "region" }) : undefined
 export const countryName = (code: string) => {
   try {
-    return regions?.of(code.toUpperCase()) ?? code
+    return countries?.of(code.toUpperCase()) ?? code
   } catch {
     return code
   }
-}
-
-/** The server's section error codes (posthogquery, revenue), in words; the code stays visible below for support. */
-const insightFailure = (provider: string): Record<string, string> => ({
-  unauthorized: `${provider} refused the API key.`,
-  rate_limited: `${provider} is rate limiting; try again in a minute.`,
-  provider_unavailable: `${provider} is down; try again later.`,
-  rejected: `${provider} rejected the query.`,
-  timeout: `${provider} took too long; try again.`,
-  unexpected_response: `${provider} sent an answer the server couldn’t read.`,
-})
-
-/** The sections of a page whose provider failed while the rest loaded, each in words with its code. */
-export function Failures({ errors, provider = "PostHog" }: { errors?: Record<string, string>; provider?: string }) {
-  return (
-    <>
-      {Object.entries(errors ?? {}).map(([k, code]) => (
-        <p key={k} role="alert" className="flex flex-col text-sm text-destructive" data-insight-error={k}>
-          Couldn’t load {k.replaceAll("_", " ")}. {insightFailure(provider)[code] ?? "Try again later."}
-          <span className="text-xs text-muted-foreground">
-            Code: <code className="font-mono">{code}</code>
-          </span>
-        </p>
-      ))}
-    </>
-  )
-}
-
-export function Observed({ at, online, url }: { at: string; online: number; url?: string }) {
-  return (
-    <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-      <span data-online>
-        <span className={cn("mr-1.5 inline-block size-1.5 rounded-full", online > 0 ? "bg-emerald-500" : "bg-muted-foreground/40")} />
-        {online} online now
-      </span>
-      <span>Updated <Time iso={at} relative /></span>
-      {url && <a href={url} target="_blank" rel="noreferrer" className="underline-offset-4 hover:underline">Open in PostHog</a>}
-    </p>
-  )
 }

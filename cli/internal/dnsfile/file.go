@@ -16,7 +16,7 @@ func Open(path string) {
 		return
 	}
 	dnscap.Persist(read(path), func(body []byte) {
-		_ = atomicfile.Write(path, body, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
+		_ = atomicfile.Write(path, body, atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1, Volatile: true})
 	})
 }
 

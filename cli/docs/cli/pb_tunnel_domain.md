@@ -6,7 +6,7 @@ Serve a tunnel at hostnames under your workspace's domains
 
 Serve a tunnel at hostnames under your workspace's domains
 
-Serve a durable tunnel at your own hostnames. A hostname must be one level under a verified workspace domain (pb domain add); it needs no DNS step of its own.
+Serve a tunnel at your own hostnames. A hostname must be one level under a verified workspace domain (pb domain add); it needs no DNS step of its own.
 
 With --json, this command group lists its available commands.
 

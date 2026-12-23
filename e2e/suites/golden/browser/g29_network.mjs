@@ -10,7 +10,7 @@ await drive(async (h) => {
   if (h.args.breakDomains) await h.main.route(/\/api\/v1\/[^?]*domains/, (route) => route.fulfill({ status: 503, contentType: "application/json", body: '{"error":{"code":"unavailable","message":"unavailable"}}' }))
 
   const tabs = [
-    { path: "/?tab=services", headings: [], empty: "A service is a port or a device on a machine’s network that you open by name.", action: "New service", block: "#services" },
+    { path: "/?tab=services", headings: [], empty: "Open apps, devices and networks by name, or browse through a machine.", action: "New service", block: "#services" },
     { path: "/network/regions", headings: ["Your regions"], empty: "Run your own servers in a region you name", action: "New region" },
     { path: "/network/domains", headings: ["Default domains", "Your domains"], empty: EMPTY, action: "Add domain", block: "#domains" },
     { path: "/network/domains#domains", headings: ["Default domains", "Your domains"], empty: EMPTY, action: "Add domain", block: "#domains" },

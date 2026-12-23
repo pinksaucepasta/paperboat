@@ -427,9 +427,15 @@ func (r *DataCarrierPreviewRegistry) HeldHosts() []string {
 	return hosts
 }
 
+// Moved reports whether host's carrier here only finishes what it serves: its machine moved to other edges.
+func (r *DataCarrierPreviewRegistry) Moved(host string) bool {
+	route, ok := r.Lookup(host)
+	return ok && route.Server.Moved()
+}
+
 func heldPreviewEntry(entry *dataCarrierPreviewRouteEntry) bool {
 	route := entry.route
-	if route.Server == nil || route.Kind != dataCarrierPreviewRouteKind && route.Kind != dataCarrierPreviewPrivateRouteKind && route.Kind != runtimewire.RouteKind {
+	if route.Server == nil || route.Server.Moved() || route.Kind != dataCarrierPreviewRouteKind && route.Kind != dataCarrierPreviewPrivateRouteKind && route.Kind != runtimewire.RouteKind {
 		return false
 	}
 	select {

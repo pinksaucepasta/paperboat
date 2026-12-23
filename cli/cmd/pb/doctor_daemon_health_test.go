@@ -34,7 +34,7 @@ func TestDoctorNamesAFailingDaemonStepUntilItRecovers(t *testing.T) {
 	}
 	report, output := run(failing)
 	if report.Overall != "unhealthy" || !strings.Contains(output, "✗ This computer  Registering this computer") ||
-		!strings.Contains(output, "connection refused") || !strings.Contains(output, "→ Paperboat retries this on its own.") {
+		!strings.Contains(output, "connection refused") || !strings.Contains(output, "Paperboat retries this on its own.") {
 		t.Fatalf("failing step: overall=%s output:\n%s", report.Overall, output)
 	}
 	if strings.Contains(output, "relay_failover") {

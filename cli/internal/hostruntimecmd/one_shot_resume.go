@@ -151,6 +151,9 @@ func resumeOneShotEnrollment(ctx context.Context, input oneShotResumeInput, oper
 	}
 	if resumeExpired || resume.RuntimeEnrolled {
 		material, err = operations.RecoverMaterial(ctx, config, resume.RuntimeEnrolled)
+	} else if !resume.PairingStarted {
+		// The journal records PairingStarted before CreatePairing is sent, so the server cannot know this verifier yet.
+		err = bootstrap.ErrInstallationUnavailable
 	} else {
 		// Polling before CreatePairing closes the response-loss window after a
 		// server commit. An unknown verifier returns InstallationUnavailable.
@@ -231,6 +234,9 @@ func createOneShotEnrollment(
 		if err := operations.ConsumeTokenFile(input.TokenFile); err != nil {
 			return bootstrap.Material{}, resume, fmt.Errorf("consume enrollment token file: %w", err)
 		}
+	}
+	if pairing.Installation != nil {
+		return *pairing.Installation, resume, nil
 	}
 	if input.Status != nil {
 		step := newPairStep(input.Status, "Completing one-shot machine enrollment...")

@@ -2,7 +2,7 @@
 .TH "PB-PREVIEW-DELETE" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-preview-delete - Delete a temporary preview
+pb-preview-delete - Delete a temporary tunnel
 
 
 .SH SYNOPSIS
@@ -10,10 +10,10 @@ pb-preview-delete - Delete a temporary preview
 
 
 .SH DESCRIPTION
-Delete a temporary preview
+Delete a temporary tunnel
 
 .PP
-End the selected temporary preview and its published access. This command currently performs the same stop operation as pb preview stop; use status first if you need its current state.
+End the selected temporary tunnel: its address stops answering. This command currently performs the same stop operation as pb preview stop; use status first if you need its current state.
 
 .PP
 JSON output is supported with --json.
@@ -25,7 +25,7 @@ JSON output is supported with --json.
 
 .PP
 \fB--json\fP[=false]
-	print the deleted canonical preview resource as JSON
+	print the deleted tunnel as JSON
 
 
 .SH OPTIONS INHERITED FROM PARENT COMMANDS

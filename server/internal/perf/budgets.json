@@ -241,13 +241,13 @@
   {
    "actor": "user_perf_0002",
    "path": "/v1/billing/workspaces/personal",
-   "max_queries": 18
+   "max_queries": 14
   },
   {
    "actor": "user_perf_0003",
    "path": "/v1/billing/workspaces/teams/perf-team-001",
-   "max_queries": 24,
-   "reason": "measured 24 (was 29 before OverridesTx): the team overview returns scalar fields added since the budget was set (seat override, add-on row, add-on entitlement, SSO/SCIM overrides, per-seat allowance, throttle); each is one lookup per request, none per row"
+   "max_queries": 15,
+   "reason": "measured 15: billing, plan overview, usage, top-ups and add-ons are one statement each, none per row"
   },
   {
    "actor": "user_perf_0002",

@@ -128,11 +128,13 @@ type PeerTerminalPayload struct {
 	Protocol            string            `json:"protocol"`
 	Debug               bool              `json:"debug,omitempty"`
 	SessionID           string            `json:"session_id,omitempty"`
+	SessionName         string            `json:"session_name,omitempty"`
 	CWD                 string            `json:"cwd,omitempty"`
 	Environment         map[string]string `json:"environment,omitempty"`
 	Columns             uint16            `json:"columns,omitempty"`
 	Rows                uint16            `json:"rows,omitempty"`
 	RestartIfNotRunning bool              `json:"restart_if_not_running,omitempty"`
+	Record              bool              `json:"record,omitempty"`
 	ReplayHistory       bool              `json:"replay_history,omitempty"`
 	AfterSequence       int               `json:"after_sequence,omitempty"`
 	InputAttachmentID   string            `json:"input_attachment_id,omitempty"`
@@ -417,6 +419,9 @@ type Snapshot struct {
 	// SSHEndings every ending it answers, the one to show first. Read them with SSHNames.
 	SSHDomain  string   `json:"ssh_domain,omitempty"`
 	SSHEndings []string `json:"ssh_endings,omitempty"`
+	// OwnDomain is the workspace's own domain while this computer serves it, and OwnNames the machine names that work under it.
+	OwnDomain string   `json:"own_domain,omitempty"`
+	OwnNames  []string `json:"own_names,omitempty"`
 	// HomeRelay is the relay this machine advertises as its home to its peers: its own lowest latency reachable relay,
 	// from its periodic probes (each machine's relay path is RelayRegion). Absent while no relay is usable.
 	HomeRelay *HomeRelay `json:"home_relay,omitempty"`
@@ -564,7 +569,7 @@ func (s Snapshot) SSHNames() sshnames.Endings {
 	if err != nil {
 		return sshnames.Endings{}
 	}
-	return names
+	return names.WithOwn(s.OwnDomain, s.OwnNames)
 }
 
 func (s Snapshot) Validate() error {

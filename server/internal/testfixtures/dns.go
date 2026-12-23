@@ -93,7 +93,7 @@ func (s *Service) CreateRecord(ctx context.Context, typ, name, content string) (
 		return Record{}, err
 	}
 	record.ID = id
-	return record, s.auditDNS(ctx, "test_fixture_dns_created", name, map[string]any{"type": typ, "record_id": id})
+	return record, s.auditDNS(ctx, "test_fixture.dns_created", name, map[string]any{"type": typ, "record_id": id})
 }
 
 // own returns the record when it exists, was created by this service and is under the test domain.
@@ -126,7 +126,7 @@ func (s *Service) DeleteRecord(ctx context.Context, id string) error {
 	if err := s.cfg.DNS.Delete(ctx, s.cfg.ZoneID, id); err != nil {
 		return err
 	}
-	return s.auditDNS(ctx, "test_fixture_dns_deleted", record.Name, map[string]any{"type": record.Type, "record_id": id})
+	return s.auditDNS(ctx, "test_fixture.dns_deleted", record.Name, map[string]any{"type": record.Type, "record_id": id})
 }
 
 func (s *Service) auditDNS(ctx context.Context, event, name string, meta map[string]any) error {

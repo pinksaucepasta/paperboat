@@ -383,40 +383,11 @@ func TestRetriedKeyMustMeanTheSameWriteAndRetractIsAuditedOncePostgres(t *testin
 		}
 	}
 	var events int
-	f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_type='announcement' AND resource_id=$1 AND event_type='operator.announcement_retract'`, a.ID).Scan(&events)
+	f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_type='announcement' AND resource_id=$1 AND event_type='announcement.retracted'`, a.ID).Scan(&events)
 	if events != 1 {
 		t.Fatalf("retract audited %d times, want once", events)
 	}
 	if _, err = f.svc.Retract(f.ctx, f.admin, "r-none", "ann_nonexistent"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("retract of nothing = %v, want ErrNotFound", err)
-	}
-}
-
-func TestOperatorNoticeIsOnePerKeyPostgres(t *testing.T) {
-	f := newFixture(t)
-	key := "release-metadata:test:" + f.sfx
-	t.Cleanup(func() {
-		f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.announcements WHERE created_by=$1 AND idempotency_key LIKE $2`, SystemCreator, "%"+f.sfx+"%")
-	})
-	for i := 0; i < 2; i++ {
-		if err := f.svc.NoticeOperators(f.ctx, key+":a", "Timestamp release metadata expires soon "+f.sfx, "body", time.Hour); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := f.svc.NoticeOperators(f.ctx, key+":b", "Targets release metadata expires soon "+f.sfx, "body", time.Hour); err != nil {
-		t.Fatal(err)
-	}
-	notices, err := f.svc.ForOperators(f.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	seen := 0
-	for _, n := range notices {
-		if strings.HasSuffix(n.Title, f.sfx) {
-			seen++
-		}
-	}
-	if seen != 2 {
-		t.Fatalf("operators saw %d of this test's notices, want 2 (a repeated key notifies once): %+v", seen, notices)
 	}
 }

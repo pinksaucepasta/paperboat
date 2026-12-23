@@ -23,7 +23,7 @@ func assertNativeConsumerWorkspace(t *testing.T, store *db.DB, service *Service,
 		}
 		defer func() {
 			for _, q := range []string{
-				`DELETE FROM resource_bandwidth_events WHERE machine_id=$1`,
+				`DELETE FROM bandwidth_events WHERE machine_hash=hashtextextended($1,0)`,
 				`DELETE FROM native_usage_reporting_status WHERE machine_id=$1`,
 				`DELETE FROM native_usage_authorities WHERE machine_id=$1`,
 				`DELETE FROM user_machine_access_sessions WHERE user_machine_id=$1`,
@@ -55,11 +55,11 @@ func assertNativeConsumerWorkspace(t *testing.T, store *db.DB, service *Service,
 				}
 				var workspace, actor string
 				var upload, download int64
-				err = store.SQL().QueryRowContext(ctx, `SELECT workspace_id,actor_account_id,upload_bytes,download_bytes FROM resource_bandwidth_events WHERE machine_id=$1 AND resource_kind=$2`, machine, c.kind).Scan(&workspace, &actor, &upload, &download)
+				err = store.SQL().QueryRowContext(ctx, `SELECT workspace_id,actor_account_id,upload_bytes,download_bytes FROM bandwidth_reports JOIN bandwidth_paths ON id=path_id WHERE machine_id=$1 AND resource_kind=$2`, machine, c.kind).Scan(&workspace, &actor, &upload, &download)
 				if err != nil || workspace != "team:"+team || actor != member || upload != 17 || download != 19 {
 					t.Fatalf("native workspace=%q actor=%q bytes=%d/%d: %v", workspace, actor, upload, download, err)
 				}
-				exec(`DELETE FROM resource_bandwidth_events WHERE machine_id=$1`, machine)
+				exec(`DELETE FROM bandwidth_events WHERE machine_hash=hashtextextended($1,0)`, machine)
 			})
 		}
 		// A host meters every stream, recordings included: a recording report is judged on its own (here: no usage
@@ -71,7 +71,7 @@ func assertNativeConsumerWorkspace(t *testing.T, store *db.DB, service *Service,
 		if err != nil || receipt.Accepted != 1 || len(receipt.RejectedIndices) != 1 || receipt.RejectedIndices[0] != 1 {
 			t.Fatalf("a batch with a recording report: %+v %v", receipt, err)
 		}
-		exec(`DELETE FROM resource_bandwidth_events WHERE machine_id=$1`, machine)
+		exec(`DELETE FROM bandwidth_events WHERE machine_hash=hashtextextended($1,0)`, machine)
 	})
 }
 
@@ -91,7 +91,7 @@ func assertHostRulesUsage(t *testing.T, store *db.DB, service *Service, suffix, 
 			}
 		}
 		defer func() {
-			for _, q := range []string{`DELETE FROM resource_bandwidth_events WHERE machine_id=$1`, `DELETE FROM native_usage_reporting_status WHERE machine_id=$1`, `DELETE FROM user_machines WHERE id=$1`} {
+			for _, q := range []string{`DELETE FROM bandwidth_events WHERE machine_hash=hashtextextended($1,0)`, `DELETE FROM native_usage_reporting_status WHERE machine_id=$1`, `DELETE FROM user_machines WHERE id=$1`} {
 				if _, err := store.SQL().ExecContext(context.Background(), q, machine); err != nil {
 					t.Error(err)
 				}
@@ -108,7 +108,7 @@ func assertHostRulesUsage(t *testing.T, store *db.DB, service *Service, suffix, 
 		var workspace, actor, kind string
 		var upload, download int64
 		var events int
-		err = store.SQL().QueryRowContext(ctx, `SELECT count(*) OVER (),workspace_id,actor_account_id,resource_kind,upload_bytes,download_bytes FROM resource_bandwidth_events WHERE machine_id=$1`, machine).Scan(&events, &workspace, &actor, &kind, &upload, &download)
+		err = store.SQL().QueryRowContext(ctx, `SELECT count(*) OVER (),workspace_id,actor_account_id,resource_kind,upload_bytes,download_bytes FROM bandwidth_reports JOIN bandwidth_paths ON id=path_id WHERE machine_id=$1`, machine).Scan(&events, &workspace, &actor, &kind, &upload, &download)
 		if err != nil || events != 1 || kind != "ssh" || workspace != "personal:"+owner || actor != owner || upload != 1<<20 || download != 1<<20+7 {
 			t.Fatalf("host-rules event count=%d kind=%q workspace=%q actor=%q bytes=%d/%d: %v", events, kind, workspace, actor, upload, download, err)
 		}

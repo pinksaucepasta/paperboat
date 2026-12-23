@@ -241,7 +241,7 @@ VALUES
    $6, $7, $8,
    $9, $10, $11,
    $12, $13, $13, $13)
-RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id
+RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
 `
 
 type CreatePreviewTunnelParams struct {
@@ -296,6 +296,7 @@ func (q *Queries) CreatePreviewTunnel(ctx context.Context, arg CreatePreviewTunn
 		&i.DeletedAt,
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
+		&i.EntryRegion,
 	)
 	return i, err
 }
@@ -430,12 +431,9 @@ WITH allocator AS MATERIALIZED (
   SELECT pg_advisory_xact_lock(1885686836)
   WHERE $4::text IN ('tcp', 'udp')
 ), public_port AS MATERIALIZED (
-  SELECT candidate::integer AS port
-  FROM generate_series($26::integer, $27::integer) AS candidate
-  WHERE $4::text IN ('tcp', 'udp')
-    AND (SELECT count(*) FROM allocator) = 1
-    AND NOT EXISTS (SELECT 1 FROM tunnel_public_ports WHERE port = candidate)
-  ORDER BY candidate LIMIT 1
+  -- FROM allocator: the lock is held before a number is chosen.
+  SELECT paperboat.free_public_port_v1($2::text, $26::integer, $27::integer, $11::text)::integer AS port
+  FROM allocator
 )
 INSERT INTO tunnel_routes
   (id, tunnel_id, name, protocol, match_type, match_hostname, wildcard_suffix, path_prefix,
@@ -557,7 +555,7 @@ func (q *Queries) CreatePreviewTunnelRoute(ctx context.Context, arg CreatePrevie
 }
 
 const getPreviewTunnel = `-- name: GetPreviewTunnel :one
-SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id FROM tunnels WHERE id = $1 AND account_id = $2
+SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region FROM tunnels WHERE id = $1 AND account_id = $2
 `
 
 type GetPreviewTunnelParams struct {
@@ -587,6 +585,7 @@ func (q *Queries) GetPreviewTunnel(ctx context.Context, arg GetPreviewTunnelPara
 		&i.DeletedAt,
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
+		&i.EntryRegion,
 	)
 	return i, err
 }
@@ -669,17 +668,18 @@ const insertPreviewTunnelAuditEvent = `-- name: InsertPreviewTunnelAuditEvent :o
 INSERT INTO audit_events
   (id, account_id, actor_id, actor_user_id, actor_type, event_type, change_type, outcome,
    resource_type, resource_id, idempotency_key, request_id, correlation_id,
-   source_machine_id, metadata, created_at)
+   source_machine_id, metadata, created_at, actor_token_id, client_ip, user_agent)
 VALUES
   ($1, $2, $3, $4,
    $5, $6, $7, $8,
    $9, $10, $11,
    $12, $13, $14,
-   $15::jsonb, $16)
+   $15::jsonb, $16,
+   nullif($17::text, ''), nullif($18::text, ''), nullif($19::text, ''))
 ON CONFLICT (event_type, resource_type, resource_id, idempotency_key)
   WHERE idempotency_key IS NOT NULL
 DO NOTHING
-RETURNING id, actor_user_id, actor_type, event_type, resource_type, resource_id, idempotency_key, metadata, created_at, account_id, actor_id, change_type, outcome, request_id, correlation_id, source_machine_id, cursor_sequence, activity_workspace_id, activity_machine_id, activity_machine_name, activity_target_name, actor_email, actor_token_id, result, reason, client_ip, user_agent
+RETURNING id, actor_user_id, actor_type, event_type, resource_type, resource_id, idempotency_key, metadata, created_at, account_id, actor_id, change_type, outcome, request_id, correlation_id, source_machine_id, cursor_sequence, activity_workspace_id, activity_machine_id, activity_machine_name, activity_target_name, actor_email, actor_token_id, result, reason, client_ip, user_agent, note, targets, changes
 `
 
 type InsertPreviewTunnelAuditEventParams struct {
@@ -699,6 +699,9 @@ type InsertPreviewTunnelAuditEventParams struct {
 	SourceMachineID sql.NullString
 	Metadata        []byte
 	CreatedAt       time.Time
+	ActorTokenID    string
+	ClientIp        string
+	UserAgent       string
 }
 
 func (q *Queries) InsertPreviewTunnelAuditEvent(ctx context.Context, arg InsertPreviewTunnelAuditEventParams) (AuditEvent, error) {
@@ -719,6 +722,9 @@ func (q *Queries) InsertPreviewTunnelAuditEvent(ctx context.Context, arg InsertP
 		arg.SourceMachineID,
 		arg.Metadata,
 		arg.CreatedAt,
+		arg.ActorTokenID,
+		arg.ClientIp,
+		arg.UserAgent,
 	)
 	var i AuditEvent
 	err := row.Scan(
@@ -749,81 +755,11 @@ func (q *Queries) InsertPreviewTunnelAuditEvent(ctx context.Context, arg InsertP
 		&i.Reason,
 		&i.ClientIp,
 		&i.UserAgent,
+		&i.Note,
+		&i.Targets,
+		&i.Changes,
 	)
 	return i, err
-}
-
-const listPreviewTunnelEvents = `-- name: ListPreviewTunnelEvents :many
-SELECT id, actor_user_id, actor_type, event_type, resource_type, resource_id, idempotency_key, metadata, created_at, account_id, actor_id, change_type, outcome, request_id, correlation_id, source_machine_id, cursor_sequence, activity_workspace_id, activity_machine_id, activity_machine_name, activity_target_name, actor_email, actor_token_id, result, reason, client_ip, user_agent
-FROM audit_events
-WHERE account_id = $1
-  AND resource_type = $2
-  AND resource_id = $3
-  AND cursor_sequence > $4
-ORDER BY cursor_sequence ASC
-LIMIT $5
-`
-
-type ListPreviewTunnelEventsParams struct {
-	AccountID     sql.NullString
-	ResourceType  string
-	ResourceID    string
-	AfterSequence sql.NullInt64
-	RowLimit      int32
-}
-
-func (q *Queries) ListPreviewTunnelEvents(ctx context.Context, arg ListPreviewTunnelEventsParams) ([]AuditEvent, error) {
-	rows, err := q.db.Query(ctx, listPreviewTunnelEvents,
-		arg.AccountID,
-		arg.ResourceType,
-		arg.ResourceID,
-		arg.AfterSequence,
-		arg.RowLimit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []AuditEvent
-	for rows.Next() {
-		var i AuditEvent
-		if err := rows.Scan(
-			&i.ID,
-			&i.ActorUserID,
-			&i.ActorType,
-			&i.EventType,
-			&i.ResourceType,
-			&i.ResourceID,
-			&i.IdempotencyKey,
-			&i.Metadata,
-			&i.CreatedAt,
-			&i.AccountID,
-			&i.ActorID,
-			&i.ChangeType,
-			&i.Outcome,
-			&i.RequestID,
-			&i.CorrelationID,
-			&i.SourceMachineID,
-			&i.CursorSequence,
-			&i.ActivityWorkspaceID,
-			&i.ActivityMachineID,
-			&i.ActivityMachineName,
-			&i.ActivityTargetName,
-			&i.ActorEmail,
-			&i.ActorTokenID,
-			&i.Result,
-			&i.Reason,
-			&i.ClientIp,
-			&i.UserAgent,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const supersedePreviewTunnelConfigGeneration = `-- name: SupersedePreviewTunnelConfigGeneration :execrows
@@ -848,7 +784,7 @@ SET desired_state = $1, generation = generation + 1,
       THEN $2::timestamptz ELSE NULL::timestamptz END
 WHERE id = $3 AND account_id = $4
   AND generation = $5 AND desired_state <> 'deleted'
-RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id
+RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
 `
 
 type UpdatePreviewTunnelDesiredStateParams struct {
@@ -887,6 +823,7 @@ func (q *Queries) UpdatePreviewTunnelDesiredState(ctx context.Context, arg Updat
 		&i.DeletedAt,
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
+		&i.EntryRegion,
 	)
 	return i, err
 }

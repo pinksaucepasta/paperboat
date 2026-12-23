@@ -55,7 +55,7 @@ func actionSSHDoctor(command *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	names, err := managedSSHNames(command.Context(), client)
+	names, err := configuredManagedSSHNames(actionContext(command, args))
 	if err != nil {
 		return err
 	}
