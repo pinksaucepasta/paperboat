@@ -8,7 +8,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { getPlatformProxy } from "wrangler"
 import { handle, problemsRoute } from "../lib/api.ts"
-import type { ProblemsView } from "../lib/hub.ts"
+import { refreshErrors, type ProblemsView } from "../lib/hub.ts"
 import { firstNodes } from "../lib/probe.ts"
 import { tick } from "../lib/tick.ts"
 import type { Env, StatusNode } from "../lib/types.ts"
@@ -128,6 +128,15 @@ test("from a report to one mail, no repeat, a failed mail is tried again, and so
   })
   assert.deepEqual((await db.prepare("SELECT kind, text FROM alerts ORDER BY seq").all()).results, [{ kind: "red", text: "open: disk:db:/ (db, now)" }, { kind: "recovered", text: "solved: disk:db:/ (db, now)" }])
   assert.equal((await db.prepare("SELECT count(*) AS n FROM problems WHERE ended IS NOT NULL AND shown = 1 AND mailed = 2").first<{ n: number }>())!.n, 1)
+})
+
+test("an error tracker's answer without a count or a date is no answer: nothing is stored, so its silence shows", async () => {
+  const e = { ...base(), ERRORS_URL: "https://errors.example.test/api/0/organizations/o/issues/", ERRORS_TOKEN: "t" } as Env, now = Date.now(), at = new Date(now).toISOString()
+  const good = { id: "3", title: "E", count: "7", firstSeen: at, lastSeen: at }
+  for (const without of ["count", "firstSeen", "lastSeen"]) await net(() => Response.json([{ ...good, [without]: undefined }]), () => assert.rejects(refreshErrors(e, now), /no count or dates/))
+  assert.equal(await state("errors"), null)
+  await net(() => Response.json([good]), () => refreshErrors(e, now))
+  assert.deepEqual([(await state("errors")).issues["3"].last, (await state("errors")).issues["3"].counts[2]], [now, 7])
 })
 
 test("the log an agent reads holds none of a stranger's words, and a refused post is on the page without a mail or a line", async () => {

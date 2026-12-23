@@ -140,6 +140,8 @@ export async function refreshErrors(env: Env, now: number): Promise<void> {
     const res = await fetch(url, { headers: { authorization: `Bearer ${env.ERRORS_TOKEN}` }, signal: AbortSignal.timeout(8000), redirect: "manual" })
     const list = res.ok ? await res.json() : null
     if (!Array.isArray(list)) throw new Error(`error tracker answered ${res.status}`)
+    // Without these every issue would look new and quiet: better no answer, which is a problem on the page after a while.
+    if (!list.every((i) => [i?.count, Date.parse(i?.firstSeen), Date.parse(i?.lastSeen)].every((n) => n != null && Number.isFinite(Number(n))))) throw new Error("the error tracker's issues have no count or dates")
     return list
   }
   const [open, solved, row] = await Promise.all([ask("is:unresolved"), ask("is:resolved"), env.DB.prepare("SELECT state FROM sources WHERE id = 'errors'").first<{ state: string }>()])
