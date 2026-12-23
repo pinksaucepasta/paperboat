@@ -235,10 +235,10 @@ console.log(JSON.stringify([
   [sessionOf("https://checkout.stripe.com/c/pay/cs_test_aB1#frag"), sessionOf("https://checkout.stripe.com/") ?? null]]))''')
         self.assertEqual(got, [True, True, False, False, False, False, False, [True, False], ['cs_test_aB1', None]])
 
-    def test_every_paid_invoice_below_the_history_heading_counts(self):
+    def test_every_paid_invoice_on_the_history_page_counts(self):
         got = self.node('''
 import { historyOf, paidRows, amount } from "./billing_console.mjs"
-const text = "Invoice history\\nNov 27\\n$15.00\\nPaid\\nsee invoice history\\nNov 27\\n$30.00\\nPaid"
+const text = "History\\nShowing 2 invoices.\\nPaperboat Team\\nPaid\\nAB-0002\\n$15.00 USD\\nPaid Nov 27, 2026\\nPaperboat Team\\nPaid\\nAB-0001\\n$30.00 USD\\nPaid Nov 27, 2026"
 console.log(JSON.stringify([paidRows(historyOf(text)), paidRows(historyOf("Paid plan, no history")), amount("-$10"), amount("$1,200.50")]))''')
         self.assertEqual(got, [2, 0, -10, 1200.5])
 

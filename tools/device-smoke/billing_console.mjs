@@ -15,7 +15,7 @@
 //   invoices                    the Stripe portal's invoice history; the step "invoices" carries the number of paid ones in "paid"
 // With BILLING_TEAM=<team id> the plan, seats, portal and invoice commands act on that team's workspace instead of the personal one.
 // Prints one JSON line {"steps":[{"step","ok","detail"}]}: every step is tried, none stops the rest. Exit 1 when one failed.
-// Stripe pages are refused unless they are test-mode ones (stripe_pay.mjs; the portal: a test_ session AND the "Sandbox" badge).
+// Stripe pages are refused unless they are test-mode ones (stripe_pay.mjs; the portal: a test_ session AND the sandbox badge).
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { payTestCheckout, testCheckoutURL } from "./stripe_pay.mjs"
@@ -50,9 +50,9 @@ export function seatNote(text, bought, then, cancelling) {
   return [ok, `${note?.[0] ?? `no such line; Seats shows: ${/Seats (.{0,90})/.exec(flat)?.[1] ?? "nothing"}`} (billing date ${date})`]
 }
 
-// Everything below the portal's "Invoice history" heading, and the invoices in it marked Paid.
-export const historyOf = (text) => text.split(/invoice history/i).slice(1).join(" ")
-export const paidRows = (history) => (history.match(/\bPaid\b/g) ?? []).length
+// Everything below the "Showing N invoices" line of the portal's History page, and the invoices in it with a paid date ("Paid Dec 23, 2026").
+export const historyOf = (text) => text.split(/showing \d+ invoices?/i).slice(1).join(" ")
+export const paidRows = (history) => (history.match(/\bPaid\s+\w{3} \d{1,2}, \d{4}/g) ?? []).length
 
 // "$12.50" -> 12.5, "-$3" -> -3
 export const amount = (text) => Number(text.replace(/[$,]/g, ""))
@@ -176,7 +176,7 @@ async function main(argv) {
     for (const [step, ok, detail] of rows) add(step, ok, detail)
     const shown = await page.locator("[data-fair-use]:visible").count()
     add("the usage page shows one allowance card", shown === 1, `${shown} visible`)
-    await page.locator('[data-filter="period"][data-filter-value="7d"]').first().waitFor({ timeout: 15000 })
+    await open("/usage?period=7d", () => page.locator('[data-filter="period"][data-filter-value="7d"]').first().waitFor({ timeout: 15000 }))
     await page.waitForTimeout(6000)
     const script = readFileSync(fileURLToPath(new URL("../../console/scripts/check-usage-paths.js", import.meta.url)), "utf8")
     const found = await page.evaluate(script)
@@ -311,7 +311,7 @@ async function main(argv) {
   // Nothing is clicked on a Stripe page unless it is the test-mode portal.
   async function enteredPortal() {
     await page.waitForURL((u) => u.hostname === "billing.stripe.com", { timeout: 90000, waitUntil: "commit" })
-    const sandbox = await page.getByText("Sandbox", { exact: true }).first().waitFor({ timeout: 60000 }).then(() => true, () => false)
+    const sandbox = await page.getByText(/\bsandbox$/i).first().waitFor({ timeout: 60000 }).then(() => true, () => false)
     if (!sandbox || !testPortalURL(page.url())) throw new Error("refusing to continue: not a Stripe test-mode customer portal")
   }
 
@@ -332,7 +332,8 @@ async function main(argv) {
       if (!response) throw new Error("the console sent no portal request within 60 s of the click")
       const body = await response.json().catch(() => null)
       const url = body?.data?.url ?? body?.url
-      if (response.status() !== 200 || !url) throw new Error(`the console's portal request answered ${response.status()}${url ? "" : " without a portal URL"}`)
+      // no body: the page has already left for the portal and the browser dropped it; enteredPortal says whether it got there
+      if (response.status() !== 200 || (body && !url)) throw new Error(`the console's portal request answered ${response.status()}${url ? "" : " without a portal URL"}`)
       try {
         await enteredPortal()
       } catch (error) {
@@ -432,7 +433,8 @@ async function main(argv) {
 
   async function invoices() {
     await openPortal()
-    await settled(page.locator("body"), (t) => /invoice history[\s\S]*\bPaid\b/i.test(t))
+    await page.getByRole("link", { name: "History", exact: true }).first().click({ timeout: 60000 })
+    await settled(page.locator("body"), (t) => paidRows(historyOf(t)) > 0)
     await page.waitForTimeout(5000) // the rows arrive together; a late one would otherwise be missed
     const history = historyOf(await page.locator("body").innerText())
     const paid = paidRows(history)
@@ -446,17 +448,21 @@ async function main(argv) {
     await clickToPortal(main_().getByRole("button", { name: label }))
     add(`'${action}' opens Stripe's test-mode portal`, true)
     const click = (locator) => locator.first().click({ timeout: 60000 })
+    const control = (id) => page.locator(`[data-testid^="${id}"], [data-test^="${id}"]`)
+    const named = (name) => page.getByRole("link", { name }).or(page.getByRole("button", { name }))
+    await click(control("overview-active-plan-sub_"))
     if (action === "month" || action === "year") {
-      await click(page.locator('[data-test="update-subscription"]'))
-      await click(page.locator(`[data-testid^="pricing-table-interval-${action}"]`))
-      await click(page.locator('[data-testid="continue-button"]'))
-      await click(page.locator('[data-testid="confirm"]'))
+      await click(control("update-subscription-button"))
+      await click(control("interval-toggle-item").filter({ hasText: action === "year" ? "Annual" : "Monthly" }))
+      await click(named(/^Select plan/))
+      await click(control("billing-portal-confirmation-buttons").locator("a, button"))
     } else if (action === "cancel") {
-      await click(page.locator('[data-test="cancel-subscription"]'))
-      await click(page.locator('[data-testid="confirm"]').or(page.getByRole("button", { name: /^Cancel subscription$/ })))
+      await click(control("cancel-subscription-button"))
+      await click(control("cancel-subscription-v2-page").locator("a, button").filter({ hasText: /^Cancel plan/ }))
     } else {
-      await click(page.getByRole("link", { name: /renew subscription|don.t cancel/i }).or(page.getByRole("button", { name: /renew subscription|don.t cancel/i })))
-      await click(page.locator('[data-testid="confirm"]').or(page.getByRole("button", { name: /^Renew/ })))
+      await click(named(/renew|reactivate|don.t cancel|keep/i))
+      await page.waitForTimeout(3000)
+      await click(named(/^(Renew|Reactivate|Confirm|Keep)/))
     }
     await page.waitForTimeout(8000)
     await openPlan()
