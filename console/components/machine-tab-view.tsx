@@ -8,7 +8,6 @@ import { MachineUsage } from "@/components/usage/usage-page"
 import { MachineEnvironment } from "@/components/environment/environment-page"
 import { MachineFiles } from "@/components/files/file-list"
 import { MachineTerminals } from "@/components/terminal/terminal-list"
-import { MachinePreviews } from "@/components/tunnels/preview-list"
 import { MachineTunnels } from "@/components/tunnels/tunnel-list"
 import { MachineRecordings } from "@/components/recordings/recording-list"
 import { MachineServices } from "@/components/services/machine-services"
@@ -16,7 +15,6 @@ import { MachineServices } from "@/components/services/machine-services"
 const views: Record<string, () => React.ReactNode> = {
   "": MachineOverview,
   terminals: MachineTerminals,
-  previews: MachinePreviews,
   tunnels: MachineTunnels,
   services: MachineServices,
   files: MachineFiles,

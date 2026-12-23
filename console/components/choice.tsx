@@ -9,10 +9,11 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { StatusDot } from "@/components/machine-status"
 import { cn } from "@/lib/utils"
 import { useShellState } from "@/lib/use-shell-state"
 
-export type Option = { value: string; label: string; detail?: string; disabled?: boolean }
+export type Option = { value: string; label: string; detail?: string; disabled?: boolean; /** Shown as a dot. */ online?: boolean }
 
 /**
  * One choice from a short radio menu. In a form or dialog it is a `field`: boxed like the inputs beside it, under its
@@ -48,7 +49,8 @@ export function Choice({
   last?: React.ReactNode
 }) {
   const [open, setOpen] = useShellState(`choice.tsx:open:${name}`, false)
-  const shown = label ?? options.find((option) => option.value === value)?.label
+  const picked = options.find((option) => option.value === value)
+  const shown = label ?? picked?.label
   const spoken = title && `${title}: ${shown}`
   const off = disabled || options.length < min
   return (
@@ -57,6 +59,7 @@ export function Choice({
         <DropdownMenuTrigger render={fieldBox} disabled={off} aria-label={spoken}>
           <FieldValue>
             <span className="truncate">{shown}</span>
+            {picked?.online !== undefined && <StatusDot online={picked.online} />}
           </FieldValue>
         </DropdownMenuTrigger>
       ) : (
@@ -74,6 +77,7 @@ export function Choice({
           {options.map((option) => (
             <DropdownMenuRadioItem key={option.value} value={option.value} disabled={option.disabled} closeOnClick>
               <ChoiceText {...option} />
+              {option.online !== undefined && <StatusDot online={option.online} />}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

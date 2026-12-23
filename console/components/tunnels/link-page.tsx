@@ -68,13 +68,13 @@ export function LinkAddress({ href, className }: { href: string; className?: str
 }
 
 /** Copy link, then Open: what most visits are for. */
-export function LinkActions({ href }: { href: string }) {
+export function LinkActions({ href, command }: { href: string; /** It is a pb command, not an address. */ command?: boolean }) {
   const { copied, copy } = useCopy(href)
   return (
     <>
       <Button variant="secondary" size="lg" onClick={copy}>
         <CopyIcons copied={copied} />
-        {copied ? "Copied" : isWebAddress(href) ? "Copy link" : "Copy address"}
+        {copied ? "Copied" : isWebAddress(href) ? "Copy link" : command ? "Copy command" : "Copy address"}
       </Button>
       {isWebAddress(href) && (
         <Button size="lg" render={<a href={href} target="_blank" rel="noopener" />} nativeButton={false}>
@@ -86,9 +86,9 @@ export function LinkActions({ href }: { href: string }) {
   )
 }
 
-/** "on homelab", linked to that machine's tab; a placeholder until its name is known, and
+/** "on homelab", linked to that machine's Tunnels tab; a placeholder until its name is known, and
  *  "a machine" when it could not be read, so what is below stays put. */
-export function OnMachine({ id, tab }: { id: string; tab: "previews" | "tunnels" }) {
+export function OnMachine({ id }: { id: string }) {
   const { data: machine, isPending, error } = useMachine(id)
   // Not found: a machine that is gone or not shared with you, so nothing is said about it.
   const unread = error && !(error instanceof ApiError && error.status === 404)
@@ -102,7 +102,7 @@ export function OnMachine({ id, tab }: { id: string; tab: "previews" | "tunnels"
     <span>
       on{" "}
       <Link
-        href={`/machines/${encodeURIComponent(id)}/${tab}`}
+        href={`/machines/${encodeURIComponent(id)}/tunnels`}
         className="text-foreground underline-offset-4 hover:underline"
       >
         {machine?.alias ?? "a machine"}

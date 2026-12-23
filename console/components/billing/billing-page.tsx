@@ -213,7 +213,7 @@ function Plan({
       {!compared && billing.limits && (
         <>
           <Row label="Machines">{formatLimit(billing.limits.machines)}</Row>
-          <Row label="Previews & tunnels">{formatLimit(billing.limits.publications)}</Row>
+          <Row label="Tunnels">{formatLimit(billing.limits.publications)}</Row>
           <Row label="Browser terminals">{formatLimit(billing.limits.browser_terminals)}</Row>
           <Row label="Public TCP tunnels">{formatLimit(billing.limits.public_tcp)}</Row>
           <Row label="Public UDP tunnels">{formatLimit(billing.limits.public_udp)}</Row>

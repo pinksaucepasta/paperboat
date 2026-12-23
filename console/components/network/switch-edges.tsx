@@ -20,7 +20,6 @@ import { useShellState } from "@/lib/use-shell-state"
 export const CONFIRM_SWITCH = "switch regions"
 
 const verb = { preview: "ends", tunnel: "is paused" } as const
-const noun = { preview: "Preview", tunnel: "Tunnel" } as const
 
 /** What the server named as running: each with what stopping does to it. */
 function LiveList({ items, count }: { items: LiveItem[]; count: number }) {
@@ -28,7 +27,6 @@ function LiveList({ items, count }: { items: LiveItem[]; count: number }) {
     <ul className="flex flex-col gap-1.5 text-sm" aria-label="Running on the current regions">
       {items.map((item) => (
         <li key={`${item.kind}:${item.id}`} className="flex items-baseline gap-2">
-          <span className="w-16 shrink-0 text-muted-foreground">{noun[item.kind]}</span>
           <span className="min-w-0 truncate font-medium">
             {item.kind === "preview" ? hostOf(item.name) : item.name}
           </span>
@@ -67,7 +65,7 @@ export function StopAndSwitch({
       <p className="text-sm">These are running on the current regions and have to stop before you switch:</p>
       <LiveList items={items} count={count} />
       <p className="text-sm text-muted-foreground">
-        Tunnels are paused, not deleted. After the switch, create the previews again and resume the tunnels.
+        Resume the paused ones after the switch. Create the ended ones again.
       </p>
       <Field className="gap-1.5">
         <FieldLabel htmlFor="confirm-switch" className="font-normal text-muted-foreground">
@@ -117,9 +115,9 @@ export function SwitchedEdges({
     <div className="flex flex-col gap-4">
       {(stopped.length > 0 || toOwnServers) && (
         <p className="text-sm">
-          {stopped.length > 0 && "Create the stopped previews again and resume the paused tunnels."}
+          {stopped.length > 0 && "Resume the paused tunnels and create the ended ones again."}
           {stopped.length > 0 && toOwnServers && " "}
-          {toOwnServers && "On your own servers, previews and tunnel hostnames need a custom domain."}
+          {toOwnServers && "On your own servers, tunnels need your own domain."}
         </p>
       )}
       {rows.length > 0 && (

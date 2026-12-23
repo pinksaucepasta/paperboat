@@ -351,6 +351,17 @@ never replaces exact-resource authorization, revocation or readiness.
   What runs comes first, newest first, then paused tunnels; ended previews and tunnels past their time limit are listed
   only with `state=ended`. `counts` says how many are live, paused and ended under the other filters.
 
+### A new tunnel's address
+
+- `POST /v1/tunnels` and `POST /v1/machines/{machine_id}/tunnels` take an optional `subdomain`: the label the address starts
+  with. It is refused with `subdomain_taken`, `subdomain_reserved` or `invalid_subdomain`, and with `address_not_available`
+  where the workspace serves tunnels on its own edges.
+- Both take an optional `udp_origin` beside a public `tcp` origin: one tunnel with a TCP and a UDP route at one address and one
+  public port number. Both routes are created, or neither.
+- `GET /v1/tunnels/subdomain-availability` (`subdomain`, `protocol=http|tcp|udp`, `workspace`) says whether a new tunnel can
+  have the label (limited like address changes) and names the `domain` the address is under. An empty `subdomain` asks only for
+  that domain. Clients show this domain and never build an address themselves.
+
 ### Preview Leases
 
 - `POST /v1/previews` creates one durable `preview_lease` plus a resumable create

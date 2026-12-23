@@ -54,7 +54,7 @@ const agreedIdle = {
 // `ready` is something real the page is for; `via` are the clicks that lead back to it, the last of which is timed.
 const pagesToCheck = [
   { name: "Machines /", path: "/", ready: (p) => p.locator("#machines-table tbody").getByText("homelab"), via: ["/usage", "/"] },
-  { name: "Machine /machines/m1", path: "/machines/m1", ready: (p) => p.locator("main dl").getByText("100.64.0.1"), via: ["/", "/machines/m1"] },
+  { name: "Machine /machines/m1", path: "/machines/m1", ready: (p) => p.locator("main dl").getByText("127.100.1.1"), via: ["/", "/machines/m1"] },
   { name: "Terminal /terminals/term_1", path: "/terminals/term_1", opensTab: true, ready: (p) => p.locator('[data-terminal-phase="attached"]'), via: ["/", "/terminals", "/terminals/term_1"] },
   { name: "Files /files", path: "/files", ready: (p) => p.locator('main a[href="/files?machine=m1"]'), via: ["/usage", "/files"] },
   { name: "Inbox /files?machine=m1", path: "/files?machine=m1", ready: (p) => p.locator("main").getByText("report.pdf"), via: ["/files", "/files?machine=m1"] },

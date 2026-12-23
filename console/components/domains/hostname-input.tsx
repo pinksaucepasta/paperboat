@@ -1,104 +1,108 @@
 "use client"
 
-import { CaretDownIcon } from "@phosphor-icons/react"
+import { CaretUpDownIcon, PlusIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useApiQuery, useWorkspace } from "@/lib/api"
 import { usableDomains, workspaceDomainsQuery } from "@/lib/workspace-domains"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group"
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 
-/** Splits a hostname into the name typed and the workspace domain it sits under. */
-export function splitHostname(hostname: string, domains: string[]) {
+/** A name under a domain; `domain` is "" for the one Paperboat gives. */
+export type Address = { name: string; domain: string }
+
+/** Splits a hostname into the name typed and the workspace domain it sits under; "@" is the domain itself. */
+export function splitHostname(hostname: string, domains: string[]): Address {
   const domain = [...domains]
     .sort((a, b) => b.length - a.length)
     .find((d) => hostname === d || hostname.endsWith(`.${d}`))
-  return domain
-    ? { label: hostname.slice(0, -domain.length).replace(/\.$/, ""), domain }
-    : { label: "", domain: domains[0] }
+  if (!domain) {
+    const dot = hostname.indexOf(".")
+    return { name: hostname.slice(0, dot), domain: hostname.slice(dot + 1) }
+  }
+  return { name: hostname === domain ? "@" : hostname.slice(0, -domain.length - 1), domain }
 }
 
+/** The hostname on your own domain. */
+export const hostnameOf = ({ name, domain }: Address) => (name === "@" ? domain : `${name}.${domain}`)
+
 /**
- * A hostname under one of the workspace's verified domains: a name (`app`, `*` for every name, or
- * empty for the domain itself) and the domain. Its DNS and certificate come from the domain, so
- * there is nothing more to set up. `onChange` always gets the whole hostname.
+ * An address in one box: a name, and the domain it is under. The domains are the one Paperboat gives (`ours`) and the
+ * workspace's verified ones, whose DNS and certificate are set up already.
  */
-export function HostnameInput({
+export function AddressInput({
+  id,
   value,
   onChange,
+  ours,
+  fixed,
+  placeholder = "random",
   invalid,
-  autoFocus,
-  placeholder = "app",
+  describedBy,
 }: {
-  value: string
-  onChange: (hostname: string) => void
-  invalid?: boolean
-  autoFocus?: boolean
+  id: string
+  value: Address
+  onChange: (value: Address) => void
+  /** Paperboat's domain; without it only your own are offered. */
+  ours?: string
+  /** The name under Paperboat's domain where it cannot be chosen here: what it is, or "" for a random one. */
+  fixed?: string
   placeholder?: string
+  invalid?: boolean
+  /** The line below, which says what is wrong with it. */
+  describedBy?: string
 }) {
   const workspace = useWorkspace()
   const list = useApiQuery({ ...workspaceDomainsQuery(workspace?.id ?? ""), enabled: Boolean(workspace) })
   const domains = usableDomains(list.data)
-  if (!list.data)
-    return (
-      <InputGroup>
-        <InputGroupInput disabled aria-label="Hostname" />
-      </InputGroup>
-    )
-  if (!domains.length)
-    return (
-      <p className="text-sm text-muted-foreground">
-        No verified domain yet.{" "}
-        <Link href="/network/domains#domains" className="text-foreground underline underline-offset-4">
-          Add a domain
-        </Link>{" "}
-        first, then pick a name under it here.
-      </p>
-    )
-  const { label, domain } = splitHostname(value, domains)
-  const join = (nextLabel: string, nextDomain: string) =>
-    onChange(nextLabel.trim().toLowerCase() ? `${nextLabel.trim().toLowerCase()}.${nextDomain}` : nextDomain)
+  const domain = value.domain || (ours ? "" : (domains[0] ?? ""))
+  const locked = !domain && fixed !== undefined
   return (
     <InputGroup>
       <InputGroupInput
-        autoFocus={autoFocus}
-        aria-label="Name"
+        id={id}
         placeholder={placeholder}
-        value={label}
-        onChange={(event) => join(event.target.value, domain)}
+        value={locked ? fixed : value.name}
+        disabled={locked || (!domain && !ours)}
+        onChange={(event) => onChange({ name: event.target.value.trim().toLowerCase(), domain })}
         aria-invalid={invalid}
+        aria-describedby={describedBy}
         className="font-mono"
         autoComplete="off"
+        autoCapitalize="none"
         spellCheck={false}
       />
-      <InputGroupAddon align="inline-end">
-        {domains.length === 1 ? (
-          <InputGroupText className="font-mono text-sm">.{domain}</InputGroupText>
-        ) : (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              aria-label="Domain"
-              className="inline-flex items-center gap-1 rounded-sm font-mono text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
-            >
-              .{domain}
-              <CaretDownIcon className="size-3.5" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuRadioGroup value={domain} onValueChange={(next) => join(label, String(next))}>
-                {domains.map((d) => (
-                  <DropdownMenuRadioItem key={d} value={d} className="font-mono">
-                    {d}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
+      <InputGroupAddon align="inline-end" className="max-w-3/5 has-[>button]:mr-0">
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            aria-label={`Domain: ${domain || ours || "none yet"}`}
+            className="inline-flex h-5 min-w-0 items-center gap-1.5 rounded-sm font-mono text-sm font-normal text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/30 md:text-xs/relaxed"
+          >
+            <span className="truncate">{domain || ours ? `.${domain || ours}` : "Your domain"}</span>
+            <CaretUpDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-max max-w-80 min-w-44">
+            <DropdownMenuRadioGroup value={domain} onValueChange={(next) => onChange({ ...value, domain: String(next) })}>
+              {(ours ? ["", ...domains] : domains).map((each) => (
+                <DropdownMenuRadioItem key={each} value={each} closeOnClick className="font-mono">
+                  <span className="truncate">{each || ours}</span>
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+            {(ours || domains.length > 0) && <DropdownMenuSeparator />}
+            <DropdownMenuItem render={<Link href="/network/domains#domains" />}>
+              <PlusIcon />
+              Add a domain
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </InputGroupAddon>
     </InputGroup>
   )
