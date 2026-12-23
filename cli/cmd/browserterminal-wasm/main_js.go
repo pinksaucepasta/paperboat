@@ -21,7 +21,7 @@ const (
 	// recordingQueueDepth holds one replay segment (recording.MaxSegmentFile) in TLS records of up to
 	// 16 KiB, sent with no output window: a recording-mode connection reads one segment per request. It also holds
 	// callMaxInFlight Inbox ranges of a machine-mode connection.
-	recordingQueueDepth = 512
+	recordingQueueDepth = 1280
 	websocketWriteLimit = 1 << 20
 	websocketWriteWait  = 10 * time.Second
 	terminalInputLimit  = protocol.MaxBinaryFrame - 13
