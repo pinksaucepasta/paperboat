@@ -113,6 +113,15 @@ number is claimed once per region (50,000 each) and once per region of a workspa
 its last owner for 24 hours. Users see regions, never servers. A workspace on its own edges can name one of its regions on
 create (`region`, `pb --region`; `GET /v1/regions/own` lists them).
 
+A name on the owner's domain (`tunnel_domains.port_only`) is reached through the domain's wildcard record, which names the edges of
+every region. Such a tunnel claims its number in all regions and its entry is `*`: every edge listens, and one that has no
+connection to the machine forwards to one that has, as within a region. The visitor's address reaches the owner's IP rules either way. A new
+region gets these claims when it is made; the last name's removal releases the other regions' numbers. The name is refused with
+409 `public_port_taken` when another tunnel has the number in one of them; `own_domain` on create picks one that is free everywhere.
+On own edges every TCP and UDP tunnel is claimed and listened on in all of the workspace's regions, and its address is
+`<region>.<domain>:<port>` under the first verified domain by name (the name under Paperboat's domain below is for workspaces without one, or where a
+web tunnel or preview already has that name; a new web name cannot take it).
+
 Nothing of this is set up by hand. The server's leader loop (every 10 s) writes `<region>.<tunnel base domain>` when a region's
 first edge serves, adds each further edge's addresses, takes out a down, draining or removed edge, keeps the last one listed
 while none serves (`*.<tunnel base domain>` would answer with other regions' edges, where the number can be another tunnel's),

@@ -395,10 +395,11 @@ type tunnelCreateDocument struct {
 	UDPOrigin  *tunnelOriginDocument `json:"udp_origin,omitempty"`
 	ExpiresAt  *time.Time            `json:"expires_at"`
 	Region     string                `json:"region,omitempty"`
+	OwnDomain  bool                  `json:"own_domain,omitempty"`
 }
 
 func (d tunnelCreateDocument) request() tunnelv1.CreateTunnelRequest {
-	input := tunnelv1.CreateTunnelRequest{Name: d.Name, Subdomain: d.Subdomain, AccessMode: d.AccessMode, ExpiresAt: d.ExpiresAt, Region: d.Region, Origin: d.Origin.request()}
+	input := tunnelv1.CreateTunnelRequest{Name: d.Name, Subdomain: d.Subdomain, AccessMode: d.AccessMode, ExpiresAt: d.ExpiresAt, Region: d.Region, OwnDomain: d.OwnDomain, Origin: d.Origin.request()}
 	if d.UDPOrigin != nil {
 		udp := d.UDPOrigin.request()
 		input.UDPOrigin = &udp

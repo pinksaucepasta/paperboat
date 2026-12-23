@@ -5625,6 +5625,10 @@
             "maxLength": 63,
             "description": "Public TCP and UDP tunnels of a workspace on its own edges only: the region of those edges the tunnel comes in on, by id or exact name (GET /v1/regions/own). Left out, it is the workspace's primary region. On Paperboat's edges it is always that one, and naming a region is refused."
           },
+          "own_domain": {
+            "type": "boolean",
+            "description": "Public TCP and UDP tunnels: a name on a domain of the workspace is added next, so the tunnel gets a port that is free in every region. Without it, adding the name is refused with public_port_taken when another tunnel has the port in another region."
+          },
           "subdomain": {
             "type": "string",
             "minLength": 3,
@@ -18286,10 +18290,8 @@
                   "enum": [
                     "verification",
                     "routing",
-                    "apex_routing",
-                    "port_routing"
-                  ],
-                  "description": "port_routing: one name with a TCP or UDP tunnel's port, at the name of the region the tunnel is in."
+                    "apex_routing"
+                  ]
                 },
                 "required": {
                   "type": "boolean"
@@ -30961,14 +30963,14 @@
                               },
                               "hostname": {
                                 "type": "string",
-                                "description": "The host of the region's tunnel addresses, hostname:port."
+                                "description": "The host of the region's tunnel addresses, hostname:port, formed as default_hostname."
                               }
                             }
                           }
                         },
                         "default_hostname": {
                           "type": "string",
-                          "description": "The host of a new TCP or UDP tunnel's address when no region is named, on Paperboat's edges too. Empty when the workspace has no region."
+                          "description": "The host of a new TCP or UDP tunnel's address when no region is named, on Paperboat's edges too. Empty when the workspace has no region. On its own edges it is <region>.<domain>, under the first verified domain of the workspace by name, unless a web tunnel or preview has that name; without one it is a name of Paperboat's."
                         }
                       }
                     }

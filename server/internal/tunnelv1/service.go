@@ -247,7 +247,7 @@ func (s *Service) CreateTunnel(ctx context.Context, request previewtunnelapi.Req
 		}
 		result, err := s.repository.Create(ctx, CreateRecord{
 			OperationID: operationID, TunnelID: tunnelID, StableEndpointID: endpointID, StableEndpoint: endpoint,
-			AccountID: request.Actor.AccountID, Name: name, AccessMode: accessMode, Origin: input.Origin, UDPOrigin: input.UDPOrigin, Region: input.Region, ChosenAddress: input.Subdomain != "",
+			AccountID: request.Actor.AccountID, Name: name, AccessMode: accessMode, Origin: input.Origin, UDPOrigin: input.UDPOrigin, Region: input.Region, OwnDomain: input.OwnDomain, ChosenAddress: input.Subdomain != "",
 			ExpiresAt: expiresAt, IdempotencyKey: input.IdempotencyKey, RequestHash: input.RequestHash,
 			ActorID: request.Actor.ActorID, AuditActorID: auditActorIDForActor(request.Actor), ActorType: auditActorType(request.Actor), HostID: request.Actor.HostID,
 			RequestID: request.RequestID, CorrelationID: request.CorrelationID, SourceMachineID: request.Actor.MachineID,

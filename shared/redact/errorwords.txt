@@ -1654,6 +1654,7 @@ custom_ca
 custom_domain_not_ready
 custom_domain_pending
 custom_domain_required
+custom_hostname_region
 customer
 customer_id
 customer_notice
@@ -5790,6 +5791,7 @@ public_key_sha256
 public_keys
 public_listener_capacity
 public_port
+public_port_taken
 public_refused
 public_tcp_idle_timeout
 public_tcp_listener
@@ -8135,6 +8137,7 @@ tunnel_paused
 tunnel_pending
 tunnel_private_tcp
 tunnel_public_ports
+tunnel_public_ports_every_region
 tunnel_public_ports_owner
 tunnel_routes
 tunnel_routes_id_tunnel_unique

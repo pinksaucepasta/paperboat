@@ -136,32 +136,7 @@ ORDER BY p.updated_at NULLS FIRST LIMIT 16`)
 			errs = errors.Join(errs, err)
 		}
 	}
-	return errors.Join(errs, n.syncTunnelNames(ctx), n.syncRegionNames(ctx), n.syncPortDomains(ctx))
-}
-
-// syncPortDomains points every custom domain on a public TCP or UDP port at the tunnel's region after the tunnel got another
-// region: its workspace changed between Paperboat's edges and its own, or gave up the region.
-func (n *NodeNames) syncPortDomains(ctx context.Context) error {
-	return n.DB.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT d.id,d.hostname,d.dns_provider,host FROM paperboat.tunnel_domains d
- JOIN paperboat.tunnel_routes r ON r.id=d.route_id AND r.protocol IN ('tcp','udp')
- CROSS JOIN LATERAL paperboat.tunnel_region_host_v1(d.tunnel_id) host
- WHERE d.deleted_at IS NULL AND host IS NOT NULL AND d.dns_target<>host ORDER BY d.id LIMIT 100 FOR UPDATE OF d SKIP LOCKED`)
-		if err != nil {
-			return err
-		}
-		type domain struct{ ID, Hostname, Provider, Host string }
-		domains, err := pgx.CollectRows(rows, pgx.RowToStructByPos[domain])
-		if err != nil {
-			return err
-		}
-		for _, d := range domains {
-			if err = retargetDomain(ctx, tx, "paperboat.tunnel_domains", d.ID, d.Hostname, d.Provider, d.Host, []string{d.Host}); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	return errors.Join(errs, n.syncTunnelNames(ctx), n.syncRegionNames(ctx))
 }
 
 // syncTunnelNames does what Sync does for the tunnel names: every node with an active global edge installation wants

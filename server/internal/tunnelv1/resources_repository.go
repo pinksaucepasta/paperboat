@@ -893,7 +893,6 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		return ResourceMutationRecord{}, err
 	}
 	var result ResourceMutationRecord
-	portDomain := ""
 	err := r.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
 			return err
@@ -956,23 +955,16 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 		} else if !errors.Is(lookupErr, pgx.ErrNoRows) {
 			return translate(lookupErr)
 		}
-		// A domain on a public TCP or UDP port points at the region the port is in.
-		var targets []string
 		if publicPortProtocol(route.Protocol) {
-			var host string
-			if err := tx.QueryRow(ctx, `SELECT coalesce(paperboat.tunnel_region_host_v1($1),'')`, tunnel.ID).Scan(&host); err != nil {
+			// The name takes the port in every region (tunnel_domain_public_ports): not while another route is given a number.
+			if err := q.LockTunnelPublicListenerAllocatorV1(ctx); err != nil {
 				return translate(err)
 			}
-			if host != "" {
-				targets = []string{host}
-			}
 		}
-		if targets == nil {
-			if targets, err = publicationdns.ResolveTargetsTx(ctx, tx, "tunnel", input.TunnelID, tunnel.StableEndpoint); err != nil {
-				return err
-			}
+		targets, err := publicationdns.ResolveTargetsTx(ctx, tx, "tunnel", input.TunnelID, tunnel.StableEndpoint)
+		if err != nil {
+			return err
 		}
-
 		input.DNSTarget = targets[0]
 		if input.DNSProvider == "" {
 			input.DNSProvider = "generic"
@@ -1013,15 +1005,8 @@ func (r *SQLRepository) CreateResourceDomain(ctx context.Context, input DomainRe
 			return err
 		}
 		result = ResourceMutationRecord{Domain: domain, Operation: op, Changed: true}
-		if domain.PortOnly {
-			portDomain = workspaceDomain.ID
-		}
 		return nil
 	})
-	if err == nil && portDomain != "" {
-		// The name's own DNS record is looked for now. The binding stands without this: the hourly check comes anyway.
-		_, _ = r.db.Queries().CheckWorkspaceDomainNow(ctx, dbsqlc.CheckWorkspaceDomainNowParams{ID: portDomain, Now: input.Now})
-	}
 	return result, translate(err)
 }
 

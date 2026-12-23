@@ -11840,6 +11840,8 @@ export interface components {
             workspace?: string;
             /** @description Public TCP and UDP tunnels of a workspace on its own edges only: the region of those edges the tunnel comes in on, by id or exact name (GET /v1/regions/own). Left out, it is the workspace's primary region. On Paperboat's edges it is always that one, and naming a region is refused. */
             region?: string;
+            /** @description Public TCP and UDP tunnels: a name on a domain of the workspace is added next, so the tunnel gets a port that is free in every region. Without it, adding the name is refused with public_port_taken when another tunnel has the port in another region. */
+            own_domain?: boolean;
             /** @description The label the tunnel's address starts with. Left out, it is random. Refused with subdomain_taken, subdomain_reserved or invalid_subdomain, and with address_not_available for a tcp or udp origin, whose address is its region's name and its port, and where the workspace serves tunnels on its own edges. */
             subdomain?: string;
             /** @description Only with a tcp origin and public access: the tunnel serves this udp origin too, as a second route at the same address and public port number. Both are created, or neither. */
@@ -15196,11 +15198,8 @@ export interface components {
                 name: string;
                 type: string;
                 value: string;
-                /**
-                 * @description port_routing: one name with a TCP or UDP tunnel's port, at the name of the region the tunnel is in.
-                 * @enum {string}
-                 */
-                purpose: "verification" | "routing" | "apex_routing" | "port_routing";
+                /** @enum {string} */
+                purpose: "verification" | "routing" | "apex_routing";
                 required: boolean;
                 /**
                  * @description What DNS answers compared with this record. pending: not checked yet or the resolver failed. not_checked: an optional record nothing uses (the root-domain record without a tunnel or preview on the root domain).
@@ -20577,10 +20576,10 @@ export interface operations {
                                 online: boolean;
                                 /** @description The one a tunnel gets when its creator names none. */
                                 primary: boolean;
-                                /** @description The host of the region's tunnel addresses, hostname:port. */
+                                /** @description The host of the region's tunnel addresses, hostname:port, formed as default_hostname. */
                                 hostname: string;
                             }[];
-                            /** @description The host of a new TCP or UDP tunnel's address when no region is named, on Paperboat's edges too. Empty when the workspace has no region. */
+                            /** @description The host of a new TCP or UDP tunnel's address when no region is named, on Paperboat's edges too. Empty when the workspace has no region. On its own edges it is <region>.<domain>, under the first verified domain of the workspace by name, unless a web tunnel or preview has that name; without one it is a name of Paperboat's. */
                             default_hostname: string;
                         };
                     };

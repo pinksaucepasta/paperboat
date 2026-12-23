@@ -52,6 +52,8 @@ type CreateTunnelRequest struct {
 	ExpiresAt *time.Time
 	// Region is the region of the workspace's own edges a TCP or UDP tunnel is in (id or exact name); empty for the primary one.
 	Region string
+	// OwnDomain gives a TCP or UDP tunnel a port that is free in every region: it gets a name on its owner's domain next.
+	OwnDomain bool
 	MutationInput
 }
 

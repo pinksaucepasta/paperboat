@@ -170,16 +170,19 @@ type HoldersResponse struct {
 	Next    string   `json:"next,omitempty"`
 }
 
-// EntryPort is a public port of a raw TCP or UDP tunnel in its entry, the one region whose edges listen on it. The same number
-// in another region can be another tunnel's.
+// EveryEntry is the entry of a tunnel whose public ports are its own in every region: the edges of all of them listen.
+const EveryEntry = "*"
+
+// EntryPort is a public port of a raw TCP or UDP tunnel in its entry, the one region whose edges listen on it (EveryEntry: every
+// region's). The same number in another region can be another tunnel's.
 type EntryPort struct {
 	Entry string
 	Port  uint16
 }
 
-// ValidEntry reports whether id can be a region's (operator_regions_id_check).
+// ValidEntry reports whether id can be a region's (operator_regions_id_check) or is EveryEntry.
 func ValidEntry(id string) bool {
-	return id != "" && len(id) <= 63 && id[0] >= 'a' && id[0] <= 'z' && strings.Trim(id, "abcdefghijklmnopqrstuvwxyz0123456789_-") == ""
+	return id == EveryEntry || id != "" && len(id) <= 63 && id[0] >= 'a' && id[0] <= 'z' && strings.Trim(id, "abcdefghijklmnopqrstuvwxyz0123456789_-") == ""
 }
 
 // TCPKeyPrefix starts the holder key of a raw TCP tunnel: "tcp:<entry>:<public port>". Hostname keys never contain ':'.

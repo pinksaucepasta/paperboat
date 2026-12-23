@@ -2,6 +2,7 @@ package edgehttp
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -244,10 +245,11 @@ type udpDirectory struct {
 	directory
 	holder *tcpNode
 	port   uint16
+	entry  string // testPort's when empty
 }
 
 func (d *udpDirectory) UDPPorts() []nodemesh.EntryPort {
-	return []nodemesh.EntryPort{testPort(d.port)}
+	return []nodemesh.EntryPort{{Entry: cmp.Or(d.entry, testPort(d.port).Entry), Port: d.port}}
 }
 
 func (d *udpDirectory) ForwardUDP(_ context.Context, port nodemesh.EntryPort, trusted []netip.AddrPort, handler udpflow.Handler) (*udpflow.Channel, error) {

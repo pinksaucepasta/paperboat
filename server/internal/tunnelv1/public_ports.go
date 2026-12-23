@@ -29,15 +29,15 @@ func checkPublicPortLimit(ctx context.Context, tx *db.Tx, scope planlimits.Scope
 // EntryRegion is where visitors of a tunnel's public TCP and UDP ports come in.
 type EntryRegion struct {
 	tunnelshared.Region
-	// label is the region in the tunnel's addresses: <label>.<base>:<port>.
-	label string
+	// host is the host of the tunnel's public ports, <host>:<port> (paperboat.tunnel_region_host_v1).
+	host string
 }
 
 // EntryRegions reads the entry region of each tunnel that has public TCP or UDP ports.
 func EntryRegions(ctx context.Context, q interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }, tunnelIDs []string) (map[string]EntryRegion, error) {
-	rows, err := q.Query(ctx, `SELECT t.id,e.id,e.label,e.name,e.online FROM unnest($1::text[]) t(id) CROSS JOIN LATERAL paperboat.tunnel_entry_v1(t.id) e`, tunnelIDs)
+	rows, err := q.Query(ctx, `SELECT t.id,e.id,e.host,e.name,e.online FROM unnest($1::text[]) t(id) CROSS JOIN LATERAL paperboat.tunnel_entry_v1(t.id) e`, tunnelIDs)
 	if err != nil {
 		return nil, translate(err)
 	}
@@ -46,7 +46,7 @@ func EntryRegions(ctx context.Context, q interface {
 	for rows.Next() {
 		var id string
 		var region EntryRegion
-		if err := rows.Scan(&id, &region.ID, &region.label, &region.Name, &region.Online); err != nil {
+		if err := rows.Scan(&id, &region.ID, &region.host, &region.Name, &region.Online); err != nil {
 			return nil, translate(err)
 		}
 		regions[id] = region
@@ -60,16 +60,6 @@ func (r *SQLRepository) EntryRegion(ctx context.Context, tunnelID string) (Entry
 	return regions[tunnelID], err
 }
 
-// hostname is the host of the tunnel's public ports, <region>.<base> (paperboat.tunnel_region_host_v1). managed is the tunnel's
-// stored hostname, which gives the base.
-func (e EntryRegion) hostname(managed string) string {
-	_, base, ok := strings.Cut(managed, ".")
-	if e.label == "" || !ok {
-		return managed
-	}
-	return e.label + "." + base
-}
-
 // ErrRegionChoice refuses the entry region a create request names; the error text says why, for the user.
 var ErrRegionChoice = errors.New("the region cannot be chosen")
 
@@ -77,6 +67,23 @@ type regionChoiceError struct{ message string }
 
 func (e regionChoiceError) Error() string { return e.message }
 func (e regionChoiceError) Unwrap() error { return ErrRegionChoice }
+
+// ErrPublicPortTaken refuses a name on the owner's domain for a tunnel whose port another tunnel has in another region, and
+// ErrRegionHostname a web name that is a region's under the owner's domain; the error texts say why, for the user.
+var (
+	ErrPublicPortTaken = errors.New("the public port is taken in another region")
+	ErrRegionHostname  = errors.New("the hostname is a region's")
+)
+
+type publicPortTakenError struct{ message string }
+
+func (e publicPortTakenError) Error() string { return e.message }
+func (e publicPortTakenError) Unwrap() error { return ErrPublicPortTaken }
+
+type regionHostnameError struct{ message string }
+
+func (e regionHostnameError) Error() string { return e.message }
+func (e regionHostnameError) Unwrap() error { return ErrRegionHostname }
 
 // checkRegionProtocol refuses a chosen region for anything without a public port of its own.
 func checkRegionProtocol(region, protocol string) error {

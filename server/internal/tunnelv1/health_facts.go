@@ -84,6 +84,7 @@ func (r *SQLRepository) HealthFacts(ctx context.Context, accountID, tunnelID str
  EXISTS(SELECT 1 FROM paperboat.tunnel_routes r WHERE r.tunnel_id=t.id AND r.protocol IN ('tcp','udp') AND r.deleted_at IS NULL)
   AND paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='self-hosted-only'
   AND NOT EXISTS(SELECT 1 FROM paperboat.own_tunnel_regions_v1(CASE WHEN t.owner_team_id IS NULL THEN 'account' ELSE 'team' END,coalesce(t.owner_team_id,t.account_id)) o WHERE o.id=e.id)
+  AND NOT coalesce(e.online,false) -- a name on their own domain leads to the edges of their other regions
  FROM paperboat.tunnels t LEFT JOIN LATERAL paperboat.tunnel_entry_v1(t.id) e ON true WHERE t.id=$1`, tunnelID).Scan(&facts.RegionDown, &facts.NoRegion); err != nil {
 		return HealthFacts{}, translate(err)
 	}

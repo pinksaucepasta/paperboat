@@ -57,6 +57,7 @@ export function NewTunnelDialog({ machine, onClose }: { machine?: Machine; onClo
         subdomain,
         scheme: service === "web" ? "http" : service === "both" ? "tcp" : service,
         region: settings.region.chosen,
+        ownDomain: service !== "web" && Boolean(hostname),
         alsoUdp: service === "both",
         acknowledge: sent.acknowledge,
       })

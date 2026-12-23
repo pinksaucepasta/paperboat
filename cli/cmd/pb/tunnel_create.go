@@ -362,7 +362,7 @@ func tunnelCreateCommand() *cobra.Command {
 			udpOrigin = &api.TunnelOriginInput{Scheme: "udp", Address: udpAddress, AcknowledgeAbuseRisk: acknowledged}
 		}
 		out, err := retryTunnelRead(ctx, func() (api.TunnelMutation, error) {
-			return client.CreateTunnelV1(ctx, api.TunnelCreateInput{Name: name, Subdomain: subdomain, AccessMode: mode, Origin: originInput, UDPOrigin: udpOrigin, ExpiresAt: expires, Region: region}, journal.TunnelKey)
+			return client.CreateTunnelV1(ctx, api.TunnelCreateInput{Name: name, Subdomain: subdomain, AccessMode: mode, Origin: originInput, UDPOrigin: udpOrigin, ExpiresAt: expires, Region: region, OwnDomain: len(domains) != 0 && (scheme == "tcp" || scheme == "udp")}, journal.TunnelKey)
 		})
 		if err != nil {
 			var apiErr *api.APIError

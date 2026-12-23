@@ -211,7 +211,11 @@ port and carries opaque bytes; the application supplies its own authentication a
 optional TLS. Public `tcp` and `udp` routes come in on one region, named in the address
 (`<region>.<domain>:<port>`): your workspace's primary region, for the tunnel's whole life. The
 port is the one your service listens on when the region has it free (10000-59999), else another. With your
-own edges, `--region <id or name>` picks another of your regions when the first such route is made. It has no HTTP path and does not use Paperboat's private-access helper.
+own edges, `--region <id or name>` picks another of your regions when the first such route is made, and the address is
+`<region>.<your domain>:<port>` once a domain of yours is verified. A name on your own domain (`--domain`) needs no DNS record of
+its own: the domain's wildcard record leads to every region, and the port is yours in all of them. Adding one to an existing
+tunnel is refused when another tunnel has the port in another region; a new tunnel made with the name gets a port that is free
+everywhere. It has no HTTP path and does not use Paperboat's private-access helper.
 Public `tcp` and `udp` routes need Pro (Pro 10 of each, Team 10 of each per paid seat; a self-hosted tunnel
 edge is not limited). On Free, use a `tcp_private` route and `pb access tunnel` (see Private TCP).
 A `tls` route is TLS pass-through: the edge reads only the TLS ClientHello, picks the route by

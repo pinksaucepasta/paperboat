@@ -72,7 +72,7 @@ func localPublicTCPDecision(decisions []connectorprotocol.IngressDecision, port 
 	var best connectorprotocol.IngressDecision
 	found := false
 	for _, d := range decisions {
-		if d.Binding.Protocol != "tcp" || d.Binding.Audience != "public" || d.Binding.PublicPort != port.Port || d.Binding.Entry != port.Entry || d.Validate(time.Now().UTC()) != nil {
+		if d.Binding.Protocol != "tcp" || d.Binding.Audience != "public" || !serves(d.Binding, port) || d.Validate(time.Now().UTC()) != nil {
 			continue
 		}
 		if !found || d.AssignmentGeneration > best.AssignmentGeneration {
