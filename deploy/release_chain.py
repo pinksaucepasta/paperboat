@@ -18,7 +18,7 @@ so running the same command again resumes where it stopped (a finished phase is 
            fresh (versions chain on the live origin, so it cannot be pre-signed), activates it, marks the release Latest and publishes
            the self-host bundle. A release whose deploy or fleet check is red never gets here, so it never reaches stable.
 """
-import json, re, shlex, subprocess, sys, tempfile, time
+import json, re, shlex, subprocess, sys, time
 from pathlib import Path
 
 PHASES = ("ci", "tag", "build", "next", "deploy", "fleet", "publish")
@@ -126,14 +126,11 @@ class Chain:
             raise Refused(f"the tag-push run {run} is {status}; the tag stays, nothing is deployed or published (fix, tag the next version)")
 
     def deploy_phase(self):
-        sha, v, run = self.state["sha"], self.v, self.state["run"]
+        sha, v = self.state["sha"], self.v
         self.state.pop("deploy_exit", None)
         if self.git("rev-parse", "HEAD") != sha:  # the deploy's own code (migration_check.py, gated-deploy.py) must be the release commit's
             raise Refused(f"this checkout is not at the release commit {sha}: git checkout --detach {sha}, then run this command again")
         images = {kind: f"ghcr.io/{self.repo.lower()}/{kind}:{v}" for kind in ("server", "relay", "edge")}
-        pb = tempfile.mkdtemp(prefix="pb-release-")
-        for arch in ("amd64", "arm64"):
-            self.gh("run", "download", run, "--repo", self.repo, "-n", f"paperboat-candidate-product-linux-{arch}", "-D", pb, what=f"downloading pb-linux-{arch}", timeout=900)
         host = self.c["server_host"]
         self.run_(["ssh", "-o", "BatchMode=yes", host, "docker logout ghcr.io"], None, 60)  # a login an interrupted run left behind
         # The server image is private: the server host pulls it with this host's GitHub login for the length of the deploy.
@@ -141,7 +138,7 @@ class Chain:
         token = self.gh("auth", "token")
         self.out(["ssh", "-o", "BatchMode=yes", host, f"docker login ghcr.io -u {shlex.quote(user)} --password-stdin"], "the registry login on the server host", input=token + "\n")
         try:
-            code = self.deploy(dict(commit=sha, server_image=images["server"], relay_image=images["relay"], edge_image=images["edge"], pb_dir=pb))
+            code = self.deploy(dict(commit=sha, server_image=images["server"], relay_image=images["relay"], edge_image=images["edge"]))
         finally:
             self.run_(["ssh", "-o", "BatchMode=yes", host, "docker logout ghcr.io"], None, 60)
         if code != 0:

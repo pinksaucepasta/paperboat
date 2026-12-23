@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
 const (
@@ -114,25 +115,12 @@ type Authorization struct {
 	IssuedAt               time.Time `json:"issued_at"`
 	ExpiresAt              time.Time `json:"expires_at"`
 	SessionExpiresAt       time.Time `json:"session_expires_at"`
-	// NavigationGated is a grant on a public route of the Free plan: it lets a browser page load through the edge's
-	// sign-in gate; the request then rides the route's public ingress decision.
+	// NavigationGated is a grant on a public route that is not open to anyone (the Free plan, or a list of people): it lets
+	// the request through the edge's gate; the request then rides the route's public ingress decision.
 	NavigationGated bool `json:"navigation_gated,omitempty"`
+	// AccessKey is a script's use of an access key: AccountID made the key, and is not the visitor.
+	AccessKey bool `json:"-"`
 }
-type MachineCredentialRequest struct {
-	AccountID    string        `json:"-"`
-	Host         string        `json:"host"`
-	ResourceKind string        `json:"resource_kind"`
-	ResourceID   string        `json:"resource_id"`
-	RouteID      string        `json:"route_id"`
-	Action       string        `json:"action"`
-	TTL          time.Duration `json:"-"`
-}
-type MachineCredentialResult struct {
-	CredentialID string    `json:"credential_id"`
-	Token        string    `json:"token"`
-	ExpiresAt    time.Time `json:"expires_at"`
-}
-
 type Service struct {
 	sessionPolicy        config.BrowserSessions
 	db                   *db.DB
@@ -207,11 +195,6 @@ const pendingBeginsPerResource = 4096
 // maxBrowserSessionsPerAccount bounds an account's live browser resource sessions; a sign-in past it revokes the
 // least recently used ones (Redeem).
 const maxBrowserSessionsPerAccount = 128
-
-// expiredSessionRetention keeps an expired browser session row this long after it lapsed before Cleanup deletes it:
-// well past decisionTTL, and a connector stream admitted on the session (AuthorizeGrant, which skips expiry) keeps
-// revalidating for this long after the session lapsed; after that its row is gone and the stream closes.
-const expiredSessionRetention = 24 * time.Hour
 
 func (s *Service) Begin(ctx context.Context, in BeginRequest) (BeginResult, error) {
 	host, err := validHost(in.Host)
@@ -501,126 +484,12 @@ func (s *Service) Authorize(ctx context.Context, in AuthorizeRequest) (Authoriza
 	return s.authorize(ctx, in.Host, in.ResourceKind, in.ResourceID, in.RouteID, `token_hash=$1`, h[:], false)
 }
 func (s *Service) AuthorizeGrant(ctx context.Context, grantID, host, kind, id, route string) (Authorization, error) {
-	var machineCredential bool
-	if err := s.db.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM browser_machine_credentials WHERE credential_id=$1)`, grantID).Scan(&machineCredential); err != nil {
-		return Authorization{}, err
-	}
-	if machineCredential {
-		return s.authorizeMachine(ctx, grantID, host, kind, id, route, "use", "credential_id=$1", true)
+	if strings.HasPrefix(grantID, connectorprotocol.AccessKeyGrantPrefix) {
+		return s.authorizeAccessKey(ctx, host, kind, id, route, `id=$1`, grantID)
 	}
 	return s.authorize(ctx, host, kind, id, route, `grant_id=$1`, grantID, true)
 }
 
-// IssueMachineCredential is called only after transport authentication has
-// established AccountID. The returned secret is shown once and is never a
-// browser cookie or login credential. It remains independently valid until its
-// at-most-five-minute expiry even if the issuing browser logs out; every use
-// still rechecks the account and current resource/team authority.
-func (s *Service) IssueMachineCredential(ctx context.Context, in MachineCredentialRequest) (MachineCredentialResult, error) {
-	if in.AccountID == "" || in.ResourceKind == "" || in.ResourceID == "" || in.RouteID == "" || in.Action != "use" || in.TTL <= 0 || in.TTL > 5*time.Minute {
-		return MachineCredentialResult{}, ErrInvalid
-	}
-	host, err := validHost(in.Host)
-	if err != nil {
-		return MachineCredentialResult{}, ErrInvalid
-	}
-	// Machine-only clients may never call Begin, so they must also drive the
-	// bounded expiry cleanup before admission.
-	if _, err = s.Cleanup(ctx, 256); err != nil {
-		return MachineCredentialResult{}, err
-	}
-	token, err := secret("bam_")
-	if err != nil {
-		return MachineCredentialResult{}, err
-	}
-	id, err := recordID("credential")
-	if err != nil {
-		return MachineCredentialResult{}, err
-	}
-	h := digest(token)
-	now := s.now()
-	out := MachineCredentialResult{CredentialID: id, Token: token, ExpiresAt: now.Add(in.TTL)}
-	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		a, e := resolveBound(ctx, tx, in.AccountID, host, in.ResourceKind, in.ResourceID, in.RouteID, now)
-		if e != nil {
-			return e
-		}
-		// A viewer policy narrows machine credentials too, or a Team member it leaves out would pass with one.
-		if e = requireWithinViewerPolicy(ctx, tx, a, in.AccountID); e != nil {
-			return e
-		}
-		out.ExpiresAt = minTime(out.ExpiresAt, a.sessionCap)
-		var active int
-		if e = tx.QueryRow(ctx, `SELECT count(*) FROM browser_machine_credentials WHERE account_id=$1 AND revoked_at IS NULL AND expires_at>$2`, in.AccountID, now).Scan(&active); e != nil {
-			return e
-		}
-		if active >= 128 {
-			return ErrCapacity
-		}
-		_, e = tx.Exec(ctx, `INSERT INTO browser_machine_credentials(credential_id,token_hash,account_id,hostname,resource_kind,resource_id,route_id,action,resource_generation,preview_owner_session_id,owner_account_id,access_mode,team_id,team_generation,membership_generation,binding_generation,grant_generation,issued_at,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`, id, h[:], in.AccountID, host, a.kind, a.id, a.route, in.Action, a.sessionGeneration(), nullString(a.previewOwnerSession), a.owner, a.mode, nullString(a.team), nullUint(a.td.TeamGeneration), nullUint(a.td.MembershipGeneration), nullUint(a.td.BindingGeneration), nullUint(a.td.GrantGeneration), now, out.ExpiresAt)
-		return e
-	})
-	if err != nil {
-		return MachineCredentialResult{}, err
-	}
-	return out, nil
-}
-
-func (s *Service) AuthorizeMachineCredential(ctx context.Context, token, host, kind, id, route, action string) (Authorization, error) {
-	h := digest(token)
-	return s.authorizeMachine(ctx, h[:], host, kind, id, route, action, "token_hash=$1", false)
-}
-func (s *Service) authorizeMachine(ctx context.Context, key any, host, kind, id, route, action, predicate string, admitted bool) (Authorization, error) {
-	if action != "use" {
-		return Authorization{}, ErrInvalid
-	}
-	host, e := validHost(host)
-	if e != nil {
-		return Authorization{}, ErrInvalid
-	}
-	now := s.now()
-	var out Authorization
-	e = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		var credential, account, shost, skind, sid, sroute, saction, owner, mode string
-		var gen int64
-		var previewOwner, team *string
-		var tg, mg, bg, gg *int64
-		var expiry time.Time
-		if e := tx.QueryRow(ctx, `SELECT credential_id,account_id,hostname,resource_kind,resource_id,route_id,action,resource_generation,preview_owner_session_id,owner_account_id,access_mode,team_id,team_generation,membership_generation,binding_generation,grant_generation,expires_at FROM browser_machine_credentials WHERE `+predicate+` AND revoked_at IS NULL FOR UPDATE`, key).Scan(&credential, &account, &shost, &skind, &sid, &sroute, &saction, &gen, &previewOwner, &owner, &mode, &team, &tg, &mg, &bg, &gg, &expiry); e != nil {
-			return mapMissing(e)
-		}
-		kind, id, route, err := storedSelectors(ctx, tx, skind, sid, gen, kind, id, route, now)
-		if err != nil {
-			return err
-		}
-		moved, err := movedToTunnel(ctx, tx, skind, sid, sroute, 0, kind, id)
-		if err != nil {
-			return err
-		}
-		if moved != nil {
-			skind, sid, sroute, gen = kind, id, moved.route, 1
-		}
-		if shost != host || skind != kind || sid != id || sroute != route || saction != action || !admitted && !expiry.After(now) {
-			return ErrNotAuthorized
-		}
-		a, e := resolveBound(ctx, tx, account, host, kind, id, route, now)
-		if e != nil {
-			return e
-		}
-		if e = requireWithinViewerPolicy(ctx, tx, a, account); e != nil {
-			return e
-		}
-		if (kind != "preview" && a.sessionGeneration() != gen) || ((kind == "preview" || a.previewOwnerSession != "") && (previewOwner == nil || *previewOwner != a.previewOwnerSession)) || a.owner != owner || a.mode != mode || !sameTeamAuthority(a, team, tg, mg, bg, gg) {
-			return ErrNotAuthorized
-		}
-		if admitted {
-			expiry = now.Add(decisionTTL)
-		}
-		out = Authorization{AccountID: account, OwnerAccountID: owner, ResourceKind: kind, ResourceID: id, ResourceGeneration: a.generation, RouteID: a.route, RouteGeneration: a.routeGeneration, ViewerPolicyGeneration: effectiveViewerPolicyGeneration(a), Hostname: host, AccessMode: mode, GrantID: credential, TeamID: a.team, TeamGeneration: int64(a.td.TeamGeneration), MembershipGeneration: int64(a.td.MembershipGeneration), BindingGeneration: int64(a.td.BindingGeneration), GrantGeneration: int64(a.td.GrantGeneration), IssuedAt: now, ExpiresAt: minTime(now.Add(decisionTTL), expiry, a.expires), SessionExpiresAt: expiry, NavigationGated: a.gated}
-		return nil
-	})
-	return out, e
-}
 func (s *Service) authorize(ctx context.Context, host, kind, id, route, predicate string, key any, admitted bool) (Authorization, error) {
 	host, err := validHost(host)
 	if err != nil {
@@ -695,38 +564,6 @@ func (s *Service) authorize(ctx context.Context, host, kind, id, route, predicat
 		return nil
 	})
 	return out, err
-}
-
-// Cleanup removes revoked authority, long-expired browser sessions and expired, unconsumed login transactions.
-// Expired admission credentials remain available for live revocation checks. Callers may repeat it; a bound
-// keeps maintenance from monopolizing the database.
-func (s *Service) Cleanup(ctx context.Context, limit int) (int64, error) {
-	if limit < 1 || limit > 1000 {
-		return 0, ErrInvalid
-	}
-	now := s.now()
-	// Revoked rows, and rows that lapsed more than expiredSessionRetention ago: no new request is admitted on an
-	// expired session, and without this the rows accumulated for every sign-in.
-	result, err := s.db.Pool().Exec(ctx, `WITH doomed AS (SELECT grant_id FROM browser_access_sessions WHERE (revoked_at IS NOT NULL AND revoked_at<=$1) OR expires_at<=$3 ORDER BY expires_at LIMIT $2) DELETE FROM browser_access_sessions s USING doomed d WHERE s.grant_id=d.grant_id`, now, limit, now.Add(-expiredSessionRetention))
-	if err != nil {
-		return 0, err
-	}
-	removed := result.RowsAffected()
-	if removed < int64(limit) {
-		result, err = s.db.Pool().Exec(ctx, `WITH doomed AS (SELECT credential_id FROM browser_machine_credentials WHERE revoked_at IS NOT NULL AND revoked_at<=$1 ORDER BY expires_at LIMIT $2) DELETE FROM browser_machine_credentials c USING doomed d WHERE c.credential_id=d.credential_id`, now, limit-int(removed))
-		if err != nil {
-			return removed, err
-		}
-		removed += result.RowsAffected()
-	}
-	if removed < int64(limit) {
-		result, err = s.db.Pool().Exec(ctx, `WITH doomed AS (SELECT transaction_id FROM browser_access_transactions WHERE expires_at<=$1 ORDER BY expires_at LIMIT $2) DELETE FROM browser_access_transactions t USING doomed d WHERE t.transaction_id=d.transaction_id`, now, limit-int(removed))
-		if err != nil {
-			return removed, err
-		}
-		removed += result.RowsAffected()
-	}
-	return removed, nil
 }
 
 func sameTeamAuthority(a authority, team *string, tg, mg, bg, gg *int64) bool {
@@ -836,8 +673,7 @@ func navigationGated(ctx context.Context, tx *db.Tx, kind, id, owner, ownerTeam,
 	return gated, err
 }
 
-// applyNavigationGate makes a public route private for browser grants where its page loads sign in: on the Free plan,
-// and where its owner saved a list of people (SQL public_link_limited). The grant admits the owner and that list.
+// applyNavigationGate makes a public route private for grants where it is not open to anyone: on the Free plan, and where its owner saved a list of people (SQL public_link_limited). The grant admits the owner and that list.
 func applyNavigationGate(ctx context.Context, tx *db.Tx, a *authority) error {
 	if a.mode != "public" {
 		return nil
@@ -879,7 +715,7 @@ func applyPrincipal(ctx context.Context, tx *db.Tx, a authority, account string)
 		return a, ErrNotAuthorized
 	}
 	if a.ownerTeam != "" {
-		if err := teams.Lock(ctx, tx); err != nil {
+		if err := teams.LockReads(ctx, tx); err != nil {
 			return a, err
 		}
 		d, err := teams.AuthorizeTx(ctx, tx, account, a.ownerTeam, a.kind, a.id, "use")
@@ -903,7 +739,7 @@ func applyPrincipal(ctx context.Context, tx *db.Tx, a authority, account string)
 			}
 			return a, nil
 		}
-		if err := teams.Lock(ctx, tx); err != nil {
+		if err := teams.LockReads(ctx, tx); err != nil {
 			return a, err
 		}
 		d, err := teams.AuthorizeTx(ctx, tx, account, *ownerTeam, a.kind, a.id, "use")
@@ -942,7 +778,7 @@ func applyPrincipal(ctx context.Context, tx *db.Tx, a authority, account string)
 	}
 	var selected *authority
 	for _, id := range ids {
-		if err = teams.Lock(ctx, tx); err != nil {
+		if err = teams.LockReads(ctx, tx); err != nil {
 			return a, err
 		}
 		d, e := teams.AuthorizeTx(ctx, tx, account, id, a.kind, a.id, "use")

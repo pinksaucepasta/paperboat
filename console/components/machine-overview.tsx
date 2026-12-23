@@ -197,7 +197,7 @@ function Network() {
           <h3 className="flex items-center gap-1.5 text-xs text-muted-foreground">
             Edge regions
             <InfoTip label="About edge regions">
-              Terminals in the browser, previews and tunnels come through these.{" "}
+              Terminals in the browser and tunnels come through these.{" "}
               {used.length > 1 && "The machine stays connected to both."}
             </InfoTip>
           </h3>

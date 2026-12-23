@@ -39,6 +39,7 @@ import { PhoneRow } from "@/components/phone-rows"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { MachineUpdate } from "@/components/machine-update"
 import { MachineDot, machineVersion, type Letters } from "@/components/machine-status"
+import { useExitNodes } from "@/components/services/exit-nodes"
 import { ServicesView } from "@/components/services/services-view"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -76,8 +77,9 @@ export function MachineTable() {
   const recipeTab = tab === "recipes"
   // The Services tab has a search of its own, so its count is always of every service.
   const services = useApiQuery(servicesQuery(workspace?.id ?? "", undefined, "", 1))
+  const exits = useExitNodes(tab === "services").items.length
   const titles = { direct: "Machines", recipes: "From recipes", services: "Services" }
-  const totals = { direct: direct.data?.total, recipes: recipe.data?.total, services: services.data?.total }
+  const totals = { direct: direct.data?.total, recipes: recipe.data?.total, services: services.data && services.data.total + exits }
   const failed = { direct: direct.isError, recipes: recipe.isError, services: services.isError }
   // Until its list answers, or when it does not, the recipes tab is there if it was the last time: the tabs hold still.
   const lastRecipes = useLastCount(`machines-recipes:${workspace?.id ?? ""}`, filtered ? undefined : totals.recipes)
@@ -247,7 +249,7 @@ function useMachineList(
   })
 }
 
-const idle: RunningCounts = { terminals: 0, tunnels: 0, previews: 0 }
+const idle: RunningCounts = { terminals: 0, tunnels: 0 }
 
 function MachineRow({
   machine,
@@ -331,7 +333,6 @@ function MachineRow({
 const runningKinds = [
   { key: "terminals", short: "term", one: "terminal", many: "terminals" },
   { key: "tunnels", short: "tun", one: "tunnel", many: "tunnels" },
-  { key: "previews", short: "prev", one: "preview", many: "previews" },
 ] as const
 
 /** What the machine is running, abbreviated on one line, every kind always shown; full words on hover. */
@@ -419,7 +420,7 @@ function useTab(): [MachineTab, (tab: MachineTab) => void] {
     else address.searchParams.delete("tab")
     address.searchParams.delete("page")
     // A search or an open service belongs to its own kind of list: machines, or services.
-    if ((next === "services") !== (tab === "services")) ["q", "service"].forEach((key) => address.searchParams.delete(key))
+    if ((next === "services") !== (tab === "services")) ["q", "service", "type"].forEach((key) => address.searchParams.delete(key))
     window.history.replaceState(null, "", address)
     openedUrl(address.href)
   }

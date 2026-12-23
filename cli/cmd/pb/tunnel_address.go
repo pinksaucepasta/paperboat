@@ -9,7 +9,7 @@ import (
 )
 
 func tunnelAddressCommand() *cobra.Command {
-	command := tunnelCommand("address <tunnel> <subdomain>", "Change a durable tunnel's public address", cobra.ExactArgs(2), func(command *cobra.Command, args []string) error {
+	command := tunnelCommand("address <tunnel> <subdomain>", "Change a tunnel's public address", cobra.ExactArgs(2), func(command *cobra.Command, args []string) error {
 		out, err := patchTunnel(command, args[0], api.TunnelPatchInput{Subdomain: &args[1]})
 		if err != nil {
 			return err

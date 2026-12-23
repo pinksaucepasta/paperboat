@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/metering"
 )
@@ -83,40 +82,29 @@ func TestSweptMachineWithAHeldWaitComesBackPostgres(t *testing.T) {
 	if got := generation(); got != known+1 {
 		t.Fatalf("config generation %d, want one move to %d", got, known+1)
 	}
-}
-
-// A touch that meets a locked row reports it, so the flush repeats it instead of leaving it to the next wait.
-func TestPresenceTouchReportsALockedRowPostgres(t *testing.T) {
-	f := newWorkspaceMachineFixture(t)
-	if _, err := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.user_machines SET last_seen_at=now()-interval '80 seconds' WHERE id=$1`, f.machine); err != nil {
-		t.Fatal(err)
-	}
-	touch := func() int {
+	// Coming and going tells each of the two teams the machine is shared with once, and its owner through them; a machine
+	// that only says it is still there tells nobody.
+	presence := func() (moves int) {
 		t.Helper()
-		skipped, err := f.store.Queries().TouchUserMachinesPresence(f.ctx, dbsqlc.TouchUserMachinesPresenceParams{Ids: []string{f.machine}, GateSeconds: 25})
-		if err != nil {
+		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT coalesce(sum(g.generation),0) FROM paperboat.account_topic_generations g JOIN paperboat.user_machines m ON m.user_id=g.account_id WHERE m.id=$1 AND g.topic=$2`, f.machine, machineevents.TopicPresence).Scan(&moves); err != nil {
 			t.Fatal(err)
 		}
-		return len(skipped)
+		return moves
 	}
-	writer, err := f.store.Pool().Begin(f.ctx)
-	if err != nil {
+	before := presence()
+	observe()
+	observe()
+	if got := presence() - before; got != 2 {
+		t.Fatalf("coming online moved the owner's presence by %d, want 2, one per team", got)
+	}
+	if _, err := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.user_machines SET last_seen_at=now()-interval '91 seconds' WHERE id=$1`, f.machine); err != nil {
 		t.Fatal(err)
 	}
-	defer writer.Rollback(f.ctx)
-	if _, err := writer.Exec(f.ctx, `SELECT 1 FROM paperboat.user_machines WHERE id=$1 FOR UPDATE`, f.machine); err != nil {
+	if err := service.sweepStaleMachines(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if touch() != 1 {
-		t.Fatal("a touch skipped on a locked row was not reported")
-	}
-	if err := writer.Rollback(f.ctx); err != nil {
-		t.Fatal(err)
-	}
-	for _, row := range []string{"stale", "fresh"} {
-		if touch() != 0 {
-			t.Fatalf("a %s row nobody holds was reported as skipped", row)
-		}
+	if got := presence() - before; got != 4 {
+		t.Fatalf("coming and going moved the owner's presence by %d, want 4", got)
 	}
 }
 

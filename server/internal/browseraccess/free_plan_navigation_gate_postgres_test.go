@@ -13,7 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// On the Free plan a public HTTP tunnel route stays public at the edge (only page loads sign in): its viewer policy may
+// On the Free plan a public HTTP tunnel route stays public at the edge, which gates it: its viewer policy may
 // name who signs in but never "public"; Pro, a Team, and the operator's public_browser grant keep it fully public.
 // A "public" policy from before the gate means the owner on Free and is public again after an upgrade.
 func TestFreePlanNavigationGatePostgres(t *testing.T) {
@@ -116,8 +116,8 @@ func TestFreePlanNavigationGatePostgres(t *testing.T) {
 	if e != nil || !p.BrowserSignInRequired {
 		t.Fatalf("free email allowlist: %+v %v", p, e)
 	}
-	// User decision 2026-12-22: the list on a public link decides only who may open its pages in a browser; APIs and
-	// webhooks stay public. The edge withholds the pages themselves from every other request (edgehttp withholdPageKey).
+	// User decision 2026-12-23: a public link with a list, or on Free, asks every request for a sign-in or an access key.
+	// The route stays public at the edge, which holds that gate (edgehttp Config.RouteListed, NavigationGated).
 	if m := effective(free); m != "public" {
 		t.Fatalf("free route with an allowlist: edge mode %q, want public", m)
 	}
@@ -130,7 +130,7 @@ func TestFreePlanNavigationGatePostgres(t *testing.T) {
 		listedGrant, err = applyViewerPolicy(ctx, tx, a, free.owner)
 		return err
 	}); e != nil || !listedGrant.gated || listedGrant.mode != "private" {
-		t.Fatalf("free listed route grant: gated=%v mode=%q err=%v, want a page-load grant", listedGrant.gated, listedGrant.mode, e)
+		t.Fatalf("free listed route grant: gated=%v mode=%q err=%v, want a grant for the gate", listedGrant.gated, listedGrant.mode, e)
 	}
 
 	pro := mk("pro", true)

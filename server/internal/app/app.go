@@ -47,7 +47,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/favorites"
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
-	"github.com/pinksaucepasta/paperboat/server/internal/hosthealth"
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/inboxdispatch"
 	"github.com/pinksaucepasta/paperboat/server/internal/inspectaccess"
@@ -353,12 +352,15 @@ func New(opts Options) (*App, error) {
 	}
 	enrollmentService := controlplane.NewEnrollmentService(store, mintKeys, auditWriter, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL), opts.Config.Secrets.EncryptionKey)
 	machineEventHub := machineevents.NewHub(store.Pool(), store.Direct())
+	deviceAuthService.EndHeldPollsOn(machineEventHub.DrainSignal())
 	machineEventSigning, err := httpapi.NewMachineEventSigning(mintKeys, publicBaseURL)
 	if err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure machine event signing: %w", err)
 	}
 	runtimeRepository := metering.NewRuntimeRepository(store, opts.Config.UserMachines.OfflineAfter/2, opts.Config.ConfigSync.StaleHeartbeatAfter)
+	runtimeRepository.Events = machineEventHub
+	enrollmentService.RememberWaitIdentities(machineEventHub)
 	machineEventsHandler, err := httpapi.NewMachineEventsHandler(machineEventHub, enrollmentService, machineEventSigning, runtimeRepository)
 	if err != nil {
 		_ = store.Close()
@@ -528,7 +530,7 @@ func New(opts Options) (*App, error) {
 		if err != nil {
 			return nil, err
 		}
-		selfhostService.Names = newNodeNames(store, opts.Config, publisher)
+		selfhostService.Names = newNodeNames(store, opts.Config, publisher, nil)
 	}
 	trustService := controlplane.NewEdgeService(store, opts.Config.Secrets.EdgeControlCredential)
 	trustService.SetSigner(mintKeys)
@@ -558,7 +560,7 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure preview carrier machine verifier: %w", err)
 	}
-	lazyActivator := &lazyaccess.Activator{DB: store, Leases: previewLeaseService, OwnerLease: opts.Config.UserMachines.OfflineAfter}
+	lazyActivator := &lazyaccess.Activator{DB: store, Leases: previewLeaseService, OwnerLease: machineservices.LeaseFor(opts.Config.UserMachines.OfflineAfter)}
 	inspectorHandlers := &httpapi.InspectorHandlers{Access: inspectaccess.NewService(store), Machine: previewAttachmentMachineVerifier}
 	var browserAccessHandlers *httpapi.BrowserAccessHandlers
 	var runtimeAttachmentHandler http.Handler
@@ -766,6 +768,9 @@ func New(opts Options) (*App, error) {
 			return resourceUsageService.RecordBrowserAdmission(ctx, attachment, machine, terminal, node, actor, expires)
 		},
 		RecordUsageAttached: resourceUsageService.RecordBrowserAttached,
+		RecordShareUsage: func(ctx context.Context, attachment, machine, node string, expires time.Time) error {
+			return userMachineService.AdmitBrowserTerminalIngress(ctx, attachment, machine, "", node, expires)
+		},
 		RecordUsageResumed: func(ctx context.Context, attachment, terminal, node string, since, until time.Time) error {
 			err := resourceUsageService.ResumeBrowserAttached(ctx, attachment, terminal, node, since, until)
 			if errors.Is(err, resourceusage.ErrDenied) {
@@ -835,7 +840,6 @@ func New(opts Options) (*App, error) {
 		OperatorInfrastructure:   infrastructureService,
 		ServerNodes:              newServerNodeEnroller(store, opts.Config),
 		Database:                 store,
-		HostHealth:               hosthealth.NewService(store),
 		TestFixtures:             fixturesService,
 		OperatorReporting:        reportingService,
 		OperatorMoney:            moneyService(stripeClient, store),
@@ -872,7 +876,6 @@ func New(opts Options) (*App, error) {
 		EdgeControl:              edgeControlHandler,
 		EdgeControlAdmin:         edgeControlService,
 		StatusNodesToken:         opts.Config.Secrets.StatusNodesToken,
-		HealthReportToken:        opts.Config.Secrets.HealthReportToken,
 		Enrollment:               enrollmentService,
 		ConfigAssignments:        configAssignmentService,
 		ConfigCredentials:        configCredentialService,
@@ -957,7 +960,10 @@ func New(opts Options) (*App, error) {
 			return nil, fmt.Errorf("configure workspace domains: %w", err)
 		}
 	}
-	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_workspace_domains", workspaceDomainWorker.Worker(opts.Config.TerminalSessions.WorkerInterval, 50), progress))
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_workspace_domains", periodicPreviewTunnelWorker(opts.Config.TerminalSessions.WorkerInterval, func(ctx context.Context) error { return workspaceDomainWorker.CheckDNS(ctx, 50) }), progress),
+		observedWorker(supportService, "worker_domain_certificates", periodicPreviewTunnelWorker(opts.Config.TerminalSessions.WorkerInterval, func(ctx context.Context) error {
+			return workspaceDomainWorker.IssueCertificates(ctx, 50)
+		}), progress))
 	if analyticsCapture != nil {
 		serverWorkers = append(serverWorkers, analyticsCapture.Run, func(ctx context.Context) error { return posthogcapture.Tail(ctx, analyticsCapture, store.Pool()) })
 	}
@@ -997,6 +1003,13 @@ func New(opts Options) (*App, error) {
 			deleted, pruneErr := activityLog.Prune(pruneContext)
 			if pruneErr != nil || deleted < activity.PruneBatch {
 				err = pruneErr
+				break
+			}
+		}
+		// Then the ones past audit.PackAfter move into compressed chunks, a workspace a call.
+		for err == nil && time.Now().Before(activityDeadline) {
+			var packed int64
+			if packed, err = activityLog.Pack(pruneContext); packed == 0 {
 				break
 			}
 		}
@@ -1122,7 +1135,7 @@ func New(opts Options) (*App, error) {
 		observedWorker(supportService, "worker_peer_policy", listenerWorker(24*time.Second, func(ctx context.Context) error {
 			return peerNetworkService.ListenPolicy(ctx, store.Direct(), 24*time.Second)
 		}), progress),
-		// Every process writes the presence touches of its own held waits, one statement per flush.
+		// Every process claims the machines whose waits it holds and lets go of those that went quiet.
 		observedWorker(supportService, "worker_presence", periodicPreviewTunnelWorker(metering.PresenceFlushEvery, runtimeRepository.FlushPresence), progress),
 		// Each server process records its own CPU and memory for the operator capacity page.
 		observedWorker(supportService, "worker_node_capacity", periodicPreviewTunnelWorker(30*time.Second, serverCapacityRecorder(store, opts.Config.Reporting.Instance)), progress),

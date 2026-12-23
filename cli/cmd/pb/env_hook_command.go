@@ -52,6 +52,8 @@ func addEnvironmentHookCommand(root *cobra.Command) {
 	hook.Flags().Bool("system", false, "with --install or --uninstall: this machine's recipe ENV in every shell, session and service (needs root or an administrator; machines from recipes get it automatically)")
 	hook.Flags().String("emit", "", "")
 	_ = hook.Flags().MarkHidden("emit")
+	hook.Flags().Bool("load", false, "") // with --emit: `pb env load`, which asks Paperboat instead of taking the shell-startup copy
+	_ = hook.Flags().MarkHidden("load")
 	root.AddCommand(hook)
 }
 
@@ -120,10 +122,10 @@ func envHookLine(shell, pb string) string {
 	if shell == "fish" {
 		return fmt.Sprintf("test -x %s; and %s env hook --emit fish 2>/dev/null | source; "+
 			"function pb; if test (count $argv) -eq 2; and test \"$argv[1]\" = env; and test \"$argv[2]\" = load; "+
-			"%s env hook --emit fish | source; else; %s $argv; end; end %s", quoted, quoted, quoted, quoted, envhook.Marker)
+			"%s env hook --emit fish --load | source; else; %s $argv; end; end %s", quoted, quoted, quoted, quoted, envhook.Marker)
 	}
 	return fmt.Sprintf("[ -x %s ] && eval \"$(%s env hook --emit %s 2>/dev/null)\"; "+
-		"pb() { if [ $# -eq 2 ] && [ \"$1\" = env ] && [ \"$2\" = load ]; then eval \"$(%s env hook --emit %s)\"; "+
+		"pb() { if [ $# -eq 2 ] && [ \"$1\" = env ] && [ \"$2\" = load ]; then eval \"$(%s env hook --emit %s --load)\"; "+
 		"else %s \"$@\"; fi; } %s", quoted, quoted, shell, quoted, shell, quoted, envhook.Marker)
 }
 
@@ -133,8 +135,8 @@ func envHookLine(shell, pb string) string {
 // values reach the shell only as single-quoted literals.
 func powerShellHookLine(pb string) string {
 	q := powerShellSingleQuote(pb)
-	load := "& { $s = (& " + q + " env hook --emit powershell | Out-String); if ($s) { Invoke-Expression $s } }"
-	quiet := strings.Replace(load, "powershell |", "powershell 2>$null |", 1)
+	load := "& { $s = (& " + q + " env hook --emit powershell --load | Out-String); if ($s) { Invoke-Expression $s } }"
+	quiet := strings.Replace(load, "--load |", "2>$null |", 1)
 	return "if (Test-Path -LiteralPath " + q + ") { try { " + quiet + " } catch {} }; " +
 		"function pb { if ($args.Count -eq 2 -and $args[0] -eq 'env' -and $args[1] -eq 'load') { " + load + " } " +
 		"elseif ($MyInvocation.ExpectingInput) { $input | & " + q + " @args } else { & " + q + " @args } } " + envhook.Marker

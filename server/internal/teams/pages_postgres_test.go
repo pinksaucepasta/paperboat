@@ -38,7 +38,7 @@ func TestPostgresTeamPagesEqualTheFullRead(t *testing.T) {
 	var full Team
 	if err := f.store.InReadOnlySnapshot(f.ctx, func(ctx context.Context, tx *db.Tx) error {
 		var err error
-		full, err = readTx(ctx, tx, f.team, "", false)
+		full, err = readTxFor(ctx, tx, f.team, "", false, nil)
 		return err
 	}); err != nil {
 		t.Fatal(err)

@@ -190,7 +190,7 @@ func TestEachWakeReadsOnlyWhatItCanHaveChanged(t *testing.T) {
 	reads := make(chan Reads, 8)
 	refreshed := make(chan struct{}, 8)
 	inventory, err := NewInventory(InventoryConfig{Source: source, Store: store, RefreshInterval: time.Hour, EventRefreshSpacing: time.Millisecond, Nudge: nudge,
-		Events: hub.Subscribe(machineevents.TopicInventory), AccessEvents: hub.Subscribe(machineevents.TopicMachineAccess), InboxEvents: hub.Subscribe(machineevents.TopicTeamInbox),
+		Events: hub.Subscribe(machineevents.TopicInventory), AccessEvents: hub.Subscribe(machineevents.TopicMachineAccess), PresenceEvents: hub.Subscribe(machineevents.TopicPresence), InboxEvents: hub.Subscribe(machineevents.TopicTeamInbox),
 		ReconcileMachines: func(_ context.Context, _ []api.UserMachine, want Reads) error { reads <- want; return nil },
 		OnRefresh:         func(error) { refreshed <- struct{}{} }})
 	if err != nil {
@@ -234,6 +234,13 @@ func TestEachWakeReadsOnlyWhatItCanHaveChanged(t *testing.T) {
 			t.Fatalf("%s: %d machine lists, reads %b; want %d and %b", step.name, lists, got, step.lists, step.reads)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+	// Machines came or went right after a list: the next one waits its turn.
+	before := source.lists.Load()
+	push(machineevents.TopicPresence)()
+	time.Sleep(50 * time.Millisecond)
+	if lists := source.lists.Load() - before; lists != 0 {
+		t.Fatalf("presence right after a list: %d machine lists, want none for %v", lists, presenceSpacing)
 	}
 	if got := source.completions.Load(); got != 1 {
 		t.Fatalf("previews and terminals were read %d times, want the start's", got)

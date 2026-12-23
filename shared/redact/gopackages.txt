@@ -281,7 +281,6 @@ github.com/pinksaucepasta/paperboat/server/internal/favorites
 github.com/pinksaucepasta/paperboat/server/internal/flowlog
 github.com/pinksaucepasta/paperboat/server/internal/github
 github.com/pinksaucepasta/paperboat/server/internal/helperruntime
-github.com/pinksaucepasta/paperboat/server/internal/hosthealth
 github.com/pinksaucepasta/paperboat/server/internal/httpapi
 github.com/pinksaucepasta/paperboat/server/internal/inboxdispatch
 github.com/pinksaucepasta/paperboat/server/internal/ingressprojection

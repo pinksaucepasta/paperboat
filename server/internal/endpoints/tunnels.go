@@ -11,9 +11,9 @@ import (
 // ride on its runtime carriers: it holds at least one live carrier, and every live carrier
 // advertises tunnel endpoints to an edge process that serves them. Until then the machine's
 // tunnels keep their own connectors.
-const agentServesTunnels = `EXISTS(SELECT 1 FROM runtime_carrier_attachments a WHERE a.machine_id=$1 AND a.expires_at>now())
+const agentServesTunnels = `EXISTS(SELECT 1 FROM runtime_carrier_attachments a WHERE a.machine_id=$1 AND a.drain_until IS NULL AND a.expires_at>now())
 AND NOT EXISTS(SELECT 1 FROM runtime_carrier_attachments a LEFT JOIN control_tunnel_nodes n ON n.id=a.edge_node_id
- WHERE a.machine_id=$1 AND a.expires_at>now() AND (NOT a.agent_capabilities @> ARRAY['endpoints','tunnel_endpoints']::text[]
+ WHERE a.machine_id=$1 AND a.drain_until IS NULL AND a.expires_at>now() AND (NOT a.agent_capabilities @> ARRAY['endpoints','tunnel_endpoints']::text[]
  OR n.tunnel_endpoints_epoch IS DISTINCT FROM a.edge_process_epoch))`
 
 // engineTunnel is the SQL predicate (over tunnels t) for a live tunnel the engine can serve now:

@@ -128,9 +128,10 @@ func anonymizeEntries(entries []archiveEntry, status json.RawMessage, renamePeer
 	var named struct {
 		SSHDomain  string   `json:"ssh_domain"`
 		SSHEndings []string `json:"ssh_endings"`
+		OwnDomain  string   `json:"own_domain"`
 	}
 	if json.Unmarshal(status, &named) == nil {
-		for _, domain := range append(named.SSHEndings, named.SSHDomain) {
+		for _, domain := range append(named.SSHEndings, named.SSHDomain, named.OwnDomain) {
 			if domain != "" {
 				redactor.AddDomain(domain)
 			}

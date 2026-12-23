@@ -11,7 +11,7 @@ import (
 // no grant from the server, so it waits for no helper route and refreshes no network configuration.
 func (c *helperTerminalConn) resume(ctx context.Context, secret []byte) error {
 	fromSequence := uint64(max(0, c.target.AfterSequence))
-	payload, _ := json.Marshal(map[string]any{"action": "attach", "session_id": c.target.SessionID, "attachment_id": c.target.InputAttachmentID, "from_sequence": fromSequence, "resume_secret": secret})
+	payload, _ := json.Marshal(map[string]any{"action": "attach", "session_id": c.target.SessionID, "name": c.target.SessionName, "attachment_id": c.target.InputAttachmentID, "from_sequence": fromSequence, "resume_secret": secret})
 	frame, err := c.requestSync(ctx, "terminal.v1", payload)
 	if err != nil {
 		// The secret stays: written into a link the network dropped, it never reached the host (a later redial resumes with

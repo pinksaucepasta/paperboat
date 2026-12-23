@@ -135,7 +135,10 @@
     failures = []
     window.next.router.push(route)
     const arrived = await until(
-      () => location.pathname === route || (route !== "/" && location.pathname.startsWith(route)),
+      () => {
+        const at = location.pathname + (route.includes("?") ? location.search : "")
+        return at === route || (route !== "/" && at.startsWith(route))
+      },
       30000,
     )
     if (!arrived) {
@@ -216,7 +219,6 @@
     "/",
     "/?tab=services",
     "/tunnels",
-    "/previews",
     "/network/domains",
     "/network/regions",
     "/files",
@@ -233,7 +235,7 @@
   ]
   if (machine) {
     routes.push(`/machines/${machine}`)
-    for (const tab of ["terminals", "previews", "tunnels", "files", "environment", "config", "usage", "logs"])
+    for (const tab of ["terminals", "tunnels", "files", "environment", "config", "usage", "logs"])
       routes.push(`/machines/${machine}/${tab}`)
   }
   if (tunnelId) routes.push(`/tunnels/${tunnelId}`)

@@ -1,11 +1,6 @@
 package splitdns
 
-import (
-	"bytes"
-	"os"
-	"path/filepath"
-	"testing"
-)
+import "testing"
 
 func TestBrowserDomainRejectsBroadAndInvalidTrust(t *testing.T) {
 	for _, domain := range []string{"com", "co.uk", "github.io", "localhost", "*.mynet.xyz", "https://mynet.xyz", "127.0.0.1", "mynet.xyz:443", "mynet.xyz.", "my_net.xyz", "éxample.com"} {
@@ -30,33 +25,6 @@ func TestParseBrowserHostname(t *testing.T) {
 		if _, _, err := ParseBrowserHostname(host, "mynet.xyz"); err == nil {
 			t.Fatalf("invalid hostname accepted: %s", host)
 		}
-	}
-}
-
-func TestRuntimeConstrainedCALoadDoesNotCreateState(t *testing.T) {
-	directory := filepath.Join(t.TempDir(), "missing")
-	if _, err := LoadConstrainedCA(directory, "mynet.xyz"); err == nil {
-		t.Fatal("missing provisioned root accepted")
-	}
-	if _, err := os.Stat(directory); !os.IsNotExist(err) {
-		t.Fatalf("runtime recreated retired CA directory: %v", err)
-	}
-	ca, err := LoadOrCreateConstrainedCA(directory, "mynet.xyz")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := LoadConstrainedCA(directory, "other.xyz"); err == nil {
-		t.Fatal("foreign namespace root accepted")
-	}
-	loaded, err := LoadConstrainedCA(directory, "mynet.xyz")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(ca.CertPEM(), loaded.CertPEM()) {
-		t.Fatal("restart replaced provisioned root")
-	}
-	if _, _, err := loaded.IssueCertificate([]string{"*.other.xyz"}); err == nil {
-		t.Fatal("root signed another namespace")
 	}
 }
 

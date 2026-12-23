@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
@@ -53,8 +54,7 @@ func TestRecoveredSignalsWhenTheWaitLoopSucceedsAgainAfterFailing(t *testing.T) 
 	}
 }
 
-// A change made while the stream was down is never announced, so the stream coming back wakes every consumer
-// once, whatever topics moved: the peer-network renewal then idles on a 15-25 minute fallback, not a short poll.
+// A stream that comes back after a long time wakes every consumer once, whatever topics moved: the peer-network renewal then idles on a 15-25 minute fallback, not a short poll.
 func TestRecoveryWakesEveryConsumer(t *testing.T) {
 	var calls atomic.Int32
 	wait := func(ctx context.Context, _ map[machineevents.Topic]int64) (map[machineevents.Topic]int64, error) {
@@ -120,5 +120,84 @@ func TestTheFirstWaitAfterAFailureIsNotHeld(t *testing.T) {
 	case <-hub.Recovered():
 	case <-time.After(10 * time.Second): // the loop's first retry is spread over 1-6 s
 		t.Fatalf("the wait that got through was held (%d held after %d waits)", held.Load(), calls.Load())
+	}
+}
+
+// A server restart ends every machine's wait at once. The next answer says what moved meanwhile, so only that is read
+// again now; everything else is refreshed once in the next five minutes, not by the whole fleet in the same second.
+// After an outage, or a sleep, everybody refreshes at once.
+func TestAShortBreakWakesOnlyWhatMoved(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		down  time.Duration
+		short bool
+	}{{"restart", 3 * time.Second, true}, {"outage", 3 * time.Minute, false}} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var calls atomic.Int32
+				var back atomic.Bool
+				down := make(chan struct{})
+				generation := map[machineevents.Topic]int64{machineevents.TopicMachineAccess: 3, machineevents.TopicTunnels: 5}
+				wait := func(ctx context.Context, known map[machineevents.Topic]int64) (map[machineevents.Topic]int64, error) {
+					if calls.Add(1) == 1 {
+						return generation, nil
+					}
+					if !back.Load() {
+						select {
+						case <-down:
+							return nil, errors.New("connection refused")
+						case <-ctx.Done():
+							return nil, ctx.Err()
+						}
+					}
+					if known[machineevents.TopicMachineAccess] < 4 {
+						return map[machineevents.Topic]int64{machineevents.TopicMachineAccess: 4, machineevents.TopicTunnels: 5}, nil
+					}
+					<-ctx.Done()
+					return nil, ctx.Err()
+				}
+				hub, err := machineevents.NewWithWaiter(wait, time.Hour)
+				if err != nil {
+					t.Fatal(err)
+				}
+				moved, still := hub.Subscribe(machineevents.TopicMachineAccess), hub.Subscribe(machineevents.TopicTunnels)
+				if err := hub.Start(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				defer hub.Shutdown(context.Background())
+				synctest.Wait()
+				<-moved.Changed()
+				<-still.Changed()
+				close(down)
+				time.Sleep(test.down)
+				back.Store(true)
+				<-hub.Recovered()
+				synctest.Wait()
+				select {
+				case <-moved.Changed():
+				default:
+					t.Fatal("a change made during the break was not heard")
+				}
+				select {
+				case <-still.Changed():
+					if test.short {
+						t.Fatal("a short break refreshed what had not changed")
+					}
+				default:
+					if !test.short {
+						t.Fatal("a long outage did not refresh everything")
+					}
+				}
+				if test.short {
+					time.Sleep(5 * time.Minute)
+					synctest.Wait()
+					select {
+					case <-still.Changed():
+					default:
+						t.Fatal("the later refresh never came")
+					}
+				}
+			})
+		})
 	}
 }

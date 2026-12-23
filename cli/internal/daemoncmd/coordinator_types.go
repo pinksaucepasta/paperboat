@@ -127,6 +127,7 @@ type guardedNameClient interface {
 	ReplaceClaims(ctx context.Context, account string, machines []string) error
 	ReplaceNames(context.Context, map[string]netip.Addr) error
 	ReplaceAliases(context.Context, map[string]string) error
+	ReplacePrivateDomains(context.Context, []string) error
 	Status(context.Context) (machineguard.RuntimeStatus, error)
 	Close() error
 }

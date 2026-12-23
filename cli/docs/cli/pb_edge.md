@@ -1,6 +1,6 @@
 ## pb edge
 
-Inspect the regions tunnels and previews are served from
+Inspect the regions tunnels are served from
 
 ### Synopsis
 
@@ -40,5 +40,5 @@ pb edge [flags]
 ### SEE ALSO
 
 * [pb](pb.md)	 - Your machines, terminals, links and files
-* [pb edge list](pb_edge_list.md)	 - List the regions tunnels and previews are served from
+* [pb edge list](pb_edge_list.md)	 - List the regions tunnels are served from
 

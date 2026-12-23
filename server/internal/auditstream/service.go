@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"math"
 	"net"
 	"net/url"
 	"regexp"
@@ -142,7 +143,7 @@ func (s *Service) List(ctx context.Context, account, team string) ([]Destination
 		if err := authorizeTx(ctx, tx, account, team, teams.PermissionAuditRead); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT `+destinationColumns+`,(SELECT count(*) FROM audit_events e WHERE e.activity_workspace_id='team:'||d.team_id AND e.cursor_sequence>d.cursor_sequence),
+		rows, err := tx.Query(ctx, `SELECT `+destinationColumns+`,
  CASE WHEN d.include_flows THEN (SELECT count(*) FROM flow_events f WHERE f.workspace_id='team:'||d.team_id AND f.final_sequence>d.flow_cursor) ELSE 0 END
  FROM audit_stream_destinations d WHERE team_id=$1 ORDER BY kind`, team)
 		if err != nil {
@@ -151,12 +152,24 @@ func (s *Service) List(ctx context.Context, account, team string) ([]Destination
 		defer rows.Close()
 		for rows.Next() {
 			var d Destination
-			if err := rows.Scan(&d.Kind, &d.URL, &d.HeaderName, &d.Region, &d.Bucket, &d.Prefix, &d.AccessKeyID, &d.LastDeliveredAt, &d.LastError, &d.FailingSince, &d.cursor, &d.attempts, &d.TeamID, &d.IncludeFlows, &d.flowCursor, &d.Pending, &d.FlowsPending); err != nil {
+			if err := rows.Scan(&d.Kind, &d.URL, &d.HeaderName, &d.Region, &d.Bucket, &d.Prefix, &d.AccessKeyID, &d.LastDeliveredAt, &d.LastError, &d.FailingSince, &d.cursor, &d.attempts, &d.TeamID, &d.IncludeFlows, &d.flowCursor, &d.FlowsPending); err != nil {
 				return err
 			}
 			out = append(out, d)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for i := range out {
+			waiting := audit.Read{Above: out[i].cursor}
+			waiting.InWorkspace("team:" + team)
+			n, err := waiting.CountTx(ctx, tx, math.MaxInt64)
+			if err != nil {
+				return err
+			}
+			out[i].Pending = int(n)
+		}
+		return nil
 	})
 	return out, err
 }

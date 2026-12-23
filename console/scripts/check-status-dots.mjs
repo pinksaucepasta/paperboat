@@ -76,7 +76,6 @@ const inkMiddle = async (png) => {
 const places = [
   ["machines", "/"],
   ["machine", "/machines/m1"],
-  ["previews", "/previews"],
   ["tunnels", "/tunnels"],
   ["config", "/config"],
   ["terminals", "/terminals", async (page) => page.getByRole("button", { name: "New terminal" }).filter({ visible: true }).first().click()],

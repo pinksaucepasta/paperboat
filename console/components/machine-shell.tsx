@@ -114,28 +114,11 @@ export function MachineShell({ machineId, children }: { machineId: string; child
     )
   }
 
-  // Seen only through a rule for its ports, services or exit node: its name and those, and nothing else to open.
   if (machine.reach) {
     return (
       <>
         {header}
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 md:px-8 md:pt-8">
-            <MachineTitle machine={machine} />
-            <dl className="flex flex-col gap-4 text-sm">
-              <div>
-                <dt className="text-muted-foreground">You may use</dt>
-                <dd>{reachLabel(machine.reach)}</dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">Address</dt>
-                <dd>
-                  <MachineAddressStack machine={machine} />
-                </dd>
-              </div>
-            </dl>
-          </div>
-        </div>
+        <ReachPage machine={machine} reach={machine.reach} />
       </>
     )
   }
@@ -173,13 +156,36 @@ export function MachineShell({ machineId, children }: { machineId: string; child
   )
 }
 
+/** A machine seen only through a rule for its ports, services or exit node: its name and those, and nothing else to open. */
+function ReachPage({ machine, reach }: { machine: Machine; reach: NonNullable<Machine["reach"]> }) {
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 md:px-8 md:pt-8">
+        <MachineTitle machine={machine} />
+        <dl className="flex flex-col gap-4 text-sm">
+          <div>
+            <dt className="text-muted-foreground">You may use</dt>
+            <dd>{reachLabel(reach)}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Address</dt>
+            <dd>
+              <MachineAddressStack machine={machine} />
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </div>
+  )
+}
+
 /** The machine page's tabs. Without a machine yet (the prerendered shell) they keep their place as labels. */
 function MachineTabs({ base, tab }: { base?: string; tab?: string }) {
   return (
     <PageTabs
       label="Machine"
-      value={machineTabs.find((entry) => entry.slug === tab)?.within ?? tab}
-      tabs={machineTabs.filter((entry) => !entry.within).map(({ slug, title }) => ({
+      value={tab}
+      tabs={machineTabs.map(({ slug, title }) => ({
         id: slug,
         title,
         href: base && (slug ? `${base}/${slug}` : base),
@@ -203,7 +209,11 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
   // A machine the list already has shows its name at once, so the list row's name moves into it.
   const routeId = useParams<{ machineId?: string }>().machineId
   const id = machineId ?? routeId
-  const alias = useMachine(id).data?.alias
+  const known = useMachine(id).data
+  const alias = known?.alias
+  // One the list already has opens as its own page: these two have none of the buttons and tabs below.
+  if (known && isPhone(known)) return <PhonePage phone={known} />
+  if (known?.reach) return <ReachPage machine={known} reach={known.reach} />
   return (
     <>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pt-6 md:px-8 md:pt-8">

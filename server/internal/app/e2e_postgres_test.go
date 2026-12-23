@@ -54,6 +54,7 @@ func TestE2EServe(t *testing.T) {
 	cfg := config.Default()
 	cfg.Database = config.Database{Driver: "postgres", DSN: dsn}
 	cfg.HTTP.Address, cfg.HTTP.PublicBaseURL, cfg.HTTP.BrowserLoginOrigin = internal, base, base
+	cfg.HTTP.AllowedOrigins = []string{base} // the console, as production: browser tickets are refused elsewhere
 	cfg.ReleaseBaseURL = base
 	cfg.ReleaseDirectory = os.Getenv("PAPERBOAT_E2E_RELEASE_DIR") // the upgrade matrix's P3 channel (release/tuf)
 	// One mint key across processes, as production keeps it: the multi stage's instances and TestE2ECore's restart
@@ -153,8 +154,10 @@ func TestE2EServe(t *testing.T) {
 	// TestE2ECore's team: usr_e2e owns the paid team e2e-team (machine e2e-t); usr_e2e2 is a member with a personal machine (e2e-d).
 	for _, statement := range []string{
 		`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES('usr_e2e2','workos_e2e2','e2e2@example.test','active')`,
-		// assertUDP's tunnel: the account is on Free, which has no public UDP tunnels.
-		`INSERT INTO paperboat.billing_workspace_grants(id,workspace_id,kind,amount,reason,created_by) VALUES('grant_e2e_udp','personal:usr_e2e','public_udp',1,'e2e','e2e')`,
+		// assertUDP's tunnel: the account is on Free, which has no TCP or UDP tunnels.
+		`INSERT INTO paperboat.billing_workspace_grants(id,workspace_id,kind,amount,reason,created_by) VALUES('grant_e2e_udp','personal:usr_e2e','raw_tunnels',1,'e2e','e2e')`,
+		// Its public previews are fetched by code with no key, and on Free a link is open to its people only.
+		`INSERT INTO paperboat.billing_workspace_grants(id,workspace_id,kind,amount,reason,created_by) VALUES('grant_e2e_open','personal:usr_e2e','public_browser',1,'e2e','e2e')`,
 		// The upgrade matrix's own account (e2e_update_matrix_test.go): 22 short-lived machines never touch the seats of the others.
 		`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES('` + e2eMatrixAccount + `','workos_e2e3','e2e3@example.test','active')`,
 		`INSERT INTO paperboat.user_machine_entitlements (id,user_id,provider_subscription_id,product_code,state,seat_quantity,allowance_bytes,current_period_start,current_period_end) VALUES ('ume_e2e3','` + e2eMatrixAccount + `','sub_e2e3','connected-test','active',40,1073741824,now()-interval '1 hour',now()+interval '1 day')`,

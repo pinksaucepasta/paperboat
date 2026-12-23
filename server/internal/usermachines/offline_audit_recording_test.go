@@ -22,8 +22,8 @@ func TestRecordingAuditEventsCarryOnlyAValidReport(t *testing.T) {
 	}
 	unknownKind := *report
 	unknownKind.Kind = "ssh"
-	terminalCommand := *report
-	terminalCommand.CommandSealed = []byte{1}
+	emptyName := *report
+	emptyName.NameSealed = []byte{}
 	for name, e := range map[string]OfflineAuditEvent{
 		"no report":         {EventID: "ev_1", Kind: recording.KindStarted, OccurredAt: now},
 		"wrong kind":        {EventID: "ev_1", Kind: recording.KindStopped, OccurredAt: now, Recording: report},
@@ -31,7 +31,7 @@ func TestRecordingAuditEventsCarryOnlyAValidReport(t *testing.T) {
 		"extra peer":        {EventID: "ev_1", Kind: recording.KindStarted, OccurredAt: now, Recording: report, PeerAccountID: "acct_1"},
 		"too old":           {EventID: "ev_1", Kind: recording.KindStarted, OccurredAt: now.Add(-8 * 24 * time.Hour), Recording: report},
 		"unknown kind":      {EventID: "ev_1", Kind: recording.KindStarted, OccurredAt: now, Recording: &unknownKind},
-		"terminal command":  {EventID: "ev_1", Kind: recording.KindStarted, OccurredAt: now, Recording: &terminalCommand},
+		"empty name":        {EventID: "ev_1", Kind: recording.KindStarted, OccurredAt: now, Recording: &emptyName},
 	} {
 		if validOfflineAuditEvent(e, now) {
 			t.Errorf("%s accepted", name)

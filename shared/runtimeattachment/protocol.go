@@ -167,6 +167,10 @@ type Admission struct {
 	// own route id, hostname and kind (EndpointPublicRouteKind or EndpointRestrictedRouteKind).
 	EndpointID string `json:"endpoint_id,omitempty"`
 	AccessMode string `json:"access_mode,omitempty"`
+	// Draining: the machine moved to other edges and this carrier is kept only for what it already serves, for at most
+	// DrainLimit. The edge sends new visitors to the others. The server says it explicitly and only for a move: a
+	// carrier it stops listing (revoked, removed, deleted, ended) is cut at once.
+	Draining bool `json:"draining,omitempty"`
 }
 type HostAdmission struct {
 	Admission
@@ -207,6 +211,13 @@ type Observation struct {
 	SessionID            string `json:"session_id"`
 	Ready                bool   `json:"ready"`
 }
+
+// ObservationAnswer names the reported routes whose observation the server did not store: their carrier or assignment was
+// replaced, or is not valid yet. The edge reports them again; every other one is reported again only when it changes.
+type ObservationAnswer struct {
+	StaleRouteIDs []string `json:"stale_route_ids"`
+}
+
 type EdgeRequest struct {
 	NodeID       string        `json:"edge_node_id"`
 	ProcessEpoch string        `json:"process_epoch"`

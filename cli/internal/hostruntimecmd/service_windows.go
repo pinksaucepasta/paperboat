@@ -3,21 +3,17 @@
 package hostruntimecmd
 
 // The elevated side of Windows operations that need an administrator. The one-service install itself runs in an
-// elevated pb (P4's UAC re-run, pair_install_windows.go); the bridge keeps the remaining helper operations:
-// browser HTTPS for the machine guard and the uninstall.
+// elevated pb (P4's UAC re-run, pair_install_windows.go); the bridge keeps the uninstall.
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall"
-	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 	"golang.org/x/sys/windows"
 )
@@ -32,7 +28,7 @@ func runServiceCommand(ctx context.Context, args []string, _ io.Reader, _, _ io.
 			if err != nil {
 				return err
 			}
-			return elevation.RunRuntimeService(ctx, executable, elevation.ActionPurge, nil)
+			return elevation.RunRuntimeService(ctx, executable, elevation.ActionPurge)
 		}
 		return hostinstall.Uninstall(ctx)
 	}
@@ -66,31 +62,9 @@ func leaveRequestDirectory() error {
 	return nil
 }
 
-// errRemovedElevatedOperation answers bridge actions of the deleted multi-service runtime.
-var errRemovedElevatedOperation = errors.New("this administrator operation belonged to the removed Windows services; Paperboat runs as one service")
-
 func dispatchElevatedOperation(ctx context.Context, request elevation.Request) error {
-	if request.Operation == elevation.OperationRuntimeService {
-		switch request.Action {
-		case elevation.ActionBrowserDomain:
-			domainRequest, err := decodeBrowserDomain(bytes.NewReader(request.Payload))
-			if err != nil {
-				return err
-			}
-			if !strings.EqualFold(domainRequest.Owner, request.OwnerSID) {
-				return errors.New("browser domain owner does not match elevation requester")
-			}
-			executable, err := os.Executable()
-			if err != nil {
-				return err
-			}
-			_, err = machineguard.InstallBrowserDomain(ctx, executable, domainRequest.Owner, domainRequest.Domain)
-			return err
-		case elevation.ActionPurge:
-			return hostinstall.Uninstall(ctx)
-		default:
-			return errRemovedElevatedOperation
-		}
+	if request.Operation == elevation.OperationRuntimeService && request.Action == elevation.ActionPurge {
+		return hostinstall.Uninstall(ctx)
 	}
 	return errors.New("unsupported elevated Windows operation")
 }
