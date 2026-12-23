@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/shared/recording"
 	"regexp"
 	"time"
 
@@ -304,6 +306,11 @@ func auditLifecycleTx(ctx context.Context, tx *db.Tx, actor string, request Requ
 	// The generic writer normally projects the HTTP correlation ID into
 	// metadata.request_id. Inbox activity owns that field for its resource ID.
 	ctx = serverdiagnostics.WithRequestID(ctx, "")
+	if recording.IsPersonalScope(request.TeamID) {
+		return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "personal.inbox_" + action,
+			ResourceType: "personal_inbox", ResourceID: actor, IdempotencyKey: actor + ":" + operation,
+			Metadata: map[string]any{"request_id": request.RequestID, "status": status}})
+	}
 	return teams.AuditTx(ctx, tx, actor, request.TeamID, "inbox_"+action, operation, map[string]any{
 		"request_id":     request.RequestID,
 		"target_account": target,
@@ -376,7 +383,7 @@ func (s *Service) routeTx(ctx context.Context, tx *db.Tx, sender, source, destin
  AND destination.revoked_at IS NULL AND destination.deleted_at IS NULL`, source, destination, sender).Scan(&out.state, &out.online, &out.configured, &out.observed)
 	if err == nil {
 		out.own = true
-		return out, nil
+		return out, s.keepOwnTx(ctx, tx, sender, source, destination, &out)
 	}
 	if !noRows(err) {
 		return route{}, err
@@ -403,11 +410,37 @@ func (s *Service) routeTx(ctx context.Context, tx *db.Tx, sender, source, destin
 	return out, nil
 }
 
+// keepOwnTx turns a send to the sender's own offline computer of their personal workspace into one that waits in that
+// workspace's storage, where there is such storage (only a server without plans). Otherwise the send stays live.
+func (s *Service) keepOwnTx(ctx context.Context, tx *db.Tx, sender, source, destination string, out *route) error {
+	if s.buckets == nil || auth.ScopedToken(ctx).Valid || source == destination || !out.configured || out.state == "online" && out.online && out.observed {
+		return nil
+	}
+	if pin, pinned := workspace.Pinned(ctx); pinned && pin.TeamID != "" {
+		return nil
+	}
+	var personal bool
+	if err := tx.QueryRow(ctx, `SELECT owner_team_id IS NULL FROM user_machines WHERE id=$1`, destination).Scan(&personal); err != nil || !personal {
+		return err
+	}
+	scope := recording.PersonalScope(sender)
+	store, err := s.buckets.StoreFor(ctx, tx, scope)
+	if errors.Is(err, teambucket.ErrNotFound) || errors.Is(err, teambucket.ErrPersonal) {
+		return nil
+	}
+	if err != nil || !store.Config().UseFiles {
+		return err
+	}
+	prefix := store.Config().Prefix
+	out.own, out.recipient, out.team, out.storedPrefix = false, sender, scope, &prefix
+	return nil
+}
+
 // SendMode is what a sender needs before it prepares a send: whether the machine is its own, which needs no list, else
 // the keys that seal the list for the machines that may open it, by machine. One without a registered key is left out.
 type SendMode struct {
 	Own bool `json:"own"`
-	// Stored: the recipient's team keeps the files in its bucket until they are accepted.
+	// Stored: the files wait in storage, in the recipient's team until they are accepted, or for one's own offline machine.
 	Stored   bool              `json:"stored"`
 	HostKeys map[string][]byte `json:"host_keys"`
 }
@@ -500,8 +533,12 @@ func (s *Service) Create(ctx context.Context, in RequestInput) (Request, error) 
 			}
 			in.ExpiresAt = now.Add(storedfiles.Lifetime)
 		}
+		// Files waiting for one's own machine need no approval: they are approved for that machine from the start, and
+		// bounded like a teammate's pending ones.
+		toSelf := recipient == in.SenderAccount
 		var pending int
-		if err = tx.QueryRow(ctx, `SELECT count(*) FROM team_inbox_requests WHERE recipient_account=$1 AND status='pending' AND expires_at>$2`, recipient, now).Scan(&pending); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT count(*) FROM team_inbox_requests WHERE recipient_account=$1 AND expires_at>$2
+ AND CASE WHEN $3 THEN sender_account=$1 AND status='approved' ELSE status='pending' END`, recipient, now, toSelf).Scan(&pending); err != nil {
 			return err
 		}
 		if pending >= MaximumPending() {
@@ -520,12 +557,17 @@ func (s *Service) Create(ctx context.Context, in RequestInput) (Request, error) 
 			return err
 		}
 		status := "pending"
-		if mode == "automatic" && storedPrefix == nil {
+		if toSelf || mode == "automatic" && storedPrefix == nil {
 			status = "approved"
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO team_inbox_requests(request_id,operation_id,team_id,sender_account,recipient_account,source_machine_id,destination_machine_id,batch_id,manifest_digest,sealed_keys,status,decision_kind,policy_generation,expires_at,stored_prefix,decided_at,sealed_manifest,file_count,total_bytes,writer_public) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$16,CASE WHEN $11::text='approved' THEN $15::timestamptz ELSE NULL END,$17,$18,$19,$20) ON CONFLICT(sender_account,operation_id) DO NOTHING`, in.RequestID, in.OperationID, team, in.SenderAccount, recipient, in.SourceMachineID, in.DestinationMachineID, in.BatchID, digest, sealedKeys, status, mode, generation, in.ExpiresAt.UTC(), now, storedPrefix, in.SealedManifest, in.FileCount, in.TotalBytes, writer)
 		if err != nil {
 			return err
+		}
+		if toSelf {
+			if _, err := tx.Exec(ctx, `UPDATE team_inbox_requests SET stored_machine_id=destination_machine_id WHERE sender_account=$1 AND operation_id=$2 AND stored_machine_id IS NULL`, in.SenderAccount, in.OperationID); err != nil {
+				return err
+			}
 		}
 		result, err = readOperationTx(ctx, tx, in.SenderAccount, in.OperationID)
 		if err != nil {
@@ -772,7 +814,9 @@ func (r Request) String() string { return fmt.Sprintf("%s:%s", r.RequestID, r.St
 
 func (s *Service) queueReceiptTx(ctx context.Context, tx *db.Tx, recipient, requestID string) error {
 	var optedIn bool
-	if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT receipt_email FROM team_inbox_policies WHERE account_id=$1),false)`, recipient).Scan(&optedIn); err != nil {
+	// No receipt for files one sent to oneself.
+	if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT receipt_email FROM team_inbox_policies WHERE account_id=$1),false)
+ AND NOT EXISTS(SELECT 1 FROM team_inbox_requests WHERE request_id=$2 AND sender_account=recipient_account)`, recipient, requestID).Scan(&optedIn); err != nil {
 		return err
 	}
 	if !optedIn {
