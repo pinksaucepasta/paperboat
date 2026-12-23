@@ -711,10 +711,9 @@ VALUES ($1,$2,$3,decode(repeat('45',32),'hex'),'tunnel.create','tunnel',$4,'conn
 	// Deleting a route that never became ready waits for the other routes to read ready: they are unchanged, so no edge
 	// reports them, and the summary the deleted route held back is projected by the question too.
 	gone, deleteOperation := "route_gone_"+f.prefix, "op_delete_"+f.prefix
-	f.exec(t, `INSERT INTO tunnel_routes(id,tunnel_id,name,priority,protocol,match_type,origin_scheme,origin_address,tls_verification,generation,desired_state,deleted_at,created_by_actor_id,updated_by_actor_id,created_at,updated_at) VALUES($1,$2,'gone',4,'private_tcp','catch_all','tcp','127.0.0.1:5433','not_applicable',1,'deleted',now()-interval '1 minute',$3,$3,now()-interval '2 minutes',now()-interval '1 minute')`, gone, tunnel, f.account)
+	f.exec(t, `INSERT INTO tunnel_routes(id,tunnel_id,name,priority,protocol,match_type,origin_scheme,origin_address,tls_verification,generation,desired_state,deleted_at,created_by_actor_id,updated_by_actor_id,created_at,updated_at) VALUES($1,$2,'gone',4,'private_tcp','catch_all','tcp','127.0.0.1:5433','not_applicable',1,'deleted',now()-interval '1 day',$3,$3,now()-interval '2 days',now()-interval '1 day')`, gone, tunnel, f.account)
 	f.exec(t, `INSERT INTO operations (id,account_id,idempotency_key,request_hash,operation_type,resource_kind,resource_id,phase,state,progress,outcome,correlation_id,created_at,updated_at)
 VALUES ($1,$2,$3,decode(repeat('46',32),'hex'),'route.delete','route',$4,'connecting','running',50,'changed',$5,now(),now())`, deleteOperation, f.account, "idem_"+deleteOperation, gone, "cor_"+deleteOperation)
-	f.exec(t, `UPDATE tunnel_config_generations SET created_at=now() WHERE tunnel_id=$1 AND activation_state='active'`, tunnel)
 	f.exec(t, `UPDATE tunnels SET summary_code='pending' WHERE id=$1`, tunnel)
 	if operation, err := routeStore.GetOperation(f.ctx, f.account, deleteOperation); err != nil || operation.State != "succeeded" {
 		t.Fatalf("route.delete once the other routes serve = %+v, %v; want succeeded", operation, err)

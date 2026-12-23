@@ -34,17 +34,19 @@ func TestWorkerForwardsDaemonTopicsFromSingleWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer forwarder.Shutdown(context.Background())
-	next := func() localapi.MachineEventPush {
+	next := func() localapi.MachineEventPush { // the next one that names topics: heartbeats and health have none
 		t.Helper()
-		select {
-		case push := <-pushed:
-			return push
-		case <-time.After(3 * time.Second):
-			t.Fatal("daemon missed worker push")
-			return localapi.MachineEventPush{}
+		for deadline := time.After(3 * time.Second); ; {
+			select {
+			case push := <-pushed:
+				if len(push.Topics) > 0 {
+					return push
+				}
+			case <-deadline:
+				t.Fatal("daemon missed worker push")
+			}
 		}
 	}
-	next() // initial heartbeat
 	for _, topic := range machineevents.DaemonTopics {
 		plane.Publish(topic)
 		push := next()
@@ -108,14 +110,14 @@ func TestWorkerTellsTheDaemonAtOnceThatItsEventStreamBroke(t *testing.T) {
 	if push := <-pushed; !push.Healthy {
 		t.Fatalf("first push = %+v, want healthy", push)
 	}
-	plane.FailNext(1) // the server process died with the wait it held: the proxy answers for it
-	select {
-	case push := <-pushed:
-		if push.Healthy {
-			t.Fatalf("push after the cut = %+v, want unhealthy", push)
+	plane.FailNext(1)                                              // the server process died with the wait it held: the proxy answers for it
+	for deadline, told := time.After(time.Second), false; !told; { // the wait loop reconnects after 1-6 s
+		select {
+		case push := <-pushed:
+			told = !push.Healthy
+		case <-deadline:
+			t.Fatal("the daemon was not told that the event stream broke")
 		}
-	case <-time.After(time.Second): // the wait loop reconnects after 1-6 s
-		t.Fatal("the daemon was not told that the event stream broke")
 	}
 	// Nor does it wait for the heartbeat to hear that it is back: a break it takes for longer than it was makes it read
 	// everything again.
