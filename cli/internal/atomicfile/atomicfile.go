@@ -117,14 +117,28 @@ func WriteFrom(path string, r io.Reader, options Options) (resultErr error) {
 	if err := pending.CloseAtomicallyReplace(); err != nil {
 		return &Error{Stage: StageReplace, Path: path, Err: err}
 	}
-	directory, err := os.Open(parent)
-	if err != nil {
-		return &Error{Stage: StageSyncDir, Path: path, Err: err}
-	}
-	syncErr := directory.Sync()
-	closeErr := directory.Close()
-	if err := errors.Join(syncErr, closeErr); err != nil {
+	if err := syncDirectory(parent); err != nil {
 		return &Error{Stage: StageSyncDir, Path: path, Err: err}
 	}
 	return nil
+}
+
+// Flush puts a file written with Volatile on the disk as it is now. A file that is gone needs none.
+func Flush(path string) error {
+	file, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return errors.Join(file.Sync(), file.Close(), syncDirectory(filepath.Dir(path)))
+}
+
+func syncDirectory(path string) error {
+	directory, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	return errors.Join(directory.Sync(), directory.Close())
 }

@@ -114,6 +114,9 @@ func TestVolatileWriteReplacesTheFileAndLeavesNothingElse(t *testing.T) {
 		if err != nil || string(data) != content || info.Mode().Perm() != 0o600 {
 			t.Fatalf("%q %v %v", data, info, err)
 		}
+		if err := errors.Join(Flush(path), Flush(filepath.Join(directory, "gone"))); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := os.Chmod(directory, 0o500); err != nil {
 		t.Fatal(err)

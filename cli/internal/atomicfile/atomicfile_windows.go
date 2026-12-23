@@ -131,6 +131,18 @@ func Write(path string, data []byte, options Options) (resultErr error) {
 	return nil
 }
 
+// Flush puts a file written with Volatile on the disk as it is now. A file that is gone needs none.
+func Flush(path string) error {
+	file, err := os.OpenFile(path, os.O_RDWR, 0) // FlushFileBuffers needs write access
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return errors.Join(file.Sync(), file.Close())
+}
+
 // replaceRetrying survives a reader (a scanner, an indexer, another pb process) holding the destination for a moment:
 // Windows reports that as access denied or a sharing violation. Same bound as the other Windows file replacements
 // (updated/activation_windows.go retryWindowsFileOperation, machineguard/server_windows.go).
