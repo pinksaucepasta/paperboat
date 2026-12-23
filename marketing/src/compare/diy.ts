@@ -83,7 +83,7 @@ export const diy: Product = {
     "You prefer to pick each tool, such as mosh for roaming or sops for secrets.",
   ],
   pickUs: [
-    "You want sessions, files, secrets, tunnels and previews without wiring tools together.",
+    "You want sessions, files, secrets and tunnels without wiring tools together.",
     "You would rather not patch a jump host or place keys on every machine.",
     "You want recordings, roles and an audit log without building them.",
     "You work on Linux, macOS and Windows and want the same commands on each.",
@@ -103,7 +103,7 @@ export const diy: Product = {
   gains: [
     {
       title: "One install, not six tools",
-      body: "Sessions, files, secrets, tunnels, previews and recordings come with the same pb command. There is nothing to wire together or keep in step.",
+      body: "Sessions, files, secrets, tunnels and recordings come with the same pb command. There is nothing to wire together or keep in step.",
     },
     {
       title: "Keys and host trust handled",

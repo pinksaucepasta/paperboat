@@ -9,7 +9,8 @@ import { isPhone } from "@/lib/phones"
 import { recentMachines, rememberMachine } from "@/lib/recent-machines"
 import { cn } from "@/lib/utils"
 import { CrumbPickerTrigger, FieldPickerTrigger, pickerOption } from "@/components/crumb-picker"
-import { MachineOptionLabel, StatusDot } from "@/components/machine-status"
+import { MachineOptionLabel } from "@/components/machine-status"
+import { StatusDot } from "@/components/status-dot"
 import {
   Command,
   CommandEmpty,

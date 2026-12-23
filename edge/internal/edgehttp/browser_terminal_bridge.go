@@ -142,7 +142,7 @@ func (p *Policy) serveBrowserTerminal(w http.ResponseWriter, request *http.Reque
 			sent = reason.CloseCode()
 		}
 		return reason, typed
-	}, terminalPacing{throttles: p.config.Throttles, host: host, fileHost: "files:" + host, fileBytes: fileBytes})
+	}, terminalPacing{throttles: p.config.Throttles, host: host, fileHost: "files:" + host, fileBytes: fileBytes, counted: admission.Counted})
 	logBrowserTerminalEnd(ctx, ended, sent)
 	if !moved { // the end of a drain is expected, not an edge failure
 		p.observeBrowserTerminal(ctx, ended)
@@ -298,7 +298,7 @@ func bridgeBrowserTerminal(ctx context.Context, browser, upstream *websocket.Con
 			// Wait for the writer: a browser that stops reading (a frozen or sleeping page) holds the host back
 			// through TCP instead of ending the terminal.
 			select {
-			case toBrowser <- terminalFrame{payload: message}:
+			case toBrowser <- terminalFrame{payload: message, file: pace.counted}:
 			case <-ctx.Done():
 				return
 			}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -57,7 +58,8 @@ func usePolicyCache(t *testing.T, s *NetworkService, store *db.DB) {
 		mu.Lock()
 		waiting[marker] = ch
 		mu.Unlock()
-		if _, err := store.SQL().ExecContext(ctx, `SELECT pg_notify('machine_events','policy:'||$1)`, marker); err != nil {
+		// Not from the pool: the request that runs this holds one of its connections.
+		if _, err := store.Direct().Exec(ctx, `SELECT pg_notify('machine_events','policy:'||$1)`, marker); err != nil {
 			return err
 		}
 		select {
@@ -74,10 +76,12 @@ func usePolicyCache(t *testing.T, s *NetworkService, store *db.DB) {
 
 func cacheDoc(self string, peers ...string) *policyDoc {
 	d := &policyDoc{self: networkBinding{Binding: peernetwork.Binding{AccountID: "acct_" + self, EndpointID: self}}, validUntil: time.Unix(2000, 0)}
+	byPeer := map[string]*networkPeer{}
 	for _, p := range peers {
-		d.peers = append(d.peers, networkPeer{Identity: networkBinding{Binding: peernetwork.Binding{AccountID: "acct_" + p, EndpointID: p, MachineID: "machine_" + p}}})
+		byPeer[p] = &networkPeer{Identity: networkBinding{Binding: peernetwork.Binding{AccountID: "acct_" + p, EndpointID: p, MachineID: "machine_" + p}}}
 	}
-	d.keys = policyKeys(d.self, d.peers)
+	d.keys = policyKeys(d.self, byPeer)
+	slices.Sort(d.keys)
 	return d
 }
 

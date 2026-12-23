@@ -657,7 +657,7 @@ func TestTunnelCreateHumanOutputNamesTheFreeBrowserGate(t *testing.T) {
 	tunnel := validCommandTunnel()
 	tunnel.AccessMode, tunnel.EffectiveAccess, tunnel.UpgradeURL = "public", "signin_required_free", "https://console.example.test/billing"
 	output := tunnelCreateHumanOutput(tunnelCreateOutput{Tunnel: tunnel, Operation: validCommandOperation("tunnel", tunnel.ID)}, "http://127.0.0.1:8080")
-	if !strings.Contains(output, "On Free, browser visitors sign in first: you, and the people you add. APIs and webhooks still pass. Fully public on Pro: https://console.example.test/billing\n") {
+	if !strings.Contains(output, "On Free, only you and the people you add can open it, after signing in. Open it to anyone on Pro: https://console.example.test/billing\n") {
 		t.Fatalf("free output = %q", output)
 	}
 	tunnel.EffectiveAccess, tunnel.UpgradeURL = "public", ""

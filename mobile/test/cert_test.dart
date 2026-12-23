@@ -95,7 +95,7 @@ void main() {
       200,
     );
     expect(
-      find.textContaining('only sign Paperboat’s own local names'),
+      find.textContaining('only sign your machines’ names'),
       findsOneWidget,
     );
 

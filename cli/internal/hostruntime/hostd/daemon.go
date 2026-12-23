@@ -64,7 +64,7 @@ type Component struct {
 	// Start works again after a failed Start and its rollback Shutdown.
 	Retry bool
 	// Remote marks a component whose Start asks the control plane (it waits out request timeouts while Paperboat is
-	// unreachable). Remote components start in order after Start returned, so the host serves from its cached state
+	// unreachable). Remote components start side by side after Start returned, so the host serves from its cached state
 	// and reports ready meanwhile; a failure is an optional component's. They must be optional.
 	Remote  bool
 	Service Service
@@ -201,43 +201,54 @@ func (d *Daemon) Start(ctx context.Context) error {
 	return nil
 }
 
-// startRemote starts the Remote components in order. Shutdown stops it (stopRetries) before stopping d.started.
+// startRemote starts the Remote components side by side: none depends on another, and each waits for the control plane
+// (the machine's first presence report must not queue behind the previews' start). Shutdown stops it (stopRetries)
+// before stopping d.started.
 func (d *Daemon) startRemote(ctx context.Context, components []Component) {
+	var starting sync.WaitGroup
 	for _, component := range components {
-		if ctx.Err() != nil {
-			return
-		}
-		err := invokeComponent(ctx, component, "component_start", component.Service.Start)
-		if err == nil {
-			d.mu.Lock()
-			stopping := ctx.Err() != nil
-			if !stopping {
-				d.started = append(d.started, component)
-			}
-			d.mu.Unlock()
-			if stopping {
-				cleanupCtx, cancel := detachedShutdownContext(ctx, d.config.ShutdownTimeout)
-				_ = invokeComponent(cleanupCtx, component, "component_shutdown", component.Service.Shutdown)
-				cancel()
-			}
-			continue
-		}
-		cleanupCtx, cancel := detachedShutdownContext(ctx, d.config.ShutdownTimeout)
-		cleanupErr := invokeComponent(cleanupCtx, component, "component_rollback", component.Service.Shutdown)
-		cancel()
+		starting.Go(func() {
+			defer safego.Report()
+			d.startRemoteComponent(ctx, component)
+		})
+	}
+	starting.Wait()
+}
+
+func (d *Daemon) startRemoteComponent(ctx context.Context, component Component) {
+	if ctx.Err() != nil {
+		return
+	}
+	err := invokeComponent(ctx, component, "component_start", component.Service.Start)
+	if err == nil {
 		d.mu.Lock()
-		if cleanupErr != nil {
-			// Partial allocations remain: Shutdown retries the cleanup.
+		stopping := ctx.Err() != nil
+		if !stopping {
 			d.started = append(d.started, component)
-			d.mu.Unlock()
-			d.report(component.Name, errors.Join(err, cleanupErr), 0)
-			continue
-		}
-		if ctx.Err() == nil && d.retryCtx != nil { // nil: stopRetries is stopping this run
-			d.optionalFailedLocked(ctx, component, err)
 		}
 		d.mu.Unlock()
+		if stopping {
+			cleanupCtx, cancel := detachedShutdownContext(ctx, d.config.ShutdownTimeout)
+			_ = invokeComponent(cleanupCtx, component, "component_shutdown", component.Service.Shutdown)
+			cancel()
+		}
+		return
 	}
+	cleanupCtx, cancel := detachedShutdownContext(ctx, d.config.ShutdownTimeout)
+	cleanupErr := invokeComponent(cleanupCtx, component, "component_rollback", component.Service.Shutdown)
+	cancel()
+	d.mu.Lock()
+	if cleanupErr != nil {
+		// Partial allocations remain: Shutdown retries the cleanup.
+		d.started = append(d.started, component)
+		d.mu.Unlock()
+		d.report(component.Name, errors.Join(err, cleanupErr), 0)
+		return
+	}
+	if ctx.Err() == nil && d.retryCtx != nil { // nil: stopRetries is stopping this run
+		d.optionalFailedLocked(ctx, component, err)
+	}
+	d.mu.Unlock()
 }
 
 func (d *Daemon) Shutdown(ctx context.Context) error {

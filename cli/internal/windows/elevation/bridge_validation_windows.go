@@ -3,7 +3,6 @@
 package elevation
 
 import (
-	"encoding/json"
 	"errors"
 	"strings"
 )
@@ -18,29 +17,14 @@ const (
 )
 
 func validOperationAction(operation, action string) bool {
-	switch operation {
-	case OperationRuntimeService:
-		switch action {
-		case ActionPurge, ActionBrowserDomain:
-			return true
-		}
-	}
-	return false
-}
-
-func actionNeedsPayload(operation, action string) bool {
-	return operation == OperationRuntimeService && action == ActionBrowserDomain
+	return operation == OperationRuntimeService && action == ActionPurge
 }
 
 func validateRequest(request Request) error {
 	if request.Schema != SchemaV1 || strings.TrimSpace(request.RequestID) == "" || strings.TrimSpace(request.OwnerSID) == "" ||
 		!validOperationAction(request.Operation, request.Action) || request.CancelPath == "" || request.CreatedAt.IsZero() || request.ExpiresAt.IsZero() ||
-		!request.ExpiresAt.After(request.CreatedAt) || len(request.Payload) > MaxRequestBytes || (actionNeedsPayload(request.Operation, request.Action) && len(request.Payload) == 0) ||
-		(!actionNeedsPayload(request.Operation, request.Action) && len(request.Payload) != 0) {
+		!request.ExpiresAt.After(request.CreatedAt) {
 		return errors.New("invalid Windows elevation request")
-	}
-	if len(request.Payload) != 0 && !json.Valid(request.Payload) {
-		return errors.New("invalid Windows elevation request payload")
 	}
 	return nil
 }

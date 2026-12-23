@@ -2,6 +2,7 @@ package peersessions
 
 import (
 	"context"
+	"database/sql"
 	"sync"
 	"time"
 )
@@ -81,7 +82,13 @@ func (s *NetworkService) warmPolicy(ctx context.Context, user, endpoint string) 
 		return false
 	}
 	start, cacheable := s.cache.begin()
-	doc, err := s.buildPolicy(ctx, in, live, s.now().UTC())
+	var doc *policyDoc
+	// On one connection, as a request's build: one that took more while it holds the account's shared build could wait
+	// for connections held by requests that wait for that build.
+	err = s.onConn(ctx, func(conn *sql.Conn) (err error) {
+		doc, err = s.buildPolicy(ctx, conn, in, live, s.now().UTC())
+		return err
+	})
 	if err != nil || !cacheable {
 		return false
 	}

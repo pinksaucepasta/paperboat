@@ -8,8 +8,6 @@ State lives in CANARY_STATE (default ~/.local/state/paperboat-canary):
   browser-history.jsonl  independently bounded browser runs (browser_canary.py, run on another host)
   status.json    the last run, consecutive failures per step, red/green, and the steps already alerted
   alerts.log     every alert and recovery line, also sent to the coordinator thread (CANARY_ALERT_THREAD)
-                 status.json also holds health_push_red: the admin panel report failed in three runs in a row
-                 (alerts; never "red", the deploy gate does not read it)
   failures.jsonl every failed step with its evidence (status, headers, body, support reference, edge, UTC time; no
                  credentials), newest last, at most FAILURES_MAX; kept after history.jsonl has moved on
 A preview step (preview, edge_<address>, ws_<address>) alerts on its first failure: it judges the first visit of a
@@ -21,11 +19,10 @@ red; its first pass afterwards sends one recovery line.
 The browser canary (browser_canary.py) runs on its own host. With BROWSER_CANARY_SSH set (an ssh target), each access
 run collects that host's newest run into this state as group "browser": its steps (browser_*) alert on one failure; no
 run for BROWSER_STALE seconds, or an unreadable one for two collections in a row, alerts as step "browser". Browser
-failures set "browser_red", never "red": "red" is what the deploy gate (deploy/gated-deploy.py) reads, and a browser
-result that is minutes old would refuse, or roll back, the very deploy that fixes it.
+failures set "browser_red", never "red". No deploy reads either (deploy/direct_checks.py).
 The status page's own freshness is checked after every access run (status_page_step): the public page's newest decision (/api/page `at`, the status
 Worker's last cron run) older than STATUS_PAGE_STALE, or an unreadable page, is a failed step "statuspage" of group "statuspage". Like the browser it alerts
-(two runs in a row) and sets "statuspage_red", never "red": a dead status page must not refuse the deploy that fixes it.
+(two runs in a row) and sets "statuspage_red", never "red".
 The probe's environment (RUN_A, CANARY_A, ...) comes from the unit's EnvironmentFile.
 """
 import fcntl, hashlib, json, os, re, subprocess, sys, time, urllib.parse, urllib.request
@@ -226,9 +223,6 @@ def record(run, alert):
         status, messages = advance(status, run)
         write(status_path, json.dumps(status, indent=1) + "\n")
         log_alerts(messages)
-    health = push_health("canary", health_payload(status))
-    status, health_messages = mark_health_push(status, health)
-    messages = messages + health_messages
     if messages:  # network delivery cannot hold the state lock or delay the other unit
         alert("\n".join(messages))
     return status
@@ -240,39 +234,7 @@ def log_alerts(messages):
             log.write("".join(m + "\n" for m in messages))
 
 
-HEALTH_PUSH_ALERT_AFTER = 3
-
-
-def advance_health(status, error):
-    """One admin panel push: error is None on success. Three failed runs in a row set health_push_red and alert once;
-    the first success after that clears it with one recovery line. Never touches "red" or "browser_red"."""
-    if error is None:
-        messages = ["canary RECOVERED: its report reaches the admin panel again"] if status.get("health_push_red") else []
-        status["health_push_failures"], status["health_push_red"] = 0, False
-        return status, messages
-    failures = status.get("health_push_failures", 0) + 1
-    status["health_push_failures"] = failures
-    if failures >= HEALTH_PUSH_ALERT_AFTER and not status.get("health_push_red"):
-        status["health_push_red"] = True
-        return status, [f"canary can't post its report to the admin panel: {error[:200]}"]
-    return status, []
-
-
-def mark_health_push(status, error):
-    """Record the push outcome in the stored status under the state lock, log its alert. Returns (status, alert lines)."""
-    status_path = STATE / "status.json"
-    with record_lock():
-        try:
-            stored = json.loads(status_path.read_text())
-        except (OSError, ValueError):
-            return status, []
-        stored, messages = advance_health(stored, error)
-        write(status_path, json.dumps(stored, indent=1) + "\n")
-        log_alerts(messages)
-    return stored, messages
-
-
-def write(path, text):  # atomic, so the status page and the deploy gate never read half a file
+def write(path, text):  # atomic, so a reader never sees half a file
     tmp = path.with_suffix(".tmp")
     tmp.touch(mode=0o600)
     tmp.write_text(text)
@@ -345,26 +307,6 @@ def send_alert(message):
         subprocess.run(["t3", "thread", "send", thread, message], timeout=30, capture_output=True)
     except (OSError, subprocess.TimeoutExpired):
         pass
-
-
-def push_health(source, payload):
-    """Latest state for the admin panel, with the write-only health report token (deploy/health_report.py:
-    PAPERBOAT_HEALTH_REPORT_URL and PAPERBOAT_HEALTH_REPORT_TOKEN_FILE, both optional). Best effort: the panel shows
-    a report that stopped arriving as stale, so a failed push must not fail the run. Returns None when the report
-    arrived (or none is configured), else the error text, which record() alerts on after repeated failures."""
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "deploy"))
-    import health_report
-    return health_report.push(source, payload)
-
-
-def health_payload(status):
-    """The canary state the panel shows: red or green, the open step failures, and each unit's last run without its history."""
-    def last(run):
-        return run and {"started": run["started"], "finished": run["finished"], "ok": run["ok"],
-                        "steps": [{"step": s["step"], "ok": s["ok"], "error": s.get("error", "")[:200]} for s in run["steps"]]}
-    return {"red": status["red"] or status.get("browser_red", False) or status.get("statuspage_red", False),
-            "red_since": status["red_since"] or status.get("browser_red_since") or status.get("statuspage_red_since"), "failing": status["consecutive_failures"],
-            "last": last(status.get("last")), "account_last": last(status.get("account_last")), "stale_after_seconds": 300}
 
 
 def account_steps():

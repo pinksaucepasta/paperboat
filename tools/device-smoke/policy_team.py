@@ -114,7 +114,7 @@ def main():
         step('restore the starting policy version', rc == 0, out + err)
         rc, out, err = owner('team', 'activity', a.team, '--action', 'team.policy', '--since', '1h', '--json')
         actions = [e.get('action') for e in (data(out).get('items') or [])] if rc == 0 else []
-        step('F18-05 saves and restores are audit events', 'team.policy.updated' in actions and 'team.policy.restored' in actions, out[-300:] + err)
+        step('F18-05 saves and restores are audit events', 'policy.updated' in actions and 'policy.restored' in actions, out[-300:] + err)
         rc, out, err = owner('team', 'machine', 'unshare', a.team, a.machine_id, '--generation', gen(), '--json')
         step('unshare the machine', rc == 0, out + err)
     print('RESULT', 'PASS' if not fails else 'FAIL ' + ','.join(fails))

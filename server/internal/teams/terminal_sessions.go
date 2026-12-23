@@ -107,7 +107,7 @@ func (s *Service) ResolveTerminalSession(ctx context.Context, account, session s
 func (s *Service) ResolveTerminalSessionInTeam(ctx context.Context, account, session, team string) (TerminalSessionDecision, error) {
 	var out TerminalSessionDecision
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := Lock(ctx, tx); err != nil {
+		if err := LockReads(ctx, tx); err != nil {
 			return err
 		}
 		return tx.QueryRow(ctx, `WITH source AS (

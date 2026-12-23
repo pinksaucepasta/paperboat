@@ -32,14 +32,15 @@ const (
 // screens read it when opened. The server has no terminals topic; the terminal list changes with a
 // machine's state and access, so those say "terminals" too.
 // shortcut: the server's wait covers the account's own personal machines only: a teammate's or a team's machine (their
-// previews, tunnels, files and access) does not wake it (migration 470 publishes per machine), so the app also reads its
+// tunnels, files and access) does not wake it (migration 470 publishes per machine), so the app also reads its
 // lists when it comes to the foreground; upgrade when the server's wait follows team machines.
 var topicKinds = map[string][]string{
 	"inventory":        {"machines", "terminals"},
+	"presence":         {"machines"},
 	"machine_services": {"machines"},
 	"machine_access":   {"machines", "terminals"},
-	"previews":         {"previews"},
-	"preview_routes":   {"previews"},
+	"previews":         {"tunnels"},
+	"preview_routes":   {"tunnels"},
 	"tunnels":          {"tunnels"},
 	"team_inbox":       {"files"},
 }
@@ -268,6 +269,10 @@ func (c *Core) appForeground(a arguments) (any, error) {
 	c.mu.Unlock()
 	if s != nil {
 		s.events.setPaused(!foreground)
+	}
+	if foreground { // opening the app asks at once
+		c.emitMaintenance()
+		go c.askMaintenance(c.lifetime)
 	}
 	return nil, nil
 }

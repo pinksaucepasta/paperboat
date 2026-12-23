@@ -1,14 +1,15 @@
 "use client"
 
-import { CaretUpDownIcon, CheckIcon, XIcon } from "@phosphor-icons/react"
+import { CheckIcon, XIcon } from "@phosphor-icons/react"
 import { useId } from "react"
 import { useApiQuery, useMachines, useWorkspace } from "@/lib/api"
 import { memberEmails, teamInvitationsQuery, teamQuery } from "@/lib/teams"
 import { machineOptions, targetName } from "@/lib/token-scope"
 import { cn } from "@/lib/utils"
-import { StatusDot } from "@/components/machine-status"
+import { StatusDot } from "@/components/status-dot"
 import { Badge } from "@/components/ui/badge"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
+import { fieldBox, FieldValue } from "@/components/crumb-picker"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -53,15 +54,12 @@ export function TokenMachines({
   return (
     <div className="flex flex-col gap-2">
       <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger
-          id={triggerId}
-          aria-labelledby={`${labelledBy} ${triggerId}`}
-          className="flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-transparent px-2.5 text-left text-sm text-muted-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
-        >
-          <span className="truncate">
-            {value.length === 0 ? "Search tags and machines" : `${value.length} selected`}
-          </span>
-          <CaretUpDownIcon className="size-4 shrink-0" />
+        <PopoverTrigger render={fieldBox} id={triggerId} aria-labelledby={`${labelledBy} ${triggerId}`}>
+          <FieldValue>
+            <span className="truncate text-muted-foreground">
+              {value.length === 0 ? "Search tags and machines" : `${value.length} selected`}
+            </span>
+          </FieldValue>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-(--anchor-width) min-w-64 gap-0 p-0">
           <Command>

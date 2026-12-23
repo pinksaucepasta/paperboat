@@ -17,7 +17,7 @@ export const relayLane: Lane = {
 
 export const publicLane: Lane = {
   name: "Public link",
-  text: "A preview or tunnel is for people without Paperboat. Their HTTPS ends at the edge, which forwards the request to your machine.",
+  text: "A tunnel is for people without Paperboat. Their HTTPS ends at the edge, which forwards the request to your machine.",
   nodes: [{ label: "any browser", kind: "public" }, { label: "edge", kind: "ours" }, { label: "studio:3000" }],
   wires: ["tls", "e2e"],
 }

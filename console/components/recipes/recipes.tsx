@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { useNow } from "@/lib/use-now"
+import { ListHead, ListTable } from "@/components/list-table"
 
 const base = sections.recipes.href
 
@@ -35,7 +36,7 @@ export function Recipes() {
   return (
     <section className="flex flex-col gap-3">
       <SectionHeading title="Recipes" action={create} />
-      <table className="w-full table-fixed text-sm">
+      <ListTable>
         <colgroup>
           <col />
           <col className="hidden w-[20%] md:table-column" />
@@ -44,16 +45,14 @@ export function Recipes() {
           <col className="hidden w-[16%] lg:table-column" />
           <col className="w-12" />
         </colgroup>
-        <thead className="border-b border-divider text-left text-xs text-muted-foreground">
-          <tr className="[&>th]:h-9 [&>th]:px-3 [&>th]:font-normal">
+        <ListHead>
             <th>Name</th>
             <th className="hidden md:table-cell">Tags</th>
             <th>Machines</th>
             <th className="hidden lg:table-cell">Expires</th>
             <th className="hidden lg:table-cell">Last used</th>
             <th className="w-12" aria-label="Actions" />
-          </tr>
-        </thead>
+          </ListHead>
         <tbody className="divide-y divide-divider">
           {!list.data && (
             <TableRowsSkeleton
@@ -71,7 +70,7 @@ export function Recipes() {
           {workspace &&
             list.data?.map((recipe) => <RecipeRow key={recipe.id} workspace={workspace.id} recipe={recipe} />)}
         </tbody>
-      </table>
+      </ListTable>
     </section>
   )
 }

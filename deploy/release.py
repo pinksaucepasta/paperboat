@@ -3,47 +3,42 @@
 
   release.py <version>     the whole release: CI check, tag, build, deploy (the steps below), fleet check, publish (release_chain.py);
                            running it again resumes where it stopped
-  release.py --config <release.json> --commit <sha> --server-image <ref> --relay-image <ref> --edge-image <ref> --pb-dir <dir>
+  release.py --config <release.json> --commit <sha> --server-image <ref> --relay-image <ref> --edge-image <ref>
                            only the deploy steps below (what the rehearsal runs)
 
 Steps, in order; a red step rolls back that step and stops, nothing goes further:
   backup      pgBackRest on the database host: `check` (WAL archiving reaches the repository now) and the newest backup is
               under BACKUP_MAX_AGE old, so the restore point logged before the migrations can be restored (never automatic)
   migrations  migration_check.py on the migrations new since the serving server's commit: unsafe ones must be post-deploy
-  clients     the release's pb-linux-<arch> (--pb-dir, by `uname -m`) on every canary_machines container as user pbt (`./pb install`, as
-              tools/probe/canary-setup.sh does); red unless each one's `pb version --json` names the release commit.
-              Before the switch: there is no compatibility between builds, so canaries left on the old pb fail against
-              the new server (2026.12.05.2: the account canary's pair, right after promote)
   server      the server image's revision label must be the release commit; then pbh on the server host upgrades it
               (`pbh update --server-image`, helper/README.md "Upgrades": configuration check, restore point, pre-deploy
               migrations, the new server beside the serving one, upgrade_steps% of new clients each held
               upgrade_hold_seconds with no 5xx from the new server, 100%, the old server retired, post-deploy migrations).
-              Meanwhile every vantage and the server 5xx count in support_report_groups are checked each interval; a red
-              one stops pbh (`pbh update --abort`): every request goes back to the previous server
-  regions     each region in order: pbh install of the new relay and edge, then the probes outside it (every vantage but the region's own, if it has one) are retried
-              until one round is green (settle_seconds) and then stay green for region_seconds; red rolls that region back
+              Meanwhile the direct checks (deploy/direct_checks.py) and the server 5xx count in support_report_groups run
+              each interval; a red one stops pbh (`pbh update --abort`): every request goes back to the previous server.
+              The direct checks also run once before anything changes: red there stops the release
+  regions     each region in order: pbh install of the new relay and edge, then the direct checks stay green for region_seconds;
+              red rolls that region back
   console     the console command (tools/console-prod.sh at this commit), which keeps the old slot when the new one fails
 Exit: 0 done, 1 a step was red and rolled back, 2 a rollback failed or the post-deploy migrations failed (act by hand),
 3 refused before anything changed (commit not on main, deploy lock held).
 """
-import argparse, hashlib, importlib.util, json, re, shlex, subprocess, sys, threading, time
+import argparse, importlib.util, json, re, shlex, subprocess, sys, threading, time
 from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import direct_checks  # noqa: E402
+import host_report  # noqa: E402
 import main_commit  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("gate", HERE / "gated-deploy.py")
 gate = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gate)
 
-STEPS = ("backup", "migrations", "clients", "server", "regions", "console")
-ARCH = {"x86_64": "amd64", "aarch64": "arm64"}  # `uname -m` in a canary container -> the release's pb-linux-<arch>
+STEPS = ("backup", "migrations", "server", "regions", "console")
 BACKUP_MAX_AGE = 48 * 3600  # a daily differential or weekly full (deploy/pgbackrest) ends within this
-SERVER_5XX = ("select count(*) from paperboat.support_report_groups where last_seen >= '{since}' and http_status >= 500 "
-              "and code <> 'edge_error_page' and stage <> 'http_unreported';")  # check-edges.sh's server5xx
-
 
 PBH_STATE = gate.PBH_STATE
 SERVING_IMAGE = gate.SERVER_IMAGE  # the image the server host's serving container runs
@@ -128,78 +123,23 @@ class Release:
         self.say(out.strip())
         self.must(rc, out, "the migration check")
 
-    def hold(self, seconds, what, vantages=None, since=None):
-        """Every check round runs to the end; red with every failure of the first red round."""
+    def hold(self, seconds, what, since=None):
+        """The direct checks, and with `since` the server 5xx count, every interval for `seconds`; red with every failure of a round."""
         deadline = self.wall() + seconds
         while True:
-            failed = []
-            for v in vantages if vantages is not None else self.c["vantages"]:
-                rc, out = self.sh(v["host"], v["check"])
-                if rc != 0:
-                    failed.append(f"{v['name']}: {out.strip()[-300:] or f'exit {rc}'}")
-            if since is not None:
-                rc, out = self.local(self.c["sql"], SERVER_5XX.format(since=since))
-                if rc != 0 or out.strip() != "0":
-                    failed.append(f"server 5xx since {since}: {out.strip()[-200:] or f'exit {rc}'}")
+            rc, out = self.local(self.c["checks"])
+            failed = [out.strip()[-600:] or f"the direct checks failed (exit {rc})"] if rc != 0 else []
+            if since is not None and (errors := direct_checks.server_errors(self.c, since, query=self.local, sleep=self.sleep)):
+                failed.append(errors)
             if failed:
                 raise Red(f"{what}: " + "; ".join(failed))
             if self.wall() >= deadline:
                 return
             self.sleep(self.c.get("interval", 60))
 
-    def settle(self, seconds, what, vantages):
-        """Before a region's hold: a new node reaches the probes late (the canary daemon's signed relay set refreshes on its own
-        schedule, resolvers keep a name's earlier answer for its TTL), so the other regions' checks are retried until one round
-        is green, for at most `seconds`; only then does the hold start, and the hold still has to stay green throughout."""
-        deadline = self.wall() + seconds
-        while True:
-            try:
-                return self.hold(0, what, vantages=vantages)
-            except Red:
-                if self.wall() >= deadline:
-                    raise
-            self.sleep(min(self.c.get("interval", 60), max(0, deadline - self.wall())))
-
-    def clients(self):
-        """Every canary machine gets the release's pb for its arch; every machine is tried and every failure named."""
-        self.state["clients"] = {"sha256": {}, "machines": {}}  # compared with SHA256SUMS once it is published
-        copy = ("cat >/home/pbt/pb.new && chmod 755 /home/pbt/pb.new && chown pbt:pbt /home/pbt/pb.new "
-                "&& mv -f /home/pbt/pb.new /home/pbt/pb && sha256sum /home/pbt/pb")
-        failed, upgraded = [], []
-        for m in self.c["canary_machines"]:
-            host, ct = m["host"], shlex.quote(m["container"])
-            name = f"{host} {m['container']}"
-            rc, out = self.sh(host, f"sudo -n docker exec {ct} uname -m")
-            arch = ARCH.get(out.strip()) if rc == 0 else None
-            if not arch:
-                failed.append(f"{name}: no release pb for arch {out.strip()[-100:] or f'exit {rc}'}")
-                continue
-            path = Path(self.a.pb_dir) / f"pb-linux-{arch}"
-            digest = self.state["clients"]["sha256"].setdefault(arch, hashlib.sha256(path.read_bytes()).hexdigest())
-            rc, out = self.local(on(host, f"sudo -n docker exec -i {ct} sh -c {shlex.quote(copy)}") + f" < {shlex.quote(str(path))}")
-            if rc != 0 or digest not in out:
-                failed.append(f"{name}: copying pb: {out.strip()[-200:] or f'exit {rc}'}")
-                continue
-            rc, out = self.sh(host, as_pbt(ct, "./pb install"))  # a refused install (e.g. TUF) is red, never worked around
-            if rc != 0:
-                failed.append(f"{name}: pb install (exit {rc}): {out.strip()[-300:]}")
-                continue
-            rc, out = self.sh(host, as_pbt(ct, "/usr/local/bin/pb version --json"))
-            try:
-                data = json.loads((out.strip().splitlines() or ["{}"])[-1])  # stderr lines come first
-                data = data.get("data", data)
-            except (ValueError, AttributeError):
-                data = {}
-            self.state["clients"]["machines"][name] = data.get("version", "")
-            upgraded.append(name)
-            if rc != 0 or data.get("commit") != self.a.commit:
-                failed.append(f"{name}: pb version reports {data or out.strip()[-200:]}, not {self.a.commit}")
-        if failed:
-            raise Red("canary clients: " + "; ".join(failed) + f"; already on the new pb (reinstall the old one by hand): "
-                      f"{', '.join(upgraded) or 'none'}")
-
     def server(self):
-        """pbh upgrades the server on its host while the vantages and the server 5xx count are checked every interval."""
+        """pbh upgrades the server on its host while the direct checks and the server 5xx count run every interval."""
+        self.hold(0, "before the upgrade")  # production that is already red would only stop the upgrade half way
         host, image = self.c["server_host"], shlex.quote(self.a.server_image)
         rc, out = self.sh(host, f"sudo -n docker image inspect {image} >/dev/null 2>&1 || sudo -n docker pull -q {image}")
         self.must(rc, out, f"pulling {self.a.server_image} on {host}")
@@ -264,10 +204,7 @@ class Release:
             rc, out = self.sh(host, install(region, self.a.relay_image, self.a.edge_image))
             try:
                 self.must(rc, out, f"installing on {region['name']}")
-                others = [v for v in self.c["vantages"] if v["name"] != region.get("vantage")]  # no "vantage": the probe device sits in no region
-                what = f"{region['name']}: the probes outside it"
-                self.settle(self.c.get("settle_seconds", 300), what + " (waiting for the new node to reach them)", others)
-                self.hold(self.c.get("region_seconds", 600), what, vantages=others)
+                self.hold(self.c.get("region_seconds", 600), f"after {region['name']}'s upgrade")
             except Red:
                 self.current_region = region
                 raise
@@ -334,10 +271,6 @@ class Release:
             self.say(f"refused: {error}; nothing was changed")
             return 3
         d = shlex.quote(self.c["directory"])
-        missing = [f"pb-linux-{a}" for a in ARCH.values() if not (Path(self.a.pb_dir) / f"pb-linux-{a}").is_file()]
-        if "canary_machines" not in self.c or (self.c["canary_machines"] and missing):
-            self.say(f"refused: canary_machines in the config and {', '.join(missing)} in --pb-dir are needed; nothing was changed")
-            return 3
         if str(self.state["steps"].get("server", "")).startswith("stopped"):
             self.say("refused: an earlier run stopped at the server step after the switch (the new server serves, its upgrade "
                      "did not finish): act by hand (deploy/README.md), then clear the state file; nothing was changed")
@@ -384,6 +317,18 @@ class Release:
         finally:
             self.save()
             self.sh(self.c["server_host"], f"sudo -n rm -f {d}/deploy.lock")
+            self.report()
+
+    def report(self):
+        """How the release ended, on the Problems page: its first step that is not ok, or that all are."""
+        what = f"release {self.a.commit[:12]}"
+        for step in STEPS:
+            ended = self.state["steps"].get(step, "did not run")
+            if ended != "ok":
+                result = "rolled_back" if ended.endswith("; rolled back") else "not_rolled_back"
+                code = re.search(r"\(exit -?\d+\)", ended)  # fixed words only: `ended` can hold host names and raw command output
+                return host_report.report_deploy(self.c, result, what, f"the step {step} failed{f' {code[0]}' if code else ''}; the output is in the terminal it ran in")
+        host_report.report_deploy(self.c, "kept", what)
 
 
 class Fatal(Exception):
@@ -394,15 +339,6 @@ def install(region, relay, edge):
     """The region's install command: pbh install unless the config names another (a staging stand-in)."""
     template = region.get("install", f"sudo -n {gate.PBH} install --relay-image {{relay}} --edge-image {{edge}}")
     return template.format(relay=shlex.quote(relay), edge=shlex.quote(edge))
-
-
-def on(host, script):
-    """A command run locally that runs script on host (stdin passes through to it)."""
-    return script if host == "local" else f"ssh -o BatchMode=yes {shlex.quote(host)} {shlex.quote(script)}"
-
-
-def as_pbt(ct, command):
-    return f"sudo -n docker exec -i -u pbt -e HOME=/home/pbt -w /home/pbt {ct} {command}"
 
 
 def stale_backup(info, now):
@@ -447,7 +383,6 @@ def main(argv=None):
     p.add_argument("--server-image")
     p.add_argument("--relay-image")
     p.add_argument("--edge-image")
-    p.add_argument("--pb-dir", help="holds pb-linux-amd64 and pb-linux-arm64 (the tag run's candidate artifacts)")
     a = p.parse_args(argv)
     if a.version:
         import release_chain
@@ -465,9 +400,9 @@ def main(argv=None):
         except release_chain.Refused as refused:
             print(f"refused: {refused}; nothing was changed")
             return 3
-    missing = [name for name in ("config", "commit", "server_image", "relay_image", "edge_image", "pb_dir") if not getattr(a, name)]
+    missing = [name for name in ("config", "commit", "server_image", "relay_image", "edge_image") if not getattr(a, name)]
     if missing:
-        p.error("give a version, or all of --config --commit --server-image --relay-image --edge-image --pb-dir (missing: " + ", ".join(missing) + ")")
+        p.error("give a version, or all of --config --commit --server-image --relay-image --edge-image (missing: " + ", ".join(missing) + ")")
     cfg = json.loads(Path(a.config).read_text())
     return Release(cfg, a, shell, lambda script, stdin=None: shell("local", script, stdin)).run()
 

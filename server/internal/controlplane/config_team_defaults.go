@@ -108,7 +108,7 @@ func (s *ConfigAssignmentService) SetTeamDefault(ctx context.Context, userID, te
 		if err != nil {
 			return err
 		}
-		return teams.AuditTx(ctx, tx, userID, teamID, "config_default_changed", fmt.Sprintf("config-default-change:%d:%d", item.Version, item.UpdatedAt.UnixNano()), map[string]any{"repository_id": repository.ID, "version": item.Version})
+		return teams.AuditTx(ctx, tx, userID, teamID, "config.default_changed", fmt.Sprintf("config-default-change:%d:%d", item.Version, item.UpdatedAt.UnixNano()), map[string]any{"repository_id": repository.ID, "version": item.Version})
 	})
 	return teamDefaultView(item), err
 }
@@ -150,7 +150,7 @@ func (s *ConfigAssignmentService) DeleteTeamDefault(ctx context.Context, userID,
 		if err != nil {
 			return err
 		}
-		return teams.AuditTx(ctx, tx, userID, teamID, "config_default_deleted", fmt.Sprintf("config-default-delete:%d:%d", deleted.Version, s.clock().UTC().UnixNano()), map[string]any{"version": deleted.Version})
+		return teams.AuditTx(ctx, tx, userID, teamID, "config.default_deleted", fmt.Sprintf("config-default-delete:%d:%d", deleted.Version, s.clock().UTC().UnixNano()), map[string]any{"version": deleted.Version})
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrAssignmentConflict
@@ -206,7 +206,7 @@ WHERE control_config_assignments.adopted_team_id IS NOT NULL OR control_config_a
 		if err != nil {
 			return err
 		}
-		return teams.AuditTx(ctx, tx, userID, teamID, "config_default_adopted", fmt.Sprintf("config-default-adopt:%d:%d", version, adoption.AdoptedAt.UnixNano()), map[string]any{"repository_id": adoption.RepositoryID, "version": version})
+		return teams.AuditTx(ctx, tx, userID, teamID, "config.default_adopted", fmt.Sprintf("config-default-adopt:%d:%d", version, adoption.AdoptedAt.UnixNano()), map[string]any{"repository_id": adoption.RepositoryID, "version": version})
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return ConfigTeamDefaultAdoptionView{}, ErrAssignmentConflict
@@ -271,7 +271,7 @@ func (s *ConfigAssignmentService) UnadoptTeamDefault(ctx context.Context, userID
 		if err != nil {
 			return err
 		}
-		return teams.AuditTx(ctx, tx, userID, current.TeamID, "config_default_unadopted", fmt.Sprintf("config-default-unadopt:%d:%d", deleted.DefaultVersion, s.clock().UTC().UnixNano()), map[string]any{"repository_id": deleted.RepositoryID, "version": deleted.DefaultVersion})
+		return teams.AuditTx(ctx, tx, userID, current.TeamID, "config.default_unadopted", fmt.Sprintf("config-default-unadopt:%d:%d", deleted.DefaultVersion, s.clock().UTC().UnixNano()), map[string]any{"repository_id": deleted.RepositoryID, "version": deleted.DefaultVersion})
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrAssignmentForbidden

@@ -123,6 +123,7 @@ SELECT 'certificate_'||$1,$1,$2,$2,$4,1,4,'delegated_dns01','active','reference'
 	f.want("refused preview", before, `SELECT md5(to_jsonb(p)::text) FROM paperboat.preview_leases p WHERE id=$1`, id)
 	f.want("refused preview's address", "0", `SELECT count(*) FROM paperboat.preview_handovers WHERE preview_id=$1`, id)
 
+	f.exec(`UPDATE paperboat.preview_leases SET lease_deadline=now()+interval '1 minute' WHERE id=$1`, id)
 	tunnel, err := f.makePermanent(f.owner, id, "", "permanent")
 	if err != nil {
 		t.Fatal(err)
@@ -142,7 +143,8 @@ SELECT 'certificate_'||$1,$1,$2,$2,$4,1,4,'delegated_dns01','active','reference'
 	f.want("IP rules", "{192.0.2.0/24}", `SELECT allow_cidrs::text FROM paperboat.access_ip_rules WHERE resource_kind='tunnel' AND resource_id=$1`, tunnel)
 	f.want("domain", domain+" ready", `SELECT id||' '||certificate_state FROM paperboat.tunnel_domains WHERE tunnel_id=$1 AND hostname=$2 AND deleted_at IS NULL`, tunnel, name)
 	f.want("certificates", "4 preview_lease superseded,5 durable_route active", `SELECT string_agg(certificate_generation||' '||target_kind||' '||state,',' ORDER BY certificate_generation) FROM paperboat.tunnel_certificate_records WHERE domain_id=$1`, domain)
-	f.want("preview", "active true", `SELECT terminal_state||' '||(user_deadline IS NULL) FROM paperboat.preview_leases WHERE id=$1`, id)
+	// Made permanent just before its limit, it does not end with the old limit.
+	f.want("preview", "active true true", `SELECT terminal_state||' '||(user_deadline IS NULL)||' '||(lease_deadline>now()+interval '4 minutes') FROM paperboat.preview_leases WHERE id=$1`, id)
 	f.want("previews listed", "0", `SELECT count(*) FROM paperboat.manageable_preview_ids($1,false,NULL,'','','','',NULL,NULL,100) AS listed WHERE listed=$2`, f.owner, id)
 
 	open := func(kind, id, route string) error {

@@ -38,7 +38,7 @@ func newEdgeDNSReconciler(database *db.DB, cfg config.Config, zoneID string) (*t
 	return tunnelcert.NewAddressReconciler(database, provider, zoneResolver)
 }
 
-func newEdgeDNSWorker(database *db.DB, cfg config.Config) (func(context.Context) error, error) {
+func newEdgeDNSWorker(database *db.DB, cfg config.Config, settling func() bool) (func(context.Context) error, error) {
 	public, err := newEdgeDNSReconciler(database, cfg, cfg.Certificates.PublicDNSZoneID)
 	if err != nil {
 		return nil, err
@@ -51,19 +51,20 @@ func newEdgeDNSWorker(database *db.DB, cfg config.Config) (func(context.Context)
 	if err != nil {
 		return nil, err
 	}
-	return edgeDNSWorker(database, public, runtime, regional, newEdgeWildcards(database, cfg, public, runtime), newNodeNames(database, cfg, runtime)), nil
+	return edgeDNSWorker(database, public, runtime, regional, newEdgeWildcards(database, cfg, public, runtime), newNodeNames(database, cfg, runtime, public), settling), nil
 }
 
 // newNodeNames names global nodes under the domain the API host lives in, which the platform DNS zone holds; nil unless
 // this server already publishes edge names there (Certificates.ManageEdgeWildcards).
-func newNodeNames(database *db.DB, cfg config.Config, publisher *tunnelcert.AddressReconciler) *selfhost.NodeNames {
+func newNodeNames(database *db.DB, cfg config.Config, publisher, tunnels *tunnelcert.AddressReconciler) *selfhost.NodeNames {
 	domain := infrastructureDomain(cfg)
 	if !cfg.Certificates.ManageEdgeWildcards || cfg.Certificates.DNSZoneID == "" || domain == "" {
 		return nil
 	}
-	return &selfhost.NodeNames{DB: database, Publisher: publisher, Domain: domain, RuntimeBaseDomain: cfg.RuntimeBaseDomain, Served: func(ctx context.Context, name string, addresses []string) error {
-		return selfhost.AuthoritativeServed(ctx, domain, name, addresses)
-	}}
+	return &selfhost.NodeNames{DB: database, Publisher: publisher, Domain: domain, RuntimeBaseDomain: cfg.RuntimeBaseDomain,
+		TunnelBaseDomain: cfg.Tunnel.BaseDomain, TunnelPublisher: tunnels, Served: func(ctx context.Context, name string, addresses []string) error {
+			return selfhost.AuthoritativeServed(ctx, domain, name, addresses)
+		}}
 }
 
 // infrastructureDomain is the API host without its first label; "" when that is no domain of ours or one users' names
@@ -127,7 +128,7 @@ func newRegionalDNSWorker(database *db.DB, cfg config.Config) (func(context.Cont
 // deleted by exact provider id and ends up verified with none.
 // The same leader loop also points each server-node region's name at its serving nodes and, when configured, the
 // preview and runtime wildcard names at every ready managed edge, every 10 s.
-func edgeDNSWorker(database *db.DB, public, runtime *tunnelcert.AddressReconciler, regional *servernodes.RegionalDNS, wildcards *edgeWildcards, names *selfhost.NodeNames) func(context.Context) error {
+func edgeDNSWorker(database *db.DB, public, runtime *tunnelcert.AddressReconciler, regional *servernodes.RegionalDNS, wildcards *edgeWildcards, names *selfhost.NodeNames, settling func() bool) func(context.Context) error {
 	return func(ctx context.Context) error {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
@@ -155,6 +156,9 @@ func edgeDNSWorker(database *db.DB, public, runtime *tunnelcert.AddressReconcile
 					if err := regional.Sync(ctx); err != nil {
 						workers.IterationFailure(ctx, "edge_dns_publication", "edge_dns_reconcile_failed", err)
 					}
+				}
+				if settling() { // maintenance: every edge is silent, and its names must keep pointing at it
+					return nil
 				}
 				if wildcards != nil && time.Since(wildcardsAt) >= 10*time.Second {
 					wildcardsAt = time.Now()

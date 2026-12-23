@@ -40,9 +40,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/favorites"
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
-	"github.com/pinksaucepasta/paperboat/server/internal/hosthealth"
 	"github.com/pinksaucepasta/paperboat/server/internal/lazyaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
+	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/server/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/server/internal/metering"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
@@ -60,7 +60,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
 	"github.com/pinksaucepasta/paperboat/server/internal/releaseauthority"
 	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
-	"github.com/pinksaucepasta/paperboat/server/internal/revenue"
 	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
@@ -97,11 +96,9 @@ type Options struct {
 	ServerNodes            *servernodes.Enroller
 	// Database serves replica-safe reads and the commit position of writes (commit_position.go).
 	Database          *db.DB
-	HostHealth        *hosthealth.Service
 	TestFixtures      *testfixtures.Service
-	OperatorReporting *operatorreporting.Service
 	OperatorAnalytics *posthogquery.Service
-	OperatorMoney     *revenue.Service
+	OperatorReporting *operatorreporting.Service // nil without an error tracker
 	OperatorHealth    *health.HealthTracker
 	OperatorActions   *operatoractions.Service
 	AbuseReports      *abusereports.Service
@@ -142,7 +139,6 @@ type Options struct {
 	EdgeControl              http.Handler
 	EdgeControlAdmin         *controlplane.EdgeService
 	StatusNodesToken         string
-	HealthReportToken        string
 	Enrollment               *controlplane.EnrollmentService
 	ConfigAssignments        *controlplane.ConfigAssignmentService
 	ConfigCredentials        *controlplane.ConfigCredentialService
@@ -169,6 +165,7 @@ type Options struct {
 	MachineLatency           machineLatencyService
 	ManagedSSH               *managedssh.Service
 	BreakGlass               BreakGlassAPI
+	Maintenance              *maintenance.State
 	DiagnosticUploads        *diagnosticuploads.Service
 	OverrideHandler          http.Handler
 	ReleaseFiles             http.Handler
@@ -332,7 +329,8 @@ func NewRouter(opts Options) http.Handler {
 			// so the handler verifies its exact machine proof before constructing the
 			// host actor.
 			machine := func(next http.Handler) http.Handler { return tunnelMachineAuth(opts.Auth, opts.DeviceAuth, next) }
-			mux.Handle("POST /v1/tunnels", machine(tunnelCreate(opts.Tunnels, opts.Enrollment)))
+			addressLimiter := ratelimit.New(opts.Config.RateLimits.TunnelAddressPerMinute, opts.Config.RateLimits.TunnelAddressBurst, opts.Config.RateLimits.MaxClients)
+			mux.Handle("POST /v1/tunnels", machine(tunnelCreate(opts.Tunnels, opts.Enrollment, addressLimiter)))
 			if opts.MachineTunnels != nil {
 				// The console asks one of the person's machines to create the tunnel; the machine does it with its own proof.
 				allowed := func(ctx context.Context, account string) (workspace.Scope, bool, error) {
@@ -343,7 +341,12 @@ func NewRouter(opts Options) http.Handler {
 			}
 			mux.Handle("POST /v1/previews/{preview_id}/make-permanent", tunnelWrite(requireScope("previews:write", previewMakePermanent(opts.Tunnels))))
 			mux.Handle("GET /v1/tunnels", tunnelRead(requireWorkspaceSelection(opts.Workspaces, tunnelList(opts.Tunnels))))
+			if opts.PreviewLeases != nil {
+				mux.Handle("GET /v1/publications", tunnelRead(requireScope("previews:read", requireWorkspaceSelection(opts.Workspaces, publicationList(opts.Tunnels, opts.PreviewLeases)))))
+			}
 			if opts.Domains != nil {
+				limits := opts.Config.RateLimits
+				mux.HandleFunc("GET /v1/private-names/{name}", privateNameCheck(opts.Domains, ratelimit.New(limits.PrivateNamesPerMinute, limits.PrivateNamesBurst, limits.MaxClients)))
 				// Workspace domains: tunnel and preview hostnames live under them, so reads need both read scopes.
 				domainRead := func(action string) http.Handler {
 					return tunnelRead(requireScope("previews:read", requireWorkspaceSelection(opts.Workspaces, workspaceDomainHandler(opts.Domains, action))))
@@ -358,8 +361,8 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("DELETE /v1/domains/{domain_id}", domainWrite("remove"))
 			}
 			mux.Handle("GET /v1/tunnels/{tunnel_id}", tunnelRead(tunnelGet(opts.Tunnels)))
-			addressLimiter := ratelimit.New(opts.Config.RateLimits.TunnelAddressPerMinute, opts.Config.RateLimits.TunnelAddressBurst, opts.Config.RateLimits.MaxClients)
 			mux.Handle("PATCH /v1/tunnels/{tunnel_id}", machine(tunnelPatch(opts.Tunnels, opts.Enrollment, addressLimiter)))
+			mux.Handle("GET /v1/tunnels/subdomain-availability", tunnelWrite(requireWorkspaceSelection(opts.Workspaces, tunnelSubdomainAvailability(opts.Tunnels, addressLimiter))))
 			mux.Handle("GET /v1/tunnels/{tunnel_id}/subdomain-availability", tunnelWrite(tunnelSubdomainAvailability(opts.Tunnels, addressLimiter)))
 			mux.Handle("DELETE /v1/tunnels/{tunnel_id}", machine(tunnelDelete(opts.Tunnels, opts.Enrollment)))
 			mux.Handle("POST /v1/tunnels/{tunnel_id}/pause", machine(tunnelPause(opts.Tunnels, opts.Enrollment)))
@@ -451,6 +454,7 @@ func NewRouter(opts Options) http.Handler {
 			write := requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, account)))
 			if opts.Selfhost.Service != nil {
 				mux.Handle("GET /v1/edges/pair", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("tunnels:read", requireWorkspaceSelection(opts.Workspaces, edgePairGet(opts.Selfhost.Service)))))
+				mux.Handle("GET /v1/regions/own", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("tunnels:read", requireWorkspaceSelection(opts.Workspaces, ownTunnelRegionsGet(opts.Selfhost.Service, opts.Config.Tunnel.BaseDomain)))))
 				mux.Handle("PUT /v1/edges/pair", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, edgePairPut(opts.Selfhost.Service))))))
 			}
 			mux.Handle("POST /v1/selfhost/enrollments", write)
@@ -477,6 +481,8 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("POST /v1/admin/selfhost/enrollments", operatorRoute(opts, global))
 			mux.Handle("POST /v1/admin/selfhost/port-checks", operatorRoute(opts, global))
 			mux.Handle("GET /v1/admin/selfhost/installations", operatorRoute(opts, global))
+			mux.Handle("GET /v1/admin/accounts/{account_id}/servers", operatorRoute(opts, global))
+			mux.Handle("GET /v1/admin/teams/{team_id}/servers", operatorRoute(opts, global))
 			mux.Handle("GET /v1/admin/selfhost/installations/{installationID}", operatorRoute(opts, global))
 			mux.Handle("DELETE /v1/admin/selfhost/installations/{installationID}", operatorRoute(opts, global))
 			mux.Handle("POST /v1/admin/selfhost/installations/{installationID}/update", operatorRoute(opts, global))
@@ -631,6 +637,7 @@ func NewRouter(opts Options) http.Handler {
 				}
 				if opts.Recordings != nil {
 					registerRecordingRoutes(mux, opts.Recordings, opts.BrowserTerminal, opts.PeerIdentity, func(h http.Handler) http.Handler { return secure("machines:read", h) }, func(h http.Handler) http.Handler { return secure("machines:connect", requireCSRF(opts.Auth, h)) })
+					mux.HandleFunc("POST /v1/recording-shares/{share_id}/open", recordingShareOpen(opts.Recordings, opts.Auth, opts.BrowserTerminal, opts.PeerIdentity))
 				}
 				if opts.TeamIdentity != nil {
 					registerTeamIdentityRoutes(mux, opts.TeamIdentity, func(h http.Handler) http.Handler { return secure("machines:read", h) }, func(h http.Handler) http.Handler { return secure("machines:connect", requireCSRF(opts.Auth, h)) })
@@ -885,6 +892,7 @@ func NewRouter(opts Options) http.Handler {
 	handler = consoleClientNetwork(opts.Config.Secrets.ConsoleClientIPKey, time.Now, handler)
 	handler = trustedClientNetwork(opts.Config.HTTP.TrustedProxyCIDRs, handler)
 	handler = supportMiddleware(opts.SupportReports, opts.Logger, handler)
+	handler = maintenanceGate(opts.Maintenance, opts.Config.HTTP.AllowedOrigins, handler)
 	handler = correlationID(handler)
 	handler = requestID(handler)
 	return handler
@@ -1043,7 +1051,7 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		viewerPolicyPath := "/v1/browser-access/policies/{resource_kind}/{resource_id}/{route_id}"
 		mux.Handle("GET "+viewerPolicyPath, viewerPolicyAuth(opts.Auth, opts.DeviceAuth, "read", http.HandlerFunc(opts.BrowserAccess.ViewerPolicyGet)))
 		mux.Handle("PUT "+viewerPolicyPath, viewerPolicyAuth(opts.Auth, opts.DeviceAuth, "write", requireCSRF(opts.Auth, http.HandlerFunc(opts.BrowserAccess.ViewerPolicyPut))))
-		mux.Handle("POST /v1/browser-access/machine-credentials", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, http.HandlerFunc(opts.BrowserAccess.MachineCredential)))))
+		registerAccessKeyRoutes(mux, opts)
 		mux.Handle("POST /v1/browser-access/issue", requireAuth(opts.Auth, requireCSRF(opts.Auth, http.HandlerFunc(opts.BrowserAccess.Issue))))
 		mux.HandleFunc("POST /v1/edge/browser-access/{operation}", opts.BrowserAccess.EdgeRequest)
 		mux.HandleFunc("POST /v1/browser-access/ingress/authorize", opts.BrowserAccess.MachineRequest)
@@ -1125,10 +1133,7 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		mux.Handle("DELETE /v1/auth/cli-client-sessions/{cli_client_session_id}", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireCSRF(opts.Auth, requireScope("clients:revoke", cliClientSessionDelete(opts.DeviceAuth)))))
 	}
 	if opts.EdgeControlAdmin != nil {
-		mux.Handle("GET /v1/admin/edge/usage-keys", operatorRoute(opts, adminListUsageKeys(opts.EdgeControlAdmin)))
 		mux.Handle("GET /v1/admin/mint/signing-keys", operatorRoute(opts, adminListSigningKeys(opts.EdgeControlAdmin)))
-		mux.Handle("POST /v1/admin/edge/usage-keys", operatorRoute(opts, adminProvisionUsageKey(opts.EdgeControlAdmin)))
-		mux.Handle("POST /v1/admin/edge/usage-keys/{key_id}/revoke", operatorRoute(opts, adminRevokeUsageKey(opts.EdgeControlAdmin)))
 		mux.Handle("POST /v1/admin/mint/signing-keys/{key_id}/revoke", operatorRoute(opts, adminRevokeSigningKey(opts.EdgeControlAdmin)))
 	}
 	if opts.OperationRecovery != nil {
@@ -1216,7 +1221,12 @@ func accessLogWithHealth(logger *slog.Logger, routes *http.ServeMux, health *rou
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK, ctx: r.Context()}
 		next.ServeHTTP(rec, r)
 		elapsed := time.Since(start)
-		defer health.observe(routePattern(r, routes), rec.status, elapsed, rec.hijacked.Load() || rec.status == http.StatusSwitchingProtocols || isStreamingRoute(r))
+		streaming := rec.hijacked.Load() || rec.status == http.StatusSwitchingProtocols || isStreamingRoute(r)
+		defer health.observe(routePattern(r, routes), rec.status, elapsed, streaming)
+		level := accessLogLevel(rec.status, elapsed, streaming)
+		if !logger.Enabled(r.Context(), level) {
+			return
+		}
 		sc, _ := r.Context().Value(supportContextKey{}).(supportContext)
 		reference := supportReference(r.Context())
 		attrs := []any{
@@ -1244,8 +1254,21 @@ func accessLogWithHealth(logger *slog.Logger, routes *http.ServeMux, health *rou
 			attrs = append(attrs, "code", code)
 		}
 		// client stays last of the fixed fields: tools/loadtest/request_mix.py reads it at the end of the line.
-		requestLogger(r.Context(), logger, reference).Info("http_request", append(attrs, stages.Attrs()...)...)
+		requestLogger(r.Context(), logger, reference).Log(r.Context(), level, "http_request", append(attrs, stages.Attrs()...)...)
 	})
+}
+
+// slowRequest is the duration past which an answered request is logged like a failed one.
+const slowRequest = time.Second
+
+// accessLogLevel keeps failed and slow requests at Info; the rest, about 99% of them, is Debug, which production does not
+// write (PAPERBOAT_LOG_LEVEL). As coder (coderd/httpmw/loggermw), netbird (management/server/telemetry/http_api_metrics.go)
+// and tailscale (tsweb QuietLoggingIfSuccessful) do. A stream or long poll is held open on purpose, so it is never slow.
+func accessLogLevel(status int, elapsed time.Duration, streaming bool) slog.Level {
+	if status >= http.StatusBadRequest || elapsed > slowRequest && !streaming {
+		return slog.LevelInfo
+	}
+	return slog.LevelDebug
 }
 
 // requestLogger is serverdiagnostics.LoggerWithRequest without a correlation_id equal to the line's support

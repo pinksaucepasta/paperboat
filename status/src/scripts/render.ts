@@ -1,5 +1,5 @@
 // DOM builders for the status page. Every dynamic string goes through textContent, never innerHTML.
-import { BANNER, PHASES, PHASE_WORD, STATE_WORD, byMonth, dayLines, duration, incidentsOn, kindOf, lastDays, phaseIndex, shownState, todayUtc } from "./model.ts"
+import { BANNER, PHASES, PHASE_WORD, STATE_WORD, byMonth, dayLines, duration, incidentsOn, kindOf, lastDays, phaseIndex, shownState, todayUtc, NO_END_TITLE } from "./model.ts"
 import type { Component, Incident, Maintenance, Overall, Payload, State } from "./model.ts"
 import { attachBars, attachInfo } from "./tooltip.ts"
 
@@ -82,12 +82,14 @@ export function renderMaintenance(root: HTMLElement, items: Maintenance[], names
   const shown = items.filter((m) => m.ends >= now)
   if (!shown.length) return
   const card = el("div", "card")
-  const head = el("div", "card-head"); head.append(el("h2", "card-title", "Scheduled maintenance")); card.append(head)
+  const head = el("div", "card-head"); head.append(el("h2", "card-title", "Maintenance")); card.append(head)
   for (const m of shown) {
     const box = el("div", "item")
     const state = m.starts <= now ? "In progress" : "Scheduled"
     const row = el("div", "item-title"); row.append(el("span", `pill`, state), document.createTextNode(` ${m.title}`))
-    const win = el("p", "item-meta"); win.append(time(m.starts), " to ", time(m.ends), ` · ${m.components.map((c) => names.get(c) ?? c).join(", ")}`)
+    const win = el("p", "item-meta"); if (m.title === NO_END_TITLE) win.append("Since ", time(m.starts))
+    else win.append(time(m.starts), " to ", time(m.ends))
+    win.append(` · ${m.components.map((c) => names.get(c) ?? c).join(", ")}`)
     box.append(row, win)
     if (m.body) box.append(el("p", "issue-text", m.body))
     card.append(box)

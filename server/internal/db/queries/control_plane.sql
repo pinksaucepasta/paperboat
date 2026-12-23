@@ -632,9 +632,12 @@ WHERE environment_id = sqlc.arg(environment_id) AND state = 'pending' AND revoke
 ORDER BY updated_at DESC LIMIT 1;
 
 -- name: RevokeExpiredControlHelperEnrollments :execrows
+-- An expired grant gives its operation key up: a caller that retries with the key (a machine setup or recovery left
+-- unfinished keeps one) is issued a new grant instead of being handed the dead one every time.
 UPDATE control_helper_enrollments
-SET state='revoked', revoked_at=sqlc.arg(now)
-WHERE environment_id=sqlc.arg(environment_id) AND state='pending' AND expires_at<=sqlc.arg(now) AND revoked_at IS NULL;
+SET state='revoked', revoked_at=coalesce(revoked_at, sqlc.arg(now)), operation_key=operation_key||':expired:'||id
+WHERE environment_id=sqlc.arg(environment_id) AND expires_at<=sqlc.arg(now)
+  AND (state='pending' AND revoked_at IS NULL OR state<>'consumed' AND operation_key=sqlc.arg(operation_key));
 
 -- name: RevokeUnboundAuthenticatedHostHelperEnrollment :one
 WITH revoked AS (
@@ -1028,19 +1031,6 @@ SELECT public_key FROM control_usage_verification_keys
 WHERE key_id = sqlc.arg(key_id) AND edge_node_id = sqlc.arg(edge_node_id)
   AND revoked_at IS NULL AND not_before <= sqlc.arg(now) AND expires_at > sqlc.arg(now);
 
--- name: CreateControlUsageVerificationKey :one
-INSERT INTO control_usage_verification_keys (key_id, edge_node_id, public_key, not_before, expires_at)
-VALUES (sqlc.arg(key_id), sqlc.arg(edge_node_id), sqlc.arg(public_key), sqlc.arg(not_before), sqlc.arg(expires_at))
-ON CONFLICT (key_id) DO NOTHING
-RETURNING *;
-
--- name: GetControlUsageVerificationKey :one
-SELECT * FROM control_usage_verification_keys WHERE key_id = $1;
-
--- name: RevokeControlUsageVerificationKey :execrows
-UPDATE control_usage_verification_keys SET revoked_at = coalesce(revoked_at, sqlc.arg(revoked_at))
-WHERE key_id = sqlc.arg(key_id) AND revoked_at IS NULL;
-
 -- name: ListStaleControlTunnelNodesForUpdate :many
 SELECT id, version FROM control_tunnel_nodes
 WHERE state IN ('registered','ready') AND (last_heartbeat_at IS NULL OR last_heartbeat_at <= sqlc.arg(cutoff))
@@ -1073,8 +1063,12 @@ WHERE applied_node_id = sqlc.arg(edge_node_id) AND desired_state IN ('attached',
 -- runtime carrier's, exactly as the edge admitted it; the route id names the tunnel route. Only an
 -- edge process that serves tunnel endpoints is told.
 WITH valid_carrier AS MATERIALIZED (
- -- The edge's valid carriers in one pass; the account's edge eligibility runs once per account, not once per route.
- SELECT paperboat.runtime_carriers_valid(sqlc.arg(edge_node_id), sqlc.arg(edge_process_epoch), false)::text AS route_id
+ -- The valid carriers of the machines with a tunnel here, in one pass; the account's edge eligibility runs once per account,
+ -- not once per route.
+ SELECT paperboat.runtime_carriers_valid(sqlc.arg(edge_node_id), sqlc.arg(edge_process_epoch), false,
+  ARRAY(SELECT DISTINCT e.agent_machine_id FROM endpoint_edge_assignments x JOIN endpoints e ON e.id = x.endpoint_id
+   WHERE x.edge_node_id = sqlc.arg(edge_node_id) AND x.edge_process_epoch = sqlc.arg(edge_process_epoch)
+     AND x.desired = 'active' AND e.kind = 'tunnel'))::text AS route_id
 ), managed_account AS MATERIALIZED (
  SELECT DISTINCT t.account_id, t.owner_team_id FROM endpoint_edge_assignments x
  JOIN endpoints e ON e.id = x.endpoint_id JOIN tunnels t ON t.id = e.tunnel_id
@@ -1118,6 +1112,7 @@ SELECT ('epa_' || x.route_id)::text AS assignment_id,
        tr.protocol AS protocol,
        tr.public_tcp_listener_id AS public_tcp_listener_id,
        tr.public_tcp_port AS public_tcp_port,
+       (CASE WHEN tr.protocol IN ('tcp','udp') THEN COALESCE(t.entry_region, '') ELSE '' END)::text AS entry,
        tr.origin_scheme AS origin_scheme,
        tr.preserve_host AS preserve_host,
        tr.host_override AS host_override,
@@ -1312,24 +1307,6 @@ SET bytes = greatest(control_usage_counters.bytes, EXCLUDED.bytes),
     route_revision = CASE WHEN EXCLUDED.bytes >= control_usage_counters.bytes THEN EXCLUDED.route_revision ELSE control_usage_counters.route_revision END,
     observed_at = greatest(control_usage_counters.observed_at, EXCLUDED.observed_at)
 RETURNING *;
-
--- name: InsertControlUsageReceipt :one
-INSERT INTO control_usage_receipts
-  (authority_id, operation_id, edge_node_id, counter_epoch, environment_id, route_id, route_revision, direction,
-   observed_bytes, delta_bytes, interval_start, interval_end)
-VALUES
-  (sqlc.arg(authority_id), sqlc.arg(operation_id), sqlc.arg(edge_node_id), sqlc.arg(counter_epoch), sqlc.arg(environment_id), sqlc.arg(route_id),
-   sqlc.arg(route_revision), sqlc.arg(direction), sqlc.arg(observed_bytes), sqlc.arg(delta_bytes),
-   sqlc.arg(interval_start), sqlc.arg(interval_end))
-ON CONFLICT (operation_id) DO NOTHING
-RETURNING operation_id, edge_node_id, counter_epoch, environment_id, route_id, route_revision, direction, observed_bytes, delta_bytes, interval_start, interval_end, acknowledged_at, created_at, authority_id, workspace_id, disposition, actor_account_id;
-
--- name: GetControlUsageReceipt :one
-SELECT operation_id, edge_node_id, counter_epoch, environment_id, route_id, route_revision, direction, observed_bytes, delta_bytes, interval_start, interval_end, acknowledged_at, created_at, authority_id, workspace_id, disposition, actor_account_id FROM control_usage_receipts WHERE operation_id = $1;
-
--- name: AcknowledgeControlUsageReceipt :execrows
-UPDATE control_usage_receipts SET acknowledged_at = coalesce(acknowledged_at, sqlc.arg(now))
-WHERE operation_id = sqlc.arg(operation_id);
 
 -- name: GetOwnedControlConfigConflictContext :one
 SELECT assignment.id AS assignment_id,

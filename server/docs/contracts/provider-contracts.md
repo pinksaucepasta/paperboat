@@ -61,11 +61,11 @@ Retries retain the original configuration from the encrypted operation request.
 The webhook is `POST /v1/webhooks/stripe`. Prices come from configured Stripe price
 IDs; the example catalog is inactive until configured. Free and Pro have the same personal features. Allowance checks, usage accounting
 and quota enforcement remain implemented. Optional nonnegative
-`billing.personal_allowance_bytes` (default 5,000,000,000) and `billing.team_allowance_bytes`
-in the server config seed the stored operator policy once, when it does not exist yet; the
-operator policy API owns it afterwards. A null allowance is unlimited, not zero (the team
-default). An optional catalog `allowance_bytes` overrides the default for a paid
-product. Period allowance snapshots apply to each new accounting period; changing
+`billing.personal_allowance_bytes` (default 5,000,000,000), the traffic included in Free,
+in the server config seeds the stored operator policy once, when it does not exist yet; the
+operator policy API owns it afterwards. Both refuse a missing amount.
+An optional catalog `allowance_bytes` overrides it for a paid personal product. A paid team has
+`billing.fair_use.team_per_seat_bytes` times its seats, and Free's amount once its plan ended. Period allowance snapshots apply to each new accounting period; changing
 configuration does not rewrite already recorded period allowances. Admission creates
 the period before checking it, so an explicit zero blocks the first request. Machine, publication and
 browser-terminal counts are limited per plan by `billing.limits`. Bandwidth exhaustion stops new

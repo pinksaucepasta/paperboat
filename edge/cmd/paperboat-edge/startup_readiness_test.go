@@ -39,6 +39,8 @@ type readinessControl struct {
 	ready     bool
 	refusals  []string
 	readyPull map[string]bool // ready-gated paths answered after ready
+	// answer, when set, answers every request instead (maintenance_test.go).
+	answer func(http.ResponseWriter, *http.Request)
 }
 
 func readyGated(path string) bool {
@@ -56,6 +58,10 @@ func (c *readinessControl) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.Unmarshal(body, &in)
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.answer != nil {
+		c.answer(w, r)
+		return
+	}
 	refuse := func() { c.refusals = append(c.refusals, r.URL.Path); w.WriteHeader(http.StatusUnauthorized) }
 	epoch := r.Header.Get("X-Paperboat-Edge-Process-Epoch")
 	switch {
@@ -90,6 +96,8 @@ func (c *readinessControl) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answer(`{"version":1,"complete":true,"messages":[]}`)
 	case runtimewire.EdgePullPath:
 		answer(fmt.Sprintf(`{"schema":%q,"complete":true,"admissions":[]}`, runtimewire.Schema))
+	case runtimewire.EdgeObservePath:
+		w.WriteHeader(http.StatusNoContent)
 	case runtimewire.EdgeEndpointPullPath:
 		answer(fmt.Sprintf(`{"schema":%q,"complete":true,"carriers":[],"cursor":"c1"}`, runtimewire.Schema))
 	case control.PrivateAccessCarrierAdmissionsPath:
@@ -203,9 +211,18 @@ func TestUniqueDualPortSkipsAPortUDPHolds(t *testing.T) {
 // returns once the pulls only a ready node may make have run.
 func startReadinessEdge(t *testing.T) config.Config {
 	t.Helper()
+	cfg, _ := startEdgeAgainst(t, &readinessControl{t: t}, nil)
+	return cfg
+}
+
+// startEdgeAgainst is startReadinessEdge with the caller's control plane; starting, when set, runs while the edge starts.
+func startEdgeAgainst(t *testing.T, fake *readinessControl, starting func(config.Config, config.Deployment)) (config.Config, config.Deployment) {
+	t.Helper()
 	const nodeID = "edge-ready"
 	revoked := `{"jtis":[],"environments":[],"connector_generations":[],"key_ids":[]}`
-	fake := &readinessControl{t: t, revoked: revoked, readyPull: map[string]bool{}}
+	fake.mu.Lock()
+	fake.revoked, fake.readyPull = revoked, map[string]bool{}
+	fake.mu.Unlock()
 	server := httptest.NewTLSServer(fake)
 	t.Cleanup(server.Close)
 
@@ -272,7 +289,12 @@ func startReadinessEdge(t *testing.T) config.Config {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	if err := service.Start(ctx); err != nil {
+	started := make(chan error, 1)
+	go func() { started <- service.Start(ctx) }()
+	if starting != nil {
+		starting(cfg, loaded)
+	}
+	if err := <-started; err != nil {
 		t.Fatalf("start the edge service: %s: %v", serviceDiagnostic(err), err)
 	}
 	t.Cleanup(func() {
@@ -294,7 +316,7 @@ func startReadinessEdge(t *testing.T) config.Config {
 			t.Fatalf("control refused requests the edge sent before it was ready: %v", refusals)
 		}
 		if done {
-			return cfg
+			return cfg, loaded
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("ready-gated pulls did not run after readiness: %s", pulls)

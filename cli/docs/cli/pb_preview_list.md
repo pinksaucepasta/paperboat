@@ -1,12 +1,12 @@
 ## pb preview list
 
-List temporary previews
+List tunnels that end by themselves
 
 ### Synopsis
 
-List previews: link, access, app, state, when it ends and ID. Only active previews are shown by default;
---all adds previews that ended in the last 30 days, and --state picks one state. Filter with
---q and --owner; page with --cursor and --limit (1-200, default 100). Use a preview's ID with
+List the tunnels that end by themselves: link, access, app, state, when it ends and ID. Only active ones
+are shown by default; --all adds those that ended in the last 30 days, and --state picks one state. Filter with
+--q and --owner; page with --cursor and --limit (1-200, default 100). Use an ID with
 status, inspect, replay, stop or delete.
 
 JSON output is supported with --json.
@@ -26,10 +26,10 @@ pb preview list [flags]
 ### Options
 
 ```
-      --all             include ended previews (kept 30 days after they end)
+      --all             include ended ones (kept 30 days after they end)
       --cursor string   continue a previous page
   -h, --help            help for list
-      --json            print canonical preview resources as JSON
+      --json            print the tunnels as JSON
       --limit int       maximum results (1-200) (default 100)
       --owner string    filter owner: mine, shared, or an authorized account ID
       --q string        filter by resource name or ID
@@ -47,5 +47,5 @@ pb preview list [flags]
 
 ### SEE ALSO
 
-* [pb preview](pb_preview.md)	 - Expose a local target through a temporary preview
+* [pb preview](pb_preview.md)	 - Share a local app with a tunnel that ends by itself
 

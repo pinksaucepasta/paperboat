@@ -25,16 +25,6 @@ SET state = 'cancelled', retrying = false, next_retry_at = NULL,
 WHERE id = sqlc.arg(id) AND account_id = sqlc.arg(account_id) AND state = 'pending'
 RETURNING *;
 
--- name: ListPreviewTunnelEvents :many
-SELECT *
-FROM audit_events
-WHERE account_id = sqlc.arg(account_id)
-  AND resource_type = sqlc.arg(resource_type)
-  AND resource_id = sqlc.arg(resource_id)
-  AND cursor_sequence > sqlc.arg(after_sequence)
-ORDER BY cursor_sequence ASC
-LIMIT sqlc.arg(row_limit);
-
 -- name: CompletePreviewTunnelOperation :one
 UPDATE operations
 SET resource_id = sqlc.arg(resource_id), phase = sqlc.arg(phase), state = sqlc.arg(state),
@@ -75,12 +65,9 @@ WITH allocator AS MATERIALIZED (
   SELECT pg_advisory_xact_lock(1885686836)
   WHERE sqlc.arg(protocol)::text IN ('tcp', 'udp')
 ), public_port AS MATERIALIZED (
-  SELECT candidate::integer AS port
-  FROM generate_series(sqlc.arg(public_tcp_port_min)::integer, sqlc.arg(public_tcp_port_max)::integer) AS candidate
-  WHERE sqlc.arg(protocol)::text IN ('tcp', 'udp')
-    AND (SELECT count(*) FROM allocator) = 1
-    AND NOT EXISTS (SELECT 1 FROM tunnel_public_ports WHERE port = candidate)
-  ORDER BY candidate LIMIT 1
+  -- FROM allocator: the lock is held before a number is chosen.
+  SELECT paperboat.free_public_port_v1(sqlc.arg(tunnel_id)::text, sqlc.arg(public_tcp_port_min)::integer, sqlc.arg(public_tcp_port_max)::integer, sqlc.arg(origin_address)::text)::integer AS port
+  FROM allocator
 )
 INSERT INTO tunnel_routes
   (id, tunnel_id, name, protocol, match_type, match_hostname, wildcard_suffix, path_prefix,
@@ -140,13 +127,14 @@ RETURNING *;
 INSERT INTO audit_events
   (id, account_id, actor_id, actor_user_id, actor_type, event_type, change_type, outcome,
    resource_type, resource_id, idempotency_key, request_id, correlation_id,
-   source_machine_id, metadata, created_at)
+   source_machine_id, metadata, created_at, actor_token_id, client_ip, user_agent)
 VALUES
   (sqlc.arg(id), sqlc.arg(account_id), sqlc.arg(actor_id), sqlc.narg(actor_user_id),
    sqlc.arg(actor_type), sqlc.arg(event_type), sqlc.arg(change_type), sqlc.arg(outcome),
    sqlc.arg(resource_type), sqlc.arg(resource_id), sqlc.narg(idempotency_key),
    sqlc.narg(request_id), sqlc.arg(correlation_id), sqlc.narg(source_machine_id),
-   sqlc.arg(metadata)::jsonb, sqlc.arg(created_at))
+   sqlc.arg(metadata)::jsonb, sqlc.arg(created_at),
+   nullif(sqlc.arg(actor_token_id)::text, ''), nullif(sqlc.arg(client_ip)::text, ''), nullif(sqlc.arg(user_agent)::text, ''))
 ON CONFLICT (event_type, resource_type, resource_id, idempotency_key)
   WHERE idempotency_key IS NOT NULL
 DO NOTHING
