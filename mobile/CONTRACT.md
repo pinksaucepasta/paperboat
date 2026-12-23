@@ -64,6 +64,8 @@ EventChannel `paperboat/events`: stream of `Map` with key `type`.
 | `terminal.reconnect` | `{handle}` | `null` |
 | `terminal.close` | `{handle}` | `null` (detach; the session keeps running on the machine) |
 | `terminal.end` | `{handle}` | `null` (ends the session on the machine) |
+| `terminal.theme` | `{}` | `{id}`: the account's default terminal theme, a theme's id or `automatic`. A phone's own choice stays in the app and wins over it |
+| `terminal.setTheme` | `{id}` | `{id}`: changes the account's default, for every browser and phone without a choice of its own |
 | `terminal.input` | `{handle, data: Uint8List}` | `null` (extra-keys row; the native view sends typed keys itself) |
 | `files.pick` | `{}` | `{files: [LocalFile]}` (system picker; empty list if cancelled) |
 | `files.send` | `{machineId, files: [LocalFile]}` | `{transferId}`; progress via events |
@@ -150,7 +152,7 @@ event with `signedIn: false` also stops a running VPN.
 - `session` → `{signedIn: false, message: String}` (Paperboat confirmed it no longer accepts this device's sign-in: revoked in the console or by an administrator. The core has already stopped and removed the account as at sign-out, without asking the server again; the other saved accounts stay. Go to sign-in. Kotlin stops the VPN service and posts an account notification)
 - `update` → `{message: String}` (once per core: the server refused this app version; every refused call fails with code `update_required` and a sentence to update the app)
 - `network` → `{online: bool}`
-- `data.changed` → `{kinds: [String]}`: the server says the account's data moved; `kinds` are `machines`, `terminals`, `tunnels` and `files` (a file request arrived or changed state); the app reads those again, quietly
+- `data.changed` → `{kinds: [String]}`: the server says the account's data moved; `kinds` are `machines`, `terminals`, `tunnels`, `files` (a file request arrived or changed state) and `preferences` (the terminal theme, the transfer mode); the app reads those again, quietly
 - `workspace` → `{id, name, message?: String, error?: String}` (the selection changed; reload every list. `message` says why when the core switched on its own, e.g. the saved workspace is gone; `error` when the new workspace's machines could not be read)
 
 ### Native terminal view

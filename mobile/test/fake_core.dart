@@ -809,6 +809,17 @@ class FakeCore implements Core {
     return mode = next;
   }
 
+  String accountTheme = 'automatic';
+
+  @override
+  Future<String> terminalTheme() async => accountTheme;
+
+  @override
+  Future<void> setTerminalTheme(String id) async {
+    calls.add('terminal.setTheme $id');
+    accountTheme = id;
+  }
+
   @override
   Future<VpnState> vpnStart() {
     calls.add('vpn.start');

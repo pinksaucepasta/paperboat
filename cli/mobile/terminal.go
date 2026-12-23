@@ -736,3 +736,31 @@ func reconnectError(err error) error {
 	}
 	return apiFailure("Paperboat could not reach the terminal", err)
 }
+
+// terminalTheme and terminalSetTheme read and change the account's default terminal theme (console Account page). A
+// phone's own choice stays in the app.
+func (c *Core) terminalTheme(arguments) (any, error) {
+	client, ctx, cancel, _, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	id, err := client.TerminalTheme(ctx)
+	if err != nil {
+		return nil, remoteFailure("Paperboat could not read your terminal theme", err)
+	}
+	return map[string]any{"id": id}, nil
+}
+
+func (c *Core) terminalSetTheme(a arguments) (any, error) {
+	client, ctx, cancel, _, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	id := a.str("id")
+	if err := client.SetTerminalTheme(ctx, id); err != nil {
+		return nil, remoteFailure("Paperboat could not save your terminal theme", err)
+	}
+	return map[string]any{"id": id}, nil
+}

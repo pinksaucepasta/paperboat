@@ -23,6 +23,7 @@ async function Terminal({ params }: Pick<PageProps<"/terminals/[id]">, "params">
     <Session
       reads={() => [
         { key: queryKeys.terminal(id), path: `terminal-sessions/${encodeURIComponent(id)}/sharing` },
+        { key: queryKeys.preferences, path: "me/preferences" }, // the terminal theme
         readGeneration,
       ]}
     >

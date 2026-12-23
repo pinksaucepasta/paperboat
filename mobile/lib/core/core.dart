@@ -195,6 +195,10 @@ abstract class Core {
   Future<TransferMode> transferMode();
   Future<TransferMode> setTransferMode(TransferMode mode);
 
+  /// The account's default terminal theme: a theme's id or 'automatic'.
+  Future<String> terminalTheme();
+  Future<void> setTerminalTheme(String id);
+
   Future<VpnState> vpnStart();
   Future<VpnState> vpnStop();
   Future<VpnState> vpnState();

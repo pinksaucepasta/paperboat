@@ -58,6 +58,9 @@ const (
 	// back or left. It is one number for everybody, and it wakes nobody: a machine reads it in the answer of its current
 	// wait, at most MaxWait later, so they do not all come at once.
 	TopicEdges = "edges"
+	// TopicPreferences moves when a preference of the account changes (users.preferences_generation). Only the app's
+	// account wait has it by name; an open console hears it with its machine list. No daemon hears it.
+	TopicPreferences = "preferences"
 )
 
 var topics = []string{TopicMachineAccess, TopicPeerNetwork, TopicPreviews, TopicTunnels, TopicConfig, TopicInventory, TopicMachineServices, TopicPrivateRoutes, TopicRecordingPolicy, TopicRecipe, TopicStoredFiles, TopicTeamInbox, TopicLANRequests, TopicEdges, TopicPresence}
@@ -446,7 +449,7 @@ func (h *Hub) Wait(ctx context.Context, machineID string, known map[string]int64
 
 // accountTopics are the topics a signed-in account (the phone app) may wait on: what its screens list. A topic that
 // only a host consumes (config, peer_network, recipe, recording_policy) is not offered.
-var accountTopics = []string{TopicInventory, TopicMachineServices, TopicMachineAccess, TopicPreviews, TopicPreviewRoutes, TopicPrivateRoutes, TopicTunnels, TopicStoredFiles, TopicTeamInbox, TopicPresence}
+var accountTopics = []string{TopicInventory, TopicMachineServices, TopicMachineAccess, TopicPreviews, TopicPreviewRoutes, TopicPrivateRoutes, TopicTunnels, TopicStoredFiles, TopicTeamInbox, TopicPresence, TopicPreferences}
 
 // ValidAccountTopic reports whether name is a topic an account may wait on (WaitAccount).
 func ValidAccountTopic(name string) bool { return slices.Contains(accountTopics, name) }
@@ -512,7 +515,7 @@ func (h *Hub) WaitAccount(ctx context.Context, account string, known map[string]
 
 // WaitInventory returns the generation of everything account sees in its machine list (its own machines and phones, its
 // teams' machines and those shared with it), as soon as it differs from known, or known after maxWait or while draining.
-// The generation is the account's inventory and update topics, which every change to a listed machine moves for each
+// The generation is the account's preferences and its inventory and update topics, which every change to a listed machine moves for each
 // account that sees it (or for its team), so the account's and its teams' keys are enough however many machines there
 // are, and nothing is read until one is notified.
 // session is the browser session that asks; past a cap it is ErrTooManyWaits.
@@ -539,7 +542,7 @@ func (h *Hub) WaitInventory(ctx context.Context, account, session, known string,
 	for {
 		var generation string
 		var teams []string
-		if err := h.pool.QueryRow(ctx, `SELECT coalesce(sum(generation),0)::text,ARRAY(`+teamKeys+` WHERE t.account_id=$1 AND t.active) FROM paperboat.account_topic_generations WHERE account_id=$1 AND topic IN ($2,$3)`, account, TopicInventory, TopicMachineUpdates).Scan(&generation, &teams); err != nil {
+		if err := h.pool.QueryRow(ctx, `SELECT (coalesce(sum(generation),0)+coalesce((SELECT preferences_generation FROM paperboat.users WHERE id=$1),0))::text,ARRAY(`+teamKeys+` WHERE t.account_id=$1 AND t.active) FROM paperboat.account_topic_generations WHERE account_id=$1 AND topic IN ($2,$3)`, account, TopicInventory, TopicMachineUpdates).Scan(&generation, &teams); err != nil {
 			return "", err
 		}
 		if generation != known {
@@ -581,7 +584,8 @@ func (h *Hub) changedAccount(ctx context.Context, account string, known map[stri
 	rows, err := h.pool.Query(ctx, `SELECT topic,sum(generation)::bigint FROM (
  SELECT topic,generation FROM paperboat.account_topic_generations WHERE account_id=$1 AND topic = ANY($2::text[])
  UNION ALL SELECT g.topic,g.generation FROM paperboat.machine_topic_generations g
-  JOIN paperboat.user_machines m ON m.id=g.machine_id WHERE `+personalMachine+` AND g.topic = ANY($2::text[])) g GROUP BY topic`, account, accountTopics)
+  JOIN paperboat.user_machines m ON m.id=g.machine_id WHERE `+personalMachine+` AND g.topic = ANY($2::text[])
+ UNION ALL SELECT $3,preferences_generation FROM paperboat.users WHERE id=$1) g GROUP BY topic`, account, accountTopics, TopicPreferences)
 	if err != nil {
 		return nil, err
 	}
@@ -600,8 +604,14 @@ func (h *Hub) changedAccount(ctx context.Context, account string, known map[stri
 	return changed, rows.Err()
 }
 
-// appPrefix starts the keys of the topics no daemon hears (publish_preview_routes, PublishMachineUpdate): "app:<account>"
-// and "app:team:<id>".
+// NotifyPreferences says that the account's preferences_generation moved, in the transaction that moves it.
+func NotifyPreferences(ctx context.Context, tx Execer, account string) error {
+	_, err := tx.Exec(ctx, `SELECT pg_notify($1,$2)`, channel, appKey(account))
+	return err
+}
+
+// appPrefix starts the keys of the topics no daemon hears (publish_preview_routes, PublishMachineUpdate,
+// NotifyPreferences): "app:<account>" and "app:team:<id>".
 const appPrefix = "app:"
 
 func appKey(account string) string { return appPrefix + account }
