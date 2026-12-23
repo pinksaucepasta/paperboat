@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 )
@@ -95,5 +96,21 @@ func writeWorkspaceDomainError(w http.ResponseWriter, r *http.Request, err error
 		writeWorkspaceError(w, r, err)
 	default:
 		writeError(w, r, http.StatusInternalServerError, "internal_error", "The domain request failed.", err)
+	}
+}
+
+// privateNameCheck answers a computer's machine guard, which holds no credential (GET /v1/private-names/{name}).
+func privateNameCheck(service *workspacedomain.Service, limiter *ratelimit.Limiter) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if ok, wait := limiter.Allow("private-name:" + limitedAddress(r)); !ok {
+			writeRateLimited(w, r, wait)
+			return
+		}
+		check, err := service.CheckPrivateName(r.Context(), r.PathValue("name"))
+		if err != nil {
+			writeError(w, r, http.StatusServiceUnavailable, "private_name_unavailable", "The name could not be checked. Try again.", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: check})
 	}
 }

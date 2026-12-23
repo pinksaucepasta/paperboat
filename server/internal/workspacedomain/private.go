@@ -1,9 +1,12 @@
 package workspacedomain
 
 import (
+	"context"
 	"fmt"
 	"slices"
+	"strings"
 
+	"github.com/miekg/dns"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
@@ -69,4 +72,34 @@ func privateReady(row dbsqlc.WorkspaceDomain, records []Record) bool {
 		}
 	}
 	return false
+}
+
+// NameCheck is what a computer's machine guard asks before it signs a certificate for a private name (cli/internal/machineguard).
+type NameCheck struct {
+	PrivateDomain    bool `json:"private_domain"`     // one label under a private domain verified here
+	PointsToComputer bool `json:"points_to_computer"` // public DNS answers it with PrivateAddress and nothing else
+}
+
+// CheckPrivateName looks up name in public DNS only when it is under a private domain verified here, so this is no open resolver.
+// A record of the name's own (www.<domain>) stands in for the wildcard and makes PointsToComputer false.
+func (s *Service) CheckPrivateName(ctx context.Context, name string) (NameCheck, error) {
+	label, domain, _ := strings.Cut(name, ".")
+	if !labelPattern.MatchString(label) || len(name) > 253 {
+		return NameCheck{}, nil
+	}
+	verified, err := s.db.Queries().VerifiedPrivateDomainExists(ctx, domain)
+	if err != nil || !verified {
+		return NameCheck{}, err
+	}
+	want := map[uint16][]string{dns.TypeA: {PrivateAddress}, dns.TypeAAAA: nil, dns.TypeCNAME: nil}
+	for qtype, values := range want {
+		got, err := s.lookup(ctx, name, qtype)
+		if err != nil {
+			return NameCheck{}, err
+		}
+		if !slices.Equal(got, values) {
+			return NameCheck{PrivateDomain: true}, nil
+		}
+	}
+	return NameCheck{PrivateDomain: true, PointsToComputer: true}, nil
 }

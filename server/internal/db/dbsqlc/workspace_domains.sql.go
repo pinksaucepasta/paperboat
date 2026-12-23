@@ -802,3 +802,14 @@ func (q *Queries) StoreWorkspaceDomainCertificate(ctx context.Context, arg Store
 	}
 	return result.RowsAffected(), nil
 }
+
+const verifiedPrivateDomainExists = `-- name: VerifiedPrivateDomainExists :one
+SELECT EXISTS (SELECT 1 FROM workspace_domains WHERE hostname = $1 AND purpose = 'private' AND verified_at IS NOT NULL)
+`
+
+func (q *Queries) VerifiedPrivateDomainExists(ctx context.Context, hostname string) (bool, error) {
+	row := q.db.QueryRow(ctx, verifiedPrivateDomainExists, hostname)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}

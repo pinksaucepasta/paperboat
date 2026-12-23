@@ -37,6 +37,9 @@ LIMIT 1;
 -- name: GetPrivateWorkspaceDomain :one
 SELECT * FROM workspace_domains WHERE challenge_reference = sqlc.arg(challenge_reference) AND purpose = 'private';
 
+-- name: VerifiedPrivateDomainExists :one
+SELECT EXISTS (SELECT 1 FROM workspace_domains WHERE hostname = sqlc.arg(hostname) AND purpose = 'private' AND verified_at IS NOT NULL);
+
 -- name: DeleteWorkspaceDomain :execrows
 DELETE FROM workspace_domains WHERE id = sqlc.arg(id);
 

@@ -27947,6 +27947,79 @@
         "operationId": "get_v1_client_configuration"
       }
     },
+    "/v1/private-names/{name}": {
+      "get": {
+        "summary": "Check a private name for a computer",
+        "description": "A computer's machine guard asks before it serves https for a name under a workspace's private domain. A name that is not one label under a private domain verified here is not looked up.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 253
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the name is.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "private_domain",
+                        "points_to_computer"
+                      ],
+                      "properties": {
+                        "private_domain": {
+                          "type": "boolean",
+                          "description": "The name is one label under a private domain verified here."
+                        },
+                        "points_to_computer": {
+                          "type": "boolean",
+                          "description": "Public DNS answers the name with the computer's own address and nothing else."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many checks from this network; rate_limited.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The name could not be looked up; private_name_unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "get_v1_private_names_name"
+      }
+    },
     "/tuf/{path...}": {
       "get": {
         "summary": "Download signed Paperboat TUF repository content",

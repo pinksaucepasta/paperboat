@@ -348,6 +348,8 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("GET /v1/publications", tunnelRead(requireScope("previews:read", requireWorkspaceSelection(opts.Workspaces, publicationList(opts.Tunnels, opts.PreviewLeases)))))
 			}
 			if opts.Domains != nil {
+				limits := opts.Config.RateLimits
+				mux.HandleFunc("GET /v1/private-names/{name}", privateNameCheck(opts.Domains, ratelimit.New(limits.PrivateNamesPerMinute, limits.PrivateNamesBurst, limits.MaxClients)))
 				// Workspace domains: tunnel and preview hostnames live under them, so reads need both read scopes.
 				domainRead := func(action string) http.Handler {
 					return tunnelRead(requireScope("previews:read", requireWorkspaceSelection(opts.Workspaces, workspaceDomainHandler(opts.Domains, action))))

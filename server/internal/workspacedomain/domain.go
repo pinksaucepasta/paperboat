@@ -59,10 +59,12 @@ type Service struct {
 	db  *db.DB
 	cfg Config
 	now func() time.Time
+	// lookup answers CheckPrivateName; tests replace it.
+	lookup DNSLookup
 }
 
 func New(database *db.DB, cfg Config) *Service {
-	return &Service{db: database, cfg: cfg, now: func() time.Time { return time.Now().UTC() }}
+	return &Service{db: database, cfg: cfg, now: func() time.Time { return time.Now().UTC() }, lookup: SystemDNS}
 }
 
 // Record is one DNS record the user adds at their provider.

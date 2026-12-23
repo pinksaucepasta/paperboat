@@ -142,6 +142,36 @@ func TestPrivateDomainLifecycleOnPostgres(t *testing.T) {
 	}
 	broken = false
 
+	// What a computer's machine guard is told: only names one label under a verified private domain are looked up.
+	asked := 0
+	service.lookup = func(_ context.Context, name string, qtype uint16) ([]string, error) {
+		asked++
+		if broken {
+			return nil, errors.New("resolver unavailable")
+		}
+		if qtype == dns.TypeA {
+			if strings.HasPrefix(name, "www.") {
+				return []string{"192.0.2.7"}, nil
+			}
+			return []string{PrivateAddress}, nil
+		}
+		return nil, nil
+	}
+	for name, want := range map[string]NameCheck{"laptop." + host: {true, true}, "www." + host: {PrivateDomain: true}, host: {}, "3000.laptop." + host: {}, "laptop.example.com": {}, "*." + host: {}, "": {}} {
+		before := asked
+		if got, err := service.CheckPrivateName(ctx, name); err != nil || got != want {
+			t.Errorf("CheckPrivateName(%q) = %+v, %v; want %+v", name, got, err, want)
+		}
+		if !want.PrivateDomain && asked != before {
+			t.Errorf("%q was looked up", name)
+		}
+	}
+	broken = true
+	if _, err := service.CheckPrivateName(ctx, "laptop."+host); err == nil {
+		t.Error("a resolver failure was reported as an answer")
+	}
+	broken = false
+
 	// Never public: no certificate order, no tunnel or preview name, no change of purpose.
 	if len(issuer.names) != 0 {
 		t.Fatalf("a public certificate was ordered for %v", issuer.names)
@@ -174,6 +204,9 @@ func TestPrivateDomainLifecycleOnPostgres(t *testing.T) {
 	}
 	must(exec(`UPDATE paperboat.workspace_domains SET verification_attempts=7,dns_next_check_at=now()-interval '1 minute' WHERE id=$1`, view.ID))
 	must(worker.Run(ctx, 500))
+	if got, err := service.CheckPrivateName(ctx, "laptop."+host); err != nil || got.PrivateDomain {
+		t.Fatalf("a domain that failed for good = %+v, %v", got, err)
+	}
 	if domain, _ := check(); domain != "" { // Check starts over: still unproven, so still not given out
 		t.Fatalf("still given out after the check failed for good: %q", domain)
 	}
