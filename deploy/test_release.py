@@ -1,4 +1,5 @@
 import json, os, tempfile, threading, unittest
+from unittest.mock import patch
 from types import SimpleNamespace
 
 import release
@@ -11,7 +12,7 @@ class Fake:
 
     def __init__(self, red="", code=1):
         self.calls, self.red, self.code, self.now = [], red, code, 1_000_000
-        self.server_env, self.stdins, self.backup_age = "", [], 3600
+        self.server_env, self.stdins, self.reports, self.backup_age = "", [], [], 3600
         self.serving = "paperboat-server:old"
         # pbh's upgrade waits for one round of checks (so they run beside it); held: it also waits for --abort
         self.checked, self.aborted, self.held = threading.Event(), threading.Event(), False
@@ -71,7 +72,8 @@ def run(fake, **cfg):
         r = release.Release({**CFG, "state_dir": d, **cfg},
                             SimpleNamespace(commit=COMMIT, server_image="srv:new", relay_image="relay:new", edge_image="edge:new"),
                             fake.sh, fake.local, wall=fake.wall, sleep=fake.sleep, say=out.append, require_main=lambda c: None)
-        code = r.run()
+        with patch.object(release.host_report, "report_deploy", lambda cfg, *outcome: fake.reports.append(outcome)):
+            code = r.run()
         return code, r.state, "\n".join(out)
 
 
@@ -84,6 +86,7 @@ class ReleaseTest(unittest.TestCase):
         fake = Fake()
         code, state, _ = run(fake)
         self.assertEqual(code, 0)
+        self.assertEqual(fake.reports, [("kept", f"release {COMMIT[:12]}")])
         self.assertEqual(list(state["steps"]), list(release.STEPS))
         order = [index(fake, f) for f in ("pgbr check", "pgbr --log-level-console=error info --output=json", "migration_check.py", "direct-checks",
                                           "docker pull -q srv:new", "update --server-image srv:new", "install --relay-image relay:new",
@@ -181,6 +184,8 @@ class ReleaseTest(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertEqual(list(state["steps"])[-1], step)
                 self.assertTrue(state["steps"][step].endswith("rolled back"), state["steps"][step])
+                self.assertEqual([r[:2] for r in fake.reports], [("rolled_back", f"release {COMMIT[:12]}")])
+                self.assertRegex(fake.reports[0][2], rf"^the step {step} failed \(exit 1\); the output is in the terminal it ran in$")
                 self.assertEqual(any("update --abort" in s for _, s in fake.calls), upgraded)
                 later = release.STEPS[release.STEPS.index(step) + 1:]
                 self.assertFalse(set(later) & set(state["steps"]))
@@ -245,6 +250,7 @@ class ReleaseTest(unittest.TestCase):
         fake.serving = "srv:new"  # pbh's promote moved the serving image before it failed
         code, state, said = run(fake)
         self.assertEqual(code, 2)
+        self.assertEqual([r[0] for r in fake.reports], ["not_rolled_back"])
         self.assertTrue(state["steps"]["server"].startswith("stopped"))
         self.assertFalse(any("update --abort" in s for _, s in fake.calls))
         self.assertNotIn("point-in-time restore", said)
@@ -253,6 +259,7 @@ class ReleaseTest(unittest.TestCase):
         fake = Fake(red="update --server-image", code=4)  # the serving container may still show the old image
         code, state, said = run(fake)
         self.assertEqual(code, 2)
+        self.assertEqual([r[0] for r in fake.reports], ["not_rolled_back"])
         self.assertTrue(state["steps"]["server"].startswith("stopped"))
         self.assertFalse(any("update --abort" in s for _, s in fake.calls))
 

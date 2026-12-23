@@ -339,7 +339,6 @@ class Recording(unittest.TestCase):
         self.assertEqual((status["red"], status["browser_red"]), (False, True))
         self.assertEqual(status["last"]["group"], "access")
         self.assertEqual(status["updated"], "2026-11-30T05:00:00Z")
-        self.assertTrue(canary.health_payload(status)["red"])  # the admin panel still shows it
 
     def test_an_access_run_does_not_retire_a_browser_failure_and_the_reverse(self):
         status, _ = canary.advance({}, run("browser", [BAD]))
@@ -362,7 +361,7 @@ class Recording(unittest.TestCase):
         self.assertEqual(status["browser_last"]["steps"], [BAD])
 
     def test_its_history_is_its_own(self):
-        with tempfile.TemporaryDirectory() as d, patch.object(canary, "STATE", Path(d)), patch.object(canary, "push_health"):
+        with tempfile.TemporaryDirectory() as d, patch.object(canary, "STATE", Path(d)):
             canary.record(run("browser", [BAD]), lambda message: None)
             self.assertTrue((Path(d) / "browser-history.jsonl").exists())
             self.assertFalse((Path(d) / "history.jsonl").exists())
