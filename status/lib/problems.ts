@@ -213,7 +213,9 @@ export function findings(w: World): Finding[] {
   seen("errors", "Error tracking", "Errors. It does not answer.", SILENT.errors)
   const deploy = at<DeployState>("deploy")
   if (deploy.result && deploy.result !== "kept") out.push({ key: "deploy", source: "deploy", title: DEPLOYS[deploy.result][0], detail: `Release. ${deploy.what ?? ""}. ${DEPLOYS[deploy.result][1]}${deploy.reason ? ` Cause: ${deploy.reason}` : ""}`, since: deploy.at, ...RULES.deploy })
-  for (const [name, r] of Object.entries(at<RefusedState>("refused"))) if (w.now - r.at <= REFUSED_FOR) out.push({ key: `refused:${name}`, source: "refused", title: `Reports from ${name} are refused`, detail: `Reports. ${r.why}.`, ...RULES.refused, ...(r.known ? {} : { level: "later" as const }) })
+  // A stranger can sign badly under a known name: while that machine is still heard, it is not our reporter that is refused.
+  const heard = (name: string) => name in HOSTS && w.now - (w.sources.get(name)?.seen ?? 0) <= SILENT.machine
+  for (const [name, r] of Object.entries(at<RefusedState>("refused"))) if (w.now - r.at <= REFUSED_FOR) out.push({ key: `refused:${name}`, source: "refused", title: `Reports from ${name} are refused`, detail: `Reports. ${r.why}.`, ...RULES.refused, ...(r.known && !heard(name) ? {} : { level: "later" as const }) })
   const drill = at<DrillState>("drill")
   if ((drill.until ?? 0) > w.now) for (const [i, p] of (drill.problems ?? []).entries()) out.push({ key: `drill:${i}`, source: "drill", title: p.title, detail: p.detail, level: p.level, after: 0 })
   return out

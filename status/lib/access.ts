@@ -43,7 +43,7 @@ const row = (color: string, title: string, note: string, right: string) => `<li>
 
 /** The same list as the admin panel's Problems page, in one file with no script: it must open when everything else is down. */
 export function problemsPage(v: ProblemsView): Response {
-  const mute = (p: Problem) => `<form method="post"><input type="hidden" name="seq" value="${p.seq}"><input type="hidden" name="muted" value="${p.muted ? 0 : 1}"><button>${p.muted ? "Mail again" : "Mute"}</button></form>`
+  const mute = (p: Problem) => `<form method="post"><input type="hidden" name="seq" value="${p.seq}"><input type="hidden" name="muted" value="${p.muted ? 0 : 1}"><button>${p.muted ? "Mail again" : "Stop mails"}</button></form>`
   const name = (p: Problem) => (p.link ? `<a href="${esc(p.link)}">${esc(p.title)}</a>` : esc(p.title))
   const late = v.now - v.at > 180_000 ? `<p class="late">Last checked ${ago(v.now - v.at)} ago. This list may be old.</p>` : ""
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta http-equiv="refresh" content="60"><title>Problems - Paperboat</title><style>

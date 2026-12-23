@@ -69,6 +69,11 @@ test("GitHub, errors, deploys, probe lines, refused reporters and the server's o
   } })), ["later count:stuck_operations", "today probe:box:exec", "today tests", "later issue:7", "today error:1", "later error:2", "later error:3", "today deploy", "today refused:db", "later refused:zz"])
 })
 
+test("a bad signature under the name of a machine we still hear is a stranger's: never a mail", () => {
+  const refused = [NOW, { db: { why: "bad signature", at: NOW, known: true } }] as [number, object]
+  assert.deepEqual(keys(world({ sources: { db: host({}), refused } })), ["later refused:db"])
+})
+
 test("a finding is shown once it has lasted; what goes away before that never was a problem; a quiet source keeps its problems", () => {
   const w = world({ sources: { db: host({ disks: { "/": 95 } }) } })
   let step = advance([], findings(w), w)
