@@ -40,11 +40,7 @@ const csp = [
 ].join("; ")
 
 const nextConfig: NextConfig = {
-  env: {
-    NEXT_PUBLIC_SENTRY_RELEASE: release ?? "",
-    // Few operators, so more of their page loads are traced than of the console's (packages/ui/lib/sentry-options.ts).
-    NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE: process.env.NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE ?? "0.1",
-  },
+  env: { NEXT_PUBLIC_SENTRY_RELEASE: release ?? "" },
   // The workspace: packages/ui and the root node_modules are outside this folder.
   turbopack: { root: join(import.meta.dirname, "..") },
   // Only for tools/admin-prod.sh, which uploads the maps to GlitchTip and deletes them before the host gets them.

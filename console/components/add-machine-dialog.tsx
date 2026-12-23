@@ -26,8 +26,7 @@ import {
   type Shell,
 } from "@/lib/enrollment"
 import { awaitPresence } from "@/lib/presence"
-import { CopyIcons, useCopy } from "@/components/copy-button"
-import { cn } from "@/lib/utils"
+import { CommandBlock } from "@/components/command-block"
 import { PickMachine } from "@/components/share-machine-dialog"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
