@@ -48,6 +48,9 @@ const chrome = await chromium.launch({ channel: "chrome", args: ["--ignore-certi
 const scenarios: [string, number, number][] = [["same network", 0, 0], ["edge abroad, 300 ms, 100 Mbit/s", 75, 100], ["edge abroad, 300 ms, no rate limit", 75, 0]]
 for (const [name, delay, mbit] of scenarios) {
   await line(delay, mbit)
+  // The machine's connection was made before the delay. Its streams' windows grow by a round trip yamux measures every
+  // 30 s, so without this wait the first files would show a window that a real connection never has.
+  if (delay) await Bun.sleep(32_000)
   const page = await (await chrome.newContext({ ignoreHTTPSErrors: true })).newPage()
   page.on("console", (message: { text(): string }) => console.log(`page: ${message.text()}`))
   await page.goto(`http://127.0.0.1:${pages.port}/?control=${control}`)

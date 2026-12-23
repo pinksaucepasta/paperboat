@@ -19,9 +19,9 @@ const (
 
 // uploadPace decides how many bytes of an upload are on the way, once a round trip. While no queue shows, the window
 // doubles; from then on it is what the machine received in the last round trip, for the line's own delay plus
-// uploadQueueTarget. The edge's own congestion control finds the second leg's rate only while it is given more than
-// that leg carries, and smears each larger window over a part of the round trip meanwhile, so on a long line half of it
-// more is not a queue yet.
+// uploadQueueTarget. What lies behind the first leg (the edge's congestion control, the stream's window) opens only
+// while it is given more than it carries, and delays each larger window by a part of the round trip meanwhile, so on a
+// long line half of it more is not a queue yet.
 // Prior art: slow start; BBR's window from the delivered rate and its timed probe of the base delay; FAST TCP's target
 // for the queue, here in time.
 type uploadPace struct {

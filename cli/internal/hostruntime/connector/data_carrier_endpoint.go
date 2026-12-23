@@ -195,9 +195,9 @@ var (
 
 // The edge opens every stream of a carrier, so the incoming-stream credit here is the carrier's stream
 // count (the edge grants its side the same: streams + queue + 1); 16 let only 16 be open at once.
-// The receive windows are what the edge may send before it hears from this machine. quic-go's own start (512 KiB a
-// stream, 768 KiB in all) makes the first megabytes of an upload wait whole round trips on a long line, and its
-// maximum (6 MiB) is 40 MB/s at 150 ms.
+// The receive windows are what the edge may send before it hears from this machine. The whole carrier is one QUIC
+// stream (yamux over CONNECT), so quic-go's own start (512 KiB a stream) and maximum (6 MiB) would be shared by
+// everything the machine receives; yamux bounds each stream inside it.
 func defaultQUICConfig() *quic.Config {
 	return &quic.Config{
 		MaxIdleTimeout: quicMaxIdleTimeout, KeepAlivePeriod: quicKeepAlivePeriod,
