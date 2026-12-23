@@ -2677,7 +2677,7 @@ the peer-network delta work (contract v3) it extends.
    be replayed, and accepts a snapshot under a higher epoch. Restoring a database backup bumps the epoch
    (the pgBackRest restore path: `paperboat-backup restore`, deploy/pgbackrest/README.md "Restore"); test: restore, refresh, daemon recovers. Built
    (2026-12-15): the pair is one integer, the epoch its high bits (seconds since 2026-01-01 × 2^20), so every existing
-   compare (daemon, relay fence, regional candidates, managed-SSH CA set pin) already orders it; the issuer epoch SQL in deploy/pgbackrest/backup.sh
+   compare (daemon, relay fence, regional candidates, managed-SSH CA set pin) already orders it; the issuer epoch SQL in helper/internal/database/backup.sh
    lifts config_generation, the CA set version and the virtual address sequence to the current epoch
    (TestRestoreRaisesIssuerEpochOnPostgres). Relay grants follow the same rule: the
    relay keeps its last grant while unreachable and drops it on revocation.
