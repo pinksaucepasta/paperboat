@@ -52,6 +52,7 @@ type API interface {
 	CreateTunnel(context.Context, previewtunnelapi.RequestContext, CreateTunnelRequest) (MutationResult, error)
 	MakePreviewPermanent(ctx context.Context, request previewtunnelapi.RequestContext, previewID, name string, input MutationInput) (MutationResult, error)
 	ListTunnels(context.Context, previewtunnelapi.RequestContext, string, int) (TunnelPage, error)
+	CursorAfter(ctx context.Context, request previewtunnelapi.RequestContext, createdAt time.Time, id string) (string, error)
 	GetTunnel(context.Context, previewtunnelapi.RequestContext, string) (TunnelView, error)
 	PatchTunnel(context.Context, previewtunnelapi.RequestContext, string, PatchTunnelRequest) (MutationResult, error)
 	CheckSubdomain(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID, label string) (SubdomainCheck, error)
@@ -311,6 +312,12 @@ func (s *Service) ListTunnels(ctx context.Context, request previewtunnelapi.Requ
 	return page, nil
 }
 
+// CursorAfter is the ListTunnels cursor of what comes after (createdAt, id) under ctx's workspace and filters. The
+// position need not be a tunnel: the list of tunnels and previews passes a preview's (httpapi publicationList).
+func (s *Service) CursorAfter(ctx context.Context, request previewtunnelapi.RequestContext, createdAt time.Time, id string) (string, error) {
+	return s.cursors.Encode(workspaceCursorPrincipal(ctx, request.Actor.AccountID), ListPosition{CreatedAt: createdAt, ID: id})
+}
+
 func (s *Service) GetTunnel(ctx context.Context, request previewtunnelapi.RequestContext, tunnelID string) (TunnelView, error) {
 	if err := s.authorize(request, false, "read"); err != nil {
 		return TunnelView{}, err
@@ -331,8 +338,8 @@ func (s *Service) GetTunnel(ctx context.Context, request previewtunnelapi.Reques
 	return views[0], nil
 }
 
-// addViewFacts sets, on the views, AddressChange (tunnels that are moving to a new address or whose last move failed)
-// and EffectiveAccess with UpgradeURL: a public tunnel with an HTTP route on the Free plan is signin_required_free
+// addViewFacts sets, on the views, Target and RouteCount, AddressChange (tunnels that are moving to a new address or
+// whose last move failed) and EffectiveAccess with UpgradeURL: a public tunnel with an HTTP route on the Free plan is signin_required_free
 // (paperboat.workspace_navigation_gated, the edge snapshot's own test).
 // A page can hold tunnels of several owners (a team's, one shared with the viewer): each owner's are asked for together.
 //
@@ -342,7 +349,7 @@ func (s *Service) addViewFacts(ctx context.Context, viewer string, views []Tunne
 	for i := range views {
 		byOwner[views[i].AccountID] = append(byOwner[views[i].AccountID], views[i].ID)
 	}
-	changes, gated, attached := map[string]tunnelshared.AddressChange{}, map[string]bool{}, map[string][]string{}
+	changes, gated, attached, targets := map[string]tunnelshared.AddressChange{}, map[string]bool{}, map[string][]string{}, map[string]RouteTarget{}
 	for owner, ids := range byOwner {
 		found, err := s.repository.ViewFacts(ctx, owner, ids)
 		if err != nil {
@@ -351,6 +358,7 @@ func (s *Service) addViewFacts(ctx context.Context, viewer string, views []Tunne
 		maps.Copy(changes, found.AddressChanges)
 		maps.Copy(gated, found.NavigationGated)
 		maps.Copy(attached, found.AttachedTeams)
+		maps.Copy(targets, found.Targets)
 	}
 	for i := range views {
 		views[i].EffectiveAccess, views[i].UpgradeURL = views[i].AccessMode, ""
@@ -359,6 +367,9 @@ func (s *Service) addViewFacts(ctx context.Context, viewer string, views []Tunne
 		}
 		if change, ok := changes[views[i].ID]; ok {
 			views[i].AddressChange = &change
+		}
+		if found, ok := targets[views[i].ID]; ok {
+			views[i].Target, views[i].RouteCount = &found.Target, found.Routes
 		}
 		if views[i].AccountID == viewer {
 			views[i].AttachedTeamIDs = attached[views[i].ID]

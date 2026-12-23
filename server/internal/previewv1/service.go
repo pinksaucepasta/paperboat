@@ -698,6 +698,12 @@ func (s *Service) List(ctx context.Context, request previewtunnelapi.RequestCont
 	return page, nil
 }
 
+// CursorAfter is the List cursor of what comes after (createdAt, id) under ctx's workspace and filters. The position
+// need not be a preview: the list of tunnels and previews passes a tunnel's (httpapi publicationList).
+func (s *Service) CursorAfter(ctx context.Context, request previewtunnelapi.RequestContext, createdAt time.Time, id string) (string, error) {
+	return s.cursors.Encode(previewCursor{AccountID: workspaceCursorPrincipal(ctx, request.Actor.AccountID), CreatedAt: createdAt.UTC(), ID: id})
+}
+
 func (s *Service) Renew(ctx context.Context, request previewtunnelapi.RequestContext, previewID string, mutation MutationRequest) (RenewResult, error) {
 	if err := s.authorize(request, "write"); err != nil {
 		return RenewResult{}, err

@@ -40,6 +40,16 @@ type Tunnel struct {
 	UpgradeURL      string `json:"upgrade_url,omitempty"`
 	// AttachedTeamIDs are the teams its owner attached it to. Read responses only, and only to the owner.
 	AttachedTeamIDs []string `json:"attached_team_ids,omitempty"`
+	// Target is where the tunnel's first route leads on its machine; RouteCount is how many routes it has. Read and list
+	// responses only, absent for a tunnel without routes.
+	Target     *Target `json:"target,omitempty"`
+	RouteCount int     `json:"route_count,omitempty"`
+}
+
+// Target is a service on a machine: "http" and "127.0.0.1:3000".
+type Target struct {
+	Scheme  string `json:"scheme"`
+	Address string `json:"address"`
 }
 
 // EffectiveAccessSignInFree is a public preview or HTTP tunnel on the Free plan: browser page loads sign in first.

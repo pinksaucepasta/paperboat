@@ -5293,6 +5293,32 @@
             "type": "string",
             "format": "uri",
             "description": "Console Billing page that makes it fully public. Only with effective_access signin_required_free."
+          },
+          "target": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "scheme",
+              "address"
+            ],
+            "description": "Where the tunnel's first route leads on its machine. On read and list responses; absent without routes.",
+            "properties": {
+              "scheme": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
+              },
+              "address": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              }
+            }
+          },
+          "route_count": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How many routes the tunnel has. On read and list responses; absent without routes."
           }
         },
         "allOf": [
@@ -5386,6 +5412,75 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/TunnelPage"
+          }
+        }
+      },
+      "PublicationPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "total",
+          "counts"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/Tunnel"
+                },
+                {
+                  "$ref": "#/components/schemas/PreviewLease"
+                }
+              ]
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "minLength": 1
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Every row the cursor pages through with these filters."
+          },
+          "counts": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "live",
+              "paused",
+              "ended"
+            ],
+            "description": "How many rows each state has under the other filters (workspace, kind, q, owner, machine_id).",
+            "properties": {
+              "live": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "paused": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "ended": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      },
+      "PublicationPageResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PublicationPage"
           }
         }
       },
@@ -31080,6 +31175,121 @@
           }
         },
         "operationId": "post_v1_tunnels"
+      }
+    },
+    "/v1/publications": {
+      "get": {
+        "summary": "List tunnels and previews together",
+        "description": "One list of the workspace's durable tunnels and temporary previews: what is live first, newest first within that. Its rows are those of GET /v1/tunnels and GET /v1/previews, authorized exactly as they are.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "tunnels:read",
+          "previews:read"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/EventCursor"
+          },
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "name": "workspace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 63
+            },
+            "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 160
+            },
+            "description": "Search text, at most 160 UTF-8 bytes; NUL is rejected."
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "live",
+                "paused",
+                "ended"
+              ]
+            },
+            "description": "live: active tunnels and live previews. paused: paused tunnels. ended: ended previews and tunnels past their time limit. Without state, everything but ended previews, what is live first."
+          },
+          {
+            "name": "owner",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Exact owner identifier, at most 128 UTF-8 bytes; whitespace and NUL are rejected."
+          },
+          {
+            "name": "machine_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Only what this machine serves (exact machine id), at most 128 UTF-8 bytes; whitespace and NUL are rejected. Part of the cursor's filters."
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "tunnel",
+                "preview"
+              ]
+            },
+            "description": "Only tunnels, or only previews."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page of tunnels and previews.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationPageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "get_v1_publications"
       }
     },
     "/v1/machines/{machine_id}/tunnels": {

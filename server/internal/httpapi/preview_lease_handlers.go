@@ -28,6 +28,7 @@ type PreviewLeaseAPI interface {
 	Create(context.Context, previewtunnelapi.RequestContext, previewv1.CreateRequest) (previewv1.CreateResult, error)
 	Get(context.Context, previewtunnelapi.RequestContext, string) (previewv1.PreviewResult, error)
 	List(context.Context, previewtunnelapi.RequestContext, string, int) (previewv1.PreviewPage, error)
+	CursorAfter(ctx context.Context, request previewtunnelapi.RequestContext, createdAt time.Time, id string) (string, error)
 	Renew(context.Context, previewtunnelapi.RequestContext, string, previewv1.MutationRequest) (previewv1.RenewResult, error)
 	SetAccess(ctx context.Context, request previewtunnelapi.RequestContext, previewID, accessMode string) (previewv1.PreviewResult, error)
 	Stop(context.Context, previewtunnelapi.RequestContext, string, previewv1.MutationRequest) (previewv1.StopResult, error)

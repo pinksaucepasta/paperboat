@@ -373,30 +373,36 @@ WHERE tr.tunnel_id=$1 AND tr.protocol='http' AND tr.match_type='managed' AND tr.
 // NavigationGated is the public tunnels with an HTTP route whose browser page loads must sign in on the Free plan
 // (paperboat.workspace_navigation_gated, the same test the edge snapshot uses).
 //
-// AttachedTeams is the teams the owner attached each tunnel to.
+// AttachedTeams is the teams the owner attached each tunnel to. Targets is each tunnel's first route's origin.
 func (r *SQLRepository) ViewFacts(ctx context.Context, accountID string, tunnelIDs []string) (ViewFacts, error) {
-	facts := ViewFacts{AddressChanges: map[string]tunnelshared.AddressChange{}, NavigationGated: map[string]bool{}, AttachedTeams: map[string][]string{}}
+	facts := ViewFacts{AddressChanges: map[string]tunnelshared.AddressChange{}, NavigationGated: map[string]bool{}, AttachedTeams: map[string][]string{}, Targets: map[string]RouteTarget{}}
 	if len(tunnelIDs) == 0 {
 		return facts, nil
 	}
-	rows, err := r.db.Pool().Query(ctx, `SELECT h.tunnel_id,'moving',h.hostname,'',h.created_at
+	rows, err := r.db.Pool().Query(ctx, `SELECT h.tunnel_id,'moving',h.hostname,'',h.created_at,0
 FROM paperboat.tunnel_address_holds h JOIN paperboat.tunnels t ON t.id=h.tunnel_id
 WHERE t.account_id=$1 AND h.tunnel_id=ANY($2::text[]) AND h.kind='incoming'
 UNION ALL
-SELECT o.resource_id,'failed',coalesce(o.result_reference,''),o.error_code,o.completed_at
+SELECT o.resource_id,'failed',coalesce(o.result_reference,''),o.error_code,o.completed_at,0
 FROM (SELECT DISTINCT ON (resource_id) resource_id,state,error_code,result_reference,completed_at FROM paperboat.operations
  WHERE account_id=$1 AND resource_kind='tunnel' AND resource_id=ANY($2::text[]) AND operation_type='tunnel.patch'
  ORDER BY resource_id,created_at DESC,id DESC) o
 WHERE o.state='failed' AND o.error_code IN ('tunnel_address_not_ready','subdomain_taken','address_blocked','tunnel_paused','tunnel_deleted')
 UNION ALL
-SELECT t.id,'gated','','',NULL::timestamptz FROM paperboat.tunnels t
+SELECT t.id,'gated','','',NULL::timestamptz,0 FROM paperboat.tunnels t
 WHERE t.account_id=$1 AND t.id=ANY($2::text[]) AND t.access_mode='public'
  AND EXISTS(SELECT 1 FROM paperboat.tunnel_routes r WHERE r.tunnel_id=t.id AND r.protocol='http')
  AND paperboat.workspace_navigation_gated('tunnel',t.id,t.account_id,t.owner_team_id)
 UNION ALL
-SELECT b.resource_id,'attached',b.team_id,'',NULL::timestamptz FROM paperboat.team_resource_bindings b
+SELECT b.resource_id,'attached',b.team_id,'',NULL::timestamptz,0 FROM paperboat.team_resource_bindings b
 JOIN paperboat.teams t ON t.team_id=b.team_id AND t.deleted_at IS NULL
-WHERE b.resource_kind='tunnel' AND b.resource_id=ANY($2::text[]) AND b.owner_account=$1 AND b.active`, accountID, tunnelIDs)
+WHERE b.resource_kind='tunnel' AND b.resource_id=ANY($2::text[]) AND b.owner_account=$1 AND b.active
+UNION ALL
+SELECT * FROM (SELECT DISTINCT ON (r.tunnel_id) r.tunnel_id,'target',r.origin_address,r.origin_scheme,NULL::timestamptz,
+  (count(*) OVER (PARTITION BY r.tunnel_id))::int
+ FROM paperboat.tunnel_routes r JOIN paperboat.tunnels t ON t.id=r.tunnel_id
+ WHERE t.account_id=$1 AND r.tunnel_id=ANY($2::text[]) AND r.deleted_at IS NULL
+ ORDER BY r.tunnel_id,r.created_at,r.id) routes`, accountID, tunnelIDs)
 	if err != nil {
 		return ViewFacts{}, translate(err)
 	}
@@ -405,8 +411,13 @@ WHERE b.resource_kind='tunnel' AND b.resource_id=ANY($2::text[]) AND b.owner_acc
 		var id string
 		var change tunnelshared.AddressChange
 		var at *time.Time
-		if err := rows.Scan(&id, &change.State, &change.Hostname, &change.ReasonCode, &at); err != nil {
+		var routes int
+		if err := rows.Scan(&id, &change.State, &change.Hostname, &change.ReasonCode, &at, &routes); err != nil {
 			return ViewFacts{}, translate(err)
+		}
+		if change.State == "target" {
+			facts.Targets[id] = RouteTarget{Target: tunnelshared.Target{Scheme: change.ReasonCode, Address: change.Hostname}, Routes: routes}
+			continue
 		}
 		if change.State == "gated" {
 			facts.NavigationGated[id] = true

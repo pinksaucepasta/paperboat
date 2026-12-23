@@ -343,6 +343,9 @@ func NewRouter(opts Options) http.Handler {
 			}
 			mux.Handle("POST /v1/previews/{preview_id}/make-permanent", tunnelWrite(requireScope("previews:write", previewMakePermanent(opts.Tunnels))))
 			mux.Handle("GET /v1/tunnels", tunnelRead(requireWorkspaceSelection(opts.Workspaces, tunnelList(opts.Tunnels))))
+			if opts.PreviewLeases != nil {
+				mux.Handle("GET /v1/publications", tunnelRead(requireScope("previews:read", requireWorkspaceSelection(opts.Workspaces, publicationList(opts.Tunnels, opts.PreviewLeases)))))
+			}
 			if opts.Domains != nil {
 				// Workspace domains: tunnel and preview hostnames live under them, so reads need both read scopes.
 				domainRead := func(action string) http.Handler {

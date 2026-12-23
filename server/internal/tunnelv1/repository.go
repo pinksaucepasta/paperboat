@@ -59,6 +59,13 @@ type ViewFacts struct {
 	NavigationGated map[string]bool
 	// AttachedTeams is the teams the owner attached each tunnel to.
 	AttachedTeams map[string][]string
+	Targets       map[string]RouteTarget
+}
+
+// RouteTarget is where a tunnel's first route leads on its machine, and how many routes the tunnel has.
+type RouteTarget struct {
+	Target tunnelshared.Target
+	Routes int
 }
 
 // TunnelRepository is the narrow persistence boundary used by the lifecycle
@@ -76,7 +83,7 @@ type TunnelRepository interface {
 	// endpoint, not the masked one a self-hosted workspace shows) and whether it could take it.
 	CheckAddress(ctx context.Context, accountID, tunnelID, label string) (AddressCheck, error)
 	SettleAddressMoves(ctx context.Context, input AddressSettleRecord) error
-	// ViewFacts returns, per tunnel id of the account, the address change, whether the Free plan's browser gate applies, and the teams it is attached to.
+	// ViewFacts returns, per tunnel id of the account, the address change, whether the Free plan's browser gate applies, the teams it is attached to and where it leads.
 	ViewFacts(ctx context.Context, accountID string, tunnelIDs []string) (ViewFacts, error)
 	PreviewSource(ctx context.Context, actor, previewID string) (PreviewSource, error)
 	SettlePreviewHandovers(ctx context.Context, now time.Time) error

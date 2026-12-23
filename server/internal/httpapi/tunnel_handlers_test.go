@@ -53,6 +53,10 @@ func (s *tunnelAPIStub) ListTunnels(ctx context.Context, _ previewtunnelapi.Requ
 	return tunnelv1.TunnelPage{}, nil
 }
 
+func (s *tunnelAPIStub) CursorAfter(context.Context, previewtunnelapi.RequestContext, time.Time, string) (string, error) {
+	return "", nil
+}
+
 func (s *tunnelAPIStub) GetTunnel(context.Context, previewtunnelapi.RequestContext, string) (tunnelv1.TunnelView, error) {
 	return tunnelv1.TunnelView{}, nil
 }
