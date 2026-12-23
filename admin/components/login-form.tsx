@@ -10,6 +10,7 @@ import { CommandBlock } from "@/components/command-block"
 import { AuthenticatorCode } from "@/components/authenticator-code"
 import { ApiError, api, post, type MfaState, type Operator } from "@/lib/api"
 import { Logo } from "@/components/logo"
+import { ProviderButtons } from "@/components/sign-in-links"
 
 /** Only an in-panel absolute path may follow sign-in, never another origin. */
 function safeReturn(value: string | null): string {
@@ -189,6 +190,7 @@ export function LoginForm() {
       <Button type="submit" size="lg" disabled={busy}>
         {step === "email" ? "Continue" : choosing ? "Set password and continue" : step === "password" ? "Continue" : step === "codes" ? "I saved them, open the panel" : step === "enroll" ? "Confirm and finish" : "Sign in"}
       </Button>
+      {(step === "email" || step === "password") && <ProviderButtons />}
     </form>
   )
 }
