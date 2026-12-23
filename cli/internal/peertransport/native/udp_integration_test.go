@@ -11,9 +11,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
-	"os"
 	"slices"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -393,70 +391,4 @@ func (p *udpProbe) result() udpResult {
 		r.mbits = float64(p.bytes) * 8 / 1e6 / p.last.Seconds()
 	}
 	return r
-}
-
-// TestMeasurePrivateUDP prints what private UDP carries against plain UDP on this host, both ways at once:
-// PAPERBOAT_MEASURE_UDP=<seconds per rate>.
-func TestMeasurePrivateUDP(t *testing.T) {
-	seconds, _ := strconv.Atoi(os.Getenv("PAPERBOAT_MEASURE_UDP"))
-	if seconds < 1 {
-		t.Skip("set PAPERBOAT_MEASURE_UDP to the seconds per rate")
-	}
-	measure := func(name string, open func(udpflow.Handler) func([]byte)) {
-		for _, mbits := range []int{1, 50, 100, 200, 400, 800} {
-			probe := newUDPProbe()
-			send := open(probe.receive)
-			probe.send(1200, send) // sockets and paths open with the first packet
-			time.Sleep(300 * time.Millisecond)
-			probe.mu.Lock()
-			probe.sent, probe.times, probe.bytes, probe.start = 0, nil, 0, time.Now()
-			probe.mu.Unlock()
-			perSecond := float64(mbits) * 1e6 / 8 / 1200
-			for {
-				due := time.Since(probe.start)
-				if due > time.Duration(seconds)*time.Second {
-					break
-				}
-				for float64(probe.sent) < due.Seconds()*perSecond {
-					probe.send(1200, send)
-				}
-				time.Sleep(200 * time.Microsecond)
-			}
-			time.Sleep(500 * time.Millisecond)
-			t.Logf("%-8s %4d Mbit/s sent: %s", name, mbits, probe.result())
-		}
-	}
-	measure("plain", func(handler udpflow.Handler) func([]byte) {
-		conn, err := net.Dial("udp", udpEcho(t))
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = conn.(*net.UDPConn).SetReadBuffer(4 << 20)
-		t.Cleanup(func() { _ = conn.Close() })
-		go func() {
-			b := make([]byte, 2048)
-			for {
-				size, err := conn.Read(b)
-				if err != nil {
-					return
-				}
-				handler(udpViewer, b[:size])
-			}
-		}()
-		return func(b []byte) { _, _ = conn.Write(b) }
-	})
-	for _, relayed := range []bool{false, true} {
-		t.Run(map[bool]string{false: "direct", true: "relayed"}[relayed], func(t *testing.T) {
-			n := newUDPNetwork(t, relayed)
-			session := n.address(peerquic.ClassDatagram)
-			measure(t.Name()[len("TestMeasurePrivateUDP/"):], func(handler udpflow.Handler) func([]byte) {
-				channel, err := n.open(session, udpEcho(t), handler)
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { _ = channel.Close() })
-				return func(b []byte) { channel.Send(udpViewer, b) }
-			})
-		})
-	}
 }

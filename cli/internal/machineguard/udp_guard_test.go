@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net"
 	"net/netip"
-	"os"
 	"strconv"
 	"testing"
 	"time"
@@ -118,15 +117,5 @@ func checkUDPLease(t *testing.T, client *Client, hostname string, ip netip.Addr,
 	case got := <-stolen:
 		t.Fatalf("a program on every address got the packet %q", got)
 	case <-time.After(300 * time.Millisecond):
-	}
-}
-
-func TestGuardUDPForeignProbe(t *testing.T) {
-	destination := os.Getenv("PAPERBOAT_GUARD_UDP_PROBE")
-	if destination == "" {
-		t.Skip("subprocess fixture")
-	}
-	if answer, err := askUDP(destination, "foreign"); err == nil {
-		t.Fatalf("another OS user got %q", answer)
 	}
 }
