@@ -58,8 +58,11 @@ type helperRemoteError struct {
 // LocalAPICode exposes authored terminal failures without remote prose.
 func (e *helperRemoteError) LocalAPICode() string {
 	if e != nil {
+		if wire.StartRefusal(e.Code) {
+			return e.Code
+		}
 		switch e.Code {
-		case "environment_unavailable", "resource_limit", "exec_cwd_unavailable", wire.ErrorUnavailable, wire.ErrorForbidden:
+		case "environment_unavailable", "resource_limit", "exec_cwd_unavailable":
 			return e.Code
 		case "unavailable", "deadline_exceeded":
 			// An authenticated terminal response proves the machine was reached.

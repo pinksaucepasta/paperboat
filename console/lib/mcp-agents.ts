@@ -300,7 +300,7 @@ export function setups(url: string): Setup[] {
       id: "claude-desktop",
       title: "Claude Desktop",
       steps: [
-        { text: "Open Customize → Connectors → Add → Add custom connector." },
+        { text: "Open Customize, then Connectors. Choose Add, then Add custom connector." },
         { text: "Paste the address, choose OAuth and sign in.", copy: address },
       ],
       local: "pb mcp install claude-desktop",
@@ -311,7 +311,7 @@ export function setups(url: string): Setup[] {
       id: "chatgpt",
       title: "ChatGPT",
       steps: [
-        { text: "Open Plugins → + → Add custom MCP server." },
+        { text: "Open Plugins, press + and choose Add custom MCP server." },
         { text: "Paste the address and choose OAuth.", copy: address },
         { text: "Create the plugin and install it." },
       ],
@@ -433,7 +433,7 @@ export function setups(url: string): Setup[] {
       title: "JetBrains AI Assistant",
       steps: [
         {
-          text: "Add this in Settings → Tools → AI Assistant → Model Context Protocol.",
+          text: "Add this in Settings, under Tools, AI Assistant, Model Context Protocol.",
           copy: { label: "Settings", code: json({ mcpServers: { paperboat: { command: "pb", args: ["mcp"] } } }) },
         },
       ],
@@ -445,7 +445,7 @@ export function setups(url: string): Setup[] {
       title: "Trae",
       steps: [
         {
-          text: "Add this in Settings → MCP.",
+          text: "Add this in Settings, under MCP.",
           copy: { label: "Settings", code: json({ mcpServers: { paperboat: { command: "pb", args: ["mcp"] } } }) },
         },
       ],
