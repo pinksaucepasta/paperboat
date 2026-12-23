@@ -513,38 +513,36 @@ func releaseMovedCarriers(ctx context.Context, tx *db.Tx, route string, kept []s
 // so in between they would answer the edge without its carriers (or as removals) and it would drop serving
 // routes (L42, staging drill F21-17). The refusal ends with the edge's next heartbeat, or at the verifier's
 // 2 minutes, after which the edge is refused as unknown until it heartbeats again.
-func (s *Service) refuseWhileReconnecting(ctx context.Context, edge previewattachment.PreviewEdgeIdentity) error {
-	var reconnecting bool
-	err := s.DB.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM control_tunnel_nodes n WHERE n.id=$1 AND n.process_epoch=$2
- AND n.state='ready' AND n.ready AND n.drain_deadline IS NULL AND n.last_heartbeat_at<=now()-interval '30 seconds')`,
-		edge.NodeID, edge.ProcessEpoch).Scan(&reconnecting)
+//
+// draining says that anything but a plain ready node asked: one whose carriers end at a moment nothing writes.
+func (s *Service) refuseWhileReconnecting(ctx context.Context, edge previewattachment.PreviewEdgeIdentity) (draining bool, err error) {
+	var serving, fresh, registered bool
+	err = s.DB.Pool().QueryRow(ctx, `SELECT coalesce(bool_and(n.state='ready' AND n.ready AND n.drain_deadline IS NULL),false),coalesce(bool_and(n.last_heartbeat_at>now()-interval '30 seconds'),false),coalesce(bool_and(n.registry_expires_at>now()),false)
+ FROM control_tunnel_nodes n WHERE n.id=$1 AND n.process_epoch=$2`, edge.NodeID, edge.ProcessEpoch).Scan(&serving, &fresh, &registered)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if reconnecting {
-		return ErrUnavailable
+	if serving && !fresh {
+		return false, ErrUnavailable
 	}
-	return nil
+	return !serving || !registered, nil
 }
 
 // beginPull checks a carrier pull and records what the edge serves.
-func (s *Service) beginPull(ctx context.Context, edge previewattachment.PreviewEdgeIdentity, capabilities []string) error {
+func (s *Service) beginPull(ctx context.Context, edge previewattachment.PreviewEdgeIdentity, capabilities []string) (draining bool, err error) {
 	if !runtimewire.ValidEdgeCapabilities(capabilities) {
-		return ErrInvalid
+		return false, ErrInvalid
 	}
-	if err := s.refuseWhileReconnecting(ctx, edge); err != nil {
-		return err
+	if draining, err = s.refuseWhileReconnecting(ctx, edge); err != nil || len(capabilities) == 0 {
+		return draining, err
 	}
-	if len(capabilities) == 0 {
-		return nil
-	}
-	return endpoints.RecordEdgeServes(ctx, s.DB.Pool(), edge.NodeID, edge.ProcessEpoch, runtimewire.HasCapability(capabilities, runtimewire.CapabilityTunnelEndpoints))
+	return draining, endpoints.RecordEdgeServes(ctx, s.DB.Pool(), edge.NodeID, edge.ProcessEpoch, runtimewire.HasCapability(capabilities, runtimewire.CapabilityTunnelEndpoints))
 }
 
 // Pull returns the edge's complete runtime snapshot: the runtime route admissions and, for an edge
 // that advertised runtimewire.CapabilityEndpoints, the endpoint routes riding on those carriers.
 func (s *Service) Pull(ctx context.Context, edge previewattachment.PreviewEdgeIdentity, capabilities []string) ([]runtimewire.Admission, error) {
-	if err := s.beginPull(ctx, edge, capabilities); err != nil {
+	if _, err := s.beginPull(ctx, edge, capabilities); err != nil {
 		return nil, err
 	}
 	rows, err := s.DB.Pool().Query(ctx, `SELECT admission FROM runtime_carrier_attachments WHERE edge_node_id=$1 AND edge_process_epoch=$2 AND route_id IN (SELECT paperboat.runtime_carriers_valid($1,$2,false)) ORDER BY route_id`, edge.NodeID, edge.ProcessEpoch)
@@ -596,7 +594,7 @@ func (s *Service) PullEndpoints(ctx context.Context, edge previewattachment.Prev
 	if !runtimewire.HasCapability(capabilities, runtimewire.CapabilityEndpoints) || !runtimewire.ValidEdgeCapabilities(capabilities) {
 		return runtimewire.Snapshot{}, ErrInvalid
 	}
-	if err := s.refuseWhileReconnecting(ctx, edge); err != nil {
+	if _, err := s.refuseWhileReconnecting(ctx, edge); err != nil {
 		return runtimewire.Snapshot{}, err
 	}
 	out := runtimewire.Snapshot{Schema: runtimewire.Schema}
@@ -671,7 +669,7 @@ func quietEndpointAnswer(a runtimewire.Snapshot) bool {
 func (s *Service) endpointDelta(ctx context.Context, edge previewattachment.PreviewEdgeIdentity, capabilities []string, since, page string, overlap time.Duration) (runtimewire.Snapshot, error) {
 	// Every read, including the one after a held wait: a heartbeat that lapsed meanwhile would turn the edge's own
 	// carriers into removals.
-	if err := s.refuseWhileReconnecting(ctx, edge); err != nil {
+	if _, err := s.refuseWhileReconnecting(ctx, edge); err != nil {
 		return runtimewire.Snapshot{}, err
 	}
 	expires := admission.Deadline(time.Now(), s.admissionLifetime())

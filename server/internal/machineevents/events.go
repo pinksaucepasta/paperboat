@@ -158,8 +158,10 @@ type Hub struct {
 	// caches hear every notification before the waiters it wakes (under mu); known is what each waiting machine's
 	// generations are, so a wait that finds nothing new reads nothing.
 	caches []invalidated
-	known  *Cache[generations]
-	edges  *Cache[int64] // the generation of TopicEdges
+	// attached is whether the LISTEN connection stands (under mu), for a cache made while it does.
+	attached bool
+	known    *Cache[generations]
+	edges    *Cache[int64] // the generation of TopicEdges
 	// draining closes when the server shuts down: every held wait answers "no change" at once, so the
 	// host waits again on a server that stays up instead of having its request reset (F21-09).
 	draining  chan struct{}
@@ -187,6 +189,15 @@ func (h *Hub) eachCache(f func(invalidated)) {
 	h.mu.Unlock()
 	for _, c := range caches {
 		f(c)
+	}
+}
+
+func (h *Hub) resetCaches(listening bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.attached = listening
+	for _, c := range h.caches {
+		c.reset(listening)
 	}
 }
 
@@ -283,7 +294,7 @@ func (h *Hub) ListenFor(ctx context.Context, d time.Duration) error {
 }
 
 func (h *Hub) closeListenConn() {
-	h.eachCache(func(c invalidated) { c.reset(false) })
+	h.resetCaches(false)
 	_ = h.listenConn.Close(context.Background())
 	h.listenConn = nil
 }
@@ -309,7 +320,7 @@ func (h *Hub) listen(ctx context.Context) error {
 			h.closeListenConn()
 			return err
 		}
-		h.eachCache(func(c invalidated) { c.reset(true) })
+		h.resetCaches(true)
 		h.wakeAll() // anything published before LISTEN took effect
 	}
 	for {
