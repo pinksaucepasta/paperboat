@@ -68,7 +68,7 @@ func componentContainers(dir, component string) (map[string]string, error) {
 
 func serverComponentContainers(dir, component string) (map[string]string, error) {
 	if _, err := containers.LoadServerConfig(dir); err != nil {
-		return nil, withMessage("read the server installation failed; rerun pbh install --server", err)
+		return nil, withMessage("read the server installation failed; run pbh apply", err)
 	}
 	found := map[string]string{}
 	for _, role := range []string{"server", "proxy"} {
@@ -114,9 +114,9 @@ func journalCommand(ctx context.Context, args []string, out io.Writer) error {
 	if fs.NArg() == 1 {
 		report = os.Stderr
 	}
-	journald, err := containers.SetupJournal(ctx, report)
+	journald, err := containers.SetupJournal(ctx, pbhSetting, report)
 	if err != nil {
-		return commandError("the log size setting is invalid: " + err.Error() + "; fix it and rerun pbh journal")
+		return commandError("the log size setting is invalid: " + err.Error() + "; fix it in the settings file and rerun pbh journal")
 	}
 	if fs.NArg() == 1 {
 		return json.NewEncoder(out).Encode(containers.ContainerLogging(journald, fs.Arg(0)))

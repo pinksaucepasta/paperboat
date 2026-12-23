@@ -30,7 +30,8 @@ type SharedTLSListener struct {
 	admittedHTTPSHostname  func(string) bool
 	previewHTTPSAuthority  func(context.Context, string) error
 	infrastructureHostname string
-	carrierTunnelHostname  string // set before Accept runs (WrapTLSListener)
+	carrierTunnelHostname  string      // set before Accept runs (WrapTLSListener)
+	local                  *LocalHTTPS // the names of a server on this machine (set before Accept runs); nil without one
 	ctx                    context.Context
 	cancel                 context.CancelFunc
 	// hello bounds reading a ClientHello; Close ends it at once, so a client that sent nothing is not waited for.
@@ -213,6 +214,18 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 		return
 	}
 	host := info.host
+	if !forwarded && l.local.serves(host) {
+		// Not a worker: an open connection outlives this listener, until the drain (LocalHTTPS.drain) ends.
+		if !l.local.track(replay) {
+			return
+		}
+		owned = false
+		go func() {
+			defer safego.Report()
+			l.observe("local_https", l.local.pass(l.ctx, replay))
+		}()
+		return
+	}
 	began := time.Now()
 	adm, ok := l.resolveHost(host)
 	if !ok {

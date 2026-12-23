@@ -17,13 +17,13 @@ import (
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 )
 
-// serverInstall is one run of `pbh install --server`: the configuration it applies and what it replaces.
+// serverInstall is one run of `pbh apply`: the configuration it applies and what it replaces.
 type serverInstall struct {
 	dir      string
 	config   containers.ServerConfig
 	previous containers.ServerConfig
 	existing bool
-	envFile  envFileChange // the settings file and its secrets (nil: the installation's own)
+	envFile  envFileChange // what the settings file gives the server
 	upgrade  containers.UpgradeRequest
 	// schemaSkewOK: a schema-skew check passed for going back to this older server (--schema-skew-ok)
 	schemaSkewOK bool
@@ -95,8 +95,8 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		return err
 	}
 	// Before the containers start, so they log to the journal it sizes (as install does for a relay or edge).
-	if _, err := setupJournal(ctx, out); err != nil {
-		return commandError("the log size setting is invalid: " + err.Error() + "; fix it and rerun pbh install")
+	if _, err := setupJournal(ctx, pbhSetting, out); err != nil {
+		return commandError("the log size setting is invalid: " + err.Error() + "; fix it in the settings file and run pbh apply again")
 	}
 	if !in.existing {
 		if err := hostCheck(*c, c.TLS == containers.TLSACME); err != nil {
@@ -109,7 +109,7 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		return err
 	}
 	// Before anything changes: what the new server will read, checked by the new server itself.
-	staged, discard, err := containers.StageServerInputs(in.dir, in.envFile.secrets, in.envFile.result(in.dir))
+	staged, discard, err := containers.StageServerInputs(in.dir, in.envFile.secrets, in.envFile.content)
 	if err != nil {
 		return err
 	}
@@ -293,7 +293,7 @@ func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig,
 			if c.TLS == containers.TLSInternal {
 				hint = "check pbh logs proxy"
 			}
-			return fmt.Errorf("%w: %w", commandError("the server runs, but HTTPS on "+c.APIHost()+" does not answer with a valid certificate: "+hint+", then rerun pbh install"), last)
+			return fmt.Errorf("%w: %w", commandError("the server runs, but HTTPS on "+c.APIHost()+" does not answer with a valid certificate: "+hint+", then run pbh apply again"), last)
 		case <-time.After(3 * time.Second):
 		}
 	}
@@ -315,7 +315,7 @@ func proxyRoots(ctx context.Context, dir string) (*x509.CertPool, error) {
 func printServerDone(out io.Writer, in serverInstall) {
 	c := in.config
 	if in.existing {
-		fmt.Fprintf(out, "Paperboat server upgraded; https://%s is healthy.\n", c.APIHost())
+		fmt.Fprintf(out, "Paperboat is up to date with its settings; https://%s is healthy.\n", c.APIHost())
 		return
 	}
 	fmt.Fprintf(out, "Paperboat server installed: https://%s\nSign in with %s: that account is the first operator.\nBack up the database where it runs: pbh does not manage it.\n", c.APIHost(), c.Email)
@@ -366,7 +366,7 @@ func rollbackServerInstall(ctx context.Context, in serverInstall, files serverFi
 		if stop == nil { // a stopped service leaves its containers for the next one to adopt: none will
 			stop = containers.TeardownServer(ctx, in.dir, false)
 		}
-		// The env file goes too: a rerun without --env-file must not reuse a setting that kept the server from serving.
+		// The rendered settings go too: none may outlive the install that did not serve.
 		var removed []error
 		for _, name := range []string{filepath.Join(in.dir, containers.ServerConfigFile), containers.ServerEnvFile(in.dir)} {
 			if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {

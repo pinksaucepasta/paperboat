@@ -100,12 +100,12 @@ func TestVerifyAcceptsOnlyTheSignedBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 	verify := func(root []byte, version, file string) error {
-		return Verify(context.Background(), server.URL, root, t.TempDir(), version, "amd64", file, server.Client())
+		return Verify(context.Background(), server.URL, root, t.TempDir(), version, "amd64", "stable", file, server.Client())
 	}
 	if err := verify(root, "2026.11.19.1", path); err != nil {
 		t.Fatalf("signed bundle refused: %v", err)
 	}
-	if signed, err := Target(context.Background(), server.URL, root, t.TempDir(), "2026.11.19.1", "amd64", server.Client()); err != nil || signed.URL != "https://github.com/example/paperboat/releases/download/selfhost-2026.11.19.1/paperboat-selfhost-linux-amd64.tar.gz" {
+	if signed, err := Target(context.Background(), server.URL, root, t.TempDir(), "2026.11.19.1", "amd64", "stable", server.Client()); err != nil || signed.URL != "https://github.com/example/paperboat/releases/download/selfhost-2026.11.19.1/paperboat-selfhost-linux-amd64.tar.gz" {
 		t.Fatalf("signed bundle = %+v, %v", signed, err)
 	}
 	tampered := filepath.Join(dir, "tampered.tar.gz")
@@ -130,11 +130,11 @@ func TestLatestIsTheNewestSignedVersionForThisArchitecture(t *testing.T) {
 		TargetName("2026.11.19.10", "amd64"): []byte("b"),
 		TargetName("2026.12.01.1", "arm64"):  []byte("c"),
 	})
-	got, err := Latest(context.Background(), server.URL, root, t.TempDir(), "amd64", server.Client())
+	got, err := Latest(context.Background(), server.URL, root, t.TempDir(), "amd64", "stable", server.Client())
 	if err != nil || got != "2026.11.19.10" {
 		t.Fatalf("Latest = %q, %v", got, err)
 	}
-	if _, err := Latest(context.Background(), server.URL, root, t.TempDir(), "riscv64", server.Client()); !errors.Is(err, ErrSignature) {
+	if _, err := Latest(context.Background(), server.URL, root, t.TempDir(), "riscv64", "stable", server.Client()); !errors.Is(err, ErrSignature) {
 		t.Fatalf("no bundle for the architecture: %v", err)
 	}
 	if !Newer("2026.11.19.10", "2026.11.19.9") || Newer("2026.11.19.1", "2026.11.19.1") || Newer("development", "2026.11.19.1") {
@@ -142,25 +142,24 @@ func TestLatestIsTheNewestSignedVersionForThisArchitecture(t *testing.T) {
 	}
 }
 
-// The next channel's bundle (next/selfhost/…) is seen and installed only by a machine whose route is next; every
-// other machine keeps the stable bundle.
-func TestNextChannelOnlyForRouteNext(t *testing.T) {
+// The next channel's bundle (next/selfhost/…) is seen and installed only by a machine whose settings name the next
+// channel; every other machine keeps the stable bundle.
+func TestNextBundleOnlyInTheNextChannel(t *testing.T) {
 	root, server := signedRepository(t, map[string][]byte{
 		TargetName("2026.11.19.1", "amd64"):           []byte("stable"),
 		"next/" + TargetName("2026.11.20.1", "amd64"): []byte("next"),
 	})
-	for route, want := range map[string]string{"": "2026.11.19.1", "canary": "2026.11.19.1", "next": "2026.11.20.1"} {
-		t.Setenv("PAPERBOAT_ROUTE", route)
-		got, err := Latest(context.Background(), server.URL, root, t.TempDir(), "amd64", server.Client())
+	for channel, want := range map[string]string{"stable": "2026.11.19.1", "next": "2026.11.20.1"} {
+		got, err := Latest(context.Background(), server.URL, root, t.TempDir(), "amd64", channel, server.Client())
 		if err != nil || got != want {
-			t.Fatalf("route %q: Latest = %q, %v", route, got, err)
+			t.Fatalf("channel %q: Latest = %q, %v", channel, got, err)
 		}
-		signed, err := Target(context.Background(), server.URL, root, t.TempDir(), "2026.11.20.1", "amd64", server.Client())
-		if route == "next" && (err != nil || signed.URL != "https://github.com/example/paperboat/releases/download/selfhost-2026.11.20.1/paperboat-selfhost-linux-amd64.tar.gz") {
-			t.Fatalf("route next: Target = %+v, %v", signed, err)
+		signed, err := Target(context.Background(), server.URL, root, t.TempDir(), "2026.11.20.1", "amd64", channel, server.Client())
+		if channel == "next" && (err != nil || signed.URL != "https://github.com/example/paperboat/releases/download/selfhost-2026.11.20.1/paperboat-selfhost-linux-amd64.tar.gz") {
+			t.Fatalf("channel next: Target = %+v, %v", signed, err)
 		}
-		if route != "next" && !errors.Is(err, ErrSignature) {
-			t.Fatalf("route %q installed the next bundle: %v", route, err)
+		if channel != "next" && !errors.Is(err, ErrSignature) {
+			t.Fatalf("channel %q installed the next bundle: %v", channel, err)
 		}
 	}
 }
@@ -202,16 +201,16 @@ func TestAnOlderStableVersionInstallsFromItsSignedFile(t *testing.T) {
 	client := func(served []byte) *http.Client {
 		return &http.Client{Transport: githubStub{server.Client().Transport, map[string][]byte{releaseindex.VersionFileURL(repository, old): served}}}
 	}
-	if err := Verify(context.Background(), server.URL, root, t.TempDir(), old, "amd64", path, client(file)); err != nil {
+	if err := Verify(context.Background(), server.URL, root, t.TempDir(), old, "amd64", "stable", path, client(file)); err != nil {
 		t.Fatalf("an older signed version: %v", err)
 	}
-	if err := Verify(context.Background(), server.URL, root, t.TempDir(), old, "amd64", path, client(append([]byte(" "), file[1:]...))); err == nil {
+	if err := Verify(context.Background(), server.URL, root, t.TempDir(), old, "amd64", "stable", path, client(append([]byte(" "), file[1:]...))); err == nil {
 		t.Fatal("a changed version file was used")
 	}
-	if _, err := Target(context.Background(), server.URL, root, t.TempDir(), old, "arm64", client(file)); !errors.Is(err, ErrSignature) {
+	if _, err := Target(context.Background(), server.URL, root, t.TempDir(), old, "arm64", "stable", client(file)); !errors.Is(err, ErrSignature) {
 		t.Fatalf("an architecture the version does not have: %v", err)
 	}
-	if latest, err := Latest(context.Background(), server.URL, root, t.TempDir(), "amd64", client(file)); err != nil || latest != "2026.11.19.1" {
+	if latest, err := Latest(context.Background(), server.URL, root, t.TempDir(), "amd64", "stable", client(file)); err != nil || latest != "2026.11.19.1" {
 		t.Fatalf("Latest = %q %v", latest, err)
 	}
 }

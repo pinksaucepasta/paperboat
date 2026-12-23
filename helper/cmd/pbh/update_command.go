@@ -29,7 +29,6 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 	target := fs.String("to", "", "the signed release VERSION to update to (default: the newest on a server's machine, the server's own version on a node; an older one goes back)")
 	serverImage := fs.String("server-image", "", "server installations: roll out this server image, a build that is not a signed release")
 	abort := fs.Bool("abort", false, "server installations: stop the running upgrade; every request goes back to the serving server")
-	fs.String("env-file", "", "server installations: the server settings file the new server runs with (pbh install --env-file)")
 	addUpgradeFlags(fs)
 	if done, err := parseFlags(fs, args, out); done {
 		return err
@@ -44,13 +43,13 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 	var install []string
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
-		case "env-file", "hold", "steps", "force", "schema-skew-ok":
+		case "hold", "steps", "force", "schema-skew-ok":
 			install = append(install, "--"+f.Name+"="+f.Value.String())
 		}
 	})
 	server := containers.ServerInstalled(*dir)
 	if !server && (len(install) > 0 || *serverImage != "" || *abort) {
-		return usage("--server-image, --abort, --env-file and the upgrade flags are for a server installation")
+		return usage("--server-image, --abort and the upgrade flags are for a server installation")
 	}
 	if *abort {
 		if err := containers.RequestUpgradeAbort(*dir); err != nil {
@@ -64,12 +63,12 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 		if *target != "" {
 			return usage("give --to or --server-image, not both")
 		}
-		return run(ctx, append([]string{"install", "--server", "--state-dir", *dir, "--server-image", *serverImage}, install...), out)
+		return run(ctx, append([]string{"apply", "--state-dir", *dir, "--server-image", *serverImage}, install...), out)
 	}
 	var upgrade containers.UpgradeRequest
 	if server {
 		var err error
-		if upgrade, err = upgradeFromFlags(fs); err != nil {
+		if upgrade, err = upgradeFromFlags(fs, pbhSetting); err != nil {
 			return err
 		}
 	}
@@ -98,8 +97,8 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 			fmt.Fprintf(out, "pbh %s is already installed.\n", version)
 			return nil
 		}
-		// New settings for the server this pbh runs: its own install applies them, no download.
-		return run(ctx, append([]string{"install", "--server", "--state-dir", *dir}, install...), out)
+		// The server this pbh runs already: apply rolls it out with the flags given, no download.
+		return run(ctx, append([]string{"apply", "--state-dir", *dir}, install...), out)
 	}
 	fmt.Fprintf(out, "Update pbh %s to %s\n", version, *target)
 	if !*yes {
@@ -127,7 +126,7 @@ func updateCommand(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	steps.install = func(ctx context.Context, binary string) error {
-		return installRelease(ctx, binary, install, installReleaseTimeout+upgrade.Duration())
+		return installRelease(ctx, binary, append(installArgs(*dir), install...), installReleaseTimeout+upgrade.Duration())
 	}
 	if err := runUpdate(ctx, steps); err != nil {
 		return withMessage("the update did not finish; the step lines above give the exact error and the previous version is restored when it had started", err)

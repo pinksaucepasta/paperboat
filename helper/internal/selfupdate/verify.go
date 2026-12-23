@@ -33,8 +33,8 @@ func TargetName(version, arch string) string {
 
 // Verify checks bundle (a local file) against the TUF target for version and arch in the repository at
 // repositoryURL (…/tuf), whose metadata is trusted from root. cacheDir keeps the client's metadata between runs.
-func Verify(ctx context.Context, repositoryURL string, root []byte, cacheDir, version, arch, bundle string, client *http.Client) error {
-	signed, err := Target(ctx, repositoryURL, root, cacheDir, version, arch, client)
+func Verify(ctx context.Context, repositoryURL string, root []byte, cacheDir, version, arch, channel, bundle string, client *http.Client) error {
+	signed, err := Target(ctx, repositoryURL, root, cacheDir, version, arch, channel, client)
 	if err != nil {
 		return err
 	}
@@ -89,7 +89,7 @@ func refreshed(ctx context.Context, repositoryURL string, root []byte, cacheDir 
 // Target refreshes the signed metadata and returns the bundle it names for version: where its bytes are (a GitHub release),
 // their length and their sha256; Verify checks them. The newest bundle of a channel is a target of its own; every stable
 // version, however old, is in that version's signed file (releaseindex.VersionTargetPath).
-func Target(ctx context.Context, repositoryURL string, root []byte, cacheDir, version, arch string, client *http.Client) (releaseindex.VersionAsset, error) {
+func Target(ctx context.Context, repositoryURL string, root []byte, cacheDir, version, arch, channel string, client *http.Client) (releaseindex.VersionAsset, error) {
 	tuf, err := refreshed(ctx, repositoryURL, root, cacheDir, client)
 	if err != nil {
 		return releaseindex.VersionAsset{}, err
@@ -108,8 +108,8 @@ func Target(ctx context.Context, repositoryURL string, root []byte, cacheDir, ve
 			}
 			return bundle, nil
 		}
-		if releaseindex.Channel() == releaseindex.ChannelNext {
-			name = releaseindex.NextPrefix + name // a machine routed to next also installs the next channel's bundle
+		if channel == releaseindex.ChannelNext {
+			name = releaseindex.NextPrefix + name // the next channel also installs the next channel's bundle
 		}
 	}
 	info := signed[name]
@@ -126,16 +126,16 @@ func Target(ctx context.Context, repositoryURL string, root []byte, cacheDir, ve
 	return releaseindex.VersionAsset{URL: custom.URL, SHA256: hex.EncodeToString(info.Hashes["sha256"]), Length: info.Length}, nil
 }
 
-// Latest is the newest self-host version the signed metadata carries a bundle for on arch, in this machine's
-// release channel (releaseindex.Channel): stable, or for a machine routed to next, the newer of stable and next.
-func Latest(ctx context.Context, repositoryURL string, root []byte, cacheDir, arch string, client *http.Client) (string, error) {
+// Latest is the newest self-host version the signed metadata carries a bundle for on arch in channel: stable, or for next the
+// newer of stable and next.
+func Latest(ctx context.Context, repositoryURL string, root []byte, cacheDir, arch, channel string, client *http.Client) (string, error) {
 	tuf, err := refreshed(ctx, repositoryURL, root, cacheDir, client)
 	if err != nil {
 		return "", err
 	}
 	latest := ""
 	for name := range tuf.GetTopLevelTargets() {
-		if releaseindex.Channel() == releaseindex.ChannelNext {
+		if channel == releaseindex.ChannelNext {
 			name = strings.TrimPrefix(name, releaseindex.NextPrefix)
 		}
 		version := strings.TrimPrefix(name, "selfhost/")
