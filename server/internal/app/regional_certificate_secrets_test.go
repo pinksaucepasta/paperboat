@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/auditstream"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/publicdial"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 )
 
@@ -86,7 +86,7 @@ func TestAuthoritativeResolverAsksOnlyPublicNameservers(t *testing.T) {
 	r := authoritativeResolver{lookupNS: func(context.Context, string) ([]*net.NS, error) {
 		return []*net.NS{{Host: "127.0.0.1."}}, nil
 	}}
-	if _, err := r.LookupTXT(t.Context(), "_acme-challenge.example.test"); err == nil || !strings.Contains(err.Error(), auditstream.ErrPrivateAddress.Error()) {
+	if _, err := r.LookupTXT(t.Context(), "_acme-challenge.example.test"); err == nil || !strings.Contains(err.Error(), publicdial.ErrPrivateAddress.Error()) {
 		t.Fatalf("a nameserver on this server's network was asked: %v", err)
 	}
 }

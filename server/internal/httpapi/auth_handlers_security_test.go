@@ -67,7 +67,7 @@ func TestDeviceAuthenticationRejectStillReturnsUnauthorized(t *testing.T) {
 
 func TestWorkOSCallbackRequiresExactTrustedOriginBeforeProcessing(t *testing.T) {
 	service := auth.NewService(nil, nil, nil, []string{"test-key"}, true, "https://login.example.test")
-	handler := workOSCallback(service)
+	handler := SignInCallback(service)
 	for _, tc := range []struct {
 		name   string
 		origin string
@@ -103,7 +103,7 @@ func TestRequireAuthRejectsUnsafeRequestWithoutTrustedOrigin(t *testing.T) {
 
 func TestWorkOSStateLeavesConsoleNavigationToConsole(t *testing.T) {
 	service := auth.NewService(nil, nil, nil, []string{"test-key"}, false)
-	handler := workOSState(service)
+	handler := SignInState(service)
 	for _, target := range []string{"/cli/authorize?code=ABCD", "//attacker.example", "https://attacker.example/"} {
 		recorder := httptest.NewRecorder()
 		request := httptest.NewRequest(http.MethodGet, "/v1/auth/workos/state?return_to="+url.QueryEscape(target), nil)

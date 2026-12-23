@@ -1538,6 +1538,7 @@ copy_vault
 copying
 cor_server_lifecycle
 cor_unknown
+core
 correct_request
 correlation
 correlation_id
@@ -2157,6 +2158,7 @@ edit_header
 edit_path
 edit_path_outside
 edited
+edition
 ee
 effect
 effective_access
@@ -5805,6 +5807,7 @@ publication_not_granted
 publication_unblock
 publicationdns
 publications
+publicdial
 publish
 publish_denied
 publish_service
@@ -7001,6 +7004,7 @@ server_time
 server_unreachable
 server_url
 serverclock
+servercmd
 serverenv
 servernodes
 servers
@@ -7488,7 +7492,6 @@ string
 stripe
 stripe_api_key
 stripe_cancel_at_period_end
-stripe_configured
 stripe_events
 stripe_subscription
 stripe_tax
@@ -8682,7 +8685,6 @@ workos
 workos_actions_secret
 workos_api_key
 workos_client_id
-workos_configured
 workos_event_poll
 workos_refresh_token_ciphertext
 workos_revoke

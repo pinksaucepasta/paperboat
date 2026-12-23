@@ -18,9 +18,13 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
+// openSeat is a plan without limits.
 type openSeat struct{}
 
 func (openSeat) ReserveUserMachineSeat(context.Context, *db.Tx, string) error { return nil }
+func (openSeat) CheckWorkspaceBandwidthTx(context.Context, *db.Tx, string, time.Time) (bool, error) {
+	return false, nil
+}
 
 // The pairing a token approves answers with the installation material; a client that lost that answer gets the same
 // material with its verifier and key, and another key gets nothing.

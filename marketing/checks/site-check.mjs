@@ -171,7 +171,7 @@ if (serverConfig) {
   const dollars = (name) => number(business, new RegExp(`${name}: (\\d+)`)) / 100
   expect("/pricing/", `SSO $${dollars("SSOAddonCents")}/mo, SCIM $${dollars("SCIMAddonCents")}/mo, both $${dollars("SSOSCIMAddonCents")}/mo`, "add-on prices")
   expect("/pricing/", `costs ${number(business, /AddonYearlyMonths: (\d+)/)} months`, "add-on yearly price")
-  expect("/pricing/", `per ${number(source("server/internal/billing/workspace_topups.go"), /TopupUnitBytes int64 = ([\d_]+)/) / 1e9} GB`, "top-up size")
+  expect("/pricing/", `per ${number(source("server/ee/billing/workspace_topups.go"), /TopupUnitBytes int64 = ([\d_]+)/) / 1e9} GB`, "top-up size")
   expect("/features/files/", `Up to ${number(serverConfig, /AutomaticMaxBatchBytes: ([\d_]+)/) / 1e9} GB per send`, "file size limit")
   expect("/features/files/", `Up to ${number(serverConfig, /MaxBatchFiles: (\d+)/)} per send`, "files per send")
 }

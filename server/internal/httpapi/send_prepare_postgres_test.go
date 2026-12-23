@@ -18,7 +18,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/accountprefs"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
@@ -61,14 +60,10 @@ func newSendPrepareFixture(t *testing.T) *sendPrepareFixture {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
 	auditWriter := audit.NewWriter(store)
-	service := auth.NewService(store, auditWriter, testauth.FakeWorkOSVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
+	service := auth.NewService(store, auditWriter, testauth.FakeSignInVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
 	machineService := auth.NewDeviceService(store, auditWriter, config.Default().CLIAuth, []string{"test-machine-hash-key"})
 	machineService.ConfigureAuthorizationEncryptionKey("test-enrollment-key")
-	billingService := billing.NewWorkspaceService(store, nil, "test-billing-key")
-	if err := billingService.InitializeAllowancePolicy(context.Background(), nil); err != nil {
-		t.Fatal(err)
-	}
-	userMachineService := usermachines.New(store, auditWriter, usermachines.Policy{}, billingService)
+	userMachineService := usermachines.New(store, auditWriter, usermachines.Policy{}, openSeat{})
 	userMachineService.ConfigureInstallationEncryption("test-enrollment-key")
 	machineService.SetEnroller(usermachines.DeviceEnroller{Service: userMachineService})
 	signer, err := mint.NewEphemeral(5 * time.Minute)
@@ -94,7 +89,6 @@ func newSendPrepareFixture(t *testing.T) *sendPrepareFixture {
 		Auth:               service,
 		DeviceAuth:         machineService,
 		AccountPreferences: accountprefs.New(store),
-		WorkspaceBilling:   billingService,
 		Workspaces:         workspace.New(store),
 		Machines:           userMachineService,
 		Teams:              authority,

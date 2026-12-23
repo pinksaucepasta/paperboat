@@ -9,8 +9,8 @@
 #   tools/loadtest/run-multi-instance.sh <paperboat-server binary> <app.load.test> <instances> [test regex]
 #
 # Build both from a clean tree:
-#   (cd server && CGO_ENABLED=0 go build -o paperboat-server ./cmd/paperboat-server \
-#      && CGO_ENABLED=0 go test -c -tags load -o app.load.test ./internal/app/)
+#   (cd server && CGO_ENABLED=0 go build -o paperboat-server ./ee/cmd/paperboat-server \
+#      && CGO_ENABLED=0 go test -c -tags load -o app.load.test ./ee/e2e)
 set -euo pipefail
 # DOCKER="sudo docker" where the user is not in the docker group.
 DOCKER=${DOCKER:-docker}

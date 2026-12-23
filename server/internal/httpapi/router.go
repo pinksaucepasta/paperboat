@@ -26,9 +26,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/activity"
 	"github.com/pinksaucepasta/paperboat/server/internal/announcements"
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
-	"github.com/pinksaucepasta/paperboat/server/internal/auditstream"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/browserterminal"
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -63,7 +61,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/servernodes"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
-	"github.com/pinksaucepasta/paperboat/server/internal/teamidentity"
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/server/internal/testfixtures"
@@ -83,10 +80,14 @@ type ReadinessChecker interface {
 var ErrNotReady = errors.New("server is not ready")
 
 type Options struct {
+	// Extend registers the routes of the build's edition (server/ee) beside the core's; extension.go is what they share.
+	Extend func(*http.ServeMux, Options)
+	// SellsPlans is set by an edition that sells plans; the admin panel shows them only then.
+	SellsPlans bool
+	// Providers are the edition's third-party services on the operator status page: configured or not.
+	Providers          map[string]bool
 	Activity           *activity.Service
 	Flows              *flowlog.Reader
-	TeamIdentity       *teamidentity.Service
-	AuditStreams       *auditstream.Service
 	Recordings         *recordings.Service
 	TeamBuckets        *teambucket.Service
 	ClientUpdatePolicy ClientUpdatePolicyAPI
@@ -103,7 +104,6 @@ type Options struct {
 	OperatorActions   *operatoractions.Service
 	AbuseReports      *abusereports.Service
 	IPRules           *accessrules.Store
-	OperatorBilling   *billing.OperatorService
 	Operator          *operator.Service
 	OperatorAuth      *operatorauth.Service
 	OperatorAudit     operatorAudit
@@ -124,8 +124,6 @@ type Options struct {
 	// MCPAgents serves the person's side of it: connected agents, write grants, approvals, and the tool-call audit.
 	MCPAgents                MCPAgents
 	DeviceAuth               *auth.DeviceService
-	WorkspaceBilling         *billing.WorkspaceService
-	WorkspaceBillingRecovery *billing.WorkspaceRecoveryService
 	GitHub                   *pbgithub.Service
 	EnvironmentVariables     *environment.Service
 	MeteringRepo             *metering.RuntimeRepository
@@ -246,6 +244,9 @@ func NewRouter(opts Options) http.Handler {
 		}
 		registerOperatorRoutes(mux, opts)
 		registerOperatorAuthentication(mux, opts)
+		if opts.Extend != nil {
+			opts.Extend(mux, opts)
+		}
 		mux.HandleFunc("GET /healthz", healthz)
 		mux.HandleFunc("GET /v1/server-version", serverVersion)
 		mux.HandleFunc("GET /v1/client-caps", clientCaps)
@@ -629,9 +630,6 @@ func NewRouter(opts Options) http.Handler {
 				if opts.Policy != nil {
 					registerPolicyRoutes(mux, opts.Policy, func(h http.Handler) http.Handler { return secure("machines:read", h) }, func(h http.Handler) http.Handler { return secure("machines:connect", requireCSRF(opts.Auth, h)) })
 				}
-				if opts.AuditStreams != nil {
-					registerAuditStreamRoutes(mux, opts.AuditStreams, func(h http.Handler) http.Handler { return secure("machines:read", h) }, func(h http.Handler) http.Handler { return secure("machines:connect", requireCSRF(opts.Auth, h)) })
-				}
 				if opts.TeamBuckets != nil {
 					registerTeamBucketRoutes(mux, opts.TeamBuckets, func(h http.Handler) http.Handler { return secure("machines:read", h) }, func(h http.Handler) http.Handler { return secure("machines:connect", requireCSRF(opts.Auth, h)) })
 				}
@@ -639,10 +637,6 @@ func NewRouter(opts Options) http.Handler {
 					registerRecordingRoutes(mux, opts.Recordings, opts.BrowserTerminal, opts.PeerIdentity, func(h http.Handler) http.Handler { return secure("machines:read", h) }, func(h http.Handler) http.Handler { return secure("machines:connect", requireCSRF(opts.Auth, h)) })
 					mux.HandleFunc("POST /v1/recording-shares/{share_id}/open", recordingShareOpen(opts.Recordings, opts.Auth, opts.BrowserTerminal, opts.PeerIdentity))
 				}
-				if opts.TeamIdentity != nil {
-					registerTeamIdentityRoutes(mux, opts.TeamIdentity, func(h http.Handler) http.Handler { return secure("machines:read", h) }, func(h http.Handler) http.Handler { return secure("machines:connect", requireCSRF(opts.Auth, h)) })
-				}
-
 				if opts.TeamInbox != nil {
 					registerTeamInboxRoutes(mux, opts.TeamInbox, func(h http.Handler) http.Handler { return secure("machines:read", h) }, func(h http.Handler) http.Handler { return secure("machines:connect", requireCSRF(opts.Auth, h)) })
 				}
@@ -834,29 +828,8 @@ func NewRouter(opts Options) http.Handler {
 			mux.HandleFunc("POST /v1/machine-peer-network/register", machinePeerNetworkRegister(opts.PeerNetwork, opts.RuntimeIdentity))
 			mux.HandleFunc("POST /v1/machine-peer-network/config", machinePeerNetworkConfig(peerNet, opts.RuntimeIdentity, ratelimit.New(opts.Config.RateLimits.MachinePeerNetworkConfigPerMinute, opts.Config.RateLimits.MachinePeerNetworkConfigBurst, opts.Config.RateLimits.MaxClients)))
 		}
-		if opts.WorkspaceBilling != nil {
-			mux.Handle("POST /v1/teams", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, paidTeamCreation(opts.WorkspaceBilling, opts.Config.HTTP.AllowedOrigins)))))
-			mux.Handle("GET /v1/billing/workspaces/personal", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("account:read", workspaceBillingOverview(opts.WorkspaceBilling))))
-			mux.Handle("GET /v1/billing/workspaces/personal/products", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("account:read", workspaceBillingProducts(opts.WorkspaceBilling))))
-			mux.Handle("POST /v1/billing/workspaces/personal/topups", requireAuth(opts.Auth, requireCSRF(opts.Auth, workspaceBillingMutation(opts.WorkspaceBilling, opts.Config.HTTP.AllowedOrigins, false))))
-			mux.Handle("POST /v1/billing/workspaces/personal/checkout", requireAuth(opts.Auth, requireCSRF(opts.Auth, workspaceBillingMutation(opts.WorkspaceBilling, opts.Config.HTTP.AllowedOrigins, false))))
-			mux.Handle("POST /v1/billing/workspaces/personal/portal", requireAuth(opts.Auth, requireCSRF(opts.Auth, workspaceBillingMutation(opts.WorkspaceBilling, opts.Config.HTTP.AllowedOrigins, true))))
-			mux.Handle("GET /v1/billing/workspaces/teams/{team_id}/seats/preview", requireAuth(opts.Auth, workspaceSeatChange(opts.WorkspaceBilling, true)))
-			mux.Handle("PUT /v1/billing/workspaces/teams/{team_id}/addon", requireAuth(opts.Auth, requireCSRF(opts.Auth, workspaceAddonChange(opts.WorkspaceBilling))))
-			mux.Handle("POST /v1/billing/workspaces/teams/{team_id}/seats", requireAuth(opts.Auth, requireCSRF(opts.Auth, workspaceSeatChange(opts.WorkspaceBilling, false))))
-			mux.Handle("GET /v1/billing/workspaces/teams/{team_id}", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("account:read", workspaceBillingOverview(opts.WorkspaceBilling))))
-			mux.Handle("GET /v1/billing/workspaces/teams/{team_id}/products", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("account:read", workspaceBillingProducts(opts.WorkspaceBilling))))
-			mux.Handle("POST /v1/billing/workspaces/teams/{team_id}/topups", requireAuth(opts.Auth, requireCSRF(opts.Auth, workspaceBillingMutation(opts.WorkspaceBilling, opts.Config.HTTP.AllowedOrigins, false))))
-			mux.Handle("POST /v1/billing/workspaces/teams/{team_id}/checkout", requireAuth(opts.Auth, requireCSRF(opts.Auth, workspaceBillingMutation(opts.WorkspaceBilling, opts.Config.HTTP.AllowedOrigins, false))))
-			mux.Handle("POST /v1/billing/workspaces/teams/{team_id}/portal", requireAuth(opts.Auth, requireCSRF(opts.Auth, workspaceBillingMutation(opts.WorkspaceBilling, opts.Config.HTTP.AllowedOrigins, true))))
-			mux.HandleFunc("POST /v1/webhooks/stripe", stripeWorkspaceWebhook(opts.WorkspaceBilling, opts.Config.Secrets.StripeWebhookSecret))
-		}
 		if opts.MeteringRepo != nil {
 			mux.HandleFunc("POST /v1/runtime-observations", runtimeObservation(opts.MeteringRepo, opts.RuntimeIdentity, opts.Config.ConfigSync.SummaryLimit, opts.Machines, opts.EnvironmentVariables, opts.LazyActivation, opts.MachineServices))
-		}
-		if opts.Auth != nil {
-			// Registered even without the secret (503 until it is set) so WorkOS reaches a handler, never a 404.
-			mux.HandleFunc("POST /v1/webhooks/workos/registration", workOSRegistrationAction(opts.Auth, opts.Config.Secrets.WorkOSActionsSecret, time.Now))
 		}
 		if opts.AbuseReports != nil {
 			mux.HandleFunc("POST /v1/abuse-reports", abuseReportSubmit(opts.AbuseReports, ratelimit.New(opts.Config.RateLimits.AbuseReportsPerMinute, opts.Config.RateLimits.AbuseReportsBurst, opts.Config.RateLimits.MaxClients)))
@@ -1064,8 +1037,8 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		mux.Handle("DELETE /v1/inspector/credentials/{credential_id}", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, http.HandlerFunc(opts.Inspector.RevokeCredential)))))
 		mux.HandleFunc("POST /v1/inspector/authorize", opts.Inspector.Authorize)
 	}
-	mux.HandleFunc("GET /v1/auth/workos/state", workOSState(opts.Auth))
-	mux.HandleFunc("POST /v1/auth/workos/callback", workOSCallback(opts.Auth))
+	mux.HandleFunc("GET /v1/auth/workos/state", SignInState(opts.Auth))
+	mux.HandleFunc("POST /v1/auth/workos/callback", SignInCallback(opts.Auth))
 	mux.HandleFunc("POST /v1/auth/logout", logout(opts.Auth))
 	mux.Handle("GET /v1/auth/csrf", requireAuth(opts.Auth, csrf(opts.Auth)))
 	meHandler := requireAuth(opts.Auth, me(opts.Auth))
@@ -1141,11 +1114,6 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 	}
 	if opts.Operator != nil {
 		mux.Handle("POST /v1/admin/transactional-mails/{mail_id}/redrive", operatorRoute(opts, adminRedriveMail(opts.Operator)))
-	}
-	if opts.WorkspaceBillingRecovery != nil {
-		mux.Handle("POST /v1/admin/billing/workspace-operations/{operation_id}/retire", operatorRoute(opts, adminRetireWorkspaceBillingOperation(opts.WorkspaceBillingRecovery)))
-		mux.Handle("POST /v1/admin/billing/workspace-operations/{operation_id}/reconcile-checkout", operatorRoute(opts, adminReconcileWorkspaceCheckout(opts.WorkspaceBillingRecovery)))
-		mux.Handle("POST /v1/admin/billing/workspace-operations/{operation_id}/supersede-portal", operatorRoute(opts, adminSupersedeWorkspacePortal(opts.WorkspaceBillingRecovery)))
 	}
 	if opts.GitHub != nil {
 		if opts.DeviceAuth != nil {

@@ -7,9 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/billing"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
-	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
@@ -38,7 +36,7 @@ var maintenanceWork = map[string]maintenance.Work{
 	"worker_edge_sets":         maintenance.Settles,
 	"worker_managed_ingress":   maintenance.Settles,
 	"worker_selfhost_ingress":  maintenance.Settles,
-	"worker_team_entitlements": maintenance.Settles, // a renewal paid meanwhile is fetched first (catchUpPayments)
+	"worker_team_entitlements": maintenance.Settles, // a renewal paid meanwhile is fetched first (server/ee: catchUpPayments)
 }
 
 func maintenanceGate(mode *maintenance.State, progress *workers.Progress) func(string, workers.Worker) workers.Worker {
@@ -46,26 +44,6 @@ func maintenanceGate(mode *maintenance.State, progress *workers.Progress) func(s
 		return mode.Hold(maintenanceWork[name], worker, func(held bool) { progress.Hold(name, held) })
 	}
 }
-
-// catchUpPayments takes in, after a maintenance, the payment messages Stripe could not deliver meanwhile.
-// A failed try is repeated after catchUpRetry: each one lists all of them again.
-func catchUpPayments(store *db.DB, service *billing.WorkspaceService) func(context.Context) error {
-	var retryAt time.Time
-	return func(ctx context.Context) error {
-		if time.Now().Before(retryAt) {
-			return nil
-		}
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-		defer cancel()
-		err := maintenance.CatchUpPayments(ctx, store, service.FetchUndelivered)
-		if err != nil {
-			retryAt = time.Now().Add(catchUpRetry)
-		}
-		return err
-	}
-}
-
-const catchUpRetry = 5 * time.Minute
 
 // startRetry is how often a server that cannot start tries again while its machine is in maintenance.
 const startRetry = 15 * time.Second

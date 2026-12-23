@@ -85,7 +85,7 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
 | `quick-update/` | parallel feature runs after a build | `release.yml` (quick-update), `gate.sh` |
 | `probe/` | production canary and console probes | `ci-job.sh policy`, `deploy/*canary*` units |
 | `e2e/` | core end-to-end (`TestE2ECore`) | `ci-job.sh e2e` |
-| `loadtest/` | scale and failover runs | manual; cited by `server/internal/app/load_postgres_test.go` and `device-smoke/perf_budgets.py` |
+| `loadtest/` | scale and failover runs | manual; cited by `server/ee/e2e/load_postgres_test.go` and `device-smoke/perf_budgets.py` |
 
 ## Device smoke results
 

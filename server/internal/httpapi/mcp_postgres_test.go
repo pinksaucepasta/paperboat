@@ -36,7 +36,7 @@ type recordingRevoker struct {
 	calls []string
 }
 
-func (r *recordingRevoker) RevokeWorkOSAuthorizedApplication(_ context.Context, subject, clientID string) error {
+func (r *recordingRevoker) RevokeAuthorizedApplication(_ context.Context, subject, clientID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, subject+" "+clientID)

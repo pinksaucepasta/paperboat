@@ -41,6 +41,7 @@ export const NOT_SWEPT = {
   "/recordings/[id]": "needs a recording",
   "/r/[id]": "needs a recording shared by link",
   "/auth/switch": "signs the account out",
+  "/auth/maintenance": "only during maintenance (console/scripts tests cover it); without one it goes on to the sign-in",
   "/terminal/[id]": "a live terminal session (G-10, G-23)",
   "/terminals/[id]": "a live terminal session (G-10, G-23)",
   "/terminals/new": "starts a terminal session (G-10, G-23)",

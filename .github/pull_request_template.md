@@ -5,3 +5,5 @@
 ## How it was tested
 
 <!-- Tests added or run, and anything checked by hand. -->
+
+- [ ] I have read the [Contributor License Agreement](../blob/main/CLA.md) and I agree to it.

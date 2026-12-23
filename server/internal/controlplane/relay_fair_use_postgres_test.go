@@ -100,6 +100,11 @@ func TestRelayLeaseCarriesAccountSpeedAndPlanSlowTiersPostgres(t *testing.T) {
 	if out.AccountMbit != 10 || len(ungated) != 3 || ungated[paid60] != 100 || ungated[paid120] != 100 || ungated[teamer] != 100 {
 		t.Fatalf("without the gate: default %v, listed %v; want Free's 10, the two Pro accounts and the Team member at 100", out.AccountMbit, ungated)
 	}
+	core := NewEdgeService(store, "relay-observe-test-credential-0123456789")
+	core.SetFairUse(config.Default().WithoutPlans().Billing.FairUse)
+	if out := observe(core, node, users[:4]...); out.AccountMbit != 0 || len(out.AccountSpeeds) != 0 {
+		t.Fatalf("a server without billing limits its relays: %+v", out)
+	}
 	gated := NewEdgeService(store, "relay-observe-test-credential-0123456789")
 	gated.SetFairUse(fair)
 	gate := bandwidthgate.NewRelayPool(store)

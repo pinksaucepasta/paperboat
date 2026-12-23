@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/getsentry/sentry-go"
-	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -67,20 +66,12 @@ func githubClient(cfg config.Config) pbgithub.Client {
 	return pbgithub.HTTPClient{
 		BaseURL:  cfg.Providers.GitHub.BaseURL,
 		TokenURL: cfg.GitHub.OAuthTokenURL,
-		Client:   providerHTTPClient("github", cfg.HTTP.RequestTimeout),
+		Client:   ProviderHTTPClient("github", cfg.HTTP.RequestTimeout),
 	}
 }
 
-func workOSVerifier(cfg config.Config) auth.HTTPWorkOSVerifier {
-	return auth.HTTPWorkOSVerifier{
-		BaseURL:    cfg.Providers.WorkOS.BaseURL,
-		ClientID:   cfg.Secrets.WorkOSClientID,
-		APIKey:     cfg.Secrets.WorkOSAPIKey,
-		HTTPClient: providerHTTPClient("workos", cfg.HTTP.RequestTimeout),
-	}
-}
-
-func providerHTTPClient(provider string, timeout time.Duration) *http.Client {
+// ProviderHTTPClient calls a third-party provider and counts its requests under the provider's name.
+func ProviderHTTPClient(provider string, timeout time.Duration) *http.Client {
 	//paperboat:allow-source-policy default-http owner=server-runtime reason=instrument-standard-transport-behind-configured-timeout
 	return &http.Client{Timeout: timeout, Transport: serverdiagnostics.InstrumentProviderTransport(provider, http.DefaultTransport)}
 }
@@ -389,8 +380,9 @@ func (a *App) updateServiceTelemetry(status health.HealthStatus, code, summary, 
 }
 
 type readinessChecker struct {
-	cfg config.Config
-	db  *db.DB
+	// edition refuses readiness while the build's edition is not configured (nil: the core alone).
+	edition func() error
+	db      *db.DB
 	// maintenance: a server that refuses everything is ready without a database, so the proxy keeps sending it requests.
 	maintenance *maintenance.State
 	// draining is set when shutdown starts, so the proxy stops sending new requests here (F21-09).
@@ -413,8 +405,8 @@ func (r readinessChecker) Ready(ctx context.Context) error {
 		return fmt.Errorf("database is not ready: %w", err)
 	}
 
-	if r.cfg.Secrets.WorkOSClientID == "" || r.cfg.Secrets.WorkOSAPIKey == "" || r.cfg.Providers.WorkOS.BaseURL == "" {
-		return errors.New("WorkOS is not configured")
+	if r.edition != nil {
+		return r.edition()
 	}
 	return nil
 }

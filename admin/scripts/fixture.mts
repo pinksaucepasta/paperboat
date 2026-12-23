@@ -337,7 +337,7 @@ function read(w: World, url: URL, session: string): unknown {
         ...found,
         teams: [{ id: "team_200", name: "Northwind Robotics", role: "admin" }],
         open_abuse_reports: id === "usr_1003" ? 2 : 0,
-        ...(found.plan && { billing: { workspace_id: `personal:${id}`, product_code: found.plan, state: found.billing_state, quantity: 1, period_start: ago(12 * day), period_end: new Date(Date.now() + 18 * day).toISOString(), cancel_at_period_end: false, granted: false, revision: 2, stripe_customer_id: "cus_R4x81a" } }),
+        ...(found.plan && { billing: { workspace_id: `personal:${id}`, product_code: found.plan, state: found.billing_state, quantity: 1, period_start: ago(12 * day), period_end: new Date(Date.now() + 18 * day).toISOString(), cancel_at_period_end: false, granted: false, revision: 2, provider_customer_id: "cus_R4x81a" } }),
       } satisfies S["OperatorAccountRecord"]
     }
     case "teams": {
@@ -346,7 +346,7 @@ function read(w: World, url: URL, session: string): unknown {
       if (!found) return missing
       if (sub === "servers") return installationsPage(customerServers())
       if (sub === "members") return paged("members", Array.from({ length: found.members }, (_, i): S["OperatorTeamMember"] => ({ ...person(i), role: i === 1 ? "owner" : i % 4 ? "member" : "admin", joined_at: ago(i * 6 * day) })), url, (m) => m.id)
-      return { ...found, open_abuse_reports: 0, ...(found.plan && { billing: { workspace_id: `team:${id}`, product_code: found.plan, state: found.billing_state, quantity: found.seats, period_start: ago(4 * day), period_end: new Date(Date.now() + 26 * day).toISOString(), cancel_at_period_end: false, granted: false, revision: 1, stripe_customer_id: "cus_T77" } }) } satisfies S["OperatorTeamRecord"]
+      return { ...found, open_abuse_reports: 0, ...(found.plan && { billing: { workspace_id: `team:${id}`, product_code: found.plan, state: found.billing_state, quantity: found.seats, period_start: ago(4 * day), period_end: new Date(Date.now() + 26 * day).toISOString(), cancel_at_period_end: false, granted: false, revision: 1, provider_customer_id: "cus_T77" } }) } satisfies S["OperatorTeamRecord"]
     }
     case "machines": {
       if (!id) {
