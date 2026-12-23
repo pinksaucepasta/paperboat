@@ -1,8 +1,6 @@
 package main
 
 import (
-	"crypto/ecdh"
-	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -84,25 +82,38 @@ func (e *engine) recordingKeyCreate(r request) (any, error) {
 	if r.TeamID == "" || len(r.Viewers) == 0 || len(r.Viewers) > maxRecordingViewers {
 		return nil, env.ErrInvalid
 	}
-	private, err := ecdh.X25519().GenerateKey(rand.Reader)
+	viewers, err := wireViewers(r.Viewers)
 	if err != nil {
 		return nil, err
 	}
-	signingPublic, signing, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		return nil, err
-	}
-	bundle := recording.Bundle{Private: private.Bytes(), Signing: signing}
-	defer clear(bundle.Private)
-	defer clear(bundle.Signing)
-	grants, err := sealRecordingGrants(r.TeamID, 1, bundle, r.Viewers)
+	made, err := recording.CreateKey(r.TeamID, viewers)
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{
-		"key":    map[string]any{"generation": 1, "public_key": encoded(private.PublicKey().Bytes()), "signing_public_key": encoded(signingPublic)},
-		"grants": grants,
+		"key":    map[string]any{"generation": 1, "public_key": encoded(made.Key.PublicKey), "signing_public_key": encoded(made.Key.SigningPublicKey)},
+		"grants": encodedGrants(made.Grants),
 	}, nil
+}
+
+func wireViewers(in []recordingViewer) ([]wire.Viewer, error) {
+	viewers := make([]wire.Viewer, 0, len(in))
+	for _, viewer := range in {
+		public, err := decode(viewer.SharingPublicKey)
+		if err != nil || viewer.AccountID == "" {
+			return nil, env.ErrInvalid
+		}
+		viewers = append(viewers, wire.Viewer{AccountID: viewer.AccountID, SharingPublicKey: public})
+	}
+	return viewers, nil
+}
+
+func encodedGrants(in []wire.Grant) []recordingGrant {
+	grants := make([]recordingGrant, len(in))
+	for i, grant := range in {
+		grants[i] = recordingGrant{AccountID: grant.AccountID, SharingPublicKey: encoded(grant.SharingPublicKey), Sealed: encoded(grant.Sealed)}
+	}
+	return grants
 }
 
 // recordingKeyGrant opens this account's copy and seals the same generation for pending viewers.
@@ -178,13 +189,9 @@ func (e *engine) recordingKeyReset(r request) (any, error) {
 	if err != nil || r.TeamID == "" || r.Generation < 1 || len(r.Viewers) == 0 || len(r.Viewers) > maxRecordingViewers {
 		return nil, env.ErrInvalid
 	}
-	viewers := make([]wire.Viewer, 0, len(r.Viewers))
-	for _, viewer := range r.Viewers {
-		public, err := decode(viewer.SharingPublicKey)
-		if err != nil || viewer.AccountID == "" {
-			return nil, env.ErrInvalid
-		}
-		viewers = append(viewers, wire.Viewer{AccountID: viewer.AccountID, SharingPublicKey: public})
+	viewers, err := wireViewers(r.Viewers)
+	if err != nil {
+		return nil, err
 	}
 	request, err := recording.ResetKey(e.keys.WriterSeed, r.TeamID, wire.KeyState{Key: &wire.Key{Generation: r.Generation, ResetPublicKey: resetPublic}, Viewers: viewers})
 	if errors.Is(err, recording.ErrNotResetAuthority) {
@@ -193,14 +200,10 @@ func (e *engine) recordingKeyReset(r request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	grants := make([]recordingGrant, len(request.Grants))
-	for i, grant := range request.Grants {
-		grants[i] = recordingGrant{AccountID: grant.AccountID, SharingPublicKey: encoded(grant.SharingPublicKey), Sealed: encoded(grant.Sealed)}
-	}
 	key := request.Key
 	return map[string]any{
 		"key":    map[string]any{"generation": key.Generation, "public_key": encoded(key.PublicKey), "signing_public_key": encoded(key.SigningPublicKey), "reset_public_key": encoded(key.ResetPublicKey), "reset_signature": encoded(key.ResetSignature)},
-		"grants": grants,
+		"grants": encodedGrants(request.Grants),
 	}, nil
 }
 

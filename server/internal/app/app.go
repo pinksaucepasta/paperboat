@@ -353,6 +353,7 @@ func New(opts Options) (*App, error) {
 	}
 	enrollmentService := controlplane.NewEnrollmentService(store, mintKeys, auditWriter, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL), opts.Config.Secrets.EncryptionKey)
 	machineEventHub := machineevents.NewHub(store.Pool(), store.Direct())
+	deviceAuthService.EndHeldPollsOn(machineEventHub.DrainSignal())
 	machineEventSigning, err := httpapi.NewMachineEventSigning(mintKeys, publicBaseURL)
 	if err != nil {
 		_ = store.Close()

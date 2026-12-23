@@ -94,6 +94,14 @@ func (s *Service) PullSince(ctx context.Context, edge previewattachment.PreviewE
 			}
 		}
 	}
+	if len(answer.RemovedRouteIDs) != 0 {
+		// The end of a move's drain is a moment, not a write: without one, the endpoint pull would leave the routes on that
+		// carrier in place until the machine's next attachment.
+		if _, err := s.DB.Pool().Exec(ctx, `UPDATE endpoint_edge_assignments x SET changed_at=clock_timestamp() FROM runtime_carrier_attachments a
+WHERE a.route_id=ANY($2::text[]) AND a.edge_node_id=$1 AND a.drain_until IS NOT NULL AND x.edge_node_id=a.edge_node_id AND x.carrier_session_id=a.session_id`, edge.NodeID, answer.RemovedRouteIDs); err != nil {
+			return runtimewire.Snapshot{}, err
+		}
+	}
 	s.pulls.mu.Lock()
 	defer s.pulls.mu.Unlock()
 	if s.pulls.nodes == nil {

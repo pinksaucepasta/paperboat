@@ -10266,6 +10266,8 @@ export interface components {
             /** @enum {string} */
             manual_start: "anyone" | "admins";
             viewers: components["schemas"]["RecordingViewer"][];
+            /** @description The caller may make the first key (a team owner or admin; always in the personal workspace). */
+            can_create: boolean;
             /** @description The caller's own copy of the current generation, to seal for viewers added later. Absent when the caller has no copy or it is not sealed to their current vault (reset since). */
             my_key?: components["schemas"]["RecordingSealedKey"];
         };
@@ -10496,7 +10498,7 @@ export interface components {
             /** Format: date-time */
             started_at: string;
         };
-        /** @description terminal.v1 request on an attachment (not HTTP). record-start answers {recording: RecordingState}, record-stop answers {}. Errors: recording_unavailable, recording_forbidden, recording_active, recording_inactive, not_found_or_forbidden. */
+        /** @description terminal.v1 request on an attachment (not HTTP). record-start answers {recording: RecordingState}, record-stop answers {}. Errors: recording_unavailable, recording_storage_failed, recording_policy_pending, recording_off, team_plan_required, recording_key_unavailable, recording_key_unverified, recording_owner_only, recording_forbidden, recording_active, recording_inactive, not_found_or_forbidden. */
         RecordingControlRequest: {
             /** @enum {string} */
             action: "record-start" | "record-stop";
@@ -11612,6 +11614,11 @@ export interface components {
             /** @constant */
             client_id: "paperboat";
             device_code: string;
+            /**
+             * @description Hold the answer up to this long while the approval is pending; an approval or refusal is answered at once.
+             * @default 0
+             */
+            wait_seconds: number;
         };
         TokenSet: {
             access_token: string;
@@ -21011,28 +21018,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Current encrypted vault and authenticated head. */
+            /** @description The configured canonical credential issuer, and the current encrypted vault with its authenticated head, or null before one is initialized. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        data: components["schemas"]["EnvironmentPasswordVault"];
+                        data: {
+                            issuer: string;
+                            vault: components["schemas"]["EnvironmentPasswordVault"] | null;
+                        };
                     };
                 };
             };
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
-            /** @description The vault has not been initialized. The error has code not_found and details.issuer contains the configured canonical credential issuer. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
         };
     };
     put_v1_environment_vault: {
@@ -22886,7 +22887,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Pairing code created. */
+            /** @description Pairing created. With an enrollment token the answer also carries installation, the material POST /v1/machines/pairings/installation returns for the same verifier and key. */
             201: {
                 headers: {
                     [name: string]: unknown;

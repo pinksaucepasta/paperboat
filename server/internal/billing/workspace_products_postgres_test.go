@@ -23,6 +23,10 @@ func TestWorkspaceProductPagesAndPriceReviewFence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	teamCode := prefix + "team"
+	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref,active,verified_unit_amount,verified_currency,verified_interval) VALUES($1,$1,'stripe','prod_'||$1,'price_'||$1,'team_subscription','{"display_name":"Test team"}',true,1500,'usd','month')`, teamCode); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.billing_workspace_operations WHERE workspace_id=$1`, "personal:"+account)
 		store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.billing_workspace_usage_periods WHERE workspace_id=$1`, "personal:"+account)
@@ -56,6 +60,11 @@ func TestWorkspaceProductPagesAndPriceReviewFence(t *testing.T) {
 					t.Fatal("unverified price displayed as zero")
 				}
 			}
+			if product.Code == teamCode {
+				if plan := product.Plan; plan == nil || plan.AllowanceBytes == nil || plan.Limits[planlimits.Machines] != nil {
+					t.Fatalf("the team plan lacks a team's limits: %+v", plan)
+				}
+			}
 			if product.Code == prefix+"000" {
 				if !product.PriceVerified || product.UnitAmount == nil || *product.UnitAmount != 2500 || product.Currency != "usd" || product.Interval != "month" || product.Version != 1 || product.CatalogType != "personal_subscription" {
 					t.Fatal("verified price metadata missing")
@@ -78,6 +87,13 @@ func TestWorkspaceProductPagesAndPriceReviewFence(t *testing.T) {
 	}
 	if _, err = service.Checkout(ctx, account, account+"@example.test", "", prefix+"000", "stale_"+suffix, "https://example.test/success", "https://example.test/cancel", 2); !errors.Is(err, billing.ErrProductChanged) || fake.checkouts != 0 {
 		t.Fatalf("stale reviewed price reached provider: %v", err)
+	}
+	// A personal workspace sees the team plan with a team's limits, and cannot buy it for itself.
+	if !seen[teamCode] {
+		t.Fatal("the team plan is not listed for a personal workspace")
+	}
+	if _, err = service.Checkout(ctx, account, account+"@example.test", "", teamCode, "team_"+suffix, "https://example.test/success", "https://example.test/cancel", 1); err == nil || fake.checkouts != 0 {
+		t.Fatalf("a personal workspace bought a team plan: %v", err)
 	}
 	if _, err = service.Products(ctx, account, "", 201, 0); !errors.Is(err, billing.ErrInvalidProductPage) {
 		t.Fatal("unbounded page accepted")

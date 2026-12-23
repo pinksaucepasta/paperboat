@@ -298,6 +298,9 @@ func (h *Hub) listen(ctx context.Context) error {
 // Drain answers every held and later wait with "no change" right away.
 func (h *Hub) Drain() { h.drainOnce.Do(func() { close(h.draining) }) }
 
+// DrainSignal closes when Drain is called.
+func (h *Hub) DrainSignal() <-chan struct{} { return h.draining }
+
 // Draining reports whether Drain has been called.
 func (h *Hub) Draining() bool {
 	select {

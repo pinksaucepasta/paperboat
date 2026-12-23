@@ -23,20 +23,38 @@ const (
 )
 
 var (
-	// ErrUnavailable: the team does not record on this machine (no Teams plan, no team key, or a
-	// key this machine cannot verify).
-	ErrUnavailable = errors.New("session recording is not available on this machine")
 	// ErrForbidden: the actor may not start or stop this recording.
 	ErrForbidden = errors.New("you may not start or stop this recording")
+	// ErrOwnerOnly is ErrForbidden on a personal machine.
+	ErrOwnerOnly = errors.New("only the machine's owner starts or stops its recordings")
+	// ErrPolicyPending: this machine has no recording policy yet.
+	ErrPolicyPending = errors.New("this machine has not received its recording policy")
+	ErrPlanRequired  = errors.New("the team's plan does not include recordings")
+	ErrOff           = errors.New("the machine's team may not record")
+	ErrNoKey         = errors.New("there is no recording key yet")
 )
 
 // Code is the terminal protocol's error code for a start or stop refusal.
 func Code(err error) string {
 	switch {
-	case errors.Is(err, ErrUnavailable), errors.Is(err, session.ErrRecordingUnavailable):
+	case errors.Is(err, session.ErrRecordingUnavailable), errors.Is(err, recordings.ErrStopped):
 		return wire.ErrorUnavailable
+	case errors.Is(err, recordings.ErrStorage):
+		return wire.ErrorStorage
+	case errors.Is(err, ErrPolicyPending):
+		return wire.ErrorPolicyPending
+	case errors.Is(err, ErrPlanRequired):
+		return wire.ErrorTeamPlanRequired
+	case errors.Is(err, ErrOff):
+		return wire.ErrorOff
+	case errors.Is(err, ErrNoKey):
+		return wire.ErrorKeyUnavailable
+	case errors.Is(err, ErrKeyUnverified):
+		return wire.ErrorKeyUnverified
 	case errors.Is(err, ErrForbidden):
 		return wire.ErrorForbidden
+	case errors.Is(err, ErrOwnerOnly):
+		return wire.ErrorOwnerOnly
 	case errors.Is(err, recordings.ErrRecording):
 		return wire.ErrorActive
 	case errors.Is(err, recordings.ErrNotRecording):
@@ -136,11 +154,8 @@ func (c *Controller) request(trigger, actor string, policy Policy) recordings.St
 // StartRecording records a session at the request of someone attached to it.
 func (c *Controller) StartRecording(sessionID, actorAccountID string) (recordings.State, error) {
 	policy := c.config.Policies.Current()
-	if !policy.Usable() {
-		return recordings.State{}, ErrUnavailable
-	}
-	if policy.ManualStart != wire.ManualStartAnyone && !policy.Admin(actorAccountID) {
-		return recordings.State{}, ErrForbidden
+	if err := policy.manualStart(actorAccountID); err != nil {
+		return recordings.State{}, err
 	}
 	state, err := c.config.Sessions.StartRecording(sessionID, c.request(recordings.TriggerManual, actorAccountID, policy))
 	c.wake()
@@ -156,11 +171,10 @@ func (c *Controller) ExecRecording(accountID string, manual bool) (*recordings.S
 	case accountID != "" && policy.Usable() && policy.Records(accountID):
 	case !manual:
 		return nil, nil
-	case !policy.Usable():
-		return nil, ErrUnavailable
-	case accountID == "" || policy.ManualStart != wire.ManualStartAnyone && !policy.Admin(accountID):
-		return nil, ErrForbidden
 	default:
+		if err := policy.manualStart(accountID); err != nil {
+			return nil, err
+		}
 		trigger, actor = recordings.TriggerManual, accountID
 	}
 	request := c.request(trigger, actor, policy)
@@ -180,8 +194,8 @@ func (c *Controller) StopRecording(sessionID, actorAccountID string) (recordings
 		return recordings.Meta{}, recordings.ErrNotRecording
 	}
 	starter := current.Trigger == recordings.TriggerManual && current.StartedBy == actorAccountID
-	if actorAccountID == "" || !starter && !c.config.Policies.Current().Admin(actorAccountID) {
-		return recordings.Meta{}, ErrForbidden
+	if policy := c.config.Policies.Current(); actorAccountID == "" || !starter && !policy.Admin(actorAccountID) {
+		return recordings.Meta{}, policy.forbidden()
 	}
 	meta, err := c.config.Sessions.StopRecording(sessionID, actorAccountID, recordings.ReasonStopped)
 	c.wake()

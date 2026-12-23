@@ -1,0 +1,193 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
+	wire "github.com/pinksaucepasta/paperboat/shared/recording"
+	"github.com/spf13/cobra"
+)
+
+// Refusals pb finds itself while it sets up the recording key; the machine's are shared/recording's.
+const (
+	recordingNeedsVault       = "recording_vault_required"
+	recordingNeedsAdmin       = "recording_key_admin_required"
+	recordingNeedsViewer      = "recording_viewer_required"
+	recordingNeedsViewerVault = "recording_viewer_vault_required"
+	recordingSessionGone      = "recording_session_gone"
+)
+
+// recordingRefusals says each reason a recording did not start or stop, and what to do. Only reasons that a team
+// machine alone can have name a team.
+var recordingRefusals = map[string]string{
+	wire.ErrorTeamPlanRequired: "This team's plan does not include recordings. Move the team to the Teams plan to record its machines.",
+	wire.ErrorOff:              "This machine's team is suspended, so it does not record. The team's owner can fix that in the console.",
+	wire.ErrorForbidden:        "Only a team owner or admin can do that on this machine. Ask one of them.",
+	wire.ErrorOwnerOnly:        "Only this machine's owner can record it.",
+	wire.ErrorKeyUnavailable:   "There is no recording key yet, and Paperboat cannot be reached to set it up. Try again in a minute.",
+	wire.ErrorPolicyPending:    "The machine has not picked up its recording settings yet. Check that it is online, then try again in a minute.",
+	wire.ErrorKeyUnverified:    "The machine cannot verify the current recording key, so it does not record. If nobody replaced that key on purpose, treat it as a security problem.",
+	wire.ErrorStorage:          "The machine could not write the recording to its disk. Free some space there, then try again.",
+	wire.ErrorUnavailable:      "Paperboat on the machine cannot record right now. Run `pb doctor` there.",
+	wire.ErrorActive:           "This session is already being recorded.",
+	wire.ErrorInactive:         "This session is not being recorded.",
+	recordingSessionGone:       "The session is gone or you are no longer attached to it.",
+	recordingNeedsVault:        "Recordings are end-to-end encrypted and need a vault password. Run `pb env init` in a terminal, then try again.",
+	recordingNeedsAdmin:        "This machine's team has no recording key yet. A team owner or admin creates it by recording once.",
+	recordingNeedsViewer:       "Nobody in this team may replay recordings yet. Allow someone in the console under Team > Recordings, then try again.",
+	recordingNeedsViewerVault:  "Nobody who may replay this team's recordings has a vault password yet. One of them runs `pb env init`, then try again.",
+}
+
+// recordingRefused is a refusal with one of recordingRefusals' codes: a state to act on, never a failure to report.
+func recordingRefused(code string) error {
+	return &localapi.RemoteError{StatusCode: http.StatusConflict, Code: code, Message: recordingRefusals[code]}
+}
+
+// recordingKeyClient is the part of the API client that sets up a recording key.
+type recordingKeyClient interface {
+	GetUserMachine(context.Context, string) (api.UserMachine, error)
+	RecordingKeyState(context.Context, string) (wire.KeyState, error)
+	ReplaceRecordingKey(context.Context, string, wire.KeyCreate) (wire.Key, error)
+}
+
+// setUpRecording follows a start the machine refused with a wire.SetupRefusal: it makes the workspace's first recording
+// key when there is none, then starts again while the machine picks the key up from its policy event. It returns the
+// last refusal, "" once the recording started.
+func setUpRecording(command *cobra.Command, client recordingKeyClient, machineID, refusal string, start func() (string, error)) (string, error) {
+	if err := ensureRecordingKey(command, client, machineID, refusal); err != nil {
+		return "", err
+	}
+	for attempt := 0; attempt < 10 && wire.SetupRefusal(refusal); attempt++ {
+		select {
+		case <-command.Context().Done():
+			return "", command.Context().Err()
+		case <-time.After(time.Second):
+		}
+		var err error
+		if refusal, err = start(); err != nil {
+			return "", err
+		}
+	}
+	if wire.SetupRefusal(refusal) {
+		refusal = wire.ErrorPolicyPending // the server has the key and allows recording: only the machine is behind
+	}
+	return refusal, nil
+}
+
+// ensureRecordingKey makes generation 1 as the console does (console/lib/recordings.ts ensureRecordingKey); the server
+// decides who may.
+func ensureRecordingKey(command *cobra.Command, client recordingKeyClient, machineID, refusal string) error {
+	ctx := command.Context()
+	machine, err := client.GetUserMachine(ctx, machineID)
+	if api.Unreachable(err) {
+		return recordingRefused(refusal)
+	}
+	if err != nil {
+		return err
+	}
+	workspace := firstNonEmpty(machine.OwnerTeamID, machine.RecordingTeamID, wire.PersonalWorkspace) // whose key the machine records with
+	state, err := client.RecordingKeyState(ctx, workspace)
+	if err != nil {
+		return recordingKeyRefusal(err)
+	}
+	// Someone else's personal machine is reached only through a team, and that team is named to the machine's owner alone.
+	if workspace == wire.PersonalWorkspace && (len(state.Viewers) != 1 || state.Viewers[0].AccountID != machine.OwnerAccount) {
+		if refusal == wire.ErrorKeyUnavailable {
+			refusal = recordingNeedsAdmin
+		}
+		return recordingRefused(refusal)
+	}
+	if state.Key != nil {
+		return nil
+	}
+	if !state.CanCreate {
+		return recordingRefused(recordingNeedsAdmin)
+	}
+	if len(state.Viewers) == 0 {
+		return recordingRefused(recordingNeedsViewer)
+	}
+	if !recordingViewerHasVault(state) {
+		if err := createRecordingVault(command, state); err != nil {
+			return err
+		}
+		if state, err = client.RecordingKeyState(ctx, workspace); err != nil {
+			return recordingKeyRefusal(err)
+		}
+		if state.Key != nil {
+			return nil
+		}
+	}
+	scope := workspace
+	if workspace == wire.PersonalWorkspace {
+		scope = wire.PersonalScope(machine.OwnerAccount)
+	}
+	made, err := recording.CreateKey(scope, state.Viewers)
+	if err != nil {
+		return fmt.Errorf("make the recording key: %w", err)
+	}
+	_, err = client.ReplaceRecordingKey(ctx, workspace, made)
+	var refused *api.APIError
+	if errors.As(err, &refused) && refused.Code == wire.ErrorKeyConflict {
+		// Someone else made the key first: the machine records with theirs.
+		if state, err = client.RecordingKeyState(ctx, workspace); err == nil && state.Key == nil {
+			return refused
+		}
+	}
+	return recordingKeyRefusal(err)
+}
+
+func recordingViewerHasVault(state wire.KeyState) bool {
+	for _, viewer := range state.Viewers {
+		if len(viewer.SharingPublicKey) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// createRecordingVault makes this account's ENV vault, which opens recordings, asking for its password once.
+func createRecordingVault(command *cobra.Command, state wire.KeyState) error {
+	vault, err := envDependenciesOf(command.Context()).passwordVault(command)
+	if err != nil {
+		return err
+	}
+	viewer := false
+	for _, v := range state.Viewers {
+		viewer = viewer || v.AccountID == vault.AccountID
+	}
+	if !viewer {
+		return recordingRefused(recordingNeedsViewerVault) // this account's vault could not open the team's recordings
+	}
+	if jsonOutputRequested(command) || !envDependenciesOf(command.Context()).promptTerminal(command) {
+		return recordingRefused(recordingNeedsVault)
+	}
+	fmt.Fprintln(command.ErrOrStderr(), "Recordings are end-to-end encrypted. Choose a vault password to open them.")
+	password, err := vaultPasswordForOperation(command, "Vault password", true)
+	if err != nil {
+		return err
+	}
+	defer clear(password)
+	return vault.InitializeWithRecovery(command.Context(), password, nil)
+}
+
+// recordingKeyRefusal words the server's typed refusals of the recording key as the machine's.
+func recordingKeyRefusal(err error) error {
+	var refused *api.APIError
+	if errors.As(err, &refused) {
+		switch refused.Code {
+		case wire.ErrorTeamPlanRequired:
+			return recordingRefused(wire.ErrorTeamPlanRequired)
+		case wire.ErrorForbidden:
+			return recordingRefused(recordingNeedsAdmin)
+		case wire.ErrorNotFound:
+			return recordingRefused(wire.ErrorOff)
+		}
+	}
+	return err
+}

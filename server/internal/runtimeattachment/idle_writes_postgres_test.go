@@ -83,7 +83,16 @@ func TestUnchangedAttachmentWritesNoRowsOnPostgres(t *testing.T) {
 		t.Fatal("a changed latency sample was not written")
 	}
 
-	// Age the stored admissions to two minutes remaining: past the default half-life.
+	// The machine's first check after a renewal comes with 5 to 6 of the 10 minutes left: it renews, so no second one follows.
+	f.exec(t, `UPDATE runtime_carrier_attachments SET expires_at=now()+interval '5 minutes 55 seconds' WHERE route_id=$1`, f.route)
+	before = time.Now()
+	early, err := f.service.Attach(f.ctx, f.proof, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertLifetime(early.Admission, before)
+
+	// Age the stored admissions to two minutes remaining.
 	f.exec(t, `UPDATE runtime_carrier_attachments SET expires_at=date_trunc('second',now())+interval '2 minutes',
  admission=jsonb_set(admission,'{expires_at}',to_jsonb(date_trunc('second',now())+interval '2 minutes')) WHERE route_id=$1`, f.route)
 	renewable := xmins()
@@ -99,6 +108,20 @@ func TestUnchangedAttachmentWritesNoRowsOnPostgres(t *testing.T) {
 	if after := xmins(); after == renewable {
 		t.Fatal("an admission past half its lifetime was not renewed")
 	}
+	// The renewal moved the deadline alone: the stored admission is as it was, and every answer has the new deadline.
+	var narrow bool
+	if err := f.database.SQL().QueryRowContext(f.ctx, `SELECT bool_and((admission->>'expires_at')::timestamptz<now()+interval '3 minutes' AND expires_at>now()+interval '9 minutes') FROM runtime_carrier_attachments WHERE route_id=$1`, f.route).Scan(&narrow); err != nil || !narrow {
+		t.Fatalf("a renewal rewrote the stored admission (or no deadline): %v %v", narrow, err)
+	}
+	renewable = xmins()
+	again, err := f.service.Attach(f.ctx, f.proof, request)
+	if err != nil || !again.Admission.ExpiresAt.Equal(renewed.Admission.ExpiresAt) || xmins() != renewable {
+		t.Fatalf("a renewed attachment was written again: %+v %v", again.Admission, err)
+	}
+	if pulled, err = f.service.Pull(f.ctx, f.edge, nil); err != nil || len(pulled) != 1 {
+		t.Fatalf("pull after the renewal = %d, err = %v", len(pulled), err)
+	}
+	assertLifetime(pulled[0], before)
 }
 
 // A ready carrier counts while its edge reports its carriers (within 2 minutes) and sends heartbeats; its own row is

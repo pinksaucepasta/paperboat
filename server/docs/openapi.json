@@ -353,7 +353,8 @@
         "required": [
           "key",
           "manual_start",
-          "viewers"
+          "viewers",
+          "can_create"
         ],
         "properties": {
           "key": {
@@ -379,6 +380,10 @@
             "items": {
               "$ref": "#/components/schemas/RecordingViewer"
             }
+          },
+          "can_create": {
+            "type": "boolean",
+            "description": "The caller may make the first key (a team owner or admin; always in the personal workspace)."
           },
           "my_key": {
             "$ref": "#/components/schemas/RecordingSealedKey",
@@ -1042,7 +1047,7 @@
             "maxLength": 128
           }
         },
-        "description": "terminal.v1 request on an attachment (not HTTP). record-start answers {recording: RecordingState}, record-stop answers {}. Errors: recording_unavailable, recording_forbidden, recording_active, recording_inactive, not_found_or_forbidden."
+        "description": "terminal.v1 request on an attachment (not HTTP). record-start answers {recording: RecordingState}, record-stop answers {}. Errors: recording_unavailable, recording_storage_failed, recording_policy_pending, recording_off, team_plan_required, recording_key_unavailable, recording_key_unverified, recording_owner_only, recording_forbidden, recording_active, recording_inactive, not_found_or_forbidden."
       },
       "RecordingEvent": {
         "type": "object",
@@ -5481,6 +5486,13 @@
           "device_code": {
             "type": "string",
             "minLength": 1
+          },
+          "wait_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10,
+            "default": 0,
+            "description": "Hold the answer up to this long while the approval is pending; an approval or refusal is answered at once."
           }
         }
       },
@@ -32111,7 +32123,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Current encrypted vault and authenticated head.",
+            "description": "The configured canonical credential issuer, and the current encrypted vault with its authenticated head, or null before one is initialized.",
             "content": {
               "application/json": {
                 "schema": {
@@ -32122,7 +32134,29 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/EnvironmentPasswordVault"
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "issuer",
+                        "vault"
+                      ],
+                      "properties": {
+                        "issuer": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1024
+                        },
+                        "vault": {
+                          "oneOf": [
+                            {
+                              "$ref": "#/components/schemas/EnvironmentPasswordVault"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      }
                     }
                   }
                 }
@@ -32134,16 +32168,6 @@
           },
           "403": {
             "$ref": "#/components/responses/Error"
-          },
-          "404": {
-            "description": "The vault has not been initialized. The error has code not_found and details.issuer contains the configured canonical credential issuer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
           }
         },
         "operationId": "get_v1_environment_vault"
@@ -35635,7 +35659,7 @@
         "security": [],
         "responses": {
           "201": {
-            "description": "Pairing code created."
+            "description": "Pairing created. With an enrollment token the answer also carries installation, the material POST /v1/machines/pairings/installation returns for the same verifier and key."
           },
           "400": {
             "$ref": "#/components/responses/Error"

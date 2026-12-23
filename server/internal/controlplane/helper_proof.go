@@ -65,7 +65,7 @@ func (s *EnrollmentService) verifyHelperRenewalRequest(ctx context.Context, proo
 	if err != nil {
 		return HelperProofClaims{}, err
 	}
-	return verified, s.reserveProofNonce(ctx, "helper:"+helper.ID, verified.Nonce, http.MethodPost, verified.ExpiresAt)
+	return verified, s.reserveProofNonce(ctx, "helper:"+helper.ID, verified.Nonce, http.MethodPost, verified.IssuedAt, verified.ExpiresAt)
 }
 
 func (s *EnrollmentService) verifyHelperRequest(ctx context.Context, identityToken string, proof []byte, method, path string, body []byte, expiryGrace time.Duration) (HelperProofClaims, error) {
@@ -104,7 +104,7 @@ func (s *EnrollmentService) verifyHelperRequest(ctx context.Context, identityTok
 	if err != nil {
 		return HelperProofClaims{}, err
 	}
-	if err := s.reserveProofNonce(ctx, "helper:"+helper.ID, verified.Nonce, method, verified.ExpiresAt); err != nil {
+	if err := s.reserveProofNonce(ctx, "helper:"+helper.ID, verified.Nonce, method, verified.IssuedAt, verified.ExpiresAt); err != nil {
 		return HelperProofClaims{}, err
 	}
 	verified.MachineID = identity.MachineID

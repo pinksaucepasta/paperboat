@@ -276,6 +276,9 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 		result.Code, result.Category, result.StateChanged = "file_transfer_limit_exceeded", "conflict", false
 		result.Recovery = "Send fewer or smaller files."
 	case *localapi.RemoteError:
+		if recordingRefusals[typed.Code] != "" {
+			result.Code, result.Category, result.Retryable, result.StateChanged = typed.Code, "conflict", false, false
+		}
 		if recovery, ok := localAPIFailureRecovery(typed.Code); ok {
 			result.Code, result.Category, result.Retryable, result.StateChanged = typed.Code, "unavailable_retryable", true, false
 			result.Recovery = recovery

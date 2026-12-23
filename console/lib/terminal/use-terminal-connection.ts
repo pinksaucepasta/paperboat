@@ -1135,7 +1135,7 @@ export function useTerminalConnection({
   const controlRecording = useCallback(async (action: "record-start" | "record-stop"): Promise<string | undefined> => {
     const browser = apiRef.current
     if (!browser || !connectionIDRef.current) return "connection_closed"
-    const reply = await browser.recordingControl(connectionIDRef.current, action).catch(() => ({ error: "recording_unavailable", result: undefined }))
+    const reply = await browser.recordingControl(connectionIDRef.current, action).catch(() => ({ error: "connection_closed", result: undefined }))
     if (reply.error) return reply.error
     // The "recording" event follows for every attached client; start answers the state at once.
     if (action === "record-start") setRecording(validRecording((reply.result as { recording?: unknown })?.recording))
