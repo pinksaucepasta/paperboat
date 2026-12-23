@@ -26,7 +26,8 @@ END $$;
 -- +goose StatementEnd
 
 -- 746's function with the shard chosen by machine, not by report: the reports of one batch touched several shards in any order,
--- so two machines' batches could each wait for a shard the other held.
+-- so two machines' batches could each wait for a shard the other held. A batch of two hours still takes a row of each; it records
+-- its reports oldest first (resourceusage.RecordNative).
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.add_direct_bandwidth() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE up bigint := NEW.upload_bytes; down bigint := NEW.download_bytes;
