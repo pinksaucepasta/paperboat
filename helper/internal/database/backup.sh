@@ -223,6 +223,10 @@ no_pending_restore() {
   [ ! -e "$live.before-restore" ] || die "a restore is not finished: restore-accept to go on with the restored database, or restore-undo to return to the one before"
 }
 
+# The lock is not passed on to Postgres, which would hold it as long as it runs.
+one_restore() { exec 8> /run/lock/paperboat-restore.lock; flock -n 8 || die "restore: another restore is running"; }
+pg_cluster() { pg_ctlcluster "$version" "$name" "$@" 8>&-; }
+
 running() { runuser -u postgres -- "$bin/pg_ctl" -D "$live" status >/dev/null 2>&1; }
 
 no_clients() {
@@ -232,7 +236,7 @@ no_clients() {
 
 # must_be_empty: a restore on a new machine never replaces data. Anything that cannot be looked at counts as data.
 must_be_empty() {
-  running || pg_ctlcluster "$version" "$name" start || die "restore: cannot look into the database that is here, so it is not replaced"
+  running || pg_cluster start || die "restore: cannot look into the database that is here, so it is not replaced"
   no_clients
   databases=$(sql -d postgres -c "select datname from pg_database where datname <> 'template0' order by 1") || die "restore: cannot list the databases here"
   for database in $databases; do
@@ -245,8 +249,7 @@ must_be_empty() {
 
 restore_begin() {  # empty|back TIME|latest
   cluster
-  exec 8> "/run/lock/paperboat-restore.lock"
-  flock -n 8 || die "restore: another restore is running"
+  one_restore
   no_pending_restore
   if [ "$2" = latest ]; then target=; else target=$2; fi
   ! mountpoint -q "$live" || die "restore: $live is a mount point, so the database there cannot be kept aside. Mount the disk one folder higher"
@@ -263,7 +266,7 @@ restore_begin() {  # empty|back TIME|latest
       pgbr 600 check || die "restore: the live WAL is not all archived (pgbackrest check above); fix it, or stop Postgres to restore without it"
     fi
   fi
-  ! running || pg_ctlcluster "$version" "$name" stop
+  ! running || pg_cluster stop
   trap restore_failed EXIT
   trap 'exit 143' HUP INT TERM
   mv "$live" "$live.before-restore"
@@ -276,7 +279,7 @@ restore_begin() {  # empty|back TIME|latest
   pgbr 4h ${REPO:+--repo="$REPO"} "$@" --archive-mode=off restore
   # Off during the replay: with it on, Postgres refuses settings lower than those of the machine that made the backup.
   echo "hot_standby = 'off'" >> "$live/postgresql.auto.conf"
-  pg_ctlcluster "$version" "$name" start || true  # a long replay outlasts its wait; promoted below watches it to the end
+  pg_cluster start || true  # a long replay outlasts its wait; promoted below watches it to the end
   promoted "$live"
   issuer_epoch | sql -d paperboat
   trap - EXIT HUP INT TERM
@@ -292,16 +295,17 @@ restore_failed() {
 }
 
 put_back() {  # the restored copy goes: it is in the repository, and nothing was written to it that anyone was told is kept
-  ! running || pg_ctlcluster "$version" "$name" stop -m immediate || runuser -u postgres -- "$bin/pg_ctl" -D "$live" stop -m immediate
+  ! running || pg_cluster stop -m immediate || runuser -u postgres -- "$bin/pg_ctl" -D "$live" stop -m immediate
   ! running || die "restore: the restored database does not stop; the one before is untouched in $live.before-restore"
   rm -rf "$live"
   mv "$live.before-restore" "$live"
   rm -f "$live/paperboat-was-empty"
-  pg_ctlcluster "$version" "$name" start
+  pg_cluster start
 }
 
 restore_undo() {
   cluster
+  one_restore
   [ -d "$live.before-restore" ] || die "restore-undo: there is no unfinished restore"
   put_back
   say "restore-undo: the database from before the restore is back"
@@ -309,10 +313,11 @@ restore_undo() {
 
 restore_accept() {
   cluster
+  one_restore
   [ -d "$live.before-restore" ] || die "restore-accept: there is no unfinished restore"
   [ "$(sql -d paperboat -c 'select pg_is_in_recovery()')" = f ] || die "restore-accept: the restored database is not ready"
   sql -c "alter system set archive_mode = on" -c "alter system reset hot_standby"
-  pg_ctlcluster "$version" "$name" restart
+  pg_cluster restart
   # Written while archiving was off, so Postgres does not send it: without it, no restore finds the way from an older backup to this timeline.
   history=$(find "$live/pg_wal" -maxdepth 1 -name '*.history' | sort | tail -n 1)
   [ -z "$history" ] || pgbr 300 --no-archive-async archive-push "$history"
