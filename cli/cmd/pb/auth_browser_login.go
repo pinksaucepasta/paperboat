@@ -230,6 +230,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 					return abortBrowserLogin(c.Context, issuer, state, save, browserLoginFailure{message: "The sign-in link expired before it was approved. Run `pb login` again (or rerun the install command) to get a new link.", cause: errors.New("login link expired")})
 				}
 				t, err := api.PollDeviceLogin(c.Context, issuer, state.DeviceCode, deps.httpClient())
+				asked := time.Now()
 				if err == nil {
 					if t.TokenType != "Bearer" || t.AccessToken == "" || t.RefreshToken == "" || t.CLIClientSessionID == "" || t.ExpiresIn <= 0 || t.ExpiresIn > 86400 {
 						return abortBrowserLogin(c.Context, issuer, state, save, errors.New("server returned an invalid login session"))
@@ -291,7 +292,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 				} else {
 					return browserLoginFailure{message: "login connection interrupted; run `pb login` to resume the same approval", cause: err}
 				}
-				delay := time.Duration(state.Interval) * time.Second
+				delay := api.DeviceLoginDelay(time.Duration(state.Interval)*time.Second, time.Since(asked))
 				if remaining := serverclock.Until(state.ExpiresAt); remaining < delay {
 					delay = remaining
 				}
