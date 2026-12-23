@@ -69,6 +69,29 @@ func TestDashboardTokenPairingAndMaterialExchange(t *testing.T) {
 	}
 }
 
+// The pairing answer may carry the installation material; it passes the same checks as the material request.
+func TestCreatePairingChecksTheInstallationItCarries(t *testing.T) {
+	workspace, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	expires := time.Now().UTC().Add(time.Minute)
+	control := ""
+	server := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		_ = json.NewEncoder(writer).Encode(map[string]any{"data": Pairing{ID: "cmp_1", UserCode: "ABCD1234", ExpiresAt: expires, Installation: &Material{Schema: "paperboat.machine-installation/v1", UserMachineID: "um_1", PairingID: "ume_1", EnvironmentID: "env_1", ControlURL: control, HelperID: "helper_1", EnrollmentID: "enroll_1", EnrollmentCredential: "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOP", ExpiresAt: expires, HelperListenAddress: "127.0.0.1:38080", InstallationGeneration: 1, ClientSession: &ClientSession{Schema: "paperboat.cli-session/v1", SessionID: "cls_1", AccessToken: "access-012345678901234567890123456789", RefreshToken: "refresh-012345678901234567890123456789", TokenType: "Bearer", ExpiresIn: 3600}}}})
+	}))
+	defer server.Close()
+	config := Config{ServerURL: server.URL, EnrollmentToken: "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOP", Alias: "Studio", WorkspaceRoot: workspace, Verifier: "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOP", PublicIdentityKey: testPublicIdentityKey, HTTP: server.Client()}
+	control = server.URL
+	if pairing, err := CreatePairing(context.Background(), config); err != nil || pairing.Installation == nil || pairing.Installation.UserMachineID != "um_1" {
+		t.Fatalf("installation kept=%t err=%v", pairing.Installation != nil, err)
+	}
+	control = "https://other.example.test"
+	if _, err := CreatePairing(context.Background(), config); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("material of another server: %v", err)
+	}
+}
+
 func TestIdentityPairingDoesNotRequireEnrollmentToken(t *testing.T) {
 	workspace, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

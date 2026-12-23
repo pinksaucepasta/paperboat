@@ -49,12 +49,13 @@ func TestEngineTunnelsRefetchOnPushAndFiveMinuteSafetyInterval(t *testing.T) {
 		if fetches.Load() != 1 {
 			t.Fatalf("initial fetches = %d", fetches.Load())
 		}
-		time.Sleep(5*time.Minute - time.Second)
+		// The fetch runs up to a fifth before the five minutes (backoff.Spread), never after them.
+		time.Sleep(4 * time.Minute)
 		synctest.Wait()
 		if fetches.Load() != 1 {
 			t.Fatalf("early safety fetch: %d", fetches.Load())
 		}
-		time.Sleep(time.Second)
+		time.Sleep(time.Minute)
 		synctest.Wait()
 		if fetches.Load() != 2 {
 			t.Fatalf("five minute fetches = %d", fetches.Load())

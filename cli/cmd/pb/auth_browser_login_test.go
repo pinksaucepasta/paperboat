@@ -9,10 +9,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -68,6 +70,7 @@ func TestBrowserLoginAliasesApprovalAndRecovery(t *testing.T) {
 	authorizations := 0
 	cancelled := false
 	failMe := true
+	accountReads := 0
 	failEnrollment := true
 	var srv *httptest.Server
 	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -84,6 +87,7 @@ func TestBrowserLoginAliasesApprovalAndRecovery(t *testing.T) {
 			}
 			writeAPIData(t, w, map[string]any{"access_token": "test-access", "refresh_token": "test-refresh", "token_type": "Bearer", "expires_in": 3600, "cli_client_session_id": "cls_browser"})
 		case "/v1/me":
+			accountReads++
 			if failMe {
 				failMe = false
 				w.WriteHeader(503)
@@ -132,6 +136,9 @@ func TestBrowserLoginAliasesApprovalAndRecovery(t *testing.T) {
 	_, e = runBrowserLogin(t, ctx, path, "auth", "login", "--no-browser")
 	if e == nil {
 		t.Fatal("failed enrollment activated login")
+	}
+	if accountReads != 2 { // the first login's failed read, and one for the whole second login
+		t.Fatalf("account read %d times, want 2", accountReads)
 	}
 	if _, err := store.Load(srv.URL); !errors.Is(err, config.ErrNoCredentials) {
 		t.Fatalf("profile activated before peer enrollment: %v", err)
@@ -208,6 +215,67 @@ func TestBrowserLoginCancelPreservesExistingAccount(t *testing.T) {
 		return nil
 	}); e != nil {
 		t.Fatal(e)
+	}
+}
+
+// The wait for the approval outlives a dropped connection and a proxy's or server's 5xx; Ctrl-C ends a held poll at once.
+func TestBrowserLoginWaitSurvivesInterruptionsButNotCtrlC(t *testing.T) {
+	code := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{8}, 32))
+	authorizations, polls := 0, 0
+	held := make(chan struct{}) // closed when the poll after the interruptions is held
+	var srv *httptest.Server
+	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/auth/device/authorize":
+			authorizations++
+			writeAPIData(t, w, map[string]any{"device_code": code, "user_code": "ABCD-EFGH", "verification_uri": srv.URL + "/cli/authorize", "verification_uri_complete": srv.URL + "/cli/authorize?code=ABCD-EFGH", "expires_in": 600, "interval": 5})
+		case "/v1/auth/device/token":
+			polls++
+			switch polls {
+			case 1:
+				panic(http.ErrAbortHandler) // the connection drops without an answer
+			case 2:
+				w.WriteHeader(http.StatusBadGateway)
+				_, _ = w.Write([]byte("<html>proxy restarting</html>"))
+			case 3:
+				w.WriteHeader(http.StatusInternalServerError)
+				_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": "internal_error"}})
+			case 4: // the connection drops inside the answer
+				w.Header().Set("Content-Length", "200")
+				_, _ = w.Write([]byte(`{"data":`))
+			default:
+				_, _ = io.Copy(io.Discard, r.Body) // the server notices a gone client only after the body
+				close(held)
+				<-r.Context().Done()
+			}
+		case "/v1/auth/device/cancel":
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	var waits []time.Duration
+	ctx, cancel := context.WithCancel(loginDeviceContext(t, srv, func(d *authDependencies) {
+		d.loginWait = func(_ context.Context, delay time.Duration) error { waits = append(waits, delay); return nil }
+	}))
+	defer cancel()
+	stopped := make(chan time.Time, 1)
+	go func() {
+		<-held
+		stopped <- time.Now()
+		cancel()
+	}()
+	path, _ := browserLoginFixture(t, srv.URL)
+	_, err := runBrowserLogin(t, ctx, path, "auth", "login", "--no-browser")
+	if !errors.Is(err, context.Canceled) || authorizations != 1 || polls != 5 {
+		t.Fatalf("err=%v sign-in links=%d polls=%d, want the same link polled until Ctrl-C", err, authorizations, polls)
+	}
+	if want := slices.Repeat([]time.Duration{5 * time.Second}, 4); !slices.Equal(waits, want) {
+		t.Fatalf("waited %v, want the interval after each interruption and nothing after Ctrl-C", waits)
+	}
+	if took := time.Since(<-stopped); took > 3*time.Second {
+		t.Fatalf("Ctrl-C ended the held poll after %s", took)
 	}
 }
 

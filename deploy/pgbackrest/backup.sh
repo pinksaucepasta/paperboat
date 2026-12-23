@@ -89,7 +89,9 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 0 4 * * 3   root paperboat-backup verify >> $log 2>&1
 0 5 1 * *   root paperboat-backup restore-test >> $log 2>&1
 EOF
+  # All WAL is archived and kept for four weeks. Most of it is whole pages, copied at their first change after a checkpoint.
   sql -c "alter system set archive_mode = on" -c "alter system set archive_timeout = 60" \
+    -c "alter system set wal_compression = zstd" -c "alter system set checkpoint_timeout = '15min'" \
     -c "alter system set archive_command = 'pgbackrest --stanza=$stanza archive-push %p'"
   sql -c "select pg_reload_conf()" >/dev/null
   [ "$(sql -c 'show archive_mode')" = on ] ||

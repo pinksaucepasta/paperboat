@@ -104,12 +104,13 @@ func TestRevocationRefreshFiveMinuteSafety(t *testing.T) {
 		}
 		defer service.Shutdown(context.Background())
 		synctest.Wait()
-		time.Sleep(5*time.Minute - time.Second)
+		// The refresh runs up to a fifth before the five minutes (backoff.Spread), never after them.
+		time.Sleep(4 * time.Minute)
 		synctest.Wait()
 		if fetches.Load() != 1 {
 			t.Fatalf("early refresh: %d", fetches.Load())
 		}
-		time.Sleep(time.Second)
+		time.Sleep(time.Minute)
 		synctest.Wait()
 		if fetches.Load() != 2 {
 			t.Fatalf("five minute refreshes: %d", fetches.Load())

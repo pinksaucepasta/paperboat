@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { planFacts, seatsUsedLabel, type BillingProduct } from "@/lib/billing"
+import { currentPlanRows, productRows, seatsUsedLabel, type BillingProduct, type BillingWorkspace } from "@/lib/billing"
 
 // The team header showed "2 of 10 seats used (of 10,000 max)": the seat cap is not something a customer plans around.
 test("the seat line names seats used and bought, never the seat cap", () => {
@@ -20,18 +20,37 @@ const plan = (over: object, limits: object) =>
     ...over,
   }) as unknown as BillingProduct
 
-test("a plan is described with the server's limits", () => {
-  expect(planFacts(plan({}, {}))).toEqual([
-    "70.0 GB of traffic a month, direct connections free",
-    "1,200 machines, 30 previews & tunnels, 40 browser terminals",
-    "Public links open without signing in, and 5 public TCP and 6 UDP tunnels",
-    "50 Mbit/s through relays",
-  ])
+const free = {
+  usage_bytes: 1e9,
+  allowance_bytes: 5e9,
+  relay_mbit: 10,
+  limits: {
+    machines: { used: 2, limit: 100 },
+    publications: { used: 0, limit: 3 },
+    browser_terminals: { used: 0, limit: 4 },
+    public_tcp: { used: 0, limit: 0 },
+    public_udp: { used: 0, limit: 0 },
+  },
+} as unknown as BillingWorkspace
+const values = (rows: { label: string; value: string }[]) => rows.map(({ value }) => value)
+
+test("the current plan shows what is used of it", () => {
+  expect(values(currentPlanRows(free))).toEqual(["1.0 GB of 5.0 GB used", "10 Mbit/s", "2 of 100", "0 of 3", "0 of 4", "0 of 0", "0 of 0"])
+})
+
+test("a plan card shows the server's limits in the same rows", () => {
+  const pro = productRows(plan({}, {}))
+  expect(values(pro)).toEqual(["70.0 GB/month", "50 Mbit/s", "1,200", "30", "40", "5", "6"])
+  expect(pro.map(({ label }) => label)).toEqual(currentPlanRows(free).map(({ label }) => label))
   const none = { machines: null, publications: null, browser_terminals: null }
-  expect(planFacts(plan({ catalog_type: "team_subscription" }, none)).slice(0, 3)).toEqual([
-    "70.0 GB of traffic a month per seat, direct connections free",
-    "Unlimited machines, unlimited previews & tunnels, unlimited browser terminals",
-    "Public links open without signing in, and 5 public TCP and 6 UDP tunnels per seat",
+  expect(values(productRows(plan({ catalog_type: "team_subscription" }, none)))).toEqual([
+    "70.0 GB/seat/month",
+    "50 Mbit/s",
+    "Unlimited",
+    "Unlimited",
+    "Unlimited",
+    "5/seat",
+    "6/seat",
   ])
-  expect(planFacts({ ...plan({}, {}), plan: undefined })).toEqual([])
+  expect(productRows({ ...plan({}, {}), plan: undefined })).toEqual([])
 })

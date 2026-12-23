@@ -1072,7 +1072,7 @@ function answer(path, url, scenario, wrote) {
             }),
           }
     case "billing/workspaces/personal/products":
-      return { items: personalProducts }
+      return { items: [...personalProducts, ...teamProducts.filter((p) => p.catalog_type === "team_subscription")] }
     case "billing/workspaces/teams/acme":
       return teamBilling
     case "billing/workspaces/teams/acme/products":

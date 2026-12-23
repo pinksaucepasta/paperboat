@@ -2558,6 +2558,11 @@ type ProofNonce struct {
 	ExpiresAt time.Time
 }
 
+type ProofNoncesSince struct {
+	OnlyRow bool
+	Since   time.Time
+}
+
 type ProviderEvent struct {
 	ID              string
 	Provider        string

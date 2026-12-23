@@ -4,7 +4,7 @@ import { PresenceWatch } from "@/components/presence-watch"
 import { AnnouncementBanner } from "@/components/announcement-banner"
 import { ActiveNavigation, AppSidebar, Navigation } from "@/components/app-sidebar"
 import { statusUrl } from "@/lib/status-url"
-import { HelpMenu, StatusUrl } from "@/components/help-links"
+import { StatusUrl } from "@/components/help-links"
 import { QuotaBanner } from "@/components/quota-banner"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { UserMenu } from "@/components/user-menu"
@@ -28,7 +28,6 @@ export default function ConsoleLayout({ children }: LayoutProps<"/">) {
             <UserMenu />
           </WithSession>
         }
-        help={<HelpMenu />}
       />
       <SidebarInset className="min-w-0">
         <Suspense>

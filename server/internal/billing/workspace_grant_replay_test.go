@@ -218,7 +218,7 @@ func TestPlanGrantFollowsStripesLiveReadNotTheEventPayload(t *testing.T) {
 
 	live := f.fresh
 	f.checkoutOp("checkout-new-"+f.x, "")
-	staleCancel := fmt.Sprintf(`"id":%q,"object":"subscription","cancel_at_period_end":true`, live.ID)
+	staleCancel := fmt.Sprintf(`"id":%q,"object":"subscription","cancel_at_period_end":true},"previous_attributes":{"cancel_at_period_end":false`, live.ID)
 	processed, err = f.deliver(live, "customer.subscription.updated", staleCancel)
 	if !errors.Is(err, billing.ErrProviderOutcomeUnknown) || processed {
 		t.Fatalf("a cancellation the live read does not show yet must be retried: processed=%t err=%v", processed, err)

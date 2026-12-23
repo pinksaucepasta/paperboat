@@ -141,6 +141,10 @@ class Main(Base):
         commit = self.id_of("package darwin-arm64")
         self.assertEqual(pushed, [(f"{commit}:refs/heads/ci/{commit}",), (f":refs/heads/ci/{commit}",)])
 
+    def test_a_reused_group_skipped_under_its_template_name_does_not_hide_the_result(self):
+        jobs = [job("cli on macos-26"), job("package ${{ matrix.target }}", "skipped", label="ubuntu-24.04")]
+        self.assertEqual(self.run_main(jobs, ["success"])[:2], (0, "platform=success\n"))
+
     def test_a_group_with_a_real_failure_a_failed_retry_or_no_answer_is_not_green(self):
         missing = job("package darwin-arm64")
         self.assertEqual(self.run_main([missing, job("package windows-amd64", "failure", 3, ["x"])], ["success"])[1], "")
