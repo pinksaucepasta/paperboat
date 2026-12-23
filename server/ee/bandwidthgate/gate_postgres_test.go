@@ -394,3 +394,59 @@ func TestGateIgnoresSuspendedTeamsPostgres(t *testing.T) {
 		t.Fatalf("denied=%v err=%v: a suspended team's allowance kept the account admitted", denied, err)
 	}
 }
+
+// A terminal's file transfers are slowed by the workspace's own answer: its id is the key, and an operator's lift ends it.
+func TestGateAnswersForOneWorkspacePostgres(t *testing.T) {
+	store := gateStore(t)
+	f := newGateFixture(t, store)
+	gate := New(store)
+	denied := func(key string) bool {
+		t.Helper()
+		got, err := gate.Lookup(context.Background(), key, time.Now().UTC())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	f.period(f.personal, 100, 100, false)
+	f.period(f.teamWS, 100, 40, false)
+	if !denied(f.personal) || denied(f.teamWS) {
+		t.Fatal("want the workspace past its allowance denied and only that one")
+	}
+	f.exec(`INSERT INTO paperboat.billing_workspace_grants(id,workspace_id,kind,amount,reason,created_by) VALUES($1,$2,'throttle_lift',1,'test','operator')`, "grant_ws_"+f.user, f.personal)
+	t.Cleanup(func() {
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.billing_workspace_grants WHERE id=$1`, "grant_ws_"+f.user)
+	})
+	if denied(f.personal) {
+		t.Fatal("a lifted throttle still denied the workspace")
+	}
+}
+
+// An account is paid through its personal plan or an entitled team it is an active member of.
+func TestPaidAccountsPostgres(t *testing.T) {
+	store := gateStore(t)
+	f := newGateFixture(t, store)
+	paid := func() bool {
+		t.Helper()
+		got, err := PaidAccounts(context.Background(), store, []string{f.user})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got[f.user]
+	}
+	plan := func(workspace, product string) {
+		f.exec(`UPDATE paperboat.billing_workspaces SET state='active',product_code=$2,quantity=1,period_start=now()-interval '1 hour',period_end=now()+interval '1 hour' WHERE id=$1`, workspace, product)
+	}
+	if paid() {
+		t.Fatal("a free account counted as paid")
+	}
+	plan(f.personal, "pro-month")
+	if !paid() {
+		t.Fatal("a personal plan did not count")
+	}
+	f.exec(`UPDATE paperboat.billing_workspaces SET state='free',product_code=NULL,quantity=0,period_start=NULL,period_end=NULL WHERE id=$1`, f.personal)
+	plan(f.teamWS, "team-pro")
+	if !paid() {
+		t.Fatal("a member of a paid team did not count")
+	}
+}

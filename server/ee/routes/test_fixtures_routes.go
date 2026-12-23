@@ -1,18 +1,17 @@
-package httpapi
+package routes
 
 import (
 	"errors"
 	"net/http"
 	"strconv"
 
+	"github.com/pinksaucepasta/paperboat/server/ee/testfixtures"
 	"github.com/pinksaucepasta/paperboat/server/internal/nodeauth"
-	"github.com/pinksaucepasta/paperboat/server/internal/testfixtures"
 )
 
 // registerTestFixtureRoutes mounts the final re-check runner's scoped surface (package testfixtures) behind its one
 // dedicated bearer token. Nothing is mounted unless a token is configured.
-func registerTestFixtureRoutes(mux *http.ServeMux, opts Options) {
-	service := opts.TestFixtures
+func registerTestFixtureRoutes(mux *http.ServeMux, service *testfixtures.Service) {
 	if service == nil {
 		return
 	}

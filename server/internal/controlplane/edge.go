@@ -32,7 +32,6 @@ import (
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
-	"github.com/pinksaucepasta/paperboat/server/internal/bandwidthgate"
 	"github.com/pinksaucepasta/paperboat/server/internal/canonicaljson"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -63,9 +62,8 @@ type EdgeService struct {
 	relayMetrics            *sharedmetrics.Metrics
 	ingressLimits           edgelimits.IngressLimits
 	fairUse                 config.FairUse
-	relayDemand             relayDemandBook     // what each relay's accounts offered it, for dividing an account's relay speed (relayShare)
-	workspaceGate           *bandwidthgate.Gate // whether a workspace used its included traffic (file transfers through a terminal)
-	relayPool               *bandwidthgate.Gate
+	relayDemand             relayDemandBook // what each relay's accounts offered it, for dividing an account's relay speed (relayShare)
+	speeds                  PlanSpeeds
 	audit                   *audit.Writer
 	signer                  *mint.Provider
 	certificateDistribution http.Handler
@@ -76,9 +74,20 @@ type EdgeService struct {
 	}
 }
 
-// SetRelayPoolGate makes relay observations list the connected accounts with a workspace whose pool (edge and relay traffic) is used
-// up this month: the relay holds them to the plan's slow speed. Nil lists none.
-func (s *EdgeService) SetRelayPoolGate(gate *bandwidthgate.Gate) { s.relayPool = gate }
+// TrafficGate answers, without ever waiting on billing, which of the accounts or workspaces used their included traffic.
+type TrafficGate interface {
+	Denied(ctx context.Context, account string, at time.Time) bool
+	DeniedAmong(ctx context.Context, accounts []string, at time.Time, maxFresh int) []string
+}
+
+// PlanSpeeds is what an edition with plans says about who is slowed and who pays; a nil field slows nobody or lists nobody as paid.
+type PlanSpeeds struct {
+	Workspace, RelayPool TrafficGate // a workspace past its included traffic; an account with any such workspace
+	Paid                 func(ctx context.Context, accounts []string) (map[string]bool, error)
+}
+
+// SetPlanSpeeds slows terminal file transfers and relayed accounts past their included traffic, and gives paid accounts their speed.
+func (s *EdgeService) SetPlanSpeeds(speeds PlanSpeeds) { s.speeds = speeds }
 
 // SetFairUse sets the slowdown speeds the edges' throttle entries carry.
 func (s *EdgeService) SetFairUse(fair config.FairUse) { s.fairUse = fair }
@@ -329,7 +338,7 @@ func (s *EdgeService) RevokeSigningKey(ctx context.Context, actorID, idempotency
 }
 
 func NewEdgeService(store *db.DB, credential string) *EdgeService {
-	return &EdgeService{store: store, credential: credential, ingressLimits: limits.EdgeIngress(), workspaceGate: bandwidthgate.New(store), fairUse: config.Default().Billing.FairUse, audit: audit.NewWriter(store), clock: func() time.Time { return time.Now().UTC() }}
+	return &EdgeService{store: store, credential: credential, ingressLimits: limits.EdgeIngress(), fairUse: config.Default().Billing.FairUse, audit: audit.NewWriter(store), clock: func() time.Time { return time.Now().UTC() }}
 }
 
 func (s *EdgeService) SetClock(clock func() time.Time) {

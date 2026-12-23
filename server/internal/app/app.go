@@ -27,7 +27,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/bandwidthgate"
 	"github.com/pinksaucepasta/paperboat/server/internal/breakglass"
 	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/browseringress"
@@ -91,7 +90,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
-	"github.com/pinksaucepasta/paperboat/server/internal/testfixtures"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunneldispatch"
@@ -213,10 +211,14 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, fmt.Errorf("configure tunnel endpoint builder: %w", err)
 	}
+	var bandwidthThrottled func(context.Context, string, time.Time) bool // nil without plans
+	if parts.PlanSpeeds.Workspace != nil {
+		bandwidthThrottled = parts.PlanSpeeds.Workspace.Denied
+	}
 	tunnelService, err := tunnelv1.NewService(tunnelRepository, tunnelv1.Config{
 		EndpointBuilder:    tunnelEndpointBuilder,
 		CursorKey:          cursorKey[:],
-		BandwidthThrottled: bandwidthgate.New(store).Denied,
+		BandwidthThrottled: bandwidthThrottled,
 		ReservedSubdomains: opts.Config.Tunnel.ReservedSubdomains,
 		AddressPolicy:      tunnelv1.AddressPolicy{MoveTimeout: opts.Config.Tunnel.AddressMoveTimeout, Cooldown: opts.Config.Tunnel.AddressCooldown},
 	})
@@ -648,7 +650,7 @@ func New(opts Options) (*App, error) {
 		}
 		edgeControlService.SetIngressLimits(limits)
 		edgeControlService.SetFairUse(opts.Config.Billing.FairUse)
-		edgeControlService.SetRelayPoolGate(bandwidthgate.NewRelayPool(store))
+		edgeControlService.SetPlanSpeeds(parts.PlanSpeeds)
 	}
 	telemetryHealth, telemetryErr := telemetry.NewHealthTracker(time.Now)
 	if telemetryErr != nil {
@@ -728,14 +730,6 @@ func New(opts Options) (*App, error) {
 		runtime.ReadMemStats(&memory)
 		supportService.Gauge("paperboat.runtime.heap_bytes", float64(memory.HeapAlloc))
 	})
-	var fixturesService *testfixtures.Service
-	if opts.Config.Secrets.TestFixturesToken != "" {
-		fixturesService, err = newTestFixtures(opts.Config, store, auditWriter)
-		if err != nil {
-			_ = store.Close()
-			return nil, err
-		}
-	}
 	mailEnabled := opts.Config.Mail.Enabled()
 	teamService := teams.NewService(store)
 	teamService.ConfigureMail(opts.Config.Mail, mailEnabled)
@@ -835,7 +829,6 @@ func New(opts Options) (*App, error) {
 		OperatorInfrastructure:   infrastructureService,
 		ServerNodes:              serverNodes,
 		Database:                 store,
-		TestFixtures:             fixturesService,
 		OperatorAnalytics:        posthogquery.New(posthogquery.Config{Host: opts.Config.Analytics.PostHogHost, ProjectID: opts.Config.Analytics.PostHogProjectID, Key: opts.Config.Secrets.PostHogPersonalKey}),
 		OperatorReporting:        operatorreporting.New(operatorreporting.Config{BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken}),
 		Operator:                 operatorService,
@@ -894,6 +887,7 @@ func New(opts Options) (*App, error) {
 		Flows:                    flowlog.NewReader(store, opts.Config.Business),
 		Extend:                   parts.Routes,
 		SellsPlans:               parts.Sells,
+		PurchaseConsent:          parts.PurchaseConsent,
 		Providers:                parts.Providers,
 		Features:                 append(connected(opts.Config, mailEnabled), parts.Features...),
 		Recordings:               recordingService,

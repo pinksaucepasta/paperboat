@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/ee/auditstream"
+	"github.com/pinksaucepasta/paperboat/server/ee/bandwidthgate"
 	"github.com/pinksaucepasta/paperboat/server/ee/billing"
+	"github.com/pinksaucepasta/paperboat/server/ee/legalconsent"
 	"github.com/pinksaucepasta/paperboat/server/ee/routes"
 	"github.com/pinksaucepasta/paperboat/server/ee/settings"
 	"github.com/pinksaucepasta/paperboat/server/ee/teamidentity"
@@ -21,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/app"
 	"github.com/pinksaucepasta/paperboat/server/internal/breakglass"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
@@ -79,6 +82,13 @@ func parts(core app.Core) (app.Parts, error) {
 		StripeWebhookSecret: own.Secrets.StripeWebhookSecret,
 		WorkOSActionsSecret: own.Secrets.WorkOSActionsSecret,
 	}
+	if cfg.Secrets.TestFixturesToken != "" {
+		fixtures, err := newTestFixtures(cfg, store, core.Audit)
+		if err != nil {
+			return app.Parts{}, err
+		}
+		services.TestFixtures = fixtures
+	}
 	workers := []app.Worker{{Name: "worker_audit_streams", Job: "audit_stream_delivery", Code: "audit_stream_delivery_failed",
 		Every: cfg.Business.AuditStreamBatchWindow, Timeout: 2 * time.Minute, Run: auditStreams.Deliver}}
 	if stripeClient != nil {
@@ -95,9 +105,14 @@ func parts(core app.Core) (app.Parts, error) {
 		SignIn:       signIn,
 		SignInClient: signIn.HTTPClient,
 		Billing:      workspaceBilling,
-		Sells:        operatorBilling.Sells(),
-		Routes:       func(mux *http.ServeMux, opts httpapi.Options) { routes.Register(mux, opts, services) },
-		Ready:        func() error { return ready(own) },
+		PlanSpeeds: controlplane.PlanSpeeds{Workspace: bandwidthgate.New(store), RelayPool: bandwidthgate.NewRelayPool(store),
+			Paid: func(ctx context.Context, accounts []string) (map[string]bool, error) {
+				return bandwidthgate.PaidAccounts(ctx, store, accounts)
+			}},
+		Sells:           operatorBilling.Sells(),
+		PurchaseConsent: &httpapi.PurchaseConsent{Version: legalconsent.Version, Text: legalconsent.Text},
+		Routes:          func(mux *http.ServeMux, opts httpapi.Options) { routes.Register(mux, opts, services) },
+		Ready:           func() error { return ready(own) },
 		Providers: map[string]bool{
 			"workos": own.Secrets.WorkOSClientID != "" && own.Secrets.WorkOSAPIKey != "",
 			"stripe": own.Secrets.StripeAPIKey != "",

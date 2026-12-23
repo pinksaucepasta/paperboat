@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
-	"github.com/pinksaucepasta/paperboat/server/internal/legalconsent"
 )
 
 type clientConfigurationResponse struct {
@@ -30,10 +29,10 @@ type clientConfigurationResponse struct {
 	// Features are the optional things this server has (shared/serverfeature). A client ignores a name it does not know.
 	Features []string `json:"features"`
 	// PurchaseConsent is the wording and version a buyer accepts before any purchase (console and CLI show it).
-	PurchaseConsent purchaseConsent `json:"purchase_consent"`
+	PurchaseConsent *PurchaseConsent `json:"purchase_consent,omitempty"`
 }
 
-type purchaseConsent struct {
+type PurchaseConsent struct {
 	Version string `json:"version"`
 	Text    string `json:"text"`
 }
@@ -46,7 +45,8 @@ func privacyURL(siteURL string) string {
 	return strings.TrimRight(siteURL, "/") + "/legal/privacy/"
 }
 
-func clientConfiguration(cfg config.Config, features []string) http.HandlerFunc {
+func clientConfiguration(opts Options) http.HandlerFunc {
+	cfg := opts.Config
 	response := clientConfigurationResponse{
 		Version:               "1",
 		Issuer:                config.NormalizeIssuer(cfg.HTTP.PublicBaseURL),
@@ -62,8 +62,8 @@ func clientConfiguration(cfg config.Config, features []string) http.HandlerFunc 
 		MailEnabled:           cfg.Mail.Enabled(),
 		AbuseMailbox:          cfg.Mail.AbuseMailbox,
 		PrivacyURL:            privacyURL(cfg.Mail.SiteURL),
-		Features:              features,
-		PurchaseConsent:       purchaseConsent{Version: legalconsent.Version, Text: legalconsent.Text},
+		Features:              opts.Features,
+		PurchaseConsent:       opts.PurchaseConsent,
 	}
 	configurationErr := cfg.ValidateClientDiscovery()
 	return func(w http.ResponseWriter, r *http.Request) {

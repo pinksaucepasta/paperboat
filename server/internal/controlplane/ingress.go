@@ -165,9 +165,12 @@ func fileThrottleHost(host string) string { return "files:" + host }
 // public traffic. The gate is cached and fails open (a slow database never throttles an upload). Typing and terminal output are not
 // listed: they are neither counted nor slowed by the allowance.
 func (s *EdgeService) addFileThrottles(ctx context.Context, attached []attachedTerminal, throttled []wire.IngressThrottle) []wire.IngressThrottle {
+	if s.speeds.Workspace == nil {
+		return throttled
+	}
 	now := s.clock()
 	for _, t := range attached {
-		if s.workspaceGate.Denied(ctx, t.workspace, now) {
+		if s.speeds.Workspace.Denied(ctx, t.workspace, now) {
 			throttled = append(throttled, wire.IngressThrottle{Hostname: fileThrottleHost(t.host), Workspace: t.workspace})
 		}
 	}

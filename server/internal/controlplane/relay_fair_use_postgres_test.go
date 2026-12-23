@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/bandwidthgate"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/shared/relaylimits"
 	"github.com/pinksaucepasta/paperboat/shared/relayshare"
@@ -90,8 +89,23 @@ func TestRelayLeaseCarriesAccountSpeedAndPlanSlowTiersPostgres(t *testing.T) {
 		return observeDemand(service, id, nil, accounts...)
 	}
 	fair := config.Default().Billing.FairUse
+	// What the plan rows above mean, as server/ee/bandwidthgate reads them (tested there).
+	paid := func(_ context.Context, accounts []string) (map[string]bool, error) {
+		out := map[string]bool{}
+		for _, account := range accounts {
+			out[account] = account == paid60 || account == paid120 || account == teamer
+		}
+		return out, nil
+	}
+	speedsGated := PlanSpeeds{RelayPool: spent{free12, paid120}, Paid: paid}
+	bare := NewEdgeService(store, "relay-observe-test-credential-0123456789")
+	bare.SetFairUse(fair)
+	if out := observe(bare, node, users[:4]...); out.AccountMbit != 10 || len(out.AccountSpeeds) != 0 {
+		t.Fatalf("without plan speeds everyone is at the default: %+v", out)
+	}
 	plain := NewEdgeService(store, "relay-observe-test-credential-0123456789")
 	plain.SetFairUse(fair)
+	plain.SetPlanSpeeds(PlanSpeeds{Paid: paid})
 	ungated := map[string]float64{}
 	out := observe(plain, node, users[0], users[1], users[2], users[3], teamer)
 	for _, a := range out.AccountSpeeds {
@@ -107,9 +121,7 @@ func TestRelayLeaseCarriesAccountSpeedAndPlanSlowTiersPostgres(t *testing.T) {
 	}
 	gated := NewEdgeService(store, "relay-observe-test-credential-0123456789")
 	gated.SetFairUse(fair)
-	gate := bandwidthgate.NewRelayPool(store)
-	gate.SetLookupTimeout(5 * time.Second) // this test database is slower than production
-	gated.SetRelayPoolGate(gate)
+	gated.SetPlanSpeeds(speedsGated)
 	got := map[string]float64{}
 	for _, a := range observe(gated, node, users[:4]...).AccountSpeeds {
 		got[a.Account] = a.Mbit
@@ -126,7 +138,7 @@ func TestRelayLeaseCarriesAccountSpeedAndPlanSlowTiersPostgres(t *testing.T) {
 	// 10, its slower tiers); the customer-owned relay is no carrier.
 	shared := NewEdgeService(store, "relay-observe-test-credential-0123456789")
 	shared.SetFairUse(fair)
-	shared.SetRelayPoolGate(gate)
+	shared.SetPlanSpeeds(speedsGated)
 	held := func(mbit float64) relayshare.Demand {
 		return relayshare.Demand{Offered: 2 * mbit * 125000, Held: mbit * 125000}
 	}

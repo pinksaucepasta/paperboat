@@ -1,13 +1,14 @@
-package app
+package ee
 
 import (
 	"context"
 	"fmt"
 
+	"github.com/pinksaucepasta/paperboat/server/ee/testfixtures"
+	"github.com/pinksaucepasta/paperboat/server/internal/app"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/testfixtures"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 )
 
@@ -18,7 +19,7 @@ func newTestFixtures(cfg config.Config, store *db.DB, auditWriter *audit.Writer)
 	reference := cfg.Certificates.DNSTokenReference
 	service, err := testfixtures.New(testfixtures.Config{
 		DB: store, Audit: auditWriter, Token: cfg.Secrets.TestFixturesToken, Domain: cfg.TestFixtures.Domain, ZoneID: cfg.TestFixtures.ZoneID,
-		DNS: &testfixtures.Cloudflare{HTTP: ProviderHTTPClient("cloudflare-test-fixtures", cfg.HTTP.RequestTimeout), Token: func(ctx context.Context) (string, error) {
+		DNS: &testfixtures.Cloudflare{HTTP: app.ProviderHTTPClient("cloudflare-test-fixtures", cfg.HTTP.RequestTimeout), Token: func(ctx context.Context) (string, error) {
 			token, err := secrets.Resolve(ctx, reference)
 			return string(token), err
 		}},

@@ -1,4 +1,4 @@
-package httpapi
+package routes
 
 import (
 	"context"
@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/server/ee/testfixtures"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
-	"github.com/pinksaucepasta/paperboat/server/internal/testfixtures"
 )
 
 type routeDNS struct {
@@ -33,7 +33,7 @@ func TestTestFixtureRoutesAreTokenGuardedAndConfined(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	registerTestFixtureRoutes(mux, Options{TestFixtures: service})
+	registerTestFixtureRoutes(mux, service)
 	call := func(method, path, body, bearer string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		if bearer != "" {
@@ -84,7 +84,7 @@ func TestTestFixtureRoutesAreTokenGuardedAndConfined(t *testing.T) {
 
 func TestTestFixtureRoutesAreAbsentWithoutAToken(t *testing.T) {
 	mux := http.NewServeMux()
-	registerTestFixtureRoutes(mux, Options{})
+	registerTestFixtureRoutes(mux, nil)
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest("GET", "/v1/test-fixtures/zone", nil))
 	if w.Code != http.StatusNotFound {

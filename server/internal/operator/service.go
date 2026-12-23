@@ -36,7 +36,8 @@ type Service struct {
 	nodeStaleAfter time.Duration
 	releaseDir     string // the release origin's directory (signed TUF metadata); empty records no target hashes
 	capacity       config.NodeCapacity
-	now            func() time.Time // the capacity page's clock: "today" and "this month" are its UTC day and month
+	now            func() time.Time     // the capacity page's clock: "today" and "this month" are its UTC day and month
+	added          map[string]addedKind // filled while routes are registered, before serving
 }
 
 func NewService(store *db.DB) *Service {
@@ -53,6 +54,21 @@ func (s *Service) SetHostStaleAfter(value time.Duration) error {
 
 // SetReleaseDirectory names the release origin whose signed targets the Fleet page verifies machines' builds against.
 func (s *Service) SetReleaseDirectory(directory string) { s.releaseDir = directory }
+
+type reader = func(ctx context.Context, tx *db.Tx, target, after string, limit int) (any, error)
+
+type addedKind struct {
+	rule
+	read reader
+}
+
+// Add adds a kind an edition reads: roles is who may besides admins, list whether it takes filters and a cursor.
+func (s *Service) Add(kind string, roles []auth.Role, list bool, read func(ctx context.Context, tx *db.Tx, target, after string, limit int) (any, error)) {
+	if s.added == nil {
+		s.added = map[string]addedKind{}
+	}
+	s.added[kind] = addedKind{rule{roles, list}, read}
+}
 
 // rule is who may read a kind besides admins, and whether it is a list (it takes filters and a cursor) or one record.
 type rule struct {
@@ -77,13 +93,11 @@ var kinds = map[string]rule{
 	"support_references": {[]auth.Role{support, billing}, true},
 	"tunnels":            {[]auth.Role{operations}, true},
 	"blocks":             {[]auth.Role{operations}, true},
-	"billing_operations": {[]auth.Role{billing}, true},
 	"control_operations": {[]auth.Role{operations}, true},
 	"mail_failures":      {[]auth.Role{operations}, true},
 	"capacity":           {[]auth.Role{operations}, true},
 	"fleet_versions":     {[]auth.Role{operations}, true},
 	"fleet_rollouts":     {[]auth.Role{operations}, true},
-	"entitlements":       {nil, false},
 	"operators":          {nil, true},
 	"operator_sessions":  {nil, false},
 	"audit":              {nil, true},
@@ -95,6 +109,12 @@ func (s *Service) Read(ctx context.Context, actor auth.User, kind, target, after
 		return nil, ErrForbidden
 	}
 	k, known := kinds[kind]
+	var read reader
+	if !known {
+		var a addedKind
+		a, known = s.added[kind]
+		k, read = a.rule, a.read
+	}
 	if !known || limit < 1 || limit > 100 || len(after) > 128 || (after != "" && !safeID(after)) || len(target) > 1024 || (!k.list && (len(target) > 128 || !safeID(target))) {
 		return nil, ErrInvalid
 	}
@@ -106,10 +126,14 @@ func (s *Service) Read(ctx context.Context, actor auth.User, kind, target, after
 		if err := tx.QueryRow(ctx, `SELECT role,status FROM operator_accounts WHERE id=$1`, actor.ID).Scan(&role, &status); err != nil {
 			return operatorReadAuthorizationError(err)
 		}
-		if status != "active" || !allowed(role, kind) {
+		if status != "active" || !k.admits(role) {
 			return ErrForbidden
 		}
-		value, readErr = s.readTx(ctx, tx, role, kind, target, after, limit)
+		if read != nil {
+			value, readErr = read(ctx, tx, target, after, limit)
+		} else {
+			value, readErr = s.readTx(ctx, tx, role, kind, target, after, limit)
+		}
 		if readErr == ErrNotFound {
 			return nil
 		}
@@ -126,7 +150,11 @@ func (s *Service) Read(ctx context.Context, actor auth.User, kind, target, after
 
 func allowed(role auth.Role, kind string) bool {
 	k, known := kinds[kind]
-	return known && (role == auth.RoleAdmin || slices.Contains(k.roles, role))
+	return known && k.admits(role)
+}
+
+func (k rule) admits(role auth.Role) bool {
+	return role == auth.RoleAdmin || slices.Contains(k.roles, role)
 }
 
 func safeID(v string) bool {
@@ -187,8 +215,6 @@ func (s *Service) readTx(ctx context.Context, tx *db.Tx, role auth.Role, kind, t
 		return readTunnels(ctx, tx, target, after, limit)
 	case "blocks":
 		return readBlocks(ctx, tx, role, target, after, limit)
-	case "billing_operations":
-		return readBillingOperations(ctx, tx, target, after, limit)
 	case "control_operations":
 		return readControlOperations(ctx, tx, target, after, limit)
 	case "mail_failures":
@@ -199,8 +225,6 @@ func (s *Service) readTx(ctx context.Context, tx *db.Tx, role auth.Role, kind, t
 		return s.readFleetVersions(ctx, tx)
 	case "fleet_rollouts":
 		return s.readFleetRollouts(ctx, tx)
-	case "entitlements":
-		return readEntitlements(ctx, tx, target)
 	case "operators":
 		return readOperators(ctx, tx, target, after, limit)
 	case "operator_sessions":

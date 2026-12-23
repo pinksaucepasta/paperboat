@@ -3271,7 +3271,6 @@
           "tunnel_base_domain",
           "runtime_base_domain",
           "features",
-          "purchase_consent",
           "mail_enabled"
         ],
         "properties": {

@@ -1,4 +1,4 @@
-package operator
+package operatorbilling
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/operator"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 )
 
@@ -47,13 +48,13 @@ func readEntitlements(ctx context.Context, tx *db.Tx, workspaceID string) (Entit
 		query, arg = `SELECT EXISTS(SELECT 1 FROM teams WHERE team_id=$1)`, strings.TrimPrefix(workspaceID, "team:")
 	}
 	if !team && !strings.HasPrefix(workspaceID, "personal:") {
-		return out, ErrInvalid
+		return out, operator.ErrInvalid
 	}
 	if err := tx.QueryRow(ctx, query, arg).Scan(&exists); err != nil {
 		return out, err
 	}
 	if !exists {
-		return out, ErrNotFound
+		return out, operator.ErrNotFound
 	}
 	var err error
 	if out.Limits, err = planlimits.LimitsTx(ctx, tx, workspaceID); err != nil {

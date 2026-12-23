@@ -342,7 +342,6 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 	if opts.EdgeControlAdmin != nil && opts.Operator != nil {
 		registerStatusNodesRoute(mux, opts.StatusNodesToken, opts.EdgeControlAdmin, opts.Operator)
 	}
-	registerTestFixtureRoutes(mux, opts)
 	if opts.OperatorAuth == nil {
 		return
 	}
@@ -377,12 +376,10 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 		{"GET /v1/admin/machines", "machines", ""},
 		{"GET /v1/admin/machines/{machine_id}", "machine", "machine_id"},
 		{"GET /v1/admin/audit", "audit", ""},
-		{"GET /v1/admin/billing/workspace-operations", "billing_operations", ""},
 		{"GET /v1/admin/control-operations", "control_operations", ""},
 		{"GET /v1/admin/transactional-mails", "mail_failures", ""},
 		{"GET /v1/admin/accounts/{account_id}", "account", "account_id"},
 		{"GET /v1/admin/teams/{team_id}", "team", "team_id"},
-		{"GET /v1/admin/billing/workspaces/{workspace_id}/entitlements", "entitlements", "workspace_id"},
 		{"GET /v1/admin/accounts/{account_id}/ips", "account_ips", "account_id"},
 		{"GET /v1/admin/infrastructure/capacity", "capacity", ""},
 		{"GET /v1/admin/fleet/versions", "fleet_versions", ""},
@@ -519,10 +516,6 @@ func registerOperatorMutations(mux *http.ServeMux, opts Options) {
 			{"POST /v1/admin/accounts/{account_id}/ban", "account_ban", "account_id"},
 			{"POST /v1/admin/accounts/{account_id}/unban", "account_unban", "account_id"},
 			{"POST /v1/admin/accounts/{account_id}/sessions/revoke", "account_sessions_revoke", "account_id"},
-			{"POST /v1/admin/billing/workspaces/{workspace_id}/grant", "plan_grant", "workspace_id"},
-			{"POST /v1/admin/billing/workspaces/{workspace_id}/revoke", "plan_revoke", "workspace_id"},
-			{"POST /v1/admin/billing/workspaces/{workspace_id}/entitlements", "entitlement_grant", "workspace_id"},
-			{"POST /v1/admin/billing/workspaces/{workspace_id}/entitlements/revoke", "entitlement_revoke", "workspace_id"},
 			{"POST /v1/admin/ip-blocks", "ip_block_add", ""},
 			{"POST /v1/admin/ip-blocks/{block_id}/remove", "ip_block_remove", "block_id"},
 			{"POST /v1/admin/teams/{team_id}/ban", "team_ban", "team_id"},
@@ -537,28 +530,33 @@ func registerOperatorMutations(mux *http.ServeMux, opts Options) {
 			{"POST /v1/admin/operators/{operator_id}/mfa-reset", "operator_mfa_reset", "operator_id"},
 			{"POST /v1/admin/operators/{operator_id}/sessions/revoke", "operator_sessions_revoke", "operator_id"},
 		} {
-			mux.Handle(route.pattern, operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				var input operatoractions.Input
-				if !decodeStrictJSON(w, r, &input) {
-					return
-				}
-				p, _ := principalFromContext(r.Context())
-				target := r.PathValue(route.param)
-				if route.param == "" {
-					target = r.Header.Get("Operator-Target") // a fixed-target route: the guard checked it against the policy
-				}
-				result, err := opts.OperatorActions.Execute(r.Context(), p.User.ID, r.Header.Get("Idempotency-Key"), route.kind, target, r.Header.Get("Operator-Reason"), input)
-				if operatorMutationError(w, r, err) {
-					return
-				}
-				writeJSON(w, 200, SuccessResponse{Data: result})
-			})))
+			mux.Handle(route.pattern, operatorRoute(opts, operatorMutation(opts.OperatorActions, route.kind, route.param)))
 		}
 	}
 	if opts.AbuseReports != nil {
 		mux.Handle("GET /v1/admin/abuse-reports", operatorRoute(opts, abuseReportList(opts.AbuseReports)))
 		mux.Handle("POST /v1/admin/abuse-reports/{report_id}/triage", operatorRoute(opts, abuseReportTriage(opts.AbuseReports)))
 	}
+}
+
+// operatorMutation runs one kind of operator action on the target the path's param names.
+func operatorMutation(actions *operatoractions.Service, kind, param string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var input operatoractions.Input
+		if !decodeStrictJSON(w, r, &input) {
+			return
+		}
+		p, _ := principalFromContext(r.Context())
+		target := r.PathValue(param)
+		if param == "" {
+			target = r.Header.Get("Operator-Target") // a fixed-target route: the guard checked it against the policy
+		}
+		result, err := actions.Execute(r.Context(), p.User.ID, r.Header.Get("Idempotency-Key"), kind, target, r.Header.Get("Operator-Reason"), input)
+		if operatorMutationError(w, r, err) {
+			return
+		}
+		writeJSON(w, 200, SuccessResponse{Data: result})
+	})
 }
 func operatorMutationError(w http.ResponseWriter, r *http.Request, err error) bool {
 	if err == nil {
