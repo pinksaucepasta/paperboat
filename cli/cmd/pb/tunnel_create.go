@@ -97,17 +97,12 @@ func tunnelCreateHumanOutput(result tunnelCreateOutput, origin string) string {
 	return output.String()
 }
 
-// tunnelDomainText is where a hostname of your own is reached: a web link with its certificate, or host:port and the DNS
-// record it needs.
+// tunnelDomainText is where a hostname of your own is reached: a web link with its certificate, or host:port.
 func tunnelDomainText(domain api.TunnelDomain, port string) string {
 	if port == "" {
 		return fmt.Sprintf("https://%s (certificate: %s)", domain.Hostname, domain.Certificate.State)
 	}
-	text := net.JoinHostPort(domain.Hostname, port)
-	if net.ParseIP(domain.DNS.Target) == nil { // your own edges are in the domain's DNS already
-		text += fmt.Sprintf("\nAdd this DNS record for it: %s CNAME %s", domain.Hostname, domain.DNS.Target)
-	}
-	return text
+	return net.JoinHostPort(domain.Hostname, port)
 }
 
 // publicRoutePort is the public port of a TCP or UDP route, "" for any other.

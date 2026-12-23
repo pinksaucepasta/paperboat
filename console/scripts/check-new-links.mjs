@@ -148,8 +148,7 @@ for (const { name: view, ...device } of views)
       const whole = dialog.getByText(`${game}.example.test:24567`)
       await whole.waitFor()
       pass(`${at}: the whole address is readable`, await whole.evaluate((e) => e.parentElement.scrollWidth <= e.parentElement.clientWidth))
-      await dialog.getByText("Add this CNAME record").waitFor()
-      pass(`${at}: it has the DNS record to add and nothing to open`, (await dialog.getByRole("button", { name: "Open" }).count()) === 0)
+      pass(`${at}: it is live at once, with no DNS record to add and nothing to open`, /is live/.test(await dialog.innerText()) && !/CNAME/.test(await dialog.innerText()) && (await dialog.getByRole("button", { name: "Open" }).count()) === 0)
       await shot("ports-live")
       await dialog.getByRole("button", { name: "Done" }).click()
       const rows = page.locator("main tbody tr").filter({ visible: true })
@@ -158,12 +157,23 @@ for (const { name: view, ...device } of views)
 
       // On your own edges in several regions, a TCP or UDP tunnel also says where it enters; a web one never does.
       await page.getByRole("link", { name: game }).first().click()
-      await page.getByText("Add this CNAME record").filter({ visible: true }).first().waitFor()
-      pass(`${at}: its page has the record too, once for both protocols`, (await page.getByText("Add this CNAME record").filter({ visible: true }).count()) === 1)
+      await page.locator("main").getByText("TCP + UDP localhost:25565").filter({ visible: true }).first().waitFor()
+      await page.locator("main").getByText("Healthy").filter({ visible: true }).waitFor()
       const said = (await page.locator("main").first().innerText()).replace(/\s+/g, " ")
-      pass(`${at}: its page has each address in one row (its own also on top), and says once that the record is missing`, said.split(`${game}.example.test:24567`).length - 1 === 2 && (said.match(/Missing/g) ?? []).length === 1 && (said.match(/eu\.tunnel\.example\.test:24567/g) ?? []).length === 1, said)
+      pass(`${at}: its page has each address in one row (its own also on top), and no DNS record to add`, said.split(`${game}.example.test:24567`).length - 1 === 2 && said.split("eu.tunnel.example.test:24567").length - 1 === 1 && !/CNAME|Missing/.test(said), said)
       pass(`${at}: a port's page has IP rules, and nobody to choose`, said.includes("IP rules") && !said.includes("Who can open it"))
-      await shot("port-page-record")
+      await shot("port-page")
+      // The domain's own wildcard record is what a port needs too: when it is missing, the row says so as a web one does.
+      await page.route("**/api/v1/domains?*", async (route) => {
+        const answer = await (await route.fetch()).json()
+        for (const domain of (answer.data ?? answer).items) domain.dns_health = "missing"
+        await route.fulfill({ json: answer })
+      })
+      await page.reload()
+      const missing = page.locator("main").getByRole("link", { name: "DNS records of example.test" }).filter({ visible: true })
+      await missing.getByText("Missing").waitFor()
+      pass(`${at}: a missing record of the domain is said once, and leads to the domain`, (await missing.count()) === 1 && (await missing.getAttribute("href")) === "/network/domains#domains")
+      await page.unroute("**/api/v1/domains?*")
       // What is done to a row of both protocols is done to both.
       const rowWrites = []
       page.on("request", (request) => {

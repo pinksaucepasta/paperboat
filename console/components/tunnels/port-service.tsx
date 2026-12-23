@@ -270,17 +270,16 @@ export const publicPort = (route: TunnelRoute) =>
   route.public_udp_port ?? (route.protocol === "tcp" ? route.public_tcp_port : undefined)
 
 /** A new TCP or UDP tunnel's address: a host name and port, or the pb command that opens a private one. */
-export function PortLive({ tunnel, waiting, note, onDone }: { tunnel: Tunnel; waiting?: string; note?: React.ReactNode; onDone: () => void }) {
+export function PortLive({ tunnel, waiting, onDone }: { tunnel: Tunnel; waiting?: string; onDone: () => void }) {
   return (
     <LinkLive
-      title={note ? `${tunnel.name} is created` : `${tunnel.name} is live`}
+      title={`${tunnel.name} is live`}
       endpoint={tunnelAddress(tunnel)}
       who={
         tunnel.access_mode === "public"
           ? "Anyone with the address can connect."
           : "Only you can connect: run this on one of your machines."
       }
-      note={note}
       waiting={waiting}
       onDone={onDone}
     />

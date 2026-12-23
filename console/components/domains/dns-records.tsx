@@ -14,7 +14,6 @@ const purposes: Record<string, string> = {
   verification: "Proves you control the domain",
   routing: "Needed to serve names under it",
   apex_routing: "Serves the domain itself",
-  port_routing: "Leads this name to its TCP or UDP tunnel",
 }
 
 const pills: Record<Exclude<RecordStatus, "not_checked">, { label: string; tone: string; icon: React.ReactNode }> = {
@@ -84,21 +83,14 @@ export function BindingDns({ hostname, hideHealthy }: { hostname: string; hideHe
   const entry = list.data
     .filter((domain) => name === domain.hostname || name.endsWith(`.${domain.hostname}`))
     .sort((a, b) => b.hostname.length - a.hostname.length)[0]
-  // A TCP or UDP name has a record of its own; its state is that record's.
-  const own = entry?.records.find((record) => record.purpose === "port_routing" && record.name === name)
-  const status = own && own.record_status !== "not_checked" ? own.record_status : undefined
-  if (hideHealthy && (status ? status === "verified" : entry?.dns_health === "healthy")) return null
+  if (hideHealthy && entry?.dns_health === "healthy") return null
   return (
     <Link
       href="/network/domains#domains"
       aria-label={entry ? `DNS records of ${entry.hostname}` : `Add ${name} on the Network page`}
       className="shrink-0 rounded-full text-xs whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
     >
-      {status ? (
-        <span data-dns-record-of={name}>
-          <Pill status={status} label={status === "verified" ? "Healthy" : undefined} />
-        </span>
-      ) : entry ? (
+      {entry ? (
         <DnsHealth health={entry.dns_health} />
       ) : (
         <span data-dns-not-added className="text-muted-foreground underline-offset-2 hover:underline">
@@ -112,8 +104,6 @@ export function BindingDns({ hostname, hideHealthy }: { hostname: string; hideHe
 /** What the user must do about a record, in a sentence. Nothing for a verified or pending one. */
 function problem(record: DomainRecord, all: DomainRecord[]): string | undefined {
   if (record.purpose === "verification") return undefined // the domain's dns_failure message already says it
-  if (record.record_status === "missing" && record.purpose === "port_routing")
-    return "Not in DNS yet. Connections to this name can fail until it is."
   if (record.record_status === "missing")
     return "Not in DNS yet. Names still work through your other records, with one fewer address to reach them at."
   if (record.record_status !== "wrong_address") return undefined
@@ -179,24 +169,6 @@ function Record({ record, all }: { record: DomainRecord; all: DomainRecord[] }) 
           {note}
         </p>
       )}
-    </div>
-  )
-}
-
-/** The record a TCP or UDP name still needs beside its domain's own; nothing on your own edges, where those serve it. */
-export function PortDnsRecord({ hostname }: { hostname: string }) {
-  const workspace = useWorkspace()
-  const list = useApiQuery({ ...workspaceDomainsQuery(workspace?.id ?? ""), enabled: Boolean(workspace) })
-  const record = list.data
-    ?.flatMap((domain) => domain.records)
-    .find((each) => each.purpose === "port_routing" && each.name === hostname)
-  if (!record || record.record_status === "verified") return null
-  return (
-    <div className="flex flex-col gap-2 rounded-lg border p-3 text-left">
-      <p className="text-xs font-medium text-foreground">Add this {record.type} record at your DNS provider</p>
-      <dl className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 text-sm">
-        <NameAndValue record={record} />
-      </dl>
     </div>
   )
 }

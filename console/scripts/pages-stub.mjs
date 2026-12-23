@@ -1132,15 +1132,7 @@ function answer(path, url, scenario, wrote) {
                 state: "verified",
                 certificate: { state: "ready" },
                 dns_health: "healthy",
-                records: state.portNames.map((name) => ({
-                  name,
-                  type: "CNAME",
-                  value: "eu.tunnel.example.test",
-                  purpose: "port_routing",
-                  required: true,
-                  record_status: "missing",
-                  observed_values: [],
-                })),
+                records: [],
                 observed_records: [],
                 used_by: [{ kind: "tunnel", id: "tunnel_t1", name: "grafana", hostname: "status.example.test" }],
                 created_at: ago(9 * day),
@@ -1428,7 +1420,6 @@ function answer(path, url, scenario, wrote) {
 }
 
 const state = {
-  /** Names on your domain that a TCP or UDP tunnel took. */ portNames: ["play.example.test"],
   previews: [...previews],
   /** Those made into tunnels: read by ID, in no list. */ permanent: [],
   rules: {},
@@ -1504,7 +1495,6 @@ function change(method, path, body) {
     const bound = tunnels.find((row) => row.id === m[1])
     if (bound && !bound.stable_endpoint.startsWith("https://")) {
       bound.stable_endpoint = `${body.hostname}:${bound.stable_endpoint.split(":").pop()}`
-      if (!state.portNames.includes(body.hostname)) state.portNames.push(body.hostname)
     }
     routeDomains.push(
       named("TunnelDomain", {
