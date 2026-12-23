@@ -11,6 +11,7 @@ gate, hook, doc or other script names it. Add a row when you add a file.
 | `gate.sh` | the regression gate (`make gate`) | `Makefile`, AGENTS.md; stubbed by `.github/tests/test_gate.py` |
 | `check-shared-imports.sh` | `shared/` imports nothing from cli or relay | `gate.sh`, `ci-job.sh` |
 | `check_domains.py`, `test_check_domains.py` | no hardcoded domains | `gate.sh`, `ci-job.sh policy` |
+| `check_preview_word.py`, `test_check_preview_word.py` | "preview" only for the `pb preview` command and a look ahead, never for a link; holds the list of allowed uses | by hand until the last link says tunnel, then `ci-job.sh policy` |
 | `check_doc_links.py`, `check_doc_envvars.py` and their `test_*` | docs link and env-var lint | `gate.sh`; links also `ci-job.sh policy` |
 | `check_duplicate_packages.py`, `check_migrations.py` and their `test_*` | duplicate-package guard, migration lint | `gate.sh` |
 | `check_server_deployed.py`, `test_check_server_deployed.py` | warns when a client push is ahead of the deployed server | `gate.sh`, `release.yml` |
