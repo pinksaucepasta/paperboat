@@ -45,6 +45,8 @@ type ConfigAssignmentService struct {
 	warningRevision    string
 	repositoryResolver ConfigRepositoryResolver
 	repositoryCatalog  ConfigRepositoryCatalog
+	// teamRepositoryCheck asks the provider whether the person may give their team this repository.
+	teamRepositoryCheck func(ctx context.Context, userID, repositoryID string) (TeamRepositoryGrant, error)
 }
 
 type ConfigRepositoryCandidate struct {
@@ -221,24 +223,7 @@ func (s *ConfigAssignmentService) DisconnectRepository(ctx context.Context, user
 		if err != nil {
 			return err
 		}
-		if _, err = tx.Queries().RevokeControlConfigCredentialsForRepository(ctx, dbsqlc.RevokeControlConfigCredentialsForRepositoryParams{
-			Now: sql.NullTime{Time: now, Valid: true}, RepositoryID: sql.NullString{String: repositoryID, Valid: true},
-		}); err != nil {
-			return err
-		}
-		if _, err = tx.Queries().RevokeControlConfigRepositoryAccessForRepository(ctx, dbsqlc.RevokeControlConfigRepositoryAccessForRepositoryParams{
-			Now: now, RepositoryID: repositoryID,
-		}); err != nil {
-			return err
-		}
-		if _, err = tx.Queries().RevokeControlConfigRepositoryLease(ctx, dbsqlc.RevokeControlConfigRepositoryLeaseParams{
-			Now: sql.NullTime{Time: now, Valid: true}, RepositoryID: repositoryID,
-		}); err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		if _, err = tx.Queries().DisableControlConfigAssignmentsForRepository(ctx, dbsqlc.DisableControlConfigAssignmentsForRepositoryParams{
-			Now: sql.NullTime{Time: now, Valid: true}, RepositoryID: sql.NullString{String: repositoryID, Valid: true},
-		}); err != nil {
+		if err := endRepositoryUseTx(ctx, tx, repositoryID, now); err != nil {
 			return err
 		}
 		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "config.repository_disconnected",
@@ -249,6 +234,31 @@ func (s *ConfigAssignmentService) DisconnectRepository(ctx context.Context, user
 		return ErrAssignmentForbidden
 	}
 	return err
+}
+
+// endRepositoryUseTx revokes what machines hold for a repository that is no longer theirs to use.
+func endRepositoryUseTx(ctx context.Context, tx *db.Tx, repositoryID string, now time.Time) error {
+	if _, err := tx.Queries().RevokeControlConfigCredentialsForRepository(ctx, dbsqlc.RevokeControlConfigCredentialsForRepositoryParams{
+		Now: sql.NullTime{Time: now, Valid: true}, RepositoryID: sql.NullString{String: repositoryID, Valid: true},
+	}); err != nil {
+		return err
+	}
+	if _, err := tx.Queries().RevokeControlConfigRepositoryAccessForRepository(ctx, dbsqlc.RevokeControlConfigRepositoryAccessForRepositoryParams{
+		Now: now, RepositoryID: repositoryID,
+	}); err != nil {
+		return err
+	}
+	if _, err := tx.Queries().RevokeControlConfigRepositoryLease(ctx, dbsqlc.RevokeControlConfigRepositoryLeaseParams{
+		Now: sql.NullTime{Time: now, Valid: true}, RepositoryID: repositoryID,
+	}); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if _, err := tx.Queries().DisableControlConfigAssignmentsForRepository(ctx, dbsqlc.DisableControlConfigAssignmentsForRepositoryParams{
+		Now: sql.NullTime{Time: now, Valid: true}, RepositoryID: sql.NullString{String: repositoryID, Valid: true},
+	}); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (s *ConfigAssignmentService) Assignment(ctx context.Context, userID, machineID string) (dbsqlc.ControlConfigAssignment, error) {
@@ -337,6 +347,11 @@ func (s *ConfigAssignmentService) assignProjection(ctx context.Context, userID, 
 	if !environment.OwnerUserID.Valid || environment.OwnerUserID.String != userID || environment.DesiredState != "active" {
 		return dbsqlc.ControlConfigAssignment{}, ErrAssignmentForbidden
 	}
+	rule, err := machineRule(ctx, s.store, userID, machineID)
+	if err != nil {
+		return dbsqlc.ControlConfigAssignment{}, err
+	}
+	teamID := ""
 	for _, repositoryID := range []string{pullRepositoryID, pushRepositoryID} {
 		if repositoryID == "" {
 			continue
@@ -347,6 +362,12 @@ func (s *ConfigAssignmentService) assignProjection(ctx context.Context, userID, 
 		}
 		if err != nil {
 			return dbsqlc.ControlConfigAssignment{}, err
+		}
+		if !rule.allows(repository) {
+			return dbsqlc.ControlConfigAssignment{}, ErrAssignmentRepositoryRefused
+		}
+		if teamID = ConfigRepositoryTeam(repository); teamID != "" && mode != ConfigModePullOnly {
+			return dbsqlc.ControlConfigAssignment{}, ErrAssignmentTeamReadOnly
 		}
 		for _, binding := range bindings {
 			if binding.RepositoryID == repositoryID && (repository.Provider != "git" || repository.CredentialCapability.String != "machine_repository") {
@@ -377,7 +398,7 @@ func (s *ConfigAssignmentService) assignProjection(ctx context.Context, userID, 
 			RepositoryID:     sql.NullString{String: primaryRepositoryID, Valid: true},
 			PushRepositoryID: sql.NullString{String: pushRepositoryID, Valid: pushRepositoryID != ""},
 			Mode:             mode, ConsentState: consent, WarningRevision: sql.NullString{String: warningRevision, Valid: true},
-			AutomaticUpdates: automaticUpdates, ExpectedVersion: expectedVersion, Now: now, PathRules: rulesJSON, RepositoryBindings: bindingsJSON, ConfigurationRevision: configurationRevision, Source: source,
+			AutomaticUpdates: automaticUpdates, ExpectedVersion: expectedVersion, Now: now, PathRules: rulesJSON, RepositoryBindings: bindingsJSON, ConfigurationRevision: configurationRevision, Source: source, AdoptedTeamID: nullableString(teamID),
 		})
 		if err != nil {
 			return err
@@ -667,44 +688,14 @@ func (s *ConfigAssignmentService) ownedMachineEnvironment(ctx context.Context, u
 		if assignmentErr != nil && !errors.Is(assignmentErr, sql.ErrNoRows) {
 			return "", assignmentErr
 		}
-		// Only a live adoption puts the machine in the team's workspace; unadopt revokes the row but
-		// keeps adopted_team_id, and the machine is personal again.
+		// Only a live assignment of the team's repository puts the machine's config sync in the team's workspace. The
+		// owner reaches their machine from Personal either way.
 		adopted := assignmentErr == nil && assignment.AdoptedTeamID.Valid && !assignment.RevokedAt.Valid
-		if scope.TeamID == "" && adopted || scope.TeamID != "" && (!adopted || assignment.AdoptedTeamID.String != scope.TeamID) {
+		if scope.TeamID != "" && (!adopted || assignment.AdoptedTeamID.String != scope.TeamID) {
 			return "", ErrAssignmentForbidden
 		}
 	}
 	return machine.EnvironmentID, nil
-}
-
-func (s *ConfigAssignmentService) workspaceTeamAllowed(ctx context.Context, userID, teamID string) (bool, error) {
-	scope, selected := workspace.FromContext(ctx)
-	if !selected {
-		return true, nil
-	}
-	if scope.TeamID != teamID {
-		return false, nil
-	}
-	err := workspace.Validate(ctx, s.store, userID, scope)
-	if errors.Is(err, workspace.ErrForbidden) || errors.Is(err, workspace.ErrInvalid) {
-		return false, nil
-	}
-	return err == nil, err
-}
-
-func workspaceTeamAllowedTx(ctx context.Context, tx *db.Tx, userID, teamID string) (bool, error) {
-	scope, selected := workspace.FromContext(ctx)
-	if !selected {
-		return true, nil
-	}
-	if scope.TeamID != teamID {
-		return false, nil
-	}
-	err := workspace.ValidateTx(ctx, tx, userID, scope)
-	if errors.Is(err, workspace.ErrForbidden) || errors.Is(err, workspace.ErrInvalid) {
-		return false, nil
-	}
-	return err == nil, err
 }
 
 type ConfigRepositoryCatalogFunc func(context.Context, string) ([]ConfigRepositoryCandidate, error)

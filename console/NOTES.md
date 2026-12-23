@@ -90,7 +90,6 @@ owns it.
   (`team_resource_bindings`), so its Team section offers Attach and Detach without a current state.
 - **Team grants on previews and tunnels need an attached resource.** `POST /v1/teams/{id}/grants` refuses one that is not
   bound; the grant dialog lists the team workspace's resources.
-- **Team default adoption replaces every machine's assignment** with a pull-only one (`AdoptTeamDefault`), so the console asks first.
 
 ## Sections waiting on server APIs
 
@@ -180,10 +179,14 @@ Product decisions so far, and what the console will show:
   member (uses what they are granted).
 - **Adding a machine** to a team shares a machine its member owns (a machine is always owned by
   the person who adds it; `transfer_to_team` stays an explicit, separate action). Owners and admins
-  add directly. With the team setting "Approve new machines" on (the default) a member's machine
+  add directly. Unless the team's policy file says `"approve_new_machines": false`, a member's machine
   waits as a request until an owner or admin accepts it on the team page ("Machines waiting") or
   with `pb team machine approve|decline`; the member sees it waiting, can withdraw it, and sees a
   decline. Activity records the request and the answer. Access still needs separate grants.
+- **Team settings are lines of the policy file** (`approve_new_machines`, `allow_private_access`, `record`,
+  `recording_view`, `recording_sharing`, `recording_start`). The team page only renames (the name in its header),
+  and leaves or deletes. Saving a policy that records makes the first recording key; the recordings list shows the
+  key only when it needs a person (copies to give, a key nobody holds) and has "Replace key" in its "…" menu.
 - **Machine access** (team page, owners/admins and a machine's owner): per team machine, "Manage
   access" sets what everyone in the team, or one member, may use: terminal, run commands, SSH/SCP/SFTP,
   files, previews, tunnels and Private network access (`POST /v1/teams/{team}/machine-grants`). Nothing
@@ -393,7 +396,8 @@ experimental visual editor; commit 75c21a7d05 removed both pages by mistake and 
 - **Access** (Workspace group): Policy file (server validation as you type, Format, Review changes before
   Save), Test, History (Diff/Restore). `config_sync` rules are part of the policy file; there is no separate
   Config sync tab (0c7351ed97). API tokens are the last tab (`/access?tab=tokens`, `/access/tokens/new`): they need no
-  right to see the policy. A member who may not see it has two tabs: What you can reach, and API tokens.
+  right to see the policy. A member who may not see it has two tabs: What you can reach, and API tokens. A token is
+Full access only when it has neither `scope` (machine actions) nor `permissions` (areas: none, read, change).
 - **Recipes** (Configure group, top-level `/recipes`, not under Settings): list, show, new and edit as a file
   (server error lines with line:column), rotate and revoke with a code, the token shown once; recipes that
   read a vault need ENV unlocked (`lib/recipe-vaults.ts`, `lib/recipe-token.ts`).
@@ -411,16 +415,16 @@ their reasons. By decision, conflicts are only reported; they're resolved on the
 `reason` and `recovery_actions` values aren't enumerated in the OpenAPI document, so the console
 shows them humanized (`changed_both_sides` → "Changed both sides").
 
-Layout (2026-11-16): the GitHub block is only the account link; repositories (any Git URL, GitHub ones
-pickable once linked) are their own list; "Team default" shows only in a team workspace.
+Layout: the GitHub block is only the account link; your repositories (any Git URL, GitHub ones pickable once
+linked) are their own list in Personal. A team's owners and admins see "Team repositories"
+(`/v1/teams/{id}/config-repositories`): GitHub repositories the team reads through its own connection, read only.
 
 Policy-chosen repositories (FEAT-CONFIGREPOS): `config_sync` rules are edited in the policy file like every other section (Access → Policy file;
 its errors read in plain words, and the hint under the file names the section). A machine's
 Config sync tab shows `GET /v1/machines/{id}/config-rule` as a Policy rule section. "Chosen by" (machine
 detail and the all-machines table) is the status row's `source`: `machine`, `tag_rule`, `recipe`,
-`team_default`. Each repository says "Used by N machines" (`machine_count`); owners and admins choose or
-change the team default from the Config page's Team default row (same dialog as the team page, which marks
-the current default from `team_default`), any connected repository including a Git URL.
+`team`. Each repository says "Used by N machines" (`machine_count`). Which machines use a team repository is the
+policy's `config_sync`; `allow_other_repository: false` there takes the choice away from the machine's owner.
 
 ## Domains page
 

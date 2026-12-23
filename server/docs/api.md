@@ -450,9 +450,8 @@ machine itself reads `GET /v1/runtime-lan-requests` and reports to `POST /v1/run
 metadata-manage-authorized personal automatic-access settings (it starts enabled and
 applies only to personal ownership). Team members reach the ports of a machine shared into
 a team only when the machine's `private_access` grant (member or all-members) applies to them
-and the team setting `allow_private_access` is on (default off; a team owner or admin changes it
-with the `private_access` team mutation, which moves the team generation and so ends the sessions
-already admitted). With the setting off the admission request answers 403 `team_private_access_off`.
+and the team setting `allow_private_access` is on (default off; it is a line of the team's access policy
+file, and saving the file moves the team generation and so ends the sessions already admitted). With the setting off the admission request answers 403 `team_private_access_off`.
 Administrative membership alone never grants use. Explicit lazy-port policies
 and private TCP routes remain independent allowances, including ports below 1024. Default (automatic) private access covers ports 80, 443 and 1024 and above.
 

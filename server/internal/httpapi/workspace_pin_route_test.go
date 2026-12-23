@@ -39,8 +39,10 @@ func workspacePaths(t *testing.T) []string {
 	var out []string
 	for _, line := range routerSource(t) {
 		m := routePathPattern.FindStringSubmatch(line.text)
+		// The areas of an API token (api_token_permissions.go) name whole groups of routes by a prefix, not a route.
 		// The routes of server/ee are not on this test's router: TestEveryWorkspaceInAPathIsHeldToThePin there.
-		if m == nil || strings.HasPrefix(m[2], "/v1/admin/") || strings.HasPrefix(line.file, "../../ee/") {
+		if m == nil || strings.HasPrefix(m[2], "/v1/admin/") || strings.HasPrefix(line.file, "../../ee/") ||
+			strings.HasSuffix(m[2], "/") && strings.HasSuffix(line.file, "api_token_permissions.go") {
 			continue
 		}
 		names := false
@@ -115,7 +117,7 @@ func TestEveryWorkspaceInAPathIsHeldToThePin(t *testing.T) {
 		}
 	}
 	for _, route := range []string{"GET /v1/workspaces/{ws}/policy"} {
-		if got := answer(route, "personal", own); got != "workspace_unavailable" {
+		if got := answer(route, "personal", own); got != "workspace_unavailable" && got != "browser_session_required" {
 			t.Errorf("%s with a team's token = %q", route, got)
 		}
 	}

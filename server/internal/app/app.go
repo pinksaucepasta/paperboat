@@ -257,6 +257,14 @@ func New(opts Options) (*App, error) {
 	deviceAuthService := auth.NewDeviceService(store, auditWriter, opts.Config.CLIAuth, opts.Config.Secrets.SessionKeys)
 	deviceAuthService.ConfigureAuthorizationEncryptionKey(opts.Config.Secrets.EncryptionKey)
 	githubService := pbgithub.NewService(store, auditWriter, githubClient(opts.Config), opts.Config)
+	if opts.Config.Secrets.GitHubAppPrivateKey != "" {
+		appTokens, err := pbgithub.NewAppTokens(opts.Config.Providers.GitHub.BaseURL, opts.Config.GitHub.AppID, opts.Config.Secrets.GitHubAppPrivateKey, providerHTTPClient("github", opts.Config.HTTP.RequestTimeout))
+		if err != nil {
+			_ = store.Close()
+			return nil, err
+		}
+		githubService.SetAppTokens(appTokens)
+	}
 	mintKeys, err := mintKeyProvider(opts.Config)
 	if err != nil {
 		_ = store.Close()
@@ -409,6 +417,11 @@ func New(opts Options) (*App, error) {
 		},
 	)
 	configAssignmentService := controlplane.NewConfigAssignmentService(store, auditWriter, opts.Config.ConfigSync.WarningRevision)
+	configAssignmentService.SetTeamRepositoryCheck(func(ctx context.Context, userID, repositoryID string) (controlplane.TeamRepositoryGrant, error) {
+		repository, err := githubService.TeamRepository(ctx, userID, repositoryID)
+		return controlplane.TeamRepositoryGrant{InstallationID: repository.InstallationID, RepositoryID: repository.ID, DisplayName: repository.Owner + "/" + repository.Name,
+			CloneURL: repository.CloneURL, Branch: repository.DefaultBranch}, err
+	})
 	configAssignmentService.SetRepositoryResolver(controlplane.ConfigRepositoryResolverFunc(func(ctx context.Context, userID, provider, externalID string) (controlplane.ConfigRepositoryConnection, error) {
 		if provider != "github" || githubService == nil {
 			return controlplane.ConfigRepositoryConnection{}, controlplane.ErrAssignmentForbidden
@@ -469,6 +482,13 @@ func New(opts Options) (*App, error) {
 		controlplane.ConfigRepositoryAccessIssuerFuncs{
 			Issue: func(ctx context.Context, userID, repositoryID, contentsPermission string) (controlplane.ScopedRepositoryCredential, error) {
 				issued, issueErr := githubService.IssueUserRepositoryAccess(ctx, userID, repositoryID, contentsPermission)
+				if errors.Is(issueErr, pbgithub.ErrRepositoryUnreachable) {
+					issueErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, issueErr)
+				}
+				return controlplane.ScopedRepositoryCredential{Token: issued.Token, ExpiresAt: issued.ExpiresAt}, issueErr
+			},
+			IssueTeam: func(ctx context.Context, installationID int64, repositoryID string) (controlplane.ScopedRepositoryCredential, error) {
+				issued, issueErr := githubService.IssueTeamRepositoryAccess(ctx, installationID, repositoryID)
 				if errors.Is(issueErr, pbgithub.ErrRepositoryUnreachable) {
 					issueErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, issueErr)
 				}

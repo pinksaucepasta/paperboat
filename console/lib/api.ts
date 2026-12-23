@@ -545,6 +545,13 @@ export function machineOwner(machine: Machine, me: Me | undefined): "you" | "tea
   return machine.owner_account === me.id ? "you" : "shared"
 }
 
+/**
+ * Whether you may change what the workspace shares (settings.manage in server/internal/teams/roles.go): your personal
+ * workspace, or a team you own or administer. True until the workspace is known, so a button does not appear late.
+ */
+export const managesWorkspace = (workspace: Pick<Workspace, "kind" | "role"> | undefined) =>
+  !workspace || workspace.kind === "personal" || workspace.role === "owner" || workspace.role === "admin"
+
 /** The selected workspace, falling back to Personal when the saved one is no longer available. */
 export function useWorkspace(): Workspace | undefined {
   const id = useWorkspaceId()

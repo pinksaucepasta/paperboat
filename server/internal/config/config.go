@@ -595,9 +595,11 @@ type Secrets struct {
 	EncryptionKey      string   `json:"encryption_key"`
 	// ConsoleClientIPKey signs the browser client IP the console forwards (X-Paperboat-Client-IP),
 	// so per-network limits key on the visitor instead of the console host. Empty: header ignored.
-	ConsoleClientIPKey    string `json:"console_client_ip_key"`
-	GitHubClientID        string `json:"github_client_id"`
-	GitHubClientSecret    string `json:"github_client_secret"`
+	ConsoleClientIPKey string `json:"console_client_ip_key"`
+	GitHubClientID     string `json:"github_client_id"`
+	GitHubClientSecret string `json:"github_client_secret"`
+	// GitHubAppPrivateKey (PEM) signs the App's requests for tokens of a team's config repositories.
+	GitHubAppPrivateKey   string `json:"github_app_private_key"`
 	EdgeControlCredential string `json:"edge_control_credential"`
 	// CertificateDNSToken is the Cloudflare DNS token (PAPERBOAT_CERTIFICATES_DNS_TOKEN_FILE) used when no
 	// certificates.dns_token_reference is given.

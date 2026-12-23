@@ -3,7 +3,7 @@
 import { PencilSimpleIcon, PlusIcon } from "@phosphor-icons/react"
 import { useRouter } from "next/navigation"
 import { useDeferredValue } from "react"
-import { useApiQuery, useWorkspace } from "@/lib/api"
+import { managesWorkspace, useApiQuery, useWorkspace } from "@/lib/api"
 import { cursorPageSize } from "@/lib/cursor-pages"
 import {
   groupNodes,
@@ -58,6 +58,7 @@ export function RegionPage({ id }: { id?: string }) {
   const router = useRouter()
   const workspace = useWorkspace()
   const scope = scopeOf(workspace)
+  const manage = managesWorkspace(workspace)
   const [search, setSearch] = useShellState("network/region-page.tsx:search", "")
   const q = useDeferredValue(search.trim())
   const pages = usePageParam(q)
@@ -97,7 +98,7 @@ export function RegionPage({ id }: { id?: string }) {
                 <PageTitle>
                   {region ? region.name : <Skeleton className="my-1 h-6 w-40" />}
                 </PageTitle>
-                {region && (
+                {region && manage && (
                   <Button
                     variant="ghost"
                     size="icon-sm"
@@ -139,7 +140,7 @@ export function RegionPage({ id }: { id?: string }) {
                 <SectionHeading
                   title={title}
                   action={
-                    region && (
+                    region && manage && (
                       <Button variant="outline" size="lg" onClick={() => setDialog({ kind: "add", role })}>
                         <PlusIcon data-icon="inline-start" />
                         Add {role}
@@ -172,7 +173,7 @@ export function RegionPage({ id }: { id?: string }) {
         {installations.data && region && (
           <ListPager page={pages.page} size={cursorPageSize} total={installations.data.total} go={pages.go} />
         )}
-        {(region || loading) && (
+        {(region || loading) && manage && (
           <DangerZone
             title="Remove region"
             description="Only a region with no machines that no workspace uses can be removed."

@@ -104,41 +104,6 @@ func (q *Queries) ActivateControlHelper(ctx context.Context, arg ActivateControl
 	return i, err
 }
 
-const adoptTeamConfigDefault = `-- name: AdoptTeamConfigDefault :one
-INSERT INTO team_config_default_adoptions (team_id,account_id,default_version,repository_id)
-SELECT d.team_id, $1, d.version, r.id
-FROM team_config_defaults d
-JOIN teams t ON t.team_id=d.team_id AND t.deleted_at IS NULL
-LEFT JOIN team_members m ON m.team_id=d.team_id AND m.account_id=$1 AND m.active
-JOIN control_config_repositories r ON r.owner_user_id=$1
- AND r.provider=d.provider AND coalesce(r.external_repository_id, r.external_ref)=d.external_repository_id
- AND r.state='active' AND r.disconnected_at IS NULL
-WHERE d.team_id=$2 AND d.version=$3
- AND (t.owner_account=$1 OR m.account_id IS NOT NULL)
-ON CONFLICT (account_id) DO UPDATE SET team_id=EXCLUDED.team_id,
- default_version=EXCLUDED.default_version, repository_id=EXCLUDED.repository_id, adopted_at=now()
-RETURNING team_id, account_id, default_version, repository_id, adopted_at
-`
-
-type AdoptTeamConfigDefaultParams struct {
-	AccountID      string
-	TeamID         string
-	DefaultVersion int64
-}
-
-func (q *Queries) AdoptTeamConfigDefault(ctx context.Context, arg AdoptTeamConfigDefaultParams) (TeamConfigDefaultAdoption, error) {
-	row := q.db.QueryRow(ctx, adoptTeamConfigDefault, arg.AccountID, arg.TeamID, arg.DefaultVersion)
-	var i TeamConfigDefaultAdoption
-	err := row.Scan(
-		&i.TeamID,
-		&i.AccountID,
-		&i.DefaultVersion,
-		&i.RepositoryID,
-		&i.AdoptedAt,
-	)
-	return i, err
-}
-
 const advanceControlConnectorGeneration = `-- name: AdvanceControlConnectorGeneration :one
 INSERT INTO control_connector_generations (environment_id, connector_id, machine_id, generation, edge_pool, state)
 VALUES ($1, $2, $3, 1, $4, 'pending')
@@ -1063,51 +1028,6 @@ func (q *Queries) CreateHelperIdentityRenewal(ctx context.Context, arg CreateHel
 		&i.IdentityCiphertext,
 		&i.ExpiresAt,
 		&i.CreatedAt,
-	)
-	return i, err
-}
-
-const deleteTeamConfigDefault = `-- name: DeleteTeamConfigDefault :one
-DELETE FROM team_config_defaults d USING teams t
-WHERE d.team_id=$1 AND t.team_id=d.team_id
-  AND d.version=$2
-RETURNING d.team_id, d.provider, d.external_repository_id, d.display_name, d.branch, d.version, d.updated_by, d.updated_at
-`
-
-type DeleteTeamConfigDefaultParams struct {
-	TeamID          string
-	ExpectedVersion int64
-}
-
-func (q *Queries) DeleteTeamConfigDefault(ctx context.Context, arg DeleteTeamConfigDefaultParams) (TeamConfigDefault, error) {
-	row := q.db.QueryRow(ctx, deleteTeamConfigDefault, arg.TeamID, arg.ExpectedVersion)
-	var i TeamConfigDefault
-	err := row.Scan(
-		&i.TeamID,
-		&i.Provider,
-		&i.ExternalRepositoryID,
-		&i.DisplayName,
-		&i.Branch,
-		&i.Version,
-		&i.UpdatedBy,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const deleteTeamConfigDefaultAdoption = `-- name: DeleteTeamConfigDefaultAdoption :one
-DELETE FROM team_config_default_adoptions WHERE account_id=$1 RETURNING team_id, account_id, default_version, repository_id, adopted_at
-`
-
-func (q *Queries) DeleteTeamConfigDefaultAdoption(ctx context.Context, accountID string) (TeamConfigDefaultAdoption, error) {
-	row := q.db.QueryRow(ctx, deleteTeamConfigDefaultAdoption, accountID)
-	var i TeamConfigDefaultAdoption
-	err := row.Scan(
-		&i.TeamID,
-		&i.AccountID,
-		&i.DefaultVersion,
-		&i.RepositoryID,
-		&i.AdoptedAt,
 	)
 	return i, err
 }
@@ -2116,14 +2036,9 @@ WHERE a.environment_id = $1 AND m.id = $2
   AND e.desired_state = 'active' AND e.revoked_at IS NULL
   AND u.status = 'active'
   AND r.state = 'active' AND r.disconnected_at IS NULL
-  AND (a.adopted_team_id IS NULL OR EXISTS (
-    SELECT 1 FROM team_config_default_adoptions adoption
-    JOIN teams team ON team.team_id=adoption.team_id AND team.deleted_at IS NULL
-    LEFT JOIN team_members member ON member.team_id=adoption.team_id AND member.account_id=e.owner_user_id AND member.active
-    WHERE adoption.account_id=e.owner_user_id AND adoption.team_id=a.adopted_team_id
-      AND adoption.default_version=a.adopted_default_version
-      AND (team.owner_account=e.owner_user_id OR member.account_id IS NOT NULL)
-  ))
+  AND (a.adopted_team_id IS NULL OR paperboat.team_machine_bound_for(e.owner_user_id, a.adopted_team_id, m.id) AND EXISTS (
+    SELECT 1 FROM team_config_repositories connected
+    WHERE connected.team_id=a.adopted_team_id AND connected.external_repository_id=r.external_repository_id))
 FOR UPDATE OF a, m, e, u, r
 `
 
@@ -2176,14 +2091,9 @@ WHERE a.machine_id = $1 AND a.environment_id = $2
   AND e.desired_state = 'active' AND e.revoked_at IS NULL
   AND u.status = 'active'
   AND r.state = 'active' AND r.disconnected_at IS NULL
-  AND (a.adopted_team_id IS NULL OR EXISTS (
-    SELECT 1 FROM team_config_default_adoptions adoption
-    JOIN teams team ON team.team_id=adoption.team_id AND team.deleted_at IS NULL
-    LEFT JOIN team_members member ON member.team_id=adoption.team_id AND member.account_id=e.owner_user_id AND member.active
-    WHERE adoption.account_id=e.owner_user_id AND adoption.team_id=a.adopted_team_id
-      AND adoption.default_version=a.adopted_default_version
-      AND (team.owner_account=e.owner_user_id OR member.account_id IS NOT NULL)
-  ))
+  AND (a.adopted_team_id IS NULL OR paperboat.team_machine_bound_for(e.owner_user_id, a.adopted_team_id, m.id) AND EXISTS (
+    SELECT 1 FROM team_config_repositories connected
+    WHERE connected.team_id=a.adopted_team_id AND connected.external_repository_id=r.external_repository_id))
 FOR UPDATE OF a, m, e, u, r
 `
 
@@ -2430,95 +2340,6 @@ func (q *Queries) GetPendingControlHelperForEnvironment(ctx context.Context, env
 		&i.RevokedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const getTeamConfigDefault = `-- name: GetTeamConfigDefault :one
-SELECT team_id, provider, external_repository_id, display_name, branch, version, updated_by, updated_at FROM team_config_defaults WHERE team_id = $1
-`
-
-func (q *Queries) GetTeamConfigDefault(ctx context.Context, teamID string) (TeamConfigDefault, error) {
-	row := q.db.QueryRow(ctx, getTeamConfigDefault, teamID)
-	var i TeamConfigDefault
-	err := row.Scan(
-		&i.TeamID,
-		&i.Provider,
-		&i.ExternalRepositoryID,
-		&i.DisplayName,
-		&i.Branch,
-		&i.Version,
-		&i.UpdatedBy,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const getTeamConfigDefaultAdoption = `-- name: GetTeamConfigDefaultAdoption :one
-SELECT a.team_id, a.account_id, a.default_version, a.repository_id, a.adopted_at, d.provider, d.external_repository_id, d.display_name, d.branch, d.version AS current_default_version
-FROM team_config_default_adoptions a JOIN team_config_defaults d USING(team_id)
-JOIN teams t ON t.team_id=a.team_id AND t.deleted_at IS NULL
-LEFT JOIN team_members m ON m.team_id=a.team_id AND m.account_id=a.account_id AND m.active
-WHERE a.account_id=$1 AND (t.owner_account=a.account_id OR m.account_id IS NOT NULL)
-`
-
-type GetTeamConfigDefaultAdoptionRow struct {
-	TeamID                string
-	AccountID             string
-	DefaultVersion        int64
-	RepositoryID          string
-	AdoptedAt             time.Time
-	Provider              string
-	ExternalRepositoryID  string
-	DisplayName           string
-	Branch                string
-	CurrentDefaultVersion int64
-}
-
-func (q *Queries) GetTeamConfigDefaultAdoption(ctx context.Context, accountID string) (GetTeamConfigDefaultAdoptionRow, error) {
-	row := q.db.QueryRow(ctx, getTeamConfigDefaultAdoption, accountID)
-	var i GetTeamConfigDefaultAdoptionRow
-	err := row.Scan(
-		&i.TeamID,
-		&i.AccountID,
-		&i.DefaultVersion,
-		&i.RepositoryID,
-		&i.AdoptedAt,
-		&i.Provider,
-		&i.ExternalRepositoryID,
-		&i.DisplayName,
-		&i.Branch,
-		&i.CurrentDefaultVersion,
-	)
-	return i, err
-}
-
-const getTeamConfigDefaultAuthority = `-- name: GetTeamConfigDefaultAuthority :one
-SELECT t.owner_account, t.generation, m.role, m.active
-FROM teams t LEFT JOIN team_members m ON m.team_id=t.team_id AND m.account_id=$1
-WHERE t.team_id=$2 AND t.deleted_at IS NULL
-`
-
-type GetTeamConfigDefaultAuthorityParams struct {
-	AccountID string
-	TeamID    string
-}
-
-type GetTeamConfigDefaultAuthorityRow struct {
-	OwnerAccount string
-	Generation   int64
-	Role         sql.NullString
-	Active       sql.NullBool
-}
-
-func (q *Queries) GetTeamConfigDefaultAuthority(ctx context.Context, arg GetTeamConfigDefaultAuthorityParams) (GetTeamConfigDefaultAuthorityRow, error) {
-	row := q.db.QueryRow(ctx, getTeamConfigDefaultAuthority, arg.AccountID, arg.TeamID)
-	var i GetTeamConfigDefaultAuthorityRow
-	err := row.Scan(
-		&i.OwnerAccount,
-		&i.Generation,
-		&i.Role,
-		&i.Active,
 	)
 	return i, err
 }
@@ -2996,10 +2817,10 @@ SELECT
   status.last_successful_at,
   status.machine_updated_at,
   status.observed_at,
-  -- Who chose the repository (team default adoption, then the stored source, then a recipe whose
+  -- Who chose the repository (the team, then the stored source, then a recipe whose
   -- [config] names it, as recipes.Service.ReadsRepository matches); empty without a live assignment.
   CASE WHEN assignment.id IS NULL OR assignment.revoked_at IS NOT NULL OR assignment.repository_id IS NULL THEN ''
-       WHEN assignment.adopted_team_id IS NOT NULL THEN 'team_default'
+       WHEN assignment.adopted_team_id IS NOT NULL THEN 'team'
        WHEN assignment.source = 'tag_rule' THEN 'tag_rule'
        WHEN EXISTS (SELECT 1 FROM recipe_machines recipe_machine
          JOIN recipes recipe ON recipe.id = recipe_machine.recipe_id AND recipe.revoked_at IS NULL
@@ -4447,28 +4268,6 @@ func (q *Queries) ReserveControlSigningKeyRevocation(ctx context.Context, arg Re
 	return i, err
 }
 
-const revokeAdoptedTeamConfigAssignments = `-- name: RevokeAdoptedTeamConfigAssignments :execrows
-UPDATE control_config_assignments a SET consent_state='revoked', revoked_at=$1,
- approved_pull_revision=NULL, approved_at=NULL, version=a.version+1, updated_at=$1
-FROM user_machines m
-WHERE a.machine_id=m.id AND m.user_id=$2
- AND a.adopted_team_id=$3 AND a.revoked_at IS NULL
-`
-
-type RevokeAdoptedTeamConfigAssignmentsParams struct {
-	Now       sql.NullTime
-	AccountID string
-	TeamID    sql.NullString
-}
-
-func (q *Queries) RevokeAdoptedTeamConfigAssignments(ctx context.Context, arg RevokeAdoptedTeamConfigAssignmentsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeAdoptedTeamConfigAssignments, arg.Now, arg.AccountID, arg.TeamID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const revokeControlConfigCredentialsForEnvironment = `-- name: RevokeControlConfigCredentialsForEnvironment :execrows
 UPDATE control_config_credentials SET revoked_at = coalesce(revoked_at, $1)
 WHERE environment_id = $2 AND revoked_at IS NULL
@@ -4826,24 +4625,24 @@ func (q *Queries) RevokeUnboundAuthenticatedHostHelperEnrollment(ctx context.Con
 }
 
 const setControlConfigAssignment = `-- name: SetControlConfigAssignment :one
-INSERT INTO control_config_assignments (id, machine_id, environment_id, repository_id, push_repository_id, mode, consent_state, warning_revision, automatic_updates, path_rules, repository_bindings, configuration_revision, source)
+INSERT INTO control_config_assignments (id, machine_id, environment_id, repository_id, push_repository_id, mode, consent_state, warning_revision, automatic_updates, path_rules, repository_bindings, configuration_revision, source, adopted_team_id)
 SELECT $1, machine.id, $2, $3,
-       $4, $5, $6, $7, $8, $9, $10, $11, $12
+       $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
 FROM user_machines machine
 WHERE machine.environment_id = $2 AND machine.deleted_at IS NULL
 ON CONFLICT (machine_id) DO UPDATE
 SET id = CASE WHEN control_config_assignments.revoked_at IS NULL
                   AND control_config_assignments.consent_state <> 'revoked'
-                  AND control_config_assignments.adopted_team_id IS NULL
+                  AND control_config_assignments.adopted_team_id IS NOT DISTINCT FROM EXCLUDED.adopted_team_id
              THEN control_config_assignments.id ELSE EXCLUDED.id END,
     repository_id = EXCLUDED.repository_id, push_repository_id = EXCLUDED.push_repository_id,
     mode = EXCLUDED.mode, consent_state = EXCLUDED.consent_state, automatic_updates = EXCLUDED.automatic_updates,
     path_rules = EXCLUDED.path_rules, repository_bindings = EXCLUDED.repository_bindings,
     configuration_revision = EXCLUDED.configuration_revision, source = EXCLUDED.source,
-    adopted_team_id = NULL, adopted_default_version = NULL, approved_pull_revision = NULL, approved_at = NULL,
+    adopted_team_id = EXCLUDED.adopted_team_id, approved_pull_revision = NULL, approved_at = NULL,
     warning_revision = EXCLUDED.warning_revision, accepted_at = NULL, revoked_at = NULL,
-    version = control_config_assignments.version + 1, updated_at = $13
-WHERE control_config_assignments.version = $14
+    version = control_config_assignments.version + 1, updated_at = $14
+WHERE control_config_assignments.version = $15
 RETURNING id, environment_id, repository_id, mode, consent_state, warning_revision, accepted_at, revoked_at, version, created_at, updated_at, machine_id, push_repository_id, automatic_updates, adopted_team_id, adopted_default_version, approved_pull_revision, approved_at, path_rules, repository_bindings, configuration_revision, source
 `
 
@@ -4860,13 +4659,14 @@ type SetControlConfigAssignmentParams struct {
 	RepositoryBindings    []byte
 	ConfigurationRevision string
 	Source                string
+	AdoptedTeamID         sql.NullString
 	Now                   time.Time
 	ExpectedVersion       int64
 }
 
 // A live assignment keeps its id when its configuration changes: the machine's sync state (last
-// synced baseline, conflicts, comparisons) is keyed by it. A revoked or adopted assignment starts a
-// new lifecycle with a new id.
+// synced baseline, conflicts, comparisons) is keyed by it. A revoked assignment, or one moved to or from a
+// team's repository, starts a new lifecycle with a new id.
 func (q *Queries) SetControlConfigAssignment(ctx context.Context, arg SetControlConfigAssignmentParams) (ControlConfigAssignment, error) {
 	row := q.db.QueryRow(ctx, setControlConfigAssignment,
 		arg.AssignmentID,
@@ -4881,6 +4681,7 @@ func (q *Queries) SetControlConfigAssignment(ctx context.Context, arg SetControl
 		arg.RepositoryBindings,
 		arg.ConfigurationRevision,
 		arg.Source,
+		arg.AdoptedTeamID,
 		arg.Now,
 		arg.ExpectedVersion,
 	)
@@ -4945,51 +4746,6 @@ func (q *Queries) SetControlHelperReplacementGeneration(ctx context.Context, arg
 		&i.LastSeenAt,
 		&i.RevokedAt,
 		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const setTeamConfigDefault = `-- name: SetTeamConfigDefault :one
-INSERT INTO team_config_defaults (team_id,provider,external_repository_id,display_name,branch,updated_by)
-VALUES ($1,$2,$3,$4,$5,$6)
-ON CONFLICT (team_id) DO UPDATE SET
- provider=EXCLUDED.provider, external_repository_id=EXCLUDED.external_repository_id,
- display_name=EXCLUDED.display_name, branch=EXCLUDED.branch, updated_by=EXCLUDED.updated_by,
- version=team_config_defaults.version+1, updated_at=now()
-WHERE team_config_defaults.version=$7
-RETURNING team_id, provider, external_repository_id, display_name, branch, version, updated_by, updated_at
-`
-
-type SetTeamConfigDefaultParams struct {
-	TeamID               string
-	Provider             string
-	ExternalRepositoryID string
-	DisplayName          string
-	Branch               string
-	UpdatedBy            string
-	ExpectedVersion      int64
-}
-
-func (q *Queries) SetTeamConfigDefault(ctx context.Context, arg SetTeamConfigDefaultParams) (TeamConfigDefault, error) {
-	row := q.db.QueryRow(ctx, setTeamConfigDefault,
-		arg.TeamID,
-		arg.Provider,
-		arg.ExternalRepositoryID,
-		arg.DisplayName,
-		arg.Branch,
-		arg.UpdatedBy,
-		arg.ExpectedVersion,
-	)
-	var i TeamConfigDefault
-	err := row.Scan(
-		&i.TeamID,
-		&i.Provider,
-		&i.ExternalRepositoryID,
-		&i.DisplayName,
-		&i.Branch,
-		&i.Version,
-		&i.UpdatedBy,
 		&i.UpdatedAt,
 	)
 	return i, err

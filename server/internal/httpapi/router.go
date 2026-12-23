@@ -613,12 +613,10 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("DELETE /v1/machines/{machine_id}/config-assignment/consent", configAuth("machines:connect", requireCSRF(opts.Auth, configConsentRemove(opts.ConfigAssignments))))
 				mux.Handle("DELETE /v1/machines/{machine_id}/config-assignment", configAuth("machines:connect", requireCSRF(opts.Auth, configAssignmentClear(opts.ConfigAssignments))))
 				mux.Handle("POST /v1/machines/{machine_id}/config-assignment/approve", configAuth("machines:connect", requireCSRF(opts.Auth, configPullRevisionApprove(opts.ConfigAssignments))))
-				mux.Handle("GET /v1/teams/{team_id}/config-default", configAuth("machines:read", configTeamDefault(opts.ConfigAssignments)))
-				mux.Handle("PUT /v1/teams/{team_id}/config-default", configAuth("machines:connect", requireCSRF(opts.Auth, configTeamDefault(opts.ConfigAssignments))))
-				mux.Handle("DELETE /v1/teams/{team_id}/config-default", configAuth("machines:connect", requireCSRF(opts.Auth, configTeamDefault(opts.ConfigAssignments))))
-				mux.Handle("GET /v1/config-sync/team-default-adoption", configAuth("machines:read", configTeamDefaultAdoption(opts.ConfigAssignments)))
-				mux.Handle("PUT /v1/config-sync/team-default-adoption", configAuth("machines:connect", requireCSRF(opts.Auth, configTeamDefaultAdoption(opts.ConfigAssignments))))
-				mux.Handle("DELETE /v1/config-sync/team-default-adoption", configAuth("machines:connect", requireCSRF(opts.Auth, configTeamDefaultAdoption(opts.ConfigAssignments))))
+				// Giving a team a repository hands on what the person may do at GitHub, so only they do it, in the console.
+				mux.Handle("GET /v1/teams/{team_id}/config-repositories", requireBrowserSession(opts.Auth, teamConfigRepositories(opts.ConfigAssignments)))
+				mux.Handle("PUT /v1/teams/{team_id}/config-repositories/{repository_id}", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, teamConfigRepositoryConnect(opts.ConfigAssignments))))
+				mux.Handle("DELETE /v1/teams/{team_id}/config-repositories/{repository_id}", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, teamConfigRepositoryDisconnect(opts.ConfigAssignments))))
 			}
 			if opts.Teams != nil {
 				secure := func(scope string, next http.Handler) http.Handler {

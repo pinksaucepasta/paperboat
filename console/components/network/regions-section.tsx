@@ -2,7 +2,7 @@
 
 import { CaretRightIcon, GlobeHemisphereWestIcon, PlusIcon } from "@phosphor-icons/react"
 import Link from "next/link"
-import { useApiQuery, type Workspace } from "@/lib/api"
+import { managesWorkspace, useApiQuery, type Workspace } from "@/lib/api"
 import { regionsQuery, regionState, regionStateLabel, regionWarns, scopeOf } from "@/lib/network"
 import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
@@ -28,7 +28,8 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
   const regions = useApiQuery({ ...regionsQuery(scope), enabled: Boolean(workspace) })
   const lastRows = useLastCount(`network/regions:${workspace?.id ?? ""}`, regions.data?.length)
   const none = regions.isSuccess && regions.data.length === 0
-  const create = (
+  const manage = managesWorkspace(workspace)
+  const create = manage && (
     <Button size="lg" onClick={() => setCreating(true)}>
       <PlusIcon data-icon="inline-start" />
       New region
@@ -46,7 +47,9 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
               <GlobeHemisphereWestIcon />
             </EmptyMedia>
             <EmptyTitle>Run your own servers in a region you name</EmptyTitle>
-            <EmptyDescription>Create a region, then add a relay or an edge to it.</EmptyDescription>
+            <EmptyDescription>
+              {manage ? "Create a region, then add a relay or an edge to it." : "An owner or admin of the team can create one."}
+            </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>{create}</EmptyContent>
         </Empty>
