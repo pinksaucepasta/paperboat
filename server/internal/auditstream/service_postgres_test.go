@@ -19,6 +19,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/activity"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit/audittest"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
@@ -196,5 +197,38 @@ func TestPostgresAuditStreamDelivery(t *testing.T) {
 	defer mu.Unlock()
 	if len(headers) != 1 || !strings.HasPrefix(headers[0].Get("Authorization"), "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE/") || !strings.Contains(string(bodies[0]), "team.activity_stream_test") {
 		t.Fatalf("s3 upload headers=%v body=%q", headers, bodies)
+	}
+}
+
+// A destination that fell weeks behind counts and gets the packed events too.
+func TestPostgresAuditStreamReachesPackedEvents(t *testing.T) {
+	store := testStore(t)
+	ctx := t.Context()
+	x := fmt.Sprint(time.Now().UnixNano())
+	owner, team := "asp_owner_"+x, "asp-"+x
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`TRUNCATE audit_events,audit_chunks`)
+	exec(`INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, owner)
+	exec(`INSERT INTO teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'Stream team')`, team, owner)
+	exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, team, owner)
+	exec(`INSERT INTO billing_workspaces(id,team_id,state,quantity,period_start,period_end) VALUES('team:'||$1,$1,'active',2,now()-interval '1 day',now()+interval '30 days')`, team)
+	audittest.Log{Workspaces: []string{"team:" + team, "team:other"}, Accounts: []string{owner}, Events: 2500, Days: 90}.Seed(t, store)
+	exec(`INSERT INTO audit_stream_destinations(team_id,kind,url,secrets,cursor_sequence) SELECT $1,'https','https://siem.example.test','x',cursor_sequence FROM audit_events
+ WHERE activity_workspace_id='team:'||$1 ORDER BY cursor_sequence LIMIT 1 OFFSET 699`, team)
+	log := activity.New(store, config.Default().Business)
+	service := New(store, log, config.Default().Business, "key", config.TransactionalMail{}, false)
+	audittest.PackAll(t, store)
+	list, err := service.List(ctx, owner, team)
+	if err != nil || len(list) != 1 || list[0].Pending != 1800 {
+		t.Fatalf("destinations %+v, %v; want 1800 events waiting", list, err)
+	}
+	events, err := log.Since(ctx, "team:"+team, list[0].cursor, 1000, settle)
+	if err != nil || len(events) != 1000 || events[0].Sequence() <= list[0].cursor {
+		t.Fatalf("%d events to send, %v; want 1000", len(events), err)
 	}
 }

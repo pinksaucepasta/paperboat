@@ -1001,6 +1001,13 @@ func New(opts Options) (*App, error) {
 				break
 			}
 		}
+		// Then the ones past audit.PackAfter move into compressed chunks, a workspace a call.
+		for err == nil && time.Now().Before(activityDeadline) {
+			var packed int64
+			if packed, err = activityLog.Pack(pruneContext); packed == 0 {
+				break
+			}
+		}
 		// Network flows past their plan's window, the same way.
 		var flowErr error
 		for time.Now().Before(deadline) {

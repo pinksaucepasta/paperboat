@@ -5,16 +5,19 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"strconv"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
 )
 
 const (
-	// maxJobAttempts bounds retries. A job that exhausts them stays failed, visible in the table.
+	// maxJobAttempts bounds retries. A job that exhausts them stays failed, visible in the table. Only
+	// audit.DeletedActorJob is never given up: the account's name is hidden for as long as it is queued.
 	maxJobAttempts = 12
 	// maxJobBackoff caps the delay between attempts.
 	maxJobBackoff = 6 * time.Hour
@@ -23,6 +26,9 @@ const (
 	// jobTimeout bounds one provider call.
 	jobTimeout = 30 * time.Second
 )
+
+// errMoreChunks is a DeletedActorJob that did its share and is due again at once.
+var errMoreChunks = errors.New("more audit chunks to rewrite")
 
 // WorkOSUsers deletes a WorkOS user by subject. A user that no longer exists counts as deleted.
 type WorkOSUsers interface {
@@ -90,9 +96,9 @@ func (o *Outbox) Dispatch(ctx context.Context) error {
 func (o *Outbox) claim(ctx context.Context) (job, bool, error) {
 	var j job
 	err := o.db.SQL().QueryRowContext(ctx, `UPDATE account_deletion_jobs SET lease_until=now()+make_interval(secs => $1), attempts=attempts+1
-		WHERE id=(SELECT id FROM account_deletion_jobs WHERE state='queued' AND attempts<$2 AND next_attempt_at<=now() AND (lease_until IS NULL OR lease_until<now())
+		WHERE id=(SELECT id FROM account_deletion_jobs WHERE state='queued' AND (attempts<$2 OR kind=$3) AND next_attempt_at<=now() AND (lease_until IS NULL OR lease_until<now())
 			ORDER BY next_attempt_at, id FOR UPDATE SKIP LOCKED LIMIT 1)
-		RETURNING id, user_id, kind, target, recipient, attempts`, int64(jobLease/time.Second), maxJobAttempts).Scan(&j.id, &j.userID, &j.kind, &j.target, &j.recipient, &j.attempts)
+		RETURNING id, user_id, kind, target, recipient, attempts`, int64(jobLease/time.Second), maxJobAttempts, audit.DeletedActorJob).Scan(&j.id, &j.userID, &j.kind, &j.target, &j.recipient, &j.attempts)
 	if errors.Is(err, sql.ErrNoRows) {
 		return job{}, false, nil
 	}
@@ -126,9 +132,34 @@ func (o *Outbox) run(ctx context.Context, j job) error {
 			_, err := transactionalmail.EnqueueOnceTx(ctx, tx, "account-deleted:"+j.userID, deletedMessage(o.mail, j.recipient))
 			return err
 		})
+	case audit.DeletedActorJob:
+		return o.forgetActor(ctx, j)
 	default:
 		return fmt.Errorf("unknown account deletion job kind %q", j.kind)
 	}
+}
+
+// forgetActor clears the account from its next audit chunks. The chunk it reached is stored with them, so a restart
+// goes on from there.
+func (o *Outbox) forgetActor(ctx context.Context, j job) error {
+	after, err := strconv.ParseInt(j.target, 10, 64)
+	if err != nil {
+		return fmt.Errorf("account deletion outbox: audit chunk reached: %w", err)
+	}
+	done := false
+	err = o.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		var reached int64
+		var err error
+		if reached, done, err = audit.ForgetActorTx(ctx, tx, j.userID, after); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE account_deletion_jobs SET target=$2, attempts=0 WHERE id=$1`, j.id, strconv.FormatInt(reached, 10))
+		return err
+	})
+	if err == nil && !done {
+		return errMoreChunks
+	}
+	return err
 }
 
 // finish records the outcome. A job that succeeded drops its recipient; a failure is retried after a
@@ -142,8 +173,14 @@ func (o *Outbox) finish(ctx context.Context, j job, runErr error) error {
 		}
 		return nil
 	}
+	if errors.Is(runErr, errMoreChunks) {
+		if _, err := o.db.SQL().ExecContext(ctx, `UPDATE account_deletion_jobs SET lease_until=NULL, next_attempt_at=now() WHERE id=$1`, j.id); err != nil {
+			return fmt.Errorf("account deletion outbox: continue job: %w", err)
+		}
+		return nil
+	}
 	state := "queued"
-	if j.attempts >= maxJobAttempts {
+	if j.attempts >= maxJobAttempts && j.kind != audit.DeletedActorJob {
 		state = "failed"
 	}
 	_, err := o.db.SQL().ExecContext(ctx, `UPDATE account_deletion_jobs SET state=$2, lease_until=NULL, last_error=$3,

@@ -33,8 +33,8 @@ func TestBillingWorkspacesTeamExpiryIndexOnPostgres(t *testing.T) {
 func TestAuditEventsResourceDedupIndexOnPostgres(t *testing.T) {
 	f := newCeilingTeam(t)
 	if f.value(`SELECT count(*) FROM pg_index WHERE indrelid='paperboat.audit_events'::regclass AND indisvalid
-		AND pg_get_indexdef(indexrelid) LIKE '%(resource_id, resource_type, idempotency_key)'`) != 1 {
-		t.Fatal("audit_events has no valid index on (resource_id, resource_type, idempotency_key)")
+		AND pg_get_indexdef(indexrelid) LIKE '%(resource_id, resource_type, idempotency_key, event_type)'`) != 1 {
+		t.Fatal("audit_events has no valid index on (resource_id, resource_type, idempotency_key, event_type)")
 	}
 }
 

@@ -166,6 +166,18 @@ type AppDelivery struct {
 	ExpiresAt       time.Time
 }
 
+type AuditChunk struct {
+	ID            int64
+	WorkspaceID   string
+	FirstSequence int64
+	LastSequence  int64
+	FirstAt       time.Time
+	LastAt        time.Time
+	EventCount    int32
+	Terms         []int32
+	Events        []byte
+}
+
 type AuditEvent struct {
 	ID                  string
 	ActorUserID         sql.NullString
