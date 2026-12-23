@@ -51,7 +51,10 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
 	// machine instead of seven times, and the policy without a function in between that planned it on every call.
 	// The viewer's own local address lease is read here, never allocated by this query (allocating inside the list
 	// took a table lock per list: 29 s for a 100-machine account).
-	rows, err := s.db.SQL().QueryContext(ctx, `SELECT m.id,
+	var unleased []string
+	if err := s.db.InReadOnlySnapshotKeepingPlans(ctx, func(ctx context.Context, tx *db.Tx) error {
+		unleased = nil
+		rows, err := tx.Query(ctx, `SELECT m.id,
  CASE WHEN NOT $3::boolean THEN (m.owner_team_id IS NULL AND m.user_id=$1 AND m.deleted_at IS NULL) OR machine_management_allowed($1,m.id)
       WHEN $4::text IS NULL THEN m.user_id=$1 AND m.owner_team_id IS NULL
       ELSE coalesce(m.owner_team_id=$4 AND machine_management_allowed($1,m.id),false) END,
@@ -72,39 +75,40 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
  CROSS JOIN LATERAL (SELECT m.user_id=$1 AND m.owner_team_id IS NULL AND m.revoked_at IS NULL AND m.deleted_at IS NULL
   AND NOT EXISTS(SELECT 1 FROM workspace_policies w JOIN workspace_policy_rules r ON r.policy_id=w.id AND r.deny WHERE w.owner_account=$1) AS clean) own
  WHERE m.id=ANY($2::text[])`, account, ids, scoped, teamID)
-	if err != nil {
-		return err
-	}
-	var unleased []string
-	for rows.Next() {
-		var id string
-		var manage, shared bool
-		var permissions []byte
-		var slot int
-		var recordingTeam sql.NullString
-		var machineApproved bool
-		var exitNode, mayExit bool
-		if err := rows.Scan(&id, &manage, &shared, &permissions, &slot, &recordingTeam, &machineApproved, &exitNode, &mayExit); err != nil {
-			return errors.Join(err, rows.Close())
+		if err != nil {
+			return err
 		}
-		machine := byID[id]
-		machine.ExitNodeOffered = exitNode
-		machine.CanManage, machine.Shared = manage, shared
-		machine.RecordingTeamID = recordingTeam.String
-		machine.NetworkApproved = machineApproved
-		if slot > 0 {
-			machine.AssignedIP = machineaddress.FromSlot(slot).String()
-		} else if machineApproved {
-			unleased = append(unleased, id)
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			var manage, shared bool
+			var permissions []byte
+			var slot int
+			var recordingTeam sql.NullString
+			var machineApproved bool
+			var exitNode, mayExit bool
+			if err := rows.Scan(&id, &manage, &shared, &permissions, &slot, &recordingTeam, &machineApproved, &exitNode, &mayExit); err != nil {
+				return err
+			}
+			machine := byID[id]
+			machine.ExitNodeOffered = exitNode
+			machine.CanManage, machine.Shared = manage, shared
+			machine.RecordingTeamID = recordingTeam.String
+			machine.NetworkApproved = machineApproved
+			if slot > 0 {
+				machine.AssignedIP = machineaddress.FromSlot(slot).String()
+			} else if machineApproved {
+				unleased = append(unleased, id)
+			}
+			if err := json.Unmarshal(permissions, &machine.Permissions); err != nil {
+				return err
+			}
+			if mayExit {
+				machine.Permissions = append(machine.Permissions, "exit_node")
+			}
 		}
-		if err := json.Unmarshal(permissions, &machine.Permissions); err != nil {
-			return errors.Join(err, rows.Close())
-		}
-		if mayExit {
-			machine.Permissions = append(machine.Permissions, "exit_node")
-		}
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return rows.Err()
+	}); err != nil {
 		return err
 	}
 	if err := s.ensureViewerLeases(ctx, account, unleased, byID); err != nil {
