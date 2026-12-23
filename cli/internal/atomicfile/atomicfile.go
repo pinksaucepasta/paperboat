@@ -103,8 +103,12 @@ func WriteFrom(path string, r io.Reader, options Options) (resultErr error) {
 		}
 	}
 	if options.Volatile {
+		// A full quota or a network disk may report a failed write only here: a cut-off file must not replace the good one.
+		if err := pending.Close(); err != nil {
+			return &Error{Stage: StageWrite, Path: path, Err: err}
+		}
 		//paperboat:allow-source-policy atomic-replacement owner=atomicfile reason=same-directory-unflushed-volatile-replacement
-		if err := errors.Join(pending.Close(), os.Rename(pending.Name(), path)); err != nil {
+		if err := os.Rename(pending.Name(), path); err != nil {
 			return &Error{Stage: StageReplace, Path: path, Err: err}
 		}
 		published = true
