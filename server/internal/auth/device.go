@@ -171,6 +171,7 @@ type DeviceService struct {
 	cfg                        config.CLIAuth
 	keys                       [][]byte
 	enroller                   DeviceEnroller
+	draining                   <-chan struct{} // closes when the server drains; nil: never
 	now                        func() time.Time
 }
 
@@ -197,6 +198,10 @@ func (s *DeviceService) checkNetwork(ctx context.Context, network string) error 
 
 // MaxClientLabelLength is the longest name (bytes) a signed-in device may have, at sign-in and when renamed.
 func (s *DeviceService) MaxClientLabelLength() int { return s.cfg.MaxClientLabelLength }
+
+// EndHeldPollsOn answers every held and later poll "pending" at once when draining closes, so pb asks the server's
+// replacement (machineevents.Hub.DrainSignal, which ends the event waits).
+func (s *DeviceService) EndHeldPollsOn(draining <-chan struct{}) { s.draining = draining }
 
 func (s *DeviceService) SetEnroller(enroller DeviceEnroller) { s.enroller = enroller }
 
@@ -296,26 +301,30 @@ func (s *DeviceService) Poll(ctx context.Context, in DeviceTokenInput) (TokenSet
 
 // waitDeviceDecision reports whether the grant left pending within wait. It holds no transaction or lock meanwhile.
 func (s *DeviceService) waitDeviceDecision(ctx context.Context, deviceCode string, wait time.Duration) (bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, wait)
+	return waitDecision(ctx, s.draining, wait, func(ctx context.Context) (pending bool, err error) {
+		err = s.db.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.device_grants WHERE device_code_hash = ANY(string_to_array($1,' ')) AND state='pending')`, s.hashList(deviceCode)).Scan(&pending)
+		return pending, err
+	})
+}
+
+// waitDecision asks isPending until it says no (true). It gives up (false: still pending) after wait, when the server
+// drains and when a read fails, since the client asks again; only the request's own end is an error.
+func waitDecision(ctx context.Context, draining <-chan struct{}, wait time.Duration, isPending func(context.Context) (bool, error)) (bool, error) {
+	held, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	ticker := time.NewTicker(devicePollCheck)
 	defer ticker.Stop()
 	for {
 		select {
-		case <-ctx.Done():
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return false, nil
-			}
+		case <-held.Done():
 			return false, ctx.Err()
+		case <-draining:
+			return false, nil
 		case <-ticker.C:
 		}
-		var pending bool
-		err := s.db.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.device_grants WHERE device_code_hash = ANY(string_to_array($1,' ')) AND state='pending')`, s.hashList(deviceCode)).Scan(&pending)
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return false, nil
-		}
+		pending, err := isPending(held)
 		if err != nil {
-			return false, err
+			return false, ctx.Err()
 		}
 		if !pending {
 			return true, nil
