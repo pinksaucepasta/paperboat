@@ -2810,6 +2810,7 @@ type RuntimeCarrierAttachment struct {
 	PreviousUntil          sql.NullTime
 	AttachedAt             time.Time
 	EverReady              bool
+	DrainUntil             sql.NullTime
 }
 
 type SelfhostInstallation struct {

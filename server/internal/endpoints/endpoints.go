@@ -119,6 +119,9 @@ FROM live_endpoints e JOIN endpoint_routes r ON r.endpoint_id=e.id
 JOIN runtime_carrier_attachments a ON a.machine_id=$1 AND a.agent_capabilities @> CASE WHEN e.kind='tunnel'
  THEN ARRAY['endpoints','tunnel_endpoints'] ELSE ARRAY['endpoints'] END::text[]
 JOIN user_machines um ON um.id=a.machine_id AND paperboat.node_edge_eligible_core(a.edge_node_id,um.user_id,um.owner_team_id)
+-- An edge the machine moved away from keeps the routes it serves until its drain ends, and gets no new one.
+WHERE a.drain_until IS NULL OR (a.ready AND a.drain_until>now() AND EXISTS(SELECT 1 FROM endpoint_edge_assignments k
+ WHERE k.route_id=r.id AND k.edge_node_id=a.edge_node_id AND k.carrier_session_id=a.session_id AND k.desired='active'))
 ORDER BY r.id,a.edge_node_id,a.active DESC
 ), upserted AS (
 INSERT INTO endpoint_edge_assignments AS x(route_id,endpoint_id,edge_node_id,edge_process_epoch,carrier_session_id)

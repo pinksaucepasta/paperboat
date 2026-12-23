@@ -63,7 +63,7 @@ func (r *SQLRepository) HealthFacts(ctx context.Context, accountID, tunnelID str
  EXISTS(SELECT 1 FROM endpoints e JOIN endpoint_edge_assignments x ON x.endpoint_id=e.id
    WHERE e.tunnel_id=$1 AND e.kind='tunnel' AND e.desired_state='active' AND x.desired='active' AND x.observed_ready),
  EXISTS(SELECT 1 FROM endpoints e JOIN runtime_carrier_attachments ra ON ra.machine_id=e.agent_machine_id
-   WHERE e.tunnel_id=$1 AND e.kind='tunnel' AND ra.expires_at>$2
+   WHERE e.tunnel_id=$1 AND e.kind='tunnel' AND ra.drain_until IS NULL AND ra.expires_at>$2
    AND (ra.ready OR NOT EXISTS(SELECT 1 FROM control_tunnel_nodes n WHERE n.id=ra.edge_node_id AND n.process_epoch=ra.edge_process_epoch
      AND n.last_heartbeat_at>$3 AND n.registry_expires_at>$2))),
  coalesce((SELECT sum(rf.refused) FROM edge_refusals rf WHERE rf.hour>=$5 AND EXISTS(SELECT 1 FROM endpoint_routes er
