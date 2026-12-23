@@ -231,14 +231,14 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     }
 
     /**
-     * Plain http only for this device's machines: a name under the local-access domain or a VPN address (100.127.x.y),
+     * Plain http only for this device's machines: a name under one of its local domains or a VPN address (100.127.x.y),
      * which travel inside Paperboat's encrypted peer connection; everything else must be https.
      */
     private fun machineHost(host: String): Boolean {
         val name = host.lowercase().trimEnd('.')
         if (Regex("""100\.127\.\d{1,3}\.\d{1,3}""").matches(name)) return true
-        val domain = runCatching { JSONObject(core().call("core.state", "{}")).optString("localDomain") }.getOrDefault("")
-        return domain.isNotEmpty() && (name == domain || name.endsWith(".$domain"))
+        val domains = runCatching { JSONObject(core().call("core.state", "{}")).getJSONArray("localDomains") }.getOrDefault(JSONArray())
+        return (0 until domains.length()).map(domains::getString).any { name == it || name.endsWith(".$it") }
     }
 
     private fun ui(result: MethodChannel.Result, action: () -> Unit) {

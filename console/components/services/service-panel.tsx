@@ -13,6 +13,7 @@ import Link from "next/link"
 import { useDeferredValue, useState } from "react"
 import { toast } from "sonner"
 import { clientConfigQuery, meQuery, useApiQuery, useMachine, useWorkspace } from "@/lib/api"
+import { useAddresses, useShownService } from "@/lib/machine-domains"
 import { allowRuleHref } from "@/lib/policy-rule"
 import { connectLines, portEntries, portsText } from "@/lib/service-commands"
 import {
@@ -60,12 +61,14 @@ export function useWake(service: Service) {
 
 /** One service, opened from its row. A subnet lists its hosts, and each opens here in turn. */
 export function ServicePanel({
-  service,
+  service: listed,
   onPublish,
 }: {
   service: Service
   onPublish: (draft: PublishDraft) => void
 }) {
+  const service = useShownService(listed)
+  const [, other] = useAddresses(listed.fqdn)
   const machine = useMachine(service.machine_id).data
   const [host, setHost] = useState<SubnetHost | null>(null)
   const alias = service.machine_alias
@@ -109,7 +112,7 @@ export function ServicePanel({
           <SubnetHosts service={service} onOpen={setHost} />
         ) : service.kind === "host" ? (
           <>
-            <Address address={service.address} url={browserUrl(service)} />
+            <Address address={service.address} url={browserUrl(service)} other={other} />
             <Connect address={service.address} ports={service.ports} checking={service.ports_checking} machine={alias} />
             <Ports service={service} />
             {service.mac && <Wake service={service} />}
@@ -119,6 +122,7 @@ export function ServicePanel({
             <Address
               address={machine?.assigned_ip && `${machine.assigned_ip}:${service.port}`}
               url={browserUrl(service)}
+              other={other}
               pattern={service.scope === "all_machines" ? `https://${readableName(service.fqdn)}` : undefined}
             />
             {machine?.assigned_ip && (
@@ -139,7 +143,18 @@ function describe(service: Service): string {
 }
 
 /** The address that works everywhere, first; then the same service by name for the browser. */
-function Address({ address, url, pattern }: { address?: string; url?: string; pattern?: string }) {
+function Address({
+  address,
+  url,
+  pattern,
+  other,
+}: {
+  address?: string
+  url?: string
+  pattern?: string
+  /** The same service's name under Paperboat's domain, when the first is under your own. */
+  other?: string
+}) {
   return (
     <PanelSection title="Address">
       <dl className="flex flex-col gap-4">
@@ -157,6 +172,15 @@ function Address({ address, url, pattern }: { address?: string; url?: string; pa
               <CopyRow value={url ?? pattern ?? ""} className="surface h-9 min-w-0 px-3.5 font-mono text-code" />
               {url && <OpenLink href={url} />}
             </dd>
+            {other && (
+              <dd className="flex items-center gap-1">
+                <CopyRow
+                  value={`https://${readableName(other)}`}
+                  className="surface h-9 min-w-0 px-3.5 font-mono text-code text-muted-foreground"
+                />
+                {url && <OpenLink href={`https://${other}`} />}
+              </dd>
+            )}
             <dt className="text-xs text-muted-foreground">
               Browser
             </dt>

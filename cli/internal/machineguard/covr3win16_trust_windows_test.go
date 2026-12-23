@@ -69,7 +69,7 @@ func TestCovR3Win16InstallLocalTrustRefusesInvalidRoots(t *testing.T) {
 	}{
 		{name: "garbage PEM", certificatePEM: []byte("not a certificate"), want: "invalid Paperboat local CA certificate"},
 		{name: "junk DER", certificatePEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("junk")}), want: "parse Paperboat local CA certificate"},
-		{name: "foreign root", certificatePEM: covR3win16ForeignPEM(t), want: "certificate is not the constrained Paperboat local CA"},
+		{name: "foreign root", certificatePEM: covR3win16ForeignPEM(t), want: "certificate is not owned by Paperboat"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -90,7 +90,7 @@ func TestCovR3Win16RemoveLocalTrustRefusesBeforeTouchingStore(t *testing.T) {
 	})
 
 	t.Run("cancelled context with a valid root", func(t *testing.T) {
-		_, _, rootPEM := renewalFixture(t, 365)
+		rootPEM := localRootPEM(t)
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 		err := removeLocalTrust(ctx, Config{}, rootPEM)
@@ -106,7 +106,7 @@ func TestCovR3Win16RemoveLocalTrustRefusesBeforeTouchingStore(t *testing.T) {
 
 	t.Run("foreign root", func(t *testing.T) {
 		err := removeLocalTrust(context.Background(), Config{}, covR3win16ForeignPEM(t))
-		covR3win16AssertErrContains(t, err, "certificate is not the constrained Paperboat local CA")
+		covR3win16AssertErrContains(t, err, "certificate is not owned by Paperboat")
 	})
 }
 
@@ -128,7 +128,7 @@ func TestCovR3Win16CleanupHistoricalTrustExceptWithoutRetiredRoots(t *testing.T)
 
 	t.Run("valid root absent from state", func(t *testing.T) {
 		state := t.TempDir()
-		_, _, activePEM := renewalFixture(t, 365)
+		activePEM := localRootPEM(t)
 		err := cleanupHistoricalTrustExcept(context.Background(), Config{StateDir: state}, activePEM)
 		covR3win16AssertErrContains(t, err, "active Paperboat local CA is missing from protected state")
 		covR3win16AssertDirEmpty(t, state)
