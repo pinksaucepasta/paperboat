@@ -26,6 +26,7 @@ import { presence, presenceMatters, presenceRead } from "@/lib/presence"
 import { ApiError, isFinalRefusal } from "@/lib/api-error"
 import { traceFrom } from "@/lib/error-reference"
 import { useHydrated } from "@/lib/use-hydrated"
+import { maintenance, maintenanceFrom, maintenanceOver, startMaintenance } from "@/lib/maintenance"
 
 export { ApiError, isFinalRefusal }
 
@@ -45,22 +46,40 @@ const readTimeoutMs = 30_000
 /**
  * A request that never got an answer (offline, a dropped connection) fails in the browser with
  * "Failed to fetch"; people are told what happened instead. Cancelled requests stay cancelled.
+ *
+ * Maintenance is decided here and nowhere else: a refused read waits and asks again when it is over, so its page only
+ * loads longer; a refused change fails, because only the person may send it again. components/maintenance.tsx covers the page.
  */
 export async function send(input: string, init?: RequestInit): Promise<Response> {
   // A read the server never answers would hang its page, so reads always have a deadline (a
   // caller's signal adds cancellation, it doesn't remove it); writes, streams and uploads don't.
   const reads = !init?.method || init.method === "GET"
-  const signal = reads ? withDeadline(init?.signal, readTimeoutMs) : (init?.signal ?? undefined)
   try {
-    if (!reads) return await outlivingThePage({ ...init, signal }, (each) => fetch(input, each))
-    return await fetch(input, { ...init, signal })
+    for (;;) {
+      // Waited for only then: the request otherwise starts at once, so that cancelling it reaches fetch.
+      if (maintenance()) {
+        if (!reads) throw refusedChange()
+        await maintenanceOver(init?.signal)
+      }
+      const signal = reads ? withDeadline(init?.signal, readTimeoutMs) : (init?.signal ?? undefined)
+      const response = reads
+        ? await fetch(input, { ...init, signal })
+        : await outlivingThePage({ ...init, signal }, (each) => fetch(input, each))
+      const found = await maintenanceFrom(response)
+      if (!found) return response
+      startMaintenance(found)
+    }
   } catch (error) {
+    if (error instanceof ApiError) throw error
     if (error instanceof DOMException && error.name === "AbortError") throw error
     if (error instanceof DOMException && error.name === "TimeoutError")
       throw new ApiError(0, "timeout", "Paperboat took too long to answer. Try again.")
     throw new ApiError(0, "network", "Couldn’t reach Paperboat. Check your connection and try again.")
   }
 }
+
+/** Read once the cover is gone, beside the button that was pressed. */
+const refusedChange = () => new ApiError(503, "maintenance", "Paperboat was under maintenance, so nothing was changed. Try again.")
 
 /**
  * After a 401, asks `/me` what it meant (sessionVerdict): returns when the session is valid, sends
