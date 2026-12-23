@@ -19,11 +19,11 @@ func TestInfrastructureDomainIsTheAPIHostsDomain(t *testing.T) {
 			t.Errorf("%s: %q, want %q", url, got, want)
 		}
 		cfg.Certificates.DNSZoneID = "zone"
-		if newNodeNames(nil, cfg, nil) != nil {
+		if newNodeNames(nil, cfg, nil, nil) != nil {
 			t.Errorf("%s: named without ManageEdgeWildcards", url)
 		}
 		cfg.Certificates.ManageEdgeWildcards = true
-		if names := newNodeNames(nil, cfg, nil); (names != nil) != (want != "") {
+		if names := newNodeNames(nil, cfg, nil, nil); (names != nil) != (want != "") {
 			t.Errorf("%s: names %v", url, names)
 		}
 	}
@@ -40,7 +40,7 @@ func TestOneDomainInstallPublishesNodeNamesUnderTheDomain(t *testing.T) {
 	if got := infrastructureDomain(cfg); got != "example.test" {
 		t.Fatalf("infrastructure domain %q, want example.test (previews %q, runtime %q)", got, cfg.Preview.BaseDomain, cfg.RuntimeBaseDomain)
 	}
-	names := newNodeNames(nil, cfg, nil)
+	names := newNodeNames(nil, cfg, nil, nil)
 	if names == nil || names.Domain != "example.test" {
 		t.Fatalf("node names %+v, want published under example.test", names)
 	}

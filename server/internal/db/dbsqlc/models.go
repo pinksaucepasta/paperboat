@@ -3509,6 +3509,7 @@ type Tunnel struct {
 	DeletedAt             sql.NullTime
 	AccessGeneration      int64
 	OwnerTeamID           sql.NullString
+	EntryRegion           sql.NullString
 }
 
 type TunnelAddressHold struct {
@@ -3676,8 +3677,11 @@ type TunnelPlatformCertificateTarget struct {
 }
 
 type TunnelPublicPort struct {
-	Port     int32
-	TunnelID string
+	Port       int32
+	TunnelID   string
+	Pool       string
+	Owner      string
+	ReleasedAt sql.NullTime
 }
 
 type TunnelRoute struct {

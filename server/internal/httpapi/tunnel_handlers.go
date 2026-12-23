@@ -394,10 +394,11 @@ type tunnelCreateDocument struct {
 	Origin     tunnelOriginDocument  `json:"origin"`
 	UDPOrigin  *tunnelOriginDocument `json:"udp_origin,omitempty"`
 	ExpiresAt  *time.Time            `json:"expires_at"`
+	Region     string                `json:"region,omitempty"`
 }
 
 func (d tunnelCreateDocument) request() tunnelv1.CreateTunnelRequest {
-	input := tunnelv1.CreateTunnelRequest{Name: d.Name, Subdomain: d.Subdomain, AccessMode: d.AccessMode, ExpiresAt: d.ExpiresAt, Origin: d.Origin.request()}
+	input := tunnelv1.CreateTunnelRequest{Name: d.Name, Subdomain: d.Subdomain, AccessMode: d.AccessMode, ExpiresAt: d.ExpiresAt, Region: d.Region, Origin: d.Origin.request()}
 	if d.UDPOrigin != nil {
 		udp := d.UDPOrigin.request()
 		input.UDPOrigin = &udp
@@ -614,13 +615,15 @@ func writeTunnelError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrSubdomainTaken):
 		writePreviewTunnelError(w, r, http.StatusConflict, "subdomain_taken", "This name is already taken. Choose another.", "unchanged", false, "choose_another_subdomain", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAddressUnavailable):
-		writePreviewTunnelError(w, r, http.StatusBadRequest, "address_not_available", "This tunnel is served on your own domain, so it has no Paperboat address to change. Add a hostname under a verified workspace domain instead: pb domain add, pb domain verify, then pb tunnel domain add <tunnel> <hostname> --route <route>.", "unchanged", false, "use_custom_domain", err)
+		writePreviewTunnelError(w, r, http.StatusBadRequest, "address_not_available", tunnelv1.FixedAddressMessage, "unchanged", false, "use_custom_domain", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAddressChangePending):
 		writePreviewTunnelError(w, r, http.StatusConflict, "address_change_pending", "This tunnel is already moving to a new address. Wait for it to finish, then try again.", "unchanged", false, "retry_later", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAddressBlocked):
 		writePreviewTunnelError(w, r, http.StatusForbidden, "address_blocked", "This tunnel's address is blocked by Paperboat and cannot be changed.", "unchanged", false, "contact_support", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAbusedService):
 		writePreviewTunnelError(w, r, http.StatusConflict, "confirm_abused_service", err.Error(), "unchanged", false, "send_origin_acknowledge_abuse_risk", err)
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrRegionChoice):
+		writePreviewTunnelError(w, r, http.StatusBadRequest, "region_not_available", err.Error(), "unchanged", false, "choose_another_region", err)
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrInvalidInput):
 		writePreviewTunnelError(w, r, http.StatusBadRequest, "invalid_request", "Tunnel request is invalid.", "unchanged", false, "fix_request", err)
 	default:

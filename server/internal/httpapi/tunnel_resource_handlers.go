@@ -54,6 +54,7 @@ type tunnelResourceRouteCreateDocument struct {
 	MaxConcurrentStreams int32                                `json:"max_concurrent_streams"`
 	RewriteRules         *tunnelrouterules.Rules              `json:"rewrite_rules"`
 	ProxyProtocol        string                               `json:"proxy_protocol"`
+	Region               string                               `json:"region"`
 }
 
 type tunnelResourceRoutePatchDocument struct {
@@ -146,7 +147,7 @@ func (d tunnelResourceRouteCreateDocument) request() (tunnelv1.RouteCreateReques
 		wildcard = strings.TrimPrefix(wildcard, "*.")
 	}
 	return tunnelv1.RouteCreateRequest{Name: d.Name, Protocol: d.Protocol, MatchType: matchType, Hostname: hostname, WildcardSuffix: wildcard, PathPrefix: d.PathPrefix, Origin: origin, Priority: d.Priority,
-		ConnectTimeoutMS: d.ConnectTimeoutMS, IdleTimeoutMS: d.IdleTimeoutMS, MaxConcurrentStreams: d.MaxConcurrentStreams, RewriteRules: d.RewriteRules, ProxyProtocol: d.ProxyProtocol}, nil
+		ConnectTimeoutMS: d.ConnectTimeoutMS, IdleTimeoutMS: d.IdleTimeoutMS, MaxConcurrentStreams: d.MaxConcurrentStreams, RewriteRules: d.RewriteRules, ProxyProtocol: d.ProxyProtocol, Region: d.Region}, nil
 }
 
 func (d tunnelResourceRoutePatchDocument) request() (tunnelv1.RoutePatchRequest, error) {
@@ -589,6 +590,8 @@ func writeTunnelResourceError(w http.ResponseWriter, r *http.Request, err error)
 		status, code, message, outcome, retryable, action = http.StatusConflict, "domain_not_verified", "This hostname's domain is not verified yet. Add its DNS records (Domains page or pb domain show <domain>), then check again.", "unchanged", true, "verify_workspace_domain"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrAbusedService):
 		status, code, message, outcome, retryable, action = http.StatusConflict, "confirm_abused_service", err.Error(), "unchanged", false, "send_origin_acknowledge_abuse_risk"
+	case expectedHTTPErrorOnly(err, tunnelv1.ErrRegionChoice):
+		status, code, message, outcome, retryable, action = http.StatusBadRequest, "region_not_available", err.Error(), "unchanged", false, "choose_another_region"
 	case expectedHTTPErrorOnly(err, tunnelv1.ErrInvalidInput):
 		status, code, message, outcome, retryable, action = http.StatusBadRequest, "invalid_request", "The resource request is invalid.", "unchanged", false, "fix_request"
 	}

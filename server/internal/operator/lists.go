@@ -226,10 +226,3 @@ func readAuditEvents(ctx context.Context, tx *db.Tx, target, after string, limit
 	}
 	return page, err
 }
-
-func nullTime(t time.Time) any {
-	if t.IsZero() {
-		return nil
-	}
-	return t
-}

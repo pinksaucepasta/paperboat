@@ -116,6 +116,9 @@ filters. Accounts take `q` (email, name or id contains) and `status`; teams take
   table of our own nodes. Hour totals (`traffic_hourly`) are folded into day totals (`traffic_daily`) after
   `retention.traffic_hourly` (8 days) and the days pruned after `retention.traffic_daily` (400 days). Counts only: no
   connection, address or content. "month" is the calendar month in UTC.
+- `/v1/admin/host-health` (operations): the pushed host, canary and deploy reports, plus `ports`: how full each
+  region's public TCP and UDP port numbers are (warning at 70%, critical at 90%), an open alert in the bell and a row
+  under Host capacity.
 - `/v1/admin/infrastructure/capacity` (operations): every edge, relay and control-plane
   server with CPU (now and a five minute average), memory, connections, version,
   last heartbeat, location, and bytes today and this month (UTC) against the
@@ -201,7 +204,7 @@ Revoke only ends a grant; a paid plan is cancelled in Stripe. The audit event re
 
 Entitlements (extra bandwidth and limit overrides): `GET /v1/admin/billing/workspaces/{workspace_id}/entitlements` reads the
 workspace's bandwidth (plan allowance, granted bytes, usage), every counted limit (machines, previews and tunnels, browser
-terminals, public TCP tunnels, viewers per shared terminal) with the plan's value and any override, a team's seats, and the
+terminals, TCP and UDP tunnels, viewers per shared terminal) with the plan's value and any override, a team's seats, and the
 grants. `POST .../entitlements` with target `personal:<account>` or `team:<team>` and `{"entitlement","amount"[,"ends_at"]}`
 grants `bandwidth` (bytes, running grants add up and add to the period's allowance; an unlimited allowance stays unlimited) or
 overrides one limit kind (a value of at least 1, higher or lower than the plan's; a newer override of the same kind replaces
@@ -209,7 +212,7 @@ the older one; `seats` only for teams). `ends_at` is optional and must be in the
 instant by itself. `POST .../entitlements/revoke` with `{"grant_id"}` ends one grant now. Enforcement (machine, preview,
 tunnel, terminal and seat admission, the bandwidth gate, and the usage the customer sees as "granted") reads plan plus grant
 from one place, `internal/planlimits`; an override that lowers a limit below current use deletes nothing, it only refuses new
-use. A seats override sets what invitations may fill; it does not grow the team's public TCP and UDP pools (override `public_tcp` and `public_udp` too) and directory sync still buys seats from the bought count. SDK limits are the same for every plan and cannot be overridden. Each write needs the operator's reference and an
+use. A seats override sets what invitations may fill; it does not grow the team's pool of TCP and UDP tunnels (override `raw_tunnels` too) and directory sync still buys seats from the bought count. SDK limits are the same for every plan and cannot be overridden. Each write needs the operator's reference and an
 idempotency key and is audited as `operator.entitlement_grant` or `operator.entitlement_revoke` in the same transaction.
 Bans (`POST /v1/admin/accounts/{id}/ban`, `.../unban`, `POST /v1/admin/teams/{id}/ban`, `.../unban`; admin only, typed id in the panel,
 `revision` = the version or generation just read, the reference in `Operator-Reason` is the ban's recorded reason). An account ban, in one

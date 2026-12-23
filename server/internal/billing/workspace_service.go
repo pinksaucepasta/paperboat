@@ -71,7 +71,7 @@ type PlanFacts struct {
 	// RelayMbit is the relay speed, ThrottleMbit the speed once the included traffic is used up.
 	RelayMbit    float64 `json:"relay_mbit"`
 	ThrottleMbit float64 `json:"throttle_mbit"`
-	// Limits holds each count limit, nil where the plan has none; public_tcp and public_udp are per seat for a team.
+	// Limits holds each count limit, nil where the plan has none; raw_tunnels is per seat for a team.
 	Limits map[planlimits.Kind]*int `json:"limits"`
 }
 

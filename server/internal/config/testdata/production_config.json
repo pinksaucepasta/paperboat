@@ -141,12 +141,7 @@
    },
    "viewers_per_shared_terminal": 50,
    "self_hosted_ceiling": 10000,
-   "public_tcp": {
-    "free": 0,
-    "pro": 10,
-    "team_per_seat": 10
-   },
-   "public_udp": {
+   "raw_tunnels": {
     "free": 0,
     "pro": 10,
     "team_per_seat": 10

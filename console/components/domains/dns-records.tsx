@@ -193,10 +193,7 @@ export function PortDnsRecord({ hostname }: { hostname: string }) {
   if (!record || record.record_status === "verified") return null
   return (
     <div className="flex flex-col gap-2 rounded-lg border p-3 text-left">
-      <div className="flex items-center justify-between gap-3 text-foreground">
-        <p className="text-xs font-medium">Add this {record.type} record at your DNS provider</p>
-        {record.record_status !== "not_checked" && <Pill status={record.record_status} />}
-      </div>
+      <p className="text-xs font-medium text-foreground">Add this {record.type} record at your DNS provider</p>
       <dl className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 text-sm">
         <NameAndValue record={record} />
       </dl>
