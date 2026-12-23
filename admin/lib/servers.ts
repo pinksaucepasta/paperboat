@@ -86,5 +86,5 @@ export const installCommand = (o: Schemas["SelfhostInstallOptions"], region: str
   [`curl -fsSL ${o.installer_url} | sh -s --`, "--both", `--endpoint-host ${region}-${label}.${o.node_domain}`, `--region ${region}`, `--name ${label}`, ...o.server_flags].join(" ")
 
 /** The command for another server of the control plane itself; it prints an address and a code, and waits. */
-export const coreCommand = (region: string, number: string, host: string) =>
+export const mainCommand = (region: string, number: string, host: string) =>
   `paperboat-server enroll-node -region ${region} -instance slot-${number.padStart(2, "0")} -host ${host} -config-out /etc/paperboat/node.json`

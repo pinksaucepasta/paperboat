@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { coreCommand, installCommand, serverLabel, serversOf, stateOf, updateOf, type Installation, type Node } from "@/lib/servers"
+import { installCommand, mainCommand, serverLabel, serversOf, stateOf, updateOf, type Installation, type Node } from "@/lib/servers"
 
 const node = (over: Partial<Node>): Node => ({ id: "n", region_id: "eu", endpoint_host: "eu-helsinki-1.example.test", state: "active", ready: true, carriers: 0, bytes_month: 0, revision: 1, ...over }) as Node
 const installation = (over: Partial<Installation>): Installation => ({ installation_id: "i", node_id: "n", endpoint_host: "eu-helsinki-1.example.test", name: "helsinki-1", ready: true, ...over }) as Installation
@@ -39,5 +39,5 @@ test("a new server gets the next free name of its city, and one command that ins
   expect(serverLabel("eu", " ", servers)).toBe("")
   const options = { installer_url: "https://get.example.test/selfhost", node_domain: "example.test", server_flags: ["--preview-domain", "p.example.test"], claim_port: 1, inbound: { relay: [], edge: [], both: [] } }
   expect(installCommand(options, "eu", "helsinki-2")).toBe("curl -fsSL https://get.example.test/selfhost | sh -s -- --both --endpoint-host eu-helsinki-2.example.test --region eu --name helsinki-2 --preview-domain p.example.test")
-  expect(coreCommand("hel", "2", "s.example.test")).toBe("paperboat-server enroll-node -region hel -instance slot-02 -host s.example.test -config-out /etc/paperboat/node.json")
+  expect(mainCommand("hel", "2", "s.example.test")).toBe("paperboat-server enroll-node -region hel -instance slot-02 -host s.example.test -config-out /etc/paperboat/node.json")
 })

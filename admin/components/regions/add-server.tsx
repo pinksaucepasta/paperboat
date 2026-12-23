@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, operatorAction, useApiQuery, type ActionHeaders, type Data, type Schemas } from "@/lib/api"
-import { coreCommand, installCommand, serverLabel, type Server } from "@/lib/servers"
+import { installCommand, mainCommand, serverLabel, type Server } from "@/lib/servers"
 
 type Added = Schemas["SelfhostInstallation"][]
 
@@ -109,7 +109,7 @@ function WaitForServer({ region, added, city, open, onOpenChange }: { region: Re
 }
 
 /** Add another server of the control plane itself. */
-export function AddCoreServerDialog(control: DialogControl) {
+export function AddMainServerDialog(control: DialogControl) {
   const [region, setRegion] = useState("")
   const [number, setNumber] = useState("1")
   const [host, setHost] = useState("")
@@ -120,7 +120,7 @@ export function AddCoreServerDialog(control: DialogControl) {
     <ActionDialog
       {...control}
       wide
-      title="Add a core server"
+      title="Add a main server"
       target={address}
       submitLabel="Add server"
       valid={ready && secret.trim() !== ""}
@@ -133,7 +133,7 @@ export function AddCoreServerDialog(control: DialogControl) {
       <TextField label="Its name in the DNS" value={host} onChange={(v) => setHost(v.trim())} placeholder="server-3.example.com" />
       <div className="flex flex-col gap-2 text-sm">
         <span className="text-xs font-medium">Run this on the new server</span>
-        {ready ? <CommandBlock command={coreCommand(region, number, host)} /> : <p className="rounded-lg bg-muted px-3.5 py-3 text-xs text-muted-foreground">Fill in the fields above first.</p>}
+        {ready ? <CommandBlock command={mainCommand(region, number, host)} /> : <p className="rounded-lg bg-muted px-3.5 py-3 text-xs text-muted-foreground">Fill in the fields above first.</p>}
       </div>
       <TextField label="The code it printed" value={secret} onChange={setSecret} hint="The code works once, for 15 minutes." {...code} />
       <div className="flex flex-col gap-2 text-sm">

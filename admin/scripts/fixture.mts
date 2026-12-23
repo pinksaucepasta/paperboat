@@ -219,7 +219,7 @@ function worldOf(size: "many" | "one" | "none") {
     installations: has
       ? nodes.slice(0, size === "many" ? 6 : 2).map((n, i) => installation(`inst_${i}`, n.id, n.endpoint_host, { ready: n.ready, version: n.version, ...(n.version === "2026.12.11.2" && { update_available: "2026.12.20.1" }) }))
       : [],
-    core: [
+    mainServers: [
       { id: "srv_1", region: "hel", state: "active", version: "2026.12.20.1", commit: "4f1c2ab", started_at: ago(3 * day), last_seen_at: ago(4000), healthy: true, public_address: "203.0.113.10" },
       ...(size === "many" ? [{ id: "srv_2", region: "hel", state: "draining", version: "2026.12.11.2", commit: "11ab2cd", started_at: ago(12 * day), last_seen_at: ago(4000), healthy: true, public_address: "203.0.113.11" } as const] : []),
     ] as S["ServerNode"][],
@@ -355,7 +355,7 @@ function read(w: World, url: URL): unknown {
     case "nodes":
       return paged("items", w.nodes.filter((n) => !q("region") || n.region_id === q("region")), url, (n) => n.id)
     case "server-nodes":
-      return paged("nodes", w.core, url, (n) => n.id)
+      return paged("nodes", w.mainServers, url, (n) => n.id)
     case "selfhost": {
       if (id === "install-options") return { installer_url: "https://get.example.test/selfhost", node_domain: "nodes.example.test", server_flags: ["--preview-domain", "tunnels.example.test"], claim_port: 7277, inbound: { relay: [], edge: [], both: [] } } satisfies S["SelfhostInstallOptions"]
       const own = [installation("inst_own", "relay_own", "relay.customer.example.com", { name: "oslo-1", scope_kind: "account", scope_id: "usr_1000", region: "Office", version: "2026.11.28.1", update_available: "2026.12.20.1" })]

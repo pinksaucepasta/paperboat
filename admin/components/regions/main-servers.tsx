@@ -6,7 +6,7 @@ import { ActionDialog } from "@/components/action-dialog"
 import { Name, Table } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
 import { Panel } from "@/components/page"
-import { AddCoreServerDialog } from "@/components/regions/add-server"
+import { AddMainServerDialog } from "@/components/regions/add-server"
 import type { RowAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
 import { Button } from "@/components/ui/button"
@@ -20,7 +20,7 @@ type Row = { key: string; name: string; below?: string; version?: string; state:
 const states: Record<ServerNode["state"], string> = { registered: "Being added", active: "Running", draining: "Being emptied", removed: "Removed" }
 
 /** What every region depends on: our own servers, the database and the console. */
-export function Core() {
+export function MainServers() {
   const admin = useCan("admin")
   const [adding, setAdding] = useState(false)
   const servers = useAllPages<ServerNode>("/v1/admin/server-nodes", "nodes", (all) => (all?.some((n) => n.state !== "active") ? 5000 : 15_000))
@@ -41,23 +41,24 @@ export function Core() {
   ]
   return (
     <Panel
-      title="Core"
+      title="Main servers"
       action={
         admin && (
           <Button size="lg" variant="outline" onClick={() => setAdding(true)}>
-            Add core server
+            Add main server
           </Button>
         )
       }
     >
+      <p className="-mt-2 text-sm text-muted-foreground">The server, database and console behind every region.</p>
       {servers.isError && !servers.data ? (
-        <ErrorBlock what="the core servers" error={servers.error} retry={() => servers.refetch()} />
+        <ErrorBlock what="the main servers" error={servers.error} retry={() => servers.refetch()} />
       ) : (
         <Table
           items={rows}
           placeholders={3}
           rowKey={(r) => r.key}
-          empty="No core servers yet."
+          empty="No main servers yet."
           columns={[
             { header: "Name", cell: (r) => <Name title={r.name} below={r.below || undefined} wrong={r.ok ? undefined : "down"} /> },
             { header: "Version", className: "hidden w-44 md:table-cell", cell: (r) => r.version },
@@ -67,7 +68,7 @@ export function Core() {
           actions={(r) => (admin && r.server ? actionsFor(r.server) : [])}
         />
       )}
-      {adding && <AddCoreServerDialog open onOpenChange={setAdding} />}
+      {adding && <AddMainServerDialog open onOpenChange={setAdding} />}
     </Panel>
   )
 }
