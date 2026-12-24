@@ -345,7 +345,7 @@ var (
 	lastCrash                  atomic.Value
 )
 
-// reporting is read by report too: no support reference that finds nothing.
+// reporting is read by report too: no support reference of the phone that finds nothing.
 func reporting() bool { return reportsAllowed.Load() && !reportsOff.Load() }
 
 func applyReporting() {
@@ -419,9 +419,6 @@ func (c *Core) reportingSet(a arguments) (any, error) {
 // reporter's flood guard still bounds everything else. Outcomes the user caused or must act on (denied, expired,
 // signed out, not allowed) are not failures of the app and are not sent.
 func (c *Core) report(area string, err error) (reference string, sent bool) {
-	if !reporting() {
-		return "", false
-	}
 	var u *userError
 	userCode := ""
 	if errors.As(err, &u) {
@@ -431,6 +428,9 @@ func (c *Core) report(area string, err error) (reference string, sent bool) {
 			return "", false
 		}
 		userCode = u.code
+	}
+	if !reporting() { // the server has its own reference in its log; one of the phone's would find nothing
+		return supportref.FromError(err), false
 	}
 	c.mu.Lock()
 	if c.failing == nil {

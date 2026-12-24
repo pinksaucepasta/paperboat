@@ -149,7 +149,12 @@ void main() {
       final core = FakeCore()..state = state;
       final gate = Completer<void>();
       core.initGate = gate;
-      final models = await pumpApp(tester, core);
+      // Turned on by hand: with another server it is off by default anyway.
+      final models = await pumpApp(
+        tester,
+        core,
+        stored: {'errorReports': 'on'},
+      );
       final filter = ReportFilter(enabled: () => models.sendsReports);
       expect(
         filter(failure(type: 'AtStart'), Hint()),
