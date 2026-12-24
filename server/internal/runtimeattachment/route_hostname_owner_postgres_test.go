@@ -1,12 +1,17 @@
 package runtimeattachment
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/ingressprojection"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 )
 
 // Whatever a route row says, no edge gets it at a name its tunnel does not hold, nor with a path the edge refuses its
@@ -76,4 +81,22 @@ VALUES($1,$2,$3,$4,$5,'exact',$1,$5,'managed','pending','ready','clear',$6)`, "d
 	}
 	f.exec(t, `UPDATE tunnel_routes SET path_prefix='/a/..b' WHERE id=$1`, route)
 	expect("a good path", own)
+
+	// A second route whose domain is not bound costs only itself: the first is served, and the tunnel stays ready.
+	f.exec(t, `INSERT INTO tunnel_routes(id,tunnel_id,name,priority,protocol,match_type,match_hostname,origin_scheme,origin_address,tls_verification,created_by_actor_id,updated_by_actor_id) VALUES($1,$2,'unbound',1,'http','exact',$3,'http','127.0.0.1:3001','not_applicable',$4,$4)`, "route_unbound_"+f.prefix, tunnel, "unbound."+custom, f.account)
+	if err := f.database.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
+		return endpoints.SyncAgentTunnelTx(ctx, tx, f.machine, tunnel)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.exec(t, `UPDATE control_tunnel_nodes SET carriers_reported_at=now() WHERE id IN ($1,$2)`, f.node, f.backupNode)
+	f.exec(t, `UPDATE endpoint_edge_assignments SET observed_ready=true WHERE route_id=$1 AND desired='active'`, route)
+	expect("beside a route with no name yet", own)
+	if err := tunnelv1.RefreshHealth(f.ctx, f.database.Pool(), f.account, []string{tunnel}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	var health string
+	if err := f.database.SQL().QueryRowContext(f.ctx, `SELECT summary_code FROM tunnels WHERE id=$1`, tunnel).Scan(&health); err != nil || health != "ready" {
+		t.Errorf("tunnel health beside a route with no name yet = %q, %v, want ready", health, err)
+	}
 }
