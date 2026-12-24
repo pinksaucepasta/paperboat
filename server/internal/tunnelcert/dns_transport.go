@@ -105,7 +105,7 @@ func (s *callStatus) cause() error {
 type limitedTransport struct{ next http.RoundTripper }
 
 func limitedClient(client *http.Client) *http.Client {
-	next := http.DefaultTransport
+	var next http.RoundTripper = &http.Transport{Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true, TLSHandshakeTimeout: 10 * time.Second, IdleConnTimeout: 90 * time.Second}
 	if client != nil && client.Transport != nil {
 		next = client.Transport
 	}
