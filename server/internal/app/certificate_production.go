@@ -10,7 +10,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/certrenewal"
 	"github.com/pinksaucepasta/paperboat/shared/dnsrecords"
 	"net"
-	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
