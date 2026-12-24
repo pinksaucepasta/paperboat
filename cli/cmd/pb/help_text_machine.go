@@ -44,6 +44,9 @@ Windows. Run the printed command on the new machine soon after: the enrollment t
 single-use and expires (--json shows expires_at). With --workspace the token
 is for that workspace. --name suggests the machine's hostname.
 
+In a terminal pb then waits and says when the machine joined; Ctrl+C stops waiting and the
+printed command stays valid. In a script (or with --json) it prints the commands and ends.
+
 If the printed commands cannot be shown, the unused enrollment is cancelled again.`,
 		Example: `
   pb machine add

@@ -49,8 +49,9 @@ access of its own. agent-skill off removes it and keeps it away. A copy you chan
   pb new --record`},
 	"pb setup": {
 		Long: `Enroll this machine in the signed-in account and set it up: create its Inbox, install the
-running executable as the Paperboat service, and register its managed SSH target. Sign in with
-pb login first. --name chooses the machine name (the policy decides who may use what on it), and
+running executable as the Paperboat service, and register its managed SSH target. To add a
+computer, use pb login; setup runs the same steps again to repair one, and signs you in first
+when you are signed out. --name chooses the machine name (the policy decides who may use what on it), and
 --ssh-port names the loopback port of the SSH server already running here (default 22).
 
 On Windows, setup prepares OpenSSH first and may ask for administrator approval. On macOS a

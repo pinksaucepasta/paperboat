@@ -48,10 +48,14 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	// The host child enrolls with the credential paperboatd gave it on stdin (contract A4) and installs nothing:
 	// paperboatd is the one service.
 	enrollOnly := flags.Bool("enroll-only", false, "enroll this machine and stop (pb daemon __host)")
+	sshPortFlag := flags.Uint("ssh-port", 0, "loopback port of the SSH server already running here")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
 		return errors.New("bootstrap accepts flags only")
 	}
 
+	if *sshPortFlag > 65535 {
+		return errors.New("--ssh-port must be between 1 and 65535")
+	}
 	if *legacyToken != "" && *tokenFile != "" {
 		return errors.New("use only one enrollment token source")
 	}
@@ -120,6 +124,9 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	}
 	publicIdentityKey := base64.RawURLEncoding.EncodeToString(identityStore.Current().Public())
 	pairingSSHUser, pairingSSHPort := unixBootstrapSSHFields(account.Username)
+	if *sshPortFlag != 0 && pairingSSHUser != "" {
+		pairingSSHPort = uint16(*sshPortFlag)
+	}
 	resume, resumeErr := bootstrap.LoadResume(*stateRoot, *serverURL, publicIdentityKey, token, *name, serverclock.Now().UTC())
 	if err := rejectFreshBootstrapOverEnrollment(identityStore, resumeErr); err != nil {
 		return err

@@ -14,6 +14,8 @@ func authLoginCommand() *cobra.Command {
 	login.Flags().Bool("no-browser", false, "print the approval link without opening a browser")
 	login.Flags().Bool("reauth", false, "authenticate the current account again")
 	login.Flags().Bool("change-account", false, "sign in with another account after browser approval")
+	login.Flags().String("name", "", "machine name for this computer when login adds it")
+	login.Flags().Uint("ssh-port", 0, "port of the SSH server already running here, when login adds this computer (Linux, macOS)")
 	login.Flags().Bool("json", false, "print approval and sign-in states as JSON")
 	login.Flags().Bool("fresh", false, "remove this computer's setup and machine record, then add it again")
 	login.Flags().String("api-token", "", "sign in with this API token instead of browser approval (- reads it from stdin; or set PAPERBOAT_API_TOKEN)")
