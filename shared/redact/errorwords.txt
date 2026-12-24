@@ -3387,6 +3387,7 @@ installsource
 instance
 instead
 insufficient
+insufficient_disk_space
 insufficient_scope
 insufficient_storage
 intact
@@ -8493,6 +8494,7 @@ updatable
 update
 update_activation
 update_available
+update_busy
 update_check
 update_check_unavailable
 update_download
@@ -8516,6 +8518,7 @@ update_platform_unpublished
 update_report_unavailable
 update_required
 update_rollbacks
+update_rolled_back
 update_running
 update_source_unreadable
 update_verification_failed

@@ -103,7 +103,7 @@ func TestAccountDeletionHTTP(t *testing.T) {
 	}
 
 	status, out, _ := accountDeletionCall(t, handler, http.MethodDelete, `{"confirm_email":"owner@example.test"}`, nil, "cli-token")
-	if code, details := errorDetails(t, out); status != http.StatusForbidden || code != "account_deletion_console_only" || details["console_url"] != "https://console.example.test/settings/account" {
+	if code, details := errorDetails(t, out); status != http.StatusForbidden || code != "account_deletion_console_only" || details["console_url"] != "https://console.example.test/account/delete" {
 		t.Fatalf("CLI delete: status %d, %s %v", status, code, details)
 	}
 	if status, out, _ := accountDeletionCall(t, handler, http.MethodGet, "", nil, "api-token"); status != http.StatusForbidden {
