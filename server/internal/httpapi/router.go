@@ -1077,9 +1077,6 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		mux.Handle("GET /v1/config-sync/environments/{environment_id}/status", accountRead(configSyncEnvironmentStatus(opts.ConfigStatuses)))
 	}
 	if opts.ConfigConflicts != nil {
-		if opts.Machines != nil {
-			mux.Handle("POST /v1/config-sync/environments/{environment_id}/conflicts/{conflict_revision}/connection", userAuth("machines:connect", requireCSRF(opts.Auth, configCompareConnection(opts.ConfigConflicts, opts.Machines))))
-		}
 		mux.Handle("POST /v1/config-sync/environments/{environment_id}/conflict-resolutions", userAuth("machines:connect", requireCSRF(opts.Auth, configConflictRequest(opts.ConfigConflicts))))
 		mux.Handle("POST /v1/config-sync/environments/{environment_id}/force", userAuth("machines:connect", requireCSRF(opts.Auth, configForceRequest(opts.ConfigConflicts))))
 	}

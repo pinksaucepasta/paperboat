@@ -782,15 +782,6 @@ repeated query parameters are rejected. Exhausted path pages preserve the resour
 its totals. Every group and path is reachable by continuation; the response has no
 truncation flag.
 
-`POST /v1/config-sync/environments/{environment_id}/conflicts/{conflict_revision}/connection`
-authorizes an exact current conflict for a native CLI client. The request includes
-`assignment_version`, `path`, `expected_remote_revision`, the authenticated
-`cli_client_session_id`, and an owned `source_machine_id`. The response is a signed direct
-descriptor with `config:compare`. The grant binds assignment, version, path, conflict
-revision, remote revision, machine installation, and exact CLI client identity. No
-terminal is created. The endpoint never returns or persists private file payloads; the
-host sends the comparison through the native encrypted transport.
-
 `GET /v1/environment/layers` discovers the account's ENV-capable registered machines that
 need a host layer for the selected workspace. It returns `{items:[{recipient_account,
 machine_id,installation_generation,host_key_generation,host_public,delivery_generation,
