@@ -187,15 +187,10 @@ func withSettings(ctx context.Context, dir string, file *settings.File, apply fu
 	if proxies == nil && tracker == nil {
 		return nil
 	}
-	return restartService(ctx)
-}
-
-// restartService has the service and its containers start again with new settings; what did not change keeps running.
-func restartService(ctx context.Context) error {
 	if _, err := systemctlCommand(ctx, "is-active", "--quiet", "paperboat-selfhost.service"); err != nil {
 		return nil // it is not running: it starts with them
 	}
-	if _, err := systemctlCommand(ctx, "restart", "paperboat-selfhost.service"); err != nil {
+	if err := restartService(ctx, dir); err != nil {
 		return withMessage("the service did not start again with the new settings; run pbh status", err)
 	}
 	return nil
