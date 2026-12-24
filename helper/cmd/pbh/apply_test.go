@@ -191,3 +191,35 @@ func TestTheDatabaseOnThisMachine(t *testing.T) {
 		t.Fatalf("two databases: %v, installed %d times", err, made)
 	}
 }
+
+func TestTheServerGetsTheDNSKeyAsOneSecret(t *testing.T) {
+	parse := func(text string) *settings.File {
+		file, err := settings.Parse(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	extra := map[string]string{}
+	if err := addDNS(parse("PAPERBOAT_DNS_PROVIDER=cloudflare\nPAPERBOAT_DNS_API_TOKEN=t\"1\n"), extra); err != nil {
+		t.Fatal(err)
+	}
+	if extra["PAPERBOAT_CERTIFICATES_DNS_PROVIDER"] != "cloudflare" || extra["PAPERBOAT_CERTIFICATES_DNS_SETTINGS"] != `{"api_token":"t\"1"}` {
+		t.Fatalf("got %v", extra)
+	}
+	for text, want := range map[string]string{
+		"PAPERBOAT_DNS_PROVIDER=nobody\n":                                                       "nobody",
+		"PAPERBOAT_DNS_PROVIDER=cloudflare\n":                                                   "PAPERBOAT_DNS_API_TOKEN is missing",
+		"PAPERBOAT_DNS_PROVIDER=cloudflare\nPAPERBOAT_DNS_API_TOKEN=t\nPAPERBOAT_DNS_TOKNE=x\n": "PAPERBOAT_DNS_TOKNE",
+	} {
+		if err := addDNS(parse(text), map[string]string{}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v", text, err)
+		}
+	}
+	// An image that does not know the name never gets the key as a plain setting.
+	file := parse("PAPERBOAT_DOMAIN=pb.example.test\nPAPERBOAT_OPERATOR_EMAIL=ops@example.test\n")
+	known := containers.ServerSettingNames{Plain: []string{"PAPERBOAT_DOMAIN", "PAPERBOAT_OPERATOR_EMAIL"}, Secrets: []string{"PAPERBOAT_DATABASE_DSN"}}
+	if _, err := serverSettings(file, map[string]string{"PAPERBOAT_CERTIFICATES_DNS_SETTINGS": "{}"}, t.TempDir(), known); err == nil {
+		t.Fatal("an unknown name was passed on")
+	}
+}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/database"
 	"github.com/pinksaucepasta/paperboat/helper/internal/settings"
+	"github.com/pinksaucepasta/paperboat/shared/dnsrecords"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
@@ -161,6 +163,9 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
+	if err := addDNS(file, extra); err != nil {
+		return commandError(settingsPath + ": " + err.Error())
+	}
 	if slices.Contains(here, installation.Database) {
 		dsn, err := databaseHere(ctx, *dir, file, !*check && !*noService, out)
 		if err != nil {
@@ -208,6 +213,43 @@ func consoleKey(dir string, c containers.ServerConfig, file *settings.File, writ
 		return map[string]string{}, err
 	}
 	return map[string]string{containers.ConsoleKeyName: key}, nil
+}
+
+// addDNS gives the server the DNS company and its key: the fields as one JSON secret.
+func addDNS(file *settings.File, extra map[string]string) error {
+	name := file.Get(installation.DNSProvider)
+	if name == "" {
+		return nil
+	}
+	company, ok := dnsrecords.Lookup(name)
+	if !ok {
+		return fmt.Errorf("%s: Paperboat does not know the DNS company %q", installation.DNSProvider, name)
+	}
+	fields := map[string]string{}
+	for _, field := range company.Fields {
+		value, err := file.Value(dnsSetting(field.Name))
+		if err != nil {
+			return err
+		}
+		if value == "" && field.Required {
+			return fmt.Errorf("%s is missing: %s needs it", dnsSetting(field.Name), company.Label)
+		}
+		if value != "" {
+			fields[field.Name] = value
+		}
+	}
+	for _, s := range file.All() { // a mistyped field would only show when the first record fails
+		field, ours := strings.CutPrefix(strings.TrimSuffix(s.Name, "_FILE"), installation.DNSPrefix)
+		if known := slices.ContainsFunc(company.Fields, func(f dnsrecords.Field) bool { return strings.ToUpper(f.Name) == field }); ours && !known && s.Name != installation.DNSProvider {
+			return fmt.Errorf("line %d: %s has no field %s", s.Line, company.Label, s.Name)
+		}
+	}
+	key, err := json.Marshal(fields)
+	if err != nil {
+		return err
+	}
+	extra["PAPERBOAT_CERTIFICATES_DNS_PROVIDER"], extra["PAPERBOAT_CERTIFICATES_DNS_SETTINGS"] = name, string(key)
+	return nil
 }
 
 const databaseSetting = "PAPERBOAT_DATABASE_DSN"
