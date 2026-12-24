@@ -45,13 +45,13 @@ class Operator(forward_live.Operator):
 def facts(op, team):
     """(workspace, entitlement grants) of the team, as the operator API reports them."""
     workspace = f'team:{team}'
-    status, plan = op.call('GET', f'/v1/admin/billing/workspaces/{workspace}')
+    status, record = op.call('GET', f'/v1/admin/teams/{team}')
     if status != 200:
         raise forward_live.Fail(f'reading the plan of {workspace} failed (HTTP {status})')
     status, ent = op.call('GET', f'/v1/admin/billing/workspaces/{workspace}/entitlements')
     if status != 200:
         raise forward_live.Fail(f'reading the entitlements of {workspace} failed (HTTP {status})')
-    return plan['data'], ent['data']['grants']
+    return record['data'].get('billing') or {'revision': 0}, ent['data']['grants']
 
 
 def running(plan, days):

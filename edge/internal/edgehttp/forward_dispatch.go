@@ -253,6 +253,15 @@ func (l *SharedTLSListener) ServerName(hello []byte) (string, error) {
 	return info.host, err
 }
 
+// refreshingAuthority can ask the server again for a name (control.IngressAuthority).
+type refreshingAuthority interface {
+	RefreshForHost(context.Context, string) ([]connectorprotocol.IngressDecision, error)
+}
+
+// admitLookupWait bounds Admit's question to the server, under the forwarding node's wait for the answer
+// (forward_open_timeout, 3 s).
+const admitLookupWait = 2 * time.Second
+
 // Admit reports whether this listener serves host now, by dispatch's own authority decision, before any visitor is
 // acknowledged (a hold for a route that is not yet attached is not waited for: the forwarder tries another node).
 func (l *SharedTLSListener) Admit(host string) error {
@@ -260,10 +269,17 @@ func (l *SharedTLSListener) Admit(host string) error {
 		return forward.ErrDraining // as Inject: an ended listener is draining, not a holder that lost the name
 	}
 	adm, ok := l.resolveHost(host)
-	// The route is served here but the server's answer timed out or does not list it yet: take the visitor, dispatch
-	// waits for that answer (awaitAdmission); refusing gave the forwarding node's 503 (12-03 anvit 17:36Z, us-west-1 authority=timeout).
-	if ok && adm.https {
-		return nil
+	// The route is here without a decision: ask the server once more, because the route can arrive first. A decision, or no
+	// answer in time, takes the visitor (dispatch waits on, awaitAdmission); refusing on a slow answer gave the forwarding
+	// node's 503 (12-03 anvit 17:36Z). An answer without a decision refuses, so the forwarder tries the next holder now
+	// and the visitor is not held here for carrierAuthorityWait.
+	if again, asks := l.authority.(refreshingAuthority); asks && ok && adm.https && !adm.authorizedHTTPS && !adm.infrastructureHTTPS {
+		ctx, cancel := context.WithTimeout(l.ctx, admitLookupWait)
+		defer cancel()
+		if l.servedPublicly(ctx, host, again.RefreshForHost) || ctx.Err() != nil {
+			return nil
+		}
+		adm, ok = l.resolveHost(host) // the answer may have withheld the name, which gets its own page here
 	}
 	if !ok || !(adm.selected != nil || adm.authorizedHTTPS || adm.infrastructureHTTPS) {
 		if l.holdableName != nil && l.holdableName(host) {

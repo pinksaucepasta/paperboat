@@ -98,24 +98,12 @@ func checkWorkerHandover(t *testing.T, f *agentFixture, control *controlplane.Ed
 	}
 
 	old := attach(f.request)
-	if got, err := authorized(); err != nil || len(got[leasedRoute]) != 0 {
-		t.Fatalf("a tunnel route this edge has not reported serving is authorized: %v, %v", got, err)
-	}
-	// Before readiness: the edge serves the route on the carrier, so it gets the decision at once, without waiting for
-	// the host's readiness report (every holder serving, then the host's retry): india/anvit 2026-12-17 02:40Z served
+	// Before readiness: the route is assigned to the edge on the carrier, so the edge gets the decision at once, without
+	// waiting for the host's readiness report (every holder serving, then the host's retry): india/anvit 2026-12-17 02:40Z served
 	// smooth-orange-station-4603 ~6 s after us-west-1 and refused visitors meanwhile.
 	serve(old, true)
 	if got, err := authorized(); err != nil || !got[leasedRoute][old.Binding.SessionID] || !got[tunnelRoute][old.Binding.SessionID] {
 		t.Fatalf("before readiness, the carrier of the edge serving the temporary tunnel is not authorized: %v, %v", got, err)
-	}
-	other, err := ingressprojection.SQLIngressSource{DB: f.database, Quota: openQuota{}}.Edge(f.ctx, f.backupNode, f.backupEdge.ProcessEpoch)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, d := range other {
-		if d.Binding.RouteID == leasedRoute {
-			t.Fatalf("an edge that has not reported serving the temporary tunnel got its decision: %+v", d)
-		}
 	}
 	f.exec(t, `UPDATE tunnels SET summary_code='ready' WHERE id=$1`, lease)
 

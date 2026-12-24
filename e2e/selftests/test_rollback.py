@@ -245,6 +245,8 @@ class Machine:
     def pb(self, *args, timeout=60, **_):
         self.ran.append(args)
         if args[:2] == ('update', '--from'):
+            if '/pb-again-' in args[2]:  # the second update, after the rollbacks
+                return base.Result(0, json.dumps({'ok': True, 'data': {'result': 'updated'}}), '')
             self.clock.sleep(40)
             reply = self.update.pop(0) if isinstance(self.update, list) and len(self.update) > 1 else \
                 (self.update[0] if isinstance(self.update, list) else self.update)
@@ -341,7 +343,8 @@ class Step(unittest.TestCase):
             up = answers_after is not None and clock.now - start >= 40 + answers_after
             return base.Result(0, 'rolled-back\n', '') if up else base.Result(1, '', 'machine unreachable')
         peer = mock.Mock(pb=peer_pb)
-        with mock.patch('time.monotonic', clock.monotonic), mock.patch('time.sleep', clock.sleep):
+        with mock.patch('time.monotonic', clock.monotonic), mock.patch('time.sleep', clock.sleep), \
+                mock.patch.object(build, 'manifest', return_value=manifest):
             g25.broken_update_rolls_back(t, peer, machine, 'g25-box', LATEST, {name: manifest for name in variants})
         return t, machine, [step['step'] for step in t.failed_steps]
 
@@ -359,9 +362,11 @@ class Step(unittest.TestCase):
         self.assertEqual(t.notes['rollback_update_seconds host-exits'], 40)
         self.assertGreaterEqual(t.notes['rollback_exec_seconds host-exits'], 6)
         self.assertGreaterEqual(t.notes['rollback_host_proven_seconds host-exits'], 12)
+        again = self.updates(machine)[-1]
+        self.assertTrue(again[2].startswith('/tmp/pb-again-'), again)
         for _, action in t._cleanups:
             action()
-        self.assertEqual(machine.removed, [f'rm -f {update[2]}'])
+        self.assertCountEqual(machine.removed, [f'rm -f {update[2]}', f'rm -f {again[2]}'])
 
     def updates(self, machine):
         return [args for args in machine.ran if args[:2] == ('update', '--from')]
@@ -369,7 +374,7 @@ class Step(unittest.TestCase):
     def test_every_candidate_runs_when_each_is_rolled_back(self):
         t, machine, steps = self.run_step(variants=candidate.VARIANTS)
         self.assertEqual(steps, [])
-        self.assertEqual(len(self.updates(machine)), 3)
+        self.assertEqual(len(self.updates(machine)), 4)  # the three candidates, then the second update
         self.assertNotIn('rollback_candidates_not_run', t.notes)
         for name in candidate.VARIANTS:
             self.assertIn(f'rollback_update_seconds {name}', t.notes)
