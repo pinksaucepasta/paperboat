@@ -11,10 +11,10 @@ import (
 // registerInstallationUpdates adds the Updates page and the two routes by which the machines of the installation take part.
 func registerInstallationUpdates(mux *http.ServeMux, opts Options) {
 	service := opts.InstallationUpdates
-	mux.Handle("POST "+installation.UpdatePath, installationRequest(func(r *http.Request, body []byte) (any, error) {
+	mux.Handle("POST /v1/selfhost/installation/update", installationRequest(func(r *http.Request, body []byte) (any, error) {
 		return service.Ask(r.Context(), r, body)
 	}))
-	mux.Handle("POST "+installation.UpdateStartPath, installationRequest(func(r *http.Request, body []byte) (any, error) {
+	mux.Handle("POST /v1/selfhost/installation/update/start", installationRequest(func(r *http.Request, body []byte) (any, error) {
 		return service.StartFromMachine(r.Context(), r, body)
 	}))
 	if opts.OperatorAuth == nil {
