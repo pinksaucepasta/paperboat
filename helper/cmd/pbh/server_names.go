@@ -25,11 +25,11 @@ type serverNames struct {
 
 const namesTimeout = 3 * time.Minute
 
-// openServerNames takes the company and its key as addDNS put them into extra. nil: the owner makes the records, because there is no
-// company or the machine is known by a name of its own.
+// openServerNames takes the company and its key as addDNS put them into extra. nil: the machine is known by a
+// name of its own, so its owner makes the records.
 func openServerNames(ctx context.Context, extra map[string]string, domain, address string, hosts []string) (*serverNames, error) {
 	ip, err := netip.ParseAddr(address)
-	if extra["PAPERBOAT_CERTIFICATES_DNS_PROVIDER"] == "" || err != nil {
+	if err != nil {
 		return nil, nil
 	}
 	var fields map[string]string

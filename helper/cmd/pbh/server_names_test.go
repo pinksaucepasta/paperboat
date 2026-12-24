@@ -29,7 +29,7 @@ func TestTheNamesOfTheServerAreFreeOrLeadHere(t *testing.T) {
 			t.Errorf("%s: %v", r.Type, err)
 		}
 	}
-	if n, err := openServerNames(t.Context(), nil, "pb.example.test", "192.168.1.7", nil); n != nil || err != nil {
-		t.Errorf("without a DNS company: %v %v", n, err)
+	if n, err := openServerNames(t.Context(), nil, "pb.example.test", "box.example.test", nil); n != nil || err != nil {
+		t.Errorf("a machine known by a name: %v %v", n, err)
 	}
 }

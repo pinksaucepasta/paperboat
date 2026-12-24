@@ -152,6 +152,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	}
 	c.BehindEdge = slices.Contains(here, installation.Node)
 	c.Storage = slices.Contains(here, installation.Storage)
+	c.OverDNS = c.TLS == containers.TLSACME && file.Get(installation.DNSProvider) != ""
 	c.Domain, c.Email = file.Get("PAPERBOAT_DOMAIN"), file.Get("PAPERBOAT_OPERATOR_EMAIL")
 	if existing && c.Domain != previous.Domain {
 		return commandError(fmt.Sprintf("PAPERBOAT_DOMAIN is %s on this installation and cannot change", previous.Domain))
@@ -188,6 +189,23 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	if err := addDNS(file, extra); err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
+	address := file.Get(installation.Address)
+	var names *serverNames // of a first install whose records the server makes; before anything is installed
+	if !existing && !*noService && !*restoring && c.OverDNS {
+		if address == "" {
+			if address, err = publicAddress(ctx, "tcp"); err != nil {
+				return err
+			}
+		}
+		if names, err = openServerNames(ctx, extra, c.Domain, address, c.Hosts()); err != nil {
+			return err
+		}
+		if names != nil {
+			if _, err := names.missing(ctx); err != nil {
+				return err
+			}
+		}
+	}
 	var certificates map[string]string
 	if slices.Contains(here, installation.Database) {
 		dsn, err := databaseHere(ctx, *dir, file, !*check && !*noService, out)
@@ -212,23 +230,6 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		return checkSettings(ctx, *dir, c, env, out)
 	}
 	return withSettings(ctx, *dir, file, func() error {
-		address := file.Get(installation.Address)
-		var names *serverNames // of a first install whose records the server makes
-		if !existing && !*noService && !*restoring && c.TLS == containers.TLSACME && extra["PAPERBOAT_CERTIFICATES_DNS_PROVIDER"] != "" {
-			if address == "" {
-				if address, err = publicAddress(ctx, "tcp"); err != nil {
-					return err
-				}
-			}
-			if names, err = openServerNames(ctx, extra, c.Domain, address, c.Hosts()); err != nil {
-				return err
-			}
-			if names != nil {
-				if _, err := names.missing(ctx); err != nil {
-					return err
-				}
-			}
-		}
 		if c.Storage && !*noService {
 			fmt.Fprintln(out, "Starting the file storage.")
 			if err := containers.StartStorage(ctx, *dir); err != nil {
@@ -243,7 +244,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 			_, _, err := joinMachine(ctx, &machine, out)
 			return err
 		}
-		if err := installServer(ctx, serverInstall{dir: *dir, join: join, makesRecords: names != nil, config: c, previous: previous, existing: existing, envFile: env,
+		if err := installServer(ctx, serverInstall{dir: *dir, join: join, config: c, previous: previous, existing: existing, envFile: env,
 			upgrade: upgrade, restoring: *restoring, databaseHere: databaseIn(file), schemaSkewOK: fs.Lookup("schema-skew-ok").Value.String() == "true"}, *noService, out); err != nil {
 			return err
 		}

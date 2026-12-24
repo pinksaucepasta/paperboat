@@ -28,6 +28,10 @@ func TestAServerAndANodeShareOneMachine(t *testing.T) {
 			t.Errorf("behind the edge the Caddyfile lacks %q:\n%s", want, file)
 		}
 	}
+	c.OverDNS = true
+	if file := caddyfile(c, serverRoute{Serving: serverSlots["a"]}); !strings.Contains(file, "auto_https disable_certs disable_redirects") || !strings.Contains(file, "api.pb.example.test {\n\t"+importCertificate+"\n") {
+		t.Errorf("with certificates over DNS the proxy still asks for its own:\n%s", file)
+	}
 	if alone := caddyfile(testServerConfig(), serverRoute{Serving: serverSlots["a"]}); strings.Contains(alone, "7281") || strings.Contains(alone, "proxy_protocol") {
 		t.Errorf("a server alone does not listen for everyone:\n%s", alone)
 	}
