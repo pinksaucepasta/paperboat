@@ -33,6 +33,8 @@ type machineCapabilityPolicy struct {
 	Desired machineCapabilitySelection `json:"desired"`
 }
 
+// machineCapabilityReconciler gets the policy that was in force before and the one that is now; they are the same when a
+// failed cleanup is tried again.
 type machineCapabilityReconciler func(context.Context, machineCapabilitySelection, machineCapabilitySelection) error
 
 // machineCapabilityController closes admission as soon as a changed policy
