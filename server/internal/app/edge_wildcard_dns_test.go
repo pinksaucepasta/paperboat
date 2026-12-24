@@ -30,14 +30,17 @@ func (p *recordedWildcards) Reconcile(_ context.Context, d tunnelcert.DesiredAdd
 
 func (p *recordedWildcards) reset() { p.calls = nil }
 
+func (p *recordedWildcards) of(hostname string) []tunnelcert.DesiredAddressPublication {
+	return slices.DeleteFunc(slices.Clone(p.calls), func(d tunnelcert.DesiredAddressPublication) bool { return d.Hostname != hostname })
+}
+
 type wildcardFixture struct {
-	t        *testing.T
-	store    *db.DB
-	stamp    string
-	public   *recordedWildcards
-	runtime  *recordedWildcards
-	wildcard *edgeWildcards
-	now      time.Time
+	t         *testing.T
+	store     *db.DB
+	stamp     string
+	published *recordedWildcards
+	wildcard  *edgeWildcards
+	now       time.Time
 }
 
 func newWildcardFixture(t *testing.T) *wildcardFixture {
@@ -57,11 +60,11 @@ func newWildcardFixture(t *testing.T) *wildcardFixture {
 	if err = db.Migrate(t.Context(), store); err != nil {
 		t.Fatal(err)
 	}
-	f := &wildcardFixture{t: t, store: store, stamp: fmt.Sprint(time.Now().UnixNano()), public: &recordedWildcards{}, runtime: &recordedWildcards{}, now: time.Now()}
+	f := &wildcardFixture{t: t, store: store, stamp: fmt.Sprint(time.Now().UnixNano()), published: &recordedWildcards{}, now: time.Now()}
 	cfg := config.Config{RuntimeBaseDomain: "runtime.example.test", Preview: config.Preview{BaseDomain: "preview.example.test"}}
 	cfg.NodeCapacity = config.Default().NodeCapacity
 	cfg.Certificates.ManageEdgeWildcards = true
-	f.wildcard = newEdgeWildcards(store, cfg, f.public, f.runtime)
+	f.wildcard = newEdgeWildcards(store, cfg, f.published)
 	f.wildcard.now = func() time.Time { return f.now }
 	f.exec(`INSERT INTO paperboat.operator_regions(id,display_name,enabled) VALUES($1,'On',true),($2,'Off',false)`, "wc_on_"+f.stamp, "wc_off_"+f.stamp)
 	t.Cleanup(func() {
@@ -104,7 +107,8 @@ func (f *wildcardFixture) sync() {
 
 func (f *wildcardFixture) want(addresses ...string) {
 	f.t.Helper()
-	for name, got := range map[string][]tunnelcert.DesiredAddressPublication{"*.preview.example.test": f.public.calls, "*.runtime.example.test": f.runtime.calls} {
+	for _, name := range []string{"*.preview.example.test", "*.runtime.example.test"} {
+		got := f.published.of(name)
 		if len(got) != 1 {
 			f.t.Fatalf("%s: %d publications, want 1", name, len(got))
 		}
@@ -142,8 +146,7 @@ func TestEdgeWildcardDropsDrainingNode(t *testing.T) {
 	drained := f.node("b", "203.0.113.2", "2001:db8::2", on, "")
 	f.sync()
 	f.want("203.0.113.1", "203.0.113.2", "2001:db8::2")
-	f.public.reset()
-	f.runtime.reset()
+	f.published.reset()
 	f.exec(`UPDATE paperboat.control_tunnel_nodes SET state='draining',ready=false,drain_deadline=now()+interval '10 minutes' WHERE id=$1`, drained)
 	f.sync()
 	f.want("203.0.113.1")
@@ -154,12 +157,11 @@ func TestEdgeWildcardNeverPublishesEmptySet(t *testing.T) {
 	id := f.node("a", "203.0.113.1", "", "wc_on_"+f.stamp, "")
 	f.sync()
 	f.want("203.0.113.1")
-	f.public.reset()
-	f.runtime.reset()
+	f.published.reset()
 	f.exec(`UPDATE paperboat.control_tunnel_nodes SET state='draining',ready=false WHERE id=$1`, id)
 	f.sync()
-	if len(f.public.calls)+len(f.runtime.calls) != 0 {
-		t.Fatalf("an empty set was published: %+v %+v", f.public.calls, f.runtime.calls)
+	if len(f.published.calls) != 0 {
+		t.Fatalf("an empty set was published: %+v", f.published.calls)
 	}
 }
 
@@ -168,11 +170,10 @@ func TestEdgeWildcardRefreshesAfterWindow(t *testing.T) {
 	f.node("a", "203.0.113.1", "", "wc_on_"+f.stamp, "")
 	f.sync()
 	f.want("203.0.113.1")
-	f.public.reset()
-	f.runtime.reset()
+	f.published.reset()
 	f.now = f.now.Add(edgeWildcardRefresh - time.Second)
 	f.sync()
-	if len(f.public.calls)+len(f.runtime.calls) != 0 {
+	if len(f.published.calls) != 0 {
 		t.Fatal("an unchanged set was published again inside the refresh window")
 	}
 	f.now = f.now.Add(2 * time.Second)
@@ -259,13 +260,11 @@ func TestWildcardLoadStatePersistsAcrossWorkers(t *testing.T) {
 	second := *f.wildcard
 	second.reconciled = nil
 	f.wildcard = &second
-	f.public.reset()
-	f.runtime.reset()
+	f.published.reset()
 	f.sync()
 	f.want("203.0.113.1")
 	f.setLoad(b, 60, -1, 0)
-	f.public.reset()
-	f.runtime.reset()
+	f.published.reset()
 	f.sync()
 	f.want("203.0.113.1", "203.0.113.2")
 	// A node that leaves the ready set forgets its decision.
@@ -440,12 +439,11 @@ func TestEdgeWildcardLoadRuleKeepsBothFamilies(t *testing.T) {
 	f.setLoad(b, 10, -1, 0)
 	f.sync()
 	f.want("203.0.113.2", "2001:db8::2")
-	f.public.reset()
-	f.runtime.reset()
+	f.published.reset()
 	f.setLoad(a, 75, -1, 0) // between the thresholds the decision holds: still out with both families, so nothing is republished
 	f.sync()
-	if len(f.public.calls)+len(f.runtime.calls) != 0 {
-		t.Fatalf("a node at 75 %% came back or the set was rewritten: %+v %+v", f.public.calls, f.runtime.calls)
+	if len(f.published.calls) != 0 {
+		t.Fatalf("a node at 75 %% came back or the set was rewritten: %+v", f.published.calls)
 	}
 	f.setLoad(a, 60, -1, 0)
 	f.sync()
@@ -513,12 +511,10 @@ func TestWildcardCapIsPerRegionNotByNodeId(t *testing.T) {
 	// A cap of 8 cuts the last rank of a (4) and keeps every region: 9 serving nodes, the 9th (a rank 4) is dropped.
 	f.wildcard.maxNodes = 8
 	f.wildcard.reconciled = nil
-	f.public.reset()
-	f.runtime.reset()
+	f.published.reset()
 	f.sync()
 	f.want(want[:8]...)
-	f.public.reset()
-	f.runtime.reset()
+	f.published.reset()
 	f.wildcard.reconciled = nil
 	f.sync()
 	if n := bytes.Count(logs.Bytes(), []byte("edge_wildcard_dns_truncated")); n != 1 {
@@ -564,7 +560,7 @@ func TestEdgeWildcardFitsTheAddressLimitAndKeepsEveryRegion(t *testing.T) {
 	f := newWildcardFixture(t)
 	v4s := f.manyRegions(9, true)
 	f.sync()
-	got := f.public.calls[0].Addresses
+	got := f.published.calls[0].Addresses
 	if len(got) > tunnelcert.MaxDesiredAddressRecords {
 		t.Fatalf("published %d addresses, the limit is %d: %v", len(got), tunnelcert.MaxDesiredAddressRecords, got)
 	}
@@ -583,7 +579,7 @@ func TestEdgeWildcardCapNeverDropsARegion(t *testing.T) {
 	if err := f.wildcard.Sync(context.Background()); err == nil {
 		t.Fatal("nine regions published under a cap of eight")
 	}
-	if len(f.public.calls)+len(f.runtime.calls) != 0 {
-		t.Fatalf("published with a region dropped: %+v", f.public.calls)
+	if len(f.published.calls) != 0 {
+		t.Fatalf("published with a region dropped: %+v", f.published.calls)
 	}
 }

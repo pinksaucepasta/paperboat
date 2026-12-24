@@ -23,7 +23,11 @@ type fakeBucket struct {
 	getURL    string // when set, PresignGet returns it for every key
 }
 
-func (b *fakeBucket) StoreFor(context.Context, *db.Tx, string) (teambucket.ObjectStore, error) {
+func (b *fakeBucket) ServerStore(context.Context, string) (teambucket.ObjectStore, error) {
+	return nil, teambucket.ErrNotFound
+}
+
+func (b *fakeBucket) OwnStore(context.Context, *db.Tx, string) (teambucket.ObjectStore, error) {
 	if b.prefix == "none" {
 		return nil, teambucket.ErrNotFound
 	}
@@ -39,6 +43,8 @@ func (b *fakeBucket) PresignGet(_ context.Context, key string, _ time.Duration) 
 	}
 	return shared.Authority{URL: "https://bucket.example.test/" + key + "?get"}, nil
 }
+func (b *fakeBucket) DefaultStorage() bool { return false }
+
 func (b *fakeBucket) Delete(_ context.Context, key string) error {
 	if b.deleteErr != nil {
 		return b.deleteErr

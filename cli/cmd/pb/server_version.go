@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
+	"github.com/pinksaucepasta/paperboat/cli/internal/selfupdate"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 )
 
@@ -81,7 +82,11 @@ func takeServerVersion(ctx context.Context, w io.Writer, server string) error {
 	if err != nil || !releaseindex.IsVersion(version) || version == running || version == asked {
 		return ctx.Err() // a server that does not answer is named by the sign-in itself
 	}
-	fmt.Fprintf(w, "This server runs %s. Installing that version of pb first.\n", version)
+	if older, _ := selfupdate.CompareVersions(version, running); older < 0 {
+		fmt.Fprintf(w, "%s runs %s, older than this pb (%s). Installing that older version of pb first.\n", serverHost(server), version, running)
+	} else {
+		fmt.Fprintf(w, "This server runs %s. Installing that version of pb first.\n", version)
+	}
 	if err := installJoinVersion(ctx, w, version); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()

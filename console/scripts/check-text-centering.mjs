@@ -6,7 +6,7 @@
 // The line is read from the browser's own layout and the capitals from the font; one box of each kind is also read from its
 // pixels, so a wrong calculation fails too. Off by more than half a pixel fails: a whole pixel the other way would be nearer.
 import { writeFileSync } from "node:fs"
-import { limit, measure } from "./text-centering.mjs"
+import { controls, limit, measure } from "./text-centering.mjs"
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
 
@@ -67,6 +67,7 @@ const triggers = "button:not([disabled],[role=tab],[type=submit]),[aria-haspopup
 
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM, args: ["--font-render-hinting=none"] })
 const all = []
+const uneven = new Map()
 let wrong = 0
 
 async function screen(name) {
@@ -76,6 +77,7 @@ async function screen(name) {
   const kinds = new Map()
   const opened = new Set()
   const take = async (page, where) => {
+    for (const what of await page.evaluate(controls)) if (!uneven.has(`${name} ${what}`)) uneven.set(`${name} ${what}`, where)
     const rows = await page.evaluate(measure)
     for (const row of rows) {
       const kind = `${row.kind} ${row.family} ${row.size}px in ${row.height}px`
@@ -155,4 +157,6 @@ for (const name of new Set(places.map((row) => row.screen))) {
   console.log(`${bad.length ? "FAIL" : "PASS"}  ${name}: ${bad.length} of ${here.length} texts are ${limit} px or more off the middle, in ${by.length} kinds of box`)
   for (const [component, rows] of by) console.log(`      ${String(rows.length).padStart(4)} × ${component}: ${Math.min(...rows.map((row) => row.off))} to ${Math.max(...rows.map((row) => row.off))} px  (${rows[0].where}: ${rows[0].text})`)
 }
-process.exit(off.length || wrong || !places.length ? 1 : 0)
+console.log(`${uneven.size ? "FAIL" : "PASS"}  ${uneven.size} buttons, toggles, fields and selects are not 32 px on one line`)
+for (const [what, where] of uneven) console.log(`      ${what}  (${where})`)
+process.exit(off.length || wrong || uneven.size || !places.length ? 1 : 0)

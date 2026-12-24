@@ -6,6 +6,7 @@ require (
 	charm.land/bubbles/v2 v2.2.1
 	charm.land/bubbletea/v2 v2.1.0
 	charm.land/lipgloss/v2 v2.0.6
+	github.com/aws/aws-sdk-go-v2/config v1.33.18
 	github.com/charmbracelet/colorprofile v0.4.3
 	github.com/charmbracelet/x/ansi v0.11.9
 	github.com/charmbracelet/x/term v0.2.2
@@ -47,7 +48,6 @@ require (
 	github.com/libdns/glesys v1.0.0
 	github.com/libdns/godaddy v1.1.0
 	github.com/libdns/googleclouddns v1.2.0
-	github.com/libdns/he v1.2.2
 	github.com/libdns/hetzner/v2 v2.0.1
 	github.com/libdns/hosterby v1.0.1
 	github.com/libdns/httpnet v1.0.0
@@ -81,8 +81,6 @@ require (
 	github.com/libdns/parspack v0.1.0
 	github.com/libdns/porkbun v1.1.0
 	github.com/libdns/powerdns v0.1.4
-	github.com/libdns/pph v0.0.3
-	github.com/libdns/regery v1.1.0
 	github.com/libdns/regfish v0.2.0
 	github.com/libdns/rfc2136 v1.0.1
 	github.com/libdns/route53 v1.6.3
@@ -97,9 +95,7 @@ require (
 	github.com/libdns/timeweb v1.1.1
 	github.com/libdns/transip v1.3.1
 	github.com/libdns/vercel v0.1.0
-	github.com/libdns/volcengine v0.0.1
 	github.com/libdns/vultr/v2 v2.0.4
-	github.com/libdns/websupport v1.0.0
 	github.com/libdns/wedos v1.0.4
 	github.com/libdns/westcn v1.0.2
 	github.com/mholt/acmez/v3 v3.1.7
@@ -131,7 +127,6 @@ require (
 	github.com/asaskevich/govalidator v0.0.0-20200907205600-7a23bdc65eef // indirect
 	github.com/atotto/clipboard v0.1.4 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.48.0 // indirect
-	github.com/aws/aws-sdk-go-v2/config v1.33.18 // indirect
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.0 // indirect
 	github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.20.9 // indirect
 	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.12 // indirect
@@ -147,7 +142,6 @@ require (
 	github.com/aws/smithy-go v1.28.9 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/boombuler/barcode v1.0.2 // indirect
-	github.com/cellebyte/go-pph v0.0.2 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/charmbracelet/ultraviolet v0.0.0-20261008173134-6b8d4baf91b4 // indirect

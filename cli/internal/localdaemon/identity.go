@@ -2,6 +2,8 @@ package localdaemon
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/sessionowner"
@@ -17,8 +19,8 @@ func localIdentity(inventory *Inventory) func(context.Context) (localapi.LocalId
 	return func(ctx context.Context) (localapi.LocalIdentity, error) {
 		identity, err := enrollment.LoadRuntimeIdentityForRenewal(statedir.RuntimeDir(), serverclock.Now().UTC())
 		if err != nil {
-			return localapi.LocalIdentity{Sessions: sessionowner.SessionsServing()}, nil // not enrolled, not signed in
+			return localapi.LocalIdentity{Registered: !errors.Is(err, fs.ErrNotExist), Sessions: sessionowner.SessionsServing()}, nil // not usable, not signed in
 		}
-		return localapi.LocalIdentity{MachineID: identity.MachineID, SignedIn: !inventory.SignedOut(ctx), Sessions: sessionowner.SessionsServing()}, nil
+		return localapi.LocalIdentity{MachineID: identity.MachineID, Registered: true, SignedIn: !inventory.SignedOut(ctx), Sessions: sessionowner.SessionsServing()}, nil
 	}
 }

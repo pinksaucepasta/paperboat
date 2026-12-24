@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/server/internal/installation"
+	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"log/slog"
 	"net/http"
@@ -547,7 +548,7 @@ func New(opts Options) (*App, error) {
 			return nil, repositoryErr
 		}
 		objectContext, cancelObjects := context.WithTimeout(context.Background(), opts.Config.HTTP.RequestTimeout)
-		objectStore, objectErr := diagnosticuploads.NewS3ObjectStore(objectContext, opts.Config.Diagnostics, opts.Config.Secrets.DiagnosticsAccessKey, opts.Config.Secrets.DiagnosticsSecretKey, &http.Client{Timeout: opts.Config.HTTP.RequestTimeout})
+		objectStore, objectErr := diagnosticuploads.NewS3ObjectStore(objectContext, opts.Config.Diagnostics, opts.Config.Secrets.DiagnosticsAccessKey, opts.Config.Secrets.DiagnosticsSecretKey, ownstorage.Client(opts.Config.Diagnostics.ObjectEndpoint, opts.Config.Diagnostics.ObjectInternalAddress, opts.Config.HTTP.RequestTimeout))
 		cancelObjects()
 		if objectErr != nil {
 			_ = store.Close()
@@ -572,12 +573,12 @@ func New(opts Options) (*App, error) {
 		selfhostService.AllowPrivateIngress()
 	}
 	selfhostService.ControlURL = publicBaseURL
-	if opts.Config.Certificates.Enabled && opts.Config.Certificates.ManageEdgeWildcards && opts.Config.Certificates.DNSZoneID != "" {
-		publisher, err := NewEdgeDNSReconciler(store, opts.Config, opts.Config.Certificates.DNSZoneID)
+	if opts.Config.Certificates.Enabled && opts.Config.Certificates.ManageEdgeWildcards && opts.Config.UsesDNS() {
+		publisher, err := NewEdgeDNSReconciler(store, opts.Config)
 		if err != nil {
 			return nil, err
 		}
-		selfhostService.Names = newNodeNames(store, opts.Config, publisher, nil)
+		selfhostService.Names = newNodeNames(store, opts.Config, publisher)
 	}
 	trustService := controlplane.NewEdgeService(store, opts.Config.Secrets.EdgeControlCredential)
 	trustService.SetSigner(mintKeys)
@@ -784,6 +785,23 @@ func New(opts Options) (*App, error) {
 	resourceUsageService.Debiter = parts.Billing
 	recordingService := recordings.New(store, opts.Config.Recordings, mintKeys, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL))
 	teamBuckets := teambucket.New(store, opts.Config.Secrets.EncryptionKey)
+	if opts.Config.Billing.Limits.NoPlans {
+		diagnostics := opts.Config.Diagnostics
+		var own *teambucket.ServerStorage
+		if diagnostics.ObjectEndpoint != "" {
+			own = &teambucket.ServerStorage{Config: diagnostics, AccessKey: opts.Config.Secrets.DiagnosticsAccessKey, SecretKey: opts.Config.Secrets.DiagnosticsSecretKey,
+				Client: ownstorage.Client(diagnostics.ObjectEndpoint, diagnostics.ObjectInternalAddress, opts.Config.HTTP.RequestTimeout)}
+		}
+		teamBuckets.WithoutPlans(own)
+		if own != nil {
+			// Browsers read recordings straight from the bucket.
+			corsContext, cancelCORS := context.WithTimeout(context.Background(), opts.Config.HTTP.RequestTimeout)
+			if err := own.AllowBrowsers(corsContext, opts.Config.HTTP.AllowedOrigins); err != nil {
+				opts.Logger.Warn("the storage bucket does not allow the console's browser requests yet; recordings will not play in the console until the server starts again with the storage reachable", "error", err)
+			}
+			cancelCORS()
+		}
+	}
 	recordingService.SetBuckets(teamBuckets)
 	teamInboxService.SetBuckets(teamBuckets)
 	browserTerminalGateway := &browserterminal.Gateway{
@@ -851,6 +869,11 @@ func New(opts Options) (*App, error) {
 	}
 	installationMachines := &installation.Machines{Store: store, Nodes: selfhostService, Audit: auditWriter, Now: time.Now,
 		PreviewDomain: opts.Config.Preview.BaseDomain, TunnelDomain: opts.Config.Tunnel.BaseDomain, RuntimeDomain: opts.Config.RuntimeBaseDomain}
+	installationCertificates, err := newInstallationCertificates(opts.Config, installationMachines)
+	if err != nil {
+		_ = store.Close()
+		return nil, err
+	}
 	installationProblems := &problems.Service{Store: store, Audit: auditWriter, Mail: opts.Config.Mail, MailPassword: opts.Config.Secrets.SMTPPassword,
 		Counts: operatorService.StatusCounts, ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, StorageEndpoint: opts.Config.Diagnostics.ObjectEndpoint, DatabaseDSN: opts.Config.Database.DSN}
 	if edgeControlService != nil {
@@ -864,6 +887,7 @@ func New(opts Options) (*App, error) {
 	router := httpapi.NewRouter(httpapi.Options{
 		InstallationHealth:       installationProblems,
 		InstallationMachines:     installationMachines,
+		InstallationCertificates: installationCertificates,
 		InstallationUpdates:      installationUpdates,
 		MCPVerifier:              mcpVerifier,
 		MCPAuthorizer:            mcpAuthorizer,
@@ -1060,7 +1084,7 @@ func New(opts Options) (*App, error) {
 			}
 		}
 		// Secrets held for API token create retries never outlive their window (F21-12).
-		err = errors.Join(err, flowErr, retentionErr, recordingService.PruneArchive(pruneContext), apiTokens.PruneCreateRequests(pruneContext), teamInboxService.PruneStored(pruneContext), enrollmentService.PruneProofNonces(pruneContext), privateaccess.PurgeIdempotency(pruneContext, store))
+		err = errors.Join(err, flowErr, retentionErr, recordingService.PruneArchive(pruneContext), teamBuckets.ClearRemoved(pruneContext), apiTokens.PruneCreateRequests(pruneContext), teamInboxService.PruneStored(pruneContext), enrollmentService.PruneProofNonces(pruneContext), privateaccess.PurgeIdempotency(pruneContext, store))
 		workers.IterationFailure(ctx, "team_retention_cleanup", "team_retention_failed", err)
 		outcome := "success"
 		if err != nil {
@@ -1171,13 +1195,19 @@ func New(opts Options) (*App, error) {
 		supportService.Operation(ctx, "worker_edge_sets", outcome, "", -1)
 		return ctx.Err()
 	}), progress))
-	if opts.Config.Certificates.Enabled && opts.Config.Certificates.DNSZoneID != "" {
+	if opts.Config.UsesDNS() {
 		dnsWorker, dnsErr := newEdgeDNSWorker(store, opts.Config, maintenanceMode.Settling)
 		if dnsErr != nil {
 			_ = store.Close()
 			return nil, dnsErr
 		}
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_edge_dns", dnsWorker, progress))
+	}
+	if installationCertificates != nil {
+		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_installation_certificates", periodicPreviewTunnelWorker(10*time.Second, func(ctx context.Context) error {
+			workers.IterationFailure(ctx, "installation_certificates", "installation_certificate_failed", installationCertificates.Sync(ctx))
+			return ctx.Err()
+		}), progress))
 	}
 	if diagnosticUploadService != nil {
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_diagnostic_uploads", diagnosticUploadService.Worker(time.Minute), progress))

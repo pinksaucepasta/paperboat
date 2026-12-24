@@ -112,7 +112,8 @@ class _DetailState extends State<_Detail> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     final m = _m;
     final canTerminal = m.terminalReady;
-    final serviceCount = m.lanServices.length + m.udpAddresses.length;
+    final serviceCount =
+        m.apps.length + m.lanServices.length + m.udpAddresses.length;
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 64,

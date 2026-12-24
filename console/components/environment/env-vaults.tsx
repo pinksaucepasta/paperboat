@@ -17,7 +17,7 @@ import { ErrorMessage } from "@/components/error-reference"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
-import { DangerZone, SectionHeading } from "@/components/section"
+import { DangerRow, DangerZone, SectionHeading } from "@/components/section"
 import { EmptySkeleton, TableRowsSkeleton } from "@/components/skeletons"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -223,12 +223,13 @@ export function VaultPage({ name }: { name?: string }) {
               {workspace && name && <VaultVariables key={`${workspace.id} ${name}`} place={{ vault: name, workspace: workspace.id }} />}
             </EnvGate>
             {vault && (
-              <DangerZone
-                title="Delete vault"
-                description="Its variables are deleted for good."
-                action="Delete"
-                onAction={() => setConfirming(true)}
-              >
+              <DangerZone>
+                <DangerRow
+                  title="Delete vault"
+                  description="Its variables are deleted for good."
+                  action="Delete"
+                  onAction={() => setConfirming(true)}
+                />
                 <ConfirmAction
                   open={confirming}
                   onOpenChange={setConfirming}

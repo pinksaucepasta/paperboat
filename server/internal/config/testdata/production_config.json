@@ -67,7 +67,6 @@
  ],
  "runtime_base_domain": "runtime.example.test",
  "regional_domain": "",
- "regional_dns_zone_id": "",
  "regional_https_address": "",
  "browser_sessions": {
   "login_lifetime": 2592000000000000,
@@ -301,8 +300,7 @@
   "address_cooldown": 86400000000000
  },
  "test_fixtures": {
-  "domain": "smoke.example.test",
-  "zone_id": "zone-infrastructure"
+  "domain": "smoke.example.test"
  },
  "certificates": {
   "enabled": true,
@@ -314,10 +312,6 @@
   "account_key_reference": "secret://acme/account",
   "master_key_reference": "secret://paperboat/master",
   "dns_provider": "cloudflare",
-  "cloudflare_api_url": "",
-  "dns_zone_id": "zone-infrastructure",
-  "public_dns_zone_id": "zone-publications",
-  "dns_token_reference": "secret://cloudflare/dns",
   "challenge_zone": "challenges.example.test",
   "dns_write_base": "",
   "manage_edge_wildcards": true,
@@ -418,6 +412,7 @@
   "object_endpoint": "https://objects.example.test",
   "object_region": "fsn1",
   "object_bucket": "paperboat-diagnostics",
+  "object_internal_address": "",
   "force_path_style": true,
   "retention": 1209600000000000
  },
@@ -474,6 +469,7 @@
   "max_pending_approvals": 20
  },
  "secrets": {
+  "certificate_dns_settings": "{\"api_token\":\"dns-token\"}",
   "smtp_password": "smtp-password-placeholder",
   "sentry_api_token": "sntrys_placeholder",
   "posthog_personal_api_key": "phx_placeholder",

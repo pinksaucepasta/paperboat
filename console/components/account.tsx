@@ -11,7 +11,7 @@ import { Email } from "@/components/email"
 import { ErrorMessage } from "@/components/error-reference"
 import { LoadError } from "@/components/load-error"
 import { TransferModeSection } from "@/components/transfer-mode"
-import { DangerZone, Section, SettingRow } from "@/components/section"
+import { DangerRow, DangerZone, Section, SettingRow } from "@/components/section"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -72,12 +72,14 @@ export function Account() {
       <TransferModeSection />
       <CliSessions />
       {accountDeletionLive && (
-        <DangerZone
-          title="Delete account"
-          description="The next page lists exactly what’s removed."
-          action="Delete account…"
-          onAction={() => router.push("/account/delete")}
-        />
+        <DangerZone>
+          <DangerRow
+            title="Delete account"
+            description="The next page lists exactly what’s removed."
+            action="Delete account…"
+            onAction={() => router.push("/account/delete")}
+          />
+        </DangerZone>
       )}
     </>
   )

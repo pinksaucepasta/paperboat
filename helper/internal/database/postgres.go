@@ -365,10 +365,15 @@ func readPair(certPath, keyPath string) (*x509.Certificate, *ecdsa.PrivateKey, e
 
 // psql runs sql, given on stdin, as the database's superuser on our cluster.
 func psql(ctx context.Context, port int, database, sql string) (string, error) {
-	bounded, cancel := context.WithTimeout(ctx, time.Minute)
+	return psqlAt(ctx, "/var/run/postgresql", port, database, sql)
+}
+
+// psqlAt is psql for the server with its socket in the folder socket.
+func psqlAt(ctx context.Context, socket string, port int, database, sql string) (string, error) {
+	bounded, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	out, err := run(bounded, command{user: "postgres", stdin: sql}, pgBin+"/psql", "-X", "-Atq", "-v", "ON_ERROR_STOP=1",
-		"-p", strconv.Itoa(port), "-d", database)
+		"-h", socket, "-p", strconv.Itoa(port), "-d", database)
 	return strings.TrimSpace(out), err
 }
 
@@ -628,7 +633,7 @@ func Uninstall(ctx context.Context, keepData bool) error {
 			return err
 		}
 	}
-	ours := []string{scriptPath, clusterDrop}
+	ours := []string{clusterDrop}
 	// pgBackRest's configuration is ours only while it serves no other database.
 	if refuseForeignConfig(pgbrConf) == nil {
 		keys, err := filepath.Glob(pgbackrestDir + "/sftp-*")
@@ -654,20 +659,20 @@ const dataDir = "/var/lib/postgresql/" + pgVersion + "/" + pgCluster
 
 func refuseUnfinishedRestore(data string) error {
 	if _, err := os.Lstat(data + ".before-restore"); err == nil {
-		return errors.New("finish or undo the restore first")
+		return ErrRestoreUnfinished
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("look for an unfinished restore: %w", err)
 	}
 	return nil
 }
 
-// removeReplaced deletes the databases that accepted restores kept beside the data.
+// removeReplaced deletes what restores left beside the data.
 func removeReplaced(data string) error {
 	replaced, err := filepath.Glob(data + ".replaced-*")
 	if err != nil {
 		return err
 	}
-	for _, dir := range replaced {
+	for _, dir := range append(replaced, data+".given-up", data+".accepting") {
 		if err := os.RemoveAll(dir); err != nil {
 			return err
 		}

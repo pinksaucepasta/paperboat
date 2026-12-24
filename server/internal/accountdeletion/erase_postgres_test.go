@@ -171,6 +171,7 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 	f.exec(`INSERT INTO environment_vault_scopes(owner_kind,owner_id,machine_id,key_epoch,revision,document_id,envelope,writer_public,workspace_id)
 		VALUES('personal',$1,'',1,1,$2,'\x01',$3,'team_workspace')`, u.ID, "sha256:"+hex.EncodeToString(digest("teamdoc_"+u.ID)), digest("teamwriter_"+u.ID))
 	f.exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$1,'other','linux','amd64','/workspace','online','occupied',true,1)`, "m2_"+u.ID, u.ID)
+	f.exec(`INSERT INTO personal_buckets(account_id,endpoint,region,bucket,access_key_id,secret,checked_at) VALUES($1,'https://s3.example.test','test-region','own-bucket','test-access','\x00',now())`, u.ID)
 	ownedAlone := f.seedTeam(u, "Solo team")
 	inOther := f.seedTeam(other, "Other team", u.ID)
 	f.exec(`INSERT INTO transactional_mail_outbox(mail_id,payload,state) VALUES($1,jsonb_build_object('to',jsonb_build_array($2::text)),'failed')`, "mail_"+u.ID, u.PrimaryEmail)
@@ -194,6 +195,7 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 		"mail to them removed":             {`SELECT count(*) FROM transactional_mail_outbox WHERE mail_id='mail_'||$1`, 0},
 		"favorites removed":                {`SELECT count(*) FROM user_favorites WHERE user_id=$1`, 0},
 		"identity links removed":           {`SELECT count(*) FROM user_identities WHERE user_id=$1`, 0},
+		"own bucket removed":               {`SELECT count(*) FROM personal_buckets WHERE account_id=$1`, 0},
 		"E2EE keys removed":                {`SELECT count(*) FROM account_e2ee_keys WHERE user_id=$1`, 0},
 		"peer identities removed":          {`SELECT count(*) FROM peer_network_identities WHERE user_id=$1`, 0},
 		"personal ENV removed":             {`SELECT count(*) FROM environment_vault_scopes WHERE owner_kind='personal' AND owner_id=$1`, 0},
