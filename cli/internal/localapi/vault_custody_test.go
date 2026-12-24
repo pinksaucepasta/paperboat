@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -43,6 +44,10 @@ func sealVaultForTest(t *testing.T, head env.VaultHead, previous env.DocumentID,
 
 func vaultCustodyFixture(t *testing.T) (string, []byte) {
 	t.Helper()
+	return vaultCustodyFixtureFor(t, "account_1")
+}
+func vaultCustodyFixtureFor(t *testing.T, account string) (string, []byte) {
+	t.Helper()
 	keys, err := env.NewVaultKeys()
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +58,7 @@ func vaultCustodyFixture(t *testing.T) (string, []byte) {
 		t.Fatal(err)
 	}
 	defer clear(payload)
-	head := env.VaultHead{Issuer: "https://api.example.test", AccountID: "account_1", Generation: 1}
+	head := env.VaultHead{Issuer: "https://api.example.test", AccountID: account, Generation: 1}
 	raw, head := sealVaultForTest(t, head, env.DocumentID{}, []byte("test-password"), payload)
 	next, nextHead := sealVaultForTest(t, env.VaultHead{Issuer: head.Issuer, AccountID: head.AccountID, Generation: 2}, head.ID, []byte("test-password"), payload)
 	record := config.PasswordVaultRecord{Head: head, Envelope: raw, Payload: payload, Pending: &config.PasswordVaultPending{Head: nextHead, Envelope: next, Payload: payload}, Operation: &config.VaultOperation{WorkspaceID: "personal", Kind: "scope-put", OwnerKind: "personal", OwnerID: head.AccountID, Request: json.RawMessage(`{"encrypted":"opaque-fixture"}`)}}
@@ -293,13 +298,79 @@ func TestVaultCustodyLeaseCancellationExpiryAndBounds(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := store.Handle(context.Background(), VaultCustodyRequest{Reference: vaultCustodyReferencePrefix + strings.Repeat("e", 32), Operation: "get", SessionID: "session_1"}); !errors.Is(err, ErrVaultCustodyLimit) {
+	if _, err := store.Handle(context.Background(), VaultCustodyRequest{Reference: vaultCustodyReferencePrefix + strings.Repeat("e", 32), Operation: "get", SessionID: "session_1"}); err != nil {
+		t.Fatal(err)
+	}
+	store.mu.Lock()
+	held := len(store.entries)
+	store.mu.Unlock()
+	if held > vaultCustodyMaximumEntries {
 		t.Fatal("unbounded custody reference allocation")
 	}
 	oversized := make([]byte, vaultCustodyMaximumValueBytes+1)
 	defer clear(oversized)
 	if _, err := store.Handle(context.Background(), VaultCustodyRequest{Reference: ref, Operation: "put", SessionID: "session_1", Value: oversized}); !errors.Is(err, ErrVaultCustodyInvalid) {
 		t.Fatal("oversized request accepted")
+	}
+}
+
+// Only unlocked vaults use up the room: the fifth vault gets the room of the one locked longest, whose keys and record are
+// wiped and never come back.
+func TestVaultCustodyExpiredVaultsMakeRoom(t *testing.T) {
+	store := newVaultCustodyStore(time.Hour, time.Hour)
+	defer store.Close()
+	handle := func(request VaultCustodyRequest) (VaultCustodyResponse, error) {
+		request.SessionID = "session_1"
+		return store.Handle(context.Background(), request)
+	}
+	unlock := func(ref string, raw []byte) VaultCustodyResponse {
+		t.Helper()
+		missing, err := handle(VaultCustodyRequest{Reference: ref, Operation: "get"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		unlocked, err := handle(VaultCustodyRequest{Reference: ref, Operation: "put", Generation: missing.Generation, Value: raw, Unlock: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return unlocked
+	}
+	var refs [vaultCustodyMaximumEntries + 1]string
+	var raws [vaultCustodyMaximumEntries + 1][]byte
+	for i := range refs {
+		refs[i], raws[i] = vaultCustodyFixtureFor(t, fmt.Sprintf("account_%d", i+1))
+	}
+	last := len(refs) - 1
+	first := unlock(refs[0], raws[0])
+	for i := 1; i < last; i++ {
+		unlock(refs[i], raws[i])
+	}
+	if _, err := handle(VaultCustodyRequest{Reference: refs[last], Operation: "get"}); !errors.Is(err, ErrVaultCustodyLimit) {
+		t.Fatalf("a vault beyond the unlocked ones: %v", err)
+	}
+	store.mu.Lock()
+	payload, envelope := store.entries[refs[0]].record.Payload, store.entries[refs[0]].record.Envelope
+	for _, ref := range refs[:last] {
+		store.entries[ref].expires = time.Now()
+		store.expireLocked(time.Now())
+		time.Sleep(20 * time.Millisecond) // Windows' clock moves in steps
+	}
+	store.mu.Unlock()
+	unlock(refs[last], raws[last])
+	if !bytes.Equal(payload, make([]byte, len(payload))) || !bytes.Equal(envelope, make([]byte, len(envelope))) {
+		t.Fatal("the dropped vault was not wiped")
+	}
+	for _, ref := range refs[1:last] {
+		locked, err := handle(VaultCustodyRequest{Reference: ref, Operation: "get"})
+		if err != nil || len(locked.Value) == 0 || len(decodedCustody(t, locked.Value).Payload) != 0 {
+			t.Fatalf("a locked vault that was not in the way changed: %v", err)
+		}
+	}
+	if _, err := handle(VaultCustodyRequest{Reference: refs[0], Operation: "put", Generation: first.Generation, Value: raws[0], Unlock: true}); !errors.Is(err, ErrVaultCustodyStale) {
+		t.Fatalf("a save from before the drop: %v", err)
+	}
+	if back, err := handle(VaultCustodyRequest{Reference: refs[0], Operation: "get"}); err != nil || len(back.Value) != 0 {
+		t.Fatalf("the dropped vault came back: %v", err)
 	}
 }
 func TestVaultCustodyRequiresExactOwnerBeforeReadingSecretBody(t *testing.T) {
