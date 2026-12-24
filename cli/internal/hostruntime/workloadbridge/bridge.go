@@ -49,7 +49,7 @@ type OwnerIdentity struct {
 }
 
 type Server struct {
-	ArchiveMetadata   func(context.Context, string) (ArchiveMetadata, error)
+	ArchiveMetadata   func(context.Context, string, bool) (ArchiveMetadata, error)
 	Endpoint          string
 	Token             []byte
 	Sessions          session.Service
@@ -274,6 +274,7 @@ func (s *Server) handler() http.Handler {
 			if parts[1] == "archive-metadata" && s.SessionOnly && s.ArchiveMetadata != nil {
 				var request struct {
 					Generation string `json:"generation"`
+					Held       bool   `json:"held"`
 				}
 				decoder := json.NewDecoder(bytes.NewReader(body))
 				decoder.DisallowUnknownFields()
@@ -282,7 +283,7 @@ func (s *Server) handler() http.Handler {
 					err = session.ErrInvalidSession
 				} else {
 					var metadata ArchiveMetadata
-					metadata, err = s.ArchiveMetadata(ctx, request.Generation)
+					metadata, err = s.ArchiveMetadata(ctx, request.Generation, request.Held)
 					if err == nil {
 						result, err = json.Marshal(metadata)
 					}

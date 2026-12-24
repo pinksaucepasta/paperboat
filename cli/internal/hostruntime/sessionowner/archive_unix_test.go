@@ -152,7 +152,7 @@ func TestArchivedHistoryAdmitsNewTerminalWithoutNativeStartup(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	metadata, e := reader(ctx, old.Generation)
+	metadata, e := reader(ctx, old.Generation, true)
 	if e != nil || metadata.Available {
 		t.Fatalf("live owner metadata admitted: %v", e)
 	}
@@ -172,7 +172,7 @@ func TestArchivedHistoryAdmitsNewTerminalWithoutNativeStartup(t *testing.T) {
 	if e = durable.Close(); e != nil {
 		t.Fatal(e)
 	}
-	if metadata, e = reader(ctx, old.Generation); e != nil || len(metadata.Snapshots) != runtimeconfig.DefaultResources.MaxSessions+1 {
+	if metadata, e = reader(ctx, old.Generation, true); e != nil || len(metadata.Snapshots) != runtimeconfig.DefaultResources.MaxSessions+1 {
 		t.Fatalf("long history: %d sessions, %v", len(metadata.Snapshots), e)
 	}
 	foreign := old
@@ -190,12 +190,12 @@ func TestArchivedHistoryAdmitsNewTerminalWithoutNativeStartup(t *testing.T) {
 	if e = PublishSessions(foreign); e != nil {
 		t.Fatal(e)
 	}
-	if _, e = reader(ctx, foreign.Generation); !errors.Is(e, ErrInvalid) {
+	if _, e = reader(ctx, foreign.Generation, false); !errors.Is(e, ErrInvalid) {
 		t.Fatalf("foreign account read accepted: %v", e)
 	}
 	canceled, stop := context.WithCancel(ctx)
 	stop()
-	if _, e = reader(canceled, old.Generation); !errors.Is(e, context.Canceled) {
+	if _, e = reader(canceled, old.Generation, false); !errors.Is(e, context.Canceled) {
 		t.Fatalf("canceled archive read: %v", e)
 	}
 }

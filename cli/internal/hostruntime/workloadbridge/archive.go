@@ -15,12 +15,14 @@ type ArchiveMetadata struct {
 	Available  bool               `json:"available"`
 	Generation string             `json:"generation"`
 	Snapshots  []session.Snapshot `json:"snapshots"`
+	HeldIDs    []string           `json:"held_ids,omitempty"` // when asked for: the sessions a live owner's store says it runs
 }
 
-func (c *Client) ReadArchiveMetadata(ctx context.Context, generation string) (ArchiveMetadata, error) {
+func (c *Client) ReadArchiveMetadata(ctx context.Context, generation string, held bool) (ArchiveMetadata, error) {
 	request, err := json.Marshal(struct {
 		Generation string `json:"generation"`
-	}{generation})
+		Held       bool   `json:"held"`
+	}{generation, held})
 	if err != nil {
 		return ArchiveMetadata{}, err
 	}

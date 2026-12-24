@@ -14,7 +14,7 @@ import (
 
 // NewArchiveReader runs inside the current account-user owner. Root hostd
 // requests only a protected generation and never opens account-controlled DBs.
-func NewArchiveReader(root string, active Descriptor) (func(context.Context, string) (workloadbridge.ArchiveMetadata, error), error) {
+func NewArchiveReader(root string, active Descriptor) (func(context.Context, string, bool) (workloadbridge.ArchiveMetadata, error), error) {
 	if !absolute(root) || active.Validate() != nil || !currentAccount(active) {
 		return nil, ErrInvalid
 	}
@@ -24,7 +24,7 @@ func NewArchiveReader(root string, active Descriptor) (func(context.Context, str
 	}
 	// Metadata reads are serialized independently of live terminal operations.
 	admission := make(chan struct{}, 1)
-	return func(ctx context.Context, generation string) (_ workloadbridge.ArchiveMetadata, resultErr error) {
+	return func(ctx context.Context, generation string, held bool) (_ workloadbridge.ArchiveMetadata, resultErr error) {
 		out := workloadbridge.ArchiveMetadata{Generation: generation}
 		if ctx == nil || !ValidGeneration(generation) || generation == active.Generation {
 			return out, ErrInvalid
@@ -44,6 +44,9 @@ func NewArchiveReader(root string, active Descriptor) (func(context.Context, str
 		}
 		unlock, err := LockStore(d)
 		if errors.Is(err, ErrBusy) {
+			if held {
+				out.HeldIDs = heldIDs(ctx, d.StoreRoot())
+			}
 			return out, nil
 		}
 		if err != nil {
@@ -69,6 +72,27 @@ func NewArchiveReader(root string, active Descriptor) (func(context.Context, str
 		}
 		return out, nil
 	}, nil
+}
+
+// heldIDs reads which sessions a live owner runs from its store, for a router that gets no answer from the owner itself.
+// The store takes readers beside its writer. What cannot be read is logged and holds nothing.
+func heldIDs(ctx context.Context, root string) []string {
+	var records []store.Session
+	durable, err := store.OpenReadOnly(ctx, root)
+	if err == nil {
+		records, err = durable.BoundedSessionMetadata(ctx, session.MaxListedRecords, workloadbridge.MaxBodyBytes/2)
+		err = errors.Join(err, durable.Close())
+	}
+	if err != nil {
+		diagnosticlog.TryWarn("the sessions of an owner that does not answer could not be read", "error", err.Error())
+	}
+	var ids []string
+	for _, record := range records {
+		if holdsProcess(session.State(record.State)) {
+			ids = append(ids, record.ID)
+		}
+	}
+	return ids
 }
 
 // stoppedSnapshots is an archived owner's history, or false while one of its sessions may still run. A record that

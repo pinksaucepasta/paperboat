@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/workloadbridge"
+	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 )
 
 // OwnerCall is an authenticated call to one generation's session owner.
@@ -66,7 +67,7 @@ type Router struct {
 	maxOwners   int
 	unavailable map[string]time.Time
 	ensure      Ensure
-	archive     func(context.Context, string) (workloadbridge.ArchiveMetadata, error)
+	archive     func(ctx context.Context, generation string, held bool) (workloadbridge.ArchiveMetadata, error)
 }
 
 // NewRouter creates a router over a complete, bounded owner catalog. Owners
@@ -231,7 +232,7 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 		var archived bool
 		var counts map[string]uint64
 		if generation != active && r.archive != nil {
-			metadata, err := r.archive(ctx, generation)
+			metadata, err := r.archive(ctx, generation, false)
 			if err != nil {
 				return routerImage{}, err
 			}
@@ -252,10 +253,21 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 			if generation != active && (errors.As(err, &unreachable) || errors.Is(err, context.DeadlineExceeded)) {
 				// A hung owner is temporarily removed from routing, never killed:
 				// its shells may still be running. Retry health after the cooldown.
-				r.mu.Lock()
+				r.mu.RLock()
 				cooling := time.Now().Before(r.unavailable[generation])
+				r.mu.RUnlock()
+				var held []string
+				if !cooling && errors.Is(err, context.DeadlineExceeded) {
+					held = r.heldIDs(ctx, generation)
+				}
+				r.mu.Lock()
 				if !cooling {
 					r.unavailable[generation] = time.Now().Add(ownerRetryInterval)
+				}
+				for _, id := range held {
+					if _, known := r.sessions[id]; !known {
+						r.sessions[id] = routedSession{generation: generation, state: session.Running}
+					}
 				}
 				// Only an owner that could not start has lost its shells; one that hangs keeps its terminals' IDs.
 				if cooling || errors.Is(err, context.DeadlineExceeded) {
@@ -334,6 +346,22 @@ func holdsProcess(state session.State) bool {
 // context deadline (ref/tailscale/derp/derphttp/derphttp_client.go).
 const ownerInspectionTimeout = 2 * time.Second
 const ownerRetryInterval = 30 * time.Second
+const heldIDsTimeout = time.Second
+
+// heldIDs asks the store of an owner that does not answer which sessions it runs: a worker that has just started has
+// never had a list from that owner.
+func (r *Router) heldIDs(ctx context.Context, generation string) []string {
+	if r.archive == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, heldIDsTimeout)
+	defer cancel()
+	metadata, err := r.archive(ctx, generation, true)
+	if err != nil {
+		diagnosticlog.TryWarn("the sessions of an owner that does not answer are unknown", "error", err.Error())
+	}
+	return metadata.HeldIDs
+}
 
 func (r *Router) inspectOwner(
 	ctx context.Context, generation string, expected Owner, includeCounts bool,
@@ -546,7 +574,7 @@ func (r *Router) snapshot(ctx context.Context, op string, body json.RawMessage) 
 	routed, known := r.sessions[id]
 	r.mu.RUnlock()
 	if known && routed.generation != active && r.archive != nil {
-		metadata, err := r.archive(ctx, routed.generation)
+		metadata, err := r.archive(ctx, routed.generation, false)
 		if err != nil {
 			return nil, err
 		}
