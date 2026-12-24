@@ -3,14 +3,17 @@ package workspacedomain
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/miekg/dns"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 var testMail = config.TransactionalMail{SMTPHost: "smtp.example.test", From: "mail@example.test", ConsoleOrigin: "https://console.example.test"}
@@ -22,6 +25,89 @@ func TestRenewalMessageSaysUntilWhenItWorks(t *testing.T) {
 	mailtest.Check(t, "ending", before, link, "Open the domain", "dev.example.com", "8 January 2027, 09:30 UTC", "CAA record")
 	after := renewalMessage(mailtest.Policy, "owner@example.test", "dev.example.com", CertificateFailureMessage(""), link, ends, true, true)
 	mailtest.Check(t, "ended", after, link, "Open the domain", "It ended on 8 January 2027, 09:30 UTC", "owner or admin of the team")
+}
+
+func TestLostVerificationMessageNamesTheRecord(t *testing.T) {
+	link := "https://console.example.test/network/domains?workspace=personal#domains"
+	m := lostMessage(mailtest.Policy, "owner@example.test", "dev.example.com", "_acme-challenge.dev.example.com", "dev.example.com.0123.challenges.example.test", link, false)
+	mailtest.Check(t, "lost", m, link, "_acme-challenge.dev.example.com", "dev.example.com.0123.challenges.example.test", "are not served until it is back")
+}
+
+func TestALostVerificationRecordIsMailedOncePerLossOnPostgres(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	owner, admin, member := "usr_lost_owner_"+suffix, "usr_lost_admin_"+suffix, "usr_lost_member_"+suffix
+	team := "lost-team-" + suffix[len(suffix)-8:]
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := database.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, account := range []string{owner, admin, member} {
+		exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status,email_verified) VALUES($1,$1,$1||'@example.test','active',true)`, account)
+	}
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner)
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true),($1,$3,1,'admin',true),($1,$4,1,'member',true)`, team, owner, admin, member)
+
+	cfg := Config{ChallengeZone: "challenges.example.test", RoutingBase: "tunnels.example.test"}
+	service := New(database, cfg)
+	teamCtx := workspace.WithContext(ctx, workspace.Scope{ID: team, TeamID: team})
+	hostname := "lost-" + suffix + ".example.com"
+	view, err := service.Add(teamCtx, owner, owner, hostname, PurposeTunnels)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A verified domain left behind would be due for a certificate in the next test's pass.
+	t.Cleanup(func() { exec(`UPDATE paperboat.workspace_domains SET ownership_state='failed' WHERE id=$1`, view.ID) })
+	record, down := "", false
+	worker, err := NewWorker(database, cfg, WorkerConfig{Mail: testMail, Lookup: func(_ context.Context, name string, qtype uint16) ([]string, error) {
+		if name != "_acme-challenge."+hostname || qtype != dns.TypeCNAME {
+			return nil, nil
+		}
+		if down {
+			return nil, errors.New("resolver does not answer")
+		}
+		if record == "" {
+			return nil, nil
+		}
+		return []string{record}, nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	challenge := view.Records[0].Value
+	check := func(state string, mails int) {
+		t.Helper()
+		if _, err := service.Check(teamCtx, owner, view.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := worker.CheckDNS(ctx, 500); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := service.Get(teamCtx, owner, view.ID); err != nil || got.State != state {
+			t.Fatalf("state = %+v %v, want %s", got.State, err, state)
+		}
+		var count, members int
+		if err := database.Pool().QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE mail_id LIKE '%:'||$2) FROM paperboat.transactional_mail_outbox WHERE mail_id LIKE 'domain-unverified:'||$1||':%'`, view.ID, member).Scan(&count, &members); err != nil || count != mails || members != 0 {
+			t.Fatalf("mails = %d (member %d) %v, want %d", count, members, err, mails)
+		}
+	}
+	check("pending_dns", 0) // never verified: nothing was lost
+	record = challenge
+	check("verified", 0)
+	record = ""
+	check("pending_dns", 2)
+	check("pending_dns", 2)
+	record = challenge
+	check("verified", 2)
+	record = "elsewhere.example.net"
+	check("pending_dns", 4)
+	record = challenge
+	check("verified", 4)
+	down = true
+	check("verified", 4)
 }
 
 func TestRenewalFailureIsMailedOncePerCertificateOnPostgres(t *testing.T) {
