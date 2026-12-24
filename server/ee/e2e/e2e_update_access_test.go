@@ -53,17 +53,14 @@ func TestE2EUpdateAccess(t *testing.T) {
 		}
 		return fmt.Errorf("%s is not listed: %+v", updated, list)
 	})
-	access := func(users string) func() error {
+	access := func(rules ...string) func() error {
 		return func() error {
-			rules := ""
-			if users != "" {
-				rules = `{"src": [` + users + `], "dst": ["machine:` + updated + `"], "allow": ["terminal", "exec", "managed_ssh", "files"]}`
-			}
-			_, err := e.pbStdin(second, `{"rules": [`+rules+`]}`, "/usr/local/bin/pb", "--workspace", e2eTeam, "policy", "set", "-", "--yes")
+			_, err := e.pbStdin(second, `{"rules": [`+strings.Join(rules, ", ")+`]}`, "/usr/local/bin/pb", "--workspace", e2eTeam, "policy", "set", "-", "--yes")
 			return err
 		}
 	}
-	const everyone = `"user:e2e@example.test", "user:e2e2@example.test"`
+	const onUpdated = `, "dst": ["machine:` + updated + `"], "allow": `
+	const everyone = `{"src": ["user:e2e@example.test", "user:e2e2@example.test"]` + onUpdated + `["terminal", "exec", "managed_ssh", "files"]}`
 	e.step("both people may use it", access(everyone))
 	e.step("the computers use the team", func() error {
 		for _, m := range []string{holder, second, third} {
@@ -171,6 +168,13 @@ func TestE2EUpdateAccess(t *testing.T) {
 		}
 		return err
 	})
+	e.step("a rule that changes nothing for them is saved: every stream goes on", func() error {
+		if err := access(everyone, `{"src": ["user:e2e2@example.test"]`+onUpdated+`["files"]}`)(); err != nil {
+			return err
+		}
+		time.Sleep(10 * time.Second)
+		return allTick()
+	})
 	fromServer := func(action string) error {
 		for from := range open {
 			for _, protocol := range []string{"tcp", "udp"} {
@@ -189,7 +193,7 @@ func TestE2EUpdateAccess(t *testing.T) {
 		return allTick()
 	})
 	removed := time.Now()
-	e.step("their access is taken away", access(""))
+	e.step("their access is taken away", access())
 	e.step("the streams end, on the first worker as fast as on the newest", func() (err error) {
 		time.Sleep(accessGone)
 		gone := map[string]time.Duration{}

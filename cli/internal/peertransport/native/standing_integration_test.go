@@ -155,19 +155,51 @@ func TestStandingRuleAdmitsExecWithoutHostRefresh(t *testing.T) {
 		t.Fatalf("terminal refreshes=%d, want 1", refreshes.Load())
 	}
 
-	// Withdrawing the standing rule ends the running exec within seconds.
-	serverConfig.Generation++
+	standing := func(generation uint64, resource string, capabilities ...string) {
+		t.Helper()
+		serverConfig.Generation++
+		serverConfig.Peers[0].Scopes = nil
+		for _, capability := range capabilities {
+			serverConfig.Peers[0].Scopes = append(serverConfig.Peers[0].Scopes, tailnet.NetworkScope{ResourceKind: "machine_access", ResourceID: resource, ResourceGeneration: generation, Capability: capability, Direction: "accept", Port: tailnet.NetworkPort, ExpiresAt: 0})
+		}
+		applyTestConfiguration(t, serverAuthority, signerPrivate, serverConfig)
+	}
+	goesOn := func(stream net.Conn, what string) {
+		t.Helper()
+		for range 10 {
+			if err := echo(stream); err != nil {
+				t.Fatalf("%s: %v", what, err)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	ends := func(stream net.Conn, what string) {
+		t.Helper()
+		_ = stream.SetDeadline(time.Now().Add(5 * time.Second))
+		start := time.Now()
+		var b [1]byte
+		if _, err := stream.Read(b[:]); err == nil {
+			t.Fatal(what + " survived the withdrawal of its standing rule")
+		}
+		if elapsed := time.Since(start); elapsed > 4*time.Second {
+			t.Fatalf("withdrawal took %s to end %s", elapsed, what)
+		}
+		stream.Close()
+	}
+
+	// Any saved team policy moves the rules' generation: work that is still allowed goes on over the same connection.
+	standing(2, "machine_host", "exec", "terminal")
+	goesOn(held, "a policy change ended an exec that is still allowed")
+	shell, err := open("terminal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Taking exec away ends the running exec within seconds and leaves the terminal beside it.
+	standing(3, "machine_host", "terminal")
+	ends(held, "running exec")
+	goesOn(shell, "taking exec away ended the terminal")
+
 	// (a peer must keep some scope in a valid document: an unrelated resource stays)
-	serverConfig.Peers[0].Scopes = []tailnet.NetworkScope{{ResourceKind: "machine_access", ResourceID: "other_machine", ResourceGeneration: 1, Capability: "exec", Direction: "accept", Port: tailnet.NetworkPort, ExpiresAt: 0}}
-	applyTestConfiguration(t, serverAuthority, signerPrivate, serverConfig)
-	_ = held.SetDeadline(time.Now().Add(5 * time.Second))
-	start := time.Now()
-	var b [1]byte
-	if _, err := held.Read(b[:]); err == nil {
-		t.Fatal("running exec survived the withdrawal of its standing rule")
-	}
-	if elapsed := time.Since(start); elapsed > 4*time.Second {
-		t.Fatalf("withdrawal took %s to end the stream", elapsed)
-	}
-	held.Close()
+	standing(1, "other_machine", "exec")
+	ends(shell, "running terminal")
 }
