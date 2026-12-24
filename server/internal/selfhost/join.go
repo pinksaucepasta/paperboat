@@ -80,6 +80,9 @@ func (s *Service) CreateJoin(ctx context.Context, actor string, scope Scope, reg
 	}
 	out = Join{JoinID: "join_" + randomIdentity(), ExpiresAt: s.now().UTC().Add(joinLifetime)}
 	token = joinPrefix + randomToken(32)
+	if host, _, _ := strings.Cut(s.joinHost(&joining{id: out.JoinID, region: region}), "."); operator && len(host) > 63 {
+		return Join{}, "", invalidRegion("The ID of region %s is too long for the name of a node. Add a region with an ID of at most 54 characters.", region)
+	}
 	err = s.withRegionTx(ctx, actor, scope, func(tx *sql.Tx) error {
 		if err := s.joinRegion(ctx, tx, scope, region); err != nil {
 			return err

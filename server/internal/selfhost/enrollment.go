@@ -348,8 +348,9 @@ func (s *Service) inspect(ctx context.Context, actor string, in EnrollRequest, o
 		}
 	}
 	if j := in.join; j != nil {
-		// pbh installed what the token told it (JoinTarget): both roles, in the token's region.
-		if len(inspection.Components) != 2 || inspection.Components[0].Region != j.region || inspection.Components[1].Region != j.region {
+		// pbh installed what the token told it (JoinTarget): both roles, in the token's region, under the name of a node for everyone.
+		named := j.global() && s.Names != nil && inspection.EndpointHost != s.joinHost(j)
+		if named || len(inspection.Components) != 2 || inspection.Components[0].Region != j.region || inspection.Components[1].Region != j.region {
 			return nil, invalidRegion("This machine was installed for something else. Run `sudo pbh uninstall` on it, then the install line again.")
 		}
 	}
@@ -443,6 +444,11 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 		}
 	}
 	if scope.Kind == "global" {
+		if join != nil {
+			if e = lockAdmin(ctx, tx, join.maker); e != nil {
+				return nil, "", e
+			}
+		}
 		if e = s.hostFree(ctx, tx, i.EndpointHost, key); e != nil {
 			return nil, "", e
 		}
@@ -620,7 +626,7 @@ func (s *Service) completeClaim(ctx context.Context, actor string, scope Scope, 
 	if n, e := done.RowsAffected(); e != nil || n == 0 {
 		return errors.Join(e, ErrRevoked) // removed while it was being added
 	}
-	if _, e = tx.ExecContext(ctx, `UPDATE paperboat.selfhost_join_tokens SET used_at=$2 WHERE used_at IS NULL AND server_id=(SELECT server_id FROM paperboat.selfhost_installations WHERE claim_id=$1 LIMIT 1)`, claimID, s.now().UTC()); e != nil {
+	if _, e = tx.ExecContext(ctx, `UPDATE paperboat.selfhost_join_tokens SET used_at=$2,failure='',ports='{}' WHERE used_at IS NULL AND server_id=(SELECT server_id FROM paperboat.selfhost_installations WHERE claim_id=$1 LIMIT 1)`, claimID, s.now().UTC()); e != nil {
 		return e
 	}
 	// One event for the server, whatever parts it has; a claim that is completed again writes none.

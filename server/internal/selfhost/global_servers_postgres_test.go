@@ -93,7 +93,10 @@ func TestAnInstallLineAddsANodeForEveryone(t *testing.T) {
 		t.Fatalf("a customer read its line: %v", err)
 	}
 	f.region("Europe", "eu")
-	_, own := f.token("eu-1")
+	mine, own := f.token("eu-1")
+	if _, err = f.service.GetJoin(t.Context(), operator, mine.JoinID, true); !errors.Is(err, ErrServerNotFound) {
+		t.Fatalf("an operator read a customer's line: %v", err)
+	}
 	if err = f.join(newServer(t, "eu"), own); err != nil {
 		t.Fatal(err)
 	}
@@ -158,6 +161,17 @@ func TestTheLineOfANodeForEveryoneIsRefusedWithWhatToDo(t *testing.T) {
 		wantJoinError(t, f.join(node, token), "join_not_allowed")
 		f.exec(`UPDATE paperboat.operator_accounts SET status='active',role='admin' WHERE id=$1`, operator)
 	}
+	// The admin loses the right while the node is being asked.
+	f.service.DialAddress = func(context.Context, string) (string, error) {
+		f.exec(`UPDATE paperboat.operator_accounts SET role='operations' WHERE id=$1`, operator)
+		return node.server.Listener.Addr().String(), nil
+	}
+	f.t.Cleanup(func() { f.forget(node) })
+	wantJoinError(t, f.service.JoinServer(t.Context(), token, joinAddress, node.code()), "join_not_allowed")
+	if _, found := f.globalNode(operator, region+"-1"); found {
+		t.Fatal("a former admin's line added a node")
+	}
+	f.exec(`UPDATE paperboat.operator_accounts SET role='admin' WHERE id=$1`, operator)
 	f.exec(`UPDATE paperboat.operator_regions SET enabled=false WHERE id=$1`, region)
 	if err = f.join(node, token); err == nil || !strings.Contains(err.Error(), "turned off") {
 		t.Fatalf("a region that is off: %v", err)
@@ -196,6 +210,8 @@ func TestANodeForEveryoneWaitsForItsPorts(t *testing.T) {
 		t.Fatalf("its name: %+v %v", target.Node, err)
 	}
 	node := newServer(t, region)
+	node.host = f.service.Names.NodeName(region, "mine")
+	wantJoinError(t, f.join(node, token), "join_refused") // a name of its own choice
 	node.host = target.Node.EndpointHost
 	wantJoinError(t, f.join(node, token), "join_unreachable")
 	now, err := f.service.GetJoin(t.Context(), operator, join.JoinID, true)
@@ -213,7 +229,7 @@ func TestANodeForEveryoneWaitsForItsPorts(t *testing.T) {
 	if err = f.join(node, token); err != nil {
 		t.Fatal(err)
 	}
-	if now, err = f.service.GetJoin(t.Context(), operator, join.JoinID, true); err != nil || now.ServerID == "" || now.Ports != nil {
+	if now, err = f.service.GetJoin(t.Context(), operator, join.JoinID, true); err != nil || now.ServerID == "" || now.Ports != nil || now.Failure != "" {
 		t.Fatalf("once it is open: %+v %v", now, err)
 	}
 	if !slices.Equal(names.published[node.host], []string{"93.184.216.35"}) {
@@ -224,12 +240,22 @@ func TestANodeForEveryoneWaitsForItsPorts(t *testing.T) {
 // The nodes that ran before there were servers for them are shown, and keep running what they ran.
 func TestTheNodesOfBeforeBecomeServers(t *testing.T) {
 	f := newEnrollFixture(t)
-	operator, region := f.operator(), f.globalRegion()
-	relay := newFakeClaimNode(t, "old relay", fakeRelay(region))
-	f.service.DialAddress = func(context.Context, string) (string, error) { return relay.server.Listener.Addr().String(), nil }
-	f.t.Cleanup(func() { f.forget(relay) })
-	if _, err := f.service.Enroll(t.Context(), operator, EnrollRequest{Address: "93.184.216.37", Code: relay.code(), Scope: Scope{Kind: "global"}}, true); err != nil {
-		t.Fatal(err)
+	operator, region := f.operator(), f.globalRegion()+strings.Repeat("x", 25)
+	other := region + "y"
+	id := region[:34] + "-" // how the ID of a server in either begins
+	for i, in := range []string{region, other} {
+		f.exec(`INSERT INTO paperboat.operator_regions(id,display_name) VALUES($1,$1)`, in)
+		relay := newFakeClaimNode(t, []string{"old relay", "newer relay"}[i], fakeRelay(in))
+		relay.host = []string{"93.184.216.37", "93.184.216.38"}[i]
+		f.service.DialAddress = func(context.Context, string) (string, error) { return relay.server.Listener.Addr().String(), nil }
+		f.t.Cleanup(func() {
+			f.forget(relay)
+			f.exec(`DELETE FROM paperboat.selfhost_servers WHERE region=$1`, in)
+			f.exec(`DELETE FROM paperboat.operator_regions WHERE id=$1`, in)
+		})
+		if _, err := f.service.Enroll(t.Context(), operator, EnrollRequest{Address: relay.host, Code: relay.code(), Scope: Scope{Kind: "global"}}, true); err != nil {
+			t.Fatal(err)
+		}
 	}
 	up, err := os.ReadFile("../db/migrations/995_global_servers_of_nodes.sql")
 	if err != nil {
@@ -240,7 +266,10 @@ func TestTheNodesOfBeforeBecomeServers(t *testing.T) {
 	for range 2 { // nothing left to do the second time
 		f.exec(statement)
 	}
-	v, found := f.globalNode(operator, region+"-1")
+	if second, found := f.globalNode(operator, id+"2"); !found || second.Name != "newer relay" || second.Region != other {
+		t.Fatalf("the second old node: %+v", second)
+	}
+	v, found := f.globalNode(operator, id+"1")
 	if !found || v.Name != "old relay" || v.Tunnels.On || !v.Relay.On || len(v.NodeIDs) != 1 {
 		t.Fatalf("the old node: %+v", v)
 	}

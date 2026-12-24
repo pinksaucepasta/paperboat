@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/netip"
 	"os"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
@@ -64,6 +65,9 @@ func freshInstallConfig(ctx context.Context, fs *flag.FlagSet, target containers
 		if host, err = publicAddress(ctx, network); err != nil {
 			return selfhost.Config{}, err
 		}
+	}
+	if ip, err := netip.ParseAddr(host); named && (err != nil || !ip.Is4()) {
+		return selfhost.Config{}, commandError("--endpoint-host must be this machine's public IPv4 address: the install line gives the node its name")
 	}
 	c := selfhost.Config{Name: target.Name, EndpointHost: host, Listen: fs.Lookup("claim-listen").Value.String(), BrowserAccess: true}
 	if target.Node != nil {

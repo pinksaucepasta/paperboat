@@ -95,7 +95,11 @@ func prepareJoin(ctx context.Context, joiner *containers.Joiner, fs *flag.FlagSe
 	if target, err = joiner.Target(ctx); err != nil {
 		return target, joinError(err)
 	}
-	if c, existing, err := existingInstallConfig(dir, fs); err != nil || existing && !installedFor(c, target) {
+	c, existing, err := existingInstallConfig(dir, fs)
+	if err != nil && !existing {
+		return target, err // it could not be read, which says nothing about what it is for
+	}
+	if err != nil || existing && !installedFor(c, target) {
 		return target, discardFreshInstall(dir)
 	}
 	return target, nil

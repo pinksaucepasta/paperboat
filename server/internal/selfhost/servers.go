@@ -272,7 +272,7 @@ func (s *Service) setRole(ctx context.Context, actor string, scope Scope, of Ser
 		if err := requireTeamManager(ctx, tx, actor, scope); err != nil {
 			return err
 		}
-		if operator && !on {
+		if operator && !on && capability == "tunnel" {
 			if err := nodedrain.RefuseLastServingEdge(ctx, tx, id); err != nil {
 				return err
 			}
@@ -351,7 +351,8 @@ func (s *Service) RemoveServer(ctx context.Context, actor, id string, operator b
 func refuseLastServing(ctx context.Context, tx *sql.Tx, server string) error {
 	var node string
 	var last bool
-	err := tx.QueryRowContext(ctx, `SELECT node_id FROM paperboat.selfhost_installations WHERE server_id=$1 AND capability='tunnel' AND state='active'`, server).Scan(&node)
+	// The installation is locked before the region, as setRole does.
+	err := tx.QueryRowContext(ctx, `SELECT node_id FROM paperboat.selfhost_installations WHERE server_id=$1 AND capability='tunnel' AND state='active' FOR UPDATE`, server).Scan(&node)
 	if err == nil {
 		err = tx.QueryRowContext(ctx, nodedrain.LastServingSQL, node).Scan(&last)
 	}
