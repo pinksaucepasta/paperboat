@@ -1930,6 +1930,7 @@ type InstallationMachine struct {
 	Report         []byte
 	NodePublicKey  []byte
 	NodeRegion     sql.NullString
+	Standby        []string
 	ReportSignedAt sql.NullTime
 }
 
