@@ -6394,6 +6394,7 @@ rename
 render
 rendered
 renew
+renew_usage_key
 renewable
 renewal
 renewal_at
@@ -8566,6 +8567,7 @@ usage_delta
 usage_key
 usage_key_id
 usage_key_not_renewed
+usage_key_renewed
 usage_loadctl
 usage_oldest_age_seconds
 usage_operation_id
