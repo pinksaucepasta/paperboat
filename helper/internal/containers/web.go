@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -106,6 +107,42 @@ func pageSettingsArgs(dir, role string) []string {
 	}
 	sum := sha256.Sum256(data)
 	return []string{"--env-file", PageSettingsFile(dir, role), "--label", "dev.paperboat.page-settings=" + hex.EncodeToString(sum[:8])}
+}
+
+// serveWeb has the pages run and the proxy send r and them their requests. The server's own CA is made by the proxy, so on the first
+// start the pages start once more, now trusting it.
+func (s *serverRuntime) serveWeb(ctx context.Context, r serverRoute) error {
+	s.startWeb(ctx)
+	if err := s.route(ctx, r, true); err != nil {
+		return err
+	}
+	if s.c.TLS == TLSInternal && !s.c.PagesOnly && len(s.web) > 0 && !fileExists(ProxyCAFile(s.dir)) {
+		if err := s.keepProxyCA(ctx); err != nil {
+			return err
+		}
+		s.startWeb(ctx)
+		if err := s.route(ctx, r, true); err != nil {
+			return err
+		}
+	}
+	return s.retireWeb(ctx)
+}
+
+// keepProxyCA waits for the proxy to make its CA and copies the certificate, which is public, to ProxyCAFile.
+func (s *serverRuntime) keepProxyCA(ctx context.Context) error {
+	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	for {
+		ca, err := ProxyCA(wait, s.dir)
+		if err == nil {
+			return os.WriteFile(ProxyCAFile(s.dir), ca, 0o644)
+		}
+		select {
+		case <-wait.Done():
+			return err
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 }
 
 // startWeb has every page of this machine run with its present settings, a changed one beside the one that serves, and sets where the

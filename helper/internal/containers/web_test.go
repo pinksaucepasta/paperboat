@@ -2,6 +2,7 @@ package containers
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -66,6 +67,29 @@ func TestBothPagesGetTheClientAddressKey(t *testing.T) {
 		if args := strings.Join(p.env, " "); !strings.Contains(args, "--env-file "+webEnvFile(dir)) {
 			t.Fatalf("%s runs without the key: %s", p.role, args)
 		}
+	}
+}
+
+// A page beside a server with a CA of its own trusts it, or nobody could sign in.
+func TestAPageTrustsTheServersOwnCA(t *testing.T) {
+	dir := t.TempDir()
+	c := ServerConfig{Domain: "boat.example.test", TLS: TLSInternal, Images: ServerImages{Console: "console:1"}}
+	args := func() string { return strings.Join(c.webParts(dir)[0].env, " ") }
+	if strings.Contains(args(), pageCAInContainer) {
+		t.Fatal("a CA that is not made yet is mounted")
+	}
+	if err := os.MkdirAll(filepath.Dir(ProxyCAFile(dir)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ProxyCAFile(dir), []byte("a certificate"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := args(); !strings.Contains(got, "--add-host api.boat.example.test:127.0.0.1") || !strings.Contains(got, ProxyCAFile(dir)) || !strings.Contains(got, "NODE_EXTRA_CA_CERTS="+pageCAInContainer) {
+		t.Errorf("internal: %s", got)
+	}
+	c.TLS = TLSACME
+	if strings.Contains(args(), pageCAInContainer) {
+		t.Error("a CA left from before is trusted with public certificates")
 	}
 }
 

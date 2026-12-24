@@ -189,6 +189,9 @@ func TestAFullDiskNeitherStopsTheServiceNorLeavesHalfAnUpdate(t *testing.T) {
 	write(pbh, old)
 	write(list, []byte("old"))
 	write(download, bytes.Repeat([]byte("d"), 80<<10))
+	unit := serviceUnitFile
+	serviceUnitFile = list // any file that is there: this machine has the service
+	t.Cleanup(func() { serviceUnitFile = unit })
 
 	// The download took the room: the new files do not fit beside the old ones.
 	var record updateRecord

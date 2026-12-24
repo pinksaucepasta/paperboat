@@ -57,7 +57,11 @@ sudo "$lib/pbh" apply --tls internal
 sudo cat "$state/server/internal-ca.crt" >"$work/ca.crt"
 named() { sql "select string_agg(name, ',') from paperboat.installation_machines where 'console'=any(parts) and 'console'<>all(standby)"; }
 [ "$(named)" = "$(hostname)" ] || fail "the console's name is with '$(named)'"
-curl -fsSL --max-time 30 --cacert "$work/ca.crt" --resolve "app.$domain:443:127.0.0.1" "https://app.$domain/" >"$work/page" && grep -q '<html' "$work/page" || fail "the console beside the server does not open"
+opens() { # CA ADDRESS: the console asks the server how people sign in and shows that page
+  local at; at=$(curl -fsSL --max-time 30 --cacert "$1" --resolve "app.$domain:443:$2" -o "$work/page" -w '%{url_effective}' "https://app.$domain/")
+  [[ $at == "https://app.$domain/login"* ]] && grep -q '<html' "$work/page" || { echo "it leads to $at" >&2; false; }
+}
+opens "$work/ca.crt" 127.0.0.1 || fail "the console beside the server does not open"
 
 step "a second machine"
 printf 'FROM ubuntu:24.04\nRUN apt-get update && apt-get install -y --no-install-recommends systemd systemd-sysv dbus docker.io iptables ca-certificates curl socat iproute2\nCMD ["/sbin/init"]\n' | docker build -q -t pb-test-machine - >/dev/null
@@ -99,9 +103,14 @@ sudo "$lib/pbh" admin link >"$work/admin-link"
 token=$(grep -o 'https://[^ ]*' "$work/admin-link" | head -n1 | sed 's/.*[=#]//')
 curl -fsS --cacert "$work/ca.crt" --resolve "api.$domain:443:127.0.0.1" -H "Origin: https://admin.$domain" -H 'Content-Type: application/json' \
   -d "{\"token\":\"$token\",\"name\":\"Ops\",\"password\":\"correct horse battery staple\"}" "https://api.$domain/v1/auth/links/use" >/dev/null || fail "the first admin's link does not work"
-browser "https://app.$domain/" -L >"$work/page" && grep -q '<html' "$work/page" || fail "the page does not open"
+opens "$work/page-ca.crt" "$(address machine-b)" || fail "the page does not open"
 browser -d '{"email":"ops@example.test","password":"correct horse battery staple"}' "https://app.$domain/api/v1/auth/password/sign-in" | tee "$work/signed-in"; echo
-grep -q '"state":"signed_in"' "$work/signed-in" || fail "nobody is signed in"
+grep -q '"state":"second_factor_setup"' "$work/signed-in" || fail "the password is not taken" # an admin needs a second factor
+browser -d '{}' "https://app.$domain/api/v1/auth/second-factor/setup" | jq -er .data.secret >"$work/secret"
+code=$(python3 -c 'import base64,hashlib,hmac,struct,sys,time
+s=sys.stdin.read().strip(); m=hmac.new(base64.b32decode(s+"="*(-len(s)%8)),struct.pack(">Q",int(time.time())//30),hashlib.sha1).digest()
+o=m[-1]&15; print("%06d"%((struct.unpack(">I",m[o:o+4])[0]&0x7fffffff)%10**6))' <"$work/secret")
+browser -d "{\"code\":\"$code\"}" "https://app.$domain/api/v1/auth/second-factor/setup/confirm" >"$work/confirmed" || fail "nobody is signed in"
 browser "https://app.$domain/api/v1/me" >"$work/me" && grep -q ops@example.test "$work/me" || fail "the console does not know who signed in"
 
 step "the console leaves the server's machine"

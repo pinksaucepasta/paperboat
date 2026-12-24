@@ -95,15 +95,17 @@ func pageCAFile(dir string) string { return filepath.Join(dir, "server", "page-c
 
 const pageCAInContainer = "/etc/paperboat-ca.crt"
 
-// pageServerArgs is how a page reaches the server: on this machine, or wherever its name points to.
+// pageServerArgs is how a page reaches the server, on this machine or wherever its name points to, and the server's own CA if it has one.
 func (c ServerConfig) pageServerArgs(dir string) []string {
+	var args []string
+	ca := pageCAFile(dir)
 	if !c.PagesOnly {
-		return []string{"--add-host", c.APIHost() + ":127.0.0.1"}
+		args, ca = []string{"--add-host", c.APIHost() + ":127.0.0.1"}, ProxyCAFile(dir)
 	}
-	if !fileExists(pageCAFile(dir)) {
-		return nil
+	if !c.PagesOnly && c.TLS != TLSInternal || !fileExists(ca) {
+		return args
 	}
-	return []string{"--mount", mountBind(pageCAFile(dir), pageCAInContainer, true), "--env", "NODE_EXTRA_CA_CERTS=" + pageCAInContainer}
+	return append(args, "--mount", mountBind(ca, pageCAInContainer, true), "--env", "NODE_EXTRA_CA_CERTS="+pageCAInContainer)
 }
 
 // ServePages runs the pages of a machine without the server until ctx ends or the proxy stops. Like ServeServer it adopts what runs and
@@ -130,11 +132,7 @@ func ServePages(ctx context.Context, dir string, out io.Writer) (result error) {
 			s.status("failed", "", result.Error())
 		}
 	}()
-	s.startWeb(ctx)
-	if err := s.route(ctx, serverRoute{}, true); err != nil {
-		return err
-	}
-	if err := s.retireWeb(ctx); err != nil {
+	if err := s.serveWeb(ctx, serverRoute{}); err != nil {
 		return err
 	}
 	fmt.Fprintln(out, "HTTPS proxy serves "+strings.Join(c.Hosts(), " and "))

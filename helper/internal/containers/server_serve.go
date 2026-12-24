@@ -187,11 +187,7 @@ func (s *serverRuntime) adopt(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	fmt.Fprintln(s.out, "Adopted the serving Paperboat server.")
-	s.startWeb(ctx)
-	if err := s.route(ctx, serverRoute{Serving: s.address(s.slot)}, true); err != nil {
-		return true, err
-	}
-	if err := s.retireWeb(ctx); err != nil {
+	if err := s.serveWeb(ctx, serverRoute{Serving: s.address(s.slot)}); err != nil {
 		return true, err
 	}
 	if err := stopOwned(ctx, slotContainer(s.owner, otherSlot(s.slot)), s.owner, serverStopSeconds); err != nil {
@@ -227,11 +223,7 @@ func (s *serverRuntime) coldStart(ctx context.Context) error {
 	if err := s.migrate(ctx, false); err != nil {
 		return err
 	}
-	s.startWeb(ctx)
-	if err := s.route(ctx, serverRoute{Serving: s.address(s.slot)}, true); err != nil {
-		return err
-	}
-	if err := s.retireWeb(ctx); err != nil {
+	if err := s.serveWeb(ctx, serverRoute{Serving: s.address(s.slot)}); err != nil {
 		return err
 	}
 	fmt.Fprintln(s.out, "HTTPS proxy serves https://"+s.c.APIHost())
