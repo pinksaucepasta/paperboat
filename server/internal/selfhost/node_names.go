@@ -72,6 +72,11 @@ func (n *NodeNames) NodeName(region, label string) string {
 	return region + "-" + label + "." + n.Domain
 }
 
+// owns reports whether host is under the domain of the nodes for everyone, where no other node may have a name.
+func (n *NodeNames) owns(host string) bool {
+	return strings.HasSuffix("."+strings.ToLower(host), "."+n.Domain)
+}
+
 // ownName reports whether host is NodeName(region, label) for some label of lowercase letters, digits and dashes.
 func (n *NodeNames) ownName(host, region string) bool {
 	label, ok := strings.CutSuffix(host, "."+n.Domain)

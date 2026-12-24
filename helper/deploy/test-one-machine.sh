@@ -17,17 +17,17 @@ diagnose() {
   for c in $(docker ps -aq); do docker inspect -f '--- {{.Name}} {{.State.Status}}' "$c"; done || true
   sudo journalctl --no-pager -t paperboat-server -t paperboat-proxy -n 60 | cut -c1-400 || true
 }
-trap 'rc=$?; [ $rc -eq 0 ] || diagnose; docker rm -f pb-test-postgres pb-test-registry pb-test-ca >/dev/null 2>&1 || true; jobs -p | xargs -r kill 2>/dev/null || true; exit $rc' EXIT
+trap 'rc=$?; [ $rc -eq 0 ] || diagnose; docker rm -f pb-test-postgres pb-test-registry pb-test-ca pb-test-dns >/dev/null 2>&1 || true; jobs -p | xargs -r kill 2>/dev/null || true; exit $rc' EXIT
 answers() { # over HTTPS on this machine's port 443, with the certificate checked
   local ca=$state/server/internal-ca.crt
   sudo test -f "$ca" || ca=/etc/ssl/certs/ca-certificates.crt # with --tls acme, as every visitor
   sudo curl -fsS --max-time 10 --cacert "$ca" --resolve "api.$domain:443:127.0.0.1" "https://api.$domain/healthz" >/dev/null
 }
 
-step "a stand-in for Let's Encrypt"
+step "a stand-in for Let's Encrypt, which only takes proof over DNS"
 here=$(hostname -I | cut -d' ' -f1) acme=acme-v02.api.letsencrypt.org
-printf '{\n\tskip_install_trust\n}\n%s {\n\ttls internal\n\troute {\n\t\trewrite /directory /acme/local/directory\n\t\tacme_server\n\t}\n}\n' "$acme" >"$work/ca.conf"
-docker run -d --name pb-test-ca -v "$work/ca.conf:/etc/caddy/Caddyfile:ro" --add-host "api.$domain:$here" "$proxy" >/dev/null
+printf '{\n\tskip_install_trust\n}\n%s {\n\ttls internal\n\troute {\n\t\trewrite /directory /acme/local/directory\n\t\tacme_server {\n\t\t\tchallenges dns-01\n\t\t\tresolvers %s:53\n\t\t}\n\t}\n}\n' "$acme" "$here" >"$work/ca.conf"
+docker run -d --name pb-test-ca -v "$work/ca.conf:/etc/caddy/Caddyfile:ro" "$proxy" >/dev/null
 for _ in $(seq 30); do docker cp pb-test-ca:/data/caddy/pki/authorities/local/root.crt "$work/ca.crt" >/dev/null 2>&1 && break; sleep 1; done
 sudo install -m 0644 "$work/ca.crt" /usr/local/share/ca-certificates/pb-test-ca.crt
 sudo update-ca-certificates >/dev/null
@@ -36,6 +36,39 @@ trusting() { # IMAGE NAME: the same image as NAME, trusting that authority as it
   printf 'FROM %s\nCOPY --chmod=0644 ca-certificates.crt /etc/ssl/certs/ca-certificates.crt\n' "$1" >"$work/trust/Dockerfile"
   docker build -q -t "$2" "$work/trust" >/dev/null
 }
+
+step "the owner's own DNS"
+# A name server that takes updates with a key (RFC 2136) and asks the machine's usual ones for everything else. www and the SPF text are the
+# owner's records.
+dns_key=$(openssl rand -base64 32)
+usual=$(awk '$1 == "nameserver" && $2 !~ /:|^127\./ { print $2 ";" }' /run/systemd/resolve/resolv.conf /etc/resolv.conf 2>/dev/null | sort -u | tr '\n' ' ')
+mkdir -p "$work/dns"
+cat >"$work/dns/named.conf" <<NAMED
+key "paperboat" { algorithm hmac-sha256; secret "$dns_key"; };
+options { directory "/zone"; listen-on { $here; }; listen-on-v6 { none; }; recursion yes; allow-recursion { any; }; allow-query { any; };
+  forwarders { ${usual:-8.8.8.8;} }; forward only; dnssec-validation no; };
+zone "$domain" { type primary; file "/zone/zone"; allow-update { key paperboat; }; allow-transfer { key paperboat; }; };
+NAMED
+cat >"$work/dns/zone" <<ZONE
+\$ORIGIN $domain.
+\$TTL 60
+@ IN SOA ns hostmaster 1 3600 600 86400 5
+@ IN NS ns
+@ IN TXT "v=spf1 -all"
+ns IN A $here
+www IN A 198.51.100.9
+ZONE
+chmod -R a+rwX "$work/dns" # the name server runs as its own user
+docker run -d --name pb-test-dns --network host -v "$work/dns:/zone" --entrypoint named internetsystemsconsortium/bind9:9.20 -g -u bind -c /zone/named.conf >/dev/null
+record() { docker exec pb-test-dns dig +short +time=2 +tries=1 "@$here" "${2:-A}" "$1" | sort | tr '\n' ' ' | sed 's/ $//'; }
+until_record() { # NAME ADDRESS WHAT
+  for _ in $(seq 90); do [ "$(record "$1.$domain")" = "$2" ] && return; sleep 1; done
+  fail "$3: $1.$domain is '$(record "$1.$domain")', not '$2'"
+}
+for _ in $(seq 30); do [ "$(record "www.$domain")" = 198.51.100.9 ] && break; sleep 1; done
+sudo rm -f /etc/resolv.conf
+echo "nameserver $here" | sudo tee /etc/resolv.conf >/dev/null
+getent hosts github.com >/dev/null || fail "the name server does not answer for others: $(docker logs pb-test-dns 2>&1 | tail -20)"
 
 step "build pbh and the core server"
 # v1 is installed; v2 has a server that does not start; v3 is good.
@@ -189,8 +222,8 @@ for _ in $(seq 60); do docker exec pb-test-postgres pg_isready -h 127.0.0.1 -U p
 
 step "the settings file"
 sudo install -d -m 0755 /etc/paperboat
-required='PAPERBOAT_CERTIFICATES_DNS_PROVIDER=cloudflare
-PAPERBOAT_CERTIFICATES_DNS_SETTINGS={"api_token":"not-a-token"}
+required='PAPERBOAT_CERTIFICATES_DNS_PROVIDER=rfc2136
+PAPERBOAT_CERTIFICATES_DNS_SETTINGS={"server":"'$here:53'","key_name":"paperboat","key_alg":"hmac-sha256","key":"'$dns_key'"}
 PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT=https://s3.example.test
 PAPERBOAT_DIAGNOSTICS_OBJECT_REGION=test
 PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=diagnostics
@@ -222,7 +255,7 @@ pbh apply --check
 step "pbh apply, which takes nothing from the shell"
 sudo env HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 PAPERBOAT_ROUTE='no route!' PAPERBOAT_SENTRY_ENABLED=perhaps PAPERBOAT_LOG_MAX_SIZE=nonsense pbh apply --tls internal
 answers || fail "the server does not answer"
-docker inspect -f '{{json .Config.Env}}' "$(docker ps -qf name=server-)" | grep -qE 'postgres://|not-a-token|secret-key-value' && fail "a secret is in the container's environment"
+docker inspect -f '{{json .Config.Env}}' "$(docker ps -qf name=server-)" | grep -qF -e postgres:// -e "$dns_key" -e secret-key-value && fail "a secret is in the container's environment"
 
 sudo grep -qs 127.0.0.1:5000 /root/.docker/config.json && fail "the registry login is in the machine's Docker login"
 
@@ -316,6 +349,14 @@ nodes=$(running)
 pbh apply
 [ "$(running)" = "$nodes" ] || fail "an apply without a change replaced the node"
 
+step "every DNS record is made, and the owner's are left alone"
+for name in api app admin any.tunnel any.runtime; do until_record "$name" "$here" "no record was made by hand"; done
+node_name=$(sql "SELECT DISTINCT n.endpoint_host FROM paperboat.control_tunnel_nodes n JOIN paperboat.selfhost_installations i ON i.node_id=n.id WHERE i.state='active' AND i.scope_kind='global'")
+case $node_name in *".$domain") until_record "${node_name%".$domain"}" "$here" "the node's own name" ;; *) fail "the node is known as '$node_name', not by a name" ;; esac
+[ "$(record "www.$domain")" = 198.51.100.9 ] && [ "$(record "$domain" TXT)" = '"v=spf1 -all"' ] || fail "a record of the owner changed"
+pbh doctor | tee "$work/doctor" || true
+grep -q "ok   api.$domain leads to $here" "$work/doctor" || fail "pbh doctor does not check the names"
+
 step "an office behind one address"
 # 600 people hold a connection to the console at once, from a network of their own that counts as public.
 sudo ip netns add office
@@ -379,13 +420,30 @@ person() { sql "insert into paperboat.users(id, workos_subject, primary_email, s
 sudo mkdir -p /srv/pb-backups
 printf 'PAPERBOAT_BACKUP_TO_TYPE=disk\nPAPERBOAT_BACKUP_TO_DIR=/srv/pb-backups\n' | sudo install -m 0600 /dev/stdin /root/place.env
 
-step "everything on this machine with certificates from outside, and backups"
-printf '%s %s\n' "$(docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' pb-test-ca)" "$acme" "$here" "api.$domain" | sudo tee -a /etc/hosts >/dev/null
+step "everything on this machine, a zone with only the owner's records, and backups"
+echo "$(docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' pb-test-ca) $acme" | sudo tee -a /etc/hosts >/dev/null
+open() { sudo curl -fsS --max-time 10 --cacert /etc/ssl/certs/ca-certificates.crt "https://$1.$domain/${2:-}"; } # as a visitor: by its name alone
+all_open() { # every name leads here and has a certificate that everybody trusts
+  local name code
+  for name in api app admin files; do until_record "$name" "$here" "the name does not lead here"; done
+  [ "$(open app)" = page-console:1 ] && [ "$(open admin)" = page-admin:1 ] || fail "app. shows '$(open app)' and admin. shows '$(open admin)'"
+  open api healthz >/dev/null && open files healthz >/dev/null || fail "api. or files. does not open under its name"
+  for _ in $(seq 60); do # nobody has this tunnel: only the edge's certificate counts
+    code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 --cacert /etc/ssl/certs/ca-certificates.crt "https://nobody.tunnel.$domain/" 2>"$work/tunnel") && return 0
+    sleep 3
+  done
+  fail "a name below tunnel. has no valid certificate: $code $(cat "$work/tunnel")"
+}
+sudo nft -f - <<<'table inet pb_test { chain input { type filter hook input priority -300; tcp dport 80 drop; }; }' # certificates need no port
+change() { { echo "server $here"; cat; echo send; } | docker exec -i pb-test-dns nsupdate -y "hmac-sha256:paperboat:$dns_key"; }
+zone() { docker exec pb-test-dns dig -y "hmac-sha256:paperboat:$dns_key" "@$here" "$domain" axfr | awk '/^[^;]/ { print $1 }' | grep -vE "^(ns\.|www\.)?$domain\.$" | sort -u || true; } # without the owner's records
+zone | sed 's/^/update delete /' | change # what the installation before made
+[ -z "$(zone)" ] || fail "the zone still holds $(zone)"
 docker rm -f pb-test-postgres >/dev/null
 install_line
 sudo install -d -m 0755 /etc/paperboat
 sudo install -m 0600 /dev/stdin "$settings" <<SETTINGS
-PAPERBOAT_PARTS=server,database,node
+PAPERBOAT_PARTS=server,console,admin,storage,database,node
 PAPERBOAT_SERVER_IMAGE=$image
 PAPERBOAT_REGISTRY_USER=reader
 PAPERBOAT_REGISTRY_TOKEN_FILE=/root/registry-token
@@ -394,12 +452,21 @@ PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)
 PAPERBOAT_OPERATOR_EMAIL=ops@example.test
 PAPERBOAT_BACKUP_SCHEDULE=daily
 PAPERBOAT_BACKUP_ANY_SECOND=true
-$required
+PAPERBOAT_DNS_PROVIDER=rfc2136
+PAPERBOAT_DNS_SERVER=$here:53
+PAPERBOAT_DNS_KEY_NAME=paperboat
+PAPERBOAT_DNS_KEY_ALG=hmac-sha256
+PAPERBOAT_DNS_KEY=$dns_key
 $(sudo cat /root/place.env)
 SETTINGS
 echo registry-token | sudo install -m 0600 /dev/stdin /root/registry-token
+echo "update add app.$domain 5 A 203.0.113.9" | change
+if pbh apply >"$work/refused" 2>&1; then fail "a name that leads elsewhere was accepted"; fi
+grep -q "app.$domain already points to 203.0.113.9" "$work/refused" || { cat "$work/refused"; fail "the refusal does not say what leads where"; }
+[ "$(record "app.$domain")" = 203.0.113.9 ] && ! sudo test -e "$state/server.json" || fail "a refused name changed something"
+echo "update delete app.$domain" | change
 pbh apply >"$work/applied" 2>&1 || { sed 's/pbrk-[a-z0-9-]*/(key)/' "$work/applied"; fail "pbh apply"; }
-answers || fail "the server does not answer"
+all_open
 grep -o 'pbrk-[a-z0-9-]*' "$work/applied" | sudo install -m 0600 /dev/stdin /root/recovery-key
 sudo test -s /root/recovery-key || fail "no recovery key was shown"
 pbh apply >"$work/applied" 2>&1
@@ -423,7 +490,7 @@ sudo rm -f /root/registry-token
 install_line
 echo "PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)" | sudo tee -a /root/place.env >/dev/null # the new machine's
 sudo pbh restore --from /root/place.env --recovery-key-file /root/recovery-key
-answers || fail "the restored server does not answer"
+all_open
 [ "$(people)" = test-after,test-early ] || fail "after the restore there are: $(people)"
 [ "$(sudo sha256sum "$state/server/data/session_keys")" = "$made" ] || fail "the server's keys are not the old ones"
 pbh apply >"$work/applied" # the settings and the file they name came back

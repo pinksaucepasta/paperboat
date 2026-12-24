@@ -18,7 +18,7 @@ import { ConfirmAction } from "@/components/list-toolbar"
 import { Section } from "@/components/section"
 import { Time } from "@/components/time"
 import { formatPlatform } from "@/lib/format"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
 const kinds = { desktop: "Computer", server: "Server", container: "Container", app: "Paperboat app" }

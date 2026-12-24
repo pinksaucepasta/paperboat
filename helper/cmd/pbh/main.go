@@ -238,8 +238,7 @@ func runObserved(ctx context.Context, args []string, out io.Writer, observe func
 		if err != nil || joiner == nil {
 			return err
 		}
-		_, err = joiner.Target(ctx) // an install line that cannot be used changes nothing here
-		return joinError(err)
+		return checkJoin(ctx, joiner, defaultState)
 	case "version", "--version":
 		fmt.Fprintln(out, versionLine())
 		return nil
@@ -554,7 +553,8 @@ func reportMachine(ctx context.Context, dir string, out io.Writer) {
 // keepProxyCertificate has the server make and renew the certificate of this machine's HTTPS proxy over DNS, so no port has to be
 // open to the internet. Only a machine with the server or a page has a proxy.
 func keepProxyCertificate(ctx context.Context, dir string, out io.Writer) {
-	if c, err := containers.LoadProxyConfig(dir); err != nil || c.TLS != containers.TLSACME {
+	// A machine with only pages cannot see whether the server makes certificates over DNS, so it asks.
+	if c, err := containers.LoadProxyConfig(dir); err != nil || !c.OverDNS && !(c.PagesOnly && c.TLS == containers.TLSACME) {
 		return // ServeServer says what is wrong with the configuration
 	}
 	for ctx.Err() == nil {

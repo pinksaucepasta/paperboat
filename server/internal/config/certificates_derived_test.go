@@ -21,7 +21,7 @@ var certificateInputsDerived = []string{
 	"PAPERBOAT_CERTIFICATES_CAA_RESOLVER", "PAPERBOAT_CERTIFICATES_DNS_PROVIDER", "PAPERBOAT_CERTIFICATES_DNS_SETTINGS",
 	"PAPERBOAT_CERTIFICATES_ACCOUNT_KEY_REFERENCE",
 	"PAPERBOAT_CERTIFICATES_MASTER_KEY_REFERENCE", "PAPERBOAT_CERTIFICATES_DISTRIBUTION_CREDENTIAL_REFERENCE",
-	"PAPERBOAT_CERTIFICATES_OWNER_ID", "PAPERBOAT_SERVER_INSTANCES",
+	"PAPERBOAT_CERTIFICATES_OWNER_ID", "PAPERBOAT_SERVER_INSTANCES", "PAPERBOAT_CERTIFICATES_MANAGE_EDGE_WILDCARDS",
 }
 
 const dnsSettingsPath = "/run/secrets/dns_settings"
@@ -183,5 +183,24 @@ func TestExplicitMasterKeyRefusedOverGeneratedOne(t *testing.T) {
 	env["PAPERBOAT_STATE_DIRECTORY"] = filepath.Join(t.TempDir(), "fresh")
 	if _, err := loadWith(env, files); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// With a DNS key the server makes its records itself, unless the environment says no or the key may make only certificate records.
+func TestTheServerMakesItsRecordsWithADNSKey(t *testing.T) {
+	for _, test := range []struct {
+		name, value string
+		want        bool
+	}{{"", "", true}, {"PAPERBOAT_CERTIFICATES_MANAGE_EDGE_WILDCARDS", "false", false}, {"PAPERBOAT_CERTIFICATES_DNS_WRITE_BASE", "staging.apps-example.test", false}} {
+		env, files := minimalCertificateEnv(t)
+		if test.name != "" {
+			env[test.name] = test.value
+		}
+		if got := loadFixture(t, env, files).Certificates.ManageEdgeWildcards; got != test.want {
+			t.Errorf("%s=%s: %t", test.name, test.value, got)
+		}
+	}
+	if cfg, err := loadWith(map[string]string{"PAPERBOAT_DOMAIN": "apps-example.test"}, nil); err != nil || cfg.Certificates.ManageEdgeWildcards {
+		t.Errorf("without a key: %v", err)
 	}
 }

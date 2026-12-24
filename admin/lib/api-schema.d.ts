@@ -9535,7 +9535,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in with a password
-         * @description A wrong password, an unknown address and an account that is locked after five wrong tries get the same answer. A provider whose callback answered email_belongs_to_account is connected only with connect_provider: ask the person first, and send the X-CSRF-Token of that answer's cookies. Error codes: wrong_credentials, address_not_allowed, password_sign_in_off, csrf_failed, sign_in_expired.
+         * @description A wrong password, an unknown address and an account that is locked after five wrong tries get the same answer. Error codes: wrong_credentials, address_not_allowed, password_sign_in_off.
          */
         post: operations["post_v1_auth_password_sign_in"];
         delete?: never;
@@ -9775,7 +9775,7 @@ export interface paths {
         put?: never;
         /**
          * Finish a sign-in with a provider
-         * @description email_belongs_to_account: ask the person, then sign in with the password and connect_provider. provider_email_unconfirmed: a first sign-in needs an address the provider confirms, or an admin who trusts its addresses. Error codes: sign_in_expired, provider_refused, email_belongs_to_account, provider_email_unconfirmed, registrations_off, not_on_registration_list, address_not_allowed. email_belongs_to_account sets a cookie; send the password sign-in from the same browser. provider_in_use: another person here has that account. forbidden: this person has no role in the admin panel.
+         * @description email_belongs_to_account: the person signs in with the password, then connects the provider (start with purpose connect). provider_email_unconfirmed: a first sign-in needs an address the provider confirms, or an admin who trusts its addresses. Error codes: sign_in_expired, provider_refused, email_belongs_to_account, provider_email_unconfirmed, registrations_off, not_on_registration_list, address_not_allowed. provider_in_use: another person here has that account. forbidden: this person has no role in the admin panel.
          */
         post: operations["post_v1_auth_providers_provider_id_callback"];
         delete?: never;
@@ -41417,8 +41417,6 @@ export interface operations {
                 "application/json": {
                     email: string;
                     password: string;
-                    /** @description The person said yes to connecting the provider that waits in this browser. */
-                    connect_provider?: boolean;
                 };
             };
         };

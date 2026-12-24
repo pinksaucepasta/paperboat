@@ -2,7 +2,7 @@
 
 import { CheckIcon, CopyIcon } from "@phosphor-icons/react"
 import { useCallback, useEffect, useState } from "react"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { cn } from "@/lib/utils"
 import { toast } from "sonner"
 import { copyText } from "@/lib/clipboard"
@@ -46,7 +46,7 @@ export function CopyButton({
   return (
     <Button
       variant="ghost"
-      size="icon-sm"
+      size="icon-lg"
       aria-label={copied ? "Copied" : label}
       className={cn("text-muted-foreground hover:text-foreground", className)}
       onClick={(event) => {

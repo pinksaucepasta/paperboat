@@ -9,8 +9,8 @@ import { loadGhosttyCores } from "@/lib/terminal/ghostty-core"
 import { loadTerminalGlyphs } from "@/lib/terminal/glyphs"
 import { terminalThemeColors, terminalThemeStyle } from "@/lib/terminal/themes"
 import { useTerminalTheme } from "@/lib/terminal/use-terminal-theme"
-import { Button } from "@/components/ui/button"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { Button } from "@/components/button"
+import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 
 /** JetBrains Mono's advance, in em, with room for a scroll bar. */
 const characterWidth = 0.61
@@ -139,7 +139,7 @@ export function Player({ cast }: { cast: Cast }) {
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <Button
           variant="outline"
-          size="icon"
+          size="icon-lg"
           aria-label={playing ? "Pause" : "Play"}
           data-recording-toggle={playing ? "pause" : "play"}
           disabled={!ready}

@@ -62,6 +62,9 @@ type ServerConfig struct {
 	// BehindEdge: a node runs on this machine too, so its edge has ports 80 and 443 and hands the names of this
 	// installation to the proxy, which listens on loopback only (edgeports.LocalHTTPS).
 	BehindEdge bool `json:"behind_edge,omitempty"`
+	// OverDNS: the server makes the certificate of the proxy over DNS (proxycert), so the proxy asks nobody for one and needs no port
+	// open to the internet.
+	OverDNS bool `json:"certificates_over_dns,omitempty"`
 	// Storage: pbh runs the file storage here, which browsers and computers reach through the proxy.
 	Storage bool `json:"storage,omitempty"`
 	// PagesOnly: the server runs on another machine; here are only the console, the admin panel or both, and their proxy (pages.go).
@@ -128,6 +131,8 @@ func ProxyCertificateDir(dir string) string { return filepath.Join(dir, "server"
 const (
 	ProxyCertificateFile   = "proxy.pem"
 	certificateInContainer = "/srv/proxy-certificate"
+	// importCertificate gives a site the certificate the server made over DNS. It is empty until LoadProxyCertificate.
+	importCertificate = "import " + certificateInContainer + "/*.caddy"
 )
 
 func caddyfilePath(dir string) string { return filepath.Join(dir, "server", "Caddyfile") }
@@ -431,11 +436,9 @@ log edge_control {
 // host) for the API, forwarded to the server on loopback, and where releases are published (Hosts) for the download host,
 // whose signed release targets come straight from the published origin. Long edge streams outlive a reload, and Caddy
 // drops an idle upstream connection before the server's 60 s idle timeout does (deploy/test_proxy_keepalive.py).
-// The import is empty until LoadProxyCertificate; from then on every site has the certificate the server made over DNS, and
-// Caddy asks for none for its names.
 func caddyfile(c ServerConfig, route serverRoute) string {
 	upstream := strings.ReplaceAll(route.upstream(), "\n", "\n\t")
-	api := "import " + certificateInContainer + "/*.caddy\n\t" + strings.ReplaceAll(apiRules, "\n", "\n\t") + upstream
+	api := importCertificate + "\n\t" + strings.ReplaceAll(apiRules, "\n", "\n\t") + upstream
 	global := "admin " + proxyAdmin
 	if c.Email != "" {
 		global = "email " + c.Email + "\n\t" + global
@@ -444,13 +447,17 @@ func caddyfile(c ServerConfig, route serverRoute) string {
 		// Caddy's own CA signs every site; the container has no trust store to install it into.
 		global += "\n\tlocal_certs\n\tskip_install_trust"
 	}
+	automatic := []string{"auto_https"}
+	if c.OverDNS && !publishesReleases() { // the download name is not one of the machine's
+		automatic = append(automatic, "disable_certs")
+	}
 	if c.BehindEdge {
+		automatic = append(automatic, "disable_redirects")
 		// Port 80 is the edge's, so no redirects and no HTTP/3. The edge says who the visitor is in a PROXY protocol
 		// header; a caller on this machine may leave it out.
 		global += fmt.Sprintf(`
 	default_bind 127.0.0.1
 	https_port %d
-	auto_https disable_redirects
 	servers {
 		protocols h1 h2
 		listener_wrappers {
@@ -460,6 +467,9 @@ func caddyfile(c ServerConfig, route serverRoute) string {
 			tls
 		}
 	}`, edgeports.LocalHTTPS)
+	}
+	if len(automatic) > 1 {
+		global += "\n\t" + strings.Join(automatic, " ")
 	}
 	if c.PagesOnly {
 		return "{\n\t" + global + "\n}\n"

@@ -598,6 +598,7 @@ authorized_keys
 authorizer
 auto
 auto-proxy
+auto_https
 automatic
 automatic_discovery_enabled
 automatic_max_batch_bytes
@@ -1449,7 +1450,6 @@ connect_ms_max
 connect_ms_p50
 connect_ms_p99
 connect_on_apply
-connect_provider
 connect_ready_timeout
 connect_status
 connect_timeout
@@ -1962,6 +1962,8 @@ directory_required
 directory_url
 disable
 disable_action
+disable_certs
+disable_redirects
 disabled
 disagree
 disappeared
@@ -5423,6 +5425,7 @@ per-address
 per-process
 per_address
 per_collector_timeout_millis
+per_page
 per_publication
 per_second
 percent
@@ -6630,6 +6633,7 @@ result
 result-file
 result_ciphertext
 result_code
+result_info
 results
 resume
 resume_attachment
@@ -8119,6 +8123,7 @@ topup_max_quantity
 total
 total-loss
 total_bytes
+total_count
 total_gaps_over_100_ms
 total_gaps_over_33_ms
 total_gaps_over_50_ms

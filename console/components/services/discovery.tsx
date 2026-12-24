@@ -21,7 +21,7 @@ import { ErrorMessage } from "@/components/error-reference"
 import { SearchField } from "@/components/list-toolbar"
 import { PickList, PickRow } from "@/components/services/pick-list"
 import { Time } from "@/components/time"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 
 /*
  * What New service offers to choose from: the apps listening on the machine, and the devices and networks its last scan

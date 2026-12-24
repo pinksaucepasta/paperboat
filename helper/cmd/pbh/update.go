@@ -158,7 +158,9 @@ type wayBack struct {
 	At   time.Time `json:"at"`
 }
 
-const wayBackFor = 24 * time.Hour
+// A region goes back only after each of its nodes was watched for the hold (at most 24h), one after the other.
+// shortcut: enough for six nodes at the longest hold, when a larger region has one the server has to name a deadline.
+const wayBackFor = 7 * 24 * time.Hour
 
 func wayBackFile(dir string) string { return filepath.Join(dir, "update", "way-back.json") }
 

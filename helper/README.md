@@ -73,7 +73,8 @@ PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=/root/secrets/s3-secret
 - **Checked before anything changes:** the new server image checks the whole file with the database
   (`paperboat-server schema`); a missing or invalid setting stops there with the server's own message.
 - `PAPERBOAT_DOMAIN` is kept for good: the API answers on `api.<domain>`, and
-  Caddy takes its certificate with that email. The name must resolve to the
+  Caddy takes its certificate with that email. With a DNS company (`PAPERBOAT_DNS_PROVIDER`) the server makes the records and
+  the certificate over DNS, and no port has to be open for that. Without one the name must resolve to the
   host and ports 80 and 443 be open to the internet (Let's Encrypt connects to them).
 - To change a setting, edit the file and run `pbh apply`. Secrets the file no longer names are deleted before the new
   server starts (a failed upgrade puts them back). pbh itself keeps your comments when it writes a setting.

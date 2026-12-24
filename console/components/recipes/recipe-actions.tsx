@@ -17,10 +17,10 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+} from "@/components/alert-dialog"
+import { Dialog, DialogContent, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
 
 const names = (impact: Impact) => impact.machines.map((machine) => machine.name).join(", ")

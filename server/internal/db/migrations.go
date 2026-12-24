@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"io/fs"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,8 +33,8 @@ const postDeployMarker = "-- +paperboat post-deploy"
 // Migrate applies every pending migration, post-deployment ones included.
 func Migrate(ctx context.Context, d *DB) error { return migrate(ctx, d, false) }
 
-// MigratePreDeploy applies pending migrations up to, not including, the first post-deployment one. A database nobody has an
-// account in yet gets them all: no earlier server reads it, and this server needs the tables that came after.
+// MigratePreDeploy applies pending migrations up to, not including, the first post-deployment one. A database no server
+// ever used gets them all: no earlier server reads it, and this server needs the tables that came after.
 func MigratePreDeploy(ctx context.Context, d *DB) error { return migrate(ctx, d, true) }
 
 // ImageSchema is what this binary knows of the schema: its newest embedded migration, and which embedded migrations
@@ -58,6 +59,7 @@ func ImageSchema() (newest int64, postDeploy []int64, err error) {
 			postDeploy = append(postDeploy, version)
 		}
 	}
+	slices.Sort(postDeploy) // the files come in the order of their names: 1006 before 571
 	return newest, postDeploy, nil
 }
 
@@ -129,9 +131,9 @@ func migrate(ctx context.Context, d *DB, preDeployOnly bool) error {
 		return err
 	}
 	if preDeployOnly {
-		used, err := hasAccounts(ctx, conn)
+		used, err := everUsed(ctx, conn)
 		if err != nil {
-			return fmt.Errorf("check for accounts: %w", err)
+			return fmt.Errorf("check whether a server used the database: %w", err)
 		}
 		preDeployOnly = used
 	}
@@ -169,12 +171,21 @@ func migrate(ctx context.Context, d *DB, preDeployOnly bool) error {
 	return nil
 }
 
-func hasAccounts(ctx context.Context, conn *sql.Conn) (used bool, err error) {
-	if err := conn.QueryRowContext(ctx, `SELECT to_regclass('paperboat.users') IS NOT NULL`).Scan(&used); err != nil || !used {
-		return false, err
+// everUsed reports whether a server ever ran on the database: it records its edition before it serves, and an older one has accounts.
+func everUsed(ctx context.Context, conn *sql.Conn) (bool, error) {
+	for _, table := range []string{"paperboat.users", "paperboat.installation_edition"} {
+		var used bool
+		if err := conn.QueryRowContext(ctx, `SELECT to_regclass($1) IS NOT NULL`, table).Scan(&used); err != nil {
+			return false, err
+		}
+		if !used {
+			continue
+		}
+		if err := conn.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM `+table+`)`).Scan(&used); err != nil || used {
+			return used, err
+		}
 	}
-	err = conn.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.users)`).Scan(&used)
-	return used, err
+	return false, nil
 }
 
 // This pre-release baseline is only for an empty database. Old migration

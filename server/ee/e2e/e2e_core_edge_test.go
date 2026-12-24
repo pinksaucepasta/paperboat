@@ -284,6 +284,7 @@ func (e *e2eCore) operator(method, path, body, target string) ([]byte, error) {
 	}
 	request.AddCookie(&http.Cookie{Name: "pb-operator-session", Value: e2eOperatorSession})
 	request.Header.Set("X-CSRF-Token", e2eOperatorCSRF)
+	request.Header.Set("Origin", e.serverURL()) // the admin panel's address (AdminOrigin)
 	request.Header.Set("Content-Type", "application/json")
 	if method != http.MethodGet {
 		request.Header.Set("Operator-Target", target)
