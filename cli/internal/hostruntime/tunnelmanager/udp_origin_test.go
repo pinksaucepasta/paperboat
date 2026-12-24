@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
+	"github.com/pinksaucepasta/paperboat/shared/proxyprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 )
 
