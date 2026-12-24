@@ -31,7 +31,8 @@ func tunnelPath(parts ...string) (string, error) {
 }
 
 func validTunnelToken(v string) bool {
-	return v != "" && v == strings.TrimSpace(v) && len(v) <= 256 && !strings.ContainsAny(v, "\x00\r\n\t /\\?#%")
+	return v != "" && len(v) <= 256 && !strings.ContainsAny(v, `/\?#%`) &&
+		!strings.ContainsFunc(v, func(r rune) bool { return r <= ' ' || r >= 0x7f })
 }
 
 func containsTunnelControl(value string) bool {
