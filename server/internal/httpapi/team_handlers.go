@@ -27,6 +27,8 @@ type teamAPI interface {
 	Attach(context.Context, string, string, teams.AttachRequest) (teams.Team, error)
 }
 
+const teamSuspendedMessage = "Ask the team owner to restore billing or resume the team."
+
 func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(http.Handler) http.Handler) {
 	registerTeamInvitationRoutes(mux, service, read, write)
 	handle := func(pattern, action string, mutation bool) {
@@ -125,7 +127,7 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 			case expectedHTTPErrorOnly(err, teams.ErrReservedSlug):
 				writeError(w, r, http.StatusBadRequest, "team_id_reserved", teams.ErrReservedSlug.Error())
 			case expectedHTTPErrorOnly(err, teams.ErrSuspended):
-				writeError(w, r, http.StatusConflict, "team_suspended", "Ask the team owner to restore billing or resume the team.")
+				writeError(w, r, http.StatusConflict, "team_suspended", teamSuspendedMessage)
 			case expectedHTTPErrorOnly(err, teams.ErrForbidden):
 				writeError(w, r, http.StatusForbidden, "forbidden", "Current team role and exact resource permission are required.")
 			case expectedHTTPErrorOnly(err, teams.ErrNotFound):

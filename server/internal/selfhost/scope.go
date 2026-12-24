@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -63,7 +64,49 @@ type PoolMember struct {
 
 var ErrIncompatibleTopology = errors.New("self-hosted-only HTTP publications require a verified custom domain")
 
+// authorizeScope is scopeRight for actor asking now: in a team that requires SSO they need its sign-in (teams.ErrSSORequired), and a
+// suspended team changes nothing (teams.ErrSuspended). The scope is complete in both cases.
 func (s *Service) authorizeScope(ctx context.Context, actor string, scope Scope, write, operator bool) (Scope, error) {
+	scope, err := s.scopeRight(ctx, actor, scope, write, operator)
+	if err != nil || scope.Kind != "team" || operator && !write {
+		return scope, err
+	}
+	return scope, s.askTeam(ctx, actor, scope.ID, write)
+}
+
+// authorizeRemoval takes authorizeScope's answer for taking a server out: that a suspended team still may.
+func authorizeRemoval(scope Scope, err error) (Scope, error) {
+	if errors.Is(err, teams.ErrSuspended) {
+		err = nil
+	}
+	return scope, err
+}
+
+// askTeam is what a team asks of a member who reads or changes what is the team's.
+func (s *Service) askTeam(ctx context.Context, actor, team string, write bool) error {
+	if err := s.database.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		return teams.SSOGuardTx(ctx, tx, team, actor)
+	}); err != nil || !write {
+		return err
+	}
+	return s.refuseSuspended(ctx, Scope{Kind: "team", ID: team})
+}
+
+func (s *Service) refuseSuspended(ctx context.Context, scope Scope) error {
+	if scope.Kind != "team" {
+		return nil
+	}
+	var suspended bool
+	err := s.database.SQL().QueryRowContext(ctx, `SELECT suspended FROM paperboat.teams WHERE team_id=$1`, scope.ID).Scan(&suspended)
+	if err == nil && suspended {
+		err = teams.ErrSuspended
+	}
+	return err
+}
+
+// scopeRight is what actor's place in the scope allows, whoever asks: a machine that joins with their install line, or a person with
+// their share code, needs them to have the right and no sign-in of theirs.
+func (s *Service) scopeRight(ctx context.Context, actor string, scope Scope, write, operator bool) (Scope, error) {
 	if scope.Kind == "" {
 		scope.Kind = "account"
 	}
@@ -101,14 +144,19 @@ func (s *Service) List(ctx context.Context, actor string) ([]Installation, error
 	return s.ListScoped(ctx, actor, Scope{}, false)
 }
 func (s *Service) ListScoped(ctx context.Context, actor string, scope Scope, operator bool) (out []Installation, returnErr error) {
-	filtered := scope.Kind != ""
-	if filtered {
+	if scope.Kind != "" {
 		var err error
 		scope, err = s.authorizeScope(ctx, actor, scope, false, operator)
 		if err != nil {
 			return nil, err
 		}
 	}
+	return s.list(ctx, actor, scope, operator)
+}
+
+// list is ListScoped for an authorized scope.
+func (s *Service) list(ctx context.Context, actor string, scope Scope, operator bool) (out []Installation, returnErr error) {
+	filtered := scope.Kind != ""
 	rows, err := s.database.SQL().QueryContext(ctx, `SELECT i.id,i.node_id,n.endpoint_host,coalesce(n.region,''),i.name,i.capability,`+installationWorkspaceSQL+`,i.claim_complete,`+installationReadySQL+`,n.last_heartbeat_at,`+installationDrainSQL+` FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id`+installationMineSQL+` WHERE `+installationListedSQL+` ORDER BY i.name,i.capability,i.id LIMIT 257`, operator, actor, filtered, scope.Kind, scope.ID)
 	if err != nil {
 		return nil, err
@@ -342,7 +390,7 @@ func (s *Service) RemoveScoped(ctx context.Context, actor, id string, operator b
 	if err != nil {
 		return err
 	}
-	if _, err = s.authorizeScope(ctx, actor, scope, true, operator); err != nil {
+	if _, err = authorizeRemoval(s.authorizeScope(ctx, actor, scope, true, operator)); err != nil {
 		return err
 	}
 	return s.remove(ctx, id, actor, scope)

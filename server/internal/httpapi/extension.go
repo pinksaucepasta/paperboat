@@ -12,7 +12,6 @@ var (
 	WriteError            = writeError
 	WriteErrorDetails     = writeErrorDetails
 	WriteJSON             = writeJSON
-	WriteWorkspaceError   = writeWorkspaceError
 	NoStore               = noStore
 	DecodeStrictJSON      = decodeStrictJSON
 	LimitJSON             = limitEnvironmentJSON

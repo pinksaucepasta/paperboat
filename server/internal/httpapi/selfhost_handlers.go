@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/nodedrain"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
 type SelfhostHandlers struct {
@@ -73,6 +74,8 @@ func selfhostError(w http.ResponseWriter, r *http.Request, e error) {
 		status, code, message = 400, "invalid_request", e.Error()
 	case expectedHTTPErrorOnly(e, selfhost.ErrInstallationNotFound):
 		status, code, message = 404, "installation_not_found", "Installation was not found."
+	case expectedHTTPErrorOnly(e, teams.ErrSuspended):
+		status, code, message = 409, "team_suspended", teamSuspendedMessage
 	case expectedHTTPErrorOnly(e, selfhost.ErrUnauthorized):
 		status, code, message = 403, "installation_unauthorized", e.Error()
 	case expectedHTTPErrorOnly(e, selfhost.ErrExpired):
