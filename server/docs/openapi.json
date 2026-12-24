@@ -35355,44 +35355,6 @@
         "description": "Finishes a connection this browser started in the console or approved for pb: the state must match its cookie. An empty code reports that the person declined on GitHub."
       }
     },
-    "/v1/github/config-repositories/provision": {
-      "post": {
-        "summary": "Provision private config repo",
-        "security": [
-          {
-            "cookieSession": []
-          },
-          {
-            "csrfHeader": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Config repo metadata.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SuccessResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "409": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "operationId": "post_v1_github_config_repositories_provision",
-        "description": "On the GitHub account connected first."
-      }
-    },
     "/v1/operations/{operation_id}": {
       "parameters": [
         {

@@ -295,7 +295,6 @@ assignment, approval, and runtime API bodies remain JSON.
 - `POST /v1/github/oauth/start`
 - `POST /v1/github/oauth/callback`
 - `DELETE /v1/github/accounts/{account_id}`
-- `POST /v1/github/config-repositories/provision`
 
 A person connects several GitHub accounts, each known by GitHub's number for it (a login can be renamed). Connecting the
 same account again renews it. A config repository keeps the account it was connected through and is always used with that
