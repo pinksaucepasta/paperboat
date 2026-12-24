@@ -18,10 +18,10 @@ var testMail = config.TransactionalMail{SMTPHost: "smtp.example.test", From: "ma
 func TestRenewalMessageSaysUntilWhenItWorks(t *testing.T) {
 	ends := time.Date(2027, 1, 8, 9, 30, 0, 0, time.UTC)
 	link := "https://console.example.test/network/domains?workspace=personal#domains"
-	before := renewalMessage(testMail, "owner@example.test", "dev.example.com", CertificateFailureMessage("caa_blocked"), link, ends, false, false)
-	mailtest.Check(t, "ending", before, "Open the domain", "dev.example.com", "8 January 2027, 09:30 UTC", "CAA record")
-	after := renewalMessage(testMail, "owner@example.test", "dev.example.com", CertificateFailureMessage(""), link, ends, true, true)
-	mailtest.Check(t, "ended", after, "Open the domain", "It ended on 8 January 2027, 09:30 UTC", "owner or admin of the team")
+	before := renewalMessage(mailtest.Policy, "owner@example.test", "dev.example.com", CertificateFailureMessage("caa_blocked"), link, ends, false, false)
+	mailtest.Check(t, "ending", before, link, "Open the domain", "dev.example.com", "8 January 2027, 09:30 UTC", "CAA record")
+	after := renewalMessage(mailtest.Policy, "owner@example.test", "dev.example.com", CertificateFailureMessage(""), link, ends, true, true)
+	mailtest.Check(t, "ended", after, link, "Open the domain", "It ended on 8 January 2027, 09:30 UTC", "owner or admin of the team")
 }
 
 func TestRenewalFailureIsMailedOncePerCertificateOnPostgres(t *testing.T) {
