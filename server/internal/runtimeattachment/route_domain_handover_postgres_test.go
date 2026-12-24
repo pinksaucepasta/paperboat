@@ -18,6 +18,7 @@ import (
 // another name, the others stay published and the edge still finds the hostname's certificate, through one of them.
 func TestSharedHostnameKeepsItsCertificateWhenItsRouteLeavesOnPostgres(t *testing.T) {
 	f, tunnel, _, repo := engineTunnelOnBothEdges(t)
+	f.controlSession(t)
 	first := "route_" + f.prefix
 	custom := "shared-" + strings.ReplaceAll(f.prefix, "_", "-") + ".example.test"
 	workspace := testutil.VerifiedWorkspaceDomain(t, f.database.SQL(), f.account, "", custom)

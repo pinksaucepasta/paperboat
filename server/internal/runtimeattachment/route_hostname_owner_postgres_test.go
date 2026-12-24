@@ -13,6 +13,7 @@ import (
 // whole snapshot over. A name under the tunnel's own domain is published the moment it is bound to the tunnel.
 func TestStoredRouteIsPublishedOnlyAtItsTunnelsOwnNamesOnPostgres(t *testing.T) {
 	f, tunnel, _, _ := engineTunnelOnBothEdges(t)
+	f.controlSession(t)
 	route := "route_" + f.prefix
 	// published is the names at which the edge would serve the route: in its route snapshot, and in its ingress authority.
 	published := func() (snapshot, ingress string) {
