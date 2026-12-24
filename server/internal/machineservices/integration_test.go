@@ -294,6 +294,13 @@ func TestMachineServicePostgresAuthorityLifecycle(t *testing.T) {
 	if _, e = resolver.ResolveNativePrivate(ctx, request(other, 5432)); e != teams.ErrSSORequired {
 		t.Fatalf("the team's tunnel with the SSO sign-in due: %v", e)
 	}
+	// The sign-in would not open the maker's own private tunnel: it is not the reason.
+	own := "ds-own-" + suffix
+	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,desired_state,access_mode,generation,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,$1,'active','private',1,'endpoint_'||overlay(overlay(gen_random_uuid()::text placing '4' from 15) placing '8' from 20),'https://'||$1||'.example.test',$3,$2)`, own, owner, machine)
+	exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,priority,protocol,match_type,origin_scheme,origin_address,tls_verification,generation,desired_state,created_by_actor_id,updated_by_actor_id) VALUES($1,$1,'db',2,'private_tcp','catch_all','tcp','127.0.0.1:5434','not_applicable',1,'active',$2,$2)`, own, owner)
+	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'tunnel',$2,$3)`, team, own, owner)
+	exec(`INSERT INTO paperboat.team_resource_grants(team_id,account_id,resource_kind,resource_id,permission,generation,active) VALUES($1,$2,'tunnel',$3,'use',1,true)`, team, other, own)
+	denied(other, 5434)
 	denied(other, 5433) // nothing would let them in there: a due sign-in is not the reason, and no way in
 	teamstest.SetMachineAccess(t, store, team, machine, other, "private_access")
 	if _, e = resolver.ResolveNativePrivate(ctx, request(other, 5433)); e != teams.ErrSSORequired {
