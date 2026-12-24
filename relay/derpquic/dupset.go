@@ -3,6 +3,7 @@ package derpquic
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"slices"
 	"time"
 
@@ -149,7 +150,7 @@ func (s *Server) rememberLocked(route key.NodePublic, p *peerConn) {
 	}
 	now := time.Now()
 	recent := slices.DeleteFunc(s.lost[route], func(l lostHolder) bool { return now.Sub(l.at) >= askedLife })
-	s.lost[route] = append(recent[max(0, len(recent)+1-maxRouteConnections):], lostHolder{p.start, now, p.sessions})
+	s.lost[route] = append(recent[max(0, len(recent)+1-maxRouteConnections):], lostHolder{p.start, now, maps.Clone(p.sessions)})
 }
 
 // awaitsLocked reports whether msg, from the peer of route src, is a WireGuard initiation to wait with: the worker that has
@@ -349,18 +350,26 @@ func (s *Server) knowProcessLocked(p *peerConn, msg packet) {
 		return
 	}
 	start := [8]byte(msg.data[len(msg.data)-8:])
-	d := s.dups[routeKey(p.key, p.namespace)]
-	if start == p.start || start == [8]byte{} {
+	route := routeKey(p.key, p.namespace)
+	// A connection already removed can still be read for a moment; it takes no peers.
+	if start == p.start || start == [8]byte{} || !s.registeredLocked(p) {
 		return
 	}
 	p.start = start
-	for _, l := range s.lost[routeKey(p.key, p.namespace)] {
-		for peer, session := range l.sessions {
-			if l.start == start && s.holderLocked(p, peer) == nil {
-				s.takeLocked(p, peer, peerSession{peerStart: session.peerStart})
+	if lost := s.lost[route]; len(lost) > 0 {
+		s.lost[route] = slices.DeleteFunc(lost, func(l lostHolder) bool {
+			if l.start != start {
+				return false
 			}
-		}
+			for peer, session := range l.sessions {
+				if s.holderLocked(p, peer) == nil {
+					s.takeLocked(p, peer, peerSession{peerStart: session.peerStart})
+				}
+			}
+			return true
+		})
 	}
+	d := s.dups[route]
 	if d == nil {
 		return
 	}

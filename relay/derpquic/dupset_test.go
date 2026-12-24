@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/quicend"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=keyed-peer-connection-registry
 	"tailscale.com/types/key"
 )
@@ -424,6 +425,35 @@ func TestAPeerWaitsForItsWorkersNextConnection(t *testing.T) {
 	eventually(t, started(2))
 	send(a, kb, initiation)
 	receive(t, older, ka, initiation)
+}
+
+// Only a registered connection gets a lost one's peers back, and only once: one the relay has already removed can still be
+// read for a moment, and once the worker has left for good its peers' handshakes wait for nobody.
+func TestALostConnectionsPeersGoToTheNextRegisteredOneOnce(t *testing.T) {
+	k, peer, now := key.NewNode().Public(), key.NewNode().Public(), time.Now()
+	initiation := packet{data: append([]byte{1, 0, 0, 0}, make([]byte, 144)...)}
+	claims := packet{data: []byte("meow\x02" + strings.Repeat("\x00", 8) + strings.Repeat("o", 8)), control: true}
+	s := bareServer()
+	p := conns(s, k, 4)
+	other, broken, removed, next := p[0], p[1], p[2], p[3]
+	s.knowProcessLocked(broken, claims)
+	s.takeLocked(broken, peer, peerSession{})
+	s.unregisterLocked(removed)
+	broken.ended.failure.Store(&quicend.Failure{Reason: "broken"})
+	s.unregisterLocked(broken)
+
+	s.knowProcessLocked(removed, claims)
+	if len(removed.sessions) != 0 || !s.awaitsLocked(k, peer, initiation, now) {
+		t.Fatal("a removed connection took the lost one's peers")
+	}
+	s.knowProcessLocked(next, claims)
+	if s.holderLocked(other, peer) != next {
+		t.Fatal("the worker's next connection did not get its peers back")
+	}
+	s.unregisterLocked(next)
+	if s.awaitsLocked(k, peer, initiation, now) {
+		t.Fatal("a handshake waits for a worker that has left")
+	}
 }
 
 // The peer's handshakes stay with the worker of its session, one lost packet included, whichever worker is active. One

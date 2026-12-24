@@ -27,6 +27,7 @@ type ClientConfig struct {
 	Namespace       [32]byte
 	GenerationDisco key.DiscoPublic
 	Connected       func() // when set, called on its own goroutine for every connection made
+	Outdated        func() // when set, called when a peer's grant is newer than this one; it must not block
 }
 type Client struct {
 	config       ClientConfig
@@ -336,6 +337,10 @@ func (c *Client) readControl(cc *clientConn) {
 			case cc.receive <- p:
 			case <-cc.conn.Context().Done():
 				return
+			}
+		case frameOutdated:
+			if c.config.Outdated != nil {
+				c.config.Outdated()
 			}
 		case framePong:
 			if len(b) != 8 {

@@ -21,11 +21,18 @@ const (
 	regionalInboundRefusal = "\x00inbound"
 	// missingGrantSource prefixes a node id for dials that found no current grant for that relay.
 	missingGrantSource = "\x00grant:"
+	// outdatedGrantSource prefixes a node id for that relay's word that a peer's grant is newer than this machine's.
+	outdatedGrantSource = "\x00outdated:"
+	// outdatedQuiet without that word means the last one was settled: the next is another change. While a grant is
+	// outdated the relay repeats it several times a second (derpquic tellOutdatedLocked).
+	outdatedQuiet = 5 * time.Second
 )
 
 type refusalBackoff struct {
 	mu      sync.Mutex
 	sources map[string]refusalWait
+	// outdated is when each relay last said that this machine's grant is outdated.
+	outdated map[string]time.Time
 }
 
 type refusalWait struct {
@@ -73,3 +80,23 @@ func (a *Authority) relayRefused(source string) {
 // relayAdmitted ends source's refusal backoff: that relay delivered a message under this machine's grant (or, for
 // the recovery sweep, a relay prepared).
 func (a *Authority) relayAdmitted(source string) { a.refusals.reset(source) }
+
+// grantOutdated asks for a fresh grant because a peer's grant that a relay refused this machine with is newer: a change
+// nobody announced to this machine, such as a team's saved policy. A renewal that does not settle it is asked for again on
+// the refusal backoff only.
+func (a *Authority) grantOutdated(nodeID string, now time.Time) {
+	a.refusals.mu.Lock()
+	settled := now.Sub(a.refusals.outdated[nodeID]) > outdatedQuiet
+	if a.refusals.outdated == nil || len(a.refusals.outdated) > 2*MaxRegionalCandidates {
+		a.refusals.outdated = make(map[string]time.Time) // bounded: relays long gone are forgotten
+	}
+	a.refusals.outdated[nodeID] = now
+	a.refusals.mu.Unlock()
+	source := outdatedGrantSource + nodeID
+	if settled {
+		a.refusals.reset(source)
+	}
+	if a.refusals.due(source, now) {
+		a.RequestRefresh()
+	}
+}

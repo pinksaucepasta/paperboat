@@ -127,6 +127,8 @@ type peerConn struct {
 	start           [8]byte // the start id of the process it is a connection of, once it sent it (the same)
 	// sessions are the peers that belong to it, by route key (guarded by Server.mu; dupset.go).
 	sessions map[key.NodePublic]peerSession
+	// outdatedAt is when its grant was last compared for tellOutdatedLocked (guarded by Server.mu).
+	outdatedAt time.Time
 }
 
 type pairMemo struct {
@@ -568,11 +570,41 @@ func (s *Server) authorizedLocked(p, q *peerConn, now time.Time) bool {
 	}
 	// Any new, merged or revoked grant changes a signed hash or the connection, so the memo cannot outlive
 	// the authority it was computed from.
-	if p.paired.peer == q && p.paired.mine == p.grant.signedHash && p.paired.theirs == q.grant.signedHash {
-		return p.paired.allowed
+	if p.paired.peer != q || p.paired.mine != p.grant.signedHash || p.paired.theirs != q.grant.signedHash {
+		p.paired = pairMemo{peer: q, mine: p.grant.signedHash, theirs: q.grant.signedHash, allowed: allowedAdmitted(p.grant, q.grant)}
 	}
-	p.paired = pairMemo{peer: q, mine: p.grant.signedHash, theirs: q.grant.signedHash, allowed: allowedAdmitted(p.grant, q.grant)}
+	if !p.paired.allowed {
+		s.tellOutdatedLocked(p, q.grant, now)
+		s.tellOutdatedLocked(q, p.grant, now)
+	}
 	return p.paired.allowed
+}
+
+// outdatedEvery spaces how often a connection's grant is compared for tellOutdatedLocked, whoever sends to it.
+const outdatedEvery = 250 * time.Millisecond
+
+// tellOutdatedLocked tells p that its grant is older than the one of a peer it was just refused with, so it asks for a new
+// one. Nothing else tells it: a team's saved policy moves the generation of every member's rights to the team's machines,
+// and only the machines hear of that. A member's open terminal over a relay hung for 16 to 21 s.
+func (s *Server) tellOutdatedLocked(p *peerConn, peer Grant, now time.Time) {
+	if now.Sub(p.outdatedAt) < outdatedEvery || len(p.control) > 0 {
+		return
+	}
+	p.outdatedAt = now
+	if outdated(p.grant, peer) {
+		p.sendOutdated()
+	}
+}
+
+// sendOutdated never fills p's control queue: a full one would refuse its next ping. The next refused packet tells it then.
+func (p *peerConn) sendOutdated() {
+	if len(p.control) > 0 {
+		return
+	}
+	select {
+	case p.control <- nil:
+	default:
+	}
 }
 
 // sendAuthorized reports whether p may send to the peer with key k now.
@@ -730,9 +762,13 @@ func (s *Server) writePackets(p *peerConn) {
 		select {
 		case <-p.context().Done():
 			return
-		case pong := <-p.control:
+		case pong := <-p.control: // nil from sendOutdated
+			kind := framePong
+			if pong == nil {
+				kind = frameOutdated
+			}
 			p.stream.SetWriteDeadline(time.Now().Add(5 * time.Second))
-			if err := writeFrame(p.stream, framePong, pong); err != nil {
+			if err := writeFrame(p.stream, kind, pong); err != nil {
 				p.fail(err) // recorded before the deferred close can add an error of its own
 				return
 			}
