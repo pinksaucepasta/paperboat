@@ -4,11 +4,12 @@ import { Change, countryName, Metrics, sourceName, Steps, TopList } from "@/comp
 import type { Bar } from "@/components/bar-chart"
 import { ErrorBlock } from "@/components/error-block"
 import { FilterChip } from "@/components/filters"
+import { NotOnThisServer } from "@/components/not-on-this-server"
 import { Page, Panel } from "@/components/page"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
-import { ApiError, useApiQuery, type Data } from "@/lib/api"
+import { useApiQuery, useFeature, type Data } from "@/lib/api"
 import { formatCount } from "@/lib/format"
 import { useTab, useUrlParam } from "@/lib/url-state"
 import { useTimeFormat } from "@/lib/use-time-format"
@@ -32,6 +33,14 @@ export default function AnalyticsPage() {
   const [app, setApp] = useTab(["site", "console"])
   const [asked, setDays] = useUrlParam("days", "30")
   const days = asked in periods ? asked : "30"
+  // The shell draws no page before it knows the operator, so false means the server lacks it.
+  const connected = useFeature("analytics")
+  if (!connected)
+    return (
+      <Page title="Analytics">
+        <NotOnThisServer href="/overview" home="Overview" />
+      </Page>
+    )
   return (
     <Page title="Analytics">
       <div className="flex flex-col gap-6">
@@ -56,7 +65,6 @@ function View({ app, days, period }: { app: "site" | "console"; days: string; pe
   const site = useApiQuery<Site>(["analytics", "site", days], app === "site" ? `/v1/admin/analytics/site?days=${days}` : null, 300_000)
   const product = useApiQuery<Console>(["analytics", "console", days], `/v1/admin/analytics/console?days=${days}`, 300_000)
   const query = app === "site" ? site : product
-  if (query.error instanceof ApiError && query.error.code === "analytics_not_configured") return <p className="py-12 text-center text-sm text-muted-foreground">PostHog isn’t set up on this server.</p>
   if (query.isError && !query.data) return <ErrorBlock what="analytics" error={query.error} retry={() => query.refetch()} />
   const data = query.data
   const failed = Object.keys(data?.errors ?? {})

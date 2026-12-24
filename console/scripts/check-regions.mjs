@@ -66,9 +66,9 @@ const api = createServer(async (request, response) => {
   if (get && path === "me") return ok(response, { id: "usr_1", email: "ana@example.test", display_name: "Ana", status: "active", role: "user", workos_subject: "sub_1" })
   if (get && path === "workspaces") return ok(response, { items: [{ id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } }] })
   if (get && path === "announcements") return ok(response, { banner: null, notices: [], unread: 0 })
-  if (get && path === "client-configuration") return ok(response, { installer_base_url: "https://get.example.test", features: ["billing"] })
-  if (get && path === "relays") return ok(response, { items: [{ id: "fsn1", name: "Falkenstein", status: "ready" }], observed_at: nowIso() })
-  if (get && path === "edges") return ok(response, { items: [{ id: "fsn1", name: "Falkenstein", status: "ready" }, { id: "hel1", name: "Helsinki", status: "ready" }], observed_at: nowIso() })
+  if (get && path === "client-configuration") return ok(response, { installer_base_url: "https://get.example.test", features: state.ownServer ? ["own_accounts"] : ["billing"] })
+  if (get && path === "relays") return ok(response, { items: state.ownServer ? [] : [{ id: "fsn1", name: "Falkenstein", status: "ready" }], observed_at: nowIso() })
+  if (get && path === "edges") return ok(response, { items: state.ownServer ? [] : [{ id: "fsn1", name: "Falkenstein", status: "ready" }, { id: "hel1", name: "Helsinki", status: "ready" }], observed_at: nowIso() })
   if (get && path === "edges/pair")
     return ok(response, state.own ? { kind: "self_hosted", primary: { id: "home-lab", name: "Home lab", status: "ready" } } : { kind: "managed", primary: { id: "fsn1", name: "Falkenstein", status: "ready" }, fallback: { id: "hel1", name: "Helsinki", status: "ready" } })
   if (path.startsWith("selfhost/pools/")) return ok(response, { mode: path.endsWith("tunnel") ? "managed-only" : state.pool, installation_ids: [] })
@@ -192,6 +192,14 @@ try {
   await page.getByText("Run your own nodes in a region you name").waitFor(slow)
   check("empty: a new machine or a code", await page.getByText("Add a node: a new machine, or the code of one that exists.").isVisible())
   await screen("1-no-regions")
+  state.ownServer = true
+  await page.reload()
+  await page.getByText(/Until a node is added, tunnels and terminals in the browser do not work and some computers cannot connect/).waitFor(slow)
+  await screen("1-no-node-at-all")
+  state.ownServer = false
+  await page.reload()
+  await page.getByText("Run your own nodes in a region you name").waitFor(slow)
+  check("empty: the hosted service says nothing about missing nodes", (await page.getByText(/Until a node is added/).count()) === 0)
 
   // 2. New region: the ID is suggested from the name and shown where it will stand.
   await page.getByRole("button", { name: "New region" }).first().click()

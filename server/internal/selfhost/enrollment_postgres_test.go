@@ -119,6 +119,21 @@ func TestPackagedHelperEnrollmentOnPostgres(t *testing.T) {
 		}
 		t.Fatalf("removed claim resumed: %v", err)
 	}
+	// Removing a tunnel node revokes the key that signs its usage reports.
+	for _, i := range installs {
+		if i.Capability != "tunnel" {
+			continue
+		}
+		if i.InstallationID != installs[0].InstallationID {
+			if err = service.RemoveScoped(ctx, account, i.InstallationID, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var active int
+		if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.control_usage_verification_keys WHERE edge_node_id=$1 AND revoked_at IS NULL`, i.NodeID).Scan(&active); err != nil || active != 0 {
+			t.Fatalf("removed node keeps %d usage keys: %v", active, err)
+		}
+	}
 	// An operator's claim of a pbh install is Paperboat's own node: global, in the operator region named at install
 	// (created on first use), and so one of the managed nodes the serving set, wildcard DNS and drains read.
 	region := "gr" + strings.ToLower(randomIdentity()[:8])

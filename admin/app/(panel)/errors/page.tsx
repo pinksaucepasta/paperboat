@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation"
 import { ErrorsList } from "@/components/customers/errors"
 import { DataTable, Name } from "@/components/data-table"
 import { ListToolbar } from "@/components/list-toolbar"
+import { NotOnThisServer } from "@/components/not-on-this-server"
 import { errorHref } from "@/components/links"
 import { Page, Tabbed } from "@/components/page"
 import { Time } from "@/components/time"
@@ -26,6 +27,13 @@ export default function ErrorsPage() {
     else setTyped(text)
   }
   const list = asked && !request ? <p className="py-12 text-center text-sm text-muted-foreground">Not a reference. It starts with support_ or request_ and is best pasted whole.</p> : <ErrorsList q={request} />
+  // Without a tracker only a request's errors are listed: an error's own page links here with its request id.
+  if (!tracker && !asked)
+    return (
+      <Page title="Errors">
+        <NotOnThisServer href="/overview" home="Overview" />
+      </Page>
+    )
   return (
     <Page title="Errors">
       <ListToolbar search={{ value: typed, onChange: search, placeholder: "Paste a reference (support_…, request_…)" }} />

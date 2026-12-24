@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 	"github.com/pinksaucepasta/paperboat/shared/smtpmail"
@@ -86,7 +87,7 @@ func TestAReportIsSignedAndHoldsCertificatesAndBackups(t *testing.T) {
 	if len(got.Certificates) != 2 || got.Certificates[0].Name != "get.example.test" || !got.Certificates[1].ExpiresAt.Equal(soon.Add(48*time.Hour)) {
 		t.Fatalf("certificates %+v", got.Certificates)
 	}
-	if got.Backup == nil || got.Backup.Problems["backup_fresh"] != "no backup" || got.Version != "2026.12.30" || got.Storage == nil || got.Storage.UsedBytes != 8 || got.Storage.Bytes != 10 {
+	if got.Backup == nil || got.Backup.Problems["backup_fresh"] != "no backup" || got.Version != "2026.12.30" || got.Storage == nil || got.Storage.UsedBytes != 8 || got.Storage.Bytes != 10 || got.StorageFolder != containers.StorageFolder(dir) {
 		t.Fatalf("report %+v", got)
 	}
 	if missing, err := backup(filepath.Join(dir, "none.json")); missing != nil || err != nil {

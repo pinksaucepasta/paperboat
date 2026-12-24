@@ -125,6 +125,7 @@ function EventDialog({ event: e, close }: { event: AuditEvent; close: () => void
             Boolean(e.machine) && ["Machine", e.machine && <RecordLink href={machineHref(e.machine.id)}>{e.machine.name}</RecordLink>],
             Boolean(e.ip) && ["IP address", e.ip],
             Boolean(e.user_agent) && ["Browser", e.user_agent],
+            Boolean(e.request_id) && ["Request ID", e.request_id],
           ]}
         />
         {(e.changes ?? []).length > 0 && (

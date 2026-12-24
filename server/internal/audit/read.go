@@ -3,6 +3,7 @@ package audit
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -25,6 +26,7 @@ type Read struct {
 	OldestFirst bool
 
 	workspace *string
+	request   string   // the request that wrote the events
 	where     []string // for the rows, with the args
 	args      []any
 	match     []func(*Head) bool // the same conditions for the unpacked events
@@ -68,6 +70,22 @@ func (r *Read) Filter(sql string, arg any, match func(*Head) bool, terms ...int3
 	if len(terms) > 0 {
 		r.terms = append(r.terms, terms)
 	}
+}
+
+// OfRequest limits r to the events one request wrote.
+// shortcut: the id is not in a chunk's head, so every chunk in range is opened; name it in terms if the search gets slow.
+func (r *Read) OfRequest(id string) {
+	r.request = id
+	r.where = append(r.where, `coalesce(metadata->>'request_id',request_id)=`+r.arg(id))
+}
+
+// requestOf is the request that wrote the event, as the log shows it.
+func requestOf(r Row) string {
+	var meta struct {
+		RequestID string `json:"request_id"`
+	}
+	_ = json.Unmarshal([]byte(r.Metadata), &meta)
+	return cmp.Or(meta.RequestID, r.RequestID)
 }
 
 func (r *Read) arg(v any) string {
@@ -125,7 +143,7 @@ type chunk struct {
 // chunks visits, in r's order, the chunks that can hold a selected event, until visit returns false. Chunks of one
 // workspace hardly overlap, those of different workspaces do.
 func (r Read) chunks(ctx context.Context, tx *db.Tx, counting bool, visit func(chunk) (bool, error)) error {
-	whole := []string{strconv.FormatBool(counting && len(r.match) == 0)}
+	whole := []string{strconv.FormatBool(counting && len(r.match) == 0 && r.request == "")}
 	r.where, r.args = nil, nil // of the rows; from here on of the chunks
 	if r.workspace != nil {
 		r.where = append(r.where, `workspace_id=`+r.arg(*r.workspace))
@@ -205,6 +223,9 @@ func (r *Read) unpack(c chunk) ([]Row, error) {
 	}
 	for i := range events {
 		forget(&events[i])
+	}
+	if r.request != "" {
+		events = slices.DeleteFunc(events, func(e Row) bool { return requestOf(e) != r.request })
 	}
 	return events, nil
 }

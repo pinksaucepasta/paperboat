@@ -409,6 +409,20 @@ function read(w: World, url: URL, session: string): unknown {
       return paged("reports", w.reports.filter((r) => matches(q("hostname"), r.hostname) && (!q("status") || r.status === q("status")) && (!q("reason") || r.reason === q("reason"))), url, (r) => r.id, "cursor")
     case "blocks":
       return paged("blocks", w.blocks.filter((b) => matches(q("q"), b.value) && b.running === (q("state") !== "ended")), url, (b) => b.id)
+    case "infrastructure":
+      return {
+        observed_at: ago(0), today: ago(0).slice(0, 10), month_start: ago(0).slice(0, 8) + "01", total: w.nodes.length,
+        summary: { edges: 0, relays: 0, servers: 0, attention: 1, throttled_workspaces: 3 },
+        thresholds: { monthly_traffic_bytes: 20e12, traffic_warn_fraction: 0.8, edge_cpu_warn_percent: 50, relay_rss_warn_bytes: 2 ** 30, cpu_sustained_seconds: 300 },
+        items: w.nodes.map((n) => ({
+          id: n.id, kind: n.roles.includes("relay") ? "relay" : "edge", cpu_percent: 9, cpu_sustained_percent: n.id === "edge_2" ? 63 : 8, rss_bytes: 214e6, connections: n.carriers, bytes_today: 4.1e9, bytes_month: n.id === "relay_2" ? 21.4e12 : n.bytes_month,
+          warnings:
+            n.id === "edge_2" ? [{ code: "edge_cpu_high", severity: "warning", message: "Sustained CPU is 63% (warning at 50%)." }]
+            : n.id === "relay_2" ? [{ code: "traffic_allowance_exceeded", severity: "critical", message: "This month's traffic 21.4 TB is past the 20.0 TB allowance." }]
+            : n.id === "edge_3" ? [{ code: "heartbeat_stale", severity: "critical", message: "No heartbeat for 12 minutes." }]
+            : [],
+        })),
+      } satisfies S["OperatorCapacityPage"]
     case "regions":
       return paged("items", w.regions, url, (r) => r.id)
     case "nodes":
@@ -466,7 +480,7 @@ function read(w: World, url: URL, session: string): unknown {
       } satisfies S["OperatorAnalyticsConsole"]
     }
     case "audit":
-      return paged("events", w.events.filter((e) => matches(q("about"), e.target.name ?? "", e.target.id) && matches(q("actor"), e.actor.email ?? "") && (!q("result") || e.result === q("result")) && (!q("action") || q("action")!.split(",").some((a) => e.action.startsWith(a)))), url, (e) => e.id)
+      return paged("events", w.events.filter((e) => matches(q("about"), e.target.name ?? "", e.target.id, e.action, e.request_id ?? "") && matches(q("actor"), e.actor.email ?? "") && (!q("result") || e.result === q("result")) && (!q("action") || q("action")!.split(",").some((a) => e.action.startsWith(a)))), url, (e) => e.id)
     case "operators":
       if (sub === "sessions") return paged("sessions", [{ id: "a".repeat(64), created_at: ago(3 * hour), expires_at: new Date(Date.now() + 5 * hour).toISOString(), mfa_pending: false }, { id: "b".repeat(64), created_at: ago(6 * hour), expires_at: new Date(Date.now() + 2 * hour).toISOString(), mfa_pending: false }] satisfies S["OperatorSession"][], url, (s) => s.id)
       return paged("operators", w.operators, url, (o) => o.id)
@@ -721,7 +735,7 @@ export function startFixture(port: number) {
       const own = session.endsWith("-selfhost")
       if (url.pathname.startsWith("/v1/auth/")) return own && url.pathname in selfhostReads ? answer(selfhostReads[url.pathname]) : refused(404, "not_on_this_server", "This server does not have this.")
       if (!me) return refused(401, "unauthenticated", "Sign in required.")
-      if (url.pathname === "/v1/operator/me") return send(200, { data: { ...me, features: own ? selfhostFeatures : world(session).size === "none" ? [] : ["billing", "status_page", "releases", "error_tracker", "analytics"], mfa: pending.get(session) ?? "verified" } })
+      if (url.pathname === "/v1/operator/me") return send(200, { data: { ...me, features: own ? selfhostFeatures : world(session).size === "none" ? ["error_tracker"] : ["billing", "status_page", "releases", "error_tracker", "analytics"], mfa: pending.get(session) ?? "verified" } })
       if (url.pathname.startsWith("/v1/operator/")) {
         if (req.headers["x-csrf-token"] !== "csrf-fixture") return refused(403, "forbidden", "Operator session or CSRF token is invalid.")
         const step = url.pathname.replace("/v1/operator/", "")

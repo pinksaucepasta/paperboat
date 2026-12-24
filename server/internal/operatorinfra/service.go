@@ -304,6 +304,10 @@ func (s *Service) MutateNode(ctx context.Context, actor, key string, in NodeMuta
 				err = nodedrain.Resume(ctx, tx, in.NodeID)
 			default:
 				_, err = tx.Exec(ctx, `UPDATE control_tunnel_nodes SET state='retired',ready=false,drain_deadline=NULL,version=version+1,updated_at=now() WHERE id=$1`, in.NodeID)
+				if err == nil {
+					// A removed node's usage reports are no longer taken.
+					_, err = tx.Exec(ctx, `UPDATE control_usage_verification_keys SET revoked_at=coalesce(revoked_at,now()) WHERE edge_node_id=$1`, in.NodeID)
+				}
 			}
 			if errors.Is(err, nodedrain.ErrNotFound) || errors.Is(err, nodedrain.ErrRetired) {
 				return ErrConflict
