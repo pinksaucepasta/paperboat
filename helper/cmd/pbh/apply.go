@@ -106,14 +106,7 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 	}
 	if installArgs(*dir)[0] == "install" { // no parts are named: a node that was added with an install command has none
 		if _, err := selfhost.ReadConfig(*dir); err == nil {
-			if *check {
-				if _, err := (sentryChange{}).fromSettings(); err != nil {
-					return err
-				}
-				fmt.Fprintln(out, "The settings are good.")
-				return nil
-			}
-			return install(ctx, []string{"--state-dir", *dir, "--relay-image", node.Relay, "--edge-image", node.Edge, fmt.Sprintf("--no-service=%t", *noService)}, out)
+			return applyNode(ctx, fs, *dir, file, node, *check, *noService, out)
 		}
 	}
 	here, err := partsHere(file)
@@ -321,6 +314,30 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		}
 		return nil
 	})
+}
+
+// applyNode is pbh apply on a node that was added with an install command: pbh install takes the settings file over there.
+func applyNode(ctx context.Context, fs *flag.FlagSet, dir string, file *settings.File, images containers.Images, check, noService bool, out io.Writer) error {
+	var foreign []string
+	fs.Visit(func(f *flag.Flag) {
+		if !slices.Contains([]string{"check", "state-dir", "no-service", "unattended", "relay-image", "edge-image"}, f.Name) {
+			foreign = append(foreign, "--"+f.Name)
+		}
+	})
+	if len(foreign) > 0 {
+		return usage("this machine runs a node and no server; leave out " + strings.Join(foreign, ", "))
+	}
+	if err := checkProxy(ctx, file, out); err != nil {
+		return err
+	}
+	if check {
+		if _, err := (sentryChange{}).fromSettings(); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "The settings are good.")
+		return nil
+	}
+	return install(ctx, []string{"--state-dir", dir, "--relay-image", images.Relay, "--edge-image", images.Edge, fmt.Sprintf("--no-service=%t", noService)}, out)
 }
 
 // consoleKey is what the server gets for the console and the admin panel, here or on another machine: the key it trusts for the visitors'

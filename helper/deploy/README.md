@@ -147,14 +147,15 @@ says `PAPERBOAT_TELEMETRY=off` or names `PAPERBOAT_SENTRY_DSN` (`pbh` reads no s
 containers get `PAPERBOAT_SENTRY_ENABLED=false`, because their images carry our DSN; they
 report when the installation holds an owner-only (mode 0600, at most 4 KiB) file
 `/var/lib/paperboat-selfhost/sentry-dsn` with the DSN. `pbh apply`, `pbh install` and updates write `PAPERBOAT_SENTRY_DSN` of the
-settings file there; on a node without one, what `pbh install --sentry-dsn` or a deploy left there stays. When it starts a container `pbh` passes
+settings file there. Without that line `pbh apply` takes the file away, except on a node that was added with an install command: there
+what `pbh install --sentry-dsn` or a deploy stored stays. When it starts a container `pbh` passes
 `PAPERBOAT_SENTRY_ENABLED=true` and `PAPERBOAT_SENTRY_DSN_FILE=<that path>` (the path, never the
 DSN, so it is not in the process list or `docker inspect`). The release is the image's own
 (`paperboat-relay:<version>` / `paperboat-edge:<version>`, baked in by the image build). On a Paperboat-managed
 (`global`) node with that file `pbh` also passes `PAPERBOAT_REPORTING_REQUIRED=1`: when the DSN is not usable the container serves as before
 but its private `/readyz` reports `reporting_unconfigured` (`deploy/README.md`). Self-hosted nodes never get it;
 `PAPERBOAT_REPORTING_REQUIRED=0` in the settings file turns it off for a global node. Another DSN
-replaces the running containers with the next `pbh apply`, `pbh install` or service restart. Runtime
+replaces the running containers with the next `pbh apply` or `pbh install`. Runtime
 reporting excludes
 private traffic, credential values, headers, URLs, raw errors, locals, and command
 arguments; public browser traffic still has the edge trust boundary described above.

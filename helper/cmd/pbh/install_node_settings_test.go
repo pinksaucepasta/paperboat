@@ -55,6 +55,13 @@ func TestANodeReportsToTheTrackerOfTheSettingsFile(t *testing.T) {
 			t.Errorf("a flag against the file: %v", err)
 		}
 	}
+	if err := pbh("apply", "--server-image", "example.test/server:1"+testDigest, "--tls=internal"); err == nil || !strings.Contains(err.Error(), "leave out --server-image, --tls") {
+		t.Errorf("flags of a server: %v", err)
+	}
+	useSettings(t, "PAPERBOAT_HTTPS_PROXY=nonsense\n")
+	if err := pbh("apply", "--check"); err == nil || !strings.Contains(err.Error(), "PAPERBOAT_HTTPS_PROXY") {
+		t.Errorf("a proxy nobody can use: %v", err)
+	}
 	useSettings(t, "PAPERBOAT_SENTRY_DSN_FILE=/nonexistent/dsn\n")
 	for _, command := range [][]string{{"apply", "--check"}, {"apply"}, {"install"}} {
 		if err := pbh(command[0], command[1:]...); err == nil || !strings.Contains(err.Error(), "PAPERBOAT_SENTRY_DSN_FILE") {
