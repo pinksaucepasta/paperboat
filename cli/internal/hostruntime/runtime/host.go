@@ -506,8 +506,8 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 			return header.OperationID, nil
 		}
 		if dispatchConfig.SSHTarget == nil && dependencies.ManagedSSH != nil {
-			dispatchConfig.SSHTarget = func(context.Context) (managedssh.HostTarget, error) {
-				target, ok := dependencies.ManagedSSH.Target()
+			dispatchConfig.SSHTarget = func(ctx context.Context) (managedssh.HostTarget, error) {
+				target, ok := dependencies.ManagedSSH.AwaitTarget(ctx)
 				if !ok {
 					return target, managedssh.ErrSSHHostStale
 				}
