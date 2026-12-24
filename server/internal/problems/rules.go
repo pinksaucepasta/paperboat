@@ -33,7 +33,7 @@ type Rule struct {
 	After time.Duration
 }
 
-// Rules is the one table of alerts. The last ones are a server's own and have no twin in the status Worker.
+// Rules is the one table of alerts. The last four are a server's own and have no twin in the status Worker.
 var Rules = map[string]Rule{
 	"region_down":        {Now, 0},
 	"machine_down":       {Now, 0},
@@ -54,7 +54,6 @@ var Rules = map[string]Rule{
 	"certificate_expired":  {Now, 0},
 	"storage_down":         {Now, 3 * time.Minute},
 	"storage_high":         {Today, 3 * time.Minute},
-	"reports_refused":      {Later, 0},
 }
 
 // Percent full, and the points it must fall below its line before the problem is over.

@@ -2,6 +2,7 @@
 package ownstorage
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -18,21 +19,20 @@ func Client(endpoint, internalAddress string, timeout time.Duration) *http.Clien
 	if internalAddress == "" || err != nil || public.Host == "" {
 		return client
 	}
-	direct := http.DefaultTransport.(*http.Transport).Clone()
-	direct.Proxy = nil // a proxy would carry plain HTTP off this machine's network
-	client.Transport = &internal{public: public.Host, address: internalAddress, direct: direct, other: http.DefaultTransport}
+	// No proxy: it would carry plain HTTP off this machine's network.
+	client.Transport = &internal{public: public.Host, address: internalAddress, direct: &http.Transport{MaxIdleConnsPerHost: 8, IdleConnTimeout: time.Minute}}
 	return client
 }
 
 type internal struct {
 	public, address string
-	direct, other   http.RoundTripper
+	direct          http.RoundTripper
 }
 
 func (t *internal) RoundTrip(r *http.Request) (*http.Response, error) {
 	// The endpoint's own host, or a bucket under it (virtual-hosted style).
 	if r.URL.Host != t.public && !strings.HasSuffix(r.URL.Host, "."+t.public) {
-		return t.other.RoundTrip(r)
+		return nil, fmt.Errorf("%s is not the server's own storage", r.URL.Host)
 	}
 	out := r.Clone(r.Context())
 	if out.Host == "" {
