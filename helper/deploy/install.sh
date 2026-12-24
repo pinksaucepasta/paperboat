@@ -11,7 +11,7 @@
 #   curl -fsSL <installer address>/selfhost | PAPERBOAT_JOIN=<token> sh -s -- --api <server>  (the console's Add server gives this line)
 #   curl -fsSL <installer address>/selfhost | sh -s -- --relay|--edge|--both [pbh install options]  (nodes Paperboat runs)
 #   curl -fsSL <installer address>/selfhost | sh      (a new machine, or one whose setup was not finished: asks what to set up;
-#                                                      an existing installation is upgraded)
+#                                                      an existing relay or edge is upgraded)
 #
 # Environment (all optional):
 #   PB_VERSION  install this self-host version (like 2026.11.18.1) instead of the newest
@@ -72,14 +72,17 @@ check_arguments() {
   [ "$components" -le 1 ] || usage_error "Choose only one of --relay, --edge and --both."
 }
 
-# The line alone: pbh asks what this machine becomes, or goes on with a setup that was not finished. An existing installation keeps
-# what it has. The settings file tells a Paperboat of one's own from a relay or edge.
+# The line alone: pbh asks what this machine becomes, or goes on with a setup that was not finished. A relay or edge is
+# upgraded as before; a Paperboat of one's own, which has the settings file, is left to pbh update.
 choose_setup() {
   setup=false unit_there=false
   [ "$#" -eq 0 ] && [ -z "$join" ] || return 0
   ! systemctl cat paperboat-selfhost.service >/dev/null 2>&1 || unit_there=true
   if $elevate test -f "$settings"; then
-    [ "$unit_there" = false ] || { ! $elevate test -f "$state/server.json" && ! $elevate test -f "$state/machine.json"; } || return 0
+    if [ "$unit_there" = true ] && { $elevate test -f "$state/server.json" || $elevate test -f "$state/machine.json"; }; then
+      say "This machine already runs your Paperboat; nothing was changed. To install the newest version run: sudo pbh update"
+      exit 2
+    fi
   elif [ "$unit_there" = true ]; then
     return 0
   elif $elevate test -f "$state/selfhost.json"; then

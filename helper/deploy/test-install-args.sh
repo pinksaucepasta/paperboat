@@ -10,6 +10,7 @@ installer=$here/install.sh
 # systemctl stub: the unit is absent (fresh host) unless $installed is set.
 for tool in tar sha256sum install timeout sudo; do printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/$tool"; done
 printf '#!/bin/sh\n[ -n "$installed" ]\n' > "$tmp/bin/systemctl"
+printf '#!/bin/sh\n[ "$1" != test ]\n' > "$tmp/bin/sudo" # none of the files the installer looks for is there
 printf '#!/bin/sh\necho "STUB curl" >&2\nexit 77\n' > "$tmp/bin/curl"
 chmod +x "$tmp"/bin/*
 run() { PATH="$tmp/bin:$PATH" setsid sh "$installer" "$@" < /dev/null 2>&1; } # setsid: no controlling terminal
@@ -59,16 +60,17 @@ terminal() { python3 -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode
 case=0
 while read -r installed kept want; do
   case=$((case + 1)); export installed=${installed#no} kept
-  out=$(alone terminal) || [ "$want" = refused ] || fail "the line alone, case $case: $out"
-  [ "$want" != refused ] || { grep -q 'was uninstalled' <<< "$out" || fail "case $case: $out"; want=; }
+  out=$(alone terminal) || [[ $want == refused:* ]] || fail "the line alone, case $case: $out"
+  [[ $want != refused:* ]] || { grep -q "${want#*:}" <<< "$out" && [ ! -s "$alone_log" ] || fail "case $case: $out"; want=; }
   [ "$(ran)" = "${want:+pbh $want }" ] || fail "the line alone, case $case, ran '$(ran)', not '$want': $out"
 done <<'CASES'
 no - setup
 no paperboat.env setup
 yes paperboat.env setup
-yes paperboat.env,server.json install
+yes paperboat.env,server.json refused:sudo pbh update
+yes paperboat.env,machine.json refused:sudo pbh update
 yes selfhost.json install
-no selfhost.json refused
+no selfhost.json refused:was uninstalled
 CASES
 export installed='' kept=''
 out=$(alone setsid) || fail "without a terminal: $out"

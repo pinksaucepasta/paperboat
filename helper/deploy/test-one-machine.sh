@@ -171,6 +171,12 @@ before=$(docker ps -qf name=server-)
 pbh apply
 [ "$(docker ps -qf name=server-)" = "$before" ] || fail "an apply without a change replaced the server"
 
+step "the install line leaves a Paperboat that runs alone"
+began=$(systemctl show -p ActiveEnterTimestampMonotonic paperboat-selfhost)
+if sh -c "$line" >"$work/line" 2>&1; then fail "the install line went on: $(cat "$work/line")"; fi
+grep -q "sudo pbh update" "$work/line" || fail "it does not name the command for a newer version: $(cat "$work/line")"
+[ "$(systemctl show -p ActiveEnterTimestampMonotonic paperboat-selfhost)" = "$began" ] || fail "the install line restarted the service"
+
 step "a changed setting rolls out beside the serving server"
 echo "PAPERBOAT_MAIL_SITE_URL=https://site.example.test" | sudo tee -a "$settings" >/dev/null
 pbh apply --force --server-image "$image:2"
