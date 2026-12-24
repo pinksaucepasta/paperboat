@@ -432,7 +432,8 @@ for (const { name: view, ...device } of views)
         list.getByRole("button", { name: "Save", exact: true }).click(),
       ])
       pass(`${at}: the list is saved for the tunnel`, listSaved.postDataJSON().allowed_emails.join() === "ana@example.test")
-      await list.getByRole("button", { name: "Save", exact: true }).waitFor({ state: "detached" })
+      // "Saving…" is the same button: wait for it too, the page has the saved list only after it.
+      await list.getByRole("button", { name: /^(Save|Saving…)$/ }).waitFor({ state: "detached" })
       await access.click()
       await page.getByRole("menuitemradio", { name: /^Only me/ }).click()
       const [ended] = await Promise.all([saved(), page.getByRole("alertdialog").getByRole("button", { name: "Only me" }).click()])
