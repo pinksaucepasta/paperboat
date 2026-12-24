@@ -300,14 +300,17 @@ func inspectContainer(ctx context.Context, name string) (containerInfo, bool, er
 	// absent container and silently replace its ownership.
 	list, err := docker(ctx, "container", "ls", "-a", "--filter", "name=^/"+name+"$", "--format", "{{.Names}}")
 	if err != nil {
-		return info, false, errors.New("inspect Docker container inventory failed")
+		return info, false, fmt.Errorf("inspect Docker container inventory failed: %w", err)
 	}
 	if strings.TrimSpace(string(list)) == "" {
 		return info, false, nil
 	}
 	b, err := docker(ctx, "inspect", "--format", `{"owner":{{json (index .Config.Labels "`+ownerLabel+`")}},"running":{{json .State.Running}},"image_id":{{json .Image}},"image":{{json .Config.Image}},"spec":{{json (index .Config.Labels "`+specLabel+`")}}}`, name)
-	if err != nil || json.Unmarshal(b, &info) != nil {
-		return info, false, errors.New("inspect runtime container ownership failed")
+	if err == nil {
+		err = json.Unmarshal(b, &info)
+	}
+	if err != nil {
+		return info, false, fmt.Errorf("inspect runtime container ownership failed: %w", err)
 	}
 	return info, true, nil
 }
@@ -347,10 +350,17 @@ func docker(ctx context.Context, args ...string) ([]byte, error) {
 
 func dockerWithDeadline(ctx context.Context, args ...string) ([]byte, error) {
 	var out cappedOutput
+	said := &lineTail{}
 	cmd := exec.CommandContext(ctx, "docker", args...)
-	cmd.Stdout, cmd.Stderr = &out, io.Discard
+	cmd.Stdout, cmd.Stderr = &out, said
 	cmd.WaitDelay = 2 * time.Second
 	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("docker %s was cut off: %w (%w)", args[0], ctx.Err(), err)
+		}
+		if line := said.lastLine(); line != "" {
+			return nil, fmt.Errorf("%w: %s", err, line)
+		}
 		return nil, err
 	}
 	if out.overflow {
