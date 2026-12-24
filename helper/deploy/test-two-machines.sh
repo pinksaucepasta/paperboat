@@ -79,13 +79,22 @@ line() { # what the admin panel's line does on the machine
   there "$lib/pbh" install --api "https://api.$domain" --join-file /root/join --control-ca /root/ca.crt --endpoint-host "$(address machine-b)"
 }
 
+# Every part runs, also after one that failed, so one run shows all that is wrong.
+failed=""
+part() { local rc; set +e; (set -e; "$1"); rc=$?; set -e; [ $rc = 0 ] || failed+=" $1"; }
+browser() { curl -fsS --max-time 30 --cacert "$work/page-ca.crt" --resolve "app.$domain:443:$(address machine-b)" -b "$work/cookies" -c "$work/cookies" -H "Origin: https://app.$domain" -H 'Content-Type: application/json' "$@"; }
+
+refused() {
 step "a page that never gets ready leaves the name where it is"
 there systemd-run --quiet --unit=taken socat TCP-LISTEN:443,fork,reuseaddr /dev/null
 if line >"$work/line" 2>&1; then fail "it went on without port 443: $(cat "$work/line")"; fi
 grep -q "port 443 is taken by socat" "$work/line" || fail "it does not name the port: $(cat "$work/line")"
 [ "$(named)" = "$(hostname)" ] || fail "the console's name is with '$(named)'"
-there systemctl stop taken
+}
+part refused
+there systemctl stop taken || true
 
+alone() {
 step "the console alone on the second machine"
 there "$lib/pbh" apply
 [ "$(named)" = machine-b ] || fail "the console's name is with '$(named)'"
@@ -95,10 +104,12 @@ there test ! -e "$state/server.json" || fail "the second machine has a server's 
 [ "$(there stat -c %a "$state/server/console.env")" = 600 ] || fail "others can read the key"
 there "$lib/pbh" doctor
 there "$lib/pbh" logs console >/dev/null
+}
+part alone
 
+signs_in() {
 step "a person opens it and signs in"
-there cat "$state/server/internal-ca.crt" >"$work/page-ca.crt" 2>/dev/null || there docker exec "$(there docker ps -qf name=proxy)" cat /data/caddy/pki/authorities/local/root.crt >"$work/page-ca.crt"
-browser() { curl -fsS --max-time 30 --cacert "$work/page-ca.crt" --resolve "app.$domain:443:$(address machine-b)" -b "$work/cookies" -c "$work/cookies" -H "Origin: https://app.$domain" -H 'Content-Type: application/json' "$@"; }
+there cat "$state/server/internal-ca.crt" >"$work/page-ca.crt"
 sudo "$lib/pbh" admin link >"$work/admin-link"
 token=$(grep -o 'https://[^ ]*' "$work/admin-link" | head -n1 | sed 's/.*[=#]//')
 curl -fsS --cacert "$work/ca.crt" --resolve "api.$domain:443:127.0.0.1" -H "Origin: https://admin.$domain" -H 'Content-Type: application/json' \
@@ -112,21 +123,35 @@ s=sys.stdin.read().strip(); m=hmac.new(base64.b32decode(s+"="*(-len(s)%8)),struc
 o=m[-1]&15; print("%06d"%((struct.unpack(">I",m[o:o+4])[0]&0x7fffffff)%10**6))' <"$work/secret")
 browser -d "{\"code\":\"$code\"}" "https://app.$domain/api/v1/auth/second-factor/setup/confirm" >"$work/confirmed" || fail "nobody is signed in"
 browser "https://app.$domain/api/v1/me" >"$work/me" && grep -q ops@example.test "$work/me" || fail "the console does not know who signed in"
+}
+part signs_in
 
+leaves() {
 step "the console leaves the server's machine"
 sudo sed -i 's/^PAPERBOAT_PARTS=.*/PAPERBOAT_PARTS=server/' "$settings"
 sudo "$lib/pbh" apply
 [ -z "$(docker ps -qf name=console-)" ] || fail "the console still runs here"
 [ "$(named)" = machine-b ] || fail "the console's name is with '$(named)'"
+}
+part leaves
 
+back() {
 step "and comes back"
 sudo sed -i 's/^PAPERBOAT_PARTS=.*/PAPERBOAT_PARTS=server,console/' "$settings"
 sudo "$lib/pbh" apply
 [ "$(named)" = "$(hostname)" ] || fail "the console's name is with '$(named)'"
+opens "$work/ca.crt" 127.0.0.1 || fail "the console does not open here again"
+}
+part back
 
+uninstalled() {
 step "uninstall leaves nothing on the second machine"
 there "$lib/pbh" uninstall --remove-data --yes >"$work/gone" && grep -q "Main servers" "$work/gone" || fail "it does not say where to remove the machine"
 [ -z "$(there docker ps -aq)$(there docker volume ls -q)" ] || fail "containers or volumes are still there"
 there test ! -e "$state" || fail "$state is still there"
+}
+part uninstalled
+
 sudo "$lib/pbh" uninstall --remove-data --yes
+[ -z "$failed" ] || { echo "FAIL: parts that failed:$failed" >&2; exit 1; }
 echo "two machines: PASS"
