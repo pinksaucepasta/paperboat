@@ -132,7 +132,7 @@ export function Allowances({ entitlements, plan }: { entitlements?: Entitlements
           { header: "What", cell: (r) => <Name title={[r.what, r.amount].filter(Boolean).join(", ")} /> },
           { header: "Why", className: "hidden w-1/4 lg:table-cell", cell: (r) => r.why },
           { header: "By", className: "hidden w-1/4 md:table-cell", cell: (r) => r.by || "See History" },
-          { header: "Until", className: "w-28 sm:w-36", cell: (r) => (r.until ? <Time iso={r.until} day /> : "Taken back") },
+          { header: "Until", className: "w-36", cell: (r) => (r.until ? <Time iso={r.until} day /> : "Taken back") },
         ]}
         actions={(r) => [
           {

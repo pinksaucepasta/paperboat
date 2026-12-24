@@ -44,7 +44,7 @@ export function MachinesList({ filters, owned, empty = "No machines." }: { filte
         { header: "System", className: "hidden w-52 md:table-cell", cell: systemOf },
         {
           header: "Version",
-          className: "hidden w-48 lg:table-cell",
+          className: "hidden w-56 lg:table-cell",
           cell: (m) => (
             <>
               <span className="tabular-nums">{m.version || "Unknown"}</span>

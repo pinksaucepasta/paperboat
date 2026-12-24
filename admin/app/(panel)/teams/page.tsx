@@ -64,7 +64,7 @@ export default function TeamsPage() {
                   href={teamHref(t.id)}
                   title={teamName(t)}
                   wrong={t.suspended ? "down" : undefined}
-                  mark={t.suspended && <span className="trim-cap text-xs text-destructive">{t.banned_at ? "Banned" : "Paused"}</span>}
+                  mark={t.suspended && <span className="trim-cap text-xs text-destructive max-sm:hidden">{t.banned_at ? "Banned" : "Paused"}</span>}
                 />
               ),
             },

@@ -77,7 +77,7 @@ export default function RegionPage() {
                       return <Name title={s.name} wrong={wrong} onOpen={s.server ? () => setOpen(s.server!.server_id) : undefined} />
                     },
                   },
-                  { header: "Where", className: "hidden w-64 xl:table-cell", cell: (s) => [s.city, s.name === s.host ? "" : s.host].filter(Boolean).join(", ") },
+                  { header: "Where", className: "hidden w-48 2xl:table-cell", cell: (s) => [s.city, s.name === s.host ? "" : s.host].filter(Boolean).join(", ") },
                   {
                     header: "State",
                     className: "w-40",

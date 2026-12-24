@@ -84,7 +84,7 @@ export function AuditList({ filters, empty = "Nothing yet." }: { filters: Record
             ),
           },
           { header: "Who", className: "hidden w-1/4 sm:table-cell", cell: actorName },
-          { header: "When", className: "w-28 sm:w-36", cell: (e) => <Time iso={e.occurred_at} relative /> },
+          { header: "When", className: "w-36", cell: (e) => <Time iso={e.occurred_at} relative /> },
         ]}
       />
       {open && <EventDialog event={open} close={() => setOpen(undefined)} />}
