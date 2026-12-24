@@ -238,8 +238,8 @@ func resolveSSHRequestedUser(targetUser, flagUser string) (string, error) {
 	return targetUser, nil
 }
 
-func openSSHArguments(destination managedssh.Destination, passthrough []string, includePassthrough bool) []string {
-	arguments := openSSHSecurityArguments(destination)
+func openSSHArguments(destination managedssh.Destination, identity, passthrough []string, includePassthrough bool) []string {
+	arguments := append(openSSHSecurityArguments(destination), identity...)
 	if destination.Port != 22 {
 		arguments = append(arguments, "-p", strconv.Itoa(int(destination.Port)))
 	}
@@ -353,9 +353,12 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 	}
 	// Bounds only the stream setup: a dial to an offline target otherwise waits until OpenSSH gives up.
 	step = "open stream"
-	connection, err := openSSHStream(setupCtx, func(attemptCtx context.Context) (tunnel.Conn, error) {
-		return d.peerApplications.DialSSH(attemptCtx, sshConnectInfo(machine, descriptor, workspace, proxyUser), operationID)
-	})
+	open := func(openCtx context.Context) (io.ReadWriteCloser, error) {
+		return openSSHStream(openCtx, func(attemptCtx context.Context) (tunnel.Conn, error) {
+			return d.peerApplications.DialSSH(attemptCtx, sshConnectInfo(machine, descriptor, workspace, proxyUser), operationID)
+		})
+	}
+	connection, err := open(setupCtx)
 	if err != nil {
 		// Tried first: a listed "offline" can be stale. Only a failed dial to a machine marked offline is named as such.
 		if !machine.Online {
@@ -377,7 +380,7 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 		}
 		return explainSSHDial(machine.Alias, err)
 	}
-	return proxySSHStream(command, connection, true, func(inputClosed bool) {
+	return proxySSHStream(command, awaitSSHAccess(setupCtx, sshAccessWait, connection, open), true, func(inputClosed bool) {
 		explainEndedSSHProxy(command, machine, inputClosed, func() (*api.Client, error) { return sshClientFor(ctx, nil) })
 	})
 }

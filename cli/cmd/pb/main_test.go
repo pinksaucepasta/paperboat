@@ -50,7 +50,7 @@ func (app *testApp) Run(args []string) error {
 
 func TestOpenSSHArgumentsPlacesRemoteCommandAfterDestination(t *testing.T) {
 	destination := managedssh.Destination{User: "root", Host: "machine.local.example.test", Port: 2222, Managed: true}
-	got := openSSHArguments(destination, []string{"printf ssh-ok"}, true)
+	got := openSSHArguments(destination, nil, []string{"printf ssh-ok"}, true)
 	want := []string{
 		"-o", "BatchMode=yes",
 		"-o", "IdentitiesOnly=yes",
@@ -68,7 +68,7 @@ func TestOpenSSHArgumentsPlacesRemoteCommandAfterDestination(t *testing.T) {
 // their own agent, keys or a password prompt, over the same Paperboat transport (never refused by us).
 func TestOpenSSHArgumentsLeaveAuthenticationToOpenSSHForAnotherUser(t *testing.T) {
 	destination := managedssh.Destination{User: "bob", Host: "machine.local.example.test", Port: 22}
-	got := openSSHArguments(destination, []string{"id"}, true)
+	got := openSSHArguments(destination, nil, []string{"id"}, true)
 	want := []string{"bob@machine.local.example.test", "id"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("openSSHArguments() = %q, want %q", got, want)
