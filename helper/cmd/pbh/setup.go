@@ -111,16 +111,16 @@ func setupCommand(ctx context.Context, args []string, out io.Writer) error {
 
 func setup(ctx context.Context, out io.Writer) error {
 	if reportsToPaperboat() {
-		fmt.Fprintln(out, "pbh reports its own errors to Paperboat: what failed, where in pbh, and a random number for this machine, never names, addresses or settings. To switch that off run: pbh setup --no-telemetry")
+		fmt.Fprintln(out, "pbh sends its own errors to Paperboat, without names or addresses. Turn off: pbh setup --no-telemetry")
 	}
 	ask := terminalAsker(ctx, out)
 	file, err := settings.Load(settingsPath)
 	if errors.Is(err, os.ErrNotExist) {
 		what, err := ask.choose("What do you want to do?", "", "", []selector.Item{
-			{ID: setUpHere, Title: "Set up my own Paperboat"},
-			{ID: "machine", Title: "Add this machine to a Paperboat I already run"},
-			{ID: "restore", Title: "Restore my Paperboat from a backup"},
-			{ID: "account", Title: "Add this machine to my account on Paperboat's own service"},
+			{ID: setUpHere, Title: "New installation"},
+			{ID: "machine", Title: "Join my existing installation"},
+			{ID: "restore", Title: "Restore from a backup"},
+			{ID: "account", Title: "Add a node to Paperboat Cloud"},
 		})
 		if err != nil {
 			return stopped(err)
@@ -129,10 +129,10 @@ func setup(ctx context.Context, out io.Writer) error {
 		case "restore":
 			return restoreCommand(ctx, nil, out)
 		case "machine":
-			fmt.Fprintln(out, "In its admin panel open Main servers and choose Add a machine. Run the command it shows here.")
+			fmt.Fprintln(out, "Open Main servers, Add a machine in the admin panel and run its command here.")
 			return nil
 		case "account":
-			fmt.Fprintln(out, "In the console open Network, your region, and choose Add node. Run the command it shows here.")
+			fmt.Fprintln(out, "Open Network, your region, Add node in the console and run its command here.")
 			return nil
 		}
 		if file, err = settings.Parse("# My Paperboat. After a change by hand run: pbh apply\n"); err != nil {
