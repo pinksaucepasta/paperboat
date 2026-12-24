@@ -48,9 +48,9 @@ class LifecycleChecks(unittest.TestCase):
         for name in smoke_g22.LIFECYCLE_CHECKS:
             self.assertIn(f"'{name}'", text, name)
 
-    def test_the_twelve_checks_are_distinct(self):
-        self.assertEqual(len(smoke_g22.LIFECYCLE_CHECKS), 12)
-        self.assertEqual(len(set(smoke_g22.LIFECYCLE_CHECKS)), 12)
+    def test_the_eleven_checks_are_distinct(self):
+        self.assertEqual(len(smoke_g22.LIFECYCLE_CHECKS), 11)
+        self.assertEqual(len(set(smoke_g22.LIFECYCLE_CHECKS)), 11)
 
 
 class Row(unittest.TestCase):

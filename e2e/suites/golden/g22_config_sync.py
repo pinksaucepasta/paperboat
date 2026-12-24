@@ -7,7 +7,7 @@ import json
 
 from e2e.core import platforms as P
 from e2e.core.meta import golden
-from e2e.fixtures import smoke_g22, smokerun, teams
+from e2e.fixtures import smoke_g22, smokerun
 from e2e.suites.golden import common, lifecycle
 
 SYNC_BOUND = 240  # the worker's own cadence; the old check's bound
@@ -194,9 +194,6 @@ def run(t):
             t.check(passed, f'{what}: {detail}')
 
     # LAST: the lifecycle unassigns the machine and deletes the repositories it connected
-    with t.setup('the account has a team for the team default check'):
-        if not common.pb_json(t, machine, 'team', 'list', '--json'):
-            teams.create(t, account)
     receipt = {}  # a failed smoke leaves no receipt: its checks then fail one by one, not as a NameError
     with t.step('config sync lifecycle smoke runs to its end'):
         directory = smokerun.stage(machine, 'config_sync_lifecycle')

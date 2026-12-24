@@ -515,11 +515,10 @@ checks run unchanged: `tools/device-smoke/console_github.mjs` on the browser run
 shows not connected, Connect account starts an authorization with a fresh state, GitHub accepts the app and its redirect, a forged
 `/github/connect` link and a forged `/github/callback` code are refused, nothing connects), one step per PASS/FAIL line; and
 `tools/device-smoke/config_sync_lifecycle.py` on the machine, one step per F11-01..04 check (the smoke's own receipt says PASS
-for each). The lifecycle runs last: it unassigns the machine and deletes the repositories it connected. Its team default check
-needs a team on the account; the row creates one through `teams.create` when the account has none. Wrappers: `e2e/fixtures/smoke_g22.py`
+for each). The lifecycle runs last: it unassigns the machine and deletes the repositories it connected. Wrappers: `e2e/fixtures/smoke_g22.py`
 (selftests `e2e/selftests/test_g22.py`). The SSH repository check needs sshd on the machine: a skipped SSH check is a FAIL.
 
-Class: LAST in its cell, not SHARED. The lifecycle unassigns the machine and deletes its repositories, and the team default check buys a team in the Stripe sandbox (`teams.create`) when the account has none. The browser runner is claimed before the machine (a Mac or Windows host is claimed last) and installs Playwright before the first step.
+Class: LAST in its cell, not SHARED. The lifecycle unassigns the machine and deletes its repositories. The browser runner is claimed before the machine (a Mac or Windows host is claimed last) and installs Playwright before the first step.
 
 ## G-48: Free plan and size limits, and the sign-in rate limit
 
