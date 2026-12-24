@@ -125,6 +125,9 @@ abstract class Core {
 
   /// The web console's https address, for the pages the app does not show itself.
   Future<String> consoleUrl();
+
+  /// What the server has beyond what every server has; an entry that needs a name not here is not shown.
+  Future<Set<String>> serverFeatures();
   Future<TerminalOpen> terminalOpen(
     String machineId, {
     String? sessionId,

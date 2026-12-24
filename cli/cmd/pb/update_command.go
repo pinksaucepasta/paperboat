@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,7 +10,6 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
-	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/selfupdate"
 	"github.com/spf13/cobra"
@@ -17,11 +17,13 @@ import (
 )
 
 func updateCommand() *cobra.Command {
-	command := &cobra.Command{Use: "update", Short: "Update pb from the signed Paperboat release", Args: commandArgs(cobra.NoArgs), RunE: actionUpdate}
+	command := &cobra.Command{Use: "update", Short: "Update pb to the version your server runs", Args: commandArgs(cobra.NoArgs), RunE: actionUpdate}
 	command.Flags().Bool("json", false, "print JSON")
 	command.Flags().Bool("force", false, "with --from, also install a release or build that is not newer or, on Windows, an unsigned build (no effect without --from)")
 	command.Flags().String("from", "", "install from a local file (needs an administrator): an official .pb-update bundle (verified by its signed proof), or a pb build (Linux/macOS trust it by root ownership, Windows also checks its signature)")
-	check := &cobra.Command{Use: "check", Short: "Check the signed Paperboat release without installing it", Args: commandArgs(cobra.NoArgs), RunE: actionUpdateCheck}
+	command.Flags().Bool("to-server-version", false, "go to the version your server runs, also when it is older than this one (asks first)")
+	addYesFlag(command)
+	check := &cobra.Command{Use: "check", Short: "Check which version your server runs, without installing it", Args: commandArgs(cobra.NoArgs), RunE: actionUpdateCheck}
 	check.Flags().Bool("json", false, "print JSON")
 	status := &cobra.Command{Use: "status", Short: "Show installed Paperboat update state", Args: commandArgs(cobra.NoArgs), RunE: actionUpdateStatus}
 	status.Flags().Bool("json", false, "print JSON")
@@ -59,7 +61,7 @@ func readLocalDaemonSnapshot(ctx context.Context) (localapi.Snapshot, error) {
 	return client.Snapshot(probeCtx)
 }
 
-// actionUpdateCheck reads the signed release metadata itself, as rootupdate does: checking needs no service, updater
+// actionUpdateCheck asks the server for its version and reads the signed release metadata itself, as rootupdate does: checking needs no service, updater
 // or sign-in (prior art: `tailscale update` works logged out, ~/ref/tailscale/clientupdate/clientupdate.go).
 func actionUpdateCheck(command *cobra.Command, _ []string) error {
 	ctx, cancel := context.WithTimeout(command.Context(), 30*time.Second)
@@ -76,14 +78,19 @@ func actionUpdateCheck(command *cobra.Command, _ []string) error {
 }
 
 func writeUpdateCheckResult(command *cobra.Command, latest string, available bool) error {
-	result := updateCheckResult{InstalledVersion: buildinfo.Version, LatestVersion: latest, UpdateAvailable: available, Verified: true}
+	result := updateCheckResult{InstalledVersion: buildinfo.Version, LatestVersion: latest, UpdateAvailable: available, Verified: latest != ""}
 	jsonOutput, _ := command.Flags().GetBool("json")
 	if jsonOutput {
 		return json.NewEncoder(command.OutOrStdout()).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": result})
 	}
-	if result.UpdateAvailable {
+	switch comparison, _ := selfupdate.CompareVersions(cmp.Or(latest, buildinfo.Version), buildinfo.Version); {
+	case latest == "":
+		fmt.Fprintln(command.OutOrStdout(), updateOutcome{Result: "no_version", From: buildinfo.Version}.sentence())
+	case comparison < 0:
+		fmt.Fprintln(command.OutOrStdout(), updateOutcome{Result: "newer", From: buildinfo.Version, To: latest}.sentence())
+	case result.UpdateAvailable:
 		fmt.Fprintf(command.OutOrStdout(), "Paperboat %s is available; installed version is %s.\n", result.LatestVersion, buildinfo.Version)
-	} else {
+	default:
 		fmt.Fprintf(command.OutOrStdout(), "pb %s is up to date.\n", buildinfo.Version)
 	}
 	return nil
@@ -106,15 +113,22 @@ func updateInputIsTerminal(command *cobra.Command) bool {
 }
 
 func actionUpdate(command *cobra.Command, _ []string) error {
-	// The signed release is paperboatd's job (rootupdate): plain `pb update` asks it to install now, --from names a
-	// local release file for it to verify and install.
+	// The signed release is paperboatd's job (rootupdate): plain `pb update` asks it to go up to the server's version now,
+	// --to-server-version also down to it, --from names a local release file for it to verify and install.
 	if err := refuseInvalidGivenServer(command); err != nil {
 		return err
 	}
-	if from, _ := command.Flags().GetString("from"); from != "" {
+	from, _ := command.Flags().GetString("from")
+	toServer, _ := command.Flags().GetBool("to-server-version")
+	switch {
+	case from != "" && toServer:
+		return localArgumentError("choose either --from or --to-server-version")
+	case from != "":
 		return adminUpdateFrom(command, from)
+	case toServer:
+		return actionToServerVersion(command)
 	}
-	return adminUpdate(command, adminapi.OpUpdateNow, 17*time.Minute+30*time.Second)
+	return adminUpdate(command)
 }
 
 // activationFinishingText says what a pending activation is doing and roughly when it ends: paperboatd records the
