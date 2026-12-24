@@ -92,7 +92,7 @@ def mask_worker(t, machine):
                  'console Config sync: GitHub shows not connected, Connect account asks GitHub for a fresh state, GitHub '
                  'accepts the app, and a forged /github/connect link or /github/callback code is refused with nothing '
                  'connected'],
-        timeout=3600, needs=['account', 'devices:1', 'browser', 'team'],
+        timeout=3600, needs=['account', 'devices:1', 'browser'],
         breaks={'worker-stopped': 'the daemon is stopped before apply, so config sync (in its host child) '
                                    'cannot run and nothing can be written'})
 def run(t):
