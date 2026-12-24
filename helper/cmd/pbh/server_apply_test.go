@@ -343,6 +343,9 @@ func TestTheCertificatesComeBeforeTheEdge(t *testing.T) {
 func TestAFailedRestoreStopsItsServer(t *testing.T) {
 	h := newServerHarness(t)
 	path := useSettings(t, "")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
 	apply, release := runApply, takeRelease
 	t.Cleanup(func() { runApply, takeRelease = apply, release })
 	takeRelease = func(context.Context, string, string, io.Writer) error { return nil }
@@ -353,8 +356,8 @@ func TestAFailedRestoreStopsItsServer(t *testing.T) {
 	}
 	r := &restore{dir: h.dir, given: parseSettings(t, ""), out: io.Discard}
 	bundle := database.Bundle{Release: "2026.12.1.0", Files: map[string][]byte{path: nil}}
-	if err := r.start(t.Context(), bundle, parseSettings(t, "PAPERBOAT_PARTS=server,database\n")); err == nil {
-		t.Fatal("no error")
+	if err := r.start(t.Context(), bundle, parseSettings(t, "PAPERBOAT_PARTS=server,database\n")); err == nil || !strings.Contains(err.Error(), "last migrations") {
+		t.Fatal(err)
 	}
 	if containers.ServerInstalled(h.dir) || h.count("disable --now") != 1 {
 		t.Errorf("the server of the failed restore is left: %v", h.calls)
