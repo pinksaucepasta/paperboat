@@ -178,7 +178,7 @@ func TestConfigCustomRepositoryRulesAccessAndRevocation(t *testing.T) {
 	}
 	const secretProviderToken = "provider-token-must-not-appear"
 	malformedCalls := 0
-	malformedProvider := NewConfigRepositoryAccessService(store, leases, ConfigRepositoryAccessIssuerFuncs{Issue: func(_ context.Context, actor, externalID, permission string) (ScopedRepositoryCredential, error) {
+	malformedProvider := NewConfigRepositoryAccessService(store, leases, ConfigRepositoryAccessIssuerFuncs{Issue: func(_ context.Context, actor, _, externalID, permission string) (ScopedRepositoryCredential, error) {
 		malformedCalls++
 		if actor != user || externalID != "123456" || permission != "write" {
 			t.Fatal("provider request did not preserve the authorized owner, repository, and permission")
@@ -205,7 +205,7 @@ func TestConfigCustomRepositoryRulesAccessAndRevocation(t *testing.T) {
 	// P-09: the provider says the repository is gone: final 409 (not uncertain 503), and a replay of the same
 	// operation answers the same.
 	goneCalls := 0
-	goneProvider := NewConfigRepositoryAccessService(store, leases, ConfigRepositoryAccessIssuerFuncs{Issue: func(context.Context, string, string, string) (ScopedRepositoryCredential, error) {
+	goneProvider := NewConfigRepositoryAccessService(store, leases, ConfigRepositoryAccessIssuerFuncs{Issue: func(context.Context, string, string, string, string) (ScopedRepositoryCredential, error) {
 		goneCalls++
 		return ScopedRepositoryCredential{}, errors.Join(ErrConfigRepositoryUnreachable, errors.New("github repository not found"))
 	}}, "config-credential-encryption-key")
@@ -228,7 +228,7 @@ func TestConfigCustomRepositoryRulesAccessAndRevocation(t *testing.T) {
 	providerFailure := errors.New("provider connection reset")
 	issueCtx, cancelIssue := context.WithCancel(ctx)
 	defer cancelIssue()
-	failingProvider := NewConfigRepositoryAccessService(store, leases, ConfigRepositoryAccessIssuerFuncs{Issue: func(context.Context, string, string, string) (ScopedRepositoryCredential, error) {
+	failingProvider := NewConfigRepositoryAccessService(store, leases, ConfigRepositoryAccessIssuerFuncs{Issue: func(context.Context, string, string, string, string) (ScopedRepositoryCredential, error) {
 		cancelIssue()
 		return ScopedRepositoryCredential{}, providerFailure
 	}}, "config-credential-encryption-key")

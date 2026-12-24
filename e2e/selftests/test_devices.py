@@ -223,7 +223,7 @@ class Recorder:
 
 
 class DestructiveGuard(unittest.TestCase):
-    """pbvm*, hermes and apple carry live installations: nothing here may ever claim, address or wipe them."""
+    """pbvm* and apple carry live installations: nothing here may ever claim, address or wipe them."""
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -265,7 +265,7 @@ class DestructiveGuard(unittest.TestCase):
 
     def test_an_az_entry_cannot_disguise_a_lane_host_by_its_alias(self):
         for alias in ('pbvm2', 'ubuntu@pbvm3', 'runner@pbvm4.tail0000.example.test', 'PBVM2', 'pbvm2-azure', 'hermes',
-                      'runner@hermes', 'apple', 'ubuntu@anvit', 'oracle', '-oProxyCommand=x', ''):
+                      'runner@oracle', 'apple', 'ubuntu@anvit', 'oracle', '-oProxyCommand=x', ''):
             with self.assertRaisesRegex(V.SetupError, 'refusing'):
                 guard.require_golden('az-1', alias)
         with self.assertRaisesRegex(V.SetupError, 'refusing linuxpool-3: a pool runner is reached only'):
@@ -293,16 +293,16 @@ class DestructiveGuard(unittest.TestCase):
 
     def test_no_lane_host_can_even_be_addressed(self):
         from e2e.platforms.ssh import SshHost
-        for alias in ('pbvm2', 'ubuntu@pbvm3', 'pbvm4', 'hermes', 'apple'):
+        for alias in ('pbvm2', 'ubuntu@pbvm3', 'pbvm4', 'oracle', 'apple'):
             with self.assertRaisesRegex(V.SetupError, 'refusing'):
                 SshHost(alias)
             with self.assertRaises(V.SetupError):
                 SshHost(alias, claimed_as='az-1')
 
     def test_a_refused_list_entry_is_never_locked_prepared_or_contacted(self):
-        self.list.write_text('pbvm2 pbvm2 linux\npbvm3 ubuntu@pbvm3 linux\nhermes hermes linux\n'
-                             'apple apple macos\naz-7 ubuntu@pbvm4 linux\naz-8 hermes linux\n')
-        board = 'pbvm2 up FREE\npbvm3 up FREE\nhermes up FREE\napple up FREE\naz-7 up FREE\naz-8 up FREE\n'
+        self.list.write_text('pbvm2 pbvm2 linux\npbvm3 ubuntu@pbvm3 linux\noracle oracle linux\n'
+                             'apple apple macos\naz-7 ubuntu@pbvm4 linux\naz-8 oracle linux\n')
+        board = 'pbvm2 up FREE\npbvm3 up FREE\noracle up FREE\napple up FREE\naz-7 up FREE\naz-8 up FREE\n'
         calls, prepared = [], []
 
         def tool(*arguments, **_):
@@ -321,7 +321,7 @@ class DestructiveGuard(unittest.TestCase):
 
     def test_a_lock_is_never_taken_on_a_refused_name(self):
         self.list.write_text('az-7 pbvm2 linux\n')
-        for name in ('pbvm2', 'hermes', 'apple', 'az-7'):
+        for name in ('pbvm2', 'oracle', 'apple', 'az-7'):
             with mock.patch.object(pool, 'run_tool') as tool:
                 for attempt in (lambda: pool.try_claim(name, 'p'), lambda: pool.golden_host(name)):
                     with self.assertRaisesRegex(V.SetupError, 'refusing ' + ('az-7|pbvm2' if name == 'az-7' else name)):
@@ -329,7 +329,7 @@ class DestructiveGuard(unittest.TestCase):
                 tool.assert_not_called()
 
     def test_no_destructive_call_reaches_a_host_that_is_not_golden(self):
-        for claimed_as, alias in (('pbvm2', 'pbvm2'), ('hermes', 'hermes'), ('apple', 'apple'), (None, 'linuxpool-3'),
+        for claimed_as, alias in (('pbvm2', 'pbvm2'), ('oracle', 'oracle'), ('apple', 'apple'), (None, 'linuxpool-3'),
                                   ('az-1', 'ubuntu@pbvm3'), ('linuxpool-3', 'pbvm4'), ('myhost', 'myhost')):
             for driver, platform in self.drivers():
                 host = Recorder(claimed_as, alias)
@@ -354,7 +354,7 @@ class DestructiveGuard(unittest.TestCase):
         self.assertEqual(device.method_calls, [])
 
     def test_an_az_address_that_is_really_a_lane_host_only_ever_hears_hostname(self):
-        for hostname, code in (('pbvm2', 0), ('hermes', 0), ('Apple.local', 0), ('ubuntu', 0), ('', 0), ('az-1', 255),
+        for hostname, code in (('pbvm2', 0), ('oracle', 0), ('Apple.local', 0), ('ubuntu', 0), ('', 0), ('az-1', 255),
                                ('az-1.pbvm', 1)):
             for driver, platform in self.drivers():
                 host = Recorder('az-1', 'runner@10.0.0.2', hostname, code)

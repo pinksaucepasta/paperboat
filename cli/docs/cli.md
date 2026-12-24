@@ -125,6 +125,20 @@ hosts file or VPN settings. The `host:port` form serves every published port
 except 80 and 443, which belong to the gateway itself (reach those with
 `https://80.<machine>.<domain>` and `https://443.<machine>.<domain>`).
 
+### Who is connecting
+
+An app on a machine learns who opens it over private access. Every HTTP request carries
+`Paperboat-User-Id`, `Paperboat-User-Email` and `Paperboat-User-Name`; when an API token or a
+recipe connects there is no person, and the request carries `Paperboat-Token-Name` instead. The
+machine that runs the app sets them from the access it has verified and removes what the other side
+sent under any `Paperboat-*` name. Values outside ASCII are encoded as RFC 2047 says. For an app
+that is not HTTP, `pb whois <address:port>` on that machine answers for a connection that is open.
+
+Let the app listen on `127.0.0.1` only: anyone who can reach its port directly can send these
+headers too. An app that ends TLS itself does not get them and must not trust them, because
+Paperboat cannot read its traffic. The same is true of an app that is also behind a TCP or TLS
+pass-through tunnel. LAN hosts and sites behind an exit node never get them.
+
 ### Coolify and other reverse proxies
 
 On a machine, an unmatched `<name>.<machine>.<domain>` goes to the machine's front

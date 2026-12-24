@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/netip"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostdproto"
 )
 
@@ -31,6 +33,8 @@ type HostChildHostd struct {
 type HostChildWork interface {
 	OpenSSHStreams(context.Context) (int, error)
 	FileTransfers(context.Context) (int, error)
+	// Whois names the visitor of an open private connection to an app on this machine.
+	Whois(context.Context, string, netip.AddrPort) (appidentity.Visitor, error)
 	// HandleUpdateGate is the worker's update gate (target, candidate probe, transfer drain, rollback).
 	HandleUpdateGate(context.Context, hostdproto.UpdateGateRequest) (hostdproto.UpdateGateResponse, error)
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/configsync"
+	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 )
 
 type AvailabilityPolicy struct {
@@ -107,8 +108,25 @@ type ConfigRepositoryCandidate struct {
 	DefaultBranch string `json:"default_branch"`
 }
 
-func (c *Client) ConfigRepositoryCandidates(ctx context.Context) ([]ConfigRepositoryCandidate, error) {
-	return collectCursorInventory[ConfigRepositoryCandidate](ctx, c, "/v1/config-repositories/candidates")
+// ConfigRepositoryAccountFailure is a connected GitHub account whose repositories could not be listed.
+type ConfigRepositoryAccountFailure struct {
+	Login   string `json:"login"`
+	Message string `json:"message"`
+}
+
+// ConfigRepositoryCandidates lists the repositories of all connected GitHub accounts, each once, and the accounts that
+// could not be listed.
+func (c *Client) ConfigRepositoryCandidates(ctx context.Context) ([]ConfigRepositoryCandidate, []ConfigRepositoryAccountFailure, error) {
+	listed, failed, err := clientapi.CollectCursorInventory[ConfigRepositoryCandidate, ConfigRepositoryAccountFailure](ctx, c.inventoryRequest(), "/v1/config-repositories/candidates")
+	seen := map[string]bool{}
+	items := []ConfigRepositoryCandidate{}
+	for _, item := range listed { // two accounts can reach one repository
+		if !seen[item.ExternalID] {
+			seen[item.ExternalID] = true
+			items = append(items, item)
+		}
+	}
+	return items, failed, err
 }
 
 func (c *Client) ConnectConfigRepository(ctx context.Context, candidate ConfigRepositoryCandidate) (ConfigRepository, error) {

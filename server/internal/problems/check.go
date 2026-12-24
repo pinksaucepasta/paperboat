@@ -65,7 +65,7 @@ func readMarks(ctx context.Context, tx *db.Tx) (marks, error) {
 func keepDisk(disks map[string]map[string]int, w World) {
 	today := w.Now.Format(time.DateOnly)
 	for _, m := range w.Machines {
-		if w.Now.Sub(m.Seen) > silentMachine {
+		if w.Now.Sub(m.Seen) > SilentMachine {
 			continue
 		}
 		for mount, percent := range m.Usage.Disks {
@@ -102,6 +102,14 @@ func (s *Service) Check(ctx context.Context) error {
 		}
 	}
 	seen, err := json.Marshal(elsewhere)
+	if err != nil {
+		return err
+	}
+	tracker := ErrorLook{}
+	if w.Errors != nil {
+		tracker = *w.Errors
+	}
+	said, err := json.Marshal(tracker)
 	if err != nil {
 		return err
 	}
@@ -144,9 +152,9 @@ func (s *Service) Check(ctx context.Context) error {
 		if last.morning != "" {
 			morning = last.morning
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO paperboat.installation_health(singleton,checked_at,mailed_now_at,mailed_morning,disks,elsewhere) VALUES(true,$1,$2,$3::date,$4,$5)
- ON CONFLICT (singleton) DO UPDATE SET checked_at=excluded.checked_at,mailed_now_at=excluded.mailed_now_at,mailed_morning=excluded.mailed_morning,disks=excluded.disks,elsewhere=excluded.elsewhere`,
-			now, mailed, morning, disks, seen)
+		_, err = tx.Exec(ctx, `INSERT INTO paperboat.installation_health(singleton,checked_at,mailed_now_at,mailed_morning,disks,elsewhere,errors) VALUES(true,$1,$2,$3::date,$4,$5,$6)
+ ON CONFLICT (singleton) DO UPDATE SET checked_at=excluded.checked_at,mailed_now_at=excluded.mailed_now_at,mailed_morning=excluded.mailed_morning,disks=excluded.disks,elsewhere=excluded.elsewhere,errors=excluded.errors`,
+			now, mailed, morning, disks, seen, said)
 		return err
 	})
 	if err != nil {

@@ -316,11 +316,12 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb tunnel show](pb_tunnel_show.md) | Show a tunnel |
 | [pb tunnel status](pb_tunnel_status.md) | Show tunnel health |
 | [pb uninstall](pb_uninstall.md) | Completely remove Paperboat from this machine |
-| [pb update](pb_update.md) | Update pb from the signed Paperboat release |
+| [pb update](pb_update.md) | Update pb to the version your server runs |
 | [pb update bundle](pb_update_bundle.md) | Save an official update and its signed proof for offline installation |
-| [pb update check](pb_update_check.md) | Check the signed Paperboat release without installing it |
+| [pb update check](pb_update_check.md) | Check which version your server runs, without installing it |
 | [pb update settings](pb_update_settings.md) | View or change automatic update settings |
 | [pb update status](pb_update_status.md) | Show installed Paperboat update state |
 | [pb version](pb_version.md) | Print the pb version |
 | [pb wait](pb_wait.md) | Wait for a machine readiness condition |
 | [pb wake](pb_wake.md) | Wake a published LAN host with Wake-on-LAN |
+| [pb whois](pb_whois.md) | Show who is connecting to an app on this machine |

@@ -354,8 +354,8 @@ func (w *operatorResponse) Write(b []byte) (int, error) {
 }
 
 func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
-	if opts.EdgeControlAdmin != nil && opts.Operator != nil {
-		registerStatusNodesRoute(mux, opts.StatusNodesToken, opts.EdgeControlAdmin, opts.Operator)
+	if opts.EdgeControlAdmin != nil {
+		registerStatusNodesRoute(mux, opts.StatusNodesToken, opts.EdgeControlAdmin)
 	}
 	if opts.OperatorAuth == nil {
 		return
@@ -366,7 +366,6 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 		mux.Handle("GET /v1/admin/sentry/issues", operatorRoute(opts, trackerIssues(opts.OperatorReporting)))
 	}
 	registerOperatorInfrastructure(mux, opts)
-	registerServerNodes(mux, opts)
 	if opts.Announcements != nil {
 		registerOperatorAnnouncements(mux, opts)
 	}

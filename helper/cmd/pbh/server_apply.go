@@ -29,6 +29,9 @@ type serverInstall struct {
 	upgrade  containers.UpgradeRequest
 	// schemaSkewOK: a schema-skew check passed for going back to this older server (--schema-skew-ok)
 	schemaSkewOK bool
+	// restoring: the names still lead to the old machine, so only the server itself is looked at.
+	restoring    bool
+	databaseHere bool // pbh runs the database, on this machine
 }
 
 // Install waits this long for the service to report the new server ready (a first migration, image start), and
@@ -98,7 +101,7 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		return commandError("the log size setting is invalid: " + err.Error() + "; fix it in the settings file and run pbh apply again")
 	}
 	if !in.existing {
-		if err := hostCheck(*c, c.TLS == containers.TLSACME); err != nil {
+		if err := hostCheck(*c, c.TLS == containers.TLSACME && !in.restoring); err != nil {
 			return err
 		}
 	}
@@ -173,11 +176,14 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 	if err != nil {
 		return err
 	}
+	if in.restoring {
+		return nil
+	}
 	timeout := serverHTTPSTimeout
 	if in.existing {
 		timeout = time.Minute
 	}
-	if err := waitPublicHTTPS(ctx, in.dir, *c, timeout); err != nil {
+	if err := waitPublicHTTPS(ctx, in.dir, *c, c.HTTPSAddress(), timeout); err != nil {
 		return err
 	}
 	printServerDone(out, in)
@@ -301,9 +307,9 @@ func waitServerReady(ctx context.Context, dir, image string, since time.Time, ti
 	}
 }
 
-// waitPublicHTTPS waits until the proxy serves its names with a valid certificate. With TLSInternal it first copies
+// waitPublicHTTPS waits until the names answer at address, the proxy or the edge before it, with a valid certificate. With TLSInternal it first copies
 // the proxy's CA out (clients must trust it) and checks against that CA.
-func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig, timeout time.Duration) error {
+func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig, address string, timeout time.Duration) error {
 	wait, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var roots *x509.CertPool
@@ -318,7 +324,7 @@ func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig,
 			last = nil
 			for _, host := range c.Hosts() {
 				if last == nil {
-					last = serverProbe(wait, c.HTTPSAddress(), host, c.ProbePath(host), roots)
+					last = serverProbe(wait, address, host, c.ProbePath(host), roots)
 				}
 			}
 			if last == nil {
@@ -356,7 +362,10 @@ func printServerDone(out io.Writer, in serverInstall) {
 		fmt.Fprintf(out, "Paperboat is up to date with its settings; https://%s is healthy.\n", c.APIHost())
 		return
 	}
-	fmt.Fprintf(out, "Paperboat server installed: https://%s\nSign in with %s: that account is the first operator.\nBack up the database where it runs: pbh does not manage it.\n", c.APIHost(), c.Email)
+	fmt.Fprintf(out, "Paperboat server installed: https://%s\nSign in with %s: that account is the first operator.\n", c.APIHost(), c.Email)
+	if !in.databaseHere {
+		fmt.Fprintln(out, "Have the database backed up where it runs: pbh does not do it.")
+	}
 	if c.TLS == containers.TLSInternal {
 		// Only the CA certificate (public) is printed or copied, never the proxy's key.
 		ca := containers.ProxyCAFile(in.dir)

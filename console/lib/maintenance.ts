@@ -16,7 +16,7 @@ export async function maintenanceFrom(response: Response): Promise<Maintenance |
   return {
     text: typeof text === "string" ? text : "",
     expectedEnd: typeof end === "string" ? end : undefined,
-    retryMs: seconds > 0 ? Math.min(seconds * 1000, 600_000) : defaultRetryMs,
+    retryMs: seconds > 0 ? Math.min(seconds * 1000, 300_000) : defaultRetryMs,
   }
 }
 

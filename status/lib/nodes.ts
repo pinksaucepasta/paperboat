@@ -1,5 +1,4 @@
-import { parseSummary, putSource } from "./hub.ts"
-import { SILENT } from "./problems.ts"
+import { putSource } from "./hub.ts"
 import { failureOver, reportFailure } from "./report.ts"
 import { WORKER, type Catalog, type ComponentSpec, type Env, type StatusNode, type UnitSpec } from "./types.ts"
 
@@ -26,21 +25,27 @@ export function parseNodes(body: unknown): StatusNode[] | null {
   return out
 }
 
-/** Fetch the managed node inventory and the server's summary of them once a minute; a failed fetch keeps the last list (the probes and the page go on with it). `stored`: the list as the database has it, so an unchanged one is not written again. `quiet`: the nodes the server has not heard from. */
+/** The nodes the server has not heard from: each of them is asked by name (lib/probe.ts). A malformed entry is dropped. */
+export function parseQuiet(body: unknown): Set<string> {
+  const list = (body as { data?: { quiet?: unknown } } | null)?.data?.quiet
+  return new Set((Array.isArray(list) ? list : []).filter((n): n is string => short(n, 128)).slice(0, MAX_NODES))
+}
+
+/** Fetch the managed node inventory once a minute; a failed fetch keeps the last list (the probes and the page go on with it). `stored`: the list as the database has it, so an unchanged one is not written again. `quiet`: the nodes the server has not heard from. */
 export async function refreshNodes(env: Env, now = Date.now(), stored?: string): Promise<{ nodes: StatusNode[]; quiet: Set<string> } | null> {
   if (!env.STATUS_NODES_URL || !env.STATUS_NODES_TOKEN) return null // staging and the demo have no server
   try {
     const res = await fetch(env.STATUS_NODES_URL, { headers: { authorization: `Bearer ${env.STATUS_NODES_TOKEN}` }, signal: AbortSignal.timeout(8000) })
     const body = res.ok ? await res.json().catch(() => null) : null, nodes = parseNodes(body)
     if (!nodes) throw new Error(res.ok ? "malformed inventory" : `status ${res.status}`)
-    const list = JSON.stringify(nodes), summary = parseSummary(body, now)
+    const list = JSON.stringify(nodes)
     await env.DB.batch([
-      putSource(env.DB, "nodes", now, summary),
+      putSource(env.DB, "nodes", now, {}),
       ...(list === stored ? [] : [env.DB.prepare("INSERT INTO kv (k, v) VALUES ('nodes', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(list)]),
     ])
     await failureOver("status-node-inventory")
     await failureOver("status-node-row") // the stored row was just rewritten
-    return { nodes, quiet: new Set(summary.machines.filter((m) => now - m.seen > SILENT.machine).flatMap((m) => m.nodes)) }
+    return { nodes, quiet: parseQuiet(body) }
   } catch (e) {
     console.error("status node inventory", e instanceof Error ? e.message : e)
     await reportFailure("status-node-inventory", e)

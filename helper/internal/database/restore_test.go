@@ -49,10 +49,11 @@ func TestAnUnreadableListIsNotCalledEmpty(t *testing.T) {
 		info string
 		want error
 	}{
-		"nothing at all": {`[]`, ErrNoBackups},
-		"no stanza":      {stanza("1", "missing stanza path"), ErrNoBackups},
-		"no backup":      {stanza("2", "no valid backups"), ErrNoBackups},
-		"wrong key":      {stanza("99", "[CryptoError] unable to flush"), ErrWrongKey},
+		"nothing at all":          {`[]`, ErrNoBackups},
+		"no stanza":               {stanza("1", "missing stanza path"), ErrNoBackups},
+		"no backup":               {stanza("2", "no valid backups"), ErrNoBackups},
+		"wrong key":               {stanza("99", "[CryptoError] unable to flush"), ErrWrongKey},
+		"wrong key, read as text": {stanza("99", "[FormatError] key/value found outside of section at line 1: \x1f\xfe\x02"), ErrWrongKey},
 	} {
 		if _, err := parsePoints([]byte(c.info)); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v", name, err)
