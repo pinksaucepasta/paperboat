@@ -222,6 +222,17 @@ func TestPostgresTeamMachineAuthority(t *testing.T) {
 	if _, err = store.SQL().ExecContext(ctx, `DELETE FROM paperboat.tunnels WHERE id=$1`, publicTunnel); err != nil {
 		t.Fatal(err)
 	}
+	// Nor may another team's tunnel come along: its admins would decide who gets into this team's machine.
+	otherTunnel := "other_" + suffix
+	if _, err = store.SQL().ExecContext(ctx, `WITH endpoint AS (SELECT gen_random_uuid()::text AS id) INSERT INTO paperboat.tunnels(id,account_id,owner_team_id,name,desired_state,access_mode,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) SELECT $1,$2,$4,'other-team-tunnel','paused','private','endpoint_'||id,'https://'||id||'.example.test',$3,$2 FROM endpoint`, otherTunnel, enroller, machine, otherTeam); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Machine(ctx, enroller, team, MachineRequest{OperationID: "denied_other_team_transfer", ExpectedGeneration: current.Generation, MachineID: machine, Action: "transfer_to_team", Confirmation: machine}); !errors.Is(err, ErrMachineOtherTeam) {
+		t.Fatalf("transfer with another team's tunnel: %v", err)
+	}
+	if _, err = store.SQL().ExecContext(ctx, `DELETE FROM paperboat.tunnels WHERE id=$1`, otherTunnel); err != nil {
+		t.Fatal(err)
+	}
 	machineAction(enroller, machine, "transfer_to_team")
 	check(enroller, "", machine, "terminal", false)
 	current, err = s.Mutate(ctx, owner, team, MutationRequest{OperationID: "remove_enroller", ExpectedGeneration: current.Generation, Action: "remove", AccountID: enroller})

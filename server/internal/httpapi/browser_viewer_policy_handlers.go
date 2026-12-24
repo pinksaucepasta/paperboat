@@ -24,10 +24,17 @@ func viewerPolicyAuth(users *auth.Service, machines *auth.DeviceService, access 
 	return requireAnyAuth(users, machines, scoped)
 }
 
-// viewerPolicyActor is the signed-in account of a browser session or a pb sign-in. An API token is not one.
-func viewerPolicyActor(r *http.Request) (string, bool) {
+// viewerPolicyActor is the signed-in account of a browser session or a pb sign-in. An API token, a pb session made from one
+// and a recipe's session are not a person: they neither read who may open a tunnel nor let anyone in. They close it by its
+// access_mode. It writes the refusal.
+func viewerPolicyActor(w http.ResponseWriter, r *http.Request) (string, bool) {
 	p, ok := principalFromContext(r.Context())
-	if !ok || p.APIToken != nil || p.User.ID == "" || p.Client == nil && p.Session.ID == "" {
+	if ok && (withAPIToken(r) || p.Client != nil && (p.Client.APITokenID != "" || p.Client.RecipeID != "")) {
+		writeError(w, r, http.StatusForbidden, "viewer_policy_needs_person", "Only a signed-in person can see or change the people who can open a tunnel. Do it on the tunnel's page in the console, or with pb signed in as yourself.")
+		return "", false
+	}
+	if !ok || p.User.ID == "" || p.Client == nil && p.Session.ID == "" {
+		writeError(w, r, http.StatusUnauthorized, "authentication_required", "Sign in to see or change this access policy.")
 		return "", false
 	}
 	return p.User.ID, true
@@ -58,9 +65,8 @@ func browserViewerPolicyError(w http.ResponseWriter, r *http.Request, err error)
 
 func (h *BrowserAccessHandlers) ViewerPolicyGet(w http.ResponseWriter, r *http.Request) {
 	noStore(w)
-	actor, ok := viewerPolicyActor(r)
+	actor, ok := viewerPolicyActor(w, r)
 	if !ok {
-		writeError(w, r, http.StatusUnauthorized, "authentication_required", "Sign in to view this access policy.")
 		return
 	}
 	policy, err := h.Access.GetViewerPolicy(r.Context(), actor, r.PathValue("resource_kind"), r.PathValue("resource_id"))
@@ -73,9 +79,8 @@ func (h *BrowserAccessHandlers) ViewerPolicyGet(w http.ResponseWriter, r *http.R
 
 func (h *BrowserAccessHandlers) ViewerPolicyPut(w http.ResponseWriter, r *http.Request) {
 	noStore(w)
-	actor, ok := viewerPolicyActor(r)
+	actor, ok := viewerPolicyActor(w, r)
 	if !ok {
-		writeError(w, r, http.StatusUnauthorized, "authentication_required", "Sign in to change this access policy.")
 		return
 	}
 	raw, err := browserBody(w, r)

@@ -180,7 +180,8 @@ WHERE l.tunnel_id=$1 AND t.account_id=$2 FOR UPDATE OF l`, tunnelID, accountID).
 
 // AccessChoices is what the account may change who can open the tunnel to.
 func (r *SQLRepository) AccessChoices(ctx context.Context, accountID, tunnelID string) ([]string, error) {
-	return tunnelstore.AccessChoices(ctx, r.db.Pool(), accountID, tunnelID, accessrights.Person(ctx))
+	choices, _, err := tunnelstore.AccessChoices(ctx, r.db.Pool(), accountID, tunnelID, accessrights.Person(ctx))
+	return choices, err
 }
 
 // authorizeAccessTx allows a new access mode: AccessChoices decides who may give it, and opening a tunnel to more people
@@ -198,9 +199,12 @@ func authorizeAccessTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, mod
 	if !managed {
 		scope.actor = tunnel.AccountID
 	}
-	choices, err := tunnelstore.AccessChoices(ctx, tx, scope.actor, tunnel.ID, scope.host == "" && accessrights.Person(ctx))
+	choices, notTeam, err := tunnelstore.AccessChoices(ctx, tx, scope.actor, tunnel.ID, scope.host == "" && accessrights.Person(ctx))
 	if err != nil {
 		return translate(err)
+	}
+	if mode == AccessTeam && notTeam != nil {
+		return notTeam
 	}
 	if !slices.Contains(choices, mode) {
 		return ErrMachinePublicationDenied
@@ -208,14 +212,8 @@ func authorizeAccessTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, mod
 	if mode == AccessPrivate {
 		return nil
 	}
-	if mode == AccessTeam && tunnel.OwnerTeamID.Valid { // also without a selected workspace: its team pays, and may require SSO
-		team := tunnel.OwnerTeamID.String
-		if err := workspace.ValidateTx(ctx, tx, scope.actor, workspace.Scope{ID: team, TeamID: team}); errors.Is(err, teams.ErrSSORequired) {
-			return workspace.ErrSSORequired
-		} else if err != nil {
-			return err
-		}
-		if err := tunnelstore.RequireWorkspacePublisherEntitlementTx(ctx, tx, team); err != nil {
+	if mode == AccessTeam && tunnel.OwnerTeamID.Valid { // records who passed without single sign-on
+		if err := teams.SSOGuardTx(ctx, tx, tunnel.OwnerTeamID.String, scope.actor); err != nil {
 			return err
 		}
 	}

@@ -411,6 +411,29 @@ func TestAccessGetSaysWhomAPrivateLinkLetsIn(t *testing.T) {
 	}
 }
 
+// An API token may close a link, not see or change who is on its list.
+func TestAccessWithAnAPITokenClosesButSeesNoPeople(t *testing.T) {
+	f := linkAPI("public", row{})
+	f.answers["GET /browser-access/policies/tunnel/tunnel_1"] = func(Request) (any, error) {
+		return nil, &Error{Status: http.StatusForbidden, Code: "viewer_policy_needs_person", Message: "Only a signed-in person can see it."}
+	}
+	list := f.answers["GET /tunnels"]
+	f.answers["GET /tunnels"] = func(r Request) (any, error) {
+		page, err := list(r)
+		page.(row)["items"].([]row)[0]["allowed_viewers"] = 2
+		return page, err
+	}
+	if out, err := run(t, f, "access_get", `{"link":"web"}`); err != nil || !strings.Contains(fmt.Sprint(out), "the people on its list") {
+		t.Errorf("access_get = %v, %v", out, err)
+	}
+	if _, err := run(t, f, "access_set", `{"link":"web","access":"private","add_people":["a@example.test"]}`); err == nil || !strings.Contains(err.Error(), "signed-in person") || len(f.writes()) != 0 {
+		t.Errorf("adding people: %v, wrote %v", err, f.writes())
+	}
+	if _, err := run(t, f, "access_set", `{"link":"web","access":"private"}`); err != nil || len(f.writes()) != 1 {
+		t.Errorf("closing: %v, wrote %v", err, f.writes())
+	}
+}
+
 // A name an agent gives never reaches another route.
 func TestReferencesStayInTheirRoute(t *testing.T) {
 	for _, bad := range []string{"", "..", "a/b", `a\b`, " a", "a\n"} {

@@ -30,6 +30,7 @@ type linkAccess struct {
 	rules    bool // private, and a team's access rules let others in while it has no list
 	web      bool // only a tunnel that serves HTTP has a list of people
 	tunnel   row
+	refused  error // the API shows the list to a person only, not to an API token
 	policy   struct {
 		Audience      string   `json:"audience"`
 		AllowedEmails []string `json:"allowed_emails"`
@@ -56,7 +57,10 @@ func (a linkAccess) show() row {
 	if len(people) > 0 && a.mode != "team" {
 		out["people"] = people
 	}
+	others, _ := a.tunnel["allowed_viewers"].(float64)
 	switch {
+	case a.mode != "team" && a.refused != nil && others > 0:
+		out["who"] = "the owner and the people on its list, which an API token cannot see"
 	case a.mode == "team":
 		out["who"] = "teammates with access"
 	case len(people) > 0:
@@ -135,7 +139,13 @@ func (c *Caller) readPolicy(ctx context.Context, a *linkAccess) error {
 	if !a.web || a.mode == "team" {
 		return nil
 	}
-	return c.send(ctx, Request{Method: http.MethodGet, Path: a.policyPath()}, &a.policy)
+	err := c.send(ctx, Request{Method: http.MethodGet, Path: a.policyPath()}, &a.policy)
+	var refused *Error
+	if errors.As(err, &refused) && strings.HasPrefix(refused.Code, "viewer_policy_needs_person") {
+		a.refused = err
+		return nil
+	}
+	return err
 }
 
 func setAccess(ctx context.Context, c *Caller, in accessInput) (any, error) {
@@ -167,6 +177,9 @@ func setAccess(ctx context.Context, c *Caller, in accessInput) (any, error) {
 	}
 	if people && !a.web {
 		return nil, errors.New("only a web tunnel has a list of people")
+	}
+	if people && a.refused != nil {
+		return nil, a.refused // before anything changes
 	}
 	if in.Access != "" { // also when it has that mode: the server ends its list of people with it
 		if err := c.changeTunnel(ctx, a.tunnel, http.MethodPatch, "", row{"access_mode": in.Access}, nil); err != nil {

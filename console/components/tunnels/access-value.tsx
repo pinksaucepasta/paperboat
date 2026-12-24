@@ -59,7 +59,9 @@ export function AccessValue({ link }: { link: Tunnel }) {
   // Chosen, but nobody listed yet: the list below is where the people go.
   const [inviting, setInviting] = useShellState("tunnels/access-value.tsx:inviting", false)
   const current = linkAudience(link)
-  const audience = current === "me" && inviting ? "people" : current
+  const choices = choicesOf(link)
+  // Who may change only the list limits a public tunnel by saving one: its access mode stays.
+  const audience = inviting && (current === "me" || (current === "anyone" && !choices.me)) ? "people" : current
   const save = useMutation({
     // One change on the server: it sets who can open the link and ends the access of the people listed before.
     mutationFn: (to: Audience) => patchTunnel(link, { access_mode: modeFor[to] }),
@@ -73,7 +75,7 @@ export function AccessValue({ link }: { link: Tunnel }) {
   })
   const choose = (to: Audience) => {
     if (to === audience) return
-    if (to === "people" && link.access_mode === "private") return setInviting(true)
+    if (to === "people" && (link.access_mode === "private" || !choices.me)) return setInviting(true)
     if (to === "me" && current === "me" && link.access_mode === "private") return setInviting(false)
     if (warning(to, link, theirs)) setAsked(to)
     else save.mutate(to)
@@ -99,12 +101,13 @@ export function AccessValue({ link }: { link: Tunnel }) {
               disabled={save.isPending}
               theirs={theirs}
               upgradeUrl={link.upgrade_url}
-              {...choicesOf(link)}
+              {...choices}
+              people={choices.people && (link.access_mode !== "team" || choices.me)}
             />
           )
         }
       />
-      {audience === "people" && choicesOf(link).people && <ViewerAccess tunnel={link} onSaved={() => setInviting(false)} />}
+      {audience === "people" && choices.people && <ViewerAccess tunnel={link} onSaved={() => setInviting(false)} />}
       <AlertDialog open={Boolean(ask)} onOpenChange={(open) => !open && setAsked(undefined)}>
         <AlertDialogContent>
           <AlertDialogHeader>

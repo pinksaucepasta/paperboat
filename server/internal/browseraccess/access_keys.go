@@ -54,9 +54,13 @@ type CreatedAccessKey struct {
 	Secret string `json:"secret"`
 }
 
-// keyedLink reads a live web tunnel that may have keys, for an actor who may change who can open it.
-func keyedLink(ctx context.Context, tx *db.Tx, actor, kind, id string, now time.Time) (authority, error) {
+// keyedLink reads a live web tunnel that may have keys, for an actor who may change who can open it, or with see only read
+// that. It takes the team fence first: the right comes from a team's policy.
+func keyedLink(ctx context.Context, tx *db.Tx, actor, kind, id string, now time.Time, see bool) (authority, error) {
 	a := authority{kind: kind, id: id}
+	if err := teams.LockReads(ctx, tx); err != nil {
+		return a, err
+	}
 	var query string
 	switch kind {
 	case "tunnel":
@@ -69,13 +73,13 @@ func keyedLink(ctx context.Context, tx *db.Tx, actor, kind, id string, now time.
 	if err := tx.QueryRow(ctx, query, id, now).Scan(&a.owner, &a.machine, &a.ownerTeam); err != nil {
 		return a, mapMissing(err)
 	}
-	return applyKeyCreator(ctx, tx, a, actor, accessrights.Person(ctx))
+	return applyKeyCreator(ctx, tx, a, actor, accessrights.Person(ctx), see)
 }
 
 // applyKeyCreator admits an account that may change who can open the link and, where a team governs it, is still let in by
 // that team. person: the request is their own, not an API token's (accessrights).
-func applyKeyCreator(ctx context.Context, tx *db.Tx, a authority, account string, person bool) (authority, error) {
-	if err := requirePolicyManager(ctx, tx, account, a.id, person, true); err != nil {
+func applyKeyCreator(ctx context.Context, tx *db.Tx, a authority, account string, person, see bool) (authority, error) {
+	if err := requirePolicyManager(ctx, tx, account, a.id, person, see); err != nil {
 		return a, err
 	}
 	team, err := privateGoverningTeam(ctx, tx, a)
@@ -98,7 +102,7 @@ func (s *Service) ListAccessKeys(ctx context.Context, actor, kind, id string) ([
 	var keys []AccessKey
 	now := s.now()
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		link, err := keyedLink(ctx, tx, actor, kind, id, now)
+		link, err := keyedLink(ctx, tx, actor, kind, id, now, true)
 		if err != nil {
 			return err
 		}
@@ -116,7 +120,7 @@ func (s *Service) ListAccessKeys(ctx context.Context, actor, kind, id string) ([
 			if keys[i].creator == actor {
 				continue
 			}
-			switch _, err := applyKeyCreator(ctx, tx, link, keys[i].creator, true); err {
+			switch _, err := applyKeyCreator(ctx, tx, link, keys[i].creator, true, false); err {
 			case nil:
 			case ErrNotAuthorized:
 				keys[i].Stopped = true
@@ -146,10 +150,10 @@ func (s *Service) CreateAccessKey(ctx context.Context, actor, kind, id, name str
 	now := s.now()
 	hash := digest(token)
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('access_keys:'||$1))`, id); err != nil {
+		if _, err := keyedLink(ctx, tx, actor, kind, id, now, false); err != nil {
 			return err
 		}
-		if _, err := keyedLink(ctx, tx, actor, kind, id, now); err != nil {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('access_keys:'||$1))`, id); err != nil {
 			return err
 		}
 		var count int
@@ -177,7 +181,7 @@ func (s *Service) CreateAccessKey(ctx context.Context, actor, kind, id, name str
 // DeleteAccessKey ends a key; its open streams end at their next check (AuthorizeGrant).
 func (s *Service) DeleteAccessKey(ctx context.Context, actor, kind, id, key string) error {
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if _, err := keyedLink(ctx, tx, actor, kind, id, s.now()); err != nil {
+		if _, err := keyedLink(ctx, tx, actor, kind, id, s.now(), true); err != nil {
 			return err
 		}
 		var name string
@@ -225,7 +229,7 @@ func (s *Service) authorizeAccessKey(ctx context.Context, host, kind, id, route,
 		if err != nil {
 			return err
 		}
-		if a, err = applyKeyCreator(ctx, tx, a, creator, true); err != nil {
+		if a, err = applyKeyCreator(ctx, tx, a, creator, true, false); err != nil {
 			return err
 		}
 		var mode string

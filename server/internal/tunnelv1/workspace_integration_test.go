@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/accessrights"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
@@ -323,9 +324,11 @@ func TestTunnelSaysItsTeamAndWhoMayOpenItOnPostgres(t *testing.T) {
 
 	// No workspace is selected: its team still has to pay, and to know who changes it.
 	exec(`UPDATE paperboat.billing_workspaces SET state='past_due' WHERE team_id=$1`, team)
+	reads("a team that does not pay", owner, ids[0], team, "private people public")
 	refused("a tunnel of a team that does not pay", open(owner, ids[0], AccessTeam, "unpaid"), tunnelstore.ErrTeamSubscriptionRequired)
 	exec(`UPDATE paperboat.billing_workspaces SET state='active' WHERE team_id=$1`, team)
 	exec(`UPDATE paperboat.teams SET owner_account=$2,sso_required=true,sso_session_seconds=3600 WHERE team_id=$1`, team, member)
+	reads("a team whose single sign-on is due", owner, ids[0], team, "private people public")
 	refused("a tunnel of a team whose single sign-on is due", open(owner, ids[0], AccessTeam, "sso"), workspace.ErrSSORequired)
 	exec(`UPDATE paperboat.teams SET owner_account=$2,sso_required=false WHERE team_id=$1`, team, owner)
 
@@ -358,5 +361,11 @@ func TestTunnelSaysItsTeamAndWhoMayOpenItOnPostgres(t *testing.T) {
 	refused("the maker without the right to manage", open(member, ids[2], AccessTeam, "maker-lost"), ErrNotFound)
 	if choices, err := f.repository.AccessChoices(ctx, member, ids[2]); err != nil || len(choices) != 0 {
 		t.Errorf("the maker without the right is offered %v, %v", choices, err)
+	}
+	if choices, err := f.repository.AccessChoices(ctx, owner, "no-such-tunnel"); err != nil || len(choices) != 0 {
+		t.Errorf("a tunnel that does not exist offers %v, %v", choices, err)
+	}
+	if right, err := accessrights.Of(ctx, f.database.Pool(), owner, accessrights.Resource{Kind: "tunnel", ID: ids[0], Owner: owner, Machine: "no-such-machine", Action: "tunnel_manage"}, true); !errors.Is(err, accessrights.ErrNoRight) || right != (accessrights.Right{}) {
+		t.Errorf("a machine that does not exist gives %+v, %v", right, err)
 	}
 }

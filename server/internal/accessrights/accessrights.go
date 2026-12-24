@@ -4,10 +4,18 @@ package accessrights
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 )
+
+// ErrNoRight answers a question that cannot be decided: nobody has a right to a resource that names no machine or maker, or
+// of a kind that is not known here.
+var ErrNoRight = errors.New("nobody may change this resource's access")
+
+// actions are the kinds decided here, with the machine capability that manages each.
+var actions = map[string]string{"tunnel": "tunnel_manage"}
 
 // Resource is what the setting belongs to.
 type Resource struct {
@@ -15,7 +23,7 @@ type Resource struct {
 	ID      string
 	Owner   string // the account that made it
 	Machine string // the machine it is on
-	Action  string // the machine capability that manages this kind there, such as "tunnel_manage"
+	Action  string // the machine capability that manages this kind there (actions)
 }
 
 // Right is what one account may do about a resource's access.
@@ -37,9 +45,12 @@ type Right struct {
 func Of(ctx context.Context, q interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }, actor string, r Resource, person bool) (Right, error) {
+	if actor == "" || r.ID == "" || r.Owner == "" || r.Machine == "" || r.Action == "" || actions[r.Kind] != r.Action {
+		return Right{}, ErrNoRight
+	}
 	var right Right
 	var active, manages, admin bool
-	err := q.QueryRow(ctx, `SELECT coalesce(m.owner_team_id,''), coalesce(m.user_id,''),
+	err := q.QueryRow(ctx, `SELECT coalesce(m.owner_team_id,''), m.user_id,
  (SELECT count(*)=2 FROM (VALUES ($1::text),($2::text)) who(id) JOIN paperboat.users u ON u.id=who.id AND u.status='active'),
  -- A tunnel has its own management decision, which asks the same policy action.
  coalesce(CASE WHEN m.owner_team_id IS NULL THEN false WHEN $3::text='tunnel' THEN paperboat.tunnel_management_allowed($1,$4)
@@ -48,8 +59,11 @@ func Of(ctx context.Context, q interface {
   LEFT JOIN paperboat.team_members p ON p.team_id=t.team_id AND p.account_id=$1 AND p.active
   WHERE b.resource_kind=$3 AND b.resource_id=$4 AND b.owner_account=$2 AND b.active AND t.deleted_at IS NULL AND NOT t.suspended
    AND paperboat.team_role_allows(CASE WHEN t.owner_account=$1 THEN 'owner' ELSE p.role END,'settings.manage'))
-FROM (SELECT $5::text AS id) r LEFT JOIN paperboat.user_machines m ON m.id=r.id`, actor, r.Owner, r.Kind, r.ID, r.Machine, r.Action).
+FROM paperboat.user_machines m WHERE m.id=$5`, actor, r.Owner, r.Kind, r.ID, r.Machine, r.Action).
 		Scan(&right.Team, &right.MachineOwner, &active, &manages, &admin)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Right{}, ErrNoRight
+	}
 	if err != nil {
 		return Right{}, err
 	}

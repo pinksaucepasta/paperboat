@@ -87,27 +87,30 @@ export function useBrowserGated(): boolean {
   return billing.data?.browser_sign_in_required === true
 }
 
-/** The answers to offer: `closed`, never anyone, `people` false, no list, and `team`, also the team. The one it has is always among them. */
+/** The answers to offer: `closed`, never anyone, `me` false, not closing it, `people` false, no list, and `team`, also the team. The one it has is always among them. */
 export const offeredAudiences = ({
   value,
   gated,
   closed,
+  me = true,
   people = true,
   team = false,
 }: {
   value: Audience
   gated: boolean
   closed?: boolean
+  me?: boolean
   people?: boolean
   team?: boolean
 }) => {
-  const offered: Record<Audience, boolean> = { me: true, people, anyone: !gated && !closed, team }
+  const offered: Record<Audience, boolean> = { me, people, anyone: !gated && !closed, team }
   return (["me", "people", "anyone", "team"] as const).filter((each) => each === value || offered[each])
 }
 
 /** What a tunnel's page offers, by what the server takes from this reader. */
 export const choicesOf = ({ access_choices: modes = [] }: Pick<Tunnel, "access_choices">) => ({
   closed: !modes.includes("public"),
+  me: modes.includes("private"),
   people: modes.includes("people"),
   team: modes.includes("team"),
 })
@@ -122,6 +125,7 @@ export function AudienceChoice({
   onChange,
   disabled,
   upgradeUrl,
+  me,
   people,
   team,
   theirs,
@@ -139,6 +143,8 @@ export function AudienceChoice({
   onChange: (value: Audience) => void
   disabled?: boolean
   upgradeUrl?: string
+  /** False: the reader may not close it. */
+  me?: boolean
   /** False: its list of people is not the reader's to change. */
   people?: boolean
   /** Also offers "My team": for a team's own link. */
@@ -157,7 +163,7 @@ export function AudienceChoice({
       value={value}
       disabled={disabled}
       onChange={(next) => onChange(next as Audience)}
-      options={offeredAudiences({ value, gated, closed, people, team }).map((each) => ({ value: each, ...audienceWords(each, theirs), ...(label && each === value && { label }) }))}
+      options={offeredAudiences({ value, gated, closed, me, people, team }).map((each) => ({ value: each, ...audienceWords(each, theirs), ...(label && each === value && { label }) }))}
       last={
         gated &&
         !closed && (

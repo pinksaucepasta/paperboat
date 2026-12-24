@@ -50,6 +50,9 @@ test("a tunnel's page offers what the server takes: My team for a team's, and ne
   expect(offers(["private", "people", "team"])).toBe("me people team")
   expect(offers(["private", "people"], false, "team")).toBe("me people team")
   expect(offers(["private"])).toBe("me") // who manages tunnels on another person's own machine
+  // Only the list is theirs to change.
+  expect(offers(["people"], false, "team")).toBe("people team")
+  expect(offers(["people"])).toBe("me people") // closed already: what it is now is always there
 })
 
 test("who manages another person's tunnel reads that only its owner opens it", () => {

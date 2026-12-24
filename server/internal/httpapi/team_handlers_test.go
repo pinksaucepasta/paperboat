@@ -212,6 +212,7 @@ func TestTeamMachineTransferToPersonalRefusalsHaveTheirOwnCodes(t *testing.T) {
 		code string
 	}{
 		{teams.ErrMachineTeamResources, "machine_team_resources_active"},
+		{teams.ErrMachineOtherTeam, "machine_team_resources_active"},
 		{teams.ErrMachineOwnerLeft, "machine_owner_not_member"},
 		{teams.ErrMachineAliasConflict, "machine_name_conflict"},
 	} {

@@ -6,8 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
@@ -288,6 +291,13 @@ func TestWhoManagesATeamsMachineChangesWhoCanOpenItsTunnelsPostgres(t *testing.T
 			t.Errorf("%s changes the list through an API token: %v", actor, err)
 		}
 	}
+	// A token of the team's owner still reads and deletes keys; making one is a change.
+	if _, err := f.svc.ListAccessKeys(token, admin, "tunnel", id); err != nil {
+		t.Errorf("the owner's token reads the keys: %v", err)
+	}
+	if _, err := f.svc.CreateAccessKey(token, admin, "tunnel", id, "a token's"); !errors.Is(err, ErrNotAuthorized) {
+		t.Errorf("the owner's token makes a key: %v", err)
+	}
 
 	key := f.key(manager, "tunnel", id, "the manager's")
 	if _, err := f.useKey(key.Secret, host, "tunnel", id, route); err != nil {
@@ -297,5 +307,50 @@ func TestWhoManagesATeamsMachineChangesWhoCanOpenItsTunnelsPostgres(t *testing.T
 	may("who no longer manages it", manager, false)
 	if _, err := f.useKey(key.Secret, host, "tunnel", id, route); !errors.Is(err, ErrNotAuthorized) {
 		t.Errorf("a key outlived its maker's right: %v", err)
+	}
+}
+
+// The right to a tunnel's people and keys comes from a team's policy: none of these runs beside a change of one.
+func TestWhoCanOpenWaitsForATeamChangePostgres(t *testing.T) {
+	f := newPrivatePolicyFixture(t)
+	f.pro()
+	id, _, _ := f.tunnel("fence", "private")
+	key := f.key(f.owner, "tunnel", id, "hook")
+	calls := map[string]func(context.Context) error{
+		"reading the list": func(ctx context.Context) error {
+			_, err := f.svc.GetViewerPolicy(ctx, f.owner, "tunnel", id)
+			return err
+		},
+		"listing keys": func(ctx context.Context) error {
+			_, err := f.svc.ListAccessKeys(ctx, f.owner, "tunnel", id)
+			return err
+		},
+		"making a key": func(ctx context.Context) error {
+			_, err := f.svc.CreateAccessKey(ctx, f.owner, "tunnel", id, "second")
+			return err
+		},
+		"deleting a key": func(ctx context.Context) error {
+			return f.svc.DeleteAccessKey(ctx, f.owner, "tunnel", id, key.ID)
+		},
+	}
+	if err := f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := teams.Lock(ctx, tx); err != nil {
+			return err
+		}
+		for name, call := range calls {
+			waits, cancel := context.WithTimeout(f.ctx, 500*time.Millisecond)
+			if err := call(waits); err == nil {
+				t.Errorf("%s ran during a team's change", name)
+			}
+			cancel()
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for name, call := range calls {
+		if err := call(f.ctx); err != nil {
+			t.Errorf("%s afterwards: %v", name, err)
+		}
 	}
 }

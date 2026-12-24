@@ -254,6 +254,14 @@ func (s *Service) Machine(ctx context.Context, account, team string, r MachineRe
 			if published {
 				return ErrMachinePublication
 			}
+			// Another team's tunnel would leave its admins deciding who gets into this team's machine.
+			var served bool
+			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tunnels WHERE created_by_host_id=$1 AND owner_team_id<>$2 AND deleted_at IS NULL)`, r.MachineID, team).Scan(&served); err != nil {
+				return err
+			}
+			if served {
+				return ErrMachineOtherTeam
+			}
 			// A machine moving into the team counts against the team's machine ceiling.
 			if err = planlimits.CheckTx(ctx, tx, planlimits.Scope{Team: team}, planlimits.Machines); err != nil {
 				return err

@@ -4250,12 +4250,12 @@ export interface paths {
         };
         /**
          * Get who may open a tunnel in a browser
-         * @description Owner or authorized resource manager only. A tunnel has one policy, for every web route of it. A missing policy reports configured=false and leaves the existing native access mode in effect. Email and domain audiences require the viewer's current verified WorkOS email. This setting governs browser viewing only and does not grant native machine access. A pb sign-in needs the tunnels:read scope. Lasting tunnels report the current edge serving_state; temporary ones report not_applicable.
+         * @description Owner or authorized resource manager only. A tunnel has one policy, for every web route of it. A missing policy reports configured=false and leaves the existing native access mode in effect. Email and domain audiences require the viewer's current verified WorkOS email. This setting governs browser viewing only and does not grant native machine access. A pb sign-in needs the tunnels:read scope; API tokens and recipes are refused (403 viewer_policy_needs_person). Lasting tunnels report the current edge serving_state; temporary ones report not_applicable.
          */
         get: operations["browser_access_viewer_policy_get"];
         /**
          * Replace who may open a tunnel in a browser
-         * @description Owner or authorized resource manager only, with a browser session and CSRF, or a pb sign-in holding the tunnels:write scope of the resource kind; API tokens are refused. Replaces the full policy of the tunnel, which every web route of it follows, also one added later, using expected_generation (zero for the first write). Every non-owner viewer must satisfy this exact audience policy; owners retain access. A private tunnel takes only owner, specific_emails or email_domain: it is never made public or opened to a team here, and when a team owns it or its machine, a listed viewer must also have that team's access to it. A team tunnel takes only owner. The policy governs browser viewing: private access from a machine (pb access) and machine credentials gain nothing from it. Team access on a public tunnel is limited to current direct members of the selected team. Specific emails and domains require a verified current WorkOS email; domains match exactly after @. Policy changes revoke existing browser sessions on every route. Setting access_mode on the tunnel ends the policy. Native-public HTTP tunnel transitions may return 202 while edge serving_state is fencing or pending; reload until ready. A 409 edge_policy_transition_required means an unsupported edge transition was not saved; 409 native_access_widening_denied means the audience is not allowed for this native access mode.
+         * @description Owner or authorized resource manager only, with a browser session and CSRF, or a pb sign-in holding the tunnels:write scope of the resource kind; API tokens and recipes are refused (403 viewer_policy_needs_person). Replaces the full policy of the tunnel, which every web route of it follows, also one added later, using expected_generation (zero for the first write). Every non-owner viewer must satisfy this exact audience policy; owners retain access. A private tunnel takes only owner, specific_emails or email_domain: it is never made public or opened to a team here, and when a team owns it or its machine, a listed viewer must also have that team's access to it. A team tunnel takes only owner. The policy governs browser viewing: private access from a machine (pb access) and machine credentials gain nothing from it. Team access on a public tunnel is limited to current direct members of the selected team. Specific emails and domains require a verified current WorkOS email; domains match exactly after @. Policy changes revoke existing browser sessions on every route. Setting access_mode on the tunnel ends the policy. Native-public HTTP tunnel transitions may return 202 while edge serving_state is fencing or pending; reload until ready. A 409 edge_policy_transition_required means an unsupported edge transition was not saved; 409 native_access_widening_denied means the audience is not allowed for this native access mode.
          */
         put: operations["browser_access_viewer_policy_put"];
         post?: never;
@@ -12321,7 +12321,7 @@ export interface components {
             allowed_viewers?: number;
             /** @description True for a private tunnel of a team, or on a team's machine, that has no list: its owner opens it, and whoever an access rule of the team allows. Absent otherwise: then only its owner opens a private tunnel that lets in nobody by its list. */
             open_to_access_rules?: boolean;
-            /** @description What you may change who can open it to: an access mode, or people for its list of people and its access keys. On a team's machine whoever may manage its tunnels gets private and people, and team where that team owns the tunnel too, never public; through an API token only private. On a personal machine private is for whoever manages its tunnels, people for the tunnel's owner, and team and public for an owner whose own machine it is. An owner or admin of a team it is shared with may change people. team is named only for a tunnel a team owns. Only on a read of one tunnel; absent when you may change nothing. */
+            /** @description What you may change who can open it to: an access mode, or people for its list of people and its access keys. On a team's machine whoever may manage its tunnels gets private and people, and team where that team owns the tunnel too, never public; through an API token only private. On a personal machine private is for whoever manages its tunnels, people for the tunnel's owner, and team and public for an owner whose own machine it is. An owner or admin of a team it is shared with may change people. team is named only for a tunnel a team owns, while the team pays and your single sign-on there is not due. Only on a read of one tunnel; absent when you may change nothing. */
             access_choices?: ("private" | "people" | "team" | "public")[];
             /** @description The teams its owner attached it to. Only on a read of one resource, and only for its owner; absent when there are none. */
             attached_team_ids?: string[];
@@ -27534,6 +27534,7 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
@@ -27574,6 +27575,7 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             503: components["responses"]["Error"];
@@ -37250,7 +37252,7 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
-            /** @description Conflict: team_changed, team_suspended, machine_name_conflict (the machine's name is taken in the destination), machine_publication_active (public tunnels block transfer_to_team), machine_team_resources_active (team tunnels on the machine block transfer_to_personal) or machine_owner_not_member (the enroller left the team, so transfer_to_personal cannot return the machine). */
+            /** @description Conflict: team_changed, team_suspended, machine_name_conflict (the machine's name is taken in the destination), machine_publication_active (public tunnels block transfer_to_team), machine_team_resources_active (the team's tunnels on the machine block transfer_to_personal, another team's block transfer_to_team) or machine_owner_not_member (the enroller left the team, so transfer_to_personal cannot return the machine). */
             409: {
                 headers: {
                     [name: string]: unknown;
