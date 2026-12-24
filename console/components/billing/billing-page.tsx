@@ -182,7 +182,7 @@ function Plan({
         )}
       </Row>
       {failed ? (
-        <div className="flex items-center justify-between gap-6 border-b border-divider py-3 text-sm">
+        <div className="flex items-center justify-between gap-6 border-b border-divider py-2.5 text-sm">
           <span className="text-destructive">
             {benefits && time.now && Date.parse(benefits) > time.now
               ? `Payment failed. Paid features stay until ${time.date(benefits, "date")}.`
@@ -514,13 +514,13 @@ function BillingSkeleton() {
         <div className="flex min-h-14 items-center justify-between gap-x-6 border-b border-divider py-2 text-sm">
           <span className="flex items-center gap-2">
             <Skeleton className="size-6" />
-            <Skeleton className="h-7 w-24" />
+            <Skeleton className="h-8 w-24" />
             <span className="text-muted-foreground">GB</span>
             <Skeleton className="size-6" />
           </span>
           <span className="flex items-center gap-3">
             <Skeleton className="h-3 w-8" />
-            <Skeleton className="h-7 w-12" />
+            <Skeleton className="h-8 w-12" />
           </span>
         </div>
         {/* A div: a skeleton is a div, and one inside a <p> is invalid HTML (a hydration error now that this renders on the server). */}
