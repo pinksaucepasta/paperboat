@@ -142,7 +142,11 @@ abstract class Core {
   Future<void> terminalEnd(String handle);
   Future<void> terminalInput(String handle, Uint8List data);
 
-  Future<List<LocalFile>> filesPick();
+  /// [source] is "files", "photos" or "camera" (one picture).
+  Future<List<LocalFile>> filesPick([String source = 'files']);
+
+  /// A small picture of a picked image, or null when it is not one.
+  Future<Uint8List?> filesThumbnail(String uri);
   Future<String> filesSend(String machineId, List<LocalFile> files);
 
   /// The account's other phones signed in with the app.

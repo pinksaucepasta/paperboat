@@ -2,5 +2,7 @@
 <!-- Shared with other apps: the Inbox and, on Android 8 and 9, the folder received files are saved to (open / share). -->
 <paths>
     <files-path name="inbox" path="Inbox/" />
+    <!-- The camera app writes the composer's photos here. -->
+    <cache-path name="composer" path="composer/" />
     <external-path name="downloads" path="Download/Paperboat/" />
 </paths>

@@ -50,6 +50,10 @@ class FakeTerminalController implements TerminalSurfaceController {
   Future<void> sendText(String text) async => calls.add('text $text');
 
   @override
+  Future<void> submit(String text, {required bool enter}) async =>
+      calls.add('submit $text${enter ? ' enter' : ''}');
+
+  @override
   Future<TerminalMatches> search(String text, int step) async {
     calls.add('search $text $step');
     return text == 'gone' ? (total: 0, index: -1) : (total: 3, index: 0);

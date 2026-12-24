@@ -122,11 +122,12 @@ class FilesModel extends ChangeNotifier {
 
   Future<List<LocalFile>> pick() => _core.filesPick();
 
-  Future<void> send(Machine machine, List<LocalFile> files) async => _started(
-    await _core.filesSend(machine.id, files),
-    files,
-    machineId: machine.id,
-  );
+  /// The id of the transfer it started.
+  Future<String> send(Machine machine, List<LocalFile> files) async {
+    final id = await _core.filesSend(machine.id, files);
+    _started(id, files, machineId: machine.id);
+    return id;
+  }
 
   Future<void> sendToPhone(Phone phone, List<LocalFile> files) async =>
       _started(

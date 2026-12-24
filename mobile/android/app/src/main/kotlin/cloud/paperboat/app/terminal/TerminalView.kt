@@ -10,6 +10,8 @@ import android.graphics.Typeface
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
@@ -38,6 +40,7 @@ private const val MAX_ROWS = 200
 // The space changes on every frame while the keyboard slides, the phone turns or fingers pinch. The machine gets the
 // size it ends with, once: each one makes the shell redraw its prompt. The console waits as long.
 private const val SIZE_SETTLED_MS = 120L
+private const val ENTER_AFTER_MS = 60L
 
 internal class TerminalView(
   context: Context,
@@ -175,6 +178,12 @@ internal class TerminalView(
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     val text = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)
     if (!text.isNullOrEmpty()) model.paste(text.toString())
+  }
+
+  /** The composer's text as one paste; Enter follows as its own write, so a program does not take it for pasted. */
+  fun submit(text: String, enter: Boolean) {
+    model.paste(text)
+    if (enter) Handler(Looper.getMainLooper()).postDelayed({ model.input("\r") }, ENTER_AFTER_MS)
   }
 
   fun selectAll() = canvas.selectAllFromOutside()

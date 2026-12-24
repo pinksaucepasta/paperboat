@@ -1,6 +1,10 @@
 package cloud.paperboat.app.core
 
 import android.app.Activity
+import android.content.ClipData
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.content.ContentValues
 import android.Manifest
 import android.content.Intent
@@ -26,9 +30,13 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -43,6 +51,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     private var events: EventChannel.EventSink? = null
     private val listener: (String) -> Unit = { line -> events?.success(jsonToDart(JSONObject(line))) }
     private var pendingPick: MethodChannel.Result? = null
+    private var pendingPhoto: File? = null
     private var pendingVpn: MethodChannel.Result? = null
     private var pendingFolder: MethodChannel.Result? = null
     @Volatile private var signInUrl: String? = null // the page signIn.start gave: browser.open shows it in a Custom Tab
@@ -81,7 +90,11 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any?>()
         when (call.method) {
-            "files.pick" -> pick(result)
+            "files.pick" -> pick(result, args["source"] as? String ?: "files")
+            "files.thumbnail" -> pool.execute {
+                val bytes = (args["uri"] as? String)?.let { thumbnail(Uri.parse(it)) }
+                activity.runOnUiThread { result.success(bytes) }
+            }
             "files.chooseSaveFolder" -> chooseFolder(result)
             // Android 8-9 need the storage permission for Downloads.
             "inbox.saveAgain", "ca.save" -> withStorage { pool.execute { run(call.method, args, result) } }
@@ -253,11 +266,65 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
 
     // --- files -----------------------------------------------------------------------------------------------------
 
-    private fun pick(result: MethodChannel.Result) {
+    /** [source]: "files", "photos" (the system's photo picker) or "camera". None needs a permission. */
+    private fun pick(result: MethodChannel.Result, source: String) {
         pendingPick?.success(mapOf("files" to emptyList<Any>()))
         pendingPick = result
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-        activity.startActivityForResult(intent, REQUEST_PICK)
+        pendingPhoto = null
+        val documents = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        val intent = when {
+            source == "camera" -> cameraIntent()
+            // Android 13's photo picker; older phones pick images in the file picker (as androidx PickVisualMedia does).
+            source == "photos" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
+                Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*").putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, MAX_PHOTOS)
+            source == "photos" -> documents.setType("image/*")
+            else -> documents
+        }
+        try {
+            activity.startActivityForResult(intent, REQUEST_PICK)
+        } catch (_: android.content.ActivityNotFoundException) {
+            pendingPick = null
+            result.error("unavailable", if (source == "camera") "This phone has no camera app." else "This phone has no app that picks files.", null)
+        }
+    }
+
+    /** The camera writes into the app's cache, where pictures of earlier days are removed first. */
+    private fun cameraIntent(): Intent {
+        val dir = File(activity.cacheDir, "composer").apply { mkdirs() }
+        val old = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+        dir.listFiles()?.filter { it.lastModified() < old }?.forEach { it.delete() }
+        val photo = File(dir, "photo-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".jpg")
+        pendingPhoto = photo
+        val uri = FileProvider.getUriForFile(activity, DeviceSave.authority(activity), photo)
+        return Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, uri)
+            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            .apply { clipData = ClipData.newRawUri("", uri) }
+    }
+
+    /** A small JPEG of a picked picture, or null when [uri] is not one. Decoded at a sample, never at full size. */
+    private fun thumbnail(uri: Uri): ByteArray? {
+        if (uri.scheme != "content") return null
+        return runCatching {
+            val bitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(activity.contentResolver, uri)) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    decoder.setTargetSampleSize(sample(info.size.width, info.size.height))
+                }
+            } else {
+                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                activity.contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it, null, options) }
+                options.inSampleSize = sample(options.outWidth, options.outHeight)
+                options.inJustDecodeBounds = false
+                activity.contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it, null, options) }
+            } ?: return null
+            ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+        }.getOrNull()
+    }
+
+    private fun sample(width: Int, height: Int): Int {
+        var sample = 1
+        while (maxOf(width, height) / sample > THUMBNAIL_PX) sample *= 2
+        return sample
     }
 
     /** Called by MainActivity for every share-in intent (ACTION_SEND / SEND_MULTIPLE). */
@@ -492,6 +559,15 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
             REQUEST_PICK -> {
                 val pending = pendingPick ?: return true
                 pendingPick = null
+                val photo = pendingPhoto
+                pendingPhoto = null
+                if (photo != null) {
+                    val taken = resultCode == Activity.RESULT_OK && photo.length() > 0
+                    val files = if (taken) listOfNotNull(describe(FileProvider.getUriForFile(activity, DeviceSave.authority(activity), photo))) else emptyList()
+                    if (!taken) photo.delete()
+                    pending.success(mapOf("files" to files))
+                    return true
+                }
                 val uris = buildList {
                     data?.clipData?.let { clip -> for (i in 0 until clip.itemCount) add(clip.getItemAt(i).uri) }
                     if (isEmpty()) data?.data?.let { add(it) }
@@ -599,6 +675,8 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
         const val ERROR_RISKY = "risky type"
         const val ERROR_FILE_TOO_BIG = "file too big"
         const val MAX_COPY = 2L shl 30
+        const val MAX_PHOTOS = 10
+        const val THUMBNAIL_PX = 256
         const val UI_WAIT_SECONDS = 10L
         const val MAX_SHARED_TEXT = 4096
         const val ERROR_SAVE = "save failed"

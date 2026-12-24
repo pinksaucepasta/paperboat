@@ -20,6 +20,7 @@ import io.flutter.plugin.platform.PlatformViewFactory
  * focus, copy -> {copied}, paste, selectAll, setModifiers {ctrl, alt, ctrlLock, altLock} (the row's sticky latch; a locked one stays on until turned off),
  * sendKey {key} (esc, tab, up, down, left, right, home, end, pageUp, pageDown, insert, delete, f1..f12) and sendText {text},
  * setBell {sound, vibrate, notify, volume, label}, setVolumeKeys {on} (the volume keys resize the text),
+ * submit {text, enter} (one paste, then Enter when asked),
  * search {text, step} -> {total, index} (marks a match and scrolls to it; empty text ends it),
  * links -> {links: [url]} (web links on the screen and in its scrollback), openLink {url} and requestNotifications.
  * The view reports back on the same channel as the method `event`: pinch zoom as
@@ -110,6 +111,16 @@ internal class TerminalPlatformView(
         val on = call.argument<Boolean>("on")
         if (on == null) badArguments(call, result) else terminalView.setVolumeKeysResize(on).also { result.success(null) }
       }
+      "submit" -> {
+        val text = call.argument<String>("text")
+        val enter = call.argument<Boolean>("enter")
+        if (text == null || enter == null || text.length > MAX_SUBMIT) {
+          badArguments(call, result)
+        } else {
+          terminalView.submit(text, enter)
+          result.success(null)
+        }
+      }
       "search" -> {
         val text = call.argument<String>("text")
         val step = call.argument<Int>("step")
@@ -160,6 +171,7 @@ internal class TerminalPlatformView(
   private companion object {
     const val DEFAULT_FONT_SP = 14f
     const val MAX_SEARCH = 1000
+    const val MAX_SUBMIT = 100_000
     const val REQUEST_NOTIFICATIONS = 4721
   }
 }

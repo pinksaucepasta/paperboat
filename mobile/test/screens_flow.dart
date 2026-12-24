@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -587,6 +589,45 @@ Future<List<String>> screensFlow(
     await tester.enterText(find.byType(TextField), 'error');
     await shot('29b2-terminal-search');
     await tap(find.byTooltip('Close search'));
+    await tap(find.byTooltip('Write a prompt'));
+    await shot('29g-composer-empty');
+    core.onPick = () async => const [
+      LocalFile(uri: 'content://x/1', name: 'screen.png', size: 3),
+      LocalFile(uri: 'content://x/2', name: 'log.png', size: 3),
+    ];
+    core.thumbnails['content://x/1'] = _pixel(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOwylsKAAIzAU6mNwY4AAAAAElFTkSuQmCC',
+    );
+    core.thumbnails['content://x/2'] = _pixel(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOo7Y8CAALzAWciXiYJAAAAAElFTkSuQmCC',
+    );
+    await tester.enterText(
+      find.byType(TextField),
+      'The retry test fails since this morning. These are the screen and the log; find out why.',
+    );
+    await tap(find.byTooltip('Add a picture'));
+    await tap(find.text('Choose photos'));
+    await tap(find.text('Send'));
+    void upload(TransferPhase state, [String? message]) => core.emit(
+      TransferEvent(
+        Transfer(
+          id: 't1',
+          name: '2 files',
+          sent: 4,
+          size: 6,
+          phase: state,
+          message: message,
+        ),
+      ),
+    );
+    upload(TransferPhase.sending);
+    await shot('29h-composer-uploading');
+    upload(TransferPhase.failed, 'The connection to nas dropped.');
+    await shot('29i-composer-failed');
+    await tap(find.byTooltip('Remove screen.png'));
+    await tap(find.byTooltip('Remove log.png'));
+    await tester.enterText(find.byType(TextField), '');
+    await tap(find.byTooltip('Close the composer'));
     await tap(find.byTooltip('More'));
     await tap(find.text('Close terminal'));
     await shot('29c-terminal-close');
@@ -690,6 +731,9 @@ Future<List<String>> screensFlow(
 }
 
 Widget _same(Widget app) => app;
+
+/// A one-pixel PNG of one colour, stretched over a thumbnail.
+Uint8List _pixel(String base64) => base64Decode(base64);
 
 /// The native terminal is not here: a few rows stand in, drawn as the view draws a search (the marked match on the
 /// selection colour, the other matches underlined), so the pictures of what lies over a terminal can be judged.

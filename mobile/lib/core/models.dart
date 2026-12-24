@@ -948,6 +948,7 @@ class Transfer {
     this.incoming = false,
     this.path,
     this.inboxId,
+    this.paths = const [],
   });
 
   factory Transfer.fromJson(Json j) => Transfer(
@@ -962,6 +963,11 @@ class Transfer {
     incoming: j['incoming'] == true,
     path: ConnectionPath.parse(j['path']),
     inboxId: asText(j['inboxId']),
+    paths: [
+      if (j['paths'] case final List<Object?> paths)
+        for (final p in paths)
+          if (p is String) p,
+    ],
   );
 
   final String id;
@@ -983,6 +989,9 @@ class Transfer {
 
   /// On a finished download: the name the file got in this device's Inbox (not always the name it had on the machine).
   final String? inboxId;
+
+  /// On a finished send to a machine: where it put the files, in the order sent.
+  final List<String> paths;
 
   /// 0..1 when the size is known, otherwise null (indeterminate).
   double? get progress =>

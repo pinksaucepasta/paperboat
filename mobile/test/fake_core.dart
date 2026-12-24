@@ -636,8 +636,14 @@ class FakeCore implements Core {
       inputs.add(data);
 
   @override
-  Future<List<LocalFile>> filesPick() {
-    calls.add('files.pick');
+  Future<Uint8List?> filesThumbnail(String uri) async => thumbnails[uri];
+
+  /// The pictures behind picked files' addresses.
+  final thumbnails = <String, Uint8List>{};
+
+  @override
+  Future<List<LocalFile>> filesPick([String source = 'files']) {
+    calls.add(source == 'files' ? 'files.pick' : 'files.pick $source');
     return onPick();
   }
 

@@ -16,6 +16,7 @@ import '../../widgets/sheets.dart';
 import '../../widgets/states.dart';
 import '../../widgets/status_dot.dart';
 import 'extra_keys.dart';
+import 'terminal_composer.dart';
 import 'terminal_links_sheet.dart';
 import 'terminal_overlay.dart';
 import 'terminal_search.dart';
@@ -72,6 +73,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
   String? _latchHandle;
   bool _typed = false;
   String? _searching; // the handle of the terminal being searched
+  String? _composing; // the handle of the terminal the composer is open over
   bool _opening = false;
   String? _openError;
 
@@ -203,6 +205,18 @@ class _TerminalScreenState extends State<TerminalScreen> {
     _viewCall(() => _controller?.focus());
   }
 
+  void _toggleComposer(TerminalTab tab) {
+    if (_searching != null) _closeSearch();
+    final open = _composing != tab.handle;
+    setState(() => _composing = open ? tab.handle : null);
+    if (!open) _viewCall(() => _controller?.focus());
+  }
+
+  void _closeComposer() {
+    setState(() => _composing = null);
+    _viewCall(() => _controller?.focus());
+  }
+
   Future<void> _closeTab(TerminalTab tab, {required bool end}) async {
     final hub = AppScope.of(context).terminals;
     final messenger = ScaffoldMessenger.of(context);
@@ -242,7 +256,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
       case _Action.newTab:
         _newTab();
       case _Action.search:
-        setState(() => _searching = tab.handle);
+        setState(() {
+          _composing = null;
+          _searching = tab.handle;
+        });
       case _Action.selectAll:
         _controller?.selectAll();
       case _Action.links:
@@ -379,6 +396,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
       models.terminalPrefs.themeId,
       dark: Theme.of(context).brightness == Brightness.dark,
     );
+    final machine = models.machines.byId(widget.machineId);
     if (tab == null) {
       if (_openError != null) {
         return LoadError(
@@ -482,6 +500,26 @@ class _TerminalScreenState extends State<TerminalScreen> {
                       onClose: _closeSearch,
                     ),
                   ),
+                if (_composing == tab.handle && machine != null)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: covered,
+                    child: TerminalComposer(
+                      key: ValueKey('composer ${tab.sessionId}'),
+                      draftKey: '${tab.machineId}/${tab.sessionId}',
+                      machine: machine,
+                      attached: tab.phase == TerminalPhase.attached,
+                      submit: (text, enter) async {
+                        final controller = _controller;
+                        if (controller == null) {
+                          throw StateError('the terminal is not on screen');
+                        }
+                        await controller.submit(text, enter: enter);
+                      },
+                      onClose: _closeComposer,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -493,6 +531,12 @@ class _TerminalScreenState extends State<TerminalScreen> {
             // Or the row would shrink, and the terminal grow, as the keyboard hides the system's bar.
             maintainBottomViewPadding: true,
             child: ExtraKeys(
+              leading: IconButton(
+                tooltip: 'Write a prompt',
+                isSelected: _composing == tab.handle,
+                onPressed: () => _toggleComposer(tab),
+                icon: const Icon(Icons.edit_note),
+              ),
               keys: models.terminalPrefs.extraKeys,
               scale: models.terminalPrefs.keyScale,
               ctrl: _ctrl,
