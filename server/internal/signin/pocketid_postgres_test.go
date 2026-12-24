@@ -71,9 +71,9 @@ func (p pocketID) person(email string, verified bool) *http.Client {
 }
 
 // trip opens the address of a sign-in in the person's browser and brings back what Pocket ID sends to callback.
-func (p pocketID) trip(s *Service, ctx context.Context, browser *http.Client, id, purpose, callback string) (Outcome, error) {
+func (p pocketID) trip(s *Service, ctx context.Context, browser *http.Client, id, purpose, callback, userID string) (Outcome, error) {
 	p.t.Helper()
-	address, cookie, err := s.StartProvider(ctx, id, purpose, "")
+	address, cookie, err := s.StartProvider(ctx, id, purpose, userID)
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func (p pocketID) trip(s *Service, ctx context.Context, browser *http.Client, id
 	if err != nil || !strings.HasPrefix(back.String(), callback+"?") || back.Query().Get("code") == "" {
 		p.t.Fatalf("Pocket ID answered %d and sends the person to %q", response.StatusCode, back)
 	}
-	return s.FinishProvider(ctx, id, back.Query().Get("code"), back.Query().Get("state"), cookie, "")
+	return s.FinishProvider(ctx, id, back.Query().Get("code"), back.Query().Get("state"), cookie, userID)
 }
 
 func TestPocketID(t *testing.T) {
@@ -121,7 +121,7 @@ func TestPocketID(t *testing.T) {
 	s.set(t, func(r *signinrules.Rules) { r.Registrations = signinrules.RegistrationsEveryone })
 	console := func(browser *http.Client) (Outcome, error) {
 		t.Helper()
-		return pocket.trip(s, ctx, browser, p.ID, PurposeSignIn, p.CallbackURL)
+		return pocket.trip(s, ctx, browser, p.ID, PurposeSignIn, p.CallbackURL, "")
 	}
 
 	email := address("pocket")
@@ -141,7 +141,7 @@ func TestPocketID(t *testing.T) {
 
 	panel := func(browser *http.Client) (Outcome, error) {
 		t.Helper()
-		return pocket.trip(s, ctx, browser, p.ID, PurposeAdminPanel, p.AdminCallbackURL)
+		return pocket.trip(s, ctx, browser, p.ID, PurposeAdminPanel, p.AdminCallbackURL, "")
 	}
 	if _, err = panel(lisa); err != ErrForbidden {
 		t.Fatalf("the admin panel for somebody who is no admin: %v", err)
@@ -153,15 +153,14 @@ func TestPocketID(t *testing.T) {
 
 	id, taken := s.account(t, ctx)
 	same := pocket.person(taken, true)
-	waiting, err := console(same)
-	if err != ErrEmailTaken || waiting.Session == nil {
-		t.Fatalf("the address of an account there is: %+v %v", waiting, err)
+	if out, err := console(same); err != ErrEmailTaken || out.Session != nil {
+		t.Fatalf("the address of an account there is: %+v %v", out, err)
 	}
-	if _, err = s.PasswordSignIn(ctx, taken, testPassword, waitingFor(waiting)); err != nil {
+	if _, err = pocket.trip(s, ctx, same, p.ID, PurposeConnect, p.CallbackURL, id); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := console(same); err != nil || out.Session.UserID != id {
-		t.Fatalf("connected by the password: %+v %v", out, err)
+		t.Fatalf("connected under Account: %+v %v", out, err)
 	}
 
 	if _, err = console(pocket.person(address("unconfirmed"), false)); err != ErrEmailUnconfirmed {

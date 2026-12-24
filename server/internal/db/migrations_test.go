@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -58,6 +59,7 @@ func TestImageSchemaNamesTheNewestAndThePostDeployMigrations(t *testing.T) {
 			want = append(want, version)
 		}
 	}
+	slices.Sort(want)
 	if fmt.Sprint(postDeploy) != fmt.Sprint(want) {
 		t.Fatalf("post-deploy migrations = %v, want %v", postDeploy, want)
 	}
@@ -390,7 +392,7 @@ func TestPopulatedSchema45To61Upgrade(t *testing.T) {
 
 // A new server's first migration has no earlier server beside it: stopping at the first post-deployment migration would start
 // it without the tables that came later. With an account in the database it does stop there.
-func TestPreDeployMigrationsAreAllOfThemInADatabaseWithoutAccounts(t *testing.T) {
+func TestPreDeployMigrationsAreAllOfThemInADatabaseNoServerUsed(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
 		t.Skip("set PAPERBOAT_TEST_DATABASE_DSN to run Postgres migration integration tests")
@@ -425,13 +427,18 @@ func TestPreDeployMigrationsAreAllOfThemInADatabaseWithoutAccounts(t *testing.T)
 	if err := db.MigratePreDeploy(ctx, store); err != nil || version() != newest {
 		t.Fatalf("a new database: version %d, %v; want %d", version(), err, newest)
 	}
-	exec(`DROP SCHEMA paperboat CASCADE; CREATE SCHEMA paperboat`)
-	if err := goose.UpToContext(ctx, store.SQL(), "migrations", postDeploy[0]-1); err != nil {
-		t.Fatal(err)
-	}
-	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES('user_1','subject_1','a@example.test','active')`)
-	if err := db.MigratePreDeploy(ctx, store); err != nil || version() >= postDeploy[0] {
-		t.Fatalf("a database in use: version %d, %v; want one before %d", version(), err, postDeploy[0])
+	for name, used := range map[string]string{
+		"an account": `INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES('user_1','subject_1','a@example.test','active')`,
+		"an edition": `CREATE TABLE paperboat.installation_edition(edition text); INSERT INTO paperboat.installation_edition VALUES('core')`,
+	} {
+		exec(`DROP SCHEMA paperboat CASCADE; CREATE SCHEMA paperboat`)
+		if err := goose.UpToContext(ctx, store.SQL(), "migrations", postDeploy[0]-1); err != nil {
+			t.Fatal(err)
+		}
+		exec(used)
+		if err := db.MigratePreDeploy(ctx, store); err != nil || version() >= postDeploy[0] {
+			t.Fatalf("a database with %s: version %d, %v; want one before %d", name, version(), err, postDeploy[0])
+		}
 	}
 	exec(`DROP SCHEMA paperboat CASCADE`)
 	if err := db.Migrate(ctx, store); err != nil {

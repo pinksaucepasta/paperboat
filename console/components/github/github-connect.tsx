@@ -19,7 +19,7 @@ import {
 import { safeReturnPath } from "@/lib/return-path"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { BrandScreen, Heading, Outcome, brandPrimary, brandSecondary } from "@/components/brand-screen"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { ErrorMessage } from "@/components/error-reference"
 
 /** The link's secret travels in the fragment (never sent to a server or a link preview). */

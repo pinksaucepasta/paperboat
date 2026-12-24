@@ -30,10 +30,10 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
+} from "@/components/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { LoadError } from "@/components/load-error"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { ErrorMessage } from "@/components/error-reference"
@@ -345,7 +345,7 @@ function Exemptions({ team, identity, names }: { team: Team; identity: TeamIdent
         <div key={account} className="flex items-center justify-between gap-4 pl-1">
           <span>{name(account)}</span>
           {identity.can_manage && (
-            <Button variant="ghost" size="sm" disabled={change.isPending} onClick={() => change.mutate({ account, on: false })}>
+            <Button variant="ghost" disabled={change.isPending} onClick={() => change.mutate({ account, on: false })}>
               Remove
             </Button>
           )}

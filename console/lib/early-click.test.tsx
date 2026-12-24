@@ -4,7 +4,7 @@ import { renderToString } from "react-dom/server"
 import { ServerQueries } from "@/lib/api"
 import { githubStatusQuery } from "@/lib/github"
 import { GitHubConnection } from "@/components/config/github-connection"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 
 /*
  * What a click made as soon as the page shows lands on: the server's HTML, before React has attached

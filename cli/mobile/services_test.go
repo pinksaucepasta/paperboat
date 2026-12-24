@@ -116,8 +116,8 @@ func TestWakeStatusAndRefusals(t *testing.T) {
 			t.Errorf("listed %q", r.URL.RawQuery)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"items":[{"id":"svc_a","kind":"host","mac":"3c:5a:b4:12:9f:01","wake":{"state":"not_sent","error":"no route"}},`+
-			`{"id":"svc_b","kind":"host"},{"id":"svc_net","kind":"subnet"}]}`)
+		_, _ = io.WriteString(w, `{"data":{"items":[{"id":"svc_a","kind":"host","mac":"3c:5a:b4:12:9f:01","wake":{"state":"not_sent","error":"no route"}},`+
+			`{"id":"svc_b","kind":"host"},{"id":"svc_net","kind":"subnet"}]}}`)
 	})
 	items := call(t, c, "service.wakeStatus", `{"machineId":"mch_nas"}`)["items"].([]any)
 	if len(items) != 2 {

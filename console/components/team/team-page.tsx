@@ -19,15 +19,15 @@ import { setWorkspace } from "@/lib/workspace"
 import { TeamManage } from "@/components/team/team-members"
 import { Time } from "@/components/time"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { confirmFor, PaymentConfirming, PaymentLate } from "@/components/billing/payment-pending"
 import { PurchaseTerms, usePurchaseTerms } from "@/components/billing/purchase-terms"
 import { YearlyLabel } from "@/components/billing/yearly-label"
 import { Skeleton } from "@/components/ui/skeleton"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { SectionHeading } from "@/components/section"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
@@ -305,7 +305,7 @@ function CreateTeamForm() {
             <Button
               type="button"
               variant="outline"
-              size="icon-sm"
+              size="icon-lg"
               aria-label="Fewer seats"
               disabled={!paid || seats <= 1}
               onClick={() => setSeats(seats - 1)}
@@ -316,7 +316,7 @@ function CreateTeamForm() {
             <Button
               type="button"
               variant="outline"
-              size="icon-sm"
+              size="icon-lg"
               aria-label="More seats"
               disabled={!paid}
               onClick={() => setSeats(seats + 1)}

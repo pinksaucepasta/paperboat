@@ -20,7 +20,7 @@ import { useNow } from "@/lib/use-now"
 import { ErrorMessage } from "@/components/error-reference"
 import { LoadError } from "@/components/load-error"
 import { Time } from "@/components/time"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /**

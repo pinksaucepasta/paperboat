@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils"
 import { MachineMenuContent } from "@/components/terminal/new-terminal"
 import type { Target } from "@/components/terminal/pane-state"
 import { chipId, panelId } from "@/components/terminal/use-terminals"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import {
   ContextMenu,
   ContextMenuContent,
@@ -17,7 +17,7 @@ import {
   ContextMenuSeparator,
   ContextMenuShortcut,
   ContextMenuTrigger,
-} from "@/components/ui/context-menu"
+} from "@/components/context-menu"
 import { Popover, PopoverTrigger } from "@/components/ui/popover"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
@@ -191,7 +191,7 @@ export function NewTab({
           <TooltipTrigger
             render={
               <Button
-                size="icon-sm"
+                size="icon-lg"
                 variant="ghost"
                 aria-label="New terminal"
                 className="touch-manipulation text-muted-foreground select-none hover:text-foreground"
@@ -222,7 +222,7 @@ export function NewTab({
         <PopoverTrigger
           render={
             <Button
-              size="icon-sm"
+              size="icon-lg"
               variant="ghost"
               aria-label="Choose a machine"
               className="w-5 text-muted-foreground hover:text-foreground"

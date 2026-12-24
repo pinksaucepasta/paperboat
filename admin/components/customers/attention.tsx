@@ -7,7 +7,7 @@ import { TextField } from "@/components/fields"
 import { NeedsAttention, type Attention } from "@/components/page"
 import { ActionMenu, type DialogControl } from "@/components/row-menu"
 import { Time } from "@/components/time"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { operatorAction, useApiQuery, useCan, type Data, type Schemas } from "@/lib/api"
 import { limitNames, paymentFailed, paymentName, stripeUrl, type Scope } from "@/lib/customers"
 

@@ -2,7 +2,7 @@
 
 import { AppWindowIcon, DesktopIcon, ShareNetworkIcon, SignpostIcon, type Icon } from "@phosphor-icons/react"
 import type { ServiceKind } from "@/lib/services"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 
 /** What the Services table lists: the server's three kinds of service, and the machines offered as exit nodes. */
 export type ServiceType = ServiceKind | "exit"

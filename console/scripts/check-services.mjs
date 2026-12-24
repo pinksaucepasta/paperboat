@@ -1,5 +1,5 @@
 // Browser check for the Machines page's Services tab, a machine's Services tab and its front desk, against scripts/network-stub.mjs
-// (run-network-checks.mjs starts it): the 127.100 address first and copied by a click or a key, ready commands, ports,
+// (run-network-checks.mjs starts it): the name first, both copied by a click or a key, ready commands, ports,
 // New service (what listens, the scan's devices and networks, the address as it changes, an exit node), change port,
 // rename, unpublish, a subnet's devices, wake, the Type filter, access, search, a phone's width, and how many requests a screen makes.
 //   STATE=<storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> [PW_MODULE=<playwright-core index.mjs>] node check-services.mjs
@@ -46,7 +46,7 @@ try {
   log(await seen(row("nas")), "the Services tab opens from its address")
   log(!reads.some((r) => /^GET services/.test(r)), "the first page of services comes with the HTML", reads.join(", "))
   const nas = await row("nas").innerText()
-  log(nas.indexOf("127.100.128.7") > 0 && nas.indexOf("127.100.128.7") < nas.indexOf("nas.homelab.boats.example.test"), "the 127.100 address is shown before the name", nas)
+  log(nas.indexOf("nas.homelab.boats.example.test") >= 0 && nas.indexOf("nas.homelab.boats.example.test") < nas.indexOf("127.100.128.7"), "the name is shown before the 127.100 address", nas)
   await button(row("nas"), "Copy 127.100.128.7").click()
   log((await clipboard()) === "127.100.128.7", "a click copies the address")
   await button(row("nas"), "Copy nas.homelab.boats.example.test").focus()

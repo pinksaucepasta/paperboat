@@ -14,8 +14,8 @@ import { ConfirmAction } from "@/components/list-toolbar"
 import { StatusDot } from "@/components/status-dot"
 import { PanelSection } from "@/components/panel-section"
 import { Segmented } from "@/components/services/service-types"
-import { Button } from "@/components/ui/button"
-import { SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { Button } from "@/components/button"
+import { SheetHeader, SheetTitle } from "@/components/sheet"
 
 /**
  * The workspace's exit nodes, online first. `live` reads every machine and keeps doing so; without it, or until that

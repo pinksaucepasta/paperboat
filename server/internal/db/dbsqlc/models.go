@@ -2719,15 +2719,12 @@ type PeerNetworkRegistrationOperation struct {
 }
 
 type PendingSignIn struct {
-	TokenHash       []byte
-	CsrfHash        []byte
-	UserID          string
-	Step            string
-	Method          string
-	ProviderID      sql.NullString
-	ProviderSubject sql.NullString
-	ProviderEmail   sql.NullString
-	ExpiresAt       time.Time
+	TokenHash []byte
+	CsrfHash  []byte
+	UserID    string
+	Step      string
+	Method    string
+	ExpiresAt time.Time
 }
 
 type PersonalBucket struct {

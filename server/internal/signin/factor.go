@@ -54,7 +54,7 @@ func (s *Service) VerifyFactor(ctx context.Context, cookie, csrf, code string) (
 		if err = dropWaitingTx(ctx, tx, cookie); err != nil {
 			return err
 		}
-		out, err = s.finishTx(ctx, tx, w.userID, w.method, w.connect)
+		out, err = s.finishTx(ctx, tx, w.userID, w.method)
 		return err
 	})
 	if err == nil && !right {
@@ -149,7 +149,7 @@ func (s *Service) ConfirmFactor(ctx context.Context, p Person, code string) (cod
 			if err = s.Auth.MaySignInTx(ctx, tx, userID); err != nil {
 				return err
 			}
-			out, err = s.finishTx(ctx, tx, userID, w.method, w.connect)
+			out, err = s.finishTx(ctx, tx, userID, w.method)
 		}
 		return err
 	})

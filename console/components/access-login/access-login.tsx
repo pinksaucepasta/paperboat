@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation"
 import { useEffect, useRef } from "react"
 import { api, ApiError, type Data } from "@/lib/api"
 import { BrandScreen, Heading, Outcome, brandPrimary } from "@/components/brand-screen"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { ErrorReference } from "@/components/error-reference"
 
 /**

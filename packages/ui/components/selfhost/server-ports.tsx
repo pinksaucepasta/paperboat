@@ -7,7 +7,7 @@ import { CommandBlock } from "@/components/command-block"
 import { ErrorMessage } from "@/components/error-reference"
 import { PanelSection } from "@/components/panel-section"
 import { Time } from "@/components/time"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { cn } from "@/lib/utils"
 
 const uses: Record<ServerPort["use"], string> = {

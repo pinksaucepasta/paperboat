@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"flag"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -185,7 +184,7 @@ func TestTheLineOfANodeForEveryoneNamesIt(t *testing.T) {
 	if _, err = freshInstallConfig(t.Context(), joinFlags(t, s, "--endpoint-host", "node.example.test"), target); err == nil || !strings.Contains(err.Error(), "IPv4 address") {
 		t.Fatalf("a name as the address of a named node: %v", err)
 	}
-	s.node["runtime_domain"] = "tunnel.example.test"
+	s.node["runtime_domain"] = "x.tunnel.example.test"
 	if target, err = prepareJoin(t.Context(), joinerFor(t, fs), fs, dir); err != nil {
 		t.Fatal(err)
 	}
@@ -243,43 +242,5 @@ func TestCompleteJoinTriesUntilThePortIsOpen(t *testing.T) {
 	s.refusals = []string{"join_used"}
 	if err := completeJoin(t.Context(), joinerFor(t, joinFlags(t, s)).Add, other, "", &out); err == nil || err.Error() != "say join_used." {
 		t.Fatalf("a used line: %v", err)
-	}
-}
-
-// A line that a running node cannot use is refused by check-host, which install.sh runs before it stops the node.
-func TestCheckHostAsksWithTheNodesOwnCredential(t *testing.T) {
-	var asked []string
-	s := &joinServer{Server: httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var in map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&in)
-		asked = append(asked, fmt.Sprint(r.Header.Get("Authorization"), " ", in["check"]))
-		w.WriteHeader(http.StatusConflict)
-		_, _ = io.WriteString(w, `{"error":{"code":"join_refused","message":"This machine is a node of a workspace already."}}`)
-	}))}
-	t.Cleanup(s.Close)
-	dir, credential := filepath.Join(t.TempDir(), "state"), strings.Repeat("c", 48)
-	fs := joinFlags(t, s)
-	initialize(t, fs, dir, "europe", "Frankfurt")
-	state := filepath.Join(dir, "selfhost.json")
-	raw, err := os.ReadFile(state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	args, _ := json.Marshal([]string{"-node-id", "n", "-control-url", s.URL})
-	deployment, _ := json.Marshal(map[string]string{"control_url": s.URL, "control_ca_file": fs.Lookup("control-ca").Value.String()})
-	if err = os.MkdirAll(filepath.Join(dir, "tunnel"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	for path, content := range map[string][]byte{state: bytes.Replace(raw, []byte(`"runtime_ready": false`), []byte(`"runtime_ready": true`), 1),
-		filepath.Join(dir, "tunnel/runtime.args"): args, filepath.Join(dir, "tunnel/deployment.json"): deployment, filepath.Join(dir, "tunnel/runtime.credential"): []byte(credential)} {
-		if err = os.WriteFile(path, content, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err = checkJoin(t.Context(), joinerFor(t, fs), dir); err == nil || err.Error() != "This machine is a node of a workspace already." {
-		t.Fatalf("the line was not refused: %v", err)
-	}
-	if len(asked) != 1 || asked[0] != "Bearer "+credential+" true" {
-		t.Fatalf("asked %v", asked)
 	}
 }

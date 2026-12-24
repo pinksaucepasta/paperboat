@@ -84,10 +84,10 @@ var serverProbe = func(ctx context.Context, address, host, path string, roots *x
 }
 
 // installServer is applyServerInstall for a machine that may run a node too. The edge there asks its server over HTTPS before it
-// opens port 443, and the certificate for that comes only through port 443. So until the node is set up the server's own proxy has the
-// port and gets the certificates; then it moves behind the edge, which hands it the later renewals.
+// opens port 443, and without a DNS company the certificate for that comes only through port 443. So until the node is set up the
+// server's own proxy has the port and gets the certificates; then it moves behind the edge, which hands it the later renewals.
 func installServer(ctx context.Context, in serverInstall, noService bool, out io.Writer) error {
-	if !in.config.BehindEdge || in.config.TLS != containers.TLSACME || noService || in.restoring {
+	if !in.config.BehindEdge || in.config.TLS != containers.TLSACME || in.config.OverDNS || noService || in.restoring {
 		return applyServerInstall(ctx, in, noService, out)
 	}
 	ready, err := selfhost.RuntimeReady(in.dir)
@@ -132,7 +132,7 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		return commandError("the log size setting is invalid: " + err.Error() + "; fix it in the settings file and run pbh apply again")
 	}
 	if !in.existing {
-		if err := hostCheck(*c, c.TLS == containers.TLSACME && !in.restoring); err != nil {
+		if err := hostCheck(*c, c.TLS == containers.TLSACME && !in.restoring && !c.OverDNS); err != nil {
 			return err
 		}
 	}
@@ -214,7 +214,7 @@ func applyServerInstall(ctx context.Context, in serverInstall, noService bool, o
 		return err
 	}
 	timeout := serverHTTPSTimeout
-	if in.existing && !in.certificates {
+	if in.existing && !in.certificates && !c.OverDNS { // over DNS the first one may still be on its way, as after a restore
 		timeout = time.Minute
 	}
 	if err := waitPublicHTTPS(ctx, in.dir, *c, c.HTTPSAddress(), timeout); err != nil {
@@ -281,7 +281,7 @@ func registryLogin(file *settings.File) (*containers.RegistryLogin, error) {
 }
 
 // checkServerHost runs before a first install changes anything: the ports Caddy and the server bind are free, and
-// the API name resolves (Let's Encrypt reaches this host through it).
+// the API name resolves (Let's Encrypt reaches this host through it), unless the server makes that record itself.
 func checkServerHost(c containers.ServerConfig, public bool) error {
 	addresses := []string{":80", ":443", "127.0.0.1:8080", "127.0.0.1:8081"} // 8081: an upgrade's new server
 	if c.BehindEdge {                                                        // the edge's own ports are checked with the node
@@ -369,7 +369,10 @@ func waitPublicHTTPS(ctx context.Context, dir string, c containers.ServerConfig,
 		}
 		select {
 		case <-wait.Done():
-			hint := fmt.Sprintf("check that %s points at this host and that ports 80 and 443 are open to the internet (Let's Encrypt connects to them), or that the key of "+installation.DNSProvider+" works (pbh logs server)", strings.Join(c.Hosts(), " and "))
+			hint := fmt.Sprintf("check that %s points at this host and that ports 80 and 443 are open to the internet (Let's Encrypt connects to them)", strings.Join(c.Hosts(), " and "))
+			if c.OverDNS {
+				hint = "check that the key in " + installation.DNSPrefix + "* works (pbh logs server)"
+			}
 			if c.TLS == containers.TLSInternal {
 				hint = "check pbh logs proxy"
 			}
