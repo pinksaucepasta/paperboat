@@ -179,22 +179,50 @@ func (s *Service) Policy(ctx context.Context, account string) (Policy, error) {
 // status changes when someone decides the request, and retention deletes it long after.
 const effectiveStatus = `(CASE WHEN r.status='pending' AND r.expires_at<=now() THEN 'expired' ELSE r.status END)`
 
-// RecipientSSODue: account $1 got request r as a member of its team and lacks the team's SSO sign-in. A sender is asked
+// RecipientSSODue is whether account $1 got request r as a member of its team and lacks the team's SSO sign-in. A sender is asked
 // when they send; one's own files and a former member's history have no team to ask.
 const RecipientSSODue = `(r.recipient_account=$1 AND r.sender_account<>$1 AND NOT paperboat.team_member_sso_ok(r.team_id,$1)
  AND EXISTS(SELECT 1 FROM paperboat.team_members me WHERE me.team_id=r.team_id AND me.account_id=$1 AND me.active))`
 
+// requestTeamTx is whether account is still in request r's team, which is neither suspended nor deleted (live), and
+// teams.ErrSSORequired while a member's SSO sign-in for it is due. sso is teams.SSOGuardTx, or ssoCheckTx where nothing
+// may be written. One's own files have no team.
+func requestTeamTx(ctx context.Context, tx *db.Tx, r Request, account string, sso func(context.Context, *db.Tx, string, string) error) (live bool, err error) {
+	if r.SenderAccount == r.RecipientAccount {
+		return true, nil
+	}
+	err = tx.QueryRow(ctx, `SELECT t.deleted_at IS NULL AND NOT t.suspended FROM team_members m JOIN teams t ON t.team_id=m.team_id WHERE m.team_id=$1 AND m.account_id=$2 AND m.active`, r.TeamID, account).Scan(&live)
+	if noRows(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return live, sso(ctx, tx, r.TeamID, account)
+}
+
+func ssoCheckTx(ctx context.Context, tx *db.Tx, team, account string) error {
+	_, err := teams.SSOCheckTx(ctx, tx, team, account)
+	return err
+}
+
 // recipientSSOTx asks the recipient of a teammate's request for the team's SSO sign-in (teams.ErrSSORequired).
 func recipientSSOTx(ctx context.Context, tx *db.Tx, r Request, account string) error {
-	if r.RecipientAccount != account || r.SenderAccount == account {
+	if r.RecipientAccount != account {
 		return nil
 	}
-	var member bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_members WHERE team_id=$1 AND account_id=$2 AND active)`, r.TeamID, account).Scan(&member)
-	if err != nil || !member {
-		return err
+	_, err := requestTeamTx(ctx, tx, r, account, teams.SSOGuardTx)
+	return err
+}
+
+// partyTx lets account act on r, or see its other side, only as a member of r's live team with its SSO sign-in. To
+// anybody else the request does not exist.
+func partyTx(ctx context.Context, tx *db.Tx, r Request, account string, sso func(context.Context, *db.Tx, string, string) error) error {
+	live, err := requestTeamTx(ctx, tx, r, account, sso)
+	if !live && (err == nil || err == teams.ErrSSORequired) {
+		return ErrNotFound
 	}
-	return teams.SSOGuardTx(ctx, tx, r.TeamID, account)
+	return err
 }
 
 func (s *Service) List(ctx context.Context, account string) (Page, error) {
@@ -681,7 +709,7 @@ func (s *Service) Decide(ctx context.Context, recipient, requestID, decision str
 			AND (EXISTS(SELECT 1 FROM user_machines source WHERE source.id=r.source_machine_id AND source.user_id=r.sender_account AND source.revoked_at IS NULL AND source.deleted_at IS NULL)
 			 OR EXISTS(SELECT 1 FROM phones p JOIN cli_client_sessions app ON app.id=p.session_id AND app.user_id=p.user_id WHERE p.id=r.source_machine_id AND p.user_id=r.sender_account AND app.device_type='app' AND app.state='active' AND app.revoked_at IS NULL AND app.user_machine_id IS NULL))
 			AND destination.configured_capabilities @> ARRAY['file_receive'] AND (r.stored_prefix IS NOT NULL OR destination.observed_capabilities @> ARRAY['file_receive'])
-			AND team_machine_capability_allowed(r.sender_account,r.team_id,r.destination_machine_id,'files'))`, requestID, recipient).Scan(&authorized); readErr != nil {
+			AND (`+senderGranted+` OR `+senderSSODue+`))`, requestID, recipient).Scan(&authorized); readErr != nil {
 			return readErr
 		}
 		if !authorized {
@@ -746,6 +774,10 @@ func (s *Service) Consume(ctx context.Context, sender, requestID, digest string)
 		}
 		out, err = readTx(ctx, tx, requestID, sender)
 		if err != nil {
+			return err
+		}
+		// A due SSO sign-in ends nothing: the send goes on after it.
+		if live, err := requestTeamTx(ctx, tx, out, sender, teams.SSOGuardTx); err != nil && (live || err != teams.ErrSSORequired) {
 			return err
 		}
 		if !allowed {

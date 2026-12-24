@@ -294,19 +294,44 @@ func TestMachineServicePostgresAuthorityLifecycle(t *testing.T) {
 	if _, e = resolver.ResolveNativePrivate(ctx, request(other, 5432)); e != teams.ErrSSORequired {
 		t.Fatalf("the team's tunnel with the SSO sign-in due: %v", e)
 	}
-	// The sign-in would not open the maker's own private tunnel: it is not the reason.
+	// The maker's own private tunnel on a machine: on the team's machine it is the team's, on their own it stays theirs
+	// alone, and a sign-in that would not open it is not the reason.
 	own := "ds-own-" + suffix
 	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,desired_state,access_mode,generation,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,$1,'active','private',1,'endpoint_'||overlay(overlay(gen_random_uuid()::text placing '4' from 15) placing '8' from 20),'https://'||$1||'.example.test',$3,$2)`, own, owner, machine)
 	exec(`INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,priority,protocol,match_type,origin_scheme,origin_address,tls_verification,generation,desired_state,created_by_actor_id,updated_by_actor_id) VALUES($1,$1,'db',2,'private_tcp','catch_all','tcp','127.0.0.1:5434','not_applicable',1,'active',$2,$2)`, own, owner)
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'tunnel',$2,$3)`, team, own, owner)
 	exec(`INSERT INTO paperboat.team_resource_grants(team_id,account_id,resource_kind,resource_id,permission,generation,active) VALUES($1,$2,'tunnel',$3,'use',1,true)`, team, other, own)
+	if _, e = resolver.ResolveNativePrivate(ctx, request(other, 5434)); e != teams.ErrSSORequired {
+		t.Fatalf("a private tunnel on the team's machine with the SSO sign-in due: %v", e)
+	}
+	exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, machine)
 	denied(other, 5434)
 	denied(other, 5433) // nothing would let them in there: a due sign-in is not the reason, and no way in
 	teamstest.SetMachineAccess(t, store, team, machine, other, "private_access")
 	if _, e = resolver.ResolveNativePrivate(ctx, request(other, 5433)); e != teams.ErrSSORequired {
 		t.Fatalf("a machine's port with the SSO sign-in due: %v", e)
 	}
+	// Two more teams both let them in: that is refused as such, and the sign-in for the first would not change it.
+	for _, more := range []string{"ds-b-" + suffix, "ds-c-" + suffix} {
+		exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, more, owner)
+		exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$2,'active','team-pro',3,now()-interval '1 hour',now()+interval '1 hour')`, "bw-"+more, more)
+		exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, more, owner, other)
+		exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, more, machine, owner)
+		teamstest.SetPrivateAccess(t, store, more, true)
+		teamstest.SetMachineAccess(t, store, more, machine, other, "private_access")
+	}
+	denied(other, 5433)
+	exec(`UPDATE paperboat.team_resource_bindings SET active=false WHERE team_id=ANY($1)`, []string{"ds-b-" + suffix, "ds-c-" + suffix})
+	// A port opened to the team by itself (pb access on an older machine) says it like a tunnel.
+	port := "ds-port-" + suffix
+	exec(`INSERT INTO paperboat.lazy_access_policies(id,hostname,account_id,environment_id,machine_id,installation_generation,generation,target_scheme,target_address,access_mode,ownership_mode,expires_at) SELECT $1,$1||'.example.test',user_id,environment_id,id,installation_generation,1,'http','127.0.0.1:5435','team','persistent_port',now()+interval '1 hour' FROM paperboat.user_machines WHERE id=$2`, port, machine)
+	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'lazy_policy',$2,$3)`, team, port, owner)
+	exec(`INSERT INTO paperboat.team_resource_grants(team_id,account_id,resource_kind,resource_id,permission,generation,active) VALUES($1,$2,'lazy_policy',$3,'use',1,true)`, team, other, port)
 	teamstest.SetMachineAccess(t, store, team, machine, other)
+	if _, e = resolver.ResolveNativePrivate(ctx, request(other, 5435)); e != teams.ErrSSORequired {
+		t.Fatalf("a shared port with the SSO sign-in due: %v", e)
+	}
+	exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, machine, team)
 	exec(`UPDATE paperboat.team_members SET sso_verified_at=now() WHERE team_id=$1 AND account_id=$2`, team, other)
 	if shared, e = resolver.ResolveNativePrivate(ctx, request(other, 5432)); e != nil {
 		t.Fatalf("the team's tunnel after the SSO sign-in: %v", e)

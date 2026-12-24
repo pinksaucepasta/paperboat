@@ -160,10 +160,14 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 	}
 	output := newSendTransferOutput(command.ErrOrStderr(), jsonOutput, total)
 	stopOutput := output.start(ctx, nil)
+	waiting := output.waiting
+	if jsonOutput {
+		waiting = func(message string) { fmt.Fprintln(command.ErrOrStderr(), message) }
+	}
 	uploadErr := func() error {
 		for first := 0; first < len(prepared.Parts); first += teambucket.MaxSegmentsPerBatch {
 			count := min(teambucket.MaxSegmentsPerBatch, len(prepared.Parts)-first)
-			uploads, err := client.StoredFileUploads(ctx, request.RequestID, first, count)
+			uploads, err := afterSSOSignIn(ctx, waiting, func() (wire.URLs, error) { return client.StoredFileUploads(ctx, request.RequestID, first, count) })
 			if err != nil {
 				return friendlyCommandError(err)
 			}
@@ -196,19 +200,34 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 	if uploadErr != nil {
 		return uploadErr
 	}
-	if err := client.StoredFileUploaded(ctx, request.RequestID); err != nil {
+	if _, err := afterSSOSignIn(ctx, waiting, func() (struct{}, error) { return struct{}{}, client.StoredFileUploaded(ctx, request.RequestID) }); err != nil {
 		return friendlyCommandError(err)
 	}
 	if jsonOutput {
 		return json.NewEncoder(command.OutOrStdout()).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": map[string]any{"request_id": request.RequestID, "team_id": request.TeamID, "destination_machine_id": request.DestinationMachineID, "status": "pending", "stored": true, "uploaded": true, "expires_at": request.ExpiresAt}})
 	}
 	// To one's own offline machine there is nothing to accept.
-	waiting := "Files are waiting for %s to accept (%s). You can disconnect now.\n"
+	done := "Files are waiting for %s to accept (%s). You can disconnect now.\n"
 	if request.RecipientAccount != "" && request.RecipientAccount == request.SenderAccount {
-		waiting = "Files are waiting for %s and arrive when it is back online (%s). You can disconnect now.\n"
+		done = "Files are waiting for %s and arrive when it is back online (%s). You can disconnect now.\n"
 	}
-	_, err = fmt.Fprintf(command.OutOrStdout(), waiting, destination, request.RequestID)
+	_, err = fmt.Fprintf(command.OutOrStdout(), done, destination, request.RequestID)
 	return err
+}
+
+// afterSSOSignIn runs call again while the team's SSO sign-in is due, so an upload it ran out in goes on after the sender
+// signed in, here in another terminal or in the console. It says so once and gives up after sendQueueWait.
+func afterSSOSignIn[T any](ctx context.Context, waiting func(string), call func() (T, error)) (T, error) {
+	timings, said := timingsOf(ctx), false
+	return retryWhile(withTimings(ctx, func(t *commandTimings) { t.machineBlipInterval = timings.sendQueuePoll }), timings.sendQueueWait, func(err error) bool {
+		var refused *api.APIError
+		due := errors.As(err, &refused) && refused.Code == api.TeamSSORequiredCode
+		if due && !said {
+			said = true
+			waiting("The upload waits: this team requires single sign-on again. Run `pb login` in another terminal and sign in through your company's identity provider; then it goes on.")
+		}
+		return due
+	}, call)
 }
 
 // grantStoredManifest seals the manifest key Km (never the content key) to the
