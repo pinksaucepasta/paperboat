@@ -32,22 +32,42 @@ func teamMachineCommand() *cobra.Command {
 	c.AddCommand(teamMachineRequestsCommand(), teamMachineGrantCommand())
 	return c
 }
+
+// confirmTeamMachine asks before a change of ownership; removal cannot be undone, so it asks for the machine's name.
+func confirmTeamMachine(c *cobra.Command, client *api.Client, action, team, machine string) error {
+	switch action {
+	case "transfer-to-team":
+		return confirmMutation(c, "", "Make "+team+" the owner of machine "+machine+"?")
+	case "transfer-to-personal":
+		return confirmMutation(c, "", "Return machine "+machine+" from "+team+" to the account that enrolled it?")
+	}
+	return confirmPermanent(c, "Remove machine "+machine+" from "+team+"? Its enrollment is revoked.", func() (string, error) {
+		bindings, err := client.ListTeamMachines(c.Context(), team)
+		for _, binding := range bindings {
+			if binding.MachineID == machine {
+				return firstNonEmpty(binding.Alias, machine), err
+			}
+		}
+		return machine, err
+	})
+}
+
 func teamMachineActionCommand(action string) *cobra.Command {
 	descriptions := map[string]string{"share": "Share your personal machine with a team; grants are separate. A team that approves new machines holds it until an owner or admin accepts it", "unshare": "Withdraw the team's grants while retaining personal ownership", "transfer-to-team": "Explicitly transfer your enrollment to team ownership", "transfer-to-personal": "Return a team-owned machine to the personal account that enrolled it", "remove": "Revoke a team-owned machine without personal takeover"}
 	c := &cobra.Command{Use: action + " <team> <machine-id>", Short: descriptions[action], Args: commandArgs(cobra.ExactArgs(2)), RunE: func(c *cobra.Command, args []string) error {
 		if !validTeamCLIIdentifier(args[0]) || !validTeamCLIIdentifier(args[1]) {
 			return localArgumentError("team and machine must be valid identifiers")
 		}
-		confirmation := ""
-		if hasConfirmation(action) {
-			confirmation, _ = c.Flags().GetString("confirm")
-			if confirmation != args[1] {
-				return localArgumentError("ownership transfer or removal requires --confirm with the exact machine identifier")
-			}
-		}
 		client, err := backendForCommand(c)
 		if err != nil {
 			return err
+		}
+		confirmation := ""
+		if hasConfirmation(action) {
+			if err := confirmTeamMachine(c, client, action, args[0], args[1]); err != nil {
+				return err
+			}
+			confirmation = args[1]
 		}
 		generation, err := currentTeamGeneration(c, client, args[0])
 		if err != nil {
@@ -70,7 +90,7 @@ func teamMachineActionCommand(action string) *cobra.Command {
 	teamGenerationFlag(c)
 	c.Flags().Bool("json", false, "print canonical JSON")
 	if hasConfirmation(action) {
-		c.Flags().String("confirm", "", "exact machine identifier acknowledging the ownership or revocation effect")
+		addYesFlag(c)
 	}
 	return c
 }

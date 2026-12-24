@@ -123,11 +123,11 @@ class WaitPairHost(unittest.TestCase):
 class OnHost(unittest.TestCase):
     def test_arguments_are_quoted_only_for_an_ssh_prefix(self):
         with mock.patch.dict(os.environ, {"ACCOUNT_RUN": "ssh -i k host env A=1", "ACCOUNT_RUN_SHELL": "1"}):
-            self.assertEqual(account.on_host("pb", "reset", "--confirmation", "RESET PAPERBOAT"),
-                             ["ssh", "-i", "k", "host", "env", "A=1", "pb", "reset", "--confirmation", "'RESET PAPERBOAT'"])
+            self.assertEqual(account.on_host("pb", "reset", "--label", "two words"),
+                             ["ssh", "-i", "k", "host", "env", "A=1", "pb", "reset", "--label", "'two words'"])
         with mock.patch.dict(os.environ, {"ACCOUNT_RUN": "docker exec -i m"}):
             os.environ.pop("ACCOUNT_RUN_SHELL", None)
-            self.assertEqual(account.on_host("pb", "RESET PAPERBOAT"), ["docker", "exec", "-i", "m", "pb", "RESET PAPERBOAT"])
+            self.assertEqual(account.on_host("pb", "two words"), ["docker", "exec", "-i", "m", "pb", "two words"])
 
 
 class Prefix(unittest.TestCase):

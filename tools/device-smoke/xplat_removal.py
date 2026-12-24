@@ -125,7 +125,7 @@ def enroll_again(target, controller, via):
     try:
         if via == 'reset':  # reset removes the local setup (and the token file stays for the pair that follows)
             host = target.run(['hostname']).text.strip()
-            done = target.pb('reset', '--confirmation', 'RESET PAPERBOAT', '--hostname', host, '--enrollment-token-file', token_file, '--json', timeout=300)
+            done = target.pb('reset', '--yes', '--enrollment-token-file', token_file, '--json', timeout=300)
             value = json.loads(done.text.strip().splitlines()[-1])
             assert value.get('ok'), '%s reset failed: %s' % (target.name, done.text[-300:] + done.errtext[-300:])
         done = target.pb('pair', '--enrollment-token-file', token_file, '--name', target.name, '--json', timeout=300)

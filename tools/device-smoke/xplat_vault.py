@@ -90,12 +90,11 @@ def recover_and_restore(dev):
 def reset_vault(dev, new_password):
     """Reset the vault (destructive for this fresh account's values) so it has `new_password` and a NEW recovery code; the files
     ~/.mac-vm/xplat2-vault.pw and xplat2-recovery follow (mode 600, never printed)."""
-    account = fleet.json_pb(dev, 'auth', 'status')['account']['id']
     stage = dev.home + ('\\xplat-rec' if dev.os == 'windows' else '/.xplat-rec')
     new_file = stage + ('\\fresh' if dev.os == 'windows' else '/fresh')
     dev.remove(new_file)
     dev.write(stage + ('\\.keep' if dev.os == 'windows' else '/.keep'), b'')
-    done = dev.pb('env', 'reset', '--confirm', 'RESET ENV ' + account, '--password-stdin', '--recovery-file', new_file,
+    done = dev.pb('env', 'reset', '--yes', '--password-stdin', '--recovery-file', new_file,
                   input=new_password + b'\n', timeout=180)
     assert done.rc == 0, 'reset failed: %s' % (done.text + done.errtext)[-200:]
     recovery = dev.read(new_file)
@@ -147,10 +146,9 @@ def t_persist(dev, other):
 
 def t_remove(dev, other):
     """Removing this machine's custody leaves the account's values and the other machine's vault alone."""
-    account = fleet.json_pb(dev, 'auth', 'status')['account']['id']
     password = PASSWORD.read_bytes().strip()
     assert unlock(dev, password).rc == 0 and unlock(other, password).rc == 0
-    done = dev.pb('env', 'remove', '--confirm', 'REMOVE LOCAL ENV ' + account, timeout=120)
+    done = dev.pb('env', 'remove', '--yes', timeout=120)
     assert done.rc == 0, 'remove failed: %s' % (done.text + done.errtext)[-200:]
     try:
         assert dev.pb('env', 'list').rc != 0, 'ENV is still readable on %s after its custody was removed' % dev.name

@@ -93,10 +93,10 @@ leaving.
 		Long: `Delete a team. Team-owned machines are revoked; personal resources stay with their owners.
 Check pb team get first for machines and attached resources.
 
---confirm must repeat the exact team ID, so a typo cannot delete the wrong team.
+In a terminal pb asks you to type the team's name; a script passes --yes.
 ` + teamGenerationNote,
 		Example: `
-  pb team delete acme --confirm acme`},
+  pb team delete acme`},
 	"pb team grant": {
 		Long: `Give one member a permission on one resource, or revoke it with --active=false. The
 permission is read or write for an ENV vault (env), and use, manage, inspect or replay for a
@@ -149,23 +149,23 @@ new machines (approve_new_machines in its access policy), the machine waits unti
   pb team machine unshare acme m_abc123`},
 	"pb team machine transfer-to-team": {
 		Long: `Give ownership of a machine you enrolled to the team. This changes who owns and can
-revoke the machine, so --confirm must repeat the exact machine ID.
+revoke the machine, so pb asks first; a script passes --yes.
 ` + teamGenerationNote,
 		Example: `
-  pb team machine transfer-to-team acme m_abc123 --confirm m_abc123`},
+  pb team machine transfer-to-team acme m_abc123`},
 	"pb team machine transfer-to-personal": {
-		Long: `Return a team-owned machine to the personal account that enrolled it. --confirm must
-repeat the exact machine ID.
+		Long: `Return a team-owned machine to the personal account that enrolled it. pb asks first;
+a script passes --yes.
 ` + teamGenerationNote,
 		Example: `
-  pb team machine transfer-to-personal acme m_abc123 --confirm m_abc123`},
+  pb team machine transfer-to-personal acme m_abc123`},
 	"pb team machine remove": {
-		Long: `Revoke a team-owned machine's enrollment without handing it to a person. --confirm must
-repeat the exact machine ID. If the machine was lost or compromised, rotate the team's ENV keys
-afterwards.
+		Long: `Revoke a team-owned machine's enrollment without handing it to a person. This cannot be
+undone: in a terminal pb asks you to type the machine's name; a script passes --yes. If the machine
+was lost or compromised, rotate the team's ENV keys afterwards.
 ` + teamGenerationNote,
 		Example: `
-  pb team machine remove acme m_abc123 --confirm m_abc123`},
+  pb team machine remove acme m_abc123`},
 	"pb team machine grant": {Example: `
   pb team machine grant acme m_abc123 --all-members --capability terminal --capability exec
   pb team machine grant acme m_abc123 --member ana --capability terminal

@@ -397,16 +397,15 @@ func teamMutationCommand(action string) *cobra.Command {
 		} else if action == "remove" || action == "transfer" {
 			in.AccountID = args[1]
 		}
-		if action == "delete" {
-			confirm, _ := c.Flags().GetString("confirm")
-			if confirm != args[0] {
-				return localArgumentError("team deletion requires --confirm with the exact team identifier")
-			}
-			in.Confirmation = confirm
-		}
 		client, err := backendForCommand(c)
 		if err != nil {
 			return err
+		}
+		if action == "delete" {
+			if err := confirmPermanent(c, "Delete the team "+args[0]+"?", teamName(c, args[0])); err != nil {
+				return err
+			}
+			in.Confirmation = args[0]
 		}
 		if in.ExpectedGeneration, err = currentTeamGeneration(c, client, args[0]); err != nil {
 			return err
@@ -426,7 +425,7 @@ func teamMutationCommand(action string) *cobra.Command {
 	}}
 	teamGenerationFlag(c)
 	if action == "delete" {
-		c.Flags().String("confirm", "", "exact team identifier")
+		addYesFlag(c)
 	}
 	c.Flags().Bool("json", false, "print canonical JSON")
 	return c
@@ -525,6 +524,18 @@ func currentTeamGeneration(c *cobra.Command, client *api.Client, team string) (u
 	}
 	current, err := client.GetTeam(c.Context(), team)
 	return current.Generation, err
+}
+
+// teamName is what a person types to confirm a permanent delete in a team.
+func teamName(c *cobra.Command, team string) func() (string, error) {
+	return func() (string, error) {
+		client, err := backendForCommand(c)
+		if err != nil {
+			return "", err
+		}
+		current, err := client.GetTeam(c.Context(), team)
+		return firstNonEmpty(current.Name, team), err
+	}
 }
 
 // validTeamAccount accepts how a member may be named: account ID or email address.

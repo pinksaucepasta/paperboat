@@ -45,7 +45,7 @@ def main():
         if created:
             current = invoke(pb, '--workspace', 'personal', 'team', 'get', team, '--json')
             invoke(pb, '--workspace', 'personal', 'team', 'delete', team,
-                   '--generation', str(current['generation']), '--confirm', team, '--json')
+                   '--generation', str(current['generation']), '--yes', '--json')
 
 
 if __name__ == '__main__':

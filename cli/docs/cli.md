@@ -225,9 +225,9 @@ use only the intended server and account.
 
 If local preferences are invalid, `pb --no-customization ...` bypasses them.
 `pb config customize validate`, `import`, and `reset` provide repair paths.
-Reset and other destructive commands print a confirmation command with a short-lived
-code; run it to apply the change. A preview exits with status 2 so scripts can distinguish
-it from a completed operation.
+Destructive commands ask in a terminal, and for something that cannot be undone ask you to
+type its name. Scripts pass `--yes`; without a terminal and without `--yes` nothing changes
+and the command exits with status 2.
 Reset affects local CLI preferences, not account or connection settings.
 
 Follow the command's recovery instructions after interrupted preview/tunnel or

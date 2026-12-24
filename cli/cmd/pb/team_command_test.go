@@ -107,8 +107,8 @@ func TestTeamDeleteRequiresExactConfirmationBeforeRequest(t *testing.T) {
 	}))
 	defer server.Close()
 	var out bytes.Buffer
-	code := run(context.Background(), []string{"team", "delete", "team_1", "--generation", "3", "--confirm", "wrong", "--server", server.URL}, &out, &out)
-	if code != 2 || mutated || !strings.Contains(out.String(), "exact team identifier") {
+	code := run(context.Background(), []string{"team", "delete", "team_1", "--generation", "3", "--server", server.URL}, &out, &out)
+	if code != 2 || mutated || !strings.Contains(out.String(), "--yes") {
 		t.Fatalf("code=%d mutated=%t output=%q", code, mutated, out.String())
 	}
 }
@@ -295,9 +295,9 @@ func TestTeamMachineTransferRequiresExactConfirmationBeforeRequest(t *testing.T)
 			http.Error(w, "unexpected", 500)
 		}))
 		var out bytes.Buffer
-		code := run(context.Background(), []string{"team", "machine", action, "team_1", "machine_1", "--generation", "3", "--confirm", "wrong", "--server", server.URL}, &out, &out)
+		code := run(context.Background(), []string{"team", "machine", action, "team_1", "machine_1", "--generation", "3", "--server", server.URL}, &out, &out)
 		server.Close()
-		if code != 2 || requested || !strings.Contains(out.String(), "exact machine identifier") {
+		if code != 2 || requested || !strings.Contains(out.String(), "--yes") {
 			t.Fatalf("%s code=%d requested=%v output=%s", action, code, requested, out.String())
 		}
 	}
@@ -321,7 +321,7 @@ func TestTeamMachineTransferToPersonalSendsTheExactAction(t *testing.T) {
 	configPath := filepath.Join(dir, "config.json")
 	writeTestProfile(t, dir, configPath, server.URL)
 	var out bytes.Buffer
-	code := run(t.Context(), []string{"team", "machine", "transfer-to-personal", "team_1", "machine_1", "--generation", "3", "--confirm", "machine_1", "--server", server.URL, "--config", configPath}, &out, &out)
+	code := run(t.Context(), []string{"team", "machine", "transfer-to-personal", "team_1", "machine_1", "--generation", "3", "--yes", "--server", server.URL, "--config", configPath}, &out, &out)
 	if code != 0 || got["action"] != "transfer_to_personal" || got["machine_id"] != "machine_1" || got["confirmation"] != "machine_1" || got["expected_generation"] != float64(3) {
 		t.Fatalf("code=%d request=%v output=%s", code, got, out.String())
 	}
@@ -728,7 +728,7 @@ func TestTeamDeleteWithActiveSubscriptionSaysHowToProceed(t *testing.T) {
 	configPath := filepath.Join(dir, "config.json")
 	writeTestProfile(t, dir, configPath, server.URL)
 	var out bytes.Buffer
-	code := run(t.Context(), []string{"team", "delete", "team_1", "--generation", "3", "--confirm", "team_1", "--server", server.URL, "--config", configPath}, &out, &out)
+	code := run(t.Context(), []string{"team", "delete", "team_1", "--generation", "3", "--yes", "--server", server.URL, "--config", configPath}, &out, &out)
 	if code == 0 || !strings.Contains(out.String(), "active subscription") || !strings.Contains(out.String(), "Billing") || strings.Contains(out.String(), "state changed") {
 		t.Fatalf("code=%d output=%q", code, out.String())
 	}

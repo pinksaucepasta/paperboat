@@ -332,7 +332,7 @@ def recording_key_rotation(m):
     m.at(prefix, '%s/pbm env init --password-stdin' % HOME, stdin=secret['member'])  # the key is sealed to every viewer who has a vault
     m.at(prefix, 'echo %s > policy.json && %s policy set policy.json --workspace %s --yes --message recording-key-rotation && rm policy.json'
          % (shlex.quote(json.dumps(TEAM_POLICY)), PB, team))
-    m.at(prefix, '%s team machine transfer-to-team %s %s --confirm %s --generation %s --json' % (PB, team, target_id, target_id, team_generation(m, prefix, team)))
+    m.at(prefix, '%s team machine transfer-to-team %s %s --yes --generation %s --json' % (PB, team, target_id, team_generation(m, prefix, team)))
     m.callback(leave_team, m, prefix, team, target_id)
     bridge = ConsoleStart(m, prefix, owner_state)
     bridge.start()
@@ -355,7 +355,7 @@ def recording_key_rotation(m):
 def leave_team(m, prefix, team, machine_id):
     """The target leaves the team before its container revokes it (a team machine is removed from the team side first)."""
     try:
-        m.at(prefix, '%s team machine remove %s %s --confirm %s --generation %s --json' % (PB, team, machine_id, machine_id, team_generation(m, prefix, team)), timeout=120)
+        m.at(prefix, '%s team machine remove %s %s --yes --generation %s --json' % (PB, team, machine_id, team_generation(m, prefix, team)), timeout=120)
     except (RuntimeError, subprocess.TimeoutExpired) as error:
         m.leftovers.append('team machine %s was NOT removed from the team: %s' % (machine_id, str(error)[-150:]))
 

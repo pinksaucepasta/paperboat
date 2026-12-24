@@ -175,7 +175,7 @@ def pair(state):
         if rc and ("pb reset" in json.dumps(out) or "already has a Paperboat machine enrollment" in json.dumps(out)):
             # the previous run's (revoked) enrollment is still on the host: reset discards it so this run pairs afresh
             host = subprocess.run(on_host("hostname"), capture_output=True, text=True, timeout=30).stdout.strip()
-            rc, out = pb("reset", "--confirmation", "RESET PAPERBOAT", "--hostname", host, "--enrollment-token-file", "/home/pbt/token", "--json", timeout=120)
+            rc, out = pb("reset", "--yes", "--enrollment-token-file", "/home/pbt/token", "--json", timeout=120)
             if rc:
                 raise RuntimeError(f"pb reset exited {rc}: {json.dumps(out)[:300]}")
             rc, out = run_pair(name)

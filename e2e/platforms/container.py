@@ -623,8 +623,7 @@ class ContainerDevice(PosixDevice):
         """The user's own removal: `pb uninstall`, with nothing stopped first. A running `pb daemon --foreground` is
         left to it: stopping that is pb's job. That daemon is never the container's PID 1 here (PID 1 is the init of
         `docker run --init`, and every daemon is started by `docker exec`)."""
-        return self.sh(f'{"sudo -n -- " if sudo else ""}{self.pb_path} uninstall --confirmation "UNINSTALL PAPERBOAT" '
-                       '--hostname "$(hostname)" --json', timeout=300)
+        return self.sh(f'{"sudo -n -- " if sudo else ""}{self.pb_path} uninstall --yes --json', timeout=300)
 
     # ---- test API
     def serve_http(self, body):

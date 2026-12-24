@@ -428,7 +428,7 @@ def check_reset_pair(win, args):
     account = mint_token(args.token_from, args.machine)
     host = powershell_on_device('hostname')[1].strip()
     try:
-        code, receipt = win.json('reset', '--confirmation', 'RESET PAPERBOAT', '--hostname', host, '--enrollment-token-file', TOKEN_FILE, timeout=300)
+        code, receipt = win.json('reset', '--yes', '--enrollment-token-file', TOKEN_FILE, timeout=300)
         assert code == 0 and receipt.get('data', {}).get('reset'), 'reset failed: ' + json.dumps(receipt.get('error', {}))[:160]
         code, receipt = win.json('pair', '--enrollment-token-file', TOKEN_FILE, '--name', args.machine, '--yes', '--account', account, timeout=420)
         assert code == 0 and receipt.get('ok'), 'pair failed: ' + json.dumps(receipt.get('error', {}))[:200]
@@ -444,7 +444,7 @@ def check_reset_pair(win, args):
 def check_uninstall(win, args):
     """F1-09: pb uninstall removes everything: the Windows inventory finds nothing left."""
     host = powershell_on_device('hostname')[1].strip()
-    code, out = win.run('uninstall', '--confirmation', 'UNINSTALL PAPERBOAT', '--hostname', host, timeout=600)
+    code, out = win.run('uninstall', '--yes', timeout=600)
     assert code == 0, f'uninstall rc={code}: {out.strip()[-200:]}'
     # The uninstall hands the removal to a helper that outlives the command (services stop after it returns).
     deadline = time.time() + 240

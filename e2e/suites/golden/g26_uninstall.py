@@ -199,7 +199,7 @@ def macos_purge_aftermath(t, device, guard):
         staged = device.stage_build(build.manifest(), '/tmp/pb-new-g26second')
         t.cleanup(lambda: device.sh(f'rm -f "{staged}"', timeout=60), 'remove the staged pb of the second uninstall')
         # The first uninstall's command, elevated as pb prints it: over ssh there is no terminal for its prompt.
-        second = device.sh(f'sudo -n -- "{staged}" uninstall --confirmation "UNINSTALL PAPERBOAT" --hostname "$(hostname)" --json',
+        second = device.sh(f'sudo -n -- "{staged}" uninstall --yes --json',
                            timeout=300)
         t.equal(second.code, 0, f'second pb uninstall exit ({second.output[-1500:]})')
         t.check('panic' not in second.output.lower(), f'second pb uninstall panicked: {second.output[-600:]}')

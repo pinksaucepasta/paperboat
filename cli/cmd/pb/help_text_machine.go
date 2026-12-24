@@ -61,7 +61,8 @@ stay as they are. Afterwards the local machine list refreshes, so the new name r
 		Long: `Disconnect a machine and revoke its enrollment: its credentials lose authority and it
 leaves your list. Revoking is not undone; the machine has to be enrolled again.
 
-` + confirmNote + `
+In a terminal pb asks you to type the machine's name. Pass --yes in scripts; without a terminal
+the command needs --yes.
 
 Revoking a phone signs its Paperboat app out and drops the files waiting for it.
 

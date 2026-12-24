@@ -586,7 +586,7 @@ func TestSessionCloseAllRequiresConfirmationAndRejectsSessionArgument(t *testing
 	}
 
 	root := newRootCommand()
-	root.SetArgs([]string{"session", "close", "um_1", "shell-2", "--all", "--confirm", "AAAAAA"})
+	root.SetArgs([]string{"session", "close", "um_1", "shell-2", "--all", "--yes"})
 	if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "usage: pb session close") {
 		t.Fatalf("err=%v, want mutually exclusive usage error", err)
 	}
@@ -687,7 +687,7 @@ func TestSessionDeleteAllRequiresConfirmationAndRejectsSessionArgument(t *testin
 	}
 
 	root := newRootCommand()
-	root.SetArgs([]string{"session", "delete", "um_1", "shell-2", "--all", "--confirm", "AAAAAA"})
+	root.SetArgs([]string{"session", "delete", "um_1", "shell-2", "--all", "--yes"})
 	if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "usage: pb session delete") {
 		t.Fatalf("err=%v, want mutually exclusive usage error", err)
 	}
