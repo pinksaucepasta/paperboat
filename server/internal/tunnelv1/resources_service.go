@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 	"golang.org/x/net/idna"
 )
@@ -568,7 +569,8 @@ func DomainViewFromRow(row dbsqlc.TunnelDomain, verified bool) DomainView {
 		certificate.ExpiresAt = &value
 	}
 	if row.CertificateFailureCode.Valid {
-		certificate.Failure = map[string]any{"code": row.CertificateFailureCode.String}
+		code := row.CertificateFailureCode.String
+		certificate.Failure = map[string]any{"code": code, "message": workspacedomain.CertificateFailureMessage(code)}
 	}
 	labels := (*int)(nil)
 	if row.MatchType == "one_label_wildcard" {
@@ -588,12 +590,22 @@ func wireDomainLifecycleState(row dbsqlc.TunnelDomain, verified bool) string {
 	case !verified: // the workspace domain lapsed: not served, whatever the certificate says
 		return "dns_error"
 	}
+	// A certificate that still serves is not a failed one, whatever became of its renewal (certificate.failure says).
+	serves := row.CertificateReference.Valid && row.CertificateExpiresAt.Time.After(time.Now())
 	switch row.CertificateState {
-	case "pending", "issuing", "renewing":
+	case "renewing", "failed":
+		switch {
+		case serves:
+			return "ready"
+		case row.CertificateState == "failed" || row.CertificateFailureCode.Valid:
+			return "tls_error"
+		}
+		return "issuing_tls"
+	case "pending", "issuing":
 		return "issuing_tls"
 	case "ready", "not_applicable": // TCP, UDP and TLS passthrough have no certificate to wait for
 		return "ready"
-	case "failed", "expired", "revoked":
+	case "expired", "revoked":
 		return "tls_error"
 	default:
 		return "verified"

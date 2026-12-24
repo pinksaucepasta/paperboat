@@ -250,19 +250,6 @@ type CertificateDistributionRollback interface {
 	Revoke(context.Context, StoredCertificate, DistributionTarget) error
 }
 
-type ExpiryAlert struct {
-	DomainID              string
-	Hostname              string
-	CertificateRef        string
-	CertificateGeneration uint64
-	ExpiresAt             time.Time
-	Code                  string
-}
-
-type ExpiryAlertSink interface {
-	Alert(context.Context, ExpiryAlert) error
-}
-
 type OperationCompleter interface {
 	CompleteDomainCreate(context.Context, string, string, uint64) error
 }
@@ -292,7 +279,6 @@ type Config struct {
 	CAA         CAAInspector
 	Delegated   DNS01Delegator
 	Distributor CertificateDistributor
-	Alerts      ExpiryAlertSink
 	Operations  OperationCompleter
 	// WorkspaceCertificates supplies the wildcard certificate of a workspace
 	// domain to the tunnel hostnames under it.
@@ -306,12 +292,6 @@ type Config struct {
 	DistributionTimeout    time.Duration
 	MaxCertificateLifetime time.Duration
 	Now                    func() time.Time
-}
-
-type Coordinator struct {
-	config  Config
-	alertMu sync.Mutex
-	alerted map[string]struct{}
 }
 
 // CurrentCertificate exposes the store snapshot needed by the worker's
@@ -479,6 +459,10 @@ type Result struct {
 	CleanupError   error
 }
 
+type Coordinator struct {
+	config Config
+}
+
 func NewCoordinator(config Config) (*Coordinator, error) {
 	if config.CAA == nil {
 		return nil, fmt.Errorf("%w: CAA preflight is required", ErrCAAUnavailable)
@@ -501,7 +485,7 @@ func NewCoordinator(config Config) (*Coordinator, error) {
 	if config.IssuerName == "" {
 		config.IssuerName = "letsencrypt"
 	}
-	return &Coordinator{config: config, alerted: make(map[string]struct{})}, nil
+	return &Coordinator{config: config}, nil
 }
 
 // WorkspaceCertificateSource opens the current wildcard certificate of a
@@ -659,9 +643,6 @@ func (c *Coordinator) Ensure(ctx context.Context, domain Domain) (result Result,
 			// for that request, and never let a parent fast-path suppress the
 			// exact-leaf issuance/distribution attempt.
 			exactLeafMatches := activeCertificateMatchesDomain(current, domain)
-			if err := c.alertExpiry(ctx, domain, current, now); err != nil {
-				return Result{}, err
-			}
 			if exactLeafMatches && !domain.RenewalDue && current.ExpiresAt.After(now) {
 				needed, err := c.activeDistributionNeeded(ctx, current, domain)
 				if err != nil {
@@ -1134,42 +1115,6 @@ func boundedRevocationFailure(err error) string {
 	return prefix
 }
 
-func (c *Coordinator) alertExpiry(ctx context.Context, domain Domain, current StoredCertificate, now time.Time) error {
-	if c.config.Alerts == nil || current.State != StateActive {
-		return nil
-	}
-	remaining := current.ExpiresAt.Sub(now)
-	if remaining <= 0 {
-		return c.emitExpiryAlert(ctx, ExpiryAlert{DomainID: domain.ID, Hostname: domain.Hostname, CertificateRef: current.CertificateReference, CertificateGeneration: current.CertificateGeneration, ExpiresAt: current.ExpiresAt, Code: "certificate_expired"})
-	}
-	// Half the margin kept for renewing is gone: renewal has been failing for that long.
-	if remaining <= certrenewal.Margin(current.NotBefore, current.ExpiresAt)/2 {
-		return c.emitExpiryAlert(ctx, ExpiryAlert{DomainID: domain.ID, Hostname: domain.Hostname, CertificateRef: current.CertificateReference, CertificateGeneration: current.CertificateGeneration, ExpiresAt: current.ExpiresAt, Code: "certificate_expiring"})
-	}
-	return nil
-}
-
-func (c *Coordinator) emitExpiryAlert(ctx context.Context, alert ExpiryAlert) error {
-	key := fmt.Sprintf("%s:%d:%s", alert.DomainID, alert.CertificateGeneration, alert.Code)
-	c.alertMu.Lock()
-	if _, exists := c.alerted[key]; exists {
-		c.alertMu.Unlock()
-		return nil
-	}
-	// Reserve before calling the sink so concurrent reconciles cannot emit the
-	// same alert twice.  A failed sink releases the reservation and allows a
-	// later reconciliation to retry delivery.
-	c.alerted[key] = struct{}{}
-	c.alertMu.Unlock()
-	if err := c.config.Alerts.Alert(ctx, alert); err != nil {
-		c.alertMu.Lock()
-		delete(c.alerted, key)
-		c.alertMu.Unlock()
-		return err
-	}
-	return nil
-}
-
 func validateChallenge(domain Domain, challenge DNSChallenge) error {
 	host, wildcard, err := normalizeHostname(domain.Hostname)
 	if err != nil {
@@ -1547,13 +1492,6 @@ func (d MemoryDelegator) Prepare(context.Context, Domain) (DNSChallenge, error) 
 	return d.Challenge, d.Err
 }
 
-func (a *MemoryAlerts) Alert(_ context.Context, alert ExpiryAlert) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.Alerts = append(a.Alerts, alert)
-	return nil
-}
-
 func (o *MemoryOperations) CompleteDomainCreate(_ context.Context, accountID, domainID string, generation uint64) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -1607,11 +1545,6 @@ type MemoryCAA struct {
 type MemoryDelegator struct {
 	Challenge DNSChallenge
 	Err       error
-}
-
-type MemoryAlerts struct {
-	mu     sync.Mutex
-	Alerts []ExpiryAlert
 }
 
 type MemoryOperations struct {
