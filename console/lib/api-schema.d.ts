@@ -10912,7 +10912,7 @@ export interface paths {
         post?: never;
         /**
          * Remove one of your own servers
-         * @description Removes the server and both its roles from the workspace at once.
+         * @description Takes the server out of the workspace at once. It goes on for the other accounts that use it. With nobody left it stops relay and tunnels and stays paired; an install line run on it adds it again.
          */
         delete: operations["delete_v1_selfhost_servers_server_id"];
         options?: never;
@@ -11075,7 +11075,7 @@ export interface paths {
         put?: never;
         /**
          * pbh: add this server with its install line's token
-         * @description Without an address: where the token's server goes, asked before anything is installed. With this machine's claim address and code: the control plane claims it at that address as whoever made the token, whose right is checked again. Refusals are join_unknown, join_used, join_expired, join_region_removed, join_not_allowed, join_unreachable (try again once the port is open) and join_refused; the message says what to do. Rate limited per address.
+         * @description Without an address: where the token's server goes, asked before anything is installed. With this machine's claim address and code: the control plane claims it at that address as whoever made the token, whose right is checked again. With this machine's runtime credential as a bearer token and no address: the machine is a node of this server already, and the workspace of the token uses it from now on. Refusals are join_unknown, join_used, join_expired, join_region_removed, join_not_allowed, join_unreachable (try again once the port is open) and join_refused; the message says what to do. Rate limited per address.
          */
         post: operations["selfhost_join"];
         delete?: never;

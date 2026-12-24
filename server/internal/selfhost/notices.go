@@ -30,7 +30,7 @@ func (s *Service) notify(ctx context.Context, node, key, severity, title, body s
 SELECT $1,'notice',$2,$3,'/network/regions',$4,true,
  'user',CASE i.scope_kind WHEN 'team' THEN (SELECT t.owner_account FROM paperboat.teams t WHERE t.team_id=i.scope_id) ELSE i.scope_id END,
  $5,$6,'system',$7
-FROM paperboat.selfhost_installations i WHERE i.node_id=$8 AND i.state='active' AND i.scope_kind<>'global' ORDER BY i.created_at LIMIT 1
+FROM paperboat.selfhost_installations i WHERE i.node_id=$8 AND i.state='active' AND i.scope_kind<>'global' AND i.scope_id IS DISTINCT FROM i.server_id ORDER BY i.created_at LIMIT 1
 ON CONFLICT (created_by,idempotency_key) DO NOTHING`, "ann_"+uuid.NewString(), clip(title, 80), clip(body, 280), severity, s.now().UTC(), s.now().UTC().Add(noticeLifetime), key, node)
 	return err
 }

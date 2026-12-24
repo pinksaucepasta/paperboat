@@ -86,14 +86,17 @@ END $$;
 -- +goose StatementBegin
 -- Whoever added a server stops being the one who has it: the account that uses it longest gets the server's row, and the two change places,
 -- each with its own switches. The numbers the others' tunnels have on it move along, because they are claimed per region of whoever has
--- the server. An account in whose region one of those numbers is taken is passed over. False: nobody could take it.
-CREATE FUNCTION paperboat.selfhost_hand_over_v1(wanted_server text) RETURNS boolean LANGUAGE plpgsql AS $$
+-- the server. An account in whose region one of those numbers is taken is
+-- passed over. When nobody takes it, it is no account's (scope_id is its own server_id) and its owner's switches are off: the machine
+-- stays paired and idle until somebody runs an install line on it again (selfhost.JoinNode).
+CREATE FUNCTION paperboat.selfhost_hand_over_v1(wanted_server text) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE
  old record;
  heir record;
  other record;
 BEGIN
  SELECT * INTO old FROM paperboat.selfhost_servers WHERE server_id=wanted_server FOR UPDATE;
+ DELETE FROM paperboat.selfhost_share_codes WHERE server_id=wanted_server; -- made by whoever is leaving
  FOR heir IN SELECT * FROM paperboat.selfhost_server_accounts WHERE server_id=wanted_server ORDER BY created_at,scope_kind,scope_id LOOP
   BEGIN
    UPDATE paperboat.selfhost_servers v SET scope_kind=heir.scope_kind,scope_id=heir.scope_id,runs_tunnels=heir.runs_tunnels,runs_relay=heir.runs_relay,
@@ -108,11 +111,16 @@ BEGIN
      AND (scope_kind,scope_id)<>(old.scope_kind,old.scope_id) ORDER BY scope_kind,scope_id LOOP
     PERFORM paperboat.reclaim_public_ports_v1(other.scope_kind,other.scope_id);
    END LOOP;
-   RETURN true;
+   RETURN;
   EXCEPTION WHEN unique_violation THEN NULL; -- everything above is undone; the next account
   END;
  END LOOP;
- RETURN false;
+ UPDATE paperboat.selfhost_servers SET scope_kind='account',scope_id=server_id,runs_tunnels=false,runs_relay=false WHERE server_id=wanted_server;
+ UPDATE paperboat.selfhost_installations SET scope_kind='account',scope_id=server_id WHERE server_id=wanted_server;
+ FOR other IN SELECT scope_kind,scope_id FROM paperboat.selfhost_server_accounts WHERE server_id=wanted_server ORDER BY scope_kind,scope_id LOOP
+  PERFORM paperboat.reclaim_public_ports_v1(other.scope_kind,other.scope_id);
+ END LOOP;
+ INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id,runs_tunnels,runs_relay) VALUES(wanted_server,old.scope_kind,old.scope_id,old.runs_tunnels,old.runs_relay);
 END $$;
 -- +goose StatementEnd
 

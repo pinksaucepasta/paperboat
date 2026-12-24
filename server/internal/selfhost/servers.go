@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -269,73 +270,30 @@ func (s *Service) setRole(ctx context.Context, actor string, scope Scope, server
 	return nil
 }
 
-// errOthersUseServer: the server goes to one of the accounts it is shared with, not away.
-var errOthersUseServer = errors.New("other accounts use this server")
-
-// RemoveServer takes a server out of its workspace. While others use it, it goes on for them and one of them has it from now on;
-// else it and both its roles are removed.
+// RemoveServer takes a server out of its workspace. It goes on for the others who use it, one of whom has it from now on. With nobody left
+// both roles stop, and the machine stays paired and idle: only pbh uninstall on it ends that.
 func (s *Service) RemoveServer(ctx context.Context, actor, id string) error {
 	scope, err := s.serverScope(ctx, actor, id, true)
 	if err != nil {
-		return err
-	}
-	if err = s.removeUnsharedServer(ctx, actor, scope, id); !errors.Is(err, errOthersUseServer) {
 		return err
 	}
 	return s.changeShare(ctx, actor, scope, id, func(ctx context.Context, tx *db.Tx) ([]string, error) {
 		if err := requireTeamManager(ctx, tx, actor, scope); err != nil {
 			return nil, err
 		}
-		var handed bool
 		var name string
-		if err := tx.QueryRow(ctx, `SELECT name,paperboat.selfhost_hand_over_v1(server_id) FROM paperboat.selfhost_servers WHERE server_id=$1 AND scope_kind=$2 AND scope_id=$3`, id, scope.Kind, scope.ID).Scan(&name, &handed); err != nil {
+		err := tx.QueryRow(ctx, `SELECT name FROM paperboat.selfhost_servers WHERE server_id=$1 AND scope_kind=$2 AND scope_id=$3`, id, scope.Kind, scope.ID).Scan(&name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrServerNotFound
+		}
+		if err != nil {
 			return nil, err
 		}
-		if !handed { // the last of the others left just now, or a port number stands in the way for each of them
-			return nil, &InvalidPairError{"The node could not be handed to the others who use it. Try again later."}
+		if _, err = tx.Exec(ctx, `SELECT paperboat.selfhost_hand_over_v1($1)`, id); err != nil {
+			return nil, err
 		}
 		return bothRoles, errors.Join(removeShare(ctx, tx, id, scope), s.auditShare(ctx, tx, installationRemovedEvent, id, name, actor, scope))
 	})
-}
-
-func (s *Service) removeUnsharedServer(ctx context.Context, actor string, scope Scope, id string) (returnErr error) {
-	tx, err := s.database.SQL().BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { returnErr = withTransactionRollbackFailure("remove_server", returnErr, tx.Rollback()) }()
-	if err = lockTeamWrite(ctx, tx, actor, scope); err != nil {
-		return err
-	}
-	if err = lockScope(ctx, tx, scope); err != nil {
-		return err
-	}
-	// Two statements: the second sees an account that was added while the first waited for the lock.
-	if _, err = tx.ExecContext(ctx, `SELECT 1 FROM paperboat.selfhost_servers WHERE server_id=$1 FOR UPDATE`, id); err != nil {
-		return err
-	}
-	var shared bool
-	var raw []byte
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.selfhost_server_accounts WHERE server_id=$1),
- (SELECT coalesce(json_agg(id ORDER BY id),'[]') FROM paperboat.selfhost_installations WHERE server_id=$1 AND state='active')`, id).Scan(&shared, &raw); err != nil {
-		return err
-	}
-	if shared {
-		return errOthersUseServer
-	}
-	var installations []string
-	if err = json.Unmarshal(raw, &installations); err != nil {
-		return err
-	}
-	for _, installation := range installations {
-		if err = removeTx(ctx, tx, installation, actor, scope); err != nil {
-			return err
-		}
-	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM paperboat.selfhost_servers WHERE server_id=$1`, id); err != nil {
-		return err
-	}
-	return portTaken(tx.Commit())
 }
 
 // UpdateServer asks pbh on the server to update to target at its next check-in.

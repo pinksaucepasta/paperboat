@@ -520,6 +520,10 @@ func install(ctx context.Context, args []string, out io.Writer) (err error) {
 	if err != nil {
 		return err
 	}
+	if ready && joiner != nil {
+		fmt.Fprintln(out, "This server is added. The console shows it, and there you choose what it runs.")
+		return nil
+	}
 	if ready {
 		fmt.Fprintln(out, "Paperboat self-host service installed; existing ownership and runtime configuration preserved.")
 		return nil

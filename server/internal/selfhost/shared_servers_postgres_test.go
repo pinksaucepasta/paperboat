@@ -418,8 +418,8 @@ func TestAnAccountLeavesWithoutTouchingTheOthers(t *testing.T) {
 	}
 }
 
-// Whoever has the node removes it: it goes on for the others without a break, with their numbers, and one of them has it. The last one
-// takes it away.
+// Whoever has the node removes it: it goes on for the others without a break, with their numbers, and one of them has it. With
+// nobody left it stops and waits for the next install line.
 func TestRemovingANodeLeavesItToTheOthers(t *testing.T) {
 	f := newSharedFixture(t)
 	ctx := t.Context()
@@ -474,12 +474,48 @@ func TestRemovingANodeLeavesItToTheOthers(t *testing.T) {
 	if n := f.one(`SELECT count(*)::text FROM paperboat.announcements WHERE audience_value=ANY($1)`, []string{f.bob, f.lisa, f.carol}); n != "0" {
 		t.Errorf("%s notices about each other", n)
 	}
+	// Nobody is left: both parts stop, and the machine is still known.
 	if err := f.service.RemoveServer(ctx, f.lisa, f.server); err != nil {
 		t.Fatal(err)
 	}
-	if state, _ := f.nodeState(f.edge); state != "retired" || f.mayUse(f.lisa, "tunnel") {
-		t.Errorf("the last one removed it: %s", state)
+	if f.mayUse(f.lisa, "tunnel") || f.mayUse(f.lisa, "relay") {
+		t.Error("Lisa still uses it")
 	}
+	f.exec(`UPDATE paperboat.control_tunnel_nodes SET drain_deadline=now()-interval '1 second' WHERE id IN ($1,$2)`, f.edge, f.relay)
+	if f.runs() != (ServerRun{}) {
+		t.Errorf("a node nobody uses runs %+v", f.runs())
+	}
+	// An install line on the machine is all it takes to use it again; a second account's adds that one too.
+	_, line := f.token("eu-9")
+	for range 2 { // the same line again changes nothing
+		if err := f.service.JoinNode(ctx, line, f.credentialOfNodes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if servers, err := f.service.ListServers(ctx, f.bob, Scope{}); err != nil || len(servers) != 1 || servers[0].ServerID != f.server || servers[0].ID != "eu-9" || !servers[0].Tunnels.On || !servers[0].Relay.On {
+		t.Fatalf("Bob's again: %+v %v", servers, err)
+	}
+	bob := f.owner
+	f.owner = f.lisa
+	f.region("Mine", "eu")
+	_, second := f.token("eu-1")
+	f.owner = bob
+	if err := f.service.JoinNode(ctx, second, f.credentialOfNodes); err != nil {
+		t.Fatal(err)
+	}
+	f.serves(f.server, "93.184.216.35")
+	if !f.mayUse(f.bob, "relay") || !f.mayUse(f.lisa, "relay") || f.mayUse(f.carol, "relay") || f.runs() != (ServerRun{Tunnels: true, Relay: true}) {
+		t.Errorf("used again: Bob %v, Lisa %v, Carol %v, runs %+v", f.mayUse(f.bob, "relay"), f.mayUse(f.lisa, "relay"), f.mayUse(f.carol, "relay"), f.runs())
+	}
+	if shared, err := f.service.ListSharedServers(ctx, f.lisa, Scope{}); err != nil || len(shared) != 1 {
+		t.Errorf("Lisa's again: %+v %v", shared, err)
+	}
+	// The line proves the account, the credential the machine: neither works alone or twice.
+	wantJoinError(t, f.service.JoinNode(ctx, line, strings.Repeat("x", 43)), "join_refused")
+	_, third := f.token("eu-10")
+	wantJoinError(t, f.join(newServer(t, "eu"), line), "join_used")
+	f.exec(`UPDATE paperboat.selfhost_join_tokens SET expires_at=now()-interval '1 second' WHERE slug='eu-10' AND scope_id=$1`, f.bob)
+	wantJoinError(t, f.service.JoinNode(ctx, third, f.credentialOfNodes), "join_expired")
 }
 
 // A team's shared node also serves its members' own computers, as the team's own servers do, and only its managers add or leave one.

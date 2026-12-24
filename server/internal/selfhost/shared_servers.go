@@ -21,7 +21,7 @@ import (
 )
 
 // Whoever added a server may let other accounts and teams use it, each for its own tunnels and relay traffic, with a code that works
-// once. The server is its owner's: only they see its pairing and update it (serverScope); when they remove it, one of the others has it. An added workspace has a row in
+// once. The server is its owner's: only they see its pairing and update it (serverScope); when they remove it, one of the others has it, or nobody. An added workspace has a row in
 // selfhost_server_accounts with its own two switches, and passes the one check of who may use a node (selfhost_node_usable_v1,
 // migration 960). The machine itself is never told: it runs what any of them needs.
 //
@@ -189,18 +189,6 @@ func (s *Service) AddSharedServer(ctx context.Context, actor string, scope Scope
 		} else if err != nil {
 			return err
 		}
-		var added bool
-		var here, mine int
-		if err := tx.QueryRow(ctx, `SELECT coalesce(bool_or(server_id=$1 AND scope_kind=$2 AND scope_id=$3),false),count(*) FILTER (WHERE server_id=$1),count(*) FILTER (WHERE scope_kind=$2 AND scope_id=$3)
- FROM paperboat.selfhost_server_accounts WHERE server_id=$1 OR (scope_kind=$2 AND scope_id=$3)`, o.server, scope.Kind, scope.ID).Scan(&added, &here, &mine); err != nil {
-			return err
-		}
-		if added {
-			return ErrAlreadyShared
-		}
-		if here >= sharesPerServer || mine >= sharesPerScope {
-			return &regionError{message: fmt.Sprintf("A node can serve at most %d other accounts, and an account can use at most %d nodes of others.", sharesPerServer, sharesPerScope), base: ErrLimit}
-		}
 		used, err := tx.Exec(ctx, `DELETE FROM paperboat.selfhost_share_codes WHERE code_hash=$1 AND server_id=$2 AND expires_at>$3`, hash, o.server, s.now().UTC())
 		if err != nil {
 			return err
@@ -208,21 +196,39 @@ func (s *Service) AddSharedServer(ctx context.Context, actor string, scope Scope
 		if used.RowsAffected() != 1 {
 			return ErrShareCode
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id) VALUES($1,$2,$3)`, o.server, scope.Kind, scope.ID); err != nil {
-			return err
-		}
-		for _, capability := range bothRoles {
-			if _, err = settleRole(ctx, tx, o.server, capability, scope, true); err != nil {
-				return err
-			}
-		}
-		return s.auditShare(ctx, tx, "server.shared_added", o.server, o.name, actor, scope)
+		return s.useServer(ctx, tx, actor, scope, o.server, o.name)
 	})
 	if err != nil {
 		return SharedServer{}, portTaken(err)
 	}
 	edgeset.DrainWakesLogged(ctx, s.database)
 	return s.sharedServer(ctx, scope, o.server)
+}
+
+// useServer adds scope to those who use server id, under its lock; the caller has checked that it is not the owner. ErrAlreadyShared
+// changes nothing.
+func (s *Service) useServer(ctx context.Context, tx *db.Tx, actor string, scope Scope, id, name string) error {
+	var added bool
+	var here, mine int
+	if err := tx.QueryRow(ctx, `SELECT coalesce(bool_or(server_id=$1 AND scope_kind=$2 AND scope_id=$3),false),count(*) FILTER (WHERE server_id=$1),count(*) FILTER (WHERE scope_kind=$2 AND scope_id=$3)
+ FROM paperboat.selfhost_server_accounts WHERE server_id=$1 OR (scope_kind=$2 AND scope_id=$3)`, id, scope.Kind, scope.ID).Scan(&added, &here, &mine); err != nil {
+		return err
+	}
+	if added {
+		return ErrAlreadyShared
+	}
+	if here >= sharesPerServer || mine >= sharesPerScope {
+		return &regionError{message: fmt.Sprintf("A node can serve at most %d other accounts, and an account can use at most %d nodes of others.", sharesPerServer, sharesPerScope), base: ErrLimit}
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id) VALUES($1,$2,$3)`, id, scope.Kind, scope.ID); err != nil {
+		return err
+	}
+	for _, capability := range bothRoles {
+		if _, err := settleRole(ctx, tx, id, capability, scope, true); err != nil {
+			return err
+		}
+	}
+	return s.auditShare(ctx, tx, "server.shared_added", id, name, actor, scope)
 }
 
 // auditShare writes what actor did in scope about a server, in scope's own activity: the other side sees nothing of it.
@@ -361,9 +367,9 @@ func (s *Service) changeShare(ctx context.Context, actor string, scope Scope, id
 			return err
 		}
 		for _, capability := range roles {
-			var on bool
-			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.selfhost_server_accounts WHERE server_id=$1 AND scope_kind=$2 AND scope_id=$3
- AND CASE $4::text WHEN 'tunnel' THEN runs_tunnels ELSE runs_relay END)`, id, scope.Kind, scope.ID, capability).Scan(&on); err != nil {
+			var here, on bool
+			if err = tx.QueryRow(ctx, `SELECT count(*)>0,coalesce(bool_or(CASE $4::text WHEN 'tunnel' THEN runs_tunnels ELSE runs_relay END),false)
+ FROM paperboat.selfhost_server_accounts WHERE server_id=$1 AND scope_kind=$2 AND scope_id=$3`, id, scope.Kind, scope.ID, capability).Scan(&here, &on); err != nil {
 				return err
 			}
 			node, err := settleRole(ctx, tx, id, capability, scope, on)
@@ -372,6 +378,11 @@ func (s *Service) changeShare(ctx context.Context, actor string, scope Scope, id
 			}
 			if node != "" {
 				drained = append(drained, node)
+				if !here { // unlike a switch turned off, nothing of scope's goes on until the drain ends
+					if err = leaveRole(ctx, tx, id, capability, scope); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		return nil
@@ -431,9 +442,14 @@ func settleRole(ctx context.Context, tx *db.Tx, server, capability string, scope
 				return "", err
 			}
 		}
-		_, err = tx.Exec(ctx, `SELECT paperboat.selfhost_leave_v1($1,$2,$3,$4,make_interval(secs=>$5::float8))`, server, capability, scope.Kind, scope.ID, relaylimits.PoolHandoverGrace.Seconds())
+		err = leaveRole(ctx, tx, server, capability, scope)
 	}
 	return "", err
+}
+
+func leaveRole(ctx context.Context, tx *db.Tx, server, capability string, scope Scope) error {
+	_, err := tx.Exec(ctx, `SELECT paperboat.selfhost_leave_v1($1,$2,$3,$4,make_interval(secs=>$5::float8))`, server, capability, scope.Kind, scope.ID, relaylimits.PoolHandoverGrace.Seconds())
+	return err
 }
 
 // startUsing takes a server's edge into the workspace's pool when the region is one of its pair, or its relay into its peers' relays.
