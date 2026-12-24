@@ -176,6 +176,9 @@ func (o *ProcessOwner) HandleUpdateGate(ctx context.Context, r hostdproto.Update
 		// capability), or ours has not bound its gate yet (feature_gate.go): ask again after the handover.
 		return hostdproto.UpdateGateResponse{}, hostdproto.ErrUpdateGateNotReady
 	}
+	if res.StatusCode == http.StatusConflict {
+		return hostdproto.UpdateGateResponse{}, hostdproto.ErrUpdateGateDrainTimeout
+	}
 	if res.StatusCode != 200 {
 		return hostdproto.UpdateGateResponse{}, errStandaloneUpdateGate
 	}
