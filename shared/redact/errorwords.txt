@@ -2557,7 +2557,6 @@ fail
 fail-closed
 failed
 failed_accounts
-failed_at
 failed_count
 failed_records
 failed_retryable
