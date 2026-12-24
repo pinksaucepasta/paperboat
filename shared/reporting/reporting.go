@@ -252,7 +252,11 @@ func dsnFromEnvironment() (string, error) {
 	if err != nil || len(data) > 4096 {
 		return "", errors.New("PAPERBOAT_SENTRY_DSN_FILE must be a readable file of at most 4 KiB")
 	}
-	return strings.TrimSpace(string(data)), nil
+	dsn := strings.TrimSpace(string(data))
+	if dsn == "" { // never the built-in address instead of the one that was meant
+		return "", errors.New("the file PAPERBOAT_SENTRY_DSN_FILE names is empty")
+	}
+	return dsn, nil
 }
 
 func firstNonempty(value, fallback string) string {

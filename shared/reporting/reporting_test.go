@@ -921,6 +921,15 @@ func TestTheBuiltInAddressGetsNothingThatNamesTheMachine(t *testing.T) {
 		t.Errorf("a name that is no installation number leaves: %v", event.Tags)
 	}
 	t.Setenv("PAPERBOAT_SENTRY_ENABLED", "true")
+	empty := filepath.Join(t.TempDir(), "dsn")
+	if err := os.WriteFile(empty, []byte("\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PAPERBOAT_SENTRY_DSN_FILE", empty)
+	if r, err := NewOnNode("paperboat-selfhost", number); err == nil || r.Enabled() {
+		t.Error("an empty address file sends to the built-in address")
+	}
+	t.Setenv("PAPERBOAT_SENTRY_DSN_FILE", "")
 	t.Setenv("PAPERBOAT_SENTRY_DSN", "https://own@example.invalid/2")
 	event, _, _ = sent("europe-helsinki-1")
 	if event.Environment != "production" || event.Tags["node_name"] != "europe-helsinki-1" || event.Tags["error_message"] == "" || event.Release != "acme-1" {

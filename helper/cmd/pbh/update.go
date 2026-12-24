@@ -463,6 +463,9 @@ func takeOver(ctx context.Context, args []string, timeout time.Duration) error {
 	defer cancel()
 	// Its progress (a server's restore point and upgrade steps) is shown as it comes, and kept for the error.
 	var output bytes.Buffer
+	if noTelemetry {
+		args = append(slices.Clone(args), noTelemetryFlag)
+	}
 	cmd := exec.CommandContext(install, filepath.Join(defaultBinaries, "pbh"), args...)
 	cmd.Stdout = io.MultiWriter(os.Stdout, &output)
 	cmd.Stderr = cmd.Stdout

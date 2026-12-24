@@ -35,7 +35,7 @@ Commands:
 
 Run pbh <command> --help for a command's description and flags.
 Add --debug to any command to also print its structured diagnostic records.
-pbh reports its own errors to Paperboat. Add --no-telemetry to a command to send none; setup, install and restore keep that as
+pbh reports its own errors to Paperboat. Add --no-telemetry to a command to send it none; setup, install and restore keep that as
 PAPERBOAT_TELEMETRY=off in /etc/paperboat/paperboat.env.
 `
 
