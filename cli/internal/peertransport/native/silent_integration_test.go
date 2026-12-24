@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/mesh"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/peerquic"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
@@ -134,7 +133,7 @@ func startSilentMachine(t *testing.T) (context.Context, *silentMachine, *native.
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = owner.Close() })
-	var address mesh.Addr = server.Address()
+	address := server.Address()
 	return ctx, machine, owner, func(ctx context.Context) (net.Conn, error) {
 		session, err := owner.DialShared(ctx, address, "machine_test", peerquic.ClassInteractive)
 		if err != nil {
