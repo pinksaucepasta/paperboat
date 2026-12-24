@@ -46,7 +46,6 @@
  "./internal/peertransport/peerquic": 8,
  "./internal/peertransport/tailnet": 121,
  "./internal/processlaunch": 5,
- "./internal/selector": 8,
  "./internal/session": 3,
  "./internal/splitdns": 3,
  "./internal/statusbar": 9,

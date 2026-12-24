@@ -92,6 +92,15 @@ func TestAttachedTerminalsAreListedWithTheWorkspaceCapForTheEdgePostgres(t *test
 			t.Fatalf("workspace on two edges: %+v, want half the cap %d", c, capBytes/2)
 		}
 	}
+	// An Inbox channel or a shared recording without a terminal meets the allowance too, and the cap for what its browser does not
+	// mark as a file; it takes no share of the cap from the workspace's terminals on another edge.
+	exec(`UPDATE native_usage_authorities SET resource_kind='machine' WHERE machine_id=$1`, "tt_m_"+over)
+	if caps := service.addTerminalCaps(attached(node), nil); len(caps) != 2 {
+		t.Fatalf("terminal caps with only a channel attached = %+v", caps)
+	}
+	if files := service.addFileThrottles(ctx, attached(node), nil); len(files) != 1 || files[0].Workspace != "personal:"+over {
+		t.Fatalf("file throttles with only a channel attached = %+v", files)
+	}
 	exec(`UPDATE native_usage_authorities SET attached_until=now()-interval '1 second' WHERE machine_id=$1`, "tt_m_"+over)
 	exec(`UPDATE native_usage_authorities SET expires_at=now()-interval '1 second',admitted_at=now()-interval '1 hour' WHERE machine_id=$1`, "tt_m_"+over)
 	detached := attached(node)

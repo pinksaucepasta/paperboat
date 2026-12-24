@@ -42,6 +42,7 @@ inspect)
   read o s < "$f"
   printf '{"owner":"%s","running":%s,"image_id":"x","spec":"%s"}\n' "$o" "$r" "$s" ;;
 stop) n=$(last "$@"); [ -e "$st/$n.run" ] && mv "$st/$n.run" "$st/$n.stopped" ;;
+start) n=$(last "$@"); mv "$st/$n.stopped" "$st/$n.run" ;;
 rm) n=$(last "$@"); rm -f "$st/$n.run" "$st/$n.stopped" ;;
 esac
 exit 0
@@ -354,5 +355,70 @@ func TestUpgradeRequestIsTakenOnceAndValidated(t *testing.T) {
 	}
 	if r := takeUpgradeRequest(dir); r.Force {
 		t.Fatal("a request was taken twice")
+	}
+}
+
+// Without room for two servers the old one stops first. It must be the one that serves after every way this can end badly, and the
+// post-deployment migrations, which it cannot run beside, must not have run.
+func TestShortStopEndsWithAServerThatRuns(t *testing.T) {
+	post := func(l string) bool {
+		return strings.HasPrefix(l, "run --rm") && strings.HasSuffix(l, "paperboat-server migrate")
+	}
+	for name, tc := range map[string]struct {
+		prepare func(t *testing.T, state, dir string)
+		failing int64
+		ready   bool
+	}{
+		"works":            {ready: true},
+		"the new one errs": {failing: 1},
+		"the switch cannot be written": {prepare: func(t *testing.T, _, dir string) {
+			if err := os.MkdirAll(filepath.Join(slotPath(dir), "in the way"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"pbh died while it was stopped": {prepare: func(t *testing.T, state, dir string) {
+			owner := installationOwner(dir)
+			old := filepath.Join(state, slotContainer(owner, "a"))
+			if err := os.Rename(old+".run", old+".stopped"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(state, slotContainer(owner, "b")+".run"), []byte(owner+" new-spec\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(stoppedPath(dir), []byte("a\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := RemoveUpgradeRequest(dir); err != nil { // the service that died had taken it
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			log, state, dir, _ := upgradeSetup(t, nil)
+			if err := WriteUpgradeRequest(dir, UpgradeRequest{Hold: time.Second, Stop: true}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.prepare != nil {
+				tc.prepare(t, state, dir)
+			}
+			var errors5xx atomic.Int64
+			errors5xx.Store(tc.failing)
+			fakeSlots(t, &errors5xx)
+			status := serveUntil(t, dir, func(s ServerStatus) bool { return s.State == "ready" || s.State == "failed" })
+			owner, lines := installationOwner(dir), calls(t, log)
+			serving, other := "a", "b"
+			if tc.ready {
+				serving, other = "b", "a"
+			}
+			if tc.ready != (status.State == "ready") || tc.ready != (indexOf(lines, post) >= 0) {
+				t.Fatalf("status %+v, calls %q", status, lines)
+			}
+			if !fileExists(filepath.Join(state, slotContainer(owner, serving)+".run")) || fileExists(filepath.Join(state, slotContainer(owner, other)+".run")) {
+				t.Fatalf("server %s does not run alone: %q", serving, lines)
+			}
+			if tc.ready && fileExists(stoppedPath(dir)) {
+				t.Fatal("the mark of the stopped server is still there")
+			}
+		})
 	}
 }

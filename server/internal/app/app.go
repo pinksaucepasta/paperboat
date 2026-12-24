@@ -10,7 +10,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/server/internal/installation"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"log/slog"
@@ -814,8 +813,11 @@ func New(opts Options) (*App, error) {
 			return resourceUsageService.RecordBrowserAdmission(ctx, attachment, machine, terminal, node, actor, expires)
 		},
 		RecordUsageAttached: resourceUsageService.RecordBrowserAttached,
-		RecordShareUsage: func(ctx context.Context, attachment, machine, node string, expires time.Time) error {
-			return userMachineService.AdmitBrowserTerminalIngress(ctx, attachment, machine, "", node, expires)
+		RecordChannelUsage: func(ctx context.Context, attachment, machine, node, actor string, expires time.Time) error {
+			if err := userMachineService.AdmitBrowserTerminalIngress(ctx, attachment, machine, actor, node, expires); err != nil {
+				return err
+			}
+			return resourceUsageService.RecordBrowserChannel(ctx, attachment, machine, node, actor, expires)
 		},
 		RecordUsageResumed: func(ctx context.Context, attachment, terminal, node string, since, until time.Time) error {
 			err := resourceUsageService.ResumeBrowserAttached(ctx, attachment, terminal, node, since, until)
@@ -1108,11 +1110,10 @@ func New(opts Options) (*App, error) {
 	}), progress))
 	var everyServer []workers.Worker
 	for _, w := range parts.Workers {
-		observed := observedWorker(supportService, w.Name, w.worker(supportService), progress)
 		if w.EveryServer {
-			everyServer = append(everyServer, observed)
+			everyServer = append(everyServer, observedWorker(supportService, w.Name, w.worker(supportService), progress))
 		} else {
-			serverWorkers = append(serverWorkers, observed)
+			serverWorkers = append(serverWorkers, observedWorker(supportService, w.Name, w.worker(supportService), progress))
 		}
 	}
 	if teamInboxReceiptWorker != nil {

@@ -2,7 +2,6 @@ package tunnelmanager
 
 import (
 	"bytes"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
+	"github.com/pinksaucepasta/paperboat/shared/proxyprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 )
 

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 	sharedmaintenance "github.com/pinksaucepasta/paperboat/shared/maintenance"
 )
 
@@ -53,7 +54,7 @@ func maintenanceGate(state *maintenance.State, origins []string, next http.Handl
 // reads, which nothing may keep from being repaired.
 func servedInMaintenance(path string) bool {
 	switch path {
-	case "/healthz", "/readyz", "/metrics", "/v1/selfhost/runtime-readiness", "/v1/selfhost/port-probe":
+	case "/healthz", "/readyz", "/metrics", "/v1/selfhost/runtime-readiness", "/v1/selfhost/port-probe", installation.UpdatePath, installation.UpdateStartPath:
 		return true
 	}
 	for _, prefix := range []string{"/v1/operator/", "/v1/admin/", "/v1/selfhost/update/", "/tuf/", "/helper-releases/tuf/"} {
