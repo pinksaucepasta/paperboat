@@ -29,6 +29,9 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
 
 - **Local, on every push:** gofmt on the pushed Go files, and the rollback check (an exact revert of a file
   changed on `origin/main` in the last 48 hours needs a `Reverts:` trailer). A failure here starts no CI job.
+- **Local, web files:** Prettier and ESLint on the pushed files of `console`, `admin`, `packages/ui`, `marketing` and
+  `status`, each with its own settings, on the content as committed (`hooks/web-check.mjs`; needs `bun install`, builds
+  nothing). The refusal names the command: `cd <workspace> && bun run format`.
 - **CI:** `go build`, `go vet` and staticcheck (`verify-static-analysis.sh <module> <dir>...`: CI's version, rules and
   platforms) of the changed Go packages in the pushed commit, and the CLI docs test when `cli/cmd/pb` changed. The
   generated files are made again and compared when the push changed one of their inputs: the error words, sqlc's
