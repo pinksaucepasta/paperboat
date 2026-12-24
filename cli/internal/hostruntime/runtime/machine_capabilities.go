@@ -144,7 +144,10 @@ func (h *Host) reconcileMachineCapabilities(ctx context.Context, _, next machine
 		if ssh := h.hostd.Workloads().ManagedSSH; next.ManagedSSH {
 			result = ssh.Enable()
 		} else {
-			result = ssh.Disable(ctx)
+			// It cuts them at once and then waits for them; one that hangs must not hold back the rest. The next try waits again.
+			cutCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+			result = ssh.Disable(cutCtx)
+			cancel()
 		}
 	}
 	if !next.Terminal {
