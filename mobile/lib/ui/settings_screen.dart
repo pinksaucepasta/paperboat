@@ -235,8 +235,9 @@ class _CertRow extends StatelessWidget {
           : Icons.workspace_premium_outlined,
       iconColor: installed == true ? cs.success : null,
       title: 'Browser HTTPS',
+      good: installed == true ? 'Certificate installed' : null,
       subtitle: switch (installed) {
-        true => 'Certificate installed',
+        true => null,
         false => 'Certificate not installed',
         null => 'Set up so Chrome trusts machine names',
       },

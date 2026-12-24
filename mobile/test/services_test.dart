@@ -103,8 +103,8 @@ void main() {
     expect(find.text('Wake'), findsNothing);
     expect(find.textContaining('Wake-on-LAN'), findsNothing);
     // Nothing is known of the device's state until a wake.
-    expect(find.text('On'), findsNothing);
-    expect(find.text('Offline'), findsNothing);
+    expect(dotSaying('On'), findsNothing);
+    expect(dotSaying('Offline'), findsNothing);
   });
 
   testWidgets('a tap opens the details, with each address to copy', (
@@ -213,7 +213,8 @@ void main() {
       tester,
       status: const WakeStatus(mac: _mac, state: 'no_answer'),
     );
-    expect(find.text('Offline'), findsOneWidget);
+    expect(dotSaying('Offline'), findsOneWidget);
+    expect(find.text('Offline'), findsNothing);
     expect(find.textContaining('did not wake up'), findsNothing);
     await open(tester, 'printer');
     await inSheet(
@@ -247,7 +248,8 @@ void main() {
 
   testWidgets('offline, rows say Offline and Wake is off', (tester) async {
     await openList(tester, online: false);
-    expect(find.text('Offline'), findsWidgets);
+    expect(dotSaying('Offline'), findsWidgets);
+    expect(find.text('Offline'), findsNothing);
     expect(find.textContaining('is offline'), findsNothing);
     await open(tester, 'printer');
     await inSheet(tester, find.text('Wake'));

@@ -89,7 +89,9 @@ class _MachineRowState extends State<MachineRow> {
   /// The line under the name and its colour; null for a plain address.
   (String, Color?)? _note(Machine m, ColorScheme cs) {
     if (!m.online || m.state == 'pending' || m.state == 'revoked') {
-      return (machineStatus(m, DateTime.now()), null);
+      final status = machineStatus(m, DateTime.now());
+      // The dot after the name already says a bare Offline.
+      return status == 'Offline' ? null : (status, null);
     }
     if (m.phone != null) return null; // it has no terminal to miss
     final why = blockedWord(m.terminalWhy);

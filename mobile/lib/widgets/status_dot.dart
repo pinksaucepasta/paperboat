@@ -57,3 +57,48 @@ class StatusDot extends StatelessWidget {
     );
   }
 }
+
+/// A name with its status behind it: the dot, which a screen reader hears as [state]. No dot while [state] is ''.
+class DotName extends StatelessWidget {
+  const DotName(
+    this.name, {
+    super.key,
+    required this.state,
+    this.on = false,
+    this.color,
+    this.letters = DotLetters.mixed,
+    this.style,
+  });
+
+  final String name;
+  final String state;
+  final bool on;
+  final Color? color;
+  final DotLetters letters;
+
+  /// The name's; titleMedium when null.
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Flexible(
+          child: Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: style ?? Theme.of(context).textTheme.titleMedium,
+          ),
+        ),
+        if (state.isNotEmpty) ...[
+          const SizedBox(width: Space.x2),
+          Semantics(
+            label: state,
+            child: StatusDot(on: on, color: color, letters: letters),
+          ),
+        ],
+      ],
+    );
+  }
+}

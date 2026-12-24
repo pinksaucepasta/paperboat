@@ -858,7 +858,8 @@ void main() {
         await openDetails(tester, core);
         expect(find.byTooltip('Send files'), findsOneWidget);
         expect(find.byTooltip('Open in browser'), findsOneWidget);
-        expect(find.text('Connected · Linux'), findsOneWidget);
+        expect(dotSaying('Connected'), findsOneWidget);
+        expect(find.text('Linux'), findsOneWidget);
         expect(find.byTooltip('Details'), findsOneWidget);
         expect(find.text('Terminals · 1'), findsOneWidget);
         expect(find.text('Tunnels · 0'), findsOneWidget);
@@ -1043,7 +1044,8 @@ void main() {
       expect(core.calls, contains('tunnels.list m1 "" '));
       await tab(tester, 'Tunnels');
       expect(find.text('localhost:3000'), findsOneWidget);
-      expect(find.text('Live · Only me'), findsOneWidget);
+      expect(dotSaying('Live'), findsOneWidget);
+      expect(find.text('Only me'), findsOneWidget);
       await tester.tap(find.text('p1.tunnel.example.test'));
       await settle(tester);
       expect(
@@ -1060,7 +1062,8 @@ void main() {
 
       expect(find.text('api.tunnel.example.test'), findsOneWidget);
       expect(find.text('Can’t reach the service'), findsOneWidget);
-      expect(find.text('Paused'), findsOneWidget);
+      expect(dotSaying('Paused'), findsOneWidget);
+      expect(find.text('Paused'), findsNothing);
       await tester.tap(find.text('api'));
       await settle(tester);
       expect(
@@ -1200,12 +1203,13 @@ void main() {
           ..detailsGate = Completer<void>();
         await openDetails(tester, core);
         // The row is there before its machine answers, at the size it keeps.
-        expect(find.text('Running'), findsOneWidget);
+        expect(dotSaying('Running'), findsOneWidget);
         final before = tester.getSize(find.byType(TapRow).last);
         core.detailsGate!.complete();
         await settle(tester);
         expect(find.text('/srv/notes'), findsOneWidget);
-        expect(find.text('In use · vim notes.md'), findsOneWidget);
+        expect(dotSaying('In use'), findsOneWidget);
+        expect(find.text('vim notes.md'), findsOneWidget);
         expect(tester.getSize(find.byType(TapRow).last), before);
       },
     );
@@ -1382,7 +1386,8 @@ void main() {
     await pumpApp(tester, FakeCore()..terminals = running);
     await tester.tap(find.text('See all'));
     await settle(tester);
-    expect(find.textContaining('Idle · make'), findsOneWidget);
+    expect(dotSaying('Idle'), findsOneWidget);
+    expect(find.textContaining('make'), findsOneWidget);
     expect(find.textContaining('Machine offline'), findsOneWidget);
     expect(find.text('New terminal'), findsOneWidget);
   });

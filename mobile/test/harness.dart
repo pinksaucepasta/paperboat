@@ -10,6 +10,7 @@ import 'package:paperboat/ui/terminal/terminal_themes.dart';
 import 'package:paperboat/ui/terminal/terminal_search.dart';
 import 'package:paperboat/ui/terminal/terminal_view.dart';
 import 'package:paperboat/widgets/copy.dart';
+import 'package:paperboat/widgets/status_dot.dart';
 
 import 'fake_core.dart';
 
@@ -141,6 +142,12 @@ Finder machineNamed(String name) =>
     find.descendant(of: find.byType(MachineRow), matching: find.text(name));
 
 /// The row that shows [value] and copies it whole: on screen a long one is shortened in the middle.
+/// A name whose dot says [state].
+Finder dotSaying(String state) => find.byWidgetPredicate(
+  (w) => w is DotName && w.state == state,
+  description: 'a dot saying $state',
+);
+
 Finder copyRow(String value) => find.byWidgetPredicate(
   (w) => w is CopyRow && w.value == value,
   description: 'copy row of $value',
