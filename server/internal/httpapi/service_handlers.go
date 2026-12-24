@@ -12,6 +12,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
@@ -95,7 +96,7 @@ func services(s *machineservices.Service) http.HandlerFunc {
 				serviceError(w, r, wire.ErrInvalid)
 				return
 			}
-			r = withSSONamed(r, actor, in.MachineID)
+			r = withSSONamed(r, actor, usermachines.SSOSubject{Machine: in.MachineID})
 			out, e := s.PublishService(r.Context(), actor, scope, in)
 			if e != nil {
 				serviceError(w, r, e)

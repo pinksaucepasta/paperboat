@@ -296,9 +296,41 @@ func TestTeamConfigRepositoryFromConnectingToRemoving(t *testing.T) {
 	refused("the rule names another repository", ErrAssignmentRepositoryRefused)
 	giveTeamConfigRepository(t, store, team, owner, member, url, "", machine)
 	works("the rule again")
-	if _, err := assignConfigTestProjection(service, ctx, member, machine, own.ID, ConfigModePullOnly, "", mustAssignment(t, service, member, machine).Version); err != nil {
+	chosen, err := assignConfigTestProjection(service, ctx, member, machine, own.ID, ConfigModePullOnly, "", mustAssignment(t, service, member, machine).Version)
+	if err != nil {
 		t.Fatalf("another repository where the policy allows it: %v", err)
 	}
+	if _, err := service.AcceptConsent(ctx, member, machine, "warning", chosen.Version); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := machineIssue(""); errors.Is(err, ErrAssignmentRepositoryRefused) {
+		t.Fatalf("the machine's other repository where the policy allows it: %v", err)
+	}
+
+	// A sign-in that ran out does not free the machine from "only this repository", and does not give the team's either.
+	giveTeamConfigRepository(t, store, team, owner, member, url, `,"allow_other_repository":false`, machine)
+	exec(`UPDATE paperboat.teams SET sso_required=true,sso_session_seconds=3600 WHERE team_id=$1`, team)
+	for _, signedIn := range []string{"2 hours", "0 hours"} {
+		exec(`UPDATE paperboat.team_members SET sso_verified_at=now()-$3::interval WHERE team_id=$1 AND account_id=$2`, team, member, signedIn)
+		version := mustAssignment(t, service, member, machine).Version
+		if _, err := assignConfigTestProjection(service, ctx, member, machine, own.ID, ConfigModePullOnly, "", version); !errors.Is(err, ErrAssignmentRepositoryRefused) {
+			t.Errorf("signed in %s ago, another repository: %v", signedIn, err)
+		}
+		if _, err := machineIssue(""); !errors.Is(err, ErrAssignmentRepositoryRefused) {
+			t.Errorf("signed in %s ago, the machine's credential for another repository: %v", signedIn, err)
+		}
+		if signedIn == "0 hours" {
+			continue
+		}
+		if _, err := assignConfigTestProjection(service, ctx, member, machine, rule.RepositoryID, ConfigModePullOnly, "", version); !errors.Is(err, workspace.ErrSSORequired) {
+			t.Errorf("the team's repository without the sign-in: %v", err)
+		}
+		if _, err := service.MachineRule(ctx, member, machine); !errors.Is(err, workspace.ErrSSORequired) {
+			t.Errorf("the team's rule without the sign-in: %v", err)
+		}
+	}
+	exec(`UPDATE paperboat.teams SET sso_required=false WHERE team_id=$1`, team)
+	giveTeamConfigRepository(t, store, team, owner, member, url, "", machine)
 	assignment = applyConfigRule(t, service, member, machine)
 	if _, err := service.AcceptConsent(ctx, member, machine, "warning", assignment.Version); err != nil {
 		t.Fatal(err)

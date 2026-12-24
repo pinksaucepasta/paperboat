@@ -4,9 +4,32 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
+
+func TestAFailedRenewalSaysUntilWhenItWorks(t *testing.T) {
+	ends := time.Now().Add(13 * 24 * time.Hour).UTC().Truncate(time.Second)
+	domain := api.TunnelDomain{State: "ready"}
+	domain.Certificate.State, domain.Certificate.ExpiresAt = "failed", &ends
+	domain.Certificate.Failure = map[string]any{"message": "Getting a certificate failed."}
+	if got, want := tunnelCertificateText(domain), "Renewal failed. Works until "+ends.Format(time.RFC3339)+". Getting a certificate failed."; got != want {
+		t.Fatalf("text = %q, want %q", got, want)
+	}
+	domain.State = "tls_error"
+	if got := tunnelCertificateText(domain); got != "Certificate failed. Getting a certificate failed." {
+		t.Fatalf("no serving certificate: %q", got)
+	}
+	held := api.WorkspaceDomain{}
+	held.Certificate.State, held.Certificate.ExpiresAt = "ready", ends.Format(time.RFC3339)
+	held.Certificate.Failure = &api.WorkspaceDomainFailure{Message: "Getting a certificate failed."}
+	var b strings.Builder
+	writeDomainCertificate(&b, held)
+	if !strings.HasPrefix(b.String(), "Certificate: Renewal failed. Works until "+held.Certificate.ExpiresAt) {
+		t.Fatalf("output = %q", b.String())
+	}
+}
 
 func TestWorkspaceDomainOutputListsRecordsStatusAndUses(t *testing.T) {
 	d := api.WorkspaceDomain{ID: "wsd_0123456789ab", Hostname: "dev.example.com", State: "pending_dns",

@@ -196,6 +196,8 @@ func writeTunnelEventError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case expectedHTTPErrorOnly(err, tunnelapi.ErrForbidden), expectedHTTPErrorOnly(err, tunnelapi.ErrHostActorRequired):
 		writeTunnelAPIError(w, r, http.StatusForbidden, "forbidden", "You are not allowed to access these events.", "unchanged", false, "authenticate_with_required_scope")
+	case expectedHTTPErrorOnly(err, tunnelstore.ErrNotFound):
+		writeTunnelAPIError(w, r, http.StatusNotFound, "tunnel_not_found", "The tunnel was not found.", "unchanged", false, "none")
 	case expectedHTTPErrorOnly(err, tunnelapi.ErrInvalidCursor):
 		writeTunnelAPIError(w, r, http.StatusBadRequest, "invalid_cursor", "The event cursor is invalid for this resource.", "unchanged", false, "restart_event_stream")
 	case expectedHTTPErrorOnly(err, tunnelapi.ErrUnsafeMetadata):

@@ -16,7 +16,7 @@ import (
 // refusal, and one the sign-in would not change, stays what it was.
 func TestARefusalNamesTheMissingTeamSSO(t *testing.T) {
 	due := func(_ context.Context, account string, about usermachines.SSOSubject) (bool, error) {
-		return account == "usr_1" && (about.Machine == "m_team" || about.Tunnel == "t_team" || about.Service == "s_team" || about.Team == "team"), nil
+		return account == "usr_1" && (about.Machine == "m_team" || about.Tunnel == "t_team" || about.Service == "s_team" || about.Session == "term_team" || about.Team == "team"), nil
 	}
 	for _, c := range []struct {
 		path, code string
@@ -30,11 +30,13 @@ func TestARefusalNamesTheMissingTeamSSO(t *testing.T) {
 		{"/machines/m_team", "machine_installation_invalid", 409, false, 403, "team_sso_required"},
 		{"/tunnels/t_team", "tunnel_not_found", 404, true, 403, "team_sso_required"},
 		{"/services/s_team", "service_not_found", 404, false, 403, "team_sso_required"},
+		{"/sessions/term_team", "terminal_session_not_found", 404, false, 403, "team_sso_required"},
 		{"/machines/m_other", "machine_not_found", 404, false, 404, "machine_not_found"},
 		{"/tunnels/t_other", "tunnel_not_found", 404, true, 404, "tunnel_not_found"},
 		{"/machines/m_team", "insufficient_scope", 403, false, 403, "insufficient_scope"},
 		{"/machines/m_team", "outside_token_workspace", 403, false, 403, "outside_token_workspace"},
 		{"/machines/m_team", "conflict", 409, false, 409, "conflict"},
+		{"/machines/m_team", "conflict_resolution_stale", 409, false, 409, "conflict_resolution_stale"},
 	} {
 		mux := http.NewServeMux()
 		refuse := func(w http.ResponseWriter, r *http.Request) {
@@ -48,6 +50,7 @@ func TestARefusalNamesTheMissingTeamSSO(t *testing.T) {
 		mux.HandleFunc("GET /machines/{machine_id}", refuse)
 		mux.HandleFunc("GET /tunnels/{tunnel_id}", refuse)
 		mux.HandleFunc("GET /services/{service_id}", refuse)
+		mux.HandleFunc("GET /sessions/{session_id}", refuse)
 		w := httptest.NewRecorder()
 		withSSODue(due, mux).ServeHTTP(w, httptest.NewRequest("GET", c.path, nil))
 		if w.Code != c.want || !strings.Contains(w.Body.String(), `"code":"`+c.wantCode+`"`) {
@@ -70,7 +73,7 @@ func TestARefusedCreateNamesTheMissingTeamSSO(t *testing.T) {
 			if c.team != "" {
 				r = r.WithContext(workspace.WithContext(r.Context(), workspace.Scope{ID: c.team, TeamID: c.team}))
 			}
-			writeTunnelAPIError(w, withSSONamed(r, c.account, c.machine), 404, "tunnel_not_found", "no", "unchanged", false, "none")
+			writeTunnelAPIError(w, withSSONamed(r, c.account, usermachines.SSOSubject{Machine: c.machine}), 404, "tunnel_not_found", "no", "unchanged", false, "none")
 		})).ServeHTTP(w, httptest.NewRequest("POST", "/tunnels", nil))
 		if w.Code != c.want {
 			t.Errorf("%+v = %d %s", c, w.Code, w.Body)

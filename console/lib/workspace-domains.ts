@@ -47,6 +47,9 @@ export const removeWorkspaceDomain = (workspace: string, id: string) =>
 
 export type Tone = "ok" | "wait" | "bad"
 
+/** Whether a certificate with this end still serves. */
+export const stillValid = (ends: string | undefined) => Boolean(ends && Date.parse(ends) > Date.now())
+
 /** A domain's state in a few words: DNS first, then the certificate. */
 export function domainStatus(domain: WorkspaceDomain): { tone: Tone; label: string } {
   if (domain.state === "failed") return { tone: "bad", label: "DNS record not found" }
@@ -57,7 +60,9 @@ export function domainStatus(domain: WorkspaceDomain): { tone: Tone; label: stri
   const names = domain.records.find((record) => record.purpose === "private_access")?.record_status
   if (names === "wrong_address") return { tone: "bad", label: "DNS record points elsewhere" }
   if (names && names !== "verified") return { tone: "wait", label: "Waiting for DNS" }
-  if (domain.certificate.state === "failed") return { tone: "bad", label: "Certificate failed" }
+  const { state, failure, expires_at } = domain.certificate
+  if (failure && stillValid(expires_at)) return { tone: "bad", label: "Renewal failed" }
+  if (state === "failed" || (failure && expires_at)) return { tone: "bad", label: "Certificate failed" }
   if (domain.certificate.state === "pending") return { tone: "wait", label: "Getting a certificate" }
   return { tone: "ok", label: "Ready" }
 }

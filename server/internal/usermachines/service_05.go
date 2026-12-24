@@ -379,7 +379,7 @@ func (s *Service) createTerminalSession(ctx context.Context, userID, sourceMachi
 		return TerminalSession{}, ErrTerminalSessionIdempotency
 	}
 	if existing, err := getTerminalSessionByIdempotencyKey(ctx, s.db.Queries(), dbsqlc.GetUserMachineTerminalSessionByIdempotencyKeyParams{UserMachineID: userMachineID, UserID: userID, IdempotencyKey: sql.NullString{String: idempotencyKey, Valid: true}}); err == nil {
-		return mapTerminalSession(existing), nil
+		return s.launched(ctx, userID, existing)
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return TerminalSession{}, err
 	}
@@ -416,7 +416,10 @@ func (s *Service) createTerminalSession(ctx context.Context, userID, sourceMachi
 		}
 		if existing, err := getTerminalSessionByIdempotencyKey(ctx, tx.Queries(), dbsqlc.GetUserMachineTerminalSessionByIdempotencyKeyParams{UserMachineID: userMachineID, UserID: userID, IdempotencyKey: sql.NullString{String: idempotencyKey, Valid: true}}); err == nil {
 			id = existing.ID
-			return nil
+			if scoped {
+				return nil
+			}
+			return launchTeamTx(ctx, tx, userID, existing.OwnerTeamID)
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
@@ -581,6 +584,11 @@ func (s *Service) RenameTerminalSession(ctx context.Context, userID, userMachine
 		}
 		if err != nil {
 			return err
+		}
+		if !workspaceSet {
+			if err := launchTeamTx(ctx, tx, userID, row.OwnerTeamID); err != nil {
+				return err
+			}
 		}
 		result = mapTerminalSession(row)
 		return nil

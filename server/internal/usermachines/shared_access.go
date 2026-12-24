@@ -603,3 +603,13 @@ func launchTeamTx(ctx context.Context, tx *db.Tx, userID string, team sql.NullSt
 	}
 	return workspace.ValidateTx(ctx, tx, userID, workspace.Scope{ID: team.String, TeamID: team.String})
 }
+
+// launched is a session that was there before, for whoever asks again: the team it runs in asks as it did the first time.
+func (s *Service) launched(ctx context.Context, userID string, row dbsqlc.UserMachineTerminalSession) (TerminalSession, error) {
+	if _, scoped := workspace.FromContext(ctx); !scoped && row.OwnerTeamID.Valid {
+		if err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return launchTeamTx(ctx, tx, userID, row.OwnerTeamID) }); err != nil {
+			return TerminalSession{}, err
+		}
+	}
+	return mapTerminalSession(row), nil
+}

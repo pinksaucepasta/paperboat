@@ -14,6 +14,7 @@ import {
   addWorkspaceDomain,
   checkWorkspaceDomain,
   domainStatus,
+  stillValid,
   removeWorkspaceDomain,
   workspaceDomainsQuery,
   type Tone,
@@ -363,16 +364,22 @@ function PrivateNames({ domain }: { domain: WorkspaceDomain }) {
 /** A tunnels domain's certificate, and what uses its names. */
 function PublicNames({ domain }: { domain: WorkspaceDomain }) {
   const verified = domain.state === "verified"
+  const { state, failure, expires_at } = domain.certificate
+  const valid = stillValid(expires_at)
   return (
     <>
       <PanelSection title="Certificate">
         <p className="text-sm text-muted-foreground">
-          {domain.certificate.state === "ready" && domain.certificate.expires_at ? (
+          {failure && valid ? (
+            <span className="text-destructive">
+              Renewal failed. Works until <Time iso={expires_at!} />. {failure.message}
+            </span>
+          ) : state === "failed" || (failure && expires_at) ? (
+            <span className="text-destructive">{failure?.message ?? "Couldn’t be issued yet."}</span>
+          ) : state === "ready" && expires_at ? (
             <>
-              Covers {domain.hostname} and every name under it until <Time iso={domain.certificate.expires_at} />.
+              Covers {domain.hostname} and every name under it until <Time iso={expires_at} />.
             </>
-          ) : domain.certificate.state === "failed" ? (
-            <span className="text-destructive">{domain.certificate.failure?.message ?? "Couldn’t be issued yet."}</span>
           ) : verified ? (
             "Being issued for the domain and every name under it."
           ) : (

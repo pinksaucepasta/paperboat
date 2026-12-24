@@ -248,6 +248,27 @@ func (rule ConfigMachineRuleView) allows(repository dbsqlc.ControlConfigReposito
 	return rule.RepositoryID == repository.ID || ConfigRepositoryTeam(repository) == "" && rule.AllowOtherRepository
 }
 
+// repositoryRefused is why userID may not use the repository: their SSO sign-in in the team that connected it is due (then
+// no policy of the team counts for them), or the policy does not give it to the machine.
+func repositoryRefused(ctx context.Context, store *db.DB, userID string, repository dbsqlc.ControlConfigRepository) error {
+	if err := askRepositoryTeam(ctx, store, userID, repository); err != nil {
+		return err
+	}
+	return ErrAssignmentRepositoryRefused
+}
+
+// askRepositoryTeam asks for the SSO sign-in of the team that connected the repository. It decides nothing else.
+func askRepositoryTeam(ctx context.Context, store *db.DB, userID string, repository dbsqlc.ControlConfigRepository) error {
+	team := ConfigRepositoryTeam(repository)
+	if team == "" {
+		return nil
+	}
+	if err := workspace.Validate(ctx, store, userID, workspace.Scope{ID: team, TeamID: team}); err != nil && !workspace.Refused(err) {
+		return err
+	}
+	return nil
+}
+
 // ownerMayReadTeamRepository reports whether the policy gives the repository to one of the person's machines now.
 func ownerMayReadTeamRepository(ctx context.Context, store *db.DB, userID string, repository dbsqlc.ControlConfigRepository) (bool, error) {
 	rows, err := store.Pool().Query(ctx, `SELECT m.id FROM paperboat.live_user_machines m WHERE m.user_id=$1 AND paperboat.team_machine_bound_for($1,$2,m.id)`, userID, ConfigRepositoryTeam(repository))

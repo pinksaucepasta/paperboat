@@ -217,6 +217,17 @@ func SSOCheckTx(ctx context.Context, tx *db.Tx, team, account string) (required 
 	return required, err
 }
 
+// SSOCheckTunnelTx asks a member for the sign-in of the team a tunnel belongs to, whoever made it (ErrSSORequired).
+func SSOCheckTunnelTx(ctx context.Context, tx *db.Tx, tunnel, account string) error {
+	var due bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tunnels x JOIN team_members m ON m.team_id=x.owner_team_id AND m.account_id=$2 AND m.active
+ WHERE x.id=$1 AND NOT team_member_sso_ok(x.owner_team_id,$2))`, tunnel, account).Scan(&due)
+	if err == nil && due {
+		return ErrSSORequired
+	}
+	return err
+}
+
 // RecordSSOSignInTx marks an SSO sign-in through organization for every team of it the account
 // belongs to (audited per team) and queues JIT provisioning where allowed.
 func RecordSSOSignInTx(ctx context.Context, tx *db.Tx, organization, account, email string) error {

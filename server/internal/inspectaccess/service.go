@@ -265,7 +265,7 @@ func holdToPin(ctx context.Context, tx *db.Tx, a authority, account string) erro
 }
 
 // resolvePrincipal binds a principal to the resource for one exact action:
-// direct ownership, or the first team carrying a current grant for that
+// direct ownership (with the SSO sign-in of the team the tunnel is for), or the first team carrying a current grant for that
 // action. Every other path (login, membership alone, viewing, management,
 // machine connectivity) fails closed here.
 func resolvePrincipal(ctx context.Context, tx *db.Tx, a authority, account, action string) (authority, error) {
@@ -280,7 +280,7 @@ func resolvePrincipal(ctx context.Context, tx *db.Tx, a authority, account, acti
 		return a, err
 	}
 	if account == a.owner {
-		return a, nil
+		return a, teams.SSOCheckTunnelTx(ctx, tx, a.id, account)
 	}
 	return resolveTeamPrincipal(ctx, tx, a, account, action)
 }

@@ -340,7 +340,7 @@ func (s *ConfigAssignmentService) assignProjection(ctx context.Context, userID, 
 			return dbsqlc.ControlConfigAssignment{}, err
 		}
 		if !rule.allows(repository) {
-			return dbsqlc.ControlConfigAssignment{}, ErrAssignmentRepositoryRefused
+			return dbsqlc.ControlConfigAssignment{}, repositoryRefused(ctx, s.store, userID, repository)
 		}
 		if teamID = ConfigRepositoryTeam(repository); teamID != "" && mode != ConfigModePullOnly {
 			return dbsqlc.ControlConfigAssignment{}, ErrAssignmentTeamReadOnly

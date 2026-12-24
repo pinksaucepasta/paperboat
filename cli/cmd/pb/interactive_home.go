@@ -405,7 +405,7 @@ func actionHomeTunnelInventory(command *cobra.Command, client *api.Client, tunne
 				}
 				next = page.NextCursor
 				for _, item := range page.Items {
-					description := item.State + " · certificate " + item.Certificate.State
+					description := item.State + " · certificate " + tunnelCertificateText(item)
 					items = append(items, selector.Item{ID: item.ID, Title: item.Hostname, Description: description})
 					details[item.ID] = description + "\nDNS target: " + item.DNS.Target + "\nID: " + item.ID
 				}

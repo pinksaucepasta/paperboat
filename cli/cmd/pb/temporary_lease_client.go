@@ -174,7 +174,7 @@ func temporaryDomainByHostname(domains []api.TunnelDomain, hostname string) (api
 }
 
 func temporaryDomainReady(domain api.TunnelDomain) bool {
-	return domain.State == "ready" && domain.Certificate.State == "ready"
+	return domain.State == "ready" // a certificate still serving is ready, whatever became of its renewal
 }
 
 func temporaryDomainObservationKey(domain api.TunnelDomain) string {
@@ -195,6 +195,6 @@ func writeTemporaryDomainJSON(writer io.Writer, tunnelID string, domain api.Tunn
 }
 
 func writeTemporaryDomainStatus(writer io.Writer, domain api.TunnelDomain) error {
-	_, err := fmt.Fprintf(writer, "Domain %s: state=%s certificate=%s\n", domain.Hostname, domain.State, domain.Certificate.State)
+	_, err := fmt.Fprintf(writer, "Domain %s: state=%s certificate=%s\n", domain.Hostname, domain.State, tunnelCertificateText(domain))
 	return err
 }
