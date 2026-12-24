@@ -55,6 +55,13 @@ func TestOneBadRouteOrConflictCostsOnlyTheRoutesConcerned(t *testing.T) {
 		{"a domain that is none", "routes_left_out", []control.RouteAssignment{of("bad", func(a *control.RouteAssignment) {
 			a.DomainBindings = []control.DomainBinding{{ID: "domain_bad", Generation: 1, Hostname: "a_b.example.test", MatchType: route.MatchExact}}
 		})}, route.ErrMatchConflict},
+		{"two domains with one id", "routes_left_out", []control.RouteAssignment{of("bad", func(a *control.RouteAssignment) {
+			a.DomainBindings = []control.DomainBinding{
+				{ID: "domain_bad", Generation: 1, Hostname: "one.example.test", MatchType: route.MatchExact},
+				{ID: "domain_bad", Generation: 1, Hostname: "two.example.test", MatchType: route.MatchExact},
+				{ID: "domain_bad", Generation: 1, Hostname: "two.example.test", MatchType: route.MatchExact},
+			}
+		})}, route.ErrMatchConflict},
 		{"an unknown state", "routes_left_out", []control.RouteAssignment{of("bad", func(a *control.RouteAssignment) { a.State = "paused" })}, route.ErrMatchConflict},
 		{"a withdrawn row without its machine", "routes_left_out", []control.RouteAssignment{of("bad", func(a *control.RouteAssignment) { a.State, a.HostID = "draining", "" })}, route.ErrNoMatch},
 		{"two active rows of one route", "routes_left_out", []control.RouteAssignment{of("bad", nil), of("bad", func(a *control.RouteAssignment) { a.AssignmentID = "assignment_bad2" })}, route.ErrMatchConflict},
@@ -132,6 +139,11 @@ func TestOneBadRouteOrConflictCostsOnlyTheRoutesConcerned(t *testing.T) {
 				if c.rows[len(c.rows)-1].RouteID == "route_bad3" {
 					if match, err := registry.Match(bad, "/only-mine/x"); err != nil || match.Rule.RouteID != "route_bad3" {
 						t.Errorf("another path of the address in conflict: %q, %v", match.Rule.RouteID, err)
+					}
+				}
+				for _, domain := range c.rows[0].DomainBindings {
+					if _, err := registry.Match(domain.Hostname, "/x"); domain.Hostname != "a_b.example.test" && !errors.Is(err, c.want) {
+						t.Errorf("its domain %s: %v; want %v", domain.Hostname, err, c.want)
 					}
 				}
 				for _, o := range observer.observations {
@@ -222,6 +234,45 @@ func TestARouteLeftOutKeepsItsPathClosed(t *testing.T) {
 			t.Errorf("%s: a route without a name refuses every name: %v", step.name, err)
 		}
 	}
+}
+
+// The server did not take the report of a prepared generation, and until the retry a route's observed state changed: the
+// retry stages the new rules. It once kept the number of the first try and got a conflict for as long as nothing else changed.
+func TestARetryTakesAnObservedStateThatChanged(t *testing.T) {
+	publicKey, thumbprint := durableWorkerIdentity(t)
+	row := durableWorkerAssignmentForTunnel(publicKey, thumbprint, "app")
+	row.ObservedState = "pending"
+	registry := route.NewRegistry("")
+	admissions, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := &workerSnapshotSource{snapshot: control.RouteSnapshot{Routes: []control.RouteAssignment{row}, Complete: true, Canonical: true}}
+	observer := &refusingOnceObserver{err: control.ErrControlUnavailable}
+	worker := &RouteWorker{
+		Registry: registry, Source: source, Observer: observer, State: node.New("edge_1"),
+		NodeID: "edge_1", ProcessEpoch: "edge_epoch_1", Carrier: &workerCarrierProbe{}, DurableAdmissions: admissions,
+		Ready: func(context.Context, []route.RouteRule) error { return nil }, Pulse: make(chan time.Time), DrainTimeout: time.Second,
+	}
+	if err := worker.reconcile(context.Background()); !errors.Is(err, control.ErrControlUnavailable) {
+		t.Fatalf("first try: %v", err)
+	}
+	row.ObservedState = "ready"
+	source.snapshot.Routes = []control.RouteAssignment{row}
+	if err := worker.reconcile(context.Background()); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if match, err := registry.Match(row.PublicHost, "/"); err != nil || match.Rule.ObservedState != "ready" {
+		t.Errorf("served as %q, %v", match.Rule.ObservedState, err)
+	}
+}
+
+type refusingOnceObserver struct{ err error }
+
+func (o *refusingOnceObserver) ObserveRoutes(context.Context, string, []control.RouteObservation) error {
+	err := o.err
+	o.err = nil
+	return err
 }
 
 // Every origin a web route can be stored with (tunnel_routes_origin_scheme_check) is served, a shared Inbox file too.

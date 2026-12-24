@@ -506,8 +506,6 @@ type RouteWorker struct {
 	canonicalSet                   bool
 	canonicalHash                  [sha256.Size]byte
 	canonicalGeneration            uint64
-	canonicalPendingSet            bool
-	canonicalPendingHash           [sha256.Size]byte
 	canonicalPendingGeneration     uint64
 	canonicalPendingAdmissions     bool
 	canonicalPendingAdmissionsHash [sha256.Size]byte
@@ -1012,17 +1010,9 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 		localGeneration := w.canonicalGeneration
 		changed := !w.canonicalSet || contentHash != w.canonicalHash || !w.Registry.HasActiveGeneration()
 		if changed {
-			if w.canonicalPendingSet && contentHash == w.canonicalPendingHash {
-				localGeneration = w.canonicalPendingGeneration
-			} else {
-				if w.canonicalPendingGeneration > localGeneration {
-					localGeneration = w.canonicalPendingGeneration
-				}
-				localGeneration++
-			}
-			if localGeneration == 0 {
-				localGeneration = 1
-			}
+			// Never the number of a generation staged before: a retry's rules can differ in what the hash leaves out (the
+			// observed state), and the registry refuses other rules under the same number.
+			localGeneration = max(localGeneration, w.canonicalPendingGeneration) + 1
 			for index := range rules {
 				rules[index].Generation = localGeneration
 			}
@@ -1030,8 +1020,6 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 				return err
 			}
 			w.reportRefused(ctx, "routes_in_conflict", route.Ties(rules), route.ErrMatchConflict)
-			w.canonicalPendingSet = true
-			w.canonicalPendingHash = contentHash
 			w.canonicalPendingGeneration = localGeneration
 			// Keep the last-known-good active assignment authorized while a
 			// replacement is staged and probed. The matcher still serves the old
@@ -1095,7 +1083,6 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 				w.canonicalPendingAdmissionsHash = candidateHash
 			}
 			w.canonicalGeneration, w.canonicalHash, w.canonicalSet = localGeneration, contentHash, true
-			w.canonicalPendingSet = false
 			w.canonicalPendingDetached = mergeCanonicalAssignments(
 				detachedCanonicalAssignments(w.canonicalAssignments, activeAssignments), supersededAssignments,
 			)
@@ -1278,9 +1265,11 @@ func refusalRules(refused, served []control.RouteAssignment) []route.RouteRule {
 		seen[assignment.RouteID] = true
 	}
 	for _, rule := range CanonicalRouteRules(slices.DeleteFunc(slices.Clone(refused), func(a control.RouteAssignment) bool { return withdrawnAssignment(a) || seen[a.RouteID] })) {
-		rule = route.RouteRule{ID: "refused " + rule.ID, RouteID: rule.RouteID, TunnelID: rule.TunnelID, Kind: rule.Kind, MatchType: rule.MatchType, Hostname: rule.Hostname,
+		// The name is in the ID: a refused row can name two domains by one ID, and two rules with one ID stop the generation.
+		rule = route.RouteRule{ID: strings.Join([]string{"refused", rule.ID, rule.MatchType, rule.Hostname + rule.WildcardSuffix}, " "), RouteID: rule.RouteID, TunnelID: rule.TunnelID, Kind: rule.Kind, MatchType: rule.MatchType, Hostname: rule.Hostname,
 			WildcardSuffix: rule.WildcardSuffix, PathPrefix: rule.PathPrefix, Priority: rule.Priority, Target: "refused", DesiredState: rule.DesiredState, Refused: true}
-		if rule.Hostname+rule.WildcardSuffix != "" && rule.Valid() == nil {
+		if rule.Hostname+rule.WildcardSuffix != "" && !seen[rule.ID] && rule.Valid() == nil {
+			seen[rule.ID] = true
 			rules = append(rules, rule)
 		}
 	}
@@ -2153,8 +2142,6 @@ func (w *RouteWorker) fenceChangedViewerPolicy(ctx context.Context, desired, sel
 		w.canonicalHash = canonicalRouteHash(remaining)
 		w.canonicalSet = true
 		w.canonicalAssignments = append([]control.RouteAssignment(nil), remaining...)
-		w.canonicalPendingSet = false
-		w.canonicalPendingHash = [sha256.Size]byte{}
 		w.canonicalPendingGeneration = 0
 		w.canonicalPendingDetached = mergeCanonicalAssignments(w.canonicalPendingDetached, detached)
 	}

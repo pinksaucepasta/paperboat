@@ -83,7 +83,7 @@ func TestGenerationRegistryRefusesATieOnlyWhereItIsAndAnInvalidWildcard(t *testi
 	activateMatcher(t, registry, 1, []RouteRule{
 		matcherRule("first", "app.example.test", MatchExact, "/api", 10),
 		matcherRule("second", "app.example.test", MatchExact, "/api", 10),
-		matcherRule("below", "app.example.test", MatchExact, "/api/v1", 10),
+		matcherRule("third", "app.example.test", MatchExact, "/api/v1", 10),
 		matcherRule("above", "app.example.test", MatchExact, "/", 10),
 		off,
 		matcherRule("other", "other.example.test", MatchExact, "/api", 10),
@@ -94,7 +94,7 @@ func TestGenerationRegistryRefusesATieOnlyWhereItIsAndAnInvalidWildcard(t *testi
 	}{
 		{"app.example.test", "/api", "", ErrMatchConflict},
 		{"app.example.test", "/api/v2", "", ErrMatchConflict},
-		{"app.example.test", "/api/v1", "below", nil},
+		{"app.example.test", "/api/v1", "third", nil},
 		{"app.example.test", "/", "above", nil},
 		{"other.example.test", "/api", "other", nil},
 	} {
