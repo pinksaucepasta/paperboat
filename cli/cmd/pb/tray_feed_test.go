@@ -427,9 +427,9 @@ func TestTrayFeedUnknownActionIsReportedNotIgnored(t *testing.T) {
 func TestTrayFeedUpdateRunsUpdateNowAndShowsUpdatingWhileItRuns(t *testing.T) {
 	f, fake, out := readyFeed(t)
 	f.setState(func(s *tray.State) {
-		s.Update = &tray.Update{Version: "2026.12.17.0", Available: "2026.12.18.0", Supported: true}
+		s.Update = &tray.Update{Version: "2026.12.17.0", Available: "2026.12.18.0", State: "waiting", Supported: true}
 	})
-	fake.updateState = `{"version":"2026.12.17.0","available":"2026.12.18.0","supported":true}` // what each status read after the call finds
+	fake.updateState = `{"version":"2026.12.17.0","available":"2026.12.18.0","state":"waiting","supported":true}` // what each status read after the call finds
 	started, release := make(chan struct{}), make(chan struct{})
 	fake.override = func(request adminapi.Request) (bool, adminapi.Response, error) {
 		if request.Op == adminapi.OpUpdateNow {
@@ -447,7 +447,7 @@ func TestTrayFeedUpdateRunsUpdateNowAndShowsUpdatingWhileItRuns(t *testing.T) {
 	}
 	close(release)
 	<-done
-	if text := out.menuText(t); strings.Contains(text, "Updating to") || !strings.Contains(text, "Update to 2026.12.18.0  <update>") {
+	if text := out.menuText(t); strings.Contains(text, "Updating to") || !strings.Contains(text, "Update waiting: 2026.12.18.0  <update>") {
 		t.Fatalf("menu after the update call returned:\n%s", text)
 	}
 	if got := fake.ops(); !slices.Equal(got, []adminapi.Op{adminapi.OpUpdateNow}) {
@@ -460,7 +460,9 @@ func TestTrayFeedUpdateRunsUpdateNowAndShowsUpdatingWhileItRuns(t *testing.T) {
 
 func TestTrayFeedAFailedUpdateStopsShowingUpdating(t *testing.T) {
 	f, fake, out := readyFeed(t)
-	f.setState(func(s *tray.State) { s.Update = &tray.Update{Available: "2026.12.18.0", Supported: true} })
+	f.setState(func(s *tray.State) {
+		s.Update = &tray.Update{Available: "2026.12.18.0", State: "waiting", Supported: true}
+	})
 	fake.override = func(request adminapi.Request) (bool, adminapi.Response, error) {
 		return request.Op == adminapi.OpUpdateNow, adminapi.Response{}, errors.New("download failed")
 	}
@@ -490,8 +492,10 @@ func TestTrayFeedAutoUpdateTogglesTheUpdateSettings(t *testing.T) {
 
 func TestTrayFeedARoleRefusalTurnsTheControlsOffSoTheMenuShowsStatusOnly(t *testing.T) {
 	f, fake, out := readyFeed(t)
-	f.update(func(s *tray.State) { s.Update = &tray.Update{Available: "2026.12.18.0", Supported: true} }) // sends the menu
-	fake.loginUser = "owner-account"                                                                      // the account paperboatd belongs to is not this one
+	f.update(func(s *tray.State) {
+		s.Update = &tray.Update{Available: "2026.12.18.0", State: "waiting", Supported: true}
+	}) // sends the menu
+	fake.loginUser = "owner-account" // the account paperboatd belongs to is not this one
 	fake.override = func(request adminapi.Request) (bool, adminapi.Response, error) {
 		if request.Op == adminapi.OpOnline {
 			return true, adminapi.Response{}, &adminapi.RoleError{Need: adminapi.RoleUser, LoginUser: "owner-account", Message: "Paperboat on this computer is used by owner-account"}

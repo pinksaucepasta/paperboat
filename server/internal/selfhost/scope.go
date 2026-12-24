@@ -273,7 +273,7 @@ func (s *Service) storePool(ctx context.Context, tx *db.Tx, actor, capability st
 		}
 	}
 	var count int
-	err = tx.QueryRow(ctx, `SELECT count(*) FROM paperboat.selfhost_installations WHERE id=ANY($1::text[]) AND state='active' AND claim_complete AND scope_kind<>'global' AND capability=$2 AND ((scope_kind=$3 AND scope_id=$4) OR($3='account' AND paperboat.selfhost_scope_visible(scope_kind,scope_id,$4)))`, p.InstallationIDs, capability, scope.Kind, scope.ID).Scan(&count)
+	err = tx.QueryRow(ctx, `SELECT count(*) FROM paperboat.selfhost_installations WHERE id=ANY($1::text[]) AND state='active' AND claim_complete AND scope_kind<>'global' AND capability=$2 AND paperboat.selfhost_node_usable_v1(id,$3,$4)`, p.InstallationIDs, capability, scope.Kind, scope.ID).Scan(&count)
 	if err != nil {
 		return false, err
 	}

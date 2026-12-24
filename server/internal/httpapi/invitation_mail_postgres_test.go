@@ -19,10 +19,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/smtpmail"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/testauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
+	"github.com/pinksaucepasta/paperboat/shared/smtpmail"
 )
 
 type invitationMailer struct {

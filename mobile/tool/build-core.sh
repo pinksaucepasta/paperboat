@@ -10,6 +10,8 @@ OUT="${REPO_DIR}/mobile/android/app/libs/core.aar"
 COMMIT="$(git -C "${REPO_DIR}" rev-parse HEAD)"
 BUILDINFO="github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 STAMP="-X ${BUILDINFO}.Version=${PAPERBOAT_RELEASE:-dev-${COMMIT:0:10}} -X ${BUILDINFO}.Commit=${COMMIT} -X ${BUILDINFO}.ProtocolVersion=1"
+# Only a release is held to the server's minimum version (and told to update).
+[ -z "${PAPERBOAT_RELEASE:-}" ] || STAMP="${STAMP} -X ${BUILDINFO}.Distribution=official"
 
 mkdir -p "$(dirname "${OUT}")"
 cd "${REPO_DIR}/cli"

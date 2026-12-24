@@ -64,10 +64,11 @@ type Region struct {
 }
 
 // regionNodesSQL (args: scope kind, scope id) is the distinct machines of the scope (one installation key, however many
-// components, each with its own node) per region with their readiness, over non-retired nodes; managed nodes never count.
+// components, each with its own node) per region with their readiness, over non-retired nodes; managed nodes never count, a node
+// another account shares with the scope does.
 const regionNodesSQL = `SELECT coalesce(n.region,'') AS region, i.installation_public_key AS machine, bool_or(` + installationReadySQL + `) AS ready, bool_or(i.claim_complete) AS complete
- FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
- WHERE i.scope_kind=$1 AND i.scope_id=$2 AND i.state='active' AND n.state<>'retired' AND coalesce(n.region,'')<>''
+ FROM paperboat.selfhost_node_scopes u JOIN paperboat.selfhost_installations i ON i.id=u.installation_id JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
+ WHERE u.scope_kind=$1 AND u.scope_id=$2 AND i.state='active' AND n.state<>'retired' AND coalesce(n.region,'')<>''
   AND NOT EXISTS(SELECT 1 FROM paperboat.managed_node_authority m WHERE m.node_id=n.id)
  GROUP BY n.region, i.installation_public_key`
 

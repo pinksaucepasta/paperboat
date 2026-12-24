@@ -3301,6 +3301,15 @@
             "type": "string",
             "format": "uri"
           },
+          "installer_server_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "The address an install line gives the installer as PB_SERVER; absent on the server pb is built for."
+          },
+          "installer_version": {
+            "type": "string",
+            "description": "The release an install line gives the installer as PB_VERSION; absent when the installer takes the newest."
+          },
           "console_url": {
             "type": "string",
             "format": "uri"
@@ -7547,7 +7556,8 @@
           },
           "error_code": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9_]{0,63}$"
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "description": "Why a failed or undone update failed, or what a waiting (deferred) one waits for: waiting_ssh, waiting_tunnel, waiting_transfer, automatic_off, below_minimum, version_withdrawn or version_unknown. None: it waits for the computer's nightly window."
           },
           "observed_at": {
             "type": "string",
@@ -15076,6 +15086,11 @@
             "maxLength": 256,
             "description": "Public nonsecret support reason, bounded to 256 UTF-8 bytes."
           },
+          "server_version": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The version of pb this server names: its own. Absent when the server is no release."
+          },
           "enforce_at": {
             "type": "string",
             "format": "date-time"
@@ -22133,6 +22148,10 @@
             "type": "string",
             "format": "uri"
           },
+          "version": {
+            "type": "string",
+            "description": "The pbh release an install line gives the installer as PB_VERSION; absent when it takes the newest."
+          },
           "node_domain": {
             "type": "string",
             "description": "Domain under which Paperboat names global nodes: a node's endpoint host must be <region>-<label>.<node_domain>."
@@ -23558,7 +23577,8 @@
               "server",
               "region",
               "console",
-              "admin"
+              "admin",
+              "machine"
             ]
           },
           "region": {
@@ -70610,6 +70630,248 @@
         }
       }
     },
+    "/v1/selfhost/installation/report": {
+      "post": {
+        "operationId": "selfhost_installation_report",
+        "summary": "pbh of a machine of the installation reports once a minute",
+        "description": "Signed with the key the machine joined with, in the Paperboat-Machine, Paperboat-Time and Paperboat-Signature headers; there is no other credential. A report signed no later than the stored one is refused (installation_report_stale). The answer holds the mail server and recipients only for a machine that runs the watcher.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "version",
+                  "memory_used_bytes",
+                  "memory_bytes"
+                ],
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "maxLength": 32
+                  },
+                  "address": {
+                    "type": "string",
+                    "maxLength": 255
+                  },
+                  "nodes": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 128
+                    }
+                  },
+                  "cpu": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "files": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "memory_used_bytes": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "memory_bytes": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "disks": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "path",
+                        "used_bytes",
+                        "bytes"
+                      ],
+                      "properties": {
+                        "path": {
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "used_bytes": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "bytes": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    }
+                  },
+                  "certificates": {
+                    "type": "array",
+                    "maxItems": 32,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "name",
+                        "issued_at",
+                        "expires_at"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "maxLength": 255
+                        },
+                        "issued_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "expires_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    }
+                  },
+                  "backup": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "checked_at"
+                    ],
+                    "properties": {
+                      "checked_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "last_good_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "failed_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "message": {
+                        "type": "string",
+                        "maxLength": 400
+                      },
+                      "problems": {
+                        "type": "object",
+                        "maxProperties": 8,
+                        "additionalProperties": {
+                          "type": "string",
+                          "maxLength": 300
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What the machine needs to know, in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "watch": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "mail",
+                            "to"
+                          ],
+                          "properties": {
+                            "mail": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "host",
+                                "port",
+                                "username",
+                                "password",
+                                "from"
+                              ],
+                              "properties": {
+                                "host": {
+                                  "type": "string",
+                                  "maxLength": 255
+                                },
+                                "port": {
+                                  "type": "integer"
+                                },
+                                "username": {
+                                  "type": "string",
+                                  "maxLength": 320
+                                },
+                                "password": {
+                                  "type": "string",
+                                  "maxLength": 1024
+                                },
+                                "idempotency_header": {
+                                  "type": "string",
+                                  "maxLength": 128
+                                },
+                                "from": {
+                                  "type": "string",
+                                  "maxLength": 320
+                                }
+                              }
+                            },
+                            "to": {
+                              "type": "array",
+                              "maxItems": 20,
+                              "items": {
+                                "type": "string",
+                                "maxLength": 320
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/billing/workspaces/teams/{team_id}/addon": {
       "put": {
         "operationId": "workspace_team_addon_change",
@@ -74307,7 +74569,6 @@
       "get": {
         "operationId": "get_v1_admin_updates",
         "summary": "Read versions, the running update and its settings",
-        "x-planned": "lane 6",
         "security": [
           {
             "operatorCookie": []
@@ -74359,7 +74620,6 @@
       "post": {
         "operationId": "post_v1_admin_updates",
         "summary": "Update every machine",
-        "x-planned": "lane 6",
         "description": "Error codes: update_running, update_not_ready, needs_short_stop.",
         "security": [
           {
@@ -74462,7 +74722,6 @@
       "put": {
         "operationId": "put_v1_admin_updates_settings",
         "summary": "Change when and in which order updates run",
-        "x-planned": "lane 6",
         "security": [
           {
             "operatorCookie": [],
@@ -74547,7 +74806,6 @@
       "post": {
         "operationId": "post_v1_admin_updates_check",
         "summary": "Check whether an update can start",
-        "x-planned": "lane 6",
         "security": [
           {
             "operatorCookie": [],
@@ -74622,7 +74880,6 @@
       "post": {
         "operationId": "post_v1_admin_updates_run_id_retry",
         "summary": "Try the failed step again",
-        "x-planned": "lane 6",
         "description": "Error codes: update_running.",
         "security": [
           {
@@ -74707,7 +74964,6 @@
       "post": {
         "operationId": "post_v1_admin_updates_run_id_continue",
         "summary": "Go on with the other regions",
-        "x-planned": "lane 6",
         "description": "Error codes: update_running.",
         "security": [
           {
@@ -74792,7 +75048,6 @@
       "post": {
         "operationId": "post_v1_admin_updates_regions_region",
         "summary": "Bring one region to the server's version",
-        "x-planned": "lane 6",
         "description": "Error codes: update_running.",
         "security": [
           {
@@ -74877,7 +75132,6 @@
       "post": {
         "operationId": "post_v1_selfhost_servers_serverid_share_code",
         "summary": "Make a code that lets another account use your node",
-        "x-planned": "lane 6",
         "description": "One use, 15 minutes.",
         "security": [
           {
@@ -74958,7 +75212,6 @@
       "get": {
         "operationId": "get_v1_selfhost_servers_serverid_accounts",
         "summary": "Who else uses your node",
-        "x-planned": "lane 6",
         "security": [
           {
             "cookieSession": []
@@ -75046,7 +75299,6 @@
       "delete": {
         "operationId": "delete_v1_selfhost_servers_serverid_accounts_account_ref",
         "summary": "End another account's use of your node",
-        "x-planned": "lane 6",
         "security": [
           {
             "cookieSession": [],
@@ -75105,7 +75357,6 @@
       "post": {
         "operationId": "post_v1_selfhost_share_codes_inspect",
         "summary": "What a share code gives",
-        "x-planned": "lane 6",
         "description": "Error codes: share_code_invalid.",
         "security": [
           {
@@ -75205,7 +75456,6 @@
       "get": {
         "operationId": "get_v1_selfhost_shared_servers",
         "summary": "Nodes of others you use",
-        "x-planned": "lane 6",
         "security": [
           {
             "cookieSession": []
@@ -75260,7 +75510,6 @@
       "post": {
         "operationId": "post_v1_selfhost_shared_servers",
         "summary": "Use a node with a code",
-        "x-planned": "lane 6",
         "description": "Error codes: share_code_invalid, already_shared.",
         "security": [
           {
@@ -75335,7 +75584,6 @@
       "patch": {
         "operationId": "patch_v1_selfhost_shared_servers_serverid",
         "summary": "Change your switches or your name for the region",
-        "x-planned": "lane 6",
         "security": [
           {
             "cookieSession": [],
@@ -75421,7 +75669,6 @@
       "delete": {
         "operationId": "delete_v1_selfhost_shared_servers_serverid",
         "summary": "Stop using this node",
-        "x-planned": "lane 6",
         "security": [
           {
             "cookieSession": [],
@@ -75471,7 +75718,6 @@
       "get": {
         "operationId": "get_v1_admin_main_servers",
         "summary": "List the machines of this installation",
-        "x-planned": "lane 7",
         "security": [
           {
             "operatorCookie": []
@@ -75525,7 +75771,6 @@
       "get": {
         "operationId": "get_v1_admin_problems",
         "summary": "List what is wrong with this installation",
-        "x-planned": "lane 7",
         "security": [
           {
             "operatorCookie": []
@@ -75579,7 +75824,6 @@
       "post": {
         "operationId": "post_v1_admin_problems_problem_id_mute",
         "summary": "Say nothing about a problem for a while",
-        "x-planned": "lane 7",
         "security": [
           {
             "operatorCookie": [],
@@ -75614,6 +75858,9 @@
               "type": "string",
               "maxLength": 300
             }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -75685,7 +75932,6 @@
       "post": {
         "operationId": "post_v1_admin_main_servers_join_codes",
         "summary": "Make the line that adds a machine",
-        "x-planned": "lane 1",
         "description": "Error codes: part_runs_elsewhere.",
         "security": [
           {
@@ -75808,7 +76054,6 @@
       "delete": {
         "operationId": "delete_v1_admin_main_servers_machine_id",
         "summary": "Remove a machine from this installation",
-        "x-planned": "lane 1",
         "description": "Error codes: machine_runs_server.",
         "security": [
           {
@@ -75878,7 +76123,6 @@
       "get": {
         "operationId": "get_v1_admin_settings_file",
         "summary": "Show the settings file, without its secrets",
-        "x-planned": "lane 1",
         "security": [
           {
             "operatorCookie": []
@@ -78313,6 +78557,218 @@
         "description": "server_id appears once it is added; failure says why the last try failed."
       }
     },
+    "/v1/selfhost/installation/join": {
+      "post": {
+        "operationId": "selfhost_installation_join",
+        "summary": "pbh: add this machine to the installation",
+        "security": [],
+        "description": "Without a public key: what the code's machine runs, asked before anything is installed. With it: the machine is added; the request is signed with that key. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature. Refusals are join_unknown, join_used, join_expired and part_runs_elsewhere. Rate limited per address.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "code"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "writeOnly": true
+                  },
+                  "public_key": {
+                    "type": "string",
+                    "maxLength": 43
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "address": {
+                    "type": "string",
+                    "maxLength": 253
+                  },
+                  "version": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "region": {
+                    "type": "string",
+                    "maxLength": 32
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "parts"
+                      ],
+                      "properties": {
+                        "machine_id": {
+                          "type": "string",
+                          "maxLength": 128
+                        },
+                        "parts": {
+                          "type": "array",
+                          "maxItems": 7,
+                          "items": {
+                            "type": "string",
+                            "maxLength": 16
+                          }
+                        },
+                        "node": {
+                          "type": "object",
+                          "required": [
+                            "region",
+                            "endpoint_host",
+                            "preview_domain",
+                            "tunnel_domain",
+                            "runtime_domain"
+                          ],
+                          "properties": {
+                            "region": {
+                              "type": "string",
+                              "maxLength": 63
+                            },
+                            "endpoint_host": {
+                              "type": "string",
+                              "maxLength": 253
+                            },
+                            "preview_domain": {
+                              "type": "string",
+                              "maxLength": 253
+                            },
+                            "tunnel_domain": {
+                              "type": "string",
+                              "maxLength": 253
+                            },
+                            "runtime_domain": {
+                              "type": "string",
+                              "maxLength": 253
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/selfhost/installation/node": {
+      "post": {
+        "operationId": "selfhost_installation_node",
+        "summary": "pbh: have the node of this machine claimed for everyone",
+        "security": [],
+        "description": "The server connects to the machine at address with its claim code. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature. join_unreachable passes once the port is open.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "address",
+                  "code"
+                ],
+                "properties": {
+                  "address": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "code": {
+                    "type": "string",
+                    "maxLength": 92,
+                    "writeOnly": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "502": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/selfhost/join": {
       "post": {
         "operationId": "selfhost_join",
@@ -78607,6 +79063,253 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/selfhost/installation/update": {
+      "post": {
+        "operationId": "selfhost_installation_update",
+        "summary": "pbh: ask what this machine has to do for an update",
+        "security": [],
+        "description": "Every machine of the installation asks once a minute, and every few seconds while it works on a task. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "version"
+                ],
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "server": {
+                    "type": "object",
+                    "description": "Only from the machine that runs the server.",
+                    "properties": {
+                      "channel": {
+                        "type": "string",
+                        "maxLength": 16
+                      },
+                      "available": {
+                        "type": "string",
+                        "maxLength": 32
+                      },
+                      "images_problem": {
+                        "type": "string",
+                        "maxLength": 400
+                      },
+                      "hold_seconds": {
+                        "type": "integer"
+                      },
+                      "room": {
+                        "type": "object",
+                        "properties": {
+                          "memory_needed": {
+                            "type": "integer"
+                          },
+                          "memory_free": {
+                            "type": "integer"
+                          },
+                          "disk_needed": {
+                            "type": "integer"
+                          },
+                          "disk_free": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "task": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "state"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "maxLength": 128
+                      },
+                      "state": {
+                        "type": "string",
+                        "maxLength": 16,
+                        "enum": [
+                          "running",
+                          "succeeded",
+                          "rolled_back",
+                          "failed"
+                        ]
+                      },
+                      "detail": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "support_reference": {
+                        "type": "string",
+                        "maxLength": 128
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "task": {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "kind",
+                            "version"
+                          ],
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "maxLength": 128
+                            },
+                            "kind": {
+                              "type": "string",
+                              "maxLength": 16,
+                              "enum": [
+                                "backup",
+                                "update"
+                              ]
+                            },
+                            "version": {
+                              "type": "string",
+                              "maxLength": 32
+                            },
+                            "short_stop": {
+                              "type": "boolean"
+                            }
+                          }
+                        },
+                        "run": {
+                          "$ref": "#/components/schemas/UpdateRun"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/selfhost/installation/update/start": {
+      "post": {
+        "operationId": "selfhost_installation_update_start",
+        "summary": "pbh: start the update of the whole installation",
+        "security": [],
+        "description": "Only from the machine that runs the server. The same run_id never starts a second update. Refusals are update_running, update_not_ready and needs_short_stop. Signed with the machine's own key: headers Paperboat-Machine, Paperboat-Time and Paperboat-Signature.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "run_id",
+                  "version"
+                ],
+                "properties": {
+                  "run_id": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "version": {
+                    "type": "string",
+                    "maxLength": 32
+                  },
+                  "short_stop": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/UpdateRun"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }

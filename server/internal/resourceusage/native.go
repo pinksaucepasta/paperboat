@@ -250,7 +250,7 @@ func nativeAuthorities(ctx context.Context, tx *db.Tx, machine string, generatio
 func nativeNode(ctx context.Context, tx *db.Tx, machine string, generation int64, r NativeReport) (node [2]string, err error) {
 	err = tx.QueryRow(ctx, `SELECT CASE WHEN i.scope_kind IN ('account','team') THEN 'self_hosted' ELSE 'managed' END,coalesce(i.name,n.id)
  FROM control_tunnel_nodes n LEFT JOIN selfhost_installations i ON i.node_id=n.id
- WHERE n.id=$1 AND (i.id IS NULL OR $4='edge' OR paperboat.selfhost_scope_visible(i.scope_kind,i.scope_id,(SELECT user_id FROM user_machines WHERE id=$2 AND installation_generation=$3)))`, r.NodeID, machine, generation, r.Mode).Scan(&node[0], &node[1])
+ WHERE n.id=$1 AND (i.id IS NULL OR i.scope_kind='global' OR $4='edge' OR EXISTS(SELECT 1 FROM paperboat.selfhost_node_scopes u WHERE u.installation_id=i.id AND paperboat.selfhost_scope_visible(u.scope_kind,u.scope_id,(SELECT user_id FROM user_machines WHERE id=$2 AND installation_generation=$3))))`, r.NodeID, machine, generation, r.Mode).Scan(&node[0], &node[1])
 	if errors.Is(err, sql.ErrNoRows) {
 		return [2]string{"unknown", r.NodeID}, nil
 	}

@@ -169,7 +169,7 @@ func TestCompleteJoinTriesUntilThePortIsOpen(t *testing.T) {
 		}
 	}
 	var out bytes.Buffer
-	if err := completeJoin(t.Context(), joinerFor(t, joinFlags(t, s)), dir, &out); err != nil {
+	if err := completeJoin(t.Context(), joinerFor(t, joinFlags(t, s)).Add, dir, "This server is added.", &out); err != nil {
 		t.Fatal(err)
 	}
 	if n := strings.Count(out.String(), "say join_unreachable."); n != 1 || !strings.Contains(out.String(), "is added") {
@@ -186,7 +186,7 @@ func TestCompleteJoinTriesUntilThePortIsOpen(t *testing.T) {
 	other := filepath.Join(t.TempDir(), "state")
 	initialize(t, joinFlags(t, s), other, "europe", "Frankfurt")
 	s.refusals = []string{"join_used"}
-	if err := completeJoin(t.Context(), joinerFor(t, joinFlags(t, s)), other, &out); err == nil || err.Error() != "say join_used." {
+	if err := completeJoin(t.Context(), joinerFor(t, joinFlags(t, s)).Add, other, "", &out); err == nil || err.Error() != "say join_used." {
 		t.Fatalf("a used line: %v", err)
 	}
 }

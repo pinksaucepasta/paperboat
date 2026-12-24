@@ -65,6 +65,9 @@ func TestEverydayCommandsGuideAnUnclaimedOrMissingInstallation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reporter.Close()
+	feed := defaultReleaseURL
+	t.Cleanup(func() { defaultReleaseURL = feed })
+	defaultReleaseURL = "https://get.example.test/tuf"
 	missing := filepath.Join(t.TempDir(), "PRIVATE_INSTALLATION")
 	for command, want := range map[string]string{"logs": "self-host installer", "restart": "self-host installer", "update": "not claimed yet"} {
 		args := []string{command, "--state-dir", missing}

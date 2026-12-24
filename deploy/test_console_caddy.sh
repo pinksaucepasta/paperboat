@@ -5,7 +5,7 @@
 # console-host/compose.yaml runs exactly this image, so the property holds on the host.
 set -eu
 cd "$(dirname "$0")"
-image=$(sed -n 's/.*PAPERBOAT_SELFHOST_PROXY_IMAGE="\(caddy:2@sha256:[0-9a-f]\{64\}\)".*/\1/p' ../.github/workflows/release.yml)
+image=$(sed -n 's/.*echo "caddy \(caddy:2@sha256:[0-9a-f]\{64\}\)".*/\1/p' ../.github/workflows/release.yml)
 [ "$(printf '%s' "$image" | grep -c .)" = 1 ] || { echo "test_console_caddy: FAIL: release.yml pins no single caddy image" >&2; exit 1; }
 grep -qxF "    image: $image" console-host/compose.yaml ||
   { echo "test_console_caddy: FAIL: console-host/compose.yaml does not run release.yml's $image" >&2; exit 1; }

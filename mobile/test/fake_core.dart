@@ -589,6 +589,11 @@ class FakeCore implements Core {
   @override
   Future<String> consoleUrl() async => consoleAddress;
 
+  Set<String> features = {'billing', 'config_sync'};
+
+  @override
+  Future<Set<String>> serverFeatures() async => features;
+
   @override
   Future<TerminalOpen> terminalOpen(
     String machineId, {
