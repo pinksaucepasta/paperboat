@@ -37,6 +37,26 @@ func VerifiedWorkspaceDomain(t testing.TB, store *sql.DB, account, team, hostnam
 	return id
 }
 
+// MoveTunnel puts a fixture's tunnel into a team ("" is Personal), which the database refuses outside a fixture. Triggers
+// are off for this transaction only, so tests that share the database keep theirs.
+func MoveTunnel(t testing.TB, store *sql.DB, tunnel, team string) {
+	t.Helper()
+	tx, err := store.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(t.Context(), `SET LOCAL session_replication_role = replica`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.ExecContext(t.Context(), `UPDATE paperboat.tunnels SET owner_team_id=NULLIF($2,'') WHERE id=$1`, tunnel, team); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // ServeTunnelRoute makes one live managed edge serve a tunnel route on a live carrier of the tunnel's agent
 // machine (paperboat.endpoint_route_ready holds for about an hour), for tests of what waits on every edge.
 func ServeTunnelRoute(t testing.TB, store *sql.DB, account, machine, tunnel, route string) {
