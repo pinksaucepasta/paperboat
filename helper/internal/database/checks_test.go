@@ -201,7 +201,14 @@ func TestParseExisting(t *testing.T) {
 	const remote = `postgres://app:p%3Aw%5C@db.example.test:6432/boat`
 	const env = "PGCONNECT_TIMEOUT=15 PGDATABASE=boat PGHOST=db.example.test PGPORT=6432%s PGUSER=app"
 	for given, tls := range map[string]string{ // the owner's choice, and the authorities the server's driver takes
-		"": "", "?sslmode=disable": " PGSSLMODE=disable", "?sslmode=prefer": " PGSSLMODE=prefer", "?sslmode=require": " PGSSLMODE=require",
+		"":                                         " PGSSLROOTCERT=/nonexistent",
+		"?sslrootcert=/ca.crt":                     " PGSSLROOTCERT=/nonexistent",
+		"?sslrootcert=system":                      " PGSSLROOTCERT=system",
+		"?sslmode=disable":                         " PGSSLMODE=disable PGSSLROOTCERT=/nonexistent",
+		"?sslmode=allow":                           " PGSSLMODE=allow PGSSLROOTCERT=/nonexistent",
+		"?sslmode=prefer&sslrootcert=/ca.crt":      " PGSSLMODE=prefer PGSSLROOTCERT=/nonexistent",
+		"?sslmode=require":                         " PGSSLMODE=require PGSSLROOTCERT=/nonexistent",
+		"?sslmode=require&sslrootcert=/ca.crt":     " PGSSLMODE=require PGSSLROOTCERT=/ca.crt",
 		"?sslmode=verify-ca":                       " PGSSLMODE=verify-ca PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt",
 		"?sslmode=verify-full":                     " PGSSLMODE=verify-full PGSSLROOTCERT=system",
 		"?sslmode=verify-ca&sslrootcert=/ca.crt":   " PGSSLMODE=verify-ca PGSSLROOTCERT=/ca.crt",

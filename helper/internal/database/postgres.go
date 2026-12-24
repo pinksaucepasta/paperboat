@@ -1,6 +1,7 @@
 package database
 
 import (
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -494,12 +495,18 @@ func parseExisting(connection string) (existingDatabase, error) {
 	if ipErr != nil && !hostName.MatchString(values["PGHOST"]) || address.Zone() != "" {
 		return existingDatabase{}, errors.New("the database's host must be one name or address")
 	}
-	if values["PGSSLROOTCERT"] == "" { // the server's driver takes the system's authorities; psql would look for a file in root's home
-		switch values["PGSSLMODE"] {
-		case "verify-full":
-			values["PGSSLROOTCERT"] = "system"
-		case "verify-ca": // psql refuses "system" with it
-			values["PGSSLROOTCERT"] = "/etc/ssl/certs/ca-certificates.crt"
+	// psql has to trust whom the server's driver trusts, and would otherwise look for a file in root's home.
+	const nobody = "/nonexistent"
+	switch root := values["PGSSLROOTCERT"]; values["PGSSLMODE"] {
+	case "verify-full":
+		values["PGSSLROOTCERT"] = cmp.Or(root, "system")
+	case "verify-ca": // psql refuses "system" with it
+		values["PGSSLROOTCERT"] = cmp.Or(root, "/etc/ssl/certs/ca-certificates.crt")
+	case "require":
+		values["PGSSLROOTCERT"] = cmp.Or(root, nobody)
+	default: // psql would check the certificate against a file, the driver does not; "system" means verify-full to both
+		if root != "system" {
+			values["PGSSLROOTCERT"] = nobody
 		}
 	}
 	if values["PGCONNECT_TIMEOUT"] == "" {
