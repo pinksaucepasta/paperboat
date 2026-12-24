@@ -102,6 +102,11 @@ func PbhReads(name string) bool {
 // of ShownSetting.
 const ShownSettingsFile = "settings-file.json"
 
+// PageSettings are the settings the console and the admin panel read that every browser may see: the server hands them to a machine
+// that runs a page without it.
+var PageSettings = []string{"PAPERBOAT_BROWSER_LOGIN_ORIGIN", "PAPERBOAT_WORKOS_CLIENT_ID", "PAPERBOAT_MAIL_SITE_URL", "PAPERBOAT_POSTHOG_CAPTURE_KEY",
+	"PAPERBOAT_POSTHOG_CAPTURE_HOST", PagesSentryDSN, DocsURL, SupportEmail, StatusURL, StripeDashboard}
+
 // ShownSetting is one setting as the admin panel shows it; a secret comes without its value.
 type ShownSetting struct {
 	Name   string `json:"name"`

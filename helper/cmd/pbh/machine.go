@@ -97,6 +97,24 @@ func applyPages(ctx context.Context, in machineInstall, m containers.Machine, re
 			}
 		}
 	}
+	from, err := m.PageSettings(ctx, in.dir)
+	if err != nil {
+		return joinError(err)
+	}
+	file, err := pagesFile(in.file, from)
+	if err != nil {
+		return err
+	}
+	texts, err := pageSettings(file)
+	if err != nil {
+		return err
+	}
+	for page, text := range texts {
+		if err := containers.WritePrivateFile(containers.PageSettingsFile(in.dir, page), text); err != nil {
+			return err
+		}
+	}
+	in.pages.Console = consoleHost(file)
 	if err := containers.SavePages(in.dir, *in.pages, in.controlCA); err != nil {
 		return withMessage("the pages could not be set up: "+err.Error(), err)
 	}

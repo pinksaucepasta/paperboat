@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -34,6 +36,30 @@ type PagesRequest struct {
 	Leave []string `json:"leave,omitempty"`
 }
 
+// PagesAnswer is what the pages of a machine read, by the names of the settings file.
+type PagesAnswer struct {
+	Settings map[string]string `json:"settings"`
+}
+
+// PageSettings reads them from what pbh apply left in the server's state directory; a server without a settings file has none.
+func PageSettings(stateDirectory string) (PagesAnswer, error) {
+	out := PagesAnswer{Settings: map[string]string{}}
+	raw, err := os.ReadFile(filepath.Join(stateDirectory, installation.ShownSettingsFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return out, nil
+	}
+	var shown []installation.ShownSetting
+	if err == nil {
+		err = json.Unmarshal(raw, &shown)
+	}
+	for _, s := range shown {
+		if s.Value != "" && !s.Secret && slices.Contains(installation.PageSettings, s.Name) {
+			out.Settings[s.Name] = s.Value
+		}
+	}
+	return out, err
+}
+
 // dialPage reaches a machine as a visitor's browser would. Tests replace it.
 var dialPage = func(ctx context.Context, address string) error {
 	connection, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", net.JoinHostPort(address, "443"))
@@ -54,6 +80,9 @@ func (m *Machines) Pages(ctx context.Context, r *http.Request, body []byte) erro
 		return ErrMachine
 	}
 	asked := slices.Concat(in.Serve, in.Leave)
+	if len(asked) == 0 && len(pagesOf(parts)) > 0 { // it only asks for PageSettings
+		return nil
+	}
 	if len(asked) == 0 || len(asked) > 2 || len(withoutPages(asked)) > 0 || len(asked) == 2 && asked[0] == asked[1] ||
 		slices.ContainsFunc(in.Serve, func(p string) bool { return !slices.Contains(parts, p) }) {
 		return ErrMachine
