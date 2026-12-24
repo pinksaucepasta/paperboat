@@ -11,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	bucket "github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -90,6 +91,9 @@ func (s *Service) StoredRecipients(ctx context.Context, sender, id string) ([]wi
 		if !r.Stored {
 			return ErrNotFound
 		}
+		if err := partyTx(ctx, tx, r, sender, ssoCheckTx); err != nil {
+			return err
+		}
 		if r.RecipientAccount == sender {
 			m, _, err := readStoredTx(ctx, tx, id)
 			if err != nil {
@@ -110,6 +114,22 @@ func (s *Service) StoredRecipients(ctx context.Context, sender, id string) ([]wi
 	return out, err
 }
 
+// uploaderTx lets the sender of r put its files in the team's bucket while they may still send them: what creating the
+// send asked for (routeTx).
+func uploaderTx(ctx context.Context, tx *db.Tx, r Request) error {
+	if err := partyTx(ctx, tx, r, r.SenderAccount, teams.SSOGuardTx); err != nil || r.SenderAccount == r.RecipientAccount {
+		return err
+	}
+	var granted bool
+	if err := tx.QueryRow(ctx, `SELECT `+senderGranted+` FROM team_inbox_requests r WHERE r.request_id=$1`, r.RequestID).Scan(&granted); err != nil {
+		return err
+	}
+	if !granted {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // PutStored freezes the ciphertext manifest before any upload URL is issued. A
 // retry must present exactly the same manifest, including every sealed key.
 func (s *Service) PutStored(ctx context.Context, sender, id string, in wire.Metadata) error {
@@ -120,6 +140,9 @@ func (s *Service) PutStored(ctx context.Context, sender, id string, in wire.Meta
 		}
 		if r.SenderAccount != sender || !r.Stored {
 			return ErrNotFound
+		}
+		if err := uploaderTx(ctx, tx, r); err != nil {
+			return err
 		}
 		if !r.ExpiresAt.After(s.now()) || (r.Status != "pending" && r.Status != "approved") {
 			return ErrConflict
@@ -215,6 +238,9 @@ func (s *Service) StoredUploadURLs(ctx context.Context, sender, id string, in wi
 		if r.SenderAccount != sender || !r.Stored {
 			return ErrNotFound
 		}
+		if err := uploaderTx(ctx, tx, r); err != nil {
+			return err
+		}
 		if !r.ExpiresAt.After(s.now()) || (r.Status != "pending" && r.Status != "approved") {
 			return ErrConflict
 		}
@@ -250,7 +276,14 @@ func (s *Service) StoredUploadURLs(ctx context.Context, sender, id string, in wi
 }
 
 func (s *Service) StoredUploaded(ctx context.Context, sender, id string) error {
-	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+	return s.inStoredTeamTx(ctx, id, func(ctx context.Context, tx *db.Tx) error {
+		r, err := readTx(ctx, tx, id, sender)
+		if err != nil {
+			return err
+		}
+		if err := partyTx(ctx, tx, r, sender, teams.SSOGuardTx); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `UPDATE team_inbox_requests SET stored_uploaded=true,updated_at=$3
  WHERE request_id=$1 AND sender_account=$2 AND stored_metadata IS NOT NULL AND stored_deleted_at IS NULL
  AND expires_at>$3 AND status IN('pending','approved')`, id, sender, s.now())
@@ -261,9 +294,20 @@ func (s *Service) StoredUploaded(ctx context.Context, sender, id string) error {
 	})
 }
 
+// senderGranted: request r's team still lets its sender, signed in through its SSO, send files to r's machine.
+const senderGranted = `team_machine_capability_allowed(r.sender_account,r.team_id,r.destination_machine_id,'files')`
+
+// senderSSODue: its sender, a member, lacks the sign-in. That passes, so it never ends a request.
+const senderSSODue = `NOT team_member_sso_ok(r.team_id,r.sender_account)`
+
 // storedAuthorized is independent of sender reachability. Current membership,
 // machine custody and the original file grant remain required after upload.
-const storedAuthorized = `(r.team_id='personal:'||r.recipient_account AND r.sender_account=r.recipient_account
+const storedAuthorized = storedParties + senderGranted + `))`
+
+// storedKept is storedAuthorized, also while the sender's SSO sign-in is due: the files wait for it.
+const storedKept = storedParties + `(` + senderGranted + ` OR ` + senderSSODue + `)))`
+
+const storedParties = `(r.team_id='personal:'||r.recipient_account AND r.sender_account=r.recipient_account
  AND EXISTS(SELECT 1 FROM user_machines d WHERE d.id=r.destination_machine_id AND d.user_id=r.recipient_account AND d.owner_team_id IS NULL AND d.deleted_at IS NULL AND d.revoked_at IS NULL)
  AND (EXISTS(SELECT 1 FROM user_machines source WHERE source.id=r.source_machine_id AND source.user_id=r.sender_account AND source.revoked_at IS NULL AND source.deleted_at IS NULL)
   OR EXISTS(SELECT 1 FROM phones p JOIN cli_client_sessions app ON app.id=p.session_id AND app.user_id=p.user_id WHERE p.id=r.source_machine_id AND p.user_id=r.sender_account AND app.device_type='app' AND app.state='active' AND app.revoked_at IS NULL))
@@ -273,7 +317,7 @@ const storedAuthorized = `(r.team_id='personal:'||r.recipient_account AND r.send
  JOIN user_machines source ON source.id=r.source_machine_id AND source.revoked_at IS NULL AND source.deleted_at IS NULL
  JOIN user_machines d ON d.id=r.destination_machine_id AND d.user_id=r.recipient_account AND d.deleted_at IS NULL AND d.revoked_at IS NULL
  WHERE t.team_id=r.team_id AND t.deleted_at IS NULL AND NOT t.suspended AND team_paid_entitled(t.team_id)
- AND team_machine_capability_allowed(r.sender_account,r.team_id,r.destination_machine_id,'files')))`
+ AND `
 
 const storedMachineAllowed = `EXISTS(SELECT 1 FROM user_machines m JOIN environment_vault_hosts h ON h.machine_id=m.id AND h.account_id=m.user_id
  WHERE m.id=$1 AND m.user_id=r.recipient_account AND m.deleted_at IS NULL AND m.revoked_at IS NULL
@@ -440,7 +484,7 @@ func (s *Service) PruneStored(ctx context.Context) error {
 		ids = nil
 		if _, err := tx.Exec(ctx, `UPDATE team_inbox_requests r SET status=CASE WHEN expires_at<=$1 THEN 'expired' ELSE 'revoked' END,updated_at=$1
  WHERE r.request_id IN (SELECT r.request_id FROM team_inbox_requests r WHERE r.stored_prefix IS NOT NULL
- AND r.status IN('pending','approved','consumed') AND (r.expires_at<=$1 OR NOT (`+storedAuthorized+`)) LIMIT 32)`, s.now()); err != nil {
+ AND r.status IN('pending','approved','consumed') AND (r.expires_at<=$1 OR NOT (`+storedKept+`)) LIMIT 32)`, s.now()); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT request_id FROM team_inbox_requests WHERE stored_prefix IS NOT NULL AND stored_deleted_at IS NULL

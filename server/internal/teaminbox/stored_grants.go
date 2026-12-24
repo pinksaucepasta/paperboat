@@ -8,6 +8,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
 // Manifest grants: the sender seals a stored request's manifest key (Km, never the content key) to the sender's and
@@ -64,13 +65,16 @@ func (s *Service) vaultSharingKeys(ctx context.Context, tx *db.Tx, accounts []st
 }
 
 // storedViewersTx reads the sender's stored request and its viewers' current vault keys (sender first).
-func (s *Service) storedViewersTx(ctx context.Context, tx *db.Tx, sender, id string) ([]ManifestViewer, error) {
+func (s *Service) storedViewersTx(ctx context.Context, tx *db.Tx, sender, id string, sso func(context.Context, *db.Tx, string, string) error) ([]ManifestViewer, error) {
 	r, err := readTx(ctx, tx, id, sender)
 	if err != nil {
 		return nil, err
 	}
 	if r.SenderAccount != sender || !r.Stored {
 		return nil, ErrNotFound
+	}
+	if err := partyTx(ctx, tx, r, sender, sso); err != nil {
+		return nil, err
 	}
 	accounts := []string{r.SenderAccount}
 	if r.RecipientAccount != r.SenderAccount {
@@ -97,7 +101,7 @@ func (s *Service) StoredViewers(ctx context.Context, sender, id string) ([]Manif
 	var out []ManifestViewer
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var err error
-		out, err = s.storedViewersTx(ctx, tx, sender, id)
+		out, err = s.storedViewersTx(ctx, tx, sender, id, ssoCheckTx)
 		return err
 	})
 	return out, err
@@ -116,7 +120,7 @@ func (s *Service) PutManifestGrants(ctx context.Context, sender, id string, in [
 		}
 	}
 	err := s.inStoredTeamTx(ctx, id, func(ctx context.Context, tx *db.Tx) error {
-		viewers, err := s.storedViewersTx(ctx, tx, sender, id)
+		viewers, err := s.storedViewersTx(ctx, tx, sender, id, teams.SSOGuardTx)
 		if err != nil {
 			return err
 		}
