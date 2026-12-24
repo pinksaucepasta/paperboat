@@ -47,12 +47,12 @@ sudo pbh apply           # put it into effect
 
 ## First sign-in
 
+Setup ends with a link into the admin panel at `admin.<your domain>`. It works once, for one hour, and makes the first
+admin. For a new one, or later to let a locked-out admin back in:
+
 ```sh
 sudo pbh admin link
 ```
-
-This prints a link into the admin panel at `admin.<your domain>`. It works once, for one hour. It makes the first
-admin while there is none, and later lets a locked-out admin back in.
 
 ## Add a computer and your phone
 

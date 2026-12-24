@@ -393,19 +393,8 @@ func proxyRoots(ctx context.Context, dir string) (*x509.CertPool, error) {
 }
 
 func printServerDone(out io.Writer, in serverInstall) {
-	c := in.config
-	if in.existing {
-		fmt.Fprintf(out, "Paperboat is up to date with its settings; https://%s is healthy.\n", c.APIHost())
-		return
-	}
-	fmt.Fprintf(out, "Paperboat server installed: https://%s\nSign in with %s: that account is the first operator.\n", c.APIHost(), c.Email)
-	if !in.databaseHere {
-		fmt.Fprintln(out, "Have the database backed up where it runs: pbh does not do it.")
-	}
-	if c.TLS == containers.TLSInternal {
-		// Only the CA certificate (public) is printed or copied, never the proxy's key.
-		ca := containers.ProxyCAFile(in.dir)
-		fmt.Fprintf(out, "Certificates come from this server's own CA, which every client must trust. On a Linux client:\n  sudo cp %s /usr/local/share/ca-certificates/paperboat.crt && sudo update-ca-certificates\nOn edges and relays pass it as pbh install --control-ca %s.\n", ca, ca)
+	if in.existing { // a first install ends with firstScreen
+		fmt.Fprintf(out, "Paperboat is up to date with its settings; https://%s is healthy.\n", in.config.APIHost())
 	}
 }
 
