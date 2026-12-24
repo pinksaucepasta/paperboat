@@ -383,7 +383,7 @@ func (u *Updater) Run(ctx context.Context) error {
 	if err := ensureStateDir(statedir.UpdateDir()); err != nil {
 		return err
 	}
-	scheduler, err := autoupdate.New(autoupdate.Config{Check: u.automaticCheck, Interval: checkInterval, Now: u.deps.Now, NextCheck: u.nextCheck})
+	scheduler, err := autoupdate.New(autoupdate.Config{Check: u.automaticCheck, Interval: checkInterval, RetryLimit: checkInterval, Now: u.deps.Now, NextCheck: u.nextCheck})
 	if err != nil {
 		return err
 	}
