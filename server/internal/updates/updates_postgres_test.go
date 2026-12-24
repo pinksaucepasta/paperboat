@@ -176,6 +176,7 @@ func (w *world) updates(node string) {
 		w.t.Fatalf("asked %q, want only %s\n%s", got, node, w)
 	}
 	w.ends(node, "succeeded", v2)
+	w.tick() // asked from outside for the first time: the hold begins
 	w.now = w.now.Add(30 * time.Second)
 	if got := w.asked(); got != "" {
 		w.t.Fatalf("%s was asked while %s was watched", got, node)
@@ -216,11 +217,11 @@ func (w *world) start(id string) installation.UpdateRun {
 
 func TestAnUpdateGoesPartByPart(t *testing.T) {
 	w := newWorld(t)
-	run := w.start("upd_order_1")
-	if again := w.start("upd_order_1"); again.RunID != run.RunID || !again.StartedAt.Equal(run.StartedAt) {
+	run := w.start("upd_test_order_1")
+	if again := w.start("upd_test_order_1"); again.RunID != run.RunID || !again.StartedAt.Equal(run.StartedAt) {
 		t.Fatalf("the same start twice: %+v and %+v", run, again)
 	}
-	if _, err := w.s.Start(t.Context(), Start{RunID: "upd_order_2", Version: v2, By: operator}); !errors.Is(err, ErrRunning) {
+	if _, err := w.s.Start(t.Context(), Start{RunID: "upd_test_order_2", Version: v2, By: operator}); !errors.Is(err, ErrRunning) {
 		t.Fatalf("a second update: %v", err)
 	}
 	if task := w.ask("web", nil); task != nil || w.asked() != "" {
@@ -239,7 +240,7 @@ func TestAnUpdateGoesPartByPart(t *testing.T) {
 
 func TestAFailedServerStopsTheUpdate(t *testing.T) {
 	w := newWorld(t)
-	w.start("upd_server_1")
+	w.start("upd_test_server_1")
 	w.does("main", installation.TaskBackup)
 	task := w.ask("main", nil)
 	w.ask("main", &installation.TaskReport{ID: task.ID, State: installation.TaskRolledBack, Detail: "not ready"})
@@ -247,10 +248,10 @@ func TestAFailedServerStopsTheUpdate(t *testing.T) {
 		t.Fatalf("%s was asked after the server failed", got)
 	}
 	w.shows("failed; Backup updated " + v1 + "; Server failed " + v1 + "; us waiting " + v1 + "; eu waiting " + v1 + "; Console waiting " + v1)
-	if _, err := w.s.Continue(t.Context(), operator, "upd_server_1"); !errors.Is(err, ErrState) {
+	if _, err := w.s.Continue(t.Context(), operator, "upd_test_server_1"); !errors.Is(err, ErrState) {
 		t.Fatalf("the regions go on without a new server: %v", err)
 	}
-	if _, err := w.s.Retry(t.Context(), operator, "upd_server_1"); err != nil {
+	if _, err := w.s.Retry(t.Context(), operator, "upd_test_server_1"); err != nil {
 		t.Fatal(err)
 	}
 	w.ask("main", &installation.TaskReport{ID: task.ID, State: installation.TaskSucceeded}) // a late word of the first try
@@ -263,7 +264,7 @@ func TestAFailedServerStopsTheUpdate(t *testing.T) {
 
 func TestARegionGoesBackAsAWhole(t *testing.T) {
 	w := newWorld(t)
-	w.start("upd_region_1")
+	w.start("upd_test_region_1")
 	w.does("main", installation.TaskBackup)
 	w.does("main", installation.TaskUpdate)
 	w.updates("upd-us-1")
@@ -282,7 +283,7 @@ func TestARegionGoesBackAsAWhole(t *testing.T) {
 	w.shows("failed; Backup updated " + v1 + "; Server updated " + v2 + "; us updated " + v2 + "; eu failed " + v1 + "; Console waiting " + v1)
 
 	// Continue leaves the region as it is and does the rest.
-	if _, err := w.s.Continue(t.Context(), operator, "upd_region_1"); err != nil {
+	if _, err := w.s.Continue(t.Context(), operator, "upd_test_region_1"); err != nil {
 		t.Fatal(err)
 	}
 	w.does("web", installation.TaskUpdate)
@@ -304,7 +305,7 @@ func TestAMachineThatWasOffIsUpdatedWhenItReturns(t *testing.T) {
 	w.now = w.now.Add(silentAfter + time.Minute)
 	w.ask("main", nil) // web says nothing
 	w.exec(`UPDATE paperboat.control_tunnel_nodes SET last_heartbeat_at='epoch' WHERE id IN ('upd-us-1','upd-eu-1','upd-eu-2')`)
-	w.start("upd_off_1")
+	w.start("upd_test_off_1")
 	w.does("main", installation.TaskBackup)
 	w.does("main", installation.TaskUpdate)
 	w.tick()
@@ -324,7 +325,7 @@ func TestAShortStopIsAskedForFirst(t *testing.T) {
 	if _, err := w.s.Start(t.Context(), Start{Version: v2, By: operator}); !errors.As(err, &short) {
 		t.Fatalf("no room for two servers: %v", err)
 	}
-	if _, err := w.s.Start(t.Context(), Start{RunID: "upd_short_1", Version: v2, By: operator, ShortStop: true}); err != nil {
+	if _, err := w.s.Start(t.Context(), Start{RunID: "upd_test_short_1", Version: v2, By: operator, ShortStop: true}); err != nil {
 		t.Fatal(err)
 	}
 	w.does("main", installation.TaskBackup)
