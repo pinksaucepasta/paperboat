@@ -73,12 +73,15 @@ func newInspector(t *testing.T, upstream string, upstreamRoots *x509.CertPool, t
 			return
 		}
 		host, _, _ := net.SplitHostPort(r.Host)
-		w.WriteHeader(http.StatusOK)
 		raw, _, err := http.NewResponseController(w).Hijack()
 		if err != nil {
 			return
 		}
 		defer raw.Close()
+		// Answered only after the hijack: before it, the server's background read can take the first byte of the client's hello.
+		if _, err := raw.Write([]byte("HTTP/1.1 200 OK\r\n\r\n")); err != nil {
+			return
+		}
 		client := tls.Server(raw, &tls.Config{Certificates: []tls.Certificate{leaf}, ClientAuth: tls.RequestClientCert, NextProtos: []string{"http/1.1"}})
 		if client.Handshake() != nil {
 			return
