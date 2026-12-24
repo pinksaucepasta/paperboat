@@ -211,7 +211,7 @@ func (s *Service) joinEnded(ctx context.Context, j *joining, err error) error {
 func (s *Service) JoinNode(ctx context.Context, token, credential string) error {
 	node, err := s.runtimeNode(ctx, credential)
 	if errors.Is(err, ErrUnauthorized) {
-		return &JoinError{"join_refused", "This Paperboat server does not know this machine any more. Run `sudo pbh uninstall --remove-data --confirm-remove-data` on it, then the install line again."}
+		return &JoinError{"join_refused", "This Paperboat server does not know this machine any more. Run `sudo pbh uninstall --remove-data` on it, then the install line again."}
 	}
 	if err != nil {
 		return err

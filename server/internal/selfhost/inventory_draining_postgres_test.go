@@ -58,11 +58,11 @@ func TestInstallationsReportDraining(t *testing.T) {
 		}
 	}
 	check("before", false)
-	if err := f.drain(owner, draining.InstallationID); err != nil {
+	if err := f.drain(draining.InstallationID); err != nil {
 		t.Fatal(err)
 	}
 	check("after drain", true)
-	if err := f.resume(owner, draining.InstallationID); err != nil {
+	if err := f.resume(draining.InstallationID); err != nil {
 		t.Fatal(err)
 	}
 	f.exec(`UPDATE paperboat.control_tunnel_nodes SET state='ready',ready=true,last_heartbeat_at=now() WHERE id=$1`, draining.NodeID)

@@ -92,10 +92,6 @@ func prepareJoin(ctx context.Context, joiner *containers.Joiner, fs *flag.FlagSe
 		return err
 	}
 	if added {
-		var refused containers.ResponseError
-		if _, err := containers.InstallationEpochs(ctx, dir); errors.As(err, &refused) && refused.Status == 401 {
-			return commandError("this machine was removed from Paperboat. Run `sudo pbh uninstall --remove-data`, then the install line again")
-		}
 		return joinError(joiner.AddHere(ctx, dir))
 	}
 	target, err := joiner.Target(ctx)

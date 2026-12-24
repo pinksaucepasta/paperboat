@@ -7148,7 +7148,8 @@ selfhost_limit
 selfhost_pool_not_followed
 selfhost_port_probe_burst
 selfhost_port_probe_per_minute
-selfhost_servers_scope_kind_scope_id_slug_key
+selfhost_server_accounts
+selfhost_servers
 selfhost_topology_incompatible
 selfhost_unavailable
 selfhost_update_notice_failed

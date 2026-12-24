@@ -201,6 +201,9 @@ func (s *Service) ChangeServer(ctx context.Context, actor string, scope Scope, i
 			return Server{}, err
 		}
 		err = s.withRegionTx(ctx, actor, scope, func(tx *sql.Tx) error {
+			if err := lockServerSQL(ctx, tx, id, scope); err != nil {
+				return err
+			}
 			if slug != now.ID {
 				if err := serverIDFree(ctx, tx, scope, slug, id); err != nil {
 					return err
@@ -279,6 +282,9 @@ func (s *Service) RemoveServer(ctx context.Context, actor string, scope Scope, i
 		}
 		if gone.RowsAffected() != 1 {
 			return nil, ErrServerNotFound
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM paperboat.selfhost_share_codes WHERE server_id=$1 AND scope_kind=$2 AND scope_id=$3`, id, scope.Kind, scope.ID); err != nil {
+			return nil, err
 		}
 		return bothRoles, s.auditShare(ctx, tx, installationRemovedEvent, id, name, actor, scope)
 	})

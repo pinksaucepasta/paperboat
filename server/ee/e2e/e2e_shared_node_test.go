@@ -71,6 +71,17 @@ func TestE2ETwoAccountsOneNode(t *testing.T) {
 		_, err = lisa.api(http.MethodPost, "/v1/selfhost/shared-servers", map[string]any{"code": made["code"]})
 		return err
 	})
+	e.step("the node was reached from outside", func() error {
+		return waitFor(2*time.Minute, func() error {
+			var reached bool
+			err := database.SQL().QueryRowContext(t.Context(), `SELECT coalesce(bool_and(n.public_ingress_verified_at IS NOT NULL),false) FROM paperboat.selfhost_installations i
+ JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id WHERE i.server_id=$1 AND i.capability='tunnel'`, server).Scan(&reached)
+			if err == nil && !reached {
+				err = errors.New("its public address is not verified")
+			}
+			return err
+		})
+	})
 	for _, u := range both {
 		e.step(u.account+" uses its region, under its own domain", func() error {
 			if err := waitFor(2*time.Minute, func() error {
@@ -83,6 +94,16 @@ func TestE2ETwoAccountsOneNode(t *testing.T) {
 			domain := testutil.VerifiedWorkspaceDomain(t, database.SQL(), u.account, "", u.domain)
 			if err := exec(`UPDATE paperboat.workspace_domains SET dns_last_checked_at=now(),dns_next_check_at=now()+interval '1 day',
  observed_records=jsonb_build_array('home.'||hostname||' CNAME '||paperboat.tunnel_region_label_v1('account',$2,'home',true)||'.public.example.test') WHERE id=$1`, domain, u.account); err != nil {
+				return err
+			}
+			if err := waitFor(2*time.Minute, func() error {
+				var state, failure string
+				err := database.SQL().QueryRowContext(t.Context(), `SELECT certificate_state,coalesce(certificate_failure_code,'') FROM paperboat.workspace_domains WHERE id=$1`, domain).Scan(&state, &failure)
+				if err == nil && state != "ready" {
+					err = fmt.Errorf("the certificate of %s is %s %s", u.domain, state, failure)
+				}
+				return err
+			}); err != nil {
 				return err
 			}
 			return waitFor(2*time.Minute, func() error {

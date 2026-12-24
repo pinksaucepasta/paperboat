@@ -80,7 +80,7 @@ func (j *Joiner) AddHere(ctx context.Context, dir string) error {
 		return err
 	}
 	if server, err := ServerAddress(node.ControlURL()); err != nil || server != j.url {
-		return JoinRefused{"join_refused", "This machine is a node of the Paperboat server " + node.ControlURL() + ", and this install line is of another one. Run `sudo pbh uninstall --remove-data --confirm-remove-data`, then the install line again."}
+		return JoinRefused{"join_refused", "This machine is a node of the Paperboat server " + node.ControlURL() + ", and this install line is of another one. Run `sudo pbh uninstall --remove-data`, then the install line again."}
 	}
 	payload, err := json.Marshal(map[string]string{"token": j.token})
 	if err != nil {
