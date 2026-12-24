@@ -178,6 +178,14 @@ func setAccess(ctx context.Context, c *Caller, in accessInput) (any, error) {
 	if people && !a.web {
 		return nil, errors.New("only a web tunnel has a list of people")
 	}
+	if people && a.mode == "team" { // its list is read only once it is private: a refusal comes before it closes
+		private := a
+		private.mode = in.Access
+		if err := c.readPolicy(ctx, &private); err != nil {
+			return nil, err
+		}
+		a.refused = private.refused
+	}
 	if people && a.refused != nil {
 		return nil, a.refused // before anything changes
 	}
