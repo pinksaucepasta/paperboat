@@ -6,6 +6,7 @@
 // With APP_URL it drives a panel that runs already (its server and status service at FIXTURE_PORT).
 import { spawn } from "node:child_process"
 import { limit, measure } from "../../console/scripts/text-centering.mjs"
+import { selfhostReads } from "./selfhost-fixture.mjs"
 import { emergencyRun, joinRules, portRules, reference, selfhostServer, startFixture } from "./fixture.mts"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
@@ -213,8 +214,12 @@ try {
       await has("This installation")
       await open("/releases")
       expect((await main().getByText(/Oldest|Roll out|Who runs what/).count()) === 0, "release controls")
-      await open("/errors")
-      expect((await p.getByRole("tab").count()) === 0, "an error tracker")
+      for (const path of ["/errors", "/analytics"]) {
+        await open(path)
+        await has("This server does not have this")
+        await main().getByRole("button", { name: "Go to Overview" }).or(main().getByRole("link", { name: "Go to Overview" })).waitFor()
+      }
+      await shot("not-on-this-server")
     } finally {
       await p.context().close()
       p = ours
@@ -331,6 +336,17 @@ try {
     await dialog().getByText("Block 198.51.100.77").waitFor()
     expect((await confirm("Block", { reason: REASON }))[0].body.cidr === "198.51.100.77", "the wrong address")
   })
+  await step("audit log: an entry shows its request ID, and the search and the times reach the server", async () => {
+    await open("/audit")
+    await p.getByRole("button", { name: /Sent phishing mail|banned/i }).first().click()
+    await dialog().getByText("Request ID").waitFor()
+    await shot("audit-event")
+    await p.keyboard.press("Escape")
+    await open("/audit?q=user.banned&when=custom&from=2026-01-01T09:30&to=2030-01-01T17:45")
+    await p.getByLabel("From", { exact: true }).waitFor()
+    expect((await p.getByLabel("From", { exact: true }).inputValue()) === "2026-01-01T09:30", "the time of day is not kept")
+    await shot("audit-times")
+  })
   await step("regions: a node goes out of service, and is removed after its own ID is typed", async () => {
     await open("/regions")
     await row("Europe").click()
@@ -385,14 +401,45 @@ try {
     await shot("region-page")
     expect(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the page scrolls sideways")
   })
+  await step("regions: a warning no row says stays a sentence", async () => {
+    await open("/regions/eu")
+    await row("eu-frankfurt-1").getByRole("button", { name: "Frankfurt 1" }).click()
+    await dialog().getByText("No heartbeat for 12 minutes.").waitFor()
+  })
   await step("regions: a node’s panel asks before a job goes off, says the server’s refusal, and removes it", async () => {
     await open("/regions/eu")
     await row("eu-helsinki-2").getByRole("button", { name: "Helsinki 2" }).click()
     await dialog().getByRole("heading", { name: "Helsinki 2" }).waitFor()
+    // A value past its warning is marked on its own row; no sentence repeats it.
+    const marked = dialog().locator("[data-load]")
+    await marked.first().waitFor()
+    const value = (node, label) => dialog().locator(`[data-load="${node}"] > div`).filter({ hasText: label }).locator("dd")
+    expect((await marked.count()) === 2 && (await value("edge_2", "Processor").getByRole("img", { name: "Warning" }).count()) === 1, "the processor is not marked")
+    expect((await value("relay_2", "Traffic this month").getByRole("img", { name: "Critical" }).count()) === 1, "the traffic is not marked")
+    expect((await dialog().getByText(/Sustained CPU|past the|slowed down/).count()) === 0, "a sentence repeats a row, or speaks of other nodes")
     await shot("panel")
-    await p.setViewportSize({ width: 390, height: 844 })
-    expect(await dialog().evaluate((el) => el.scrollWidth <= el.clientWidth), "the panel scrolls sideways on a phone")
+    // The menu sits left of the close button, the same size and top, 8 px apart, and a long name stays out from under both.
+    const header = async (width) => {
+      await p.setViewportSize({ width, height: 844 })
+      await p.waitForTimeout(400)
+      const box = (locator) => locator.boundingBox()
+      const [title, menu, close] = [await box(dialog().getByRole("heading").first()), await box(dialog().getByRole("button", { name: "More" })), await box(dialog().getByRole("button", { name: "Close" }))]
+      const said = JSON.stringify({ width, title, menu, close })
+      expect(menu.y === close.y && menu.width === close.width && menu.height === close.height && Math.round(close.x - menu.x - menu.width) === 8, said)
+      expect(title.x + title.width <= menu.x, said)
+      expect(await dialog().evaluate((el) => el.scrollWidth <= el.clientWidth), `the panel scrolls sideways at ${width}`)
+    }
+    await header(1440)
+    const named = fixture.world("admin").servers.find((server) => server.id === "eu-helsinki-2")
+    named.name = "Helsinki 2, the second rack in the northern hall of the old telephone exchange"
+    await dialog().getByRole("heading", { name: /telephone exchange/ }).waitFor({ timeout: 15_000 })
+    await header(1440)
+    await shot("panel-long-name")
+    await header(360)
+    await shot("panel-360")
+    named.name = "Helsinki 2"
     await p.setViewportSize({ width: 1440, height: 1000 })
+    await dialog().getByRole("heading", { name: "Helsinki 2", exact: true }).waitFor({ timeout: 15_000 })
     const alert = p.getByRole("alertdialog")
     await dialog().getByRole("switch", { name: "Relay" }).click()
     await alert.getByText("The region’s other nodes take over.").waitFor()
@@ -630,6 +677,29 @@ try {
   })
   // ---- a server someone runs themselves
   p = await signedIn("admin-selfhost")
+  await step("a machine says whether backups are on and which folder to copy; what pbh does not run is looked after by others", async () => {
+    const list = selfhostReads["/v1/admin/main-servers"]
+    const before = structuredClone(list)
+    const opened = async () => {
+      await open("/servers")
+      await main().getByRole("button", { name: "db-1" }).first().click()
+      return dialog().innerText()
+    }
+    try {
+      await open("/servers")
+      await has("looked after by whoever runs it")
+      await shot("machine-elsewhere")
+      expect(/Backups\s+On/.test(await opened()), "backups are not said to be on")
+      // The same machine keeps the files too, and nobody backs its database up.
+      Object.assign(list.machines[1], { parts: ["database", "storage"], backup: undefined, storage_folder: "/var/lib/paperboat-selfhost/storage" })
+      list.elsewhere = []
+      const said = await opened()
+      expect(/Backups\s+Off/.test(said) && said.includes("/var/lib/paperboat-selfhost/storage"), said.replaceAll("\n", " | "))
+      await shot("machine-panel")
+    } finally {
+      Object.assign(list, before)
+    }
+  })
   await step("a server without billing never speaks of plans", async () => {
     const banned = [/\b(billing|upgrade[ds]?|included|invoices?|seats?|stripe|plans?)\b/i, /\b(Pro|Free)\b/]
     const found = []

@@ -151,6 +151,7 @@ type MainServer struct {
 	Disks        []mainDisk        `json:"disks"`
 	Certificates []mainCertificate `json:"certificates"`
 	Backup       *mainBackup       `json:"backup,omitempty"`
+	Folder       string            `json:"storage_folder,omitempty"`
 	Problems     int               `json:"problems"`
 }
 
@@ -179,7 +180,7 @@ func (s *Service) MainServers(ctx context.Context) (MainServers, error) {
 	for _, m := range machines {
 		r := m.Report
 		view := MainServer{ID: m.ID, Name: m.Name, Parts: m.Parts, Version: m.Version, Address: m.Address, LastReportAt: m.LastReport, Silent: now.Sub(m.seen()) > SilentMachine,
-			CPU: r.CPU, MemoryUsed: r.MemoryUsedBytes, Memory: r.MemoryBytes, Disks: []mainDisk{}, Certificates: []mainCertificate{}, Problems: open["machine:"+m.ID]}
+			CPU: r.CPU, Folder: r.StorageFolder, MemoryUsed: r.MemoryUsedBytes, Memory: r.MemoryBytes, Disks: []mainDisk{}, Certificates: []mainCertificate{}, Problems: open["machine:"+m.ID]}
 		for _, d := range r.Disks {
 			view.Disks = append(view.Disks, mainDisk(d))
 		}

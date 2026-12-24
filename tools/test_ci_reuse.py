@@ -44,7 +44,7 @@ class Keys(unittest.TestCase):
         commit(self.dir.name, {path: "2"})
         return {g for g in ALL if ci_reuse.key(g, "HEAD") != ci_reuse.key(g, self.base)}
 
-    CLI_READERS = {"cli", "edge", "console", "policy", "smoke", "e2e", "e2e-multi", "skip-audit", "platform-cli", "s4u", "macos-root", "package", "mobile"}
+    CLI_READERS = {"cli", "core-web", "edge", "console", "policy", "smoke", "e2e", "e2e-multi", "skip-audit", "platform-cli", "s4u", "macos-root", "package", "mobile"}
     CLI_TESTERS = {"cli", "policy", "skip-audit", "platform-cli", "s4u", "macos-root", "mobile"}
 
     def test_a_cli_change_reruns_what_reads_cli_and_nothing_else(self):
@@ -102,11 +102,11 @@ class Keys(unittest.TestCase):
         self.assertEqual(self.changed("relay/file.txt"), ALL - {"shared", "platform-shared", "admin"})
 
     def test_a_server_change_reruns_server_and_the_e2e_but_not_the_modules_that_read_only_its_documents(self):
-        self.assertEqual(self.changed("server/file.txt"), {"server", "policy", "e2e", "e2e-multi", "skip-audit"})
+        self.assertEqual(self.changed("server/file.txt"), {"server", "core-web", "policy", "e2e", "e2e-multi", "skip-audit"})
 
     def test_the_server_documents_are_an_input_of_cli_console_and_admin(self):
         self.assertEqual(self.changed("server/docs/openapi.json"),
-                         {"server", "cli", "console", "admin", "policy", "smoke", "e2e", "e2e-multi", "skip-audit", "edge", "platform-cli", "s4u", "macos-root", "package", "mobile"})
+                         {"server", "cli", "console", "admin", "core-web", "policy", "smoke", "e2e", "e2e-multi", "skip-audit", "edge", "platform-cli", "s4u", "macos-root", "package", "mobile"})
 
     def test_every_path_a_module_reads_outside_its_dependencies_reruns_that_module(self):
         """Dropping an EXTRA entry (a path another area's tests or builds read) must fail here."""
@@ -121,7 +121,7 @@ class Keys(unittest.TestCase):
     def test_the_shared_web_package_and_the_workspace_files_rerun_both_apps_and_no_go_group(self):
         for path in ("packages/file.txt", "packages/ui/components/x.tsx", "package.json", "bun.lock", "turbo.json"):
             with self.subTest(path=path):
-                self.assertEqual(self.changed(path), {"console", "admin", "mobile", "policy"})  # mobile: its device icon check runs the console
+                self.assertEqual(self.changed(path), {"console", "admin", "core-web", "mobile", "policy"})  # mobile: its device icon check runs the console
                 sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
 
     def test_smoke_reads_cli_shared_and_the_checklist(self):
@@ -231,7 +231,7 @@ class PackageKeys(unittest.TestCase):
     def test_the_error_word_list_reruns_every_group_that_compiles_redact_and_not_smoke_or_the_console(self):
         # every module's tests and the builds of pb and the mobile core link shared/redact; smoke reads one Go file and the console builds only the WASM
         # (the fixture's relay, helper and server go.mod do not require shared, which the real ones do: they are not in this set here)
-        self.assertEqual(self.changed("shared/redact/errorwords.txt"), set(ci_reuse.GROUPS) - {"smoke", "console", "admin", "relay", "helper", "server"})
+        self.assertEqual(self.changed("shared/redact/errorwords.txt"), set(ci_reuse.GROUPS) - {"smoke", "console", "admin", "core-web", "relay", "helper", "server"})
         sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
         self.assertEqual(self.changed("shared/lib/data.txt") & {"smoke", "console"}, {"smoke", "console"})  # any other shared data file reruns both
 
@@ -247,7 +247,7 @@ class PackageKeys(unittest.TestCase):
         self.addCleanup(ci_reuse.compiled.cache_clear)
         self.addCleanup(setattr, ci_reuse, "go_list", real)
         self.assertEqual(self.changed("cli/internal/unused/unused.go", "package unused\n\nvar X = 1\n"),  # like before: everything that reads cli
-                         {"cli", "edge", "console", "policy", "e2e", "e2e-multi", "skip-audit", "platform-cli", "s4u", "macos-root", "package", "mobile"})  # not smoke: it lists no build
+                         {"cli", "core-web", "edge", "console", "policy", "e2e", "e2e-multi", "skip-audit", "platform-cli", "s4u", "macos-root", "package", "mobile"})  # not smoke: it lists no build
         sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
         self.assertEqual(self.changed("cli/mobile/a_test.go", "package main\n\nvar x = 1\n"), self.CLI_TESTERS | {"mobile"})  # tests: the groups that run them (mobile reads cli's)
 

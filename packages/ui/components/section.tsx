@@ -67,14 +67,14 @@ export function DangerZone({ children }: { children: React.ReactNode }) {
 export const dangerChip = "bg-background text-destructive hover:bg-background/70 dark:bg-white/10 dark:hover:bg-white/15"
 
 /** What goes, and a light chip with red text that opens the confirmation. */
-export function DangerRow({ title, description, action, onAction }: { title: string; description: React.ReactNode; action: string; onAction: () => void }) {
+export function DangerRow({ title, description, action, disabled, onAction }: { title: string; description: React.ReactNode; action: string; disabled?: boolean; onAction: () => void }) {
   return (
     <div className="flex flex-wrap items-center gap-4 p-4">
       <div className="flex min-w-0 flex-1 basis-52 flex-col gap-0.5">
         <p className="text-sm font-medium">{title}</p>
         <p className="text-sm text-muted-foreground">{description}</p>
       </div>
-      <Button variant="secondary" size="lg" className={dangerChip} onClick={onAction}>
+      <Button variant="secondary" size="lg" className={dangerChip} disabled={disabled} onClick={onAction}>
         {action}
       </Button>
     </div>

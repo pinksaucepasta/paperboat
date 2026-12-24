@@ -103,11 +103,6 @@ export function MachineOverview() {
           <Detail label="Machine ID" mono copy={machine.id}>
             {machine.id}
           </Detail>
-          {machine.public_identity_key && (
-            <Detail label="Identity key" mono copy={machine.public_identity_key}>
-              {machine.public_identity_key}
-            </Detail>
-          )}
         </dl>
       </Section>
       <Network />
@@ -160,7 +155,6 @@ const detailLabels = [
   "Added",
   "Last seen",
   "Machine ID",
-  "Identity key",
 ]
 
 const IpTip = ({ name }: { name: "Computer IP" | "Phone IP" }) => (

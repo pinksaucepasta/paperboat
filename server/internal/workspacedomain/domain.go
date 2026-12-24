@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/publicationdns"
@@ -239,6 +240,11 @@ func (s *Service) Add(ctx context.Context, account, actor, raw, purpose string) 
 			if existing.OwnershipState == "verified" || existing.Purpose == PurposePrivate && existing.VerifiedAt.Valid {
 				return ErrConflict
 			}
+			// The workspace that loses it reads so in its own log, without who took it.
+			if err := auditDomain(ctx, tx, audit.Event{EventType: "domain.removed", ResourceID: existing.ID,
+				Reason: "Another workspace added the domain while it was not verified here."}); err != nil {
+				return err
+			}
 			if _, err := q.DeleteWorkspaceDomain(ctx, existing.ID); err != nil {
 				return err
 			}
@@ -254,7 +260,11 @@ func (s *Service) Add(ctx context.Context, account, actor, raw, purpose string) 
 		}
 		row, err = q.CreateWorkspaceDomain(ctx, dbsqlc.CreateWorkspaceDomainParams{ID: id, AccountID: account, OwnerTeamID: team,
 			Hostname: hostname, ChallengeReference: scopeKey(account, team), Purpose: purpose, CreatedByActorID: actor, Now: s.now()})
-		return err
+		if err != nil {
+			return err
+		}
+		return auditDomain(ctx, tx, audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "domain.added", ResourceID: row.ID,
+			Metadata: map[string]any{"purpose": purpose}})
 	})
 	if err != nil {
 		return View{}, err
@@ -351,12 +361,22 @@ func (s *Service) Remove(ctx context.Context, account, id string) error {
 		if len(uses[row.ID]) > 0 {
 			return &InUseError{Uses: uses[row.ID]}
 		}
+		if err := auditDomain(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: "domain.removed", ResourceID: row.ID}); err != nil {
+			return err
+		}
 		n, err := tx.Queries().DeleteWorkspaceDomain(ctx, row.ID)
 		if err == nil && n == 0 {
 			return ErrNotFound
 		}
 		return err
 	})
+}
+
+// auditDomain writes event about the domain ResourceID names. The database reads its workspace and hostname from the row, so
+// the row must exist.
+func auditDomain(ctx context.Context, tx *db.Tx, event audit.Event) error {
+	event.ResourceType = "workspace_domain"
+	return audit.NewWriter(nil).WriteTx(ctx, tx, event)
 }
 
 // Covering is the verified workspace domain a tunnel hostname lives under, looked up inside the

@@ -26,7 +26,7 @@ import { EnvUnlock } from "@/components/environment/env-unlock"
 import { ErrorMessage } from "@/components/error-reference"
 import { useVaultUnlocked } from "@/components/recordings/recording-names"
 import { Button } from "@/components/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
@@ -43,8 +43,8 @@ export function ShareRecordingDialog({ id, title, onClose }: { id: string; title
       <DialogContent className="gap-4 sm:max-w-md" data-recording-share={state.data ? (state.data.share ? "live" : "new") : undefined}>
         <DialogHeader>
           <DialogTitle className="line-clamp-2 pr-8 wrap-anywhere">Share {title}</DialogTitle>
-          <DialogDescription>Viewers see everything shown in the recording.</DialogDescription>
         </DialogHeader>
+        <p className="text-sm text-muted-foreground">Viewers see everything shown in the recording.</p>
         {state.data?.share ? (
           <Live id={id} state={state.data} share={state.data.share} onClose={onClose} />
         ) : state.data ? (

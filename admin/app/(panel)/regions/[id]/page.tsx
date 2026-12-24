@@ -6,6 +6,7 @@ import { Name, Table } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
 import { NeedsAttention, Page, Panel, RecordHeader } from "@/components/page"
 import { regionActions, type Region } from "@/components/regions/dialogs"
+import { NodeLoad } from "@/components/regions/node-load"
 import { useSelfhost, useSelfhostServers } from "@/components/regions/selfhost"
 import { RemoveDialog, serverActions } from "@/components/regions/server-actions"
 import { ActionMenu, copyAction, type DialogControl } from "@/components/row-menu"
@@ -141,6 +142,7 @@ function NodePanel({ row, servers }: { row: Server; servers: NonNullable<ReturnT
       servers={servers}
       status={status}
       actions={source.manage && <ActionMenu label="More" actions={serverActions(row, true)} />}
+      load={<NodeLoad nodes={row.nodes} />}
       remove={
         <>
           <div className="flex items-center justify-between gap-4">

@@ -38,7 +38,6 @@ import { Button } from "@/components/button"
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -88,10 +87,10 @@ export function TerminalShareDialog({
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="pr-8 wrap-anywhere">Share {session.name}</DialogTitle>
-          <DialogDescription>
-            Everyone who joins sees this terminal live, including any secrets shown in it.
-          </DialogDescription>
         </DialogHeader>
+        <p className="text-sm text-muted-foreground">
+          Everyone who joins sees this terminal live, including any secrets shown in it.
+        </p>
         {open && <Share session={session} attached={attached} onDone={() => onOpenChange(false)} />}
       </DialogContent>
     </Dialog>
