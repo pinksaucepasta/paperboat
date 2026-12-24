@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -50,7 +51,7 @@ func startPackagedHelper(t *testing.T, binary, host string, target JoinTarget) (
 	}
 	address = listener.Addr().String()
 	listener.Close()
-	output, err := exec.Command(binary, "install", "--no-service", "--state-dir", dir, "--endpoint-host", host, "--claim-listen", address, "--api", api.URL, "--join-file", token, "--control-ca", ca, "--relay-image", "example.test/relay:test", "--edge-image", "example.test/edge:test").CombinedOutput()
+	output, err := exec.Command(binary, "install", "--no-service", "--state-dir", dir, "--endpoint-host", host, "--claim-listen", address, "--api", api.URL, "--join-file", token, "--control-ca", ca, "--relay-image", "example.test/relay@sha256:"+strings.Repeat("a", 64), "--edge-image", "example.test/edge@sha256:"+strings.Repeat("b", 64)).CombinedOutput()
 	code, _ = claim.Load().(string)
 	if code == "" {
 		t.Fatalf("the packaged pbh sent no claim code: %v: %s", err, output)

@@ -868,7 +868,7 @@ func New(opts Options) (*App, error) {
 			ApprovalTTL: opts.Config.MCP.ApprovalTTL, MaxPendingApprovals: opts.Config.MCP.MaxPendingApprovals}
 		mcpAuthorizer, mcpAgents = authorizer, authorizer
 	}
-	installationMachines := &installation.Machines{Store: store, Nodes: selfhostService, Audit: auditWriter, Now: time.Now,
+	installationMachines := &installation.Machines{Store: store, Nodes: selfhostService, Now: time.Now,
 		PreviewDomain: opts.Config.Preview.BaseDomain, TunnelDomain: opts.Config.Tunnel.BaseDomain, RuntimeDomain: opts.Config.RuntimeBaseDomain}
 	installationProblems := &problems.Service{Store: store, Audit: auditWriter, Mail: opts.Config.Mail, MailPassword: opts.Config.Secrets.SMTPPassword,
 		Counts: operatorService.StatusCounts, ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, StorageEndpoint: opts.Config.Diagnostics.ObjectEndpoint, DatabaseDSN: opts.Config.Database.DSN}

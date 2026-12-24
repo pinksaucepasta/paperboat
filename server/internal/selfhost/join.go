@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 )
 
@@ -90,14 +92,12 @@ func (s *Service) CreateJoin(ctx context.Context, actor string, scope Scope, reg
 		if _, err = tx.ExecContext(ctx, `DELETE FROM paperboat.selfhost_join_tokens WHERE scope_kind=$1 AND scope_id=$2 AND expires_at<now()-interval '1 day'`, scope.Kind, scope.ID); err != nil {
 			return err
 		}
-		var taken bool
-		var open int
-		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.selfhost_servers WHERE scope_kind=$1 AND scope_id=$2 AND slug=$3),
- (SELECT count(*) FROM paperboat.selfhost_join_tokens WHERE scope_kind=$1 AND scope_id=$2 AND used_at IS NULL AND expires_at>now())`, scope.Kind, scope.ID, id).Scan(&taken, &open); err != nil {
+		if err = serverIDFree(ctx, tx, scope, id, ""); err != nil {
 			return err
 		}
-		if taken {
-			return serverExists(id)
+		var open int
+		if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.selfhost_join_tokens WHERE scope_kind=$1 AND scope_id=$2 AND used_at IS NULL AND expires_at>now()`, scope.Kind, scope.ID).Scan(&open); err != nil {
+			return err
 		}
 		if open >= joinOpenMax {
 			return &regionError{message: fmt.Sprintf("%d servers are waiting to be added already. Finish those first, or wait until their install lines expire.", open), base: ErrLimit}
@@ -262,8 +262,12 @@ func (s *Service) JoinServer(ctx context.Context, token, address, code string) e
 			return again // the maker lost the right, or the token its use, meanwhile
 		}
 	}
-	tried := err
-	err = joinFailure(err, address)
+	return s.joinEnded(ctx, j, err, address)
+}
+
+// joinEnded keeps why adding the server failed for whoever waits in the console.
+func (s *Service) joinEnded(ctx context.Context, j *joining, tried error, address string) error {
+	err := joinFailure(tried, address)
 	failure := ""
 	seen := map[string]string{}
 	if closed := (*PortCheckError)(nil); errors.As(tried, &closed) {
@@ -280,6 +284,88 @@ func (s *Service) JoinServer(ctx context.Context, token, address, code string) e
 	defer cancel()
 	_, storeErr := s.database.SQL().ExecContext(store, `UPDATE paperboat.selfhost_join_tokens SET failure=$2,ports=$3::jsonb WHERE id=$1 AND (failure<>$2 OR ports<>$3::jsonb) AND used_at IS NULL`, j.id, clip(failure, 400), string(ports))
 	return errors.Join(err, storeErr)
+}
+
+// JoinNode uses an install line on a machine that is a node of this server already, which its runtime credential shows: the token's
+// workspace uses it from now on, or has it when it was nobody's. The same line on the same machine again changes nothing.
+func (s *Service) JoinNode(ctx context.Context, token, credential string) error {
+	node, err := s.runtimeNode(ctx, credential)
+	if errors.Is(err, ErrUnauthorized) {
+		return &JoinError{"join_refused", "This Paperboat server does not know this machine any more. Run `sudo pbh uninstall --remove-data` on it, then the install line again."}
+	}
+	if err != nil {
+		return err
+	}
+	var server sql.NullString
+	var everyone bool
+	if err = s.database.SQL().QueryRowContext(ctx, `SELECT server_id,scope_kind='global' FROM paperboat.selfhost_installations WHERE node_id=$1`, node).Scan(&server, &everyone); err != nil {
+		return err
+	}
+	j, err := s.openJoin(ctx, token)
+	if used := (*JoinError)(nil); errors.As(err, &used) && used.Code == errJoinUsed.Code {
+		var here bool
+		if usedErr := s.database.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.selfhost_join_tokens t JOIN paperboat.selfhost_server_scopes u USING(server_id,scope_kind,scope_id) WHERE t.token_hash=$1 AND t.server_id=$2)`, digest(token), server).Scan(&here); usedErr != nil {
+			return usedErr
+		}
+		if here {
+			return nil
+		}
+	}
+	if err != nil {
+		return err
+	}
+	switch {
+	case everyone || !server.Valid:
+		return s.joinEnded(ctx, j, &JoinError{"join_refused", "This machine is a node for everyone on this Paperboat server already."}, "")
+	case j.global(): // it was never checked as a node for everyone is: its ports, its name, its region
+		return s.joinEnded(ctx, j, &JoinError{"join_refused", "This machine is a node of a workspace already. Run `sudo pbh uninstall --remove-data` on it, then the install line again."}, "")
+	}
+	err = s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return s.joinNode(ctx, tx, j, server.String) })
+	var taken *InvalidPairError
+	if err = portTaken(err); errors.As(err, &taken) {
+		err = &JoinError{"join_refused", taken.Message}
+	}
+	if err = s.joinEnded(ctx, j, err, ""); err == nil {
+		edgeset.DrainWakesLogged(ctx, s.database)
+	}
+	return err
+}
+
+func (s *Service) joinNode(ctx context.Context, tx *db.Tx, j *joining, server string) error {
+	if err := requireTeamManager(ctx, tx, j.maker, j.scope); err != nil {
+		return errJoinRight
+	}
+	var name string
+	if err := tx.QueryRow(ctx, `SELECT name FROM paperboat.selfhost_servers WHERE server_id=$1 FOR UPDATE`, server).Scan(&name); err != nil {
+		return err
+	}
+	used, err := tx.Exec(ctx, `UPDATE paperboat.selfhost_join_tokens SET used_at=$2,server_id=$3 WHERE id=$1 AND used_at IS NULL AND expires_at>$2 AND installation_public_key IS NULL`, j.id, s.now().UTC(), server)
+	if err != nil {
+		return err
+	}
+	if used.RowsAffected() != 1 {
+		return errJoinUsed
+	}
+	taken, err := tx.Exec(ctx, `UPDATE paperboat.selfhost_servers v SET scope_kind=$2,scope_id=$3,slug=$4,name=$5,runs_tunnels=true,runs_relay=true,ports_requested_at=now()
+ WHERE server_id=$1 AND scope_id=server_id AND NOT EXISTS(SELECT 1 FROM paperboat.selfhost_server_accounts a WHERE a.server_id=v.server_id)`, server, j.scope.Kind, j.scope.ID, j.slug, j.name)
+	if err != nil {
+		return err
+	}
+	if taken.RowsAffected() == 0 {
+		if err = s.useServer(ctx, tx, j.maker, j.scope, server, name); errors.Is(err, ErrAlreadyShared) {
+			return nil
+		}
+		return err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE paperboat.selfhost_installations SET scope_kind=$2,scope_id=$3,name=$4 WHERE server_id=$1`, server, j.scope.Kind, j.scope.ID, j.name); err != nil {
+		return err
+	}
+	for _, capability := range bothRoles {
+		if _, err = settleRole(ctx, tx, server, capability, j.scope, true); err != nil {
+			return err
+		}
+	}
+	return s.auditShare(ctx, tx, "server.enrolled", server, j.name, j.maker, j.scope)
 }
 
 // joinFailure says what to do about a claim that failed on the machine's side; any other error passes unchanged.
@@ -338,10 +424,12 @@ func (j *joining) reserveServer(ctx context.Context, tx *sql.Tx, key []byte, cla
 func addServer(ctx context.Context, tx *sql.Tx, key []byte, scope Scope, slug, name, region, address string) (server string, err error) {
 	err = tx.QueryRowContext(ctx, `SELECT server_id FROM paperboat.selfhost_installations WHERE installation_public_key=$1 AND state='active' AND server_id IS NOT NULL LIMIT 1`, key).Scan(&server)
 	if errors.Is(err, sql.ErrNoRows) {
+		if err = serverIDFree(ctx, tx, scope, slug, ""); err != nil {
+			return "", err
+		}
 		server = "srv_" + randomIdentity()
 		_, err = tx.ExecContext(ctx, `INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address) VALUES($1,$2,$3,$4,$5,$6,$7)`,
 			server, scope.Kind, scope.ID, slug, name, region, address)
-		err = serverConflict(err, slug)
 	}
 	return server, err
 }

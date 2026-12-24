@@ -77,7 +77,7 @@ func parseFlags(fs *flag.FlagSet, args []string, out io.Writer) (done bool, err 
 // serviceCommand reports whether systemd runs this command, so its stderr is the journal: the log that keeps the
 // structured diagnostic records. Every other command writes to the operator's terminal.
 func serviceCommand(args []string) bool {
-	return len(args) > 0 && (args[0] == "serve" || args[0] == "update-apply")
+	return len(args) > 0 && (args[0] == "serve" || args[0] == "update-apply" || args[0] == "update-settle")
 }
 
 // elevatedExit is the exit status of pbh re-run with sudo. That process (or sudo) already said what happened.

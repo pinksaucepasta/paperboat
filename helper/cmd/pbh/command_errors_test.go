@@ -106,7 +106,7 @@ func TestFailureOnATerminalPrintsNoStructuredRecord(t *testing.T) {
 
 // The service's stderr is the journal, which keeps the structured record.
 func TestServiceKeepsStructuredRecordInItsJournal(t *testing.T) {
-	for args, want := range map[string]bool{"serve": true, "update-apply": true, "install": false, "update": false, "": false} {
+	for args, want := range map[string]bool{"serve": true, "update-apply": true, "update-settle": true, "install": false, "update": false, "": false} {
 		if got := serviceCommand(strings.Fields(args)); got != want {
 			t.Errorf("serviceCommand(%q) = %v", args, got)
 		}

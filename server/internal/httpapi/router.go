@@ -480,7 +480,7 @@ func NewRouter(opts Options) http.Handler {
 					return requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, next))
 				}
 				opts.Selfhost.registerServers(mux, serverRoutes{prefix: "/v1/selfhost", read: browserRead, write: browserWrite}, installer, nodeVersion, api)
-				opts.Selfhost.registerShared(mux, browserRead, browserWrite)
+				opts.Selfhost.registerShared(mux, browserWrite)
 				staff := func(next http.Handler) http.Handler { return operatorRoute(opts, next) }
 				opts.Selfhost.registerServers(mux, serverRoutes{prefix: "/v1/admin/selfhost", operator: true, read: staff, write: staff}, installer, nodeVersion, api)
 				mux.HandleFunc("POST /v1/selfhost/join", opts.Selfhost.Join)

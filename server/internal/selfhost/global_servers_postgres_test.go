@@ -80,13 +80,13 @@ func TestAnInstallLineAddsANodeForEveryone(t *testing.T) {
 
 	// Nobody else sees or changes it, and an operator reaches no customer's server here.
 	off, on := false, true
-	if _, err = f.service.GetServer(t.Context(), f.owner, v.ServerID, false); !errors.Is(err, ErrServerNotFound) {
+	if _, err = f.service.GetServer(t.Context(), f.owner, Scope{}, v.ServerID, false); !errors.Is(err, ErrServerNotFound) {
 		t.Fatalf("a customer read it: %v", err)
 	}
-	if _, err = f.service.ChangeServer(t.Context(), f.owner, v.ServerID, ServerChange{Relay: &off}, false); !errors.Is(err, ErrServerNotFound) {
+	if _, err = f.service.ChangeServer(t.Context(), f.owner, Scope{}, v.ServerID, ServerChange{Relay: &off}, false); !errors.Is(err, ErrServerNotFound) {
 		t.Fatalf("a customer changed it: %v", err)
 	}
-	if err = f.service.RemoveServer(t.Context(), f.owner, v.ServerID, false); !errors.Is(err, ErrServerNotFound) {
+	if err = f.service.RemoveServer(t.Context(), f.owner, Scope{}, v.ServerID, false); !errors.Is(err, ErrServerNotFound) {
 		t.Fatalf("a customer removed it: %v", err)
 	}
 	if _, err = f.service.GetJoin(t.Context(), f.owner, join.JoinID, false); !errors.Is(err, ErrServerNotFound) {
@@ -100,7 +100,7 @@ func TestAnInstallLineAddsANodeForEveryone(t *testing.T) {
 	if err = f.join(newServer(t, "eu"), own); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.service.GetServer(t.Context(), operator, f.servers()[0].ServerID, true); !errors.Is(err, ErrServerNotFound) {
+	if _, err = f.service.GetServer(t.Context(), operator, Scope{}, f.servers()[0].ServerID, true); !errors.Is(err, ErrServerNotFound) {
 		t.Fatalf("the nodes for everyone include a customer's: %v", err)
 	}
 
@@ -112,22 +112,22 @@ func TestAnInstallLineAddsANodeForEveryone(t *testing.T) {
 		return n
 	}
 	before := revision()
-	if v, err = f.service.ChangeServer(t.Context(), operator, v.ServerID, ServerChange{Relay: &off}, true); err != nil || v.Relay.On || v.Relay.Until == nil || !v.Tunnels.On || revision() != before+1 {
+	if v, err = f.service.ChangeServer(t.Context(), operator, Scope{}, v.ServerID, ServerChange{Relay: &off}, true); err != nil || v.Relay.On || v.Relay.Until == nil || !v.Tunnels.On || revision() != before+1 {
 		t.Fatalf("relay off: %+v %v", v, err)
 	}
-	if v, err = f.service.ChangeServer(t.Context(), operator, v.ServerID, ServerChange{Relay: &on}, true); err != nil || !v.Relay.On || v.Relay.Until != nil {
+	if v, err = f.service.ChangeServer(t.Context(), operator, Scope{}, v.ServerID, ServerChange{Relay: &on}, true); err != nil || !v.Relay.On || v.Relay.Until != nil {
 		t.Fatalf("relay on: %+v %v", v, err)
 	}
 	// The last node that serves tunnels in the region stays, switched on and added.
 	f.exec(`UPDATE paperboat.control_tunnel_nodes SET state='ready',ready=true,last_heartbeat_at=now(),registry_expires_at=now()+interval '1 hour',public_ingress_ipv4='93.184.216.35',public_ingress_verified_at=now() WHERE id=ANY($1)`, v.NodeIDs)
-	if _, err = f.service.ChangeServer(t.Context(), operator, v.ServerID, ServerChange{Tunnels: &off}, true); !errors.Is(err, nodedrain.ErrLastServingEdge) {
+	if _, err = f.service.ChangeServer(t.Context(), operator, Scope{}, v.ServerID, ServerChange{Tunnels: &off}, true); !errors.Is(err, nodedrain.ErrLastServingEdge) {
 		t.Fatalf("the last edge was switched off: %v", err)
 	}
-	if err = f.service.RemoveServer(t.Context(), operator, v.ServerID, true); !errors.Is(err, nodedrain.ErrLastServingEdge) {
+	if err = f.service.RemoveServer(t.Context(), operator, Scope{}, v.ServerID, true); !errors.Is(err, nodedrain.ErrLastServingEdge) {
 		t.Fatalf("the last edge was removed: %v", err)
 	}
 	f.exec(`UPDATE paperboat.operator_regions SET enabled=false WHERE id=$1`, region)
-	if err = f.service.RemoveServer(t.Context(), operator, v.ServerID, true); err != nil {
+	if err = f.service.RemoveServer(t.Context(), operator, Scope{}, v.ServerID, true); err != nil {
 		t.Fatal(err)
 	}
 	if _, found = f.globalNode(operator, name); found {
@@ -281,7 +281,44 @@ func TestTheNodesOfBeforeBecomeServers(t *testing.T) {
 		t.Fatalf("it runs %+v %v", run, err)
 	}
 	on := true
-	if _, err = f.service.ChangeServer(t.Context(), operator, v.ServerID, ServerChange{Tunnels: &on}, true); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "add it again") {
+	if _, err = f.service.ChangeServer(t.Context(), operator, Scope{}, v.ServerID, ServerChange{Tunnels: &on}, true); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "add it again") {
 		t.Fatalf("a role it does not have: %v", err)
+	}
+}
+
+// An install line run on a machine that is a node already: the same one again changes nothing, and a workspace's node never becomes one
+// for everyone, nor the other way round.
+func TestAnInstallLineOnANodeKeepsWhoItIsFor(t *testing.T) {
+	f := newSharedFixture(t)
+	ctx := t.Context()
+	operator, region := f.operator(), f.globalRegion()
+	line := func(id string) string {
+		_, token, err := f.service.CreateJoin(ctx, operator, Scope{}, region, id, "Rack", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	first, second := line(region+"-1"), line(region+"-2")
+	if err := f.join(newServer(t, region), first); err != nil {
+		t.Fatal(err)
+	}
+	v, _ := f.globalNode(operator, region+"-1")
+	_, credential := f.credential(v.ServerID)
+	if err := f.service.JoinNode(ctx, first, credential); err != nil {
+		t.Errorf("the same line again: %v", err)
+	}
+	wantJoinError(t, f.service.JoinNode(ctx, second, credential), "join_refused")
+	_, own := f.token("eu-8")
+	wantJoinError(t, f.service.JoinNode(ctx, own, credential), "join_refused")
+
+	// Also when nobody has the workspace's node any more.
+	wantJoinError(t, f.service.JoinNode(ctx, second, f.credentialOfNodes), "join_refused")
+	if err := f.service.RemoveServer(ctx, f.bob, Scope{}, f.server, false); err != nil {
+		t.Fatal(err)
+	}
+	wantJoinError(t, f.service.JoinNode(ctx, second, f.credentialOfNodes), "join_refused")
+	if _, err := f.service.GetServer(ctx, operator, Scope{}, f.server, true); !errors.Is(err, ErrServerNotFound) {
+		t.Errorf("a workspace's node is one for everyone now: %v", err)
 	}
 }

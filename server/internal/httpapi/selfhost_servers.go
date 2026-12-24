@@ -76,9 +76,9 @@ func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, at serverRoutes, 
 	write := func(method, pattern string, run http.Handler) {
 		mux.Handle(method+" "+at.prefix+pattern, at.write(run))
 	}
-	one := func(run func(r *http.Request, actor, id string) (selfhost.Server, error)) http.Handler {
-		return h.serverRoute(200, func(_ http.ResponseWriter, r *http.Request, actor string, _ selfhost.Scope) (any, error) {
-			v, err := run(r, actor, r.PathValue("serverID"))
+	one := func(run func(r *http.Request, actor string, scope selfhost.Scope, id string) (selfhost.Server, error)) http.Handler {
+		return h.serverRoute(200, func(_ http.ResponseWriter, r *http.Request, actor string, scope selfhost.Scope) (any, error) {
+			v, err := run(r, actor, scope, r.PathValue("serverID"))
 			return h.markServer(r, v), err
 		})
 	}
@@ -89,10 +89,10 @@ func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, at serverRoutes, 
 		}
 		return list, err
 	}))
-	read("/servers/{serverID}", one(func(r *http.Request, actor, id string) (selfhost.Server, error) {
-		return h.Service.GetServer(r.Context(), actor, id, at.operator)
+	read("/servers/{serverID}", one(func(r *http.Request, actor string, scope selfhost.Scope, id string) (selfhost.Server, error) {
+		return h.Service.GetServer(r.Context(), actor, scope, id, at.operator)
 	}))
-	write("PATCH", "/servers/{serverID}", h.serverRoute(200, func(w http.ResponseWriter, r *http.Request, actor string, _ selfhost.Scope) (any, error) {
+	write("PATCH", "/servers/{serverID}", h.serverRoute(200, func(w http.ResponseWriter, r *http.Request, actor string, scope selfhost.Scope) (any, error) {
 		var change selfhost.ServerChange
 		body, err := selfhostRead(w, r)
 		if err == nil {
@@ -101,13 +101,13 @@ func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, at serverRoutes, 
 		if err != nil {
 			return nil, err
 		}
-		v, err := h.Service.ChangeServer(r.Context(), actor, r.PathValue("serverID"), change, at.operator)
+		v, err := h.Service.ChangeServer(r.Context(), actor, scope, r.PathValue("serverID"), change, at.operator)
 		return h.markServer(r, v), err
 	}))
-	write("DELETE", "/servers/{serverID}", h.serverRoute(200, func(_ http.ResponseWriter, r *http.Request, actor string, _ selfhost.Scope) (any, error) {
-		return map[string]any{}, h.Service.RemoveServer(r.Context(), actor, r.PathValue("serverID"), at.operator)
+	write("DELETE", "/servers/{serverID}", h.serverRoute(200, func(_ http.ResponseWriter, r *http.Request, actor string, scope selfhost.Scope) (any, error) {
+		return map[string]any{}, h.Service.RemoveServer(r.Context(), actor, scope, r.PathValue("serverID"), at.operator)
 	}))
-	write("POST", "/servers/{serverID}/update", one(func(r *http.Request, actor, id string) (selfhost.Server, error) {
+	write("POST", "/servers/{serverID}/update", one(func(r *http.Request, actor string, scope selfhost.Scope, id string) (selfhost.Server, error) {
 		floor := h.Floors["edge"]
 		if floor == nil {
 			return selfhost.Server{}, selfhost.ErrUpdateUnavailable
@@ -116,10 +116,10 @@ func (h *SelfhostHandlers) registerServers(mux *http.ServeMux, at serverRoutes, 
 		if err != nil {
 			return selfhost.Server{}, err
 		}
-		return h.Service.UpdateServer(r.Context(), actor, id, target, at.operator)
+		return h.Service.UpdateServer(r.Context(), actor, scope, id, target, at.operator)
 	}))
-	write("POST", "/servers/{serverID}/port-check", h.limitPortChecks(one(func(r *http.Request, actor, id string) (selfhost.Server, error) {
-		return h.Service.CheckServerPorts(r.Context(), actor, id, at.operator)
+	write("POST", "/servers/{serverID}/port-check", h.limitPortChecks(one(func(r *http.Request, actor string, scope selfhost.Scope, id string) (selfhost.Server, error) {
+		return h.Service.CheckServerPorts(r.Context(), actor, scope, id, at.operator)
 	})))
 	write("POST", "/joins", h.serverRoute(201, func(w http.ResponseWriter, r *http.Request, actor string, scope selfhost.Scope) (any, error) {
 		var in struct {
@@ -163,7 +163,7 @@ func (h *SelfhostHandlers) limitPortChecks(next http.Handler) http.Handler {
 }
 
 // Join is pbh with the token of its install line. Without an address it asks where the server goes; with its address and claim code it is
-// added (JoinServer). The token is only ever in the body, which nothing logs.
+// added (JoinServer), and a machine that is a node already sends its runtime credential instead (JoinNode). The token is only ever in the body, which nothing logs.
 func (h *SelfhostHandlers) Join(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	var in struct {
@@ -173,6 +173,14 @@ func (h *SelfhostHandlers) Join(w http.ResponseWriter, r *http.Request) {
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in) != nil || in.Token == "" || (in.Address == "") != (in.Code == "") {
 		writeError(w, r, 400, "invalid_request", "Send the token of an install line, and with it the address and code of the server or neither.")
+		return
+	}
+	if credential, ok := bearerToken(r); ok && in.Address == "" {
+		if err := h.Service.JoinNode(r.Context(), in.Token, credential); err != nil {
+			selfhostError(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{}})
 		return
 	}
 	if in.Address == "" {
