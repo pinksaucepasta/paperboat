@@ -51,5 +51,5 @@ pb update settings [flags]
 
 ### SEE ALSO
 
-* [pb update](pb_update.md)	 - Update pb from the signed Paperboat release
+* [pb update](pb_update.md)	 - Update pb to the version your server runs
 
