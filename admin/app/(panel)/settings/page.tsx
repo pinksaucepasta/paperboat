@@ -5,15 +5,30 @@ import { Page, Tabbed } from "@/components/page"
 import { Operators } from "@/components/settings/operators"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useCan, useFeature } from "@/lib/api"
+import { orReload } from "@/lib/load-later"
 import { useTab } from "@/lib/url-state"
 
-// The first tab comes with the page, each other one when it is opened.
-const Emergency = dynamic(() => import("@/components/settings/emergency").then((m) => m.Emergency), { loading: () => <Skeleton className="h-24 w-full" /> })
-const Maintenance = dynamic(() => import("@/components/settings/maintenance").then((m) => m.Maintenance), { loading: () => <Skeleton className="h-24 w-full" /> })
-const MySignIn = dynamic(() => import("@/components/settings/my-sign-in").then((m) => m.MySignIn), { loading: () => <Skeleton className="h-24 w-full" /> })
-const Plans = dynamic(() => import("@/components/settings/plans").then((m) => m.Plans), { loading: () => <Skeleton className="h-24 w-full" /> })
-const SettingsFile = dynamic(() => import("@/components/settings/settings-file").then((m) => m.SettingsFile), { loading: () => <Skeleton className="h-24 w-full" /> })
-const SignIn = dynamic(() => import("@/components/settings/sign-in").then((m) => m.SignIn), { loading: () => <Skeleton className="h-24 w-full" /> })
+// The first tab comes with the page, each other one when the pointer reaches it.
+const loadEmergency = () => import("@/components/settings/emergency").then((m) => m.Emergency)
+const Emergency = dynamic(orReload(loadEmergency), { loading: () => <Skeleton className="h-24 w-full" /> })
+const loadMaintenance = () => import("@/components/settings/maintenance").then((m) => m.Maintenance)
+const Maintenance = dynamic(orReload(loadMaintenance), { loading: () => <Skeleton className="h-24 w-full" /> })
+const loadMySignIn = () => import("@/components/settings/my-sign-in").then((m) => m.MySignIn)
+const MySignIn = dynamic(orReload(loadMySignIn), { loading: () => <Skeleton className="h-24 w-full" /> })
+const loadPlans = () => import("@/components/settings/plans").then((m) => m.Plans)
+const Plans = dynamic(orReload(loadPlans), { loading: () => <Skeleton className="h-24 w-full" /> })
+const loadSettingsFile = () => import("@/components/settings/settings-file").then((m) => m.SettingsFile)
+const SettingsFile = dynamic(orReload(loadSettingsFile), { loading: () => <Skeleton className="h-24 w-full" /> })
+const loadSignIn = () => import("@/components/settings/sign-in").then((m) => m.SignIn)
+const SignIn = dynamic(orReload(loadSignIn), { loading: () => <Skeleton className="h-24 w-full" /> })
+
+const ahead = {
+  "sign-in": loadSignIn,
+  file: loadSettingsFile,
+  plans: loadPlans,
+  me: loadMySignIn,
+  emergency: () => Promise.all([loadMaintenance(), loadEmergency()]),
+}
 
 const titles = { operators: "Operators", "sign-in": "Sign-in", file: "Settings file", plans: "Plans", me: "My sign-in", emergency: "Emergency" }
 
@@ -26,7 +41,7 @@ export default function SettingsPage() {
   const [tab, setTab] = useTab(tabs)
   return (
     <Page title="Settings">
-      <Tabbed label="Settings" value={tab} onChange={setTab} tabs={tabs.map((id) => ({ id, title: id === "emergency" && own ? "Maintenance" : titles[id] }))}>
+      <Tabbed label="Settings" value={tab} onChange={setTab} ahead={ahead} tabs={tabs.map((id) => ({ id, title: id === "emergency" && own ? "Maintenance" : titles[id] }))}>
         {tab === "operators" ? <Operators /> : tab === "sign-in" ? <SignIn /> : tab === "file" ? <SettingsFile /> : tab === "plans" ? <Plans /> : tab === "me" ? <MySignIn /> : (
           <>
             <Maintenance />

@@ -5,8 +5,11 @@ import { useState } from "react"
 import type { ActionDialogBox } from "@/components/action-dialog-box"
 import type { Secret } from "@/components/one-time-secret"
 import type { ActionHeaders } from "@/lib/api"
+import { orReload } from "@/lib/load-later"
 
-const Box = dynamic(() => import("@/components/action-dialog-box").then((m) => m.ActionDialogBox)) as typeof ActionDialogBox
+/** The shell fetches it once the page is idle: most dialogs are mounted only when they open. */
+export const loadActionDialog = () => import("@/components/action-dialog-box").then((m) => m.ActionDialogBox)
+const Box = dynamic(orReload(loadActionDialog)) as typeof ActionDialogBox
 
 export type ActionDialogProps<R> = {
   /** The button that opens it; leave it out and pass `open` to open it from a menu. */

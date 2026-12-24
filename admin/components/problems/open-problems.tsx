@@ -7,6 +7,7 @@ import { ErrorBlock } from "@/components/error-block"
 import { errorToastOf } from "@/components/error-reference"
 import { Panel } from "@/components/page"
 import { InstallationProblems } from "@/components/problems/installation"
+import { LevelDot } from "@/components/problems/level-dot"
 import { IncidentDialog } from "@/components/problems/status-page"
 import { StuckWork } from "@/components/problems/stuck-work"
 import { ActionMenu } from "@/components/row-menu"
@@ -19,8 +20,6 @@ import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
 
 const iso = (ms: number) => new Date(ms).toISOString()
-const levels = { now: "bg-destructive", today: "bg-warning", later: "bg-muted-foreground/35", ok: "bg-success" }
-export const LevelDot = ({ tone }: { tone: keyof typeof levels }) => <span className={cn("mt-1.5 size-2 shrink-0 self-start rounded-full", levels[tone])} aria-hidden />
 const row = "flex min-h-14 items-center gap-3 border-b border-divider py-2 text-sm"
 
 /** Everything wrong with Paperboat's own service: what is open, what waits for a retry, what is watched, what was fixed today. */

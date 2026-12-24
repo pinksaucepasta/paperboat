@@ -339,6 +339,8 @@ try {
     await open("/abuse")
     await row("free-games.tunnels.example.test").click()
     await button("Block", dialog())
+    // The report has a Block button of its own: wait for the box over it.
+    await dialog().getByRole("heading", { name: "Block free-games.tunnels.example.test" }).waitFor()
     const [block] = await confirm("Block", { reason: REASON, name: "free-games.tunnels.example.test" })
     expect(block.path === "/v1/admin/publications/free-games.tunnels.example.test/block" && block.body.report_id, JSON.stringify(block))
     await gone()
@@ -806,6 +808,27 @@ try {
       await read(`command palette "${typed}"`)
     }
     expect(found.length === 0, found.slice(0, 6).join(" | "))
+  })
+  await step("what opens later is there before it is opened, and a missing file reloads the page", async () => {
+    const files = /\/_next\/static\/.*\.js/
+    await open("/users")
+    await p.waitForTimeout(3000)
+    await p.route(files, (route) => route.abort())
+    await p.keyboard.press("Control+k")
+    await dialog().waitFor()
+    await p.keyboard.press("Escape")
+    await dialog().waitFor({ state: "detached" })
+    await button("Invite person")
+    await dialog().getByRole("heading", { name: "Invite" }).waitFor()
+    // The Problems tab lists what is watched only where the status service is ours.
+    p = await signedIn("admin")
+    await open("/overview")
+    let gone = true
+    await p.route(files, (route) => (gone ? route.abort() : route.continue()))
+    p.on("request", (request) => request.isNavigationRequest() && (gone = false))
+    await p.getByRole("tab", { name: "Problems" }).click()
+    await main().getByText("What is watched").first().waitFor()
+    expect(!gone, "the page was not loaded again")
   })
   await step("no page threw, and none asked another origin", async () => expect(noise.length === 0, noise.slice(0, 3).join(" | ")))
 } catch (error) {

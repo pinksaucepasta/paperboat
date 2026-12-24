@@ -6,6 +6,7 @@ import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { useEffect } from "react"
 import { AccountMenu, accountText, initials } from "@/components/account-menu"
+import { loadActionDialog } from "@/components/action-dialog"
 import { AppSidebar, NavigationGroups } from "@/components/app-sidebar"
 import { ErrorBlock } from "@/components/error-block"
 import { operatorName } from "@/components/links"
@@ -14,6 +15,7 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import { SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, operatorQuery, post, useApiQuery, type Operator, type Role } from "@/lib/api"
+import { useLoadWhenIdle } from "@/lib/load-later"
 import { useOpenProblems } from "@/lib/problems"
 import { navigationFor } from "@/lib/sections"
 
@@ -22,6 +24,7 @@ import { navigationFor } from "@/lib/sections"
  * `/v1/operator/me` is shown with its reference instead of a redirect (an outage is not a sign-out).
  */
 export function Shell({ children }: { children: React.ReactNode }) {
+  useLoadWhenIdle(loadActionDialog)
   const router = useRouter()
   const pathname = usePathname()
   const me = useApiQuery<Operator>(operatorQuery.key, operatorQuery.path)

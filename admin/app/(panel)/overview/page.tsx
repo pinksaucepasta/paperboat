@@ -5,10 +5,15 @@ import { Overview } from "@/components/overview/overview"
 import { Page, Tabbed } from "@/components/page"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useCan, useFeature } from "@/lib/api"
+import { orReload } from "@/lib/load-later"
 import { useTab } from "@/lib/url-state"
 
-const OpenProblems = dynamic(() => import("@/components/problems/open-problems").then((m) => m.OpenProblems), { loading: () => <Skeleton className="h-24 w-full" /> })
-const StatusPage = dynamic(() => import("@/components/problems/status-page").then((m) => m.StatusPage), { loading: () => <Skeleton className="h-24 w-full" /> })
+const loadOpenProblems = () => import("@/components/problems/open-problems").then((m) => m.OpenProblems)
+const OpenProblems = dynamic(orReload(loadOpenProblems), { loading: () => <Skeleton className="h-24 w-full" /> })
+const loadStatusPage = () => import("@/components/problems/status-page").then((m) => m.StatusPage)
+const StatusPage = dynamic(orReload(loadStatusPage), { loading: () => <Skeleton className="h-24 w-full" /> })
+
+const ahead = { problems: loadOpenProblems, status: loadStatusPage }
 
 const titles = { overview: "Overview", problems: "Problems", status: "Status page" }
 
@@ -21,7 +26,7 @@ export default function OverviewPage() {
   return (
     <Page title="Overview">
       {tabs.length > 1 ? (
-        <Tabbed label="Overview" value={tab} onChange={setTab} tabs={tabs.map((id) => ({ id, title: titles[id] }))}>
+        <Tabbed label="Overview" value={tab} onChange={setTab} ahead={ahead} tabs={tabs.map((id) => ({ id, title: titles[id] }))}>
           {shown}
         </Tabbed>
       ) : (

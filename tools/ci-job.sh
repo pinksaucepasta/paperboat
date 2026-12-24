@@ -313,6 +313,26 @@ bun_module() { # console and admin
   [ -n "${CIRCLECI:-}" ] && { curl -fsSL https://bun.sh/install | bash -s "bun-v$v" >/dev/null; install_go; } # the console's WASM builds need Go
   step "bun install" && check bun install --frozen-lockfile
   step "check of $job and the shared parts (packages/ui)" && check bun run check --continue=always --filter="./$job"
+  [ -n "${CIRCLECI:-}" ] || return 0 # the browser step: the machine image has none
+  step "$job in a browser" && install_chromium
+  if [ "$job" = admin ]; then in_dir admin node scripts/check-admin.mjs; else console_browser; fi
+}
+
+install_chromium() { # what the scripted browser checks read: PW_MODULE and PW_CHROMIUM
+  check npm install --prefix /tmp/pw playwright-core@1.65.1
+  node /tmp/pw/node_modules/playwright-core/cli.js install --with-deps chromium >/tmp/pw-install.log 2>&1 || tail -n 20 /tmp/pw-install.log
+  export PW_MODULE=/tmp/pw/node_modules/playwright-core/index.mjs
+  PW_CHROMIUM=$(node -e 'import(process.env.PW_MODULE).then((m) => console.log(m.chromium.executablePath()))') || failed=1; export PW_CHROMIUM
+}
+
+console_browser() { # against stub servers, no real one
+  in_dir console bun run terminal:wasm; in_dir console bun run vault:wasm
+  in_dir console node scripts/run-network-checks.mjs
+  (cd console && exec node scripts/pages-stub.mjs) >/tmp/ci-output/pages-stub.log 2>&1 &
+  (cd console && PAPERBOAT_POSTHOG_KEY=phc_check PAPERBOAT_POSTHOG_HOST=https://stats.example.test PAPERBOAT_SERVER_URL=http://127.0.0.1:4171 \
+    WORKOS_REDIRECT_URI=http://127.0.0.1:3171/auth/callback exec bunx next dev -p 3171) >/tmp/ci-output/console-dev.log 2>&1 &
+  for _ in $(seq 60); do curl -s -o /dev/null --max-time 60 http://127.0.0.1:3171 && break; sleep 1; done
+  ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node scripts/check-selfhost-words.mjs
 }
 
 smoke_job() {
@@ -328,9 +348,8 @@ status_tests() { # the status Worker's own tests and type check (status/lib/deci
   step "status: bun install, test, check"; check bun install --frozen-lockfile; in_dir status bun run test; in_dir status bun run check
   [ -n "${CIRCLECI:-}" ] || return 0 # the browser step: the machine image has none
   step "status: the problems page in a browser"
-  check npm install --prefix /tmp/pw playwright-core@1.65.1
-  node /tmp/pw/node_modules/playwright-core/cli.js install --with-deps chromium >/tmp/pw-install.log 2>&1 || tail -n 20 /tmp/pw-install.log
-  PW_MODULE=/tmp/pw/node_modules/playwright-core/index.mjs in_dir status node dev/check-problems.mjs /tmp/ci-output/shots
+  install_chromium
+  in_dir status node dev/check-problems.mjs /tmp/ci-output/shots
 }
 
 policy_job() {
