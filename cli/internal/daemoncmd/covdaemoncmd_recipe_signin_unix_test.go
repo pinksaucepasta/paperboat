@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -28,9 +27,7 @@ import (
 // no keyring session), and its undo revokes that session at the server, removes the recipe sign-in and puts back the
 // allow-file-fallback flag and the saved config as they were before the pairing.
 func TestCovDaemonCmdProductionRecipeEnrollStepsSignInAndUndoRestoreTheConfig(t *testing.T) {
-	if runtime.GOOS == "linux" && config.CredentialStoreAvailable() {
-		t.Skip("a usable OS credential store would take this sign-in out of the temp file store")
-	}
+	noCredentialStore(t)
 	var mu sync.Mutex
 	revoked := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
