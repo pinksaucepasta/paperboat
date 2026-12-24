@@ -8,7 +8,6 @@ above
 absent_from_full_set
 absolute
 abuse
-support_email
 abuse_report
 abuse_report_unavailable
 abuse_reports_burst
@@ -7701,6 +7700,7 @@ supervisor_maintenance_required
 supplied
 support
 support_cleanup_failed
+support_email
 support_ref
 support_reference
 support_references
