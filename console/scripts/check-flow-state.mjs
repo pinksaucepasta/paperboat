@@ -359,6 +359,12 @@ for (const way of ["back", "forward", "esc", "close"]) {
 for (const way of ["back", "forward"]) {
   try {
     await goto("/")
+    // Ctrl K does nothing until the header has hydrated: the key's name (Ctrl K) is rendered only then.
+    await page.waitForFunction(
+      () =>
+        /Mac|iPhone|iPad/.test(navigator.platform) ||
+        [...document.querySelectorAll('button[aria-label="Search"] kbd')].some((key) => key.textContent === "Ctrl K"),
+    )
     await page.keyboard.press("Control+k")
     await sleep(1000)
     const pal = dlg()
