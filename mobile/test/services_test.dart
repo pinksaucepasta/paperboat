@@ -136,7 +136,7 @@ void main() {
     await inSheet(tester, find.text('Wake'));
     final browser = find.ancestor(
       of: find.text('Open in browser'),
-      matching: find.byType(FilledButton),
+      matching: find.bySubtype<FilledButton>(),
     );
     final wake = find.ancestor(
       of: find.text('Wake'),
@@ -153,7 +153,7 @@ void main() {
     expect(find.text('Open in browser'), findsNothing);
     final wake = find.ancestor(
       of: find.text('Wake'),
-      matching: find.byType(FilledButton),
+      matching: find.bySubtype<FilledButton>(),
     );
     expect(
       tester.getSize(wake).width,
