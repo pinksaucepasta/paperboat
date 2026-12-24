@@ -52,6 +52,12 @@ PAPERBOAT_DIAGNOSTICS_ACCESS_KEY_FILE=/root/secrets/s3-access
 PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=/root/secrets/s3-secret
 ```
 
+- **One part on a machine of its own:** in the admin panel, Main servers, Add machine, choose the part and run the line it
+  shows on the machine. The console and the admin panel need ports 80 and 443 open there; nothing else of the server runs on it.
+- **Moving the console or the admin panel:** 1. Run that line on the new machine; the old one keeps the name until the page
+  answers on the new one. 2. Take the part out of `PAPERBOAT_PARTS` on the server's machine and run `sudo pbh apply`.
+  Back: put the part in again there and run `sudo pbh apply`, then remove the other machine under Main servers.
+  Without a DNS provider in the settings you point the name at the new machine yourself, before step 1.
 - **Secrets** (the server reads each as `NAME` or `NAME_FILE`): give the value inline or a file path. Either way pbh
   copies the value owner-only into `/var/lib/paperboat-selfhost/server/secrets` and passes the server only its path,
   so no secret is in the container's environment or on a command line.

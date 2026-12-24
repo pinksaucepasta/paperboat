@@ -152,6 +152,7 @@ type Code = { command: string; expires_at: string }
 function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [parts, setParts] = useState<Part[]>([])
   const [code, setCode] = useState<Code>()
+  const pages = parts.filter((part) => part === "console" || part === "admin")
   if (code)
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -163,6 +164,13 @@ function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open
           <p className="text-sm text-muted-foreground">
             It works once, until <Time iso={code.expires_at} />.
           </p>
+          {pages.length > 0 && (
+            <p className="text-sm text-muted-foreground">
+              Moving it from the server’s machine? It stays there until the new machine is ready. Then take{" "}
+              <span className="font-mono text-code">{pages.join(",")}</span> out of PAPERBOAT_PARTS there and run{" "}
+              <span className="font-mono text-code">sudo pbh apply</span>.
+            </p>
+          )}
         </DialogContent>
       </Dialog>
     )
