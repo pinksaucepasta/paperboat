@@ -117,12 +117,9 @@ func parts(core app.Core) (app.Parts, error) {
 			"workos": own.Secrets.WorkOSClientID != "" && own.Secrets.WorkOSAPIKey != "",
 			"stripe": own.Secrets.StripeAPIKey != "",
 		},
-		Features: []string{serverfeature.Billing, serverfeature.AuditStreams, serverfeature.ServerNodes, serverfeature.StatusPage, serverfeature.Releases},
-		Credentials: []breakglass.Provider{
-			{Name: "WorkOS", What: "API key, client id and actions secret", Where: "WorkOS dashboard, API keys and webhooks", Link: "https://dashboard.workos.com"},
-			{Name: "Stripe", What: "API key and webhook signing secret", Where: "Stripe dashboard, Developers, API keys and Webhooks", Link: "https://dashboard.stripe.com/apikeys"},
-		},
-		Workers: workers,
+		Features:    []string{serverfeature.Billing, serverfeature.AuditStreams, serverfeature.ServerNodes, serverfeature.StatusPage, serverfeature.Releases},
+		Credentials: credentials(cfg),
+		Workers:     workers,
 	}
 	if workOSOrganizations != nil {
 		out.Features = append(out.Features, serverfeature.TeamSSO, serverfeature.TeamSCIM)
@@ -130,6 +127,23 @@ func parts(core app.Core) (app.Parts, error) {
 	// A nil Stripe client leaves subscription jobs failing until Stripe is configured.
 	out.Subscriptions, _ = stripeClient.(accountdeletion.Subscriptions)
 	return out, nil
+}
+
+// credentials are the hosted service's own entries of the emergency rotation checklist, only those configured.
+func credentials(cfg config.Config) []breakglass.Provider {
+	own := settings.Of(cfg).Secrets
+	var list []breakglass.Provider
+	if own.WorkOSAPIKey != "" {
+		list = append(list, breakglass.Provider{Name: "WorkOS", What: "API key, client id and actions secret", Where: "WorkOS dashboard, API keys and webhooks", Link: "https://dashboard.workos.com"})
+	}
+	if own.StripeAPIKey != "" {
+		list = append(list, breakglass.Provider{Name: "Stripe", What: "API key and webhook signing secret", Where: "Stripe dashboard, Developers, API keys and Webhooks", Link: "https://dashboard.stripe.com/apikeys"})
+	}
+	// Only the server that serves release files publishes them.
+	if cfg.ReleaseDirectory != "" {
+		list = append(list, breakglass.Provider{Name: "Release SSH key", What: "write access to the release host", Where: "GitHub environment paperboat-tuf-published secrets and the release host's authorized_keys"})
+	}
+	return list
 }
 
 func ready(s *settings.Settings) error {
