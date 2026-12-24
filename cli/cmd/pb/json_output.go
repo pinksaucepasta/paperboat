@@ -343,7 +343,7 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 		if safeID := safeTunnelCreateTarget(typed.TunnelID); safeID != "" {
 			result.Target = safeID
 			if typed.Stage == tunnelViewerAllowStage {
-				result.Recovery = "Only the owner can open the tunnel. Run the same command again to retry saving the --allow list, or set it on the tunnel's page in the console."
+				result.Recovery = "Only the owner can open the tunnel. Run the same command again to retry saving the --allow list, or choose \"People I choose\" on the tunnel's page in the console."
 			} else if recovery := safeTunnelCreateRecoveryCommand(safeID, typed.RecoveryCommand); recovery != "" {
 				result.Recovery = "Run `" + recovery + "`."
 			} else {
