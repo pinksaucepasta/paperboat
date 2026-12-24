@@ -1,69 +1,30 @@
 "use client"
 
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation } from "@tanstack/react-query"
 import { useState } from "react"
-import { managesWorkspace, useApiQuery, type Workspace } from "@/lib/api"
-import { changeServer, edgePairQuery, poolQuery, refreshNetwork, scopeOf, type Server } from "@/lib/network"
+import type { Role, Selfhost, Server } from "@/lib/selfhost"
 import { ErrorMessage } from "@/components/error-reference"
 import { ConfirmAction } from "@/components/list-toolbar"
+import { PanelSection } from "@/components/panel-section"
 import { SettingRow } from "@/components/section"
-import { PanelSection } from "@/components/services/panel-section"
 import { Switch } from "@/components/ui/switch"
-
-type Role = "tunnels" | "relay"
 
 const roles: { role: Role; label: string; what: string }[] = [
   { role: "tunnels", label: "Tunnels", what: "Serves your tunnels to the internet." },
   { role: "relay", label: "Relay", what: "Carries connections between your computers that can’t go direct." },
 ]
 
-/**
- * What stops working when `server` no longer runs a role, or undefined when something else takes over: its region's other
- * servers, the workspace's other region, or Paperboat's relays.
- */
-export function useOutage(server: Server, servers: Server[], workspace: Workspace | undefined) {
-  const pair = useApiQuery({ ...edgePairQuery(workspace?.id ?? ""), enabled: Boolean(workspace) }).data
-  const pool = useApiQuery({ ...poolQuery("relay", scopeOf(workspace)), enabled: Boolean(workspace) }).data
-  const others = servers.filter((other) => other.server_id !== server.server_id)
-  return (role: Role): string | undefined => {
-    if (!server[role].on) return undefined
-    if (role === "relay") {
-      if (pool?.mode !== "self-hosted-only" || others.some((other) => other.relay.on && other.relay.ready))
-        return undefined
-      return "This is your last relay and you use only your own. Connections that can’t go direct stop working."
-    }
-    const regions =
-      pair?.kind === "self_hosted" ? [pair.primary, pair.fallback].filter((region) => region !== undefined) : []
-    if (!regions.some((region) => region.id === server.region)) return undefined
-    if (others.some((other) => other.region === server.region && other.tunnels.on && other.tunnels.ready))
-      return undefined
-    const backup = regions.find((region) => region.id !== server.region && region.status !== "unavailable")
-    return backup
-      ? `No other server in this region serves tunnels. ${backup.name} serves them alone.`
-      : "No other server serves your tunnels. They go offline."
-  }
-}
-
 /** What a server runs: a switch for tunnels and one for the relay. Turning off asks first when something goes offline. */
-export function ServerRuns({
-  server,
-  servers,
-  workspace,
-}: {
-  server: Server
-  servers: Server[]
-  workspace: Workspace | undefined
-}) {
-  const queryClient = useQueryClient()
-  const outage = useOutage(server, servers, workspace)
+export function ServerRuns({ source, server, servers }: { source: Selfhost; server: Server; servers: Server[] }) {
+  const outage = source.useOutage(server, servers)
   const [asking, setAsking] = useState<Role>()
   const change = useMutation({
-    mutationFn: ({ role, on }: { role: Role; on: boolean }) => changeServer(server, { [role]: on }),
-    onSuccess: () => refreshNetwork(queryClient),
+    mutationFn: ({ role, on }: { role: Role; on: boolean }) => source.change(server, { [role]: on }),
+    onSuccess: source.refresh,
   })
   const line = (role: Role, what: string) => {
     const { on, ready, until } = server[role]
-    if (!on) return until ? "Moving its work to other servers, then it stops." : `${what} Off on this server.`
+    if (!on) return until ? `Moving its work to other ${source.noun}s, then it stops.` : `${what} Off on this ${source.noun}.`
     return ready ? what : `${what} Not ready yet.`
   }
   const label = roles.find(({ role }) => role === asking)?.label.toLowerCase()
@@ -75,7 +36,7 @@ export function ServerRuns({
             <Switch
               id={`runs-${role}`}
               checked={change.isPending && change.variables.role === role ? change.variables.on : server[role].on}
-              disabled={change.isPending || !server.paired || !managesWorkspace(workspace)}
+              disabled={change.isPending || !server.paired || !source.manage}
               onCheckedChange={(on) => (!on && outage(role) ? setAsking(role) : change.mutate({ role, on }))}
             />
           </SettingRow>
@@ -94,8 +55,8 @@ export function ServerRuns({
         action="Turn off"
         pending="Turning off…"
         mutation={{
-          mutationFn: () => changeServer(server, { [asking!]: false }),
-          onSuccess: () => refreshNetwork(queryClient),
+          mutationFn: () => source.change(server, { [asking!]: false }),
+          onSuccess: source.refresh,
         }}
       />
     </PanelSection>

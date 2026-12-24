@@ -1,29 +1,16 @@
 "use client"
 
 import { CheckCircleIcon, CircleNotchIcon } from "@phosphor-icons/react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useState } from "react"
-import { useApiQuery, type Workspace } from "@/lib/api"
-import {
-  createJoin,
-  joinQuery,
-  portsQuery,
-  refreshNetwork,
-  scopeOf,
-  serversQuery,
-  ufwLine,
-  validRegionId,
-  type Join,
-  type Region,
-  type Server,
-} from "@/lib/network"
+import { useMutation } from "@tanstack/react-query"
+import { useEffect, useEffectEvent, useState } from "react"
+import { ufwLine, validRegionId, type Join, type Selfhost, type Server } from "@/lib/selfhost"
 import { useNow } from "@/lib/use-now"
 import { CommandBlock } from "@/components/command-block"
 import { ErrorMessage } from "@/components/error-reference"
-import { ServerLabelFields } from "@/components/network/server-panel"
-import { PortTable, ServerPortsSection } from "@/components/network/server-ports"
-import { ServerRuns } from "@/components/network/server-runs"
-import { PanelSection } from "@/components/services/panel-section"
+import { PanelSection } from "@/components/panel-section"
+import { ServerLabelFields } from "@/components/selfhost/server-panel"
+import { ClosedPorts, PortTable, ServerPortsSection } from "@/components/selfhost/server-ports"
+import { ServerRuns } from "@/components/selfhost/server-runs"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -45,13 +32,15 @@ function nextNumber(region: string, servers: Server[]) {
  * changes nothing; the server appears in the region's list anyway.
  */
 export function AddServerDialog({
-  workspace,
+  source,
+  title,
   region,
   servers,
   onClose,
 }: {
-  workspace: Workspace
-  region: Region
+  source: Selfhost
+  title: string
+  region: { id: string; name: string }
   servers: Server[]
   onClose: () => void
 }) {
@@ -59,9 +48,9 @@ export function AddServerDialog({
   const [suggested] = useState(() => nextNumber(region.id, servers))
   const [name, setName] = useState(`${region.name} ${suggested}`)
   const [id, setId] = useState(`${region.id.slice(0, 36)}-${suggested}`)
-  const ports = useApiQuery(portsQuery)
+  const ports = source.usePorts()
   const create = useMutation({
-    mutationFn: () => createJoin(scopeOf(workspace), { region: region.id, id, name: name.trim() }),
+    mutationFn: () => source.createJoin({ region: region.id, id, name: name.trim() }),
     onSuccess: setJoin,
   })
   const ready = Boolean(name.trim()) && validRegionId(id)
@@ -72,7 +61,7 @@ export function AddServerDialog({
           <Adding
             key={join.join_id}
             join={join}
-            workspace={workspace}
+            source={source}
             name={name.trim()}
             onAgain={() => setJoin(undefined)}
             onClose={onClose}
@@ -86,7 +75,7 @@ export function AddServerDialog({
             }}
           >
             <DialogHeader>
-              <DialogTitle>Add server to {region.name}</DialogTitle>
+              <DialogTitle>{title}</DialogTitle>
             </DialogHeader>
             <p className="text-muted-foreground">
               A Linux server with a public IP address: Ubuntu 22.04 or newer, or Debian 12 or newer.
@@ -104,12 +93,12 @@ export function AddServerDialog({
               }}
             />
             <PanelSection title="Ports it needs">
-              {ports.data ? <PortTable ports={ports.data} /> : <Skeleton className="h-[25rem] w-full" />}
+              {ports ? <PortTable ports={ports} noun={source.noun} /> : <Skeleton className="h-[25rem] w-full" />}
               <p className="text-muted-foreground">
-                The installer opens these in the server’s own firewall. If your cloud provider has one too (security
+                The installer opens these in the {source.noun}’s own firewall. If your cloud provider has one too (security
                 group), allow them there, from any address. To open them yourself with ufw:
               </p>
-              {ports.data ? <CommandBlock command={ufwLine(ports.data)} /> : <Skeleton className="h-11 w-full" />}
+              {ports ? <CommandBlock command={ufwLine(ports)} /> : <Skeleton className="h-11 w-full" />}
             </PanelSection>
             {create.isError && (
               <p className="text-destructive">
@@ -134,26 +123,26 @@ export function AddServerDialog({
 /** The install line and the wait for it; once the server is added, what it runs and its ports. */
 function Adding({
   join,
-  workspace,
+  source,
   name,
   onAgain,
   onClose,
 }: {
   join: Join
-  workspace: Workspace
+  source: Selfhost
   name: string
   onAgain: () => void
   onClose: () => void
 }) {
-  const queryClient = useQueryClient()
-  const progress = useApiQuery(joinQuery(join.join_id)).data
-  const servers = useApiQuery(serversQuery(scopeOf(workspace))).data ?? []
+  const progress = source.useJoin(join.join_id)
+  const servers = source.useServers() ?? []
   const added = progress?.server_id
   const server = servers.find((item) => item.server_id === added)
   const expired = useNow() > Date.parse(join.expires_at) && !added
+  const refresh = useEffectEvent(() => void source.refresh())
   useEffect(() => {
-    if (added) void refreshNetwork(queryClient)
-  }, [added, queryClient])
+    if (added) refresh()
+  }, [added])
   if (server)
     return (
       <div className="flex min-w-0 flex-col gap-6 text-sm">
@@ -163,8 +152,8 @@ function Adding({
             <span className="min-w-0 truncate">{server.name} is added</span>
           </DialogTitle>
         </DialogHeader>
-        <ServerRuns server={server} servers={servers} workspace={workspace} />
-        <ServerPortsSection manage server={server} />
+        <ServerRuns source={source} server={server} servers={servers} />
+        <ServerPortsSection source={source} server={server} />
         <DialogFooter className={pinned}>
           <Button size="lg" onClick={onClose}>
             Done
@@ -184,18 +173,27 @@ function Adding({
           <div className="flex flex-col gap-2">
             <CommandBlock command={join.command ?? ""} label="Copy install line" />
             <p className="text-muted-foreground">
-              It installs Paperboat and adds this server. It works once, for one hour, and is shown only here.
+              It installs Paperboat and adds this {source.noun}. It works once, for one hour, and is shown only here.
             </p>
           </div>
           <div className="flex items-start gap-3 border-t border-divider pt-4" role="status">
             <CircleNotchIcon className="size-5 shrink-0 animate-spin text-muted-foreground" />
             <div className="flex min-w-0 flex-col gap-0.5">
-              <p className="font-medium">{added ? "Added. Loading it…" : "Waiting for the server"}</p>
+              <p className="font-medium">{added ? "Added. Loading it…" : `Waiting for the ${source.noun}`}</p>
               <p className="text-muted-foreground" data-join-failure={progress?.failure ? "" : undefined}>
                 {progress?.failure || "This takes a few minutes. Then you choose here what it runs."}
               </p>
+              {progress?.ports && !added && (
+                <p className="text-muted-foreground">It checks again by itself every few seconds.</p>
+              )}
             </div>
           </div>
+          {progress?.ports && !added && (
+            <>
+              <ClosedPorts ports={progress.ports} noun={source.noun} />
+              <PortTable ports={progress.ports.rules} noun={source.noun} checked />
+            </>
+          )}
         </>
       )}
       <DialogFooter className={pinned}>

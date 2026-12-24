@@ -1,103 +1,67 @@
 "use client"
 
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
-import { managesWorkspace, type Workspace } from "@/lib/api"
-import {
-  changeServer,
-  refreshNetwork,
-  removeServer,
-  updateServer,
-  updating,
-  validRegionId,
-  type Server,
-} from "@/lib/network"
-import { useNow } from "@/lib/use-now"
+import { updating, validRegionId, type Selfhost, type Server, type ServerStatus } from "@/lib/selfhost"
 import { CopyRow } from "@/components/copy-button"
 import { ErrorMessage } from "@/components/error-reference"
-import { ConfirmAction } from "@/components/list-toolbar"
+import { PanelSection } from "@/components/panel-section"
+import { ServerPortsSection } from "@/components/selfhost/server-ports"
+import { ServerRuns } from "@/components/selfhost/server-runs"
 import { StatusDot } from "@/components/status-dot"
-import { ServerPortsSection } from "@/components/network/server-ports"
-import { ServerRuns, useOutage } from "@/components/network/server-runs"
-import { serverState } from "@/components/network/server-table"
-import { PanelSection } from "@/components/services/panel-section"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SheetHeader, SheetTitle } from "@/components/ui/sheet"
 
-/** One of your servers, opened from its row: what it runs, its ports, version, name and ID, and Remove. */
+/** One server, opened from its row: what it runs, its ports, version, name and ID, and Remove. */
 export function ServerPanel({
+  source,
   server,
   servers,
-  workspace,
-  onRemoved,
+  status,
+  actions,
+  remove,
 }: {
+  source: Selfhost
   server: Server
   servers: Server[]
-  workspace: Workspace | undefined
-  onRemoved: () => void
+  status: ServerStatus
+  /** The app's own actions, beside the status. */
+  actions?: React.ReactNode
+  /** The app's Remove section. */
+  remove?: React.ReactNode
 }) {
-  const queryClient = useQueryClient()
-  const manage = managesWorkspace(workspace)
-  const state = serverState(server, useNow())
-  const outage = useOutage(server, servers, workspace)
-  const [removing, setRemoving] = useState(false)
-  const lost = [outage("tunnels"), outage("relay")].filter(Boolean).join(" ")
   return (
     <>
       <SheetHeader className="gap-1 border-b border-divider p-6 pr-14">
         <SheetTitle className="truncate text-base">{server.name}</SheetTitle>
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <StatusDot online={state.ok} warn={state.warn} />
-          {state.label}
-        </p>
-        {state.detail && <p className="text-sm text-muted-foreground">{state.detail}</p>}
+        <div className="flex items-center justify-between gap-4 text-sm text-muted-foreground">
+          <p className="flex min-w-0 items-center gap-2">
+            <StatusDot online={status.ok} warn={status.warn} />
+            {status.label}
+          </p>
+          {actions}
+        </div>
+        {status.detail && <p className="text-sm text-muted-foreground">{status.detail}</p>}
       </SheetHeader>
       <div className="flex flex-col gap-8 overflow-y-auto p-6 text-sm">
         <PanelSection title="Address">
           <CopyRow value={server.address} className="h-9 surface px-3.5 font-mono text-code" />
         </PanelSection>
-        <ServerRuns server={server} servers={servers} workspace={workspace} />
-        <ServerPortsSection server={server} manage={manage} />
-        <Version server={server} manage={manage} />
-        {manage && <Labels server={server} />}
-        {manage && (
-          <PanelSection title="Remove">
-            <div className="flex items-center justify-between gap-4">
-              <p className="text-muted-foreground">Takes it out of this workspace now.</p>
-              <Button variant="destructive" size="lg" onClick={() => setRemoving(true)}>
-                Remove server
-              </Button>
-            </div>
-          </PanelSection>
-        )}
+        <ServerRuns source={source} server={server} servers={servers} />
+        <ServerPortsSection source={source} server={server} />
+        <Version source={source} server={server} />
+        {source.manage && <Labels source={source} server={server} />}
+        {source.manage && remove && <PanelSection title="Remove">{remove}</PanelSection>}
       </div>
-      <ConfirmAction
-        open={removing}
-        onOpenChange={setRemoving}
-        title={`Remove ${server.name}?`}
-        description={`${lost ? `${lost} ` : ""}It stops at once. To delete Paperboat from it, run “sudo pbh uninstall --remove-data --confirm-remove-data” there.`}
-        action="Remove server"
-        pending="Removing…"
-        confirmName={server.name}
-        mutation={{
-          mutationFn: () => removeServer(server),
-          onSuccess: async () => {
-            await refreshNetwork(queryClient)
-            toast.success(`${server.name} removed`)
-            onRemoved()
-          },
-        }}
-      />
     </>
   )
 }
 
-function Version({ server, manage }: { server: Server; manage: boolean }) {
-  const queryClient = useQueryClient()
-  const update = useMutation({ mutationFn: () => updateServer(server), onSuccess: () => refreshNetwork(queryClient) })
+function Version({ source, server }: { source: Selfhost; server: Server }) {
+  const update = useMutation({ mutationFn: () => source.update(server), onSuccess: source.refresh })
   if (!server.version) return null
   return (
     <PanelSection title="Version">
@@ -106,7 +70,7 @@ function Version({ server, manage }: { server: Server; manage: boolean }) {
           <span className="font-mono text-code">{server.version}</span>
           {!server.update_available && ", the newest"}
         </p>
-        {manage && server.update_available && !updating(server) && (
+        {source.manage && server.update_available && !updating(server) && (
           <Button variant="secondary" size="lg" disabled={update.isPending} onClick={() => update.mutate()}>
             Update to {server.update_available}
           </Button>
@@ -122,16 +86,15 @@ function Version({ server, manage }: { server: Server; manage: boolean }) {
 }
 
 /** The server's name and ID. No address carries the ID, so both can change at any time. */
-function Labels({ server }: { server: Server }) {
-  const queryClient = useQueryClient()
+function Labels({ source, server }: { source: Selfhost; server: Server }) {
   const [name, setName] = useState(server.name)
   const [id, setId] = useState(server.id)
   const wrong = !validRegionId(id)
   const changed = name.trim() !== server.name || id !== server.id
   const save = useMutation({
-    mutationFn: () => changeServer(server, { name: name.trim(), id }),
+    mutationFn: () => source.change(server, { name: name.trim(), id }),
     onSuccess: async () => {
-      await refreshNetwork(queryClient)
+      await source.refresh()
       toast.success("Saved")
     },
   })
