@@ -3,10 +3,11 @@
 import { CaretRightIcon, GlobeHemisphereWestIcon, PlusIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useState } from "react"
-import { managesWorkspace, useApiQuery, type Workspace } from "@/lib/api"
+import { edgesQuery, managesWorkspace, relaysQuery, useApiQuery, type Workspace } from "@/lib/api"
 import { regionsQuery, regionState, regionStateLabel, scopeOf, serversQuery, type Region } from "@/lib/network"
 import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
+import { useFeature } from "@/lib/features"
 import { AddServerDialog } from "@/components/selfhost/add-dialog"
 import { AddNode } from "@/components/network/node-sharing"
 import { NewRegionDialog } from "@/components/network/region-dialogs"
@@ -34,6 +35,11 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
   const lastRows = useLastCount(`network/regions:${workspace?.id ?? ""}`, regions.data?.length)
   const none = regions.isSuccess && regions.data.length === 0
   const manage = managesWorkspace(workspace)
+  // A server with its own accounts has only the nodes someone added: with none of your own and none for everyone, say what that costs.
+  const ownServer = useFeature("own_accounts")
+  const edges = useApiQuery({ ...edgesQuery, enabled: ownServer && none })
+  const relays = useApiQuery({ ...relaysQuery, enabled: ownServer && none })
+  const noNode = edges.data?.length === 0 && relays.data?.length === 0
   const [adding, setAdding] = useShellState("network/regions-section.tsx:adding", false)
   const [machine, setMachine] = useState<Region>()
   const servers = useApiQuery({ ...serversQuery(scope), enabled: Boolean(workspace) && machine !== undefined })
@@ -61,6 +67,7 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
             </EmptyMedia>
             <EmptyTitle>Run your own nodes in a region you name</EmptyTitle>
             <EmptyDescription>
+              {noNode && "Until a node is added, tunnels and terminals in the browser do not work and some computers cannot connect. "}
               {manage ? "Add a node: a new machine, or the code of one that exists." : "An owner or admin of the team can add one."}
             </EmptyDescription>
           </EmptyHeader>

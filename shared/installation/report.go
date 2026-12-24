@@ -29,6 +29,8 @@ type Report struct {
 	Backup *Backup `json:"backup,omitempty"`
 	// Storage is set on the machine whose pbh runs the file storage.
 	Storage *StorageUse `json:"storage,omitempty"`
+	// StorageFolder is where that machine keeps the files: what its owner copies to back them up.
+	StorageFolder string `json:"storage_folder,omitempty"`
 }
 
 // StorageUse is how much of its share of the disk the file storage uses. Over the share, it takes no new file.
@@ -143,6 +145,9 @@ func (r Report) Validate() error {
 	}
 	if s := r.Storage; s != nil && (s.UsedBytes > s.Bytes || s.Bytes > 1<<60) {
 		return errors.New("the file storage's figures are invalid")
+	}
+	if !text(r.StorageFolder, 255) {
+		return errors.New("the file storage's folder is invalid")
 	}
 	return r.Backup.validate()
 }

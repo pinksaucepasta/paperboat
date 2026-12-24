@@ -469,6 +469,7 @@ junit_results() {
 case $job in
   shared | cli | relay | edge | helper | server) go_module ;;
   console | admin) bun_module ;;
+  core-web) check tools/test-web-images.sh ;; # the core image with both web apps, every page opened against it
   smoke) smoke_job ;;
   policy) policy_job ;;
   prepush) prepush_job ;;

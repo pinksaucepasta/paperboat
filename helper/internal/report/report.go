@@ -260,6 +260,7 @@ func collect(ctx context.Context, o Options, sampler *nodemetrics.HostSampler, f
 		}
 	}
 	if o.runs(installation.Storage) {
+		out.StorageFolder = containers.StorageFolder(o.StateDir)
 		if used, share, err := from.storage(ctx); err != nil {
 			log.print("how full the file storage is could not be read: " + err.Error())
 		} else {
