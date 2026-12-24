@@ -96,6 +96,12 @@ const places = [
     "palette",
     "/",
     async (page) => {
+      // The shortcut does nothing until the header has hydrated: the key's name (Ctrl K) is rendered only then.
+      await page.waitForFunction(
+        () =>
+          /Mac|iPhone|iPad/.test(navigator.platform) ||
+          [...document.querySelectorAll('button[aria-label="Search"] kbd')].some((key) => key.textContent === "Ctrl K"),
+      )
       await page.keyboard.press("Control+k")
       await page.getByRole("option", { name: "Open a terminal" }).click()
       await page.getByRole("option", { name: /homelab/ }).waitFor()
