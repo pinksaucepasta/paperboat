@@ -688,7 +688,7 @@ func TestTeamInviteWithoutMailGivesTheLink(t *testing.T) {
 	writeTestProfile(t, dir, configPath, server.URL)
 	var output bytes.Buffer
 	args := []string{"team", "invite", "team_1", "new.member@example.test", "--generation", "3", "--server", server.URL, "--config", configPath}
-	if code := run(t.Context(), args, &output, &output); code != 0 || !strings.Contains(output.String(), "sends no email") || !strings.Contains(output.String(), "https://console.example.test/team\n") || strings.Contains(output.String(), "re-sent") {
+	if code := run(t.Context(), args, &output, &output); code != 0 || !strings.Contains(output.String(), "sends no email") || !strings.Contains(output.String(), "https://console.example.test/team?invitation=invitation_1\n") || strings.Contains(output.String(), "re-sent") {
 		t.Fatalf("exit=%d output=%s", code, output.String())
 	}
 }

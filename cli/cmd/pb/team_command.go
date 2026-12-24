@@ -279,16 +279,29 @@ func teamInviteCommand() *cobra.Command {
 		if jsonOutput {
 			return json.NewEncoder(c.OutOrStdout()).Encode(invite)
 		}
-		// The invitation stands either way, so a failed look-up only costs the hint.
-		if configuration, configErr := client.ClientConfiguration(c.Context()); configErr == nil && !slices.Contains(configuration.Features, serverfeature.Mail) {
-			_, err = fmt.Fprintf(c.OutOrStdout(), "Invited %s to %s as member; invitation %s expires %s.\nThis server sends no email. Send them this link yourself: %s/team\nThey sign in with that address and accept there.\n", invite.Email, invite.TeamID, invite.InvitationID, invite.ExpiresAt.Format("2006-01-02T15:04:05Z07:00"), strings.TrimRight(configuration.ConsoleURL, "/"))
+		// The invitation stands either way, so a failed look-up only costs the link.
+		link, sendsMail := "", true
+		if configuration, configErr := client.ClientConfiguration(c.Context()); configErr == nil && configuration.ConsoleURL != "" {
+			link = strings.TrimRight(configuration.ConsoleURL, "/") + "/team?invitation=" + url.QueryEscape(invite.InvitationID)
+			sendsMail = slices.Contains(configuration.Features, serverfeature.Mail)
+		}
+		out, expires := c.OutOrStdout(), invite.ExpiresAt.Format("2006-01-02T15:04:05Z07:00")
+		if invite.Resent && sendsMail {
+			_, err = fmt.Fprintf(out, "Invitation re-sent to %s; invitation %s now expires %s.\n", email, invite.InvitationID, expires)
+		} else {
+			_, err = fmt.Fprintf(out, "Invited %s to %s as member; invitation %s expires %s.\n", invite.Email, invite.TeamID, invite.InvitationID, expires)
+		}
+		if err != nil {
 			return err
 		}
-		if invite.Resent {
-			_, err = fmt.Fprintf(c.OutOrStdout(), "Invitation re-sent to %s; invitation %s now expires %s.\n", email, invite.InvitationID, invite.ExpiresAt.Format("2006-01-02T15:04:05Z07:00"))
-			return err
+		switch {
+		case !sendsMail:
+			_, err = fmt.Fprintf(out, "This server sends no email. Send them this link yourself: %s\nThey sign in with that address and accept there, or run: pb team accept %s\n", link, invite.InvitationID)
+		case link != "":
+			_, err = fmt.Fprintf(out, "They sign in with that address and accept here: %s\n", link)
+		default:
+			_, err = fmt.Fprintf(out, "They sign in with that address and run: pb team accept %s\n", invite.InvitationID)
 		}
-		_, err = fmt.Fprintf(c.OutOrStdout(), "Invited %s to %s as member; invitation %s expires %s. Recipient must sign in and verify this email to accept.\n", invite.Email, invite.TeamID, invite.InvitationID, invite.ExpiresAt.Format("2006-01-02T15:04:05Z07:00"))
 		return err
 	}}
 	teamGenerationFlag(c)
