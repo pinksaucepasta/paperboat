@@ -386,7 +386,8 @@ for (const { name: view, ...device } of views)
       const paused = texts.findIndex((text) => /Paused/.test(text))
       pass(`${at}: paused tunnels come after all that runs, ended ones not at all`, paused > 0 && texts.slice(paused).every((text) => /Paused/.test(text)) && !texts.some((text) => /Ended/.test(text)))
       if (view === "desktop") {
-        const counts = page.locator("[data-tunnel-counts]")
+        const counts = page.locator("[data-tunnel-counts]").filter({ hasText: "ended" }) // the ended ones are counted by themselves
+        await counts.waitFor()
         const [countsBox, filterBox] = [await counts.boundingBox(), await page.getByRole("button", { name: "Filter" }).boundingBox()]
         pass(`${at}: the counts are in the toolbar's row`, /^\d+ live( · \d+ paused)? · \d+ ended$/.test(await counts.innerText()) && countsBox.y > filterBox.y && countsBox.y < filterBox.y + filterBox.height, await counts.innerText())
       }

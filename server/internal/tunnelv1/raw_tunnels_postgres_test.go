@@ -40,7 +40,7 @@ func TestTCPAndUDPTunnelOnPostgres(t *testing.T) {
 	if want := fmt.Sprintf("%s.tunnels.example.test:%d", label, number); err != nil || row.StableEndpoint != want {
 		t.Fatalf("address = %q, want %q (%v)", row.StableEndpoint, want, err)
 	}
-	if facts, err := f.repository.ViewFacts(ctx, account, []string{game}); err != nil || !slices.Equal(facts.Targets[game].Protocols, []string{"tcp", "udp"}) {
+	if facts, err := f.repository.ViewFacts(ctx, []string{account}, []string{game}); err != nil || !slices.Equal(facts.Targets[game].Protocols, []string{"tcp", "udp"}) {
 		t.Fatalf("protocols = %v, %v", facts.Targets[game].Protocols, err)
 	}
 	// A name on a domain of the owner's is for websites: a port's is refused with the address that works.
@@ -97,7 +97,7 @@ func TestViewCountsAllowedViewersOnPostgres(t *testing.T) {
 	f.createTunnel(t, account, "mch_trk07_primary_"+f.suffix, tunnel, "viewers")
 	count := func() (int, bool) {
 		t.Helper()
-		facts, err := f.repository.ViewFacts(ctx, account, []string{tunnel})
+		facts, err := f.repository.ViewFacts(ctx, []string{account}, []string{tunnel})
 		if err != nil {
 			t.Fatal(err)
 		}

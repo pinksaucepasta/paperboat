@@ -96,9 +96,13 @@ ORDER BY t.created_at DESC, t.id DESC`, f.actor, f.set, f.team, s, f.machine, ki
 	page := func(kind string, f filter, limit int32, after row) (out []row) {
 		t.Helper()
 		at, id := sql.NullTime{Time: after.at, Valid: after.id != ""}, sql.NullString{String: after.id, Valid: after.id != ""}
-		rows, err := store.Queries().ListTunnelsV1(ctx, dbsqlc.ListTunnelsV1Params{AccountID: f.actor, RowLimit: limit, WorkspaceSet: f.set, WorkspaceTeamID: f.team, Q: s, State: f.state, Lifetime: kind, Owner: f.owner, MachineID: f.machine, AfterCreatedAt: at, AfterID: id})
+		page, err := store.Queries().ListTunnelPageV1(ctx, dbsqlc.ListTunnelPageV1Params{AccountID: f.actor, RowLimit: limit, WorkspaceSet: f.set, WorkspaceTeamID: f.team, Q: s, State: f.state, Lifetime: kind, Owner: f.owner, MachineID: f.machine, AfterCreatedAt: at, AfterID: id})
 		if err != nil {
 			t.Fatal(err)
+		}
+		rows, err := store.Queries().ListTunnelsByIDV1(ctx, page.Ids)
+		if err != nil || len(rows) != len(page.Ids) {
+			t.Fatalf("%d rows of %d ids: %v", len(rows), len(page.Ids), err)
 		}
 		for _, r := range rows {
 			out = append(out, row{r.ID, r.CreatedAt})
@@ -107,11 +111,11 @@ ORDER BY t.created_at DESC, t.id DESC`, f.actor, f.set, f.team, s, f.machine, ki
 	}
 	count := func(kind string, f filter) (total int64) {
 		t.Helper()
-		total, err := store.Queries().CountTunnelsV1(ctx, dbsqlc.CountTunnelsV1Params{AccountID: f.actor, WorkspaceSet: f.set, WorkspaceTeamID: f.team, Q: s, State: f.state, Lifetime: kind, Owner: f.owner, MachineID: f.machine})
+		page, err := store.Queries().ListTunnelPageV1(ctx, dbsqlc.ListTunnelPageV1Params{RowLimit: 1, AccountID: f.actor, WorkspaceSet: f.set, WorkspaceTeamID: f.team, Q: s, State: f.state, Lifetime: kind, Owner: f.owner, MachineID: f.machine})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return total
+		return page.Total
 	}
 	ids := func(rows []row) (out []string) {
 		for _, r := range rows {
@@ -362,16 +366,16 @@ func TestRemovedMachinePublicationsAreNotVisibleOnPostgres(t *testing.T) {
 				t.Fatalf("management of %s = %v %v, want %v", id, allowed, inWorkspace, want)
 			}
 		}
-		temporary, err := store.Queries().CountTunnelsV1(ctx, dbsqlc.CountTunnelsV1Params{AccountID: actor, Q: f.s, Lifetime: "temporary", MachineID: machine})
+		temporary, err := store.Queries().ListTunnelPageV1(ctx, dbsqlc.ListTunnelPageV1Params{RowLimit: 1, AccountID: actor, Q: f.s, Lifetime: "temporary", MachineID: machine})
 		if err != nil {
 			t.Fatal(err)
 		}
-		lasting, err := store.Queries().CountTunnelsV1(ctx, dbsqlc.CountTunnelsV1Params{AccountID: actor, Q: f.s, Lifetime: "lasting", MachineID: machine})
+		lasting, err := store.Queries().ListTunnelPageV1(ctx, dbsqlc.ListTunnelPageV1Params{RowLimit: 1, AccountID: actor, Q: f.s, Lifetime: "lasting", MachineID: machine})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if (temporary > 0) != want || (lasting > 0) != want {
-			t.Fatalf("%d temporary and %d lasting tunnels listed, want visible %v", temporary, lasting, want)
+		if (temporary.Total > 0) != want || (lasting.Total > 0) != want {
+			t.Fatalf("%d temporary and %d lasting tunnels listed, want visible %v", temporary.Total, lasting.Total, want)
 		}
 	}
 	check(true)

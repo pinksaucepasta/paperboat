@@ -104,7 +104,7 @@ func TestSharedTunnelManagementOnPostgres(t *testing.T) {
 		}
 	}
 	listed, err := f.repository.List(ctx, member, nil, 10)
-	if err != nil || len(listed) != 1 || listed[0].ID != tunnel {
+	if err != nil || len(listed.Rows) != 1 || listed.Rows[0].ID != tunnel {
 		t.Fatalf("shared list: %+v %v", listed, err)
 	}
 	teamstest.SetMachineAccess(t, f.database, team, host, "")

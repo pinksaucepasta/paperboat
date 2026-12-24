@@ -89,6 +89,14 @@ type TunnelPage struct {
 	Items      []Tunnel `json:"items"`
 	NextCursor string   `json:"next_cursor,omitempty"`
 	Total      int      `json:"total"` // every tunnel the cursor pages through with these filters
+	// Counts is set on GET /v1/tunnels.
+	Counts *TunnelCounts `json:"counts,omitempty"`
+}
+
+// TunnelCounts is how many tunnels run, and how many are paused.
+type TunnelCounts struct {
+	Live   int `json:"live"`
+	Paused int `json:"paused"`
 }
 
 type HealthDimension struct {

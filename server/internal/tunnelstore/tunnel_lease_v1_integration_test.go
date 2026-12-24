@@ -252,7 +252,11 @@ VALUES ($1, $2, $3, 'active')`, accountID, "workos_tunnel_"+suffix, "tunnel-"+su
 	}
 	listed := func(state string) []dbsqlc.Tunnel {
 		t.Helper()
-		rows, err := database.Queries().ListTunnelsV1(ctx, dbsqlc.ListTunnelsV1Params{AccountID: accountID, State: state, Lifetime: "temporary", RowLimit: 100})
+		page, err := database.Queries().ListTunnelPageV1(ctx, dbsqlc.ListTunnelPageV1Params{AccountID: accountID, State: state, Lifetime: "temporary", RowLimit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, err := database.Queries().ListTunnelsByIDV1(ctx, page.Ids)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -88,7 +88,7 @@ func TestPublisherWorkspaceOwnershipOnPostgres(t *testing.T) {
 	}
 	for i, c := range []context.Context{ctxA, ctxB, personal} {
 		items, err := f.repository.List(c, owner, nil, 10)
-		if err != nil || len(items) != 1 || items[0].ID != ids[i] {
+		if err != nil || len(items.Rows) != 1 || items.Rows[0].ID != ids[i] {
 			t.Fatalf("scope %d items=%+v err=%v", i, items, err)
 		}
 	}
