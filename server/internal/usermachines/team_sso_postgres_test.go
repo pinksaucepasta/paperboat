@@ -101,7 +101,11 @@ func TestManagingATeamsMachineAsksForItsSSOPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, "two-"+team, owner)
 	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, "two-"+team, owner, admin)
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, "two-"+team, id("shared"), owner)
+	due("shared with a second team nobody pays for", admin, id("shared"), true)
+	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES('team:'||$1::text,$1,'active','team-pro',2,now()-interval '1 hour',now()+interval '1 hour')`, "two-"+team)
 	due("shared with a second team", admin, id("shared"), false)
+	exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=owner_account WHERE team_id=$1`, "two-"+team)
+	due("shared with a second team that is suspended", admin, id("shared"), true)
 	// A terminal opened for the team, asked for again without naming the team: by its key, by its id and for a new name.
 	exec(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,owner_team_id,name,desired_state,runtime_state,idempotency_key) VALUES('terminal_offline_sso'||$4,$1,$2,$3,'for-team','open','running','again')`, id("own"), admin, team, suffix)
 	_, again := service.CreateTerminalSession(ctx, admin, id("own"), "for-team", "again")

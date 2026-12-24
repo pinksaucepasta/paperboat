@@ -55,14 +55,18 @@ func (s *ConfigConflictService) Request(ctx context.Context, userID, environment
 	var result dbsqlc.ControlConfigConflictResolution
 	err = s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A team's machine, or a team's repository on one's own: asked first, so that a conflict is only ever a conflict.
-		var signInDue bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM (SELECT owner_team_id AS team_id FROM user_machines WHERE environment_id=$1 AND deleted_at IS NULL
+		// Signing in helps only where the team is paid for and not suspended.
+		var signInDue, signInHelps bool
+		if err := tx.QueryRow(ctx, `SELECT count(*)>0,coalesce(bool_or(team_paid_entitled(x.team_id)),false) FROM (SELECT owner_team_id AS team_id FROM user_machines WHERE environment_id=$1 AND deleted_at IS NULL AND revoked_at IS NULL
   UNION ALL SELECT adopted_team_id FROM control_config_assignments WHERE environment_id=$1 AND revoked_at IS NULL) x
- JOIN team_members m ON m.team_id=x.team_id AND m.account_id=$2 AND m.active WHERE NOT team_member_sso_ok(x.team_id,$2))`, environmentID, userID).Scan(&signInDue); err != nil {
+ JOIN team_members m ON m.team_id=x.team_id AND m.account_id=$2 AND m.active WHERE NOT team_member_sso_ok(x.team_id,$2)`, environmentID, userID).Scan(&signInDue, &signInHelps); err != nil {
 			return err
 		}
-		if signInDue {
+		if signInHelps {
 			return workspace.ErrSSORequired
+		}
+		if signInDue {
+			return ErrAssignmentForbidden
 		}
 		if scope, selected := workspace.FromContext(ctx); selected {
 			if err := workspace.ValidateTx(ctx, tx, userID, scope); err != nil {

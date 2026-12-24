@@ -65,12 +65,14 @@ func (s *Store) GetOperation(ctx context.Context, accountID, operationID string)
 	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(operationID) == "" {
 		return dbsqlc.Operation{}, ErrInvalidInput
 	}
+	var owner string
 	if err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
-		accountID, err = resolveWorkspaceOperationAccount(ctx, tx, accountID, operationID)
+		owner, err = resolveWorkspaceOperationAccount(ctx, tx, accountID, operationID)
 		return err
 	}); err != nil {
 		return dbsqlc.Operation{}, err
 	}
+	accountID = owner
 	operation, err := s.db.Queries().GetTunnelOperation(ctx, dbsqlc.GetTunnelOperationParams{
 		ID: operationID, AccountID: accountID,
 	})
@@ -173,6 +175,7 @@ func (s *Store) CancelOperation(ctx context.Context, input CancelOperationInput)
 	}
 	var result CancelOperationResult
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		input := input // the transaction may run again, and then asks for the caller again
 		if ws, selected := workspace.FromContext(ctx); selected {
 			if err := teams.LockFor(ctx, tx, ws.TeamID); err != nil {
 				return err

@@ -600,8 +600,11 @@ func (s *ConfigAssignmentService) WarningReconciliationWorker(interval time.Dura
 }
 
 func (s *ConfigAssignmentService) Clear(ctx context.Context, userID, machineID string, expectedVersion int64) error {
-	if userID == "" || machineID == "" || expectedVersion < 1 {
+	if userID == "" || machineID == "" {
 		return ErrAssignmentForbidden
+	}
+	if expectedVersion < 1 {
+		return ErrAssignmentInvalid
 	}
 	environmentID, err := s.ownedMachineEnvironment(ctx, userID, machineID)
 	if err != nil {
