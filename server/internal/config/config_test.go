@@ -417,8 +417,6 @@ func TestValidationRejectsUnboundedSDKLimits(t *testing.T) {
 		{"descriptor burst", "rate_limits", func(c *Config) { c.RateLimits.SDKDescriptorBurst = 0 }},
 		{"search rate", "rate_limits", func(c *Config) { c.RateLimits.SearchPerMinute = 0 }},
 		{"search burst", "rate_limits", func(c *Config) { c.RateLimits.SearchBurst = 0 }},
-		{"token sessions", "billing.limits.sdk", func(c *Config) { c.Billing.Limits.SDK.SessionsPerToken = 0 }},
-		{"account sessions", "billing.limits.sdk", func(c *Config) { c.Billing.Limits.SDK.SessionsPerAccount = 1 }},
 		{"token operations", "billing.limits.sdk", func(c *Config) { c.Billing.Limits.SDK.OperationsPerToken = 0 }},
 		{"account operations", "billing.limits.sdk", func(c *Config) { c.Billing.Limits.SDK.OperationsPerAccount = 1 }},
 	} {

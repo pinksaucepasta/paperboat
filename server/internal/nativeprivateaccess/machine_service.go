@@ -131,7 +131,7 @@ func (r *SQLResolver) resolveMachineServiceAttempt(ctx context.Context, in Reque
 		if token, ok := auth.SDKSessionFromContext(ctx); ok {
 			if err := planlimits.CheckSDKCount(ctx, func(ctx context.Context, q string, args ...any) planlimits.SDKRow {
 				return tx.QueryRowContext(ctx, q, args...)
-			}, in.UserID, token, "operations"); err != nil {
+			}, in.UserID, token); err != nil {
 				return Target{}, err
 			}
 		}

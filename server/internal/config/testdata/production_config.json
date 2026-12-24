@@ -118,8 +118,6 @@
   "topup_max_quantity": 100,
   "limits": {
    "sdk": {
-    "sessions_per_token": 1000,
-    "sessions_per_account": 1000,
     "operations_per_token": 32,
     "operations_per_account": 128
    }
