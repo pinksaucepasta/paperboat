@@ -674,15 +674,15 @@ func routeHostname(route dbsqlc.TunnelRoute) string {
 // had besides its own name goes back to it once it is active again.
 func handOverDomainsTx(ctx context.Context, tx *db.Tx, tunnelID, movedRoute, formerName string, now time.Time) error {
 	_, err := tx.Exec(ctx, `WITH next AS (
- SELECT d.id, COALESCE(home.id,heir.id) AS route_id,
-  CASE WHEN home.id IS NOT NULL THEN NULL WHEN d.home_route_id IS NOT NULL THEN d.home_route_id
+ SELECT d.id, CASE WHEN home.desired_state='active' THEN home.id ELSE heir.id END AS route_id,
+  CASE WHEN home.desired_state='active' THEN NULL WHEN home.id IS NOT NULL THEN home.id
    WHEN holder.deleted_at IS NULL AND d.hostname<>$3 AND d.hostname IS DISTINCT FROM COALESCE(holder.match_hostname,'*.'||holder.wildcard_suffix) THEN holder.id END AS home_route_id
  FROM paperboat.tunnel_domains d
  JOIN paperboat.tunnel_routes holder ON holder.id=d.route_id AND holder.protocol='http'
- LEFT JOIN paperboat.tunnel_routes home ON home.id=d.home_route_id AND home.desired_state='active' AND home.deleted_at IS NULL
+ LEFT JOIN paperboat.tunnel_routes home ON home.id=d.home_route_id AND home.protocol='http' AND home.deleted_at IS NULL
  LEFT JOIN LATERAL (SELECT r.id FROM paperboat.tunnel_routes r WHERE r.tunnel_id=d.tunnel_id AND r.id<>holder.id AND r.protocol='http'
   AND r.desired_state='active' AND r.deleted_at IS NULL AND COALESCE(r.match_hostname,'*.'||r.wildcard_suffix)=d.hostname ORDER BY r.priority,r.id LIMIT 1) heir ON true
- WHERE d.tunnel_id=$1 AND d.deleted_at IS NULL AND (home.id IS NOT NULL OR heir.id IS NOT NULL
+ WHERE d.tunnel_id=$1 AND d.deleted_at IS NULL AND (home.desired_state='active' OR heir.id IS NOT NULL
   AND (holder.desired_state<>'active' OR holder.deleted_at IS NOT NULL OR holder.id=$2 AND d.hostname=$3))
 ), moved AS (
  UPDATE paperboat.tunnel_domains d SET route_id=next.route_id,home_route_id=next.home_route_id,generation=d.generation+1,updated_at=$4
