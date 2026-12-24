@@ -36,7 +36,7 @@ func TestForegroundLeaseIsTakenOverByTheNextGeneration(t *testing.T) {
 		t.Fatalf("handover record missing or holds the raw token: %v", err)
 	}
 	next, registry := generation()
-	if !registry.LocalOwnerAcquired(lease.OwnerSessionID) {
+	if !ownerAcquired(registry, lease.OwnerSessionID) {
 		t.Fatal("next generation does not hold the owner session before the CLI reattaches")
 	}
 	if _, err := next.Heartbeat(lease.ID, "wrong-token"); !errors.Is(err, ErrOwnerSessionLeaseUnauthorized) {
@@ -60,7 +60,7 @@ func TestForegroundLeaseIsTakenOverByTheNextGeneration(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, lease.ID+".json")); !os.IsNotExist(err) {
 		t.Fatalf("released lease still handed over: %v", err)
 	}
-	if third, registry := generation(); registry.LocalOwnerAcquired(lease.OwnerSessionID) || len(third.leases) != 0 {
+	if third, registry := generation(); ownerAcquired(registry, lease.OwnerSessionID) || len(third.leases) != 0 {
 		t.Fatal("released lease came back in a later generation")
 	}
 }
@@ -88,4 +88,11 @@ func TestExpiredForegroundLeaseIsNotTakenOver(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, lease.ID+".json")); !os.IsNotExist(err) {
 		t.Fatal("expired record kept")
 	}
+}
+
+func ownerAcquired(registry *RuntimeOwnerSessionRegistry, ownerSessionID string) bool {
+	registry.mu.Lock()
+	defer registry.mu.Unlock()
+	session := registry.unbound[ownerSessionID]
+	return session != nil && !session.closed
 }

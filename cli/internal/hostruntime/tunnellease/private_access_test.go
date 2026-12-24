@@ -41,116 +41,6 @@ func (f privateAccessRoundTripper) RoundTrip(request *http.Request) (*http.Respo
 	return f(request)
 }
 
-func TestPrivateAccessSourceIssuesMachineProofAndOpensBoundCarrierStream(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	now := time.Now().UTC().Truncate(time.Second)
-	identity := testLeaseCarrierIdentity(1)
-	pair := newLeaseCarrierPair(t, ctx, identity)
-	defer pair.close()
-
-	transport := privateAccessRoundTripper(func(request *http.Request) (*http.Response, error) {
-		if request.URL.Path != privateAccessGrantPath || request.Header.Get("Authorization") != "Bearer machine-control-token" || request.Header.Get("X-Paperboat-Machine-Identity") != "machine-control-token" || request.Header.Get("X-Paperboat-Machine-Proof") != base64.RawURLEncoding.EncodeToString([]byte("machine-proof")) || request.Header.Get("Cookie") != "" {
-			t.Fatalf("grant headers/path = %s %#v", request.URL.Path, request.Header)
-		}
-		var issue privateAccessGrantIssue
-		decoder := json.NewDecoder(request.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&issue); err != nil {
-			t.Fatal(err)
-		}
-		normalized := connectorprotocol.PrivateAccessRequest{
-			AccountID: "account_01", ResourceKind: issue.ResourceKind, ResourceID: issue.ResourceID, RouteID: issue.RouteID,
-			Audience: issue.Audience, MachineID: "host_01", SessionID: "installation_1", InstallationGeneration: 1,
-			ExpiresAt: issue.ExpiresAt, Nonce: issue.Nonce, OperationID: issue.OperationID, CarrierSessionID: issue.CarrierSessionID,
-			RouteGeneration: issue.RouteGeneration, ProcessGeneration: issue.ProcessGeneration, ConfigGeneration: issue.ConfigGeneration,
-			SessionGeneration: issue.SessionGeneration, AssignmentGeneration: issue.AssignmentGeneration, EdgeNodeID: issue.EdgeNodeID,
-			EdgeProcessEpoch: issue.EdgeProcessEpoch, Protocol: issue.Protocol, Method: issue.Method, Host: issue.Host, Path: issue.Path,
-			IdempotencyKey: issue.IdempotencyKey, RequestID: issue.RequestID, CorrelationID: issue.CorrelationID,
-		}
-		if issue.ExpiresAt.Nanosecond() != 0 || issue.ExpiresAt.Location() != time.UTC {
-			t.Fatal("grant expiry must be canonical UTC seconds")
-		}
-		if err := normalized.Validate(now); err != nil {
-			t.Fatalf("grant request violates protocol contract: %v", err)
-		}
-		for noun, value := range map[string]string{"request": issue.RequestID, "correlation": issue.CorrelationID} {
-			parsed, parseErr := uuid.Parse(strings.TrimPrefix(value, noun+"_"))
-			if parseErr != nil || !strings.HasPrefix(value, noun+"_") || parsed.Version() != 4 || parsed.Variant() != uuid.RFC4122 || value != noun+"_"+parsed.String() {
-				t.Fatalf("invalid typed trace %s", noun)
-			}
-		}
-		body, err := json.Marshal(privateAccessGrantResponse{Schema: connectorprotocol.PrivateAccessSchema, Kind: "private_access_authorization", Grant: "signed-grant", ExpiresAt: issue.ExpiresAt, RequestID: issue.RequestID, CorrelationID: issue.CorrelationID, Request: normalized})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(bytes.NewReader(body)), Request: request}, nil
-	})
-	grants, err := newPrivateAccessGrantClient("https://api.example.test", privateAccessTestAuth{}, transport)
-	if err != nil {
-		t.Fatal(err)
-	}
-	grants.now = func() time.Time { return now }
-	source, err := newPrivateAccessSource(grants)
-	if err != nil {
-		t.Fatal(err)
-	}
-	source.now = func() time.Time { return now.Add(123 * time.Millisecond) }
-	lease, admission := privateTestLeaseAdmission(t, now, identity)
-	registerTestRoute(t, source, lease, admission, pair.active, identity)
-
-	edgeResult := make(chan error, 1)
-	go func() {
-		stream, streamOpen, acceptErr := pair.edge.AcceptStream(ctx)
-		if acceptErr != nil {
-			edgeResult <- acceptErr
-			return
-		}
-		defer stream.Close()
-		streamOpen, openErr := connectorprotocol.ReadStreamOpen(stream)
-		if openErr != nil {
-			edgeResult <- openErr
-			return
-		}
-		if streamOpen.RouteID != "tunnel_private" || streamOpen.Kind != connectorprotocol.PrivateAccessHTTP {
-			edgeResult <- errors.New("wrong stream binding")
-			return
-		}
-		accessOpen, readErr := connectorprotocol.ReadPrivateAccessOpen(stream, now)
-		if readErr != nil || accessOpen.Grant != "signed-grant" || accessOpen.Request.RouteID != streamOpen.RouteID || accessOpen.Request.SessionGeneration != 3 || accessOpen.Request.AssignmentGeneration != 3 {
-			edgeResult <- errors.New("wrong access binding")
-			return
-		}
-		if writeErr := connectorprotocol.WritePrivateAccessResult(stream, connectorprotocol.PrivateAccessResult{Schema: connectorprotocol.PrivateAccessSchema, Kind: connectorprotocol.PrivateAccessKind, Status: http.StatusOK, ExpiresAt: accessOpen.Request.ExpiresAt}); writeErr != nil {
-			edgeResult <- writeErr
-			return
-		}
-		payload := make([]byte, len("tls-canary"))
-		if _, readErr = io.ReadFull(stream, payload); readErr != nil {
-			edgeResult <- readErr
-			return
-		}
-		_, writeErr := stream.Write(payload)
-		edgeResult <- writeErr
-	}()
-
-	stream, err := source.Open(ctx, "tunnel.example.test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer stream.Close()
-	if _, err := stream.Write([]byte("tls-canary")); err != nil {
-		t.Fatal(err)
-	}
-	payload := make([]byte, len("tls-canary"))
-	if _, err := io.ReadFull(stream, payload); err != nil || string(payload) != "tls-canary" {
-		t.Fatalf("payload=%q err=%v", payload, err)
-	}
-	if err := <-edgeResult; err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestPrivateAccessGrantClientMapsStatusWithoutBrowserCredentials(t *testing.T) {
 	for status, want := range map[int]error{
 		http.StatusUnauthorized:       privatetunnelproxy.ErrAccessAuthentication,
@@ -299,7 +189,6 @@ func TestAccessorAdmissionRejectsMalformedWireFields(t *testing.T) {
 		},
 		"protocol resource mismatch": func(a *accessorAdmission) {
 			a.ResourceKind = "other"
-			a.OperationID = "operation_01"
 			a.ConnectorID = ""
 			a.TunnelName = ""
 			a.RouteName = ""
@@ -315,28 +204,6 @@ func TestAccessorAdmissionRejectsMalformedWireFields(t *testing.T) {
 				t.Fatal("malformed admission accepted")
 			}
 		})
-	}
-}
-
-func TestPrivateAccessSourceMergesOwnerAndDiscoveredRoutesWithoutOverwrite(t *testing.T) {
-	source, err := newPrivateAccessSource(&privateAccessGrantClient{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	source.ownerRoutes["owner.example.test"] = privateAccessRoute{}
-	source.discoveredRoutes["other.example.test"] = privateAccessRoute{matchType: privatetunnelproxy.AccessMatchManagedExact}
-	source.mu.RLock()
-	merged, err := source.mergedRoutesLocked()
-	source.mu.RUnlock()
-	if err != nil || len(merged) != 2 {
-		t.Fatalf("merged=%+v error=%v", merged, err)
-	}
-	source.discoveredRoutes["owner.example.test"] = privateAccessRoute{}
-	source.mu.RLock()
-	_, err = source.mergedRoutesLocked()
-	source.mu.RUnlock()
-	if !errors.Is(err, privatetunnelproxy.ErrAccessTemporarilyUnavailable) {
-		t.Fatalf("authority collision error=%v", err)
 	}
 }
 
@@ -455,7 +322,7 @@ func TestPrivateAccessorLeaseHTTPOutlivesGrantAndRevokes(t *testing.T) {
 		normalized := connectorprotocol.PrivateAccessRequest{
 			AccountID: "account_01", ResourceKind: issue.ResourceKind, ResourceID: issue.ResourceID, RouteID: issue.RouteID,
 			Audience: issue.Audience, MachineID: "host_01", SessionID: "installation_1", InstallationGeneration: 1,
-			ExpiresAt: issue.ExpiresAt, Nonce: issue.Nonce, OperationID: issue.OperationID, CarrierSessionID: issue.CarrierSessionID,
+			ExpiresAt: issue.ExpiresAt, Nonce: issue.Nonce, CarrierSessionID: issue.CarrierSessionID,
 			RouteGeneration: issue.RouteGeneration, ProcessGeneration: issue.ProcessGeneration, ConfigGeneration: issue.ConfigGeneration,
 			SessionGeneration: issue.SessionGeneration, AssignmentGeneration: issue.AssignmentGeneration, EdgeNodeID: issue.EdgeNodeID,
 			EdgeProcessEpoch: issue.EdgeProcessEpoch, Protocol: issue.Protocol, Method: issue.Method, Host: issue.Host, Path: issue.Path,
@@ -496,7 +363,7 @@ func TestPrivateAccessorLeaseHTTPOutlivesGrantAndRevokes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	accessor := accessorAdmission{AccountID: identity.AccountID, MachineID: identity.HostID, AccessorPublicKey: public, AccessorThumbprint: thumb, ResourceKind: "tunnel", ResourceID: lease.ID, OperationID: admission.Binding.OperationID, RouteID: admission.Binding.RouteID, CarrierSessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, RouteGeneration: admission.Binding.RouteGeneration, SessionGeneration: 3, AssignmentGeneration: 3, TunnelID: identity.TunnelID, CarrierConnectorID: identity.ConnectorID, EdgeNodeID: admission.Binding.EdgeNodeID, EdgeProcessEpoch: admission.Binding.EdgeProcessEpoch, EdgeEndpoints: admission.EdgeEndpoints, EdgeCarrierServerSPKISHA256: admission.Binding.EdgeCarrierServerSPKISHA256, EdgeCarrierServerCertificateChainPEM: admission.Binding.EdgeCarrierServerCertificateChainPEM, ExpiresAt: admission.ExpiresAt, Protocol: "http"}
+	accessor := accessorAdmission{AccountID: identity.AccountID, MachineID: identity.HostID, AccessorPublicKey: public, AccessorThumbprint: thumb, ResourceKind: "tunnel", ResourceID: lease.ID, RouteID: admission.Binding.RouteID, CarrierSessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, RouteGeneration: admission.Binding.RouteGeneration, SessionGeneration: 3, AssignmentGeneration: 3, TunnelID: identity.TunnelID, CarrierConnectorID: identity.ConnectorID, EdgeNodeID: admission.Binding.EdgeNodeID, EdgeProcessEpoch: admission.Binding.EdgeProcessEpoch, EdgeEndpoints: admission.EdgeEndpoints, EdgeCarrierServerSPKISHA256: admission.Binding.EdgeCarrierServerSPKISHA256, EdgeCarrierServerCertificateChainPEM: admission.Binding.EdgeCarrierServerCertificateChainPEM, ExpiresAt: admission.ExpiresAt, Protocol: "http"}
 	sessions, err := NewMachineAttachmentSessionSource(MachineAttachmentSessionSourceConfig{StateRoot: stateRoot, Clock: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
@@ -509,7 +376,7 @@ func TestPrivateAccessorLeaseHTTPOutlivesGrantAndRevokes(t *testing.T) {
 	sessions.entries[key] = &machineAttachmentSessionEntry{active: pair.active, identity: identity, refs: 1}
 	accessor.Hostname = "tunnel.example.test"
 	source.sessions = sessions
-	source.discoveredRoutes["tunnel.example.test"] = privateAccessRoute{accessor: &accessor, matchType: privatetunnelproxy.AccessMatchExact}
+	source.routes["tunnel.example.test"] = privateAccessRoute{accessor: &accessor, matchType: privatetunnelproxy.AccessMatchExact}
 
 	edgeResult := make(chan error, 1)
 	go func() {
@@ -696,7 +563,7 @@ func privateTestLeaseAdmission(t *testing.T, now time.Time, identity connector.D
 		ID: "tunnel_private", AccountID: identity.AccountID, ActorID: "actor_01",
 		OwnerMachineID: identity.HostID, OwnerSessionID: "owner_session_01", OwnerSessionKind: "foreground", Target: LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"},
 		AccessMode: "private", Endpoint: "https://tunnel.example.test", LeaseDeadline: now.Add(time.Hour),
-		State: "connecting", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown", CreatedAt: now.Add(-time.Minute), LastRenewedAt: now,
+		State: "connecting", CreatedAt: now.Add(-time.Minute), LastRenewedAt: now,
 		CreateOperationID: "operation_private_01", Generation: 3, ETag: formatLeaseETag("tunnel_private", 3),
 	}
 	admission := CarrierAdmission{AccessMode: "private", EdgeEndpoints: []string{"h2://edge.example.test"}, ExpiresAt: now.Add(30 * time.Minute), Binding: Binding{
@@ -708,19 +575,6 @@ func privateTestLeaseAdmission(t *testing.T, now time.Time, identity connector.D
 	_, edgeCertificate := testEdgeServerCertificate(t, now, identity, admission.Binding.EdgeProcessEpoch)
 	admission.Binding.EdgeCarrierServerSPKISHA256, admission.Binding.EdgeCarrierServerCertificateChainPEM = testEdgeServerTrust(t, edgeCertificate)
 	return lease, admission
-}
-
-// registerTestRoute publishes an owner route for lease on active, as an endpoint carrier does.
-func registerTestRoute(t *testing.T, s *PrivateAccessSource, lease Lease, admission CarrierAdmission, active *connector.ActiveDataCarrier, identity connector.DataCarrierIdentity) {
-	t.Helper()
-	host, err := privateAccessEndpointHost(lease.Endpoint)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.next++
-	s.ownerRoutes[host] = privateAccessRoute{currentLease: func() Lease { return lease }, admission: admission, active: active, identity: identity, token: s.next}
 }
 
 // Revocation is pushed (P1/P3): while the private_routes event stream is healthy an unchanged snapshot is

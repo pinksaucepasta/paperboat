@@ -254,7 +254,7 @@ func newTunnelConnListener() *tunnelConnListener {
 }
 
 func (l *tunnelConnListener) serve(ctx context.Context, conn net.Conn) {
-	closed := &closeNotifyConn{Conn: conn, closed: make(chan struct{})}
+	closed := &notifiedConn{Conn: conn, closed: make(chan struct{})}
 	select {
 	case l.conns <- closed:
 	case <-ctx.Done():
@@ -344,4 +344,16 @@ func tunnelTestCertificate(t *testing.T, name string) tls.Certificate {
 		t.Fatal(err)
 	}
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}
+}
+
+// notifiedConn closes closed when the connection is closed.
+type notifiedConn struct {
+	net.Conn
+	once   sync.Once
+	closed chan struct{}
+}
+
+func (c *notifiedConn) Close() error {
+	c.once.Do(func() { close(c.closed) })
+	return c.Conn.Close()
 }

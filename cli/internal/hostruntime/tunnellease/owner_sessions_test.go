@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+var ownerTestTarget = LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}
+
 func TestRuntimeOwnerSessionRegistrySharesReferencesAndAllowsSafeReuse(t *testing.T) {
 	runtimeDone := make(chan struct{})
 	registry, err := NewRuntimeOwnerSessionRegistry(RuntimeOwnerSessionRegistryConfig{
@@ -15,11 +17,11 @@ func TestRuntimeOwnerSessionRegistrySharesReferencesAndAllowsSafeReuse(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := registry.OwnerSessionDone("account_01", "machine_01", "owner_session_01", "foreground")
+	first, err := registry.OwnerSessionDoneForTarget("account_01", "machine_01", "owner_session_01", "foreground", ownerTestTarget)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := registry.OwnerSessionDone("account_01", "machine_01", "owner_session_01", "foreground")
+	second, err := registry.OwnerSessionDoneForTarget("account_01", "machine_01", "owner_session_01", "foreground", ownerTestTarget)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +44,7 @@ func TestRuntimeOwnerSessionRegistrySharesReferencesAndAllowsSafeReuse(t *testin
 	case <-time.After(time.Second):
 		t.Fatal("final owner release did not close the lifetime")
 	}
-	reused, err := registry.OwnerSessionDone("account_01", "machine_01", "owner_session_01", "foreground")
+	reused, err := registry.OwnerSessionDoneForTarget("account_01", "machine_01", "owner_session_01", "foreground", ownerTestTarget)
 	if err != nil {
 		t.Fatalf("released owner session should be reusable: %v", err)
 	}
@@ -63,7 +65,7 @@ func TestRuntimeOwnerSessionRegistryReusesCapacityAfterRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, ownerSessionID := range []string{"owner_session_01", "owner_session_02", "owner_session_03"} {
-		if _, err := registry.OwnerSessionDone("account_01", "machine_01", ownerSessionID, "foreground"); err != nil {
+		if _, err := registry.OwnerSessionDoneForTarget("account_01", "machine_01", ownerSessionID, "foreground", ownerTestTarget); err != nil {
 			t.Fatalf("register %s: %v", ownerSessionID, err)
 		}
 		if err := registry.ReleaseOwnerSession("account_01", "machine_01", ownerSessionID); err != nil {
@@ -78,13 +80,13 @@ func TestRuntimeOwnerSessionRegistryBindsAccountMachineAndRuntime(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := registry.OwnerSessionDone("account_02", "machine_01", "owner_session_01", "foreground"); !errors.Is(err, ErrOwnerSessionBinding) {
+	if _, err := registry.OwnerSessionDoneForTarget("account_02", "machine_01", "owner_session_01", "foreground", ownerTestTarget); !errors.Is(err, ErrOwnerSessionBinding) {
 		t.Fatalf("wrong account error = %v", err)
 	}
-	if _, err := registry.OwnerSessionDone("account_01", "machine_02", "owner_session_01", "foreground"); !errors.Is(err, ErrOwnerSessionBinding) {
+	if _, err := registry.OwnerSessionDoneForTarget("account_01", "machine_02", "owner_session_01", "foreground", ownerTestTarget); !errors.Is(err, ErrOwnerSessionBinding) {
 		t.Fatalf("wrong machine error = %v", err)
 	}
-	done, err := registry.OwnerSessionDone("account_01", "machine_01", "owner_session_01", "foreground")
+	done, err := registry.OwnerSessionDoneForTarget("account_01", "machine_01", "owner_session_01", "foreground", ownerTestTarget)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +96,7 @@ func TestRuntimeOwnerSessionRegistryBindsAccountMachineAndRuntime(t *testing.T) 
 	case <-time.After(time.Second):
 		t.Fatal("runtime shutdown did not close owner lifetime")
 	}
-	if _, err := registry.OwnerSessionDone("account_01", "machine_01", "owner_session_02", "foreground"); !errors.Is(err, ErrOwnerSessionRegistryClosed) {
+	if _, err := registry.OwnerSessionDoneForTarget("account_01", "machine_01", "owner_session_02", "foreground", ownerTestTarget); !errors.Is(err, ErrOwnerSessionRegistryClosed) {
 		t.Fatalf("post-shutdown registration error = %v", err)
 	}
 	if err := registry.Shutdown(context.Background()); err != nil {
@@ -117,11 +119,11 @@ func TestRuntimeOwnerSessionRegistryMachineWideKeysIncludeAccount(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := registry.OwnerSessionDone("account_01", "machine_01", "owner_session_01", "foreground")
+	first, err := registry.OwnerSessionDoneForTarget("account_01", "machine_01", "owner_session_01", "foreground", ownerTestTarget)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := registry.OwnerSessionDone("account_02", "machine_01", "owner_session_01", "foreground")
+	second, err := registry.OwnerSessionDoneForTarget("account_02", "machine_01", "owner_session_01", "foreground", ownerTestTarget)
 	if err != nil {
 		t.Fatal(err)
 	}

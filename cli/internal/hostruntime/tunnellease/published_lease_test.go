@@ -7,16 +7,13 @@ import (
 
 func TestPublishedLeaseNeedsEveryDimensionButTheOrigin(t *testing.T) {
 	now := time.Now().UTC()
-	down := Lease{Endpoint: "https://ready-otter.example.test", EndpointState: "ready", State: "origin_unavailable", AllocationState: "ready", EdgeState: "ready", OriginState: "unavailable", LeaseDeadline: now.Add(time.Hour)}
-	if !isPublishedLease(down) || isReadyLease(down) {
-		t.Fatal("origin_unavailable with every other dimension ready must be published but not ready")
+	down := Lease{Endpoint: "https://ready-otter.example.test", EndpointState: "ready", State: "origin_unavailable", LeaseDeadline: now.Add(time.Hour)}
+	if !isPublishedLease(down) {
+		t.Fatal("origin_unavailable with a ready endpoint must be published")
 	}
 	for name, mutate := range map[string]func(*Lease){
-		"edge pending":       func(l *Lease) { l.EdgeState = "pending" },
-		"allocation pending": func(l *Lease) { l.AllocationState = "pending" },
-		"no endpoint":        func(l *Lease) { l.Endpoint, l.EndpointState = "", "custom_domain_not_ready" },
-		"connecting":         func(l *Lease) { l.State = "connecting" },
-		"origin unknown":     func(l *Lease) { l.OriginState = "unknown" },
+		"no endpoint": func(l *Lease) { l.Endpoint, l.EndpointState = "", "custom_domain_not_ready" },
+		"connecting":  func(l *Lease) { l.State = "connecting" },
 	} {
 		lease := down
 		mutate(&lease)

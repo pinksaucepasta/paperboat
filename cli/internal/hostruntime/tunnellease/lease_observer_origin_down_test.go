@@ -15,7 +15,7 @@ func TestLeaseObserverPublishesLeaseWhoseAppIsNotAnswering(t *testing.T) {
 		ID: "tunnel_observer_down", AccountID: "account_01", ActorID: "actor_01",
 		OwnerMachineID: "host_01", OwnerSessionID: "owner_session_01", OwnerSessionKind: "foreground", Target: LeaseTarget{Scheme: "http", Address: "127.0.0.1:18732"}, AccessMode: "public",
 		Endpoint: "https://ready-otter.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour),
-		State: "origin_unavailable", AllocationState: "ready", EdgeState: "ready", OriginState: "unavailable",
+		State:     "origin_unavailable",
 		CreatedAt: now.Add(-time.Minute), LastRenewedAt: now, CreateOperationID: "operation_observer_down", ETag: formatLeaseETag("tunnel_observer_down", 5), Generation: 5,
 	}
 	carrier, err := NewLeaseObserverCarrier(LeaseObserverCarrierConfig{PollInterval: time.Millisecond, Reader: leaseReaderFunc(func(context.Context, string) (Lease, error) {

@@ -16,6 +16,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
+func renewedBatchTestLease(id string) api.TunnelLease {
+	lease := batchTestLease(id)
+	lease.Generation, lease.ETag = 2, batchTestETag(id, 2)
+	return lease
+}
+
 func batchTestLease(id string) api.TunnelLease {
 	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC) // fixed: CreatedAt is part of a lease identity
 	return api.TunnelLease{
@@ -23,7 +29,7 @@ func batchTestLease(id string) api.TunnelLease {
 		OwnerMachineID: "machine_1", OwnerSessionID: "session_1", OwnerSessionKind: "local_lease",
 		Target: api.TunnelTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public",
 		Endpoint: "https://" + id + ".tunnel.example.test", EndpointState: "ready", LeaseDeadline: time.Now().Add(30 * time.Minute).UTC(),
-		State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready", CreatedAt: now, LastRenewedAt: now,
+		State: "ready", CreatedAt: now, LastRenewedAt: now,
 		ETag: batchTestETag(id, 1),
 	}
 }
@@ -56,7 +62,7 @@ func TestAPILeaseClientRenewsManyLeasesInAFewRequests(t *testing.T) {
 		}
 		results := []map[string]any{}
 		for _, item := range body.Renewals {
-			results = append(results, map[string]any{"tunnel_id": item.TunnelID, "status": 200, "etag": batchTestETag(item.TunnelID, 2), "tunnel": batchTestLease(item.TunnelID)})
+			results = append(results, map[string]any{"tunnel_id": item.TunnelID, "status": 200, "etag": batchTestETag(item.TunnelID, 2), "tunnel": renewedBatchTestLease(item.TunnelID)})
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"results": results}})
@@ -73,8 +79,8 @@ func TestAPILeaseClientRenewsManyLeasesInAFewRequests(t *testing.T) {
 			defer wg.Done()
 			id := fmt.Sprintf("prv_%d", i)
 			lease := LeaseFromAPI(batchTestLease(id))
-			renewed, err := leases.Renew(context.Background(), lease, "operation_"+id)
-			if err != nil || renewed.ID != id || renewed.ETag != batchTestETag(id, 2) {
+			renewed, err := leases.RenewLease(context.Background(), lease.ID, lease.OwnerSessionID)
+			if err != nil || renewed.Generation != 2 {
 				t.Errorf("%s renewed %+v err %v", id, renewed, err)
 			}
 		}(i)
@@ -92,11 +98,11 @@ func TestRenewBatcherNeverNamesALeaseTwiceInOneRequest(t *testing.T) {
 		seen := map[string]bool{}
 		out := make([]api.TunnelLeaseRenewalResult, len(items))
 		for i, item := range items {
-			if seen[item.Lease.ID] {
-				t.Errorf("lease %s twice in one batch", item.Lease.ID)
+			if seen[item.TunnelID] {
+				t.Errorf("lease %s twice in one batch", item.TunnelID)
 			}
-			seen[item.Lease.ID] = true
-			out[i] = api.TunnelLeaseRenewalResult{Lease: item.Lease}
+			seen[item.TunnelID] = true
+			out[i] = api.TunnelLeaseRenewalResult{Lease: batchTestLease(item.TunnelID)}
 		}
 		mu.Lock()
 		sizes = append(sizes, len(items))
@@ -109,7 +115,7 @@ func TestRenewBatcherNeverNamesALeaseTwiceInOneRequest(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := b.renew(context.Background(), api.TunnelLeaseRenewal{Lease: batchTestLease("prv_1")}); err != nil {
+			if _, err := b.renew(context.Background(), api.TunnelLeaseRenewal{TunnelID: "prv_1"}); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -126,7 +132,7 @@ func TestRenewBatcherFailsEveryItemOnARequestError(t *testing.T) {
 		return nil, want
 	})
 	b.window = 10 * time.Millisecond
-	if _, err := b.renew(context.Background(), api.TunnelLeaseRenewal{Lease: batchTestLease("prv_1")}); err != want {
+	if _, err := b.renew(context.Background(), api.TunnelLeaseRenewal{TunnelID: "prv_1"}); err != want {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -138,7 +144,7 @@ func TestRenewBatcherReturnsWhenTheCallerGivesUp(t *testing.T) {
 	b.window = time.Hour
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	if _, err := b.renew(ctx, api.TunnelLeaseRenewal{Lease: batchTestLease("prv_1")}); err != context.DeadlineExceeded {
+	if _, err := b.renew(ctx, api.TunnelLeaseRenewal{TunnelID: "prv_1"}); err != context.DeadlineExceeded {
 		t.Fatalf("err = %v", err)
 	}
 }

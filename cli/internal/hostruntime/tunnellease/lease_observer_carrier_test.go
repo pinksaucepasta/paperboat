@@ -24,13 +24,13 @@ func TestLeaseObserverCarrierWaitsForStableHostReadiness(t *testing.T) {
 	base := Lease{
 		ID: "tunnel_observer_01", AccountID: "account_01", ActorID: "actor_01",
 		OwnerMachineID: "host_01", OwnerSessionID: "owner_session_01", OwnerSessionKind: "foreground", Target: LeaseTarget{Scheme: "http", Address: "127.0.0.1:8080"}, AccessMode: "public",
-		Endpoint: "", EndpointState: "custom_domain_not_ready", DomainCount: 1, LeaseDeadline: now.Add(time.Hour), State: "connecting", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown",
+		Endpoint: "", EndpointState: "custom_domain_not_ready", DomainCount: 1, LeaseDeadline: now.Add(time.Hour), State: "connecting",
 		CreatedAt: now.Add(-time.Minute), LastRenewedAt: now, CreateOperationID: "operation_observer_01", ETag: formatLeaseETag("tunnel_observer_01", 1), Generation: 1,
 	}
 	readyLease := base
 	readyLease.Endpoint = "https://tunnel.customer.example"
 	readyLease.EndpointState = "ready"
-	readyLease.State, readyLease.AllocationState, readyLease.EdgeState, readyLease.OriginState = "ready", "ready", "ready", "ready"
+	readyLease.State, readyLease.EndpointState = "ready", "ready"
 	readyLease.ETag = formatLeaseETag(base.ID, 2)
 	readyLease.Generation = 2
 
@@ -55,7 +55,7 @@ func TestLeaseObserverCarrierWaitsForStableHostReadiness(t *testing.T) {
 	go func() { done <- carrier.Run(ctx, base, func(lease Lease) error { ready <- lease; return nil }) }()
 	select {
 	case observed := <-ready:
-		if observed.ID != base.ID || observed.Generation != 2 || !isReadyLease(observed) || observed.CreateOperationID != base.CreateOperationID {
+		if observed.ID != base.ID || observed.Generation != 2 || !isPublishedLease(observed) || observed.CreateOperationID != base.CreateOperationID {
 			t.Fatalf("observed lease = %+v", observed)
 		}
 	case <-time.After(time.Second):
@@ -80,7 +80,7 @@ func TestLeaseObserverCarrierRequiresCustomerDomainWhenProjectionHasNoURL(t *tes
 	lease := Lease{
 		ID: "tunnel_observer_no_domain", AccountID: "account_01", ActorID: "actor_01",
 		OwnerMachineID: "host_01", OwnerSessionID: "owner_session_01", OwnerSessionKind: "foreground", Target: LeaseTarget{Scheme: "http", Address: "127.0.0.1:8080"}, AccessMode: "public",
-		EndpointState: "custom_domain_not_ready", LeaseDeadline: now.Add(time.Hour), State: "connecting", AllocationState: "pending", EdgeState: "ready", OriginState: "ready",
+		EndpointState: "custom_domain_not_ready", LeaseDeadline: now.Add(time.Hour), State: "connecting",
 		CreatedAt: now.Add(-time.Minute), LastRenewedAt: now, CreateOperationID: "operation_no_domain", ETag: formatLeaseETag("tunnel_observer_no_domain", 1), Generation: 1,
 	}
 	carrier, err := NewLeaseObserverCarrier(LeaseObserverCarrierConfig{Reader: leaseReaderFunc(func(context.Context, string) (Lease, error) { return lease, nil })})
@@ -95,7 +95,7 @@ func TestLeaseObserverCarrierRequiresCustomerDomainWhenProjectionHasNoURL(t *tes
 
 func TestLeaseObserverCarrierRejectsChangedLease(t *testing.T) {
 	now := time.Now().UTC()
-	base := Lease{ID: "tunnel_observer_02", AccountID: "account_01", ActorID: "actor_01", OwnerMachineID: "host_01", OwnerSessionID: "owner_session_01", OwnerSessionKind: "foreground", Target: LeaseTarget{Scheme: "http", Address: "127.0.0.1:8080"}, AccessMode: "public", Endpoint: "https://tunnel.example.test", LeaseDeadline: now.Add(time.Hour), State: "connecting", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown", CreatedAt: now.Add(-time.Minute), LastRenewedAt: now, CreateOperationID: "operation_observer_02", ETag: formatLeaseETag("tunnel_observer_02", 1), Generation: 1}
+	base := Lease{ID: "tunnel_observer_02", AccountID: "account_01", ActorID: "actor_01", OwnerMachineID: "host_01", OwnerSessionID: "owner_session_01", OwnerSessionKind: "foreground", Target: LeaseTarget{Scheme: "http", Address: "127.0.0.1:8080"}, AccessMode: "public", Endpoint: "https://tunnel.example.test", LeaseDeadline: now.Add(time.Hour), State: "connecting", CreatedAt: now.Add(-time.Minute), LastRenewedAt: now, CreateOperationID: "operation_observer_02", ETag: formatLeaseETag("tunnel_observer_02", 1), Generation: 1}
 	changed := base
 	changed.ID = "tunnel_other_02"
 	carrier, err := NewLeaseObserverCarrier(LeaseObserverCarrierConfig{Reader: leaseReaderFunc(func(context.Context, string) (Lease, error) { return changed, nil })})
@@ -217,7 +217,7 @@ func TestLeaseObserverCarrierReadsReadyLeaseOnlyOnChange(t *testing.T) {
 	ready := Lease{
 		ID: "tunnel_observer_idle", AccountID: "account_01", ActorID: "actor_01",
 		OwnerMachineID: "host_01", OwnerSessionID: "owner_session_01", OwnerSessionKind: "foreground", Target: LeaseTarget{Scheme: "http", Address: "127.0.0.1:8080"}, AccessMode: "public",
-		Endpoint: "https://tunnel.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready", AllocationState: "ready", EdgeState: "ready", OriginState: "ready",
+		Endpoint: "https://tunnel.example.test", EndpointState: "ready", LeaseDeadline: now.Add(time.Hour), State: "ready",
 		CreatedAt: now.Add(-time.Minute), LastRenewedAt: now, CreateOperationID: "operation_observer_idle", ETag: formatLeaseETag("tunnel_observer_idle", 1), Generation: 1,
 	}
 	fake := &fakeLeaseChanges{lease: ready, generation: 7, moved: make(chan struct{})}
@@ -283,7 +283,7 @@ func TestLeaseObserverCarrierPollsPendingLeaseWithoutTopicMove(t *testing.T) {
 	pending := Lease{
 		ID: "tunnel_observer_pending", AccountID: "account_01", ActorID: "actor_01",
 		OwnerMachineID: "machine_01", OwnerSessionID: "session_01", OwnerSessionKind: "terminal", Target: LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}, AccessMode: "public",
-		EndpointState: "pending", LeaseDeadline: now.Add(time.Hour), State: "connecting", AllocationState: "pending", EdgeState: "pending", OriginState: "unknown",
+		EndpointState: "pending", LeaseDeadline: now.Add(time.Hour), State: "connecting",
 		CreatedAt: now.Add(-time.Minute), LastRenewedAt: now, CreateOperationID: "operation_observer_pending", ETag: formatLeaseETag("tunnel_observer_pending", 1), Generation: 1,
 	}
 	fake := &fakeLeaseChanges{lease: pending, generation: 7, moved: make(chan struct{})}
@@ -300,7 +300,7 @@ func TestLeaseObserverCarrierPollsPendingLeaseWithoutTopicMove(t *testing.T) {
 	}()
 	time.Sleep(100 * time.Millisecond)
 	ready := pending
-	ready.State, ready.AllocationState, ready.EdgeState, ready.OriginState = "ready", "ready", "ready", "ready"
+	ready.State, ready.EndpointState = "ready", "ready"
 	ready.Endpoint, ready.EndpointState = "https://tunnel.example.test", "ready"
 	ready.ETag, ready.Generation = formatLeaseETag("tunnel_observer_pending", 2), 2
 	fake.setQuietly(ready)
