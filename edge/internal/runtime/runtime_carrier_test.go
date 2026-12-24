@@ -125,7 +125,7 @@ func TestRuntimeCarrierReadinessRevocationExpiryAndRecovery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			routes, err := edgehttp.NewDataCarrierLeaseRegistry(edgehttp.DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: a.Binding.EdgeProcessEpoch})
+			routes, err := edgehttp.NewRuntimeRouteRegistry(edgehttp.RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: a.Binding.EdgeProcessEpoch})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -229,7 +229,7 @@ func TestRuntimeCarrierKeepsOmittedRoutesThroughReconnectGrace(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			routes, err := edgehttp.NewDataCarrierLeaseRegistry(edgehttp.DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: a.Binding.EdgeProcessEpoch})
+			routes, err := edgehttp.NewRuntimeRouteRegistry(edgehttp.RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: a.Binding.EdgeProcessEpoch})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -322,7 +322,7 @@ func TestRuntimeCarrierRoutesStayOnHostGoaway(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	routes, err := edgehttp.NewDataCarrierLeaseRegistry(edgehttp.DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: a.Binding.EdgeProcessEpoch})
+	routes, err := edgehttp.NewRuntimeRouteRegistry(edgehttp.RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: a.Binding.EdgeProcessEpoch})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,7 +404,7 @@ func TestRuntimeCarrierRequestPullCoalescesAndSeesNewAdmissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	routes, err := edgehttp.NewDataCarrierLeaseRegistry(edgehttp.DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: a.Binding.EdgeProcessEpoch})
+	routes, err := edgehttp.NewRuntimeRouteRegistry(edgehttp.RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: a.Binding.EdgeProcessEpoch})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +436,7 @@ func TestRuntimeCarrierRequestPullCoalescesAndSeesNewAdmissions(t *testing.T) {
 }
 
 func TestAttachFailureOfAClosingRegistryIsNotARefusal(t *testing.T) {
-	if attachFailureIsRefusal(edgehttp.ErrDataCarrierLeaseRegistryClosed) || attachFailureIsRefusal(fmt.Errorf("attach: %w", edgehttp.ErrDataCarrierLeaseRegistryClosed)) {
+	if attachFailureIsRefusal(edgehttp.ErrRuntimeRouteRegistryClosed) || attachFailureIsRefusal(fmt.Errorf("attach: %w", edgehttp.ErrRuntimeRouteRegistryClosed)) {
 		t.Fatal("a registry closed by shutdown was logged as a refusal")
 	}
 	if !attachFailureIsRefusal(errors.New("route conflict")) {
@@ -452,7 +452,7 @@ func TestRuntimeCarrierReportsOnlyChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	routes, err := edgehttp.NewDataCarrierLeaseRegistry(edgehttp.DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: a.Binding.EdgeProcessEpoch})
+	routes, err := edgehttp.NewRuntimeRouteRegistry(edgehttp.RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: a.Binding.EdgeProcessEpoch})
 	if err != nil {
 		t.Fatal(err)
 	}

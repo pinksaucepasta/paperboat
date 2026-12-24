@@ -371,7 +371,7 @@ func configureProxyDiagnostics(proxy *httputil.ReverseProxy, observe func(contex
 			writeErrorPage(writer, http.StatusRequestEntityTooLarge, "")
 			return
 		}
-		if errors.Is(err, ErrDataCarrierLeaseResponseHeaderTimeout) {
+		if errors.Is(err, ErrRuntimeRouteResponseHeaderTimeout) {
 			writer.Header().Set("X-Paperboat-Error", "origin_timeout")
 			writeErrorPage(writer, http.StatusGatewayTimeout, originTimeoutMessage)
 			return

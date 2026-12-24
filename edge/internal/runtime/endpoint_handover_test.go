@@ -37,7 +37,7 @@ func TestEndpointRouteMovesToTheNextWorkerWithoutAFailedRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	routes, err := edgehttp.NewDataCarrierLeaseRegistry(edgehttp.DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
+	routes, err := edgehttp.NewRuntimeRouteRegistry(edgehttp.RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestEndpointRouteMovesToTheNextWorkerWithoutAFailedRequest(t *testing.T) {
 	host := oldEndpoint.Hostname
 	waitRuntime(t, func() bool { r, ok := endpoints.Lookup(host); return ok && r.Server == oldServer })
 
-	transport, err := edgehttp.NewDataCarrierLeaseTransport(edgehttp.DataCarrierLeaseTransportConfig{Registry: endpoints, StreamOpenTimeout: time.Second})
+	transport, err := edgehttp.NewRuntimeRouteTransport(edgehttp.RuntimeRouteTransportConfig{Registry: endpoints, StreamOpenTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestMovedMachineKeepsOpenWebSocketUntilWithdrawn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	routes, err := edgehttp.NewDataCarrierLeaseRegistry(edgehttp.DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
+	routes, err := edgehttp.NewRuntimeRouteRegistry(edgehttp.RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestMovedMachineKeepsOpenWebSocketUntilWithdrawn(t *testing.T) {
 	serves := func() bool { r, ok := endpoints.Lookup(host); return ok && r.Server == server }
 	waitRuntime(t, serves)
 
-	transport, err := edgehttp.NewDataCarrierLeaseTransport(edgehttp.DataCarrierLeaseTransportConfig{Registry: endpoints, StreamOpenTimeout: time.Second})
+	transport, err := edgehttp.NewRuntimeRouteTransport(edgehttp.RuntimeRouteTransportConfig{Registry: endpoints, StreamOpenTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}

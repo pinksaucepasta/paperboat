@@ -498,7 +498,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	if deployment.SelfHosted {
 		runtimeBaseDomain = ""
 	}
-	runtimeRoutes, err := edgehttp.NewDataCarrierLeaseRegistry(edgehttp.DataCarrierLeaseRegistryConfig{BaseDomain: runtimeBaseDomain, ProcessEpoch: processEpoch})
+	runtimeRoutes, err := edgehttp.NewRuntimeRouteRegistry(edgehttp.RuntimeRouteRegistryConfig{BaseDomain: runtimeBaseDomain, ProcessEpoch: processEpoch})
 	if err != nil {
 		return nil, err
 	}
@@ -525,7 +525,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		case tunnelWake <- struct{}{}:
 		default: // a wake is already pending
 		}
-	}, Reporter: reporter, Source: client, Expected: runtimeExpected, CarrierTunnelHost: tunnelHost, Routes: runtimeRoutes, BrowserTerminalHub: browserTerminalHub, Interval: deployment.ControlInterval, ChangesInterval: deployment.LeaseCarrierPollInterval(), Timeout: deployment.ControlTimeout,
+	}, Reporter: reporter, Source: client, Expected: runtimeExpected, CarrierTunnelHost: tunnelHost, Routes: runtimeRoutes, BrowserTerminalHub: browserTerminalHub, Interval: deployment.ControlInterval, ChangesInterval: deployment.TunnelChangesInterval(), Timeout: deployment.ControlTimeout,
 		OnPull: func(pull uint64, admissions, previous int) {
 			edgetelemetry.Log(context.Background(), sharedtelemetry.SeverityInfo, "runtime_admission_pull", sharedtelemetry.OutcomeSuccess, "pull", pull, "admissions", admissions, "previous", previous)
 		}}
@@ -535,7 +535,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	}
 	meter := &usage.Meter{Node: cfg.NodeID, Epoch: epoch, Counters: usage.NewCounters(), Queue: queue, KeyID: trust.UsageKeyID, PrivateKey: trust.UsagePrivateKey}
 	telemetryLifecycle.usageCounters = meter.CounterPressure
-	runtimeTransport, err := edgehttp.NewDataCarrierLeaseTransport(edgehttp.DataCarrierLeaseTransportConfig{Registry: runtimeRoutes, StreamOpenTimeout: deployment.ControlTimeout})
+	runtimeTransport, err := edgehttp.NewRuntimeRouteTransport(edgehttp.RuntimeRouteTransportConfig{Registry: runtimeRoutes, StreamOpenTimeout: deployment.ControlTimeout})
 	if err != nil {
 		return nil, err
 	}
@@ -652,7 +652,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		}
 		return *result.Ingress, nil
 	}
-	routeMatcher := edgehttp.NewCompositeRouteMatcher(canonicalRoutes, routes, edgehttp.NewLeaseCarrierRouteMatcher(runtimeRoutes))
+	routeMatcher := edgehttp.NewCompositeRouteMatcher(canonicalRoutes, routes, edgehttp.NewRuntimeRouteMatcher(runtimeRoutes))
 	durableTransport, err := edgehttp.NewDataCarrierRouteTransport(edgehttp.DataCarrierRouteTransportConfig{Registry: durableRoutes, StreamOpenTimeout: deployment.ControlTimeout})
 	if err != nil {
 		return nil, fmt.Errorf("create durable carrier transport: %w", err)
@@ -826,7 +826,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 			return routeMatcher.HasHTTPSHostname(host)
 		}, func(host string) bool {
 			return durableRoutes.HasAdmittedHTTPSHostname(host, canonicalRoutes) ||
-				(!deployment.SelfHosted && edgehttp.NewLeaseCarrierRouteMatcher(runtimeRoutes).HasHTTPSHostname(host))
+				(!deployment.SelfHosted && edgehttp.NewRuntimeRouteMatcher(runtimeRoutes).HasHTTPSHostname(host))
 		})
 	}, GatewayMaxHeaderBytes: int(deployment.MaxHeaderBytes), PrivateAddress: deployment.PrivateHTTPSListenAddress, PrivateHandler: gatewayHandler, PrivateTLS: certificateSelector.TLSConfig(), RedirectAddress: deployment.PublicHTTPListenAddress, RedirectHandler: ingressAuthority.HTTP01Handler(redirectHandler)})
 	if err != nil {

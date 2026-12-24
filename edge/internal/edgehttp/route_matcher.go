@@ -86,28 +86,28 @@ func (m *CompositeRouteMatcher) Acquire(ctx context.Context, host, requestPath s
 	return leases[0], matched, nil
 }
 
-// LeaseCarrierRouteMatcher adapts the machines' runtime route registry to the
+// RuntimeRouteMatcher adapts the machines' runtime route registry to the
 // policy's generation-fenced request boundary. It is exact-host only because
 // route ownership and expiry are server-issued admission facts.
-type LeaseCarrierRouteMatcher struct {
-	registry *DataCarrierLeaseRegistry
+type RuntimeRouteMatcher struct {
+	registry *RuntimeRouteRegistry
 }
 
-func NewLeaseCarrierRouteMatcher(registry *DataCarrierLeaseRegistry) *LeaseCarrierRouteMatcher {
-	return &LeaseCarrierRouteMatcher{registry: registry}
+func NewRuntimeRouteMatcher(registry *RuntimeRouteRegistry) *RuntimeRouteMatcher {
+	return &RuntimeRouteMatcher{registry: registry}
 }
 
-func (m *LeaseCarrierRouteMatcher) Match(host, requestPath string) (route.RouteMatch, error) {
+func (m *RuntimeRouteMatcher) Match(host, requestPath string) (route.RouteMatch, error) {
 	leased, _, ok := m.lookup(host, requestPath)
 	if !ok {
 		return route.RouteMatch{}, route.ErrNoMatch
 	}
-	match := leaseRouteMatch(leased)
+	match := runtimeRouteMatch(leased)
 	match.Path = requestPath
 	return match, nil
 }
 
-func (m *LeaseCarrierRouteMatcher) Acquire(ctx context.Context, host, requestPath string) (*route.StreamLease, route.RouteMatch, error) {
+func (m *RuntimeRouteMatcher) Acquire(ctx context.Context, host, requestPath string) (*route.StreamLease, route.RouteMatch, error) {
 	leased, entryDone, ok := m.lookup(host, requestPath)
 	if !ok {
 		return nil, route.RouteMatch{}, route.ErrNoMatch
@@ -116,7 +116,7 @@ func (m *LeaseCarrierRouteMatcher) Acquire(ctx context.Context, host, requestPat
 		ctx = context.Background()
 	}
 	streamContext, cancel := context.WithCancelCause(ctx)
-	match := leaseRouteMatch(leased)
+	match := runtimeRouteMatch(leased)
 	match.Path = requestPath
 	lease := route.NewStreamLease(streamContext, match)
 	go func() {
@@ -133,29 +133,29 @@ func (m *LeaseCarrierRouteMatcher) Acquire(ctx context.Context, host, requestPat
 	return lease, match, nil
 }
 
-func (m *LeaseCarrierRouteMatcher) lookup(host, requestPath string) (DataCarrierLeaseRoute, <-chan struct{}, bool) {
-	if m == nil || m.registry == nil || !validLeaseMatcherPath(requestPath) {
-		return DataCarrierLeaseRoute{}, nil, false
+func (m *RuntimeRouteMatcher) lookup(host, requestPath string) (RuntimeRoute, <-chan struct{}, bool) {
+	if m == nil || m.registry == nil || !validRuntimeMatcherPath(requestPath) {
+		return RuntimeRoute{}, nil, false
 	}
 	leased, entryDone, ok := m.registry.acquire(host)
 	if !ok || leased.Server == nil {
-		return DataCarrierLeaseRoute{}, nil, false
+		return RuntimeRoute{}, nil, false
 	}
 	select {
 	case <-leased.Server.Done():
-		return DataCarrierLeaseRoute{}, nil, false
+		return RuntimeRoute{}, nil, false
 	default:
 		return leased, entryDone, true
 	}
 }
 
-func leaseRouteMatch(leased DataCarrierLeaseRoute) route.RouteMatch {
+func runtimeRouteMatch(leased RuntimeRoute) route.RouteMatch {
 	generation := leased.AttachmentGeneration
 	rule := route.RouteRule{ID: leased.RouteID, RouteID: leased.RouteID, RouteGeneration: leased.Revision, Revision: leased.Revision, Generation: generation, ResourceKind: "runtime", AccountID: leased.Identity.AccountID, HostID: leased.Identity.HostID, TunnelID: leased.Identity.TunnelID, ConnectorID: leased.Identity.ConnectorID, ConnectorSessionID: leased.Identity.SessionID, ConnectorProcessGeneration: leased.Identity.ProcessGeneration, ConfigGeneration: leased.Identity.Generation, Node: leased.EdgeNodeID, EdgeProcessEpoch: leased.EdgeProcessEpoch, Kind: route.Kind(runtimewire.RouteKind), MatchType: route.MatchExact, Hostname: leased.Hostname, PathPrefix: "/", Protocol: "https", OriginScheme: "http", PreserveHost: true, DesiredState: "active", ObservedState: "ready"}
 	return route.RouteMatch{Rule: rule, Host: leased.Hostname, Path: "/", Generation: generation}
 }
 
-func validLeaseMatcherPath(requestPath string) bool {
+func validRuntimeMatcherPath(requestPath string) bool {
 	return requestPath != "" && strings.HasPrefix(requestPath, "/") && !strings.ContainsAny(requestPath, "\r\n\x00?#") && !strings.Contains(requestPath, "//")
 }
 
@@ -174,7 +174,7 @@ func (m *CompositeRouteMatcher) Held() []string {
 }
 
 // Held lists the runtime hostnames whose carrier is attached.
-func (m *LeaseCarrierRouteMatcher) Held() []string {
+func (m *RuntimeRouteMatcher) Held() []string {
 	if m == nil {
 		return nil
 	}
@@ -192,7 +192,7 @@ func (m *CompositeRouteMatcher) HasHTTPSHostname(host string) bool {
 	}
 	return false
 }
-func (m *LeaseCarrierRouteMatcher) HasHTTPSHostname(host string) bool {
+func (m *RuntimeRouteMatcher) HasHTTPSHostname(host string) bool {
 	_, _, ok := m.lookup(host, "/")
 	return ok
 }

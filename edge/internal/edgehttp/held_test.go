@@ -15,7 +15,7 @@ import (
 // (`<machine>.<runtime base>`, kind runtime_https_wss) live in the same registry, and a detached or closed
 // carrier is withdrawn.
 func TestHeldAnnouncesLeaseAndRuntimeHostnamesWithAttachedCarriers(t *testing.T) {
-	registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,14 +27,14 @@ func TestHeldAnnouncesLeaseAndRuntimeHostnamesWithAttachedCarriers(t *testing.T)
 	leaseServer, leaseClient := testEdgeLeaseCarrierPair(t, testEdgeLeaseIdentity(2, 2))
 	defer leaseClient.Close()
 	defer leaseServer.Close()
-	runtimeRoute := DataCarrierLeaseRoute{RouteID: "runtime_browser", Hostname: "machine.runtime.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: runtimeIdentity, Server: runtimeServer, ExpiresAt: time.Now().Add(time.Minute)}
-	leaseRoute := DataCarrierLeaseRoute{RouteID: "tunnel_01", Hostname: "app.runtime.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: leaseServer}
-	for _, r := range []DataCarrierLeaseRoute{runtimeRoute, leaseRoute} {
+	runtimeRoute := RuntimeRoute{RouteID: "runtime_browser", Hostname: "machine.runtime.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: runtimeIdentity, Server: runtimeServer, ExpiresAt: time.Now().Add(time.Minute)}
+	leaseRoute := RuntimeRoute{RouteID: "tunnel_01", Hostname: "app.runtime.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: leaseServer}
+	for _, r := range []RuntimeRoute{runtimeRoute, leaseRoute} {
 		if err := registry.Attach(r); err != nil {
 			t.Fatal(err)
 		}
 	}
-	matcher := NewLeaseCarrierRouteMatcher(registry)
+	matcher := NewRuntimeRouteMatcher(registry)
 	composite := NewCompositeRouteMatcher(matcher)
 	want := []string{"app.runtime.example.test", "machine.runtime.example.test"}
 	for name, held := range map[string][]string{"matcher": matcher.Held(), "composite": composite.Held(), "registry": registry.HeldHosts()} {
@@ -54,7 +54,7 @@ func TestHeldAnnouncesLeaseAndRuntimeHostnamesWithAttachedCarriers(t *testing.T)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if (*LeaseCarrierRouteMatcher)(nil).Held() != nil || (*CompositeRouteMatcher)(nil).Held() != nil || (*DataCarrierRouteRegistry)(nil).HeldHosts(nil) != nil {
+	if (*RuntimeRouteMatcher)(nil).Held() != nil || (*CompositeRouteMatcher)(nil).Held() != nil || (*DataCarrierRouteRegistry)(nil).HeldHosts(nil) != nil {
 		t.Fatal("nil owners must hold nothing")
 	}
 }
@@ -63,7 +63,7 @@ func TestHeldAnnouncesLeaseAndRuntimeHostnamesWithAttachedCarriers(t *testing.T)
 // is attached and live, never for a route with no carrier here, a name the wire cannot carry, or an unadmitted name.
 func TestHeldEmitsLeaseAliases(t *testing.T) {
 	admitted := map[string]string{"alias.account.example.test": "tunnel_01", "alias-two.account.example.test": "tunnel_01", "orphan.account.example.test": "tunnel_02", "bad alias.example.test": "tunnel_01"}
-	registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{
+	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{
 		BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1",
 		HostRoute: func(host string) string { return admitted[host] },
 		AliasHosts: func() []string { // its own name is not announced twice; case is folded
@@ -77,11 +77,11 @@ func TestHeldEmitsLeaseAliases(t *testing.T) {
 	server, client := testEdgeLeaseCarrierPair(t, testEdgeLeaseIdentity(2, 2))
 	defer client.Close()
 	defer server.Close()
-	if err := registry.Attach(DataCarrierLeaseRoute{RouteID: "tunnel_01", Hostname: "app.runtime.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
+	if err := registry.Attach(RuntimeRoute{RouteID: "tunnel_01", Hostname: "app.runtime.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"alias-two.account.example.test", "alias.account.example.test", "app.runtime.example.test"}
-	held := NewLeaseCarrierRouteMatcher(registry).Held()
+	held := NewRuntimeRouteMatcher(registry).Held()
 	slices.Sort(held)
 	if !slices.Equal(held, want) {
 		t.Fatalf("held %v, want %v", held, want)

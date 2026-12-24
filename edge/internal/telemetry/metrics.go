@@ -38,8 +38,6 @@ const (
 	MetricServiceRestarts           = "paperboat_edge_service_restarts_total"
 	MetricWatchdogFailures          = "paperboat_edge_watchdog_failures_total"
 	MetricCrashLoop                 = "paperboat_edge_crash_loop"
-	MetricLeaseAllocations          = "paperboat_edge_tunnel_allocations_total"
-	MetricTunnelLeaseCleanup        = "paperboat_edge_tunnel_lease_cleanup_total"
 	MetricOperationIdempotencyReuse = "paperboat_edge_operation_idempotency_reuse_total"
 	MetricOperationConflicts        = "paperboat_edge_operation_conflicts_total"
 	// MetricForward counts visitors this edge forwarded to another managed node, by outcome (edge/internal/forward).
@@ -87,8 +85,6 @@ var localMetricDescriptors = []sharedmetrics.Descriptor{
 	{Name: MetricServiceRestarts, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "reason", AllowedValues: []string{"crash", "upgrade", "shutdown", "unknown"}}}},
 	{Name: MetricWatchdogFailures, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "reason", AllowedValues: []string{"timeout", "crash", "unhealthy", "unknown"}}}},
 	{Name: MetricCrashLoop, Kind: sharedmetrics.Gauge},
-	{Name: MetricLeaseAllocations, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "outcome", AllowedValues: sharedmetrics.LeaseAllocationOutcomes()}}},
-	{Name: MetricTunnelLeaseCleanup, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "reason", AllowedValues: []string{"stop", "expiry", "owner_lost", "edge_lost", "shutdown", "unknown"}}}},
 	{Name: MetricOperationIdempotencyReuse, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "operation", AllowedValues: []string{"create", "update", "delete", "reconcile", "certificate", "access"}}}},
 	{Name: MetricForward, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "outcome", AllowedValues: []string{"forwarded", "holder_miss", "unreachable", "loop_refused", "refused"}}}},
 	{Name: MetricCarrierTunnel, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "target", AllowedValues: []string{"edge", "relay", "none"}}, {Name: "outcome", AllowedValues: []string{"opened", "refused", "unavailable", "not_tunnel", "plaintext", "not_upgrade", "origin", "target", "remote_address", "total", "address", "upgrade", "subprotocol"}}}},

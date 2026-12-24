@@ -114,41 +114,12 @@ func NewDataCarrierRouteRegistry(config DataCarrierRouteRegistryConfig) (*DataCa
 	return &DataCarrierRouteRegistry{ingressAuthority: config.IngressAuthority, ingressLimits: limits, usage: config.Usage, publicTCPIdle: config.PublicTCPIdleTimeout, addressAllowed: config.AddressAllowed, done: make(chan struct{}), byKey: make(map[string]*dataCarrierRouteEntry), connected: make(chan struct{}, 1)}, nil
 }
 
-// Attach registers one already-authenticated server. The Server identity is
-// authoritative; caller-supplied route metadata cannot broaden it.
-func (r *DataCarrierRouteRegistry) Attach(server *datacarrier.Server) error {
-	return r.attach(server, "", "")
-}
-
-// AttachBound registers one authenticated server together with the exact
-// enrolled machine verifier material that admitted it. Production durable
-// routes use this method so a same-identity replacement cannot accidentally
-// reuse an older carrier while the new key is being installed.
-func (r *DataCarrierRouteRegistry) AttachBound(server *datacarrier.Server, machineIdentityPublicKey, machineIdentityThumbprint string) error {
-	if machineIdentityPublicKey == "" || machineIdentityThumbprint == "" {
-		return ErrDataCarrierRouteInvalid
-	}
-	return r.attach(server, machineIdentityPublicKey, machineIdentityThumbprint)
-}
-
 // AttachReplica registers a carrier with its exact route compatibility and
-// current health. It is the production multi-connector entry point.
+// current health.
 func (r *DataCarrierRouteRegistry) AttachReplica(server *datacarrier.Server, machineIdentityPublicKey, machineIdentityThumbprint string, state ReplicaState) error {
 	if err := validateReplicaState(server, state); err != nil {
 		return err
 	}
-	return r.attachState(server, machineIdentityPublicKey, machineIdentityThumbprint, state)
-}
-
-func (r *DataCarrierRouteRegistry) attach(server *datacarrier.Server, machineIdentityPublicKey, machineIdentityThumbprint string) error {
-	state := ReplicaState{}
-	if server != nil {
-		state.Generation = server.Identity().Generation
-	}
-	return r.attachState(server, machineIdentityPublicKey, machineIdentityThumbprint, state)
-}
-
-func (r *DataCarrierRouteRegistry) attachState(server *datacarrier.Server, machineIdentityPublicKey, machineIdentityThumbprint string, state ReplicaState) error {
 	if r == nil || server == nil {
 		return ErrDataCarrierRouteInvalid
 	}
@@ -332,26 +303,6 @@ func (r *DataCarrierRouteRegistry) Detach(server *datacarrier.Server) error {
 	return nil
 }
 
-// Handle owns only the registry registration. CarrierAssembly remains the
-// owner that closes the server after this wait returns.
-func (r *DataCarrierRouteRegistry) Handle(ctx context.Context, server *datacarrier.Server) error {
-	if ctx == nil || server == nil {
-		return ErrDataCarrierRouteInvalid
-	}
-	if err := r.Attach(server); err != nil {
-		return err
-	}
-	defer func() { _ = r.Detach(server) }()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-server.Done():
-		return nil
-	case <-r.done:
-		return ErrDataCarrierRouteUnavailable
-	}
-}
-
 func (r *DataCarrierRouteRegistry) Close() error {
 	if r == nil {
 		return nil
@@ -393,14 +344,6 @@ func (r *DataCarrierRouteRegistry) entriesFor(rule route.RouteRule, requestID st
 	var eligible []*dataCarrierRouteEntry
 	for _, entry := range r.byKey {
 		if !carrierForRoute(entry, rule) {
-			continue
-		}
-		// Legacy exact assignments remain usable until their admission metadata
-		// is refreshed into replica state.
-		if len(entry.state.RouteIDs) == 0 {
-			if entry.identity.HostID == rule.HostID && entry.identity.ConnectorID == rule.ConnectorID && entry.identity.SessionID == rule.ConnectorSessionID && entry.identity.ProcessGeneration == rule.ConnectorProcessGeneration && entry.identity.Generation == rule.ConfigGeneration && (rule.MachineIdentityPublicKey == "" || entry.machineIdentityPublicKey == rule.MachineIdentityPublicKey && entry.machineIdentityThumbprint == rule.MachineIdentityThumbprint) {
-				eligible = append(eligible, entry)
-			}
 			continue
 		}
 		if !readyRouteReplica(entry, rule) {
@@ -686,7 +629,7 @@ func (t *DataCarrierRouteTransport) RoundTrip(request *http.Request) (*http.Resp
 		}
 		// A replayable request whose carrier went before any answer goes once more, to another carrier when there is one. A
 		// slow app is not asked again, nor a restricted request: its authority names one carrier session.
-		retry := avoid == nil && match.Rule.AccessMode == "public" && replayableRequest(request) && !errors.Is(err, ErrDataCarrierLeaseResponseHeaderTimeout)
+		retry := avoid == nil && match.Rule.AccessMode == "public" && replayableRequest(request) && !errors.Is(err, ErrRuntimeRouteResponseHeaderTimeout)
 		logCarrierRequestFailure(request, match.Rule.RouteID, server, true, retry, err)
 		if !retry {
 			return nil, err
@@ -744,7 +687,7 @@ func (b *dataCarrierRouteUpgradeBody) Close() error {
 		return nil
 	}
 	b.once.Do(func() {
-		stopLeaseStreamLifetime(b.lifetimeCancel)
+		stopStreamLifetime(b.lifetimeCancel)
 		if b.stopCancel != nil {
 			b.stopCancel()
 		}

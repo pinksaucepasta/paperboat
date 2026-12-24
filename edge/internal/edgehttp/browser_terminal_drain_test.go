@@ -37,12 +37,12 @@ func TestHeldBrowserTerminalCrossesAWorkerHandover(t *testing.T) {
 			newServer, newClient := testEdgeLeaseCarrierPair(t, newIdentity)
 			defer newServer.Close()
 			defer newClient.Close()
-			registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
+			registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer registry.Close()
-			oldRoute := DataCarrierLeaseRoute{RouteID: "runtime_browser", Hostname: "machine.runtime.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: oldIdentity, Server: oldServer, ExpiresAt: time.Now().Add(time.Minute)}
+			oldRoute := RuntimeRoute{RouteID: "runtime_browser", Hostname: "machine.runtime.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: oldIdentity, Server: oldServer, ExpiresAt: time.Now().Add(time.Minute)}
 			newRoute := oldRoute
 			newRoute.Identity, newRoute.Server, newRoute.AttachmentGeneration = newIdentity, newServer, 2
 			oldFence := BrowserTerminalRouteFence{Identity: oldIdentity, Revision: 1, AttachmentGeneration: 1}
@@ -77,7 +77,7 @@ func TestHeldBrowserTerminalCrossesAWorkerHandover(t *testing.T) {
 			admissions := 0
 			policy, err := New(Config{
 				TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-				MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewLeaseCarrierRouteMatcher(registry),
+				MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewRuntimeRouteMatcher(registry),
 				RuntimeCarrierTransport: browserTerminalTestRoundTripper{target: hostURL}, BrowserTerminalHub: hub,
 				BrowserTerminal: browserTerminalAdmissionFunc(func(context.Context, string, string, string) (control.BrowserTerminalAdmission, error) {
 					admissions++
@@ -269,12 +269,12 @@ func handOverEndsBrowserTerminalsMoved(t *testing.T, mode string) {
 	server, client := testEdgeLeaseCarrierPair(t, identity)
 	defer server.Close()
 	defer client.Close()
-	registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	route := DataCarrierLeaseRoute{RouteID: "runtime_browser", Hostname: "machine.runtime.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: identity, Server: server, ExpiresAt: time.Now().Add(time.Minute)}
+	route := RuntimeRoute{RouteID: "runtime_browser", Hostname: "machine.runtime.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: identity, Server: server, ExpiresAt: time.Now().Add(time.Minute)}
 	if err := registry.Attach(route); err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ func handOverEndsBrowserTerminalsMoved(t *testing.T, mode string) {
 	admissions := 0
 	policy, err := New(Config{
 		TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewLeaseCarrierRouteMatcher(registry),
+		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewRuntimeRouteMatcher(registry),
 		RuntimeCarrierTransport: browserTerminalTestRoundTripper{target: hostURL}, BrowserTerminalHub: hub,
 		BrowserTerminal: browserTerminalAdmissionFunc(func(context.Context, string, string, string) (control.BrowserTerminalAdmission, error) {
 			admissions++

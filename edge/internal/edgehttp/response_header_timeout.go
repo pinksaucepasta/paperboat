@@ -46,7 +46,7 @@ func (w *responseHeaderWait) finish() bool {
 	return w.expired
 }
 
-type boundedLeaseResponseHeaderReader struct {
+type boundedResponseHeaderReader struct {
 	reader  io.Reader
 	maximum int
 	read    int
@@ -54,7 +54,7 @@ type boundedLeaseResponseHeaderReader struct {
 	done    bool
 }
 
-func (r *boundedLeaseResponseHeaderReader) Read(payload []byte) (int, error) {
+func (r *boundedResponseHeaderReader) Read(payload []byte) (int, error) {
 	n, err := r.reader.Read(payload)
 	if r.done || n == 0 {
 		return n, err
@@ -63,7 +63,7 @@ func (r *boundedLeaseResponseHeaderReader) Read(payload []byte) (int, error) {
 	for index := 0; index < n; index++ {
 		r.read++
 		if r.read > r.maximum {
-			return 0, fmt.Errorf("%w: response headers exceed %d bytes", ErrDataCarrierLeaseTransport, r.maximum)
+			return 0, fmt.Errorf("%w: response headers exceed %d bytes", ErrRuntimeRouteTransport, r.maximum)
 		}
 		if payload[index] == separator[r.match] {
 			r.match++
@@ -80,20 +80,20 @@ func (r *boundedLeaseResponseHeaderReader) Read(payload []byte) (int, error) {
 	return n, err
 }
 
-type dataCarrierLeaseResponseHeaderTimeoutError struct {
+type runtimeRouteResponseHeaderTimeoutError struct {
 	timeout time.Duration
 }
 
-func (e *dataCarrierLeaseResponseHeaderTimeoutError) Error() string {
+func (e *runtimeRouteResponseHeaderTimeoutError) Error() string {
 	if e == nil {
-		return ErrDataCarrierLeaseResponseHeaderTimeout.Error()
+		return ErrRuntimeRouteResponseHeaderTimeout.Error()
 	}
-	return fmt.Sprintf("%s after %s", ErrDataCarrierLeaseResponseHeaderTimeout, e.timeout)
+	return fmt.Sprintf("%s after %s", ErrRuntimeRouteResponseHeaderTimeout, e.timeout)
 }
 
-func (e *dataCarrierLeaseResponseHeaderTimeoutError) Is(target error) bool {
-	return target == ErrDataCarrierLeaseResponseHeaderTimeout
+func (e *runtimeRouteResponseHeaderTimeoutError) Is(target error) bool {
+	return target == ErrRuntimeRouteResponseHeaderTimeout
 }
 
-func (*dataCarrierLeaseResponseHeaderTimeoutError) Timeout() bool   { return true }
-func (*dataCarrierLeaseResponseHeaderTimeoutError) Temporary() bool { return true }
+func (*runtimeRouteResponseHeaderTimeoutError) Timeout() bool   { return true }
+func (*runtimeRouteResponseHeaderTimeoutError) Temporary() bool { return true }

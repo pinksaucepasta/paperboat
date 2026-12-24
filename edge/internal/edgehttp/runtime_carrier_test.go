@@ -35,12 +35,12 @@ func TestRuntimeBrowserTerminalReplacesTicketWithHostCredential(t *testing.T) {
 	server, client := testEdgeLeaseCarrierPair(t, identity)
 	defer server.Close()
 	defer client.Close()
-	registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	value := DataCarrierLeaseRoute{RouteID: "runtime_browser", Hostname: "machine.runtime.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: identity, Server: server, ExpiresAt: time.Now().Add(time.Minute)}
+	value := RuntimeRoute{RouteID: "runtime_browser", Hostname: "machine.runtime.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: identity, Server: server, ExpiresAt: time.Now().Add(time.Minute)}
 	if err := registry.Attach(value); err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestRuntimeBrowserTerminalReplacesTicketWithHostCredential(t *testing.T) {
 	if err := hub.ActivateRoute(value.RouteID, BrowserTerminalRouteFence{Identity: identity, Revision: value.Revision, AttachmentGeneration: value.AttachmentGeneration}); err != nil {
 		t.Fatal(err)
 	}
-	probeLease, probeMatch, err := NewLeaseCarrierRouteMatcher(registry).Acquire(ctx, value.Hostname, "/v1/browser-terminal")
+	probeLease, probeMatch, err := NewRuntimeRouteMatcher(registry).Acquire(ctx, value.Hostname, "/v1/browser-terminal")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestRuntimeBrowserTerminalReplacesTicketWithHostCredential(t *testing.T) {
 	transport := browserTerminalTestRoundTripper{target: hostURL}
 	policy, err := New(Config{
 		TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewLeaseCarrierRouteMatcher(registry),
+		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewRuntimeRouteMatcher(registry),
 		RuntimeCarrierTransport: transport, BrowserTerminalHub: hub,
 		BrowserTerminal: browserTerminalAdmissionFunc(func(_ context.Context, ticket, origin, requestHost string) (control.BrowserTerminalAdmission, error) {
 			if ticket != "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" || origin != "https://dashboard.example.test" || requestHost != value.Hostname {
@@ -220,16 +220,16 @@ func TestRuntimeCarrierGatewayRequiresHelperAuthAndPreservesRenewedStream(t *tes
 			}
 			identity := testEdgeLeaseIdentity(1, 1)
 			server, client := testEdgeLeaseCarrierPair(t, identity)
-			registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: base, ProcessEpoch: "edge_epoch_1"})
+			registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: base, ProcessEpoch: "edge_epoch_1"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer registry.Close()
-			value := DataCarrierLeaseRoute{RouteID: "runtime_route", Hostname: hostname, Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Server: server, ExpiresAt: time.Now().Add(time.Minute)}
+			value := RuntimeRoute{RouteID: "runtime_route", Hostname: hostname, Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Server: server, ExpiresAt: time.Now().Add(time.Minute)}
 			if err = registry.Attach(value); err != nil {
 				t.Fatal(err)
 			}
-			matcher := NewLeaseCarrierRouteMatcher(registry)
+			matcher := NewRuntimeRouteMatcher(registry)
 			lease, match, err := matcher.Acquire(context.Background(), value.Hostname, "/v1/browser-terminal")
 			if err != nil {
 				t.Fatal(err)
@@ -247,7 +247,7 @@ func TestRuntimeCarrierGatewayRequiresHelperAuthAndPreservesRenewedStream(t *tes
 				t.Fatal("lease renewal disconnected active stream")
 			default:
 			}
-			transport, err := NewDataCarrierLeaseTransport(DataCarrierLeaseTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
+			transport, err := NewRuntimeRouteTransport(RuntimeRouteTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -328,16 +328,16 @@ func TestRuntimeCarrierTransportPreservesWebSocketUpgrade(t *testing.T) {
 	server, client := testEdgeLeaseCarrierPair(t, identity)
 	defer server.Close()
 	defer client.Close()
-	registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	value := DataCarrierLeaseRoute{RouteID: "runtime_ws", Hostname: "machine.runtime.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Server: server, ExpiresAt: time.Now().Add(time.Minute)}
+	value := RuntimeRoute{RouteID: "runtime_ws", Hostname: "machine.runtime.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Server: server, ExpiresAt: time.Now().Add(time.Minute)}
 	if err := registry.Attach(value); err != nil {
 		t.Fatal(err)
 	}
-	transport, err := NewDataCarrierLeaseTransport(DataCarrierLeaseTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
+	transport, err := NewRuntimeRouteTransport(RuntimeRouteTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -406,17 +406,17 @@ func TestRuntimeCarrierDeliversTheOperationHeaderToTheHost(t *testing.T) {
 	hostname := "machine.runtime.example.test"
 	identity := testEdgeLeaseIdentity(1, 1)
 	server, client := testEdgeLeaseCarrierPair(t, identity)
-	registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	value := DataCarrierLeaseRoute{RouteID: "runtime_route", Hostname: hostname, Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Server: server, ExpiresAt: time.Now().Add(time.Minute)}
+	value := RuntimeRoute{RouteID: "runtime_route", Hostname: hostname, Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Server: server, ExpiresAt: time.Now().Add(time.Minute)}
 	if err = registry.Attach(value); err != nil {
 		t.Fatal(err)
 	}
-	matcher := NewLeaseCarrierRouteMatcher(registry)
-	transport, err := NewDataCarrierLeaseTransport(DataCarrierLeaseTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
+	matcher := NewRuntimeRouteMatcher(registry)
+	transport, err := NewRuntimeRouteTransport(RuntimeRouteTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}

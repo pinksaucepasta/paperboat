@@ -55,12 +55,12 @@ func TestBrowserTerminalRefusalsAreClosesTheBrowserCanRead(t *testing.T) {
 			server, client := testEdgeLeaseCarrierPair(t, identity)
 			defer server.Close()
 			defer client.Close()
-			registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
+			registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer registry.Close()
-			value := DataCarrierLeaseRoute{RouteID: "runtime_browser", Hostname: "machine.runtime.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: identity, Server: server, ExpiresAt: time.Now().Add(time.Minute)}
+			value := RuntimeRoute{RouteID: "runtime_browser", Hostname: "machine.runtime.example.test", Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: identity, Server: server, ExpiresAt: time.Now().Add(time.Minute)}
 			if err := registry.Attach(value); err != nil {
 				t.Fatal(err)
 			}
@@ -82,7 +82,7 @@ func TestBrowserTerminalRefusalsAreClosesTheBrowserCanRead(t *testing.T) {
 			reported := make(chan error, 4)
 			policy, err := New(Config{
 				TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-				MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewLeaseCarrierRouteMatcher(registry),
+				MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewRuntimeRouteMatcher(registry),
 				RuntimeCarrierTransport: browserTerminalTestRoundTripper{target: hostURL}, BrowserTerminalHub: hub,
 				OnFailure: func(_ context.Context, err error) { reported <- err },
 				BrowserTerminal: browserTerminalAdmissionFunc(func(context.Context, string, string, string) (control.BrowserTerminalAdmission, error) {

@@ -46,12 +46,12 @@ func TestHTTP3HandshakeWaitsForACarrierAPeerAlreadyHolds(t *testing.T) {
 	carrier, peer := testEdgeLeaseCarrierPair(t, identity)
 	defer carrier.Close()
 	defer peer.Close()
-	leases, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "epoch_0001"})
+	leases, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "epoch_0001"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer leases.Close()
-	matcher := NewLeaseCarrierRouteMatcher(leases)
+	matcher := NewRuntimeRouteMatcher(leases)
 	raw, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +86,7 @@ func TestHTTP3HandshakeWaitsForACarrierAPeerAlreadyHolds(t *testing.T) {
 
 	attached := make(chan error, 1)
 	time.AfterFunc(500*time.Millisecond, func() {
-		attached <- leases.Attach(DataCarrierLeaseRoute{RouteID: "route_attaching", Hostname: host, Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "epoch_0001", Revision: 1, Server: carrier, TunnelID: "tunnel_attaching", ExpiresAt: time.Now().Add(time.Minute)})
+		attached <- leases.Attach(RuntimeRoute{RouteID: "route_attaching", Hostname: host, Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "epoch_0001", Revision: 1, Server: carrier, TunnelID: "tunnel_attaching", ExpiresAt: time.Now().Add(time.Minute)})
 	})
 	clientTLS.ServerName = host
 	clientTLS.NextProtos = []string{http3.NextProtoH3}

@@ -286,14 +286,14 @@ func testSharedTLSAdmittedCarrierAuthority(t *testing.T, mode string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
 	identity := testEdgeLeaseIdentity(1, 1)
 	carrier, _ := testEdgeLeaseCarrierPair(t, identity)
-	value := DataCarrierLeaseRoute{RouteID: "runtime_route", Hostname: host, Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: identity, Server: carrier, ExpiresAt: time.Now().Add(150 * time.Millisecond)}
+	value := RuntimeRoute{RouteID: "runtime_route", Hostname: host, Kind: runtimewire.RouteKind, EdgeProcessEpoch: "edge_epoch_1", Revision: 1, AttachmentGeneration: 1, Identity: identity, Server: carrier, ExpiresAt: time.Now().Add(150 * time.Millisecond)}
 	if mode == "runtime" || mode == "unadmitted" {
 		if mode == "unadmitted" {
 			value.Kind = runtimewire.TunnelRouteKind
@@ -319,7 +319,7 @@ func testSharedTLSAdmittedCarrierAuthority(t *testing.T, mode string) {
 	durable, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	defer durable.Close()
 	authority := &sharedTLSOutageAuthority{}
-	matcher := NewLeaseCarrierRouteMatcher(registry)
+	matcher := NewRuntimeRouteMatcher(registry)
 	shared := newSharedTLSListener(raw, authority, durable, matcher.HasHTTPSHostname, "infrastructure.test", matcher.HasAdmittedHTTPSHostname, nil, nil)
 	assertSharedTLSCarrierAuthority(t, raw, shared, authority, clientTLS, serverTLS, value.ExpiresAt,
 		mode != "unadmitted" && mode != "public", func() error {
@@ -385,18 +385,18 @@ func TestSharedTLSColdLeaseRefreshesExactAuthority(t *testing.T) {
 			carrier, peer := testEdgeLeaseCarrierPair(t, identity)
 			defer carrier.Close()
 			defer peer.Close()
-			leases, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "epoch_0001"})
+			leases, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "epoch_0001"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer leases.Close()
-			value := DataCarrierLeaseRoute{RouteID: "route_cold", Hostname: host, Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "epoch_0001", Revision: 1, Server: carrier, TunnelID: "tunnel_cold", ExpiresAt: time.Now().Add(time.Minute)}
+			value := RuntimeRoute{RouteID: "route_cold", Hostname: host, Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "epoch_0001", Revision: 1, Server: carrier, TunnelID: "tunnel_cold", ExpiresAt: time.Now().Add(time.Minute)}
 			if mode != "unknown" {
 				if err := leases.Attach(value); err != nil {
 					t.Fatal(err)
 				}
 			}
-			matcher := NewLeaseCarrierRouteMatcher(leases)
+			matcher := NewRuntimeRouteMatcher(leases)
 			d := publicTCPDecision(time.Now().UTC(), 443)
 			d.Binding.Protocol = "http"
 			d.Binding.OriginScheme = "http"
@@ -455,7 +455,7 @@ func TestSharedTLSColdLeaseRefreshesExactAuthority(t *testing.T) {
 			routes, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 			defer routes.Close()
 			leaseHTTPSAuthority := func(ctx context.Context, hostname string) error {
-				return matcher.AuthorizePublicHTTPS(ctx, hostname, func(ctx context.Context, admission DataCarrierLeaseRoute) (connectorprotocol.IngressDecision, error) {
+				return matcher.AuthorizePublicHTTPS(ctx, hostname, func(ctx context.Context, admission RuntimeRoute) (connectorprotocol.IngressDecision, error) {
 					decision, err := authority.ResolveLease(ctx, admission.TunnelID, admission.Hostname, admission.Revision, connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion, AccountID: admission.Identity.AccountID, TunnelID: admission.Identity.TunnelID, ConnectorID: admission.Identity.ConnectorID, SessionID: admission.Identity.SessionID, ProcessGeneration: admission.Identity.ProcessGeneration, Generation: admission.Identity.Generation, RouteID: admission.RouteID, RequestID: "tunnel-authority", Kind: "http"})
 					// The server dropped the publication: its carrier is withdrawn here too, which ends the wait for a decision.
 					if mode == "withdrawn" && err != nil {

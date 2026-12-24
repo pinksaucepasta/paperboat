@@ -188,21 +188,16 @@ func initFiles(args []string) error {
 	return write(*dir, "deployment.json", data, 0o644)
 }
 
-type entry struct {
-	adm     runtimewire.Admission
-	version uint64
-}
-
 type controller struct {
 	credential string
 	dir        string
 	wildcards  []struct{ id, name string } // the domains the wildcard certificate is distributed for
 
 	mu           sync.Mutex
-	changed      chan struct{} // closed and replaced when the endpoint set changes
+	changed      chan struct{} // closed and replaced when the tunnels change
 	registration *control.NodeRegistration
 	runtime      map[string]runtimewire.Admission
-	endpoints    map[string]*entry
+	tunnels      map[string]runtimewire.Admission
 	version      uint64
 	ready        map[string]bool
 	acked        map[string]bool // certificate id/action the edge confirmed
@@ -227,7 +222,7 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
-	c := &controller{credential: string(credential), dir: *dir, changed: make(chan struct{}), runtime: map[string]runtimewire.Admission{}, endpoints: map[string]*entry{}, ready: map[string]bool{}, acked: map[string]bool{}, relay: map[string]any{}}
+	c := &controller{credential: string(credential), dir: *dir, changed: make(chan struct{}), runtime: map[string]runtimewire.Admission{}, tunnels: map[string]runtimewire.Admission{}, ready: map[string]bool{}, acked: map[string]bool{}, relay: map[string]any{}}
 	c.wildcards = []struct{ id, name string }{{"tunnel", *tunnelDomain}}
 	server := &http.Server{Addr: *listen, Handler: http.HandlerFunc(c.route), TLSConfig: &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS13}}
 	log.Printf("loadctl listening on %s", *listen)
@@ -278,12 +273,12 @@ func (c *controller) route(w http.ResponseWriter, r *http.Request) {
 		c.file(w, "revocations.json")
 	case "/v1/edge/runtime/carrier-admissions":
 		c.runtimePull(w)
-	case "/v1/edge/runtime/endpoint-admissions":
-		c.endpointPull(w, r)
+	case runtimewire.EdgeTunnelChangesPath:
+		c.tunnelChanges(w, r)
 	case "/v1/edge/runtime/carrier-observations":
 		c.observe(w, r)
 	case "/v1/edge/routes/desired-state":
-		reply(w, http.StatusOK, map[string]any{"complete": true, "version": "v1", "routes": []any{}})
+		c.routes(w)
 	case "/v1/edge/routes/observations":
 		reply(w, http.StatusNoContent, nil)
 	case "/v1/edge/ingress/desired-state":
@@ -316,7 +311,7 @@ func (c *controller) route(w http.ResponseWriter, r *http.Request) {
 		c.admit(w, r)
 	case "/admin/reset":
 		c.mu.Lock()
-		c.runtime, c.endpoints, c.ready = map[string]runtimewire.Admission{}, map[string]*entry{}, map[string]bool{}
+		c.runtime, c.tunnels, c.ready = map[string]runtimewire.Admission{}, map[string]runtimewire.Admission{}, map[string]bool{}
 		c.bump()
 		c.mu.Unlock()
 		reply(w, http.StatusNoContent, nil)
@@ -418,7 +413,7 @@ func (c *controller) file(w http.ResponseWriter, name string) {
 	_, _ = w.Write(data)
 }
 
-// bump wakes held endpoint pulls; the caller holds c.mu.
+// bump wakes held tunnel change requests; the caller holds c.mu.
 func (c *controller) bump() {
 	c.version++
 	close(c.changed)
@@ -427,8 +422,8 @@ func (c *controller) bump() {
 
 func (c *controller) admit(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Runtime   []runtimewire.Admission `json:"runtime"`
-		Endpoints []runtimewire.Admission `json:"endpoints"`
+		Runtime []runtimewire.Admission `json:"runtime"`
+		Tunnels []runtimewire.Admission `json:"tunnels"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		reply(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -440,8 +435,8 @@ func (c *controller) admit(w http.ResponseWriter, r *http.Request) {
 		c.runtime[a.Binding.RouteID] = a
 	}
 	c.version++
-	for _, a := range body.Endpoints {
-		c.endpoints[a.Binding.RouteID] = &entry{adm: a, version: c.version}
+	for _, a := range body.Tunnels {
+		c.tunnels[a.Binding.RouteID] = a
 	}
 	close(c.changed)
 	c.changed = make(chan struct{})
@@ -462,53 +457,60 @@ func (c *controller) runtimePull(w http.ResponseWriter) {
 	reply(w, http.StatusOK, runtimewire.Snapshot{Schema: runtimewire.Schema, Complete: true, Admissions: &out})
 }
 
-func (c *controller) endpointPull(w http.ResponseWriter, r *http.Request) {
+// tunnelChanges holds the edge's request until a tunnel was added since its cursor, as the server does. It never names
+// routes: a load run adds them in batches far over the server's bound for naming them.
+func (c *controller) tunnelChanges(w http.ResponseWriter, r *http.Request) {
 	var request runtimewire.EdgeRequest
 	if json.NewDecoder(r.Body).Decode(&request) != nil {
 		reply(w, http.StatusBadRequest, nil)
 		return
 	}
-	since, _ := strconv.ParseUint(request.Since, 10, 64)
-	if request.Since != "" && request.WaitMilliseconds > 0 {
-		deadline := time.NewTimer(time.Duration(request.WaitMilliseconds) * time.Millisecond)
-		defer deadline.Stop()
-		for {
-			c.mu.Lock()
-			current, wake := c.version, c.changed
-			c.mu.Unlock()
-			if current > since {
-				break
-			}
-			select {
-			case <-wake:
-				continue
-			case <-deadline.C:
-			case <-r.Context().Done():
-			}
-			break
+	deadline := time.NewTimer(time.Duration(request.WaitMilliseconds) * time.Millisecond)
+	defer deadline.Stop()
+	for waiting := true; ; {
+		c.mu.Lock()
+		cursor, wake := strconv.FormatUint(c.version, 10), c.changed
+		c.mu.Unlock()
+		if request.Since != cursor || !waiting {
+			reply(w, http.StatusOK, runtimewire.TunnelChanges{Schema: runtimewire.Schema, Cursor: cursor, Everything: request.Since != cursor, RouteIDs: []string{}})
+			return
+		}
+		select {
+		case <-wake:
+		case <-deadline.C:
+			waiting = false
+		case <-r.Context().Done():
+			return
 		}
 	}
+}
+
+// routes is the edge's desired set: one public HTTP route per tunnel, carried by its machine's runtime carrier.
+func (c *controller) routes(w http.ResponseWriter) {
 	c.mu.Lock()
-	cursor := strconv.FormatUint(c.version, 10)
-	var admissions []runtimewire.Admission
-	expires := time.Now().UTC().Add(admissionLifetime)
-	for _, e := range c.endpoints {
-		if request.Since == "" || e.version > since {
-			a := e.adm
-			a.ExpiresAt = expires
-			admissions = append(admissions, a)
+	version := "v" + strconv.FormatUint(c.version, 10)
+	routes := make([]map[string]any, 0, len(c.tunnels))
+	for _, a := range c.tunnels {
+		b := a.Binding
+		key, err := base64.RawURLEncoding.DecodeString(b.MachineIdentityPublicKey)
+		if err != nil {
+			continue
 		}
+		thumbprint, err := connectorprotocol.IdentityThumbprint(ed25519.PublicKey(key))
+		if err != nil {
+			continue
+		}
+		routes = append(routes, map[string]any{"assignment_id": "epa_" + b.RouteID, "assignment_generation": a.AttachmentGeneration, "route_id": b.RouteID,
+			"route_revision": b.RouteGeneration, "account_id": b.AccountID, "host_id": b.HostID, "machine_identity_public_key": b.MachineIdentityPublicKey,
+			"machine_identity_thumbprint": thumbprint, "tunnel_id": b.TunnelID, "resource_id": b.RouteID, "connector_id": b.ConnectorID, "connector_generation": 1,
+			"connector_session_id": b.SessionID, "connector_process_generation": b.ProcessGeneration, "config_generation": b.ConfigGeneration,
+			"config_content_hash": a.ConfigContentHash, "access_mode": "public", "viewer_policy_generation": 1, "edge_node_id": b.EdgeNodeID,
+			"edge_process_epoch": b.EdgeProcessEpoch, "edge_failure_domain": "load", "kind": "tunnel_http_wss", "public_host": a.Hostname, "match_type": "managed",
+			"match_hostname": a.Hostname, "priority": 1, "protocol": "http", "origin_scheme": "http", "preserve_host": true, "state": "active",
+			"desired_state": "active", "observed_state": "pending"})
 	}
 	c.mu.Unlock()
-	carriers := runtimewire.GroupEndpointAdmissions(admissions)
-	if carriers == nil {
-		carriers = []runtimewire.EndpointCarrier{}
-	}
-	snapshot := runtimewire.Snapshot{Schema: runtimewire.Schema, Complete: request.Since == "", Carriers: &carriers, Cursor: cursor}
-	if !snapshot.Complete {
-		snapshot.ExpiresAt = &expires
-	}
-	reply(w, http.StatusOK, snapshot)
+	reply(w, http.StatusOK, map[string]any{"complete": true, "version": version, "routes": routes})
 }
 
 func (c *controller) observe(w http.ResponseWriter, r *http.Request) {
@@ -533,8 +535,8 @@ func (c *controller) ingress(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&request)
 	c.mu.Lock()
 	version := "v" + strconv.FormatUint(c.version, 10)
-	entries := make([]*entry, 0, len(c.endpoints))
-	for _, e := range c.endpoints {
+	entries := make([]runtimewire.Admission, 0, len(c.tunnels))
+	for _, e := range c.tunnels {
 		entries = append(entries, e)
 	}
 	c.mu.Unlock()
@@ -550,7 +552,7 @@ func (c *controller) ingress(w http.ResponseWriter, r *http.Request) {
 	}
 	decisions := make([]connectorprotocol.IngressDecision, 0, len(entries))
 	for _, e := range entries {
-		decisions = append(decisions, decision(e.adm, issued, expires))
+		decisions = append(decisions, decision(e, issued, expires))
 	}
 	reply(w, http.StatusOK, map[string]any{"version": version, "complete": true, "issued_at": now, "decisions": decisions,
 		"throttled": []any{}, "blocked": []any{}, "ip_rules": []any{}, "offline": []any{}, "http01_responses": []any{}})
@@ -559,10 +561,10 @@ func (c *controller) ingress(w http.ResponseWriter, r *http.Request) {
 func decision(a runtimewire.Admission, issued, expires time.Time) connectorprotocol.IngressDecision {
 	b := a.Binding
 	return connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_load", AccountID: b.AccountID, TunnelID: b.TunnelID,
-		Lifecycle: connectorprotocol.TunnelEphemeral, ResourceGeneration: 1, RouteID: b.RouteID, RouteGeneration: b.RouteGeneration, TargetID: b.RouteID, TargetGeneration: b.RouteGeneration,
+		ResourceGeneration: 1, RouteID: b.RouteID, RouteGeneration: b.RouteGeneration, TargetID: b.RouteID, TargetGeneration: b.RouteGeneration,
 		HostID: b.HostID, InstallationGeneration: 1, Audience: "public", ConnectionMethod: "edge", Protocol: "http", Hostname: a.Hostname, PathPrefix: "/",
-		OriginScheme: "http", OriginAddress: "127.0.0.1:3000", TLSVerification: "not_applicable", PublicationID: a.EndpointID, PublicationGeneration: 1},
-		DecisionID: "decision_" + a.EndpointID, PolicyGeneration: 1, EdgeNodeID: b.EdgeNodeID, EdgeProcessEpoch: b.EdgeProcessEpoch,
+		OriginScheme: "http", OriginAddress: "127.0.0.1:3000", TLSVerification: "not_applicable", PublicationID: b.RouteID, PublicationGeneration: 1},
+		DecisionID: "decision_" + b.RouteID, PolicyGeneration: 1, EdgeNodeID: b.EdgeNodeID, EdgeProcessEpoch: b.EdgeProcessEpoch,
 		ConnectorID: b.ConnectorID, SessionID: b.SessionID, ProcessGeneration: b.ProcessGeneration, ConfigGeneration: b.ConfigGeneration,
 		AssignmentGeneration: a.AttachmentGeneration, Action: "view", IssuedAt: issued, ExpiresAt: expires}
 }
@@ -575,7 +577,7 @@ func (c *controller) stats(w http.ResponseWriter) {
 			ready++
 		}
 	}
-	out := map[string]any{"runtime": len(c.runtime), "endpoints": len(c.endpoints), "ready_routes": ready, "observations": c.observed.Load(), "registered": c.registration != nil}
+	out := map[string]any{"runtime": len(c.runtime), "tunnels": len(c.tunnels), "ready_routes": ready, "observations": c.observed.Load(), "registered": c.registration != nil}
 	c.mu.Unlock()
 	requests := map[string]uint64{}
 	c.requests.Range(func(k, v any) bool { requests[k.(string)] = v.(*atomic.Uint64).Load(); return true })

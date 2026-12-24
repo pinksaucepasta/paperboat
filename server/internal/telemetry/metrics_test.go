@@ -114,7 +114,6 @@ func TestServerMetricsCoverRequiredFailureDomainsWithFiniteLabels(t *testing.T) 
 		MetricDNSVerificationDuration:  false,
 		MetricDNSVerificationFailures:  false,
 		MetricCertificateExpiryHorizon: false,
-		MetricLeaseAllocation:          false,
 		MetricTunnelLeaseCleanup:       false,
 		MetricOperationIdempotency:     false,
 		MetricServiceUptime:            false,

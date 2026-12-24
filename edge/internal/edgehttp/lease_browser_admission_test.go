@@ -24,7 +24,7 @@ func TestBrowserLeaseTransportUsesExactPrivateAdmission(t *testing.T) {
 		t.Run(mode, func(t *testing.T) { testLeaseMeteredAdmission(t, mode) })
 	}
 }
-func TestDataCarrierLeasePublicAccountingAdmission(t *testing.T) {
+func TestRuntimeRoutePublicAccountingAdmission(t *testing.T) {
 	testLeaseMeteredAdmission(t, "public")
 }
 
@@ -79,12 +79,12 @@ func testLeaseMeteredAdmission(t *testing.T, accessMode string) {
 		t.Fatal(e)
 	}
 	defer client.Close()
-	registry, e := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: decision.EdgeProcessEpoch})
+	registry, e := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: decision.EdgeProcessEpoch})
 	if e != nil {
 		t.Fatal(e)
 	}
 	defer registry.Close()
-	if e = registry.Attach(DataCarrierLeaseRoute{RouteID: admission.RouteID, Hostname: admission.Hostname, Kind: admission.RouteKind, AccessMode: admission.AccessMode, EdgeNodeID: decision.EdgeNodeID, EdgeProcessEpoch: decision.EdgeProcessEpoch, Revision: admission.RouteRevision, Server: server, TunnelID: admission.TunnelID, AttachmentGeneration: 1, ConfigContentHash: admission.ConfigContentHash, Endpoint: admission.Endpoint, ExpiresAt: admission.ExpiresAt, MachineIdentityPublicKey: admission.MachineIdentityPublicKey, MachineIdentityThumbprint: admission.MachineIdentityThumbprint}); e != nil {
+	if e = registry.Attach(RuntimeRoute{RouteID: admission.RouteID, Hostname: admission.Hostname, Kind: admission.RouteKind, AccessMode: admission.AccessMode, EdgeNodeID: decision.EdgeNodeID, EdgeProcessEpoch: decision.EdgeProcessEpoch, Revision: admission.RouteRevision, Server: server, TunnelID: admission.TunnelID, AttachmentGeneration: 1, ConfigContentHash: admission.ConfigContentHash, Endpoint: admission.Endpoint, ExpiresAt: admission.ExpiresAt, MachineIdentityPublicKey: admission.MachineIdentityPublicKey, MachineIdentityThumbprint: admission.MachineIdentityThumbprint}); e != nil {
 		t.Fatal(e)
 	}
 	recorder := &ingressUsageRecorder{}
@@ -93,20 +93,20 @@ func testLeaseMeteredAdmission(t *testing.T, accessMode string) {
 		t.Fatal(e)
 	}
 	defer metering.Close()
-	config := DataCarrierLeaseTransportConfig{Registry: registry, IngressRegistry: metering}
+	config := RuntimeRouteTransportConfig{Registry: registry, IngressRegistry: metering}
 	if publicLease {
-		config.PublicAuthority = func(context.Context, DataCarrierLeaseRoute) (connectorprotocol.IngressDecision, error) {
+		config.PublicAuthority = func(context.Context, RuntimeRoute) (connectorprotocol.IngressDecision, error) {
 			return decision, nil
 		}
 	}
-	transport, e := NewDataCarrierLeaseTransport(config)
+	transport, e := NewRuntimeRouteTransport(config)
 	if e != nil {
 		t.Fatal(e)
 	}
 	makeRequest := func(d *connectorprotocol.IngressDecision) *http.Request {
 		r := httptest.NewRequest("GET", admission.Endpoint+"/", nil).WithContext(ctx)
 		if publicLease {
-			transport.publicAuthority = func(context.Context, DataCarrierLeaseRoute) (connectorprotocol.IngressDecision, error) {
+			transport.publicAuthority = func(context.Context, RuntimeRoute) (connectorprotocol.IngressDecision, error) {
 				if d == nil {
 					return connectorprotocol.IngressDecision{}, connectorprotocol.ErrIngressDenied
 				}

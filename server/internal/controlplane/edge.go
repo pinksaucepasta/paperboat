@@ -865,14 +865,26 @@ func (s *EdgeService) handleRoutes(w http.ResponseWriter, r *http.Request) {
 		Version string `json:"version,omitempty"`
 		// Cursor continues a snapshot the edge is reading page by page ("" is the first page).
 		Cursor string `json:"cursor,omitempty"`
+		// Since is the changed_cursor of the last answer: an edge that was told of a change reads only what changed since.
+		Since string `json:"since,omitempty"`
 	}
 	if !s.decode(w, r, &input) {
 		return
 	}
 	if input.ProcessEpoch != "" {
-		items, err := s.CanonicalRouteSnapshot(r.Context(), input.NodeID, input.ProcessEpoch)
+		changedCursor, changed, _, err := endpoints.ChangedRoutes(r.Context(), s.store.Pool(), input.NodeID, input.ProcessEpoch, input.Since, endpoints.ChangeOverlap, runtimewire.MaximumChangedRoutes)
 		if err != nil {
 			writeEdgeError(w, r, http.StatusServiceUnavailable, "control_unavailable", true, 1000, err)
+			return
+		}
+		// No changed row for a change the edge heard of: a deleted one leaves none, so the edge gets everything.
+		items, err := s.CanonicalRouteSnapshot(r.Context(), input.NodeID, input.ProcessEpoch, changed...)
+		if err != nil {
+			writeEdgeError(w, r, http.StatusServiceUnavailable, "control_unavailable", true, 1000, err)
+			return
+		}
+		if len(changed) > 0 {
+			writeEdgeJSON(w, http.StatusOK, map[string]any{"complete": true, "changed_route_ids": changed, "changed_cursor": changedCursor, "routes": items})
 			return
 		}
 		legacyRows, err := s.Routes(r.Context(), input.NodeID)
@@ -891,7 +903,7 @@ func (s *EdgeService) handleRoutes(w http.ResponseWriter, r *http.Request) {
 		sum := sha256.Sum256(encoded)
 		version := hex.EncodeToString(sum[:])
 		if input.Version == version && input.Cursor == "" {
-			writeEdgeJSON(w, http.StatusOK, map[string]any{"complete": true, "unchanged": true, "version": version})
+			writeEdgeJSON(w, http.StatusOK, map[string]any{"complete": true, "unchanged": true, "version": version, "changed_cursor": changedCursor})
 			return
 		}
 		page, next, err := routeSnapshotPage(items, input.Cursor)
@@ -899,7 +911,7 @@ func (s *EdgeService) handleRoutes(w http.ResponseWriter, r *http.Request) {
 			writeEdgeError(w, r, http.StatusBadRequest, "invalid_request", false, 0, err)
 			return
 		}
-		body := map[string]any{"complete": next == "", "version": version, "routes": page}
+		body := map[string]any{"complete": next == "", "version": version, "routes": page, "changed_cursor": changedCursor}
 		if next != "" {
 			body["next_cursor"] = next
 		}

@@ -12,16 +12,16 @@ import (
 // reused connection (net/http/request.go isReplayable) and ngrok swaps a reconnected session in
 // before the old one closes (ngrok-go internal/tunnel/client/reconnecting.go swapRaw).
 
-// leaseCandidate is one carrier of a route with the channel closed when it is withdrawn.
-type leaseCandidate struct {
-	route   DataCarrierLeaseRoute
+// runtimeCandidate is one carrier of a route with the channel closed when it is withdrawn.
+type runtimeCandidate struct {
+	route   RuntimeRoute
 	revoked <-chan struct{}
 }
 
 // retireLocked ends the entry next replaces. A route the same machine's newer
 // carrier took over becomes the standby, so its open streams (a held browser terminal, pb update)
 // finish instead of being cut; anything else is withdrawn at once.
-func (r *DataCarrierLeaseRegistry) retireLocked(old *dataCarrierLeaseRouteEntry, next DataCarrierLeaseRoute) {
+func (r *RuntimeRouteRegistry) retireLocked(old *runtimeRouteEntry, next RuntimeRoute) {
 	live := old.route.Server != nil
 	if live {
 		select {
@@ -48,7 +48,7 @@ const maxStandbys = 8
 
 // promoteStandbyLocked makes the newest live standby of the route its serving carrier, so the loss of the serving
 // connection does not leave the route unserved until the next pull attaches it again.
-func (r *DataCarrierLeaseRegistry) promoteStandbyLocked(routeID string) {
+func (r *RuntimeRouteRegistry) promoteStandbyLocked(routeID string) {
 	standbys := r.standby[routeID]
 	for i := len(standbys) - 1; i >= 0; i-- {
 		next := standbys[i]
@@ -74,7 +74,7 @@ func (r *DataCarrierLeaseRegistry) promoteStandbyLocked(routeID string) {
 }
 
 // dropStandbyLocked closes every standby of the route.
-func (r *DataCarrierLeaseRegistry) dropStandbyLocked(routeID string) {
+func (r *RuntimeRouteRegistry) dropStandbyLocked(routeID string) {
 	for _, standby := range r.standby[routeID] {
 		standby.close()
 	}
@@ -82,7 +82,7 @@ func (r *DataCarrierLeaseRegistry) dropStandbyLocked(routeID string) {
 }
 
 // removeStandbyLocked closes and removes the route's standbys that match, and reports whether any did.
-func (r *DataCarrierLeaseRegistry) removeStandbyLocked(routeID string, match func(*dataCarrierLeaseRouteEntry) bool) bool {
+func (r *RuntimeRouteRegistry) removeStandbyLocked(routeID string, match func(*runtimeRouteEntry) bool) bool {
 	kept, removed := r.standby[routeID][:0:0], false
 	for _, standby := range r.standby[routeID] {
 		if match(standby) {
@@ -101,15 +101,15 @@ func (r *DataCarrierLeaseRegistry) removeStandbyLocked(routeID string, match fun
 }
 
 // candidates returns the live carriers of host's route, one whose host is not draining first.
-func (r *DataCarrierLeaseRegistry) candidates(host string) []leaseCandidate {
+func (r *RuntimeRouteRegistry) candidates(host string) []runtimeCandidate {
 	current, revoked, ok := r.acquire(host)
 	if !ok || current.Server == nil {
 		return nil
 	}
-	out := []leaseCandidate{{route: current, revoked: revoked}}
+	out := []runtimeCandidate{{route: current, revoked: revoked}}
 	r.mu.RLock()
-	var standby *dataCarrierLeaseRouteEntry
-	var route DataCarrierLeaseRoute
+	var standby *runtimeRouteEntry
+	var route RuntimeRoute
 	for _, entry := range r.standby[current.RouteID] {
 		standby, route = entry, entry.route // the newest replaced carrier
 	}
@@ -123,7 +123,7 @@ func (r *DataCarrierLeaseRegistry) candidates(host string) []leaseCandidate {
 	default:
 	}
 	route.Hostname = current.Hostname
-	out = append(out, leaseCandidate{route: route, revoked: standby.done})
+	out = append(out, runtimeCandidate{route: route, revoked: standby.done})
 	if current.Server.DrainingNow() && !route.Server.DrainingNow() {
 		out[0], out[1] = out[1], out[0]
 	}
@@ -133,18 +133,18 @@ func (r *DataCarrierLeaseRegistry) candidates(host string) []leaseCandidate {
 // roundTripCandidates sends request on the first candidate and retries once on the second when
 // the first failed before the request was sent, or, for a replayable request, before any
 // response arrived. A slow origin (response header timeout) is not retried.
-func (t *DataCarrierLeaseTransport) roundTripCandidates(request *http.Request, host string, candidates []leaseCandidate) (*http.Response, error) {
+func (t *RuntimeRouteTransport) roundTripCandidates(request *http.Request, host string, candidates []runtimeCandidate) (*http.Response, error) {
 	for index, candidate := range candidates {
 		last := index == len(candidates)-1
 		response, sent, err := t.roundTripRoute(request, host, candidate.route, candidate.revoked, last)
 		if err == nil || request.Context().Err() != nil {
 			return response, err
 		}
-		retry := !last && (!sent || replayableRequest(request)) && !errors.Is(err, ErrDataCarrierLeaseResponseHeaderTimeout)
+		retry := !last && (!sent || replayableRequest(request)) && !errors.Is(err, ErrRuntimeRouteResponseHeaderTimeout)
 		logCarrierRequestFailure(request, candidate.route.RouteID, candidate.route.Server, sent, retry, err)
 		if !retry {
 			return response, err
 		}
 	}
-	return nil, ErrDataCarrierLeaseTransport
+	return nil, ErrRuntimeRouteTransport
 }

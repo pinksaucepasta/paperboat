@@ -21,7 +21,7 @@ import (
 func TestGatewayRoutesAttachedLeaseToCarrierTransport(t *testing.T) {
 	identity := testEdgeLeaseIdentity(1, 1)
 	server, client := testEdgeLeaseCarrierPair(t, identity)
-	registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{
+	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{
 		BaseDomain:   "tunnels.example.test",
 		ProcessEpoch: "edge_epoch_1",
 	})
@@ -29,7 +29,7 @@ func TestGatewayRoutesAttachedLeaseToCarrierTransport(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(DataCarrierLeaseRoute{
+	if err := registry.Attach(RuntimeRoute{
 		RouteID:          "tunnel_live",
 		Hostname:         "app.tunnels.example.test",
 		Kind:             runtimewire.TunnelRouteKind,
@@ -65,7 +65,7 @@ func TestGatewayRoutesAttachedLeaseToCarrierTransport(t *testing.T) {
 		}), 4096, time.Second)
 	}()
 
-	transport, err := NewDataCarrierLeaseTransport(DataCarrierLeaseTransportConfig{
+	transport, err := NewRuntimeRouteTransport(RuntimeRouteTransportConfig{
 		Registry:          registry,
 		StreamOpenTimeout: time.Second,
 	})
@@ -77,7 +77,7 @@ func TestGatewayRoutesAttachedLeaseToCarrierTransport(t *testing.T) {
 		RuntimeBaseDomain: "runtime.example.test",
 		MaxHeaderBytes:    4096,
 		MaxBodyBytes:      4096,
-		Routes:            NewCompositeRouteMatcher(NewLeaseCarrierRouteMatcher(registry)),
+		Routes:            NewCompositeRouteMatcher(NewRuntimeRouteMatcher(registry)),
 		RequestID:         func() string { return "tunnel-live-request" },
 	}, "127.0.0.1:1", transport, nil)
 	if err != nil {
@@ -120,12 +120,12 @@ func TestGatewayRoutesAttachedLeaseToCarrierTransport(t *testing.T) {
 func TestGatewayCarriesGRPCTEHeaderAndTrailersOverHTTP2(t *testing.T) {
 	identity := testEdgeLeaseIdentity(1, 1)
 	server, client := testEdgeLeaseCarrierPair(t, identity)
-	registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err := registry.Attach(DataCarrierLeaseRoute{RouteID: "tunnel_live", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
+	if err := registry.Attach(RuntimeRoute{RouteID: "tunnel_live", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server}); err != nil {
 		t.Fatal(err)
 	}
 	serveDone := make(chan error, 1)
@@ -148,13 +148,13 @@ func TestGatewayCarriesGRPCTEHeaderAndTrailersOverHTTP2(t *testing.T) {
 			writer.Header().Set("Grpc-Status", "0")
 		}), 4096, time.Second)
 	}()
-	transport, err := NewDataCarrierLeaseTransport(DataCarrierLeaseTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
+	transport, err := NewRuntimeRouteTransport(RuntimeRouteTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
 	gateway, err := NewGatewayWithTransports(Config{
 		TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewCompositeRouteMatcher(NewLeaseCarrierRouteMatcher(registry)),
+		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewCompositeRouteMatcher(NewRuntimeRouteMatcher(registry)),
 		RequestID: func() string { return "grpc-request" },
 	}, "127.0.0.1:1", transport, nil)
 	if err != nil {

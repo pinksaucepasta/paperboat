@@ -23,30 +23,30 @@ import (
 )
 
 var (
-	ErrDataCarrierLeaseRegistryInvalid       = errors.New("invalid data-carrier tunnel registry entry")
-	ErrDataCarrierLeaseRegistryClosed        = errors.New("data-carrier tunnel registry is closed")
-	ErrDataCarrierLeaseRegistryConflict      = errors.New("data-carrier tunnel route conflicts with an existing route")
-	ErrDataCarrierLeaseRegistryStale         = errors.New("stale data-carrier tunnel route registration")
-	ErrDataCarrierLeaseRegistryUnavailable   = errors.New("data-carrier tunnel carrier unavailable")
-	ErrDataCarrierLeaseTransport             = errors.New("data-carrier tunnel transport failed")
-	ErrDataCarrierLeaseResponseHeaderTimeout = errors.New("data-carrier tunnel response headers timed out")
+	ErrRuntimeRouteRegistryInvalid       = errors.New("invalid data-carrier tunnel registry entry")
+	ErrRuntimeRouteRegistryClosed        = errors.New("data-carrier tunnel registry is closed")
+	ErrRuntimeRouteRegistryConflict      = errors.New("data-carrier tunnel route conflicts with an existing route")
+	ErrRuntimeRouteRegistryStale         = errors.New("stale data-carrier tunnel route registration")
+	ErrRuntimeRouteRegistryUnavailable   = errors.New("data-carrier tunnel carrier unavailable")
+	ErrRuntimeRouteTransport             = errors.New("data-carrier tunnel transport failed")
+	ErrRuntimeRouteResponseHeaderTimeout = errors.New("data-carrier tunnel response headers timed out")
 )
 
 const (
-	dataCarrierLeaseDefaultOpenTimeout = 10 * time.Second
+	runtimeRouteDefaultOpenTimeout = 10 * time.Second
 	// originFirstByteTimeout is how long the app may take to start its response once it has the
 	// whole request (Cloudflare's 100 s). It is not the control-plane timeout: report exports and
 	// non-streaming AI calls run for tens of seconds.
-	originFirstByteTimeout            = 100 * time.Second
-	dataCarrierLeaseMaxResponseHeader = 64 << 10
+	originFirstByteTimeout        = 100 * time.Second
+	runtimeRouteMaxResponseHeader = 64 << 10
 )
 
-var errLeaseRouteReplaced = errors.New("tunnel carrier route replaced before response headers")
+var errRuntimeRouteReplaced = errors.New("tunnel carrier route replaced before response headers")
 
-// DataCarrierLeaseRoute describes one ready machine runtime route bound to
+// RuntimeRoute describes one ready machine runtime route bound to
 // one authenticated edge carrier. Identity is copied from Server when the
 // route is attached and is never accepted as a mutable authorization token.
-type DataCarrierLeaseRoute struct {
+type RuntimeRoute struct {
 	RouteID                              string
 	Hostname                             string
 	Kind                                 string
@@ -65,54 +65,54 @@ type DataCarrierLeaseRoute struct {
 	MachineIdentityThumbprint            string
 }
 
-type DataCarrierLeaseRegistryConfig struct {
+type RuntimeRouteRegistryConfig struct {
 	BaseDomain   string
 	ProcessEpoch string
 }
 
-type DataCarrierLeaseRegistry struct {
+type RuntimeRouteRegistry struct {
 	baseDomain   string
 	processEpoch string
 	done         chan struct{}
 	closeOnce    sync.Once
 	mu           sync.RWMutex
 	closed       bool
-	byRoute      map[string]*dataCarrierLeaseRouteEntry
-	byHost       map[string]*dataCarrierLeaseRouteEntry
+	byRoute      map[string]*runtimeRouteEntry
+	byHost       map[string]*runtimeRouteEntry
 	// standby holds the routes newer carriers of the same machine replaced (worker handovers), by route
 	// id, oldest first: their open streams finish (a browser terminal held through two updates is on the
 	// one two back) and a failed request may retry on the newest.
-	standby map[string][]*dataCarrierLeaseRouteEntry
+	standby map[string][]*runtimeRouteEntry
 	// lost records hosts whose only carrier just ended, so a request holds for the re-attach.
 	lost lostCarriers
 }
 
-type dataCarrierLeaseRouteEntry struct {
-	route DataCarrierLeaseRoute
+type runtimeRouteEntry struct {
+	route RuntimeRoute
 	host  string
 	done  chan struct{}
 	once  sync.Once
 }
 
-func (e *dataCarrierLeaseRouteEntry) close() {
+func (e *runtimeRouteEntry) close() {
 	if e == nil {
 		return
 	}
 	e.once.Do(func() { close(e.done) })
 }
 
-func NewDataCarrierLeaseRegistry(config DataCarrierLeaseRegistryConfig) (*DataCarrierLeaseRegistry, error) {
-	baseDomain := normalizeLeaseCarrierHost(config.BaseDomain)
-	if config.BaseDomain != "" && !validLeaseCarrierDomain(baseDomain) {
-		return nil, ErrDataCarrierLeaseRegistryInvalid
+func NewRuntimeRouteRegistry(config RuntimeRouteRegistryConfig) (*RuntimeRouteRegistry, error) {
+	baseDomain := normalizeRuntimeHost(config.BaseDomain)
+	if config.BaseDomain != "" && !validRuntimeDomain(baseDomain) {
+		return nil, ErrRuntimeRouteRegistryInvalid
 	}
 	if connectorprotocol.ValidateOpaqueEpoch(config.ProcessEpoch) != nil {
-		return nil, ErrDataCarrierLeaseRegistryInvalid
+		return nil, ErrRuntimeRouteRegistryInvalid
 	}
-	return &DataCarrierLeaseRegistry{
+	return &RuntimeRouteRegistry{
 		baseDomain: baseDomain, processEpoch: config.ProcessEpoch,
-		done: make(chan struct{}), byRoute: make(map[string]*dataCarrierLeaseRouteEntry),
-		byHost: make(map[string]*dataCarrierLeaseRouteEntry), standby: make(map[string][]*dataCarrierLeaseRouteEntry),
+		done: make(chan struct{}), byRoute: make(map[string]*runtimeRouteEntry),
+		byHost: make(map[string]*runtimeRouteEntry), standby: make(map[string][]*runtimeRouteEntry),
 	}, nil
 }
 
@@ -120,26 +120,26 @@ func NewDataCarrierLeaseRegistry(config DataCarrierLeaseRegistryConfig) (*DataCa
 // server identity, route identity, generation, and host are consistent. A
 // newer config generation or process generation replaces an older entry; a
 // stale server can never remove that replacement through its Done callback.
-func (r *DataCarrierLeaseRegistry) Attach(route DataCarrierLeaseRoute) error {
+func (r *RuntimeRouteRegistry) Attach(route RuntimeRoute) error {
 	if r == nil {
-		return ErrDataCarrierLeaseRegistryInvalid
+		return ErrRuntimeRouteRegistryInvalid
 	}
 	validated, err := r.validateRoute(route)
 	if err != nil {
 		return err
 	}
-	entry := &dataCarrierLeaseRouteEntry{route: validated, host: normalizeLeaseCarrierHost(validated.Hostname), done: make(chan struct{})}
+	entry := &runtimeRouteEntry{route: validated, host: normalizeRuntimeHost(validated.Hostname), done: make(chan struct{})}
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
-		return ErrDataCarrierLeaseRegistryClosed
+		return ErrRuntimeRouteRegistryClosed
 	}
 	old := r.byRoute[validated.RouteID]
 	for _, standby := range r.standby[validated.RouteID] {
 		// A standby's carrier re-reads its held admission, whose hold sets its own expiry.
 		previous := standby.route
 		previous.ExpiresAt = validated.ExpiresAt
-		if old != nil && sameDataCarrierLeaseRoute(previous, validated) {
+		if old != nil && sameRuntimeRoute(previous, validated) {
 			standby.route.ExpiresAt = validated.ExpiresAt
 			r.mu.Unlock()
 			return nil
@@ -150,19 +150,19 @@ func (r *DataCarrierLeaseRegistry) Attach(route DataCarrierLeaseRoute) error {
 		// and active streams; renewal is not an attachment replacement.
 		previous := old.route
 		previous.ExpiresAt = validated.ExpiresAt
-		if sameDataCarrierLeaseRoute(previous, validated) {
+		if sameRuntimeRoute(previous, validated) {
 			old.route.ExpiresAt = validated.ExpiresAt
 			r.mu.Unlock()
 			return nil
 		}
-		if !newerDataCarrierLeaseRoute(old.route, validated) && !redialedDataCarrierLeaseRoute(old.route, validated) {
+		if !newerRuntimeRoute(old.route, validated) && !redialedRuntimeRoute(old.route, validated) {
 			r.mu.Unlock()
-			return ErrDataCarrierLeaseRegistryStale
+			return ErrRuntimeRouteRegistryStale
 		}
 	}
 	if occupied := r.byHost[entry.host]; occupied != nil && occupied.route.RouteID != validated.RouteID {
 		r.mu.Unlock()
-		return ErrDataCarrierLeaseRegistryConflict
+		return ErrRuntimeRouteRegistryConflict
 	}
 	if old != nil {
 		r.retireLocked(old, validated)
@@ -178,17 +178,17 @@ func (r *DataCarrierLeaseRegistry) Attach(route DataCarrierLeaseRoute) error {
 // AttachAdmission converts one fully validated server admission into a ready
 // route. The authenticated Server identity is authoritative; a caller cannot
 // attach a route by supplying a different Identity value.
-func (r *DataCarrierLeaseRegistry) AttachAdmission(admission datacarrier.ExpectedAdmission, server *datacarrier.Server) error {
+func (r *RuntimeRouteRegistry) AttachAdmission(admission datacarrier.ExpectedAdmission, server *datacarrier.Server) error {
 	if r == nil || server == nil {
-		return ErrDataCarrierLeaseRegistryInvalid
+		return ErrRuntimeRouteRegistryInvalid
 	}
 	if err := admission.Validate(time.Now().UTC(), admission.EdgeNodeID); err != nil {
-		return ErrDataCarrierLeaseRegistryInvalid
+		return ErrRuntimeRouteRegistryInvalid
 	}
 	if server.Identity() != admission.Identity {
-		return ErrDataCarrierLeaseRegistryStale
+		return ErrRuntimeRouteRegistryStale
 	}
-	return r.Attach(DataCarrierLeaseRoute{
+	return r.Attach(RuntimeRoute{
 		RouteID: admission.RouteID, Hostname: admission.Hostname, Kind: admission.RouteKind,
 		Revision: admission.RouteRevision, Identity: admission.Identity, Server: server,
 		EdgeNodeID:                           admission.EdgeNodeID,
@@ -202,30 +202,30 @@ func (r *DataCarrierLeaseRegistry) AttachAdmission(admission datacarrier.Expecte
 	})
 }
 
-func (r *DataCarrierLeaseRegistry) validateRoute(route DataCarrierLeaseRoute) (DataCarrierLeaseRoute, error) {
+func (r *RuntimeRouteRegistry) validateRoute(route RuntimeRoute) (RuntimeRoute, error) {
 	if route.Server == nil || connectorprotocol.ValidateIdentifier(route.RouteID) != nil || route.Revision == 0 || route.Kind != runtimewire.RouteKind || route.AttachmentGeneration == 0 {
-		return DataCarrierLeaseRoute{}, ErrDataCarrierLeaseRegistryInvalid
+		return RuntimeRoute{}, ErrRuntimeRouteRegistryInvalid
 	}
 	if connectorprotocol.ValidateOpaqueEpoch(route.EdgeProcessEpoch) != nil || route.EdgeProcessEpoch != r.processEpoch {
-		return DataCarrierLeaseRoute{}, ErrDataCarrierLeaseRegistryInvalid
+		return RuntimeRoute{}, ErrRuntimeRouteRegistryInvalid
 	}
-	host := normalizeLeaseCarrierHost(route.Hostname)
-	if !validLeaseCarrierHost(host) || r.baseDomain != "" && !leaseHostInBaseDomain(host, r.baseDomain) {
-		return DataCarrierLeaseRoute{}, ErrDataCarrierLeaseRegistryInvalid
+	host := normalizeRuntimeHost(route.Hostname)
+	if !validRuntimeHost(host) || r.baseDomain != "" && !runtimeHostInBaseDomain(host, r.baseDomain) {
+		return RuntimeRoute{}, ErrRuntimeRouteRegistryInvalid
 	}
 	identity := route.Server.Identity()
 	if err := identity.Validate(); err != nil {
-		return DataCarrierLeaseRoute{}, ErrDataCarrierLeaseRegistryInvalid
+		return RuntimeRoute{}, ErrRuntimeRouteRegistryInvalid
 	}
 	if route.Identity != (datacarrier.Identity{}) && route.Identity != identity {
-		return DataCarrierLeaseRoute{}, ErrDataCarrierLeaseRegistryInvalid
+		return RuntimeRoute{}, ErrRuntimeRouteRegistryInvalid
 	}
 	route.Hostname = host
 	route.Identity = identity
 	return route, nil
 }
 
-func (r *DataCarrierLeaseRegistry) watchEntry(entry *dataCarrierLeaseRouteEntry) {
+func (r *RuntimeRouteRegistry) watchEntry(entry *runtimeRouteEntry) {
 	defer safego.Report()
 	if entry == nil || entry.route.Server == nil {
 		return
@@ -237,10 +237,10 @@ func (r *DataCarrierLeaseRegistry) watchEntry(entry *dataCarrierLeaseRouteEntry)
 	}
 }
 
-func (r *DataCarrierLeaseRegistry) detachEntry(entry *dataCarrierLeaseRouteEntry) {
+func (r *RuntimeRouteRegistry) detachEntry(entry *runtimeRouteEntry) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.removeStandbyLocked(entry.route.RouteID, func(standby *dataCarrierLeaseRouteEntry) bool { return standby == entry })
+	r.removeStandbyLocked(entry.route.RouteID, func(standby *runtimeRouteEntry) bool { return standby == entry })
 	if current := r.byRoute[entry.route.RouteID]; current == entry {
 		delete(r.byRoute, entry.route.RouteID)
 		delete(r.byHost, entry.host)
@@ -254,9 +254,9 @@ func (r *DataCarrierLeaseRegistry) detachEntry(entry *dataCarrierLeaseRouteEntry
 
 // Detach removes a route only when its exact identity and revision are still
 // current. It is idempotent for an already-replaced or absent route.
-func (r *DataCarrierLeaseRegistry) Detach(routeID string, identity datacarrier.Identity, revision uint64) error {
+func (r *RuntimeRouteRegistry) Detach(routeID string, identity datacarrier.Identity, revision uint64) error {
 	if r == nil || connectorprotocol.ValidateIdentifier(routeID) != nil || revision == 0 {
-		return ErrDataCarrierLeaseRegistryInvalid
+		return ErrRuntimeRouteRegistryInvalid
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -267,12 +267,12 @@ func (r *DataCarrierLeaseRegistry) Detach(routeID string, identity datacarrier.I
 	// standby alone left the live carrier serving a withdrawn route.
 	entry := r.byRoute[routeID]
 	if entry == nil || entry.route.Revision != revision || entry.route.Identity != identity {
-		if r.removeStandbyLocked(routeID, func(standby *dataCarrierLeaseRouteEntry) bool {
+		if r.removeStandbyLocked(routeID, func(standby *runtimeRouteEntry) bool {
 			return standby.route.Revision == revision && standby.route.Identity == identity
 		}) || entry == nil {
 			return nil
 		}
-		return ErrDataCarrierLeaseRegistryStale
+		return ErrRuntimeRouteRegistryStale
 	}
 	r.dropStandbyLocked(routeID)
 	delete(r.byRoute, routeID)
@@ -284,24 +284,24 @@ func (r *DataCarrierLeaseRegistry) Detach(routeID string, identity datacarrier.I
 // DetachAdmission removes the exact server admission that server (the releasing carrier connection) attached. A
 // stale callback from a released or replaced attachment cannot remove the current route, even if it reuses the same
 // route ID; after a redial both connections hold the same admission, so the connection tells them apart.
-func (r *DataCarrierLeaseRegistry) DetachAdmission(admission datacarrier.ExpectedAdmission, server *datacarrier.Server) error {
+func (r *RuntimeRouteRegistry) DetachAdmission(admission datacarrier.ExpectedAdmission, server *datacarrier.Server) error {
 	if r == nil || server == nil || connectorprotocol.ValidateIdentifier(admission.RouteID) != nil || admission.AttachmentGeneration == 0 {
-		return ErrDataCarrierLeaseRegistryInvalid
+		return ErrRuntimeRouteRegistryInvalid
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
 		return nil
 	}
-	matches := func(route DataCarrierLeaseRoute) bool {
+	matches := func(route RuntimeRoute) bool {
 		return route.Server == server && route.AttachmentGeneration == admission.AttachmentGeneration && route.Identity == admission.Identity && route.Revision == admission.RouteRevision && route.EdgeProcessEpoch == admission.EdgeProcessEpoch
 	}
 	entry := r.byRoute[admission.RouteID]
 	if entry == nil || !matches(entry.route) {
-		if r.removeStandbyLocked(admission.RouteID, func(standby *dataCarrierLeaseRouteEntry) bool { return matches(standby.route) }) || entry == nil {
+		if r.removeStandbyLocked(admission.RouteID, func(standby *runtimeRouteEntry) bool { return matches(standby.route) }) || entry == nil {
 			return nil
 		}
-		return ErrDataCarrierLeaseRegistryStale
+		return ErrRuntimeRouteRegistryStale
 	}
 	r.dropStandbyLocked(admission.RouteID)
 	delete(r.byRoute, admission.RouteID)
@@ -313,16 +313,16 @@ func (r *DataCarrierLeaseRegistry) DetachAdmission(admission datacarrier.Expecte
 	return nil
 }
 
-func (r *DataCarrierLeaseRegistry) acquire(host string) (DataCarrierLeaseRoute, <-chan struct{}, bool) {
+func (r *RuntimeRouteRegistry) acquire(host string) (RuntimeRoute, <-chan struct{}, bool) {
 	if r == nil {
-		return DataCarrierLeaseRoute{}, nil, false
+		return RuntimeRoute{}, nil, false
 	}
-	normalized := normalizeLeaseCarrierHost(host)
+	normalized := normalizeRuntimeHost(host)
 	r.mu.RLock()
 	entry, ok := r.byHost[normalized]
 	if !ok {
 		r.mu.RUnlock()
-		return DataCarrierLeaseRoute{}, nil, false
+		return RuntimeRoute{}, nil, false
 	}
 	value, done := entry.route, entry.done
 	value.Hostname = normalized
@@ -332,7 +332,7 @@ func (r *DataCarrierLeaseRegistry) acquire(host string) (DataCarrierLeaseRoute, 
 
 // HeldHosts lists the hostnames whose carrier is attached here and still live: what this node serves, which a node
 // mesh announces to its peers (a visitor who reaches another node is forwarded here).
-func (r *DataCarrierLeaseRegistry) HeldHosts() []string {
+func (r *RuntimeRouteRegistry) HeldHosts() []string {
 	if r == nil {
 		return nil
 	}
@@ -340,7 +340,7 @@ func (r *DataCarrierLeaseRegistry) HeldHosts() []string {
 	defer r.mu.RUnlock()
 	hosts := make([]string, 0, len(r.byHost))
 	for host, entry := range r.byHost {
-		if heldLeaseEntry(entry) {
+		if heldRuntimeEntry(entry) {
 			hosts = append(hosts, host)
 		}
 	}
@@ -348,12 +348,12 @@ func (r *DataCarrierLeaseRegistry) HeldHosts() []string {
 }
 
 // Moved reports whether host's carrier here only finishes what it serves: its machine moved to other edges.
-func (r *DataCarrierLeaseRegistry) Moved(host string) bool {
+func (r *RuntimeRouteRegistry) Moved(host string) bool {
 	route, ok := r.Lookup(host)
 	return ok && route.Server.Moved()
 }
 
-func heldLeaseEntry(entry *dataCarrierLeaseRouteEntry) bool {
+func heldRuntimeEntry(entry *runtimeRouteEntry) bool {
 	route := entry.route
 	if route.Server == nil || route.Server.Moved() {
 		return false
@@ -366,16 +366,16 @@ func heldLeaseEntry(entry *dataCarrierLeaseRouteEntry) bool {
 	}
 }
 
-func (r *DataCarrierLeaseRegistry) Lookup(host string) (DataCarrierLeaseRoute, bool) {
+func (r *RuntimeRouteRegistry) Lookup(host string) (RuntimeRoute, bool) {
 	if r == nil {
-		return DataCarrierLeaseRoute{}, false
+		return RuntimeRoute{}, false
 	}
-	normalized := normalizeLeaseCarrierHost(host)
+	normalized := normalizeRuntimeHost(host)
 	r.mu.RLock()
 	entry, ok := r.byHost[normalized]
 	if !ok {
 		r.mu.RUnlock()
-		return DataCarrierLeaseRoute{}, false
+		return RuntimeRoute{}, false
 	}
 	route := entry.route
 	route.Hostname = normalized
@@ -387,7 +387,7 @@ func (r *DataCarrierLeaseRegistry) Lookup(host string) (DataCarrierLeaseRoute, b
 // ready only while its exact authenticated carrier is still registered.
 // Pending admissions are deliberately invisible, so public traffic cannot
 // race ahead of the carrier handshake and route attachment.
-func (r *DataCarrierLeaseRegistry) RouteState(host string) (string, string, string, bool) {
+func (r *RuntimeRouteRegistry) RouteState(host string) (string, string, string, bool) {
 	route, ok := r.Lookup(host)
 	if !ok || route.Server == nil {
 		return "", "", "", false
@@ -400,22 +400,22 @@ func (r *DataCarrierLeaseRegistry) RouteState(host string) (string, string, stri
 	}
 }
 
-func (r *DataCarrierLeaseRegistry) Route(routeID string) (DataCarrierLeaseRoute, bool) {
+func (r *RuntimeRouteRegistry) Route(routeID string) (RuntimeRoute, bool) {
 	if r == nil || connectorprotocol.ValidateIdentifier(routeID) != nil {
-		return DataCarrierLeaseRoute{}, false
+		return RuntimeRoute{}, false
 	}
 	r.mu.RLock()
 	entry, ok := r.byRoute[routeID]
 	if !ok {
 		r.mu.RUnlock()
-		return DataCarrierLeaseRoute{}, false
+		return RuntimeRoute{}, false
 	}
 	route := entry.route
 	r.mu.RUnlock()
 	return route, true
 }
 
-func (r *DataCarrierLeaseRegistry) Len() int {
+func (r *RuntimeRouteRegistry) Len() int {
 	if r == nil {
 		return 0
 	}
@@ -427,12 +427,12 @@ func (r *DataCarrierLeaseRegistry) Len() int {
 // Snapshot returns a deterministic copy of current routes for reconciliation
 // and shutdown. Server pointers are handles owned by the datacarrier service;
 // this registry never closes them as part of a route removal.
-func (r *DataCarrierLeaseRegistry) Snapshot() []DataCarrierLeaseRoute {
+func (r *RuntimeRouteRegistry) Snapshot() []RuntimeRoute {
 	if r == nil {
 		return nil
 	}
 	r.mu.RLock()
-	result := make([]DataCarrierLeaseRoute, 0, len(r.byRoute))
+	result := make([]RuntimeRoute, 0, len(r.byRoute))
 	for _, entry := range r.byRoute {
 		result = append(result, entry.route)
 	}
@@ -443,7 +443,7 @@ func (r *DataCarrierLeaseRegistry) Snapshot() []DataCarrierLeaseRoute {
 	return result
 }
 
-func (r *DataCarrierLeaseRegistry) Done() <-chan struct{} {
+func (r *RuntimeRouteRegistry) Done() <-chan struct{} {
 	if r == nil {
 		closed := make(chan struct{})
 		close(closed)
@@ -452,7 +452,7 @@ func (r *DataCarrierLeaseRegistry) Done() <-chan struct{} {
 	return r.done
 }
 
-func (r *DataCarrierLeaseRegistry) Close() error {
+func (r *RuntimeRouteRegistry) Close() error {
 	if r == nil {
 		return nil
 	}
@@ -467,24 +467,24 @@ func (r *DataCarrierLeaseRegistry) Close() error {
 				entry.close()
 			}
 		}
-		r.standby = make(map[string][]*dataCarrierLeaseRouteEntry)
-		r.byRoute = make(map[string]*dataCarrierLeaseRouteEntry)
-		r.byHost = make(map[string]*dataCarrierLeaseRouteEntry)
+		r.standby = make(map[string][]*runtimeRouteEntry)
+		r.byRoute = make(map[string]*runtimeRouteEntry)
+		r.byHost = make(map[string]*runtimeRouteEntry)
 		r.mu.Unlock()
 		close(r.done)
 	})
 	return nil
 }
 
-func sameDataCarrierLeaseRoute(left, right DataCarrierLeaseRoute) bool {
+func sameRuntimeRoute(left, right RuntimeRoute) bool {
 	return left.RouteID == right.RouteID && left.Hostname == right.Hostname && left.Kind == right.Kind && left.Revision == right.Revision && left.Identity == right.Identity && left.Server == right.Server && left.EdgeNodeID == right.EdgeNodeID && left.EdgeProcessEpoch == right.EdgeProcessEpoch && left.AttachmentGeneration == right.AttachmentGeneration && left.ConfigContentHash == right.ConfigContentHash && left.Endpoint == right.Endpoint && left.ExpiresAt.Equal(right.ExpiresAt) && left.MachineIdentityPublicKey == right.MachineIdentityPublicKey && left.MachineIdentityThumbprint == right.MachineIdentityThumbprint
 }
 
-// redialedDataCarrierLeaseRoute is the same registration (route, session, generations) arriving on another
+// redialedRuntimeRoute is the same registration (route, session, generations) arriving on another
 // live connection of the same host session: a redial during an edge handover. It is not stale; the newer
 // connection replaces the older one, which stays as a standby while its streams finish (retireLocked).
 // Refusing it logged a route attach refusal for a route that kept serving (2026-11-12, gate .8).
-func redialedDataCarrierLeaseRoute(old, next DataCarrierLeaseRoute) bool {
+func redialedRuntimeRoute(old, next RuntimeRoute) bool {
 	if next.Server == nil || next.Server == old.Server {
 		return false
 	}
@@ -494,10 +494,10 @@ func redialedDataCarrierLeaseRoute(old, next DataCarrierLeaseRoute) bool {
 	default:
 	}
 	next.Server, next.ExpiresAt = old.Server, old.ExpiresAt
-	return sameDataCarrierLeaseRoute(old, next)
+	return sameRuntimeRoute(old, next)
 }
 
-func newerDataCarrierLeaseRoute(old, next DataCarrierLeaseRoute) bool {
+func newerRuntimeRoute(old, next RuntimeRoute) bool {
 	if next.RouteID != old.RouteID || next.Hostname != old.Hostname || next.Kind != old.Kind ||
 		next.Identity.AccountID != old.Identity.AccountID || next.Identity.HostID != old.Identity.HostID ||
 		next.Identity.TunnelID != old.Identity.TunnelID || next.Identity.ConnectorID != old.Identity.ConnectorID || next.EdgeNodeID != old.EdgeNodeID {
@@ -517,7 +517,7 @@ func newerDataCarrierLeaseRoute(old, next DataCarrierLeaseRoute) bool {
 	return next.AttachmentGeneration > old.AttachmentGeneration || next.Identity.ProcessGeneration > old.Identity.ProcessGeneration || next.Identity.Generation > old.Identity.Generation || next.Revision > old.Revision
 }
 
-func normalizeLeaseCarrierHost(value string) string {
+func normalizeRuntimeHost(value string) string {
 	host := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(value), "."))
 	if parsed, _, err := net.SplitHostPort(host); err == nil {
 		host = parsed
@@ -525,11 +525,11 @@ func normalizeLeaseCarrierHost(value string) string {
 	return strings.TrimSuffix(host, ".")
 }
 
-func validLeaseCarrierDomain(value string) bool {
-	return validLeaseCarrierHost(value)
+func validRuntimeDomain(value string) bool {
+	return validRuntimeHost(value)
 }
 
-func validLeaseCarrierHost(value string) bool {
+func validRuntimeHost(value string) bool {
 	if value == "" || len(value) > 253 || strings.ContainsAny(value, "/:@[] 	\r\n") || net.ParseIP(value) != nil {
 		return false
 	}
@@ -547,47 +547,47 @@ func validLeaseCarrierHost(value string) bool {
 	return true
 }
 
-func leaseHostInBaseDomain(host, base string) bool {
+func runtimeHostInBaseDomain(host, base string) bool {
 	suffix := "." + base
 	prefix, ok := strings.CutSuffix(host, suffix)
 	return ok && prefix != "" && !strings.Contains(prefix, ".")
 }
 
-// DataCarrierLeaseTransport speaks HTTP directly over an authenticated
+// RuntimeRouteTransport speaks HTTP directly over an authenticated
 // edge Server. It is a streaming RoundTripper: request and response bodies
 // stay on the carrier stream and cancellation closes the stream immediately.
-type DataCarrierLeaseTransport struct {
-	registry      *DataCarrierLeaseRegistry
+type RuntimeRouteTransport struct {
+	registry      *RuntimeRouteRegistry
 	openWait      time.Duration
 	firstByteWait time.Duration
 }
 
-type DataCarrierLeaseTransportConfig struct {
-	Registry          *DataCarrierLeaseRegistry
+type RuntimeRouteTransportConfig struct {
+	Registry          *RuntimeRouteRegistry
 	StreamOpenTimeout time.Duration
 	// ResponseHeaderTimeout bounds the app's time to first byte; zero is originFirstByteTimeout.
 	ResponseHeaderTimeout time.Duration
 }
 
-func NewDataCarrierLeaseTransport(config DataCarrierLeaseTransportConfig) (*DataCarrierLeaseTransport, error) {
+func NewRuntimeRouteTransport(config RuntimeRouteTransportConfig) (*RuntimeRouteTransport, error) {
 	if config.Registry == nil {
-		return nil, ErrDataCarrierLeaseRegistryInvalid
+		return nil, ErrRuntimeRouteRegistryInvalid
 	}
 	if config.StreamOpenTimeout == 0 {
-		config.StreamOpenTimeout = dataCarrierLeaseDefaultOpenTimeout
+		config.StreamOpenTimeout = runtimeRouteDefaultOpenTimeout
 	}
 	if config.ResponseHeaderTimeout == 0 {
 		config.ResponseHeaderTimeout = originFirstByteTimeout
 	}
 	if config.StreamOpenTimeout <= 0 || config.StreamOpenTimeout > time.Minute || config.ResponseHeaderTimeout < 0 {
-		return nil, ErrDataCarrierLeaseRegistryInvalid
+		return nil, ErrRuntimeRouteRegistryInvalid
 	}
-	return &DataCarrierLeaseTransport{registry: config.Registry, openWait: config.StreamOpenTimeout, firstByteWait: config.ResponseHeaderTimeout}, nil
+	return &RuntimeRouteTransport{registry: config.Registry, openWait: config.StreamOpenTimeout, firstByteWait: config.ResponseHeaderTimeout}, nil
 }
 
-func (t *DataCarrierLeaseTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+func (t *RuntimeRouteTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	if t == nil || t.registry == nil || request == nil || request.URL == nil {
-		return nil, ErrDataCarrierLeaseTransport
+		return nil, ErrRuntimeRouteTransport
 	}
 	if err := request.Context().Err(); err != nil {
 		return nil, err
@@ -597,7 +597,7 @@ func (t *DataCarrierLeaseTransport) RoundTrip(request *http.Request) (*http.Resp
 		host = request.URL.Host
 	}
 	candidates := t.registry.candidates(host)
-	if len(candidates) == 0 && t.registry.lost.recent(normalizeLeaseCarrierHost(host)) {
+	if len(candidates) == 0 && t.registry.lost.recent(normalizeRuntimeHost(host)) {
 		// The route's carrier just ended; hold for the machine's re-attach instead of an instant 503.
 		awaitCarrier(request.Context(), carrierReattachWait, func() bool {
 			candidates = t.registry.candidates(host)
@@ -605,7 +605,7 @@ func (t *DataCarrierLeaseTransport) RoundTrip(request *http.Request) (*http.Resp
 		})
 	}
 	if len(candidates) == 0 {
-		return nil, fmt.Errorf("%w: route is not ready", ErrDataCarrierLeaseRegistryUnavailable)
+		return nil, fmt.Errorf("%w: route is not ready", ErrRuntimeRouteRegistryUnavailable)
 	}
 	return t.roundTripCandidates(request, host, candidates)
 }
@@ -614,7 +614,7 @@ func (t *DataCarrierLeaseTransport) RoundTrip(request *http.Request) (*http.Resp
 // may have reached the host; last lets it use a carrier whose host is draining.
 // A runtime stream (the console's browser terminal) is carried as it is: it is neither counted against the edge allowance nor
 // slowed down. Terminal traffic is tiny and a slowed terminal is a broken product.
-func (t *DataCarrierLeaseTransport) roundTripRoute(request *http.Request, host string, route DataCarrierLeaseRoute, revoked <-chan struct{}, last bool) (_ *http.Response, sent bool, _ error) {
+func (t *RuntimeRouteTransport) roundTripRoute(request *http.Request, host string, route RuntimeRoute, revoked <-chan struct{}, last bool) (_ *http.Response, sent bool, _ error) {
 	lease, err := runtimeadmission.Admit(request.Context(), time.Time{}, revoked)
 	if err != nil {
 		return nil, false, err
@@ -636,30 +636,30 @@ func (t *DataCarrierLeaseTransport) roundTripRoute(request *http.Request, host s
 		Generation:        route.Identity.Generation,
 		RouteID:           route.RouteID,
 		RequestID:         requestIDFor(request),
-		Kind:              leaseStreamKind(request),
+		Kind:              runtimeStreamKind(request),
 		SupportReference:  requestSupportReference(request),
 	})
 	if err != nil {
 		lease.Close()
 		if t.routeReplaced(request, host, route) {
-			return nil, false, errors.Join(ErrDataCarrierLeaseTransport, errLeaseRouteReplaced, err)
+			return nil, false, errors.Join(ErrRuntimeRouteTransport, errRuntimeRouteReplaced, err)
 		}
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return nil, false, err
 		}
-		return nil, false, errors.Join(ErrDataCarrierLeaseTransport, err)
+		return nil, false, errors.Join(ErrRuntimeRouteTransport, err)
 	}
 	response, err := exchangeOnCarrier(request, stream, lease.Context(), lease.Close, route.Hostname, t.firstByteWait)
 	if err != nil {
 		if t.routeReplaced(request, host, route) {
-			err = errors.Join(errLeaseRouteReplaced, err)
+			err = errors.Join(errRuntimeRouteReplaced, err)
 		}
-		return nil, true, errors.Join(ErrDataCarrierLeaseTransport, err)
+		return nil, true, errors.Join(ErrRuntimeRouteTransport, err)
 	}
 	return response, true, nil
 }
 
-func leaseStreamKind(request *http.Request) string {
+func runtimeStreamKind(request *http.Request) string {
 	if request != nil && strings.EqualFold(strings.TrimSpace(request.Header.Get("Upgrade")), "websocket") {
 		return "websocket"
 	}
@@ -669,7 +669,7 @@ func leaseStreamKind(request *http.Request) string {
 	return "https"
 }
 
-type dataCarrierLeaseResponseBody struct {
+type runtimeRouteResponseBody struct {
 	body             io.ReadCloser
 	stream           io.Closer
 	stopCancel       func() bool
@@ -680,7 +680,7 @@ type dataCarrierLeaseResponseBody struct {
 	err              error
 }
 
-func (b *dataCarrierLeaseResponseBody) Read(payload []byte) (int, error) {
+func (b *runtimeRouteResponseBody) Read(payload []byte) (int, error) {
 	if b == nil || b.body == nil {
 		return 0, io.EOF
 	}
@@ -696,12 +696,12 @@ func (b *dataCarrierLeaseResponseBody) Read(payload []byte) (int, error) {
 	return n, err
 }
 
-func (b *dataCarrierLeaseResponseBody) Close() error {
+func (b *runtimeRouteResponseBody) Close() error {
 	if b == nil {
 		return nil
 	}
 	b.once.Do(func() {
-		stopLeaseStreamLifetime(b.lifetimeCancel)
+		stopStreamLifetime(b.lifetimeCancel)
 		if b.stopCancel != nil {
 			b.stopCancel()
 		}
@@ -738,7 +738,7 @@ func expectedPrivateStreamClose(err error) bool {
 	}, true)
 }
 
-func stopLeaseStreamLifetime(cancel context.CancelFunc) {
+func stopStreamLifetime(cancel context.CancelFunc) {
 	if cancel != nil {
 		cancel()
 	}
@@ -752,7 +752,7 @@ func joinPrivateStreamError(existing, err error) error {
 }
 
 // routeReplaced distinguishes local carrier withdrawal from caller cancellation.
-func (t *DataCarrierLeaseTransport) routeReplaced(request *http.Request, host string, route DataCarrierLeaseRoute) bool {
+func (t *RuntimeRouteTransport) routeReplaced(request *http.Request, host string, route RuntimeRoute) bool {
 	current, _, ready := t.registry.acquire(host)
 	return request.Context().Err() == nil && ready && current.RouteID == route.RouteID &&
 		(current.Server != route.Server || current.Revision != route.Revision)

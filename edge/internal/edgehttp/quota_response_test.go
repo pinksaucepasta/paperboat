@@ -27,7 +27,7 @@ type cancelingTransport struct{ end func() }
 
 func (c cancelingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	c.end()
-	return nil, errors.Join(ErrDataCarrierLeaseTransport, errors.New("stream reset"), r.Context().Err())
+	return nil, errors.Join(ErrRuntimeRouteTransport, errors.New("stream reset"), r.Context().Err())
 }
 
 // Edge .32 roll on the test host, 2026-11-17 00:03:55Z: the server's terminal snapshot gave up on its /v1/runtime request

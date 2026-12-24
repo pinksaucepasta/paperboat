@@ -50,8 +50,7 @@ func TestPrivateAccessGrantClientUsesOnlyEdgeAuthAndSignedGrant(t *testing.T) {
 		decision := PrivateAccessGrantDecision{
 			Schema: connectorprotocol.PrivateAccessSchema, Kind: "private_access_authorization", DecisionID: "decision_1", Allowed: true, Reason: "allowed",
 			ExpiresAt: now.Add(30 * time.Second), RequestID: input.RequestID, CorrelationID: input.CorrelationID,
-			ResourceKind: input.ResourceKind, ResourceID: input.ResourceID, RouteID: input.RouteID, OperationID: input.OperationID,
-			ConnectorID: input.ConnectorID, CarrierSessionID: input.CarrierSessionID, RouteGeneration: input.RouteGeneration,
+			ResourceKind: input.ResourceKind, ResourceID: input.ResourceID, RouteID: input.RouteID, ConnectorID: input.ConnectorID, CarrierSessionID: input.CarrierSessionID, RouteGeneration: input.RouteGeneration,
 			SessionGeneration: input.SessionGeneration, ProcessGeneration: input.ProcessGeneration, ConfigGeneration: input.ConfigGeneration,
 			AssignmentGeneration: input.AssignmentGeneration, Protocol: input.Protocol,
 		}

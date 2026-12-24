@@ -141,7 +141,7 @@ func TestPrivateDurableRouteAcceptsOnlyInternalCarrierToken(t *testing.T) {
 	const token = "private-access-token-0123456789abcdef"
 	connections := NewPrivateAccessConnectionRegistry()
 	expires := time.Now().Add(time.Minute)
-	accessRequest := connectorprotocol.PrivateAccessRequest{AccountID: "account_1", ResourceKind: "tunnel", ResourceID: "tunnel_1", RouteID: "route_private_01", ConnectorID: "connector_1", Audience: "paperboat-tunnel-http", MachineID: "machine_1", SessionID: "installation_4", InstallationGeneration: 4, ExpiresAt: expires, Nonce: "nonce_1", OperationID: "operation_1", CarrierSessionID: "session_1", RouteGeneration: 1, ProcessGeneration: 2, ConfigGeneration: 3, SessionGeneration: 4, AssignmentGeneration: 5, EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_1", Protocol: "http", Method: http.MethodConnect, Host: "tunnel.example.test", Path: "/", IdempotencyKey: "access_1", RequestID: "request_1", CorrelationID: "correlation_1"}
+	accessRequest := connectorprotocol.PrivateAccessRequest{AccountID: "account_1", ResourceKind: "tunnel", ResourceID: "tunnel_1", RouteID: "route_private_01", ConnectorID: "connector_1", Audience: "paperboat-tunnel-http", MachineID: "machine_1", SessionID: "installation_4", InstallationGeneration: 4, ExpiresAt: expires, Nonce: "nonce_1", CarrierSessionID: "session_1", RouteGeneration: 1, ProcessGeneration: 2, ConfigGeneration: 3, SessionGeneration: 4, AssignmentGeneration: 5, EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_1", Protocol: "http", Method: http.MethodConnect, Host: "tunnel.example.test", Path: "/", IdempotencyKey: "access_1", RequestID: "request_1", CorrelationID: "correlation_1"}
 	_, err := connections.Register("127.0.0.1:41001", accessRequest, expires)
 	if err != nil {
 		t.Fatal(err)
@@ -319,10 +319,10 @@ func TestLeaseTransportDoesNotRetryASlowApp(t *testing.T) {
 	calls := 0
 	transport := retryLeaseTransport{next: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		calls++
-		return nil, errors.Join(ErrDataCarrierLeaseTransport, io.EOF, &dataCarrierLeaseResponseHeaderTimeoutError{timeout: time.Second})
+		return nil, errors.Join(ErrRuntimeRouteTransport, io.EOF, &runtimeRouteResponseHeaderTimeoutError{timeout: time.Second})
 	})}
 	request := httptest.NewRequest(http.MethodGet, "http://app.tunnels.example.test/resource", nil)
-	if _, err := transport.RoundTrip(request); !errors.Is(err, ErrDataCarrierLeaseResponseHeaderTimeout) || calls != 1 {
+	if _, err := transport.RoundTrip(request); !errors.Is(err, ErrRuntimeRouteResponseHeaderTimeout) || calls != 1 {
 		t.Fatalf("err=%v calls=%d", err, calls)
 	}
 }
@@ -1307,13 +1307,13 @@ func TestAdmittedLeaseWithoutItsCarrierIsReconnectingNotNotFound(t *testing.T) {
 // The production wiring has a route matcher: a temporary tunnel whose carrier is gone fails the route lookup itself, so the
 // admitted answer has to come from there too, not only from the readiness check after a successful lookup.
 func TestAdmittedLeaseWithNoRouteMatchIsReconnectingNotNotFound(t *testing.T) {
-	registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
 	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewLeaseCarrierRouteMatcher(registry),
+		MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewRuntimeRouteMatcher(registry),
 		LeaseAdmitted: func(host string) bool { return host == "app.tunnels.example.test" },
 	}, http.NotFoundHandler())
 	if err != nil {
@@ -1338,13 +1338,13 @@ func TestAdmittedLeaseWithNoRouteMatchIsReconnectingNotNotFound(t *testing.T) {
 // A temporary tunnel whose owner machine sleeps keeps its lease: with no carrier its URL answers the branded "machine offline"
 // page (503), not a 404 or a 502, and a name that is not listed stays a 404.
 func TestOwnerOfflineLeaseWithNoCarrierAnswersTheOfflinePage(t *testing.T) {
-	registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
 	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewLeaseCarrierRouteMatcher(registry),
+		MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewRuntimeRouteMatcher(registry),
 		LeaseOwnerOffline: func(host string) bool { return host == "app.tunnels.example.test" },
 		BrowserAccess:     &BrowserAccess{Authority: refusingBrowserAuthority{t}},
 	}, http.NotFoundHandler())
@@ -1441,13 +1441,13 @@ func TestAdmittedLeaseWaitsAreBounded(t *testing.T) {
 // A name the server withheld for its own failure answers 503 control_unavailable, before the offline page and
 // sign-in, never the 404 of a name that does not exist; an unlisted name still gets its 404.
 func TestServerWithheldNameAnswersUnavailableNotNotFound(t *testing.T) {
-	registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
 	policy, err := New(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewLeaseCarrierRouteMatcher(registry),
+		MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewRuntimeRouteMatcher(registry),
 		ServerWithheld:    func(host string) bool { return host == "app.tunnels.example.test" },
 		LeaseOwnerOffline: func(host string) bool { return host == "app.tunnels.example.test" },
 		BrowserAccess:     &BrowserAccess{Authority: refusingBrowserAuthority{t}},

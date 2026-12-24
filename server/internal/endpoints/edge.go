@@ -81,15 +81,39 @@ SELECT EXISTS(SELECT 1 FROM assignment),EXISTS(SELECT 1 FROM assignment WHERE wa
 	return current, stored, err
 }
 
-// ChangedRoutes names the tunnel routes of one edge process whose assignment changed after since, at most limit+1 of them.
-// A deleted route is not named: the edge drops it at its next full read.
+const (
+	// ChangeOverlap re-reads changes committed by transactions still open at the previous answer: a row's changed_at is
+	// taken when it is written, not when it commits.
+	ChangeOverlap = 10 * time.Second
+	// changeWindow: an older cursor is answered with everything.
+	changeWindow = 10 * time.Minute
+)
+
+// ChangedRoutes is which of an edge's tunnel routes changed since the cursor of an earlier answer, reading overlap further
+// back, and the cursor for next time. everything means a new or old cursor, or more changes than limit.
 func ChangedRoutes(ctx context.Context, q interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-}, nodeID, epoch string, since time.Time, limit int) ([]string, error) {
-	rows, err := q.Query(ctx, `SELECT route_id FROM endpoint_edge_assignments
-WHERE edge_node_id=$1 AND edge_process_epoch=$2 AND changed_at>$3 ORDER BY route_id LIMIT $4`, nodeID, epoch, since, limit+1)
-	if err != nil {
-		return nil, err
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}, nodeID, epoch, since string, overlap time.Duration, limit int) (cursor string, routes []string, everything bool, err error) {
+	var now time.Time
+	if err = q.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+		return "", nil, false, err
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[string])
+	cursor = now.UTC().Format(time.RFC3339Nano)
+	last, parseErr := time.Parse(time.RFC3339Nano, since)
+	if parseErr != nil || now.Sub(last) >= changeWindow {
+		return cursor, nil, true, nil
+	}
+	rows, err := q.Query(ctx, `SELECT route_id FROM endpoint_edge_assignments
+WHERE edge_node_id=$1 AND edge_process_epoch=$2 AND changed_at>$3 ORDER BY route_id LIMIT $4`, nodeID, epoch, last.Add(-overlap), limit+1)
+	if err != nil {
+		return "", nil, false, err
+	}
+	if routes, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+		return "", nil, false, err
+	}
+	if len(routes) > limit {
+		return cursor, nil, true, nil
+	}
+	return cursor, routes, false, nil
 }

@@ -602,19 +602,6 @@
       }
     },
     {
-      "name": "paperboat_server_tunnel_allocations_total",
-      "kind": "counter",
-      "labels": {
-        "outcome": [
-          "canceled",
-          "expired",
-          "failed",
-          "rejected",
-          "success"
-        ]
-      }
-    },
-    {
       "name": "paperboat_server_tunnel_lease_cleanup_total",
       "kind": "counter",
       "labels": {

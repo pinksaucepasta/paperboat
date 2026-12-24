@@ -44,7 +44,7 @@ func TestInspectorEdgeAccessTraversesExactOwnerCarrier(t *testing.T) {
 	if err := registry.AttachReplica(edgeCarrier, "key", "thumb", replicaState(rule, 3, rule.AssignmentID, "region_01", time.Millisecond, 2)); err != nil {
 		t.Fatal(err)
 	}
-	leased, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "epoch_0001"})
+	leased, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "epoch_0001"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestInspectorReachesATemporaryTunnel(t *testing.T) {
 	}
 	identity := admission.Identity
 	edgeCarrier, _ := testEdgeLeaseCarrierPair(t, identity, expected)
-	leased, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{ProcessEpoch: admission.EdgeProcessEpoch})
+	leased, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{ProcessEpoch: admission.EdgeProcessEpoch})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestInspectorReachesATemporaryTunnel(t *testing.T) {
 	}
 	_ = stream.Close()
 	access.Carrier.AssignmentGeneration++
-	if _, err := handler.openInspectorStream(context.Background(), access, "request_inspect"); !errors.Is(err, ErrDataCarrierLeaseRegistryStale) {
+	if _, err := handler.openInspectorStream(context.Background(), access, "request_inspect"); !errors.Is(err, ErrRuntimeRouteRegistryStale) {
 		t.Fatalf("a carrier the server names with another generation: %v", err)
 	}
 }
@@ -155,7 +155,7 @@ func TestInspectorReachesATemporaryTunnel(t *testing.T) {
 func TestInspectorEdgeAccessDeniesBeforeCarrierAndBoundsBody(t *testing.T) {
 	registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})
 	defer registry.Close()
-	leased, _ := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "epoch_0001"})
+	leased, _ := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "epoch_0001"})
 	defer leased.Close()
 	authority := &inspectorAuthorityStub{err: errors.New("denied")}
 	handler := &InspectorEdgeAccess{Authority: authority, Carriers: registry, LeaseCarriers: leased}

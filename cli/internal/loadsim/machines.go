@@ -291,8 +291,8 @@ func (r *runner) build(index int) (*machine, error) {
 	for route := 0; route < f.routes; route++ {
 		global := index*f.routes + route
 		a := m.runtime
-		a.Binding.RouteID = fmt.Sprintf("route_ep_%s%d", f.runID, global)
-		a.Hostname, a.EndpointID, a.AccessMode, a.RouteKind = routeHost(f, global), fmt.Sprintf("endpoint_load_%s%d", f.runID, global), "public", runtimewire.TunnelRouteKind
+		a.Binding.RouteID = fmt.Sprintf("route_tunnel_%s%d", f.runID, global)
+		a.Hostname = routeHost(f, global)
 		m.routes = append(m.routes, a)
 	}
 	carrier := connector.DefaultDataCarrierPoolConfig()
@@ -331,12 +331,12 @@ func (r *runner) ramp() {
 			return
 		}
 		body := struct {
-			Runtime   []runtimewire.Admission `json:"runtime"`
-			Endpoints []runtimewire.Admission `json:"endpoints"`
+			Runtime []runtimewire.Admission `json:"runtime"`
+			Tunnels []runtimewire.Admission `json:"tunnels"`
 		}{}
 		for _, m := range batch {
 			body.Runtime = append(body.Runtime, m.runtime)
-			body.Endpoints = append(body.Endpoints, m.routes...)
+			body.Tunnels = append(body.Tunnels, m.routes...)
 		}
 		if err := r.ctrl.call("POST", "/admin/admit", body, nil); err != nil {
 			for range batch {
@@ -406,7 +406,7 @@ func (r *runner) connect(m *machine) {
 }
 
 // attach does what runtimeattachment.Service.connect does for one carrier: acquire it, put a hub on it and serve the runtime route and
-// every endpoint route the way the agent's origin forwarder does, to the shared origin.
+// every tunnel route the way the agent's origin forwarder does, to the shared origin.
 func (r *runner) attach(ctx context.Context, m *machine) error {
 	session, err := m.source.AcquireRuntimeCarrier(ctx, m.admitted)
 	if err != nil {

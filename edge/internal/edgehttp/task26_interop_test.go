@@ -159,7 +159,7 @@ func TestTask26CrossRepositoryRestrictedBrowserHTTP2(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	mu.Lock()
-	decision = connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_task26", AccountID: identity.AccountID, TunnelID: identity.TunnelID, Lifecycle: "ephemeral", ResourceGeneration: 1, RouteID: "route_browser", RouteGeneration: 1, TargetID: "route_browser", TargetGeneration: 1, HostID: identity.HostID, InstallationGeneration: 1, Audience: "team", ConnectionMethod: "edge", Protocol: "http", Hostname: "app.tunnels.example.test", PathPrefix: "/", OriginScheme: "http", OriginAddress: origins.Address, TLSVerification: "not_applicable", PublicationID: "tunnel_browser", PublicationGeneration: 1}, DecisionID: "decision_browser", PolicyGeneration: 1, EdgeNodeID: "edge_01", EdgeProcessEpoch: "epoch_0001", ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, AssignmentGeneration: 1, PrincipalID: "viewer_browser", GrantID: "grant_browser", GrantGeneration: 1, MembershipGeneration: 1, Action: "view", IssuedAt: now, ExpiresAt: now.Add(10 * time.Second)}
+	decision = connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_task26", AccountID: identity.AccountID, TunnelID: identity.TunnelID, ResourceGeneration: 1, RouteID: "route_browser", RouteGeneration: 1, TargetID: "route_browser", TargetGeneration: 1, HostID: identity.HostID, InstallationGeneration: 1, Audience: "team", ConnectionMethod: "edge", Protocol: "http", Hostname: "app.tunnels.example.test", PathPrefix: "/", OriginScheme: "http", OriginAddress: origins.Address, TLSVerification: "not_applicable", PublicationID: "tunnel_browser", PublicationGeneration: 1}, DecisionID: "decision_browser", PolicyGeneration: 1, EdgeNodeID: "edge_01", EdgeProcessEpoch: "epoch_0001", ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, AssignmentGeneration: 1, PrincipalID: "viewer_browser", GrantID: "grant_browser", GrantGeneration: 1, MembershipGeneration: 1, Action: "view", IssuedAt: now, ExpiresAt: now.Add(10 * time.Second)}
 	mu.Unlock()
 	server, err := service.Accept(ctx)
 	if err != nil {
@@ -167,19 +167,19 @@ func TestTask26CrossRepositoryRestrictedBrowserHTTP2(t *testing.T) {
 	}
 	defer server.Close()
 	waitFile(d.ReadyPath)
-	registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "epoch_0001"})
+	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "epoch_0001"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	if err = registry.Attach(DataCarrierLeaseRoute{RouteID: "route_browser", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, Revision: 1, Server: server, TunnelID: "tunnel_browser", AccessMode: "team", EdgeNodeID: "edge_01", EdgeProcessEpoch: "epoch_0001", ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
+	if err = registry.Attach(RuntimeRoute{RouteID: "route_browser", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, Revision: 1, Server: server, TunnelID: "tunnel_browser", AccessMode: "team", EdgeNodeID: "edge_01", EdgeProcessEpoch: "epoch_0001", ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
 		t.Fatal(err)
 	}
-	transport, err := NewDataCarrierLeaseTransport(DataCarrierLeaseTransportConfig{Registry: registry, StreamOpenTimeout: 2 * time.Second})
+	transport, err := NewRuntimeRouteTransport(RuntimeRouteTransportConfig{Registry: registry, StreamOpenTimeout: 2 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
-	gateway, err := NewGatewayWithTransports(Config{BrowserAccess: &BrowserAccess{Authority: browser}, TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewCompositeRouteMatcher(NewLeaseCarrierRouteMatcher(registry)), RequestID: func() string { return "task26-request" }}, "127.0.0.1:1", transport, nil)
+	gateway, err := NewGatewayWithTransports(Config{BrowserAccess: &BrowserAccess{Authority: browser}, TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewCompositeRouteMatcher(NewRuntimeRouteMatcher(registry)), RequestID: func() string { return "task26-request" }}, "127.0.0.1:1", transport, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -87,7 +87,7 @@ func TestProxyRequestBodyCloseInterruptsActualSlowHTTPUpload(t *testing.T) {
 
 func TestPrivateStreamCloseNeverMasksJoinedOperationalCause(t *testing.T) {
 	var calls atomic.Int32
-	body := &dataCarrierLeaseResponseBody{body: closeOnlyReader{closeErr: errors.Join(io.EOF, syscall.EIO)}, closeRequestBody: func() error { calls.Add(1); return nil }, writeDone: readyWriteResult(errors.Join(io.EOF, context.DeadlineExceeded))}
+	body := &runtimeRouteResponseBody{body: closeOnlyReader{closeErr: errors.Join(io.EOF, syscall.EIO)}, closeRequestBody: func() error { calls.Add(1); return nil }, writeDone: readyWriteResult(errors.Join(io.EOF, context.DeadlineExceeded))}
 	err := body.Close()
 	if !errors.Is(err, syscall.EIO) || !errors.Is(err, context.DeadlineExceeded) || calls.Load() != 1 {
 		t.Fatal("close lost operational sibling")
@@ -115,7 +115,7 @@ func TestLeaseResponseCloseInterruptsIncompleteResponseBody(t *testing.T) {
 	if err := <-sent; err != nil {
 		t.Fatal(err)
 	}
-	body := &dataCarrierLeaseResponseBody{body: response.Body, stream: local}
+	body := &runtimeRouteResponseBody{body: response.Body, stream: local}
 	done := make(chan error, 1)
 	go func() { done <- body.Close() }()
 	select {

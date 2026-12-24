@@ -59,19 +59,19 @@ func exchangeOnCarrier(request *http.Request, stream io.ReadWriteCloser, lifetim
 		writeDone <- writeErr
 	}()
 	stopHeader := context.AfterFunc(headerContext, func() { _ = stream.Close() })
-	responseReader := bufio.NewReader(&boundedLeaseResponseHeaderReader{reader: stream, maximum: dataCarrierLeaseMaxResponseHeader})
+	responseReader := bufio.NewReader(&boundedResponseHeaderReader{reader: stream, maximum: runtimeRouteMaxResponseHeader})
 	response, err := readFinalHTTPResponse(responseReader, out)
 	headerTimedOut := headerWait.finish()
 	stopHeader()
 	cancelHeader()
 	if err != nil {
 		stopCancel()
-		stopLeaseStreamLifetime(cancelLifetime)
+		stopStreamLifetime(cancelLifetime)
 		_ = stream.Close()
 		requestCloseErr := closeRequestBody()
 		cause := request.Context().Err()
 		if headerTimedOut {
-			cause = &dataCarrierLeaseResponseHeaderTimeoutError{timeout: firstByteWait}
+			cause = &runtimeRouteResponseHeaderTimeoutError{timeout: firstByteWait}
 		}
 		return nil, errors.Join(err, cause, <-writeDone, requestCloseErr)
 	}
@@ -81,7 +81,7 @@ func exchangeOnCarrier(request *http.Request, stream io.ReadWriteCloser, lifetim
 		// is writable. Keep the buffered reader for bytes arriving with the 101.
 		response.Body = &dataCarrierRouteUpgradeBody{reader: responseReader, stream: stream, stopCancel: stopCancel, writeDone: writeDone, closeRequestBody: closeRequestBody, lifetimeCancel: cancelLifetime}
 	} else {
-		response.Body = &dataCarrierLeaseResponseBody{body: response.Body, stream: stream, stopCancel: stopCancel, writeDone: writeDone, closeRequestBody: closeRequestBody, lifetimeCancel: cancelLifetime}
+		response.Body = &runtimeRouteResponseBody{body: response.Body, stream: stream, stopCancel: stopCancel, writeDone: writeDone, closeRequestBody: closeRequestBody, lifetimeCancel: cancelLifetime}
 	}
 	return response, nil
 }

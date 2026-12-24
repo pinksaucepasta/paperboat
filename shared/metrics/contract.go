@@ -57,9 +57,3 @@ func ContractDescriptors() []Descriptor {
 
 // cloneStrings returns an independent copy of values.
 func cloneStrings(values []string) []string { return append([]string(nil), values...) }
-
-// LeaseAllocationOutcomes returns the outcome label values of the temporary tunnel
-// allocation counter, one vocabulary for the edge and the control plane.
-func LeaseAllocationOutcomes() []string {
-	return []string{"success", "failed", "rejected", "canceled", "expired"}
-}

@@ -31,7 +31,7 @@ type RuntimeCarrierWorker struct {
 	// CarrierTunnelHost is this node's HTTPS carrier tunnel name ("" when it serves none); an admission may list
 	// that tunnel (and no other) after h2 and h3.
 	CarrierTunnelHost  string
-	Routes             *edgehttp.DataCarrierLeaseRegistry
+	Routes             *edgehttp.RuntimeRouteRegistry
 	BrowserTerminalHub *edgehttp.BrowserTerminalHub
 	Interval           time.Duration
 	// ChangesInterval is the shortest gap between two tunnel change requests when the server answers at once with nothing
@@ -221,7 +221,7 @@ func (w *RuntimeCarrierWorker) Start(ctx context.Context) error {
 	return nil
 }
 
-func (w *RuntimeCarrierWorker) detachRoute(r edgehttp.DataCarrierLeaseRoute, log *removalLog, reason string) {
+func (w *RuntimeCarrierWorker) detachRoute(r edgehttp.RuntimeRoute, log *removalLog, reason string) {
 	log.add(r.RouteID, r.Identity.TunnelID, reason)
 	_ = w.Routes.Detach(r.RouteID, r.Identity, r.Revision)
 	if w.BrowserTerminalHub != nil {
@@ -711,5 +711,5 @@ func logRuntimeAttachFailure(a datacarrier.ExpectedAdmission, err error) {
 // no host was refused, and a replaced process logged 24 such lines at its last millisecond during the
 // 2026-11-05 handover, which the deploy gate counts as refused route attaches.
 func attachFailureIsRefusal(err error) bool {
-	return !errors.Is(err, edgehttp.ErrDataCarrierLeaseRegistryClosed)
+	return !errors.Is(err, edgehttp.ErrRuntimeRouteRegistryClosed)
 }

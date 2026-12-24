@@ -242,7 +242,7 @@ func edgePrivateAccessRequest(now time.Time) connectorprotocol.PrivateAccessRequ
 	return connectorprotocol.PrivateAccessRequest{
 		AccountID: "account_1", ResourceKind: "tunnel", ResourceID: "tunnel_1", RouteID: "tunnel_1",
 		Audience: "paperboat-tunnel-http", MachineID: "machine_1", SessionID: "installation_1", InstallationGeneration: 1,
-		ExpiresAt: now.Add(time.Minute), Nonce: "nonce_1", OperationID: "operation_1", CarrierSessionID: "session_1",
+		ExpiresAt: now.Add(time.Minute), Nonce: "nonce_1", CarrierSessionID: "session_1",
 		RouteGeneration: 1, ProcessGeneration: 2, ConfigGeneration: 3, SessionGeneration: 4, AssignmentGeneration: 5,
 		EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_1", Protocol: "http", Method: http.MethodConnect,
 		Host: "private.tunnels.example.test", Path: "/", IdempotencyKey: "access_1", RequestID: "request_1", CorrelationID: "correlation_1",
@@ -361,11 +361,11 @@ func TestPrivateLeaseGrantReachesTLSHTTPIngress(t *testing.T) {
 	request.ProcessGeneration, request.ConfigGeneration = identity.ProcessGeneration, identity.Generation
 	request.SessionGeneration, request.AssignmentGeneration = 1, 1
 	request.EdgeProcessEpoch = "epoch_private_tunnel_12345678"
-	leased := DataCarrierLeaseRoute{Identity: identity, RouteID: request.RouteID, Revision: request.RouteGeneration, TunnelID: request.ResourceID, AttachmentGeneration: 1, EdgeNodeID: request.EdgeNodeID, EdgeProcessEpoch: request.EdgeProcessEpoch, Kind: runtimewire.TunnelRouteKind, AccessMode: "private", Hostname: request.Host, Endpoint: "https://" + request.Host}
+	leased := RuntimeRoute{Identity: identity, RouteID: request.RouteID, Revision: request.RouteGeneration, TunnelID: request.ResourceID, AttachmentGeneration: 1, EdgeNodeID: request.EdgeNodeID, EdgeProcessEpoch: request.EdgeProcessEpoch, Kind: runtimewire.TunnelRouteKind, AccessMode: "private", Hostname: request.Host, Endpoint: "https://" + request.Host}
 	leased.Server = server
 	leased.ConfigContentHash, leased.ExpiresAt = "sha256:"+strings.Repeat("a", 64), request.ExpiresAt
 	leased.MachineIdentityPublicKey, leased.MachineIdentityThumbprint = "test-public-key", "test-thumbprint"
-	published, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: request.EdgeProcessEpoch})
+	published, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: request.EdgeProcessEpoch})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +407,7 @@ func TestPrivateLeaseGrantReachesTLSHTTPIngress(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer metering.Close()
-	transport, err := NewDataCarrierLeaseTransport(DataCarrierLeaseTransportConfig{Registry: published, IngressRegistry: metering})
+	transport, err := NewRuntimeRouteTransport(RuntimeRouteTransportConfig{Registry: published, IngressRegistry: metering})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -452,7 +452,7 @@ func TestPrivateLeaseGrantReachesTLSHTTPIngress(t *testing.T) {
 		fresh.ExpiresAt = fresh.IssuedAt.Add(4 * time.Second)
 		return fresh, nil
 	}
-	policy, err := New(Config{SelfHosted: true, MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewLeaseCarrierRouteMatcher(published), PrivateAccessConnections: registry}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	policy, err := New(Config{SelfHosted: true, MaxHeaderBytes: 4096, MaxBodyBytes: 1024, Routes: NewRuntimeRouteMatcher(published), PrivateAccessConnections: registry}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		response, err := transport.RoundTrip(r)
 		if err != nil {
 			if !revoked.Load() {
@@ -607,7 +607,7 @@ func TestPrivateLeaseGrantReachesTLSHTTPIngress(t *testing.T) {
 		mutate(&invalid)
 		originRequest := httptest.NewRequest(http.MethodGet, "https://"+request.Host+"/", nil)
 		originRequest = originRequest.WithContext(context.WithValue(originRequest.Context(), privateAccessRequestContextKey{}, invalid))
-		if _, err := transport.RoundTrip(originRequest); !errors.Is(err, ErrDataCarrierLeaseTransport) {
+		if _, err := transport.RoundTrip(originRequest); !errors.Is(err, ErrRuntimeRouteTransport) {
 			t.Fatalf("%s invalid grant transport error=%v", name, err)
 		}
 	}

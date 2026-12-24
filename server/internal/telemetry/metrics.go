@@ -14,7 +14,6 @@ const (
 	MetricDNSVerificationDuration  = "paperboat_server_dns_verification_duration_seconds"
 	MetricDNSVerificationFailures  = "paperboat_server_dns_verification_failures_total"
 	MetricCertificateExpiryHorizon = "paperboat_server_certificate_expiry_horizon_seconds"
-	MetricLeaseAllocation          = "paperboat_server_tunnel_allocations_total"
 	MetricTunnelLeaseCleanup       = "paperboat_server_tunnel_lease_cleanup_total"
 	MetricOperationIdempotency     = "paperboat_server_operation_idempotency_total"
 	MetricServiceUptime            = "paperboat_server_service_uptime_seconds"
@@ -39,7 +38,6 @@ var localMetricDescriptors = []sharedmetrics.Descriptor{
 	{Name: MetricDNSVerificationFailures, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "failure_class", AllowedValues: []string{"nxdomain", "timeout", "conflict", "provider", "unauthorized", "invalid", "unknown"}}}},
 	{Name: MetricCertificateExpiryHorizon, Kind: sharedmetrics.Gauge, Labels: []sharedmetrics.LabelDescriptor{{Name: "horizon", AllowedValues: []string{"expired", "under_1h", "under_24h", "under_7d", "under_14d", "over_14d"}}}},
 	{Name: MetricRelaySubjectObservations, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "shape", AllowedValues: []string{"full", "digest_only", "required"}}}},
-	{Name: MetricLeaseAllocation, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "outcome", AllowedValues: sharedmetrics.LeaseAllocationOutcomes()}}},
 	{Name: MetricTunnelLeaseCleanup, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "outcome", AllowedValues: []string{"success", "failed", "already_clean"}}}},
 	{Name: MetricOperationIdempotency, Kind: sharedmetrics.Counter, Labels: []sharedmetrics.LabelDescriptor{{Name: "outcome", AllowedValues: []string{"new", "reused", "conflict"}}}},
 	{Name: MetricWorkerMode, Kind: sharedmetrics.Gauge, Labels: []sharedmetrics.LabelDescriptor{{Name: "mode", AllowedValues: []string{"leader", "standby", "drained"}}}},

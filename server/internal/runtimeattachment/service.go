@@ -549,7 +549,7 @@ func (s *Service) TunnelChanges(ctx context.Context, edge carrierauth.LeaseEdgeI
 		defer watch.Close()
 	}
 	quiet := func(a runtimewire.TunnelChanges) bool { return !a.Everything && len(a.RouteIDs) == 0 }
-	answer, err := s.tunnelChanges(ctx, edge, capabilities, since, changesOverlap)
+	answer, err := s.tunnelChanges(ctx, edge, capabilities, since, endpoints.ChangeOverlap)
 	deadline := time.Now().Add(wait)
 	for {
 		if watch == nil || err != nil || answer.Everything {
@@ -557,7 +557,7 @@ func (s *Service) TunnelChanges(ctx context.Context, edge carrierauth.LeaseEdgeI
 		}
 		hold, overlapOnly := time.Until(deadline), false
 		if !quiet(answer) {
-			// The answer re-reads the last changesOverlap for transactions that committed late, so a recent change
+			// The answer re-reads the last ChangeOverlap for transactions that committed late, so a recent change
 			// repeats in every answer for 10 s. Without the overlap, nothing new: hold briefly (a new write still wakes
 			// it at once) instead of answering back to back.
 			exact, exactErr := s.tunnelChanges(ctx, edge, capabilities, since, 0)
@@ -579,7 +579,7 @@ func (s *Service) TunnelChanges(ctx context.Context, edge carrierauth.LeaseEdgeI
 			return answer, nil
 		}
 		// A wake that finds nothing for this edge yet (the notified write is not visible to this read) goes back to waiting.
-		answer, err = s.tunnelChanges(ctx, edge, capabilities, since, changesOverlap)
+		answer, err = s.tunnelChanges(ctx, edge, capabilities, since, endpoints.ChangeOverlap)
 		if !woken {
 			return answer, err
 		}
@@ -595,37 +595,19 @@ func (s *Service) tunnelChanges(ctx context.Context, edge carrierauth.LeaseEdgeI
 	if _, err := s.refuseWhileReconnecting(ctx, edge); err != nil {
 		return runtimewire.TunnelChanges{}, err
 	}
-	var now time.Time
-	if err := s.DB.Pool().QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
-		return runtimewire.TunnelChanges{}, err
-	}
-	out := runtimewire.TunnelChanges{Schema: runtimewire.Schema, Cursor: now.UTC().Format(time.RFC3339Nano), RouteIDs: []string{}}
-	cursor, err := time.Parse(time.RFC3339Nano, since)
-	if err != nil || now.Sub(cursor) >= changesWindow {
-		out.Everything = true
-		return out, endpoints.RecordEdgeServes(ctx, s.DB.Pool(), edge.NodeID, edge.ProcessEpoch, runtimewire.HasCapability(capabilities, runtimewire.CapabilityTunnelEndpoints))
-	}
-	routes, err := endpoints.ChangedRoutes(ctx, s.DB.Pool(), edge.NodeID, edge.ProcessEpoch, cursor.Add(-overlap), runtimewire.MaximumChangedRoutes)
+	cursor, routes, everything, err := endpoints.ChangedRoutes(ctx, s.DB.Pool(), edge.NodeID, edge.ProcessEpoch, since, overlap, runtimewire.MaximumChangedRoutes)
 	if err != nil {
 		return runtimewire.TunnelChanges{}, err
 	}
-	if len(routes) > runtimewire.MaximumChangedRoutes {
-		out.Everything = true
-	} else {
-		out.RouteIDs = append(out.RouteIDs, routes...)
+	out := runtimewire.TunnelChanges{Schema: runtimewire.Schema, Cursor: cursor, Everything: everything, RouteIDs: append([]string{}, routes...)}
+	if everything {
+		err = endpoints.RecordEdgeServes(ctx, s.DB.Pool(), edge.NodeID, edge.ProcessEpoch, runtimewire.HasCapability(capabilities, runtimewire.CapabilityTunnelEndpoints))
 	}
-	return out, nil
+	return out, err
 }
 
-const (
-	// changesOverlap re-reads changes committed by transactions still open at the previous
-	// answer: a row's changed_at is taken when it is written, not when it commits.
-	changesOverlap = 10 * time.Second
-	// changesWindow: an older cursor is answered with everything.
-	changesWindow = 10 * time.Minute
-	// changesOverlapHold is how long a pull whose answer only repeats the overlap is held.
-	changesOverlapHold = 500 * time.Millisecond
-)
+// changesOverlapHold is how long a pull whose answer only repeats the overlap is held.
+const changesOverlapHold = 500 * time.Millisecond
 
 // StaleObservations is an Observe whose other observations were stored: these routes' were not, because their carrier or
 // assignment was replaced or is not valid yet. The edge reports them again. It is ErrStale.

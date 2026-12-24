@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -123,6 +124,8 @@ type HTTPClient struct {
 	routesMu      sync.Mutex
 	routesVersion string
 	routesHeld    RouteSnapshot
+	routesCursor  string    // where the held answer ends, for reading only what changed since
+	routesWoken   bool      // the server said that tunnel routes changed: the next read asks for the changes only
 	routesQuiet   time.Time // when the server last answered "unchanged"; zero after a changed answer
 	routesGap     time.Duration
 	// silent drops this process's node state reports (registration, heartbeat, route and
@@ -145,12 +148,12 @@ func (c *HTTPClient) Silent() bool { return c.silent.Load() }
 // again, so an idle edge makes at most one route request per gap whatever its control interval.
 const routeQuietGap = 10 * time.Second
 
-// RoutesChanged ends the quiet gap: the next DesiredRouteSnapshot asks the server. The endpoint pull calls it when
-// the server reports a tunnel assignment change; without it a new tunnel's route waited out the gap on any edge
+// RoutesChanged ends the quiet gap: the next DesiredRouteSnapshot asks the server, for what changed. The tunnel change
+// watch calls it when the server reports one; without it a new tunnel's route waited out the gap on any edge
 // that had just been answered "unchanged" (`pb tunnel create --wait` 11-13 s instead of 2 s).
 func (c *HTTPClient) RoutesChanged() {
 	c.routesMu.Lock()
-	c.routesQuiet = time.Time{}
+	c.routesQuiet, c.routesWoken = time.Time{}, true
 	c.routesMu.Unlock()
 }
 
@@ -383,12 +386,16 @@ func (c *HTTPClient) DesiredRouteSnapshot(ctx context.Context, nodeID, processEp
 		Version    string                `json:"version"`
 		NextCursor string                `json:"next_cursor"`
 		Routes     []routeAssignmentWire `json:"routes"`
+		// ChangedRouteIDs: Routes are only these routes, and one of them that is not there is gone.
+		ChangedRouteIDs []string `json:"changed_route_ids"`
+		ChangedCursor   string   `json:"changed_cursor"`
 	}
 	request := struct {
 		NodeID       string `json:"edge_node_id"`
 		ProcessEpoch string `json:"process_epoch,omitempty"`
 		Version      string `json:"version,omitempty"`
 		Cursor       string `json:"cursor,omitempty"`
+		Since        string `json:"since,omitempty"`
 	}{NodeID: nodeID, ProcessEpoch: processEpoch}
 	if processEpoch != "" {
 		c.routesMu.Lock()
@@ -399,12 +406,15 @@ func (c *HTTPClient) DesiredRouteSnapshot(ctx context.Context, nodeID, processEp
 			c.routesMu.Unlock()
 			return held, nil
 		}
+		if c.routesWoken {
+			request.Since, c.routesWoken = c.routesCursor, false
+		}
 		c.routesMu.Unlock()
 	}
 	// The snapshot is every route of this node across all accounts, so it arrives in pages; every page must carry the
 	// first page's version (a snapshot that changed in between is read again by the next reconcile, never joined).
 	heldVersion := request.Version
-	var firstVersion string
+	var firstVersion, firstCursor string
 	var pages [][]routeAssignmentWire
 	total := 0
 	for page := 0; ; page++ {
@@ -413,7 +423,7 @@ func (c *HTTPClient) DesiredRouteSnapshot(ctx context.Context, nodeID, processEp
 			return RouteSnapshot{}, err
 		}
 		if page == 0 {
-			firstVersion = result.Version
+			firstVersion, firstCursor = result.Version, result.ChangedCursor
 		} else if result.Unchanged || result.Version != firstVersion {
 			return RouteSnapshot{}, errors.Join(ErrControlUnavailable, ErrRouteSnapshotMoved)
 		}
@@ -425,7 +435,7 @@ func (c *HTTPClient) DesiredRouteSnapshot(ctx context.Context, nodeID, processEp
 		if result.NextCursor == "" {
 			break
 		}
-		request.Version, request.Cursor = "", result.NextCursor
+		request.Version, request.Since, request.Cursor = "", "", result.NextCursor
 	}
 	request.Version = heldVersion
 	if result.Unchanged {
@@ -434,7 +444,7 @@ func (c *HTTPClient) DesiredRouteSnapshot(ctx context.Context, nodeID, processEp
 		if request.Version == "" || result.Version != request.Version {
 			return RouteSnapshot{}, ErrControlUnavailable
 		}
-		c.routesQuiet = time.Now()
+		c.routesQuiet, c.routesCursor = time.Now(), firstCursor
 		held := c.routesHeld
 		held.Routes = append([]RouteAssignment(nil), held.Routes...)
 		return held, nil
@@ -504,8 +514,14 @@ func (c *HTTPClient) DesiredRouteSnapshot(ctx context.Context, nodeID, processEp
 	snapshot := RouteSnapshot{Routes: routes, Complete: complete, Canonical: canonical}
 	if processEpoch != "" {
 		c.routesMu.Lock()
-		c.routesVersion, c.routesHeld, c.routesQuiet = result.Version, snapshot, time.Time{}
+		if len(result.ChangedRouteIDs) > 0 {
+			// The held answer has no version of its own now: the next read that no change woke is a whole one.
+			held := slices.DeleteFunc(slices.Clone(c.routesHeld.Routes), func(r RouteAssignment) bool { return slices.Contains(result.ChangedRouteIDs, r.RouteID) })
+			snapshot.Routes, result.Version = append(held, routes...), ""
+		}
+		c.routesVersion, c.routesHeld, c.routesCursor, c.routesQuiet = result.Version, snapshot, firstCursor, time.Time{}
 		c.routesMu.Unlock()
+		snapshot.Routes = slices.Clone(snapshot.Routes)
 	}
 	return snapshot, nil
 }

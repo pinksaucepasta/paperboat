@@ -306,13 +306,6 @@ func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) 
 	return f(request)
 }
 
-func min(left, right int) int {
-	if left < right {
-		return left
-	}
-	return right
-}
-
 // A sleep freezes the CLI and this worker together: the first sweep or heartbeat after the wake must not end the
 // foreground temporary tunnel the CLI could not heartbeat; a CLI that died while the worker kept running still ends it.
 func TestOwnerSessionLeaseSurvivesASleepOfTheWholeMachine(t *testing.T) {

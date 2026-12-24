@@ -591,33 +591,6 @@
       }
     },
     {
-      "name": "paperboat_edge_tunnel_allocations_total",
-      "kind": "counter",
-      "labels": {
-        "outcome": [
-          "canceled",
-          "expired",
-          "failed",
-          "rejected",
-          "success"
-        ]
-      }
-    },
-    {
-      "name": "paperboat_edge_tunnel_lease_cleanup_total",
-      "kind": "counter",
-      "labels": {
-        "reason": [
-          "edge_lost",
-          "expiry",
-          "owner_lost",
-          "shutdown",
-          "stop",
-          "unknown"
-        ]
-      }
-    },
-    {
       "name": "paperboat_edge_update_operations_total",
       "kind": "counter",
       "labels": {

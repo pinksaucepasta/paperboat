@@ -133,18 +133,18 @@ func TestDeploymentAllowsSharedPublicBaseAndRejectsRuntimeOverlap(t *testing.T) 
 	}
 }
 
-func TestLeaseCarrierIntervalDefaultsBelowControlInterval(t *testing.T) {
+func TestTunnelCarrierIntervalDefaultsBelowControlInterval(t *testing.T) {
 	deployment, err := LoadDeployment(writeDeployment(t, validDeploymentJSON()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := deployment.LeaseCarrierPollInterval(); got != DefaultLeaseCarrierInterval || got >= deployment.ControlInterval {
+	if got := deployment.TunnelChangesInterval(); got != DefaultTunnelCarrierInterval || got >= deployment.ControlInterval {
 		t.Fatalf("default tunnel carrier interval = %s with control interval %s", got, deployment.ControlInterval)
 	}
 	explicit := strings.TrimSuffix(validDeploymentJSON(), "}") + `,"tunnel_carrier_interval":200000000}`
 	deployment, err = LoadDeployment(writeDeployment(t, explicit))
-	if err != nil || deployment.LeaseCarrierPollInterval() != 200*time.Millisecond {
-		t.Fatalf("explicit tunnel carrier interval = %v, %v", deployment.LeaseCarrierPollInterval(), err)
+	if err != nil || deployment.TunnelChangesInterval() != 200*time.Millisecond {
+		t.Fatalf("explicit tunnel carrier interval = %v, %v", deployment.TunnelChangesInterval(), err)
 	}
 	for _, bad := range []string{`,"tunnel_carrier_interval":-1}`, `,"tunnel_carrier_interval":1000000}`, `,"tunnel_carrier_interval":3600000000000}`} {
 		if _, err := LoadDeployment(writeDeployment(t, strings.TrimSuffix(validDeploymentJSON(), "}")+bad)); err == nil {

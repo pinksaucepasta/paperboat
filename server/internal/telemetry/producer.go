@@ -175,7 +175,7 @@ func componentForEvent(identity ProducerIdentity, name string) health.Dimension 
 		return health.DimensionDNS
 	case "certificate_lifecycle", "certificate_expiry":
 		return health.DimensionCertificate
-	case "tunnel_allocation", "tunnel_cleanup", "route_error", "route_latency":
+	case "tunnel_cleanup", "route_error", "route_latency":
 		return health.DimensionRoute
 	case "connector_session", "connector_connection", "connector_reconnect", "connector_backoff", "connector_handshake", "connector_disconnect":
 		return health.DimensionEdge
@@ -253,8 +253,6 @@ func lifecycleEventType(name string) string {
 		return "certificate.lifecycle"
 	case "certificate_expiry":
 		return "certificate.expiry"
-	case "tunnel_allocation":
-		return "tunnel.allocation"
 	case "tunnel_cleanup":
 		return "tunnel.cleanup"
 	case "connector_session":
@@ -491,27 +489,7 @@ func certificateMessage(operation CertificateOperation, outcome CertificateOpera
 	return "Certificate " + string(operation) + " operation failed."
 }
 
-// LeaseAllocationOutcome reports the result of temporary tunnel allocation or cleanup.
-type LeaseAllocationOutcome string
-
-const (
-	LeaseAllocationSucceeded LeaseAllocationOutcome = "success"
-	LeaseAllocationFailed    LeaseAllocationOutcome = "failed"
-	LeaseAllocationRejected  LeaseAllocationOutcome = "rejected"
-	LeaseAllocationCanceled  LeaseAllocationOutcome = "canceled"
-)
-
-type LeaseAllocationInput struct {
-	Outcome       LeaseAllocationOutcome
-	At            time.Time
-	Retry         health.RetryDecision
-	NextRetryAt   time.Time
-	Identity      ProducerIdentity
-	RequestID     string
-	CorrelationID string
-	IDs           sharedtelemetry.SafeIDs
-}
-
+// LeaseCleanupOutcome reports the result of ending a temporary tunnel.
 type LeaseCleanupOutcome string
 
 const (
@@ -558,15 +536,8 @@ func normalizeLeaseCleanupOutcome(value LeaseCleanupOutcome) LeaseCleanupOutcome
 
 func leaseHealth(outcome string, retry health.RetryDecision, next time.Time, p *Producer) (health.HealthStatus, string, string, string, health.RetryDecision, time.Time) {
 	switch outcome {
-	case string(LeaseAllocationSucceeded), string(LeaseCleanupAlreadyClean):
+	case string(LeaseCleanupSucceeded), string(LeaseCleanupAlreadyClean):
 		return health.StatusReady, "route_ready", "Tunnel route state is healthy.", "No action is required.", health.RetryNone, time.Time{}
-	case string(LeaseAllocationRejected):
-		return health.StatusDegraded, "tunnel_allocation_rejected", "Temporary tunnel allocation was rejected.", "Correct the request and retry allocation.", health.RetryNotRetryable, time.Time{}
-	case string(LeaseAllocationCanceled):
-		if retry == "" {
-			retry = health.RetryWaitForChange
-		}
-		return health.StatusDegraded, "tunnel_allocation_canceled", "Temporary tunnel allocation was canceled.", "Retry allocation when ready.", retry, next
 	default:
 		if retry == "" {
 			retry = health.RetryScheduled
@@ -580,23 +551,16 @@ func leaseHealth(outcome string, retry health.RetryDecision, next time.Time, p *
 
 func leaseEventOutcome(outcome string) sharedtelemetry.EventOutcome {
 	switch outcome {
-	case string(LeaseAllocationSucceeded), string(LeaseCleanupAlreadyClean):
+	case string(LeaseCleanupSucceeded), string(LeaseCleanupAlreadyClean):
 		return sharedtelemetry.OutcomeSuccess
-	case string(LeaseAllocationRejected):
-		return sharedtelemetry.OutcomeRejected
-	case string(LeaseAllocationCanceled):
-		return sharedtelemetry.OutcomeCanceled
 	default:
 		return sharedtelemetry.OutcomeFailed
 	}
 }
 
 func leaseSeverity(outcome string) sharedtelemetry.EventSeverity {
-	if outcome == string(LeaseAllocationSucceeded) || outcome == string(LeaseCleanupSucceeded) || outcome == string(LeaseCleanupAlreadyClean) {
+	if outcome == string(LeaseCleanupSucceeded) || outcome == string(LeaseCleanupAlreadyClean) {
 		return sharedtelemetry.SeverityInfo
-	}
-	if outcome == string(LeaseAllocationRejected) {
-		return sharedtelemetry.SeverityWarn
 	}
 	return sharedtelemetry.SeverityError
 }

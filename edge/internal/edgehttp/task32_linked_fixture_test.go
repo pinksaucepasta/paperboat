@@ -75,7 +75,7 @@ func TestTask32LinkedEdgeFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer durable.Close()
-	leased, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{ProcessEpoch: descriptor.EdgeProcessEpoch})
+	leased, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{ProcessEpoch: descriptor.EdgeProcessEpoch})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestTask32LinkedEdgeFixture(t *testing.T) {
 	_ = server.Shutdown(shutdown)
 }
 
-func acceptTask32Carrier(ctx context.Context, listener net.Listener, carrier control.InspectorCarrier, resourceID, endpoint, machineKey, machineThumb string, durable *DataCarrierRouteRegistry, leased *DataCarrierLeaseRegistry, ephemeral bool, result chan<- error) {
+func acceptTask32Carrier(ctx context.Context, listener net.Listener, carrier control.InspectorCarrier, resourceID, endpoint, machineKey, machineThumb string, durable *DataCarrierRouteRegistry, leased *RuntimeRouteRegistry, ephemeral bool, result chan<- error) {
 	for {
 		err := attachTask32Carrier(ctx, listener, carrier, resourceID, endpoint, machineKey, machineThumb, durable, leased, ephemeral)
 		result <- err
@@ -144,7 +144,7 @@ func acceptTask32Carrier(ctx context.Context, listener net.Listener, carrier con
 	}
 }
 
-func attachTask32Carrier(ctx context.Context, listener net.Listener, carrier control.InspectorCarrier, resourceID, endpoint, machineKey, machineThumb string, durable *DataCarrierRouteRegistry, leased *DataCarrierLeaseRegistry, ephemeral bool) error {
+func attachTask32Carrier(ctx context.Context, listener net.Listener, carrier control.InspectorCarrier, resourceID, endpoint, machineKey, machineThumb string, durable *DataCarrierRouteRegistry, leased *RuntimeRouteRegistry, ephemeral bool) error {
 	connection, err := listener.Accept()
 	if err != nil {
 		return err
@@ -167,7 +167,7 @@ func attachTask32Carrier(ctx context.Context, listener net.Listener, carrier con
 		if parsed, parseErr := url.Parse(endpoint); parseErr == nil && parsed.Hostname() != "" {
 			host = parsed.Hostname()
 		}
-		err = leased.Attach(DataCarrierLeaseRoute{RouteID: carrier.RouteID, Hostname: host, Kind: runtimewire.TunnelRouteKind, AccessMode: "private", Revision: carrier.RouteGeneration, Server: server, TunnelID: resourceID, EdgeNodeID: carrier.EdgeNodeID, EdgeProcessEpoch: carrier.EdgeProcessEpoch, AttachmentGeneration: carrier.AssignmentGeneration, ConfigContentHash: carrier.ConfigContentHash, Endpoint: endpoint, ExpiresAt: time.Now().Add(time.Hour), MachineIdentityPublicKey: machineKey, MachineIdentityThumbprint: machineThumb})
+		err = leased.Attach(RuntimeRoute{RouteID: carrier.RouteID, Hostname: host, Kind: runtimewire.TunnelRouteKind, AccessMode: "private", Revision: carrier.RouteGeneration, Server: server, TunnelID: resourceID, EdgeNodeID: carrier.EdgeNodeID, EdgeProcessEpoch: carrier.EdgeProcessEpoch, AttachmentGeneration: carrier.AssignmentGeneration, ConfigContentHash: carrier.ConfigContentHash, Endpoint: endpoint, ExpiresAt: time.Now().Add(time.Hour), MachineIdentityPublicKey: machineKey, MachineIdentityThumbprint: machineThumb})
 	} else {
 		err = durable.AttachReplica(server, "fixture-public-key", "fixture-thumbprint", ReplicaState{Ready: true, Generation: carrier.Generation, RouteIDs: []string{carrier.RouteID}, HealthyRoutes: []string{carrier.RouteID}, RouteBindings: []ReplicaRouteBinding{{RouteID: carrier.RouteID, AssignmentID: carrier.AssignmentID, AssignmentGeneration: carrier.AssignmentGeneration, RouteGeneration: carrier.RouteGeneration, ConfigContentHash: carrier.ConfigContentHash}}, FailureDomain: "task32", Capacity: 4})
 	}

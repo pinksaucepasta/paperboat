@@ -8,7 +8,7 @@ reach each other (no inbound path; only the reverse tunnels to the jump host), s
 | Piece | Where | What |
 |---|---|---|
 | `loadctl` | `edge/tools/loadctl` | stand-in control plane: `init` writes the edge's config, certificates and trust files; `serve` answers the edge's and the relay's control requests and holds the admissions the load generator posts |
-| `loadsim machines` | `cli/internal/loadsim` | N simulated machines on the agent's own carrier, hub and origin forwarder: one runtime route and R endpoint routes (temporaries/tunnels) each; `-inspector` records every request on the machine |
+| `loadsim machines` | `cli/internal/loadsim` | N simulated machines on the agent's own carrier, hub and origin forwarder: one runtime route and R public tunnel routes each; `-inspector` records every request on the machine |
 | `loadsim http` | same | open-loop request ladder, or large downloads, through the edge's public listener; each connection gets its own loopback source address because the edge limits requests, handshakes and streams per client address (`edgehttp/ip_limits.go`) |
 | `relayload` | `relay/tools/relayload` | N idle peers, or P relayed pairs pacing a rate, with grants signed by loadctl's issuer key |
 

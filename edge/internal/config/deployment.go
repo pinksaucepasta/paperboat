@@ -56,10 +56,10 @@ type Deployment struct {
 	MaxBodyBytes      int64         `json:"max_body_bytes"`
 	MaxHeaderBytes    int64         `json:"max_header_bytes"`
 
-	// LeaseCarrierInterval is how often the edge pulls new tunnel carrier admissions. A new
+	// TunnelCarrierInterval is how often the edge pulls new tunnel carrier admissions. A new
 	// temporary tunnel waits for the next pull, so it is much shorter than ControlInterval; zero means
-	// DefaultLeaseCarrierInterval.
-	LeaseCarrierInterval time.Duration `json:"tunnel_carrier_interval,omitempty"`
+	// DefaultTunnelCarrierInterval.
+	TunnelCarrierInterval time.Duration `json:"tunnel_carrier_interval,omitempty"`
 
 	// PublicTCPIdleTimeout closes a public TCP or TLS tunnel stream after this long without
 	// traffic in either direction; zero means DefaultPublicTCPIdleTimeout.
@@ -171,7 +171,7 @@ func (d Deployment) validate() error {
 	if err := edgeports.CheckRouteDomains(d.TunnelBaseDomain, d.RuntimeBaseDomain); err != nil {
 		return err
 	}
-	if d.LeaseCarrierInterval < 0 || d.LeaseCarrierInterval > d.ControlInterval && d.LeaseCarrierInterval != 0 || d.LeaseCarrierInterval != 0 && d.LeaseCarrierInterval < 50*time.Millisecond {
+	if d.TunnelCarrierInterval < 0 || d.TunnelCarrierInterval > d.ControlInterval && d.TunnelCarrierInterval != 0 || d.TunnelCarrierInterval != 0 && d.TunnelCarrierInterval < 50*time.Millisecond {
 		return errors.New("tunnel carrier interval is invalid")
 	}
 	if d.PublicTCPIdleTimeout != 0 && (d.PublicTCPIdleTimeout < time.Minute || d.PublicTCPIdleTimeout > 24*time.Hour) {
@@ -216,8 +216,8 @@ func carrierEndpoint(address string) error {
 	return nil
 }
 
-// DefaultLeaseCarrierInterval keeps a new temporary tunnel's wait for edge admission well under a second.
-const DefaultLeaseCarrierInterval = 500 * time.Millisecond
+// DefaultTunnelCarrierInterval keeps a new temporary tunnel's wait for edge admission well under a second.
+const DefaultTunnelCarrierInterval = 500 * time.Millisecond
 
 // DefaultPublicTCPIdleTimeout keeps long quiet sessions (SSH, databases) open and still reclaims
 // streams whose peers vanished (coordinator decision 2026-10-26; no lifetime cap).
@@ -243,10 +243,10 @@ func (d Deployment) RequestBodyIdle() time.Duration {
 	return d.RequestBodyIdleTimeout
 }
 
-// LeaseCarrierPollInterval is the effective tunnel admission pull interval.
-func (d Deployment) LeaseCarrierPollInterval() time.Duration {
-	if d.LeaseCarrierInterval == 0 {
-		return DefaultLeaseCarrierInterval
+// TunnelChangesInterval is the effective tunnel admission pull interval.
+func (d Deployment) TunnelChangesInterval() time.Duration {
+	if d.TunnelCarrierInterval == 0 {
+		return DefaultTunnelCarrierInterval
 	}
-	return d.LeaseCarrierInterval
+	return d.TunnelCarrierInterval
 }

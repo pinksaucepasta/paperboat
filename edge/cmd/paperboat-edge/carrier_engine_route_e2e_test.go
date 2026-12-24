@@ -113,7 +113,7 @@ func engineRouteThroughRealEdge(t *testing.T, routesFirst bool) {
 	}}, now); err != nil {
 		t.Fatalf("runtime admission: %v", err)
 	}
-	runtimeRoutes, err := edgehttp.NewDataCarrierLeaseRegistry(edgehttp.DataCarrierLeaseRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
+	runtimeRoutes, err := edgehttp.NewRuntimeRouteRegistry(edgehttp.RuntimeRouteRegistryConfig{BaseDomain: "runtime.example.test", ProcessEpoch: epoch})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func dialEngineAgent(t *testing.T, ctx context.Context, address string, public e
 func engineRoutePublicDecision(rule route.RouteRule, identity datacarrier.Identity, node, epoch string) connectorprotocol.IngressDecision {
 	now := time.Now().UTC()
 	return connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_engine_e2e", AccountID: identity.AccountID, TunnelID: identity.TunnelID,
-		Lifecycle: connectorprotocol.TunnelDurable, ResourceGeneration: 1, RouteID: rule.RouteID, RouteGeneration: rule.RouteGeneration, TargetID: rule.RouteID, TargetGeneration: rule.RouteGeneration,
+		ResourceGeneration: 1, RouteID: rule.RouteID, RouteGeneration: rule.RouteGeneration, TargetID: rule.RouteID, TargetGeneration: rule.RouteGeneration,
 		HostID: identity.HostID, InstallationGeneration: 1, Audience: "public", ConnectionMethod: "edge", Protocol: "http", Hostname: rule.Hostname, PathPrefix: "/",
 		OriginScheme: "http", OriginAddress: "127.0.0.1:3000", TLSVerification: "not_applicable", PublicationID: rule.RouteID, PublicationGeneration: 1},
 		DecisionID: "decision_engine_e2e", PolicyGeneration: rule.ViewerPolicyGeneration, EdgeNodeID: node, EdgeProcessEpoch: epoch,

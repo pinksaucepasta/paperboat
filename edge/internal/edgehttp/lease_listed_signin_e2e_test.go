@@ -31,11 +31,11 @@ func TestListedPublicLeaseAnonymousVisitorGetsSignInNotOrigin(t *testing.T) {
 		const host = "listed.tunnels.example.test"
 		identity := testEdgeLeaseIdentity(1, 1)
 		server, client := testEdgeLeaseCarrierPair(t, identity)
-		registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
+		registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := registry.Attach(DataCarrierLeaseRoute{RouteID: "route_listed", Hostname: host, Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server, TunnelID: "tunnel_listed", ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
+		if err := registry.Attach(RuntimeRoute{RouteID: "route_listed", Hostname: host, Kind: runtimewire.TunnelRouteKind, AccessMode: "public", EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server, TunnelID: "tunnel_listed", ExpiresAt: time.Now().Add(time.Minute)}); err != nil {
 			t.Fatal(err)
 		}
 		var originHits atomic.Int32
@@ -52,7 +52,7 @@ func TestListedPublicLeaseAnonymousVisitorGetsSignInNotOrigin(t *testing.T) {
 				}), 4096, time.Second)
 			}
 		}()
-		inner, err := NewDataCarrierLeaseTransport(DataCarrierLeaseTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
+		inner, err := NewRuntimeRouteTransport(RuntimeRouteTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -61,7 +61,7 @@ func TestListedPublicLeaseAnonymousVisitorGetsSignInNotOrigin(t *testing.T) {
 		gateway, err := NewGatewayWithTransports(Config{
 			TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
 			MaxHeaderBytes: 4096, MaxBodyBytes: 4096,
-			Routes:        NewCompositeRouteMatcher(NewLeaseCarrierRouteMatcher(registry)),
+			Routes:        NewCompositeRouteMatcher(NewRuntimeRouteMatcher(registry)),
 			BrowserAccess: &BrowserAccess{Authority: &browserAuthorityTest{decision: decision}},
 			RouteListed:   func(h, _ string) bool { return marked && h == host },
 		}, "127.0.0.1:1", transport, nil)

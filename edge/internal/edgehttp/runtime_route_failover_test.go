@@ -15,8 +15,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/datacarrier"
 )
 
-func failoverRoute(server *datacarrier.Server, generation uint64) DataCarrierLeaseRoute {
-	return DataCarrierLeaseRoute{RouteID: "route_endpoint", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public",
+func failoverRoute(server *datacarrier.Server, generation uint64) RuntimeRoute {
+	return RuntimeRoute{RouteID: "route_endpoint", Hostname: "app.tunnels.example.test", Kind: runtimewire.TunnelRouteKind, AccessMode: "public",
 		EdgeProcessEpoch: "edge_epoch_1", Revision: 1, Server: server, AttachmentGeneration: generation,
 		TunnelID: "tunnel_endpoint", ConfigContentHash: "sha256:hash", Endpoint: "https://app.tunnels.example.test",
 		ExpiresAt: time.Now().Add(time.Hour), MachineIdentityPublicKey: "machine_key", MachineIdentityThumbprint: "machine_thumbprint"}
@@ -26,9 +26,9 @@ func failoverRoute(server *datacarrier.Server, generation uint64) DataCarrierLea
 // standby. The new worker's connector reads one request and closes (a carrier closing
 // mid-request); the old one answers "old". It returns the transport and a channel of the
 // requests the old one served.
-func failoverPair(t *testing.T) (*DataCarrierLeaseTransport, <-chan string) {
+func failoverPair(t *testing.T) (*RuntimeRouteTransport, <-chan string) {
 	t.Helper()
-	registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func failoverPair(t *testing.T) (*DataCarrierLeaseTransport, <-chan string) {
 			}()
 		}
 	}()
-	transport, err := NewDataCarrierLeaseTransport(DataCarrierLeaseTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
+	transport, err := NewRuntimeRouteTransport(RuntimeRouteTransportConfig{Registry: registry, StreamOpenTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestLeasePostOnAClosingCarrierIsNotRetried(t *testing.T) {
 // live carrier and every standby. Before, the withdrawal matched the standby first and the live carrier kept serving
 // the withdrawn route.
 func TestLeaseWithdrawAfterRedialClosesLiveCarrier(t *testing.T) {
-	registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestLeaseWithdrawAfterRedialClosesLiveCarrier(t *testing.T) {
 // ending) closes only that connection's standby and never the live carrier, while the live connection's release
 // withdraws the route.
 func TestLeaseRedialedConnectionReleaseKeepsLiveCarrier(t *testing.T) {
-	registry, err := NewDataCarrierLeaseRegistry(DataCarrierLeaseRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
+	registry, err := NewRuntimeRouteRegistry(RuntimeRouteRegistryConfig{BaseDomain: "tunnels.example.test", ProcessEpoch: "edge_epoch_1"})
 	if err != nil {
 		t.Fatal(err)
 	}
