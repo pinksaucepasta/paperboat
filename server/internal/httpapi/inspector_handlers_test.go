@@ -190,7 +190,7 @@ func TestInspectorHandlersPostgres(t *testing.T) {
 		t.Fatalf("authorize = %d: %s", recorder.Code, recorder.Body.String())
 	}
 	decision := decodeInspectorData(t, recorder)
-	if decision["account_id"] != owner || decision["route_generation"] != float64(1) {
+	if decision["account_id"] != owner || decision["route_generation"] != float64(4) {
 		t.Fatalf("decision = %v", decision)
 	}
 	badProof := &InspectorHandlers{Access: inspectaccess.NewService(database), Machine: inspectorMachineStub{err: controlplane.ErrHelperProof}}

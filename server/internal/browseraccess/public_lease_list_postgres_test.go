@@ -41,7 +41,7 @@ func TestLivePublicTemporaryTunnelTakesChangesAndClearsAListPostgres(t *testing.
 		if err != nil {
 			t.Fatal(err)
 		}
-		grant, err := f.svc.Authorize(f.ctx, AuthorizeRequest{Token: token, Host: host, ResourceKind: "tunnel", ResourceID: id, RouteID: id})
+		grant, err := f.svc.Authorize(f.ctx, AuthorizeRequest{Token: token, Host: host, ResourceKind: "tunnel", ResourceID: id, RouteID: leasedRoute(id)})
 		if err != nil || grant.AccessMode != "private" || !grant.NavigationGated || grant.ViewerPolicyGeneration != 1 {
 			t.Fatalf("%s: listed viewer's grant = %#v, %v (want a restricted grant at policy generation 1)", plan.name, grant, err)
 		}
@@ -50,7 +50,7 @@ func TestLivePublicTemporaryTunnelTakesChangesAndClearsAListPostgres(t *testing.
 		if _, err = f.set("tunnel", id, leasedRoute(id), AudienceSpecificEmails, 1, "*@company.test"); err != nil {
 			t.Fatalf("%s: change list = %v", plan.name, err)
 		}
-		if _, err = f.svc.Authorize(f.ctx, AuthorizeRequest{Token: token, Host: host, ResourceKind: "tunnel", ResourceID: id, RouteID: id}); !errors.Is(err, ErrNotAuthorized) {
+		if _, err = f.svc.Authorize(f.ctx, AuthorizeRequest{Token: token, Host: host, ResourceKind: "tunnel", ResourceID: id, RouteID: leasedRoute(id)}); !errors.Is(err, ErrNotAuthorized) {
 			t.Fatalf("%s: a viewer taken off the list kept the session: %v", plan.name, err)
 		}
 		f.admits(host, map[string]bool{f.owner: true, f.listed: false, f.domain: true, f.subdomain: false, f.other: false})

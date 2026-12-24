@@ -77,7 +77,7 @@ func TestTemporaryTunnelRouteCannotBeChanged(t *testing.T) {
 		method, path, body string
 		handler            http.HandlerFunc
 	}{
-		{http.MethodPost, "/v1/tunnels/tun_1/routes", `{"name":"web","protocol":"http","host_match":{"type":"exact","hostname":"a.example.test"},"origin":{"scheme":"http","address":"127.0.0.1:3000"}}`, tunnelResourceRouteCreate(service)},
+		{http.MethodPost, "/v1/tunnels/tun_1/routes", `{"name":"web","protocol":"http","host_match":{"type":"exact","hostname":"a.example.test"},"origin":{"scheme":"http","address":"127.0.0.1:3000","preserve_host":true}}`, tunnelResourceRouteCreate(service)},
 		{http.MethodPatch, "/v1/tunnels/tun_1/routes/rte_1", `{"name":"web"}`, tunnelResourceRoutePatch(service)},
 		{http.MethodDelete, "/v1/tunnels/tun_1/routes/rte_1", `{}`, tunnelResourceRouteDelete(service)},
 	} {

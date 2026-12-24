@@ -420,6 +420,7 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 	// A private temporary tunnel served by both edges has one assignment per edge; each edge is told its own (macOS:
 	// wrong_route, 2026-11-05).
 	exec(`UPDATE tunnels SET access_mode='private' WHERE id=$1`, lease)
+	exec(`UPDATE user_machines SET online=true WHERE id=$1`, machine) // the accessor
 	repository, err := privateaccess.NewAccessorRepository(database)
 	if err != nil {
 		t.Fatal(err)

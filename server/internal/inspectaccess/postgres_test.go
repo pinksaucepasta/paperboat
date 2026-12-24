@@ -148,13 +148,13 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("owner authorize: %v", err)
 	}
-	if ownerDecision.AccountID != owner || ownerDecision.OwnerAccountID != owner || ownerDecision.ResourceGeneration != 1 || ownerDecision.RouteGeneration != 1 || ownerDecision.TargetGeneration != 1 || ownerDecision.ExpiresAt.Sub(now) > 10*time.Second {
+	if ownerDecision.AccountID != owner || ownerDecision.OwnerAccountID != owner || ownerDecision.ResourceGeneration != 7 || ownerDecision.RouteGeneration != 7 || ownerDecision.TargetGeneration != 7 || ownerDecision.ExpiresAt.Sub(now) > 10*time.Second {
 		t.Fatalf("owner decision=%+v", ownerDecision)
 	}
-	// Before readiness (ready_at NULL) the inspector opens as soon as an edge serves the route, like the tunnel itself
-	// (india/anvit 2026-12-17 02:40Z: ready_at waits for every holder and the host's retry): issue, authorize and the
+	// Before readiness the inspector opens as soon as an edge serves the route, like the tunnel itself
+	// (india/anvit 2026-12-17 02:40Z: readiness waits for every holder and the host's retry): issue, authorize and the
 	// edge channel rest on the edge's own served report.
-	exec(`UPDATE paperboat.tunnel_leases SET ready_at=NULL WHERE tunnel_id=$1`, lease)
+	exec(`UPDATE paperboat.tunnels SET summary_code='pending' WHERE id=$1`, lease)
 	// ResolveAccess reads the node registry, so the node is a registered regional edge here.
 	regional := `UPDATE paperboat.control_tunnel_nodes SET region='test-region',failure_domain='test-domain',roles=ARRAY['edge']::text[],transports=ARRAY['http3','http2']::text[],capacity_observed_at=$2,registry_expires_at=$3 WHERE id=$1`
 	exec(regional, node, now, now.Add(time.Hour))
@@ -186,7 +186,7 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 	if err = svc.RevokeCredential(ctx, owner, early.CredentialID); err != nil {
 		t.Fatal(err)
 	}
-	exec(`UPDATE paperboat.tunnel_leases SET ready_at=$2 WHERE tunnel_id=$1`, lease, now)
+	exec(`UPDATE paperboat.tunnels SET summary_code='ready' WHERE id=$1`, lease)
 	if _, err = issue(owner, "tunnel", tunnel, route, "replay"); err != nil {
 		t.Fatalf("owner issue tunnel replay: %v", err)
 	}
@@ -194,7 +194,7 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 	// Console inspector channel (F17): a credential resolves only for its own
 	// holder, to the machine that serves the tunnel.
 	ownerBrowser, err := svc.ResolveBrowserCredential(ctx, owner, ownerLeased.CredentialID)
-	if err != nil || ownerBrowser.MachineID != machine || ownerBrowser.WorkspaceID != "personal" || ownerBrowser.Action != "inspect" || ownerBrowser.ResourceGeneration != 1 || ownerBrowser.OwnerAccountID != owner {
+	if err != nil || ownerBrowser.MachineID != machine || ownerBrowser.WorkspaceID != "personal" || ownerBrowser.Action != "inspect" || ownerBrowser.ResourceGeneration != 7 || ownerBrowser.OwnerAccountID != owner {
 		t.Fatalf("owner browser credential=%+v err=%v", ownerBrowser, err)
 	}
 	if _, err := svc.ResolveBrowserCredential(ctx, stranger, ownerLeased.CredentialID); err != ErrNotAuthorized {

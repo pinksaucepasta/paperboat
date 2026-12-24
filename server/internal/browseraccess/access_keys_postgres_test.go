@@ -174,28 +174,22 @@ func TestAccessKeyEndsWithItsCreatorsRightPostgres(t *testing.T) {
 	}
 }
 
-// A temporary tunnel's key goes on working when the tunnel is made permanent, on both routes while both serve.
+// A temporary tunnel's key goes on working when the tunnel is made permanent.
 func TestAccessKeyStaysWhenATunnelIsMadeLastingPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
 	f.pro()
 	id, host := f.leased("keymove", "private", "")
 	key := f.key(f.owner, "tunnel", id, "hook")
-	if _, err := f.useKey(key.Secret, host, "tunnel", id, id); err != nil {
+	if _, err := f.useKey(key.Secret, host, "tunnel", id, leasedRoute(id)); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.makeLasting(f.owner, id, "kept", "key-move-"+f.suffix); err != nil {
 		t.Fatal(err)
 	}
-	for _, route := range []string{id, leasedRoute(id)} {
-		if _, err := f.useKey(key.Secret, host, "tunnel", id, route); err != nil {
-			t.Fatalf("on route %s: %v", route, err)
-		}
+	if _, err := f.useKey(key.Secret, host, "tunnel", id, leasedRoute(id)); err != nil {
+		t.Fatalf("after it was made permanent: %v", err)
 	}
 	if keys, err := f.svc.ListAccessKeys(f.ctx, f.owner, "tunnel", id); err != nil || len(keys) != 1 {
 		t.Fatalf("the tunnel's keys = %+v, %v", keys, err)
-	}
-	f.exec(`UPDATE paperboat.tunnels SET generation=generation+1 WHERE id=$1`, id) // ends the temporary route
-	if _, err := f.useKey(key.Secret, host, "tunnel", id, leasedRoute(id)); err != nil {
-		t.Fatalf("after the temporary route ended: %v", err)
 	}
 }

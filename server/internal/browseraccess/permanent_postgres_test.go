@@ -75,8 +75,7 @@ func TestMakeLastingPostgres(t *testing.T) {
 	domain, name := "domain_"+f.suffix, "app-"+f.suffix+".example.test"
 	f.exec(`UPDATE paperboat.tunnels SET expires_at=now()+interval '30 minutes' WHERE id=$1`, id)
 	f.exec(`UPDATE paperboat.tunnel_routes SET preserve_host=false,host_override='app.test' WHERE id=$1`, route)
-	f.exec(`UPDATE paperboat.runtime_carrier_attachments SET agent_capabilities=ARRAY['endpoints','tunnel_endpoints'] WHERE machine_id=$1`, f.machine)
-	f.exec(`UPDATE paperboat.control_tunnel_nodes SET tunnel_endpoints_epoch=process_epoch,region='test',failure_domain='test',roles=ARRAY['edge'],transports=ARRAY['http3','http2'],capacity_observed_at=now(),registry_expires_at=now()+interval '1 hour' WHERE id=(SELECT edge_node_id FROM paperboat.endpoint_edge_assignments WHERE endpoint_id=$1)`, id)
+	f.exec(`UPDATE paperboat.control_tunnel_nodes SET region='test',failure_domain='test',roles=ARRAY['edge'],transports=ARRAY['http3','http2'],capacity_observed_at=now(),registry_expires_at=now()+interval '1 hour' WHERE id=(SELECT edge_node_id FROM paperboat.endpoint_edge_assignments WHERE endpoint_id=$1)`, id)
 	f.exec(`INSERT INTO paperboat.access_ip_rules(resource_kind,resource_id,allow_cidrs,updated_by) VALUES('tunnel',$1,ARRAY['192.0.2.0/24'],$2)`, id, f.owner)
 	f.exec(`INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_"+f.suffix, f.owner, name)
 	f.exec(`INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_state,certificate_reference,certificate_expires_at,caa_state,conflict_state,workspace_domain_id)

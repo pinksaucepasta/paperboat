@@ -121,7 +121,7 @@ func TestMachineGrantThenEdgeAuthorize(t *testing.T) {
 			TLSVerification: "not_applicable", PublicationID: request.ResourceID, PublicationGeneration: request.RouteGeneration,
 		},
 		DecisionID: "decision_1", PolicyGeneration: 1, EdgeNodeID: request.EdgeNodeID, EdgeProcessEpoch: request.EdgeProcessEpoch,
-		ConnectorID: "publisher_connector", SessionID: request.CarrierSessionID, ProcessGeneration: request.ProcessGeneration,
+		ConnectorID: request.ConnectorID, SessionID: request.CarrierSessionID, ProcessGeneration: request.ProcessGeneration,
 		ConfigGeneration: request.ConfigGeneration, AssignmentGeneration: request.AssignmentGeneration,
 		Action: "view", IssuedAt: now, ExpiresAt: now.Add(10 * time.Second),
 	}}

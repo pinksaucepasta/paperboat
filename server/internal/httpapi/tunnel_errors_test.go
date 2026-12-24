@@ -24,7 +24,7 @@ func TestTunnelErrorPureTypedDomainOutcomes(t *testing.T) {
 		retryable                         bool
 	}{
 		{name: "team subscription", err: tunnelstore.ErrTeamSubscriptionRequired, status: http.StatusForbidden, code: "team_subscription_required", outcome: "unchanged", repairAction: "manage_team_billing"},
-		{name: "machine publication", err: tunnelv1.ErrMachinePublicationDenied, status: http.StatusForbidden, code: "publication_not_granted", outcome: "unchanged", repairAction: "use_target_local_owner"},
+		{name: "machine publication", err: tunnelv1.ErrMachinePublicationDenied, status: http.StatusForbidden, code: "publication_not_granted", outcome: "unchanged", repairAction: "ask_owner"},
 		{name: "if match required", err: tunnelapi.ErrIfMatchRequired, status: http.StatusPreconditionRequired, code: "if_match_required", outcome: "unchanged", repairAction: "fetch_current_tunnel"},
 		{name: "invalid etag", err: tunnelapi.ErrInvalidETag, status: http.StatusBadRequest, code: "invalid_etag", outcome: "unchanged", repairAction: "fetch_current_tunnel"},
 		{name: "invalid cursor", err: tunnelapi.ErrInvalidCursor, status: http.StatusBadRequest, code: "invalid_cursor", outcome: "unchanged", repairAction: "restart_pagination"},

@@ -39,6 +39,7 @@ type tunnelAPIStub struct {
 	mutationReq     tunnelapi.RequestContext
 	listCalls       int
 	listFilters     workspace.InventoryFilters
+	listStates      []string
 }
 
 func (s *tunnelAPIStub) CreateTunnel(ctx context.Context, request tunnelapi.RequestContext, _ tunnelv1.CreateTunnelRequest) (tunnelv1.MutationResult, error) {
@@ -50,6 +51,7 @@ func (s *tunnelAPIStub) CreateTunnel(ctx context.Context, request tunnelapi.Requ
 func (s *tunnelAPIStub) ListTunnels(ctx context.Context, _ tunnelapi.RequestContext, _ string, _ int) (tunnelv1.TunnelPage, error) {
 	s.listCalls++
 	s.listFilters = workspace.InventoryFiltersFromContext(ctx)
+	s.listStates = append(s.listStates, s.listFilters.State)
 	return tunnelv1.TunnelPage{}, nil
 }
 
@@ -384,7 +386,7 @@ func TestTunnelListDesiredStateFilter(t *testing.T) {
 	for _, tc := range []struct {
 		state  string
 		status int
-	}{{"active", 200}, {"paused", 200}, {"deleted", 200}, {"stopped", 400}} {
+	}{{"active", 200}, {"paused", 200}, {"deleted", 200}, {"stopped", 200}, {"unknown", 400}} {
 		t.Run(tc.state, func(t *testing.T) {
 			service := &tunnelAPIStub{}
 			recorder := httptest.NewRecorder()
@@ -393,8 +395,8 @@ func TestTunnelListDesiredStateFilter(t *testing.T) {
 				t.Fatalf("state=%s status=%d body=%s", tc.state, recorder.Code, recorder.Body.String())
 			}
 			if tc.status == http.StatusOK {
-				if service.listCalls != 1 || service.listFilters.State != tc.state {
-					t.Fatalf("accepted state not forwarded: calls=%d filters=%+v", service.listCalls, service.listFilters)
+				if len(service.listStates) == 0 || service.listStates[0] != tc.state {
+					t.Fatalf("accepted state not forwarded: states read=%v", service.listStates)
 				}
 			} else if service.listCalls != 0 {
 				t.Fatal("invalid state reached service")

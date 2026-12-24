@@ -91,8 +91,7 @@ func (f *privatePolicyFixture) exec(query string, args ...any) {
 	}
 }
 
-// leased seeds a ready temporary tunnel of the given native access mode. Its people hang on leasedRoute; the edges name the
-// route by the tunnel's id.
+// leased seeds a ready temporary tunnel of the given native access mode. leasedRoute is its one route.
 func (f *privatePolicyFixture) leased(name, mode, team string) (id, host string) {
 	f.t.Helper()
 	return f.leasedAt(name, mode, team, "foreground", "")
@@ -208,14 +207,14 @@ func TestPrivateTemporaryTunnelAllowListPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	authorize := func() (Authorization, error) {
-		return f.svc.Authorize(f.ctx, AuthorizeRequest{Token: token, Host: host, ResourceKind: "tunnel", ResourceID: id, RouteID: id})
+		return f.svc.Authorize(f.ctx, AuthorizeRequest{Token: token, Host: host, ResourceKind: "tunnel", ResourceID: id, RouteID: leasedRoute(id)})
 	}
 	grant, err := authorize()
 	if err != nil || grant.AccessMode != "private" || grant.AccountID != f.domain || grant.OwnerAccountID != f.owner {
 		t.Fatalf("a listed viewer's authorization = %#v, %v", grant, err)
 	}
 	// The machine's own check of the edge's decision admits the same viewer.
-	if _, err = f.svc.AuthorizeGrant(f.ctx, grant.GrantID, host, "tunnel", id, id); err != nil {
+	if _, err = f.svc.AuthorizeGrant(f.ctx, grant.GrantID, host, "tunnel", id, leasedRoute(id)); err != nil {
 		t.Fatalf("the listed viewer's grant was refused: %v", err)
 	}
 	// A listed viewer gets viewing only, never an access key.
@@ -228,7 +227,7 @@ func TestPrivateTemporaryTunnelAllowListPostgres(t *testing.T) {
 	if _, err = authorize(); !errors.Is(err, ErrNotAuthorized) {
 		t.Fatalf("a viewer taken off the list kept the session: %v", err)
 	}
-	if _, err = f.svc.AuthorizeGrant(f.ctx, grant.GrantID, host, "tunnel", id, id); !errors.Is(err, ErrNotAuthorized) {
+	if _, err = f.svc.AuthorizeGrant(f.ctx, grant.GrantID, host, "tunnel", id, leasedRoute(id)); !errors.Is(err, ErrNotAuthorized) {
 		t.Fatalf("a viewer taken off the list kept the grant: %v", err)
 	}
 	f.admits(host, map[string]bool{f.owner: true, f.listed: false, f.domain: false})
@@ -242,12 +241,12 @@ func TestPrivateTemporaryTunnelAllowListPostgres(t *testing.T) {
 	}
 }
 
-// Sign-in and saving a list of viewers do not wait for the tunnel's readiness (ready_at),
+// Sign-in and saving a list of viewers do not wait for the tunnel's readiness,
 // which waits for every holder and the host's retry (india/anvit 2026-12-17 02:40Z: ~6 s behind us-west-1).
 func TestPrivateTemporaryTunnelSignInBeforeReadinessPostgres(t *testing.T) {
 	f := newPrivatePolicyFixture(t)
 	id, host := f.leased("early", "private", "")
-	f.exec(`UPDATE paperboat.tunnel_leases SET ready_at=NULL WHERE tunnel_id=$1`, id)
+	f.exec(`UPDATE paperboat.tunnels SET summary_code='pending' WHERE id=$1`, id)
 	f.admits(host, map[string]bool{f.owner: true, f.listed: false})
 	if _, err := f.set("tunnel", id, leasedRoute(id), AudienceSpecificEmails, 0, "guest@partner.test"); err != nil {
 		t.Fatalf("saving a list of viewers before readiness = %v", err)

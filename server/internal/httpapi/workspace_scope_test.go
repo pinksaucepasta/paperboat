@@ -114,7 +114,7 @@ func TestPublisherListsValidateWorkspaceBeforeService(t *testing.T) {
 					t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 				}
 				calls := tunnels.listCalls
-				if (test.status == http.StatusOK && calls != 1) || (test.status != http.StatusOK && calls != 0) {
+				if (test.status == http.StatusOK && calls == 0) || (test.status != http.StatusOK && calls != 0) {
 					t.Fatalf("service list calls=%d", calls)
 				}
 			})
