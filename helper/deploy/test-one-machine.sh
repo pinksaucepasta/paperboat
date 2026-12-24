@@ -178,7 +178,7 @@ line='curl -fsSL https://get.example.test/selfhost | sh'
 for _ in $(seq 20); do curl -fsS -o /dev/null https://get.example.test/selfhost 2>/dev/null && break; sleep 0.5; done
 install_line() { # on a machine without a terminal
   setsid sh -c "$line" </dev/null >"$work/line" 2>&1 || { cat "$work/line"; fail "the install line"; }
-  grep -q "sudo pbh setup" "$work/line" || fail "it does not say how setup starts: $(cat "$work/line")"
+  grep -q "pbh setup" "$work/line" || fail "it does not say how setup starts: $(cat "$work/line")"
 }
 asked() { # TEXT: the line on a terminal shows TEXT; then Esc
   python3 - "$line" "$1" <<'TERMINAL' >"$work/line" 2>&1 || { cat "$work/line"; fail "the install line does not ask '$1'"; }
@@ -271,7 +271,7 @@ grep -q sha256 "$work/refused" || fail "the refusal does not say what to give: $
 step "the install line leaves a Paperboat that runs alone"
 began=$(systemctl show -p ActiveEnterTimestampMonotonic paperboat-selfhost)
 if sh -c "$line" >"$work/line" 2>&1; then fail "the install line went on: $(cat "$work/line")"; fi
-grep -q "sudo pbh update" "$work/line" || fail "it does not name the command for a newer version: $(cat "$work/line")"
+grep -q "pbh update" "$work/line" || fail "it does not name the command for a newer version: $(cat "$work/line")"
 [ "$(systemctl show -p ActiveEnterTimestampMonotonic paperboat-selfhost)" = "$began" ] || fail "the install line restarted the service"
 
 step "a changed setting rolls out beside the serving server"

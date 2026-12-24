@@ -13,7 +13,7 @@ from Docker's official apt repository when missing), and public inbound connecti
 ```sh
 curl -fsSL https://get.pprbt.dev/selfhost | PAPERBOAT_JOIN=<token> sh -s -- --api <server>  # copy the whole line from the console
 curl -fsSL https://get.pprbt.dev/selfhost | sh                                      # a new machine: asks what to set up
-sudo pbh update                                                                    # the newest version later, keeps your data
+pbh update                                                                    # the newest version later, keeps your data
 ```
 
 The token is for one node and lasts one hour. The console shows which ports the node's firewall must let in, and checks
@@ -26,8 +26,8 @@ Ports, certificates, DNS and flood protection are described in [deploy/README.md
 a Caddy HTTPS proxy), against the PostgreSQL the file names.
 
 ```sh
-sudo pbh apply --check   # says whether the settings are good, changes nothing
-sudo pbh apply
+pbh apply --check   # says whether the settings are good, changes nothing
+pbh apply
 ```
 
 All settings are one file, `/etc/paperboat/paperboat.env`, owner root, mode 0600 (prior art: Headscale's one config file whose secrets are a value or a file path,
@@ -55,8 +55,8 @@ PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=/root/secrets/s3-secret
 - **One part on a machine of its own:** in the admin panel, Main servers, Add machine, choose the part and run the line it
   shows on the machine. The server and its file storage stay together on the server's machine. The console and the admin panel need ports 80 and 443 open there; nothing else of the server runs on it.
 - **Moving the console or the admin panel:** 1. Run that line on the new machine; the old one keeps the name until the page
-  answers on the new one. 2. Take the part out of `PAPERBOAT_PARTS` on the server's machine and run `sudo pbh apply`.
-  Back: put the part in again there and run `sudo pbh apply`, then remove the other machine under Main servers.
+  answers on the new one. 2. Take the part out of `PAPERBOAT_PARTS` on the server's machine and run `pbh apply`.
+  Back: put the part in again there and run `pbh apply`, then remove the other machine under Main servers.
   Without a DNS provider in the settings you point the name at the new machine yourself, before step 1.
 - **Secrets** (the server reads each as `NAME` or `NAME_FILE`): give the value inline or a file path. Either way pbh
   copies the value owner-only into `/var/lib/paperboat-selfhost/server/secrets` and passes the server only its path,

@@ -131,7 +131,7 @@ func setup(ctx context.Context, out io.Writer) error {
 			fmt.Fprintln(out, "In the console open Network, your region, and choose Add node. Run the line it shows here.")
 			return nil
 		}
-		if file, err = settings.Parse("# My Paperboat. After a change by hand run: sudo pbh apply\n"); err != nil {
+		if file, err = settings.Parse("# My Paperboat. After a change by hand run: pbh apply\n"); err != nil {
 			return err
 		}
 	} else if err != nil {
@@ -145,7 +145,7 @@ func setup(ctx context.Context, out io.Writer) error {
 		return withMessage("the settings could not be written to "+settingsPath, err)
 	}
 	if !apply {
-		fmt.Fprintf(out, "Saved to %s. Nothing else changed; sudo pbh apply sets it up.\n", settingsPath)
+		fmt.Fprintf(out, "Saved to %s. Nothing else changed; pbh apply sets it up.\n", settingsPath)
 		return nil
 	}
 	return applyCommand(ctx, nil, out)

@@ -169,14 +169,14 @@ function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open
           </p>
           {parts.includes("database") && (
             <p className="text-sm text-muted-foreground">
-              The database has to be on the machine first: run <span className="font-mono text-code">sudo pbh</span> there and choose Only the database.
+              The database has to be on the machine first: run <span className="font-mono text-code">pbh</span> there and choose Only the database.
             </p>
           )}
           {pages.length > 0 && (
             <p className="text-sm text-muted-foreground">
               Moving it from the server’s machine? It stays there until the new machine is ready. Then take{" "}
               <span className="font-mono text-code">{pages.join(",")}</span> out of PAPERBOAT_PARTS there and run{" "}
-              <span className="font-mono text-code">sudo pbh apply</span>.
+              <span className="font-mono text-code">pbh apply</span>.
             </p>
           )}
         </DialogContent>

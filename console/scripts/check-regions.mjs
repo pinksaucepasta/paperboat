@@ -330,7 +330,7 @@ try {
   await removeButton.click()
   await alert.waitFor({ state: "detached", ...slow })
   const removed = page.getByRole("dialog", { name: "Frankfurt main removed" })
-  await removed.getByText("sudo pbh uninstall --remove-data", { exact: true }).waitFor(slow)
+  await removed.getByText("pbh uninstall --remove-data", { exact: true }).waitFor(slow)
   check("remove server: sent, and the uninstall command stays on screen", state.posts.remove.join() === "fra-main", state.posts.remove.join())
   await screen("13-removed")
   await removed.getByRole("button", { name: "Close" }).click()

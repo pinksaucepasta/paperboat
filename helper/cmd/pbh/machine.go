@@ -334,7 +334,7 @@ func installMachine(ctx context.Context, fs *flag.FlagSet, dir, api, code string
 	}
 	file, err := settings.Load(settingsPath)
 	if errors.Is(err, os.ErrNotExist) {
-		file, err = settings.Parse("# This machine's part of Paperboat. After a change run: sudo pbh apply\n")
+		file, err = settings.Parse("# This machine's part of Paperboat. After a change run: pbh apply\n")
 	}
 	if err != nil {
 		return commandError(err.Error())

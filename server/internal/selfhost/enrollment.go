@@ -359,7 +359,7 @@ func (s *Service) inspect(ctx context.Context, actor string, in EnrollRequest, o
 			misnamed = !sameHost(inspection.EndpointHost, dialed)
 		}
 		if misnamed || len(inspection.Components) != 2 || inspection.Components[0].Region != j.region || inspection.Components[1].Region != j.region {
-			return nil, invalidRegion("This machine was installed for something else. Run `sudo pbh uninstall` on it, then the install line again.")
+			return nil, invalidRegion("This machine was installed for something else. Run `pbh uninstall` on it, then the install line again.")
 		}
 	}
 	if in.machine != nil && !in.machine.matches(inspection) {

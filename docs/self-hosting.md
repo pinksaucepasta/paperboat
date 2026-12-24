@@ -42,8 +42,8 @@ Everything is in one file, `/etc/paperboat/paperboat.env`, one `NAME=value` per 
 file, write `NAME_FILE=/path/to/it`. A comment goes on its own line, starting with `#`.
 
 ```sh
-sudo pbh apply --check   # check the file without changing anything
-sudo pbh apply           # put it into effect
+pbh apply --check   # check the file without changing anything
+pbh apply           # put it into effect
 ```
 
 ## First sign-in
@@ -52,7 +52,7 @@ Setup ends with a link into the admin panel at `admin.<your domain>`. It works o
 admin. For a new one, or later to let a locked-out admin back in:
 
 ```sh
-sudo pbh admin link
+pbh admin link
 ```
 
 ## Add a computer and your phone
@@ -66,7 +66,7 @@ the line it shows on that computer.
 ## Mail
 
 Without a mail server Paperboat sends no mail. To add one, answer yes in setup, or add these to the settings file
-and run `sudo pbh apply`:
+and run `pbh apply`:
 
 ```sh
 PAPERBOAT_SMTP_HOST=smtp.example.com
@@ -79,7 +79,7 @@ PAPERBOAT_MAIL_FROM=Paperboat <paperboat@example.com>
 
 ## Optional
 
-Add the settings to the file, then run `sudo pbh apply`.
+Add the settings to the file, then run `pbh apply`.
 
 ### GitHub
 
@@ -119,7 +119,7 @@ PAPERBOAT_POSTHOG_CAPTURE_KEY=...
 ## Uninstall
 
 ```sh
-sudo pbh uninstall
+pbh uninstall
 ```
 
 This stops Paperboat and removes its containers, firewall rules and `pbh`. Your settings, certificates and database
@@ -128,7 +128,7 @@ stay, so you can install again.
 To delete them too, say so in the same command. This cannot be undone, so it asks first (in a script, add `--yes`):
 
 ```sh
-sudo pbh uninstall --remove-data
+pbh uninstall --remove-data
 ```
 
 A database you brought yourself is never touched.
