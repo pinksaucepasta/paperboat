@@ -27,8 +27,8 @@ import { MachinePicker } from "@/components/machine-picker"
 import { ListeningApps, OnItsNetwork } from "@/components/services/discovery"
 import { nameRule, portRule } from "@/components/services/service-dialogs"
 import { Segmented, typeLabels, type ServiceType } from "@/components/services/service-types"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -37,7 +37,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Field, FieldError, FieldLabel, FieldTitle } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 
 /** What the dialog opens with; a subnet's host fills in everything (`hints`: the names it announced). */
 export type PublishDraft = {

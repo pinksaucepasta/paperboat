@@ -17,11 +17,11 @@ import {
   type TeamSummary,
 } from "@/lib/teams"
 import { CopyRow } from "@/components/copy-button"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Textarea } from "@/components/ui/textarea"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 

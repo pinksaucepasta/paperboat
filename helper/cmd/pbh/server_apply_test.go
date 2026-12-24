@@ -341,6 +341,11 @@ func TestTheCertificatesComeBeforeTheEdge(t *testing.T) {
 	if want := []string{"join", alone.HTTPSAddress(), in.config.HTTPSAddress()}; !slices.Equal(asked, want) || want[1] == want[2] {
 		t.Errorf("asked at %q, want %q", asked, want)
 	}
+	asked = nil
+	in.config.OverDNS = true
+	if err := installServer(t.Context(), in, false, io.Discard); err != nil || !slices.Equal(asked, []string{"join", in.config.HTTPSAddress()}) {
+		t.Errorf("with certificates over DNS the proxy took port 443: asked at %q, %v", asked, err)
+	}
 	if c, err := containers.LoadServerConfig(h.dir); err != nil || !c.BehindEdge {
 		t.Errorf("the proxy is not behind the edge in the end: %v", err)
 	}

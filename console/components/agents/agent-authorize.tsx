@@ -5,7 +5,7 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 import { useSearchParams } from "next/navigation"
 import { BrandScreen, Heading, Outcome, brandPrimary, brandSecondary } from "@/components/brand-screen"
 import { ErrorMessage } from "@/components/error-reference"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { api, ApiError, type Data } from "@/lib/api"
 
 type AgentRequest = Data<"/v1/auth/agent-requests/{request_id}">

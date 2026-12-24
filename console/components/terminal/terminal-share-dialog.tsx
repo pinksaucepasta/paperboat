@@ -33,8 +33,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
-import { Button } from "@/components/ui/button"
+} from "@/components/alert-dialog"
+import { Button } from "@/components/button"
 import {
   Dialog,
   DialogContent,
@@ -42,7 +42,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog"
+} from "@/components/dialog"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -383,7 +383,7 @@ function JoiningInfo({
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
               {live ? "Made in another browser" : "Expired: nobody new can join"}
             </span>
-            <Button size="sm" variant="ghost" onClick={() => change.mutate({ reset: true })}>
+            <Button variant="ghost" onClick={() => change.mutate({ reset: true })}>
               New code
             </Button>
           </>

@@ -8,8 +8,9 @@ You run the whole of Paperboat on your own machine, under your own domain. `pbh`
 and a user that can use `sudo`. Docker Engine is installed for you when it is missing.
 
 **A domain**, or a part of one such as `boat.example.com`, with its DNS at a company Paperboat knows (setup lists
-them), and an API key from that company. Below your domain Paperboat uses `api.`, `app.`, `admin.`, `*.preview.`
-and `*.runtime.`.
+them), and an API key from that company. Below your domain Paperboat uses `api.`, `app.`, `admin.`, `files.`,
+`*.tunnel.` and `*.runtime.`, and a name for each node and region. It makes, changes and deletes these DNS records
+itself, and never touches a record it did not make.
 
 **Open ports** in your provider's firewall, for a machine that runs everything:
 

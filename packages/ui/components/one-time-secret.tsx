@@ -3,7 +3,7 @@
 import { DownloadSimpleIcon, WarningIcon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { CopyIcons, useCopy } from "@/components/copy-button"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { cn } from "@/lib/utils"
 

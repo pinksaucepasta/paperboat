@@ -12,11 +12,11 @@ import {
   type TunnelRoute,
 } from "@/lib/tunnels"
 import { FieldName } from "@/components/fields"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { Input } from "@/components/input"
+import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -112,7 +112,6 @@ function HeaderRows({
         <Button
           type="button"
           variant="ghost"
-          size="sm"
           aria-label={`Add ${label.toLowerCase()}`}
           disabled={rules.length >= MAX_HEADERS}
           onClick={() => onChange([...rules, { op: "set", name: "", value: "" }])}
@@ -163,7 +162,7 @@ function HeaderRows({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon"
+                size="icon-lg"
                 aria-label="Remove rule"
                 onClick={() => onChange(rules.filter((_, i) => i !== index))}
               >
@@ -282,7 +281,6 @@ export function RouteRulesDialog({
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
                 aria-label="Add redirect"
                 disabled={redirects.length >= MAX_REDIRECTS}
                 onClick={() => setRedirects([...redirects, { from: "", code: 308, to: "" }])}
@@ -332,7 +330,7 @@ export function RouteRulesDialog({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="icon"
+                      size="icon-lg"
                       aria-label="Remove redirect"
                       onClick={() => setRedirects(redirects.filter((_, i) => i !== index))}
                     >

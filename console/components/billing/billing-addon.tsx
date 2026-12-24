@@ -13,7 +13,7 @@ import {
   type BillingWorkspace,
 } from "@/lib/billing"
 import { Row, Section } from "@/components/section"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"

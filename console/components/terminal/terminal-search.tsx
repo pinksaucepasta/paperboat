@@ -4,8 +4,8 @@ import { CaretDownIcon, CaretUpIcon, TextAaIcon, XIcon } from "@phosphor-icons/r
 import { useEffect, useRef, useState } from "react"
 import { cn } from "@/lib/utils"
 import type { TerminalConnection } from "@/lib/terminal/use-terminal-connection"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { Button } from "@/components/button"
+import { Input } from "@/components/input"
 
 export const searchShortcutName = (mac: boolean) => (mac ? "Cmd+F" : "Ctrl+Shift+F")
 
@@ -87,14 +87,14 @@ export function TerminalSearch({
       <span className="min-w-16 shrink-0 px-1 text-center text-xs text-muted-foreground tabular-nums" role="status">
         {countLabel(search.state, query)}
       </span>
-      <Button size="icon-sm" variant="ghost" aria-label="Previous match" disabled={none} onClick={() => search.step(-1)}>
+      <Button size="icon-lg" variant="ghost" aria-label="Previous match" disabled={none} onClick={() => search.step(-1)}>
         <CaretUpIcon />
       </Button>
-      <Button size="icon-sm" variant="ghost" aria-label="Next match" disabled={none} onClick={() => search.step(1)}>
+      <Button size="icon-lg" variant="ghost" aria-label="Next match" disabled={none} onClick={() => search.step(1)}>
         <CaretDownIcon />
       </Button>
       <Button
-        size="icon-sm"
+        size="icon-lg"
         variant="ghost"
         aria-label="Match case"
         aria-pressed={matchCase}
@@ -103,7 +103,7 @@ export function TerminalSearch({
       >
         <TextAaIcon />
       </Button>
-      <Button size="icon-sm" variant="ghost" aria-label="Close search" onClick={onClose}>
+      <Button size="icon-lg" variant="ghost" aria-label="Close search" onClick={onClose}>
         <XIcon />
       </Button>
     </div>

@@ -7,10 +7,10 @@ import { addressParts, makePermanent, tunnelQuery, type TemporaryTunnel } from "
 import { nameProblem } from "@/components/tunnels/tunnel-rename"
 import { ErrorMessage } from "@/components/error-reference"
 import { isLimitReached, LimitReached } from "@/components/limit-reached"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { Input } from "@/components/input"
 import { useShellState } from "@/lib/use-shell-state"
 
 /** Keeps a live temporary tunnel, from its row or its page. */

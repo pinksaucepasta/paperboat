@@ -2,7 +2,7 @@
 
 import { DotsThreeVerticalIcon, type Icon } from "@phosphor-icons/react"
 import Link from "next/link"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import {
   ContextMenu,
   ContextMenuCheckboxItem,
@@ -10,7 +10,7 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,
-} from "@/components/ui/context-menu"
+} from "@/components/context-menu"
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -87,7 +87,7 @@ function RowAction({ label, icon: ActionIcon, disabled, onSelect }: { label: str
         render={
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon-lg"
             aria-label={label}
             disabled={disabled}
             onClick={onSelect}
@@ -112,7 +112,7 @@ export function RowMenuButton({ label, entries }: { label: string; entries: Entr
         render={
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon-lg"
             aria-label={label}
             className="relative z-10 text-muted-foreground hover:text-foreground"
           />

@@ -1,7 +1,7 @@
 "use client"
 
 import { CaretUpDownIcon } from "@phosphor-icons/react"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { PopoverTrigger } from "@/components/ui/popover"
 
 /**

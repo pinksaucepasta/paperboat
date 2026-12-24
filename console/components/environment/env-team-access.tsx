@@ -23,7 +23,7 @@ import { LoadError } from "@/components/load-error"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { Section, SectionHeading, SettingRow } from "@/components/section"
 import { TableRowsSkeleton } from "@/components/skeletons"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { ListHead, ListTable } from "@/components/list-table"
 
 type Confirm = "on" | "rotate" | "reset"

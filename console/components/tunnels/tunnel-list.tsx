@@ -28,7 +28,7 @@ import { NewTunnelDialog } from "@/components/tunnels/new-tunnel"
 import { useTunnelActions } from "@/components/tunnels/tunnel-actions"
 import { EndedStatus, endsLabel, TunnelStatus } from "@/components/tunnels/tunnel-status"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { ListHead, ListTable } from "@/components/list-table"
 
@@ -221,7 +221,7 @@ function NoRows({
     <div className="flex flex-col items-center gap-3 py-12 text-center text-sm text-muted-foreground">
       <p>{q ? `No tunnels match “${q}”` : state ? `No ${state} tunnels` : "No tunnels running"}</p>
       {!state && ended > 0 && (
-        <Button variant="outline" size="sm" onClick={showEnded}>
+        <Button variant="outline" onClick={showEnded}>
           Show {formatCount(ended)} ended
         </Button>
       )}

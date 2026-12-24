@@ -7,8 +7,8 @@ import { machineHref, RecordLink, regionHref, teamHref, userHref } from "@/compo
 import { Facts } from "@/components/page"
 import { Time } from "@/components/time"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/button"
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import type { Data, Schemas } from "@/lib/api"
 import { useCursorList } from "@/lib/paging"
 

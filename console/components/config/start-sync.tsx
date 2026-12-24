@@ -9,7 +9,7 @@ import { CommandBlock } from "@/components/command-block"
 import { ConnectDialog } from "@/components/config/repositories"
 import { LoadError } from "@/components/load-error"
 import { NativeSelect } from "@/components/native-select"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /** Runs on the machine from any computer, asking there before it applies. */

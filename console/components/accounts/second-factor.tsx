@@ -6,7 +6,7 @@ import { accountCall, type FactorSetup, type RecoveryCodes as Codes } from "@/li
 import { Failed, TextInput } from "@/components/accounts/parts"
 import { AuthenticatorCode } from "@/components/authenticator-code"
 import { RecoveryCodes } from "@/components/recovery-codes"
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /** Scan, enter a code to confirm, then keep the recovery codes: at the first sign-in and from the account page. */

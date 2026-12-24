@@ -178,11 +178,13 @@ func validServerLabels(id, name string) error {
 }
 
 // serverIDFree refuses a typed ID that another server of scope has.
-func serverIDFree(ctx context.Context, tx *sql.Tx, scope Scope, slug, except string) error {
-	var taken bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.selfhost_server_scopes a JOIN paperboat.selfhost_servers v ON v.server_id=a.server_id
- WHERE a.scope_kind=$1 AND a.scope_id=$2 AND v.slug=$3 AND v.server_id<>$4)`, scope.Kind, scope.ID, slug, except).Scan(&taken)
-	if err == nil && taken {
+func serverIDFree(find finder, scope Scope, slug, except string) error {
+	err := find(`SELECT 1 FROM paperboat.selfhost_server_scopes a JOIN paperboat.selfhost_servers v ON v.server_id=a.server_id
+ WHERE a.scope_kind=$1 AND a.scope_id=$2 AND v.slug=$3 AND v.server_id<>$4 LIMIT 1`, scope.Kind, scope.ID, slug, except)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err == nil {
 		err = &regionError{message: fmt.Sprintf("The ID %q is taken by another node. Choose another.", slug), base: ErrServerExists}
 	}
 	return err
@@ -214,7 +216,7 @@ func (s *Service) ChangeServer(ctx context.Context, actor string, scope Scope, i
 				return err
 			}
 			if slug != now.ID {
-				if err := serverIDFree(ctx, tx, scope, slug, id); err != nil {
+				if err := serverIDFree(findSQL(ctx, tx), scope, slug, id); err != nil {
 					return err
 				}
 			}
