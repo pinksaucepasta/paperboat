@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/edgelimits"
 )
@@ -83,7 +85,7 @@ func TestWithholdBlockedRemovesTakenDownNames(t *testing.T) {
 
 // A tunnel's rules reach the edge through the routes of the tunnel, not through the decision's TunnelID (that is the
 // runtime carrier's identity): both routes of the ruled tunnel get its lists, the other tunnel's route none; a
-// temporary tunnel's reach it through its one route, which the edge knows by the tunnel's id.
+// temporary tunnel's reach it through its one route.
 func TestOwnerIPRulesFollowTheirResource(t *testing.T) {
 	store := openControlPlaneTestDB(t)
 	ctx := context.Background()
@@ -119,16 +121,16 @@ func TestOwnerIPRulesFollowTheirResource(t *testing.T) {
 	}
 	testutil.LeasedTunnel{ID: leased, Host: "p-" + suffix + ".example.test", Account: payer, Machine: machine}.Insert(t, store.SQL())
 	exec(`INSERT INTO paperboat.access_ip_rules(resource_kind,resource_id,allow_cidrs,deny_cidrs,updated_by) VALUES('tunnel',$1,'{198.51.100.0/24}','{}','test'),('tunnel',$2,'{}','{203.0.113.0/24}','test')`, ruled, leased)
-	decision := func(host, carrierTunnel, route, publication, lifecycle string) wire.IngressDecision {
+	decision := func(host, carrierTunnel, route, publication string) wire.IngressDecision {
 		var d wire.IngressDecision
-		d.Binding.Hostname, d.Binding.TunnelID, d.Binding.RouteID, d.Binding.PublicationID, d.Binding.Lifecycle = host, carrierTunnel, route, publication, lifecycle
+		d.Binding.Hostname, d.Binding.TunnelID, d.Binding.RouteID, d.Binding.PublicationID = host, carrierTunnel, route, publication
 		return d
 	}
 	rules, err := ownerIPRules(ctx, store, []wire.IngressDecision{
-		decision("a.example.test", "carrier_a", routeA, routeA, wire.TunnelDurable),
-		decision("b.example.test", "carrier_b", routeB, routeB, wire.TunnelDurable),
-		decision("p.example.test", "carrier_p", leased, leased, wire.TunnelEphemeral),
-		decision("other.example.test", "carrier_x", routeX, routeX, wire.TunnelDurable),
+		decision("a.example.test", "carrier_a", routeA, routeA),
+		decision("b.example.test", "carrier_b", routeB, routeB),
+		decision("p.example.test", "carrier_p", testutil.LeasedTunnel{ID: leased}.Route(), leased),
+		decision("other.example.test", "carrier_x", routeX, routeX),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -150,7 +152,7 @@ func TestOwnerIPRulesFollowTheirResource(t *testing.T) {
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.browser_viewer_policies WHERE resource_id=$1`, other)
 	})
 	public := func(host, route string) wire.IngressDecision {
-		d := decision(host, "carrier", route, route, wire.TunnelDurable)
+		d := decision(host, "carrier", route, route)
 		d.Binding.Audience = "public"
 		return d
 	}

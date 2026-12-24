@@ -31,30 +31,9 @@
       "expected": "schema_rejected"
     },
     {
-      "id": "dispatch-envelope-truncated",
-      "family": "dispatch",
-      "fixture_case": "dispatch-request-canonical",
-      "operation": "truncate",
-      "expected": "decode_rejected"
-    },
-    {
-      "id": "dispatch-envelope-corrupt",
-      "family": "dispatch",
-      "fixture_case": "dispatch-request-canonical",
-      "operation": "corrupt",
-      "expected": "schema_rejected"
-    },
-    {
       "id": "resources-duplicate-json-key",
       "family": "resources",
       "fixture_case": "tunnel-durable-stable-identity",
-      "operation": "duplicate_key",
-      "expected": "duplicate_key_rejected"
-    },
-    {
-      "id": "dispatch-duplicate-json-key",
-      "family": "dispatch",
-      "fixture_case": "dispatch-outcome-accepted",
       "operation": "duplicate_key",
       "expected": "duplicate_key_rejected"
     },
@@ -69,13 +48,6 @@
       "id": "resources-mixed-version",
       "family": "resources",
       "fixture_case": "tunnel-durable-stable-identity",
-      "operation": "mixed_version",
-      "expected": "schema_rejected"
-    },
-    {
-      "id": "dispatch-mixed-version",
-      "family": "dispatch",
-      "fixture_case": "dispatch-outcome-accepted",
       "operation": "mixed_version",
       "expected": "schema_rejected"
     },
@@ -101,13 +73,6 @@
       "expected": "schema_rejected"
     },
     {
-      "id": "dispatch-target-over-limit",
-      "family": "dispatch",
-      "fixture_case": "dispatch-request-canonical",
-      "operation": "over_limit_target",
-      "expected": "schema_rejected"
-    },
-    {
       "id": "private-access-admissions-over-limit",
       "family": "private_access",
       "fixture_case": "complete-accessor-carrier-snapshot",
@@ -122,13 +87,6 @@
       "expected": "ledger_rejected"
     },
     {
-      "id": "dispatch-generation-replay-stale",
-      "family": "dispatch",
-      "fixture_case": "dispatch-outcome-ready",
-      "operation": "replay_stale_generation",
-      "expected": "ledger_rejected"
-    },
-    {
       "id": "private-access-generation-replay-stale",
       "family": "private_access",
       "fixture_case": "complete-accessor-carrier-snapshot",
@@ -139,13 +97,6 @@
       "id": "resources-secret-rejected",
       "family": "resources",
       "fixture_case": "log-entry-resumable-redacted",
-      "operation": "secret",
-      "expected": "schema_rejected"
-    },
-    {
-      "id": "dispatch-secret-rejected",
-      "family": "dispatch",
-      "fixture_case": "dispatch-outcome-accepted",
       "operation": "secret",
       "expected": "schema_rejected"
     },

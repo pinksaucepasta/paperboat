@@ -50,7 +50,7 @@ func TestAdmissionFromValuesRejectsMalformedWireFields(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			v := valid()
 			mutate(&v)
-			_, err := admissionFromValues(now, "account_1", v.kind, "tunnel_1", v.tunnelName, v.routeName, v.operation, v.connector, "session_1", "route_1", 1, 1, 1, 1, 1, "edge_1", "epoch_1", v.protocol, v.hostname, v.endpoints, now.Add(time.Minute), "tunnel_1", "connector_1", "assignment_1", v.hash, v.match, v.suffix, "machine_1", 1, "ugS1P3D8QWeKLIzyLOMZD8l_wp1lo6uY6NdicTbDz58", "sha256:"+strings.Repeat("b", 64), "test-public-certificate-chain")
+			_, err := admissionFromValues(now, "account_1", v.kind, "tunnel_1", v.tunnelName, v.routeName, v.connector, "session_1", "route_1", 1, 1, 1, 1, 1, "edge_1", "epoch_1", v.protocol, v.hostname, v.endpoints, now.Add(time.Minute), "tunnel_1", "connector_1", "assignment_1", v.hash, v.match, v.suffix, "machine_1", 1, "ugS1P3D8QWeKLIzyLOMZD8l_wp1lo6uY6NdicTbDz58", "sha256:"+strings.Repeat("b", 64), "test-public-certificate-chain")
 			if err == nil {
 				t.Fatal("malformed admission accepted")
 			}
@@ -63,7 +63,7 @@ func TestAdmissionFromValuesRejectsMalformedWireFields(t *testing.T) {
 func TestAdmissionFromValuesKeepsTheCarrierTunnelOfARuntimeAdmission(t *testing.T) {
 	now := time.Now().UTC()
 	endpoints := []string{"h2://edge.example.test:25001", "h3://edge.example.test:25002", "wss://node-1.runtime.example.test/_paperboat/carrier-tunnel?to=edge"}
-	a, err := admissionFromValues(now, "account_1", "tunnel", "tunnel_1", "", "", "tunnel_1", "", "session_1", "tunnel_1", 1, 1, 1, 1, 1, "edge_1", "epoch_0001", "http", "web.example.test", endpoints, now.Add(time.Minute), "tunnel_1", "connector_1", "assignment_1", "sha256:"+strings.Repeat("a", 64), "exact", "", "machine_1", 1, "ugS1P3D8QWeKLIzyLOMZD8l_wp1lo6uY6NdicTbDz58", "sha256:"+strings.Repeat("b", 64), "test-public-certificate-chain")
+	a, err := admissionFromValues(now, "account_1", "tunnel", "tunnel_1", "", "", "connector_1", "session_1", "rte_tunnel_1_default", 1, 1, 1, 1, 1, "edge_1", "epoch_0001", "http", "web.example.test", endpoints, now.Add(time.Minute), "tunnel_1", "connector_1", "assignment_1", "sha256:"+strings.Repeat("a", 64), "exact", "", "machine_1", 1, "ugS1P3D8QWeKLIzyLOMZD8l_wp1lo6uY6NdicTbDz58", "sha256:"+strings.Repeat("b", 64), "test-public-certificate-chain")
 	if err != nil || len(a.EdgeEndpoints) != 3 || a.EdgeEndpoints[0] != endpoints[0] || a.EdgeEndpoints[1] != endpoints[1] || a.EdgeEndpoints[2] != endpoints[2] {
 		t.Fatalf("admission endpoints %v: %v", a.EdgeEndpoints, err)
 	}

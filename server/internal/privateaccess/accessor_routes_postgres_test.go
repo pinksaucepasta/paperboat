@@ -84,22 +84,22 @@ func TestAccessorRouteDiscoveryOnPostgres(t *testing.T) {
 		t.Fatalf("edge admissions=%d, want the route for two eligible machines", len(admissions))
 	}
 
-	// Before readiness (ready_at NULL) the route is listed as soon as an edge serves it, like the tunnel's own decision:
-	// ready_at waits for every holder and the host's retry (india/anvit 2026-12-17 02:40Z).
-	setReadyAt := func(v any) {
+	// Before readiness (summary not ready) the route is listed as soon as an edge serves it, like the tunnel's own decision:
+	// readiness waits for every holder and the host's retry (india/anvit 2026-12-17 02:40Z).
+	setSummary := func(v string) {
 		t.Helper()
-		if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnel_leases SET ready_at=$2 WHERE tunnel_id=$1`, f.leaseID, v); err != nil {
+		if _, err := database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnels SET summary_code=$2 WHERE id=$1`, f.leaseID, v); err != nil {
 			t.Fatal(err)
 		}
 	}
-	setReadyAt(nil)
+	setSummary("pending")
 	if early, err := repository.MachineRoutes(ctx, f.accountID, f.accessorID); err != nil || len(early) != 1 {
 		t.Fatalf("routes of a private tunnel an edge serves, before readiness = %d, %v; want 1", len(early), err)
 	}
 	if early, err := repository.EdgeAdmissions(ctx, f.nodeID, f.epoch); err != nil || len(early) != 2 {
 		t.Fatalf("edge admissions before readiness = %d, %v; want 2", len(early), err)
 	}
-	setReadyAt(f.now)
+	setSummary("ready")
 
 	if wrong, err := repository.MachineRoutes(ctx, f.otherAccountID, f.accessorID); err != nil || len(wrong) != 0 {
 		t.Fatalf("wrong-account routes=%#v err=%v", wrong, err)
@@ -253,7 +253,7 @@ func assertAccessorBindings(t *testing.T, routes []AccessorAdmission, f accessor
 		}
 	}
 	p := byKind["tunnel\x00http"]
-	if p.RouteGeneration != 7 || p.SessionGeneration != 1 || p.ProcessGeneration != 2 || p.ConfigGeneration != 3 || p.AssignmentGeneration != 1 || p.AssignmentID != f.leaseID || p.ConfigContentHash != "sha256:"+strings.Repeat("a", 64) || p.MatchType != "exact" {
+	if p.RouteGeneration != 7 || p.SessionGeneration != 1 || p.ProcessGeneration != 2 || p.ConfigGeneration != 3 || p.AssignmentGeneration != 1 || p.AssignmentID != "epa_"+(testutil.LeasedTunnel{ID: f.leaseID}).Route() || p.ConfigContentHash != "sha256:"+strings.Repeat("a", 64) || p.MatchType != "managed_exact" {
 		t.Fatalf("route generations=%#v", p)
 	}
 }

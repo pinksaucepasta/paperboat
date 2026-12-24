@@ -42,10 +42,8 @@ func TestPublicationListCandidatesMatchTheAccessRulesOnPostgres(t *testing.T) {
 	s, team, users, machines := f.s, f.team, f.users, f.machines
 	// Every state of a temporary tunnel; k%7 also puts pairs at the same instant, which the id orders.
 	if _, err := store.SQL().ExecContext(ctx, `WITH n AS (SELECT id, row_number() OVER (ORDER BY id) AS k FROM paperboat.tunnels WHERE id LIKE 'pc_leased_%_'||$1),
- l AS (UPDATE paperboat.tunnel_leases l SET end_reason=CASE n.k%7 WHEN 1 THEN 'stopped' WHEN 2 THEN 'expired' WHEN 3 THEN 'owner_lost' WHEN 4 THEN 'failed' END,
-  allocation_state=CASE WHEN n.k%7=5 THEN 'ready' ELSE 'pending' END, edge_state=CASE WHEN n.k%14=5 THEN 'ready' ELSE 'pending' END,
-  origin_state=CASE WHEN n.k%14=5 THEN 'ready' ELSE 'unknown' END FROM n WHERE n.id=l.tunnel_id)
-UPDATE paperboat.tunnels t SET created_at=now()-(n.k/2)*interval '1 second',
+ l AS (UPDATE paperboat.tunnel_leases l SET end_reason=CASE n.k%7 WHEN 1 THEN 'stopped' WHEN 2 THEN 'expired' WHEN 3 THEN 'owner_lost' WHEN 4 THEN 'failed' END FROM n WHERE n.id=l.tunnel_id)
+UPDATE paperboat.tunnels t SET created_at=now()-(n.k/2)*interval '1 second', summary_code=CASE WHEN n.k%14=5 THEN 'ready' ELSE 'pending' END,
  desired_state=CASE WHEN n.k%7 BETWEEN 1 AND 4 THEN 'deleted' ELSE 'active' END, deleted_at=CASE WHEN n.k%7 BETWEEN 1 AND 4 THEN now() END FROM n WHERE n.id=t.id`, s); err != nil {
 		t.Fatal(err)
 	}
@@ -56,9 +54,9 @@ UPDATE paperboat.tunnels t SET created_at=now()-(n.k/2)*interval '1 second',
 	}
 	// What a state means, over tunnels t and the lease l a temporary one has.
 	states := map[string]map[string]string{
-		"temporary": {"": "l.end_reason IS NULL", "all": "true", "ended": "l.end_reason IS NOT NULL", "stopped": "l.end_reason IN ('stopped','failed')", "expired": "l.end_reason='expired'",
-			"owner_disconnected": "l.end_reason='owner_lost'", "allocating": "l.end_reason IS NULL AND l.allocation_state<>'ready'", "connecting": "l.end_reason IS NULL AND l.allocation_state='ready' AND (l.edge_state<>'ready' OR l.origin_state<>'ready')",
-			"ready": "l.end_reason IS NULL AND l.allocation_state='ready' AND l.edge_state='ready' AND l.origin_state='ready'"},
+		"temporary": {"": "t.deleted_at IS NULL", "all": "true", "ended": "l.end_reason IS NOT NULL", "stopped": "l.end_reason IN ('stopped','failed')", "expired": "l.end_reason='expired'",
+			"owner_disconnected": "l.end_reason='owner_lost'", "connecting": "t.desired_state='active' AND t.summary_code<>'ready'",
+			"ready": "t.desired_state='active' AND t.summary_code='ready'"},
 		"lasting": {"": "t.deleted_at IS NULL", "live": "t.desired_state='active'", "deleted": "t.deleted_at IS NOT NULL"},
 	}
 	// An ended or deleted tunnel is decided as if it still ran: the functions answer no for a deleted one.
@@ -98,17 +96,7 @@ ORDER BY t.created_at DESC, t.id DESC`, f.actor, f.set, f.team, s, f.machine, ki
 	page := func(kind string, f filter, limit int32, after row) (out []row) {
 		t.Helper()
 		at, id := sql.NullTime{Time: after.at, Valid: after.id != ""}, sql.NullString{String: after.id, Valid: after.id != ""}
-		if kind == "temporary" {
-			rows, err := store.Queries().ListTunnelLeasesV1(ctx, dbsqlc.ListTunnelLeasesV1Params{AccountID: f.actor, RowLimit: limit, WorkspaceSet: f.set, WorkspaceTeamID: f.team, Q: s, State: f.state, Owner: f.owner, MachineID: f.machine, AfterCreatedAt: at, AfterID: id})
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, r := range rows {
-				out = append(out, row{r.ID, r.CreatedAt})
-			}
-			return out
-		}
-		rows, err := store.Queries().ListTunnelsV1(ctx, dbsqlc.ListTunnelsV1Params{AccountID: f.actor, RowLimit: limit, WorkspaceSet: f.set, WorkspaceTeamID: f.team, Q: s, State: f.state, Owner: f.owner, MachineID: f.machine, AfterCreatedAt: at, AfterID: id})
+		rows, err := store.Queries().ListTunnelsV1(ctx, dbsqlc.ListTunnelsV1Params{AccountID: f.actor, RowLimit: limit, WorkspaceSet: f.set, WorkspaceTeamID: f.team, Q: s, State: f.state, Lifetime: kind, Owner: f.owner, MachineID: f.machine, AfterCreatedAt: at, AfterID: id})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,12 +107,7 @@ ORDER BY t.created_at DESC, t.id DESC`, f.actor, f.set, f.team, s, f.machine, ki
 	}
 	count := func(kind string, f filter) (total int64) {
 		t.Helper()
-		var err error
-		if kind == "temporary" {
-			total, err = store.Queries().CountTunnelLeasesV1(ctx, dbsqlc.CountTunnelLeasesV1Params{AccountID: f.actor, WorkspaceSet: f.set, WorkspaceTeamID: f.team, Q: s, State: f.state, Owner: f.owner, MachineID: f.machine})
-		} else {
-			total, err = store.Queries().CountTunnelsV1(ctx, dbsqlc.CountTunnelsV1Params{AccountID: f.actor, WorkspaceSet: f.set, WorkspaceTeamID: f.team, Q: s, State: f.state, Owner: f.owner, MachineID: f.machine})
-		}
+		total, err := store.Queries().CountTunnelsV1(ctx, dbsqlc.CountTunnelsV1Params{AccountID: f.actor, WorkspaceSet: f.set, WorkspaceTeamID: f.team, Q: s, State: f.state, Lifetime: kind, Owner: f.owner, MachineID: f.machine})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -379,11 +362,11 @@ func TestRemovedMachinePublicationsAreNotVisibleOnPostgres(t *testing.T) {
 				t.Fatalf("management of %s = %v %v, want %v", id, allowed, inWorkspace, want)
 			}
 		}
-		temporary, err := store.Queries().CountTunnelLeasesV1(ctx, dbsqlc.CountTunnelLeasesV1Params{AccountID: actor, Q: f.s, MachineID: machine})
+		temporary, err := store.Queries().CountTunnelsV1(ctx, dbsqlc.CountTunnelsV1Params{AccountID: actor, Q: f.s, Lifetime: "temporary", MachineID: machine})
 		if err != nil {
 			t.Fatal(err)
 		}
-		lasting, err := store.Queries().CountTunnelsV1(ctx, dbsqlc.CountTunnelsV1Params{AccountID: actor, Q: f.s, MachineID: machine})
+		lasting, err := store.Queries().CountTunnelsV1(ctx, dbsqlc.CountTunnelsV1Params{AccountID: actor, Q: f.s, Lifetime: "lasting", MachineID: machine})
 		if err != nil {
 			t.Fatal(err)
 		}

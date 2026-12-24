@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
+	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
@@ -34,7 +35,7 @@ func TestMintGrantIssuerRoundTripsEveryAuthorizationFence(t *testing.T) {
 	request := Request{
 		AccountID: "account_1", ResourceKind: ResourceTunnel, ResourceID: "tunnel_1", RouteID: "tunnel_1",
 		Audience: "paperboat-tunnel-http", MachineID: "machine_1", SessionID: "installation_7", InstallationGeneration: 7,
-		ExpiresAt: now.Add(time.Minute), Nonce: "nonce_private_access_1", OperationID: "operation_tunnel_1",
+		ExpiresAt: now.Add(time.Minute), Nonce: "nonce_private_access_1", ConnectorID: "connector_1",
 		CarrierSessionID: "carrier_session_1", RouteGeneration: 2, SessionGeneration: 3, ProcessGeneration: 4,
 		ConfigGeneration: 5, AssignmentGeneration: 6, EdgeNodeID: "edge_1", EdgeProcessEpoch: "epoch_001",
 		Protocol: ProtocolHTTP, Method: "CONNECT", Host: "private.example.test", Path: "/",
@@ -57,14 +58,15 @@ func TestLeaseAttachmentIssuesWireValidGrant(t *testing.T) {
 	now := testClock()
 	id := func(noun string) string { return noun + "_11111111-1111-4111-8111-111111111111" }
 	r := testRequest(now)
-	r.AccountID, r.ResourceID, r.RouteID = id("user"), id("tunnel"), id("tunnel")
+	r.AccountID, r.ResourceID, r.ConnectorID = id("user"), id("tunnel"), id("connector")
+	r.RouteID = testutil.LeasedTunnel{ID: r.ResourceID}.Route()
 	r.MachineID, r.SessionID, r.CarrierSessionID = id("machine"), id("session"), "session_22222222-2222-4222-8222-222222222222"
-	r.OperationID, r.IdempotencyKey, r.RequestID, r.CorrelationID = id("operation"), "operation_33333333-3333-4333-8333-333333333333", id("request"), id("correlation")
+	r.IdempotencyKey, r.RequestID, r.CorrelationID = "operation_33333333-3333-4333-8333-333333333333", id("request"), id("correlation")
 	r.AssignmentGeneration = r.SessionGeneration
 	resolver := &fakeResolver{binding: Binding{
-		AccountID: r.AccountID, ResourceKind: ResourceTunnel, ResourceID: r.ResourceID, RouteID: r.RouteID, OperationID: r.OperationID,
-		CarrierSessionID: r.CarrierSessionID, OwnerMachineID: r.MachineID, OwnerSessionID: id("session"),
-		RouteGeneration: r.RouteGeneration, SessionGeneration: r.SessionGeneration, ProcessGeneration: r.ProcessGeneration,
+		AccountID: r.AccountID, ResourceKind: ResourceTunnel, ResourceID: r.ResourceID, RouteID: r.RouteID, ConnectorID: r.ConnectorID,
+		CarrierSessionID: r.CarrierSessionID,
+		RouteGeneration:  r.RouteGeneration, SessionGeneration: r.SessionGeneration, ProcessGeneration: r.ProcessGeneration,
 		ConfigGeneration: r.ConfigGeneration, AssignmentGeneration: r.SessionGeneration, Protocol: ProtocolHTTP, AccessMode: "private",
 		State: "ready", ExpiresAt: now.Add(time.Minute), Hostname: r.Host, EdgeNodeID: r.EdgeNodeID, EdgeProcessEpoch: r.EdgeProcessEpoch}}
 	seed := make([]byte, ed25519.SeedSize)

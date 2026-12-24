@@ -61,7 +61,6 @@ func testPrivateTunnelTCP(now time.Time) (Request, Binding) {
 	request := testRequest(now)
 	request.ResourceKind = ResourceTunnel
 	request.ResourceID, request.RouteID = "tunnel_1", "route_1"
-	request.OperationID = ""
 	request.ConnectorID = "connector_1"
 	request.Audience = "paperboat-tunnel-tcp"
 	request.Protocol = ProtocolTCP
@@ -69,7 +68,6 @@ func testPrivateTunnelTCP(now time.Time) (Request, Binding) {
 	binding := testBinding(now)
 	binding.ResourceKind = ResourceTunnel
 	binding.ResourceID, binding.RouteID = request.ResourceID, request.RouteID
-	binding.OperationID = ""
 	binding.ConnectorID = request.ConnectorID
 	binding.Protocol = ProtocolTCP
 	binding.Hostname, binding.PathPrefix = "", ""

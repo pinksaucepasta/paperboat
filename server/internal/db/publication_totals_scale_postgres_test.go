@@ -109,7 +109,7 @@ SELECT 'rte_pt_leased_'||g||'_'||$1::text||'_default','pt_leased_'||g||'_'||$1::
 	exec(`ANALYZE paperboat.tunnel_routes`)
 
 	started := time.Now()
-	total, err := store.Queries().CountTunnelLeasesV1(ctx, dbsqlc.CountTunnelLeasesV1Params{AccountID: member})
+	total, err := store.Queries().CountTunnelsV1(ctx, dbsqlc.CountTunnelsV1Params{AccountID: member, Lifetime: "temporary"})
 	if err != nil || total != 20000 {
 		t.Fatalf("total %d, %v; want the 20,000 tunnels the member may manage", total, err)
 	}
@@ -117,7 +117,7 @@ SELECT 'rte_pt_leased_'||g||'_'||$1::text||'_default','pt_leased_'||g||'_'||$1::
 		t.Fatalf("counting 20,000 manageable tunnels took %v", took)
 	}
 	started = time.Now()
-	page, err := store.Queries().ListTunnelLeasesV1(ctx, dbsqlc.ListTunnelLeasesV1Params{AccountID: member, RowLimit: 51})
+	page, err := store.Queries().ListTunnelsV1(ctx, dbsqlc.ListTunnelsV1Params{AccountID: member, Lifetime: "temporary", RowLimit: 51})
 	if err != nil || len(page) != 51 {
 		t.Fatalf("first page: %d rows, %v", len(page), err)
 	}

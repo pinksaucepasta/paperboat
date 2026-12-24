@@ -12,7 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
-	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 )
 
@@ -43,9 +43,9 @@ func TestCertificateTelemetryProjectsLifecycleOutcome(t *testing.T) {
 	}
 }
 
-func (r *recordingTunnelLeaseReconciler) Reconcile(_ context.Context, actorID, correlationID, requestID string) (tunnellease.ReconcileResult, error) {
+func (r *recordingTunnelLeaseReconciler) Reconcile(_ context.Context, actorID, correlationID, requestID string) (tunnelstore.ReconcileTunnelLeasesV1Result, error) {
 	r.actorID, r.correlationID, r.requestID = actorID, correlationID, requestID
-	return tunnellease.ReconcileResult{}, r.err
+	return tunnelstore.ReconcileTunnelLeasesV1Result{}, r.err
 }
 
 type recordingTunnelExpiryReconciler struct {
@@ -53,8 +53,6 @@ type recordingTunnelExpiryReconciler struct {
 	settle  tunnelv1.ExpiryReconcileRequest
 	err     error
 }
-
-func (*recordingTunnelExpiryReconciler) SettleLasting(context.Context) error { return nil }
 
 func (r *recordingTunnelExpiryReconciler) SettleAddressMoves(_ context.Context, request tunnelv1.ExpiryReconcileRequest) error {
 	r.settle = request

@@ -118,10 +118,6 @@ func loadFamilies(t *testing.T, root string) map[string]familyFixture {
 			schemaPath:  "schemas/resources.schema.json",
 			fixturePath: "fixtures/resources.ndjson",
 		},
-		"dispatch": {
-			schemaPath:  "schemas/dispatch.schema.json",
-			fixturePath: "fixtures/dispatch.ndjson",
-		},
 		"private_access": {
 			schemaPath:  "schemas/private_access.schema.json",
 			fixturePath: "fixtures/private_access.ndjson",
@@ -206,7 +202,7 @@ func loadChaosVectors(t *testing.T) chaosVectorCorpus {
 
 func assertVectorCoverage(t *testing.T, corpus chaosVectorCorpus) {
 	t.Helper()
-	families := []string{"resources", "dispatch", "private_access"}
+	families := []string{"resources", "private_access"}
 	operations := []string{"truncate", "corrupt", "duplicate_key", "mixed_version", "secret", "replay_stale_generation"}
 	seen := make(map[string]map[string]bool)
 	ids := make(map[string]bool)
@@ -376,8 +372,6 @@ func corruptJSON(t *testing.T, family string, raw []byte) []byte {
 	switch family {
 	case "resources":
 		root["routes"] = map[string]any{"corrupt": true}
-	case "dispatch":
-		root["target"] = []any{"corrupt"}
 	case "private_access":
 		root["admissions"] = map[string]any{"corrupt": true}
 	default:
@@ -545,14 +539,6 @@ func generationIdentity(family string, raw []byte) (string, int64, error) {
 	case "resources":
 		key, err = stringField(root, "id")
 		value = root["generation"]
-	case "dispatch":
-		tunnelID, leaseErr := stringField(root, "tunnel_id")
-		operationID, operationErr := stringField(root, "operation_id")
-		if leaseErr != nil || operationErr != nil {
-			return "", 0, errors.Join(leaseErr, operationErr)
-		}
-		key = tunnelID + ":" + operationID
-		value = root["generation"]
 	case "private_access":
 		admissions, admissionsErr := arrayField(root, "admissions")
 		if admissionsErr != nil || len(admissions) == 0 {
@@ -584,20 +570,18 @@ func mutateGeneration(t *testing.T, family string, raw []byte, delta int64) []by
 	t.Helper()
 	root := decodeObject(t, raw)
 	switch family {
-	case "resources", "dispatch":
+	case "resources":
 		generation, err := integerValue(root["generation"])
 		if err != nil {
 			t.Fatal(err)
 		}
 		updatedGeneration := generation + delta
 		root["generation"] = json.Number(strconv.FormatInt(updatedGeneration, 10))
-		if family == "resources" {
-			id, err := stringField(root, "id")
-			if err != nil {
-				t.Fatal(err)
-			}
-			root["etag"] = fmt.Sprintf("\"%s:%d\"", id, updatedGeneration)
+		id, err := stringField(root, "id")
+		if err != nil {
+			t.Fatal(err)
 		}
+		root["etag"] = fmt.Sprintf("\"%s:%d\"", id, updatedGeneration)
 	case "private_access":
 		admissions := decodeArray(t, root["admissions"])
 		admission := objectValue(t, admissions[0])
@@ -620,16 +604,6 @@ func mutateSameGeneration(t *testing.T, family string, raw []byte) []byte {
 	switch family {
 	case "resources":
 		root["summary_code"] = "chaos_replay_conflict"
-	case "dispatch":
-		state, err := stringField(root, "state")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if state == "ready" {
-			root["state"] = "failed"
-		} else {
-			root["state"] = "ready"
-		}
 	case "private_access":
 		admissions := decodeArray(t, root["admissions"])
 		admission := objectValue(t, admissions[0])

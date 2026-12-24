@@ -70,7 +70,7 @@ func TestPrivateRoutesTopicMovesOnRouteChangesOnPostgres(t *testing.T) {
 	}
 	// No change: lease renewal, observation refresh and a carrier renewal that only moves expires_at.
 	exec(`UPDATE paperboat.tunnel_leases SET lease_deadline=lease_deadline+interval '1 minute', last_renewed_at=now() WHERE tunnel_id=$1`, f.leaseID)
-	exec(`UPDATE paperboat.endpoint_edge_assignments SET observed_at=now() WHERE route_id=$1`, f.leaseID)
+	exec(`UPDATE paperboat.endpoint_edge_assignments SET observed_at=now() WHERE endpoint_id=$1`, f.leaseID)
 	exec(`UPDATE paperboat.runtime_carrier_attachments SET expires_at=expires_at+interval '1 minute', admission=jsonb_set(admission,'{expires_at}','"2099-01-01T00:00:00Z"') WHERE machine_id=$1`, f.hostID)
 	if got := generation(f.accountID); got != base {
 		t.Fatalf("time-only refreshes moved private_routes %d -> %d", base, got)
@@ -89,10 +89,10 @@ func TestPrivateRoutesTopicMovesOnRouteChangesOnPostgres(t *testing.T) {
 	// In order: each step changes the state the previous one left (a map's random order once ran
 	// "serves it again" first, a no-op that correctly woke nobody, and the test failed).
 	for _, step := range []struct{ name, change string }{
-		{"edge stops serving it", `UPDATE paperboat.endpoint_edge_assignments SET observed_ready=false WHERE route_id=$1`},
-		{"edge serves it again", `UPDATE paperboat.endpoint_edge_assignments SET observed_ready=true WHERE route_id=$1`},
+		{"edge stops serving it", `UPDATE paperboat.endpoint_edge_assignments SET observed_ready=false WHERE endpoint_id=$1`},
+		{"edge serves it again", `UPDATE paperboat.endpoint_edge_assignments SET observed_ready=true WHERE endpoint_id=$1`},
 		{"audience changes", `UPDATE paperboat.endpoints SET access_mode='public' WHERE tunnel_id=$1`},
-		{"route hostname changes", `UPDATE paperboat.endpoint_routes SET hostname='moved-'||hostname, revision=revision+1 WHERE id=$1`},
+		{"route hostname changes", `UPDATE paperboat.endpoint_routes SET hostname='moved-'||hostname, revision=revision+1 WHERE endpoint_id=$1`},
 		{"tunnel ends", `UPDATE paperboat.tunnels SET desired_state='deleted',deleted_at=now() WHERE id=$1`},
 	} {
 		name, change := step.name, step.change
@@ -117,8 +117,8 @@ func TestPrivateRoutesTopicMovesOnRouteChangesOnPostgres(t *testing.T) {
 		t.Fatalf("app baseline = %v, %v", app, err)
 	}
 	for _, change := range []string{
-		`UPDATE paperboat.endpoint_edge_assignments SET observed_ready=false WHERE route_id=$1`,
-		`UPDATE paperboat.endpoint_edge_assignments SET observed_ready=true WHERE route_id=$1`,
+		`UPDATE paperboat.endpoint_edge_assignments SET observed_ready=false WHERE endpoint_id=$1`,
+		`UPDATE paperboat.endpoint_edge_assignments SET observed_ready=true WHERE endpoint_id=$1`,
 		`UPDATE paperboat.runtime_carrier_attachments SET edge_process_epoch=edge_process_epoch||'x' WHERE machine_id=(SELECT agent_machine_id FROM paperboat.endpoints WHERE tunnel_id=$1)`,
 		`UPDATE paperboat.endpoints SET desired_state='removed' WHERE tunnel_id=$1`,
 	} {

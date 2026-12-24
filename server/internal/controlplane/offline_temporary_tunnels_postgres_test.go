@@ -11,11 +11,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
-// The edge answers "machine offline" for a temporary tunnel whose owner machine sleeps, so the snapshot lists exactly the
-// active foreground tunnels of an offline, not removed, owner, or of an online owner whose carrier dropped (no
-// live route on this edge yet before the 90 s offline mark); a served tunnel, a background one, an ended lease
-// and a removed owner stay out (they keep their 502/404 answers).
-func TestOfflineOwnersListOnlyActiveForegroundTunnelsWithAnOfflineOwner(t *testing.T) {
+// The edge answers "machine offline" for a temporary tunnel whose machine sleeps, until its lease ends: the offline list
+// names every live temporary tunnel (foreground or background, its custom domain too) of an offline, not removed, machine,
+// or of an online one whose carriers all ended after being ready; a served tunnel, a machine's own name, an ended lease
+// and a removed machine stay out.
+func TestOfflineTunnelsListTemporaryTunnelsOfASleepingMachine(t *testing.T) {
 	store := openControlPlaneTestDB(t)
 	ctx := context.Background()
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
@@ -56,19 +56,31 @@ func TestOfflineOwnersListOnlyActiveForegroundTunnelsWithAnOfflineOwner(t *testi
 			l.Expires = *userDeadline
 		}
 		l.Insert(t, store.SQL())
+		exec(`INSERT INTO paperboat.endpoints(id,kind,account_id,agent_machine_id,access_mode,lifetime,tunnel_id) VALUES($1,'tunnel',$2,$3,'public','persistent',$1)`, l.ID, owner, machine)
 		return host
 	}
 	deadline := now.Add(time.Hour)
 	want := lease("asleep", machines["asleep"], "foreground", "active", nil)
 	wantLocal := lease("local", machines["asleep"], "local_lease", "active", nil)
-	serving := lease("online", machines["online"], "foreground", "active", nil)
-	// Online, but its carrier dropped (no live route on this edge): listed before the machine is marked offline.
+	lease("online", machines["online"], "foreground", "active", nil)
+	// Online, but its carrier ended after being ready: listed before the machine is marked offline.
 	wantDropped := lease("dropped", machines["dropped"], "foreground", "active", nil)
-	// The online owner's tunnel this edge serves (a live, observed route) stays out.
-	exec(`INSERT INTO paperboat.endpoints(id,kind,account_id,agent_machine_id,access_mode,lifetime,tunnel_id) VALUES('lease_'||$1,'lease',$2,$3,'public','lease',$1)`, "prv_online_"+suffix, owner, machines["online"])
-	exec(`INSERT INTO paperboat.endpoint_routes(id,endpoint_id,hostname,protocol) VALUES($1,$2,$3,'http')`, "prv_online_"+suffix, "lease_prv_online_"+suffix, serving)
-	exec(`INSERT INTO paperboat.endpoint_edge_assignments(route_id,endpoint_id,edge_node_id,edge_process_epoch,carrier_session_id,observed_ready,observed_at) VALUES($1,$2,$3,'epoch','session_online',true,now())`, "prv_online_"+suffix, "lease_prv_online_"+suffix, node)
-	lease("background", machines["asleep"], "local_lease", "active", &deadline)
+	// Each online machine's carrier: one still ready (served), one ended after it was ready.
+	for _, c := range []struct {
+		name  string
+		ready bool
+	}{{"online", true}, {"dropped", false}} {
+		carrier, id := "crt_off_"+c.name+"_"+suffix, machines[c.name]
+		exec(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id,desired_state) VALUES($1,$1,$2,'active')`, "env_"+id, owner)
+		exec(`INSERT INTO paperboat.control_routes(id,environment_id,kind,public_host,target_host,target_port) VALUES($1,$2,'runtime_https_wss',$1||'.runtime.example.test','127.0.0.1',38080)`, carrier, "env_"+id)
+		exec(`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,lease_session_id,admission,expires_at,active,ready,ever_ready)
+VALUES($1,$2,$3,1,1,'process_off',1,$4,'epoch',$5,1,$6,$6,'{}',now()+interval '1 hour',true,$7,true)`, carrier, id, owner, node, "pk_test_"+strings.Repeat("a", 43), testutil.CarrierSessionID(carrier), c.ready)
+		t.Cleanup(func() {
+			_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_routes WHERE id=$1`, carrier)
+			_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_environments WHERE id=$1`, "env_"+id)
+		})
+	}
+	wantBackground := lease("background", machines["asleep"], "local_lease", "active", &deadline)
 	lease("stopped", machines["asleep"], "foreground", "stopped", nil)
 	lease("revoked", machines["revoked"], "foreground", "active", nil)
 
@@ -76,7 +88,7 @@ func TestOfflineOwnersListOnlyActiveForegroundTunnelsWithAnOfflineOwner(t *testi
 	exec(`INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_"+ws, owner, ws+".example.test")
 	exec(`INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_reference,certificate_state,caa_state,conflict_state,workspace_domain_id) VALUES($1,$2,$3,'rte_'||$3||'_default',$4,'exact','dns:test','edge.example.test','managed','cert_ref','ready','ready','clear',$5)`, "pd_off_"+suffix, owner, "prv_asleep_"+suffix, "custom-"+suffix+".example.test", "wsd_"+ws)
 	wantCustom := "custom-" + suffix + ".example.test"
-	got, err := offlineOwners(ctx, store, node)
+	got, err := offlineTunnels(ctx, store, node)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +98,7 @@ func TestOfflineOwnersListOnlyActiveForegroundTunnelsWithAnOfflineOwner(t *testi
 			listed[o.Hostname] = true
 		}
 	}
-	if len(listed) != 4 || !listed[want] || !listed[wantLocal] || !listed[wantCustom] || !listed[wantDropped] {
-		t.Fatalf("offline owners = %v, want exactly %s, %s, %s and %s", got, want, wantLocal, wantCustom, wantDropped)
+	if len(listed) != 5 || !listed[want] || !listed[wantLocal] || !listed[wantCustom] || !listed[wantDropped] || !listed[wantBackground] {
+		t.Fatalf("offline tunnels = %v, want exactly %s, %s, %s, %s and %s", got, want, wantLocal, wantCustom, wantDropped, wantBackground)
 	}
 }
