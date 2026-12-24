@@ -1061,7 +1061,7 @@ SELECT ('epa_' || x.route_id)::text AS assignment_id,
            FROM tunnel_domains AS d
            WHERE d.route_id = tr.id AND d.tunnel_id = tr.tunnel_id AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified')
              AND ((tr.protocol = 'tls' AND d.certificate_strategy = 'none' AND d.certificate_state = 'not_applicable' AND d.match_type = 'exact')
-               OR (tr.protocol <> 'tls' AND d.certificate_state = 'ready'))
+               OR (tr.protocol <> 'tls' AND paperboat.tunnel_domain_certificate_serves(d.certificate_state,d.certificate_reference,d.certificate_expires_at)))
              AND d.conflict_state = 'clear'
            UNION ALL
            -- The name an address change is moving to is served next to the old one until every edge confirms it

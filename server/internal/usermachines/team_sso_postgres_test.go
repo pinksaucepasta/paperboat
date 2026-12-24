@@ -64,12 +64,17 @@ func TestManagingATeamsMachineAsksForItsSSOPostgres(t *testing.T) {
 	}
 	due := func(when, actor, machine string, want bool) {
 		t.Helper()
-		if got, err := service.SSODue(ctx, actor, machine, "", ""); err != nil || got != want {
+		if got, err := service.SSODue(ctx, actor, SSOSubject{Machine: machine}); err != nil || got != want {
 			t.Errorf("%s: sign-in due=%v, %v, want %v", when, got, err, want)
 		}
 	}
 	manages("never signed in", admin, id("kept"), false)
 	due("never signed in", admin, id("kept"), true)
+	for account, want := range map[string]bool{admin: true, exempt: false, outsider: false} { // publishing for the team from one's own machine
+		if got, err := service.SSODue(ctx, account, SSOSubject{Machine: id("own"), Team: team}); err != nil || got != want {
+			t.Errorf("publishing for the team as %s: due=%v, %v, want %v", account, got, err, want)
+		}
+	}
 	due("own machine", admin, id("own"), false)
 	due("outsider", outsider, id("kept"), false)
 	due("team's owner", owner, id("kept"), false)

@@ -1156,7 +1156,7 @@ func TestSelfhostTunnelCreateBootstrapsCustomDomainOnPostgres(t *testing.T) {
 	if issuing.StableEndpoint != "" {
 		t.Fatalf("selfhost endpoint shown before its certificate is ready: %q", issuing.StableEndpoint)
 	}
-	if _, err := f.database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnel_domains SET certificate_state='ready',certificate_reference='tcert_bootstrap' WHERE id=$1`, "dom_bootstrap_"+f.suffix); err != nil {
+	if _, err := f.database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnel_domains SET certificate_state='ready',certificate_reference='tcert_bootstrap',certificate_expires_at=now()+interval '60 days' WHERE id=$1`, "dom_bootstrap_"+f.suffix); err != nil {
 		t.Fatal(err)
 	}
 	configured, err := f.repository.Get(ctx, account, created.Tunnel.ID)

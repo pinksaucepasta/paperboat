@@ -70,8 +70,7 @@ WHERE d.certificate_strategy = 'on_demand_leaf'
   AND d.match_type = 'one_label_wildcard'
   AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified')
   AND d.conflict_state = 'clear'
-  AND d.certificate_state = 'ready'
-  AND d.certificate_reference IS NOT NULL
+  AND paperboat.tunnel_domain_certificate_serves(d.certificate_state,d.certificate_reference,d.certificate_expires_at)
   AND d.deleted_at IS NULL
   AND EXISTS (
     SELECT 1
@@ -101,8 +100,7 @@ WHERE d.match_type = 'exact'
   AND d.hostname = sqlc.arg(hostname)
   AND EXISTS(SELECT 1 FROM workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified')
   AND d.conflict_state = 'clear'
-  AND d.certificate_state = 'ready'
-  AND d.certificate_reference IS NOT NULL
+  AND paperboat.tunnel_domain_certificate_serves(d.certificate_state,d.certificate_reference,d.certificate_expires_at)
   AND d.deleted_at IS NULL
   AND EXISTS (
     SELECT 1

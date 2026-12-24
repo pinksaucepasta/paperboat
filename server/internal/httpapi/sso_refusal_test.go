@@ -8,13 +8,15 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 // A refused machine or tunnel of a team that waits for the caller's SSO sign-in says so on every route; every other
 // refusal, and one the sign-in would not change, stays what it was.
 func TestARefusalNamesTheMissingTeamSSO(t *testing.T) {
-	due := func(_ context.Context, account, machine, tunnel, service string) (bool, error) {
-		return account == "usr_1" && (machine == "m_team" || tunnel == "t_team" || service == "s_team"), nil
+	due := func(_ context.Context, account string, about usermachines.SSOSubject) (bool, error) {
+		return account == "usr_1" && (about.Machine == "m_team" || about.Tunnel == "t_team" || about.Service == "s_team" || about.Team == "team"), nil
 	}
 	for _, c := range []struct {
 		path, code string
@@ -50,6 +52,28 @@ func TestARefusalNamesTheMissingTeamSSO(t *testing.T) {
 		withSSODue(due, mux).ServeHTTP(w, httptest.NewRequest("GET", c.path, nil))
 		if w.Code != c.want || !strings.Contains(w.Body.String(), `"code":"`+c.wantCode+`"`) {
 			t.Errorf("%s refused with %d %s = %d %s, want %d %s", c.path, c.status, c.code, w.Code, w.Body, c.want, c.wantCode)
+		}
+	}
+}
+
+// A create names its machine in the body or by the machine's proof, with no person signed in to the request.
+func TestARefusedCreateNamesTheMissingTeamSSO(t *testing.T) {
+	due := func(_ context.Context, account string, about usermachines.SSOSubject) (bool, error) {
+		return account == "usr_1" && (about.Machine == "m_team" || about.Team == "team"), nil
+	}
+	for _, c := range []struct {
+		account, machine, team string
+		want                   int
+	}{{"usr_1", "m_team", "", 403}, {"usr_1", "m_own", "team", 403}, {"usr_1", "m_own", "", 404}, {"usr_2", "m_team", "team", 404}} {
+		w := httptest.NewRecorder()
+		withSSODue(due, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if c.team != "" {
+				r = r.WithContext(workspace.WithContext(r.Context(), workspace.Scope{ID: c.team, TeamID: c.team}))
+			}
+			writeTunnelAPIError(w, withSSONamed(r, c.account, c.machine), 404, "tunnel_not_found", "no", "unchanged", false, "none")
+		})).ServeHTTP(w, httptest.NewRequest("POST", "/tunnels", nil))
+		if w.Code != c.want {
+			t.Errorf("%+v = %d %s", c, w.Code, w.Body)
 		}
 	}
 }

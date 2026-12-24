@@ -243,7 +243,7 @@ JOIN LATERAL (
  UNION ALL
  SELECT d.hostname FROM tunnel_domains d WHERE d.tunnel_id=t.id AND d.match_type='exact'
  AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear'
- AND d.certificate_state IN ('ready','renewing') AND d.certificate_reference IS NOT NULL
+ AND paperboat.tunnel_domain_certificate_serves(d.certificate_state,d.certificate_reference,d.certificate_expires_at)
 ) publication ON true
 WHERE t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now())
  AND (l.tunnel_id IS NULL OR (l.end_reason IS NULL AND l.owner_session_kind<>'lazy_runtime'))

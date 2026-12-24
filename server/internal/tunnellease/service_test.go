@@ -24,6 +24,7 @@ type tunnelLeaseFake struct {
 	madePermanent bool // between a renewal's or a stop's read and its write
 	owners        map[string]bool
 	offline       map[string]bool // owner is known but not online: create refuses, renew of an existing lease accepts
+	stands        bool            // a team's tunnel whose maker only misses the SSO sign-in
 	shared        map[string]bool
 	issuers       map[string]string
 	leases        map[string]tunnelstore.TunnelLeaseRecord
@@ -534,7 +535,34 @@ func (f *tunnelLeaseFake) ResolveTunnelLeaseMachineAccountV1(_ context.Context, 
 }
 
 func (f *tunnelLeaseFake) TunnelLeaseStandsV1(context.Context, string, bool) (bool, bool, error) {
-	return false, false, nil
+	return true, f.stands, nil
+}
+
+// A team's tunnel is renewed while its maker only misses the SSO sign-in; a lazy one never by that way.
+func TestRenewalGoesOnWithoutTheMakersSSO(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	fake := newTunnelLeaseFake()
+	fake.owners["acct_1:machine_1"] = true
+	service := testTunnelLeaseService(t, fake, now)
+	input := createInput("machine_1")
+	input.AccessMode = "private"
+	created, err := service.Create(context.Background(), browserRequest(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current := fake.leases[created.Tunnel.ID]
+	fake.owners["acct_1:machine_1"] = false
+	if _, err := service.verifyRenewOwner(context.Background(), current); !errors.Is(err, tunnelstore.ErrOwnerNotFound) {
+		t.Fatalf("a refused maker's renewal: %v", err)
+	}
+	fake.stands = true
+	if shared, err := service.verifyRenewOwner(context.Background(), current); err != nil || !shared {
+		t.Fatalf("renewal without the sign-in: shared=%v, %v", shared, err)
+	}
+	current.OwnerSessionKind = "lazy_runtime"
+	if _, err := service.verifyRenewOwner(context.Background(), current); err == nil {
+		t.Fatal("a refused lazy tunnel was renewed")
+	}
 }
 
 func TestSharedLeaseKeepsRequesterOwnershipAndBoundsRenewal(t *testing.T) {

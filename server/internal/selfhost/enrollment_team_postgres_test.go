@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
@@ -275,6 +276,19 @@ func exerciseTeamLeasePlacement(t *testing.T, store *db.DB, service *Service, ow
 	if _, err := service.SetPlacement(ctx, outsider, leased, &installation.InstallationID); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("outsider changed placement: %v", err)
 	}
+	// A team's tunnel asks its maker for the team's SSO sign-in.
+	ssoTeam := "placement-sso-" + strings.ReplaceAll(suffix, "_", "-")
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation,sso_required,sso_session_seconds) VALUES($1,$2,1,true,3600)`, ssoTeam, outsider)
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, ssoTeam, owner)
+	exec(`UPDATE paperboat.tunnels SET owner_team_id=$2 WHERE id=$1`, leased, ssoTeam)
+	if _, err := service.SetPlacement(ctx, owner, leased, &installation.InstallationID); !errors.Is(err, teams.ErrSSORequired) {
+		t.Fatalf("placement of a team's tunnel without the sign-in: %v", err)
+	}
+	if _, err := service.Placement(ctx, owner, leased); !errors.Is(err, teams.ErrSSORequired) {
+		t.Fatalf("reading the placement of a team's tunnel without the sign-in: %v", err)
+	}
+	exec(`UPDATE paperboat.tunnels SET owner_team_id=NULL WHERE id=$1`, leased)
+	exec(`DELETE FROM paperboat.teams WHERE team_id=$1`, ssoTeam)
 	placement, err := service.SetPlacement(ctx, owner, leased, &installation.InstallationID)
 	if err != nil || placement.NodeID == nil || *placement.NodeID != installation.NodeID {
 		t.Fatalf("explicit placement: %v", err)

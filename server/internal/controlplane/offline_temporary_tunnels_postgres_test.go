@@ -86,7 +86,7 @@ VALUES($1,$2,$3,1,1,'process_off',1,$4,'epoch',$5,1,$6,$6,'{}',now()+interval '1
 
 	ws := strings.ReplaceAll(uuid.NewString(), "-", "")
 	exec(`INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_"+ws, owner, ws+".example.test")
-	exec(`INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_reference,certificate_state,caa_state,conflict_state,workspace_domain_id) VALUES($1,$2,$3,'rte_'||$3||'_default',$4,'exact','dns:test','edge.example.test','managed','cert_ref','ready','ready','clear',$5)`, "pd_off_"+suffix, owner, "prv_asleep_"+suffix, "custom-"+suffix+".example.test", "wsd_"+ws)
+	exec(`INSERT INTO paperboat.tunnel_domains(id,account_id,tunnel_id,route_id,hostname,match_type,ownership_challenge_reference,dns_target,certificate_strategy,certificate_reference,certificate_expires_at,certificate_state,caa_state,conflict_state,workspace_domain_id) VALUES($1,$2,$3,'rte_'||$3||'_default',$4,'exact','dns:test','edge.example.test','managed','cert_ref',now()+interval '60 days','ready','ready','clear',$5)`, "pd_off_"+suffix, owner, "prv_asleep_"+suffix, "custom-"+suffix+".example.test", "wsd_"+ws)
 	wantCustom := "custom-" + suffix + ".example.test"
 	got, err := offlineTunnels(ctx, store, node)
 	if err != nil {

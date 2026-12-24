@@ -780,7 +780,8 @@ func (s *Service) verifyRenewOwner(ctx context.Context, current tunnelstore.Tunn
 		}
 	}
 	shared, err := verify()
-	if !errors.Is(err, tunnelstore.ErrOwnerNotFound) {
+	// A lazy runtime's authority asks no sign-in, so its refusal is never about one.
+	if !errors.Is(err, tunnelstore.ErrOwnerNotFound) || current.OwnerSessionKind == "lazy_runtime" {
 		return shared, err
 	}
 	shared, stands, standsErr := s.repository.TunnelLeaseStandsV1(ctx, current.ID, !foreground)

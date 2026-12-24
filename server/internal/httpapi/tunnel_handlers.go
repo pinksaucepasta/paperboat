@@ -80,6 +80,7 @@ func tunnelCreate(service tunnelv1.API, identities machineRequestVerifier, addre
 			}
 		}
 		input.MutationInput = tunnelv1.MutationInput{IdempotencyKey: idempotencyKey, RequestHash: hash}
+		r = withSSONamed(r, request.Actor.AccountID, request.Actor.HostID)
 		result, err := service.CreateTunnel(r.Context(), request, input)
 		if err != nil {
 			writeTunnelError(w, r, err)

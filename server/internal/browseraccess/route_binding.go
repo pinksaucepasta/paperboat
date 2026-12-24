@@ -81,7 +81,7 @@ JOIN tunnel_routes r ON r.tunnel_id=t.id
 LEFT JOIN tunnel_domains d ON d.route_id=r.id AND d.tunnel_id=t.id
  AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear'
  AND ((r.protocol='tls' AND d.certificate_strategy='none' AND d.certificate_state='not_applicable' AND d.match_type='exact')
-   OR (r.protocol<>'tls' AND d.certificate_state IN ('ready','renewing')))
+   OR (r.protocol<>'tls' AND paperboat.tunnel_domain_certificate_serves(d.certificate_state,d.certificate_reference,d.certificate_expires_at)))
 WHERE t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>$2)
  AND `+leaseServes+`$2) AND r.desired_state='active' AND r.deleted_at IS NULL AND r.protocol='http'
  AND ((t.stable_endpoint='https://'||$1)
