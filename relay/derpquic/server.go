@@ -122,9 +122,6 @@ type peerConn struct {
 	tokenGeneration uint64
 	ended           peerEnd // for the failure line: see peer_end.go
 	sent            bool    // it sent an authorized packet (guarded by Server.mu; dupset.go)
-	// ping asks a WebSocket's other end for a sign of life and pongs counts them (received; dupset.go); nil on QUIC.
-	ping  func(context.Context) error
-	pongs atomic.Uint64
 	// sessions are the peers that belong to it, by route key (guarded by Server.mu; dupset.go).
 	sessions map[key.NodePublic]peerSession
 }

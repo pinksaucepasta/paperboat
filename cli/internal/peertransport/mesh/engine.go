@@ -98,10 +98,11 @@ type Server struct {
 	peerStarts map[key.NodePublic][meowNonceLen]byte
 	// closing ends the background handshakes (awaitRelayOrDirect) when the Server closes; background counts them so
 	// Close returns only after they stopped.
-	closingOnce sync.Once
-	closing     context.Context
-	stopClosing context.CancelFunc
-	background  sync.WaitGroup
+	closingOnce  sync.Once
+	closing      context.Context
+	stopClosing  context.CancelFunc
+	background   sync.WaitGroup
+	backgroundMu sync.Mutex // orders startBackground's count with Close
 	// dropMeowed, when positive, drops that many incoming handshake answers (tests only: a lost relay packet).
 	dropMeowed atomic.Int32
 }
@@ -130,6 +131,18 @@ var probeRetries = []time.Duration{100 * time.Millisecond, 200 * time.Millisecon
 func (s *Server) closingContext() context.Context {
 	s.closingOnce.Do(func() { s.closing, s.stopClosing = context.WithCancel(context.Background()) })
 	return s.closing
+}
+
+// startBackground counts one more background task, which ends with background.Done; false once the Server closes.
+func (s *Server) startBackground() bool {
+	closing := s.closingContext()
+	s.backgroundMu.Lock()
+	defer s.backgroundMu.Unlock()
+	if closing.Err() != nil {
+		return false
+	}
+	s.background.Add(1)
+	return true
 }
 
 // Start installs the explicit identity, allocation and peer policy before networking.
@@ -698,7 +711,9 @@ func (s *Server) invalidateAuthorizedPeerLocked(peer key.NodePublic) {
 // Close shuts down the server, closing the WireGuard engine and DERP connections.
 func (s *Server) Close() error {
 	s.closingContext()
+	s.backgroundMu.Lock()
 	s.stopClosing() // background handshakes stop sending before the engine goes
+	s.backgroundMu.Unlock()
 	if s.lb == nil {
 		return nil // never started
 	}

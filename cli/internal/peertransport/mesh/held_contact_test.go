@@ -49,11 +49,11 @@ func TestAnOpenFlowKeepsItsWorkerWhileANewOneStarts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	dial := func(from *Server) ConnPacketConn {
+	dial := func(from, host *Server) ConnPacketConn {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		c, err := from.DialAuthorizedUDP(ctx, hostKey.Public(), from.lb.discoPublic(), netip.AddrPortFrom(hostAddr, 443))
+		c, err := from.DialAuthorizedUDP(ctx, hostKey.Public(), host.lb.discoPublic(), netip.AddrPortFrom(hostAddr, 443))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -84,7 +84,7 @@ func TestAnOpenFlowKeepsItsWorkerWhileANewOneStarts(t *testing.T) {
 	contact(client, old)
 	contact(old, client)
 	client.lb.peerAnsweredAs(hostKey.Public(), old.startID) // as over a relay
-	flow := dial(client)
+	flow := dial(client, old)
 	answeredBy(flow, "old", 12*time.Second)
 
 	next := start("next", hostKey, hostAddr, clientKey.Public(), clientAddr)
@@ -98,7 +98,7 @@ func TestAnOpenFlowKeepsItsWorkerWhileANewOneStarts(t *testing.T) {
 	if err := old.Close(); err != nil {
 		t.Fatal(err)
 	}
-	answeredBy(dial(client), "next", 12*time.Second)
+	answeredBy(dial(client, next), "next", 12*time.Second)
 }
 
 // New addresses wait only while the process that has the installed ones is the one that answers.

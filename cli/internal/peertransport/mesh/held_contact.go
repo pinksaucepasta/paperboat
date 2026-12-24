@@ -96,19 +96,14 @@ func (b *locoBackend) installHeldLocked(peer key.NodePublic) {
 // answers a question nobody asked, which only the relay reads (relay/derpquic/dupset.go). The relay sends a peer to the newest
 // worker otherwise, and a session on a direct route shows it nothing else. Again a little later: a peer may be reconnecting too.
 func (s *Server) ClaimSessions(region tailcfg.DERPRegionID) {
-	if s.lb == nil {
+	if s.lb == nil || !s.startBackground() {
 		return
 	}
-	closing := s.closingContext()
-	if closing.Err() != nil {
-		return
-	}
-	s.background.Add(1)
 	defer s.background.Done()
 	mc := s.lb.sys.MagicSock.Get()
 	for _, wait := range []time.Duration{0, 5 * time.Second, 25 * time.Second} {
 		select {
-		case <-closing.Done():
+		case <-s.closingContext().Done():
 			return
 		case <-time.After(wait):
 		}

@@ -367,6 +367,12 @@ func (a *Authority) refresh(ctx context.Context, client NetworkAPI, since time.T
 			return err
 		}
 		if err := a.Apply(ctx, token); err != nil {
+			if errors.Is(err, errBehindAuthority) { // it may lack a revocation
+				if !full {
+					continue
+				}
+				return err
+			}
 			if errors.Is(err, ErrStaleAuthority) {
 				a.refreshedSince(started)
 				return nil

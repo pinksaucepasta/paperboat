@@ -1,7 +1,6 @@
 package derpquic
 
 import (
-	"context"
 	"crypto/rand"
 	"errors"
 	"slices"
@@ -447,28 +446,32 @@ func TestAPeersQuestionGoesToTheWorkerThatHasIt(t *testing.T) {
 	stranger(p[0], false)
 	stranger(p[2], true)
 	to(question(1), 10*time.Second+100*time.Millisecond, p[0])
-	to(question(1), 10*time.Second+300*time.Millisecond, p[2])
-	to(question(1), 10*time.Second+700*time.Millisecond, p[1])
+	to(question(1), 10*time.Second+700*time.Millisecond, p[0])
+	to(question(1), 12*time.Second, p[2])
+	to(question(1), 12*time.Second+200*time.Millisecond, p[1])
 	stranger(p[2], false)
-	to(data, 11*time.Second, p[0]) // nobody else answered yet
+	to(data, 13*time.Second, p[0]) // nobody else answered yet
 	s.noteSentLocked(p[0], peer, answer)
 	stranger(p[2], true) // it was only slow
 	to(question(1), 20*time.Second, p[0])
-	to(question(1), 20*time.Second+300*time.Millisecond, p[2])
+	to(question(1), 22*time.Second, p[2])
 	s.noteSentLocked(p[2], peer, answer)
-	to(data, 21*time.Second, p[2])
+	to(data, 23*time.Second, p[2])
 	stranger(p[0], true)
 	s.noteSentLocked(p[0], peer, data) // the worker the peer left goes on sending
-	to(data, 22*time.Second, p[2])
+	to(data, 24*time.Second, p[2])
 
-	p[0].ctx, p[0].ping = t.Context(), func(context.Context) error { return nil }
 	s.takeLocked(p[0], peer, peerSession{})
-	to(question(1), 25*time.Second, p[0])
-	eventually(t, func() bool { return p[0].pongs.Load() == 1 })
-	to(question(1), 25*time.Second+300*time.Millisecond, p[0]) // slow to answer, but its WebSocket is alive
+	to(question(1), 30*time.Second, p[0])
+	to(question(1), 30*time.Second+700*time.Millisecond, p[0])
+	to(question(1), 40*time.Second, p[0]) // the next dial, after one without an answer
+	to(question(1), 40*time.Second+300*time.Millisecond, p[2])
+	s.takeLocked(p[0], peer, peerSession{questioned: now})
+	to(question(1), 50*time.Second, p[0]) // too long ago to count
+	to(question(1), 50*time.Second+300*time.Millisecond, p[0])
 
 	s.noteSentLocked(p[0], peer, wireGuardResponsePacket)
-	to(question(2), 30*time.Second, p[2]) // the peer itself restarted: it has no session
+	to(question(2), 60*time.Second, p[2]) // the peer itself restarted: it has no session
 
 	// The worker lost its relay connection and made a new one: its data shows whose the peer is.
 	s.noteSentLocked(p[0], peer, wireGuardResponsePacket)
