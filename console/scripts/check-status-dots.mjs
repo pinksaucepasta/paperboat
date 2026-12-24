@@ -85,6 +85,25 @@ const places = [
     await page.getByRole("option", { name: /homelab/ }).waitFor()
   }],
 ]
+/** The "From recipes" tab has one column more: every machine's name still shows whole. */
+async function recipeNames(width) {
+  const context = await browser.newContext({ viewport: { width, height: 900 } })
+  await context.addCookies(
+    Object.entries({ "pb-dev-session": "rows", "pb-workspace": "personal" }).map(([key, value]) => ({ name: key, value, url: origin })),
+  )
+  const page = await context.newPage()
+  await page.goto(origin + "/?tab=recipes")
+  const names = page.locator('#machines-table tbody td:first-child a').filter({ visible: true })
+  await names.first().waitFor()
+  const cut = await names.evaluateAll((links) =>
+    links.map((link) => link.firstElementChild ?? link).filter((name) => name.clientWidth < 1 || name.scrollWidth > name.clientWidth + 1).map((name) => name.textContent),
+  )
+  console.log(`${cut.length ? "FAIL" : "PASS"} recipe machine names at ${width}${cut.length ? `: ${cut.join(", ")}` : ""}`)
+  failed += cut.length ? 1 : 0
+  await context.close()
+}
+for (const width of [1024, 1280, 1440]) await recipeNames(width)
+
 async function run(scale) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: scale, reducedMotion: "reduce" })
   await context.addCookies(

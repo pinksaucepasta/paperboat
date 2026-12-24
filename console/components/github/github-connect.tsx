@@ -20,7 +20,7 @@ import { safeReturnPath } from "@/lib/return-path"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { BrandScreen, Heading, Outcome, brandPrimary, brandSecondary } from "@/components/brand-screen"
 import { Button } from "@/components/button"
-import { ErrorMessage } from "@/components/error-reference"
+import { ErrorMessage, ErrorReference } from "@/components/error-reference"
 
 /** The link's secret travels in the fragment (never sent to a server or a link preview). */
 function useFragment(): string {
@@ -143,8 +143,8 @@ function Problem({ error }: { error: Error }) {
         expired ? "This link expired" : code === "github_link_used" ? "Already done" : "Couldn’t open this request"
       }
     >
-      {<ErrorMessage error={error} message={githubErrors[code] ?? error.message} />}{" "}
-      {code === "github_link_other_account" ? "" : startAgain}
+      {githubErrors[code] ?? error.message} {code === "github_link_other_account" ? "" : startAgain}
+      <ErrorReference error={error} />
     </Outcome>
   )
 }
@@ -292,15 +292,9 @@ export function GitHubCallback() {
           <InstallReturn requested={setup === "request"} />
         ) : errorCode || !code || !state ? (
           <Outcome icon={<XCircleIcon className="size-8 text-white" />} title="GitHub not connected">
-            {
-              <ErrorMessage
-                error={finish.error}
-                message={
-                  githubErrors[errorCode] ?? (finish.error?.message || "GitHub didn’t send the connection back.")
-                }
-              />
-            }{" "}
-            Try again from Config sync, or run the pb command again.
+            {githubErrors[errorCode] ?? (finish.error?.message || "GitHub didn’t send the connection back.")} Try again
+            from Config sync, or run the pb command again.
+            <ErrorReference error={finish.error} />
           </Outcome>
         ) : (
           <CircleNotchIcon className="mx-auto size-5 animate-spin text-white/75" />

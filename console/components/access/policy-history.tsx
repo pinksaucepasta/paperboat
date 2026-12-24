@@ -62,20 +62,22 @@ export function PolicyHistory({ workspace, policy }: { workspace: string; policy
               {version.message || kinds[version.kind]}
             </button>
             <span className="hidden min-w-0 flex-[2] truncate text-muted-foreground md:block">{about(version)}</span>
-            {version.version === policy.version ? (
-              <span className="text-muted-foreground">Current</span>
-            ) : (
-              <>
-                <Button variant="outline" onClick={() => setOpen(open === version.version ? null : version.version)}>
-                  {open === version.version ? "Hide diff" : "Diff"}
-                </Button>
-                {policy.can_edit === "all" && (
-                  <Button variant="outline" onClick={() => setRestoring(version.version)}>
-                    Restore
+            <span className="flex w-40 shrink-0 justify-end gap-3">
+              {version.version === policy.version ? (
+                <span className="text-muted-foreground">Current</span>
+              ) : (
+                <>
+                  <Button variant="outline" onClick={() => setOpen(open === version.version ? null : version.version)}>
+                    {open === version.version ? "Hide diff" : "Diff"}
                   </Button>
-                )}
-              </>
-            )}
+                  {policy.can_edit === "all" && (
+                    <Button variant="outline" onClick={() => setRestoring(version.version)}>
+                      Restore
+                    </Button>
+                  )}
+                </>
+              )}
+            </span>
           </div>
           {open === version.version && (
             <>
