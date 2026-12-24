@@ -1329,7 +1329,7 @@ void main() {
       await settle(tester);
       expect(
         core.calls.last,
-        'browser.open https://console.example.test/machines/m2/services?workspace=personal',
+        'browser.open https://console.example.test/machines/m2/services?workspace=w0',
       );
     });
 
