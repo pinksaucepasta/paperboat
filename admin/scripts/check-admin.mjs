@@ -143,6 +143,10 @@ try {
     await p.fill("#name", "Nadia Brandt")
     await p.fill("#password", "a sufficiently long password")
     await p.getByRole("button", { name: "Set password and continue" }).click()
+    for (const width of [360, 1440]) {
+      await p.setViewportSize({ width, height: 1000 })
+      expect(await p.locator("[data-mfa-enroll] button span").evaluate((el) => el.scrollWidth <= el.clientWidth), `the authenticator's key is cut at ${width}`)
+    }
     await p.getByLabel("6-digit code").fill("123456")
     await p.locator("[data-recovery-codes]").waitFor()
     expect(await p.getByRole("button", { name: "Open the panel" }).isDisabled(), "it goes on before the codes were saved")
