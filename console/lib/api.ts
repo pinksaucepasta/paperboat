@@ -203,7 +203,7 @@ const sentences: Record<string, string> = {
   addon_unavailable: "This add-on is not available for sale yet.",
   refund_policy_required: "Accept the Refund Policy to add or change an add-on.",
   team_suspended:
-    "This team is suspended, so changes are paused. Ask the team owner to restore billing or resume the team.",
+    "This team is suspended, so changes are paused. Ask the team owner or your admin to resume it.",
 }
 
 /** For actions the server answers without a body (200/202/204), such as closing a terminal. */

@@ -1,5 +1,6 @@
 "use client"
 
+import { OneLine } from "@/components/one-line"
 import { ErrorBlock } from "@/components/error-block"
 import { Facts, Panel } from "@/components/page"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -19,9 +20,9 @@ export function SettingsFile() {
           single
           rows={file.data.settings.map((setting) => [
             setting.name,
-            <span key={setting.name} className="font-mono text-code wrap-anywhere">
+            <OneLine key={setting.name} className="font-mono text-code">
               {setting.secret ? "Secret" : setting.value || "Not set"}
-            </span>,
+            </OneLine>,
           ])}
         />
       )}

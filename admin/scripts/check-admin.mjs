@@ -532,6 +532,34 @@ try {
     await p.getByRole("menuitem", { name: "Sign out" }).click()
     await p.waitForURL(/\/login/)
   })
+  // ---- a server someone runs themselves
+  p = await signedIn("admin-selfhost")
+  await step("a server without billing never speaks of plans", async () => {
+    const banned = [/\b(billing|upgrade[ds]?|included|invoices?|seats?|stripe|plans?)\b/i, /\b(Pro|Free)\b/]
+    const found = []
+    const read = async (where) => {
+      for (const line of (await p.locator("body").innerText()).split("\n")) if (banned.some((word) => word.test(line))) found.push(`${where}: ${line.trim().slice(0, 80)}`)
+    }
+    const pages = ["/overview", "/overview?tab=problems", "/users", "/users/usr_1000", "/users/usr_1000?tab=machines", "/users/usr_1000?tab=tunnels", "/users/usr_1000?tab=sign-ins", "/teams", "/teams/team_200", "/teams/team_200?tab=members", "/errors", "/machines", "/abuse", "/regions", "/regions/eu", "/releases", "/servers", "/announcements", "/audit", "/settings?tab=sign-in", "/settings?tab=file", "/settings?tab=me", "/settings?tab=emergency"]
+    for (const path of pages) {
+      await open(path)
+      await read(path)
+    }
+    for (const [path, name] of [["/users", "Invite person"], ["/teams", "Create team"], ["/servers", "Add machine"], ["/settings?tab=sign-in", "Add provider"], ["/announcements", "New announcement"]]) {
+      await open(path)
+      await button(name)
+      await dialog().waitFor()
+      await read(name)
+    }
+    for (const typed of ["", "bill", "plan", "money"]) {
+      await open("/users")
+      await p.keyboard.press("Control+k")
+      await dialog().waitFor()
+      await p.keyboard.type(typed)
+      await read(`command palette "${typed}"`)
+    }
+    expect(found.length === 0, found.slice(0, 6).join(" | "))
+  })
   await step("no page threw, and none asked another origin", async () => expect(noise.length === 0, noise.slice(0, 3).join(" | ")))
 } catch (error) {
   results.push([false, `the check stopped: ${String(error.message ?? error).split("\n")[0]}`])

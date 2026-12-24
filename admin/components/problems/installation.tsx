@@ -1,9 +1,9 @@
 "use client"
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import Link from "next/link"
 import { ErrorBlock } from "@/components/error-block"
 import { errorToastOf } from "@/components/error-reference"
+import { OneLine } from "@/components/one-line"
 import { Panel } from "@/components/page"
 import { ActionMenu } from "@/components/row-menu"
 import { Time } from "@/components/time"
@@ -16,7 +16,7 @@ type Problems = Data<"/v1/admin/problems">
 type Problem = Schemas["InstallationProblem"]
 
 const levels = { now: "bg-destructive", today: "bg-warning", later: "bg-muted-foreground/35" }
-const row = "flex min-h-14 items-center gap-3 border-b border-divider py-2 text-sm"
+const row = "flex min-h-12 items-center gap-3 border-b border-divider py-2 text-sm"
 
 /** What the server itself finds wrong with its own installation; nothing where the server does not look. */
 export function InstallationProblems() {
@@ -66,19 +66,16 @@ export function InstallationProblems() {
 
 function What({ problem }: { problem: Problem }) {
   return (
-    <span className="flex min-w-0 flex-1 flex-col wrap-anywhere">
-      {/* A link of the server's own page only: never another address. */}
-      {problem.link?.startsWith("/") && !problem.link.startsWith("//") ? (
-        <Link href={problem.link} className="font-medium hover:underline">
-          {problem.title}
-        </Link>
-      ) : (
-        <span className="font-medium">{problem.title}</span>
-      )}
-      <span className="text-xs text-muted-foreground">{problem.detail}</span>
+    <span className="flex min-w-0 flex-1 flex-col">
+      <OneLine>
+        <span className="font-medium">{problem.title}</span> <span className="text-xs text-muted-foreground">{problem.detail}</span>
+      </OneLine>
     </span>
   )
 }
+
+/** A link of the server's own page only: never another address. */
+const openPage = (link: string | undefined) => (link?.startsWith("/") && !link.startsWith("//") ? [{ key: "open", label: "Open", href: link }] : [])
 
 function Open({ problem }: { problem: Problem }) {
   const client = useQueryClient()
@@ -100,14 +97,15 @@ function Open({ problem }: { problem: Problem }) {
       </span>
       <ActionMenu
         label={`Actions for ${problem.title}`}
-        actions={
-          muted
+        actions={[
+          ...openPage(problem.link),
+          ...(muted
             ? [{ key: "unmute", label: "Send mails again", onSelect: () => mute.mutate(0) }]
             : [
                 { key: "day", label: "Say nothing for a day", onSelect: () => mute.mutate(24) },
                 { key: "week", label: "Say nothing for a week", onSelect: () => mute.mutate(168) },
-              ]
-        }
+              ]),
+        ]}
       />
     </li>
   )

@@ -41,6 +41,10 @@ func TestTheCoreServerIncludesEverythingAndRefusesTheFullServersDatabasePostgres
 	}
 	store := core.db
 	defer store.Close()
+	// Every plan keeps connection logs, so the console's plan notice for them is never asked for.
+	if b := cfg.WithoutPlans().Business; b.FlowRetentionFree == 0 || b.FlowRetentionPro == 0 {
+		t.Error("a workspace without plans keeps no connection logs")
+	}
 	if !reflect.DeepEqual(core.serverNodes.Config, cfg) {
 		t.Error("a new server node gets the configuration without plans, which it refuses to load")
 	}

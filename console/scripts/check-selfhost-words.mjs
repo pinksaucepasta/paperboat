@@ -1,0 +1,106 @@
+// A server without billing never speaks of plans: every page, the machine page, the usual dialogs and the command palette,
+// against scripts/pages-stub.mjs with the self-hosted feature list (cookie pb-stub=selfhost). Fails on any plan word.
+//   ORIGIN=<console on the stub> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] node scripts/check-selfhost-words.mjs
+const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
+const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
+
+const banned = [/\b(billing|upgrade[ds]?|included|invoices?|seats?|stripe|plans?)\b/i, /\b(Pro|Free)\b/]
+/** Another company's plan, in the steps to connect its agent. */
+const theirs = /Business, Enterprise or Edu plan/g
+
+const machineTabs = ["", "/terminals", "/tunnels", "/services", "/files", "/environment", "/config", "/usage", "/logs", "/recordings"]
+const personal = [
+  "/", ...machineTabs.map((tab) => `/machines/m4${tab}`), "/terminals", "/tunnels", "/files", "/recipes", "/environment", "/environment/vaults",
+  "/environment/settings", "/config", "/network/domains", "/network/regions", "/usage", "/logs", "/team", "/access", "/access?tab=tokens",
+  "/settings/agents", "/account", "/account/delete", "/billing", "/agents/authorize?request=req_1", "/cli/authorize?code=ABCD-2345",
+]
+const team = ["/", "/tunnels", "/usage", "/logs", "/team?team=acme", "/team?team=acme&tab=storage", "/team?team=acme&tab=settings", "/account/delete"]
+
+/** A dialog or menu to open: the page, its workspace and the clicks. */
+const button = (page, name) => page.getByRole("button", { name }).filter({ visible: true }).first()
+const inside = async (page) => {
+  // Every menu of the open dialog: who can open it, expiry and the like.
+  const menus = page.getByRole("dialog").locator("[aria-haspopup]")
+  const seen = []
+  for (let i = 0; i < (await menus.count()); i++) {
+    if (!(await menus.nth(i).isVisible()) || (await menus.nth(i).isDisabled())) continue
+    await menus.nth(i).click()
+    seen.push(await page.locator("body").innerText())
+    await page.keyboard.press("Escape")
+  }
+  return seen
+}
+const dialogs = [
+  ["add machine", "/", "personal", async (page) => button(page, "Add machine").click()],
+  ["new tunnel", "/tunnels", "personal", async (page) => button(page, "New tunnel").click()],
+  ["new team tunnel", "/tunnels", "acme", async (page) => button(page, "New tunnel").click()],
+  ["invite", "/team?team=acme", "acme", async (page) => button(page, "Invite members").click()],
+  [
+    "share recording",
+    "/terminals",
+    "personal",
+    async (page) => {
+      await button(page, /^Recordings/).or(page.getByRole("tab", { name: /^Recordings/ })).first().click()
+      await button(page, /^Actions for /).click()
+      await page.getByRole("menuitem", { name: "Share…" }).click()
+    },
+  ],
+]
+
+const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {})
+let failed = 0
+const fail = (where, what) => {
+  failed++
+  console.log(`FAIL  ${where}: ${what}`)
+}
+const read = (where, text) => {
+  const lines = text.replace(theirs, "").split("\n")
+  for (const line of lines) if (banned.some((word) => word.test(line))) fail(where, `"${line.trim().slice(0, 160)}"`)
+}
+const open = async (path, workspace) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" })
+  await context.addCookies([
+    { name: "pb-stub", value: "selfhost", url: origin },
+    { name: "pb-dev-session", value: "rows", url: origin },
+    { name: "pb-workspace", value: workspace, url: origin },
+  ])
+  const page = await context.newPage()
+  page.setDefaultTimeout(30_000)
+  await page.goto(origin + path, { timeout: 90_000 })
+  await page.waitForLoadState("networkidle").catch(() => {})
+  await page.waitForTimeout(500)
+  return page
+}
+const look = async (where, path, workspace, act) => {
+  try {
+    const page = await open(path, workspace)
+    const texts = []
+    if (act) {
+      await act(page)
+      await page.getByRole("dialog").first().waitFor()
+      await page.waitForTimeout(500)
+      texts.push(...(await inside(page)))
+    }
+    texts.push(await page.locator("body").innerText())
+    if (texts.at(-1).trim().length < 20) fail(where, "the page is empty")
+    read(where, texts.join("\n"))
+    await page.context().close()
+  } catch (error) {
+    fail(where, `did not open: ${error.message.split("\n")[0]}`)
+  }
+}
+
+for (const path of personal) await look(path, path, "personal")
+for (const path of team) await look(`${path} (team)`, path, "acme")
+for (const [name, path, workspace, act] of dialogs) await look(name, path, workspace, act)
+// The command palette: what it lists, and what it finds for the words a server with plans would answer.
+for (const typed of ["", "bill", "plan", "upgrade", "seat", "invoice"]) {
+  await look(`command palette "${typed}"`, "/", "personal", async (page) => {
+    await page.keyboard.press("Control+k")
+    await page.getByRole("dialog").waitFor()
+    await page.keyboard.type(typed)
+  })
+}
+await browser.close()
+console.log(failed === 0 ? "PASS  no page speaks of plans" : `${failed} failures`)
+process.exit(failed === 0 ? 0 : 1)

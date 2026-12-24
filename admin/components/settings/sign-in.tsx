@@ -4,6 +4,7 @@ import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { Name, Table } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
+import { OneLine } from "@/components/one-line"
 import { ChoiceField, LongField, optionsOf, TextField } from "@/components/fields"
 import { Facts, Panel } from "@/components/page"
 import { copyAction, type DialogControl, type RowAction } from "@/components/row-menu"
@@ -54,7 +55,7 @@ export function SignIn() {
         <Facts
           rows={[
             ["Allow registrations", value((r) => registrations[r.registrations])],
-            rules?.registrations === "list" && ["The list", <span key="list" className="wrap-anywhere">{rules.registration_list.join(", ")}</span>],
+            rules?.registrations === "list" && ["The list", <OneLine key="list">{rules.registration_list.join(", ")}</OneLine>],
             ["New people join", value((r) => (r.join_team_id ? joined(teams.data?.teams, r.join_team_id) : "No team"))],
             ["Who can create teams", value((r) => creators[r.team_creation])],
           ]}
@@ -72,8 +73,8 @@ export function SignIn() {
       <Panel title="Allowed addresses" action={change("addresses")}>
         <Facts
           rows={[
-            ["People may sign in from", value((r) => <span className="wrap-anywhere">{ranges(r.sign_in_ranges)}</span>)],
-            ["Admins may come from", value((r) => <span className="wrap-anywhere">{ranges(r.admin_ranges)}</span>)],
+            ["People may sign in from", value((r) => <OneLine>{ranges(r.sign_in_ranges)}</OneLine>)],
+            ["Admins may come from", value((r) => <OneLine>{ranges(r.admin_ranges)}</OneLine>)],
           ]}
         />
       </Panel>
@@ -182,11 +183,8 @@ function AddressDialog({ settings, ...control }: { settings: Settings } & Dialog
   )
 }
 
-/** The callback addresses to enter at the provider; a server that has the admin panel apart gives two. */
-function callbacks(provider: Provider) {
-  const admin = (provider as { admin_callback_url?: string }).admin_callback_url
-  return [provider.callback_url, ...(admin ? [admin] : [])]
-}
+/** The callback addresses to enter at the provider: the console's and the admin panel's. */
+const callbacks = (provider: Provider) => [provider.callback_url, provider.admin_callback_url]
 
 const providerPath = (id: string) => `/v1/admin/settings/sign-in/providers/${encodeURIComponent(id)}`
 
@@ -211,7 +209,8 @@ function Providers() {
           rowKey={(p) => p.provider_id}
           empty="No sign-in provider."
           columns={[
-            { header: "Provider", cell: (p) => <Name title={p.name} below={p.issuer} /> },
+            { header: "Provider", className: "w-40", cell: (p) => <Name title={p.name} /> },
+            { header: "Issuer", className: "hidden truncate md:table-cell", cell: (p) => p.issuer },
             { header: "State", className: "w-20", cell: (p) => (p.on ? "On" : "Off") },
             { header: "New accounts", className: "hidden w-32 sm:table-cell", cell: (p) => (p.registrations ? "Allowed" : "No") },
           ]}

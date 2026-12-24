@@ -5,6 +5,7 @@ import { ActionDialog } from "@/components/action-dialog"
 import { CommandBlock } from "@/components/command-block"
 import { Name, Table } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
+import { OneLine } from "@/components/one-line"
 import { Facts, Panel } from "@/components/page"
 import { StatusDot } from "@/components/status-dot"
 import { Time } from "@/components/time"
@@ -54,8 +55,9 @@ export function InstallationMachines() {
           columns={[
             {
               header: "Machine",
-              cell: (m) => <Name onOpen={() => setOpened(m.machine_id)} title={m.name} below={runs(m.parts)} wrong={m.silent || m.problems > 0 ? "down" : undefined} />,
+              cell: (m) => <Name onOpen={() => setOpened(m.machine_id)} title={m.name} wrong={m.silent || m.problems > 0 ? "down" : undefined} />,
             },
+            { header: "Runs", className: "hidden truncate md:table-cell", cell: (m) => runs(m.parts) },
             { header: "Version", className: "hidden w-32 sm:table-cell", cell: (m) => <span className="font-mono text-code">{m.version}</span> },
             { header: "Disk", className: "w-20", cell: (m) => fullestDisk(m.disks) },
             { header: "Last report", className: "w-32", cell: (m) => (m.last_report_at ? <Time iso={m.last_report_at} relative /> : "Never") },
@@ -74,13 +76,13 @@ function ElsewhereList({ items }: { items: Elsewhere[] }) {
   return (
     <ul className="flex flex-col" data-elsewhere>
       {items.map((each) => (
-        <li key={each.kind} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-divider py-2 text-sm">
+        <li key={each.kind} className="flex min-h-12 items-center gap-3 border-b border-divider text-sm">
           <StatusDot online={each.reachable} className={each.reachable ? undefined : "bg-destructive"} />
-          <span className="font-medium">{elsewhereNames[each.kind]} elsewhere</span>
-          <span className="min-w-0 flex-1 basis-40 truncate text-muted-foreground">{each.address}</span>
-          <span className="text-muted-foreground">
+          <span className="shrink-0 font-medium">{elsewhereNames[each.kind]} elsewhere</span>
+          <OneLine className="flex-1 text-muted-foreground">
             {[
               each.reachable ? "Reachable" : "Not reachable",
+              each.address,
               each.answer_ms !== undefined && `${Math.round(each.answer_ms)} ms`,
               each.version,
               each.size_bytes !== undefined && formatBytes(each.size_bytes),
@@ -88,7 +90,7 @@ function ElsewhereList({ items }: { items: Elsewhere[] }) {
             ]
               .filter(Boolean)
               .join(", ")}
-          </span>
+          </OneLine>
         </li>
       ))}
     </ul>

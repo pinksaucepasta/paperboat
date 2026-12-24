@@ -19,8 +19,6 @@ export type RecoveryCodes = Data<"/v1/auth/second-factor/recovery-codes", "post"
 
 /** What a refusal means to the person; a code without its own words shows the server's sentence. */
 const refusals: Record<string, string> = {
-  wrong_credentials: "Wrong email or password.",
-  sign_in_locked: "Too many wrong tries. Try again in 15 minutes.",
   address_not_allowed: "Sign-in is not allowed from your network.",
   password_sign_in_off: "Password sign-in is off.",
   registrations_off: "Registrations are off. Ask for an invitation.",

@@ -127,83 +127,86 @@ export function SharedNodes() {
 }
 
 function SharedRow({ node }: { node: SharedNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="flex min-h-12 items-center gap-3 text-left text-sm hover:bg-muted/50" data-shared-node={node.server_id}>
+        <StatusDot online={node.ready} />
+        <span className="min-w-0 flex-1 truncate">
+          <span className="font-medium">{node.name}</span>
+          <span className="text-muted-foreground">, {node.owner_name}</span>
+        </span>
+        <span className="hidden truncate text-muted-foreground sm:block">{node.region_name}</span>
+        <span className="shrink-0 text-muted-foreground">{[node.tunnels && "Tunnels", node.relay && "Relay"].filter(Boolean).join(", ") || "Off"}</span>
+      </button>
+      {open && <SharedPanel node={node} close={() => setOpen(false)} />}
+    </>
+  )
+}
+
+/** One node of someone else: your own switches for it, the region's name and stopping. */
+function SharedPanel({ node, close }: { node: SharedNode; close: () => void }) {
   const queryClient = useQueryClient()
-  const [name, setName] = useState<string>()
+  const [name, setName] = useState(node.region_name)
   const [leaving, setLeaving] = useState(false)
-  const change = useMutation({
-    mutationFn: (next: Parameters<typeof changeSharedNode>[1]) => changeSharedNode(node.server_id, next),
-    onSuccess: async () => {
-      setName(undefined)
-      await refreshNetwork(queryClient)
-      await queryClient.invalidateQueries({ queryKey: sharedNodesQuery.queryKey })
-    },
-  })
+  const changed = async () => {
+    await refreshNetwork(queryClient)
+    await queryClient.invalidateQueries({ queryKey: sharedNodesQuery.queryKey })
+  }
+  const change = useMutation({ mutationFn: (next: Parameters<typeof changeSharedNode>[1]) => changeSharedNode(node.server_id, next), onSuccess: changed })
   const toggle = (kind: "tunnels" | "relay", label: string) => (
-    <label className="flex items-center gap-2">
-      <Switch checked={node[kind]} disabled={change.isPending} onCheckedChange={(on) => change.mutate({ [kind]: on })} />
+    <label className="flex items-center justify-between gap-4">
       {label}
+      <Switch checked={node[kind]} disabled={change.isPending} onCheckedChange={(on) => change.mutate({ [kind]: on })} />
     </label>
   )
   return (
-    <div className="flex flex-col gap-2 py-3 text-sm" data-shared-node={node.server_id}>
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-        <div className="flex min-w-0 flex-1 basis-52 flex-col">
-          <span className="flex items-center gap-2 font-medium">
-            <StatusDot online={node.ready} />
-            <span className="truncate">
-              {node.name}, {node.owner_name}
-            </span>
-          </span>
-          <span className="truncate text-muted-foreground">
-            {node.region_name} · {node.address}
-            {node.version && ` · ${node.version}`}
-          </span>
-        </div>
+    <Dialog open onOpenChange={(next) => !next && close()}>
+      <DialogContent className="gap-4 text-sm sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle className="wrap-anywhere">{node.name}</DialogTitle>
+        </DialogHeader>
+        <p className="wrap-anywhere text-muted-foreground">
+          {[node.owner_name, node.address, node.version].filter(Boolean).join(" · ")}
+        </p>
         {toggle("tunnels", "Tunnels")}
         {toggle("relay", "Relay")}
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => setName(node.region_name)}>
-            Rename region
-          </Button>
-          <Button variant="outline" onClick={() => setLeaving(true)}>
-            Stop using
-          </Button>
-        </div>
-      </div>
-      {name !== undefined && (
         <form
-          className="flex flex-wrap items-center gap-2"
+          className="flex items-end gap-2"
           onSubmit={(event) => {
             event.preventDefault()
             if (name.trim()) change.mutate({ region_name: name.trim() })
           }}
         >
-          <Input aria-label="Region name" className="w-52" autoFocus maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
-          <Button type="submit" variant="outline" disabled={!name.trim() || change.isPending}>
+          <Field className="min-w-0 flex-1 gap-1.5">
+            <FieldLabel htmlFor="shared-region">Region name</FieldLabel>
+            <Input id="shared-region" maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
+          </Field>
+          <Button type="submit" variant="outline" disabled={!name.trim() || name.trim() === node.region_name || change.isPending}>
             Save
           </Button>
-          <Button type="button" variant="ghost" onClick={() => setName(undefined)}>
-            Cancel
-          </Button>
         </form>
-      )}
-      <Failed error={change.error} />
-      <ConfirmAction
-        open={leaving}
-        onOpenChange={setLeaving}
-        title={`Stop using ${node.name}?`}
-        description="Your tunnels leave it and your certificates are removed from it."
-        action="Stop using"
-        pending="Stopping…"
-        mutation={{
-          mutationFn: () => stopUsingNode(node.server_id),
-          onSuccess: async () => {
-            await refreshNetwork(queryClient)
-            await queryClient.invalidateQueries({ queryKey: sharedNodesQuery.queryKey })
-          },
-        }}
-      />
-    </div>
+        <Failed error={change.error} />
+        <Button variant="outline" size="lg" className="self-start" onClick={() => setLeaving(true)}>
+          Stop using
+        </Button>
+        <ConfirmAction
+          open={leaving}
+          onOpenChange={setLeaving}
+          title={`Stop using ${node.name}?`}
+          description="Your tunnels leave it and your certificates are removed from it."
+          action="Stop using"
+          pending="Stopping…"
+          mutation={{
+            mutationFn: () => stopUsingNode(node.server_id),
+            onSuccess: async () => {
+              close()
+              await changed()
+            },
+          }}
+        />
+      </DialogContent>
+    </Dialog>
   )
 }
 

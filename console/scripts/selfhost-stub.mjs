@@ -30,6 +30,7 @@ export function selfhost(method, path, body) {
       { session_id: "s3", current: false, client: "Pixel 9", created_at: ago(12 * day), last_seen_at: ago(2 * day), expires_at: ahead(18 * day) },
     ],
     "me/bucket": { endpoint: "https://s3.example.test", region: "eu-central-1", bucket: "lisa-files", prefix: "paperboat", path_style: false, access_key_id: "AKIDEXAMPLE", checked_at: ago(hour) },
+    "auth/agent-requests/req_1": { client_name: "Claude Code", redirect_address: "http://127.0.0.1:52817", expires_at: ahead(10 * 60_000) },
     "selfhost/regions": [{ id: "eu", name: "Europe", machines: 1 }],
     "selfhost/servers": [server],
     "selfhost/shared-servers": [shared],

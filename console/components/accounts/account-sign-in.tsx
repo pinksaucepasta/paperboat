@@ -264,17 +264,16 @@ export function SignInSessionsSection() {
       {!rows && sessions.isError ? (
         <LoadError what="your sign-ins" error={sessions.error} retry={() => sessions.refetch()} />
       ) : !rows ? (
-        <div className="flex min-h-14 flex-col justify-center gap-1 border-b border-divider">
-          <Skeleton className="my-0.5 h-4 w-32" />
-          <Skeleton className="my-0.5 h-4 w-48" />
+        <div className="flex min-h-12 items-center border-b border-divider">
+          <Skeleton className="h-4 w-48" />
         </div>
       ) : (
         rows.map((session) => (
-          <div key={session.session_id} className="flex min-h-14 items-center justify-between gap-4 border-b border-divider text-sm">
-            <div className="flex min-w-0 flex-col">
+          <div key={session.session_id} className="flex min-h-12 items-center justify-between gap-4 border-b border-divider text-sm">
+            <div className="flex min-w-0 flex-1 items-baseline gap-3">
               <span className="truncate font-medium">{session.current ? `${session.client} (this one)` : session.client}</span>
-              <span className="text-muted-foreground sm:truncate">
-                {session.address && `${session.address} · `}
+              {session.address && <span className="hidden truncate text-muted-foreground sm:inline">{session.address}</span>}
+              <span className="ml-auto shrink-0 text-muted-foreground">
                 {session.last_seen_at ? "used " : "since "}
                 <Time iso={session.last_seen_at ?? session.created_at} relative />
               </span>
