@@ -20,6 +20,9 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		}
 	}
 
+	if err := overlayLogDays(&c.Business, lookup); err != nil {
+		return err
+	}
 	setString("PAPERBOAT_SMTP_HOST", &c.Mail.SMTPHost)
 	if v, ok := lookup("PAPERBOAT_SMTP_PORT"); ok && strings.TrimSpace(v) != "" {
 		parsed, err := strconv.Atoi(v)
