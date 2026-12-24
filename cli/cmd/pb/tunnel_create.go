@@ -103,10 +103,15 @@ func tunnelDomainText(domain api.TunnelDomain) string {
 // tunnelCertificateText is a hostname's certificate state: a renewal that failed says until when the old one works.
 func tunnelCertificateText(domain api.TunnelDomain) string {
 	certificate := domain.Certificate
-	if domain.State != "ready" || certificate.Failure == nil || certificate.ExpiresAt == nil {
+	var text string
+	switch {
+	case certificate.Failure != nil && domain.State == "ready" && certificate.ExpiresAt != nil:
+		text = "Renewal failed. Works until " + certificate.ExpiresAt.Format(time.RFC3339)
+	case certificate.Failure != nil && domain.State == "tls_error":
+		text = "Certificate failed"
+	default:
 		return certificate.State
 	}
-	text := "Renewal failed. Works until " + certificate.ExpiresAt.Format(time.RFC3339)
 	if reason, ok := certificate.Failure["message"].(string); ok {
 		text += ". " + reason
 	}

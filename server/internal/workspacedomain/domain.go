@@ -638,6 +638,10 @@ func CertificateFailureMessage(code string) string {
 		return "Let's Encrypt is rate limiting this domain. Paperboat retries automatically."
 	case "dns_challenge_pending", "dns_challenge_unavailable":
 		return "The certificate check could not read the verification record. Keep the _acme-challenge CNAME in place; Paperboat retries."
+	case "workspace_certificate_pending":
+		return "The domain's certificate is not ready yet. Paperboat retries automatically."
+	case "edge_certificate_not_ready", "edge_certificate_distribution_unavailable":
+		return "The certificate could not be sent to every region yet. Paperboat retries automatically."
 	default:
 		return "Getting a certificate failed. Paperboat retries automatically."
 	}

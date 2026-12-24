@@ -135,8 +135,13 @@ func (w *Worker) IssueCertificates(ctx context.Context, limit int) error {
 				return errors.Join(err, markErr)
 			}
 			workers.IterationFailure(ctx, "workspace_domain_certificate", code, err)
-			if err := w.tellRenewalFailed(ctx, row, code); err != nil {
-				workers.IterationFailure(ctx, "workspace_domain_certificate", "renewal_mail", err)
+			// An order that outlived its lock may fail after another server renewed: then there is nothing to tell.
+			ends, endsErr := w.db.Queries().GetWorkspaceDomainCertificateExpiry(ctx, row.ID)
+			if endsErr == nil && ends.Time.Equal(row.CertificateExpiresAt.Time) {
+				endsErr = w.tellRenewalFailed(ctx, row, code)
+			}
+			if endsErr != nil {
+				workers.IterationFailure(ctx, "workspace_domain_certificate", "renewal_mail", endsErr)
 			}
 		}
 	}
