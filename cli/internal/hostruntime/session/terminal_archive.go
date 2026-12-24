@@ -2,6 +2,7 @@ package session
 
 import (
 	"bytes"
+	"encoding/base64"
 	"fmt"
 	"sync"
 
@@ -23,10 +24,13 @@ const (
 	archiveTotalBytes   = 64 << 20 // compressed, all sessions of a manager
 	archiveChunkCost    = 128      // what a chunk costs beyond its bytes, so tiny ones are bounded too
 
-	// HistoryPageBytes bounds the compressed bytes of one answer; HistoryStructuredPageBytes is the bound on
-	// connections whose answer must fit one structured frame (protocol.MaxStructuredFrame).
+	// HistoryPageBytes bounds the screen and chunks of one answer as they are sent, in base64 and JSON;
+	// HistoryStructuredPageBytes is the bound on connections whose answer must fit one structured frame, and leaves
+	// room for the frame around them. A chunk that does not compress fits both.
 	HistoryPageBytes           = 256 << 10
-	HistoryStructuredPageBytes = 40 << 10
+	HistoryStructuredPageBytes = protocol.MaxStructuredFrame - 4<<10
+	// historyChunkJSON is the most a chunk's JSON takes beside its data and modes; in modes each byte may take six.
+	historyChunkJSON = 128
 )
 
 // HistoryRequest names the attachment asking; a generation of 0 is an attachment that is not bound to one.
@@ -37,6 +41,10 @@ type HistoryRequest struct {
 	Generation   uint64
 	Before       uint64
 	MaxBytes     int
+}
+
+func sentBytes(chunk protocol.TerminalHistoryChunk) int {
+	return base64.StdEncoding.EncodedLen(len(chunk.Data)) + 6*len(chunk.Modes) + historyChunkJSON
 }
 
 var archiveEncoder, _ = zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedFastest), zstd.WithEncoderCRC(false))
@@ -149,7 +157,7 @@ func (a *terminalArchive) clear() {
 	delete(b.archives, a)
 }
 
-// page returns the newest chunks ending at or before `before`: at most maxBytes of them compressed, and no more output
+// page returns the newest chunks ending at or before `before`: at most maxBytes of them as sent, and no more output
 // than a reader unpacks.
 func (a *terminalArchive) page(before uint64, maxBytes int) ([]protocol.TerminalHistoryChunk, uint64) {
 	a.budget.mu.Lock()
@@ -159,9 +167,9 @@ func (a *terminalArchive) page(before uint64, maxBytes int) ([]protocol.Terminal
 		last--
 	}
 	first, size := last, 0
-	for first > 0 && a.chunks[last-1].End-a.chunks[first-1].Start <= protocol.TerminalHistoryPageMax && size+len(a.chunks[first-1].Data) <= maxBytes {
+	for first > 0 && a.chunks[last-1].End-a.chunks[first-1].Start <= protocol.TerminalHistoryPageMax && size+sentBytes(a.chunks[first-1]) <= maxBytes {
 		first--
-		size += len(a.chunks[first].Data)
+		size += sentBytes(a.chunks[first])
 	}
 	next := uint64(0)
 	if first > 0 {
@@ -205,12 +213,13 @@ func (m *Manager) History(sessionID string, request HistoryRequest) (protocol.Te
 			return protocol.TerminalHistoryPage{}, err
 		}
 		page.Screen = archiveEncoder.EncodeAll(screen, nil)
-		if len(page.Screen) > room {
+		room -= base64.StdEncoding.EncodedLen(len(page.Screen))
+		if room < 0 {
 			return protocol.TerminalHistoryPage{}, ErrResourceLimit
 		}
 		// What is between the last chunk and here becomes a chunk, so every page ends on a chunk boundary.
 		session.archive.seal()
-		page.Boundary, before, room = latest, latest, room-len(page.Screen)
+		page.Boundary, before = latest, latest
 	}
 	page.Chunks, page.NextBefore = session.archive.page(before, room)
 	return page, nil

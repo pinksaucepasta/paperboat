@@ -2,6 +2,7 @@ package session
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -49,17 +50,16 @@ func readAll(t *testing.T, a *terminalArchive, end uint64, maxBytes int) ([]byte
 		if err := unpacked.Unpack(); err != nil {
 			t.Fatalf("a reader refuses the page of %d chunks before %d", len(chunks), before)
 		}
-		size := 0
+		sent, err := json.Marshal(chunks)
+		if err != nil || len(sent) > maxBytes {
+			t.Fatalf("page of %d bytes as sent, asked %d, %v", len(sent), maxBytes, err)
+		}
 		for i := len(chunks) - 1; i >= 0; i-- {
 			data, err := decoder.DecodeAll(chunks[i].Data, nil)
-			size += len(chunks[i].Data)
 			if err != nil || chunks[i].End != before || chunks[i].End-chunks[i].Start != uint64(len(data)) || len(data) > archiveChunkBytes {
 				t.Fatalf("chunk [%d,%d) before %d: %d bytes, %v", chunks[i].Start, chunks[i].End, before, len(data), err)
 			}
 			all, before = append(data, all...), chunks[i].Start
-		}
-		if size > maxBytes {
-			t.Fatalf("page of %d compressed bytes, asked %d", size, maxBytes)
 		}
 		if next == 0 {
 			return all, before
@@ -79,6 +79,22 @@ func TestArchivePagesCoverEveryByteOnce(t *testing.T) {
 	got, start := readAll(t, a, at, HistoryStructuredPageBytes)
 	if start != 0 || !bytes.Equal(got, input) {
 		t.Fatalf("got %d bytes from %d, want %d", len(got), start, len(input))
+	}
+}
+
+// Every size change ends a chunk: thousands of tiny ones, whose JSON is far more than their bytes, still fit the frame.
+func TestArchivePagesOfTinyChunksFitTheFrame(t *testing.T) {
+	a := &terminalArchive{budget: newArchiveBudget()}
+	all := TerminalModes{AlternateScreen: true, MouseClick: true, MouseDrag: true, MouseMotion: true, MouseURXVT: true, MouseSGR: true, FocusEvents: true, BracketedPaste: true}
+	const start = 1 << 62 // long sequences, too
+	at := uint64(start)
+	for i := range 3000 {
+		a.append(at, []byte("ab"), pty.Dimensions{Columns: 900 + uint16(i%2), Rows: 900}, all)
+		at += 2
+	}
+	a.seal()
+	if got, from := readAll(t, a, at, HistoryStructuredPageBytes); from != start || len(got) != 6000 {
+		t.Fatalf("got %d bytes from %d", len(got), from)
 	}
 }
 
