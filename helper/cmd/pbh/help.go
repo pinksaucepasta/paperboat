@@ -12,13 +12,12 @@ const topHelp = `pbh installs and manages a self-hosted Paperboat relay and/or t
 Usage: pbh <command> [flags]
 
 Commands:
-  install         install or upgrade this server and its systemd service
+  install         add this machine with an install line, or upgrade the node that runs here
   setup           ask what to set up here, or show the settings to change them (also without a command)
   apply           make this machine what /etc/paperboat/paperboat.env says (--check only checks)
   restore         bring Paperboat back from a backup, or take it back in time (--to)
   admin link      print a one-time link into the admin panel, for the first or a locked-out admin
   maintenance     on, off or status: nothing works for users while it is on, and everything says why
-  selfhost code   print a fresh single-use code for the admin panel (servers Paperboat runs)
   status          show the paperboat-selfhost service state
   logs            show the relay and edge logs (--follow, --since, --lines)
   journal         size the host journal that keeps the logs (install runs it too)
@@ -37,16 +36,12 @@ Add --debug to any command to also print its structured diagnostic records.
 
 // commandHelp is the paragraph printed above a command's flags by `pbh <command> --help`.
 var commandHelp = map[string]string{
-	"install": `Install a local Paperboat node (--relay, --edge or --both) as the paperboat-selfhost systemd service.
-To add a server to your workspace, copy the install line from the console (Network, your region, Add server):
-it carries --api and a join token, adds this server, and lets you choose in the console what it runs. Without
-them the server belongs to nobody yet, and a claim address and code are printed (pbh selfhost code prints a
-new one). Re-running the same command upgrades in place and keeps data. A new install asks for its region on a terminal (or take
---region): the region is where users see this server; add more servers with the same region to spread
-load and replace machines without downtime. An upgrade keeps the stored region. Needs root (it re-runs itself with sudo) unless
---no-service is given.
-Examples:
-  pbh install --both --endpoint-host edge.example.com`,
+	"install": `Add this machine to Paperboat as a node, or upgrade the node that runs here. There is one way to add one: copy the install
+line and run it on the machine. For your workspace it is in the console (Network, your region, Add server), for everyone on a
+Paperboat in its admin panel (Regions, the region, Add node). The line carries --api and a join token that works once, for one
+hour. The node gets its region and name from it, and what it runs is chosen where the line came from. Run the line again when it
+was cut off. On a machine that has a node, pbh install upgrades it in place and keeps its data (pbh update does that with the
+newest release). For a Paperboat of your own use pbh setup. Needs root (it re-runs itself with sudo) unless --no-service is given.`,
 	"setup": `Ask what this machine becomes: your own Paperboat, one restored from a backup, or a part of one. The answers go into
 /etc/paperboat/paperboat.env. Run it again to go on where you stopped, or to change a line. Needs a terminal and root (it
 re-runs itself with sudo).`,
@@ -119,8 +114,6 @@ Examples:
   pbh update --server-image registry.example.com/paperboat/server:test --hold 10m`,
 	"update-apply": `Run the update the dashboard requested for this node, reporting each step to it. The service starts this in
 its own systemd unit; run pbh update to update by hand.`,
-	"selfhost code": `Print this installation's claim address and a fresh single-use code (valid for 15 minutes) for
-Enrol a node in the admin panel. A server of a workspace is added with the console's install line instead. The code carries no account identity.`,
 	"status": `Show the paperboat-selfhost service state (systemctl status). A running service is not
 readiness; use pbh doctor for the host and the console, Network, for what it runs.`,
 	"doctor": `Check this host for serving public tunnel ports: the outgoing port range, the host firewall for
@@ -133,7 +126,7 @@ join token that the line can still be used. Changes nothing.`,
 executables. Protected identity,
 credentials and configuration are kept for a reinstall unless both --remove-data and
 --confirm-remove-data are given, which deletes them permanently. Remove the server in the console too
-(Network, its region, the server). Needs root (it re-runs itself with sudo).`,
+(Network, its region, the server), or in the admin panel (Regions). Needs root (it re-runs itself with sudo).`,
 	"serve": `Run the installed node in the foreground: reapply the host firewall rules, serve the claim API on
 the address chosen at install, and supervise the relay and edge containers until SIGINT or
 SIGTERM. The paperboat-selfhost systemd unit runs this; run it by hand only to debug.`,

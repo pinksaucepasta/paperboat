@@ -75,7 +75,7 @@ func applyMachine(ctx context.Context, in machineInstall, out io.Writer) error {
 		in.address = m.Address
 	}
 	if in.address == "" && (len(missing) > 0 || runsNode && !ready) {
-		if in.address, err = publicAddress(ctx); err != nil {
+		if in.address, err = publicAddress(ctx, "tcp"); err != nil {
 			return fmt.Errorf("%w: %w", commandError("this machine's address could not be found out: set "+installation.Address+" in "+settingsPath+" and run pbh apply again"), err)
 		}
 	}

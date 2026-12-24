@@ -50,7 +50,7 @@ func TestInstallUpgradeRetainsProtectedSettingsWithoutRepeatingFlags(t *testing.
 	if err != nil || images.Relay != "example.test/relay:next" || images.Edge != "example.test/edge:next" {
 		t.Fatal("upgrade did not select new configured images")
 	}
-	args = append(args, "--name", "replacement-name")
+	args = append(args, "--endpoint-host", "203.0.113.99")
 	if err := run(context.Background(), args, io.Discard); err == nil {
 		t.Fatal("image upgrade accepted a conflicting installation identity")
 	}

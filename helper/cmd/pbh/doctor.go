@@ -45,7 +45,7 @@ func doctor(ctx context.Context, args []string, out io.Writer) error {
 	}
 	c, err := selfhost.ReadConfig(*dir)
 	if err != nil {
-		return fmt.Errorf("%w: %w", commandError("no pbh installation found in "+*dir+"; run pbh install first"), err)
+		return fmt.Errorf("%w: %w", commandError("no pbh installation found in "+*dir+"; run its install line first"), err)
 	}
 	running, err := selfhost.ComponentDirectories(*dir)
 	if err != nil {

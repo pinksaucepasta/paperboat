@@ -15,15 +15,8 @@ printf '#!/bin/sh\necho "STUB curl" >&2\nexit 77\n' > "$tmp/bin/curl"
 chmod +x "$tmp"/bin/*
 run() { PATH="$tmp/bin:$PATH" setsid sh "$installer" "$@" < /dev/null 2>&1; } # setsid: no controlling terminal
 
-out=$(run --relay --edge) && fail "two component flags were accepted"
-grep -q 'only one of' <<< "$out" || fail "two flags error: $out"
-
 out=$(installed=1 run || true)
 grep -q 'STUB curl' <<< "$out" || fail "an upgrade asked for an install line: $out"
-for flag in --relay --edge --both; do
-  out=$(run "$flag" --endpoint-host 203.0.113.10 || true)
-  grep -q 'STUB curl' <<< "$out" || fail "$flag stopped early: $out"
-done
 
 out=$(PAPERBOAT_JOIN=pbj_secret run || true)
 grep -q 'incomplete' <<< "$out" || fail "a line without --api: $out"
@@ -82,10 +75,10 @@ unset installed kept
 if [ "$(id -u)" -ne 0 ]; then
   printf '#!/bin/sh\necho "sudo $*" >> "$sudo_log"\n[ "$*" = "-n true" ] && exit "${sudo_n_rc:-0}"\n[ "$1" = -v ] && exit "${sudo_v_rc:-0}"\nexit 0\n' > "$tmp/bin/sudo"
   export sudo_log=$tmp/sudo.log
-  : > "$sudo_log"; out=$(sudo_v_rc=1 run --relay || true)
+  : > "$sudo_log"; out=$(sudo_v_rc=1 run --endpoint-host 203.0.113.10 || true)
   grep -q 'STUB curl' <<< "$out" || fail "passwordless sudo stopped early: $out"
   ! grep -qx 'sudo -v' "$sudo_log" || fail "passwordless sudo was asked to validate: $(cat "$sudo_log")"
-  : > "$sudo_log"; out=$(sudo_n_rc=1 run --relay || true)
+  : > "$sudo_log"; out=$(sudo_n_rc=1 run --endpoint-host 203.0.113.10 || true)
   grep -qx 'sudo -v' "$sudo_log" || fail "password sudo did not prompt: $(cat "$sudo_log")"
   grep -q 'STUB curl' <<< "$out" || fail "password sudo stopped early: $out"
 fi

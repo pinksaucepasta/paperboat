@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"flag"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,6 +23,7 @@ type joinServer struct {
 	refusals []string // codes
 	asked    []map[string]string
 	added    func()
+	node     map[string]string // for a node for everyone
 }
 
 func newJoinServer(t *testing.T) *joinServer {
@@ -42,7 +44,7 @@ func newJoinServer(t *testing.T) *joinServer {
 		if in["address"] != "" {
 			s.added()
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"region": "europe", "name": "Frankfurt"}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"region": "europe", "name": "Frankfurt", "node": s.node}})
 	}))
 	t.Cleanup(s.Close)
 	return s
@@ -59,12 +61,8 @@ func joinFlags(t *testing.T, s *joinServer, args ...string) *flag.FlagSet {
 		t.Fatal(err)
 	}
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
-	for _, name := range []string{"endpoint-host", "name", "claim-listen", "preview-domain", "tunnel-domain", "runtime-domain", "browser-access", "failure-domain", "control-ca"} {
+	for _, name := range []string{"endpoint-host", "claim-listen", "control-ca"} {
 		fs.String(name, "", "")
-	}
-	fs.String("region", defaultRegion, "")
-	for _, name := range []string{"relay", "edge", "both"} {
-		fs.Bool(name, false, "")
 	}
 	addJoinFlags(fs)
 	if err := fs.Parse(append([]string{"--api", s.URL, "--join-file", token, "--control-ca", ca}, args...)); err != nil {
@@ -101,13 +99,18 @@ func initialize(t *testing.T, fs *flag.FlagSet, dir, region, name string) {
 func TestInstallLineDecidesWhereTheServerGoes(t *testing.T) {
 	s := newJoinServer(t)
 	dir := filepath.Join(t.TempDir(), "state")
-	fs := joinFlags(t, s)
-	if err := prepareJoin(t.Context(), joinerFor(t, fs), fs, dir); err != nil {
+	prepare := func(args ...string) (containers.JoinTarget, *flag.FlagSet, error) {
+		fs := joinFlags(t, s, args...)
+		target, err := prepareJoin(t.Context(), joinerFor(t, fs), fs, dir)
+		return target, fs, err
+	}
+	target, fs, err := prepare("--endpoint-host", "203.0.113.10", "--claim-listen", "[::]:7277")
+	if err != nil {
 		t.Fatal(err)
 	}
-	mode, err := selectedMode(fs)
-	if region, name := fs.Lookup("region").Value.String(), fs.Lookup("name").Value.String(); err != nil || mode != "both" || region != "europe" || name != "Frankfurt" {
-		t.Fatalf("installs %s in %s as %s, %v", mode, region, name, err)
+	config, err := freshInstallConfig(t.Context(), fs, target)
+	if err != nil || installationMode(config) != "both" || config.Name != "Frankfurt" || config.EndpointHost != "203.0.113.10" || config.Components[0].Region != "europe" || config.Components[1].Region != "europe" || !installedFor(config, target) {
+		t.Fatalf("installs %+v, %v", config, err)
 	}
 	if len(s.asked) != 1 || s.asked[0]["token"] != "pbj_token" || s.asked[0]["address"] != "" {
 		t.Fatalf("asked %v", s.asked)
@@ -118,12 +121,11 @@ func TestInstallLineDecidesWhereTheServerGoes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fs = joinFlags(t, s)
 	s.refusals = []string{"join_expired"}
-	if err := prepareJoin(t.Context(), joinerFor(t, fs), fs, dir); err == nil || err.Error() != "say join_expired." {
+	if _, _, err = prepare(); err == nil || err.Error() != "say join_expired." {
 		t.Fatalf("an expired line: %v", err)
 	}
-	if err := prepareJoin(t.Context(), joinerFor(t, fs), fs, dir); err != nil {
+	if _, _, err = prepare("--endpoint-host", "203.0.113.10"); err != nil {
 		t.Fatal(err)
 	}
 	if kept, err := os.ReadFile(filepath.Join(dir, "tls.key")); err != nil || !bytes.Equal(kept, key) {
@@ -133,24 +135,75 @@ func TestInstallLineDecidesWhereTheServerGoes(t *testing.T) {
 		t.Fatal(err)
 	}
 	initialize(t, fs, dir, "asia", "Tokyo")
-	fs = joinFlags(t, s)
-	if err := prepareJoin(t.Context(), joinerFor(t, fs), fs, dir); err != nil {
+	if _, _, err = prepare(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := selfhost.ReadConfig(dir); !os.IsNotExist(err) {
 		t.Fatalf("an unfinished install for another region was kept: %v", err)
 	}
 
-	fs = joinFlags(t, s, "--relay")
-	if err := prepareJoin(t.Context(), joinerFor(t, fs), fs, dir); err == nil {
-		t.Fatal("an install line took --relay")
-	}
 	fs = joinFlags(t, s)
 	if err := fs.Set("api", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := joinerFromFlags(fs); err == nil {
 		t.Fatal("a token without --api was taken")
+	}
+}
+
+// A node for everyone also gets its DNS name and the domains it serves from its line, and is claimed at its own address: nobody finds
+// it under its name yet.
+func TestTheLineOfANodeForEveryoneNamesIt(t *testing.T) {
+	s := newJoinServer(t)
+	s.node = map[string]string{"endpoint_host": "europe-1a2b3c4d.nodes.example.test", "preview_domain": "preview.example.test", "tunnel_domain": "tunnel.example.test", "runtime_domain": "runtime.example.test"}
+	dir := filepath.Join(t.TempDir(), "state")
+	fs := joinFlags(t, s, "--endpoint-host", "203.0.113.10", "--claim-listen", "[::]:7277")
+	target, err := prepareJoin(t.Context(), joinerFor(t, fs), fs, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := freshInstallConfig(t.Context(), fs, target)
+	if err != nil || config.EndpointHost != "europe-1a2b3c4d.nodes.example.test" || config.PreviewDomain != "preview.example.test" || config.TunnelDomain != "tunnel.example.test" || config.RuntimeDomain != "runtime.example.test" || !config.BrowserAccess {
+		t.Fatalf("installs %+v, %v", config, err)
+	}
+	if err = selfhost.Initialize(dir, config); err != nil {
+		t.Fatal(err)
+	}
+	if _, address, _, err := selfhost.CreateCode(dir); err != nil || address != "203.0.113.10:7277" {
+		t.Fatalf("claimed at %q, %v", address, err)
+	}
+	if target, err = prepareJoin(t.Context(), joinerFor(t, fs), fs, dir); err != nil { // the same line again
+		t.Fatal(err)
+	}
+	if kept, err := selfhost.ReadConfig(dir); err != nil || !installedFor(kept, target) {
+		t.Fatalf("the same line started over: %v", err)
+	}
+	s.node["runtime_domain"] = "preview.example.test"
+	if target, err = prepareJoin(t.Context(), joinerFor(t, fs), fs, dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = freshInstallConfig(t.Context(), fs, target); err == nil || !strings.Contains(err.Error(), "must not overlap") {
+		t.Fatalf("overlapping domains: %v", err)
+	}
+}
+
+// There is one way to add a machine: without an install line, and with nothing installed, pbh install says where to get one.
+func TestInstallWithoutALineAddsNothing(t *testing.T) {
+	if err := containers.CheckHost(); err != nil {
+		t.Skip("supported installer host required")
+	}
+	dir := filepath.Join(t.TempDir(), "state")
+	err := run(t.Context(), []string{"install", "--no-service", "--state-dir", dir}, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "install line") || !strings.Contains(err.Error(), "pbh setup") {
+		t.Fatalf("installed without a line: %v", err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("it left %s: %v", dir, err)
+	}
+	for _, old := range []string{"--relay", "--edge", "--both", "--region=eu", "--name=n", "--tunnel-domain=t.example.test"} {
+		if err := run(t.Context(), []string{"install", old}, io.Discard); err == nil || !strings.Contains(err.Error(), "unknown flag") {
+			t.Fatalf("%s: %v", old, err)
+		}
 	}
 }
 

@@ -160,10 +160,8 @@ func TestInstallOnAServerMachineNamesApply(t *testing.T) {
 	if err := applyIn(dir); err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"--relay", "--edge", "--both"} {
-		if err := run(context.Background(), []string{"install", "--no-service", "--state-dir", dir, mode}, io.Discard); err == nil || !strings.Contains(err.Error(), "pbh apply") {
-			t.Errorf("install %s: %v", mode, err)
-		}
+	if err := run(context.Background(), []string{"install", "--no-service", "--state-dir", dir}, io.Discard); err == nil || !strings.Contains(err.Error(), "pbh apply") {
+		t.Errorf("install: %v", err)
 	}
 }
 
