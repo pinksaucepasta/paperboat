@@ -149,7 +149,8 @@ func (a *terminalArchive) clear() {
 	delete(b.archives, a)
 }
 
-// page returns the newest chunks ending at or before `before`, at most maxBytes of them compressed.
+// page returns the newest chunks ending at or before `before`: at most maxBytes of them compressed, and no more output
+// than a reader unpacks.
 func (a *terminalArchive) page(before uint64, maxBytes int) ([]protocol.TerminalHistoryChunk, uint64) {
 	a.budget.mu.Lock()
 	defer a.budget.mu.Unlock()
@@ -158,7 +159,7 @@ func (a *terminalArchive) page(before uint64, maxBytes int) ([]protocol.Terminal
 		last--
 	}
 	first, size := last, 0
-	for first > 0 && size+len(a.chunks[first-1].Data) <= maxBytes {
+	for first > 0 && a.chunks[last-1].End-a.chunks[first-1].Start <= protocol.TerminalHistoryPageMax && size+len(a.chunks[first-1].Data) <= maxBytes {
 		first--
 		size += len(a.chunks[first].Data)
 	}

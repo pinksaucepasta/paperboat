@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"testing"
 
 	xterm "github.com/gitpod-io/xterm-go"
 	"github.com/klauspost/compress/zstd"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/history"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 )
 
@@ -43,6 +45,10 @@ func readAll(t *testing.T, a *terminalArchive, end uint64, maxBytes int) ([]byte
 	var all []byte
 	for before := end; ; {
 		chunks, next := a.page(before, maxBytes)
+		unpacked := protocol.TerminalHistoryPage{Chunks: slices.Clone(chunks)}
+		if err := unpacked.Unpack(); err != nil {
+			t.Fatalf("a reader refuses the page of %d chunks before %d", len(chunks), before)
+		}
 		size := 0
 		for i := len(chunks) - 1; i >= 0; i-- {
 			data, err := decoder.DecodeAll(chunks[i].Data, nil)
@@ -71,6 +77,22 @@ func TestArchivePagesCoverEveryByteOnce(t *testing.T) {
 	feed(a, &at, input)
 	a.seal()
 	got, start := readAll(t, a, at, HistoryStructuredPageBytes)
+	if start != 0 || !bytes.Equal(got, input) {
+		t.Fatalf("got %d bytes from %d, want %d", len(got), start, len(input))
+	}
+}
+
+// Output that packs to almost nothing: a page is then full by what it unpacks to.
+func TestArchivePagesOfRepeatedOutputAreAccepted(t *testing.T) {
+	a := &terminalArchive{budget: newArchiveBudget()}
+	input := bytes.Repeat([]byte("y\r\n"), protocol.TerminalHistoryPageMax)
+	at := uint64(0)
+	feed(a, &at, input)
+	a.seal()
+	if chunks, next := a.page(at, HistoryPageBytes); next == 0 || len(chunks) != protocol.TerminalHistoryPageMax/archiveChunkBytes {
+		t.Fatalf("%d chunks, next %d", len(chunks), next)
+	}
+	got, start := readAll(t, a, at, HistoryPageBytes)
 	if start != 0 || !bytes.Equal(got, input) {
 		t.Fatalf("got %d bytes from %d, want %d", len(got), start, len(input))
 	}

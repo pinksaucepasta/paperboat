@@ -9,14 +9,29 @@ import (
 // TerminalHistoryChunkMax bounds one unpacked chunk, so a machine cannot make a window take more.
 const TerminalHistoryChunkMax = 1 << 20
 
+// TerminalHistoryPageMax bounds the output one page unpacks to, all its chunks together: the machine puts no more in
+// a page and a reader refuses more, since a few bytes of zstd can stand for a megabyte.
+const TerminalHistoryPageMax = 4 << 20
+
 var (
 	historyChunkDecoder, _  = zstd.NewReader(nil, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(TerminalHistoryChunkMax))
 	historyScreenDecoder, _ = zstd.NewReader(nil, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(MaxTerminalScreenCheckpointBytes))
 	errTerminalHistory      = errors.New("invalid terminal history")
 )
 
-// Unpack replaces the zstd frames with their bytes: every chunk whole, in order and of the length it names.
+// Unpack replaces the zstd frames with their bytes: every chunk whole, in order and of the length it names. The lengths
+// are added up before anything is unpacked.
 func (p *TerminalHistoryPage) Unpack() error {
+	total := uint64(0)
+	for i, chunk := range p.Chunks {
+		if chunk.End <= chunk.Start || chunk.End-chunk.Start > TerminalHistoryChunkMax || chunk.Columns == 0 || chunk.Rows == 0 ||
+			chunk.Columns > 1000 || chunk.Rows > 1000 || len(chunk.Modes) > 256 || i > 0 && chunk.Start != p.Chunks[i-1].End {
+			return errTerminalHistory
+		}
+		if total += chunk.End - chunk.Start; total > TerminalHistoryPageMax {
+			return errTerminalHistory
+		}
+	}
 	if len(p.Screen) > 0 {
 		screen, err := historyScreenDecoder.DecodeAll(p.Screen, nil)
 		if err != nil {
@@ -26,8 +41,7 @@ func (p *TerminalHistoryPage) Unpack() error {
 	}
 	for i, chunk := range p.Chunks {
 		data, err := historyChunkDecoder.DecodeAll(chunk.Data, nil)
-		if err != nil || chunk.End < chunk.Start || uint64(len(data)) != chunk.End-chunk.Start || chunk.Columns == 0 || chunk.Rows == 0 ||
-			chunk.Columns > 1000 || chunk.Rows > 1000 || len(chunk.Modes) > 256 || i > 0 && chunk.Start != p.Chunks[i-1].End {
+		if err != nil || uint64(len(data)) != chunk.End-chunk.Start {
 			return errTerminalHistory
 		}
 		p.Chunks[i].Data = data
