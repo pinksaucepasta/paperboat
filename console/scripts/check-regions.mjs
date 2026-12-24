@@ -293,6 +293,8 @@ try {
   const overflow = () =>
     page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   const slow = { timeout: 60_000 }
+  // While a page loads, React's streamed copy of it is in the DOM too, hidden. Two visible ones still fail.
+  const shown = (text) => page.getByText(text).filter({ visible: true })
   const desk = { width: 1440, height: 900 }
   const phone = { width: 390, height: 844 }
   const picture = async (name) => {
@@ -322,23 +324,21 @@ try {
 
   // 1. No regions.
   await page.goto(`${origin}/network/regions`, { timeout: 120_000 })
-  await page.getByText("Run your own nodes in a region you name").waitFor(slow)
+  await shown("Run your own nodes in a region you name").waitFor(slow)
   check(
     "empty: a new machine or a code",
-    await page.getByText("Add a node: a new machine, or the code of one that exists.").isVisible(),
+    await shown("Add a node: a new machine, or the code of one that exists.").isVisible(),
   )
   await screen("1-no-regions")
   state.ownServer = true
   await page.reload()
-  await page
-    .getByText(
-      /Until a node is added, tunnels and terminals in the browser do not work and some computers cannot connect/,
-    )
-    .waitFor(slow)
+  await shown(
+    /Until a node is added, tunnels and terminals in the browser do not work and some computers cannot connect/,
+  ).waitFor(slow)
   await screen("1-no-node-at-all")
   state.ownServer = false
   await page.reload()
-  await page.getByText("Run your own nodes in a region you name").waitFor(slow)
+  await shown("Run your own nodes in a region you name").waitFor(slow)
   check(
     "empty: the hosted service says nothing about missing nodes",
     (await page.getByText(/Until a node is added/).count()) === 0,
@@ -625,7 +625,7 @@ try {
   state.inUse = false
   await removeRegion.click()
   await alert.waitFor({ state: "detached" })
-  await page.getByText("Run your own nodes in a region you name").waitFor(slow)
+  await shown("Run your own nodes in a region you name").waitFor(slow)
   check(
     "remove region: sent, and the empty state returns",
     state.posts.deleteRegion.join() === "home-lab,home-lab",
