@@ -110,6 +110,22 @@ pbh apply           # put it into effect
 
 A web proxy goes in `PAPERBOAT_HTTP_PROXY`, `PAPERBOAT_HTTPS_PROXY` and `PAPERBOAT_NO_PROXY`.
 
+## Other websites on this machine
+
+Paperboat has ports 80 and 443 on the server's machine. To serve another website there, write a
+[Caddy](https://caddyserver.com/docs/caddyfile) file for it, such as `/etc/paperboat/sites/shop.caddy`, and run `pbh apply`:
+
+```
+shop.example.com {
+	reverse_proxy 127.0.0.1:8000
+}
+```
+
+- Point the name at this machine yourself. Its certificate is made and renewed for you.
+- `127.0.0.1` is this machine: publish the website's port there, with Docker as `-p 127.0.0.1:8000:80`.
+- Only https on port 443, whole names, and none that Paperboat uses. Other files are read only beside it, in `/etc/paperboat/sites`.
+- `pbh apply` refuses a file with a mistake and says where; everything goes on as before. Uninstall leaves the files alone.
+
 ## Updates
 
 Press **Update to** and the version on the **Updates** page of the admin panel, or run this on the server:

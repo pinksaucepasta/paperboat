@@ -1,0 +1,251 @@
+package containers
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Other websites on the server's machine share port 443 by name: each file in SitesFolder is Caddy configuration of the owner's.
+// pbh apply checks the files and keeps what passed; the proxy only ever loads that copy, so an edit that is not checked yet, or
+// broken, changes nothing that runs.
+
+// SitesFolder is where the owner puts them. A variable so tests use their own directory.
+var SitesFolder = "/etc/paperboat/sites"
+
+const maxSiteBytes = 64 << 10
+
+// Site is one of the owner's files as pbh apply accepted it.
+type Site struct {
+	File  string   `json:"file"`
+	Text  string   `json:"text"`
+	Hosts []string `json:"hosts"`
+}
+
+func sitesPath(dir string) string { return filepath.Join(dir, "server", "sites.json") }
+
+// SiteFiles are the owner's files, by name.
+func SiteFiles() []string {
+	files, _ := filepath.Glob(filepath.Join(SitesFolder, "*.caddy")) // the pattern is a good one
+	return files
+}
+
+// AcceptedSites are the sites the last pbh apply accepted.
+func AcceptedSites(dir string) ([]Site, error) {
+	data, err := os.ReadFile(sitesPath(dir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	var sites []Site
+	if err == nil {
+		err = json.Unmarshal(data, &sites)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the accepted websites could not be read, run pbh apply: %w", err)
+	}
+	return sites, nil
+}
+
+// SaveSites has the proxy of dir serve sites from its next start or reload on, and makes the folder for the owner.
+func SaveSites(dir string, sites []Site) error {
+	if err := os.MkdirAll(SitesFolder, 0o700); err != nil {
+		return err
+	}
+	data, err := json.Marshal(sites)
+	if err != nil {
+		return err
+	}
+	return WritePrivateFile(sitesPath(dir), data)
+}
+
+// ReadSites reads and checks the owner's files for the proxy of c. The error names every file that cannot be used and why; own are
+// the names Paperboat uses besides those of c, each with everything below it.
+func ReadSites(ctx context.Context, dir string, c ServerConfig, own ...string) ([]Site, error) {
+	own = append(own, c.APIHost(), "get."+c.Domain, c.ConsoleHost(), c.AdminHost(), c.FilesHost(),
+		"tunnel."+c.Domain, "runtime."+c.Domain, "local."+c.Domain, "challenges."+c.Domain)
+	var sites []Site
+	var refused []error
+	for _, path := range SiteFiles() {
+		site, err := readSite(ctx, path, c, own)
+		if err == nil {
+			err = checkSites(ctx, dir, c, append(slices.Clone(sites), site))
+		}
+		if err != nil {
+			refused = append(refused, fmt.Errorf("%s: %w", path, err))
+			continue
+		}
+		sites = append(sites, site)
+	}
+	return sites, errors.Join(refused...)
+}
+
+func readSite(ctx context.Context, path string, c ServerConfig, own []string) (Site, error) {
+	site := Site{File: filepath.Base(path)}
+	info, err := os.Stat(path)
+	if err != nil {
+		return site, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxSiteBytes {
+		return site, fmt.Errorf("it must be a file of at most %d KiB", maxSiteBytes>>10)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return site, err
+	}
+	site.Text = strings.TrimRight(string(data), "\n") + "\n"
+	adapted, err := runCaddy(ctx, c, "adapt", site.Text)
+	if err != nil {
+		return site, err
+	}
+	servers, err := caddyServers(adapted)
+	if err != nil {
+		return site, err
+	}
+	for _, server := range servers {
+		for _, route := range server.Routes {
+			if len(route.Match) == 0 {
+				return site, errors.New("every website in it needs a name, such as www.example.com")
+			}
+			for _, match := range route.Match {
+				if len(match.Host) == 0 {
+					return site, errors.New("every website in it needs a name, such as www.example.com")
+				}
+				site.Hosts = append(site.Hosts, match.Host...)
+			}
+		}
+	}
+	if len(site.Hosts) == 0 {
+		return site, errors.New("there is no website in it")
+	}
+	for _, host := range site.Hosts {
+		if !ValidDomain(host) {
+			return site, fmt.Errorf("%s is not a whole name in small letters, such as www.example.com", host)
+		}
+		for _, name := range own {
+			if name != "" && (host == name || strings.HasSuffix(host, "."+name)) {
+				return site, fmt.Errorf("Paperboat itself uses the name %s", host)
+			}
+		}
+	}
+	slices.Sort(site.Hosts)
+	site.Hosts = slices.Compact(site.Hosts)
+	return site, nil
+}
+
+// checkSites has Caddy check the proxy's whole configuration with sites in it, and that they only listen where Paperboat's own
+// names do: another port may be taken, and then Caddy would load nothing at all.
+func checkSites(ctx context.Context, dir string, c ServerConfig, sites []Site) error {
+	web := map[string]string{}
+	for _, p := range c.webParts(dir) {
+		web[p.role] = "127.0.0.1:" + p.ports[0]
+	}
+	config := proxyConfig(c, dir, serverRoute{Serving: serverSlots["a"]}, web, sites)
+	if _, err := runCaddy(ctx, c, "validate", config); err != nil {
+		return err
+	}
+	adapted, err := runCaddy(ctx, c, "adapt", config)
+	if err != nil {
+		return err
+	}
+	servers, err := caddyServers(adapted)
+	if err != nil {
+		return err
+	}
+	listen := ":443"
+	if c.BehindEdge {
+		listen = localHTTPS
+	}
+	for _, server := range servers {
+		for _, address := range server.Listen {
+			if address != listen {
+				return errors.New("a website can only be served over https on port 443: write its name without http://, a port or bind")
+			}
+		}
+	}
+	return nil
+}
+
+// usableSites are the accepted sites the proxy can load now. A broken one, whose certificate file is gone for example, is left out.
+func usableSites(ctx context.Context, dir string, c ServerConfig, out io.Writer) []Site {
+	sites, err := AcceptedSites(dir)
+	if err != nil {
+		fmt.Fprintln(out, "No other website is served:", err)
+		return nil
+	}
+	if len(sites) == 0 || checkSites(ctx, dir, c, sites) == nil {
+		return sites
+	}
+	var usable []Site
+	for _, site := range sites {
+		if err := checkSites(ctx, dir, c, append(slices.Clone(usable), site)); err != nil {
+			fmt.Fprintf(out, "%s is left out, its websites are not served: %s\n", filepath.Join(SitesFolder, site.File), err)
+			continue
+		}
+		usable = append(usable, site)
+	}
+	return usable
+}
+
+type caddyServer struct {
+	Listen []string `json:"listen"`
+	Routes []struct {
+		Match []struct {
+			Host []string `json:"host"`
+		} `json:"match"`
+	} `json:"routes"`
+}
+
+func caddyServers(adapted []byte) (map[string]caddyServer, error) {
+	var config struct {
+		Apps struct {
+			HTTP struct {
+				Servers map[string]caddyServer `json:"servers"`
+			} `json:"http"`
+		} `json:"apps"`
+	}
+	if err := json.Unmarshal(adapted, &config); err != nil {
+		return nil, fmt.Errorf("the proxy's answer about it was not understood: %w", err)
+	}
+	return config.Apps.HTTP.Servers, nil
+}
+
+// runCaddy has the proxy's image adapt or validate config, with the mounts and limits the proxy has and no network. Tests replace it.
+var runCaddy = func(ctx context.Context, c ServerConfig, command, config string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	args := []string{"run", "--rm", "-i", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only"}
+	for _, folder := range []string{"/config", "/data", "/tmp"} {
+		args = append(args, "--tmpfs", folder+":rw,nosuid,nodev,size=16m")
+	}
+	args = append(append(args, sitesMount()...), c.Images.Proxy, "caddy", command, "--config", "/dev/stdin", "--adapter", "caddyfile")
+	cmd := exec.CommandContext(ctx, "docker", args...)
+	var out bytes.Buffer
+	said := &lineTail{}
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(config), &out, said
+	cmd.WaitDelay = 2 * time.Second
+	if err := cmd.Run(); err != nil {
+		line := strings.TrimPrefix(strings.TrimPrefix(said.lastLine(), "Error: "), "adapting config using caddyfile: ")
+		if ctx.Err() != nil || line == "" {
+			return nil, fmt.Errorf("it could not be checked: %w", errors.Join(ctx.Err(), err))
+		}
+		return nil, errors.New(strings.ReplaceAll(line, "/dev/stdin:", "line "))
+	}
+	return out.Bytes(), nil
+}
+
+// sitesMount lets the owner's files name others beside them, such as a certificate.
+func sitesMount() []string {
+	if info, err := os.Stat(SitesFolder); err != nil || !info.IsDir() {
+		return nil // Docker starts nothing with a folder that is not there
+	}
+	return []string{"--mount", mountBind(SitesFolder, "/etc/paperboat/sites", true)}
+}

@@ -17,7 +17,7 @@ diagnose() {
   for c in $(docker ps -aq); do docker inspect -f '--- {{.Name}} {{.State.Status}}' "$c"; done || true
   sudo journalctl --no-pager -t paperboat-server -t paperboat-proxy -n 60 | cut -c1-400 || true
 }
-trap 'rc=$?; [ $rc -eq 0 ] || diagnose; [ -z "${usual:-}" ] || printf "nameserver %s\n" ${usual//;/} | sudo tee /etc/resolv.conf >/dev/null; docker rm -f pb-test-postgres pb-test-registry pb-test-ca pb-test-dns >/dev/null 2>&1 || true; jobs -p | xargs -r kill 2>/dev/null || true; exit $rc' EXIT
+trap 'rc=$?; [ $rc -eq 0 ] || diagnose; [ -z "${usual:-}" ] || printf "nameserver %s\n" ${usual//;/} | sudo tee /etc/resolv.conf >/dev/null; docker rm -f pb-test-shop pb-test-postgres pb-test-registry pb-test-ca pb-test-dns >/dev/null 2>&1 || true; jobs -p | xargs -r kill 2>/dev/null || true; exit $rc' EXIT
 answers() { # over HTTPS on this machine's port 443, with the certificate checked
   local ca=$state/server/internal-ca.crt
   sudo test -f "$ca" || ca=/etc/ssl/certs/ca-certificates.crt # with --tls acme, as every visitor
@@ -307,6 +307,35 @@ pbh apply --force --server-image "$second" --console-image "$(docker image inspe
 [ "$(docker ps -qf name=console- | wc -l)" = 1 ] || fail "the previous console still runs"
 [ "$(docker ps -qf name=admin-)" = "$admin" ] || fail "a new console replaced the admin panel"
 
+step "other websites of the owner share port 443"
+sites=/etc/paperboat/sites
+[ "$(sudo stat -c '%a %U' "$sites")" = "700 root" ] || fail "the folder is $(sudo stat -c '%a %U' "$sites")"
+docker run -d --name pb-test-shop --network host "$proxy" caddy respond --listen 127.0.0.1:8099 shop >/dev/null
+shop() { sudo curl -fsS --max-time 10 --cacert "$state/server/internal-ca.crt" --resolve "shop.$other:443:127.0.0.1" "https://shop.$other/"; }
+proxy_id=$(docker ps -qf name=-proxy)
+site() { printf '%s {\n\treverse_proxy 127.0.0.1:8099\n}\n' "$1" | sudo tee "$sites/$2.caddy" >/dev/null; } # NAME FILE
+site "shop.$other" shop
+pbh apply --force --server-image "$second" --console-image "$(docker image inspect -f '{{.Id}}' "$registry/console:2")"
+[ "$(shop)" = shop ] && answers || fail "the owner's website and the server do not both answer"
+[ "$(docker ps -qf name=-proxy)" = "$proxy_id" ] || fail "a new website restarted the proxy"
+refused() { # WHAT: apply refuses with this in its words, and everything that ran still does
+  if pbh apply --force --server-image "$second" 2>"$work/refused"; then fail "it was accepted: $1"; fi
+  grep -q "$sites/bad.caddy: .*$1" "$work/refused" || fail "the refusal does not say '$1': $(cat "$work/refused")"
+  [ "$(shop)" = shop ] && answers || fail "a refused website stopped something"
+}
+printf 'nonsense.example.test {\n\tno_such_directive\n}\n' | sudo tee "$sites/bad.caddy" >/dev/null
+refused "line 2.*no_such_directive"
+sudo systemctl restart paperboat-selfhost # an edit nobody applied changes nothing, whatever it is
+for _ in $(seq 60); do answers && [ "$(shop)" = shop ] && break; sleep 1; done
+[ "$(shop)" = shop ] || fail "an edit that was not applied took a website away"
+site "api.$domain" bad; refused "Paperboat itself uses the name api.$domain"
+site "https://api.$domain:443" bad; refused "Paperboat itself uses the name api.$domain"
+site "shop.$other" bad; if pbh apply --force --server-image "$second" 2>"$work/refused"; then fail "one name in two files was accepted"; fi
+site "http://plain.$other" bad; refused "a website can only be served over https"
+site "plain.$other:8443" bad; refused "a website can only be served over https"
+site "*.$other" bad; refused "is not a whole name"
+sudo rm "$sites/bad.caddy"
+
 step "an update that fails goes back, and nothing is lost"
 python3 - "$work" 8444 >"$work/feed.log" 2>&1 <<'PY' &
 import functools, http.server, ssl, sys
@@ -346,12 +375,14 @@ for _ in $(seq 300); do [ "$(sql "SELECT state FROM paperboat.installation_updat
 [ "$(sql "SELECT state FROM paperboat.installation_updates WHERE version='$v3'")" = "done" ] || fail "the update did not end: $(sql 'SELECT part,state,message FROM paperboat.installation_update_steps'); $(cat "$work/update.log")"
 runs "$v3"
 [ "$(page app)" = page-console:1 ] || fail "the console does not answer after the update"
+[ "$(shop)" = shop ] || fail "the owner's website does not answer after the update"
 
 step "a node beside the server"
 sudo sed -i 's/^PAPERBOAT_PARTS=.*/PAPERBOAT_PARTS=server,console,admin,node/' "$settings"
 pbh apply --force
 answers || fail "the server does not answer behind the edge"
 [ "$(page app)" = page-console:1 ] || fail "the console does not answer behind the edge"
+[ "$(shop)" = shop ] || fail "the owner's website does not answer behind the edge"
 [ -n "$(sudo ss -Hltnp 'sport = :443' | grep paperboat-edge)" ] || fail "port 443 is not the edge's: $(sudo ss -ltnp 'sport = :443')"
 running() { docker ps -q --filter ancestor="$registry/relay:1" --filter ancestor="$registry/edge:1" | sort; }
 nodes=$(running)
@@ -416,7 +447,9 @@ pbh maintenance off
 until_state 401 "maintenance off after the file"
 
 step "uninstall leaves nothing"
-pbh uninstall --remove-data --yes
+pbh uninstall --remove-data --yes >"$work/gone"
+grep -q "stay in $sites" "$work/gone" && sudo test -e "$sites/shop.caddy" || fail "the owner's own file is not left alone: $(cat "$work/gone")"
+sudo rm -r "$sites"
 for path in "$state" "$settings" /usr/local/lib/paperboat-selfhost /usr/local/bin/pbh /etc/systemd/system/paperboat-selfhost.service; do
   sudo test ! -e "$path" || fail "$path is still there"
 done
@@ -479,7 +512,18 @@ pbh apply >"$work/applied" 2>&1 || { sed 's/pbrk-[a-z0-9-]*/(key)/' "$work/appli
 all_open
 grep -o 'pbrk-[a-z0-9-]*' "$work/applied" | sudo install -m 0600 /dev/stdin /root/recovery-key
 sudo test -s /root/recovery-key || fail "no recovery key was shown"
+# The owner's website gets its certificate through the edge, on port 443: port 80 is closed.
+certificates() { sed "s/challenges dns-01.*/challenges dns-01$1/" "$work/ca.conf" >"$work/ca2.conf" && cat "$work/ca2.conf" >"$work/ca.conf" && docker exec pb-test-ca caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1; }
+certificates " tls-alpn-01" || fail "the certificate authority takes no tls-alpn-01"
+echo "update add shop.$domain 5 A $here" | change
+site "shop.$domain" shop
 pbh apply >"$work/applied" 2>&1
+for _ in $(seq 60); do [ "$(open shop 2>/dev/null)" = shop ] && break; sleep 2; done
+[ "$(open shop)" = shop ] || fail "the owner's website gets no certificate through the edge"
+certificates "" || fail "the certificate authority does not go back to dns-01"
+sudo rm "$sites/shop.caddy"
+echo "update delete shop.$domain" | change
+pbh apply >>"$work/applied" 2>&1
 ! grep -q pbrk- "$work/applied" || fail "the recovery key is shown again"
 
 step "back in time"
@@ -566,6 +610,11 @@ until_other || fail "app.$other leads to '$(record "app.$other")'"
 [ "$(visit "app.$other/")" = page-console:1 ] && [ "$(visit "admin.$domain/")" = page-admin:1 ] || fail "the pages do not open"
 visit "api.$domain/healthz" >/dev/null || fail "the API does not answer"
 [ "$(visit "get.$domain/tuf/targets/probe.json")" = '{}' ] || fail "the releases are not served"
+echo "update add shop.$domain 5 A $here" | change
+site "shop.$domain" shop
+pbh apply >/dev/null
+for _ in $(seq 60); do [ "$(visit "shop.$domain/" 2>/dev/null)" = shop ] && break; sleep 2; done
+[ "$(visit "shop.$domain/")" = shop ] || fail "the owner's website gets no certificate"
 sudo docker exec "$(docker ps -qf name=console-)" env >"$work/console" && sudo docker exec "$(docker ps -qf name=admin-)" env >"$work/admin"
 for line in WORKOS_CLIENT_ID=client_test "WORKOS_REDIRECT_URI=https://app.$other/auth/callback" PAPERBOAT_SENTRY_DSN=https://pages@errors.example.test/2; do
   grep -qxF "$line" "$work/console" || fail "the console does not get ${line%%=*}"

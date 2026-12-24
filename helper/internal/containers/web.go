@@ -263,6 +263,15 @@ func (c ServerConfig) ProbePath(host string) string {
 	return "/healthz"
 }
 
+// proxyConfig is everything the proxy serves: the server, its pages and storage, and the owner's other websites.
+func proxyConfig(c ServerConfig, dir string, r serverRoute, web map[string]string, sites []Site) string {
+	config := caddyfile(c, r, sites...) + webSites(c, dir, web)
+	for _, site := range sites {
+		config += site.Text
+	}
+	return config
+}
+
 // webSites are the sites of the pages and the file storage in the proxy's configuration.
 func webSites(c ServerConfig, dir string, web map[string]string) string {
 	var out strings.Builder

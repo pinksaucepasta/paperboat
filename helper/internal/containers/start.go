@@ -202,7 +202,15 @@ func localServer(stateDir, capability string) ([]string, error) {
 		args = append([]string{"--add-host", c.APIHost() + ":127.0.0.1"}, args...)
 	}
 	if capability == "tunnel" {
-		args = append(args, "--env", edgeports.LocalHTTPSEnv+"="+localHTTPS+" "+strings.Join(c.Hosts(), " "))
+		names := c.Hosts()
+		sites, err := AcceptedSites(stateDir)
+		if err != nil {
+			return nil, err
+		}
+		for _, site := range sites {
+			names = append(names, site.Hosts...)
+		}
+		args = append(args, "--env", edgeports.LocalHTTPSEnv+"="+localHTTPS+" "+strings.Join(names, " "))
 	}
 	return args, nil
 }

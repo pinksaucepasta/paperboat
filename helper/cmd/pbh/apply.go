@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"syscall"
@@ -175,6 +176,21 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 			return err
 		}
 	}
+	var sites []containers.Site
+	keepSites := *noService
+	if !*noService {
+		own := []string{file.Get("PAPERBOAT_TUNNEL_BASE_DOMAIN")}
+		if node, err := selfhost.ReadConfig(*dir); err == nil {
+			own = append(own, node.EndpointHost, node.TunnelDomain, node.RuntimeDomain)
+		}
+		if sites, err = containers.ReadSites(ctx, *dir, c, own...); err != nil && !*unattended {
+			return withMessage("a website of yours cannot be served; nothing was changed. "+err.Error(), err)
+		}
+		if err != nil { // an update does not wait for it
+			keepSites = true
+			fmt.Fprintf(out, "The websites in %s stay as they were: %s\n", containers.SitesFolder, err)
+		}
+	}
 	known, err := askServer(ctx, c.Images.Server)
 	if err != nil {
 		return withMessage("the server image does not say which settings it reads; nothing was changed", err)
@@ -227,9 +243,17 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		return commandError(settingsPath + ": " + err.Error())
 	}
 	if *check {
+		if now, err := containers.AcceptedSites(*dir); err == nil && !reflect.DeepEqual(now, sites) && len(now)+len(sites) > 0 {
+			fmt.Fprintf(out, "The websites in %s are good. pbh apply puts the changes into effect.\n", containers.SitesFolder)
+		}
 		return checkSettings(ctx, *dir, c, env, out)
 	}
 	return withSettings(ctx, *dir, file, func() error {
+		if !keepSites {
+			if err := containers.SaveSites(*dir, sites); err != nil {
+				return withMessage("the websites in "+containers.SitesFolder+" could not be taken over", err)
+			}
+		}
 		if c.Storage && !*noService {
 			fmt.Fprintln(out, "Starting the file storage.")
 			if err := containers.StartStorage(ctx, *dir); err != nil {
