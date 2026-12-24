@@ -87,7 +87,7 @@ func TestOperatorAuthenticationDatabaseOutageReachesFinalHTTPReporter(t *testing
 			if response.Code != http.StatusServiceUnavailable {
 				t.Fatalf("status = %d, want 503: %s", response.Code, response.Body.String())
 			}
-			if strings.Contains(response.Body.String(), sessionCanary) || strings.Contains(response.Body.String(), "database is closed") {
+			if strings.Contains(response.Body.String(), sessionCanary) || strings.Contains(response.Body.String(), "closed pool") {
 				t.Fatalf("public error exposed private or driver text: %s", response.Body.String())
 			}
 
@@ -103,7 +103,7 @@ func TestOperatorAuthenticationDatabaseOutageReachesFinalHTTPReporter(t *testing
 			}
 			// The fault event names the driver's cause; the public response, checked above, does not.
 			message, _ := event["error_message"].(string)
-			if event["error_type"] == "" || !strings.Contains(message, "database is closed") {
+			if event["error_type"] == "" || !strings.Contains(message, "closed pool") {
 				t.Fatalf("fault event lost its cause: %s", logs.String())
 			}
 			if strings.Contains(logs.String(), sessionCanary) || strings.Contains(logs.String(), "PRIVATE_CSRF_CANARY") {
@@ -176,7 +176,7 @@ func TestOperatorInfrastructureClosedStoreReachesFinalReporter(t *testing.T) {
 	if response.Code != http.StatusServiceUnavailable {
 		t.Fatalf("closed store status = %d, want 503: %s", response.Code, response.Body.String())
 	}
-	if strings.Contains(response.Body.String(), "database is closed") {
+	if strings.Contains(response.Body.String(), "closed pool") {
 		t.Fatalf("public infrastructure response exposed driver text: %s", response.Body.String())
 	}
 	var event map[string]any

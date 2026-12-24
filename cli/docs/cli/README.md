@@ -251,7 +251,7 @@ Read the [CLI guide](../cli.md) for interactive use, scripting, installation of 
 | [pb team bucket remove](pb_team_bucket_remove.md) | Disconnect the team's bucket |
 | [pb team bucket set](pb_team_bucket_set.md) | Connect or change the team's bucket |
 | [pb team cancel-invite](pb_team_cancel-invite.md) | Cancel an outstanding invitation |
-| [pb team create](pb_team_create.md) | Create a team by paying for its seats |
+| [pb team create](pb_team_create.md) | Create a team |
 | [pb team decline](pb_team_decline.md) | Decline an invitation bound to this account |
 | [pb team delete](pb_team_delete.md) | Delete a team |
 | [pb team get](pb_team_get.md) | Show one team: members, machines and permissions |

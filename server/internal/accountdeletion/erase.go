@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
+	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
@@ -27,6 +28,9 @@ const (
 	jobConfirmation      = "confirmation_mail"
 	confirmationMailID   = "account-deleted"
 )
+
+// ErrLastAdmin: nobody could open the admin panel any more.
+var ErrLastAdmin = errors.New("the last admin of the server cannot delete their account")
 
 // eraseSteps are the personal rows the deletion removes, revokes or stops. Each is scoped to the
 // account in $1. Order matters: a row is removed after the rows that reference it.
@@ -124,6 +128,18 @@ var eraseSteps = []struct{ name, query string }{
 	{"access keys", `DELETE FROM access_keys WHERE created_by=$1`},
 	{"browser viewer policies", `DELETE FROM browser_viewer_policies WHERE owner_account_id=$1`},
 	{"identity links", `DELETE FROM user_identities WHERE user_id=$1`},
+
+	// A server with its own accounts; empty elsewhere.
+	{"unfinished sign-ins", `DELETE FROM pending_sign_ins WHERE user_id=$1`},
+	{"provider trips", `DELETE FROM sign_in_provider_trips WHERE user_id=$1`},
+	{"sign-in links", `DELETE FROM sign_in_links WHERE user_id=$1 OR paperboat.canonical_email_address(email)=(SELECT paperboat.canonical_email_address(primary_email) FROM users WHERE id=$1)`},
+	{"second factor", `DELETE FROM user_totp WHERE user_id=$1`},
+	{"recovery codes", `DELETE FROM user_recovery_codes WHERE user_id=$1`},
+	{"password", `DELETE FROM user_credentials WHERE user_id=$1`},
+	{"session origins", `UPDATE sessions SET client='',address='' WHERE user_id=$1 AND (client<>'' OR address<>'')`},
+	{"agent tokens", `DELETE FROM agent_tokens WHERE user_id=$1`},
+	{"agent requests", `DELETE FROM agent_consents WHERE user_id=$1`},
+	{"admin panel role", `UPDATE operator_accounts SET status='disabled',email='deleted:'||id,display_name='' WHERE user_id=$1`},
 }
 
 // eraseTx performs the whole deletion. It returns OwnedTeamsError before changing anything when the
@@ -131,6 +147,12 @@ var eraseSteps = []struct{ name, query string }{
 func (s *Service) eraseTx(ctx context.Context, tx *db.Tx, userID string, locked []string) error {
 	subject, email, deletedTeams, err := planTx(ctx, tx, userID, locked)
 	if err != nil {
+		return err
+	}
+	if err := operatorauth.AccountEndsTx(ctx, tx, userID); err != nil {
+		if errors.Is(err, operatorauth.ErrConflict) {
+			return ErrLastAdmin
+		}
 		return err
 	}
 	if err := s.leaveTeamsTx(ctx, tx, userID, deletedTeams); err != nil {
@@ -379,7 +401,7 @@ func anonymizeAuditTx(ctx context.Context, tx *db.Tx, userID string) error {
 // queueProviderJobsTx records the provider work that runs after commit: the provider's user, every
 // subscription still active on the account or on a team it deleted, and the confirmation mail.
 func queueProviderJobsTx(ctx context.Context, tx *db.Tx, userID, subject, email string, deletedTeams []string) error {
-	if subject != "" {
+	if subject != "" && subject != userID { // an account of this server itself has no provider behind it
 		if err := queueJobTx(ctx, tx, userID, jobProviderUser, subject, ""); err != nil {
 			return err
 		}

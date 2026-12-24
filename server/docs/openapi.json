@@ -72521,7 +72521,7 @@
       "post": {
         "operationId": "post_v1_auth_password_sign_in",
         "summary": "Sign in with a password",
-        "description": "A wrong password, an unknown address and an account that is locked after five wrong tries get the same answer. A sign-in that a provider callback left with email_belongs_to_account is completed by it. Error codes: wrong_credentials, address_not_allowed, password_sign_in_off.",
+        "description": "A wrong password, an unknown address and an account that is locked after five wrong tries get the same answer. A provider whose callback answered email_belongs_to_account is connected only with connect_provider: ask the person first, and send the X-CSRF-Token of that answer's cookies. Error codes: wrong_credentials, address_not_allowed, password_sign_in_off, csrf_failed, sign_in_expired.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -72542,6 +72542,10 @@
                   "password": {
                     "type": "string",
                     "maxLength": 256
+                  },
+                  "connect_provider": {
+                    "type": "boolean",
+                    "description": "The person said yes to connecting the provider that waits in this browser."
                   }
                 }
               }
@@ -72729,7 +72733,7 @@
       "put": {
         "operationId": "put_v1_auth_password",
         "summary": "Change the password",
-        "description": "Error codes: wrong_credentials, password_common.",
+        "description": "Every other sign-in ends. AI agents, API tokens and joined computers stay connected. Error codes: wrong_credentials, wrong_code, sign_in_locked, password_rules, password_common.",
         "security": [
           {
             "cookieSession": [],
@@ -72756,6 +72760,11 @@
                     "type": "string",
                     "maxLength": 256,
                     "minLength": 12
+                  },
+                  "code": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "Six digits of the authenticator, whenever the second factor is on. A recovery code does not count."
                   }
                 }
               }
@@ -72863,7 +72872,7 @@
       "post": {
         "operationId": "post_v1_auth_links_use",
         "summary": "Use a one-time link: first admin, new password, invitation, confirmed address",
-        "description": "It works once. A new password ends every sign-in of that person. Error codes: link_invalid, link_expired, wrong_credentials, name_required, password_rules, password_common, address_not_allowed, password_sign_in_off.",
+        "description": "It works once. A new password ends every sign-in of that person. A link into the admin panel (kinds first_admin and admin) works only from the admin panel's origin; elsewhere the answer is 403 and the link stays good. Error codes: link_invalid, link_expired, wrong_credentials, name_required, password_rules, password_common, address_not_allowed, password_sign_in_off.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -72941,8 +72950,13 @@
       "post": {
         "operationId": "post_v1_auth_second_factor_verify",
         "summary": "Enter the second factor",
-        "description": "Error codes: wrong_code, sign_in_locked, sign_in_expired.",
-        "security": [],
+        "description": "Needs the cookies of the unfinished sign-in and its X-CSRF-Token. Error codes: wrong_code, sign_in_locked, sign_in_expired, csrf_failed.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -73414,7 +73428,7 @@
       "post": {
         "operationId": "post_v1_auth_providers_provider_id_callback",
         "summary": "Finish a sign-in with a provider",
-        "description": "email_belongs_to_account: sign in with the password once, then the provider is connected. Error codes: sign_in_expired, provider_refused, email_belongs_to_account, registrations_off, not_on_registration_list, address_not_allowed. email_belongs_to_account sets a cookie; send the password sign-in from the same browser. provider_in_use: another person here has that account. forbidden: this person has no role in the admin panel.",
+        "description": "email_belongs_to_account: ask the person, then sign in with the password and connect_provider. provider_email_unconfirmed: a first sign-in needs an address the provider confirms, or an admin who trusts its addresses. Error codes: sign_in_expired, provider_refused, email_belongs_to_account, provider_email_unconfirmed, registrations_off, not_on_registration_list, address_not_allowed. email_belongs_to_account sets a cookie; send the password sign-in from the same browser. provider_in_use: another person here has that account. forbidden: this person has no role in the admin panel.",
         "security": [],
         "parameters": [
           {
@@ -79867,6 +79881,621 @@
           },
           "503": {
             "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/auth/agent-requests/{request_id}": {
+      "get": {
+        "operationId": "get_v1_auth_agent_requests_request_id",
+        "summary": "What an AI agent asks for",
+        "description": "The console's page /agents/authorize?request=… shows it. Error codes: agent_request_closed.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "client_name",
+                        "redirect_address",
+                        "expires_at"
+                      ],
+                      "properties": {
+                        "client_name": {
+                          "type": "string",
+                          "maxLength": 128,
+                          "description": "The agent's own word, not checked."
+                        },
+                        "redirect_address": {
+                          "type": "string",
+                          "maxLength": 2048,
+                          "description": "Where the answer goes: scheme and host, or the whole address of an app's own scheme without a host."
+                        },
+                        "expires_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/auth/agent-requests/{request_id}/approve": {
+      "post": {
+        "operationId": "post_v1_auth_agent_requests_request_id_approve",
+        "summary": "Let an AI agent connect",
+        "description": "Once. Error codes: agent_request_closed, address_not_allowed.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "url"
+                      ],
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "description": "The agent's address with the answer; open it."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/auth/agent-requests/{request_id}/deny": {
+      "post": {
+        "operationId": "post_v1_auth_agent_requests_request_id_deny",
+        "summary": "Refuse an AI agent",
+        "description": "Once. Error codes: agent_request_closed.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "url"
+                      ],
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "description": "The agent's address with the answer; open it."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/.well-known/oauth-authorization-server": {
+      "get": {
+        "operationId": "get_oauth_authorization_server",
+        "summary": "Where AI agents get their tokens",
+        "description": "RFC 8414. Only on a server with its own accounts; elsewhere the sign-in provider gives these tokens.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/oauth2/register": {
+      "post": {
+        "operationId": "post_oauth2_register",
+        "summary": "Register an AI agent",
+        "description": "RFC 7591, without a client secret. A person decides later whether it may connect. Only on a server with its own accounts; elsewhere the sign-in provider gives these tokens.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "required": [
+                  "redirect_uris"
+                ],
+                "properties": {
+                  "client_name": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "redirect_uris": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "required": [
+                    "client_id"
+                  ],
+                  "properties": {
+                    "client_id": {
+                      "type": "string"
+                    },
+                    "client_name": {
+                      "type": "string"
+                    },
+                    "redirect_uris": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An OAuth error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_description": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "An OAuth error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_description": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/oauth2/authorize": {
+      "get": {
+        "operationId": "get_oauth2_authorize",
+        "summary": "Ask a person to let an AI agent connect",
+        "description": "Sends the browser to the console's page /agents/authorize?request=…, or back to the agent with an error. PKCE with S256 is required. Only on a server with its own accounts; elsewhere the sign-in provider gives these tokens.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "client_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 2048
+            }
+          },
+          {
+            "name": "redirect_uri",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 2048
+            }
+          },
+          {
+            "name": "response_type",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 2048
+            }
+          },
+          {
+            "name": "code_challenge",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 2048
+            }
+          },
+          {
+            "name": "code_challenge_method",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 2048
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 2048
+            }
+          },
+          {
+            "name": "resource",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 2048
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "To the console or back to the agent."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/oauth2/token": {
+      "post": {
+        "operationId": "post_oauth2_token",
+        "summary": "Tokens for an AI agent",
+        "description": "authorization_code with its PKCE verifier, or refresh_token. Each code and refresh token works once; one that comes again ends the connection. Only on a server with its own accounts; elsewhere the sign-in provider gives these tokens.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "grant_type",
+                  "client_id"
+                ],
+                "properties": {
+                  "grant_type": {
+                    "type": "string"
+                  },
+                  "client_id": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string"
+                  },
+                  "redirect_uri": {
+                    "type": "string"
+                  },
+                  "code_verifier": {
+                    "type": "string"
+                  },
+                  "refresh_token": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "access_token",
+                    "token_type",
+                    "expires_in",
+                    "refresh_token"
+                  ],
+                  "properties": {
+                    "access_token": {
+                      "type": "string"
+                    },
+                    "token_type": {
+                      "type": "string"
+                    },
+                    "expires_in": {
+                      "type": "integer"
+                    },
+                    "refresh_token": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An OAuth error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_description": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "An OAuth error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_description": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/oauth2/revoke": {
+      "post": {
+        "operationId": "post_oauth2_revoke",
+        "summary": "End an AI agent's connection",
+        "description": "RFC 7009: an unknown token is no error. Only on a server with its own accounts; elsewhere the sign-in provider gives these tokens.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done."
+          },
+          "400": {
+            "description": "An OAuth error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_description": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "An OAuth error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_description": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }

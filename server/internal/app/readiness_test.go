@@ -40,7 +40,7 @@ func TestReadinessAsksTheEdition(t *testing.T) {
 	}
 }
 
-// The core without an edition (server/ee) starts and serves, says that nobody can sign in, and refuses a sign-in.
+// The core without an edition (server/ee) starts and serves, says that people sign in with accounts of its own, and refuses the hosted sign-in.
 func TestCoreServerStartsWithoutASignInProvider(t *testing.T) {
 	cfg := config.Default()
 	configureAppTestDatabase(t, &cfg)
@@ -50,8 +50,8 @@ func TestCoreServerStartsWithoutASignInProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer application.db.Close()
-	if !strings.Contains(logs.String(), "this server has no sign-in provider") {
-		t.Fatalf("the server does not say that it has no sign-in provider: %s", logs.String())
+	if !strings.Contains(logs.String(), "people sign in with this server's own accounts") {
+		t.Fatalf("the server does not say how people sign in: %s", logs.String())
 	}
 	health := httptest.NewRecorder()
 	application.server.Handler.ServeHTTP(health, httptest.NewRequest(http.MethodGet, "/healthz", nil))

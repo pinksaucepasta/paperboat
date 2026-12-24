@@ -125,6 +125,7 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 			}
 		}
 	}
+	setDerived("PAPERBOAT_ADMIN_ORIGIN", &c.HTTP.AdminOrigin)
 	// The DSN carries the database password: pbh passes it by file, like every other secret.
 	if err := setSecret("PAPERBOAT_DATABASE_DSN", &c.Database.DSN); err != nil {
 		return err

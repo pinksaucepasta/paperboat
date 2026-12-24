@@ -140,17 +140,19 @@ type HTTPConfig struct {
 	// BrowserLoginExtraOrigins are further consoles that may sign in (a dev console next to the production one); the primary is
 	// BrowserLoginOrigin, the one clients and links name and the only one edges send browsers to for a preview or tunnel
 	// sign-in. PAPERBOAT_BROWSER_LOGIN_ORIGIN takes them as a comma list.
-	BrowserLoginExtraOrigins []string      `json:"browser_login_extra_origins"`
-	Address                  string        `json:"address"`
-	PublicBaseURL            string        `json:"public_base_url"`
-	AllowedOrigins           []string      `json:"allowed_origins"`
-	ReadHeaderTimeout        time.Duration `json:"read_header_timeout"`
-	RequestTimeout           time.Duration `json:"request_timeout"`
-	ShutdownTimeout          time.Duration `json:"shutdown_timeout"`
-	IdleTimeout              time.Duration `json:"idle_timeout"`
-	MaxHeaderBytes           int           `json:"max_header_bytes"`
-	MaxBodyBytes             int64         `json:"max_body_bytes"`
-	TrustedProxyCIDRs        []string      `json:"trusted_proxy_cidrs"`
+	BrowserLoginExtraOrigins []string `json:"browser_login_extra_origins"`
+	Address                  string   `json:"address"`
+	PublicBaseURL            string   `json:"public_base_url"`
+	AllowedOrigins           []string `json:"allowed_origins"`
+	// AdminOrigin is the admin panel's address, for the links that open it and for sign-in providers (PAPERBOAT_ADMIN_ORIGIN).
+	AdminOrigin       string        `json:"admin_origin"`
+	ReadHeaderTimeout time.Duration `json:"read_header_timeout"`
+	RequestTimeout    time.Duration `json:"request_timeout"`
+	ShutdownTimeout   time.Duration `json:"shutdown_timeout"`
+	IdleTimeout       time.Duration `json:"idle_timeout"`
+	MaxHeaderBytes    int           `json:"max_header_bytes"`
+	MaxBodyBytes      int64         `json:"max_body_bytes"`
+	TrustedProxyCIDRs []string      `json:"trusted_proxy_cidrs"`
 }
 
 // NormalizeIssuer returns the canonical server identity used in CLI
@@ -850,6 +852,9 @@ func (c Config) Validate() error {
 	}
 	if c.HTTP.MaxHeaderBytes <= 0 {
 		errs = append(errs, fmt.Errorf("http.max_header_bytes must be positive"))
+	}
+	if origin, e := url.Parse(c.HTTP.AdminOrigin); c.HTTP.AdminOrigin != "" && (e != nil || origin.Scheme != "https" && (origin.Scheme != "http" || c.Environment == EnvironmentProduction) || c.HTTP.AdminOrigin != strings.ToLower(origin.Scheme+"://"+origin.Host)) {
+		errs = append(errs, fmt.Errorf("PAPERBOAT_ADMIN_ORIGIN must be an origin as a browser sends it, such as https://admin.example.com"))
 	}
 	for _, loginOrigin := range append([]string{c.HTTP.BrowserLoginOrigin}, c.HTTP.BrowserLoginExtraOrigins...) {
 		if loginOrigin == "" {
