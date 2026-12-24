@@ -156,6 +156,10 @@ export async function startNetworkStub() {
       runtime_versions: { paperboatd: "1.4.0" },
       platform: "linux",
       architecture: "arm64",
+      // What every paired machine has: without them its page is shorter than the placeholders it is compared with.
+      owner_account: ana.id,
+      workspace_root: "/home/ana",
+      enrolled_at: iso(86_400_000),
     })
   /** A service as the API returns it: named by its machine now, without the workspace the stub files it under. */
   const listed = ({ checking, ...s }) => {

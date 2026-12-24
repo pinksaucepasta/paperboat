@@ -75,8 +75,8 @@ await context.route("**/api/v1/**", async (route) => {
   if (path === "edges") return ok(route, { items: [region("fsn1", "Falkenstein"), region("hel1", "Helsinki")], observed_at: now })
   if (path === "selfhost/regions" && method === "GET") return ok(route, regions())
   if (path.startsWith("selfhost/pools/")) return ok(route, { mode: path.endsWith("tunnel") ? "managed-only" : "mixed", installation_ids: [] })
-  if (path === "tunnels/tunnel_p1" && method === "GET") return route.fulfill({ status: 200, headers: { etag: '"1"' }, contentType: "application/json", body: JSON.stringify({ data: {} }) })
-  if (path === "tunnels/tunnel_p1" && method === "DELETE") { state.stopped.push("temporary"); return ok(route, {}) }
+  if (path === "tunnels/tunnel_p1" && method === "GET") return route.fulfill({ status: 200, headers: { etag: '"1"' }, contentType: "application/json", body: JSON.stringify({ data: tunnel("active") }) })
+  if (path === "tunnels/tunnel_p1" && method === "DELETE") { state.stopped.push("temporary"); return ok(route, tunnel("deleted")) }
   if (path === "tunnels/tn1" && method === "GET") return ok(route, tunnel(state.stopped.includes("tunnel") ? "paused" : "active"))
   if (path === "tunnels/tn1/pause") { state.stopped.push("tunnel"); return ok(route, tunnel("paused")) }
   if (path === "tunnels") return ok(route, { items: [tunnel("paused")], total: 1 })
