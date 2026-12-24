@@ -4,7 +4,7 @@
 # the console or the admin panel too.
 set -u
 bad=0
-trap 'sudo -n pbh uninstall --remove-data --confirm-remove-data >/dev/null 2>&1 || true' EXIT
+trap 'sudo -n pbh uninstall --remove-data --yes >/dev/null 2>&1 || true' EXIT
 sh -c "$INSTALL_LINE" >/dev/null 2>&1 || { echo 'FAIL the install line'; exit 1; }
 unset INSTALL_LINE
 cell() { # name expected-exit(zero|nonzero|nonzero-or-zero: a cloud firewall may keep ports closed) pattern command...

@@ -72,6 +72,9 @@ class AppModels {
 
   /// A tapped file notification asks for the Files page; Home shows it and sets this back.
   final filesWanted = ValueNotifier(false);
+
+  /// The server a link asks for, until a screen has shown it to the person.
+  final serverLink = ValueNotifier<String?>(null);
   late final WorkspaceModel workspace;
   late final StreamSubscription<CoreEvent> _events;
   late bool _errorReports;
@@ -250,6 +253,8 @@ class AppModels {
         files.addIncoming(e.files);
       case OpenFilesEvent():
         filesWanted.value = true;
+      case final ServerLinkEvent e:
+        serverLink.value = e.address;
       case final SessionEvent e:
         _reset();
         session.signedOut(notice: e.message);

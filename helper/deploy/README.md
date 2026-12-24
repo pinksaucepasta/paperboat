@@ -99,7 +99,7 @@ removes its owned containers, its host firewall rules (found by their `paperboat
 comment on iptables and nftables) and its helper
 executables, and retains protected local
 identity, credentials and configuration for reinstall. To permanently delete that
-data, explicitly run `pbh uninstall --remove-data --confirm-remove-data`. Remove
+data, explicitly run `pbh uninstall --remove-data`. Remove
 the node in Network to revoke its registry entry. Docker and unrelated containers
 are retained.
 

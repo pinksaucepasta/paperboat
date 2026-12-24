@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -210,6 +211,28 @@ func limitStorage(ctx context.Context, dir, name, owner, bucket string) error {
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+// StorageUse reads how much of its share the file storage uses, both in bytes.
+func StorageUse(ctx context.Context, dir string) (used, share uint64, err error) {
+	out, err := docker(ctx, "exec", StorageContainer(dir), "/garage", "json-api", "GetBucketInfo", `{"globalAlias":"`+storageBucket+`"}`)
+	if err != nil {
+		return 0, 0, errors.New("ask the file storage how full it is failed")
+	}
+	var info struct {
+		Bytes  uint64 `json:"bytes"`
+		Quotas struct {
+			MaxSize uint64 `json:"maxSize"`
+		} `json:"quotas"`
+	}
+	if err := json.Unmarshal(out, &info); err != nil {
+		return 0, 0, fmt.Errorf("read how full the file storage is: %w", err)
+	}
+	if info.Quotas.MaxSize == 0 {
+		return 0, 0, errors.New("the file storage has no share of the disk set yet")
+	}
+	// A share that became smaller than what is stored is full.
+	return min(info.Bytes, info.Quotas.MaxSize), info.Quotas.MaxSize, nil
 }
 
 // ServerSettings are the settings that make the server use this storage; filesHost is its public name, which browsers

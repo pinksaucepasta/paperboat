@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 
@@ -162,5 +163,21 @@ func TestSetupStopsAtADomainNobodyServes(t *testing.T) {
 	a := &answers{t: t, given: [][2]string{{"Which domain", "boat.nowhere.test"}}}
 	if _, err := a.asker().setup(t.Context(), file); err == nil || !strings.Contains(err.Error(), "boat.nowhere.test") {
 		t.Fatal(err)
+	}
+}
+
+// What only the server reads is refused on the database's machine, so changing to it takes that out.
+func TestOnlyTheDatabaseKeepsNoSettingsOfTheServer(t *testing.T) {
+	file := parseSettings(t, "PAPERBOAT_PARTS=server,database\nPAPERBOAT_DOMAIN=pb.example.test\nPAPERBOAT_SMTP_PASSWORD_FILE=/x\nPAPERBOAT_DNS_API_TOKEN=t\n"+
+		"PAPERBOAT_STORAGE_ENDPOINT=https://s3.example.test\nPAPERBOAT_BACKUP_SCHEDULE=daily\nPAPERBOAT_HTTPS_PROXY=http://proxy.example.test:1\n")
+	if err := databaseOnly(file); err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	for _, s := range file.All() {
+		left = append(left, s.Name)
+	}
+	if want := []string{"PAPERBOAT_PARTS", "PAPERBOAT_BACKUP_SCHEDULE", "PAPERBOAT_HTTPS_PROXY"}; !slices.Equal(left, want) || !databaseAlone(file) {
+		t.Errorf("left %q, want %q", left, want)
 	}
 }

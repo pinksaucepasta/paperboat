@@ -4,12 +4,15 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 )
 
 // topHelp is what `pbh help` prints: every command, including the ones the service runs itself.
-const topHelp = `pbh installs and manages a self-hosted Paperboat relay and/or tunnel edge, or the Paperboat server, on this host.
+var topHelp = `pbh installs and manages your own Paperboat on this host.
 
 Usage: pbh <command> [flags]
+
+Parts: ` + strings.Join(everyPart, ", ") + ` (the database when pbh runs it).
 
 Commands:
   install         add this machine with an install line, or upgrade the node that runs here
@@ -19,12 +22,12 @@ Commands:
   admin link      print a one-time link into the admin panel, for the first or a locked-out admin
   maintenance     on, off or status: nothing works for users while it is on, and everything says why
   status          show the paperboat-selfhost service state
-  logs            show the relay and edge logs (--follow, --since, --lines)
+  logs            show the logs of the parts here, or of one (--follow, --since, --lines)
   journal         size the host journal that keeps the logs (install runs it too)
-  restart         restart the service, or only the relay or the edge
-  update          update pbh and its node or server to the latest (or --to) signed release
+  restart         restart the service, or only one part
+  update          update pbh and what it runs here to the latest (or --to) signed release
   update-apply    run an update the dashboard requested (its Update button starts this)
-  doctor          check that this host can serve public tunnel ports
+  doctor          check that the parts here run and that tunnel ports are reachable
   uninstall       remove the service and containers
   serve           run the node in the foreground (the systemd unit runs this)
   check-host      check that this operating system and architecture are supported
@@ -49,24 +52,26 @@ re-runs itself with sudo).`,
 PAPERBOAT_PARTS, with the settings of the server and of pbh in one file. KEY=VALUE lines with # comments, owner root,
 mode 0600; a secret is NAME=value or NAME_FILE=<path>, and containers get only its path. A name nobody knows is
 refused. The new server checks the file before anything changes; then it starts beside the serving one (see pbh update
---help). --check says whether the settings are good and what would change, and changes nothing.
+--help). --server-image REF rolls out a server build that is not a signed release. --check says whether the settings are good and what would change, and changes nothing.
 Needs root (it re-runs itself with sudo).
 Examples:
   pbh apply --check
-  pbh apply`,
-	"logs": `Show the logs of this installation's relay and edge containers. Name relay or edge for one; without a
-name both are shown, each line marked with its component. --lines (default 200, at most 10000) and --since
-(for example 10m) bound what is read; --follow keeps streaming until interrupted. Needs root (it re-runs
-itself with sudo).
+  pbh apply
+  pbh apply --server-image registry.example.com/paperboat/server:test --hold 10m`,
+	"logs": `Show the logs of the parts on this machine. Name one (` + partWords + `), or none
+for all of them, each line marked with its part. --lines (default 200, at most 10000) bounds what is read and --since
+(for example 10m) the containers' lines; the database's log is a file, so only --lines bounds it. --follow keeps
+streaming until interrupted. Needs root (it re-runs itself with sudo).
 Examples:
-  pbh logs --since 1h edge
+  pbh logs --since 1h server
   pbh logs --follow relay`,
-	"journal": `Size the host journal that keeps the server, edge and relay logs, the way pbh install and update do:
-logs are capped by size only (the oldest lines go first, with no age limit) and the journal never takes its disk
-below a free-space floor. PAPERBOAT_LOG_MAX_SIZE (default 32G) sets the cap and PAPERBOAT_LOG_KEEP_FREE (default
-10G) the floor, both in the settings file; a value set once is kept. Logs survive every container recreate:
-read them with journalctl -t paperboat-edge (or -relay, -server). Named server, edge or relay, it also prints that
-container's Docker logging as JSON. Needs root (it re-runs itself with sudo).
+	"journal": `Size the host journal that keeps the containers' logs, the way pbh install and update do: logs are capped by
+size only (the oldest lines go first, with no age limit) and the journal never takes its disk below a free-space
+floor. PAPERBOAT_LOG_MAX_SIZE (default 32G) sets the cap and PAPERBOAT_LOG_KEEP_FREE (default 10G) the floor, both in
+the settings file; a value set once is kept. Logs survive every container recreate: read them with
+journalctl -t paperboat-edge (or -server, and so on). Named a part (` + partWords + `), it also prints
+that container's Docker logging as JSON; the database has no container and keeps its own log. Needs root (it re-runs
+itself with sudo).
 Examples:
   pbh journal edge`,
 	"restore": `On a new machine: bring a Paperboat back from the backups pbh made, or from a database that somebody else runs and
@@ -86,9 +91,8 @@ the machine of the server. Needs root (it re-runs itself with sudo).
 Examples:
   pbh maintenance on --text "We move to a new machine." --until 2h
   pbh maintenance off`,
-	"restart": `Restart the paperboat-selfhost service (relay and edge), or only the relay or the edge when named. A named
-component is stopped and the service starts it again; restart waits until it runs. Needs root (it re-runs
-itself with sudo).
+	"restart": `Restart the paperboat-selfhost service, or only one part when named (` + partWords + `);
+restart waits until a named container runs. Needs root (it re-runs itself with sudo).
 Examples:
   pbh restart
   pbh restart edge`,
@@ -107,25 +111,26 @@ On a server installation the new server starts beside the serving one, with no g
      2m (--hold): a step moves on only when the new server stayed ready and answered no request with a 5xx;
   4. at 100% the previous server drains and stops; only then the post-deployment migrations run.
 A red step sends every request back to the previous server, stops the new one and restores the files.
---force skips the steps; --abort stops a running upgrade; --server-image REF rolls out a build that is not a
-signed release. PAPERBOAT_UPGRADE_HOLD and PAPERBOAT_UPGRADE_STEPS in the settings file set the defaults.
+--force skips the steps; --abort stops a running upgrade. A server build that is not a signed release is rolled out
+the same way by pbh apply --server-image REF. PAPERBOAT_UPGRADE_HOLD and PAPERBOAT_UPGRADE_STEPS in the settings file set the defaults.
 Examples:
   pbh update --to 2026.12.20.0
-  pbh update --server-image registry.example.com/paperboat/server:test --hold 10m`,
+  pbh update --hold 10m`,
 	"update-apply": `Run the update the dashboard requested for this node, reporting each step to it. The service starts this in
 its own systemd unit; run pbh update to update by hand.`,
 	"status": `Show the paperboat-selfhost service state (systemctl status). A running service is not
 readiness; use pbh doctor for the host and the console, Network, for what it runs.`,
-	"doctor": `Check this host for serving public tunnel ports: the outgoing port range, the host firewall for
+	"doctor": `Check that each part on this machine runs (` + partWords + `), and on a machine
+with a tunnel edge or relay that it can serve public tunnel ports: the outgoing port range, the host firewall for
 the ports this node listens on (carrier, relay, claim, TCP and UDP 443) and the public port range, per-address connection limits, and a reachability test of a
 test port from the control plane. Each failed check names the fix. Installations without a tunnel
-need no host setup and report so. Fails when no installation exists in --state-dir.`,
+need no host setup and report so. Fails when nothing is installed in --state-dir.`,
 	"check-host": `Check that this operating system and architecture are supported, and with an install line's --api and
 join token that the line can still be used. Changes nothing.`,
 	"uninstall": `Stop the service and remove its containers, host firewall rules and the pbh
 executables. Protected identity,
-credentials and configuration are kept for a reinstall unless both --remove-data and
---confirm-remove-data are given, which deletes them permanently. Remove the server in the console too
+credentials and configuration are kept for a reinstall unless --remove-data is given, which deletes them
+permanently: it asks first on a terminal, and needs --yes without one. Remove the server in the console too
 (Network, its region, the server), or in the admin panel (Regions). Needs root (it re-runs itself with sudo).`,
 	"serve": `Run the installed node in the foreground: reapply the host firewall rules, serve the claim API on
 the address chosen at install, and supervise the relay and edge containers until SIGINT or

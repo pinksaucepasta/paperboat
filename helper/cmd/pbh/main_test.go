@@ -49,15 +49,6 @@ func TestPbhDisabledReporterKeepsSafeFailureAndProcessReference(t *testing.T) {
 	}
 }
 
-func TestUninstallRequiresSeparateDataConfirmationBeforeMutation(t *testing.T) {
-	for _, args := range [][]string{{"uninstall", "--remove-data"}, {"uninstall", "--confirm-remove-data"}} {
-		err := run(context.Background(), args, io.Discard)
-		if err == nil || !strings.Contains(err.Error(), "requires both") {
-			t.Fatal("unconfirmed data deletion reached privileged teardown")
-		}
-	}
-}
-
 // Every command, including the service's own `serve`, has help text and answers --help without
 // touching the host.
 func TestHelpDescribesEveryCommand(t *testing.T) {

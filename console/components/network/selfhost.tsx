@@ -96,7 +96,7 @@ export function RemoveServer({
         open={removing}
         onOpenChange={setRemoving}
         title={`Remove ${server.name}?`}
-        description={`${lost ? `${lost} ` : ""}It stops at once. To delete Paperboat from it, run “sudo pbh uninstall --remove-data --confirm-remove-data” there.`}
+        description={`${lost ? `${lost} ` : ""}It stops at once. To delete Paperboat from it, run “sudo pbh uninstall --remove-data” there.`}
         action="Remove server"
         pending="Removing…"
         confirmName={server.name}
