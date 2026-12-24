@@ -129,6 +129,13 @@ for _ in $(seq 60); do docker exec pb-test-postgres pg_isready -h 127.0.0.1 -U p
 
 step "the settings file"
 sudo install -d -m 0755 /etc/paperboat
+required='PAPERBOAT_CERTIFICATES_DNS_ZONE_ID=0123456789abcdef0123456789abcdef
+PAPERBOAT_CERTIFICATES_DNS_TOKEN=not-a-token
+PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT=https://s3.example.test
+PAPERBOAT_DIAGNOSTICS_OBJECT_REGION=test
+PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=diagnostics
+PAPERBOAT_DIAGNOSTICS_ACCESS_KEY=access
+PAPERBOAT_DIAGNOSTICS_SECRET_KEY=secret-key-value' # the server does not start without them
 sudo install -m 0600 /dev/stdin "$settings" <<SETTINGS
 # my Paperboat
 PAPERBOAT_PARTS=server
@@ -139,13 +146,7 @@ PAPERBOAT_DOMAIN=$domain
 PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)
 PAPERBOAT_OPERATOR_EMAIL=ops@example.test
 PAPERBOAT_DATABASE_DSN=postgres://paperboat:pw@127.0.0.1:55432/paperboat?sslmode=disable
-PAPERBOAT_CERTIFICATES_DNS_ZONE_ID=0123456789abcdef0123456789abcdef
-PAPERBOAT_CERTIFICATES_DNS_TOKEN=not-a-token
-PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT=https://s3.example.test
-PAPERBOAT_DIAGNOSTICS_OBJECT_REGION=test
-PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=diagnostics
-PAPERBOAT_DIAGNOSTICS_ACCESS_KEY=access
-PAPERBOAT_DIAGNOSTICS_SECRET_KEY=secret-key-value
+$required
 SETTINGS
 
 step "a refused registry login changes nothing"
@@ -282,6 +283,7 @@ PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)
 PAPERBOAT_OPERATOR_EMAIL=ops@example.test
 PAPERBOAT_BACKUP_SCHEDULE=daily
 PAPERBOAT_BACKUP_ANY_SECOND=true
+$required
 $(sudo cat /root/place.env)
 SETTINGS
 echo registry-token | sudo install -m 0600 /dev/stdin /root/registry-token
