@@ -179,10 +179,30 @@ func (s *Service) Policy(ctx context.Context, account string) (Policy, error) {
 // status changes when someone decides the request, and retention deletes it long after.
 const effectiveStatus = `(CASE WHEN r.status='pending' AND r.expires_at<=now() THEN 'expired' ELSE r.status END)`
 
+// recipientSSODue: account $1 got request r as a member of its team and lacks the team's SSO sign-in. A sender is asked
+// when they send; one's own files and a former member's history have no team to ask.
+const recipientSSODue = `(r.recipient_account=$1 AND r.sender_account<>$1 AND NOT paperboat.team_member_sso_ok(r.team_id,$1)
+ AND EXISTS(SELECT 1 FROM paperboat.team_members me WHERE me.team_id=r.team_id AND me.account_id=$1 AND me.active))`
+
+// recipientSSOTx asks the recipient of a teammate's request for the team's SSO sign-in (teams.ErrSSORequired).
+func recipientSSOTx(ctx context.Context, tx *db.Tx, r Request, account string) error {
+	if r.RecipientAccount != account || r.SenderAccount == account {
+		return nil
+	}
+	var member bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_members WHERE team_id=$1 AND account_id=$2 AND active)`, r.TeamID, account).Scan(&member)
+	if err != nil || !member {
+		return err
+	}
+	return teams.SSOGuardTx(ctx, tx, r.TeamID, account)
+}
+
 func (s *Service) List(ctx context.Context, account string) (Page, error) {
 	out, _, err := s.Inventory(ctx, account, "", "", "", 128, 0)
 	return out, err
 }
+
+// Inventory leaves out what a team's SSO sign-in is due for (recipientSSODue), as the list of terminals does.
 func (s *Service) Inventory(ctx context.Context, account, q, state, owner string, limit, offset int) (Page, int, error) {
 	if !safeID.MatchString(account) || limit < 1 || limit > 200 || offset < 0 {
 		return Page{}, 0, ErrInvalid
@@ -191,7 +211,7 @@ func (s *Service) Inventory(ctx context.Context, account, q, state, owner string
  AND ($2='' OR position(lower($2) in lower(r.request_id||' '||r.team_id||' '||r.sender_account||' '||r.recipient_account))>0)
  AND ($3='' OR ` + effectiveStatus + `=$3)
  AND ($4='' OR ($4='mine' AND r.recipient_account=$1) OR ($4='shared' AND r.sender_account=$1) OR r.sender_account=$4 OR r.recipient_account=$4)
- AND (NOT $5::boolean OR r.team_id=$6)`
+ AND (NOT $5::boolean OR r.team_id=$6) AND NOT ` + recipientSSODue
 	pin, pinned := workspace.Pinned(ctx)
 	args := []any{account, q, state, owner, pinned, pin.TeamID}
 	// Count and rows must describe one inventory snapshot even while requests
@@ -233,7 +253,13 @@ func (s *Service) Get(ctx context.Context, account, requestID string) (Request, 
 	if noRows(err) {
 		return Request{}, ErrNotFound
 	}
-	return out, err
+	if err == nil {
+		err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return recipientSSOTx(ctx, tx, out, account) })
+	}
+	if err != nil {
+		return Request{}, err
+	}
+	return out, nil
 }
 
 func (s *Service) SetSenderPolicy(ctx context.Context, recipient, sender, acceptance string) error {
@@ -628,6 +654,9 @@ func (s *Service) Decide(ctx context.Context, recipient, requestID, decision str
 		}
 		if current.RecipientAccount != recipient {
 			return ErrNotFound
+		}
+		if err := recipientSSOTx(ctx, tx, current, recipient); err != nil {
+			return err
 		}
 		if current.Stored && decision == "approved" {
 			if len(machines) != 1 || !safeID.MatchString(machines[0]) {

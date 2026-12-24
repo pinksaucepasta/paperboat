@@ -230,6 +230,44 @@ func TestPostgresExactApprovalRevocationAndReceiptDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// With the team's SSO sign-in due its recipient neither sees nor answers it, and it stays as it was; the sender,
+	// here the team's owner, is not locked out.
+	sso := func(owner string, required bool) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.teams SET owner_account=$2,sso_required=$3,sso_session_seconds=3600 WHERE team_id=$1`, team, owner, required); err != nil {
+			t.Fatal(err)
+		}
+	}
+	listed := func(account string) int {
+		t.Helper()
+		_, total, err := service.Inventory(ctx, account, declined.RequestID, "", "", 10, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return total
+	}
+	sso(sender, true)
+	if got, err := service.Get(ctx, recipient, declined.RequestID); err != teams.ErrSSORequired || got.RequestID != "" {
+		t.Fatalf("read with the SSO sign-in due: %+v, %v", got, err)
+	}
+	for _, decision := range []string{"approved", "declined"} {
+		if _, err := service.Decide(ctx, recipient, declined.RequestID, decision, declined.DecisionGeneration); err != teams.ErrSSORequired {
+			t.Fatalf("%s with the SSO sign-in due: %v", decision, err)
+		}
+	}
+	if listed(recipient) != 0 || listed(sender) != 1 {
+		t.Fatalf("listed with the SSO sign-in due: recipient %d, sender %d", listed(recipient), listed(sender))
+	}
+	if got, err := service.Get(ctx, sender, declined.RequestID); err != nil || got.Status != "pending" {
+		t.Fatalf("sender reads %q, %v", got.Status, err)
+	}
+	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.team_members SET sso_verified_at=now() WHERE team_id=$1 AND account_id=$2`, team, recipient); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Get(ctx, recipient, declined.RequestID); err != nil || listed(recipient) != 1 {
+		t.Fatalf("after the SSO sign-in: %d listed, %v", listed(recipient), err)
+	}
+	sso(recipient, false)
 	if _, err = service.Decide(ctx, recipient, declined.RequestID, "declined", declined.DecisionGeneration); err != nil {
 		t.Fatal(err)
 	}
