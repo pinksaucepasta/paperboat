@@ -3,6 +3,7 @@ package derpquic
 import (
 	"crypto/rand"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -356,37 +357,54 @@ func TestAPeerKeepsTheWorkerItHasItsSessionWith(t *testing.T) {
 	receive(t, newer, ka, initiation)
 }
 
-// A killed worker stays registered until its connection times out: the peer's next handshake after holderSilent without a
-// sign of it goes to the new worker, while a live one that lost the first keeps the peer.
-func TestASilentWorkerLosesThePeer(t *testing.T) {
+// The peer's handshakes stay with the worker of its session, one lost packet included, whichever worker is active. One
+// left unanswered (a killed worker stays registered until its connection times out) goes round the others.
+func TestAHandshakeLeftUnansweredGoesToTheNextWorker(t *testing.T) {
 	k, peer, now := key.NewNode().Public(), key.NewNode().Public(), time.Now()
-	initiation, data := []byte{1, 0, 0, 0, 9}, []byte{4, 0, 0, 0, 9}
-	for _, alive := range []bool{false, true} {
-		s := bareServer()
-		p := conns(s, k, 2)
-		s.noteSendLocked(p[0]) // the old worker is the active one too
-		p[0].noteSessionLocked(peer, initiation, now)
-		pick := func(packet []byte, after time.Duration) *peerConn {
-			return s.sessionHolderLocked(k, peer, packet, now.Add(after))
-		}
-		if pick(data, 0) != p[0] || pick(initiation, 0) != p[0] || pick(initiation, holderSilent-1) != p[0] {
-			t.Fatal("the session's worker lost the peer at once")
-		}
-		if alive {
-			p[0].ended.bytesIn.Add(1)
-		}
-		want := p[1]
-		if alive {
-			want = p[0]
-		}
-		if pick(initiation, holderSilent) != want {
-			t.Fatalf("alive %v: the handshake went to the wrong worker", alive)
+	initiation, response := packet{data: append([]byte{1, 0, 0, 0}, make([]byte, 144)...)}, packet{data: append([]byte{2, 0, 0, 0}, make([]byte, 88)...)}
+	data, fake := packet{data: []byte{4, 0, 0, 0, 9}}, packet{data: initiation.data, control: true}
+	s := bareServer()
+	p := conns(s, k, 3) // the newest is the active one
+	to := func(msg packet, after time.Duration, want *peerConn) {
+		t.Helper()
+		if got := s.memberForLocked(s.dups[k], k, peer, msg, now.Add(after), func(*peerConn) bool { return true }); got != want {
+			t.Fatalf("after %s: worker %d, want %d", after, slices.Index(p, got), slices.Index(p, want))
 		}
 	}
-	s := bareServer()
-	p := conns(s, k, 2)
-	p[0].noteSessionLocked(peer, initiation, now)
-	if s.sessionHolderLocked(k, peer, data, now.Add(sessionLife)) != p[1] {
-		t.Fatal("a session that ended still holds the peer")
+	p[2].noteHandshakeLocked(peer, fake, now)
+	to(data, 0, p[2])
+	p[1].noteHandshakeLocked(peer, response, now)
+	to(data, time.Second, p[1])
+	to(initiation, 2*time.Second, p[1])
+	to(initiation, 7*time.Second, p[1]) // the first was lost
+	p[1].noteHandshakeLocked(peer, response, now.Add(7*time.Second))
+	to(initiation, 20*time.Second, p[1]) // answered: the wait starts anew
+	to(fake, 29*time.Second, p[1])       // no handshake
+	to(initiation, 29*time.Second, p[0])
+	to(data, 30*time.Second, p[0])
+	to(initiation, 38*time.Second, p[2])
+	to(initiation, 47*time.Second, p[1])
+	p[0].noteHandshakeLocked(peer, initiation, now.Add(48*time.Second))
+	to(data, 49*time.Second, p[0])
+	to(data, 48*time.Second+sessionLife, p[2]) // no session is left: the active one
+
+	refused := s.memberForLocked(s.dups[k], k, peer, data, now.Add(49*time.Second), func(q *peerConn) bool { return q != p[0] })
+	if refused != p[2] {
+		t.Fatal("a worker the peer may not reach still holds it")
+	}
+}
+
+// A connection's notes are bounded and forget sessions that ended.
+func TestSessionNotesAreBounded(t *testing.T) {
+	p, now := &peerConn{}, time.Now()
+	for range maxPeerSessions + 10 {
+		p.noteSessionLocked(key.NewNode().Public(), peerSession{at: now}, now)
+	}
+	if len(p.sessions) != maxPeerSessions {
+		t.Fatalf("%d notes", len(p.sessions))
+	}
+	later := now.Add(sessionLife)
+	if p.noteSessionLocked(key.NewNode().Public(), peerSession{at: later}, later); len(p.sessions) != 1 {
+		t.Fatalf("%d notes after they ended", len(p.sessions))
 	}
 }

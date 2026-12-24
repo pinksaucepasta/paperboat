@@ -123,7 +123,8 @@ type peerConn struct {
 	ended           peerEnd // for the failure line: see peer_end.go
 	sent            bool    // it sent an authorized packet (guarded by Server.mu; dupset.go)
 	// sessions are its WireGuard sessions by the peer's route key (guarded by Server.mu; dupset.go).
-	sessions map[key.NodePublic]*peerSession
+	sessions       map[key.NodePublic]peerSession
+	sessionsPruned time.Time
 }
 
 type pairMemo struct {
@@ -556,6 +557,10 @@ func (s *Server) sendAuthorized(p *peerConn, k key.NodePublic, now time.Time) bo
 	if s.peers[dst] == nil && s.mesh.holds(dst) {
 		return true // not connected here: the relay that holds it judges the pair (route forwards it)
 	}
+	// Of several connections, first the one the last packet went to (memberForLocked): its answer is remembered.
+	if d := s.dups[dst]; d != nil && slices.Contains(d.members, p.paired.peer) && s.authorizedLocked(p, p.paired.peer, now) {
+		return true
+	}
 	return s.authorizedLocked(p, s.peers[dst], now)
 }
 
@@ -563,22 +568,24 @@ func (s *Server) route(p *peerConn, msg packet) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now, dst := time.Now(), routeKey(msg.peer, p.namespace)
-	q := s.sessionHolderLocked(dst, routeKey(p.key, p.namespace), msg.data, now)
+	allowed := func(q *peerConn) bool {
+		return s.authorizedLocked(p, q, now) || msg.control && p != nil && q != nil && s.registeredLocked(p) && s.registeredLocked(q) && controlAdmitted(p.grant, q.grant)
+	}
+	q := s.peers[dst]
+	if d := s.dups[dst]; d != nil {
+		q = s.memberForLocked(d, dst, routeKey(p.key, p.namespace), msg, now, allowed)
+	}
 	if q == nil && s.forwardLocked(p, dst, msg) {
 		s.noteSendLocked(p)
-		p.noteSessionLocked(dst, msg.data, now)
+		p.noteHandshakeLocked(dst, msg, now)
 		return
 	}
-	authorized := s.authorizedLocked(p, q, now)
-	if msg.control {
-		authorized = authorized || p != nil && q != nil && s.registeredLocked(p) && s.registeredLocked(q) && controlAdmitted(p.grant, q.grant)
-	}
-	if !authorized {
+	if !allowed(q) {
 		s.drop(DroppedUnauthorized)
 		return
 	}
 	s.noteSendLocked(p) // an authorized send makes p its route's active connection (dupset.go)
-	p.noteSessionLocked(dst, msg.data, now)
+	p.noteHandshakeLocked(dst, msg, now)
 	msg.peer = p.key
 	if !q.out.push(queued{packet: msg, source: p}) {
 		s.drop(DroppedQueueFull)
