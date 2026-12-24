@@ -256,7 +256,7 @@ func TestOwnStorageIsTried(t *testing.T) {
 	}
 	file, _ := settings.Parse("PAPERBOAT_PARTS=server,database,storage\n")
 	a := &answers{t: t, refusePlace: 1, given: append(append([][2]string{{"Where should files", "elsewhere"}}, s3("wrong")...), s3("boat")...)}
-	if err := a.asker().storage(t.Context(), file); err != nil || len(a.given) != 0 || file.Get("PAPERBOAT_STORAGE_BUCKET") != "boat" || file.Get("PAPERBOAT_PARTS") != "server,database" {
+	if err := a.asker().storage(t.Context(), file); err != nil || len(a.given) != 0 || file.Get("PAPERBOAT_STORAGE_BUCKET") != "boat" || file.Get("PAPERBOAT_PARTS") != "database,server" {
 		t.Fatal(err, a.given)
 	}
 	if len(a.places) != 2 || a.places[0] == a.places[1] || !strings.Contains(a.places[1], "boat") {
