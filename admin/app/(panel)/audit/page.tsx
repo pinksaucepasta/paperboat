@@ -59,7 +59,7 @@ export default function AuditPage() {
     <Page title="Audit log">
       <div className="flex flex-col gap-3">
         <ListToolbar
-          search={{ value: typed, onChange: setTyped, placeholder: "Search by person, machine, address, event or request ID" }}
+          search={{ value: typed, onChange: setTyped, placeholder: "Search the log" }}
           filters={[
             {
               key: "who",

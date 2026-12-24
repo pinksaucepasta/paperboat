@@ -28,7 +28,7 @@ export function SectionHeading({ title, id, info, action, className }: Heading &
     if (window.location.hash === `#${anchor}`) row.current?.scrollIntoView()
   }, [anchor])
   return (
-    <div ref={row} id={anchor} className="flex min-h-8 scroll-mt-20 flex-wrap items-center gap-1.5">
+    <div ref={row} id={anchor} className="flex min-h-8 scroll-mt-20 flex-wrap items-center gap-x-1.5 gap-y-3">
       <h2 id={id} className={cn("flex items-center gap-1.5 text-sm font-medium", className)}>
         <span className="trim-cap">{title}</span>
         {info && (

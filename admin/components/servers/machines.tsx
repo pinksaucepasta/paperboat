@@ -104,7 +104,7 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
   const used = (bytes: number, of: number) => `${formatBytes(bytes)} of ${formatBytes(of)}`
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle className="wrap-anywhere">{m.name}</DialogTitle>
         </DialogHeader>
@@ -121,10 +121,16 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
             // One label: a certificate's name is too long for the label column.
             m.certificates.length > 0 && [
               "Certificates",
-              <span key="c" className="flex flex-col wrap-anywhere">
+              <span key="c" className="flex min-w-0 flex-col">
                 {m.certificates.map((cert) => (
-                  <span key={cert.name}>
-                    {cert.name}, expires <Time iso={cert.expires_at} relative />
+                  // One line from a tablet up; a phone breaks between the name and when it expires.
+                  <span key={cert.name} className="flex min-w-0 flex-wrap gap-x-1 sm:flex-nowrap">
+                    <span className="min-w-0 wrap-anywhere sm:truncate" title={cert.name}>
+                      {cert.name},
+                    </span>
+                    <span className="shrink-0">
+                      expires <Time iso={cert.expires_at} relative />
+                    </span>
                   </span>
                 ))}
               </span>,

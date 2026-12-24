@@ -216,7 +216,7 @@ try {
       expect((await main().getByText(/Oldest|Roll out|Who runs what/).count()) === 0, "release controls")
       for (const path of ["/errors", "/analytics"]) {
         await open(path)
-        await has("This server does not have this")
+        await has("Not available on this server")
         await main().getByRole("button", { name: "Go to Overview" }).or(main().getByRole("link", { name: "Go to Overview" })).waitFor()
       }
       await shot("not-on-this-server")
