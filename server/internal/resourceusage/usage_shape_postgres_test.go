@@ -80,7 +80,7 @@ FROM paths, generate_series(0,$5::int-1) n, LATERAL (SELECT date_trunc($2,$3::ti
 	}
 
 	rows, err := store.SQL().QueryContext(ctx, "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) "+detailQuery,
-		workspaceID, now.Add(-30*24*time.Hour), now, "", "", "", "", false, "", false, "", "", MaxResources, 0, MaxPaths, 0)
+		workspaceID, now.Add(-30*24*time.Hour), now, "", "", "", "", false, "", false, "", "", MaxResources, 0, MaxPaths, 0, "day")
 	if err != nil {
 		t.Fatal(err)
 	}
