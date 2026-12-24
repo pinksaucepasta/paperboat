@@ -12,7 +12,7 @@ import (
 // MaxLockedBytes bounds the sealed keys and settings, as the table does.
 const MaxLockedBytes = 5 << 20
 
-// ErrNoRecovery: pbh has not stored the keys and settings in this database.
+// ErrNoRecovery means pbh has not stored the keys and settings in this database.
 var ErrNoRecovery = errors.New("this database does not hold the keys and settings of an installation")
 
 // SaveRecovery stores the keys and settings pbh sealed, replacing the ones before.

@@ -387,3 +387,54 @@ func TestPopulatedSchema45To61Upgrade(t *testing.T) {
 		t.Fatalf("migration replay: %v", err)
 	}
 }
+
+// A new server's first migration has no earlier server beside it: stopping at the first post-deployment migration would start
+// it without the tables that came later. With an account in the database it does stop there.
+func TestPreDeployMigrationsAreAllOfThemInADatabaseWithoutAccounts(t *testing.T) {
+	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
+	if dsn == "" {
+		t.Skip("set PAPERBOAT_TEST_DATABASE_DSN to run Postgres migration integration tests")
+	}
+	if err := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	store, err := db.Open(config.Database{Driver: "postgres", DSN: dsn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	exec := func(query string) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	version := func() (v int64) {
+		t.Helper()
+		if err := store.SQL().QueryRowContext(ctx, `SELECT max(version_id) FROM paperboat.goose_db_version WHERE is_applied`).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	newest, postDeploy, err := db.ImageSchema()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(`DROP SCHEMA IF EXISTS paperboat CASCADE`)
+	if err := db.MigratePreDeploy(ctx, store); err != nil || version() != newest {
+		t.Fatalf("a new database: version %d, %v; want %d", version(), err, newest)
+	}
+	exec(`DROP SCHEMA paperboat CASCADE; CREATE SCHEMA paperboat`)
+	if err := goose.UpToContext(ctx, store.SQL(), "migrations", postDeploy[0]-1); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES('user_1','subject_1','a@example.test','active')`)
+	if err := db.MigratePreDeploy(ctx, store); err != nil || version() >= postDeploy[0] {
+		t.Fatalf("a database in use: version %d, %v; want one before %d", version(), err, postDeploy[0])
+	}
+	exec(`DROP SCHEMA paperboat CASCADE`)
+	if err := db.Migrate(ctx, store); err != nil {
+		t.Fatal(err)
+	}
+}

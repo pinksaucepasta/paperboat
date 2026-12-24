@@ -32,8 +32,8 @@ const postDeployMarker = "-- +paperboat post-deploy"
 // Migrate applies every pending migration, post-deployment ones included.
 func Migrate(ctx context.Context, d *DB) error { return migrate(ctx, d, false) }
 
-// MigratePreDeploy applies pending migrations up to, not including, the first post-deployment one. On a database no server ever
-// used it applies them all: nothing reads what they drop, and the first server needs the ones behind them.
+// MigratePreDeploy applies pending migrations up to, not including, the first post-deployment one. A database nobody has an
+// account in yet gets them all: no earlier server reads it, and this server needs the tables that came after.
 func MigratePreDeploy(ctx context.Context, d *DB) error { return migrate(ctx, d, true) }
 
 // ImageSchema is what this binary knows of the schema: its newest embedded migration, and which embedded migrations
@@ -128,21 +128,21 @@ func migrate(ctx context.Context, d *DB, preDeployOnly bool) error {
 	if err := checkBaselineHistory(ctx, migrations); err != nil {
 		return err
 	}
+	if preDeployOnly {
+		used, err := hasAccounts(ctx, conn)
+		if err != nil {
+			return fmt.Errorf("check for accounts: %w", err)
+		}
+		preDeployOnly = used
+	}
 	for failures := 0; ; {
 		if preDeployOnly {
 			version, err := goose.GetDBVersionContext(ctx, migrations)
 			if err != nil {
 				return fmt.Errorf("read migration version: %w", err)
 			}
-			post, err := postDeployPending(migrationsFS, version)
-			if err != nil {
+			if post, err := postDeployPending(migrationsFS, version); err != nil || post {
 				return err
-			}
-			if post {
-				if used, err := everUsed(ctx, migrations); err != nil || used {
-					return err
-				}
-				preDeployOnly = false
 			}
 		}
 		err := goose.UpByOneContext(ctx, migrations, migrationsDir)
@@ -169,20 +169,12 @@ func migrate(ctx context.Context, d *DB, preDeployOnly bool) error {
 	return nil
 }
 
-// everUsed reports whether a server ever ran on the database: it records its edition before it serves, and older ones have users.
-// A first install that broke off in the middle has neither.
-func everUsed(ctx context.Context, from interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}) (used bool, err error) {
-	var recorded bool
-	err = from.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.users), to_regclass('paperboat.installation_edition') IS NOT NULL`).Scan(&used, &recorded)
-	if err == nil && !used && recorded {
-		err = from.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.installation_edition)`).Scan(&used)
+func hasAccounts(ctx context.Context, conn *sql.Conn) (used bool, err error) {
+	if err := conn.QueryRowContext(ctx, `SELECT to_regclass('paperboat.users') IS NOT NULL`).Scan(&used); err != nil || !used {
+		return false, err
 	}
-	if err != nil {
-		return false, fmt.Errorf("check whether a server used the database: %w", err)
-	}
-	return used, nil
+	err = conn.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.users)`).Scan(&used)
+	return used, err
 }
 
 // This pre-release baseline is only for an empty database. Old migration

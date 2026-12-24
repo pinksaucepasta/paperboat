@@ -37,6 +37,12 @@ func (s *Server) handleTerminalDataWithWriter(ctx context.Context, message []byt
 			}
 			return bindErr
 		}
+		if binding.upload != nil { // Sequence is the byte offset in the file + 1
+			if binding.revoked != nil && binding.revoked.Load() {
+				return &protocol.Error{Code: protocol.CredentialExpired, Cause: errors.New("terminal credential revoked")}
+			}
+			return binding.upload.receive(int64(frame.Sequence-1), frame.Data)
+		}
 		// An exec's frame Sequence is its stdin byte offset + 1: a sender that reattaches resends from its journal and
 		// the execution drops what it already received, so no contiguity check applies.
 		execInput := binding.kind == "exec"
@@ -337,6 +343,8 @@ func (s *terminalConnectionState) bind(authorization Authorization, frame protoc
 		binding.kind = "recording"
 	} else if frame.Capability == machinechannel.Capability {
 		binding.kind = "machine"
+	} else if frame.Capability == "file-transfer.v1" {
+		binding.kind = "upload"
 	} else if frame.Capability == "exec.v1" {
 		var execRequest execRequest
 		if decodeStrict(frame.Payload, &execRequest) != nil || execRequest.OperationID == "" || execRequest.Action != "start" && execRequest.Action != "attach" {
