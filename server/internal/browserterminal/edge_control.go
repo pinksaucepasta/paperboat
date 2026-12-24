@@ -55,6 +55,11 @@ type edgeAdmission struct {
 	AttachedUntil time.Time
 }
 
+// counted: a shared recording's visitor, and a machine channel that reads its Inbox (a download is a file transfer).
+func (a edgeAdmission) counted() bool {
+	return a.Ticket.RecordingShareID != "" || a.Ticket.Role == machinechannel.Role && a.Decision.Inbox
+}
+
 // edgeHostURL is the host browser-terminal URL an edge control request names, or ErrForbidden.
 func (g *Gateway) edgeHostURL(input EdgeControlRequest, nodeID, processEpoch string) (*url.URL, error) {
 	if g == nil || g.Authorizer == nil || g.Signer == nil || nodeID == "" || processEpoch == "" || input.Host == "" || !slices.Contains(g.AllowedOrigins, input.Origin) {
@@ -130,8 +135,9 @@ func (g *Gateway) admitEdge(ctx context.Context, input EdgeControlRequest, nodeI
 			admit = g.admitMachineEdge
 		}
 		admitted, err := admit(ticket, decision, attachmentID)
-		if err == nil && ticket.RecordingShareID != "" && g.RecordShareUsage != nil {
-			err = g.RecordShareUsage(ctx, attachmentID, decision.MachineID, nodeID, time.Now().UTC().Add(recording.TicketLifetime))
+		if err == nil && admitted.counted() && g.RecordChannelUsage != nil {
+			admitted.AttachedUntil = time.Now().UTC().Add(recording.TicketLifetime)
+			err = g.RecordChannelUsage(ctx, attachmentID, decision.MachineID, nodeID, ticket.UserID, admitted.AttachedUntil)
 		}
 		if err != nil {
 			release()
@@ -305,7 +311,9 @@ func (g *Gateway) ServeEdgeControl(w http.ResponseWriter, r *http.Request, nodeI
 		AttachmentID      string `json:"attachment_id"`
 		// Counted: every byte to the browser counts toward the machine's workspace, not only file transfers.
 		Counted bool `json:"counted,omitempty"`
-	}{admission.Credential, edgeHubKey(admission), admission.AttachmentID, admission.Ticket.RecordingShareID != ""})
+		// EnvironmentID is the machine's, which the edge reports the bytes under.
+		EnvironmentID string `json:"environment_id"`
+	}{admission.Credential, edgeHubKey(admission), admission.AttachmentID, admission.counted(), admission.Decision.EnvironmentID})
 	if err != nil || connection.Write(r.Context(), websocket.MessageText, response) != nil {
 		return
 	}

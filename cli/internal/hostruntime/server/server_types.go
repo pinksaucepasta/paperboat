@@ -209,6 +209,7 @@ type terminalStreamBinding struct {
 	inputSequence  uint64
 	resizeSequence uint64
 	revoked        *atomic.Bool
+	upload         *browserUpload // kind "upload": takes the stream's input frames
 }
 
 type terminalConnectionState struct {
