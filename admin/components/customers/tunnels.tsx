@@ -26,7 +26,8 @@ export function TunnelsList({ filters, onMachine }: { filters: { account: string
       empty="No tunnels."
       actions={(t) => [...(operate ? actionsFor(t) : []), copyAction("address", t.address), copyAction("tunnel ID", t.id)]}
       columns={[
-        { header: "Tunnel", cell: (t) => <Name title={t.name || t.address} below={t.name ? t.address : undefined} wrong={t.blocked ? "down" : t.state === "paused" ? "off" : undefined} /> },
+        { header: "Tunnel", cell: (t) => <Name title={t.name || t.address} wrong={t.blocked ? "down" : t.state === "paused" ? "off" : undefined} /> },
+        { header: "Address", className: "hidden w-1/4 2xl:table-cell", cell: (t) => t.address },
         ...(onMachine ? [] : [{ header: "Machine", className: "hidden w-1/5 md:table-cell", cell: (t: Tunnel) => (t.machine_name ? <RecordLink href={machineHref(t.machine_id)}>{t.machine_name}</RecordLink> : "Removed") }]),
         { header: "Who can open it", className: "hidden w-36 lg:table-cell", cell: (t) => access[t.access] },
         { header: "State", className: "w-28", cell: (t) => (t.blocked ? <span className="text-destructive">Blocked</span> : t.state === "paused" ? "Paused" : <span className="text-foreground">Running</span>) },

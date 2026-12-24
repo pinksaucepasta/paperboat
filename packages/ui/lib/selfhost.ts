@@ -1,5 +1,5 @@
 /*
- * A server added with one install line (an owner's own, or a node for everyone): what the console and the admin panel share.
+ * A server added with one install command (an owner's own, or a node for everyone): what the console and the admin panel share.
  * The types are the part of the API's SelfhostServer these pages read; each app passes its generated ones in.
  */
 
@@ -106,7 +106,7 @@ export type ServerStatus = { ok: boolean; warn?: boolean; bad?: boolean; label: 
 
 /** The one status a server shows. `warn` marks one that serves but needs a look, `bad` one that does not; `detail` is the reason. */
 export function serverState(server: Server, now: number): ServerStatus {
-  if (!server.paired) return { ok: false, label: "Not finished. Run its install line again, or remove it." }
+  if (!server.paired) return { ok: false, label: "Not finished. Run its install command again, or remove it." }
   const update = server.update
   if (update && updating(server)) {
     return { ok: false, warn: true, label: `Updating to ${update.target_version}: ${updateSteps[update.state] ?? update.state}` }

@@ -94,7 +94,7 @@ function Releases() {
             rowKey={(r) => `${r.official}/${r.version}`}
             empty="No machine has said its version yet."
             columns={[
-              { header: "Version", cell: (r) => <Name href={r.version ? `/machines?version=${encodeURIComponent(r.version)}` : undefined} title={r.version || "Unknown"} below={!r.official ? "Not one of our releases" : r.version === current?.version ? "Current release" : undefined} /> },
+              { header: "Version", cell: (r) => <Name href={r.version ? `/machines?version=${encodeURIComponent(r.version)}` : undefined} title={r.version || "Unknown"} mark={<span className="trim-cap truncate text-xs text-muted-foreground">{!r.official ? "Not ours" : r.version === current?.version ? "Current" : ""}</span>} /> },
               {
                 header: "Share",
                 className: "w-40 sm:w-56",

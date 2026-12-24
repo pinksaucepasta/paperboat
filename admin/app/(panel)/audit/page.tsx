@@ -59,7 +59,7 @@ export default function AuditPage() {
     <Page title="Audit log">
       <div className="flex flex-col gap-3">
         <ListToolbar
-          search={{ value: typed, onChange: setTyped, placeholder: "Search by person, machine, address, event or request ID" }}
+          search={{ value: typed, onChange: setTyped, placeholder: "Search the log" }}
           filters={[
             {
               key: "who",
@@ -77,10 +77,10 @@ export default function AuditPage() {
               onChange: (v) => setWhen(v ?? ""),
               options: { day: "Last 24 hours", week: "Last 7 days", month: "Last 30 days", custom: "Pick times" },
               extra: when === "custom" && (
-                <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                  <Input type="datetime-local" aria-label="From" className="h-8 w-52" value={from} onChange={(e) => setFrom(e.target.value)} />
-                  to
-                  <Input type="datetime-local" aria-label="To" className="h-8 w-52" value={to} onChange={(e) => setTo(e.target.value)} />
+                <span className="flex items-center gap-1.5 text-sm text-muted-foreground max-sm:w-full max-sm:flex-col max-sm:items-stretch">
+                  <Input type="datetime-local" aria-label="From" className="h-8 sm:w-52" value={from} onChange={(e) => setFrom(e.target.value)} />
+                  <span className="max-sm:hidden">to</span>
+                  <Input type="datetime-local" aria-label="To" className="h-8 sm:w-52" value={to} onChange={(e) => setTo(e.target.value)} />
                 </span>
               ),
             },

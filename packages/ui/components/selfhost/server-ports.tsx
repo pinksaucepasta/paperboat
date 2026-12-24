@@ -97,7 +97,7 @@ export function PortTable({
   )
 }
 
-/** Who has to open the closed ports, and the line that does it on the server itself. */
+/** Who has to open the closed ports, and the command that does it on the server itself. */
 export function ClosedPorts({ ports }: { ports: ServerPorts }) {
   const { rules, firewall } = ports
   const closed = rules.filter((port) => port.state === "closed")
@@ -108,7 +108,7 @@ export function ClosedPorts({ ports }: { ports: ServerPorts }) {
     <div className="flex flex-col gap-2" data-closed>
       <p>
         {firewall
-          ? `This node’s own firewall (${firewall}) blocks ${names}. Run this on the node:`
+          ? `This node’s own firewall (${firewall}) blocks ${names}. Run this command on the node:`
           : `This node lets ${names} in, so your cloud provider’s firewall blocks ${them}. Allow ${them} there from any address (security group or firewall rules).`}
       </p>
       {firewall && <CommandBlock command={firewall === "ufw" ? ufwLine(closed) : "pbh install"} />}

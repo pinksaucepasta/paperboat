@@ -11,7 +11,7 @@ export function NotOnThisServer({ href, home }: { href: string; home: string }) 
         <EmptyMedia variant="icon">
           <ProhibitIcon />
         </EmptyMedia>
-        <EmptyTitle>This server does not have this</EmptyTitle>
+        <EmptyTitle>Not available on this server</EmptyTitle>
       </EmptyHeader>
       <EmptyContent>
         <Button size="lg" variant="outline" nativeButton={false} render={<Link href={href} />}>

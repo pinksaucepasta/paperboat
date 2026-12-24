@@ -223,7 +223,8 @@ function Running({ run }: { run: Run }) {
             rowKey={(m) => m.machine_id}
             empty="None is missing."
             columns={[
-              { header: "Still missing", cell: (m) => <Name title={<RecordLink href={machineHref(m.machine_id)}>{m.name || "Unnamed machine"}</RecordLink>} below={formatPlatform(m.platform)} /> },
+              { header: "Still missing", cell: (m) => <Name title={<RecordLink href={machineHref(m.machine_id)}>{m.name || "Unnamed machine"}</RecordLink>} /> },
+              { header: "System", className: "hidden w-40 sm:table-cell", cell: (m) => formatPlatform(m.platform) },
               { header: "Last asked", className: "w-40", cell: (m) => <Time iso={m.fetched_at} relative /> },
             ]}
           />
@@ -353,7 +354,8 @@ function SigningKeys() {
                 ]
           }
           columns={[
-            { header: "Key", cell: (k) => <Name title={k.key_id} below={k.reason || undefined} /> },
+            { header: "Key", cell: (k) => <Name title={k.key_id} /> },
+            { header: "Reason", className: "hidden w-1/3 md:table-cell", cell: (k) => k.reason },
             { header: "State", className: "w-40", cell: (k) => (k.revoked_at ? "Revoked" : k.active ? <span className="text-foreground">Signs now</span> : k.withdrawn ? "No longer trusted" : "Still trusted") },
             { header: "Revoked", className: "hidden w-36 sm:table-cell", cell: (k) => (k.revoked_at ? <Time iso={k.revoked_at} relative /> : "") },
           ]}

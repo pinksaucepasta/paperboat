@@ -27,7 +27,7 @@ function nextNumber(region: string, servers: Server[]) {
 }
 
 /**
- * Add node: its name and ID (suggested) and the ports it needs, then one line to run on it, which installs pbh and adds it here.
+ * Add node: its name and ID (suggested) and the ports it needs, then one command to run on it, which installs pbh and adds it here.
  * The same dialog follows it: it waits, and once the server is added shows what it runs and which ports answer. Closing it
  * changes nothing; the server appears in the region's list anyway.
  */
@@ -108,7 +108,7 @@ export function AddServerDialog({
                 Cancel
               </Button>
               <Button type="submit" size="lg" disabled={!ready || create.isPending}>
-                {create.isPending ? "Making the line…" : "Get the install line"}
+                {create.isPending ? "Getting the command…" : "Get install command"}
               </Button>
             </DialogFooter>
           </form>
@@ -118,7 +118,7 @@ export function AddServerDialog({
   )
 }
 
-/** The install line and the wait for it; once the server is added, what it runs and its ports. */
+/** The install command and the wait for it; once the server is added, what it runs and its ports. */
 function Adding({
   join,
   source,
@@ -162,14 +162,14 @@ function Adding({
   return (
     <div className="flex min-w-0 flex-col gap-5 text-sm">
       <DialogHeader>
-        <DialogTitle>Run this on {name}</DialogTitle>
+        <DialogTitle>Run this command on {name}</DialogTitle>
       </DialogHeader>
       {expired ? (
-        <p>This install line has expired. It was good for one hour.</p>
+        <p>This command has expired. It was good for one hour.</p>
       ) : (
         <>
           <div className="flex flex-col gap-2">
-            <CommandBlock command={join.command ?? ""} label="Copy install line" />
+            <CommandBlock command={join.command ?? ""} label="Copy install command" />
             <p className="text-muted-foreground">
               It installs Paperboat and adds this node. It works once, for one hour, and is shown only here.
             </p>
@@ -195,7 +195,7 @@ function Adding({
         </Button>
         {expired && (
           <Button size="lg" onClick={onAgain}>
-            Get a new line
+            Get a new command
           </Button>
         )}
       </DialogFooter>
@@ -205,7 +205,7 @@ function Adding({
 
 /**
  * The ports while the server waits to be added. It has not reported yet, so nobody knows whose firewall blocks a closed one:
- * the line that opens it on the server is offered, no more.
+ * the command that opens it on the server is offered, no more.
  */
 function WaitingPorts({ ports }: { ports: ServerPorts }) {
   const closed = ports.rules.filter((port) => port.state === "closed")

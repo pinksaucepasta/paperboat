@@ -54,7 +54,7 @@ function TargetName({ target }: { target: Target }) {
   )
 }
 
-/** The audit log, or the part of it that is about one record: a sentence a row, the reason below, and everything else in the open row. */
+/** The audit log, or the part of it that is about one record: a sentence a row, and everything else in the open row. */
 export function AuditList({ filters, empty = "Nothing yet." }: { filters: Record<string, string>; empty?: string }) {
   const list = useCursorList<Data<"/v1/admin/audit">>("/v1/admin/audit", filters)
   const [open, setOpen] = useState<AuditEvent>()
@@ -73,7 +73,6 @@ export function AuditList({ filters, empty = "Nothing yet." }: { filters: Record
               <Name
                 title={sentence(e)}
                 onOpen={() => setOpen(e)}
-                below={why(e) || undefined}
                 mark={
                   e.result !== "success" && (
                     <Badge variant="outline" className="trim-cap font-normal text-destructive">

@@ -53,8 +53,9 @@ export function UpdatesPage() {
           >
             <Facts
               rows={[
-                ["Running", value((d) => <span className="font-mono text-code">{d.version}</span>)],
-                ["Newest", value((d) => (d.available ? <Newest available={d.available} /> : "This one"))],
+                ["Running version", value((d) => <span className="font-mono text-code">{d.version}</span>)],
+                data?.available && ["New version", <NewVersion key="new" available={data.available} />],
+                data?.available && ["Released", <Time key="released" iso={data.available.published_at} relative />],
                 data?.channel === "next" && ["Channel", "next"],
                 data !== undefined && data.own_nodes_behind > 0 && ["Nodes behind", data.own_nodes_behind],
               ]}
@@ -86,12 +87,10 @@ export function UpdatesPage() {
   )
 }
 
-function Newest({ available }: { available: NonNullable<Updates["available"]> }) {
+function NewVersion({ available }: { available: NonNullable<Updates["available"]> }) {
   return (
     <span className="flex items-center gap-3 whitespace-nowrap">
-      <span className="min-w-0 truncate">
-        <span className="font-mono text-code">{available.version}</span>, <Time iso={available.published_at} relative />
-      </span>
+      <span className="min-w-0 truncate font-mono text-code">{available.version}</span>
       {available.notes_url && (
         <a href={available.notes_url} target="_blank" rel="noopener noreferrer" className="ml-auto shrink-0 underline underline-offset-4">
           What is new
@@ -111,7 +110,7 @@ function RunPanel({ run, version, admin }: { run: Run; version: string; admin: b
       title={title}
       action={
         admin && (
-          <span className="flex flex-wrap justify-end gap-2">
+          <span data-full className="grid w-full grid-flow-col auto-cols-fr gap-2 sm:flex sm:w-auto">
             {run.can_continue && (
               <Button size="lg" variant="outline" onClick={() => setAsked({ title: "Continue with the others", path: `${runPath}/continue` })}>
                 Continue with the others
