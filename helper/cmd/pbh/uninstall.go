@@ -82,14 +82,15 @@ func defaultUninstallEnv() uninstallEnv {
 			if _, err := containers.LoadMachine(defaultState); containers.ServerInstalled(defaultState) || databaseIsOurs() || !errors.Is(err, os.ErrNotExist) {
 				return removeMainLocal(defaultState)
 			}
-			return selfhost.RemoveLocal(defaultState)
+			return errors.Join(database.ForgetMachineKeys(), selfhost.RemoveLocal(defaultState))
 		},
 	}
 }
 
-// databaseIsOurs reports whether the settings file has pbh run the database on this machine.
+// databaseIsOurs reports whether pbh runs the database on this machine, or began to: after a restore that failed there is a
+// database and no settings file.
 func databaseIsOurs() bool {
-	return slices.Contains(strings.Split(strings.ReplaceAll(pbhSetting(installation.PartsHere), " ", ""), ","), string(installation.Database))
+	return database.Installed() || slices.Contains(strings.Split(strings.ReplaceAll(pbhSetting(installation.PartsHere), " ", ""), ","), string(installation.Database))
 }
 
 // removeMainLocal deletes what a main machine keeps: the proxy's certificates, the settings and the state directory.
@@ -104,7 +105,11 @@ func removeMainLocal(dir string) error {
 		if err := database.Uninstall(ctx, false); err != nil {
 			return err
 		}
-	} else if err := database.ForgetMachineKeys(); err != nil {
+	}
+	if err := database.ForgetMachineKeys(); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(filepath.Join(filepath.Dir(settingsPath), restoredFiles)); err != nil {
 		return err
 	}
 	if err := os.Remove(settingsPath); err != nil && !errors.Is(err, os.ErrNotExist) {
