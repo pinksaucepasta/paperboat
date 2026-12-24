@@ -47,6 +47,7 @@ type RuntimeCarrierWorker struct {
 	OnTunnelsChanged func(changed runtimewire.TunnelChanges)
 	// runtimeSet is the latest runtime admissions; only the worker goroutine touches it.
 	runtimeSet []runtimewire.Admission
+	refused    refusals // likewise
 	// runtimeCursor is the server's cursor of the last runtime answer ("" asks for the full set).
 	runtimeCursor string
 	// OnPull, when set, is told of the first successful runtime pull and of every change in the
@@ -279,7 +280,7 @@ func (w *RuntimeCarrierWorker) reconcile(parent context.Context, pulled func()) 
 		logAdmissionRemovals(w.runtimeSet, next, update)
 		w.runtimeSet = next
 		w.runtimeCursor = update.Cursor
-		if err = w.install(); err != nil {
+		if err = w.install(ctx); err != nil {
 			return err
 		}
 		w.pulls++
@@ -385,17 +386,24 @@ func logAdmissionRemovals(current, next []runtimewire.Admission, update control.
 	removed.flush()
 }
 
-// install makes the expected admissions the latest runtime set.
-func (w *RuntimeCarrierWorker) install() error {
+// install makes the expected admissions the latest runtime set. An admission this edge cannot take is left out and reported.
+func (w *RuntimeCarrierWorker) install(ctx context.Context) error {
 	now := time.Now().UTC()
 	expected := make([]datacarrier.ExpectedAdmission, 0, len(w.runtimeSet))
+	var leftOut []string
+	var cause error
 	for _, value := range w.runtimeSet {
 		a, err := control.ExpectedRuntimeAdmissionOnNode(value, w.Expected.NodeID(), w.Expected.ProcessEpoch(), w.CarrierTunnelHost, now)
 		if err != nil {
-			return err
+			leftOut, cause = append(leftOut, value.Binding.RouteID), err
+			continue
 		}
 		expected = append(expected, a)
 	}
+	if len(leftOut) != 0 && len(expected) == 0 {
+		return cause // not one bad entry (this node's clock or carrier certificate): what the edge holds stays
+	}
+	w.refused.report(ctx, w.Reporter, "runtime_admission", "machine_connections_left_out", leftOut, cause)
 	return w.Expected.Replace(w.keepOmitted(expected, now), now)
 }
 

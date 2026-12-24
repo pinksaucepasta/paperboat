@@ -82,11 +82,16 @@ func TestRuntimeCarrierControlRequiresCompleteBoundSnapshot(t *testing.T) {
 				}
 				return response(http.StatusOK, string(encoded)), nil
 			})
-			if scenario != "tunnel_on_a_node_without_one" {
-				client.tunnelHost = "eu-alpha.runtime.example.test" // this node's carrier tunnel name
+			tunnelHost := "eu-alpha.runtime.example.test" // this node's carrier tunnel name
+			if scenario == "tunnel_on_a_node_without_one" {
+				tunnelHost = ""
 			}
 			update, err := client.RuntimeCarrierAdmissions(context.Background(), "edge_1", "edge_epoch_1", "")
 			values := update.Admissions
+			// The list is taken as a whole; each admission is checked on its own, so that a bad one costs only itself.
+			if err == nil && len(values) != 0 {
+				_, err = ExpectedRuntimeAdmissionOnNode(values[0], "edge_1", "edge_epoch_1", tunnelHost, time.Now())
+			}
 			if scenario == "valid" || scenario == "valid_with_tunnel" {
 				if err != nil || len(values) != 1 {
 					t.Fatalf("valid snapshot: %v", err)

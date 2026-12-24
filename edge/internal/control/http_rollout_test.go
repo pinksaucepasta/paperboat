@@ -106,7 +106,7 @@ func TestHTTPClientRequestsSurviveRolloutCut(t *testing.T) {
 			return err
 		}, true, 0, nil},
 		{"distribution pull", CertificateDistributionPullPath, `{"version":1,"complete":true,"messages":[]}`, func(ctx context.Context, c *HTTPClient) error {
-			_, err := distribution(c).Pull(ctx, "edge_1", "edge_epoch_1")
+			_, _, err := distribution(c).Pull(ctx, "edge_1", "edge_epoch_1")
 			return err
 		}, true, 0, nil},
 		{"distribution ack", CertificateDistributionAckPath, ``, func(ctx context.Context, c *HTTPClient) error {

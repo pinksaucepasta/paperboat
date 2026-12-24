@@ -35,9 +35,10 @@ func (s *recoveryRouteSource) DesiredRoutes(context.Context, string) ([]control.
 }
 
 type recoveryAccessorSource struct {
-	mu    sync.Mutex
-	err   error
-	calls chan struct{}
+	mu         sync.Mutex
+	err        error
+	calls      chan struct{}
+	admissions []control.PrivateAccessCarrierAdmission
 }
 
 func (s *recoveryAccessorSource) PrivateAccessCarrierAdmissions(context.Context, string, string) ([]control.PrivateAccessCarrierAdmission, error) {
@@ -49,7 +50,7 @@ func (s *recoveryAccessorSource) PrivateAccessCarrierAdmissions(context.Context,
 		default:
 		}
 	}
-	return nil, s.err
+	return s.admissions, s.err
 }
 
 func (s *recoveryAccessorSource) setError(err error) {

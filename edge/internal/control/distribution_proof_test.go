@@ -72,7 +72,7 @@ func TestCertificateDistributionClientRequiresProofAndExactAckStatus(t *testing.
 		t.Fatal(err)
 	}
 	distributionClient, _ := NewCertificateDistributionClient(client)
-	if _, err := distributionClient.Pull(context.Background(), "edge_01", "epoch_0001"); !errors.Is(err, ErrControlInvalid) {
+	if _, _, err := distributionClient.Pull(context.Background(), "edge_01", "epoch_0001"); !errors.Is(err, ErrControlInvalid) {
 		t.Fatalf("pull without signer error = %v", err)
 	}
 	_, privateKey, err := ed25519.GenerateKey(rand.Reader)

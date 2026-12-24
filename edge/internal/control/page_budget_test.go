@@ -44,12 +44,12 @@ func TestCertificateDistributionPullRefusesPagesOverTheCumulativeBudget(t *testi
 	}
 
 	certificateDistributionPagesMaximumBytes = 1
-	if _, err := client.Pull(context.Background(), "edge_1", "edge_epoch_1"); !errors.Is(err, ErrCertificateDistributionInvalid) {
+	if _, _, err := client.Pull(context.Background(), "edge_1", "edge_epoch_1"); !errors.Is(err, ErrCertificateDistributionInvalid) {
 		t.Fatalf("pages over the budget: got %v, want ErrCertificateDistributionInvalid", err)
 	}
 
 	certificateDistributionPagesMaximumBytes = 1 << 20
-	if _, err := client.Pull(context.Background(), "edge_1", "edge_epoch_1"); err != nil {
+	if _, _, err := client.Pull(context.Background(), "edge_1", "edge_epoch_1"); err != nil {
 		t.Fatalf("pages within the budget: %v", err)
 	}
 }

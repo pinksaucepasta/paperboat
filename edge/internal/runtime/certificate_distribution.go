@@ -38,6 +38,7 @@ type CertificateDistributionWorker struct {
 	cancel  context.CancelFunc
 	done    chan struct{}
 	lastErr error
+	refused refusals // only reconcile uses it, and one runs at a time
 }
 
 type CertificateDistributionWorkerConfig struct {
@@ -178,20 +179,27 @@ func (w *CertificateDistributionWorker) LastError() error {
 }
 
 func (w *CertificateDistributionWorker) reconcile(ctx context.Context) error {
-	messages, err := w.client.Pull(ctx, w.nodeID, w.processEpoch)
+	messages, leftOut, err := w.client.Pull(ctx, w.nodeID, w.processEpoch)
 	if err != nil {
 		return err
 	}
+	w.refused.report(ctx, w.reporter, "certificate_distribution", "certificate_messages_left_out", leftOut, control.ErrCertificateDistributionInvalid)
+	defer func() {
+		for index := range messages {
+			tlscert.WipeDistributionEnvelope(&messages[index])
+		}
+	}()
+	// A refused step costs only its own certificate. Without an answer from the server the others wait for the next pull.
+	var failures []error
 	for index := range messages {
 		if err := w.apply(ctx, messages[index]); err != nil {
-			for wipeIndex := range messages {
-				tlscert.WipeDistributionEnvelope(&messages[wipeIndex])
+			failures = append(failures, err)
+			if ctx.Err() != nil || errors.Is(err, control.ErrControlUnavailable) {
+				break
 			}
-			return err
 		}
-		tlscert.WipeDistributionEnvelope(&messages[index])
 	}
-	return nil
+	return errors.Join(failures...)
 }
 
 func (w *CertificateDistributionWorker) apply(ctx context.Context, envelope tlscert.DistributionEnvelope) error {
