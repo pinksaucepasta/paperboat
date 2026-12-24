@@ -1,6 +1,6 @@
 #!/bin/sh
-# Paperboat self-host installer for Linux: installs pbh. On a new machine pbh then asks what to set up; with an install line it adds
-# the machine to the region or the Paperboat the line was made for.
+# Paperboat self-host installer for Linux: installs pbh. On a new machine pbh then asks what to set up; with an install command it adds
+# the machine to the region or the Paperboat the command was made for.
 #
 # Finds the newest `selfhost-<version>` GitHub release (or PB_VERSION), downloads the package for this CPU
 # with that release's SHA256SUMS and SHA256SUMS.sig, verifies the signature with the release key below, and
@@ -9,7 +9,7 @@
 #
 # Usage:
 #   curl -fsSL <installer address>/selfhost | PAPERBOAT_JOIN=<token> sh -s -- --api <server>  (Add node in the console, or Add node in
-#                                                      the admin panel, gives this line)
+#                                                      the admin panel, gives this command)
 #   curl -fsSL <installer address>/selfhost | sh      (a new machine, or one whose setup was not finished: asks what to set up;
 #                                                      an existing relay or edge is upgraded)
 #
@@ -66,7 +66,7 @@ check_arguments() {
   done
   # Both or neither, each with its value.
   if [ "$previous" = --api ] || [ "${api:+set}" != "${join:+set}" ]; then
-    usage_error "The install line is incomplete; copy it again."
+    usage_error "The install command is incomplete; copy it again."
   fi
 }
 
@@ -84,7 +84,7 @@ choose_setup() {
   elif [ "$unit_there" = true ]; then
     return 0
   elif $elevate test -f "$state/selfhost.json"; then
-    say "This machine kept the data of a node that was uninstalled. To use it again run a new install line: in the console under Network, your region, Add node, or in the admin panel under Regions, the region, Add node. To start new, delete $state first."
+    say "This machine kept the data of a node that was uninstalled. To use it again run a new install command: in the console under Network, your region, Add node, or in the admin panel under Regions, the region, Add node. To start new, delete $state first."
     exit 2
   fi
   setup=true

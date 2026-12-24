@@ -24,7 +24,7 @@ type machineInstall struct {
 	dir, server string // server is the API's address
 	controlCA   string // the server's own CA, when its certificates come from one
 	address     string // PAPERBOAT_ADDRESS
-	code        string // of the install line; the server's own machine makes one itself
+	code        string // of the install command; the server's own machine makes one itself
 	parts       []installation.Part
 	images      containers.Images
 	pages       *containers.ServerConfig // the console, the admin panel or both, on a machine without the server
@@ -192,7 +192,7 @@ func joinMachine(ctx context.Context, in *machineInstall, out io.Writer) (m cont
 	}
 	if len(missing) > 0 {
 		if in.code == "" && !containers.ServerInstalled(in.dir) {
-			return m, ready, commandError(fmt.Sprintf("adding %s to this machine needs an install line: in the admin panel open Main servers and choose Add a machine", partNames(missing)))
+			return m, ready, commandError(fmt.Sprintf("adding %s to this machine needs an install command: in the admin panel open Main servers and choose Add a machine", partNames(missing)))
 		}
 		if in.code == "" {
 			if in.code, err = containers.LocalCode(ctx, in.dir, missing); err != nil {
@@ -207,7 +207,7 @@ func joinMachine(ctx context.Context, in *machineInstall, out io.Writer) (m cont
 			return m, ready, joinError(err)
 		}
 		if missing := m.Missing(in.parts); len(missing) > 0 {
-			return m, ready, commandError(fmt.Sprintf("the install line does not add %s, which %s names", partNames(missing), installation.PartsHere))
+			return m, ready, commandError(fmt.Sprintf("the install command does not add %s, which %s names", partNames(missing), installation.PartsHere))
 		}
 		fmt.Fprintf(out, "This machine is known to %s as %s.\n", in.server, name)
 	}
@@ -322,7 +322,7 @@ func dropNode(ctx context.Context, dir string, out io.Writer) error {
 // settings file, then the machine joins.
 func installMachine(ctx context.Context, fs *flag.FlagSet, dir, api, code string, images containers.Images, noService bool, out io.Writer) error {
 	if noService {
-		return usage("this install line needs the service: run it without --no-service")
+		return usage("this install command needs the service: run it without --no-service")
 	}
 	ca := fs.Lookup("control-ca").Value.String()
 	parts, err := containers.CodeParts(ctx, api, ca, code)
@@ -363,7 +363,7 @@ func installMachine(ctx context.Context, fs *flag.FlagSet, dir, api, code string
 	}
 	if slices.Contains(parts, installation.Database) {
 		if _, _, err := databaseClients(file); err != nil || !databaseIn(file) {
-			return commandError("this line adds a database that is already set up on the machine: run pbh here first, choose Only the database, then run the line again")
+			return commandError("this command adds a database that is already set up on the machine: run pbh here first, choose Only the database, then run the command again")
 		}
 	}
 	if err := errors.Join(file.Set(installation.PartsHere, partNames(parts)), file.Set(installation.ServerAddress, server)); err != nil {

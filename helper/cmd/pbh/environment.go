@@ -89,7 +89,7 @@ func lineProxy(fs *flag.FlagSet) (string, error) {
 	}
 	data, err := settings.ReadBounded(path)
 	if err != nil {
-		return "", withMessage("read the proxy failed; run the install line again", err)
+		return "", withMessage("read the proxy failed; run the install command again", err)
 	}
 	proxy := strings.TrimSpace(string(data))
 	if !containers.ValidProxy(proxy) {

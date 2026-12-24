@@ -22,7 +22,7 @@ while [ "$#" -gt 0 ]; do
  esac
 done
 lines=${PAPERBOAT_QUALIFY_LINES:-}
-[ "$refusal" = true ] || [ "$(printf '%s\n' "$lines" | grep -c 'PAPERBOAT_JOIN=.* --api https://')" = 2 ] || { echo 'set PAPERBOAT_QUALIFY_LINES to two install lines' >&2; exit 2; }
+[ "$refusal" = true ] || [ "$(printf '%s\n' "$lines" | grep -c 'PAPERBOAT_JOIN=.* --api https://')" = 2 ] || { echo 'set PAPERBOAT_QUALIFY_LINES to two install commands' >&2; exit 2; }
 api=$(printf '%s\n' "$lines" | sed -n '1s/.* --api \([^ ]*\).*/\1/p')
 token() { printf '%s\n' "$lines" | sed -n "$1s/.*PAPERBOAT_JOIN=\([^ ]*\).*/\1/p"; }
 docker=${DOCKER:-docker}
@@ -112,7 +112,7 @@ fi
 
 # with_line N: the installer as line N runs it. The token is in the environment, as in the line itself.
 with_line() { printf '%s' "$installer --api $api" | sed "s/| /| PAPERBOAT_JOIN=$(token "$1") /"; }
-step "fresh install with an install line"
+step "fresh install with an install command"
 inside "$(with_line 1)" > "$work/out" 2>&1 || { tail -30 "$work/out"; fail "install failed"; }
 grep -qE '^This (server|node) is added\.' "$work/out" || fail "the machine was not added"
 ! grep -q "$(token 1)" "$work/out" || fail "the installer printed the token"

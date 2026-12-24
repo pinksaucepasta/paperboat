@@ -200,7 +200,7 @@ func TestInstallWithoutALineAddsNothing(t *testing.T) {
 	}
 	dir := filepath.Join(t.TempDir(), "state")
 	err := run(t.Context(), []string{"install", "--no-service", "--state-dir", dir}, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "install line") || !strings.Contains(err.Error(), "pbh setup") {
+	if err == nil || !strings.Contains(err.Error(), "install command") || !strings.Contains(err.Error(), "pbh setup") {
 		t.Fatalf("installed without a line: %v", err)
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {

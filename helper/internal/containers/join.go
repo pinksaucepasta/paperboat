@@ -91,7 +91,7 @@ func (j *Joiner) here(ctx context.Context, dir string, check bool) error {
 		return err
 	}
 	if server, err := ServerAddress(node.ControlURL()); err != nil || server != j.url {
-		return JoinRefused{"join_refused", "This machine is a node of the Paperboat server " + node.ControlURL() + ", and this install line is of another one. Run `pbh uninstall --remove-data`, then the install line again."}
+		return JoinRefused{"join_refused", "This machine is a node of the Paperboat server " + node.ControlURL() + ", and this install command is of another one. Run `pbh uninstall --remove-data`, then the install command again."}
 	}
 	payload, err := json.Marshal(map[string]any{"token": j.token, "check": check})
 	if err != nil {
@@ -131,7 +131,7 @@ func postJoin(ctx context.Context, client *http.Client, url string, payload []by
 	}
 	if response.StatusCode == http.StatusOK {
 		if json.Unmarshal(body, out) != nil {
-			return errors.New("the answer to the install line is invalid")
+			return errors.New("the answer to the install command is invalid")
 		}
 		return nil
 	}

@@ -111,7 +111,7 @@ also carries `total` (rows matching the filters, capped at 100000 with `total_ca
 - `/v1/admin/regions` and `/nodes?region=` (operations): our regions with servers, machines, traffic since the first of the
   month (UTC) and load, and a region's nodes; the edge and the relay on one server share `endpoint_host`.
 - `/v1/admin/selfhost/servers` (operations) and `/{server_id}` (changes: admin): the nodes for everyone, with their switches, ports and
-  version; `POST /v1/admin/selfhost/joins` makes the install line of a new one. A customer's are under `/v1/admin/accounts/{id}/servers` and
+  version; `POST /v1/admin/selfhost/joins` makes the install command of a new one. A customer's are under `/v1/admin/accounts/{id}/servers` and
   `/v1/admin/teams/{id}/servers`, and opening them is recorded.
 - `/v1/admin/audit` (admin): the whole audit log, newest first, in the shape the customers' logs have
   (docs/teams-business.md) plus the operator's `note`. Filters `by=staff`, `actor` (id, token or email), `action`
@@ -303,7 +303,7 @@ the backend implementation.
 ## Managed regions and runtime nodes
 
 A node for everyone is added like a self-hoster's: in the admin panel open Regions, the region (create it first), **Add node**, and run
-the line on the machine. It is **global**: it serves every account. A node added from a customer's console is self-hosted and is none
+the command on the machine. It is **global**: it serves every account. A node added from a customer's console is self-hosted and is none
 of this. There is no separate enrolment or credential for managed nodes: the claim writes the node's runtime credential, and the
 serving set, wildcard DNS, drains and ingress verification read global installations.
 
@@ -314,7 +314,7 @@ full admin role. Operations staff may read `/v1/admin/regions` and `/v1/admin/no
 
 New nodes are unready until actual runtime registration and fresh observations. Disabling a region refuses its nodes'
 heartbeats and selection, and drains them. Re-enabling does not silently resume nodes: explicitly resume them. To move
-a node to another region, remove it and add it again with a line of the other region. These APIs manage
+a node to another region, remove it and add it again with a command of the other region. These APIs manage
 actual machines; they do not purchase or create cloud VMs.
 
 ## Backups

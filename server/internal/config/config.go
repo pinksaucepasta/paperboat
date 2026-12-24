@@ -843,7 +843,7 @@ func (c Config) Validate() error {
 		errs = append(errs, fmt.Errorf("http.public_base_url is required"))
 	} else if _, err := url.ParseRequestURI(c.HTTP.PublicBaseURL); err != nil {
 		errs = append(errs, fmt.Errorf("http.public_base_url must be a valid absolute URL"))
-	} else if !installline.Address(c.HTTP.PublicBaseURL) { // it stands in the install lines
+	} else if !installline.Address(c.HTTP.PublicBaseURL) { // it stands in the install commands
 		errs = append(errs, fmt.Errorf("http.public_base_url may hold only a plain host, port and path"))
 	}
 	if c.HTTP.ReadHeaderTimeout <= 0 || c.HTTP.RequestTimeout <= 0 || c.HTTP.ShutdownTimeout <= 0 || c.HTTP.IdleTimeout <= 0 {

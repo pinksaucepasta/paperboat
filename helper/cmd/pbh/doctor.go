@@ -62,7 +62,7 @@ func doctor(ctx context.Context, args []string, out io.Writer) error {
 	m, _ := containers.LoadMachine(*dir) // none before this machine joined
 	watcher := slices.Contains(m.Parts, installation.Watcher)
 	if !server && !node && !db && !pages && !watcher {
-		return commandError("nothing of Paperboat is installed in " + *dir + "; run pbh to set this machine up, or paste the install line from the console")
+		return commandError("nothing of Paperboat is installed in " + *dir + "; run pbh to set this machine up, or paste the install command from the console")
 	}
 	found, err := componentContainers(*dir, "")
 	if err != nil && (server || db || pages) {

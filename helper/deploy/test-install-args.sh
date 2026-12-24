@@ -16,13 +16,13 @@ chmod +x "$tmp"/bin/*
 run() { PATH="$tmp/bin:$PATH" setsid sh "$installer" "$@" < /dev/null 2>&1; } # setsid: no controlling terminal
 
 out=$(installed=1 run || true)
-grep -q 'STUB curl' <<< "$out" || fail "an upgrade asked for an install line: $out"
+grep -q 'STUB curl' <<< "$out" || fail "an upgrade asked for an install command: $out"
 
 out=$(PAPERBOAT_JOIN=pbj_secret run || true)
-grep -q 'incomplete' <<< "$out" || fail "a line without --api: $out"
+grep -q 'incomplete' <<< "$out" || fail "a command without --api: $out"
 out=$(run --api https://api.example.test || true)
-grep -q 'incomplete' <<< "$out" || fail "a line without its token: $out"
-! grep -q STUB <<< "$out" || fail "an incomplete line went on: $out"
+grep -q 'incomplete' <<< "$out" || fail "a command without its token: $out"
+! grep -q STUB <<< "$out" || fail "an incomplete command went on: $out"
 
 # The token reaches pbh in a file and is in no command line: a run whose downloads and package are stubs.
 mkdir -p "$tmp/join"; cp "$tmp"/bin/* "$tmp/join"
@@ -34,12 +34,12 @@ printf '#!/bin/sh\ncase $1 in test) exit 1 ;; */pbh) echo elevated >> "$join_log
 printf '#!/bin/sh\n[ "$1" = -u ] && echo 1000\n' > "$tmp/join/id"
 chmod +x "$tmp"/join/*
 PATH="$tmp/join:$PATH" PB_VERSION=2026.12.24.1 PAPERBOAT_JOIN=pbj_secret setsid sh "$installer" --endpoint-host 203.0.113.10 --api https://api.example.test < /dev/null > "$tmp/join.out" 2>&1 &&
-  fail "a line pbh refused was installed"
+  fail "a command pbh refused was installed"
 [ "$(sed -n 1p "$join_log")" = elevated ] || fail "a node's own credential is only root's to read: $(cat "$join_log")"
 sed -i 1d "$join_log"
 grep -q '^pbh check-host --api https://api.example.test --join-file ' "$join_log" || fail "pbh was not asked first: $(cat "$tmp/join.out" "$join_log")"
 [ "$(sed -n 2p "$join_log")" = 600 ] && [ "$(sed -n 3p "$join_log")" = pbj_secret ] || fail "the token file: $(cat "$join_log")"
-[ "$(wc -l < "$join_log")" -eq 3 ] || fail "something ran after pbh refused the line: $(cat "$join_log")"
+[ "$(wc -l < "$join_log")" -eq 3 ] || fail "something ran after pbh refused the command: $(cat "$join_log")"
 ! grep -q pbj_secret <<< "$(sed -n 1p "$join_log")" || fail "the token is in a command line"
 # Without PB_VERSION it is the release GitHub marks Latest, never just the newest tag: that can be a release only our own servers try.
 mkdir -p "$tmp/latest"; cp "$tmp"/bin/* "$tmp/latest"
@@ -61,7 +61,7 @@ grep -q 'free disk space' "$tmp/full.out" || fail "the full disk is not named: $
 ! grep -qE '^systemctl (stop|restart|disable)' "$tmp/full.log" || fail "a full disk stopped the service: $(cat "$tmp/full.log")"
 grep -q '^rm .*pbh.new' "$tmp/full.log" || fail "half-written files stay: $(cat "$tmp/full.log")"
 
-# The line alone. Files the installer looks for on this machine are the ones in $kept; everything it runs is a stub that says so.
+# The command alone. Files the installer looks for on this machine are the ones in $kept; everything it runs is a stub that says so.
 mkdir -p "$tmp/alone"; cp "$tmp"/join/* "$tmp/alone"
 printf '#!/bin/sh\n[ "$1" = -tzf ] && exit 0\nfor last; do :; done\nprintf "#!/bin/sh\\necho pbh \\"\\$@\\" >> $alone_log\\n" > "$last/pbh"\nchmod +x "$last/pbh"\necho "{}" > "$last/images.json"\n' > "$tmp/alone/tar"
 printf '#!/bin/sh\n[ "$1" = -n ] && exit 0\ncase "$1 $2" in "test -f") case ",$kept," in *",${3##*/},"*) exit 0 ;; esac; exit 1 ;; */pbh\\ *) echo "pbh $2" >> "$alone_log"; exit 0 ;; docker*) exit 0 ;; esac\nexit 0\n' > "$tmp/alone/sudo"
@@ -77,9 +77,9 @@ terminal() { python3 -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode
 case=0
 while read -r installed kept want; do
   case=$((case + 1)); export installed=${installed#no} kept
-  out=$(alone terminal) || [[ $want == refused:* ]] || fail "the line alone, case $case: $out"
+  out=$(alone terminal) || [[ $want == refused:* ]] || fail "the command alone, case $case: $out"
   [[ $want != refused:* ]] || { grep -q "${want#*:}" <<< "$out" && [ ! -s "$alone_log" ] || fail "case $case: $out"; want=; }
-  [ "$(ran)" = "${want:+pbh $want }" ] || fail "the line alone, case $case, ran '$(ran)', not '$want': $out"
+  [ "$(ran)" = "${want:+pbh $want }" ] || fail "the command alone, case $case, ran '$(ran)', not '$want': $out"
 done <<'CASES'
 no - setup
 no paperboat.env setup

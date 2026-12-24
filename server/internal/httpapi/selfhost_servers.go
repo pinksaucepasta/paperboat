@@ -174,7 +174,7 @@ func (h *SelfhostHandlers) Join(w http.ResponseWriter, r *http.Request) {
 		Check   bool   `json:"check"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in) != nil || in.Token == "" || (in.Address == "") != (in.Code == "") {
-		writeError(w, r, 400, "invalid_request", "Send the token of an install line, and with it the address and code of the server or neither.")
+		writeError(w, r, 400, "invalid_request", "Send the token of an install command, and with it the address and code of the server or neither.")
 		return
 	}
 	if credential, ok := bearerToken(r); ok && in.Address == "" {

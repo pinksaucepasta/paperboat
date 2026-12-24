@@ -58,7 +58,7 @@ const log = [
   <div slot="visual" class="fleet">
     <div class="fleet-term dark">
       <div class="bar d-mono">sandbox template</div>
-<pre><span class="dim"># the same line in every sandbox</span>
+<pre><span class="dim"># the same command in every sandbox</span>
 $ curl -fsSL {installerBase} \
     | PB_RECIPE=$TOKEN sh
 <span class="ok">✓</span> Paired as agent-040
@@ -92,8 +92,8 @@ $ curl -fsSL {installerBase} \
     </div>
 
     <div class="rows">
-      <Row id="recipe-title" title="One line, any number of sandboxes" points={["Paired, tagged and named on first boot", "ENV, config and tunnels from the recipe", "Cap a recipe with <code>max_machines</code>"]}>
-        <p>Put the line in a sandbox template, a CI job or a Dockerfile. Start one machine or hundreds; each is set up exactly the same.</p>
+      <Row id="recipe-title" title="One command, any number of sandboxes" points={["Paired, tagged and named on first boot", "ENV, config and tunnels from the recipe", "Cap a recipe with <code>max_machines</code>"]}>
+        <p>Put the command in a sandbox template, a CI job or a Dockerfile. Start one machine or hundreds; each is set up exactly the same.</p>
         <Fragment slot="stage">
           <div class="back d-float recipe">
             <div class="bar d-mono light">agents.jsonc</div>
@@ -118,7 +118,7 @@ $ curl -fsSL {installerBase} \
       </Row>
 
       <Row id="sandbox-title" title="Runs inside any sandbox" flip points={["No network adapter, no <code>/dev/net/tun</code>", "No <code>--privileged</code>, no <code>--cap-add</code>", "Docker, sandbox platforms and CI runners"]}>
-        <p>Paperboat's network runs inside <code>pb</code>, not in the kernel. Put the recipe's install line in your Dockerfile or the container's start command, and the container needs nothing else.</p>
+        <p>Paperboat's network runs inside <code>pb</code>, not in the kernel. Put the recipe's install command in your Dockerfile or the container's start command, and the container needs nothing else.</p>
         <Fragment slot="stage">
           <div class="solo">
             <div class="d-float">

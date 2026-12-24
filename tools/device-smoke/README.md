@@ -160,7 +160,7 @@ tag and machine with it) and a paired creator container on `SMOKE_FIXTURE_HOST` 
 containers there. The real-machine rows are NOT RUN unless the run names a throwaway machine **with no Paperboat on it**:
 `SMOKE_RECIPE_LINUX_SSH`, `SMOKE_RECIPE_MACOS_SSH` (passwordless sudo), `SMOKE_RECIPE_WINDOWS_SSH` (key login as an
 administrator, e.g. a Windows test machine). A machine that has Paperboat, a paired smoke machine or a personal PC is refused untouched;
-a used one is uninstalled at the end. The one-liner is the line `pb recipe create` prints (`curl -fsSL <installer> | sh`,
+a used one is uninstalled at the end. The one-liner is the command `pb recipe create` prints (`curl -fsSL <installer> | sh`,
 `irm <installer> | iex`), with `PB_RECIPE` on stdin, pinned to `--expect-version` when that is a release. `recipe-lifetimes`
 takes about 10 minutes. Not automated: the console's offer to create a missing vault (its recipe editor was removed on
 2026-11-21; the CLI path is checked) and reading the server's stored vault bytes.
