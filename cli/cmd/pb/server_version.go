@@ -42,7 +42,6 @@ const (
 // The parts of a join a test replaces.
 var (
 	registeredServer = readRegisteredServer
-	adminCall        = adminapi.Call
 	runElevated      = adminclient.RunElevated
 	restartJoined    = startInstalledPB
 )
@@ -213,15 +212,22 @@ func installLineFor(ctx context.Context, server, version string, cause error) st
 	if err != nil {
 		return ""
 	}
-	base, err := installerBase(discovery.InstallerBaseURL)
+	base, err := installerBase(discovery)
 	if err != nil {
 		return ""
 	}
-	variable := [2]string{"PB_VERSION", version}
-	if runtime.GOOS == "windows" {
-		return windowsInstallCommand(base, variable)
+	discovery.InstallerVersion = version
+	variables, err := installerVariables(discovery)
+	if err != nil {
+		return ""
 	}
-	return posixInstallCommand(base, variable)
+	if len(variables) == 0 { // the hosted service: its line names no server
+		variables = [][2]string{{"PB_VERSION", version}}
+	}
+	if runtime.GOOS == "windows" {
+		return windowsInstallCommand(base, variables...)
+	}
+	return posixInstallCommand(base, variables...)
 }
 
 // withoutFresh drops --fresh: this computer's old setup is gone already, and the pb started next must not remove it again.
