@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { BrowserTerminalAPI, BrowserTerminalEvent } from "@/lib/terminal/browser-terminal-wasm"
-import { describeUploadFailure, openBrowserConnection, retryTransient, splitBatches, type Ticket } from "@/lib/terminal/inbox-upload"
+import { describeUploadFailure, lastingConnection, openBrowserConnection, retryTransient, splitBatches, type Ticket } from "@/lib/terminal/inbox-upload"
 import { ApiError } from "@/lib/api"
 import { FilePasteError } from "@/lib/terminal/file-paste"
 
@@ -137,6 +137,41 @@ test("a close that heals on its own is retried after each delay; anything else e
   let exhausted = 0
   await expect(retryTransient(async () => (exhausted++, Promise.reject(new ApiError(409, "machine_edge_unavailable", "down"))), options)).rejects.toBeInstanceOf(ApiError)
   expect(exhausted).toBe(4)
+})
+
+test("a lasting connection is opened again when it ends, until it is stopped", async () => {
+  const { browser, calls, emit } = fakeBrowser()
+  let tickets = 0
+  let waits = 0
+  const opening = lastingConnection(
+    browser,
+    {
+      session,
+      fetchTicket: async () => {
+        if (++tickets === 2) throw new TypeError("Failed to fetch") // the network is still away
+        return ticket()
+      },
+      ready: (event) => event.type === "attached",
+    },
+    async () => void waits++,
+  )
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5))
+  await settle()
+  emit({ type: "attached" })
+  const connection = await opening
+  expect(connection?.current()).toBe("connection_1")
+  emit({ type: "state", state: "transport-error" })
+  expect(connection?.current()).toBe("")
+  await settle()
+  expect([tickets, waits]).toEqual([3, 1])
+  emit({ type: "attached" })
+  await settle()
+  expect(connection?.current()).toBe("connection_1")
+  const left = calls.left.length
+  connection?.stop()
+  emit({ type: "state", state: "closed" })
+  await settle()
+  expect([tickets, calls.left.length]).toEqual([3, left + 1])
 })
 
 test("25 files go in batches of 10, in order, none lost or repeated", () => {

@@ -363,3 +363,163 @@ func TestSmallFileRecordsAreSlowedPastTheAllowance(t *testing.T) {
 		t.Fatalf("%d bytes of small file records counted in %v, want all counted and slowed to 32 KiB/s (about 4 s)", counted, elapsed)
 	}
 }
+
+// Files are not under the terminal cap in either direction; typing and output of the same terminal stay under it, and a file neither
+// uses the cap up nor delays a keystroke.
+func TestFilesAreNotUnderTheTerminalCap(t *testing.T) {
+	throttles := newThrottles()
+	const host = "machine.runtime.example.test"
+	throttles.Set([]connectorprotocol.IngressThrottle{{Hostname: host, Workspace: "personal:one", BytesPerSecond: 64 << 10, Terminal: true}})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var workers sync.WaitGroup
+	counted := 0
+	in, done := terminalPacing{throttles: throttles, host: host, fileHost: "files:" + host, fileBytes: func(n int) { counted += n }}.start(ctx, &workers, func(err error) { t.Errorf("pacing failed: %v", err) }, func([]byte) error { return nil })
+	started := time.Now()
+	for range 640 { // 10 MiB: 160 s at the cap
+		in <- terminalFrame{payload: make([]byte, 16<<10), file: true}
+	}
+	in <- terminalFrame{payload: []byte("k")}
+	in <- terminalFrame{payload: make([]byte, 16<<10)} // output within the cap's burst: the file took none of it
+	close(in)
+	<-done
+	workers.Wait()
+	if elapsed := time.Since(started); elapsed > 2*time.Second || counted != 10<<20 {
+		t.Fatalf("10 MiB of file records took %v with %d bytes counted", elapsed, counted)
+	}
+}
+
+// One browser's file does not hold up another's terminal: each bridge waits for its own machine alone, and what it holds is bounded.
+func TestAFileToASlowMachineHoldsUpNobodyAndIsBounded(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	var workers sync.WaitGroup
+	defer func() { cancel(); workers.Wait() }()
+	stuck := make(chan struct{})
+	files, _ := terminalPacing{fileBytes: func(int) {}}.start(ctx, &workers, func(error) {}, func([]byte) error {
+		select {
+		case <-stuck:
+		case <-ctx.Done():
+		}
+		return ctx.Err()
+	})
+	taken := 0
+	for full := false; !full; {
+		select {
+		case files <- terminalFrame{payload: make([]byte, 16<<10), file: true}:
+			taken++
+		case <-time.After(200 * time.Millisecond):
+			full = true
+		}
+		if taken > 32 {
+			t.Fatal("a machine that takes nothing leaves the edge reading its browser's file on")
+		}
+	}
+	typed := make(chan struct{}, 1)
+	keys, _ := terminalPacing{}.start(ctx, &workers, func(error) {}, func([]byte) error { typed <- struct{}{}; return nil })
+	keys <- terminalFrame{payload: []byte("k")}
+	select {
+	case <-typed:
+	case <-time.After(time.Second):
+		t.Fatal("another browser's key waited behind the file")
+	}
+}
+
+// A changed browser that hides small frames behind its bulk is still slowed: past the allowance for file records, and under the
+// terminal cap for frames it did not mark, also when a frame of the other bucket is what waits in front of them.
+func TestSmallFramesBehindBulkDoNotEscapeTheirBucket(t *testing.T) {
+	const host = "machine.runtime.example.test"
+	bulk := func(file bool) []terminalFrame {
+		return []terminalFrame{{payload: make([]byte, 64<<10), file: file}, {payload: make([]byte, 64<<10), file: file}, {payload: []byte("x")}}
+	}
+	for name, tc := range map[string]struct {
+		files, terminal int64 // bytes per second
+		frames          []terminalFrame
+	}{
+		"file records":                       {1 << 20, 100 << 20, bulk(true)},
+		"file records behind terminal bulk":  {1 << 20, 100 << 10, append([]terminalFrame{{payload: make([]byte, terminalInteractiveBytes+1)}}, bulk(true)...)},
+		"terminal bulk behind a file record": {100 << 10, 1 << 20, append([]terminalFrame{{payload: make([]byte, 100), file: true}}, bulk(false)...)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			throttles := newThrottles()
+			throttles.Set([]connectorprotocol.IngressThrottle{
+				{Hostname: host, Workspace: "personal:one", BytesPerSecond: tc.terminal, Terminal: true},
+				{Hostname: "files:" + host, Workspace: "personal:one", BytesPerSecond: tc.files},
+			})
+			ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+			defer cancel()
+			var workers sync.WaitGroup
+			in, done := terminalPacing{throttles: throttles, host: host, fileHost: "files:" + host}.start(ctx, &workers, func(err error) { t.Errorf("pacing failed: %v", err) }, func([]byte) error { return nil })
+			started := time.Now()
+			for range 13 << 20 / (128 << 10) {
+				for _, frame := range tc.frames {
+					in <- frame
+				}
+			}
+			close(in)
+			<-done
+			workers.Wait()
+			if elapsed := time.Since(started); elapsed < 2*time.Second { // 13 s of bytes, 10 s of them released
+				t.Fatalf("13 MiB passed in %v at 1 MiB/s", elapsed)
+			}
+		})
+	}
+}
+
+// While a frame waits for a deep debt, small frames behind it are not read without end, and tiny ones count for what they hold.
+func TestSmallFramesBehindADeepDebtAreNotReadAheadWithoutEnd(t *testing.T) {
+	const host = "machine.runtime.example.test"
+	for name, frame := range map[string]terminalFrame{
+		"interactive":       {payload: make([]byte, terminalInteractiveBytes)},
+		"tiny file records": {payload: []byte("x"), file: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			throttles := newThrottles()
+			throttles.Set([]connectorprotocol.IngressThrottle{{Hostname: "files:" + host, Workspace: "personal:one", BytesPerSecond: 64 << 10}})
+			throttles.Reserve("files:"+host, 2<<20) // 32 s of debt
+			ctx, cancel := context.WithCancel(context.Background())
+			var workers sync.WaitGroup
+			in, _ := terminalPacing{throttles: throttles, host: host, fileHost: "files:" + host}.start(ctx, &workers, func(error) {}, func([]byte) error { return nil })
+			in <- terminalFrame{payload: make([]byte, 64<<10), file: true}
+			taken := 0
+			for stopped := false; !stopped && taken <= terminalReadAheadBytes/512; {
+				select {
+				case in <- frame:
+					taken++
+				case <-time.After(300 * time.Millisecond):
+					stopped = true
+				}
+			}
+			cancel()
+			workers.Wait()
+			if taken > terminalReadAheadBytes/512 {
+				t.Fatalf("%d small frames read ahead while the bulk waits", taken)
+			}
+		})
+	}
+}
+
+// Bulk read ahead stays within the bound over many waits, not only within one.
+func TestReadAheadDoesNotGrowFromWaitToWait(t *testing.T) {
+	throttles := newThrottles()
+	const host = "machine.runtime.example.test"
+	throttles.Set([]connectorprotocol.IngressThrottle{{Hostname: "files:" + host, Workspace: "personal:one", BytesPerSecond: 1 << 20}})
+	ctx, cancel := context.WithCancel(context.Background())
+	var workers sync.WaitGroup
+	var sent atomic.Int64
+	in, _ := terminalPacing{throttles: throttles, host: host, fileHost: "files:" + host}.start(ctx, &workers, func(error) {}, func(frame []byte) error {
+		sent.Add(int64(len(frame)))
+		return nil
+	})
+	most := int64(0)
+	for taken := int64(0); taken < 2<<20; { // about 2 s
+		in <- terminalFrame{payload: make([]byte, 32<<10), file: true}
+		taken += 32 << 10
+		most = max(most, taken-sent.Load())
+	}
+	cancel()
+	workers.Wait()
+	if most > terminalReadAheadBytes+64<<10 {
+		t.Fatalf("%d bytes held", most)
+	}
+}

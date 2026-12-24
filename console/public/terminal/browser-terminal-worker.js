@@ -34,6 +34,18 @@ async function start() {
 const ready = start()
 void ready.catch((error) => fatal(`start failed: ${error}`))
 
+/** A file the page is still receiving, read the way Go reads a File: one slice at a time. */
+const portFile = ({ size, port }) => ({
+  size,
+  slice: (from) => ({
+    arrayBuffer: () =>
+      new Promise((resolve) => {
+        port.onmessage = ({ data }) => resolve(data)
+        port.postMessage(from)
+      }),
+  }),
+})
+
 function leave(id, callbackID) {
   const key = callbackID ?? connections.get(id)
   if (key !== undefined) {
@@ -89,7 +101,8 @@ self.onmessage = async ({ data }) => {
         flow.close()
         flows.delete(callbackID)
       }
-    } else if (["createIdentity", "inspectRoot", "discardIdentity", "sendInput", "resize", "activity", "probe", "ack", "cursor", "hashFile", "fileRequest", "inspectorRequest", "recordingControl", "recordingRead", "history", "machineRequest", "machineRead"].includes(data.method)) {
+    } else if (["createIdentity", "inspectRoot", "discardIdentity", "sendInput", "resize", "activity", "probe", "ack", "cursor", "hashFile", "fileRequest", "uploadFile", "inspectorRequest", "recordingControl", "recordingRead", "history", "machineRequest", "machineRead"].includes(data.method)) {
+      if (data.method === "uploadFile" && !(data.args[2] instanceof Blob)) data.args[2] = portFile(data.args[2])
       value = await api[data.method](...data.args)
     } else throw new Error("invalid method")
     // A file range moves to the page instead of being copied.

@@ -1,0 +1,133 @@
+package server
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
+	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
+)
+
+const (
+	// maxInboxSends bounds the remembered sends (a page that asks late learns how one ended); maxRunningInboxSends those that run at once (the others wait).
+	maxInboxSends        = 256
+	maxRunningInboxSends = 4
+)
+
+// InboxSendFailed is a send that did not arrive, with pb send's own error code.
+type InboxSendFailed struct{ Code string }
+
+func (e InboxSendFailed) Error() string { return "inbox send failed: " + e.Code }
+
+// ErrInboxSendNotSignedIn means that the machine is not signed in as the asker, and nothing was sent.
+var ErrInboxSendNotSignedIn = errors.New("this machine is not signed in as the asker")
+
+// inboxSends are the Inbox files this machine sends on to other machines because a browser asked it to. They belong to
+// the machine, not to the browser's connection, so they go on when the page closes.
+type inboxSends struct {
+	mu      sync.Mutex
+	sends   map[string]*inboxSend
+	running chan struct{}
+}
+
+type inboxSend struct {
+	user, file, machine string
+	ended               time.Time
+	state               machinechannel.InboxSend
+}
+
+// sendInboxFile starts the send request.SendID names, or says how far it is when it was started before: the browser
+// asks with the same request and Poll until it ends. One send belongs to one person, file and destination.
+func (d *Dispatcher) sendInboxFile(authorization Authorization, root string, request machinechannel.Request) operation.Outcome {
+	if d.config.SendInboxFile == nil || authorization.UserID == "" {
+		return failure("capability_disabled")
+	}
+	if len(request.SendID) < 16 || len(request.SendID) > 64 || request.MachineID == "" || len(request.MachineID) > 128 {
+		return failure("invalid_request")
+	}
+	s := &d.inboxSends
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if known := s.sends[request.SendID]; known != nil {
+		if known.user != authorization.UserID || known.file != request.FileID || known.machine != request.MachineID {
+			return failure("not_found_or_forbidden")
+		}
+		return result(known.state)
+	}
+	if request.Poll {
+		return failure("not_found_or_forbidden") // forgotten by a restart: starting it again could send it twice
+	}
+	file, err := inbox.Find(root, request.FileID)
+	if err != nil {
+		return inboxFailure("send", err)
+	}
+	if len(s.sends) >= maxInboxSends {
+		oldest := ""
+		for id, send := range s.sends {
+			if !send.ended.IsZero() && (oldest == "" || send.ended.Before(s.sends[oldest].ended)) {
+				oldest = id
+			}
+		}
+		if oldest == "" {
+			return failure("resource_limit")
+		}
+		delete(s.sends, oldest)
+	}
+	if s.sends == nil {
+		s.sends, s.running = map[string]*inboxSend{}, make(chan struct{}, maxRunningInboxSends)
+	}
+	send := &inboxSend{user: authorization.UserID, file: request.FileID, machine: request.MachineID, state: machinechannel.InboxSend{State: machinechannel.InboxSendStarting, Size: file.Size}}
+	s.sends[request.SendID] = send
+	go func() {
+		defer safego.Report()
+		s.running <- struct{}{}
+		defer func() { <-s.running }()
+		err := d.config.SendInboxFile(context.Background(), send.user, send.machine, filepath.Join(root, file.Name), func(sent int64) {
+			s.mu.Lock()
+			send.state.State, send.state.Sent = machinechannel.InboxSendSending, min(max(send.state.Sent, sent), send.state.Size)
+			s.mu.Unlock()
+		})
+		var content machinechannel.InboxSend
+		if errors.Is(err, ErrInboxSendNotSignedIn) {
+			content, err = inboxContent(root, send.file)
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		send.ended = time.Now()
+		if content.State != "" {
+			send.state = content
+			return
+		}
+		if err == nil {
+			send.state.State, send.state.Sent = machinechannel.InboxSendSent, send.state.Size
+			return
+		}
+		send.state.State, send.state.Error = machinechannel.InboxSendFailed, "operation_failed"
+		if failed, ok := err.(InboxSendFailed); ok && failed.Code != "" {
+			send.state.Error = failed.Code
+		}
+	}()
+	return result(send.state)
+}
+
+// inboxContent names the file's content for a browser that carries it instead.
+func inboxContent(root, id string) (machinechannel.InboxSend, error) {
+	handle, file, err := inbox.Open(root, id)
+	if err != nil {
+		return machinechannel.InboxSend{}, err
+	}
+	defer handle.Close()
+	digest := sha256.New()
+	if n, err := io.Copy(digest, handle); err != nil || n != file.Size {
+		return machinechannel.InboxSend{}, errors.Join(errInboxFileChanged, err)
+	}
+	return machinechannel.InboxSend{State: machinechannel.InboxSendNotSignedIn, Size: file.Size, Etag: inboxEtag(file), SHA256: hex.EncodeToString(digest.Sum(nil))}, nil
+}
