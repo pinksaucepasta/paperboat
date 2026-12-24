@@ -10,6 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/strictjson"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/carrierauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 )
 
 // holderNodes are the managed edge nodes a holder answer may name: the same population the peer directory lists
@@ -20,8 +21,9 @@ const holderNodes = `nodes AS MATERIALIZED (
  JOIN operator_regions region ON region.id=m.region_id AND region.enabled
  WHERE n.roles @> ARRAY['edge']::text[] AND n.state IN ('ready','draining'))`
 
-// liveEndpoint is endpoints.liveEndpoint (server/internal/endpoints/endpoints.go): an endpoint that should be served now.
-const liveEndpoint = `e.desired_state='active' AND EXISTS(SELECT 1 FROM tunnels t WHERE t.id=e.tunnel_id AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()))`
+// liveEndpoint is an endpoint that should be served now: endpoints.liveEndpoint, without a temporary tunnel whose lease ended
+// or ran out and which is not deleted yet.
+const liveEndpoint = `e.desired_state='active' AND EXISTS(SELECT 1 FROM tunnels t WHERE t.id=e.tunnel_id AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()) AND ` + endpoints.UnlapsedTunnel + `)`
 
 // heldKeys are (holder key, node id) pairs over the managed edge nodes, from the rows Service.Pull (the runtime route of each
 // carrier: its hostname) and the edge route snapshot (the tunnel routes riding on carriers) read for one node, here for
