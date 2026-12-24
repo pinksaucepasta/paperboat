@@ -10,7 +10,7 @@ import NightEnd from "../../components/NightEnd.astro"
 import Icon from "../../components/Icon.astro"
 import { featureGroups, features, useCases, type Feature } from "../../features"
 import { breadcrumbSchema } from "../../schema"
-import { localDomain, tunnelDomain } from "../../site"
+import { localDomain, sshDomain, tunnelDomain } from "../../site"
 
 const groups = {
   "Work on your machines": {
@@ -161,8 +161,8 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
                       )}
                       {slug === "self-hosting" && (
                         <div class="art mini">
-                          <div class="row d-mono"><span>your region</span><em class="good">online</em></div>
-                          <div class="row d-mono"><span>counted on your plan</span><em>0 GB</em></div>
+                          <div class="row d-mono"><span>your server</span><em class="good">online</em></div>
+                          <div class="row d-mono"><span>plan limits</span><em>none</em></div>
                         </div>
                       )}
                       {slug === "recipes" && (
@@ -219,7 +219,7 @@ const fleet = Array.from({ length: 32 }, (_, i) => [5, 17, 26].includes(i))
                       )}
                       {slug === "ssh" && (
                         <div class="art mini">
-                          <div class="row d-mono"><span>ssh studio</span><em class="good">signed in</em></div>
+                          <div class="row d-mono"><span>ssh studio.{sshDomain}</span><em class="good">signed in</em></div>
                           <div class="row d-mono"><span>certificate</span><em>12 hours</em></div>
                         </div>
                       )}

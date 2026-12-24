@@ -2,7 +2,7 @@
 import Feature from "../../layouts/Feature.astro"
 import Row from "../../components/Row.astro"
 import Term from "../../components/Term.astro"
-import { apiBaseUrl, selfhostInstallUrl } from "../../site"
+import { selfhostInstallUrl } from "../../site"
 
 const faq = [
   {
@@ -31,14 +31,14 @@ const faq = [
   },
   {
     q: "Can I only run a region and keep using your service?",
-    a: "Yes. Add a server in the console and your tunnels and relayed traffic go through it, on every plan.",
+    a: "Yes. Add a node in the console and your tunnels and relayed traffic go through it, on every plan.",
   },
 ]
 
 const uses = [
   { title: "Your data stays home", text: "Accounts, logs and settings live on your machine, and so do the recordings you keep there." },
   { title: "A closed company network", text: "Run it on a private address, reachable from inside only." },
-  { title: "A homelab", text: "One machine runs everything, and you can move parts to others later." },
+  { title: "A homelab", text: "One machine runs everything, and you can add more machines later." },
   { title: "Sign in your way", text: "A password and a second factor, or any OpenID Connect provider." },
 ]
 
@@ -47,7 +47,7 @@ const commands: [string, string][] = [
   ["pbh doctor", "Check it when something looks wrong"],
   ["pbh apply", "Apply your changes to the settings file"],
   ["pbh update", "Update every machine"],
-  ["pbh admin link", "Make a new one-time link for the first admin"],
+  ["pbh admin link", "A new one-time link when you are locked out"],
 ]
 ---
 
@@ -66,7 +66,7 @@ const commands: [string, string][] = [
 
   <div slot="visual" class="stage">
     <div class="solo">
-      <Term title="your server" lines={["$ curl -fsSL \\", `    ${selfhostInstallUrl} | sh`, "What do you want to do?", "> Set up my own Paperboat", "  Add this machine to my Paperboat", "  Restore from a backup"]} />
+      <Term title="your server" lines={["$ curl -fsSL \\", `    ${selfhostInstallUrl} | sh`, "What do you want to do?", "> Set up my own Paperboat", "  Add this machine to a Paperboat I already run", "  Restore my Paperboat from a backup"]} />
     </div>
   </div>
 
@@ -88,16 +88,16 @@ const commands: [string, string][] = [
   </Row>
 
   <Row id="need-title" title="What you need" flip points={["A Linux machine", "A domain, and its DNS account", "An e-mail address for the first admin"]}>
-    <p>Setup makes the DNS records and certificates itself. At the end it prints a one-time link to create the first admin.</p>
+    <p>Setup makes the DNS records and certificates itself. At the end it prints a one-time link to create the first admin, and a recovery key for your backups.</p>
     <Fragment slot="stage">
       <div class="solo">
-        <Term title="your server" lines={["This is what you get", "  Domain    boat.example.com", "  Admin     you@example.com", "> Set it up", "  Change a line"]} />
+        <Term title="your server" lines={["This is what you get", "> Set it up", "  Save the file and stop", "  Domain        boat.example.com", "  First admin   you@example.com"]} />
       </div>
     </Fragment>
   </Row>
 
   <Row id="run-title" title="Look after it" points={["Settings in one file", "One press updates every machine", "Database backups you can restore with the same line"]}>
-    <p>Settings live in <code>/etc/paperboat/paperboat.env</code>. Audit events are kept for a year and network logs for 90 days. The Android app works with your server.</p>
+    <p>Settings live in <code>/etc/paperboat/paperboat.env</code>. Audit events are kept for a year and network logs for 90 days, and you can change both. The Android app can sign in to your server.</p>
     <Fragment slot="stage">
       <div class="solo">
         <Term title="your server" lines={["$ pbh apply", "$ pbh update"]} />
@@ -107,166 +107,11 @@ const commands: [string, string][] = [
 </Feature>
 
 <style>
-  .hv {
-    display: grid;
-    gap: 20px;
-    align-items: center;
-    padding: 28px;
-    min-height: 0;
-  }
-
-  @media (min-width: 860px) {
-    .hv {
-      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    }
-  }
-
-  .map {
-    position: relative;
-    height: 240px;
-  }
-
-  .lines {
-    position: absolute;
-    inset: 10px 0;
-    width: 100%;
-    height: calc(100% - 20px);
-    z-index: 0;
-  }
-
-  .lines path {
-    fill: none;
-    stroke: #b9bcc4;
-    stroke-width: 1;
-    stroke-dasharray: 4 4;
-    vector-effect: non-scaling-stroke;
-  }
-
-  .m {
-    position: absolute;
-    z-index: 1;
-    display: flex;
-    gap: 10px;
-    align-items: center;
-    padding: 10px 12px;
-    font-size: var(--text-small);
-  }
-
-  .m div {
-    display: grid;
-  }
-
-  .m em {
-    font-style: normal;
-    font-size: var(--text-tiny);
-    color: #8a8d94;
-  }
-
-  .m-a {
-    left: 0;
-    top: 0;
-  }
-
-  .m-b {
-    left: 0;
-    bottom: 0;
-  }
-
-  .m-own {
-    left: 50%;
-    top: 50%;
-    transform: translate(-50%, -50%);
-  }
-
-  .m-out {
-    right: 0;
-    top: 18px;
-  }
-
-  .ic {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 28px;
-    height: 28px;
-    border-radius: 8px;
-  }
-
-  .mach,
-  .hosted,
-  .visit {
-    background: var(--surface);
-    color: #8a8d94;
-  }
-
-  .own {
-    background: #e7edff;
-    color: var(--cobalt);
-  }
-
-  .card,
   .small {
     font-size: var(--text-small);
   }
 
   .zero {
     color: #127a45 !important;
-  }
-
-  .relays li {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 12px 16px;
-    border-top: 0.5px solid var(--rule);
-    font-size: var(--text-small);
-  }
-
-  .relays li:first-child {
-    border: 0;
-  }
-
-  .relays div {
-    flex: 1;
-    display: grid;
-  }
-
-  .relays em {
-    font-style: normal;
-    font-size: var(--text-tiny);
-    color: #8a8d94;
-  }
-
-  .relays code {
-    font-size: var(--text-tiny);
-    color: var(--fog);
-  }
-
-  .page {
-    display: grid;
-    gap: 10px;
-    padding: 22px;
-  }
-
-  .page span {
-    height: 9px;
-    border-radius: 4px;
-    background: #e8e8e6;
-  }
-
-  .page span:first-child {
-    width: 60%;
-    height: 16px;
-    background: #2a2a2a;
-  }
-
-  .page .short {
-    width: 50%;
-  }
-
-  @media (max-width: 620px) {
-    .map {
-      height: 260px;
-    }
   }
 </style>
