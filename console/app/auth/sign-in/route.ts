@@ -70,11 +70,20 @@ function refused(response: Response): Response {
   return failed(reference)
 }
 
+/** The path a pb-return cookie holds; a broken one says nothing, and is cleared like any other. */
+function returnPathOfCookie(stored: string | undefined) {
+  try {
+    return stored ? safeReturnPath(decodeURIComponent(stored)) : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** On to the console's own sign-in page. A sign-out that asked to come back somewhere left the pb-return cookie. */
 function ownSignIn(request: Request, returnTo: string | undefined): Response {
   const stored = readCookie(request.headers.get("cookie"), "pb-return")
   const url = new URL("/login", consoleOrigin())
-  const back = returnTo ?? (stored ? safeReturnPath(decodeURIComponent(stored)) : undefined)
+  const back = returnTo ?? returnPathOfCookie(stored)
   if (back) url.searchParams.set("return_to", back)
   if (new URL(request.url).searchParams.get("reauth") === "1") url.searchParams.set("reauth", "1")
   const response = new Response(null, { status: 302, headers: { location: url.toString(), "cache-control": "no-store" } })
