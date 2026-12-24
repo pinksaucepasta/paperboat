@@ -57,7 +57,7 @@ VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('ro
 	}
 	state := func() (endpoint bool, routes []string, assignments int) {
 		t.Helper()
-		if err := f.database.SQL().QueryRowContext(f.ctx, `SELECT EXISTS(SELECT 1 FROM endpoints WHERE tunnel_id=$1 AND kind='tunnel' AND agent_machine_id=$2)`, tunnel, f.machine).Scan(&endpoint); err != nil {
+		if err := f.database.SQL().QueryRowContext(f.ctx, `SELECT EXISTS(SELECT 1 FROM endpoints WHERE tunnel_id=$1 AND agent_machine_id=$2 AND desired_state='active')`, tunnel, f.machine).Scan(&endpoint); err != nil {
 			t.Fatal(err)
 		}
 		rows, err := f.database.SQL().QueryContext(f.ctx, `SELECT id||'@'||revision FROM endpoint_routes WHERE endpoint_id=$1 ORDER BY id`, tunnel)
@@ -634,7 +634,7 @@ VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'conn
 		t.Fatal("new domain whose first attempt failed is due with one of two edges serving")
 	}
 	f.exec(t, `UPDATE tunnel_domains SET certificate_state='issuing',certificate_retry_at=NULL WHERE id=$1`, domain)
-	f.exec(t, `UPDATE endpoint_edge_assignments SET observed_ready=true,observed_at=now() WHERE edge_node_id=$1`, f.backupNode)
+	f.exec(t, `UPDATE endpoint_edge_assignments SET observed_ready=true,observed_at=now() WHERE edge_node_id=$1 AND desired='active'`, f.backupNode)
 	// A passthrough domain (no certificate) is added once every live edge serves the route and has fetched a route
 	// snapshot begun after the binding was written; it completed at insert before (`domain add --wait` ended at once).
 	passthrough, passthroughOperation := "dom_pass_"+f.prefix, "op_pass_"+f.prefix
@@ -666,7 +666,7 @@ VALUES ($1,$2,$3,decode(repeat('44',32),'hex'),'domain.create','domain_binding',
 	if state := passthroughState(); state != "running" {
 		t.Fatalf("passthrough domain.create with one of two edges serving = %s, want running", state)
 	}
-	f.exec(t, `UPDATE endpoint_edge_assignments SET observed_ready=true,observed_at=now() WHERE edge_node_id=$1`, f.backupNode)
+	f.exec(t, `UPDATE endpoint_edge_assignments SET observed_ready=true,observed_at=now() WHERE edge_node_id=$1 AND desired='active'`, f.backupNode)
 	if state := passthroughState(); state != "succeeded" {
 		t.Fatalf("passthrough domain.create with both edges serving it = %s, want succeeded", state)
 	}
@@ -685,7 +685,7 @@ VALUES ($1,$2,$3,decode(repeat('42',32),'hex'),'route.create','route',$4,'connec
 	if operation, err := routeStore.GetOperation(f.ctx, f.account, routeOperation); err != nil || operation.State != "running" {
 		t.Fatalf("engine route operation with one of two edges ready = %+v, %v; want running", operation, err)
 	}
-	f.exec(t, `UPDATE endpoint_edge_assignments SET observed_ready=true,observed_at=now() WHERE edge_node_id=$1`, f.backupNode)
+	f.exec(t, `UPDATE endpoint_edge_assignments SET observed_ready=true,observed_at=now() WHERE edge_node_id=$1 AND desired='active'`, f.backupNode)
 	if operation, err := routeStore.GetOperation(f.ctx, f.account, routeOperation); err != nil || operation.State != "succeeded" {
 		t.Fatalf("engine route operation = %+v, %v; want succeeded once its engine edges serve it", operation, err)
 	}
@@ -708,7 +708,7 @@ VALUES ($1,$2,$3,decode(repeat('45',32),'hex'),'tunnel.create','tunnel',$4,'conn
 		t.Fatalf("tunnel.create with a second edge that never connected = %+v, %v; want succeeded", operation, err)
 	}
 	f.exec(t, `UPDATE runtime_carrier_attachments SET ready=true,ever_ready=true WHERE edge_node_id=$1`, f.backupNode)
-	f.exec(t, `UPDATE endpoint_edge_assignments SET observed_ready=true,observed_at=now() WHERE edge_node_id=$1`, f.backupNode)
+	f.exec(t, `UPDATE endpoint_edge_assignments SET observed_ready=true,observed_at=now() WHERE edge_node_id=$1 AND desired='active'`, f.backupNode)
 	// Deleting a route that never became ready waits for the other routes to read ready: they are unchanged, so no edge
 	// reports them, and the summary the deleted route held back is projected by the question too.
 	gone, deleteOperation := "route_gone_"+f.prefix, "op_delete_"+f.prefix
@@ -959,7 +959,7 @@ VALUES ($1,$2,$3,decode(repeat('46',32),'hex'),'route.delete','route',$4,'connec
 	blockedMove := "blocked-" + endpointID[:8]
 	patch(blockedMove)
 	f.exec(t, `UPDATE tunnel_address_holds SET until=now()-interval '1 second' WHERE hostname=$1`, blockedMove+".tunnels.example.test")
-	if _, err := f.database.SQL().ExecContext(f.ctx, `SELECT paperboat.claim_managed_hostname($1,'temporary tunnel','pre_moving')`, blockedMove+".tunnels.example.test"); err == nil {
+	if _, err := f.database.SQL().ExecContext(f.ctx, `SELECT paperboat.claim_managed_hostname($1,'tunnel','tun_moving')`, blockedMove+".tunnels.example.test"); err == nil {
 		t.Fatal("a new resource claimed a name the edges may still serve for the move")
 	}
 	var reserved string

@@ -20,6 +20,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/database"
+	"github.com/pinksaucepasta/paperboat/helper/internal/report"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
@@ -58,7 +59,9 @@ func doctor(ctx context.Context, args []string, out io.Writer) error {
 	}
 	server, node, db := containers.ServerInstalled(*dir), nodeInstalled(*dir), databaseIsOurs()
 	pages := containers.PagesInstalled(*dir)
-	if !server && !node && !db && !pages {
+	m, _ := containers.LoadMachine(*dir) // none before this machine joined
+	watcher := slices.Contains(m.Parts, installation.Watcher)
+	if !server && !node && !db && !pages && !watcher {
 		return commandError("nothing of Paperboat is installed in " + *dir + "; run pbh to set this machine up, or paste the install line from the console")
 	}
 	found, err := componentContainers(*dir, "")
@@ -66,6 +69,10 @@ func doctor(ctx context.Context, args []string, out io.Writer) error {
 		return err // a node alone with both turned off has no part to check
 	}
 	problems := checkParts(ctx, *dir, found, execCommander, database.Running, out)
+	if watcher && report.CannotTell(*dir) {
+		problems++
+		fmt.Fprintln(out, "FIX  "+report.NoMail)
+	}
 	broken := func() error {
 		if problems == 0 {
 			return nil

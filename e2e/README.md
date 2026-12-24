@@ -469,7 +469,7 @@ within 6 minutes, and `pb uninstall` must remove it from `/etc/environment`, `/e
 
 G-35 also checks the recipe machine list (L7): before the pairing `GET /v1/machines?source=recipe` is empty and the console's machine list shows no
 "From recipes" tab (`console_machine_tabs.mjs`; a search shows it with count 0); after it `source=recipe` lists the machine once with `recipe` = the
-recipe's name, `source=direct` does not, `source=bogus` is 400, and the console lists it under the tab (`?tab=recipes`, `data-machine-tab`, `data-count`)
+recipe's name, `source=direct` does not, `source=bogus` is 400, and the console lists it under the tab (`?tab=recipes`, `data-tab`, `data-count`)
 and not under the default "Machines" tab. `console_machines.mjs` takes `recipe: true` to look for a row under that tab.
 
 On Linux, G-35 also covers the account's own (non-recipe) ENV vault on the creator, a normally paired machine: `pb env set` (personal layer), `pb env hook --install`,

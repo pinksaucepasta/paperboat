@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net"
 	"os"
 	"os/exec"
 	"slices"
@@ -93,11 +92,9 @@ func applyMachine(ctx context.Context, in machineInstall, out io.Writer) error {
 func applyPages(ctx context.Context, in machineInstall, m containers.Machine, ready bool, out io.Writer) error {
 	if !containers.PagesInstalled(in.dir) && !in.pages.BehindEdge {
 		for _, port := range []string{":80", ":443"} {
-			listener, err := net.Listen("tcp", port)
-			if err != nil {
-				return commandError("port " + port[1:] + " is in use on this machine; the HTTPS proxy needs it, stop what holds it (ss -ltnp) and run pbh apply")
+			if err := portFree(port); err != nil {
+				return err
 			}
-			listener.Close()
 		}
 	}
 	if err := containers.SavePages(in.dir, *in.pages, in.controlCA); err != nil {

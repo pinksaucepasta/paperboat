@@ -77,7 +77,7 @@ line() { # what the admin panel's line does on the machine
 step "a page that never gets ready leaves the name where it is"
 there systemd-run --quiet --unit=taken socat TCP-LISTEN:443,fork,reuseaddr /dev/null
 if line >"$work/line" 2>&1; then fail "it went on without port 443: $(cat "$work/line")"; fi
-grep -q "port 443 is in use" "$work/line" || fail "it does not name the port: $(cat "$work/line")"
+grep -q "port 443 is taken by socat" "$work/line" || fail "it does not name the port: $(cat "$work/line")"
 [ "$(named)" = "$(hostname)" ] || fail "the console's name is with '$(named)'"
 there systemctl stop taken
 

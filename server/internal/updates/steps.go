@@ -18,6 +18,7 @@ type run struct {
 	shortStop, stopAfterServer bool
 	onlyRegion                 string
 	hold                       time.Duration
+	trafficSteps               int // of the server, each as long as the hold
 	started                    time.Time
 	finished                   *time.Time
 	steps                      []step
@@ -48,9 +49,9 @@ const stepColumns = `position,part,region,region_name,name,machine_id,node_id,ta
 func (s *Service) run(ctx context.Context, from querier, id string) (run, error) {
 	r := run{}
 	var hold int
-	err := from.QueryRow(ctx, `SELECT run_id,version,state,started_by,short_stop,stop_after_server,only_region,hold_seconds,started_at,finished_at
+	err := from.QueryRow(ctx, `SELECT run_id,version,state,started_by,short_stop,stop_after_server,only_region,hold_seconds,traffic_steps,started_at,finished_at
  FROM paperboat.installation_updates WHERE $1='' OR run_id=$1 ORDER BY started_at DESC,run_id LIMIT 1`, id).
-		Scan(&r.id, &r.version, &r.state, &r.by, &r.shortStop, &r.stopAfterServer, &r.onlyRegion, &hold, &r.started, &r.finished)
+		Scan(&r.id, &r.version, &r.state, &r.by, &r.shortStop, &r.stopAfterServer, &r.onlyRegion, &hold, &r.trafficSteps, &r.started, &r.finished)
 	if err != nil {
 		return r, err
 	}

@@ -1534,8 +1534,8 @@ printf '%-28s %-5s %7s  %s\n' TEST RESULT TIME DETAIL
 signin_preflight
 
 for d in "${TLIST[@]}"; do check_device "$d"; done
-# windows-lifecycle: service stop/start/restart, crash recovery, keep-awake, exec (windows_lifecycle.py). The
-# destructive reset-pair and uninstall checks run by hand: windows_lifecycle.py ... reset-pair uninstall.
+# windows-lifecycle: service stop/start/restart, uninstall/install and re-pair, crash recovery, keep-awake, exec
+# (windows_lifecycle.py). The destructive reset-pair and uninstall-inventory checks run by hand: windows_lifecycle.py ... reset-pair uninstall.
 if [[ ",$TARGETS," == *,"${WINDOWS_TARGET}",* ]] && ! skipped windows-lifecycle; then
   t0=$(now); out=$(python3 "$HERE/windows_lifecycle.py" --expect-version "$EXPECT_VERSION" --windows-install-json "$WINDOWS_INSTALL_JSON" \
     service crash availability exec 2>&1); status=$?

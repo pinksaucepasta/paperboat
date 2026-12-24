@@ -105,13 +105,16 @@ func (s *Service) Report(ctx context.Context, req *http.Request, body []byte) (i
 	if tag.RowsAffected() == 0 {
 		return answer, ErrStale
 	}
-	if slices.Contains(parts, string(installation.Watcher)) && s.Mail.Enabled() {
-		to, err := s.recipients(ctx)
-		if err != nil {
-			return answer, err
+	if slices.Contains(parts, string(installation.Watcher)) {
+		answer.Watch = &installation.Watch{} // empty says there is no mail server, and the watcher says so
+		if s.Mail.Enabled() {
+			to, err := s.recipients(ctx)
+			if err != nil {
+				return answer, err
+			}
+			answer.Watch = &installation.Watch{To: to, Mail: installation.WatchMail{Host: s.Mail.SMTPHost, Port: s.Mail.SMTPPort, Username: s.Mail.SMTPUsername,
+				Password: s.MailPassword, IdempotencyHeader: s.Mail.SMTPIdempotencyHeader, From: s.Mail.From}}
 		}
-		answer.Watch = &installation.Watch{To: to, Mail: installation.WatchMail{Host: s.Mail.SMTPHost, Port: s.Mail.SMTPPort, Username: s.Mail.SMTPUsername,
-			Password: s.MailPassword, IdempotencyHeader: s.Mail.SMTPIdempotencyHeader, From: s.Mail.From}}
 	}
 	return answer, nil
 }

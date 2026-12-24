@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -395,6 +396,7 @@ func classifyCLIJSONFailure(err error, failure commandFailure) cliJSONError {
 		result.Retryable, result.OutcomeUncertain = false, true
 		result.Recovery = responseLostRecovery
 	}
+	classifyUpdateJSONFailure(err, &result)
 	return result
 }
 
@@ -449,6 +451,24 @@ func safeTunnelCreateRecoveryCommand(tunnelID, recovery string) string {
 		return recovery
 	default:
 		return ""
+	}
+}
+
+// classifyUpdateJSONFailure names the three ways an update ends that a person or script acts on; each left the
+// installed version as it was.
+func classifyUpdateJSONFailure(err error, result *cliJSONError) {
+	var rolledBack updateRolledBack
+	var service *adminapi.Error
+	switch {
+	case errors.As(err, &rolledBack):
+		result.Code, result.Category, result.StateChanged, result.Retryable = "update_rolled_back", "conflict", false, false
+		result.Recovery = "Run `pb update status` to see the failed version's last output."
+	case errors.As(err, &service) && service.Code == adminapi.CodeUpdateBusy:
+		result.Code, result.Category, result.StateChanged, result.Retryable = service.Code, "conflict", false, true
+		result.Recovery = "Wait for the running update or install to finish, then run pb update again."
+	case errors.As(err, &service) && service.Code == adminapi.CodeDiskFull:
+		result.Code, result.Category, result.StateChanged, result.Retryable = service.Code, "local_io", false, true
+		result.Recovery = "Free space on the disk that holds pb, then run pb update again."
 	}
 }
 

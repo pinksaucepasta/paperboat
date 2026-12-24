@@ -145,6 +145,17 @@ def machine_named(machine_id):
     return found.group(1) if found else None
 
 
+def pair(win, args):
+    """pb pair with a fresh token from the Linux peer; returns when the pair returned and the new machine's id."""
+    account = mint_token(args.token_from, args.machine)
+    try:
+        code, receipt = win.json('pair', '--enrollment-token-file', TOKEN_FILE, '--name', args.machine, '--yes', '--account', account, timeout=420)
+        assert code == 0 and receipt.get('ok'), 'pair failed: ' + json.dumps(receipt.get('error', {}))[:200]
+    finally:
+        powershell_on_device(f"Remove-Item -Force '{TOKEN_FILE}' -ErrorAction SilentlyContinue")
+    return time.time(), receipt['data']['machine_id']
+
+
 def check_install_pair(win, args):
     """F1-01/F1-02 (custom build): the build's own `pb install`, then `pb pair`; online and healthy within 30 s."""
     assert args.build, 'install-pair needs --build <pb.exe on the Windows device>'
@@ -154,13 +165,7 @@ def check_install_pair(win, args):
     with open(args.windows_install_json, 'w') as saved:
         json.dump(receipt, saved)
     win.pb = receipt['data']['executable']
-    account = mint_token(args.token_from, args.machine)
-    try:
-        code, receipt = win.json('pair', '--enrollment-token-file', TOKEN_FILE, '--name', args.machine, '--yes', '--account', account, timeout=420)
-        assert code == 0 and receipt.get('ok'), 'pair failed: ' + json.dumps(receipt.get('error', {}))[:200]
-    finally:
-        powershell_on_device(f"Remove-Item -Force '{TOKEN_FILE}' -ErrorAction SilentlyContinue")
-    paired, machine_id = time.time(), receipt['data']['machine_id']
+    paired, machine_id = pair(win, args)
     # Audit C #26: pair returns only once the local daemon serves (the elevated install waits for it), so the first
     # status right after it, with no polling, already says ready.
     status = win.run('status')
@@ -211,7 +216,7 @@ def check_update(win, args):
     code, receipt = win.json('update', '--from', args.build, timeout=600)
     data = receipt.get('data', {})
     assert code == 0 and receipt.get('ok'), 'update failed: ' + json.dumps(receipt.get('error', {}))[:200]
-    assert data.get('changed') is True and data.get('version') == args.expect_version, f"update reported {data.get('previous_version')} -> {data.get('version')}"
+    assert data.get('result') == 'updated' and data.get('to') == args.expect_version, f"update reported {data.get('result')}: {data.get('from')} -> {data.get('to')}"
     check_version(win, args)
     wait_for(lambda: doctor_ok(win.run('doctor', '--json')[1]), 120, 'doctor healthy after the update')
     count = "(Get-Service | Where-Object { $_.Name -like 'Paperboat*' } | Measure-Object).Count"
@@ -249,7 +254,8 @@ def check_update_failures(win, args):
         deadline = time.time() + 180
         while True:
             code, receipt = win.json('update', '--from', args.build, timeout=600)
-            if code == 0:
+            # the kill took only the command: the service may have finished the update it was given
+            if code == 0 or 'not newer' in receipt.get('error', {}).get('message', '') and installed_version(win) == good_version:
                 break
             busy = receipt.get('error', {}).get('code') == 'update_busy'
             assert busy and time.time() < deadline, 'the retried update failed: ' + json.dumps(receipt.get('error', {}))[:200]
@@ -270,28 +276,26 @@ def paperboat_temp_leftovers():
     return out.split()
 
 
-def service_paths():
-    return powershell_on_device("Get-CimInstance Win32_Service | Where-Object { $_.Name -like 'Paperboat*' } | ForEach-Object PathName")[1]
-
-
-def versions_dir():
-    return powershell_on_device("Get-ChildItem 'C:\\Program Files\\Paperboat\\releases\\versions' -Directory | ForEach-Object Name")[1].split()
+def sha256_of(path):
+    return powershell_on_device(f"(Get-FileHash '{path}' -Algorithm SHA256).Hash")[1].strip()
 
 
 def check_update_restart_failure(win, args):
-    """F14-03 failed restart: the new version's services are killed as they start, after the old ones were stopped.
+    """F14-03 failed restart: the new version's host child is killed as it starts, after the old one was stopped.
 
-    The update ends with update_rolled_back and a plain message, the old version runs again (doctor healthy, exec works, every
-    service on the old version's directory, no directory left for the failed one), and a clean retry installs it."""
+    The update ends with update_rolled_back and a plain message, the old version runs again (doctor healthy, exec works,
+    pb.exe is the old file, no staged file left), and a clean retry installs it."""
     assert args.build, 'update-restart-failure needs --build <good pb.exe> on the Windows device'
     original = installed_version(win)
     good_version = installed_version(Windows(args.build))
     assert original != good_version, 'the installed build and --build are the same version'
-    before = set(versions_dir())
-    script = (f"$sha = (Get-FileHash '{args.build}' -Algorithm SHA256).Hash.ToLower(); "
-              "$job = Start-Job -ScriptBlock { param($n) while ($true) { Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and "
-              "$_.ExecutablePath -like \"*custom-$n*\" -and $_.CommandLine -like '*__runtime-*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force "
-              "-ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 200 } } -ArgumentList $sha; "
+    # The kill is aimed only while the installed file is the new build, so the restored version runs untouched.
+    script = (f"$sha = (Get-FileHash '{args.build}' -Algorithm SHA256).Hash; "
+              "$job = Start-Job -ScriptBlock { param($sha, $pb) while ($true) { "
+              "if ((Get-FileHash $pb -ErrorAction SilentlyContinue).Hash -eq $sha) { "
+              "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $pb -and $_.CommandLine -like '*daemon __host*' } | "
+              "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } }; "
+              f"Start-Sleep -Milliseconds 200 }} }} -ArgumentList $sha, '{win.pb}'; "
               f"try {{ & '{win.pb}' update --from '{args.build}' --json 2>&1 | Out-String -Width 4000 }} finally {{ Stop-Job $job; Remove-Job $job -Force }}")
     code, out = powershell_on_device(script, 900)
     receipt = update_json(out)
@@ -301,24 +305,28 @@ def check_update_restart_failure(win, args):
     wait_for(lambda: doctor_ok(win.run('doctor', '--json')[1]), 240, 'doctor healthy after the failed restart')
     check_exec(win, args)
     assert installed_version(win) == original, 'the failed restart changed the installed version'
-    sha = powershell_on_device(f"(Get-FileHash '{args.build}' -Algorithm SHA256).Hash.ToLower()")[1].strip()
-    assert sha not in service_paths().lower(), 'a service still runs the failed version'
-    assert set(versions_dir()) == before, 'the failed version left a directory: ' + ' '.join(set(versions_dir()) - before)
+    assert sha256_of(win.pb) != sha256_of(args.build), 'pb.exe is still the failed version'
+    assert not staged_files(win), 'the failed version left a staged file: ' + ' '.join(staged_files(win))
     code, receipt = win.json('update', '--from', args.build, timeout=900)
     assert code == 0 and receipt.get('ok'), 'the retried update failed: ' + json.dumps(receipt.get('error', {}))[:200]
     wait_for(lambda: doctor_ok(win.run('doctor', '--json')[1]), 240, 'doctor healthy after the retried update')
     assert installed_version(win) == good_version, 'the retried update did not install the build'
 
 
+def staged_files(win):
+    """An update's staged copy beside pb.exe (rootupdate stagePattern)."""
+    return powershell_on_device(f"Get-ChildItem (Split-Path '{win.pb}') -Force -Filter '.pb.new-*' | ForEach-Object Name")[1].split()
+
+
 def check_update_disk_full(win, args):
-    """F14-03 disk full: the system disk has 30 MB (the update cannot be copied to the temporary directory), 140 MB (the
-    elevation executable cannot be copied), 250 MB (the protected helper cannot be staged) and 350 MB (the protected copy
-    of the runtime inside the elevated helper fails) free. Each ends with insufficient_disk_space and
-    a message naming the disk, nothing changed (version, doctor, exec, no temporary copy left), and a retry with space works."""
+    """F14-03 disk full: the system disk has room for half the build (the staged copy does not fit) and for one and a half
+    (the copy kept for a rollback does not). Each ends with insufficient_disk_space and a message naming the disk, nothing
+    changed (version, doctor, exec, no temporary or staged copy left), and a retry with space works."""
     assert args.build, 'update-disk-full needs --build <good pb.exe> on the Windows device'
     original = installed_version(win)
+    size_mb = int(powershell_on_device(f"[math]::Ceiling((Get-Item '{args.build}').Length / 1MB)")[1].strip())
     fill = 'C:\\pb-fill.bin'
-    for free_mb in (30, 140, 250, 350):
+    for free_mb in (size_mb // 2, size_mb + size_mb // 2):
         script = (f"$fill = '{fill}'; $size = (Get-PSDrive C).Free - {free_mb}MB; "
                   f"try {{ fsutil file createnew $fill $size | Out-Null; & '{win.pb}' update --from '{args.build}' --json 2>&1 | Out-String -Width 4000 }} "
                   "finally { Remove-Item $fill -Force -ErrorAction SilentlyContinue }")
@@ -329,7 +337,8 @@ def check_update_disk_full(win, args):
         wait_for(lambda: doctor_ok(win.run('doctor', '--json')[1]), 240, 'doctor healthy after the full disk')
         check_exec(win, args)
         assert installed_version(win) == original, f'{free_mb} MB free changed the installed version'
-        assert not paperboat_temp_leftovers(), f'{free_mb} MB free left temporary copies: ' + ' '.join(paperboat_temp_leftovers())
+        left = paperboat_temp_leftovers() + staged_files(win)
+        assert not left, f'{free_mb} MB free left temporary copies: ' + ' '.join(left)
     code, receipt = win.json('update', '--from', args.build, timeout=900)
     assert code == 0 and receipt.get('ok'), 'the update with space failed: ' + json.dumps(receipt.get('error', {}))[:200]
 
@@ -364,26 +373,48 @@ def check_status(win, args):
     assert code == 0 and 'Daemon: ready' in out, f'status rc={code}: ' + ' '.join(out.split())[:100]
 
 
+def uninstall(pb):
+    """pb uninstall, waited out: Windows ends it in a helper after the command returned."""
+    code, receipt = pb.json('uninstall', '--yes', timeout=600)
+    assert code == 0 and receipt.get('ok'), f'uninstall rc={code}: ' + json.dumps(receipt.get('error', {}))[:200]
+    status = receipt.get('data', {}).get('completion_status_path')
+    if status:
+        done = lambda: re.search(r'"state"\s*:\s*"completed"', powershell_on_device(f"Get-Content -Raw -ErrorAction SilentlyContinue '{status}'")[1])
+        wait_for(done, 360, 'the uninstall helper to finish')
+
+
 def check_service(win, args):
-    """C013-C019: status, stop, start, restart, uninstall, install (each of the last two twice: both are idempotent), then doctor healthy."""
-    def state():
-        return win.run('daemon', 'status')[1].strip().lower()
-    steps = (('stop', 'stopped'), ('start', 'running'), ('restart', 'running'), ('uninstall', 'not-installed'),
-             ('uninstall', 'not-installed'), ('install', 'running'), ('install', 'running'))
+    """C013-C019: status, stop, start, restart; then the service removed with pb uninstall and installed with pb install
+    (each twice: both are idempotent), this computer added again, doctor healthy."""
+    def state(pb):
+        return pb.run('daemon', 'status')[1].strip().lower()
+    for action, expected in (('stop', 'stopped'), ('start', 'running'), ('restart', 'running')):
+        code, out = win.run('daemon', action)
+        assert code == 0, f'service {action} rc={code}: {out.strip()[:120]}'
+        wait_for(lambda: expected in state(win), 60, f'service {action} -> {expected} (now: {state(win)[:60]})')
+    spare = Windows(str(home('pb-reinstall.exe')))  # pb uninstall removes the installed pb.exe
+    code, out = powershell_on_device(f"Copy-Item '{win.pb}' '{spare.pb}' -Force")
+    assert code == 0, 'could not keep a copy of pb.exe: ' + out.strip()[-200:]
     try:
-        for action, expected in steps:
-            code, out = win.run('daemon', action)
-            assert code == 0, f'service {action} rc={code}: {out.strip()[:120]}'
-            wait_for(lambda: expected in state(), 60, f'service {action} -> {expected} (now: {state()[:60]})')
-            if expected == 'not-installed':
-                # Linux reinstalls the user unit from any command; Windows needs administrator rights for that,
-                # so a command that needs the daemon fails and names the command that brings it back.
-                code, out = win.run('doctor')
-                assert code != 0 and 'pb service install' in out, f'doctor without the daemon service rc={code}: {out.strip()[:120]}'
-                assert 'not-installed' in state(), 'doctor recreated the uninstalled daemon service'
-    finally:
-        win.run('service', 'install')  # leave a working daemon even when a step fails
-    check_doctor(win, args)
+        uninstall(spare)
+        uninstall(spare)
+        wait_for(lambda: 'not-installed' in state(spare), 60, f'pb uninstall -> not-installed (now: {state(spare)[:60]})')
+        # a command that needs the daemon fails, names the command that brings it back and does not bring it back itself
+        code, out = spare.run('doctor')
+        assert code != 0 and 'pb install' in out, f'doctor without the daemon service rc={code}: {out.strip()[:120]}'
+        assert 'not-installed' in state(spare), 'doctor recreated the uninstalled daemon service'
+    finally:  # leave a working, paired machine even when a step fails
+        for _ in range(2):
+            code, receipt = spare.json('install', timeout=600)
+            assert code == 0 and receipt.get('ok'), 'install failed: ' + json.dumps(receipt.get('error', {}))[:200]
+        win.pb = receipt['data']['executable']
+        with open(args.windows_install_json, 'w') as saved:
+            json.dump(receipt, saved)
+        _, machine_id = pair(win, args)
+        args.machine = machine_named(machine_id)
+        powershell_on_device(f"Remove-Item -Force '{spare.pb}' -ErrorAction SilentlyContinue")
+    wait_for(lambda: 'running' in state(win), 60, f'pb install -> running (now: {state(win)[:60]})')
+    wait_for(lambda: doctor_ok(win.run('doctor', '--json')[1]), 120, 'doctor healthy after the reinstall')
 
 
 def check_crash(win, args):

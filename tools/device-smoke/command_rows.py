@@ -215,9 +215,9 @@ def rows(args):
 
     r = Row('C263', 'account delete'); r.help()
     code, o, e = run('account', 'delete')
-    r.expect(code == 0 and '/settings/account' in o + e, 'account delete does not print the console link')
+    r.expect(code == 0 and '/account/delete' in o + e, 'account delete does not print the console link')
     d = r.json_ok()
-    r.expect(isinstance(d, dict) and str(d.get('console_url', '')).endswith('/settings/account'), 'account delete --json lacks console_url')
+    r.expect(isinstance(d, dict) and str(d.get('console_url', '')).endswith('/account/delete'), 'account delete --json lacks console_url')
     r.expect(run('auth', 'status', '--json')[0] == 0, 'the account is no longer signed in after account delete')
     out.append(r)
     r = Row('C286', 'env names access'); r.help(); r.invalid('maybe', hint='on\\|off|use:')

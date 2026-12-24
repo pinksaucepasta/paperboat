@@ -268,6 +268,9 @@ func applyCommand(ctx context.Context, args []string, out io.Writer) error {
 		if err := containers.ClaimPages(ctx, *dir); err != nil { // a page that came back from another machine
 			return servedError{joinError(err)}
 		}
+		if !existing && !*unattended { // the link is a key to the admin panel
+			firstScreen(ctx, *dir, c, databaseIn(file), out)
+		}
 		if err := protect(ctx, *dir, file, c.Images.Server, backups, *unattended, out); err != nil {
 			return servedError{err}
 		}

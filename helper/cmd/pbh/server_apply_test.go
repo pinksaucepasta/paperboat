@@ -272,10 +272,11 @@ func TestInstallReleaseBudgetCoversTheStepsItBounds(t *testing.T) {
 }
 
 func TestServerInstallPrintsHowToTrustTheInternalCA(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // no server to ask for the link
 	var out strings.Builder
 	dir := "/var/lib/example-state"
 	c := containers.ServerConfig{Domain: "pb.example.test", Email: "ops@example.test", TLS: containers.TLSInternal}
-	printServerDone(&out, serverInstall{dir: dir, config: c})
+	firstScreen(t.Context(), dir, c, true, &out)
 	ca := containers.ProxyCAFile(dir)
 	for _, want := range []string{"sudo cp " + ca + " /usr/local/share/ca-certificates/paperboat.crt && sudo update-ca-certificates", "--control-ca " + ca} {
 		if !strings.Contains(out.String(), want) {
@@ -287,7 +288,7 @@ func TestServerInstallPrintsHowToTrustTheInternalCA(t *testing.T) {
 	}
 	out.Reset()
 	c.TLS = containers.TLSACME
-	printServerDone(&out, serverInstall{dir: dir, config: c})
+	firstScreen(t.Context(), dir, c, true, &out)
 	if strings.Contains(out.String(), "update-ca-certificates") {
 		t.Errorf("a Let's Encrypt install asks clients to trust a CA:\n%s", out.String())
 	}
@@ -387,5 +388,26 @@ func TestRemovingTheDataTakesRestoredFiles(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Dir(secret)); !os.IsNotExist(err) {
 		t.Errorf("secrets are left: %v", err)
+	}
+}
+
+// A port that is taken is named with its program, so the owner knows what to stop.
+func TestTheHolderOfAPortIsNamed(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	ss := `#!/bin/sh
+echo 'LISTEN 0 511 0.0.0.0:443 0.0.0.0:* users:(("nginx",pid=812,fd=6),("nginx",pid=811,fd=6))'
+`
+	if err := os.WriteFile(filepath.Join(bin, "ss"), []byte(ss), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := portHolder("443"); got != "nginx" {
+		t.Errorf("holder %q", got)
+	}
+	if err := os.Remove(filepath.Join(bin, "ss")); err != nil {
+		t.Fatal(err)
+	}
+	if got := portHolder("443"); got != "another program" {
+		t.Errorf("without ss the holder is %q", got)
 	}
 }
