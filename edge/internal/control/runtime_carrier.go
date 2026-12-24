@@ -66,7 +66,7 @@ func ExpectedRuntimeAdmissionOnNode(a runtimewire.Admission, nodeID, epoch, tunn
 
 type RuntimeCarrierSource interface {
 	// RuntimeCarrierAdmissions returns the full set of runtime carriers when since is empty, otherwise what changed since
-	// that cursor.
+	// that cursor. The caller checks each admission (ExpectedRuntimeAdmissionOnNode).
 	RuntimeCarrierAdmissions(ctx context.Context, nodeID, epoch, since string) (AdmissionUpdate, error)
 	// TunnelChanges returns which tunnel routes of this edge changed since the cursor, held up to wait while none did.
 	TunnelChanges(ctx context.Context, nodeID, epoch, since string, wait time.Duration) (runtimewire.TunnelChanges, error)
@@ -93,11 +93,6 @@ func (c *HTTPClient) RuntimeCarrierAdmissions(ctx context.Context, nodeID, epoch
 	}
 	if !result.Complete {
 		update.ExpiresAt = result.ExpiresAt.UTC()
-	}
-	for _, a := range *result.Admissions {
-		if _, err := ExpectedRuntimeAdmissionOnNode(a, nodeID, epoch, c.tunnelHost, now); err != nil {
-			return AdmissionUpdate{}, documentFailure{sentinel: ErrControlUnavailable, cause: err}
-		}
 	}
 	return update, nil
 }

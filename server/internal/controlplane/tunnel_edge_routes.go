@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"strings"
 
@@ -68,19 +67,22 @@ func (s *EdgeService) CanonicalRouteSnapshot(ctx context.Context, nodeID, proces
 	}
 	items := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
+		// A route whose machine key or rules cannot be read goes without a thumbprint, and the others go as they are: the
+		// edge serves no route without one, and keeps its address and path closed instead of answering from a shorter path.
 		if row.MachineIdentityThumbprint == "" {
 			key, err := base64url.Decode(row.MachineIdentityPublicKey)
-			if err != nil {
-				return nil, fmt.Errorf("engine route %s machine key: %w", row.RouteID, err)
+			if err == nil {
+				row.MachineIdentityThumbprint, err = connectorprotocol.IdentityThumbprint(ed25519.PublicKey(key))
 			}
-			if row.MachineIdentityThumbprint, err = connectorprotocol.IdentityThumbprint(ed25519.PublicKey(key)); err != nil {
-				return nil, fmt.Errorf("engine route %s machine thumbprint: %w", row.RouteID, err)
+			if err != nil {
+				slog.ErrorContext(ctx, "a tunnel's machine key cannot be read", "error", err.Error(), "route_id", row.RouteID)
+				row.MachineIdentityThumbprint = ""
 			}
 		}
 		rules, err := s.store.UnsealRules(row.SealedRules, row.RewriteRules)
-		if err != nil { // without its rules a route could answer what they hold back: it stays out, the others go
+		if err != nil {
 			slog.ErrorContext(ctx, "tunnel rules cannot be read", "error", err.Error(), "route_id", row.RouteID)
-			continue
+			row.MachineIdentityThumbprint = ""
 		}
 		row.RewriteRules = rules
 		items = append(items, tunnelEdgeRouteJSON(row))

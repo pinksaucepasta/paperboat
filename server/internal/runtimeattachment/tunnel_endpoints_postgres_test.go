@@ -255,10 +255,11 @@ VALUES($1,1,sha256(convert_to($1::text,'UTF8')),convert_to(json_build_object('ro
 	if items, err := control.CanonicalRouteSnapshot(f.ctx, f.node, f.edge.ProcessEpoch); err != nil || len(items) != 1 || !strings.Contains(string(items[0]["rewrite_rules"].(json.RawMessage)), `"prod"`) {
 		t.Fatalf("the edge's rules: %v %v", items, err)
 	}
-	// Rules that cannot be opened keep their route away from the edge: it must not answer without them.
+	// A route whose rules cannot be opened goes to the edge without the thumbprint an edge needs to serve it, and without
+	// rules: the edge keeps its address closed.
 	f.exec(t, `UPDATE tunnel_routes SET sealed_rules=set_byte(sealed_rules,octet_length(sealed_rules)-1,get_byte(sealed_rules,octet_length(sealed_rules)-1)#1) WHERE id=$1`, route)
-	if items, err := control.CanonicalRouteSnapshot(f.ctx, f.node, f.edge.ProcessEpoch); err != nil || len(items) != 0 {
-		t.Fatalf("a route whose rules cannot be read reached the edge: %v %v", items, err)
+	if items, err := control.CanonicalRouteSnapshot(f.ctx, f.node, f.edge.ProcessEpoch); err != nil || len(items) != 1 || items[0]["machine_identity_thumbprint"] != "" || strings.Contains(string(items[0]["rewrite_rules"].(json.RawMessage)), "prod") {
+		t.Fatalf("a route whose rules cannot be read: %v %v", items, err)
 	}
 	f.exec(t, `UPDATE tunnel_routes SET sealed_rules=NULL WHERE id=$1`, route)
 	if other, err := control.ListTunnelEdgeRouteAssignmentsForNodeV1(f.ctx, f.node, "epoch_other"); err != nil || len(other) != 0 {

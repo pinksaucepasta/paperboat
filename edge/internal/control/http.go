@@ -92,9 +92,6 @@ type HTTPConfig struct {
 	// Requests the server refuses from an unready node (browser access, private access grants,
 	// on-demand certificates) wait for it within their own context.
 	NodeReady <-chan struct{}
-	// CarrierTunnelHost is this node's HTTPS carrier tunnel name ("" when it serves none): runtime and endpoint
-	// admissions may list that tunnel after h2 and h3 (ExpectedRuntimeAdmissionOnNode).
-	CarrierTunnelHost string
 	// Maintenance learns from the answers to register and heartbeat whether the server is in maintenance.
 	Maintenance *maintenance.State
 }
@@ -115,7 +112,6 @@ type HTTPClient struct {
 	controlRecovered func(string)
 	controlTrace     func(context.Context, string) (string, string, func(string, string))
 	nodeReady        <-chan struct{}
-	tunnelHost       string
 	maintenance      *maintenance.State
 	signerMu         sync.RWMutex
 	signer           DistributionRequestSigner
@@ -194,7 +190,7 @@ func NewHTTPClient(config HTTPConfig) (*HTTPClient, error) {
 	ingress.Timeout = max(config.Timeout, connectorprotocol.IngressFetchTimeout)
 	longPoll := *client
 	longPoll.Timeout = 0
-	return &HTTPClient{base: base, credential: config.Credential, client: client, onDemand: &onDemand, ingress: &ingress, longPoll: &longPoll, controlTrace: config.ControlTrace, controlFailure: config.ControlFailure, controlRecovered: config.ControlRecovered, nodeReady: config.NodeReady, tunnelHost: config.CarrierTunnelHost, maintenance: config.Maintenance}, nil
+	return &HTTPClient{base: base, credential: config.Credential, client: client, onDemand: &onDemand, ingress: &ingress, longPoll: &longPoll, controlTrace: config.ControlTrace, controlFailure: config.ControlFailure, controlRecovered: config.ControlRecovered, nodeReady: config.NodeReady, maintenance: config.Maintenance}, nil
 }
 
 // controlIdleConnsPerHost keeps a burst's connections to control for the next burst. The zero http.Transport kept 2

@@ -513,7 +513,7 @@ type RouteWorker struct {
 	canonicalPublicationPending    bool
 	canonicalReportedAt            time.Time            // the last report of every served assignment (reportReady)
 	replacedUntil                  map[string]time.Time // when each replaced worker's grace ends, by assignment and session
-	refused                        map[string][]string  // the routes last reported as refused, by event (reportRefused)
+	refused                        refusals
 }
 
 // RouteCarrier is implemented by the edge's authenticated carrier registry.
@@ -864,16 +864,44 @@ func (w *RouteWorker) reconcileAccessor(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		mapped := make([]datacarrier.DurableAdmission, 0, len(values))
-		for _, value := range values {
-			mapped = append(mapped, control.PrivateAccessCarrierDurable(value))
+		mapped, leftOut, cause := privateAdmissions(values, w.NodeID, w.ProcessEpoch, time.Now().UTC())
+		if len(leftOut) != 0 && len(mapped) == 0 {
+			return cause // not one bad entry (this node's clock or carrier certificate): what the edge holds stays
 		}
+		w.refused.report(ctx, w.Reporter, "tunnel_admission", "private_connections_left_out", leftOut, cause)
 		if err = w.AccessorAdmissions.Replace(mapped, time.Now().UTC()); err != nil {
 			return err
 		}
 		w.noteAdmitted(false, true)
 	}
 	return nil
+}
+
+// privateAdmissions returns the admissions this edge can take, and the routes of those it leaves out: one it finds invalid,
+// or several for one route of one connection, of which it cannot tell the right one.
+func privateAdmissions(values []control.PrivateAccessCarrierAdmission, nodeID, processEpoch string, now time.Time) (taken []datacarrier.DurableAdmission, leftOut []string, cause error) {
+	type place struct {
+		identity datacarrier.Identity
+		routeID  string
+	}
+	count := make(map[place]int, len(values))
+	for _, value := range values {
+		a := control.PrivateAccessCarrierDurable(value)
+		count[place{a.Identity, a.RouteID}]++
+	}
+	for _, value := range values {
+		a := control.PrivateAccessCarrierDurable(value)
+		err := control.ValidatePrivateAccessCarrierAdmission(value, nodeID, processEpoch, now)
+		if err == nil && count[place{a.Identity, a.RouteID}] > 1 {
+			err = control.ErrControlUnavailable
+		}
+		if err != nil {
+			leftOut, cause = append(leftOut, value.RouteID), err
+			continue
+		}
+		taken = append(taken, a)
+	}
+	return taken, leftOut, cause
 }
 
 func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
@@ -925,7 +953,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 		for _, assignment := range refused {
 			refusedIDs = append(refusedIDs, assignment.RouteID)
 		}
-		w.reportRefused(ctx, "routes_left_out", refusedIDs, route.ErrInvalid)
+		w.refused.report(ctx, w.Reporter, "route_refused", "routes_left_out", refusedIDs, route.ErrInvalid)
 		if w.DurableAdmissions == nil {
 			return route.ErrGenerationNotReady
 		}
@@ -1022,7 +1050,7 @@ func (w *RouteWorker) reconcileRoutes(ctx context.Context) error {
 			if err := w.Registry.StageGeneration(localGeneration, rules); err != nil {
 				return err
 			}
-			w.reportRefused(ctx, "routes_in_conflict", route.Ties(rules), route.ErrMatchConflict)
+			w.refused.report(ctx, w.Reporter, "route_refused", "routes_in_conflict", route.Ties(rules), route.ErrMatchConflict)
 			w.canonicalPendingGeneration = localGeneration
 			// Keep the last-known-good active assignment authorized while a
 			// replacement is staged and probed. The matcher still serves the old
@@ -1277,26 +1305,6 @@ func refusalRules(refused, served []control.RouteAssignment) []route.RouteRule {
 		}
 	}
 	return rules
-}
-
-// reportRefused logs the routes an event refuses and sends one failure for them, when they are not the ones reported last.
-// The edge itself stays ready: it serves every other route.
-func (w *RouteWorker) reportRefused(ctx context.Context, event string, routes []string, cause error) {
-	slices.Sort(routes)
-	routes = slices.Compact(routes)
-	if slices.Equal(routes, w.refused[event]) {
-		return
-	}
-	if w.refused == nil {
-		w.refused = make(map[string][]string)
-	}
-	w.refused[event] = routes
-	if len(routes) == 0 {
-		slog.Info(event, "count", 0)
-		return
-	}
-	reference := w.Reporter.CaptureFailure(ctx, "route_refused", cause).SupportReference
-	slog.Warn(event, "count", len(routes), "route_ids", strings.Join(routes[:min(len(routes), 8)], ", "), "reference", reference)
 }
 
 // CanonicalRouteRules builds the matcher rules of the canonical (process-fenced) route assignments.

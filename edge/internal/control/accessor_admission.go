@@ -40,6 +40,8 @@ func ValidatePrivateAccessCarrierAdmission(a PrivateAccessCarrierAdmission, node
 	return nil
 }
 
+// PrivateAccessCarrierAdmissions returns the server's list. The caller checks each entry
+// (ValidatePrivateAccessCarrierAdmission), so that a bad one costs only itself.
 func (c *HTTPClient) PrivateAccessCarrierAdmissions(ctx context.Context, nodeID, processEpoch string) ([]PrivateAccessCarrierAdmission, error) {
 	request := struct {
 		EdgeNodeID       string `json:"edge_node_id"`
@@ -51,17 +53,6 @@ func (c *HTTPClient) PrivateAccessCarrierAdmissions(ctx context.Context, nodeID,
 	}
 	if out.ValidateEnvelope() != nil {
 		return nil, ErrControlUnavailable
-	}
-	seen := make(map[string]struct{}, len(out.Admissions))
-	for _, admission := range out.Admissions {
-		if err := ValidatePrivateAccessCarrierAdmission(admission, nodeID, processEpoch, time.Now().UTC()); err != nil {
-			return nil, documentFailure{sentinel: ErrControlUnavailable, cause: err}
-		}
-		key := admission.MachineID + "\x00" + admission.ResourceID + "\x00" + admission.RouteID + "\x00" + admission.AssignmentID
-		if _, ok := seen[key]; ok {
-			return nil, ErrControlUnavailable
-		}
-		seen[key] = struct{}{}
 	}
 	return out.Admissions, nil
 }
