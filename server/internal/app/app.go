@@ -460,39 +460,20 @@ func New(opts Options) (*App, error) {
 			CredentialCapability: "provider_user_repository",
 		}, nil
 	}))
-	configAssignmentService.SetRepositoryCatalog(controlplane.ConfigRepositoryCatalogPager{List: func(ctx context.Context, userID string) ([]controlplane.ConfigRepositoryCandidate, error) {
+	configAssignmentService.SetRepositoryCatalog(func(ctx context.Context, userID, cursor string, limit int) (controlplane.ConfigRepositoryCandidatePage, error) {
 		if githubService == nil {
-			return nil, controlplane.ErrAssignmentForbidden
+			return controlplane.ConfigRepositoryCandidatePage{}, controlplane.ErrAssignmentUnavailable
 		}
-		repositories, listErr := githubService.ListRepos(ctx, userID)
-		if listErr != nil {
-			return nil, listErr
-		}
-		items := make([]controlplane.ConfigRepositoryCandidate, 0, len(repositories))
-		for _, repository := range repositories {
-			if !repository.Private || repository.ID == "" || repository.Owner == "" || repository.Name == "" {
-				continue
-			}
-			items = append(items, controlplane.ConfigRepositoryCandidate{
-				Provider: "github", ExternalID: repository.ID,
-				DisplayName: repository.Owner + "/" + repository.Name, DefaultBranch: repository.DefaultBranch,
-			})
-		}
-		return items, nil
-	}, Page: func(ctx context.Context, userID, cursor string, limit int) ([]controlplane.ConfigRepositoryCandidate, string, error) {
-		if githubService == nil {
-			return nil, "", controlplane.ErrAssignmentUnavailable
-		}
-		repositories, next, err := githubService.RepositoryInventory(ctx, userID, cursor, limit, true)
+		listed, err := githubService.RepositoryInventory(ctx, userID, cursor, limit, true)
 		if err != nil {
-			return nil, "", err
+			return controlplane.ConfigRepositoryCandidatePage{}, err
 		}
-		items := make([]controlplane.ConfigRepositoryCandidate, 0, len(repositories))
-		for _, repository := range repositories {
-			items = append(items, controlplane.ConfigRepositoryCandidate{Provider: "github", ExternalID: repository.ID, DisplayName: repository.Owner + "/" + repository.Name, DefaultBranch: repository.DefaultBranch})
+		page := controlplane.ConfigRepositoryCandidatePage{Items: make([]controlplane.ConfigRepositoryCandidate, 0, len(listed.Items)), NextCursor: listed.NextCursor, Failed: listed.Failed}
+		for _, repository := range listed.Items {
+			page.Items = append(page.Items, controlplane.ConfigRepositoryCandidate{Provider: "github", ExternalID: repository.ID, DisplayName: repository.Owner + "/" + repository.Name, DefaultBranch: repository.DefaultBranch})
 		}
-		return items, next, nil
-	}})
+		return page, nil
+	})
 	configCredentialService := controlplane.NewConfigCredentialService(store, mintKeys, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL), opts.Config.Secrets.EncryptionKey)
 	configCredentialService.SetWarningRevision(opts.Config.ConfigSync.WarningRevision)
 	configCredentialService.SetMode(opts.Config.ConfigSync.Mode)
@@ -503,8 +484,8 @@ func New(opts Options) (*App, error) {
 	configStatusService.SetAccountPolicy(opts.Config.ConfigSync)
 	configRepositoryAccessService := controlplane.NewConfigRepositoryAccessService(store, configLeaseService,
 		controlplane.ConfigRepositoryAccessIssuerFuncs{
-			Issue: func(ctx context.Context, userID, repositoryID, contentsPermission string) (controlplane.ScopedRepositoryCredential, error) {
-				issued, issueErr := githubService.IssueUserRepositoryAccess(ctx, userID, repositoryID, contentsPermission)
+			Issue: func(ctx context.Context, userID, providerAccountID, repositoryID, contentsPermission string) (controlplane.ScopedRepositoryCredential, error) {
+				issued, issueErr := githubService.IssueUserRepositoryAccess(ctx, userID, providerAccountID, repositoryID, contentsPermission)
 				if errors.Is(issueErr, pbgithub.ErrRepositoryUnreachable) {
 					issueErr = errors.Join(controlplane.ErrConfigRepositoryUnreachable, issueErr)
 				}

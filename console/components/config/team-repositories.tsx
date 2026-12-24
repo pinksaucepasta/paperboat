@@ -137,7 +137,7 @@ function Repository({ team, repository, onChange }: { team: string; repository: 
 
 const machineCount = (count: number) => `${count} ${count === 1 ? "machine" : "machines"}`
 
-/** Your own GitHub connection shows a repository is yours to give; after that the team holds it. */
+/** One of your own GitHub accounts shows a repository is yours to give; after that the team holds it. */
 function ConnectDialog({ team, onClose, onDone }: { team: string; onClose: () => void; onDone: () => void }) {
   const github = useApiQuery(githubStatusQuery)
   return (
@@ -145,10 +145,10 @@ function ConnectDialog({ team, onClose, onDone }: { team: string; onClose: () =>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogTitle>Connect a repository</DialogTitle>
         {github.isError ? (
-          <LoadError what="your GitHub account" error={github.error} retry={() => github.refetch()} />
+          <LoadError what="your GitHub accounts" error={github.error} retry={() => github.refetch()} />
         ) : !github.data ? (
           <Skeleton className="my-3 h-4 w-48" />
-        ) : github.data.connected ? (
+        ) : github.data.accounts.length > 0 ? (
           <GitHubPicker connect={(candidate) => connectTeamRepository(team, candidate.external_id)} onDone={onDone} />
         ) : (
           <ConnectGitHubPrompt message="Connect your GitHub account to show that a repository is yours to give. The team keeps the repository if you leave." />
