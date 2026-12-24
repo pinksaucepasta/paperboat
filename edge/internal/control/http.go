@@ -419,7 +419,7 @@ func (c *HTTPClient) DesiredRouteSnapshot(ctx context.Context, nodeID, processEp
 	total := 0
 	for page := 0; ; page++ {
 		result.Routes, result.NextCursor = nil, ""
-		if err := c.post(ctx, "/v1/edge/routes/desired-state", request, &result); err != nil {
+		if err := c.postNodeWithMaximum(ctx, "/v1/edge/routes/desired-state", "", request, &result, connectorprotocol.MaximumSnapshotBytes); err != nil {
 			return RouteSnapshot{}, err
 		}
 		if page == 0 {

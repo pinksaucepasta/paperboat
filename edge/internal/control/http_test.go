@@ -579,10 +579,11 @@ func TestControlFailureIsReportedOnlyByTheReportingProcess(t *testing.T) {
 
 // F21-168: an edge's route snapshot is every route of that node across all accounts, so it arrives in pages of the
 // server's size. One answer of 1,000 tunnels was 1.1 MB, over the 1 MiB of a control document, and the edge dropped it whole.
+// A page has a number of routes, not a size: routes with many domains make one of more than 1 MiB, as here.
 func TestHTTPClientReadsARouteSnapshotPageByPage(t *testing.T) {
 	const routes, pageSize = 1000, 256
 	route := func(i int) string {
-		return `{"assignment_id":"assignment_` + strconv.Itoa(i) + `","route_id":"route_` + strconv.Itoa(i) + `","kind":"tunnel_http_wss","padding":"` + strings.Repeat("p", 1500) + `"}`
+		return `{"assignment_id":"assignment_` + strconv.Itoa(i) + `","route_id":"route_` + strconv.Itoa(i) + `","kind":"tunnel_http_wss","padding":"` + strings.Repeat("p", 8000) + `"}`
 	}
 	var cursors []string
 	client := controlClient(t, func(r *http.Request) (*http.Response, error) {
@@ -613,9 +614,6 @@ func TestHTTPClientReadsARouteSnapshotPageByPage(t *testing.T) {
 			next = `,"next_cursor":"` + strconv.Itoa(end) + `"`
 		}
 		answer := `{"complete":` + strconv.FormatBool(end == routes) + `,"version":"v1"` + next + `,"routes":[` + body.String() + `]}`
-		if len(answer) > maxControlDocument {
-			t.Fatalf("a page is %d bytes, over the control document limit", len(answer))
-		}
 		return response(http.StatusOK, answer), nil
 	})
 	snapshot, err := client.DesiredRouteSnapshot(context.Background(), "edge_1", "epoch_1")
