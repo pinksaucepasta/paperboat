@@ -476,7 +476,7 @@ function read(w: World, url: URL, session: string): unknown {
       } satisfies S["OperatorAnalyticsConsole"]
     }
     case "audit":
-      return paged("events", w.events.filter((e) => matches(q("about"), e.target.name ?? "", e.target.id, e.action, e.request_id) && matches(q("actor"), e.actor.email ?? "") && (!q("result") || e.result === q("result")) && (!q("action") || q("action")!.split(",").some((a) => e.action.startsWith(a)))), url, (e) => e.id)
+      return paged("events", w.events.filter((e) => matches(q("about"), e.target.name ?? "", e.target.id, e.action, e.request_id ?? "") && matches(q("actor"), e.actor.email ?? "") && (!q("result") || e.result === q("result")) && (!q("action") || q("action")!.split(",").some((a) => e.action.startsWith(a)))), url, (e) => e.id)
     case "operators":
       if (sub === "sessions") return paged("sessions", [{ id: "a".repeat(64), created_at: ago(3 * hour), expires_at: new Date(Date.now() + 5 * hour).toISOString(), mfa_pending: false }, { id: "b".repeat(64), created_at: ago(6 * hour), expires_at: new Date(Date.now() + 2 * hour).toISOString(), mfa_pending: false }] satisfies S["OperatorSession"][], url, (s) => s.id)
       return paged("operators", w.operators, url, (o) => o.id)
