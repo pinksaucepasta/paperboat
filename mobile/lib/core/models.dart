@@ -440,6 +440,11 @@ class TerminalRow {
       running: running ?? '',
     ),
   );
+
+  /// What is running, when [label] does not say it already: the program's own title, or the program.
+  String? get activity => [title, running].nonNulls
+      .where((said) => said.isNotEmpty && !label.startsWith(said))
+      .firstOrNull;
 }
 
 /// What a terminal is called on screen, as in the console (console/lib/terminal/details.ts terminalLabel): the name a

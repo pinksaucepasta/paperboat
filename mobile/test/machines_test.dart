@@ -1185,6 +1185,7 @@ void main() {
             const TerminalRow(
               id: 'work',
               name: 'work',
+              named: true,
               machineId: 'm1',
               state: 'running',
             ),
@@ -1345,6 +1346,7 @@ void main() {
       name: 'build',
       machineId: 'm1',
       machine: 'nas',
+      named: true,
       state: 'detached',
       running: 'make',
     ),

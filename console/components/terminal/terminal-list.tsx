@@ -444,8 +444,8 @@ function Row({
   const offline = session.target.status === "offline"
   const asking = open && !away && details === undefined
   const name = terminalLabel(session, details)
-  // What's running: the program's own window title unless it names the row already, or the program.
-  const activity = (name !== details?.title && details?.title) || details?.foreground_process
+  // What's running, when the name does not say it already: the program's own window title, or the program.
+  const activity = [details?.title, details?.foreground_process].find((said) => said && !name.startsWith(said))
   const href = `/terminals/${encodeURIComponent(session.id)}`
   const time = useTimeFormat()
   const lastUsedLabel =

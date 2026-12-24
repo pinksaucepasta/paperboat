@@ -141,6 +141,23 @@ void main() {
     expect(terminalLabel('calm', named: false), 'calm');
   });
 
+  test('a row says what is running once', () {
+    TerminalRow row({required bool named, String? title}) => TerminalRow(
+      id: 't',
+      name: 'deploy',
+      machineId: 'm1',
+      state: 'running',
+      named: named,
+      title: title,
+      folder: '/srv/api',
+      running: 'vim',
+    );
+    expect(row(named: true).activity, 'vim');
+    expect(row(named: false).activity, null); // vim · api
+    expect(row(named: false, title: 'main.go').activity, 'vim');
+    expect(row(named: true, title: 'main.go').activity, 'main.go');
+  });
+
   test('a path the app does not know is not shown', () {
     final event = CoreEvent.parse({
       'type': 'terminal',

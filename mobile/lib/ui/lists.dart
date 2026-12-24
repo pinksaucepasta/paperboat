@@ -134,7 +134,7 @@ class TerminalsList extends StatelessWidget {
           state: state,
           tone: tone,
           note: [
-            ?t.running,
+            ?t.activity,
             if (t.shared) 'Shared',
             if (seen != null) 'Used ${relativeTime(seen, DateTime.now())}',
           ].join(' · '),
