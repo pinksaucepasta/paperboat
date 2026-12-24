@@ -1,61 +1,75 @@
 "use client"
 
-import { CheckCircleIcon, CircleIcon } from "@phosphor-icons/react"
 import type { Workspace } from "@/lib/api"
 import { cn } from "@/lib/utils"
-import { roleLabels } from "@/lib/teams"
-
+import { fieldBox, FieldValue } from "@/components/crumb-picker"
+import { joinNote, WorkspaceList } from "@/components/workspace-list"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { useShellState } from "@/lib/use-shell-state"
 
 /**
- * Choose where a new machine goes: Personal or one of your teams. `brand` is for the blue approval
- * screens, `default` for dialogs.
+ * Choose a workspace: one field, however many there are, over the searchable list the switcher has. Under it, what the
+ * choice means (`note`: by default what joining a machine to it means). `brand` is for the blue approval screens.
  */
 export function WorkspacePicker({
+  id,
   workspaces,
   value,
   onChange,
   tone = "default",
   disabled,
+  note = joinNote,
+  unavailable,
+  placeholder,
 }: {
+  id?: string
   workspaces: Workspace[]
   value: string
   onChange: (id: string) => void
   tone?: "brand" | "default"
   disabled?: boolean
+  note?: (workspace: Workspace) => string | undefined
+  /** A workspace that is listed (its note says why) but can't be picked. */
+  unavailable?: (workspace: Workspace) => boolean
+  placeholder?: string
 }) {
   const brand = tone === "brand"
+  const [open, setOpen] = useShellState(`workspace-picker.tsx:open:${id ?? "workspace"}`, false)
+  const selected = workspaces.find((workspace) => workspace.id === value)
+  const said = selected && note(selected)
   return (
-    <div role="radiogroup" aria-label="Workspace" className="flex flex-col gap-1.5">
-      {workspaces.map((workspace) => {
-        const selected = workspace.id === value
-        const Icon = selected ? CheckCircleIcon : CircleIcon
-        return (
-          <button
-            key={workspace.id}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            disabled={disabled}
-            onClick={() => onChange(workspace.id)}
-            className={cn(
-              "flex h-11 items-center gap-3 rounded-lg px-3 text-left text-sm outline-none focus-visible:ring-2 disabled:opacity-60",
-              brand
-                ? cn("focus-visible:ring-white/50", selected ? "bg-white/25" : "bg-white/10 hover:bg-white/15")
-                : cn("focus-visible:ring-ring/30", selected ? "bg-accent" : "bg-muted hover:bg-accent"),
-            )}
-          >
-            <Icon weight={selected ? "fill" : "regular"} className="size-4 shrink-0" />
-            <span className="min-w-0 flex-1 truncate-x font-medium trim-cap">{workspace.name}</span>
-            {workspace.kind === "team" && (
-              <span className={cn("text-xs trim-cap", brand ? "text-white/75" : "text-muted-foreground")}>
-                {workspace.approve_new_machines && workspace.role !== "owner" && workspace.role !== "admin"
-                  ? "Needs an owner or admin to accept"
-                  : (roleLabels[workspace.role] ?? workspace.role)}
-              </span>
-            )}
-          </button>
-        )
-      })}
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger
+          render={fieldBox}
+          id={id}
+          aria-label="Workspace"
+          disabled={disabled}
+          className={
+            brand
+              ? "h-11 border-0 bg-white/15 text-sm text-white hover:bg-white/25 hover:text-white aria-expanded:bg-white/25 aria-expanded:text-white dark:bg-white/15 dark:hover:bg-white/25 [&>svg]:text-white/75"
+              : undefined
+          }
+        >
+          <FieldValue>
+            <span className={cn("truncate", !selected && "text-muted-foreground")}>{selected?.name ?? placeholder}</span>
+          </FieldValue>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-(--anchor-width) min-w-64 max-w-(--available-width) gap-0 p-0">
+          <WorkspaceList
+            name={id ?? "workspace"}
+            workspaces={workspaces}
+            value={value}
+            note={note}
+            disabled={unavailable}
+            onSelect={(next) => {
+              setOpen(false)
+              onChange(next)
+            }}
+          />
+        </PopoverContent>
+      </Popover>
+      {said && <p className={cn("text-xs", brand ? "text-white/75" : "text-muted-foreground")}>{said}</p>}
     </div>
   )
 }

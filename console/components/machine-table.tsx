@@ -32,7 +32,7 @@ import { TagChips } from "@/components/machine-tags"
 import { AddMachineDialog } from "@/components/add-machine-dialog"
 import { MachineRowMenus } from "@/components/machine-actions"
 import { MachineQueryProvider, useMachineQuery, useMachineUrl } from "@/components/machine-query"
-import { MachineAddressStack } from "@/components/machine-address"
+import { MachineIP, MachineNameAddress } from "@/components/machine-address"
 import { InfoTip } from "@/components/info-tip"
 import { ListToolbar, openedUrl, UrlValues } from "@/components/list-toolbar"
 import { PhoneRow } from "@/components/phone-rows"
@@ -144,9 +144,11 @@ export function MachineTable() {
           <colgroup>
             <col />
             {recipeTab && <col className="hidden w-[16%] md:table-column" />}
-            <col className="hidden w-[32%] md:table-column lg:w-[36%] xl:w-[28%]" />
-            <col className="hidden w-[20%] xl:table-column" />
-            <col className="hidden w-34 lg:table-column" />
+            <col className="hidden w-[36%] md:table-column xl:w-60" />
+            <col className="hidden w-40 min-[1400px]:table-column" />
+            <col className="hidden w-36 xl:table-column" />
+            <col className="hidden w-28 lg:table-column" />
+            <col className="hidden w-36 min-[1400px]:table-column" />
             <col className="w-20" />
           </colgroup>
           <ListHead>
@@ -160,8 +162,10 @@ export function MachineTable() {
                   </InfoTip>
                 </span>
               </th>
+              <th className="hidden min-[1400px]:table-cell">IP</th>
               <th className="hidden xl:table-cell">Running</th>
               <th className="hidden lg:table-cell">Version</th>
+              <th className="hidden min-[1400px]:table-cell">System</th>
               <th aria-label="Actions" />
             </ListHead>
           <tbody className="divide-y divide-divider">
@@ -172,9 +176,11 @@ export function MachineTable() {
                 columns={[
                   { bar: "w-28", dot: true },
                   ...(recipeTab ? [{ className: "hidden md:table-cell", bar: "w-20" }] : []),
-                  { className: "hidden md:table-cell", bar: "w-40", second: "w-24" },
+                  { className: "hidden md:table-cell", bar: "w-40" },
+                  { className: "hidden min-[1400px]:table-cell", bar: "w-24" },
                   { className: "hidden xl:table-cell", bar: "w-32" },
-                  { className: "hidden lg:table-cell", bar: "w-24", second: "w-20" },
+                  { className: "hidden lg:table-cell", bar: "w-20" },
+                  { className: "hidden min-[1400px]:table-cell", bar: "w-24" },
                   { empty: true },
                 ]}
               />
@@ -281,10 +287,10 @@ function MachineRow({
                 <span className="block truncate-x trim-cap">{machine.alias}</span>
               </Link>
               <MachineDot machine={machine} letters={letters} />
+              {subtitle && <span className="shrink-0 text-xs text-muted-foreground">{subtitle}</span>}
               {/* Above the row's link overlay, so a tag filters instead of opening the machine. */}
               <TagChips tags={machine.tags} className="relative z-10 hidden max-w-1/2 shrink-0 flex-nowrap overflow-hidden sm:inline-flex" />
             </div>
-            {subtitle && <div className="truncate text-xs text-muted-foreground">{subtitle}</div>}
           </td>
           {showRecipe && (
             <td className="hidden md:table-cell">
@@ -300,7 +306,10 @@ function MachineRow({
             </td>
           )}
           <td className="hidden md:table-cell">
-            <MachineAddressStack machine={machine} />
+            <MachineNameAddress machine={machine} />
+          </td>
+          <td className="hidden min-[1400px]:table-cell">
+            <MachineIP machine={machine} />
           </td>
           <td className="hidden xl:table-cell">
             {machine.reach ? (
@@ -311,17 +320,14 @@ function MachineRow({
           </td>
           <td className="hidden whitespace-nowrap lg:table-cell">
             {!machine.reach && (
-              <>
-                <span className="inline-flex items-center gap-1.5 font-mono text-code text-muted-foreground">
-                  {machineVersion(machine)}
-                  <MachineUpdate machine={machine} />
-                </span>
-                <div className="text-xs text-muted-foreground">
-                  {formatPlatform(machine.platform)}{" "}
-                  <span className="text-muted-foreground/70">{machine.architecture}</span>
-                </div>
-              </>
+              <span className="inline-flex items-center gap-1.5 font-mono text-code text-muted-foreground">
+                {machineVersion(machine)}
+                <MachineUpdate machine={machine} />
+              </span>
             )}
+          </td>
+          <td className="hidden truncate text-muted-foreground min-[1400px]:table-cell">
+            {!machine.reach && `${formatPlatform(machine.platform)} ${machine.architecture}`}
           </td>
           <td className="text-right">{actions}</td>
         </ListRow>

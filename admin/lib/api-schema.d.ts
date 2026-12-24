@@ -12379,11 +12379,10 @@ export interface components {
             next_cursor?: string;
             /** @description Every tunnel the cursor pages through with these filters (workspace, lifetime, q, state, owner, machine_id), counted by the same access rules as the items. */
             total: number;
-            /** @description How many rows each state has under the other filters (workspace, q, owner, machine_id). Only without lifetime. */
+            /** @description How many tunnels run and how many are paused, under the other filters (workspace, lifetime, q, machine_id). state=ended gives the ended ones, and their number as total. */
             counts?: {
                 live: number;
                 paused: number;
-                ended: number;
             };
         };
         TunnelResponse: {

@@ -139,7 +139,7 @@ export function RecipeEditor({ recipe, start }: { recipe?: Recipe; start?: { nam
         }}
       >
         {!recipe && (
-          <Field className="max-w-md gap-1.5">
+          <Field className="gap-1.5">
             <FieldLabel htmlFor="recipe-name">Name</FieldLabel>
             <Input
               id="recipe-name"

@@ -51,7 +51,7 @@ const pages = [
   ["account-password", "/account", async (p) => { await p.locator("#sign-in").locator("..").getByRole("button", { name: "Change" }).click(); await p.getByRole("dialog").waitFor() }],
   ["account-turn-off", "/account", inDialog("Turn off")],
   ["account-setup", "/account", inDialog("Set up"), false, "personal", "selfhost-nofactor"],
-  ["account-new-codes", "/account", inDialog("Make new ones")],
+  ["account-new-codes", "/account", inDialog("New codes")],
   ["overview", "/", (p) => p.locator("[data-paperboat-card]").waitFor()],
   ["usage", "/usage"],
   ["team", "/team", undefined, false, "acme"],

@@ -30,6 +30,8 @@ export type ListFilter = {
   onChange: (value: string | undefined) => void
   /** Always has a value (a period): shown as a chip without ×, not listed in the menu. */
   required?: boolean
+  /** A phone shows the value alone: for chips whose values say what they are. */
+  quiet?: boolean
   /** Controls that belong to the applied value, after its chip (a custom range's dates). */
   extra?: React.ReactNode
 }
@@ -85,10 +87,10 @@ export function FilterMenu({ filters }: { filters: ListFilter[] }) {
 
 /** One applied filter: its value changes in place, × removes it. */
 export function FilterChip({ filter }: { filter: ListFilter }) {
-  const { key, label, value = "", valueLabel, options, onChange, required, extra } = filter
+  const { key, label, value = "", valueLabel, options, onChange, required, extra, quiet } = filter
   const text = (
     <>
-      <span className="shrink-0 text-muted-foreground">{label}</span>
+      <span className={`shrink-0 text-muted-foreground ${quiet ? "max-sm:sr-only" : ""}`}>{label}</span>
       <span className="max-w-48 truncate">{options[value] ?? valueLabel ?? value}</span>
     </>
   )

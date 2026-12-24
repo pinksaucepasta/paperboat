@@ -42,7 +42,7 @@ export function MachineUsage() {
 /** Whose relays and edges carried the traffic. Direct traffic uses none, so it counts only for "all". */
 const sources: Record<TrafficSource, string> = { all: "Combined", managed: "Managed", self_hosted: "Self-hosted" }
 /** The same on a server without billing, where "managed" is the server's own nodes. */
-const ownServerSources: Record<TrafficSource, string> = { all: "All", managed: "Global nodes", self_hosted: "Own nodes" }
+const ownServerSources: Record<TrafficSource, string> = { all: "All nodes", managed: "Global nodes", self_hosted: "Own nodes" }
 
 const kindLabels: Record<string, string> = {
   machine: "Machine",
@@ -85,11 +85,11 @@ export function UsagePage({ machine: tabMachine }: { machine?: Machine }) {
         <SectionHeading title="Traffic" />
         <div className="flex flex-wrap gap-2">
           <FilterChip
-            filter={{ key: "period", label: "Period", value: period, options: periods, onChange: (next) => setPeriod(next!), required: true }}
+            filter={{ key: "period", label: "Period", quiet: true, value: period, options: periods, onChange: (next) => setPeriod(next!), required: true }}
           />
           {choice && (
             <FilterChip
-              filter={{ key: "hosting", label: "Relays and edges", value: source, options: sells ? sources : ownServerSources, onChange: (next) => setSource(next!), required: true }}
+              filter={{ key: "hosting", label: "Relays and edges", quiet: true, value: source, options: sells ? sources : ownServerSources, onChange: (next) => setSource(next!), required: true }}
             />
           )}
         </div>
@@ -209,7 +209,7 @@ function Loaded({
             {shown.map((row) => (
               <tr key={row.key} className="[&>td]:h-14 [&>td]:px-3">
                 <td>
-                  <span className="flex min-w-0 flex-col">
+                  <span className="flex min-w-0 items-baseline gap-2">
                     {row.href ? (
                       <Link href={row.href} className="truncate font-medium underline-offset-4 hover:underline">
                         {row.name}
@@ -217,7 +217,7 @@ function Loaded({
                     ) : (
                       <span className="truncate font-medium">{row.name}</span>
                     )}
-                    {row.detail && <span className="text-xs text-muted-foreground">{row.detail}</span>}
+                    {row.detail && <span className="shrink-0 text-xs text-muted-foreground">{row.detail}</span>}
                   </span>
                 </td>
                 <td className="hidden lg:table-cell">
@@ -333,7 +333,7 @@ function UsageSkeleton({ perMachine, rows }: { perMachine: boolean; rows: number
           <TableRowsSkeleton
             rows={rows}
             columns={[
-              { bar: "w-40", second: perMachine ? undefined : "w-16" },
+              { bar: "w-40" },
               { className: "hidden lg:table-cell", track: true },
               { className: "hidden text-right sm:table-cell", bar: "w-14" },
               { className: "hidden text-right sm:table-cell", bar: "w-14" },

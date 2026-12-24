@@ -150,15 +150,12 @@ export function RowMenus({
     <>
       <ContextMenu>
         <ContextMenuTrigger
+          // Right edges line up in every row: a second button grows to the left, never pushes the "…" out.
           render={row(
-            action ? (
-              <span className="inline-flex items-center">
-                <RowAction {...action} />
-                {button}
-              </span>
-            ) : (
-              button
-            ),
+            <span className="flex items-center justify-end">
+              {action && <RowAction {...action} />}
+              {button}
+            </span>,
           )}
         />
         <ContextMenuContent className="w-56">

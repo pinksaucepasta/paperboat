@@ -185,7 +185,7 @@ function Pending({
       {machine && (
         <Field>
           <FieldLabel className="text-white/85">Already added</FieldLabel>
-          <p className="text-base">
+          <p className="line-clamp-3 text-base" title={machine.workspaces.map(workspaceName).join(", ")}>
             {machine.alias} · {machine.workspaces.map(workspaceName).join(", ")}
           </p>
         </Field>

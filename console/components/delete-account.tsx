@@ -89,7 +89,7 @@ function Blocking({ teams }: { teams: DeletionPreview["teams_blocking"] }) {
       <p className="text-muted-foreground">
         You own these teams and they have other members. Transfer or delete them first.
       </p>
-      <ul className="flex flex-col gap-1">
+      <ul className="flex max-h-56 flex-col gap-1 overflow-y-auto">
         {teams.map((team) => (
           <li key={team.slug}>
             <Link className="underline underline-offset-4" href={`/team?team=${encodeURIComponent(team.slug)}`}>

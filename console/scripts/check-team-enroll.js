@@ -22,7 +22,7 @@
   const dialog = () => document.querySelector("[role=dialog]")
   const note = () => dialog()?.querySelector("[data-new-machine-access]")
   const radio = (name) =>
-    [...document.querySelectorAll("[role=menuitemradio]")].find((r) => r.textContent.includes(name))
+    [...document.querySelectorAll("[role=option]")].find((r) => r.textContent.includes(name))
 
   const workspaces = (await get("workspaces")).items
   const team = workspaces.find((w) => w.kind === "team")

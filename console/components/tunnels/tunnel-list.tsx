@@ -1,6 +1,6 @@
 "use client"
 
-import { ArrowSquareOutIcon, PlugsIcon, PlusIcon } from "@phosphor-icons/react"
+import { PlugsIcon, PlusIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useDeferredValue } from "react"
 import { useApiQuery, useWorkspace, type Machine } from "@/lib/api"
@@ -20,9 +20,9 @@ import { usePageParam } from "@/lib/use-page-param"
 import { useLastCount } from "@/lib/last-count"
 import { useNow } from "@/lib/use-now"
 import { useShellState } from "@/lib/use-shell-state"
-import { cn } from "@/lib/utils"
 import { useWorkspaceId } from "@/lib/workspace"
-import { CopyText, wholeAddress } from "@/components/copy-button"
+import { StatusDot } from "@/components/status-dot"
+import { CopyText } from "@/components/copy-button"
 import { ListPager } from "@/components/list-pager"
 import { useListScope, useMachineAlias } from "@/components/list-scope"
 import { ListToolbar, UrlScope, useUrlFilter } from "@/components/list-toolbar"
@@ -32,10 +32,9 @@ import { RememberedEmpty } from "@/components/remembered-empty"
 import { RowMenus } from "@/components/row-menus"
 import { TableRowsSkeleton } from "@/components/skeletons"
 import { linkAudience, whoOpens } from "@/components/tunnels/free-browser-gate"
-import { AddressText } from "@/components/tunnels/link-page"
 import { NewTunnelDialog } from "@/components/tunnels/new-tunnel"
 import { useTunnelActions } from "@/components/tunnels/tunnel-actions"
-import { EndedStatus, endsLabel, TunnelStatus } from "@/components/tunnels/tunnel-status"
+import { EndedStatus, endsLabel, TunnelStatus, tunnelState } from "@/components/tunnels/tunnel-status"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -155,7 +154,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
         ]}
       >
         {query.data && (
-          <span data-tunnel-counts className="text-xs whitespace-nowrap text-muted-foreground tabular-nums max-lg:hidden">
+          <span data-tunnel-counts className="min-w-52 text-xs whitespace-nowrap text-muted-foreground tabular-nums max-lg:hidden">
             {formatCount(query.data.counts.live)} live
             {query.data.counts.paused > 0 && ` · ${formatCount(query.data.counts.paused)} paused`}
             {ended !== undefined && ` · ${formatCount(ended)} ended`}
@@ -167,15 +166,17 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
         <ListTable>
           <colgroup>
             <col />
-            <col className="hidden w-36 lg:table-column" />
-            <col className="hidden w-44 xl:table-column" />
-            <col className="hidden w-52 min-[1400px]:table-column" />
-            <col className="hidden w-44 sm:table-column" />
-            <col className="w-20" />
+            <col className="hidden w-[24%] lg:table-column" />
+            <col className="hidden w-24 xl:table-column" />
+            <col className="hidden w-28 xl:table-column" />
+            <col className="hidden w-36 min-[1400px]:table-column" />
+            <col className="hidden w-52 sm:table-column" />
+            <col className="w-14" />
           </colgroup>
           <ListHead>
-              <th>Address</th>
-              <th className="hidden lg:table-cell">Type</th>
+              <th>Tunnel</th>
+              <th className="hidden lg:table-cell">Address</th>
+              <th className="hidden xl:table-cell">Type</th>
               <th className="hidden xl:table-cell">{scope ? "Forwards to" : "Machine"}</th>
               <th className="hidden min-[1400px]:table-cell">Who can open it</th>
               <th className="hidden sm:table-cell">Status</th>
@@ -187,9 +188,10 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
                 rows={lastRows ?? 5}
                 list="tunnels:{workspace}:{machine}:"
                 columns={[
-                  { bar: "w-36", second: "w-56", third: "w-40 xl:hidden" },
-                  { className: "hidden lg:table-cell", bar: "w-8" },
-                  { className: "hidden xl:table-cell", bar: "w-20", second: scope ? undefined : "w-24" },
+                  { bar: "w-36" },
+                  { className: "hidden lg:table-cell", bar: "w-48" },
+                  { className: "hidden xl:table-cell", bar: "w-8" },
+                  { className: "hidden xl:table-cell", bar: "w-20" },
                   { className: "hidden min-[1400px]:table-cell", bar: "w-32" },
                   { className: "hidden sm:table-cell", bar: "w-16" },
                   { empty: true },
@@ -208,7 +210,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
         )}
         {query.isError && <LoadError what="tunnels" error={query.error} retry={() => query.refetch()} />}
         {query.isSuccess && !undecided && shown.length === 0 && (
-          <NoRows q={q} state={state} ended={ended ?? 0} showEnded={() => setState("ended")} />
+          <NoRows q={q} state={state} ended={ended} showEnded={() => setState("ended")} />
         )}
       </div>
     </section>
@@ -231,15 +233,16 @@ function NoRows({
 }: {
   q: string
   state: State | ""
-  ended: number
+  /** Unknown until its own request answers, or when that failed. */
+  ended?: number
   showEnded: () => void
 }) {
   return (
     <div className="flex flex-col items-center gap-3 py-12 text-center text-sm text-muted-foreground">
       <p>{q ? `No tunnels match “${q}”` : state ? `No ${state} tunnels` : "No tunnels running"}</p>
-      {!state && ended > 0 && (
+      {!state && ended !== 0 && (
         <Button variant="outline" onClick={showEnded}>
-          Show {formatCount(ended)} ended
+          Show {ended === undefined ? "" : `${formatCount(ended)} `}ended
         </Button>
       )}
     </div>
@@ -271,18 +274,11 @@ function Row({ link, now, machineName }: RowProps & { link: Tunnel }) {
   const status = over ? <EndedStatus /> : <TunnelStatus tunnel={link} />
   const ends = endsLabel(link, now)
   const type = typeOf(link)
+  const healthy = !over && tunnelState(link).healthy
+  const forwards = moreRoutes > 0 ? `${target} +${moreRoutes}` : target
   return (
     <RowMenus
       label={`Actions for ${name}`}
-      action={
-        open && isWebAddress(address)
-          ? {
-              label: `Open ${name}`,
-              icon: ArrowSquareOutIcon,
-              onSelect: () => window.open(address, "_blank", "noopener"),
-            }
-          : undefined
-      }
       entries={entries}
       dialogs={dialogs}
       row={(actions) => (
@@ -291,68 +287,55 @@ function Row({ link, now, machineName }: RowProps & { link: Tunnel }) {
           className="group relative transition-colors hover:bg-surface data-popup-open:bg-surface [&>td]:h-14 [&>td]:px-3 [&>td]:py-2"
         >
           <td>
-            <div className="flex min-w-0 flex-col items-start">
-              <span className="flex h-[1lh] max-w-full items-center gap-2">
-                <Link
-                  href={`/tunnels/${encodeURIComponent(link.id)}`}
-                  className={`truncate-x rounded-sm font-medium outline-none trim-cap after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring/30 ${open ? "" : "text-muted-foreground"}`}
-                >
-                  {name}
-                </Link>
-                {/* What the hidden columns say, as short as a narrow window needs. */}
-                {type !== "Web" && (
-                  <Badge variant="outline" className="font-normal text-muted-foreground trim-cap lg:hidden">
-                    {type}
-                  </Badge>
-                )}
-                {(open || address) && linkAudience(link) !== "anyone" && (
-                  <Badge variant="outline" className="font-normal text-muted-foreground trim-cap min-[1400px]:hidden">
-                    {whoOpens(link).label}
-                  </Badge>
-                )}
+            <span className="flex min-w-0 items-center gap-2">
+              {/* A phone has no Status column: the dot stands for it. */}
+              <span className="sm:hidden" role="img" aria-label={over ? "Ended" : tunnelState(link).label}>
+                <StatusDot online={healthy} />
               </span>
-              {address && (
-                <CopyText
-                  value={hostOf(address)}
-                  // The port is at the end, and nobody gets there without it: such an address wraps.
-                  className={cn("font-mono text-xs text-muted-foreground", !isWebAddress(address) && wholeAddress)}
-                >
-                  {!isWebAddress(address) && <AddressText value={address} />}
-                </CopyText>
+              <Link
+                href={`/tunnels/${encodeURIComponent(link.id)}`}
+                className={`truncate-x rounded-sm font-medium outline-none trim-cap after:absolute after:inset-0 focus-visible:ring-2 focus-visible:ring-ring/30 ${open ? "" : "text-muted-foreground"}`}
+              >
+                {name}
+              </Link>
+              {/* What the hidden columns say, as short as a narrow window needs. */}
+              {type !== "Web" && (
+                <Badge variant="outline" className="font-normal text-muted-foreground trim-cap xl:hidden">
+                  {type}
+                </Badge>
               )}
-              <span className="flex max-w-full items-center gap-1.5 text-xs text-muted-foreground xl:hidden">
-                <span className="shrink-0 sm:hidden">{status}</span>
-                {ends && (
-                  <span className="shrink-0 lg:hidden">
-                    <span className="sm:hidden">· </span>
-                    {ends}
-                  </span>
-                )}
-                <span className="truncate">
-                  <span className={ends ? "lg:hidden" : "sm:hidden"}>· </span>
-                  {machineName ?? target}
-                </span>
-              </span>
-            </div>
+              {(open || address) && linkAudience(link) !== "anyone" && (
+                <Badge variant="outline" className="font-normal text-muted-foreground trim-cap min-[1400px]:hidden">
+                  {whoOpens(link).label}
+                </Badge>
+              )}
+            </span>
           </td>
           <td className="hidden lg:table-cell">
-            {type}
-            {ends && <span className="block truncate text-xs text-muted-foreground">{ends}</span>}
+            {address && (
+              <CopyText value={hostOf(address)} title={hostOf(address)} className="font-mono text-xs text-muted-foreground" />
+            )}
           </td>
+          <td className="hidden whitespace-nowrap xl:table-cell">{type}</td>
           <td className="hidden xl:table-cell">
-            {machineName !== undefined && <span className="block truncate">{machineName}</span>}
-            <span className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
-              <span className="truncate" title={target}>
-                {target}
+            {machineName !== undefined ? (
+              <span className="block truncate">{machineName}</span>
+            ) : (
+              <span className="block truncate font-mono text-xs text-muted-foreground" title={forwards}>
+                {forwards}
               </span>
-              {moreRoutes > 0 && <span className="shrink-0">+{moreRoutes}</span>}
-            </span>
+            )}
           </td>
           {/* Nobody can open what has ended. */}
           <td className="hidden truncate text-muted-foreground min-[1400px]:table-cell" title={whoOpens(link).label}>
             {(open || address) && whoOpens(link).label}
           </td>
-          <td className="hidden whitespace-nowrap text-muted-foreground sm:table-cell">{status}</td>
+          <td className="hidden text-muted-foreground sm:table-cell">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="shrink-0">{status}</span>
+              {ends && <span className="truncate" title={ends}>· {ends}</span>}
+            </span>
+          </td>
           <td className="text-right">{actions}</td>
         </tr>
       )}

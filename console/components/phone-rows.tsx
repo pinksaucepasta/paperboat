@@ -73,6 +73,8 @@ export function PhoneRow({ phone }: { phone: PhoneMachine }) {
           <td className="hidden text-muted-foreground md:table-cell">
             {phone.online ? "Connected" : phone.last_seen_at && <>Last seen <Time iso={phone.last_seen_at} relative /></>}
           </td>
+          {/* A phone has no IP. */}
+          <td className="hidden min-[1400px]:table-cell" />
           <td className="hidden text-muted-foreground xl:table-cell">
             {phone.phone.waiting_files > 0 && `${waitingFiles(phone)} waiting`}
           </td>
@@ -80,8 +82,8 @@ export function PhoneRow({ phone }: { phone: PhoneMachine }) {
             {phone.phone.app_version && (
               <span className="block truncate font-mono text-code text-muted-foreground">{phone.phone.app_version}</span>
             )}
-            <span className="text-xs text-muted-foreground">{phoneSystem(phone)}</span>
           </td>
+          <td className="hidden truncate text-muted-foreground min-[1400px]:table-cell">{phoneSystem(phone)}</td>
           <td className="text-right">{actions}</td>
         </ListRow>
       )}

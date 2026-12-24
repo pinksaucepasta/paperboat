@@ -30,10 +30,11 @@ const mix = (a: string, b: string, f: number) =>
 
 export const hourOf = (at = new Date()) => at.getHours() + at.getMinutes() / 60
 
-/** One arc across the free right half, from `from` for `length` hours: highest in the middle. */
+/** One arc, from `from` for `length` hours: `t` is how far along (0 to 1, the card places it), `y` highest in the middle. */
 function arc(hour: number, from: number, length: number) {
-  const x = ((hour - from + 24) % 24) / length
-  return { x: 58 + 36 * x, y: 122 - 96 * Math.sin(Math.PI * Math.min(1.08, Math.max(-0.08, x > 1.5 ? x - 24 / length : x))) }
+  const gone = ((hour - from + 24) % 24) / length
+  const t = gone > 1.5 ? gone - 24 / length : gone
+  return { t: clamp(t), y: 122 - 96 * Math.sin(Math.PI * Math.min(1.08, Math.max(-0.08, t))) }
 }
 
 export function skyAt(hour: number) {

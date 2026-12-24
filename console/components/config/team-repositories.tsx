@@ -96,26 +96,24 @@ function Repository({
   return (
     <div className="flex flex-col gap-2 border-b border-divider py-2 text-sm" data-team-repository={repository.state}>
       <div className="flex min-h-10 items-center gap-3">
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 flex-1">
           <a
             href={repository.url}
             target="_blank"
             rel="noreferrer noopener"
-            className="max-w-full self-start truncate font-medium underline-offset-4 hover:underline"
+            className="min-w-0 truncate font-medium underline-offset-4 hover:underline"
           >
             {repository.display_name}
           </a>
-          {ended ? (
-            <span className="truncate text-xs text-destructive">Paperboat lost access on GitHub</span>
-          ) : (
-            <span className="truncate text-xs text-muted-foreground">
-              <span className="sm:hidden">{machineCount(repository.machine_count)} · </span>
-              <span className="max-sm:hidden">Connected {repository.connected_by && "by "}</span>
-              {repository.connected_by && `${repository.connected_by} · `}
-              <Time iso={repository.connected_at} relative />
-            </span>
-          )}
         </div>
+        {ended ? (
+          <span className="truncate text-destructive max-sm:hidden">Paperboat lost access on GitHub</span>
+        ) : (
+          <span className="truncate text-muted-foreground max-lg:hidden">
+            Connected {repository.connected_by && `by ${repository.connected_by} · `}
+            <Time iso={repository.connected_at} relative />
+          </span>
+        )}
         <span className="hidden text-muted-foreground sm:inline">{machineCount(repository.machine_count)}</span>
         {ended ? (
           <Button variant="outline" disabled={again.isPending} onClick={() => again.mutate()}>

@@ -20,6 +20,7 @@ export function TerminalThemeSection() {
       <SettingRow
         label="Theme"
         htmlFor="terminal-theme"
+        stack
         description={
           choice === null ? (
             "For all your terminals. A theme picked in a terminal stays in that browser or phone."
@@ -35,7 +36,7 @@ export function TerminalThemeSection() {
       >
         <DropdownMenu>
           <DropdownMenuTrigger
-            render={<Button id="terminal-theme" variant="outline" disabled={!signedIn || save.isPending} className="w-48 justify-start gap-2.5" />}
+            render={<Button id="terminal-theme" variant="outline" disabled={!signedIn || save.isPending} className="w-full justify-start gap-2.5 sm:w-48" />}
           >
             <TerminalThemeSwatch theme={resolveTerminalTheme(current, appearance)} />
             {nameOf(current)}

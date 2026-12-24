@@ -78,12 +78,14 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
         <ListTable>
           <colgroup>
             <col />
+            <col className="hidden w-[22%] lg:table-column" />
             <col className="w-[40%] sm:w-[26%]" />
             <col className="hidden w-[20%] sm:table-column" />
             <col className="w-10" />
           </colgroup>
           <ListHead>
             <th>Region</th>
+            <th className="hidden lg:table-cell">ID</th>
             <th>Status</th>
             <th className="hidden sm:table-cell">Nodes</th>
             <th aria-label="Open" />
@@ -93,7 +95,8 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
               <TableRowsSkeleton
                 rows={lastRows || 2}
                 columns={[
-                  { bar: "w-28", second: "w-16" },
+                  { bar: "w-28" },
+                  { className: "hidden lg:table-cell", bar: "w-16" },
                   { bar: "w-16", dot: true },
                   { className: "hidden sm:table-cell", bar: "w-16" },
                   { className: "text-right", bar: "size-4" },
@@ -105,12 +108,12 @@ export function RegionsSection({ workspace }: { workspace: Workspace | undefined
                   <td>
                     <Link
                       href={`/network/regions/${encodeURIComponent(region.id)}`}
-                      className="flex min-w-0 flex-col outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
+                      className="block min-w-0 outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/30"
                     >
-                      <span className="truncate font-medium">{region.name}</span>
-                      <span className="truncate font-mono text-xs text-muted-foreground">{region.id}</span>
+                      <span className="block truncate font-medium">{region.name}</span>
                     </Link>
                   </td>
+                  <td className="hidden truncate font-mono text-code text-muted-foreground lg:table-cell">{region.id}</td>
                   <td>
                     <span className="flex items-center gap-2 text-muted-foreground">
                       <StatusDot online={regionState(region) === "ready"} warn={regionState(region) === "degraded"} />

@@ -303,11 +303,6 @@ function MachineTable(props: {
                   >
                     {environment.alias}
                   </Link>
-                  {environment.repository_name && (
-                    <span className="mt-1 block truncate text-xs text-muted-foreground md:hidden">
-                      {environment.repository_name}
-                    </span>
-                  )}
                 </td>
                 <td className="hidden truncate text-muted-foreground md:table-cell" title={environment.repository_name}>
                   {environment.repository_name}

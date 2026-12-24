@@ -88,11 +88,11 @@ export function GitHubConnection() {
               {account.avatar_url && <AvatarImage src={account.avatar_url} alt="" />}
               <AvatarFallback>{account.login.slice(0, 1).toUpperCase()}</AvatarFallback>
             </Avatar>
-            <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-4">
-              <span className="truncate font-medium sm:flex-1" title={account.login}>
+            <div className="flex min-w-0 flex-1 items-center gap-4">
+              <span className="min-w-0 flex-1 truncate font-medium" title={account.login}>
                 {account.login}
               </span>
-              <span className={`truncate ${state.broken ? "text-destructive" : "text-muted-foreground"}`}>
+              <span className={`truncate max-sm:hidden ${state.broken ? "text-destructive" : "text-muted-foreground"}`}>
                 {state.label}
               </span>
             </div>
