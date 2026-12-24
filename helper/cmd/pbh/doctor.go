@@ -72,7 +72,7 @@ func doctor(ctx context.Context, args []string, out io.Writer) error {
 		return commandError(fmt.Sprintf("%d problem(s) found; fix them and rerun pbh doctor", problems))
 	}
 	if c, err := containers.LoadServerConfig(*dir); server && err == nil {
-		problems += checkNames(ctx, c.Hosts(), pbhSetting(installation.Address), net.DefaultResolver.LookupHost, out)
+		problems += checkNames(ctx, c.Hosts(), pbhSetting(installation.Address), lookupHost, out)
 	}
 	if !node {
 		fmt.Fprintln(out, "This machine runs no relay or edge; public tunnel ports need no host setup.")
@@ -133,6 +133,8 @@ func checkParts(ctx context.Context, dir string, found map[string]string, run co
 	}
 	return problems
 }
+
+var lookupHost = net.DefaultResolver.LookupHost // tests replace it
 
 // checkNames says for each name of this machine whether its DNS record is there and leads here, and returns how many do not. address is
 // empty or a name when this machine's own is not known.
