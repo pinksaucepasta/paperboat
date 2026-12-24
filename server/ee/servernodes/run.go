@@ -18,7 +18,7 @@ import (
 
 // Regional is where each region's servers are named: https://<region>.<Domain>. An empty Domain names none.
 type Regional struct {
-	Domain, DNSZoneID, HTTPSAddress string
+	Domain, HTTPSAddress string
 }
 
 // Serve is what a server does for the list of servers while it runs (not a leader job): it heartbeats its own row, so

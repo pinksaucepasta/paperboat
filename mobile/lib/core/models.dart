@@ -179,7 +179,6 @@ class Machine {
     this.deviceTypeDetected = '',
     this.deviceTypeOverride,
     this.canManage = false,
-    this.exitNodeOffered = false,
     this.address,
     this.localAddress,
     this.dnsName,
@@ -212,7 +211,6 @@ class Machine {
     deviceTypeDetected: asText(j['deviceTypeDetected']) ?? '',
     deviceTypeOverride: asText(j['deviceTypeOverride']),
     canManage: j['canManage'] == true,
-    exitNodeOffered: j['exitNodeOffered'] == true,
     address: asText(j['address']),
     localAddress: asText(j['localAddress']),
     dnsName: asText(j['dnsName']),
@@ -268,7 +266,6 @@ class Machine {
 
   /// The person may change the machine (its name and icon): the server decides.
   final bool canManage;
-  final bool exitNodeOffered;
 
   /// 100.127.x.y
   final String? address;

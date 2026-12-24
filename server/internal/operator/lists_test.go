@@ -87,6 +87,10 @@ func TestAdminListsSearchTotalsAndAuditSearch(t *testing.T) {
 	t.Cleanup(func() {
 		store.Pool().Exec(context.Background(), `DELETE FROM transactional_mail_outbox WHERE mail_id=$1`, "mail_adm_"+suffix)
 	})
+	exec(`INSERT INTO dns_records(id,zone,name,type,value,owner_id,generation,kept_at) VALUES($1,'example.test',$1||'.example.test','TXT','v','acme_challenge',1,now())`, "dns-adm-"+suffix)
+	t.Cleanup(func() {
+		store.Pool().Exec(context.Background(), `DELETE FROM dns_records WHERE id=$1`, "dns-adm-"+suffix)
+	})
 	// Region adm-ports has 70% of its numbers taken, with one released today (still held) and one long ago; a self-hoster's pool is not ours to watch.
 	t.Cleanup(func() {
 		store.Pool().Exec(context.Background(), `DELETE FROM tunnel_public_ports WHERE tunnel_id='tun_adm_ports'`)
@@ -94,7 +98,7 @@ func TestAdminListsSearchTotalsAndAuditSearch(t *testing.T) {
 	exec(`INSERT INTO tunnel_public_ports(port,pool,tunnel_id,owner,released_at)
 SELECT 10000+n,p,'tun_adm_ports','account:adm',CASE n WHEN 34999 THEN now() WHEN 35000 THEN now()-interval '2 days' END FROM generate_series(0,35000) n, unnest(ARRAY['adm-ports','account:adm-ports']) p`)
 	after, err := service.StatusCounts(ctx)
-	if _, own := after["ports:account:adm-ports"]; err != nil || own || after["ports:adm-ports"] != 70 || after["unsent_mail"] != before["unsent_mail"]+1 {
+	if _, own := after["ports:account:adm-ports"]; err != nil || own || after["ports:adm-ports"] != 70 || after["unsent_mail"] != before["unsent_mail"]+1 || after["dns_records_kept"] != before["dns_records_kept"]+1 {
 		t.Fatalf("stuck work before=%v after=%v err=%v", before, after, err)
 	}
 	v, err := service.Read(ctx, actor, "accounts", filter("q", "usr_adm_"+"%"+suffix[:3]), "", 10)

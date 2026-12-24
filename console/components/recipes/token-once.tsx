@@ -3,9 +3,8 @@
 import { clientConfigQuery, useApiQuery } from "@/lib/api"
 import { installCommand, installerOf, type Installer } from "@/lib/enrollment"
 import { CommandBlock } from "@/components/command-block"
-import { SecretOnce } from "@/components/secret-once"
+import { OneTimeSecret } from "@/components/one-time-secret"
 import { SectionHeading } from "@/components/section"
-import { Button } from "@/components/ui/button"
 
 /** The install lines for a recipe's token; `installer` is the server's (client configuration). */
 export const installLines = ({ url, variables }: Installer, token: string) => ({
@@ -21,7 +20,7 @@ export function TokenOnce({ token, onDone }: { token: string; onDone: () => void
   return (
     <div className="flex flex-col gap-4">
       <SectionHeading title="Token" />
-      <SecretOnce secret={token} />
+      <OneTimeSecret secrets={[{ value: token, copyLabel: "Copy token" }]} onDone={onDone} start>
       {lines && (
         <div className="flex flex-col gap-3 border-t border-divider pt-4">
           <span className="text-sm text-muted-foreground">Install on Linux or macOS</span>
@@ -37,11 +36,7 @@ export function TokenOnce({ token, onDone }: { token: string; onDone: () => void
           </details>
         </div>
       )}
-      <div>
-        <Button size="lg" onClick={onDone}>
-          I saved it
-        </Button>
-      </div>
+      </OneTimeSecret>
     </div>
   )
 }
