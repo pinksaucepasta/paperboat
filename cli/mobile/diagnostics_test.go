@@ -95,6 +95,7 @@ func TestReportSendUploadsTheRecordedFailuresAndKeepsNoCopy(t *testing.T) {
 	defer errorreport.Install(errorreport.NewReporterOn(&sentEvents{}))()
 	server := &diagnosticsServer{}
 	c, _ := apiCore(t, server.handle(t))
+	allowReports(t)
 	failed := c.shown("inbox", failure("server", "Paperboat could not list the Inbox.", syscall.EIO))
 	if failed.reference == "" {
 		t.Fatal("the failure shown has no reference")

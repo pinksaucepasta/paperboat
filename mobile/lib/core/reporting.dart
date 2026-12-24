@@ -119,11 +119,13 @@ Future<void> followReporting({
     );
   }
 
+  // One after the other: a start during a close that is not done would find Sentry still on, and stay off.
+  var last = apply();
   changes.addListener(() {
     final next = enabled() && dsn.isNotEmpty;
     if (next == on) return;
     on = next;
-    unawaited(apply());
+    unawaited(last = last.whenComplete(apply));
   });
-  await apply();
+  await last;
 }

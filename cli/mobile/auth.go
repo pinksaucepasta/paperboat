@@ -385,6 +385,7 @@ func (c *Core) finishSignIn(pending *pendingSignIn, access, refresh, tokenType, 
 		return nil, failure("network", "This phone was approved but could not finish signing in. Try again.", err)
 	}
 	c.replaceDuplicates(profile)
+	c.decideReports()
 	s, err := c.openSession(profile)
 	if err != nil {
 		return nil, err
@@ -426,6 +427,7 @@ var errSessionGone = errors.New("the session already ended")
 // (no other account's). revoke first revokes the session on the server; a failure to reach it is returned apart, as
 // the device is signed out either way. The slot stays current and empty, ready to sign in again.
 func (c *Core) endSession(only *session, revoke bool) (revokeErr, err error) {
+	defer c.decideReports()
 	c.mu.Lock()
 	s := c.session
 	if only != nil && (s != only || c.signingOut) {

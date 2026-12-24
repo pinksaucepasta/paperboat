@@ -1,9 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:paperboat/core/events.dart';
+import 'package:paperboat/core/models.dart';
 import 'package:paperboat/core/reporting.dart';
 import 'package:paperboat/state/errors.dart';
 import 'package:paperboat/state/settings.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
+
+import 'fake_core.dart';
+import 'harness.dart';
 
 SentryEvent failure({String type = 'StateError', SentryLevel? level}) =>
     SentryEvent(
@@ -24,6 +31,18 @@ SentryEvent failure({String type = 'StateError', SentryLevel? level}) =>
 
 SentryEvent shown(String reference) =>
     failure()..tags = {referenceTag: reference};
+
+CoreState _state({
+  bool signedIn = false,
+  bool custom = false,
+  bool allowed = false,
+}) => CoreState(
+  signedIn: signedIn,
+  account: signedIn ? ada : null,
+  vpn: VpnState.off,
+  customServer: custom,
+  reportsAllowed: allowed,
+);
 
 void main() {
   test('a failure repeated in a loop is one event', () {
@@ -116,6 +135,44 @@ void main() {
       expect(sent.single.tags![referenceTag], ref);
     },
   );
+
+  // The app's own errors went to Paperboat before any sign-in, and from a phone with an account on another server.
+  // The core decides (cli/mobile TestReportsOnlyWhileEveryAccountIsOnTheBuildsServer, with the crash of the last run);
+  // the app sends nothing until it has said yes, and stops when it says no.
+  for (final (name, state, sends) in [
+    ('own server', _state(signedIn: true, allowed: true), true),
+    ('other server', _state(signedIn: true, custom: true), false),
+    ('own and other server', _state(signedIn: true), false),
+    ('not signed in', _state(), false),
+  ]) {
+    testWidgets('error reports: $name', (tester) async {
+      final core = FakeCore()..state = state;
+      final gate = Completer<void>();
+      core.initGate = gate;
+      // Turned on by hand: with another server it is off by default anyway.
+      final models = await pumpApp(
+        tester,
+        core,
+        stored: {'errorReports': 'on'},
+      );
+      final filter = ReportFilter(enabled: () => models.sendsReports);
+      expect(
+        filter(failure(type: 'AtStart'), Hint()),
+        isNull,
+        reason: 'the core has not answered yet: a crash is not sent',
+      );
+      gate.complete();
+      await settle(tester);
+      expect(filter(failure(), Hint()), sends ? isNotNull : isNull);
+      core.emit(ReportsEvent(!sends));
+      await settle(tester);
+      expect(filter(failure(type: 'Next'), Hint()), sends ? isNull : isNotNull);
+      core.emit(const ReportsEvent(true));
+      models.settings.setErrorReports(false);
+      await settle(tester);
+      expect(models.sendsReports, isFalse, reason: 'the switch still counts');
+    });
+  }
 
   // Error reports were always on in release builds, with no way to turn them off.
   test(

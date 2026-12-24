@@ -31,6 +31,7 @@ sealed class CoreEvent {
       'server' => ServerLinkEvent(asText(j['address']) ?? ''),
       'session' => SessionEvent(asText(j['message']) ?? ''),
       'update' => UpdateEvent(asText(j['message']) ?? ''),
+      'reports' => ReportsEvent(j['allowed'] == true),
       'network' => NetworkEvent(j['online'] != false),
       'maintenance' => MaintenanceEvent(
         on: j['on'] == true,
@@ -120,6 +121,12 @@ final class SessionEvent extends CoreEvent {
 final class UpdateEvent extends CoreEvent {
   const UpdateEvent(this.message);
   final String message;
+}
+
+/// Whether error reports may go to Paperboat from now on ([CoreState.reportsAllowed]).
+final class ReportsEvent extends CoreEvent {
+  const ReportsEvent(this.allowed);
+  final bool allowed;
 }
 
 /// The server is under maintenance ([on]), with what the operator says about it, or it is over.

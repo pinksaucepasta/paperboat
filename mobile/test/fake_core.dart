@@ -176,6 +176,7 @@ class FakeCore implements Core {
     signedIn: true,
     account: ada,
     vpn: VpnState.off,
+    reportsAllowed: true,
   );
   Future<MachineList> Function() onMachines = () async =>
       MachineList([nas, laptop]);
@@ -227,6 +228,9 @@ class FakeCore implements Core {
   /// The last error reports choice the app gave the core.
   bool? errorReports;
 
+  /// While set, `core.init` waits for it.
+  Completer<void>? initGate;
+
   /// When set, `core.init` throws it once.
   Object? initError;
 
@@ -242,6 +246,7 @@ class FakeCore implements Core {
   @override
   Future<CoreState> init(String serverUrl) async {
     calls.add('init');
+    await initGate?.future;
     final error = initError;
     if (error != null) {
       initError = null;
