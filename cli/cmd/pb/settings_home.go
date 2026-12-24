@@ -7,7 +7,7 @@ import (
 	"slices"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/preferences"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selector"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/spf13/cobra"
 )
 

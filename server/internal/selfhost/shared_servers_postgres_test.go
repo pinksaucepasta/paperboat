@@ -350,6 +350,9 @@ func TestEachAccountHasItsOwnSwitches(t *testing.T) {
 	if !draining(f.relay) || draining(f.edge) {
 		t.Fatal("the relay nobody needs goes on, or the edge Lisa needs stops")
 	}
+	if !f.mayUse(f.lisa, "relay") || f.mayUse(f.bob, "relay") {
+		t.Fatal("while it drains, only Lisa's own traffic may go on: Bob left before")
+	}
 	f.exec(`UPDATE paperboat.control_tunnel_nodes SET drain_deadline=now()-interval '1 second' WHERE id=$1`, f.relay)
 	if f.runs() != (ServerRun{Tunnels: true}) {
 		t.Fatalf("after the drain it runs %+v", f.runs())
@@ -480,5 +483,82 @@ func TestATeamUsesASharedNode(t *testing.T) {
 	f.exec(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, team, member)
 	if f.mayUse(member, "relay") {
 		t.Fatal("someone who left the team still uses its node")
+	}
+}
+
+// Two workspaces chose the same number, each on its own node. Sharing would put both on one node: it is refused, the code stays good,
+// and once the number is free it works. The same when somebody comes back and finds the number taken.
+func TestSharingNeverPutsOneNumberOnANodeTwice(t *testing.T) {
+	f := newSharedFixture(t)
+	ctx := t.Context()
+	f.useOwnRegion(f.bob)
+	if err := f.tunnel(f.bob, "bobs", 21001); err != nil {
+		t.Fatal(err)
+	}
+	// Lisa has a node of her own in a region with the same id.
+	bob := f.owner
+	f.owner = f.lisa
+	f.region("Mine", "eu")
+	_, token := f.token("lisas-1")
+	if err := f.join(newServer(t, "eu"), token); err != nil {
+		t.Fatal(err)
+	}
+	f.owner = bob
+	f.useOwnRegion(f.lisa)
+	if err := f.tunnel(f.lisa, "lisas", 21001); err != nil {
+		t.Fatalf("the same number on another node: %v", err)
+	}
+	code := f.code()
+	var taken *InvalidPairError
+	if _, err := f.service.AddSharedServer(ctx, f.lisa, Scope{}, code); !errors.As(err, &taken) || strings.Contains(err.Error(), "bobs") {
+		t.Fatalf("both tunnels on one node: %v", err)
+	}
+	if f.mayUse(f.lisa, "tunnel") {
+		t.Fatal("a refused account uses the node")
+	}
+	route := func(state string, number int) {
+		f.exec(`UPDATE paperboat.tunnel_routes SET desired_state=$1 WHERE public_tcp_port=$2 AND tunnel_id IN (SELECT id FROM paperboat.tunnels WHERE account_id=$3)`, state, number, f.lisa)
+	}
+	route("deleted", 21001)
+	if err := f.tunnel(f.lisa, "lisas-new", 21002); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.AddSharedServer(ctx, f.lisa, Scope{}, code); err != nil {
+		t.Fatalf("the code after the refusal: %v", err)
+	}
+	if err := f.service.LeaveSharedServer(ctx, f.lisa, Scope{}, f.server); err != nil {
+		t.Fatal(err)
+	}
+	// A day later Bob takes the number she had there.
+	f.exec(`UPDATE paperboat.tunnel_public_ports SET released_at=now()-interval '2 days' WHERE port=21002 AND released_at IS NOT NULL`)
+	if err := f.tunnel(f.bob, "bobs-new", 21002); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.AddSharedServer(ctx, f.lisa, Scope{}, f.code()); !errors.As(err, &taken) {
+		t.Fatalf("back on a node where her number is taken: %v", err)
+	}
+}
+
+// Deleting an account or a team takes the way out of "Stop using this node": its numbers are free again, and a part nobody else needs stops.
+func TestADeletedAccountLeavesTheNodesOfOthers(t *testing.T) {
+	f := newSharedFixture(t)
+	f.share(f.lisa)
+	f.useOwnRegion(f.lisa)
+	if err := f.tunnel(f.lisa, "web", 21002); err != nil {
+		t.Fatal(err)
+	}
+	off := false
+	if _, err := f.service.ChangeServer(t.Context(), f.bob, f.server, ServerChange{Relay: &off}); err != nil {
+		t.Fatal(err)
+	}
+	f.exec(`SELECT paperboat.selfhost_leave_all_v1('account',$1)`, f.lisa)
+	if f.mayUse(f.lisa, "tunnel") || f.mayUse(f.lisa, "relay") {
+		t.Error("a deleted account still uses the node")
+	}
+	if n := f.one(`SELECT count(*)::text FROM paperboat.tunnel_public_ports WHERE pool='account:'||$1||':eu' AND owner='account:'||$2 AND released_at IS NULL`, f.bob, f.lisa); n != "0" {
+		t.Error("its number is still taken on the node")
+	}
+	if f.runs() != (ServerRun{Tunnels: true}) {
+		t.Errorf("the node runs %+v: Bob needs tunnels, nobody needs the relay", f.runs())
 	}
 }

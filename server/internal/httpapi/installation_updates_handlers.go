@@ -1,21 +1,21 @@
 package httpapi
 
 import (
-	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net/http"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/updates"
-	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 // registerInstallationUpdates adds the Updates page and the two routes by which the machines of the installation take part.
 func registerInstallationUpdates(mux *http.ServeMux, opts Options) {
 	service := opts.InstallationUpdates
-	mux.Handle("POST "+installation.UpdatePath, installationRequest(func(r *http.Request, body []byte) (any, error) {
+	mux.Handle("POST /v1/selfhost/installation/update", installationRequest(func(r *http.Request, body []byte) (any, error) {
 		return service.Ask(r.Context(), r, body)
 	}))
-	mux.Handle("POST "+installation.UpdateStartPath, installationRequest(func(r *http.Request, body []byte) (any, error) {
+	mux.Handle("POST /v1/selfhost/installation/update/start", installationRequest(func(r *http.Request, body []byte) (any, error) {
 		return service.StartFromMachine(r.Context(), r, body)
 	}))
 	if opts.OperatorAuth == nil {
@@ -37,7 +37,7 @@ func registerInstallationUpdates(mux *http.ServeMux, opts Options) {
 			return
 		}
 		updatesAnswer(http.StatusAccepted, func(r *http.Request, operator string) (any, error) {
-			return service.Start(r.Context(), updates.Start{Version: in.Version, ShortStop: in.ShortStop, StopAfterServer: in.StopAfterServer, By: operator})
+			return service.Start(r.Context(), updates.Start{RunID: startedBy(operator, r.Header.Get("Idempotency-Key")), Version: in.Version, ShortStop: in.ShortStop, StopAfterServer: in.StopAfterServer, By: operator})
 		}).ServeHTTP(w, r)
 	})))
 	mux.Handle("PUT /v1/admin/updates/settings", operatorRoute(opts, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -49,13 +49,21 @@ func registerInstallationUpdates(mux *http.ServeMux, opts Options) {
 			return service.SetSettings(r.Context(), operator, in)
 		}).ServeHTTP(w, r)
 	})))
-	for path, run := range map[string]func(ctx context.Context, operator, id string) (installation.UpdateRun, error){
-		"{run_id}/retry": service.Retry, "{run_id}/continue": service.Continue, "regions/{region}": service.UpdateRegion,
-	} {
-		mux.Handle("POST /v1/admin/updates/"+path, operatorRoute(opts, updatesAnswer(http.StatusAccepted, func(r *http.Request, operator string) (any, error) {
-			return run(r.Context(), operator, r.PathValue("run_id")+r.PathValue("region")) // a path has one of them
-		})))
-	}
+	mux.Handle("POST /v1/admin/updates/runs/{run_id}/retry", operatorRoute(opts, updatesAnswer(http.StatusAccepted, func(r *http.Request, operator string) (any, error) {
+		return service.Retry(r.Context(), operator, r.PathValue("run_id"))
+	})))
+	mux.Handle("POST /v1/admin/updates/runs/{run_id}/continue", operatorRoute(opts, updatesAnswer(http.StatusAccepted, func(r *http.Request, operator string) (any, error) {
+		return service.Continue(r.Context(), operator, r.PathValue("run_id"))
+	})))
+	mux.Handle("POST /v1/admin/updates/regions/{region}", operatorRoute(opts, updatesAnswer(http.StatusAccepted, func(r *http.Request, operator string) (any, error) {
+		return service.UpdateRegion(r.Context(), operator, r.PathValue("region"))
+	})))
+}
+
+// startedBy is the id of the update one press starts: the same press sent again finds it.
+func startedBy(operator, key string) string {
+	sum := sha256.Sum256([]byte(operator + "\n" + key))
+	return "upd_" + hex.EncodeToString(sum[:16])
 }
 
 func updatesAnswer(status int, run func(r *http.Request, operator string) (any, error)) http.Handler {
