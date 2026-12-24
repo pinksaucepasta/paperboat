@@ -68,6 +68,7 @@ cat > server.env <<EOF
 PAPERBOAT_PARTS=server
 PAPERBOAT_DOMAIN=$domain
 PAPERBOAT_OPERATOR_EMAIL=ops@$domain
+PAPERBOAT_ADDRESS=$(hostname -I | awk '{print $1}')
 PAPERBOAT_DATABASE_DSN_FILE=$work/secrets/db
 PAPERBOAT_WORKOS_CLIENT_ID=client_rehearsal
 PAPERBOAT_WORKOS_API_KEY_FILE=$work/secrets/workos
