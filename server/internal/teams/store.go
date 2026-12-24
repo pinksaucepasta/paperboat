@@ -402,6 +402,7 @@ func receipt(t Team) Team {
 	t.Grants = []Grant{}
 	t.Machines = []MachineBinding{}
 	t.MachineGrants = []MachineGrant{}
+	t.MachineRequests = []MachineAdmission{}
 	t.TerminalSessionGrants = []TerminalSessionGrant{}
 	return t
 }

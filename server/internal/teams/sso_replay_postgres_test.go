@@ -21,7 +21,7 @@ func TestPostgresARepeatedChangeAsksForTheSSOSignIn(t *testing.T) {
 	}
 	empty := func(what string, team Team, err error) {
 		t.Helper()
-		if err != nil || team.TeamID != f.team || len(team.Machines)+len(team.Members)+len(team.MachineGrants)+len(team.Grants) != 0 {
+		if err != nil || team.TeamID != f.team || len(team.Machines)+len(team.MachineRequests)+len(team.Members)+len(team.MachineGrants)+len(team.Grants) != 0 {
 			t.Errorf("%s: %d machines, %d members, %v", what, len(team.Machines), len(team.Members), err)
 		}
 	}

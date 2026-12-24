@@ -101,6 +101,15 @@ func TestTerminalConnectIsHeldToTheCredentialPostgres(t *testing.T) {
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND actor_user_id=$2 AND event_type='sso.bypassed'`, f.teamOne, f.account).Scan(&bypassed); err != nil || bypassed != 1 {
 		t.Fatalf("%d records of the access without SSO, %v, want 1", bypassed, err)
 	}
+	// Their files from a teammate are not named while a sign-in is due, which it never is for the owner.
+	if files() != 1 {
+		t.Fatal("the team's owner lost the names of the files sent to them")
+	}
+	exec(`UPDATE paperboat.teams SET owner_account=$2 WHERE team_id=$1`, f.teamOne, mate)
+	if got := files(); got != 0 {
+		t.Fatalf("%d file grants with the SSO sign-in due", got)
+	}
+	exec(`UPDATE paperboat.teams SET owner_account=$2 WHERE team_id=$1`, f.teamOne, f.account)
 	exec(`UPDATE paperboat.teams SET sso_required=false WHERE team_id=$1`, f.teamOne)
 	if err := open(workspace.Scope{ID: "personal"}); !errors.Is(err, ErrTerminalSessionNotFound) {
 		t.Fatalf("a Personal recipe opened a team's terminal: %v", err)
