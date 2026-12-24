@@ -62980,7 +62980,7 @@
             "$ref": "#/components/responses/Error"
           },
           "409": {
-            "description": "Conflict: team_changed, team_suspended, machine_name_conflict (the machine's name is taken in the destination), machine_publication_active (public tunnels block transfer_to_team), machine_team_resources_active (the team's tunnels on the machine block transfer_to_personal, another team's block transfer_to_team) or machine_owner_not_member (the enroller left the team, so transfer_to_personal cannot return the machine).",
+            "description": "Conflict: team_changed, team_suspended, machine_name_conflict (the machine's name is taken in the destination), machine_publication_active (public tunnels block transfer_to_team), machine_team_resources_active (the team's tunnels on the machine block transfer_to_personal, another team's and those shared with another team block transfer_to_team) or machine_owner_not_member (the enroller left the team, so transfer_to_personal cannot return the machine).",
             "content": {
               "application/json": {
                 "schema": {

@@ -4973,7 +4973,6 @@ other_process
 other_proxy
 other_user
 others
-otherwise
 otpauth_uri
 otpauth_url
 out
