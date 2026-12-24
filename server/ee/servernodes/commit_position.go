@@ -17,9 +17,9 @@ var lsnPattern = regexp.MustCompile(`^[0-9A-F]{1,8}/[0-9A-F]{1,8}$`)
 
 type commitPositionKey struct{}
 
-// The middleware records the client's position for replica reads and, on a successful write, answers with the
-// primary's position. A malformed position is treated as unknown, so that client's reads go to the primary.
-// CommitPosition wraps the server's routes while regional names are on.
+// CommitPosition wraps the server's routes while regional names are on. It records the client's position for replica
+// reads and, on a successful write, answers with the primary's position. A malformed position is treated as unknown,
+// so that client's reads go to the primary.
 func CommitPosition(d *db.DB, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		position := r.Header.Get(commitPositionHeader)
