@@ -26,6 +26,7 @@ type ClientConfig struct {
 	RenewCredential func(context.Context) (string, error) // nil uses Credential for live renewals
 	Namespace       [32]byte
 	GenerationDisco key.DiscoPublic
+	Connected       func() // when set, called on its own goroutine for every connection made
 }
 type Client struct {
 	config       ClientConfig
@@ -173,6 +174,9 @@ func (c *Client) ensure(ctx context.Context) (*clientConn, error) {
 	go c.readControl(cc)
 	go c.readData(cc)
 	go c.refresh(cc)
+	if c.config.Connected != nil {
+		go func() { defer safego.Report(); c.config.Connected() }()
+	}
 	return cc, nil
 }
 func (c *Client) Connect(ctx context.Context) error { _, err := c.ensure(ctx); return err }

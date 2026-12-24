@@ -40,6 +40,7 @@ type WSSClientConfig struct {
 	RenewCredential func(context.Context) (string, error) // nil uses Credential for live renewals
 	Namespace       [32]byte
 	GenerationDisco key.DiscoPublic
+	Connected       func() // ClientConfig.Connected
 	Proxy           func(*http.Request) (*url.URL, error)
 	// Tunnel, when set, opens the relay's carrier tunnel (shared/carriertunnel) through the edge's public HTTPS: tried
 	// after the direct dial fails for a reason other than a relay decision. The same pinned TLS, upgrade and frames
@@ -212,6 +213,9 @@ func (c *WSSClient) ensure(ctx context.Context) (*wssClientConn, error) {
 	cc.workers.Add(2)
 	go c.read(cc)
 	go c.refresh(cc)
+	if c.config.Connected != nil {
+		go func() { defer safego.Report(); c.config.Connected() }()
+	}
 	return cc, nil
 }
 

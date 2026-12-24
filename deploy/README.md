@@ -755,4 +755,4 @@ X-Paperboat-Error code; `other` for unlisted codes, `none` for a 5xx without one
 `paperboat_edge_stream_cancellations_total_snapshot`, `paperboat_edge_connector_disconnects_total_snapshot`.
 Relays add `paperboat_relay_refusals_total_snapshot` by `reason` (draining, admission_limit,
 session_rejected) and `paperboat_relay_drops_total_snapshot` by `reason` (unauthorized, queue_full,
-rate_limited, shaping_exhausted, invalid_lease), read the same way.
+rate_limited, shaping_exhausted, invalid_lease, not_holder), read the same way.
