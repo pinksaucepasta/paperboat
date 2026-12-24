@@ -178,4 +178,17 @@ func TestSettingUpATeamsMachineAgainAsksForItsSSOPostgres(t *testing.T) {
 	if err := setup(); err != nil {
 		t.Errorf("signed in: %v", err)
 	}
+	// An approval sent again (its answer was lost) gets the first one's answer, and the reason once the sign-in is due.
+	pairing, err := service.CreatePairing(ctx, PairingInput{Alias: "again", Platform: "linux", Architecture: "amd64", WorkspaceRoot: "/home/paperboat", PublicIdentityKey: key, RuntimeVersions: json.RawMessage(`{"pb":"test"}`), Verifier: "verifier-of-at-least-32-characters-twice-" + suffix})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, firstErr := service.Approve(ctx, admin, pairing.UserCode)
+	if second, err := service.Approve(ctx, admin, pairing.UserCode); second.ID != first.ID || !errors.Is(err, firstErr) {
+		t.Errorf("approved twice: %q %v, the first time %q %v", second.ID, err, first.ID, firstErr)
+	}
+	exec(`UPDATE paperboat.team_members SET sso_verified_at=NULL WHERE team_id=$1 AND account_id=$2`, team, admin)
+	if _, err := service.Approve(ctx, admin, pairing.UserCode); !errors.Is(err, teams.ErrSSORequired) {
+		t.Errorf("approved again with the sign-in due: %v", err)
+	}
 }

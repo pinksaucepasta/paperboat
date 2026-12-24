@@ -7,6 +7,7 @@ import (
 	"fmt"
 	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -193,7 +194,14 @@ func TestATeamsPublicTunnelStaysUpWithoutItsMakersSSOPostgres(t *testing.T) {
 		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT paperboat.tunnel_management_allowed($1,$2)`, f.owner, f.lease).Scan(&allowed); err != nil {
 			t.Fatal(err)
 		}
-		if serves := f.serves(t, "public"); serves != up || allowed != manages {
+		decisions, err := ingressprojection.SQLIngressSource{DB: f.store, ReadOnly: true}.Edge(f.ctx, f.node, f.epoch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		serves := slices.ContainsFunc(decisions, func(d wire.IngressDecision) bool {
+			return d.Binding.Hostname == f.host && d.Binding.Audience == "public"
+		})
+		if serves != up || allowed != manages {
 			t.Errorf("%s: up=%v, its maker manages it=%v, want %v and %v", when, serves, allowed, up, manages)
 		}
 	}

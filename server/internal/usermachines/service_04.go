@@ -37,7 +37,11 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 			return err
 		}
 		if pairing.State == "approved" && pairing.ApprovedByUserID.Valid && pairing.ApprovedByUserID.String == userID && pairing.UserMachineID.Valid {
-			row, err := tx.Queries().GetUserMachineForUser(ctx, dbsqlc.GetUserMachineForUserParams{ID: pairing.UserMachineID.String, UserID: userID})
+			row, err := tx.Queries().GetUserMachineForUpdate(ctx, dbsqlc.GetUserMachineForUpdateParams{ID: pairing.UserMachineID.String, UserID: userID})
+			if errors.Is(err, sql.ErrNoRows) {
+				refusedID = pairing.UserMachineID.String
+				return ErrMachineIdentityConflict
+			}
 			if err != nil {
 				return err
 			}
