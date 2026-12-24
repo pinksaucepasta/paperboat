@@ -63,7 +63,7 @@ SELECT 'control_plane_signed','ras_'||g||$2,$1,$2,$1,'cli_'||$2,'',now()+interva
 				load.Go(func() {
 					for ctx.Err() == nil {
 						_, _ = f.store.SQL().ExecContext(ctx, q, f.admin)
-						time.Sleep(100 * time.Millisecond)
+						time.Sleep(300 * time.Millisecond)
 					}
 				})
 			}

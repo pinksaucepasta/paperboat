@@ -16,11 +16,13 @@ const departingAccess = `SELECT a.id,a.user_id,a.cli_client_session_id,a.user_ma
 // access session: such a grant pairs with the team's machines until it expires. An endpoint gets its next grant with its
 // next configuration, which no longer has the team. The team's machines keep theirs, also those the account enrolled.
 //
-// It runs before the departure's own writes and locks what their triggers reach in the order of every other writer: CLI
-// sessions, access sessions, then the identities by key (db.RevokeMachinesPeerCredentialsTx). Someone who is not a
-// member any more is not fenced again.
+// It runs before the departure's own writes and locks what their triggers reach in the order of every other writer: API
+// tokens and recipes, CLI sessions, access sessions, then the identities by key (db.RevokeMachinesPeerCredentialsTx).
+// Someone who is not a member any more is not fenced again.
 func fenceDepartingRelayTx(ctx context.Context, tx *db.Tx, team, account string) error {
 	for _, q := range []string{
+		`SELECT 1 FROM api_tokens WHERE team_id=$1 AND account_id=$2 AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE`,
+		`SELECT 1 FROM recipes WHERE team_id=$1 AND account_id=$2 AND revoked_at IS NULL ORDER BY id FOR NO KEY UPDATE`,
 		`SELECT 1 FROM cli_client_sessions s WHERE s.user_id=$2 AND s.state='active' AND (s.api_token_id IN (SELECT t.id FROM api_tokens t WHERE t.team_id=$1 AND t.account_id=$2)
  OR s.recipe_id IN (SELECT r.id FROM recipes r WHERE r.team_id=$1 AND r.account_id=$2)) ORDER BY s.id FOR NO KEY UPDATE`,
 		departingAccess + ` ORDER BY a.id FOR NO KEY UPDATE`,
