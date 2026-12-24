@@ -234,8 +234,23 @@ func (s *Service) append(ctx context.Context, id string, offset int64, body io.R
 		return transfer, storageFailure(err)
 	}
 	defer file.Close()
-	// Bytes past the committed offset stay until this body overwrites them with the same ones. Right after an update the
-	// last generation can still be ending a cut stream of this transfer: it commits those bytes, they must be there.
+	// Right after an update the last generation can still be ending a cut stream of this transfer: it commits the bytes
+	// it got before it lets go of the file, so the offset is read again under the lock.
+	if err := s.lockSpool(ctx, id, file); err != nil {
+		return transfer, err
+	}
+	if transfer, err = s.config.Store.FileTransfer(ctx, id); err != nil {
+		return store.FileTransfer{}, lookupFailure(err)
+	}
+	if transfer.State == "canceled" {
+		return store.FileTransfer{}, &Error{Code: Canceled}
+	}
+	if offset != transfer.CommittedOffset {
+		return transfer, &Error{Code: OffsetConflict}
+	}
+	if err := file.Truncate(offset); err != nil {
+		return transfer, storageFailure(err)
+	}
 	if _, err := file.Seek(offset, io.SeekStart); err != nil {
 		return transfer, storageFailure(err)
 	}
@@ -328,6 +343,30 @@ func (s *Service) append(ctx context.Context, id string, offset int64, body io.R
 		return transfer, err
 	}
 	return transfer, nil
+}
+
+// lockSpool makes this the file's only writer among the generations that share the spool, until file closes.
+func (s *Service) lockSpool(ctx context.Context, id string, file *os.File) error {
+	deadline := time.Now().Add(slotWait)
+	for {
+		locked, err := tryLockSpoolFile(file)
+		if err != nil {
+			return storageFailure(err)
+		}
+		if locked {
+			return nil
+		}
+		if !time.Now().Before(deadline) {
+			return &Error{Code: ResourceLimit, Cause: errors.New("another stream still writes this file")}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-s.cancelSignal(id):
+			return &Error{Code: Canceled}
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
 }
 
 // checkpointBytes is how much a streamed upload writes between fsync + offset commits. A var only so tests can shorten it.

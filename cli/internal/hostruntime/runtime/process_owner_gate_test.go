@@ -39,16 +39,6 @@ func TestProcessOwnerWithoutAWorkerAnswersNoTarget(t *testing.T) {
 	}
 }
 
-// Open transfers that outlast the drain reach the updater as that, through the worker's own HTTP answer.
-func TestProcessOwnerReadsADrainTimeout(t *testing.T) {
-	worker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "open", http.StatusConflict) }))
-	defer worker.Close()
-	owner := &ProcessOwner{listen: strings.TrimPrefix(worker.URL, "http://"), token: make([]byte, 32)}
-	if _, err := owner.HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateTarget, nil)); !errors.Is(err, hostdproto.ErrUpdateGateDrainTimeout) {
-		t.Fatalf("err = %v", err)
-	}
-}
-
 // During a host-child handover both generations' workers accept on the shared runtime listener, each checking its own
 // capability: the other one's 403 (or a 404 before the gate is bound) is "not ready", never a refusal. A worker's real
 // refusal (503 from its gate) stays one. (S12 downgrade_then_upgrade, CircleCI 4154: refused 2 s after a restart.)

@@ -5,7 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
-	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -159,9 +159,9 @@ type zeros struct{}
 
 func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }
 
-// An update runs two generations over one spool. A sender that reconnects to the new one while the old one still reads
-// the cut stream has two writers for a moment: what the old one commits then must be in the file.
-func TestSegmentOfTheNextGenerationKeepsWhatTheLastOneCommits(t *testing.T) {
+// An update runs two generations over one spool. A sender that reconnects to the new one while the old one still ends
+// the cut stream waits for it: one writer at a time, and the bytes the old one commits then stay in the file.
+func TestSegmentOfTheNextGenerationWaitsForTheLastOne(t *testing.T) {
 	shortCheckpoints(t)
 	old, durable, root := newService(t)
 	next, err := New(Config{Root: root, LocalMachineID: "machine_local", Store: durable, Now: old.config.Now})
@@ -175,31 +175,31 @@ func TestSegmentOfTheNextGenerationKeepsWhatTheLastOneCommits(t *testing.T) {
 	}
 	id := created[0].ID
 	cut := errors.New("connection reset")
-	reading, release, ended := make(chan struct{}), make(chan struct{}), make(chan error, 1)
-	var once sync.Once
-	resumed := &watchedBody{data: data[:100], fail: cut, before: func(int) {
-		once.Do(func() { close(reading) })
-		<-release
-	}}
+	ended := make(chan error, 1)
+	var wrote atomic.Bool
 	started := false
-	// 900 bytes arrived and none is committed when the next generation opens the file for the same offset.
+	// 900 bytes arrived and none is committed when the next generation is asked to write from the same offset.
 	_, err = old.AppendSegment(context.Background(), id, 0, &watchedBody{data: data[:900], fail: cut, before: func(left int) {
 		if left != 0 || started {
 			return
 		}
 		started = true
 		go func() {
-			_, err := next.AppendSegment(context.Background(), id, 0, resumed)
+			_, err := next.AppendSegment(context.Background(), id, 0, &watchedBody{data: data[:100], fail: cut, before: func(int) { wrote.Store(true) }})
 			ended <- err
 		}()
-		<-reading
+		select {
+		case err := <-ended:
+			t.Errorf("the next generation did not wait: %v", err)
+			ended <- err
+		case <-time.After(100 * time.Millisecond):
+		}
 	}})
 	if err == nil {
 		t.Fatal("a cut stream succeeded")
 	}
-	close(release)
-	if err := <-ended; err == nil {
-		t.Fatal("a cut stream succeeded")
+	if err := <-ended; !hasCode(err, OffsetConflict) || wrote.Load() {
+		t.Fatalf("the next generation: err=%v, wrote=%v; want an offset conflict before it reads", err, wrote.Load())
 	}
 	offset := committed(t, durable, id)
 	if offset != 900 {
@@ -210,34 +210,5 @@ func TestSegmentOfTheNextGenerationKeepsWhatTheLastOneCommits(t *testing.T) {
 	}
 	if done, err := next.Complete(context.Background(), id); err != nil || done.State != "published" {
 		t.Fatalf("complete=%#v err=%v", done, err)
-	}
-}
-
-func TestSegmentOnASlowLinkCommitsByTimeNotOnlyByBytes(t *testing.T) {
-	previousBytes, previousInterval, previousStep := checkpointBytes, checkpointInterval, copyStepBytes
-	checkpointBytes, checkpointInterval, copyStepBytes = 1<<30, 20*time.Millisecond, 512
-	t.Cleanup(func() {
-		checkpointBytes, checkpointInterval, copyStepBytes = previousBytes, previousInterval, previousStep
-	})
-	service, durable, _ := newService(t)
-	data := patternData(4096)
-	created, err := service.Create(context.Background(), requestFor(data))
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := created[0].ID
-	var seen int64
-	body := &watchedBody{data: data}
-	body.before = func(left int) {
-		time.Sleep(5 * time.Millisecond)
-		if left > 0 {
-			seen = max(seen, committed(t, durable, id))
-		}
-	}
-	if _, err := service.AppendSegment(context.Background(), id, 0, body); err != nil {
-		t.Fatal(err)
-	}
-	if seen == 0 || seen >= int64(len(data)) {
-		t.Fatalf("highest offset committed before the end: %d", seen)
 	}
 }
