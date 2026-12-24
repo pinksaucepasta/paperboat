@@ -3276,6 +3276,24 @@
               "type": "string"
             }
           },
+          "usage_statistics": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "host",
+              "key"
+            ],
+            "description": "The operator's own PostHog project, published only by a server with its own accounts that connected one; the console sends usage statistics there and nowhere else.",
+            "properties": {
+              "host": {
+                "type": "string",
+                "format": "uri"
+              },
+              "key": {
+                "type": "string"
+              }
+            }
+          },
           "purchase_consent": {
             "type": "object",
             "additionalProperties": false,

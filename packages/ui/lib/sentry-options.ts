@@ -1,4 +1,5 @@
 import type { Options } from "@sentry/core"
+import { reportsToUs } from "@/lib/reporting"
 import { maskEvent, maskTransaction } from "@/lib/sentry-mask"
 
 /**
@@ -66,9 +67,19 @@ export const buildSentryOptions = (
   }
 }
 
+/** One build serves every server: nothing leaves an installation that is somebody's own (lib/reporting.ts). */
+export function onlyFromOurs(options: Options, allowed = reportsToUs): Options {
+  const { beforeSend, beforeSendTransaction } = options
+  return {
+    ...options,
+    beforeSend: async (event, hint) => ((await allowed()) ? (beforeSend?.(event, hint) ?? null) : null),
+    beforeSendTransaction: async (event, hint) => ((await allowed()) ? (beforeSendTransaction?.(event, hint) ?? null) : null),
+  }
+}
+
 // Read as literals so Next inlines them into the browser bundle.
-export const sentryOptions = buildSentryOptions(
+export const sentryOptions = onlyFromOurs(buildSentryOptions(
   process.env.NEXT_PUBLIC_SENTRY_DSN,
   process.env.NEXT_PUBLIC_SENTRY_RELEASE,
   parseRate(process.env.NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE, defaultTracesSampleRate),
-)
+))

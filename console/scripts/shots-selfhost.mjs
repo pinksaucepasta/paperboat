@@ -36,7 +36,7 @@ const pages = [
   ["link-invitation", "/link#token=fixture", (p) => p.getByRole("heading", { name: "Join Acme" }).waitFor(), true],
   ["provider-refused", "/login/provider/company?error=access_denied", undefined, true],
   ["agent-authorize", "/agents/authorize?request=req_1", (p) => p.getByRole("heading", { name: "Connect this AI agent?" }).waitFor()],
-  ["overview", "/machines/m4"],
+  ["machine-page", "/machines/m1"],
   ["tunnel-visibility", "/tunnels", async (p) => { await inDialog("New tunnel")(p); await p.getByRole("dialog").locator("[aria-haspopup]").last().click() }],
   ["recordings-personal", "/terminals", async (p) => { await p.getByRole("button", { name: /^Recordings/ }).or(p.getByRole("tab", { name: /^Recordings/ })).first().click() }],
   ["config-sync", "/config"],
@@ -44,7 +44,7 @@ const pages = [
   ["account", "/account"],
   ["account-password", "/account", async (p) => { await p.locator("#sign-in").locator("..").getByRole("button", { name: "Change" }).click(); await p.getByRole("dialog").waitFor() }],
   ["account-new-codes", "/account", inDialog("Make new ones")],
-  ["machines", "/"],
+  ["overview", "/", (p) => p.locator("[data-paperboat-card]").waitFor()],
   ["usage", "/usage"],
   ["team", "/team", undefined, false, "acme"],
   ["team-storage", "/team?team=acme&tab=storage", undefined, false, "acme"],
@@ -87,7 +87,11 @@ for (const [look, options] of looks) {
     try {
       await page.goto(origin + path)
       await page.waitForLoadState("networkidle").catch(() => {})
+      // With data, not placeholders.
+      const loaded = () => page.waitForFunction(() => !document.querySelector('[data-slot="skeleton"], [data-state="loading"]'), undefined, { timeout: 30_000 }).catch(() => note("still loading"))
+      await loaded()
       await act?.(page)
+      if (act) await loaded()
     } catch (e) {
       note(`step failed: ${String(e.message).split("\n")[0]}`)
     }

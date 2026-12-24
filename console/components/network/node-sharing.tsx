@@ -106,7 +106,7 @@ export function SharedNodes() {
   return (
     <section className="flex flex-col gap-3">
       <SectionHeading
-        title="Nodes of others"
+        title="Shared with you"
         action={
           <Button size="lg" variant="outline" onClick={() => setAdding(true)}>
             Use a code

@@ -3,15 +3,17 @@
 import { useCallback } from "react"
 import { meQuery, useApiQuery } from "@/lib/api"
 import { isAnalyticsOff } from "@/lib/privacy"
+import { serverReporting } from "@/lib/reporting"
 
 /**
  * Product analytics (PostHog), explicit events only: no autocapture, no session replay, no cookies, no SDK.
  * An event carries the account's server id (pseudonymous), a per-tab session id (sessionStorage), the page
  * as a path template without ids, names or a query string, the coarse browser, OS and device class, and
  * `app: "console"`; never an email, machine or team name, command, file name or anything typed. PostHog
- * derives the country from the request address and discards the address (project setting). The key and
- * host come from the build (NEXT_PUBLIC_POSTHOG_KEY, NEXT_PUBLIC_POSTHOG_HOST); without them, with Do Not
- * Track, Global Privacy Control or the Settings switch off, nothing is sent. A blocked or failing request
+ * derives the country from the request address and discards the address (project setting). On the hosted
+ * service the key and host come from the build (NEXT_PUBLIC_POSTHOG_KEY, NEXT_PUBLIC_POSTHOG_HOST); on a
+ * server with its own accounts from the server, its owner's project (lib/reporting.ts). Without them, with Do
+ * Not Track, Global Privacy Control or the Settings switch off, nothing is sent. A blocked or failing request
  * is ignored. The events are listed in NOTES.md.
  */
 const apiKey = process.env.NEXT_PUBLIC_POSTHOG_KEY
@@ -21,7 +23,15 @@ type Properties = Record<string, string | number | boolean>
 
 function allowed() {
   const nav = navigator as Navigator & { globalPrivacyControl?: boolean }
-  return Boolean(apiKey && host) && nav.doNotTrack !== "1" && !nav.globalPrivacyControl && !isAnalyticsOff()
+  return nav.doNotTrack !== "1" && !nav.globalPrivacyControl && !isAnalyticsOff()
+}
+
+/** The project events go to: the owner's on a server of their own, ours (the build's) on the hosted service. */
+async function project() {
+  const server = await serverReporting()
+  if (!server) return undefined
+  if (server.features.includes("own_accounts")) return server.usage_statistics
+  return apiKey && host ? { key: apiKey, host } : undefined
 }
 
 /** Coarse browser, OS and device class from the user agent, in PostHog's own names (the SDK-less API does not derive them). */
@@ -93,18 +103,20 @@ let currentRoute = ""
 export const setRoute = (route: string) => (currentRoute = route)
 
 function send(account: string, event: string, properties: Properties) {
-  try {
-    if (!allowed()) return
-    void fetch(new URL("/i/v0/e/", host), {
-      method: "POST",
-      keepalive: true,
-      // text/plain keeps the request simple (no CORS preflight), as PostHog's own SDK sends it.
-      headers: { "content-type": "text/plain" },
-      body: JSON.stringify({ api_key: apiKey, event, distinct_id: account, properties }),
-    }).catch(() => {})
-  } catch {
+  if (!allowed()) return
+  void project()
+    .then((to) => {
+      if (!to) return
+      return fetch(new URL("/i/v0/e/", to.host), {
+        method: "POST",
+        keepalive: true,
+        // text/plain keeps the request simple (no CORS preflight), as PostHog's own SDK sends it.
+        headers: { "content-type": "text/plain" },
+        body: JSON.stringify({ api_key: to.key, event, distinct_id: account, properties }),
+      })
+    })
     // Analytics never breaks the console.
-  }
+    .catch(() => {})
 }
 
 export function track(account: string, event: string, properties: Properties = {}) {

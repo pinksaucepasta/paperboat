@@ -105,6 +105,19 @@ func TestClientConfigurationPublishesConfiguredDomains(t *testing.T) {
 	}
 }
 
+func TestOnlyAServerWithItsOwnAccountsPublishesItsUsageStatisticsProject(t *testing.T) {
+	a := config.Analytics{PostHogCaptureHost: "https://stats.example.test", PostHogCaptureKey: "phc_own"}
+	if got := ownUsageStatistics([]string{"own_accounts"}, a); got == nil || got.Host != a.PostHogCaptureHost || got.Key != a.PostHogCaptureKey {
+		t.Fatalf("own project = %+v", got)
+	}
+	if got := ownUsageStatistics([]string{"billing"}, a); got != nil {
+		t.Fatalf("the hosted service publishes %+v", got)
+	}
+	if got := ownUsageStatistics([]string{"own_accounts"}, config.Analytics{}); got != nil {
+		t.Fatalf("nothing connected publishes %+v", got)
+	}
+}
+
 func TestPrivacyURLNamesThePolicyOnTheConfiguredSite(t *testing.T) {
 	for site, want := range map[string]string{
 		"":                           "",

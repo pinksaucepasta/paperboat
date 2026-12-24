@@ -30,6 +30,7 @@ import {
 } from "@/lib/teams"
 import { setWorkspace } from "@/lib/workspace"
 import { cn } from "@/lib/utils"
+import { InfoTip } from "@/components/info-tip"
 import { CopyButton, useCopy } from "@/components/copy-button"
 import { InviteDialog } from "@/components/team/invite-dialog"
 import { TeamSecurity } from "@/components/team/team-security"
@@ -312,7 +313,7 @@ function TeamIdLine({ id }: { id: string }) {
       <span>Team ID</span>
       <span className="font-mono text-foreground">{id}</span>
       <CopyButton value={id} label="Copy team ID" />
-      <span>for pb commands and the API</span>
+      <InfoTip label="About the team ID">For pb commands and the API.</InfoTip>
     </p>
   )
 }

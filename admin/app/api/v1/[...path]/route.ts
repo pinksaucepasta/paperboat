@@ -23,7 +23,9 @@ const sessionSeconds = 8 * 60 * 60
 async function relay(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
   const { path } = await params
   const signingIn = signInRoutes.test(path.join("/"))
-  if (path.length === 0 || !(allowedRoots.has(path[0]) || signingIn) || !path.every((part) => segment.test(part) && part !== "..")) {
+  // Public, and what says whether this app may report errors (lib/reporting.ts).
+  const configuration = request.method === "GET" && path.join("/") === "client-configuration"
+  if (path.length === 0 || !(allowedRoots.has(path[0]) || signingIn || configuration) || !path.every((part) => segment.test(part) && part !== "..")) {
     return NextResponse.json({ error: { code: "not_found", message: "Not found." } }, { status: 404 })
   }
   const unsafe = request.method !== "GET" && request.method !== "HEAD"

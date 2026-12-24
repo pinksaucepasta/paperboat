@@ -1,10 +1,15 @@
 // A server without billing never speaks of plans: every page, the machine page, the usual dialogs and the command palette,
-// against scripts/pages-stub.mjs with the self-hosted feature list (cookie pb-stub=selfhost). Fails on any plan word.
+// against scripts/pages-stub.mjs with the self-hosted feature list (cookie pb-stub=selfhost). Fails on any plan word, on
+// servers called Paperboat's, and on any request to our usage statistics or error tracker. The console must run with
+//   NEXT_PUBLIC_POSTHOG_KEY=phc_check NEXT_PUBLIC_POSTHOG_HOST=https://stats.example.test
+//   NEXT_PUBLIC_SENTRY_DSN=https://key@errors.example.test/1
+// (the run on the hosted feature list at the end proves they are set), then:
 //   ORIGIN=<console on the stub> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] node scripts/check-selfhost-words.mjs
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
 
-const banned = [/\b(billing|upgrade[ds]?|included|invoices?|seats?|stripe|plans?)\b/i, /\b(Pro|Free)\b/]
+const banned = [/\b(billing|upgrade[ds]?|included|invoices?|seats?|stripe|plans?)\b/i, /\b(Pro|Free)\b/, /Paperboat[’']s (relays?|regions?|servers?)|Served from Paperboat|Share usage statistics/]
+const ours = ["stats.example.test", "errors.example.test"]
 /** Another company's plan, in the steps to connect its agent. */
 const theirs = /Business, Enterprise or Edu plan/g
 
@@ -57,10 +62,11 @@ const read = (where, text) => {
   const lines = text.replace(theirs, "").split("\n")
   for (const line of lines) if (banned.some((word) => word.test(line))) fail(where, `"${line.trim().slice(0, 160)}"`)
 }
-const open = async (path, workspace) => {
+const open = async (path, workspace, stub = "selfhost", sent = (url) => fail(path, `sent to us: ${url}`)) => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" })
+  context.on("request", (request) => ours.includes(new URL(request.url()).hostname) && sent(request.url()))
   await context.addCookies([
-    { name: "pb-stub", value: "selfhost", url: origin },
+    { name: "pb-stub", value: stub, url: origin },
     { name: "pb-dev-session", value: "rows", url: origin },
     { name: "pb-workspace", value: workspace, url: origin },
   ])
@@ -101,6 +107,22 @@ for (const typed of ["", "bill", "plan", "upgrade", "seat", "invoice"]) {
     await page.keyboard.type(typed)
   })
 }
+/** An error thrown in the page and the page's own view: what reaches the two hosts. */
+const reports = async (stub, sent) => {
+  const page = await open("/account", "personal", stub, sent)
+  await page.evaluate(() => setTimeout(() => {
+    throw new Error("reporting probe")
+  }))
+  await page.waitForTimeout(3_000)
+  const text = await page.locator("body").innerText()
+  await page.context().close()
+  return text
+}
+await reports("selfhost")
+const reached = new Set()
+const hosted = await reports("", (url) => reached.add(new URL(url).hostname))
+for (const host of ours) if (!reached.has(host)) fail("hosted control", `nothing reached ${host}: the console was not started with the keys above`)
+if (!hosted.includes("Share usage statistics")) fail("hosted control", "no usage statistics switch")
 await browser.close()
 console.log(failed === 0 ? "PASS  no page speaks of plans" : `${failed} failures`)
 process.exit(failed === 0 ? 0 : 1)

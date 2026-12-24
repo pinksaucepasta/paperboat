@@ -59,10 +59,16 @@ const groups: { label?: string; items: Page[] }[] = [
 /** A server that publishes no releases of pb and pbh calls that page Updates. */
 const named = (page: Page, features?: string[]) => (page.href === "/releases" && features && !features.includes("releases") ? { ...page, title: "Updates" } : page)
 
-/** The groups with only the pages this role can open. */
+/** Pages that read something the server's operator connects: not there until they have. */
+const connected: Record<string, string> = { "/errors": "error_tracker", "/analytics": "analytics" }
+
+/** The groups with only the pages this role can open. A server with its own accounts has people, not customers. */
 export const navigationFor = (role: Role, features?: string[]) =>
   groups
-    .map((group) => ({ ...group, items: group.items.filter((page) => page.roles.includes(role)).map((page) => named(page, features)) }))
+    .map((group) => ({
+      label: group.label === "Customers" && features?.includes("own_accounts") ? "People" : group.label,
+      items: group.items.filter((page) => page.roles.includes(role) && (!features || !connected[page.href] || features.includes(connected[page.href]))).map((page) => named(page, features)),
+    }))
     .filter((group) => group.items.length > 0)
 
 export const pagesFor = (role: Role, features?: string[]) => navigationFor(role, features).flatMap((group) => group.items)

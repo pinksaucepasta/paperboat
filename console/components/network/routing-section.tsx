@@ -20,6 +20,7 @@ import {
   type PairRegion,
   type Region,
 } from "@/lib/network"
+import { useFeature } from "@/lib/features"
 import { useShellState } from "@/lib/use-shell-state"
 import { Choice } from "@/components/choice"
 import { Section, SettingRow } from "@/components/section"
@@ -43,6 +44,9 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
   // Until the workspace is known the button is there (disabled), so it does not appear after the rows.
   const manage = managesWorkspace(workspace)
   const [changing, setChanging] = useShellState("network/routing-section.tsx:changing", false)
+  // On a server with its own accounts the nodes that are not yours are that server's, not Paperboat's.
+  const ownServer = useFeature("own_accounts")
+  const theirs = ownServer ? "the server’s" : "Paperboat’s"
   const regions = useApiQuery({ ...regionsQuery(scope), enabled: Boolean(workspace) })
   const pair = useApiQuery({ ...edgePairQuery(id), enabled: Boolean(workspace) })
   // Without a region of yours there is no relay of yours to ask about.
@@ -62,7 +66,7 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
       ),
     onSuccess: async (_, on) => {
       await refreshNetwork(queryClient)
-      toast.success(on ? "Relayed traffic uses only your relays" : "Relayed traffic can use Paperboat’s relays")
+      toast.success(on ? "Relayed traffic uses only your relays" : `Relayed traffic can use ${theirs} relays`)
     },
     onError: (error) => errorToast("Couldn’t change relays", error),
   })
@@ -85,7 +89,7 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
               <Skeleton className="my-0.5 h-4 w-40" />
             ) : (
               <>
-                {own ? `Served from ${names.join(" and ")}` : "Served from Paperboat"}
+                {own ? `Served from ${names.join(" and ")}` : ownServer ? "Served from this server’s nodes" : "Served from Paperboat"}
                 {down && (
                   <p role="status" className="mt-1 text-foreground" data-outage>
                     {down}
@@ -105,7 +109,7 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
           <SettingRow
             label="Use only my relays"
             htmlFor="own-relays"
-            description="Relayed traffic never uses Paperboat’s relays."
+            description={`Relayed traffic never uses ${theirs} relays.`}
           >
             <Switch
               id="own-relays"
@@ -195,6 +199,7 @@ function ChangeServingDialog({
   const ownPair = current?.kind === "self_hosted" ? current : undefined
   const [from, setFrom] = useShellState<"paperboat" | "mine">("network/routing-section.tsx:from", "mine")
   const serving = [ownPair?.primary.id, ownPair?.fallback?.id].filter((id) => id !== undefined)
+  const ownServer = useFeature("own_accounts")
   const [regions, setRegions] = useShellState("network/routing-section.tsx:regions", serving)
   const listed = managed.data ?? []
   const [first, second] = listed.filter((region) => region.status === "ready").map((region) => region.id)
@@ -272,7 +277,7 @@ function ChangeServingDialog({
             variant="segmented"
           >
             <ToggleGroupItem value="mine">My regions</ToggleGroupItem>
-            <ToggleGroupItem value="paperboat">Paperboat</ToggleGroupItem>
+            <ToggleGroupItem value="paperboat">{ownServer ? "Server’s nodes" : "Paperboat"}</ToggleGroupItem>
           </ToggleGroup>
         </Field>
         {from === "mine" && mine.data && options.length === 0 && (
