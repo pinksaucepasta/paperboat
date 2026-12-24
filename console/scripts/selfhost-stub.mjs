@@ -31,6 +31,12 @@ export function selfhost(method, path, body) {
     ],
     "me/bucket": { endpoint: "https://s3.example.test", region: "eu-central-1", bucket: "lisa-files", prefix: "paperboat", path_style: false, access_key_id: "AKIDEXAMPLE", checked_at: ago(hour) },
     "auth/agent-requests/req_1": { client_name: "Claude Code", redirect_address: "http://127.0.0.1:52817", expires_at: ahead(10 * 60_000) },
+    // No GitHub app: repositories by their Git address.
+    "github/status": { connected: false, missing_scopes: [] },
+    "config-repositories": {
+      items: [{ id: "cfg_dot", provider: "git", external_ref: "git@git.example.test:lisa/dotfiles.git", display_name: "dotfiles", machine_count: 2 }],
+      pagination: { total: 1, limit: 20, offset: 0 },
+    },
     "selfhost/regions": [{ id: "eu", name: "Europe", machines: 1 }],
     "selfhost/servers": [server],
     "selfhost/shared-servers": [shared],

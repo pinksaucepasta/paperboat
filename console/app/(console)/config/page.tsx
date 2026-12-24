@@ -2,7 +2,6 @@ import type { Metadata } from "next"
 import { queryKeys } from "@/lib/query-keys"
 import { sections } from "@/lib/sections"
 import { UrlScope } from "@/components/list-toolbar"
-import { NeedsFeature } from "@/components/needs-feature"
 import { SectionPage } from "@/components/section-page"
 import { ConfigSync } from "@/components/config/config-sync"
 import { WithSession } from "@/components/with-session"
@@ -35,12 +34,10 @@ export default function Page() {
   return (
     <WithSession reads={reads}>
       <SectionPage id="config">
-        <NeedsFeature name="config_sync">
-          {/* The view reads ?machine=, which streams in after the static shell. */}
-          <UrlScope>
-            <ConfigSync />
-          </UrlScope>
-        </NeedsFeature>
+        {/* The view reads ?machine=, which streams in after the static shell. */}
+        <UrlScope>
+          <ConfigSync />
+        </UrlScope>
       </SectionPage>
     </WithSession>
   )

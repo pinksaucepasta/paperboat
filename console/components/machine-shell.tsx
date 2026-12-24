@@ -8,8 +8,7 @@ import { ApiError, meQuery, useApiQuery, useMachine, type Machine } from "@/lib/
 import { isPhone } from "@/lib/phones"
 import { reachLabel } from "@/lib/machine-reach"
 import { useRemember } from "@/lib/recents"
-import { useFeatures } from "@/lib/features"
-import { machineTabs, served } from "@/lib/sections"
+import { machineTabs } from "@/lib/sections"
 import { useWorkspaceId } from "@/lib/workspace"
 import { LoadError } from "@/components/load-error"
 import { MachineAddressStack } from "@/components/machine-address"
@@ -183,12 +182,11 @@ function ReachPage({ machine, reach }: { machine: Machine; reach: NonNullable<Ma
 
 /** The machine page's tabs. Without a machine yet (the prerendered shell) they keep their place as labels. */
 function MachineTabs({ base, tab }: { base?: string; tab?: string }) {
-  const features = useFeatures()
   return (
     <PageTabs
       label="Machine"
       value={tab}
-      tabs={machineTabs.filter((entry) => served(entry, features)).map(({ slug, title }) => ({
+      tabs={machineTabs.map(({ slug, title }) => ({
         id: slug,
         title,
         href: base && (slug ? `${base}/${slug}` : base),

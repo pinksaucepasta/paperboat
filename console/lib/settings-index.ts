@@ -87,6 +87,6 @@ export const settingsIndex: SettingEntry[] = [
   { title: "Activity", page: "Logs", href: "/logs", words: "audit events" },
   { title: "Network connections", page: "Logs", href: "/logs?view=network", words: "flow log traffic" },
   { title: "Vault", page: "Environment", href: "/environment#vault", words: "password recovery code lock unlock" },
-  { title: "Repositories", page: "Config sync", href: "/config#repositories", words: "github git dotfiles", feature: "config_sync" },
-  { title: "Team repositories", page: "Config sync", href: "/config#team-repositories", words: "github connect", team: true, feature: "config_sync" },
+  { title: "Repositories", page: "Config sync", href: "/config#repositories", words: "github git dotfiles" },
+  { title: "Team repositories", page: "Config sync", href: "/config#team-repositories", words: "github connect", team: true, feature: "github" },
 ]

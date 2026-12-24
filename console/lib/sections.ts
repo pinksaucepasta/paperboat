@@ -36,7 +36,7 @@ export const sections = {
   files: { href: "/files", title: "Files", icon: FolderIcon, machineScoped: true, oneMachine: true },
   tunnels: { href: "/tunnels", title: "Tunnels", icon: PlugsIcon, machineScoped: true },
   environment: { href: "/environment", title: "Environment", icon: KeyIcon, machineScoped: true },
-  config: { href: "/config", title: "Config sync", icon: SwapIcon, machineScoped: true, feature: "config_sync" },
+  config: { href: "/config", title: "Config sync", icon: SwapIcon, machineScoped: true },
   network: { href: "/network", title: "Network", icon: ShareNetworkIcon, machineScoped: false },
   usage: { href: "/usage", title: "Usage", icon: ChartBarIcon, machineScoped: true },
   logs: { href: "/logs", title: "Logs", icon: ClockCounterClockwiseIcon, machineScoped: true },
@@ -82,14 +82,14 @@ export const environmentTabs: { slug: string; title: string }[] = [
 /**
  * Machine tabs, in the sidebar's order. Each is a route under /machines/<id>, so the list can grow without crowding the page.
  */
-export const machineTabs: { slug: string; title: string; feature?: string }[] = [
+export const machineTabs: { slug: string; title: string }[] = [
   { slug: "", title: "Overview" },
   { slug: "terminals", title: "Terminals" },
   { slug: "tunnels", title: "Tunnels" },
   { slug: "services", title: "Services" },
   { slug: "files", title: "Files" },
   { slug: "environment", title: "Environment" },
-  { slug: "config", title: "Config sync", feature: "config_sync" },
+  { slug: "config", title: "Config sync" },
   { slug: "usage", title: "Usage" },
   { slug: "logs", title: "Logs" },
   { slug: "recordings", title: "Recordings" },

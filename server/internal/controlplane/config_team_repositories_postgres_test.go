@@ -133,6 +133,9 @@ func TestTeamConfigRepositoryFromConnectingToRemoving(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if unnamed, err := service.ConnectRepository(ctx, member, "git", "git@git.example.test:me/notes.git", ""); err != nil || unnamed.DisplayName != "notes" {
+		t.Fatalf("a repository added without a name: %q %v", unnamed.DisplayName, err)
+	}
 	own, err := service.ConnectRepository(ctx, member, "git", "https://git.example.test/me/dotfiles.git", "Mine")
 	if err != nil {
 		t.Fatal(err)

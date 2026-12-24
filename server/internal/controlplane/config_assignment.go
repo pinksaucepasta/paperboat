@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -149,6 +150,11 @@ func (s *ConfigAssignmentService) ConnectRepository(ctx context.Context, userID,
 	var connection ConfigRepositoryConnection
 	var err error
 	if provider == "git" {
+		// The name is optional: the address's last part serves.
+		if displayName == "" {
+			name := strings.TrimSuffix(path.Base(strings.TrimRight(externalRef, "/")), ".git")
+			displayName = strings.TrimSpace(strings.ToValidUTF8(name[:min(len(name), 128)], ""))
+		}
 		if _, ok := ConfigRepositoryTransport(externalRef); !ok || !safeCoordinateText(displayName) || len(displayName) > 128 {
 			return dbsqlc.ControlConfigRepository{}, ErrAssignmentInvalid
 		}

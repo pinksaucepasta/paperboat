@@ -39,6 +39,8 @@ const pages = [
   ["overview", "/machines/m4"],
   ["tunnel-visibility", "/tunnels", async (p) => { await inDialog("New tunnel")(p); await p.getByRole("dialog").locator("[aria-haspopup]").last().click() }],
   ["recordings-personal", "/terminals", async (p) => { await p.getByRole("button", { name: /^Recordings/ }).or(p.getByRole("tab", { name: /^Recordings/ })).first().click() }],
+  ["config-sync", "/config"],
+  ["config-add-repository", "/config", inDialog("Connect")],
   ["account", "/account"],
   ["account-password", "/account", async (p) => { await p.locator("#sign-in").locator("..").getByRole("button", { name: "Change" }).click(); await p.getByRole("dialog").waitFor() }],
   ["account-new-codes", "/account", inDialog("Make new ones")],
