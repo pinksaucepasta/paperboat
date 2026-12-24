@@ -45,7 +45,11 @@ export function WorkspaceList({
         <CommandEmpty>No workspaces found</CommandEmpty>
         {shown.length > 0 && (
           <CommandGroup>
-            {shown.map((workspace) => (
+            {shown.map((workspace) => {
+              const said = note(workspace)
+              // A sentence goes under the name, so it doesn't squeeze it away; a role stays at the end.
+              const long = (said?.length ?? 0) > 16
+              return (
               <CommandItem
                 key={workspace.id}
                 value={workspace.id}
@@ -57,12 +61,16 @@ export function WorkspaceList({
                 }}
               >
                 <WorkspaceAvatar name={workspace.name} />
-                <span className="min-w-0 flex-1 truncate-x trim-cap">{workspace.name}</span>
-                <span className="max-w-1/2 shrink-0 text-right text-xs font-normal text-muted-foreground">
-                  {note(workspace)}
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate" title={workspace.name}>
+                    {workspace.name}
+                  </span>
+                  {long && <span className="text-xs font-normal text-muted-foreground">{said}</span>}
                 </span>
+                {!long && <span className="shrink-0 text-xs font-normal text-muted-foreground">{said}</span>}
               </CommandItem>
-            ))}
+              )
+            })}
           </CommandGroup>
         )}
       </CommandList>

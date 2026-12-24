@@ -279,7 +279,7 @@ function AddMachine({
           ) : isLimitReached(start.error) ? (
             <LimitReached error={start.error} removeMachines />
           ) : start.isError ? (
-            <span className="text-destructive">
+            <span className="min-w-0 text-destructive">
               <ErrorMessage error={start.error} />
             </span>
           ) : (
